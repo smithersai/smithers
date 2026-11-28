@@ -565,6 +565,8 @@ const docsRuntimeTests = Smithers.Shell.Test({
     Smithers.file("scripts/deployment.test.mjs"),
     Smithers.file("package.json"),
     Smithers.file("docs-redirect/alchemy.run.ts"),
+    Smithers.file("//apps/bazel-site/alchemy.run.ts"),
+    Smithers.file("//apps/bazel-site/site/index.html"),
     Smithers.file("//apps/patterns-site/alchemy.run.ts"),
     Smithers.file("//apps/patterns-site/site/index.html"),
     Smithers.file("docs-redirect/src/deploymentConfig.ts"),

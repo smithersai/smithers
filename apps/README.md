@@ -11,6 +11,7 @@ The applications in this repository, as pnpm workspace members (`apps/*` in
 | [`apps/tui/`](tui/README.md) | `smithers-tui` | The terminal coding agent. |
 | `apps/maintainer-site/` | `@smthrs/maintainer-site` | The maintainers' local site: the decision queue and the e2e GIFs. |
 | [`apps/bug-worker/`](bug-worker/README.md) | `@smthrs/bug-worker` | The bug.smithers.sh intake that `smthrs bug` posts to. |
+| `apps/bazel-site/` | — | The static bazel.smithers.sh explainer for Bazel engineers. |
 | `apps/patterns-site/` | — | The static patterns.smithers.sh page. |
 | `apps/vibelang/` | `@smthrs/vibelang-site` | The VibeLang coding factory app (`vibelang.smithers.sh`) with Lean 4 reference specs. |
 | [`apps/vibelang-desktop/`](vibelang-desktop/README.md) | `@smthrs/vibelang-desktop` | Electrobun desktop wrapper for the VibeLang coding factory. |

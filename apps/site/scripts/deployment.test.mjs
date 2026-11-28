@@ -16,6 +16,7 @@ import { docsRoutes, workerDomain } from "../../mvp/infra/Domain.ts"
 const root = resolve(import.meta.dirname, "../../..")
 const apps = join(root, "apps")
 const bugEntry = join(apps, "bug-worker/alchemy.run.ts")
+const bazelEntry = join(apps, "bazel-site/alchemy.run.ts")
 const patternsEntry = join(apps, "patterns-site/alchemy.run.ts")
 const redirectEntry = join(apps, "site/docs-redirect/alchemy.run.ts")
 // Production stacks can live in an app or one of its deployment directories.
@@ -42,8 +43,17 @@ const resolveDeployment = (effect, env) =>
   Effect.runSync(effect.pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env)))))
 
 test("site stacks default to generic installations and preserve static assets and redirect policy", async () => {
+  const bazel = await import(pathToFileURL(bazelEntry).href)
   const patterns = await import(pathToFileURL(patternsEntry).href)
   const redirect = await import(pathToFileURL(redirectEntry).href)
+  const bazelBase = resolveDeployment(bazel.deployment, {})
+  assert.equal(bazelBase.name, "bazel-site")
+  assert.equal(bazelBase.domain, undefined)
+  assert.equal(bazelBase.workersDev, true)
+  assert.equal(bazelBase.assets.directory, "site")
+  assert.ok(existsSync(join(dirname(bazelEntry), bazelBase.assets.directory, "index.html")))
+  assert.equal(bazelBase.observability.enabled, true)
+  assert.equal(bazelBase.compatibility.date, "2026-11-01")
   const base = resolveDeployment(patterns.deployment, {})
   assert.equal(base.name, "patterns-site")
   assert.equal(base.domain, undefined)
@@ -60,6 +70,7 @@ test("site stacks default to generic installations and preserve static assets an
   assert.equal(base.observability.enabled, true)
   assert.equal(base.compatibility.date, "2026-07-02")
   for (const [program, name, key] of [
+    [bazel.deployment, "BAZEL_SITE_WORKER_NAME", "BAZEL_SITE_DOMAIN"],
     [patterns.deployment, "PATTERNS_SITE_WORKER_NAME", "PATTERNS_SITE_DOMAIN"],
     [redirect.deployment, "DOCS_REDIRECT_WORKER_NAME", "DOCS_REDIRECT_ZONE"]
   ]) {
@@ -69,7 +80,7 @@ test("site stacks default to generic installations and preserve static assets an
 })
 
 test("all deployment entry points import as Alchemy 2 stack effects", async () => {
-  for (const path of [bugEntry, patternsEntry, redirectEntry]) assert.ok(appEntries.includes(path), path)
+  for (const path of [bugEntry, bazelEntry, patternsEntry, redirectEntry]) assert.ok(appEntries.includes(path), path)
   for (const path of appEntries) {
     const module = await import(pathToFileURL(path).href)
     assert.ok(Effect.isEffect(module.default), `${path}: the CLI needs a default-exported stack effect`)
@@ -317,6 +328,10 @@ test("each hostname and route has one owning Worker in this repository", async (
     [join(root, "apps/mvp/infra/DocsSite.ts"), join(root, "apps/mvp/infra/Domain.ts")],
     [join(root, "apps/bug-worker/alchemy.run.ts"), join(root, "apps/bug-worker/infra/Deployment.ts")]
   ])
+  const bazel = resolveDeployment((await import(pathToFileURL(bazelEntry).href)).deployment, {
+    BAZEL_SITE_DOMAIN: "bazel.smithers.sh"
+  })
+  claim({ host: bazel.domain, owner: bazel.name, kind: "domain", path: "/*" })
   const patterns = resolveDeployment((await import(pathToFileURL(patternsEntry).href)).deployment, {
     PATTERNS_SITE_DOMAIN: "patterns.smithers.sh"
   })
@@ -329,10 +344,11 @@ test("each hostname and route has one owning Worker in this repository", async (
     claim({ host: pattern.slice(0, slash), owner: redirect.name, kind: "route", path: pattern.slice(slash) })
   }
   for (const stackPath of stackPaths) {
-    if (stackPath !== patternsEntry && stackPath !== redirectEntry) {
+    if (stackPath !== bazelEntry && stackPath !== patternsEntry && stackPath !== redirectEntry) {
       for (const entry of stackHostnames(stackPath, bindings, bindingModules)) claim(entry)
     }
   }
+  assert.deepEqual([...owners.get("bazel.smithers.sh") ?? []], ["bazel-site"])
   assert.deepEqual([...owners.get("patterns.smithers.sh") ?? []], ["patterns-site"])
   // An empty static read must not pass for "no conflicts": it sees bug-worker's configured domain.
   for (const host of ["bug.example.com", "bugs.example.com"]) {
