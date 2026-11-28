@@ -86,6 +86,7 @@ test("reload while waiting: the attached agent can still answer and the composer
     const answer = answerTo(conversation, question)
     await expect(answer).toHaveAttribute("data-state", "streaming", { timeout: 60_000 })
     await page.reload()
+    await page.getByRole("button", { name: /Chat/ }).click({ timeout: 30_000 })
 
     await respond(agent, conversation, question, word)
     await expect(answer).toContainText(word, { timeout: 60_000 })
@@ -94,6 +95,7 @@ test("reload while waiting: the attached agent can still answer and the composer
 
     const next = `next-${Date.now()}`
     const followup = `Reply with exactly the word: ${next}`
+    await page.keyboard.press("Escape")
     await page.keyboard.press("ControlOrMeta+k")
     await expect(composer).toBeFocused()
     await composer.fill(followup)
@@ -122,11 +124,11 @@ deviceTest("in view: opening chat shows the newest message and the Chat button, 
     await a.reload()
     const chatButton = page.getByRole("button", { name: /Chat/ })
     await expect(chatButton).toBeVisible({ timeout: 30_000 })
-    const conversation = page.getByRole("region", { name: "Conversation", exact: true })
-    await expect(conversation.locator(".sui-chat-message").last(), "the newest message shows without scrolling").toBeInViewport({ timeout: 30_000 })
     await expect(chatButton, "the Chat button shows without scrolling").toBeInViewport()
 
     await chatButton.click()
+    const conversation = page.getByRole("region", { name: "Conversation", exact: true })
+    await expect(conversation.locator(".sui-chat-message").last(), "the newest message shows without scrolling").toBeInViewport({ timeout: 30_000 })
     const composer = page.getByRole("textbox", { name: "Message Smithers" })
     const word = `view-${Date.now()}`
     const question = `Reply with exactly the word: ${word}`

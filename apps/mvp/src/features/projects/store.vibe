@@ -10,7 +10,13 @@ import { type ProjectsLive, ProjectsSnapshot, Roster, Summaries } from "./schema
 
 const EMPTY: ReadonlyArray<ProjectsSnapshot> = Object.freeze([])
 const initial: ProjectsSnapshot = {
-  id: "projects", personId: undefined, status: "loading", projects: [], summaries: [], summariesPending: true,
+  id: "projects",
+  personId: undefined,
+  status: "loading",
+  projects: [],
+  summaries: [],
+  fleetSessions: undefined,
+  summariesPending: true,
 }
 const unavailable: ProjectsSnapshot = { ...initial, status: "unavailable", summariesPending: false }
 const UNAVAILABLE = Object.freeze([unavailable])
@@ -83,7 +89,7 @@ export const projectsLayer = ({ origin }: { readonly origin: string }) => Layer.
     const row = rows.tanstack.get(initial.id)
     const kept = row?.summaries.filter((summary) => !closed.has(repoId(summary.project)))
     if (row !== undefined && kept !== undefined && kept.length !== row.summaries.length) {
-      runSync(orDie(rows.update(initial.id, (draft) => { draft.summaries = kept })))
+      runSync(orDie(rows.update(initial.id, (draft) => { Object.assign(draft, { summaries: kept }) })))
     }
   })), (subscription) => sync(() => subscription.unsubscribe()))
 
@@ -139,7 +145,7 @@ export const projectsLayer = ({ origin }: { readonly origin: string }) => Layer.
         return
       }
       const state: ProjectsSnapshot = { ...starting, status: "ready", projects: roster.success.projects }
-      if (state.projects.length === 0 || authRow?.roleConfirmed === false) {
+      if ((state.projects.length === 0 && authRow?.role !== "admin") || authRow?.roleConfirmed === false) {
         if ((try sync(isCurrent)) && authRow?.roleConfirmed !== false) askedCheck = false
         try publish({ ...state, summariesPending: false })
         return
@@ -158,19 +164,21 @@ export const projectsLayer = ({ origin }: { readonly origin: string }) => Layer.
       let path = PROJECT_STATUS_ROUTE as string
       const seen = new Set<string>()
       const received: Array<ProjectsSnapshot["summaries"][number]> = []
+      let fleetSessions: ProjectsSnapshot["fleetSessions"]
       while (try sync(isCurrent)) {
         const summaryConfirmation = try auth.confirmation
         const page = try result(timeout(get(person, path, summaries), "15 seconds"))
         try record("summary", page._tag === "Success" ? "ready" : "unavailable")
         if (page._tag === "Failure") {
           if (refused(page.failure)) return try deny(summaryConfirmation)
-          try publish({ ...state, summaries: [...received], summariesPending: false })
+          try publish({ ...state, summaries: [...received], fleetSessions, summariesPending: false })
           return
         }
+        if (page.success.fleetSessions !== undefined) fleetSessions = page.success.fleetSessions
         const cursor = page.success.nextAfter
         received.push(...page.success.projects)
         const more = cursor !== undefined && !seen.has(cursor) && state.projects.includes(cursor)
-        try publish({ ...state, summaries: [...received], summariesPending: more })
+        try publish({ ...state, summaries: [...received], fleetSessions, summariesPending: more })
         if (!more || cursor === undefined) {
           if (try sync(isCurrent)) askedCheck = false
           return

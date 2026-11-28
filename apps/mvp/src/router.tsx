@@ -47,7 +47,8 @@ function lazyRouteComponent<T extends Record<string, unknown>, K extends keyof T
   return lazyTanStackComponent(async () => {
     try { return await load() }
     catch (error) {
-      if (preloadKind(error) === "module") {
+      const kind = preloadKind(error)
+      if (kind === "module" || kind === "stylesheet") {
         const unavailable = new Error("Route module unavailable")
         unavailable.name = "RouteModuleUnavailable"
         throw unavailable

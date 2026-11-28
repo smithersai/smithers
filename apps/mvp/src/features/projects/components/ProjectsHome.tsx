@@ -1,21 +1,19 @@
 import { Button, Input } from "@smthrs/ui"
-import { createContext, type ReactNode, useContext, useId, useSyncExternalStore } from "react"
+import { type ReactNode, useId, useSyncExternalStore } from "react"
 import type { ProjectForm } from "../form.vibe"
+import { ProjectFormProvider, useProjectForm } from "./ProjectFormContext"
 import "../projects.css"
 
-const ProjectFormContext = createContext<ProjectForm | undefined>(undefined)
-export function ProjectFormProvider({ value, children }: { readonly value: ProjectForm | undefined; readonly children?: ReactNode }) {
-  return <ProjectFormContext value={value}>{children}</ProjectFormContext>
-}
+export { ProjectFormProvider }
 
 export function ProjectsHome({ children }: { readonly children: ReactNode }) {
-  const form = useContext(ProjectFormContext)
+  const form = useProjectForm()
   return (
-    <section className="projects-dashboard" aria-labelledby="projects-title">
+    <section className="projects-dashboard" aria-label="Projects">
       <header className="projects-heading">
-        <h1 id="projects-title">Projects</h1>
+        <h2 id="projects-title">Overview</h2>
+        {form !== undefined && <AccountForm form={form} />}
       </header>
-      {form !== undefined && <AccountForm form={form} />}
       {children}
     </section>
   )
@@ -46,7 +44,7 @@ function AddProject({ form, personId }: { readonly form: ProjectForm; readonly p
   const pending = status === "pending"
   return (
     <form className="projects-add" onSubmit={(event) => event.preventDefault()}>
-      <label htmlFor={inputId}>Repository</label>
+      <label className="sui-sr-only" htmlFor={inputId}>Repository</label>
       <div className="projects-add-controls">
         <Input
           id={inputId}

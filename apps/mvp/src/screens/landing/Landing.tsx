@@ -17,7 +17,7 @@ export function Landing() {
         <a href="/docs">Docs</a>
         <Link to="/app/waitlist">Host a repo</Link>
         <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">Source</a>
-        {session?.status === "signed_in" ? null : <SignInButton />}
+        {session?.status === "signed_in" ? null : <SignInButton returnTo="/app" />}
       </nav>
       <div className="landing-hero">
         <header className="landing-header">

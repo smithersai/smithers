@@ -40,5 +40,6 @@ test("sync down at boot: the app opens at once, the pill says Offline with Retry
   await faults(page).shapes.heal()
   await retry.click()
   await expect(pill).toBeEmpty({ timeout: 30_000 })
+  await page.getByRole("button", { name: /Chat/ }).click()
   await expect(page.locator(".sui-chat-message").first()).toBeVisible({ timeout: 30_000 })
 })

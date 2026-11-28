@@ -73,7 +73,7 @@ test("Plan Tree capabilities are explicit and the journal routes stay on the loc
       expect(Routes.handles("/api/repos/example/project/plan/summary")).toBe(false)
       expect((yield* route("/api/plan/summary", "other")).status).toBe(403)
       const aggregate = HttpServerResponse.toWeb(yield* route("/api/plan/summary", "reader"))
-      expect(yield* Effect.promise(() => aggregate.json())).toEqual({ openPlanNodes: 1, waitingPlanNodes: 0 })
+      expect(yield* Effect.promise(() => aggregate.json())).toEqual({ openPlanNodes: 1, waitingPlanNodes: 0, waitingNodes: [] })
 
       for (const requested of [shard, other]) {
         const paths = [
@@ -640,7 +640,7 @@ test("the projects summary counts outstanding plan items and decisions after reo
     await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
       const project = yield* Plan.make(db.storage, shard, auth())
       const writer = yield* project.engine.openMcp({ transport: "http", tokenRef: "writer" })
-      expect(yield* project.summary).toEqual({ openPlanNodes: 0, waitingPlanNodes: 0 })
+      expect(yield* project.summary).toEqual({ openPlanNodes: 0, waitingPlanNodes: 0, waitingNodes: [] })
       for (const id of ["decision", "working", "finished"]) {
         yield* writer.submit({ operation: Plan.update, payload: command(id) })
       }
@@ -653,10 +653,15 @@ test("the projects summary counts outstanding plan items and decisions after reo
       yield* person.submit({ operation: Plan.review, payload: {
         command: { _tag: "SetNodeStatus", nodeId: "finished", status: "done", expectedRevision: null },
       } })
-      expect(yield* project.summary).toEqual({ openPlanNodes: 2, waitingPlanNodes: 1 })
+      const expected = {
+        openPlanNodes: 2,
+        waitingPlanNodes: 1,
+        waitingNodes: [{ id: "decision", title: "decision", milestone: "M0" }],
+      }
+      expect(yield* project.summary).toEqual(expected)
       yield* project.compact
       const reopened = yield* Plan.make(db.storage, shard, auth())
-      expect(yield* reopened.summary).toEqual({ openPlanNodes: 2, waitingPlanNodes: 1 })
+      expect(yield* reopened.summary).toEqual(expected)
     }).pipe(Effect.provide(Reactivity.layer))))
   } finally {
     db.hibernate()

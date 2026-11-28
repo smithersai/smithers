@@ -263,9 +263,19 @@ export const make = effect (
     state: Effect.sync(() => ({ tree, hash: canonicalHash(tree) })),
     summary: Effect.sync(() => {
       const nodes = Object.values(tree.nodes)
+      const waitingNodes = nodes
+        .filter((node) => node.status === "blocked_on_will")
+        .sort((left, right) => left.order - right.order || left.id.localeCompare(right.id))
+        .slice(0, 20)
+        .map((node) => ({
+          id: node.id,
+          title: node.title.slice(0, 140),
+          milestone: node.milestone,
+        }))
       return {
         openPlanNodes: nodes.filter((node) => node.status !== "done").length,
         waitingPlanNodes: nodes.filter((node) => node.status === "blocked_on_will").length,
+        waitingNodes,
       }
     }),
     compact: Effect.suspend(() => journal.compact(headSeq, { tree, receipts: [...receipts] }))

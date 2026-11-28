@@ -1,6 +1,6 @@
 /* Page layout only; components and colors come from @smthrs/ui. */
 .app-shell {
-  /* A fixed height, so the conversation scrolls inside and stays pinned to its newest message. */
+  /* A fixed height, so the overview or open conversation scrolls cleanly inside the viewport. */
   height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -8,20 +8,65 @@
 }
 
 .app-shell-body {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .app-shell-home {
-  flex: 0 0 56%;
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   overflow: auto;
-  border-inline-end: 1px solid var(--border);
 }
 .app-shell-home:empty { display: none; }
 
+/* On-demand Home Chat dock when signed in and chat is closed: stays clear of the overview cards. */
+.app-shell-dock {
+  position: absolute;
+  inset-block-end: 1.25rem;
+  inset-inline-end: 1.25rem;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.75rem;
+  max-width: min(32rem, calc(100% - 2rem));
+  pointer-events: none;
+}
+
+.app-shell-dock > * {
+  pointer-events: auto;
+}
+
+.app-shell-dock .app-shell-composer > button {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  background: var(--surface);
+}
+
+/* Subtle backdrop behind the open Home Chat drawer; stays below the top navigation header. */
+.app-shell-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 29;
+  background: rgba(0, 0, 0, 0.22);
+}
+
 .app-shell-chat { display: flex; flex: 1; min-width: 0; min-height: 0; container-type: inline-size; }
+
+.app-shell-chat[data-drawer="true"] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: min(44rem, 100%);
+  z-index: 30;
+  background: var(--bg);
+  border-inline-start: 1px solid var(--border);
+  box-shadow: -12px 0 36px rgba(0, 0, 0, 0.14);
+}
 
 /* The centered column under the full-width bar. */
 .app-shell-center {
@@ -66,7 +111,7 @@
 
 /* The bar: wordmark, the agent's status and the connection pill at the left; pages in the middle; bell, theme and
    account at the right (PageHeader's layout). */
-.app-shell-header { flex: none; }
+.app-shell-header { flex: none; position: relative; z-index: 40; background: var(--bg); }
 .app-shell-brand { display: inline-flex; align-items: center; }
 .app-shell-brand .sui-wordmark { width: 5.5rem; }
 
@@ -82,12 +127,13 @@
 .app-shell .sui-chat-transcript:has(.sui-chat-empty) > .sui-timeline-disclosure { display: none; }
 
 @media (max-width: 52rem) {
-  .app-shell-body { flex-direction: column; }
-  .app-shell-home {
-    flex: 0 1 auto;
-    max-height: 55dvh;
-    border-inline-end: 0;
-    border-block-end: 1px solid var(--border);
+  .app-shell-dock {
+    inset-block-end: 0.75rem;
+    inset-inline-end: 0.75rem;
+  }
+  .app-shell-chat[data-drawer="true"] {
+    width: 100vw;
+    border-inline-start: 0;
   }
   .app-shell-center { min-height: 0; }
 }

@@ -1,10 +1,56 @@
 import { Host } from "@smthrs/plugin"
 import { PROJECTS_QUERY } from "../../../src/features/projects/contract"
 import type { ProjectsSnapshot } from "../../../src/features/projects/schema"
+import type { WaitRow } from "./model"
+
+export interface OverviewUiState {
+  readonly expanded: ReadonlyArray<string>
+  readonly filterProject: string | null
+}
+
+export interface Watched<A> {
+  readonly current: () => A
+  readonly subscribe: (listener: () => void) => () => void
+}
+
+const makeUiCell = () => {
+  let state: OverviewUiState = { expanded: [], filterProject: null }
+  const listeners = new Set<() => void>()
+  const emit = () => { for (const listener of listeners) listener() }
+  return {
+    watched: {
+      current: () => state,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener)
+        return () => { listeners.delete(listener) }
+      },
+    } satisfies Watched<OverviewUiState>,
+    toggleExpanded: (project: string) => {
+      const next = state.expanded.includes(project)
+        ? state.expanded.filter((item) => item !== project)
+        : [...state.expanded, project]
+      state = { ...state, expanded: next }
+      emit()
+    },
+    filterProject: (project: string | null) => {
+      state = { ...state, filterProject: state.filterProject === project ? null : project }
+      emit()
+    },
+  }
+}
 
 export const tab = effect {
   const host = try Host.PluginHost
-  return { queries: { projects: try host.query<ProjectsSnapshot>(PROJECTS_QUERY) } }
+  const projects = try host.query<ProjectsSnapshot>(PROJECTS_QUERY)
+  const waits = try host.query<WaitRow>("core/waits")
+  const ui = try sync(() => makeUiCell())
+  return {
+    queries: { projects, waits, ui: ui.watched },
+    actions: {
+      toggleExpanded: ui.toggleExpanded,
+      filterProject: ui.filterProject,
+    },
+  }
 }
 
 export type ProjectsTab = Effect.Success<typeof tab>

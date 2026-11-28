@@ -146,19 +146,32 @@ test("same owner sees cross-organization and idle projects on another device wit
   expect(await response.json()).toEqual({ projects: roster })
   expect(await (await other(route(PROJECTS_ROUTE))).json()).toEqual({ projects: [] })
   expect(await (await other(route(PROJECT_STATUS_ROUTE))).json()).toEqual({ projects: [] })
-  expect(await (await second(route(PROJECT_STATUS_ROUTE))).json()).toEqual({ projects: [
+  const summaryResponse = Schema.decodeUnknownSync(Summaries)(await (await second(route(PROJECT_STATUS_ROUTE))).json())
+  expect(summaryResponse.fleetSessions).toBeUndefined()
+  expect(summaryResponse.projects).toMatchObject([
     { project: "absent/missing", access: "restricted", openTodos: null, needsAttention: null, openPlanNodes: null },
     { project: "absent/uninstalled", access: "restricted", openTodos: null, needsAttention: null, openPlanNodes: null },
-    { project: "example/busy", access: "member", openTodos: 3, needsAttention: 3, openPlanNodes: 1 },
+    {
+      project: "example/busy",
+      access: "member",
+      openTodos: 3,
+      needsAttention: 3,
+      openPlanNodes: 1,
+      attentionItems: [
+        { kind: "todo_failed", title: "T2: Retry the failure", detail: "Failed", href: "/example/busy/stack/2" },
+        { kind: "todo_review", title: "T1: Await a review", detail: "PR #11 ready", href: "/example/busy/pull/11" },
+        { kind: "plan_blocked", title: "Review", detail: "Plan · M0", href: "/example/busy/workbench?pane=plan&node=check" },
+      ],
+    },
     { project: "hidden/project", access: "restricted", openTodos: null, needsAttention: null, openPlanNodes: null },
     { project: "private/restricted", access: "restricted", openTodos: null, needsAttention: null, openPlanNodes: null },
     { project: "second/idle", access: "member", openTodos: 0, needsAttention: 0, openPlanNodes: 0 },
     { project: "third/unavailable", access: "member", openTodos: 0, needsAttention: null, openPlanNodes: null },
-  ] })
+  ])
   expect(planReads.sort()).toEqual(["example/busy", "second/idle", "third/unavailable"])
   const expectBusyAttention = async (needsAttention: number | null) => {
     const page = Schema.decodeUnknownSync(Summaries)(await (await second(route(PROJECT_STATUS_ROUTE))).json())
-    expect(page.projects.find(({ project }) => project === "example/busy")).toEqual({
+    expect(page.projects.find(({ project }) => project === "example/busy")).toMatchObject({
       project: "example/busy", access: "member", openTodos: 3, needsAttention, openPlanNodes: 1,
     })
   }
@@ -231,3 +244,75 @@ test("summary pages reach the last project after 24 access timeouts and preserve
     { project: ready, access: "member", openTodos: 0, needsAttention: 0, openPlanNodes: 0 },
   ] })
 }, 25_000)
+
+test("summaries include active repo agents, stalled runs, and admin-only scrubbed fleet sessions", async () => {
+  const { database } = await runtime.runPromise(TestDatabase.Scratch)
+  const admin: Actor = { subject: { kind: "person", id: "deploy-admin" }, login: "deploy-admin", role: "admin" }
+  const member: Actor = { subject: { kind: "person", id: "regular-member" }, login: "regular-member", role: "member" }
+  const adminPolicy = { admins: new Set(["deploy-admin"]), opsRepositories: [] }
+  const project = "example/active"
+  const repoId = `github/${project}`
+  const roles = await Effect.runPromise(RepoRoles.make(database, {
+    repository: repositoryOf(project), app: Option.none(), allowed: Option.none(), local: true,
+  }))
+  const program = Projects.serve(
+    database,
+    roles,
+    adminPolicy,
+    () => Effect.succeed({ openPlanNodes: 0, waitingPlanNodes: 0, waitingNodes: [] }),
+  )
+  const asAdmin = HttpEffect.toWebHandler(program.pipe(Effect.provide(person(admin))))
+  const asMember = HttpEffect.toWebHandler(program.pipe(Effect.provide(person(member))))
+
+  await runtime.runPromise(Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const coveredTodoId = crypto.randomUUID()
+    const uncoveredTodoId = crypto.randomUUID()
+    yield* sql`INSERT INTO person_projects (person_id, project) VALUES ('deploy-admin', ${project}), ('regular-member', ${project})`
+    yield* sql`INSERT INTO stacks (repo_id) VALUES (${repoId}) ON CONFLICT DO NOTHING`
+    yield* sql`INSERT INTO todos (id, repo_id, number, title, state, step, position, created_by, created_login, failure)
+      VALUES
+        (${coveredTodoId}, ${repoId}, 10, 'Fix login flow', 'working', 'implement', 1, 'deploy-admin', 'deploy-admin', NULL),
+        (${uncoveredTodoId}, ${repoId}, 11, 'Ship release notes', 'queued', 'publish', 2, 'deploy-admin', 'deploy-admin', NULL),
+        (${crypto.randomUUID()}, ${repoId}, 13, 'Retry broken build', 'failed', 'implement', 3, 'deploy-admin', 'deploy-admin', 'no_seat')`
+    yield* sql`INSERT INTO agent_runs (key, repo_id, agent, generation, run_id, todo_id, number, title, runner, state, queued_at, activity_at)
+      VALUES
+        ('run-working#g1', ${repoId}, 'codex', 1, 'run-10', ${coveredTodoId}, 10, 'Fix login flow', 'nyc-01', 'working', now(), now()),
+        ('run-stalled#g1', ${repoId}, 'claude', 1, 'run-12', NULL, 12, 'Verify migrations', 'nyc-02', 'stalled', now(), now())`
+    yield* sql`INSERT INTO observed_sessions (session_key, node_id, managed, harness, model, repo, project, title, summary, status, started_at, last_activity_at, updated_at)
+      VALUES
+        ('sess-waiting', 'nyc-01', true, 'claude', 'claude-opus', ${project}, ${project}, 'Waiting with token smm_secret1234567890', 'Needs confirmation', 'waiting', now(), now(), now()),
+        ('sess-ended', 'nyc-01', true, 'codex', 'gpt-5', ${project}, ${project}, 'Already finished', NULL, 'ended', now(), now(), now())`
+  }))
+
+  const adminBody = Schema.decodeUnknownSync(Summaries)(await (await asAdmin(route(PROJECT_STATUS_ROUTE))).json())
+  const summary = adminBody.projects[0]!
+  expect(summary.project).toBe(project)
+  expect(summary.needsAttention).toBe(2)
+  expect(summary.attentionItems).toMatchObject([
+    { kind: "todo_failed", title: "T13: Retry broken build", detail: "Model seat unavailable", href: "/example/active/stack/13" },
+    { kind: "agent_stalled", title: "T12: Verify migrations", detail: "claude stalled", href: "/example/active/runs/run-12" },
+  ])
+  // Deduplicates covered TODO #10 against its agent_runs row while keeping uncovered queued TODO #11.
+  expect(summary.activeAgents).toMatchObject([
+    { agent: "claude", state: "stalled", title: "T12: Verify migrations", href: "/example/active/runs/run-12" },
+    { agent: "codex", state: "working", title: "T10: Fix login flow", detail: "nyc-01", href: "/example/active/runs/run-10" },
+    { agent: "smithers", state: "queued", title: "T11: Ship release notes", detail: "Publishing", href: "/example/active/stack/11" },
+  ])
+  expect(adminBody.fleetSessions).toHaveLength(1)
+  expect(adminBody.fleetSessions?.[0]).toMatchObject({
+    sessionKey: "sess-waiting",
+    project,
+    nodeId: "nyc-01",
+    harness: "claude",
+    status: "waiting",
+    summary: "Needs confirmation",
+  })
+  expect(adminBody.fleetSessions?.[0]?.title).not.toContain("smm_secret1234567890")
+  expect(adminBody.fleetSessions?.[0]?.title).toContain("[redacted]")
+
+  // Regular members never receive deployment-wide observed fleet sessions.
+  const memberBody = Schema.decodeUnknownSync(Summaries)(await (await asMember(route(PROJECT_STATUS_ROUTE))).json())
+  expect(memberBody.fleetSessions).toBeUndefined()
+  expect(memberBody.projects[0]?.activeAgents).toHaveLength(3)
+})

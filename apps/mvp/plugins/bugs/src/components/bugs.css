@@ -1,4 +1,9 @@
 /* The bug plugin's form and inbox (docs/features/bugs.md). */
+.bugs-nav {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
 .bugs-card {
   inline-size: 100%;
   max-inline-size: 40rem;

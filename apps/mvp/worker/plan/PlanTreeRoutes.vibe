@@ -108,12 +108,19 @@ export const live = PlanTreeObject.make(effect {
   }
 })
 
+const WaitingPlanNode = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  milestone: Schema.String,
+})
+
 const PlanSummary = Schema.fromJsonString(Schema.Struct({
   openPlanNodes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   waitingPlanNodes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  waitingNodes: Schema.optionalKey(Schema.Array(WaitingPlanNode)),
 }))
 
-/** Aggregate-only read on the internal binding. The caller must admit the repository's member read first. */
+/** Summary read on the internal binding. The caller must admit the repository's member read first. */
 export const readSummary = <E, R>(
   forward: (shard: ShardProtocol.ShardId, request: HttpServerRequest.HttpServerRequest) =>
     HttpServerResponse.HttpServerResponse!E!R,

@@ -12,7 +12,7 @@
       "slot": "app.home",
       "id": "projects/dashboard",
       "minimum": "guest",
-      "reads": ["core/projects"],
+      "reads": ["core/projects", "core/waits"],
       "render": { "kind": "component", "export": "Projects" },
       "events": [{
         "name": "add",

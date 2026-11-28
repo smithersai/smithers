@@ -94,6 +94,8 @@ const reloadWith = reloadFor({
   reload: () => window.location.reload(),
 })
 let updateReloading = false
+let swStarted = false
+let immediateVersionCheck = false
 const delivery = preloadWindow(() => performance.now())
 const loggedPreloads = new Set<string>()
 let checkAfterPreload: (() => void) | undefined
@@ -108,7 +110,20 @@ window.addEventListener("vite:preloadError", (event) => {
     records.record({ _tag: "pwa.preload", kind, network, controlled: navigator.serviceWorker?.controller != null, activated: updateReloading })
   }
   delivery.failed(kind, network === "online", updateReloading ? undefined : checkAfterPreload)
-  if (kind !== "other" && network === "online") activePreload?.()
+  if (kind !== "other" && network === "online") {
+    activePreload?.()
+    if (!updateReloading && checkAfterPreload === undefined) {
+      if ("serviceWorker" in navigator && navigator.serviceWorker.controller != null) {
+        startServiceWorker()
+      } else if (!immediateVersionCheck) {
+        immediateVersionCheck = true
+        void hasNewerLiveBuild(BUILD, window.fetch.bind(window)).then((newer) => {
+          immediateVersionCheck = false
+          if (newer) releaseActivated("version_mismatch")
+        })
+      }
+    }
+  }
 })
 const editorUpdateParked = () => {
   records.record({ _tag: "pwa.update", outcome: "editor_unpersisted" })
@@ -161,6 +176,8 @@ if ("serviceWorker" in navigator) {
 // Defer service-worker registration until the initial page load settles so SW precaching never contends with
 // critical-path JS, CSS or API traffic on a cold visit.
 const startServiceWorker = () => {
+  if (swStarted) return
+  swStarted = true
   registerSW({
     immediate: true,
     onRegistered: (registration) => {

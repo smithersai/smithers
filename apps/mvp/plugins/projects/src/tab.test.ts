@@ -4,12 +4,12 @@ import { expect, test } from "vitest"
 import manifest from "../plugin.json" with { type: "json" }
 import { projectId } from "../../../src/features/projects/contract"
 import { type ProjectSummary, Roster, Summaries } from "../../../src/features/projects/schema"
-import { projectsInAttentionOrder } from "./order"
+import { buildOverviewModel } from "./model"
 
-test("the public manifest admits the app home slot and declares the owner-scoped read", async () => {
+test("the public manifest admits the app home slot and declares the owner-scoped reads", async () => {
   const decoded = await Effect.runPromise(Manifest.decode(manifest))
   expect(decoded.contributes?.slots).toMatchObject([{
-    slot: "app.home", reads: ["core/projects"], render: { kind: "component", export: "Projects" },
+    slot: "app.home", reads: ["core/projects", "core/waits"], render: { kind: "component", export: "Projects" },
   }])
   expect(decoded.contributes?.views ?? []).toEqual([])
 })
@@ -35,7 +35,15 @@ test("known attention sorts by total and name ahead of unavailable attention", (
     project, access: "member", openTodos: 0, openPlanNodes: 0, needsAttention,
   })
   const summaries = [summary("org/d-idle", 0), summary("org/a-unknown", null), summary("org/e-waiting", 2), summary("org/c-waiting", 2)]
-  expect(projectsInAttentionOrder(
-    ["org/b-unread", ...summaries.map(({ project }) => project)], new Map(summaries.map((row) => [row.project, row])),
-  )).toEqual(["org/c-waiting", "org/e-waiting", "org/d-idle", "org/a-unknown", "org/b-unread"])
+  const model = buildOverviewModel({
+    id: "projects",
+    personId: "owner",
+    status: "ready",
+    projects: ["org/b-unread", ...summaries.map(({ project }) => project)],
+    summaries,
+    summariesPending: false,
+  }, [])
+  expect(model.projects.map((row) => row.project)).toEqual([
+    "org/c-waiting", "org/e-waiting", "org/d-idle", "org/a-unknown", "org/b-unread",
+  ])
 })

@@ -3,7 +3,12 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import type { SqlClient } from "effect/sql"
 import { DEVICE_PERSON_HEADER } from "../../src/features/auth/contract.ts"
 import { PROJECT_PERSON_HEADER, PROJECT_STATUS_ROUTE, PROJECTS_ROUTE, projectId } from "../../src/features/projects/contract.ts"
-import type { ProjectSummary } from "../../src/features/projects/schema.ts"
+import type {
+  FleetOverviewSession,
+  ProjectActiveAgent,
+  ProjectAttentionItem,
+  ProjectSummary,
+} from "../../src/features/projects/schema.ts"
 import { type Actor, memberOrAbove, refusesPersonOnly, Sessions } from "../Actor.vibe"
 import { readBounded } from "../Body.vibe"
 import { holdsDeploymentAuthority } from "../DeploymentPolicy.vibe"
@@ -25,13 +30,25 @@ const summaryReads = Metric.counter("smithers_project_summaries", { incremental:
 const unknownCounts = { openTodos: null, needsAttention: null, openPlanNodes: null } as const
 // One wave per page, with up to five seconds for access and three for the parallel count reads.
 const summaryConcurrency = 8
+const MAX_PROJECT_ATTENTION_ITEMS = 24
+const MAX_PROJECT_ACTIVE_AGENTS = 12
 
-/** Own roster only; each summary reuses the TODO and plan read policy on that specific repository. */
+interface PlanSummaryResult {
+  readonly openPlanNodes: number
+  readonly waitingPlanNodes: number
+  readonly waitingNodes?: ReadonlyArray<{
+    readonly id: string
+    readonly title: string
+    readonly milestone: string
+  }>
+}
+
+/** Own roster only; each summary reuses the TODO, agent-run, and plan read policy on that specific repository. */
 export const serve = <E, R, PE, PR>(
   database: Layer.Layer<SqlClient.SqlClient, E, R>,
   roles: RepoRoles<R>,
   policy: Visibility.Policy,
-  plan: (actor: Actor, project: string) => ({ readonly openPlanNodes: number; readonly waitingPlanNodes: number } | null)!PE!PR,
+  plan: (actor: Actor, project: string) => (PlanSummaryResult | null)!PE!PR,
 ) => withSpan(effect {
   const request = try HttpServerRequest.HttpServerRequest
   const summaries = request.url.split("?")[0] === PROJECT_STATUS_ROUTE
@@ -63,11 +80,26 @@ export const serve = <E, R, PE, PR>(
     if (!summaries) return respond({ projects: try Effect.provide(Store.list(personId), database) })
     const after = new URL(request.url, "http://localhost").searchParams.get("after")
     if (after !== null && projectId(after) !== after) return respond({ code: "invalid" }, 400)
+    const isAdmin = try sync(() => holdsDeploymentAuthority(actor, policy.admins))
     const { projects: roster, nextAfter } = try Effect.provide(Store.page(personId, after, summaryConcurrency), database)
-    if (roster.length === 0) return respond({ projects: [] })
+
+    let fleetSessions: ReadonlyArray<FleetOverviewSession> | undefined
+    const readFleetSessions = effect {
+      if (after !== null || !isAdmin) return
+      const sessions = (timeout(Store.activeFleetSessions, "2 seconds") catch () => undefined)
+      if (sessions !== undefined && sessions.length > 0) {
+        try sync(() => { fleetSessions = sessions })
+      }
+    }
+
+    if (roster.length === 0) {
+      try result(timeout(Effect.provide(readFleetSessions, database), "3 seconds"))
+      return respond(fleetSessions === undefined ? { projects: [] } : { projects: [], fleetSessions })
+    }
+
     const access = (project: string) => effect {
       if (try sync(() => Visibility.isOpsRepository({ fullName: project, private: true }, policy)
-        && !holdsDeploymentAuthority(actor, policy.admins))) return "restricted" as const
+        && !isAdmin)) return "restricted" as const
       // A roster can name a private or as-yet unverified project. Keep the role resolver's outcome metrics
       // while suppressing its normal repository-keyed diagnostics and outbound GitHub URL spans for this read.
       const resolved = try result(roles.resolve(actor, repositoryOf(project)).pipe(
@@ -93,9 +125,34 @@ export const serve = <E, R, PE, PR>(
 
       let todoAttention: number | null = null
       let planAttention: number | null = null
+      let todoAttentionItems: ReadonlyArray<ProjectAttentionItem> = []
+      let planAttentionItems: ReadonlyArray<ProjectAttentionItem> = []
+      let stalledAttentionItems: ReadonlyArray<ProjectAttentionItem> = []
+      let activeTodos: ReadonlyArray<Store.ActiveTodoRow> = []
+      let runAgents: ReadonlyArray<ProjectActiveAgent> = []
+      let coveredTodoIds: ReadonlySet<string> = new Set()
+      let coveredTodoNumbers: ReadonlySet<number> = new Set()
+
       const record = (counts: Partial<ProjectSummary>) => {
-        const needsAttention = todoAttention === null || planAttention === null ? null : todoAttention + planAttention
-        summary = { ...summary, ...counts, needsAttention }
+        const needsAttention = todoAttention === null || planAttention === null
+          ? null
+          : todoAttention + planAttention + stalledAttentionItems.length
+        const attentionItems = [
+          ...todoAttentionItems,
+          ...stalledAttentionItems,
+          ...planAttentionItems,
+        ].slice(0, MAX_PROJECT_ATTENTION_ITEMS)
+        const activeAgents = [
+          ...runAgents,
+          ...Store.activeTodoAgents(project, activeTodos, coveredTodoIds, coveredTodoNumbers),
+        ].slice(0, MAX_PROJECT_ACTIVE_AGENTS)
+        summary = {
+          ...summary,
+          ...counts,
+          needsAttention,
+          ...(attentionItems.length > 0 ? { attentionItems } : {}),
+          ...(activeAgents.length > 0 ? { activeAgents } : {}),
+        }
         completed.set(project, summary)
       }
       try.all [
@@ -103,18 +160,39 @@ export const serve = <E, R, PE, PR>(
           const todos = (timeout(Store.todoCounts(project), "3 seconds") catch () => null)
           if (todos === null) return
           todoAttention = todos.needsAttention
+          todoAttentionItems = todos.attentionItems
+          activeTodos = todos.activeTodos
           try sync(() => record({ openTodos: todos.openTodos }))
         },
         effect {
           const counts = (timeout(plan(actor, project), "3 seconds") catch () => null)
           if (counts === null) return
           planAttention = counts.waitingPlanNodes
+          planAttentionItems = (counts.waitingNodes ?? []).map((node): ProjectAttentionItem => ({
+            id: `plan:${node.id}`,
+            kind: "plan_blocked",
+            title: node.title.slice(0, 140),
+            detail: `Plan · ${node.milestone}`.slice(0, 120),
+            href: `/${project}/workbench?pane=plan&node=${encodeURIComponent(node.id)}`,
+            updatedAt: null,
+          }))
           try sync(() => record({ openPlanNodes: counts.openPlanNodes }))
+        },
+        effect {
+          const runs = (timeout(Store.activeAgentRuns(project), "3 seconds") catch () => null)
+          if (runs === null) return
+          runAgents = runs.agents
+          stalledAttentionItems = runs.stalledItems
+          coveredTodoIds = runs.todoIds
+          coveredTodoNumbers = runs.todoNumbers
+          try sync(() => record({}))
         },
       ]
     }, { concurrency: summaryConcurrency, discard: true })
     // Keep completed reads at the page deadline. Its cursor advances independently of source availability.
-    const read = try result(timeout(Effect.provide(readProjects, database), "12 seconds"))
+    const read = try result(timeout(Effect.provide(effect {
+      try.all [readProjects, readFleetSessions]
+    }, database), "12 seconds"))
     try annotateCurrentSpan({
       "summary.outcome": Result.isSuccess(read) ? "completed" : "partial",
       "summary.page_size": roster.length,
@@ -129,7 +207,11 @@ export const serve = <E, R, PE, PR>(
         attention: summary.needsAttention === null ? "unavailable" : "ready",
       }), 1)
     }
-    return respond(nextAfter === undefined ? { projects } : { projects, nextAfter })
+    return respond({
+      projects,
+      ...(nextAfter === undefined ? {} : { nextAfter }),
+      ...(fleetSessions === undefined ? {} : { fleetSessions }),
+    })
   } |> catchCause(%, () => succeed(respond({ code: "unavailable" }, 503))))
   const status = response.status
   try Metric.update(Metric.withAttributes(requests, { operation, status: String(status) }), 1)

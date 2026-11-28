@@ -4,6 +4,7 @@ import { ownPlace, requires } from "./target"
 
 test("chat has one named live message log", async ({ page }) => {
   await page.goto("/app")
+  await page.getByRole("button", { name: /Chat/ }).click()
   const conversation = page.getByRole("region", { name: "Conversation", exact: true })
   await expect(conversation, "one named Conversation landmark").toHaveCount(1)
   await expect(conversation.getByRole("log", { name: "Messages", exact: true })).toHaveCount(1)

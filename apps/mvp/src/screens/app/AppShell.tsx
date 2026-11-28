@@ -1,6 +1,9 @@
 import { PageHeader, TIMELINE_ROOM, Wordmark } from "@smthrs/ui"
+import { useLiveQuery } from "@tanstack/react-db"
 import type { CSSProperties } from "react"
+import { useChat } from "../../AppContext"
 import { NotificationsBell } from "../../features/attention/components/NotificationsBell"
+import { useAuth } from "../../features/auth/components/AuthContext"
 import { SettingsLink } from "../../features/auth/components/SettingsLink"
 import { ComposerGate } from "../../features/auth/components/ComposerGate"
 import { ConnectionPill } from "../../features/chat/components/ConnectionPill"
@@ -10,6 +13,7 @@ import { FirstRunGate } from "../../features/first-run/components/FirstRunGate"
 import { FirstRunSteps } from "../../features/first-run/components/FirstRunSteps"
 import { Conversation } from "../../features/chat/components/Conversation"
 import { HeaderStatus } from "../../features/status/components/HeaderStatus"
+import { useStatus } from "../../features/status/components/StatusContext"
 import { ThemeButton } from "../../features/theme/components/ThemeButton"
 import { Link } from "@tanstack/react-router"
 import { Notices } from "../../features/attention/components/Notices"
@@ -17,6 +21,16 @@ import { Slot } from "../../plugins/components/Slot"
 import "./app-shell.css"
 
 export function AppShell() {
+  const { data: session } = useLiveQuery(useAuth().queries.session)
+  const { queries: chatQueries, actions: chatActions } = useChat()
+  const { data: composer } = useLiveQuery(chatQueries.composer)
+  const { data: place } = useLiveQuery(chatQueries.place)
+  const { data: latest } = useLiveQuery(useStatus().queries.of(place?.conversationId).latest)
+  const signedIn = session?.status === "signed_in" && !session.signingOut
+  const activeState = latest[0]?.flow == null ? undefined : latest[0].state
+  const streaming = activeState === "working" || activeState === "waiting"
+  const chatDrawerOpen = signedIn && (composer?.open === true || streaming)
+
   return (
     <main className="app-shell" aria-label="App">
       <h1 className="app-shell-title">Chat</h1>
@@ -60,13 +74,49 @@ export function AppShell() {
           </>
         }
       />
-      <div className="app-shell-body">
+      <div className="app-shell-body" data-mode={signedIn ? "overview" : "visitor"}>
         <div className="app-shell-home"><Slot name="app.home" /></div>
-        <div className="app-shell-chat">
-          {/* The room the timeline rail wants beside the chat; app-shell.css shifts the column to leave it. */}
-          <div className="app-shell-center" style={{ "--sui-timeline-want": `${TIMELINE_ROOM}px` } as CSSProperties}>
-            {/* Until the person has a conversation of their own, the steps to their first one, above the composer's place,
-                which they take while a step before Ask shows (decision 0121). */}
+        {!signedIn ? (
+          <div className="app-shell-chat">
+            <div className="app-shell-center" style={{ "--sui-timeline-want": `${TIMELINE_ROOM}px` } as CSSProperties}>
+              <div className="app-shell-start">
+                <FirstRunSteps />
+              </div>
+              <div className="app-shell-composer">
+                <FirstRunGate>
+                  <ComposerGate>
+                    <Composer />
+                  </ComposerGate>
+                </FirstRunGate>
+              </div>
+              <div className="app-shell-conversation">
+                <Conversation notices={<Notices surface="conversation" />} />
+              </div>
+            </div>
+          </div>
+        ) : chatDrawerOpen ? (
+          <>
+            <div className="app-shell-scrim" aria-hidden="true" onClick={chatActions.closeComposer} />
+            <div className="app-shell-chat" data-drawer="true">
+              <div className="app-shell-center" style={{ "--sui-timeline-want": `${TIMELINE_ROOM}px` } as CSSProperties}>
+                <div className="app-shell-start">
+                  <FirstRunSteps />
+                </div>
+                <div className="app-shell-composer">
+                  <FirstRunGate>
+                    <ComposerGate>
+                      <Composer docked={false} />
+                    </ComposerGate>
+                  </FirstRunGate>
+                </div>
+                <div className="app-shell-conversation">
+                  <Conversation notices={<Notices surface="conversation" />} />
+                </div>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="app-shell-dock">
             <div className="app-shell-start">
               <FirstRunSteps />
             </div>
@@ -77,12 +127,8 @@ export function AppShell() {
                 </ComposerGate>
               </FirstRunGate>
             </div>
-            <div className="app-shell-conversation">
-              {/* Anchor after the pin so its controls stay clear; the stack still takes no space (0137). */}
-              <Conversation notices={<Notices surface="conversation" />} />
-            </div>
           </div>
-        </div>
+        )}
       </div>
     </main>
   )

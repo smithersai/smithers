@@ -7,6 +7,7 @@ import { requires } from "./target"
 
 test("Projects: a private roster spans devices, organizations and idle projects while home chat stays available", async ({ devices }) => {
   requires("devPeople", "devSignIn")
+  test.setTimeout(180_000)
   const person = `newcomer-${devices.word}` as const
   const [first, second] = await devices.openAs(person, "Laptop", "Phone")
   const [visitor] = await devices.openVisitorAs(`newcomer-${devices.word}b`, "Visitor")
@@ -51,6 +52,9 @@ test("Projects: a private roster spans devices, organizations and idle projects 
     }
     await expect(first.page.getByRole("link", { name: "Conversations" })).toBeVisible()
     await expect(first.page.getByRole("button", { name: /Queue/ })).toBeVisible()
+    // Signed-in /app opens in full-width Overview mode: chat stays closed until requested with ⌘K.
+    await expect(first.page.getByRole("region", { name: "Conversation", exact: true })).toHaveCount(0)
+    await expect(region(first.page).getByText("No agents running", { exact: true })).toBeVisible({ timeout: 30_000 })
   })
 
   await step("Scroll to the last project and open chat on a phone", async () => {
@@ -85,6 +89,11 @@ test("Projects: a private roster spans devices, organizations and idle projects 
 
   await step("Keep the roster private and the visitor's sign-in gate in place", async () => {
     await other.page.goto("/app")
+    await visitor.page.goto("/")
+    await expect(visitor.page.getByRole("link", { name: "Sign in with GitHub" })).toHaveAttribute(
+      "href",
+      "/api/auth/sign-in?return=%2Fapp",
+    )
     await visitor.page.goto("/app")
     await expect(region(other.page).getByText("No saved projects")).toBeVisible({ timeout: 30_000 })
     await expect(visitor.page.getByRole("link", { name: "Sign in with GitHub" })).toBeVisible({ timeout: 30_000 })

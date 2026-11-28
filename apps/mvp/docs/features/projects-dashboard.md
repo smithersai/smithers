@@ -1,16 +1,17 @@
 # Projects on Home
 
-Open `/app` while signed in to see your saved projects across organizations. Each row links to its Workbench and Runs. A project can appear before it has a run or a Smithers import. Home chat, its keyboard shortcut, Conversations, and the existing Queue and Fleet permissions are part of the same shell.
+Open `/app` while signed in to see your full-width Overview across organizations: a live status strip, clickable **Needs attention** items, **Running agents**, and your saved **Projects** cards with links into each project's repository, stack, Workbench, and Runs. Home chat stays one keystroke away via `Chat ⌘K` (or opens automatically while a home chat answer is streaming) in a slide-over drawer rather than splitting the Overview canvas. Signing in from `/` returns directly to `/app`.
 
 The list is private to your signed-in account. Every device signed in to that account reads the same roster from the server. The tab clears the previous counts when the account or its authority changes. When a roster or summary read is refused, the tab hides it and checks the session again.
 
 | Field | Source |
 | --- | --- |
-| Open TODOs | The project's stack, counting TODOs with an open position |
-| Needs attention | Failed TODOs, TODOs in review with a confirmed non-draft pull request, and plan nodes blocked on Will (`blocked_on_will`) |
-| Open plan nodes | Plan nodes whose status is other than `done` |
+| Needs attention | Clickable items from failed TODOs (`/stack/$number`), TODOs in review with a confirmed non-draft pull request (`/pull/$prNumber`), stalled repository agent runs (`/runs/$runId`), plan nodes blocked on Will (`/workbench?pane=plan&node=$id`), live `core/waits` approvals/questions (`/app/queue`), and (for deployment admins) waiting/stalled/errored observed fleet sessions (`/app/fleet`) |
+| Running agents | Active repository `agent_runs`, uncovered queued/working TODOs, and (for deployment admins) active scrubbed `observed_sessions` across hosts |
+| Open TODOs | The project's stack, counting TODOs with an open position (links to `/$owner/$repo/stack`) |
+| Open plan nodes | Plan nodes whose status is other than `done` (links to `/$owner/$repo/workbench`) |
 
-Counts require Member access to that repository and respect the private operations policy. A zero means the source answered and found no matching items. A missing draft status or unreadable source leaves the attention total unavailable. Completed reads stay visible if other reads hit the deadline. Projects are ordered by known attention totals, highest first, followed by projects with unavailable totals.
+Counts and items require Member access to that repository and respect the private operations policy. Deployment-wide `fleetSessions` are returned only to signed-in deployment admins and never include transcripts or credentials. A zero means the source answered and found no matching items. A missing draft status or unreadable source leaves the attention total unavailable. Completed reads stay visible if other reads hit the deadline. Projects are ordered by combined attention totals, active agents, open TODOs, and name, ahead of projects with unavailable totals.
 
 ## Save a known project
 

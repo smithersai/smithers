@@ -1,4 +1,42 @@
 import { SqlClient } from "effect/sql"
+import { scrubText } from "../../src/features/fleet/scrub.ts"
+import { projectId } from "../../src/features/projects/contract.ts"
+import type {
+  FleetOverviewSession,
+  ProjectActiveAgent,
+  ProjectAttentionItem,
+} from "../../src/features/projects/schema.ts"
+
+const MAX_TODO_ATTENTION = 20
+const MAX_ACTIVE_AGENTS = 12
+const MAX_FLEET_SESSIONS = 30
+
+const toIso = (value: Date | string | null | undefined): string | null => {
+  if (value === null || value === undefined) return null
+  if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.toISOString() : null
+  const ms = Date.parse(value)
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null
+}
+
+const FAILURE_LABELS: Readonly<Record<string, string>> = {
+  plan: "Plan failed",
+  implement: "Implementation failed",
+  no_seat: "Model seat unavailable",
+  empty_change: "Empty change",
+  publish_refused: "Push refused",
+  pr_refused: "PR creation refused",
+  app_not_installed: "GitHub App not installed",
+  budget: "Budget reached",
+  base_closed: "Base branch closed",
+  crashed: "Run crashed",
+  stopped: "Run stopped",
+}
+
+const STEP_LABELS: Readonly<Record<string, string>> = {
+  implement: "Implementing",
+  publish: "Publishing",
+  await: "Waiting for checks",
+}
 
 export const list = effect (personId: string) => {
   const sql = try SqlClient.SqlClient
@@ -24,22 +62,242 @@ export const add = effect (personId: string, project: string) => {
     ON CONFLICT (person_id, project) DO NOTHING`
 }
 
-/** Failed TODOs stay open until settled. Review readiness comes from the linked GitHub projection. */
+export interface ActiveTodoRow {
+  readonly id: string
+  readonly number: number
+  readonly title: string
+  readonly state: "queued" | "working"
+  readonly step: string | null
+  readonly updatedAt: string | null
+}
+
+/** Failed and review-ready TODOs plus queued/working TODOs for one repository. */
 export const todoCounts = effect (project: string) => {
   const sql = try SqlClient.SqlClient
+  const repoId = `github/${project}`
   const rows = try sql<{
-    readonly open: number
-    readonly attention: number
-    readonly unknown_attention: boolean
+    readonly id: string
+    readonly number: number
+    readonly title: string
+    readonly state: string
+    readonly step: string | null
+    readonly pr_number: number | null
+    readonly failure: string | null
+    readonly updated_at: Date | string | null
+    readonly pull_ready: boolean
+    readonly unknown_pull: boolean
   }>`
-    SELECT count(*)::int AS open,
-      count(*) FILTER (WHERE t.state = 'failed' OR
-        (t.state = 'in_review' AND i.state = 'open' AND p.draft IS FALSE AND p.merged IS FALSE))::int AS attention,
-      coalesce(bool_or(t.state = 'in_review' AND i.id IS NULL), false) AS unknown_attention
+    SELECT t.id, t.number, t.title, t.state, t.step, t.pr_number, t.failure, t.updated_at,
+      (t.state = 'in_review' AND i.state = 'open' AND p.draft IS FALSE AND p.merged IS FALSE) AS pull_ready,
+      (t.state = 'in_review' AND i.id IS NULL) AS unknown_pull
     FROM todos t
     LEFT JOIN pulls p ON p.repo_id = t.repo_id AND p.number = t.pr_number
     LEFT JOIN items i ON i.id = p.item_id AND i.kind = 'pull' AND i.deleted_at IS NULL
-    WHERE t.repo_id = ${`github/${project}`} AND t.position IS NOT NULL`
-  const counts = rows[0]!
-  return { openTodos: counts.open, needsAttention: counts.unknown_attention ? null : counts.attention }
+    WHERE t.repo_id = ${repoId} AND t.position IS NOT NULL
+    ORDER BY t.position ASC`
+
+  return try sync(() => {
+    let unknownAttention = false
+    const attentionItems: Array<ProjectAttentionItem> = []
+    const activeTodos: Array<ActiveTodoRow> = []
+
+    const actionable = rows.filter((row) => {
+      if (row.unknown_pull) unknownAttention = true
+      return row.state === "failed" || row.pull_ready
+    })
+    actionable.sort((left, right) => (left.state === "failed" ? 0 : 1) - (right.state === "failed" ? 0 : 1) || left.number - right.number)
+
+    for (const row of actionable.slice(0, MAX_TODO_ATTENTION)) {
+      const label = `T${row.number}: ${row.title}`.slice(0, 140)
+      const updatedAt = toIso(row.updated_at)
+      if (row.state === "failed") {
+        attentionItems.push({
+          id: `todo:${row.id}`,
+          kind: "todo_failed",
+          title: label,
+          detail: row.failure !== null ? (FAILURE_LABELS[row.failure] ?? `Failed: ${row.failure}`).slice(0, 120) : "Failed",
+          href: `/${project}/stack/${row.number}`,
+          updatedAt,
+        })
+      } else {
+        attentionItems.push({
+          id: `todo:${row.id}`,
+          kind: "todo_review",
+          title: label,
+          detail: row.pr_number !== null ? `PR #${row.pr_number} ready` : "Ready for review",
+          href: row.pr_number !== null ? `/${project}/pull/${row.pr_number}` : `/${project}/stack/${row.number}`,
+          updatedAt,
+        })
+      }
+    }
+
+    for (const row of rows) {
+      if ((row.state === "queued" || row.state === "working") && activeTodos.length < MAX_ACTIVE_AGENTS) {
+        activeTodos.push({
+          id: row.id,
+          number: row.number,
+          title: `T${row.number}: ${row.title}`.slice(0, 140),
+          state: row.state,
+          step: row.step,
+          updatedAt: toIso(row.updated_at),
+        })
+      }
+    }
+
+    return {
+      openTodos: rows.length,
+      needsAttention: unknownAttention ? null : actionable.length,
+      attentionItems,
+      activeTodos,
+    }
+  })
+}
+
+/** Live agent runs on one repository: active jobs plus any stalled runs needing attention. */
+export const activeAgentRuns = effect (project: string) => {
+  const sql = try SqlClient.SqlClient
+  const repoId = `github/${project}`
+  const rows = try sql<{
+    readonly key: string
+    readonly agent: string
+    readonly run_id: string | null
+    readonly todo_id: string | null
+    readonly number: number | null
+    readonly title: string | null
+    readonly runner: string | null
+    readonly state: "queued" | "working" | "stalled" | "stopping"
+    readonly reason: string | null
+    readonly queued_at: Date | string | null
+    readonly activity_at: Date | string | null
+  }>`
+    SELECT key, agent, run_id, todo_id, number, title, runner, state, reason, queued_at, activity_at
+    FROM agent_runs
+    WHERE repo_id = ${repoId} AND state IN ('queued', 'working', 'stalled', 'stopping')
+    ORDER BY
+      CASE state WHEN 'stalled' THEN 0 WHEN 'working' THEN 1 WHEN 'stopping' THEN 2 ELSE 3 END,
+      queued_at DESC
+    LIMIT ${MAX_ACTIVE_AGENTS}`
+
+  return try sync(() => {
+    const agents: Array<ProjectActiveAgent> = []
+    const stalledItems: Array<ProjectAttentionItem> = []
+    const todoIds = new Set<string>()
+    const todoNumbers = new Set<number>()
+
+    for (const row of rows) {
+      if (row.todo_id !== null) todoIds.add(row.todo_id)
+      if (row.number !== null) todoNumbers.add(row.number)
+      const href = row.run_id !== null && row.run_id.length > 0
+        ? `/${project}/runs/${encodeURIComponent(row.run_id)}`
+        : row.number !== null
+          ? `/${project}/stack/${row.number}`
+          : `/${project}/runs`
+      const baseTitle = row.title !== null && row.title.trim() !== ""
+        ? (row.number !== null ? `T${row.number}: ${row.title}` : row.title)
+        : row.number !== null
+          ? `T${row.number} (${row.agent})`
+          : row.agent
+      const title = baseTitle.slice(0, 140)
+      const startedAt = toIso(row.queued_at)
+      const activityAt = toIso(row.activity_at)
+      const detail = row.runner !== null && row.runner.trim() !== ""
+        ? row.runner.slice(0, 80)
+        : row.reason !== null && row.reason.trim() !== ""
+          ? row.reason.slice(0, 80)
+          : null
+
+      agents.push({
+        id: `run:${row.key}`,
+        agent: row.agent.slice(0, 64),
+        state: row.state,
+        title,
+        detail,
+        href,
+        startedAt,
+        activityAt,
+      })
+
+      if (row.state === "stalled") {
+        stalledItems.push({
+          id: `stalled:${row.key}`,
+          kind: "agent_stalled",
+          title,
+          detail: `${row.agent} stalled`.slice(0, 120),
+          href,
+          updatedAt: activityAt ?? startedAt,
+        })
+      }
+    }
+
+    return { agents, stalledItems, todoIds, todoNumbers }
+  })
+}
+
+export const activeTodoAgents = (
+  project: string,
+  activeTodos: ReadonlyArray<ActiveTodoRow>,
+  coveredTodoIds: ReadonlySet<string>,
+  coveredTodoNumbers: ReadonlySet<number>,
+): ReadonlyArray<ProjectActiveAgent> =>
+  activeTodos
+    .filter((todo) => !coveredTodoIds.has(todo.id) && !coveredTodoNumbers.has(todo.number))
+    .map((todo): ProjectActiveAgent => ({
+      id: `todo-agent:${todo.id}`,
+      agent: "smithers",
+      state: todo.state,
+      title: todo.title,
+      detail: todo.step !== null ? (STEP_LABELS[todo.step] ?? todo.step) : null,
+      href: `/${project}/stack/${todo.number}`,
+      startedAt: todo.updatedAt,
+      activityAt: todo.updatedAt,
+    }))
+
+/** Deployment-wide active observed sessions for deployment admins only. Never reads transcripts (OBS-5). */
+export const activeFleetSessions = effect {
+  const sql = try SqlClient.SqlClient
+  const rows = try sql<{
+    readonly session_key: string
+    readonly node_id: string
+    readonly harness: string
+    readonly model: string | null
+    readonly repo: string | null
+    readonly project: string | null
+    readonly lane: string | null
+    readonly title: string | null
+    readonly summary: string | null
+    readonly status: "working" | "waiting" | "stalled" | "error"
+    readonly started_at: Date | string | null
+    readonly last_activity_at: Date | string | null
+  }>`
+    SELECT session_key, node_id, harness, model, repo, project, lane, title, summary, status, started_at, last_activity_at
+    FROM observed_sessions
+    WHERE status IN ('working', 'waiting', 'stalled', 'error')
+      AND ended_at IS NULL
+      AND updated_at > now() - interval '30 minutes'
+    ORDER BY
+      CASE status WHEN 'error' THEN 0 WHEN 'stalled' THEN 1 WHEN 'waiting' THEN 2 ELSE 3 END,
+      last_activity_at DESC NULLS LAST,
+      updated_at DESC
+    LIMIT ${MAX_FLEET_SESSIONS}`
+
+  return try sync(() =>
+    rows.map((row): FleetOverviewSession => {
+      const canonicalRepo = row.repo !== null ? projectId(row.repo.replace(/^github\//i, "")) : undefined
+      const canonicalProject = row.project !== null ? projectId(row.project.replace(/^github\//i, "")) : undefined
+      const project = canonicalRepo ?? canonicalProject ?? scrubText(row.project ?? row.repo ?? row.lane, 140)
+      const title = scrubText(row.title, 140) ?? scrubText(row.lane, 140) ?? `${row.harness} on ${row.node_id}`
+      return {
+        sessionKey: row.session_key.slice(0, 256),
+        project,
+        nodeId: row.node_id.slice(0, 128),
+        harness: row.harness.slice(0, 64),
+        model: scrubText(row.model, 80),
+        status: row.status,
+        title,
+        summary: scrubText(row.summary, 200),
+        startedAt: toIso(row.started_at),
+        lastActivityAt: toIso(row.last_activity_at),
+      }
+    }),
+  )
 }

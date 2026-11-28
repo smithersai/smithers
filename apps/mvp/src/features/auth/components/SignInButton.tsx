@@ -5,15 +5,16 @@ import { SIGN_IN, SIGN_IN_TO_SEND, signInHref } from "../contract"
 import { useAuth } from "./AuthContext"
 
 // "Sign in with GitHub": a link the person presses, never a redirect the app makes (decision 0008 §3). It returns to
-// this page. Hidden where this deployment can't sign anyone in.
-export function SignInButton() {
+// `returnTo` when given, else this page. Hidden where this deployment can't sign anyone in.
+export function SignInButton({ returnTo }: { readonly returnTo?: string } = {}) {
   const { queries, actions } = useAuth()
   const { data: session } = useLiveQuery(queries.session)
   const location = useLocation()
   if (session?.available !== true) return null
+  const target = returnTo ?? `${location.pathname}${location.searchStr}`
   return (
     <Button asChild variant="solid">
-      <a href={signInHref(`${location.pathname}${location.searchStr}`)} onClick={actions.pressSignIn}>
+      <a href={signInHref(target)} onClick={actions.pressSignIn}>
         {SIGN_IN}
       </a>
     </Button>
