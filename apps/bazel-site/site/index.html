@@ -523,7 +523,7 @@
 
       <h3>Generated CI workflows</h3>
       <p>
-        In repositories that adopt <code>PACKAGE.ts</code>, CI runs <code>smthrs ci //packages/...</code> or <code>smthrs affected test //packages/... --base main</code> under the same labels you run locally. You can declare <code>.github/workflows/ci.yml</code> as a <code>GithubCiGen</code> target in check mode so CI fails if the workflow file drifts from the graph.
+        In repositories that adopt <code>PACKAGE.ts</code>, CI runs <code>smthrs ci //packages/...</code> or <code>smthrs affected test //packages/... --base main</code> under the same labels you run locally. You can declare <code>.github/workflows/ci.yml</code> as a <code>GithubCiGen</code> target in check mode so CI fails if the workflow file drifts from the graph. <a href="https://github.com/smithersai/smithers">smithersai/smithers</a> runs its own monorepo CI this way.
       </p>
 
       <h2>CLI</h2>
@@ -547,12 +547,11 @@ smthrs affected test //packages/... --base main
 bunx smithers-ci --commits 4</code></pre>
       </figure>
 
-      <h2>Current state and limits</h2>
+      <h2>Current limits</h2>
       <ul class="facts">
-        <li><strong>Used on this monorepo.</strong> <a href="https://github.com/smithersai/smithers">smithersai/smithers</a> runs its own CI through <code>.smithers/WORKSPACE.ts</code>, per-package <code>PACKAGE.ts</code> files, and a drift-checked generated GitHub Actions workflow.</li>
-        <li><strong>Workhorse targets stay uncached until sealed.</strong> <code>TsBuild</code>, <code>Vitest</code>, <code>EsLint</code>, and <code>Dprint</code> run through the graph and identify runtime and package-manager binaries, but stay out of the cross-run cache until every installed compiler, plugin, and output is sealed.</li>
-        <li><strong>Install does not share <code>node_modules</code> across machines.</strong> <code>Install</code> splits into <code>measure</code>, <code>fetch</code> (into <code>.flows/store/pnpm</code>), and offline <code>link</code>. Linked trees point into a host-local store, so <code>link</code> always reconciles locally.</li>
-        <li><strong>macOS observer fallback.</strong> <code>smthrs-observe</code> relies on Linux <code>seccomp-unotify</code> and bubblewrap. On macOS, <code>ExecSandbox</code> uses seatbelt for target confinement, and <code>smithers-ci</code> steps run without kernel read-closure caching.</li>
+        <li><strong>Workhorse targets are not cached across runs yet.</strong> <code>TsBuild</code>, <code>Vitest</code>, <code>EsLint</code>, and <code>Dprint</code> run through the graph and hash runtime and package-manager binaries, but stay out of the cross-run cache until every installed compiler, plugin, and output is sealed.</li>
+        <li><strong>Install does not share <code>node_modules</code> across machines.</strong> <code>Install</code> splits into <code>measure</code>, <code>fetch</code> (into <code>.flows/store/pnpm</code>), and offline <code>link</code>. Linked trees point into a host-local store, so <code>link</code> always reconciles locally. Only pnpm is implemented; Bun installs fail with <code>unsupported</code>.</li>
+        <li><strong>Kernel read-closure tracing is Linux-only.</strong> <code>smthrs-observe</code> relies on Linux <code>seccomp-unotify</code> and bubblewrap. On macOS, <code>ExecSandbox</code> uses seatbelt for target confinement, and <code>smithers-ci</code> runs steps without kernel read-closure caching.</li>
       </ul>
     </main>
 
