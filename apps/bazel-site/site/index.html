@@ -511,9 +511,12 @@
         <li><div><strong>Trust-scoped publication.</strong> <span>Untrusted PR and community runs hold <code>SMITHERS_CACHE_READ_TOKEN</code> for warm cache hits and cannot publish. Only attested sandboxes and post-merge jobs hold <code>SMITHERS_CACHE_WRITE_TOKEN</code>.</span></div></li>
       </ol>
 
-      <h3>Action tiers and fail-closed caching</h3>
+      <h3>Evidence-based caching</h3>
       <p>
-        Each action declares a tier (<code>sealed</code>, <code>compensable</code>, or <code>irreversible</code>) and a filesystem boundary mode (<code>hard</code> or <code>expected</code>). Cross-run cache admission requires both <code>sealed</code> and <code>hard</code>. If a target does not yet declare its full toolchain and output contract, it runs uncached instead of risking a stale hit.
+        Builds, typechecks, tests, linters, and formatters (<code>TsBuild</code>, <code>Typecheck</code>, <code>Vitest</code>, <code>NodeTest</code>, <code>EsLint</code>, <code>Dprint</code>, and benchmark targets) are cached locally and remotely once a confined run proves they only read declared inputs, with installed dependency trees and tool plugins included in the key. Even when a workspace turns off default confinement, Smithers attempts a confined run first to earn cache evidence before falling back to an unconfined run.
+      </p>
+      <p>
+        Caching is withheld fail-closed only when a target cannot be sealed: <code>cache: false</code>, <code>sandbox: "none"</code>, open network access, attached services, mutating <code>fix: true</code> modes, or <code>Typecheck</code> with <code>buildMode</code> or <code>incremental</code> enabled. Dependency linking (<code>Install</code>, supporting both pnpm and Bun) also reconciles locally because <code>node_modules</code> links into a host-local store.
       </p>
 
       <h3>Kernel-recorded CI for repositories without PACKAGE.ts</h3>
@@ -546,13 +549,6 @@ smthrs affected test //packages/... --base main
 <span class="cm"># Replay real commits on an existing GitHub Actions repo (no file edits)</span>
 bunx smithers-ci --commits 4</code></pre>
       </figure>
-
-      <h2>Current limits</h2>
-      <ul class="facts">
-        <li><strong>Workhorse targets are not cached across runs yet.</strong> <code>TsBuild</code>, <code>Vitest</code>, <code>EsLint</code>, and <code>Dprint</code> run through the graph and hash runtime and package-manager binaries, but stay out of the cross-run cache until every installed compiler, plugin, and output is sealed.</li>
-        <li><strong>Install does not share <code>node_modules</code> across machines.</strong> <code>Install</code> splits into <code>measure</code>, <code>fetch</code> (into <code>.flows/store/pnpm</code>), and offline <code>link</code>. Linked trees point into a host-local store, so <code>link</code> always reconciles locally. Only pnpm is implemented; Bun installs fail with <code>unsupported</code>.</li>
-        <li><strong>Kernel read-closure tracing is Linux-only.</strong> <code>smthrs-observe</code> relies on Linux <code>seccomp-unotify</code> and bubblewrap. On macOS, <code>ExecSandbox</code> uses seatbelt for target confinement, and <code>smithers-ci</code> runs steps without kernel read-closure caching.</li>
-      </ul>
     </main>
 
     <footer>
