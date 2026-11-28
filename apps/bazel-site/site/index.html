@@ -3,330 +3,235 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Smithers for Bazel engineers · bazel.smithers.sh</title>
-  <meta name="description" content="Bazel's target graph, labels, sandboxing, and remote caching — in plain TypeScript, running on one durable flow engine for both builds and CI/CD.">
+  <title>Smithers for Bazel engineers</title>
+  <meta name="description" content="How Smithers builds and runs CI/CD for engineers who know Bazel: PACKAGE.ts, WORKSPACE.ts, durable Effect flows, kernel-recorded inputs, and split-trust remote caching.">
   <link rel="canonical" href="https://bazel.smithers.sh/">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://bazel.smithers.sh/">
   <meta property="og:title" content="Smithers for Bazel engineers">
-  <meta property="og:description" content="Bazel's graph in plain TypeScript. One durable flow engine for builds, kernel-observed incremental CI, and trust-split /ac + /cas remote caching.">
+  <meta property="og:description" content="How Smithers builds and runs CI/CD for engineers who know Bazel: PACKAGE.ts, WORKSPACE.ts, durable Effect flows, kernel-recorded inputs, and split-trust remote caching.">
   <meta property="og:image" content="https://bazel.smithers.sh/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Smithers for Bazel engineers">
-  <meta name="twitter:description" content="Bazel's graph in plain TypeScript. One durable flow engine for builds, kernel-observed incremental CI, and trust-split /ac + /cas remote caching.">
+  <meta name="twitter:description" content="How Smithers builds and runs CI/CD for engineers who know Bazel: PACKAGE.ts, WORKSPACE.ts, durable Effect flows, kernel-recorded inputs, and split-trust remote caching.">
   <meta name="twitter:image" content="https://bazel.smithers.sh/og.png">
   <style>
     :root {
       color-scheme: light dark;
       --bg: #f7f4ee;
       --surface: #fffefa;
-      --surface-2: #f0ece2;
-      --ink: #211d18;
-      --muted: #625b50;
-      --faint: #7c7468;
-      --line: rgba(33, 29, 24, 0.11);
-      --line-strong: rgba(33, 29, 24, 0.19);
+      --surface-2: #efeae0;
+      --text: #211d18;
+      --muted: #5d564c;
+      --faint: #787065;
+      --border: rgba(33, 29, 24, 0.12);
+      --border-strong: rgba(33, 29, 24, 0.20);
       --brand: #0f766e;
-      --brand-soft: rgba(15, 118, 110, 0.10);
-      --amber: #b45309;
-      --amber-soft: rgba(180, 83, 9, 0.10);
       --code-bg: #171c1b;
-      --code-ink: #ebe7dc;
+      --code-text: #ece8de;
       --code-muted: #8fa19c;
       --code-kw: #7dd3c8;
       --code-str: #e9c46a;
       --code-fn: #a5d6ff;
-      --code-cm: #7f918d;
+      --code-cm: #819490;
       --font-ui: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --radius: 12px;
     }
     @media (prefers-color-scheme: dark) {
       :root {
         --bg: #0d1514;
-        --surface: #131e1d;
-        --surface-2: #192725;
-        --ink: #ece7db;
-        --muted: #a6a397;
-        --faint: #7e857e;
-        --line: rgba(236, 231, 219, 0.11);
-        --line-strong: rgba(236, 231, 219, 0.20);
+        --surface: #131f1e;
+        --surface-2: #1a2927;
+        --text: #ece7db;
+        --muted: #aba69a;
+        --faint: #818780;
+        --border: rgba(236, 231, 219, 0.12);
+        --border-strong: rgba(236, 231, 219, 0.20);
         --brand: #45c4b2;
-        --brand-soft: rgba(69, 196, 178, 0.13);
-        --amber: #f5b971;
-        --amber-soft: rgba(245, 185, 113, 0.13);
         --code-bg: #080e0d;
       }
     }
     * { box-sizing: border-box; }
     html {
-      scroll-behavior: smooth;
       background: var(--bg);
-      color: var(--ink);
+      color: var(--text);
       font-family: var(--font-ui);
+      font-size: 16px;
       -webkit-font-smoothing: antialiased;
     }
     body {
       margin: 0;
-      line-height: 1.55;
-      background:
-        radial-gradient(circle at 12% 0%, var(--brand-soft), transparent 28rem),
-        linear-gradient(var(--line) 1px, transparent 1px),
-        linear-gradient(90deg, var(--line) 1px, transparent 1px),
-        var(--bg);
-      background-size: auto, 32px 32px, 32px 32px, auto;
-      background-attachment: scroll;
+      line-height: 1.65;
     }
-    a { color: inherit; }
+    a {
+      color: var(--brand);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      text-decoration-thickness: 1px;
+    }
+    a:hover { text-decoration-thickness: 2px; }
     code, pre { font-family: var(--font-mono); }
-    :focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; border-radius: 4px; }
+    :focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; border-radius: 3px; }
 
-    .wrap {
-      width: min(920px, calc(100% - 32px));
+    .page {
+      width: min(700px, calc(100% - 36px));
       margin-inline: auto;
-      overflow-x: clip;
+      padding-bottom: 72px;
     }
 
-    /* Top bar */
-    .topbar {
+    /* Header */
+    .top {
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 10px 16px;
-      padding: 18px 0;
-      border-bottom: 1px solid var(--line);
+      gap: 16px;
+      padding: 20px 0;
+      border-bottom: 1px solid var(--border);
     }
-    .brand {
+    .mark {
       display: inline-flex;
       align-items: center;
-      gap: 10px;
-      text-decoration: none;
+      gap: 8px;
+      color: var(--text);
       font-weight: 600;
-      letter-spacing: -0.015em;
+      font-size: 15px;
+      text-decoration: none;
+      letter-spacing: -0.01em;
     }
-    .brand img {
-      width: 24px;
-      height: 24px;
-      border-radius: 6px;
+    .mark img {
+      width: 22px;
+      height: 22px;
+      border-radius: 5px;
       display: block;
     }
-    .brand-host {
-      font-family: var(--font-mono);
-      font-size: 13px;
-      color: var(--brand);
-      background: var(--brand-soft);
-      padding: 2px 8px;
-      border-radius: 999px;
-    }
-    .topnav {
+    .nav {
       display: flex;
-      align-items: center;
       gap: 18px;
       font-size: 14px;
-      color: var(--muted);
     }
-    .topnav a {
+    .nav a {
+      color: var(--muted);
       text-decoration: none;
     }
-    .topnav a:hover { color: var(--ink); }
+    .nav a:hover { color: var(--text); }
 
-    /* Hero */
-    header.hero {
-      padding: 52px 0 36px;
-    }
-    .eyebrow {
-      display: inline-flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-      font-family: var(--font-mono);
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--brand);
-    }
-    .eyebrow::before {
-      content: "";
-      width: 20px;
-      height: 2px;
-      background: currentColor;
+    /* Typography */
+    header {
+      padding: 44px 0 12px;
     }
     h1 {
-      margin: 14px 0 14px;
-      font-size: clamp(30px, 5vw, 50px);
+      margin: 0 0 16px;
+      font-size: clamp(28px, 5vw, 38px);
       font-weight: 650;
-      letter-spacing: -0.035em;
-      line-height: 1.08;
-      max-width: 24ch;
-      text-wrap: balance;
-    }
-    .lede {
-      margin: 0;
-      max-width: 66ch;
-      font-size: clamp(16px, 2vw, 19px);
-      color: var(--muted);
-      line-height: 1.5;
-    }
-    .lede code {
-      font-size: 0.88em;
-      color: var(--ink);
-      background: var(--surface);
-      border: 1px solid var(--line);
-      padding: 1px 6px;
-      border-radius: 5px;
-    }
-    .jumps {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 24px;
-    }
-    .jumps a {
-      display: inline-flex;
-      align-items: center;
-      height: 32px;
-      padding: 0 12px;
-      font-family: var(--font-mono);
-      font-size: 12px;
-      text-decoration: none;
-      color: var(--muted);
-      background: var(--surface);
-      border: 1px solid var(--line-strong);
-      border-radius: 999px;
-      transition: border-color 140ms ease, color 140ms ease;
-    }
-    .jumps a:hover {
-      color: var(--ink);
-      border-color: var(--brand);
-    }
-
-    /* Sections */
-    main { padding-bottom: 72px; }
-    section {
-      padding-top: 44px;
-    }
-    .sec-head {
-      display: flex;
-      align-items: baseline;
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-    .sec-num {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--brand);
+      letter-spacing: -0.03em;
+      line-height: 1.15;
     }
     h2 {
-      margin: 0;
-      font-size: clamp(21px, 3vw, 26px);
+      margin: 44px 0 14px;
+      font-size: 21px;
       font-weight: 650;
-      letter-spacing: -0.025em;
-      line-height: 1.2;
+      letter-spacing: -0.02em;
+      line-height: 1.25;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
     }
-    .sec-sub {
-      margin: -6px 0 18px;
+    h3 {
+      margin: 26px 0 8px;
+      font-size: 16px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+      line-height: 1.35;
+    }
+    p {
+      margin: 0 0 16px;
+      color: var(--text);
+    }
+    p.lead {
+      font-size: 17px;
       color: var(--muted);
-      font-size: 15px;
-      max-width: 68ch;
+      line-height: 1.6;
+    }
+    p code, li code, td code {
+      font-size: 0.86em;
+      background: var(--surface-2);
+      padding: 1px 5px;
+      border-radius: 4px;
     }
 
-    /* Translation table */
-    .table-card {
+    /* Comparison table */
+    .table-wrap {
+      margin: 18px 0 8px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
       background: var(--surface);
-      border: 1px solid var(--line-strong);
-      border-radius: var(--radius);
       overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
     }
     table {
       width: 100%;
       border-collapse: collapse;
       font-size: 14px;
-      min-width: 640px;
+      line-height: 1.5;
     }
     th {
       text-align: left;
-      font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 600;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--faint);
-      padding: 12px 16px;
-      border-bottom: 1px solid var(--line-strong);
+      color: var(--muted);
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-strong);
       background: var(--surface-2);
     }
     td {
-      padding: 11px 16px;
+      padding: 10px 14px;
       vertical-align: top;
-      border-bottom: 1px solid var(--line);
+      border-bottom: 1px solid var(--border);
     }
     tr:last-child td { border-bottom: 0; }
-    td:first-child {
+    td.col-bazel {
       font-family: var(--font-mono);
       font-size: 12.5px;
       color: var(--muted);
       white-space: nowrap;
     }
-    td:nth-child(2) {
+    td.col-smithers {
       font-family: var(--font-mono);
       font-size: 12.5px;
       color: var(--brand);
       white-space: nowrap;
       font-weight: 500;
     }
-    td:nth-child(3) {
-      color: var(--ink);
-    }
-    td code {
-      font-size: 12px;
-      background: var(--surface-2);
-      padding: 1px 5px;
-      border-radius: 4px;
-    }
 
-    /* Code grid */
-    .code-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 14px;
-    }
-    .code-panel {
-      min-width: 0;
+    /* Code blocks */
+    figure.code {
+      margin: 18px 0 22px;
       background: var(--code-bg);
-      color: var(--code-ink);
-      border: 1px solid var(--line-strong);
-      border-radius: var(--radius);
+      color: var(--code-text);
+      border-radius: 8px;
       overflow: hidden;
-      display: flex;
-      flex-direction: column;
+      border: 1px solid var(--border-strong);
     }
-    .code-bar {
+    figure.code figcaption {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      padding: 9px 14px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+      gap: 12px;
+      padding: 8px 14px;
       font-family: var(--font-mono);
       font-size: 12px;
       color: var(--code-muted);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.09);
     }
-    .code-tag {
-      font-size: 11px;
-      color: var(--code-kw);
-    }
-    .code-panel pre {
+    figure.code pre {
       margin: 0;
       padding: 14px 16px;
-      font-size: 12.5px;
+      font-size: 13px;
       line-height: 1.55;
       overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
       tab-size: 2;
     }
     .kw { color: var(--code-kw); }
@@ -334,320 +239,207 @@
     .fn { color: var(--code-fn); }
     .cm { color: var(--code-cm); }
 
-    .callout {
-      margin-top: 14px;
-      padding: 13px 16px;
-      background: var(--surface);
-      border: 1px solid var(--line-strong);
-      border-left: 3px solid var(--brand);
-      border-radius: var(--radius);
-      font-size: 14px;
-      color: var(--muted);
-    }
-    .callout strong { color: var(--ink); }
-    .callout code {
-      font-size: 12.5px;
-      color: var(--ink);
-      background: var(--surface-2);
-      padding: 1px 5px;
-      border-radius: 4px;
-    }
-
-    /* Architecture diagram */
-    .diagram-card {
-      background: var(--surface);
-      border: 1px solid var(--line-strong);
-      border-radius: var(--radius);
-      padding: 18px 16px;
-      margin-bottom: 16px;
-      overflow-x: auto;
-    }
-    .diagram-card svg {
-      display: block;
-      width: 100%;
-      min-width: 680px;
-      height: auto;
-    }
-
-    /* Four architecture cards */
-    .cards {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 14px;
-    }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--line-strong);
-      border-radius: var(--radius);
-      padding: 18px 18px 16px;
-    }
-    .card-kicker {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      color: var(--brand);
-      margin-bottom: 6px;
-    }
-    .card h3 {
-      margin: 0 0 6px;
-      font-size: 16px;
-      font-weight: 650;
-      letter-spacing: -0.015em;
-    }
-    .card p {
-      margin: 0;
-      font-size: 14px;
-      color: var(--muted);
-      line-height: 1.52;
-    }
-    .card code {
-      font-size: 12.5px;
-      color: var(--ink);
-      background: var(--surface-2);
-      padding: 1px 5px;
-      border-radius: 4px;
-    }
-
-    /* CLI box */
-    .cli-wrap {
-      position: relative;
-    }
     .copy-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      height: 26px;
-      padding: 0 10px;
       font-family: var(--font-mono);
       font-size: 11px;
-      color: var(--code-ink);
+      color: var(--code-text);
       background: rgba(255, 255, 255, 0.08);
       border: 1px solid rgba(255, 255, 255, 0.16);
-      border-radius: 6px;
+      border-radius: 5px;
+      padding: 3px 9px;
       cursor: pointer;
     }
-    .copy-btn:hover { background: rgba(255, 255, 255, 0.14); }
+    .copy-btn:hover { background: rgba(255, 255, 255, 0.15); }
 
-    /* Honest status */
-    .status-list {
+    /* Pipeline steps (readable on both phone and desktop) */
+    ol.pipeline {
       list-style: none;
-      margin: 0;
+      margin: 18px 0 24px;
       padding: 0;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
       background: var(--surface);
-      border: 1px solid var(--line-strong);
-      border-radius: var(--radius);
-      overflow: hidden;
+      counter-reset: stage;
     }
-    .status-list li {
-      padding: 13px 16px;
-      border-bottom: 1px solid var(--line);
-      font-size: 14px;
-      color: var(--muted);
+    ol.pipeline li {
+      counter-increment: stage;
       display: grid;
-      grid-template-columns: 165px 1fr;
-      gap: 12px;
-      align-items: baseline;
+      grid-template-columns: 28px 1fr;
+      gap: 10px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 14.5px;
+      line-height: 1.5;
     }
-    .status-list li:last-child { border-bottom: 0; }
-    .status-label {
+    ol.pipeline li:last-child { border-bottom: 0; }
+    ol.pipeline li::before {
+      content: counter(stage) ".";
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 600;
-      color: var(--ink);
-    }
-    .status-list a {
       color: var(--brand);
-      text-decoration: underline;
-      text-underline-offset: 3px;
     }
-    .status-list code {
-      font-size: 12.5px;
-      color: var(--ink);
-      background: var(--surface-2);
-      padding: 1px 5px;
-      border-radius: 4px;
+    ol.pipeline strong {
+      font-weight: 600;
+      color: var(--text);
+    }
+    ol.pipeline span {
+      color: var(--muted);
+    }
+
+    /* Lists */
+    ul.facts {
+      margin: 12px 0 18px;
+      padding-left: 20px;
+    }
+    ul.facts li {
+      margin-bottom: 10px;
     }
 
     /* Footer */
     footer {
-      border-top: 1px solid var(--line);
-      padding: 24px 0 44px;
-      font-size: 13px;
+      margin-top: 48px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      font-size: 14px;
       color: var(--faint);
-    }
-    .foot-inner {
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px 24px;
+      gap: 10px 18px;
     }
-    .foot-links {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 16px;
-    }
-    .foot-links a {
-      text-decoration: none;
+    footer a {
       color: var(--muted);
+      text-decoration: none;
     }
-    .foot-links a:hover {
+    footer a:hover {
       color: var(--brand);
       text-decoration: underline;
-      text-underline-offset: 3px;
     }
 
-    @media (max-width: 780px) {
-      header.hero { padding: 32px 0 24px; }
-      .code-grid, .cards { grid-template-columns: 1fr; }
-      .status-list li { grid-template-columns: 1fr; gap: 4px; }
-      .topnav { gap: 14px; font-size: 13px; }
-      .table-card table { min-width: 0; }
-      .table-card thead { display: none; }
-      .table-card tbody tr {
-        display: grid;
-        gap: 4px;
+    /* Mobile: stack table cleanly so nothing clips or forces horizontal scrolling */
+    @media (max-width: 620px) {
+      .page { width: calc(100% - 32px); }
+      header { padding: 28px 0 8px; }
+      h2 { margin-top: 34px; }
+      .table-wrap thead { display: none; }
+      .table-wrap tbody tr {
+        display: block;
         padding: 12px 14px;
-        border-bottom: 1px solid var(--line);
+        border-bottom: 1px solid var(--border);
       }
-      .table-card tbody tr:last-child { border-bottom: 0; }
-      .table-card td {
+      .table-wrap tbody tr:last-child { border-bottom: 0; }
+      .table-wrap td {
+        display: block;
         padding: 0;
         border: 0;
         white-space: normal;
         overflow-wrap: anywhere;
       }
-      .table-card td:first-child::before {
-        content: "Bazel: ";
-        color: var(--faint);
+      .table-wrap td.col-bazel {
+        font-size: 12px;
+        margin-bottom: 2px;
       }
-      .table-card td:nth-child(2)::before {
-        content: "Smithers: ";
-        color: var(--faint);
-        font-weight: 400;
+      .table-wrap td.col-smithers {
+        font-size: 13px;
+        margin-bottom: 5px;
       }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      html { scroll-behavior: auto; }
+      .table-wrap td:last-child {
+        font-size: 14px;
+        color: var(--text);
+      }
     }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <nav class="topbar" aria-label="Primary">
-      <a class="brand" href="https://smithers.sh/">
-        <img src="favicon.svg" alt="" width="24" height="24">
+  <div class="page">
+    <nav class="top" aria-label="Primary">
+      <a class="mark" href="https://smithers.sh/">
+        <img src="favicon.svg" alt="" width="22" height="22">
         <span>Smithers</span>
-        <span class="brand-host">bazel.smithers.sh</span>
       </a>
-      <div class="topnav">
+      <div class="nav">
         <a href="https://smithers.sh/docs/reference/api/build/">Build manual</a>
         <a href="https://github.com/smithersai/smithers-ci">smithers-ci</a>
         <a href="https://github.com/smithersai/smithers">GitHub</a>
       </div>
     </nav>
 
-    <header class="hero">
-      <div class="eyebrow">Smithers Build &amp; CI/CD · For Bazel engineers</div>
-      <h1>Bazel's graph, in TypeScript. One engine for builds and CI.</h1>
-      <p class="lede">
-        <code>WORKSPACE.ts</code> and <code>PACKAGE.ts</code> replace Starlark, real ES imports replace string labels in <code>deps</code>, and every target compiles to a durable Effect flow — with OS sandboxing, kernel-recorded CI replay, and trust-split <code>/ac</code> + <code>/cas</code> remote caching.
+    <header>
+      <h1>Smithers for Bazel engineers</h1>
+      <p class="lead">
+        Smithers has a Bazel-style build and CI system written in TypeScript on Effect. Packages declare targets in <code>PACKAGE.ts</code>, the workspace declares its toolchain once in <code>.smithers/WORKSPACE.ts</code>, and every target compiles to a durable flow that the same engine plans, sandboxes, and caches locally and in CI.
       </p>
-      <div class="jumps" role="navigation" aria-label="Sections">
-        <a href="#map">01 Bazel → Smithers</a>
-        <a href="#files">02 Build files</a>
-        <a href="#cicd">03 How CI/CD works</a>
-        <a href="#cli">04 CLI</a>
-        <a href="#today">05 What ships today</a>
-      </div>
     </header>
 
     <main>
-      <section id="map" aria-labelledby="map-title">
-        <div class="sec-head">
-          <span class="sec-num">01</span>
-          <h2 id="map-title">The 10-second Bazel → Smithers map</h2>
-        </div>
-        <div class="table-card">
-          <table>
-            <thead>
-              <tr>
-                <th>Bazel</th>
-                <th>Smithers</th>
-                <th>What changes</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>MODULE.bazel / WORKSPACE</td>
-                <td>.smithers/WORKSPACE.ts</td>
-                <td>Declares runtime, package manager, Nix closure, sandboxes, and remote cache once in TypeScript.</td>
-              </tr>
-              <tr>
-                <td>BUILD.bazel (Starlark)</td>
-                <td>PACKAGE.ts (TypeScript)</td>
-                <td>Exports one <code>Package</code> target map. No Starlark, no DSL, full editor types and refactoring.</td>
-              </tr>
-              <tr>
-                <td>deps = ["//a:lib"]</td>
-                <td>import { Package } from "../a/PACKAGE.ts"</td>
-                <td>Direct ES imports form the DAG. Unexported targets have no label — omission is privacy.</td>
-              </tr>
-              <tr>
-                <td>//pkg:target, //...</td>
-                <td>//pkg:target, //...</td>
-                <td>Same label grammar, paired with verbs: <code>build</code>, <code>test</code>, <code>lint</code>, <code>docs</code>, <code>ci</code>, <code>affected</code>, <code>run</code>.</td>
-              </tr>
-              <tr>
-                <td>bazel query / aquery</td>
-                <td>smthrs query / graph / explain</td>
-                <td><code>deps()</code>, <code>rdeps()</code>, <code>owners()</code>, graph export, and exact cache-key breakdown via <code>explain</code>.</td>
-              </tr>
-              <tr>
-                <td>Action sandbox</td>
-                <td>ExecSandbox + smthrs-observe</td>
-                <td>Bubblewrap (Linux), seatbelt (macOS), Docker, or Nix microVMs — plus Linux <code>seccomp-unotify</code> syscall recording for zero-glob CI.</td>
-              </tr>
-              <tr>
-                <td>gRPC Remote Cache</td>
-                <td>HTTP /ac + /cas</td>
-                <td>Content-addressed verdicts + blobs at <code>build.smithers.sh</code> (or self-hosted) with split read/write tokens.</td>
-              </tr>
-              <tr>
-                <td>Separate CI YAML + scripts</td>
-                <td>@smthrs/flow + smithers-ci</td>
-                <td>Targets <em>are</em> durable flows. Generate &amp; drift-check GitHub Actions YAML, or run natively on Smithers CI.</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <h2>How the concepts map</h2>
+      <p>If you already use Bazel, the table below maps each piece to its Smithers equivalent:</p>
 
-      <section id="files" aria-labelledby="files-title">
-        <div class="sec-head">
-          <span class="sec-num">02</span>
-          <h2 id="files-title">What the build files look like</h2>
-        </div>
-        <p class="sec-sub">Plain TypeScript modules (or <code>PACKAGE.vibe</code> in VibeLang). Macros are regular functions — share them like any workspace module.</p>
-        <div class="code-grid">
-          <div class="code-panel">
-            <div class="code-bar">
-              <span>.smithers/WORKSPACE.ts</span>
-              <span class="code-tag">toolchain + cache</span>
-            </div>
-            <pre><code><span class="kw">import</span> { Smithers <span class="kw">as</span> S } <span class="kw">from</span> <span class="str">"@smthrs/targets"</span>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Bazel</th>
+              <th>Smithers</th>
+              <th>Difference</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="col-bazel">MODULE.bazel</td>
+              <td class="col-smithers">.smithers/WORKSPACE.ts</td>
+              <td>TypeScript module declaring the runtime, package manager, Nix flake, sandboxes, and remote cache once.</td>
+            </tr>
+            <tr>
+              <td class="col-bazel">BUILD.bazel</td>
+              <td class="col-smithers">PACKAGE.ts</td>
+              <td>Exports one <code>Package</code> value. Keys of <code>targets</code> become labels; unexported bindings stay private.</td>
+            </tr>
+            <tr>
+              <td class="col-bazel">deps = ["//a:lib"]</td>
+              <td class="col-smithers">import { Package as a }</td>
+              <td>ES module imports wire dependency edges (<code>deps: [a.lib]</code>). Target attributes never take label strings.</td>
+            </tr>
+            <tr>
+              <td class="col-bazel">//pkg:target, //...</td>
+              <td class="col-smithers">//pkg:target, //...</td>
+              <td>Same label grammar, paired with verbs: <code>build</code>, <code>test</code>, <code>lint</code>, <code>docs</code>, <code>ci</code>, <code>affected</code>, <code>run</code>.</td>
+            </tr>
+            <tr>
+              <td class="col-bazel">bazel query</td>
+              <td class="col-smithers">smthrs query / explain</td>
+              <td>Evaluates <code>deps()</code>, <code>rdeps()</code>, and <code>owners()</code>; <code>graph</code> exports the DAG; <code>explain</code> prints the cache key.</td>
+            </tr>
+            <tr>
+              <td class="col-bazel">Action sandbox</td>
+              <td class="col-smithers">ExecSandbox + smthrs-observe</td>
+              <td>Bubblewrap on Linux, seatbelt on macOS, Docker, or Nix microVMs. <code>smthrs-observe</code> records syscalls via <code>seccomp-unotify</code>.</td>
+            </tr>
+            <tr>
+              <td class="col-bazel">gRPC remote cache</td>
+              <td class="col-smithers">HTTP /ac and /cas</td>
+              <td>Content-addressed action verdicts and blobs at <code>build.smithers.sh</code> (or self-hosted) with separate read and write tokens.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
-<span class="kw">export const</span> runtime = S.Runtime.<span class="fn">Node</span>({
-  version: <span class="str">">=22.19.0"</span>
-})
+      <h2>Build files are plain TypeScript</h2>
+      <p>
+        Loading a <code>PACKAGE.ts</code> file performs zero I/O. Calls to <code>S.file()</code>, <code>S.glob()</code>, and <code>S.gitDiff()</code> return inert descriptors, and target constructors return flow definitions with planner metadata attached. The planner expands globs, digests inputs, and computes SHA-256 keys before spawning any process.
+      </p>
+      <p>
+        Macros are ordinary TypeScript functions imported from another file in the repository. A workspace declaration pins the toolchain and remote cache once:
+      </p>
+
+      <figure class="code">
+        <figcaption><span>.smithers/WORKSPACE.ts</span></figcaption>
+        <pre><code><span class="kw">import</span> { Smithers <span class="kw">as</span> S } <span class="kw">from</span> <span class="str">"@smthrs/targets"</span>
+
+<span class="kw">export const</span> runtime = S.Runtime.<span class="fn">Node</span>({ version: <span class="str">">=22.19.0"</span> })
 <span class="kw">export const</span> packageManager = S.PackageManager.<span class="fn">Pnpm</span>({
   version: <span class="str">"11.25.0"</span>,
   runtime
-})
-<span class="kw">export const</span> environment = S.Nix.<span class="fn">Environment</span>({
-  flake: S.<span class="fn">file</span>(<span class="str">"//flake.nix"</span>)
 })
 
 <span class="kw">export const</span> Workspace = S.<span class="fn">Workspace</span>(<span class="str">"acme"</span>, {
@@ -666,14 +458,13 @@
     packageJson: S.<span class="fn">file</span>(<span class="str">"//package.json"</span>)
   })
 })</code></pre>
-          </div>
+      </figure>
 
-          <div class="code-panel">
-            <div class="code-bar">
-              <span>packages/app/PACKAGE.ts</span>
-              <span class="code-tag">imports = DAG edges</span>
-            </div>
-            <pre><code><span class="kw">import</span> { Smithers <span class="kw">as</span> S } <span class="kw">from</span> <span class="str">"@smthrs/targets"</span>
+      <p>A package file imports upstream targets directly and exports its own target map:</p>
+
+      <figure class="code">
+        <figcaption><span>packages/app/PACKAGE.ts</span></figcaption>
+        <pre><code><span class="kw">import</span> { Smithers <span class="kw">as</span> S } <span class="kw">from</span> <span class="str">"@smthrs/targets"</span>
 <span class="kw">import</span> { Package <span class="kw">as</span> core } <span class="kw">from</span> <span class="str">"../core/PACKAGE.ts"</span>
 
 <span class="kw">const</span> cwd = <span class="str">"packages/app"</span>
@@ -683,7 +474,7 @@
 <span class="kw">const</span> lib = S.<span class="fn">TsBuild</span>({
   srcs: [sources],
   entries: [S.<span class="fn">file</span>(<span class="str">"src/index.ts"</span>)],
-  deps: [core.lib], <span class="cm">// typed edge, no string label</span>
+  deps: [core.lib],
   tsconfig: S.<span class="fn">file</span>(<span class="str">"tsconfig.json"</span>),
   tool: { name: <span class="str">"tsc"</span> },
   format: <span class="str">"dual"</span>,
@@ -701,161 +492,76 @@
   cwd
 })
 
-<span class="cm">// Map keys become labels: //packages/app:lib, :test</span>
-<span class="kw">export const</span> Package = S.<span class="fn">Package</span>({
-  targets: { lib, test }
-})</code></pre>
-          </div>
-        </div>
-        <div class="callout">
-          <strong>Zero I/O during module load.</strong> <code>S.file()</code>, <code>S.glob()</code>, and <code>S.gitDiff()</code> return inert values; target bodies only record plan nodes. The planner digests inputs and computes SHA-256 content keys before any tool spawns.
-        </div>
-      </section>
+<span class="kw">export const</span> Package = S.<span class="fn">Package</span>({ targets: { lib, test } })</code></pre>
+      </figure>
 
-      <section id="cicd" aria-labelledby="cicd-title">
-        <div class="sec-head">
-          <span class="sec-num">03</span>
-          <h2 id="cicd-title">How Smithers CI/CD works</h2>
-        </div>
-        <p class="sec-sub">Builds, tests, release gates, and deploys all run on the same keyed flow engine — with kernel-level input observation and trust-separated remote caching.</p>
+      <p>
+        The CLI evaluates <code>PACKAGE.ts</code> with <code>tsconfig: false</code>, so relative imports include their file extension (<code>../core/PACKAGE.ts</code>). Only keys in <code>targets</code> get labels (<code>//packages/app:lib</code> and <code>//packages/app:test</code>).
+      </p>
 
-        <div class="diagram-card" role="img" aria-label="Pipeline from WORKSPACE.ts and PACKAGE.ts or existing CI through Planner, Sandbox and Kernel Observer, Shared Cache, and Trust-Split CI Gates">
-          <svg viewBox="0 0 888 164" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 1 1 L 9 5 L 1 9 z" fill="currentColor" style="color: var(--brand)"/>
-              </marker>
-            </defs>
+      <h2>How CI/CD runs on the same engine</h2>
+      <p>
+        Every target compiles to a flow in <code>@smthrs/flow</code>, the same Effect-based durable engine Smithers uses for deploys, releases, and agent runs. When a CI job executes a label, four stages run in order:
+      </p>
 
-            <!-- Node 1 -->
-            <rect x="8" y="24" width="160" height="112" rx="10" fill="var(--surface-2)" stroke="var(--line-strong)"/>
-            <text x="22" y="48" fill="var(--brand)" font-family="var(--font-mono)" font-size="10" font-weight="600">01 DECLARE</text>
-            <text x="22" y="69" fill="var(--ink)" font-family="var(--font-ui)" font-size="13" font-weight="600">PACKAGE.ts</text>
-            <text x="22" y="88" fill="var(--muted)" font-family="var(--font-mono)" font-size="10.5">WORKSPACE.ts</text>
-            <text x="22" y="106" fill="var(--muted)" font-family="var(--font-ui)" font-size="11">or existing CI YAML</text>
-            <text x="22" y="122" fill="var(--faint)" font-family="var(--font-mono)" font-size="10">0 I/O at load time</text>
+      <ol class="pipeline">
+        <li><div><strong>Plan and key.</strong> <span>The planner resolves the target DAG, digests declared inputs and dependency keys, and computes a SHA-256 content key for each action.</span></div></li>
+        <li><div><strong>Cache lookup.</strong> <span>The executor checks <code>.flows/cache</code> locally first, then falls through to HTTP <code>/ac/{keyDigest}</code> and <code>/cas/{sha256}</code>. Every CAS read re-verifies its SHA-256 digest.</span></div></li>
+        <li><div><strong>Confined execution.</strong> <span>On a miss, the tool spawns directly (never through a shell) inside <code>ExecSandbox</code> (bubblewrap on Linux, seatbelt on macOS, or Docker). If the host cannot enforce the declared policy, the target fails closed.</span></div></li>
+        <li><div><strong>Trust-scoped publication.</strong> <span>Untrusted PR and community runs hold <code>SMITHERS_CACHE_READ_TOKEN</code> for warm cache hits and cannot publish. Only attested sandboxes and post-merge jobs hold <code>SMITHERS_CACHE_WRITE_TOKEN</code>.</span></div></li>
+      </ol>
 
-            <line x1="168" y1="80" x2="196" y2="80" stroke="var(--brand)" stroke-width="1.5" marker-end="url(#arrow)"/>
+      <h3>Action tiers and fail-closed caching</h3>
+      <p>
+        Each action declares a tier (<code>sealed</code>, <code>compensable</code>, or <code>irreversible</code>) and a filesystem boundary mode (<code>hard</code> or <code>expected</code>). Cross-run cache admission requires both <code>sealed</code> and <code>hard</code>. If a target does not yet declare its full toolchain and output contract, it runs uncached instead of risking a stale hit.
+      </p>
 
-            <!-- Node 2 -->
-            <rect x="200" y="24" width="166" height="112" rx="10" fill="var(--surface-2)" stroke="var(--line-strong)"/>
-            <text x="214" y="48" fill="var(--brand)" font-family="var(--font-mono)" font-size="10" font-weight="600">02 PLAN</text>
-            <text x="214" y="69" fill="var(--ink)" font-family="var(--font-ui)" font-size="13" font-weight="600">DAG + Key</text>
-            <text x="214" y="88" fill="var(--muted)" font-family="var(--font-mono)" font-size="10.5">SHA-256 content key</text>
-            <text x="214" y="106" fill="var(--muted)" font-family="var(--font-ui)" font-size="11">inputs · attrs · deps</text>
-            <text x="214" y="122" fill="var(--faint)" font-family="var(--font-mono)" font-size="10">tier: sealed | irrev</text>
+      <h3>Kernel-recorded CI for repositories without PACKAGE.ts</h3>
+      <p>
+        Hand-written input globs drift over time: missing one config file produces a false green build, and over-broad globs break caching on unrelated edits. For existing GitHub Actions repositories, <a href="https://github.com/smithersai/smithers-ci">smithers-ci</a> runs workflow steps inside bubblewrap under <code>smthrs-observe</code>, a Linux <code>seccomp-unotify</code> tracer that records every <code>openat</code>, <code>statx</code>, and <code>execve</code> syscall to build the exact SHA-256 read closure. Any step that opens a network socket is marked non-cacheable.
+      </p>
 
-            <line x1="366" y1="80" x2="394" y2="80" stroke="var(--brand)" stroke-width="1.5" marker-end="url(#arrow)"/>
+      <h3>Generated CI workflows</h3>
+      <p>
+        In repositories that adopt <code>PACKAGE.ts</code>, CI runs <code>smthrs ci //packages/...</code> or <code>smthrs affected test //packages/... --base main</code> under the same labels you run locally. You can declare <code>.github/workflows/ci.yml</code> as a <code>GithubCiGen</code> target in check mode so CI fails if the workflow file drifts from the graph.
+      </p>
 
-            <!-- Node 3 -->
-            <rect x="398" y="24" width="182" height="112" rx="10" fill="var(--surface-2)" stroke="var(--brand)" stroke-width="1.3"/>
-            <text x="412" y="48" fill="var(--brand)" font-family="var(--font-mono)" font-size="10" font-weight="600">03 EXECUTE</text>
-            <text x="412" y="69" fill="var(--ink)" font-family="var(--font-ui)" font-size="13" font-weight="600">Sandbox / Observe</text>
-            <text x="412" y="88" fill="var(--muted)" font-family="var(--font-mono)" font-size="10.5">bwrap · seatbelt · Nix</text>
-            <text x="412" y="106" fill="var(--muted)" font-family="var(--font-ui)" font-size="11">seccomp-unotify reads</text>
-            <text x="412" y="122" fill="var(--faint)" font-family="var(--font-mono)" font-size="10">fail-closed boundary</text>
+      <h2>CLI</h2>
+      <p>Common graph inspection, execution, and replay commands:</p>
 
-            <line x1="580" y1="80" x2="608" y2="80" stroke="var(--brand)" stroke-width="1.5" marker-end="url(#arrow)"/>
-
-            <!-- Node 4 -->
-            <rect x="612" y="14" width="268" height="60" rx="10" fill="var(--surface-2)" stroke="var(--line-strong)"/>
-            <text x="626" y="34" fill="var(--brand)" font-family="var(--font-mono)" font-size="10" font-weight="600">TRUSTED SANDBOX / MAIN</text>
-            <text x="626" y="53" fill="var(--ink)" font-family="var(--font-mono)" font-size="11">R/W /ac + /cas · clears gates</text>
-
-            <rect x="612" y="86" width="268" height="60" rx="10" fill="var(--surface-2)" stroke="var(--line-strong)" stroke-dasharray="4 3"/>
-            <text x="626" y="106" fill="var(--amber)" font-family="var(--font-mono)" font-size="10" font-weight="600">FORK PR / COMMUNITY RUN</text>
-            <text x="626" y="125" fill="var(--muted)" font-family="var(--font-mono)" font-size="11">Read-only /ac + /cas · warm hits</text>
-          </svg>
-        </div>
-
-        <div class="cards">
-          <article class="card">
-            <div class="card-kicker">Unified runtime</div>
-            <h3>Every target is a durable flow</h3>
-            <p>Targets compile to <code>@smthrs/flow</code>: schema-typed inputs/outputs/errors, action tiers (<code>sealed</code>, <code>compensable</code>, <code>irreversible</code>), and host services injected as Effect layers. Builds, releases, and agent steps share one journaled engine.</p>
-          </article>
-
-          <article class="card">
-            <div class="card-kicker">Zero hand-maintained globs</div>
-            <h3>Kernel-observed CI via <code>smthrs-observe</code></h3>
-            <p>Miss one config file in a glob and CI gives a stale pass. On Linux, <code>smithers-ci</code> wraps steps in <code>bubblewrap</code> + <code>seccomp-unotify</code> to record every <code>openat</code>, <code>statx</code>, and <code>execve</code> — and marks network-escaping steps non-cacheable.</p>
-          </article>
-
-          <article class="card">
-            <div class="card-kicker">Poison-proof remote cache</div>
-            <h3>Split read/write <code>/ac</code> + <code>/cas</code></h3>
-            <p><code>build.smithers.sh</code> (or a self-hosted container) separates <code>READ_TOKEN</code> (safe for fork PRs → instant warm cache hits) from <code>WRITE_TOKEN</code> (trusted sandboxes &amp; post-merge only). Every CAS blob is SHA-256 verified on read.</p>
-          </article>
-
-          <article class="card">
-            <div class="card-kicker">Zero CI drift</div>
-            <h3>One label locally and in CI</h3>
-            <p>CI runs <code>smthrs ci //packages/...</code> or <code>smthrs affected test</code> — never a parallel shell script. Even <code>.github/workflows/ci.yml</code> can be declared as a target (<code>GithubCiGen</code>) and drift-checked by the graph itself.</p>
-          </article>
-        </div>
-      </section>
-
-      <section id="cli" aria-labelledby="cli-title">
-        <div class="sec-head">
-          <span class="sec-num">04</span>
-          <h2 id="cli-title">Commands you already know</h2>
-        </div>
-        <div class="code-panel cli-wrap">
-          <div class="code-bar">
-            <span>terminal</span>
-            <button type="button" class="copy-btn" id="copy-cli">Copy</button>
-          </div>
-          <pre id="cli-code"><code><span class="cm"># Inspect the DAG and cache keys without running anything</span>
+      <figure class="code">
+        <figcaption>
+          <span>shell</span>
+          <button type="button" class="copy-btn" id="copy-cli">Copy</button>
+        </figcaption>
+        <pre id="cli-code"><code><span class="cm"># Inspect the graph and cache keys without running tools</span>
 smthrs query 'deps(//packages/app:lib)'
 smthrs query 'rdeps(//packages/core:lib)'
 smthrs explain //packages/app:lib
 
-<span class="cm"># Run the exact same labels locally and in CI</span>
+<span class="cm"># Run the same labels locally and in CI</span>
 smthrs ci //packages/...
 smthrs affected test //packages/... --base main
 
-<span class="cm"># Measure incremental CI speedup on an existing repo (zero file edits)</span>
+<span class="cm"># Replay real commits on an existing GitHub Actions repo (no file edits)</span>
 bunx smithers-ci --commits 4</code></pre>
-        </div>
-      </section>
+      </figure>
 
-      <section id="today" aria-labelledby="today-title">
-        <div class="sec-head">
-          <span class="sec-num">05</span>
-          <h2 id="today-title">Honest status: what ships today</h2>
-        </div>
-        <ul class="status-list">
-          <li>
-            <span class="status-label">Dogfooded in CI</span>
-            <span><a href="https://github.com/smithersai/smithers">smithersai/smithers</a> runs its own monorepo CI through <code>.smithers/WORKSPACE.ts</code>, per-package <code>PACKAGE.ts</code> files, and a drift-checked generated GitHub Actions workflow.</span>
-          </li>
-          <li>
-            <span class="status-label">Fail-closed cache</span>
-            <span>Cross-run caching requires a <code>sealed</code> tier and a <code>hard</code> boundary (complete toolchain, input, and output identity). Workhorse targets without a sealed contract stay uncached rather than risking stale passes.</span>
-          </li>
-          <li>
-            <span class="status-label">Two entry ramps</span>
-            <span>Run <code>bunx smithers-ci --commits 4</code> to replay real commits against your existing CI with zero edits, or author <code>WORKSPACE.ts</code> + <code>PACKAGE.ts</code> natively with <code>smthrs</code>.</span>
-          </li>
-          <li>
-            <span class="status-label">Open source (MIT)</span>
-            <span>Build orchestrator in <a href="https://github.com/smithersai/smithers/tree/main/packages/smithers/build">packages/smithers/build</a>, kernel-observed CI in <a href="https://github.com/smithersai/smithers-ci">smithersai/smithers-ci</a>, full manual at <a href="https://smithers.sh/docs/reference/api/build/">smithers.sh/docs/reference/api/build</a>.</span>
-          </li>
-        </ul>
-      </section>
+      <h2>Current state and limits</h2>
+      <ul class="facts">
+        <li><strong>Used on this monorepo.</strong> <a href="https://github.com/smithersai/smithers">smithersai/smithers</a> runs its own CI through <code>.smithers/WORKSPACE.ts</code>, per-package <code>PACKAGE.ts</code> files, and a drift-checked generated GitHub Actions workflow.</li>
+        <li><strong>Workhorse targets stay uncached until sealed.</strong> <code>TsBuild</code>, <code>Vitest</code>, <code>EsLint</code>, and <code>Dprint</code> run through the graph and identify runtime and package-manager binaries, but stay out of the cross-run cache until every installed compiler, plugin, and output is sealed.</li>
+        <li><strong>Install does not share <code>node_modules</code> across machines.</strong> <code>Install</code> splits into <code>measure</code>, <code>fetch</code> (into <code>.flows/store/pnpm</code>), and offline <code>link</code>. Linked trees point into a host-local store, so <code>link</code> always reconciles locally.</li>
+        <li><strong>macOS observer fallback.</strong> <code>smthrs-observe</code> relies on Linux <code>seccomp-unotify</code> and bubblewrap. On macOS, <code>ExecSandbox</code> uses seatbelt for target confinement, and <code>smithers-ci</code> steps run without kernel read-closure caching.</li>
+      </ul>
     </main>
 
     <footer>
-      <div class="foot-inner">
-        <span>Smithers · MIT licensed · Built on Effect &amp; durable flows</span>
-        <div class="foot-links">
-          <a href="https://smithers.sh/docs/reference/api/build/">Build manual</a>
-          <a href="https://github.com/smithersai/smithers/tree/main/packages/smithers/build/docs">Build docs</a>
-          <a href="https://github.com/smithersai/smithers/blob/main/packages/smithers/build/docs/about/what-is-smithers-build.md">Comparison</a>
-          <a href="https://github.com/smithersai/smithers-ci">smithers-ci</a>
-          <a href="https://smithers.sh/">smithers.sh</a>
-        </div>
-      </div>
+      <a href="https://smithers.sh/docs/reference/api/build/">Build manual</a>
+      <a href="https://github.com/smithersai/smithers/tree/main/packages/smithers/build/docs">Build docs</a>
+      <a href="https://github.com/smithersai/smithers/blob/main/packages/smithers/build/docs/about/what-is-smithers-build.md">Comparison with Bazel, Turborepo, and Nx</a>
+      <a href="https://github.com/smithersai/smithers-ci">smithers-ci</a>
+      <a href="https://github.com/smithersai/smithers">GitHub (MIT)</a>
     </footer>
   </div>
 
