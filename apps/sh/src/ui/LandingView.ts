@@ -63,7 +63,7 @@ export const renderLanding = <Msg>(
         .attr("target", "_blank")
         .attr("rel", "noopener noreferrer")
         .children("CI"),
-      h.a.attr("href", "/docs").children("Docs"),
+      h.a.attr("href", "/docs").attr("target", "_self").children("Docs"),
       h.a.attr("href", "/app").children("Host a repo"),
       h.a
         .attr("href", SOURCE_URL)
@@ -72,7 +72,11 @@ export const renderLanding = <Msg>(
         .children("Source"),
       options.authenticated
         ? null
-        : h.a.class("landing-signin").attr("href", signInHref).children("Sign in with GitHub"),
+        : h.a
+            .class("landing-signin")
+            .attr("href", signInHref)
+            .attr("target", "_self")
+            .children("Sign in with GitHub"),
     ),
     h.div.class("landing-hero").children(
       h.header.class("landing-header").children(

@@ -269,7 +269,6 @@ const routeLabelOf = (route: AppRoute): string =>
     App: () => "smithers.sh",
     Repo: ({ params }) => `${params.org}/${params.repo}`,
     RepoSandbox: ({ params }) => `${params.org}/${params.repo}`,
-    NotFound: () => "smithers.sh",
   })
 
 const persist = (model: AppModel) => {
@@ -511,6 +510,7 @@ export const App = Html.component({
           h.a
             .class("sh-btn primary")
             .attr("href", primarySignIn)
+            .attr("target", "_self")
             .children(model.authMode === "github" ? "Sign in with GitHub" : "Sign in (Maintainer)"),
           model.authMode === "dev"
             ? h.a
@@ -519,6 +519,7 @@ export const App = Html.component({
                   "href",
                   `/auth/github?login=guest&role=user&returnTo=${encodeURIComponent(returnTo)}`,
                 )
+                .attr("target", "_self")
                 .children("Sign in (Non-maintainer)")
             : null,
         ),
@@ -678,7 +679,11 @@ export const App = Html.component({
                   .class("sh-btn")
                   .on("click", AppMessage.ClickedMintMcp())
                   .children("MCP / CLI"),
-                h.a.class("sh-btn").attr("href", "/auth/logout").children("Sign out"),
+                h.a
+                  .class("sh-btn")
+                  .attr("href", "/auth/logout")
+                  .attr("target", "_self")
+                  .children("Sign out"),
               ),
               model.mcpSnippet
                 ? h.pre.class("sh-mcp-box").children(model.mcpSnippet)

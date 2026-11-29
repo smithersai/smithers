@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { makeFetchHubClient } from "../src/client/HubClient.ts"
 import { AppRoute } from "../src/ui/routes.ts"
@@ -54,7 +54,7 @@ describe("HTTP Router, Client SDK, and @effect/ui Routes", () => {
     expect(body).toContain("unregister")
   })
 
-  it("matches /, /app, /:org/:repo, and /:org/:repo/:sandboxId routes cleanly", () => {
+  it("matches /, /app, /:org/:repo, and /:org/:repo/:sandboxId and leaves /api/*, /auth/*, and /docs to the server", () => {
     expect(AppRoute.Landing()._tag).toBe("Landing")
     expect(AppRoute.App()._tag).toBe("App")
     const repo = AppRoute.Repo({ params: { org: "smithersai", repo: "zmux" } })
@@ -64,6 +64,19 @@ describe("HTTP Router, Client SDK, and @effect/ui Routes", () => {
       params: { org: "smithersai", repo: "zmux", sandboxId: "sb-123" },
     })
     expect(sb.params.sandboxId).toBe("sb-123")
+
+    // Client routes parse as Some
+    expect(Option.isSome(AppRoute.parse("/"))).toBe(true)
+    expect(Option.isSome(AppRoute.parse("/app"))).toBe(true)
+    expect(Option.isSome(AppRoute.parse("/smithersai/smithers"))).toBe(true)
+    expect(Option.isSome(AppRoute.parse("/smithersai/smithers/sb-123"))).toBe(true)
+
+    // Server-handled routes MUST parse as None so BrowserRouter never intercepts clicks on them!
+    expect(Option.isNone(AppRoute.parse("/api/auth/sign-in?return=%2Fapp"))).toBe(true)
+    expect(Option.isNone(AppRoute.parse("/auth/github?returnTo=%2Fapp"))).toBe(true)
+    expect(Option.isNone(AppRoute.parse("/auth/logout"))).toBe(true)
+    expect(Option.isNone(AppRoute.parse("/docs"))).toBe(true)
+    expect(Option.isNone(AppRoute.parse("/docs/quickstart"))).toBe(true)
   })
 
   it("authenticates users via CHAT_API service binding and proxies /api/auth/*", async () => {

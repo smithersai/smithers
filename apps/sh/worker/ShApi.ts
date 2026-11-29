@@ -3,7 +3,7 @@ import * as Output from "alchemy/Output"
 import { Context, Effect, Option, type Redacted } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import type { Sandbox, SandboxExecResponse, TerminalClientMessage, User } from "../src/protocol/Schemas.ts"
-import type { AuthConfig, AuthUpstreamFetcher } from "./Auth.ts"
+import { type AuthConfig, type AuthUpstreamFetcher, authenticateRequest } from "./Auth.ts"
 import type { SandboxTerminalBridge } from "./CodeModeMcp.ts"
 import { HubCore } from "./HubCore.ts"
 import { makeDurableObjectHubStore } from "./HubObject.ts"
@@ -344,6 +344,7 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
     }
 
     const hubNamespace = yield* ShHubObject
+    const sandboxNamespace = yield* ShSandboxObject
     const workerEnv = yield* Cloudflare.WorkerEnvironment
     return {
       fetch: Effect.gen(function* () {
@@ -355,6 +356,48 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
         if (url.pathname.startsWith("/api/auth/") && isFetcher(env["CHAT_API"])) {
           const authRes = yield* Effect.promise(() => (env["CHAT_API"] as AuthUpstreamFetcher).fetch(request))
           return HttpServerResponse.raw(authRes)
+        }
+        // Forward WebSocket upgrades directly to ShSandboxObject without converting a 101 response through toWeb().
+        const wsMatch = url.pathname.match(/^\/api\/sandboxes\/([^/]+)\/ws$/)
+        if (wsMatch && request.method.toUpperCase() === "GET") {
+          const sandboxId = decodeURIComponent(wsMatch[1]!)
+          const auth = makeAuthConfig(env)
+          const user = yield* authenticateRequest(request, auth)
+          if (!user) {
+            return HttpServerResponse.raw(
+              new Response(
+                JSON.stringify({
+                  error: "UnauthorizedError",
+                  message: "Sign in with GitHub to use sandboxes.",
+                }),
+                { status: 401, headers: { "content-type": "application/json" } },
+              ),
+            )
+          }
+          const lookupHeaders = new Headers()
+          const cookie = request.headers.get("cookie")
+          const authz = request.headers.get("authorization")
+          if (cookie) lookupHeaders.set("cookie", cookie)
+          if (authz) lookupHeaders.set("authorization", authz)
+          const lookupReq = HttpServerRequest.fromWeb(
+            new Request(
+              `${url.origin}/api/sandboxes/${encodeURIComponent(sandboxId)}${url.search}`,
+              { method: "GET", headers: lookupHeaders },
+            ),
+          )
+          const lookupRes = yield* hubNamespace.getByName("hub").fetch(lookupReq).pipe(Effect.orDie)
+          const lookupWeb = HttpServerResponse.toWeb(lookupRes)
+          if (!lookupWeb.ok) return lookupRes
+          const { sandbox } = (yield* Effect.promise(
+            () => lookupWeb.json() as Promise<{ readonly sandbox: Sandbox }>,
+          ))
+          const wsHeaders = new Headers(request.headers)
+          wsHeaders.set("x-smithers-sandbox", JSON.stringify(sandbox))
+          wsHeaders.set("x-smithers-user", JSON.stringify(user))
+          const forwarded = HttpServerRequest.fromWeb(
+            new Request("http://sandbox/internal/ws", { method: "GET", headers: wsHeaders }),
+          )
+          return yield* sandboxNamespace.getByName(sandboxId).fetch(forwarded).pipe(Effect.orDie)
         }
         return yield* hubNamespace.getByName("hub").fetch(httpReq).pipe(Effect.orDie)
       }),
