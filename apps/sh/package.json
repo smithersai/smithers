@@ -13,6 +13,9 @@
     "build": "vite build",
     "typecheck": "vibelang -p tsconfig.json && vibelang -p worker/tsconfig.json",
     "test": "vitest run",
+    "e2e": "playwright test",
+    "e2e:prod": "BASE_URL=https://smithers.sh playwright test",
+    "deploy": "node scripts/deploy.mjs",
     "alchemy:dev": "NODE_OPTIONS=\"${NODE_OPTIONS:-} --import=vibelang/register\" alchemy dev",
     "alchemy:deploy": "NODE_OPTIONS=\"${NODE_OPTIONS:-} --import=vibelang/register\" alchemy deploy --stage prod --yes"
   },
@@ -29,6 +32,7 @@
     "@alchemy.run/cloudflare": "2.0.0-beta.85",
     "@cloudflare/workers-types": "5.20261019.1",
     "@effect/platform-node": "4.1.6",
+    "@playwright/test": "1.62.1",
     "@types/node": "26.4.1",
     "@types/ws": "^8.18.1",
     "alchemy": "2.0.0-beta.85",

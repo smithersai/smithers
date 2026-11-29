@@ -32,6 +32,7 @@ node apps/sh/src/cli/main.ts attach --url http://127.0.0.1:8787 --token <token>
 ```bash
 pnpm --filter @smthrs/sh typecheck
 pnpm --filter @smthrs/sh test
-pnpm --filter @smthrs/sh build
-pnpm --filter @smthrs/sh alchemy:deploy
+pnpm --filter @smthrs/sh e2e          # Real Chromium E2E against built SPA + local hub
+pnpm --filter @smthrs/sh e2e:prod     # Real Chromium E2E against https://smithers.sh
+pnpm --filter @smthrs/sh deploy       # Pre-deploy E2E -> Alchemy deploy -> Post-deploy live E2E
 ```

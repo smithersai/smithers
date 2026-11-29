@@ -5,10 +5,10 @@
  * as the Cloudflare Worker, backed by real local shell processes (or `zmux`) and real WebSockets.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
-import { mkdirSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { extname, join, resolve } from "node:path"
 import { Effect } from "effect"
 import { WebSocketServer } from "ws"
 import type { SandboxExecResponse, TerminalClientMessage, User } from "../protocol/Schemas.ts"
@@ -17,6 +17,39 @@ import type { SandboxTerminalBridge } from "../../worker/CodeModeMcp.ts"
 import { HubCore, makeMemoryHubStore } from "../../worker/HubCore.ts"
 import { handleRequest } from "../../worker/Router.ts"
 import { SandboxSessionCoordinator } from "../../worker/SandboxObject.ts"
+import { handleSiteRequest, type SiteFetcher } from "../../worker/index.ts"
+
+const MIME_BY_EXT: Readonly<Record<string, string>> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".ico": "image/x-icon",
+  ".json": "application/json; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".map": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+}
+
+const makeDiskAssetsFetcher = (distDir: string): SiteFetcher => {
+  const root = resolve(distDir)
+  return {
+    fetch: async (request: Request) => {
+      const url = new URL(request.url)
+      const rel = decodeURIComponent(url.pathname).replace(/^\/+/, "") || "index.html"
+      const target = resolve(root, rel)
+      if (!target.startsWith(root) || !existsSync(target) || statSync(target).isDirectory()) {
+        return new Response("Not found", { status: 404 })
+      }
+      const bytes = readFileSync(target)
+      const ct = MIME_BY_EXT[extname(target).toLowerCase()] ?? "application/octet-stream"
+      return new Response(bytes, { status: 200, headers: { "content-type": ct } })
+    },
+  }
+}
 
 interface LocalPtySession {
   readonly coordinator: SandboxSessionCoordinator
@@ -31,6 +64,7 @@ export interface LocalServerOptions {
   readonly port?: number
   readonly host?: string
   readonly dataDir?: string
+  readonly staticDir?: string
   readonly auth?: Partial<AuthConfig>
 }
 
@@ -38,6 +72,7 @@ export const startLocalServer = (options: LocalServerOptions = {}) => {
   const port = options.port ?? Number(process.env.PORT ?? 8787)
   const host = options.host ?? process.env.HOST ?? "127.0.0.1"
   const dataDir = options.dataDir ?? join(tmpdir(), "smithers-sh-sandboxes")
+  const staticDir = options.staticDir ?? process.env.SMITHERS_SH_DIST
   mkdirSync(dataDir, { recursive: true })
 
   const hub = new HubCore({ store: makeMemoryHubStore() })
@@ -91,7 +126,8 @@ export const startLocalServer = (options: LocalServerOptions = {}) => {
       {
         write: (data) => {
           if (!proc.killed && proc.stdin.writable) {
-            proc.stdin.write(data)
+            // Normalize CR -> LF for piped /bin/sh (equivalent to PTY ICRNL)
+            proc.stdin.write(data.replace(/\r/g, "\n"))
           }
         },
         resize: (cols, rows) => {
@@ -187,16 +223,26 @@ export const startLocalServer = (options: LocalServerOptions = {}) => {
       ...(body && req.method !== "GET" && req.method !== "HEAD" ? { body } : {}),
     })
 
-    const webRes = await Effect.runPromise(
-      handleRequest(webReq, {
-        hub,
-        auth,
-        terminal,
-        ws: {
-          upgrade: () => Effect.succeed(new Response("Upgrade Required", { status: 426 })),
-        },
-      }),
-    )
+    const apiFetcher: SiteFetcher = {
+      fetch: (r) =>
+        Effect.runPromise(
+          handleRequest(r, {
+            hub,
+            auth,
+            terminal,
+            ws: {
+              upgrade: () => Effect.succeed(new Response("Upgrade Required", { status: 426 })),
+            },
+          }),
+        ),
+    }
+
+    const webRes = staticDir
+      ? await handleSiteRequest(webReq, {
+          ASSETS: makeDiskAssetsFetcher(staticDir),
+          SH_API: apiFetcher,
+        })
+      : await apiFetcher.fetch(webReq)
 
     res.statusCode = webRes.status
     webRes.headers.forEach((value, key) => {
