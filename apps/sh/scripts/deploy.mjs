@@ -48,6 +48,12 @@ step("Deploy: Alchemy Cloudflare production deploy", "pnpm", ["run", "alchemy:de
 
 // 3. Post-deploy gate (live production)
 if (liveUrl) {
+  // Give Cloudflare ~12s of idle time so warm Durable Objects roll over to the newly uploaded script before E2E hits them.
+  const settleSeconds = Number(process.env.DEPLOY_SETTLE_SECONDS ?? 12)
+  if (settleSeconds > 0) {
+    console.log(`\n==> Waiting ${settleSeconds}s for Cloudflare Durable Objects to roll over...`)
+    await new Promise((r) => setTimeout(r, settleSeconds * 1000))
+  }
   step(`Post-deploy: live Playwright E2E against ${liveUrl}`, "pnpm", ["run", "e2e"], {
     BASE_URL: liveUrl,
   })

@@ -15,6 +15,17 @@ interface DoSqlStorage {
  * Keeps sandboxes, commits, stacked changesets, and daily user quotas durable with zero external DB setup.
  */
 export const makeDurableObjectHubStore = (sql: DoSqlStorage): HubStore => {
+  if (!sql || typeof sql.exec !== "function") {
+    throw new Error("DurableObject raw SQLite storage is unavailable (missing sql.exec)")
+  }
+  const probe = sql.exec("SELECT 1 AS ok")
+  if (!probe || typeof probe.toArray !== "function") {
+    throw new Error(
+      "DurableObject sql.exec did not return a synchronous SqlCursor (pass state.storage.sql.raw, not Alchemy's Effect wrapper)",
+    )
+  }
+  probe.toArray()
+
   sql.exec(`
     CREATE TABLE IF NOT EXISTS sandboxes (
       id TEXT PRIMARY KEY,
@@ -35,7 +46,7 @@ export const makeDurableObjectHubStore = (sql: DoSqlStorage): HubStore => {
       compute_minutes_today INTEGER NOT NULL,
       PRIMARY KEY (user_id, day_key)
     );
-  `)
+  `).toArray()
 
   return {
     listSandboxes: () =>

@@ -119,7 +119,17 @@ const authenticateViaChatApi = (
           headers: { cookie },
         }),
       )
-      if (!res.ok) return null
+      if (!res.ok) {
+        console.warn(
+          JSON.stringify({
+            ts: new Date().toISOString(),
+            level: "warn",
+            event: "auth.chat_api_non_ok",
+            status: res.status,
+          }),
+        )
+        return null
+      }
       const data = (await res.json()) as {
         signedIn?: boolean
         personId?: string
@@ -137,7 +147,16 @@ const authenticateViaChatApi = (
         avatarUrl: `https://github.com/${encodeURIComponent(data.login)}.png?size=64`,
         role: isMaint ? "maintainer" : "user",
       } satisfies User
-    } catch {
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          ts: new Date().toISOString(),
+          level: "error",
+          event: "auth.chat_api_exception",
+          errorName: err instanceof Error ? err.name : typeof err,
+          errorMessage: err instanceof Error ? err.message : String(err),
+        }),
+      )
       return null
     }
   })

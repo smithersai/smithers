@@ -493,7 +493,11 @@ export const App = Html.component({
       })
     }
 
-    if (!model.authenticated && !model.loading) {
+    if (model.loading) {
+      return h.div.class("sh-auth-gate").children(h.h1("smithers.sh"), h.p("Loading..."))
+    }
+
+    if (!model.authenticated) {
       const returnTo = typeof window !== "undefined" ? window.location.pathname : "/app"
       const primarySignIn =
         model.authMode === "github"
@@ -501,6 +505,12 @@ export const App = Html.component({
           : `/auth/github?returnTo=${encodeURIComponent(returnTo)}`
       return h.div.class("sh-auth-gate").children(
         h.h1("smithers.sh"),
+        model.error
+          ? h.div.class("sh-error-banner").children(
+              h.span(`Session check failed: ${model.error}`),
+              h.a.class("sh-btn").attr("href", returnTo).attr("target", "_self").children("Retry"),
+            )
+          : null,
         h.p(
           model.route._tag === "Repo" || model.route._tag === "RepoSandbox"
             ? `Sign in with GitHub to open ${routeLabelOf(model.route)}`

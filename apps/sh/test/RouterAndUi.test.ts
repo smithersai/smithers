@@ -5,6 +5,7 @@ import { AppRoute } from "../src/ui/routes.ts"
 import { type AuthConfig, signUserToken } from "../worker/Auth.ts"
 import type { SandboxTerminalBridge } from "../worker/CodeModeMcp.ts"
 import { HubCore, makeMemoryHubStore } from "../worker/HubCore.ts"
+import { makeDurableObjectHubStore } from "../worker/HubObject.ts"
 import { handleRequest } from "../worker/Router.ts"
 import { handleSiteRequest } from "../worker/index.ts"
 
@@ -191,5 +192,31 @@ describe("HTTP Router, Client SDK, and @effect/ui Routes", () => {
     const minted = await Effect.runPromise(client.mintToken())
     expect(minted.mcpUrl).toBe("http://smithers.sh/api/mcp")
     expect(minted.cliAttachExample).toContain("smithers-sh attach")
+  })
+
+  it("rejects Alchemy Effect-wrapped sql.exec immediately and accepts raw synchronous SqlStorage", () => {
+    // Regression test for the production signed-in 500 caused by passing state.storage.sql
+    // (whose .exec() returns an Effect without .toArray()) instead of state.storage.sql.raw.
+    const alchemyWrapper = {
+      exec: () => Effect.void,
+    }
+    expect(() => makeDurableObjectHubStore(alchemyWrapper as never)).toThrow(/state\.storage\.sql\.raw/)
+
+    const rawSql = {
+      exec: () => ({ toArray: () => [] }),
+    }
+    const store = makeDurableObjectHubStore(rawSql)
+    expect(typeof store.listSandboxes).toBe("function")
+  })
+
+  it("serves /api/health and propagates x-smithers-request-id in site Worker without breaking 101 upgrades", async () => {
+    const { fetchImpl } = makeTestApp()
+    const res = await handleSiteRequest(new Request("https://smithers.sh/api/health"), {
+      ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
+      SH_API: { fetch: (req) => fetchImpl(req) },
+    })
+    expect(res.status).toBe(200)
+    expect(res.headers.get("x-smithers-request-id")).toBeTruthy()
+    expect(await res.json()).toEqual({ ok: true, service: "smithers-sh" })
   })
 })

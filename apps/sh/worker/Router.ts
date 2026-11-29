@@ -93,6 +93,15 @@ export const handleRequest = (
     const method = request.method.toUpperCase()
     const isSecure = url.protocol === "https:"
 
+    // --- Health check (unauthenticated) ---
+    if (path === "/api/health" && method === "GET") {
+      yield* deps.hub.listSandboxes(
+        { id: "health", login: "health", avatarUrl: "", role: "user" },
+        { kind: "empty" },
+      )
+      return json({ ok: true, service: "smithers-sh" })
+    }
+
     // --- Hosted GitHub App OAuth pass-through via CHAT_API (smithers.sh) ---
     if (deps.auth.chatApi && path.startsWith("/api/auth/")) {
       return yield* Effect.promise(() => deps.auth.chatApi!.fetch(request))

@@ -57,6 +57,7 @@ const isMissingAssetPath = (pathname: string): boolean => {
 
 export const handleSiteRequest = async (request: Request, env: SiteEnv): Promise<Response> => {
   const url = new URL(request.url)
+  const requestId = request.headers.get("x-smithers-request-id") || crypto.randomUUID()
 
   // Always serve a fresh kill-switch for /sw.js so browsers stuck on the old apps/mvp Workbox PWA
   // immediately clear their old precache, unregister the legacy service worker, and reload cleanly.
@@ -67,12 +68,80 @@ export const handleSiteRequest = async (request: Request, env: SiteEnv): Promise
         "content-type": "application/javascript; charset=utf-8",
         "cache-control": "no-store, no-cache, must-revalidate",
         "service-worker-allowed": "/",
+        "x-smithers-request-id": requestId,
       },
     })
   }
 
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) {
-    return env.SH_API.fetch(request)
+    const started = Date.now()
+    const isUpgrade = request.headers.get("upgrade")?.toLowerCase() === "websocket"
+    try {
+      const forwarded = isUpgrade
+        ? request
+        : (() => {
+            const headers = new Headers(request.headers)
+            headers.set("x-smithers-request-id", requestId)
+            return new Request(request, { headers })
+          })()
+      const res = await env.SH_API.fetch(forwarded)
+      if (res.status === 101) {
+        return res
+      }
+      if (res.status >= 500) {
+        console.error(
+          JSON.stringify({
+            ts: new Date().toISOString(),
+            level: "error",
+            event: "site.api_5xx",
+            requestId,
+            method: request.method,
+            path: url.pathname,
+            status: res.status,
+            durationMs: Date.now() - started,
+          }),
+        )
+      }
+      const outHeaders = new Headers(res.headers)
+      if (!outHeaders.has("x-smithers-request-id")) {
+        outHeaders.set("x-smithers-request-id", requestId)
+      }
+      return new Response(res.body, {
+        status: res.status,
+        statusText: res.statusText,
+        headers: outHeaders,
+      })
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          ts: new Date().toISOString(),
+          level: "error",
+          event: "site.api_exception",
+          requestId,
+          method: request.method,
+          path: url.pathname,
+          durationMs: Date.now() - started,
+          errorName: err instanceof Error ? err.name : typeof err,
+          errorMessage: err instanceof Error ? err.message : String(err),
+        }),
+      )
+      return new Response(
+        JSON.stringify({
+          error: "upstream_error",
+          stage: "site.sh_api",
+          requestId,
+          message: "Upstream API request failed.",
+        }),
+        {
+          status: 502,
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": "no-store",
+            "x-smithers-request-id": requestId,
+          },
+        },
+      )
+    }
   }
 
   // Serve exact static files directly if they exist (except `/` and `/index.html`)

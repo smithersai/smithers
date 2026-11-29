@@ -1,7 +1,21 @@
+import * as fs from "node:fs"
+import * as os from "node:os"
+import * as path from "node:path"
 import { expect, test } from "@playwright/test"
 
 const isProduction = (baseURL: string | undefined): boolean =>
   Boolean(baseURL && !baseURL.includes("127.0.0.1") && !baseURL.includes("localhost"))
+
+const resolveProdSessionFile = (): string | null => {
+  const candidates = [
+    process.env["E2E_SESSION_FILE"],
+    path.join(os.homedir(), ".smithers-e2e", "smithers.sh", "session.json"),
+  ].filter((p): p is string => Boolean(p))
+  for (const file of candidates) {
+    if (fs.existsSync(file)) return file
+  }
+  return null
+}
 
 test.describe("smithers.sh E2E (runs locally pre-deploy AND against production post-deploy)", () => {
   test("landing page / renders with zero errors and Start App / Explore navigate cleanly", async ({
@@ -116,12 +130,17 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     await fresh.close()
   })
 
-  test("production OAuth contract, www redirect, and /docs navigation", async ({
+  test("production OAuth contract, /api/health, and /docs navigation", async ({
     page,
     request,
     baseURL,
   }) => {
     test.skip(!isProduction(baseURL), "Production-only checks (GitHub OAuth cookie, /docs Worker)")
+
+    const healthRes = await request.get("/api/health")
+    expect(healthRes.status()).toBe(200)
+    expect(healthRes.headers()["x-smithers-request-id"]).toBeTruthy()
+    expect(await healthRes.json()).toMatchObject({ ok: true, service: "smithers-sh" })
 
     const sessionRes = await request.get("/api/session")
     expect(sessionRes.status()).toBe(200)
@@ -140,6 +159,93 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
       page.locator("nav.landing-top a", { hasText: "Docs" }).click(),
     ])
     await expect(page).toHaveTitle(/Smithers/)
+  })
+
+  test("signed-in production flow on smithers.sh: /api/session, live WebSocket terminal, fork, MCP token, and zero 5xx", async ({
+    browser,
+    baseURL,
+  }) => {
+    const prod = isProduction(baseURL)
+    const sessionFile = resolveProdSessionFile()
+    test.skip(!prod || !sessionFile, "Requires production BASE_URL and ~/.smithers-e2e/smithers.sh/session.json")
+
+    const ctx = await browser.newContext({
+      ...(baseURL ? { baseURL } : {}),
+      storageState: sessionFile!,
+    })
+    const page = await ctx.newPage()
+    const errors: Array<string> = []
+    const serverErrors: Array<string> = []
+    page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`))
+    page.on("console", (m) => {
+      if (m.type() === "error") errors.push(`console.error: ${m.text()}`)
+    })
+    page.on("response", (res) => {
+      if (res.status() >= 500) {
+        serverErrors.push(`${res.status()} ${res.request().method()} ${res.url()}`)
+      }
+    })
+
+    // 1. Verify /api/session returns 200 authenticated: true with real GitHub cookie
+    const sessionRes = await page.request.get("/api/session")
+    expect(sessionRes.status()).toBe(200)
+    const sessionJson = (await sessionRes.json()) as {
+      authenticated: boolean
+      user: { login: string; role: string } | null
+      quota: { activeSandboxes: number } | null
+    }
+    expect(sessionJson.authenticated).toBe(true)
+    expect(sessionJson.user?.login).toBeTruthy()
+    expect(sessionJson.quota).not.toBeNull()
+
+    // 2. Open /app -> terminal sandbox loads, WebSocket connects live, user drives, typing echoes & executes
+    await page.goto("/app", { waitUntil: "networkidle" })
+    await expect(page.locator(".sh-shell")).toBeVisible({ timeout: 15_000 })
+    await expect(page.locator(".sh-footer")).toContainText(`@${sessionJson.user!.login}`)
+    await expect(page.locator(".sh-section-title", { hasText: "live" })).toBeVisible({
+      timeout: 15_000,
+    })
+    await expect(page.locator(".sh-pill.driving")).toContainText("Driving", { timeout: 10_000 })
+
+    const term = page.locator(".sh-terminal-host pre")
+    await expect(term).toContainText("smithers.sh", { timeout: 10_000 })
+    await term.click()
+    await page.keyboard.type("echo PROD_LIVE_OK")
+    await page.keyboard.press("Enter")
+    await expect(term).toContainText("PROD_LIVE_OK", { timeout: 10_000 })
+
+    // 3. Mint MCP / CLI token from the sidebar
+    await page.locator("button", { hasText: "MCP / CLI" }).click()
+    await expect(page.locator(".sh-mcp-box")).toContainText("/api/mcp", { timeout: 10_000 })
+    await expect(page.locator(".sh-mcp-box")).toContainText("smithers-sh attach")
+
+    // 4. Open /smithersai/smithers -> main sandbox connects live; fork & clean up forked sandbox
+    await page.goto("/smithersai/smithers", { waitUntil: "networkidle" })
+    await expect(page.locator(".sh-shell")).toBeVisible({ timeout: 15_000 })
+    await expect(page.locator(".sh-item.active")).toContainText("main", { timeout: 10_000 })
+    await expect(page.locator(".sh-section-title", { hasText: "live" })).toBeVisible({
+      timeout: 15_000,
+    })
+
+    // Fork main and verify we become driver on the forked sandbox, then stop the fork to keep quota clean
+    const [forkRes] = await Promise.all([
+      page.waitForResponse(
+        (res) => res.url().includes("/fork") && res.request().method() === "POST",
+        { timeout: 15_000 },
+      ),
+      page.locator("button", { hasText: "Fork" }).click(),
+    ])
+    expect(forkRes.status()).toBe(201)
+    const forkedPayload = (await forkRes.json()) as { sandbox: { id: string } }
+    await expect(page.locator(".sh-pill.driving")).toContainText("Driving", { timeout: 10_000 })
+
+    // Clean up forked sandbox so test user quota stays clear across repeated deploys
+    const stopRes = await page.request.post(`/api/sandboxes/${encodeURIComponent(forkedPayload.sandbox.id)}/stop`)
+    expect(stopRes.status()).toBe(200)
+
+    expect(serverErrors).toEqual([])
+    expect(errors).toEqual([])
+    await ctx.close()
   })
 
   test("full local terminal, multiplayer driver/viewer, fork, stacked changesets, and MCP flow", async ({
