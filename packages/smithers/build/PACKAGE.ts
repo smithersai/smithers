@@ -155,9 +155,20 @@ const test = Smithers.Vitest({
     Smithers.file("//packages/smithers/build/build-cli/src/Cli.ts"),
     Smithers.file("//packages/smithers/build/build-cli/src/PackageLoader.ts"),
     Smithers.file("//packages/smithers/build/build-cli/src/TargetExecution.ts"),
+    Smithers.file("//packages/smithers/build/build-cli/src/internal/CacheEvidence.ts"),
+    Smithers.file("//packages/smithers/build/build-cli/src/internal/OutputCas.ts"),
+    Smithers.file("//packages/smithers/build/build-cli/src/internal/RulePolicy.ts"),
+    Smithers.file("//packages/smithers/build/build-cli/docs/concepts/caching.md"),
+    Smithers.file("//packages/smithers/build/build-cli/docs/concepts/execution.md"),
+    Smithers.file("//packages/smithers/build/build-cli/docs/guides/share-a-remote-cache.md"),
     Smithers.file("//packages/smithers/build/targets/src/ChangesetsTarget.ts"),
     Smithers.file("//packages/smithers/build/targets/src/ExecSandbox.ts"),
+    Smithers.file("//packages/smithers/build/targets/src/Install.ts"),
+    Smithers.file("//packages/smithers/build/targets/src/LlmLint.ts"),
+    Smithers.file("//packages/smithers/build/targets/src/PnpmWorkspaceFile.ts"),
     Smithers.file("//packages/smithers/build/targets/src/Target.ts"),
+    Smithers.file("//packages/smithers/build/targets/docs/rules.md"),
+    Smithers.file("//packages/smithers/build/targets/docs/reference/targets.md"),
     Smithers.file("//packages/smithers/flows/platform-node/src/ProcessSandbox.ts")
   ],
   deps: [lib, infraPackage.docsFiles],
@@ -452,8 +463,9 @@ const reviewDocsAgainstCode = ReviewDocsAgainstCode({
   cwd: "packages/smithers/build",
   context: [
     Smithers.file("README.md"),
-    Smithers.file("docs/api.md"),
-    Smithers.file("docs/concepts/install.md"),
+    Smithers.file("DESIGN.md"),
+    Smithers.file("WIRING.md"),
+    Smithers.glob("docs/**/*.md"),
     Smithers.file("//apps/site/src/content/docs/docs/reference/api/build.mdx")
   ]
 })

@@ -14,6 +14,7 @@ import * as Os from "node:os"
 import * as NodePath from "node:path"
 import { describe, expect, it } from "vitest"
 import { makeCli } from "../src/Cli.ts"
+import * as CacheEvidence from "../src/internal/CacheEvidence.ts"
 import * as PackageLoader from "../src/PackageLoader.ts"
 
 const doc = Fs.readFileSync(NodePath.join(import.meta.dirname, "../docs/cli.md"), "utf8")
@@ -416,5 +417,22 @@ describe("build CLI reference accuracy", () => {
       expect(registry).toContain(match[1]!)
     }
     expect(registry).toContain("project-and-state.md")
+  })
+  it("keeps caching, remote-cache, and execution docs aligned with CacheEvidence and sandbox confinement", () => {
+    const remoteGuide = readPage("docs/guides/share-a-remote-cache.md").replace(/\s+/g, " ")
+    for (const rule of CacheEvidence.rules) {
+      expect(remoteGuide, `share-a-remote-cache.md omits CacheEvidence rule ${rule}`).toContain(`\`${rule}\``)
+    }
+    expect(remoteGuide).toContain("HTTP `/ac` and `/cas`")
+    expect(remoteGuide).not.toMatch(/formatters, typecheck, test suites\) are not cacheable/i)
+
+    const cachingDoc = readPage("docs/concepts/caching.md").replace(/\s+/g, " ")
+    expect(cachingDoc).toContain("HTTP `/ac` and `/cas`")
+    expect(cachingDoc).not.toMatch(/CLI reads through HTTP `\/ac`\./)
+
+    const executionDoc = readPage("docs/concepts/execution.md").replace(/\s+/g, " ")
+    expect(executionDoc).toContain("--tmpfs /")
+    expect(executionDoc).toContain("(deny file-read*)")
+    expect(executionDoc).not.toMatch(/binds the host root read-only|denies reads only under the workspace/i)
   })
 })

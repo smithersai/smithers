@@ -235,8 +235,8 @@ one-shot cycle uses `watch_cycle_failed`; setup and watcher failures use
 
 ## install
 
-Plans and executes the `Install` flow under the pnpm package-manager layer. It
-takes no label.
+Plans and executes the workspace's `Install` target under the declared package
+manager (pnpm or Bun). It takes no label.
 
 ```sh
 smithers-build install
@@ -249,18 +249,14 @@ The package-manager service is anchored to the canonical workspace root; the
 process-wide working directory is never changed. The execution id is derived
 from the workspace path.
 
-The store boundary is fixed at `.flows/store/pnpm`. A `--cache-dir` value or
-root `Workspace` declaration other than `.flows` makes install fail rather than
-declare one path and write another.
+The store boundary is fixed at `.flows/store/<manager>`. A `--cache-dir` value
+or root `Workspace` declaration other than `.flows` makes install fail rather
+than declare one path and write another.
 
-Result:
-
-| Field       | Description                                            |
-| ----------- | ------------------------------------------------------ |
-| `workspace` | The resolved absolute workspace path                   |
-| `manager`   | Always `"pnpm"`                                        |
-| `plan`      | The round-one plan nodes as `{id, kind, dependencies}` |
-| `result`    | The `LinkManifest`: `{store, manifest, linked}`        |
+Result: a standard [summary](#summary-shape) for the selected `Install` target.
+The programmatic `runInstall(workspaceRoot, options?)` helper returns
+`{ workspace, manager, plan, result }` where `manager` is `"pnpm"` or `"bun"`
+and `result` is the `LinkManifest` `{ store, manifest, linked }`.
 
 Failure: error code `install_failed`, exit code 1.
 
@@ -550,10 +546,12 @@ smithers-build ci //packages/... --plan
 
 Options: the [common options](#common-options) plus the execution options.
 
-The command plans lint first, then build, test, and docs. Merging deduplicates roots,
-targets, and edges on label; first occurrence wins while dependency-first order
-is preserved. A target selected by two verbs runs once. Lint-first ordering
-makes a generator's non-mutating check form win over its build/write form.
+The command plans lint first, then build, test, and docs. Merging deduplicates
+roots, targets, and edges with the same label and `keyPreview` while preserving
+dependency-first order. When keys differ for one label, the `lint` view takes
+priority regardless of plan order, and conflicting non-lint views are rejected.
+A generator selected by both `build` and `lint` therefore runs its non-mutating
+check form.
 
 An exact label that does not participate in one of the four kinds is tolerated
 as long as it participates in another. Any other planning error propagates. If no
@@ -799,14 +797,14 @@ environment, so a spawned tool never inherits either.
 
 The `@smthrs/build-cli` package exports the pieces the verbs are built from.
 
-| Export                                | Kind      | Purpose                                                                                                                         |
-| ------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `cli`                                 | value     | The configured incur CLI. `main.ts` calls `cli.serve()`.                                                                        |
-| `runInstall(workspaceRoot, options?)` | function  | Plans and executes the `Install` flow under pnpm. Options carry cache directory, sensitive environment names, and cancellation. |
-| `Workspace`                           | namespace | `Workspace.make`, `resolveConfig`, `ensureGitignored`, `discoverable`, and the workspace index type.                            |
-| `Planner`                             | namespace | `Planner.make(workspace, verb, pattern)`, `keyOf`, and the `Plan`, `PlannedTarget`, `KeyMaterial`, and `Edge` types.            |
-| `Query`                               | namespace | `Query.run(workspace, expression)` and the `Listing` and `Dependencies` result types.                                           |
-| `Label`                               | namespace | `Label.parse`, `Label.format`, `Label.currentPackage`, and the `Pattern` type.                                                  |
+| Export                                | Kind      | Purpose                                                                                                                                                                                              |
+| ------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cli`                                 | value     | The configured incur CLI. `main.ts` calls `cli.serve()`.                                                                                                                                             |
+| `runInstall(workspaceRoot, options?)` | function  | Plans and executes the `Install` flow under the declared toolchain (`pnpm` or `bun`, defaulting to `pnpm`). Options carry cache directory, sensitive environment names, toolchain, and cancellation. |
+| `Workspace`                           | namespace | `Workspace.make`, `resolveConfig`, `ensureGitignored`, `discoverable`, and the workspace index type.                                                                                                 |
+| `Planner`                             | namespace | `Planner.make(workspace, verb, pattern)`, `keyOf`, and the `Plan`, `PlannedTarget`, `KeyMaterial`, and `Edge` types.                                                                                 |
+| `Query`                               | namespace | `Query.run(workspace, expression)` and the `Listing` and `Dependencies` result types.                                                                                                                |
+| `Label`                               | namespace | `Label.parse`, `Label.format`, `Label.currentPackage`, and the `Pattern` type.                                                                                                                       |
 
 `Executor`, `Cache`, `GraphOutput`, and `engine` are internal to the package and
 reachable only by subpath import.

@@ -108,23 +108,25 @@ publication stops publication only; it never fails the run.
 
 ## Decide whether to publish from CI
 
-Publishing pays only when results are shareable. A result is shared only when a
-confined run produced it, so a workspace whose default sandbox is
-`S.Sandbox.None()` publishes nothing. When the remote is on, the runner warns
-once that publication was skipped. `Bundler.Rspack` targets and `S.Repo.Target` targets
-always run their process unconfined (the bundler host and the child repository's
-CLI), so their results stay local whatever their `sandbox` attr says. Most targets (formatters, typecheck, test suites) are
-not cacheable at all, so a remote saves little on them.
+Publishing pays when results are shareable. A result is shared only when an
+enforced confined run produced it. Even when a workspace sets its default
+sandbox to `S.Sandbox.None()`, evidence-cached targets (`Vitest`,
+`VitestBench`, `NodeTest`, `NodeBench`, `Typecheck`, `EsLint`, `Dprint`, and
+`TsBuild`) attempt a confined run first on Linux hosts with `bwrap`, and publish
+to the remote cache when that confined run succeeds. Targets that run unconfined
+(such as `sandbox: "none"`, `Bundler.Rspack`, `S.Repo.Target`, or an evidence
+target whose confined attempt fell back to an unconfined run) stay in the local
+cache; when the remote is on, the runner warns once that publication was
+skipped.
 
-Smithers' own CI reads the remote and has no publishing job for that reason.
-Restore one only after the CI targets run sandboxed and a dry run shows
-publications: declare `publishesToCache` on a trunk-only job and pair it with
-the write credential and environment described above.
+To publish from a trusted trunk job, declare `publishesToCache` on the job and
+pair it with the write credential and environment described above.
 
 ## Tell whether it is working
 
-The transport reads through HTTP `/ac`. A local hit avoids the network, a
-remote hit hydrates the local entry and missing output blobs. A publishable
+The transport reads through HTTP `/ac` and `/cas`. A local hit with complete
+output blobs avoids the network, a remote hit hydrates the local entry and
+missing output blobs. A publishable
 put uploads blobs before publishing its result entry. Files from 16 MiB up to 4 GiB
 use deterministic chunks and a small content-addressed index. Downloads verify
 every artifact and whole-file digest before output restoration. A missing or

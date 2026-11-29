@@ -3,8 +3,8 @@ title: "TsBuild"
 description: "Builds a JavaScript distribution for a TypeScript package with tsc -p or tsup."
 ---
 
-Builds a JavaScript distribution for a TypeScript package with `tsc -p` or
-`tsup`.
+Builds a JavaScript distribution for a TypeScript package with `vibelang -p`
+(the `tsc` tool), `tsup`, or a package-owned build program.
 
 ```ts
 import { Smithers } from "@smthrs/targets"
@@ -17,7 +17,7 @@ const lib = Smithers.TsBuild({
   deps: [],
   tsconfig: Smithers.file("tsconfig.json"),
   tool: { name: "tsc" },
-  format: "dual",
+  format: "esm",
   outDir: "dist",
   cwd: "packages/greeter"
 })
@@ -29,29 +29,32 @@ export const Package = Smithers.Package({
 
 ## Attributes
 
-| Name             | Type                            | Default  | Description                                                                                                                                                         |
-| ---------------- | ------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packageManager` | `PackageManager.PackageManager` | required | The declared package manager the tool runs through; its name and version are key material.                                                                          |
-| `srcs`           | `Array<Input.Declared>`         | required | Source declarations. Digested as key material.                                                                                                                      |
-| `entries`        | `Array<Input.File>`             | required | Entry point declarations. Passed to `tsup`; key material only for `tsc`.                                                                                            |
-| `deps`           | `Array<Target.Target>`          | required | Dependency targets.                                                                                                                                                 |
-| `tsconfig`       | `Input.File`                    | required | The tsconfig the build uses.                                                                                                                                        |
-| `tool`           | `TsBuild.Tool`                  | required | Which builder to run: `{ name: "tsc" }` or `{ name: "tsup", external }`. A discriminated union, so a declaration cannot carry a flag the selected tool never reads. |
-| `format`         | `"esm" \| "cjs" \| "dual"`      | required | Output module format. Passed to `tsup`; key material only for `tsc`.                                                                                                |
-| `outDir`         | `string`                        | required | Output directory, relative to `cwd`. Also the captured output path.                                                                                                 |
-| `cwd`            | `string`                        | `"."`    | Workspace-relative directory the tool runs in.                                                                                                                      |
+| Name             | Type                            | Default  | Description                                                                                                                                                                     |
+| ---------------- | ------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packageManager` | `PackageManager.PackageManager` | optional | The declared package manager the tool runs through; filled from `WORKSPACE.ts` when omitted.                                                                                    |
+| `srcs`           | `Array<Input.Declared>`         | required | Source declarations. Digested as key material.                                                                                                                                  |
+| `entries`        | `Array<Input.File>`             | required | Entry point declarations. Passed to `tsup`; key material only for `tsc` and `program`.                                                                                          |
+| `deps`           | `Array<Target.Target>`          | required | Dependency targets.                                                                                                                                                             |
+| `tsconfig`       | `Input.File`                    | required | The tsconfig the build uses.                                                                                                                                                    |
+| `tool`           | `TsBuild.Tool`                  | required | Which builder to run: `{ name: "tsc" }`, `{ name: "tsup", external }`, or `{ name: "program", entry }`.                                                                         |
+| `format`         | `"esm" \| "cjs" \| "dual"`      | required | Output module format. Passed to `tsup`; key material only for `tsc` and `program`. `{ name: "tsc" }` refuses `"dual"`; use `tsup` or `{ name: "program", entry }` for dual emit. |
+| `outDir`         | `string`                        | required | Output directory, relative to `cwd`. Also the captured output path.                                                                                                             |
+| `cwd`            | `string`                        | `"."`    | Workspace-relative directory the tool runs in.                                                                                                                                  |
 
 The `tsup` variant's `external` lists the packages left unbundled, forwarded
-as `--external`. The `tsc` variant carries no flags: the tsconfig owns every
-emit option, and `tsc` has no bundle to exclude a package from.
+as `--external`. The `tsc` variant invokes `vibelang` (TypeScript 7's compiler,
+which takes `tsc`'s flags and also compiles `.vibe` sources) and carries no
+flags: the tsconfig owns every emit option. The `program` variant runs the
+package's own build script under the declared runtime.
 
 ## Command
 
-The argv is `PackageManager.exec` of the declared package manager. For `tsc`,
-the tsconfig owns every emit option. With the pnpm declaration:
+The argv is `PackageManager.exec` of the declared package manager (or the
+declared runtime for `program`). For `tsc`, the tsconfig owns every emit option.
+With the pnpm declaration:
 
 ```text
-pnpm exec tsc -p <tsconfig.path>
+pnpm exec vibelang -p <tsconfig.path>
 ```
 
 For `tsup`, the attributes map to flags:
@@ -60,7 +63,13 @@ For `tsup`, the attributes map to flags:
 pnpm exec tsup <entries...> --format <esm|cjs|esm,cjs> --out-dir <outDir> [--external <name>]...
 ```
 
-`format: "dual"` becomes `esm,cjs`.
+For `program`:
+
+```text
+node <entry.path>
+```
+
+`format: "dual"` becomes `esm,cjs` under `tsup`.
 
 ## Inputs
 

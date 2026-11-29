@@ -3,8 +3,9 @@ title: "DtsBuild"
 description: "Emits TypeScript declarations with tsc --emitDeclarationOnly or tsup --dts-only."
 ---
 
-Emits TypeScript declarations with `tsc --emitDeclarationOnly` or
-`tsup --dts-only`.
+Emits TypeScript declarations with `vibelang --emitDeclarationOnly` (the `tsc`
+tool, which takes `tsc`'s flags and also emits declarations for `.vibe` sources)
+or `tsup --dts-only`.
 
 ```ts
 import { Smithers } from "@smthrs/targets"
@@ -50,7 +51,7 @@ tsconfig still owns the destination, and `outDir` remains the declared capture
 path:
 
 ```text
-pnpm exec tsc -p <tsconfig.path> --declaration --emitDeclarationOnly --declarationMap <true|false>
+pnpm exec vibelang -p <tsconfig.path> --declaration --emitDeclarationOnly --declarationMap <true|false>
 ```
 
 For `tsup`:

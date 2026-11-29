@@ -461,4 +461,147 @@ describe("packages/smithers/build prose", () => {
       )
     }
   })
+
+  it("keeps CacheEvidence rules in sync across caching, adoption, and catalog docs", () => {
+    const source = read("build-cli/src/internal/CacheEvidence.ts")
+    const block = source.match(/export const rules: ReadonlySet<string> = new Set\(\[([\s\S]*?)\]\)/)
+    expect(block, "CacheEvidence.ts no longer declares rules").not.toBeNull()
+    const evidenceRules = [...block![1]!.matchAll(/"([^"]+)"/g)].map((match) => match[1]!)
+    expect(evidenceRules.length).toBeGreaterThanOrEqual(8)
+
+    for (const file of ["docs/workspace/caching.md", "docs/workspace/adoption.md"]) {
+      const page = read(file)
+      for (const rule of evidenceRules) {
+        expect(page, `${file} omits CacheEvidence rule ${rule}`).toContain(`\`${rule}\``)
+      }
+    }
+
+    const catalogIndex = read("docs/reference/targets/README.md")
+    for (const rule of ["TsBuild", "Typecheck", "Vitest", "NodeTest", "EsLint", "Dprint"]) {
+      const row = catalogIndex.split("\n").find((line) => line.startsWith(`| [${rule}](`))
+      expect(row, `docs/reference/targets/README.md omits ${rule}`).toBeDefined()
+      expect(row, `docs/reference/targets/README.md still lists ${rule} as Never cacheable`).not.toMatch(
+        /\|\s*Never\s*\|/
+      )
+      expect(row, `docs/reference/targets/README.md should document confined evidence for ${rule}`).toMatch(
+        /Confined evidence/i
+      )
+    }
+
+    const rulesTable = read("targets/docs/rules.md")
+    for (const rule of evidenceRules) {
+      const row = rulesTable.split("\n").find((line) => line.startsWith(`| \`${rule}\``))
+      expect(row, `targets/docs/rules.md omits ${rule}`).toBeDefined()
+      const cacheableCell = row!.split("|")[4]?.trim()
+      expect(cacheableCell, `targets/docs/rules.md still marks ${rule} as not cacheable`).toMatch(/^evidence/)
+    }
+
+    for (const file of proseFiles()) {
+      const normalized = read(file).replace(/\s+/g, " ")
+      expect(normalized, `${file} claims workhorse builds are not cached`).not.toMatch(
+        /tests and type checks are cached once they pass confined; builds are not/i
+      )
+      expect(normalized, `${file} claims formatters/typecheck/tests are not cacheable`).not.toMatch(
+        /most targets \(formatters, typecheck, test suites\) are not cacheable/i
+      )
+      expect(normalized, `${file} claims workhorse targets remain non-cacheable`).not.toMatch(
+        /TsBuild, Typecheck, Vitest, EsLint, and Dprint remain non-cacheable/i
+      )
+    }
+  })
+
+  it("documents live Bun install support and exact FetchPnpm writes", () => {
+    expect(PackageManager.Name.literals).toEqual(["pnpm", "bun"])
+    const fetchPnpmWrites = FileSet.expand(
+      Context.getUnsafe(Install.FetchPnpm.annotations, Flow.EffectsDeclaration).writes
+    )
+    expect(fetchPnpmWrites).toEqual([{ _tag: "TreeArtifact", path: ".flows/store/pnpm" }])
+    expect(read("docs/api.md")).not.toMatch(/FetchPnpm[^\n]*node_modules\/\.pnpm/)
+
+    for (const file of proseFiles()) {
+      const normalized = read(file).replace(/\s+/g, " ")
+      expect(normalized, `${file} claims Bun cannot install`).not.toMatch(
+        /Bun manager runs tools but cannot install|Install`? refuses it as `?unsupported`?|Bun installs are unsupported|Only pnpm has a live implementation/i
+      )
+      expect(normalized, `${file} claims install manager is always pnpm`).not.toMatch(
+        /Always `"pnpm"`|install flow under the pnpm|Install`? flow under pnpm\b(?!\s+or\s+Bun)/i
+      )
+      expect(normalized, `${file} claims install store is fixed at .flows/store/pnpm only`).not.toMatch(
+        /(?:store|declared pnpm store) boundary is fixed at `\.flows\/store\/pnpm`|declared store is fixed at `\.flows\/store\/pnpm`/i
+      )
+    }
+  })
+
+  it("documents CLI /ac and /cas remote caching and native confinement accurately", () => {
+    const casSource = read("build-cli/src/internal/OutputCas.ts")
+    expect(casSource).toContain("export const chunkBytes")
+    expect(casSource).toContain("export const hydrate")
+    expect(casSource).toContain("export const prepare")
+
+    for (
+      const file of [
+        "README.md",
+        "DESIGN.md",
+        "WIRING.md",
+        "API-REVIEW.md",
+        "docs/about/what-is-smithers-build.md",
+        "build-cli/docs/concepts/caching.md",
+        "build-cli/docs/guides/share-a-remote-cache.md"
+      ]
+    ) {
+      const normalized = read(file).replace(/\s+/g, " ")
+      expect(normalized, `${file} omits /cas from CLI remote cache`).toContain("`/cas`")
+      expect(normalized, `${file} claims CLI only speaks /ac`).not.toMatch(
+        /CLI (?:currently )?uses `\/ac` directly|target-result cache speaks `\/ac` directly|CLI reads through HTTP `\/ac`\.|transport reads through HTTP `\/ac`\.|HTTP `\/ac` read-through for CLI/i
+      )
+      expect(normalized, `${file} claims artifact store is not wired`).not.toMatch(
+        /artifact store not yet wired/i
+      )
+    }
+
+    for (const file of ["DESIGN.md", "build-cli/docs/concepts/execution.md"]) {
+      const normalized = read(file).replace(/\s+/g, " ")
+      expect(normalized, `${file} denies ExecSandbox confinement`).not.toMatch(
+        /does not yet have Bazel's sandbox|No general sandbox|binds the host root read-only|denies reads only under the workspace|Native confinement does \*\*not\*\* isolate reads outside the workspace/i
+      )
+    }
+  })
+
+  it("keeps CI merge rules, Target.Kind, Generate caching, and target kinds in sync with source", () => {
+    for (const file of ["docs/reference/cli.md", "docs/workspace/running-targets.md"]) {
+      const normalized = read(file).replace(/\s+/g, " ")
+      expect(normalized, `${file} still claims first occurrence wins`).not.toMatch(
+        /first occurrence wins|keeps the first occurrence when merging/i
+      )
+      expect(normalized, `${file} omits keyPreview deduplication`).toContain("keyPreview")
+      expect(normalized, `${file} omits lint priority`).toMatch(/`?lint`? view takes priority regardless of plan order/)
+      expect(normalized, `${file} omits non-lint conflict refusal`).toMatch(/conflicting non-lint views are rejected/)
+    }
+
+    const targetSource = read("targets/src/Target.ts")
+    const kindMatch = targetSource.match(/export const Kind = Schema\.Literals\(\[([^\]]+)\]/)
+    expect(kindMatch, "Target.ts no longer declares Kind").not.toBeNull()
+    const kinds = [...kindMatch![1]!.matchAll(/"([^"]+)"/g)].map((match) => match[1]!)
+    const targetsConcept = read("docs/concepts/targets.md")
+    for (const kind of kinds) {
+      expect(targetsConcept, `docs/concepts/targets.md omits Target.Kind "${kind}"`).toContain(`"${kind}"`)
+    }
+
+    expect(read("targets/src/LlmLint.ts")).toContain("kinds: [\"review\"]")
+    expect(read("targets/src/PnpmWorkspaceFile.ts")).toContain("kinds: [\"build\", \"lint\"]")
+    expect(read("targets/src/Install.ts")).toContain("kinds: [\"run\"]")
+    const catalogIndex = read("docs/reference/targets/README.md")
+    const llmRow = catalogIndex.split("\n").find((line) => line.startsWith("| [LlmLint]("))
+    expect(llmRow).toContain("`review`")
+    const pnpmRow = catalogIndex.split("\n").find((line) => line.startsWith("| [PnpmWorkspace]("))
+    expect(pnpmRow).toContain("`build`, `lint`")
+    const installRow = catalogIndex.split("\n").find((line) => line.startsWith("| [Install]("))
+    expect(installRow).toContain("`run`")
+
+    const rulePolicy = read("build-cli/src/internal/RulePolicy.ts")
+    expect(rulePolicy).toContain("\"Generate\": { check: true, exclusive: true, cache: \"check\" }")
+    const targetsRef = read("targets/docs/reference/targets.md")
+    expect(targetsRef).toContain("cache: \"check\"")
+    expect(targetsRef).not.toMatch(/`run` and `lint` verbs, is not cacheable/)
+  })
 })

@@ -233,8 +233,11 @@ the repository.
 
 ### The transport
 
-The CLI reads through HTTP `/ac`. A local hit avoids the network, a remote hit
-hydrates the local entry, and a put publishes to both tiers.
+The CLI reads through HTTP `/ac` and `/cas` (including deterministic 16 MiB
+chunking for declared outputs over 16 MiB). A local hit with complete local
+output blobs avoids the network, a remote hit hydrates the local entry and any
+missing output blobs, and a publishable put uploads missing blobs before
+publishing `/ac` metadata.
 
 - A remote failure warns once and disables the remote for the rest of the
   process, so a flaky cache slows a build instead of failing it.

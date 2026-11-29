@@ -3,7 +3,9 @@ title: "Typecheck"
 description: "Checks a package with tsc --noEmit or TypeScript build mode."
 ---
 
-Checks a package with `tsc --noEmit` or TypeScript build mode.
+Checks a package with `vibelang --noEmit` (VibeLang's TypeScript 7 compiler,
+which takes `tsc`'s flags and also checks `.vibe` sources) or TypeScript build
+mode.
 
 ```ts
 import { Smithers } from "@smthrs/targets"
@@ -43,13 +45,13 @@ The argv is `PackageManager.exec` of the declared package manager. Plain mode,
 with the pnpm declaration:
 
 ```text
-pnpm exec tsc -p <tsconfig.path> --noEmit [--incremental]
+pnpm exec vibelang -p <tsconfig.path> --noEmit [--incremental]
 ```
 
 Build mode, for project references:
 
 ```text
-pnpm exec tsc -b <tsconfig.path> [--force]
+pnpm exec vibelang -b <tsconfig.path> [--force]
 ```
 
 `--force` is added when `incremental` is false, so the check never trusts stale

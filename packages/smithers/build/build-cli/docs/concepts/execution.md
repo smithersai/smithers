@@ -271,19 +271,16 @@ targets, and what a tool writes on its own account: a cargo crate's `target`
 directory, a `Foundry.Build` or `Foundry.Test` rule's `out` and `cache_path`
 as `forge config` resolves them, and `.git` for a submodule checkout.
 
-Native confinement does **not** isolate reads outside the workspace. Linux
-binds the host root read-only before hiding the workspace and `/tmp`; macOS
-denies reads only under the workspace. Other host files remain readable,
-including the real home's `.ssh`, `.aws`, and `SMITHERS_HOME` when they are
-outside the hidden roots. A private `HOME` and temporary directory redirect
-writes; they do not hide those original paths or make native builds hermetic.
-`COREPACK_HOME` also remains readable because package-manager shims need it.
-
-This supports host-installed tools, libraries, SDKs, and package-manager stores
-whose complete read dependencies are not declared today. Use the Docker
-mechanism with an image containing the toolchain when host-file read isolation
-is required; only its declared host mounts are exposed. Explicit read mounts
-and symlinks into host stores still expose the files they admit.
+Native confinement restricts host reads as well as workspace access, using an
+empty root (`--tmpfs /`) on Linux and `(deny file-read*)` on macOS, while
+exposing enumerated runtime paths and explicit external-read grants (including
+declared symlink destinations and `COREPACK_HOME` for package-manager shims).
+Known home credentials (`.ssh`, `.aws`, `SMITHERS_HOME`, and similar paths) are
+denied unless explicitly granted. A private `HOME` and temporary directory
+redirect writes. Native confinement is not blanket host-file isolation; use the
+Docker mechanism with an image containing the toolchain when full host-file read
+isolation is required, where only declared host mounts are exposed. Explicit
+read mounts and symlinks into host stores still expose the files they admit.
 
 Cache keys carry the platform and architecture, the resolved executable path
 and SHA-256 of its bytes, and the identities and bytes of declared tool

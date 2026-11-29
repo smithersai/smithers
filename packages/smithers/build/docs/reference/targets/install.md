@@ -28,12 +28,15 @@ declaration the caller passes in.
 
 ## Attributes
 
-| Name             | Type             | Default  | Description                                                                                 |
-| ---------------- | ---------------- | -------- | ------------------------------------------------------------------------------------------- |
-| `packageManager` | `PackageManager` | required | The declared manager, from `PackageManager.Pnpm` or `PackageManager.BunPackages`            |
-| `lockfile`       | `Target \| null` | `null`   | The `Lockfile` target, when the lockfile is generated                                       |
-| `manifest`       | `Target \| null` | `null`   | The root-manifest target, when it is generated                                              |
-| `workspace`      | `Target \| null` | `null`   | The workspace-definition target, when it is generated                                       |
+| Name                | Type                           | Default      | Description                                                                                               |
+| ------------------- | ------------------------------ | ------------ | --------------------------------------------------------------------------------------------------------- |
+| `packageManager`    | `PackageManager`               | optional     | The declared manager (`PackageManager.Pnpm` or `PackageManager.BunPackages`); filled from `WORKSPACE.ts`. |
+| `lockfilePath`      | `string`                       | optional     | Workspace-relative lockfile path when `packageManager` is omitted and resolved from `WORKSPACE.ts`.       |
+| `lockfile`          | `Target \| null`               | `null`       | The `Lockfile` target, when the lockfile is generated.                                                    |
+| `manifest`          | `Target \| null`               | `null`       | The root-manifest target, when it is generated.                                                           |
+| `workspace`         | `Target \| null`               | `null`       | The workspace-definition target, when it is generated.                                                    |
+| `workspaceManifest` | `Input.PnpmWorkspace \| null`  | `null`       | Hand-written pnpm workspace definition, member manifests, and patch files named by `patchedDependencies`. |
+| `destinations`      | `Attr.Destinations`            | optional     | Registry and asset hosts the install reaches.                                                             |
 
 The three optional attributes are dependency edges, not file declarations. They
 order the generators before the install. The lockfile's _content_ still reaches
@@ -63,8 +66,8 @@ names a `bun.lock`.
 The target body is one call to the install flow, carrying the declared manager:
 
 ```ts
-implementation: ;
-;((attrs) => Install.Install.call({ manager: attrs.packageManager.name }))
+implementation: (attrs) =>
+  InstallFlow.Install.call({ manager: PackageManager.required(attrs.packageManager).name })
 ```
 
 The manager is a plan-time value, so the flow selects one manager-specific

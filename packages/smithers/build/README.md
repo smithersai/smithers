@@ -19,9 +19,9 @@ install flow.
 
 The CLI discovers and digests declared inputs before execution, computes a
 content key, runs dependency-first with bounded parallelism, and keeps going
-outside a failed target's dependent cone. Successful cacheable results are
-stored as bounded JSON under `<cacheDirectory>/cache`; a configured HTTPS
-remote adds a read-through `/ac` tier.
+outside a failed target's dependent cone. Successful cacheable results are stored as bounded JSON under
+`<cacheDirectory>/cache` with captured outputs in `<cacheDirectory>/cas`; a
+configured HTTPS remote adds read-through `/ac` and `/cas` tiers.
 
 Target tools run through `ExecSandbox`: bubblewrap on Linux, seatbelt on macOS,
 or Docker where declared. Confinement scopes workspace reads and writes to
@@ -109,11 +109,10 @@ custom workspace-relative cache directory.
 
 A workspace-local store is not shared with any other checkout: each clone and
 worktree downloads and unpacks the whole dependency set and keeps its own copy,
-so size a CI install cache for one full store per checkout. A composition that
-drives `PackageManager` directly can pass `storeDirectory`, an absolute host
-path outside the project root, and get pnpm's shared store back; the install
-Flow refuses such a service because its fetch write declaration names the
-workspace-relative tree.
+so size a CI install cache for one full store per checkout. A composition that drives `PackageManager` directly can pass `storeDirectory`,
+an absolute host path outside the project root, to share a host-wide store
+across checkouts; the install Flow refuses such a service because its fetch
+write declaration names the workspace-relative tree.
 
 ## Cache directory
 
@@ -191,9 +190,11 @@ of it rather than one shared one, so a change to either belongs in both:
 - `/cas/findMissing` for batched artifact probes;
 - public `/healthz` readiness checks that reveal no cache state.
 
-The smithers-build CLI currently uses `/ac` directly for target success values. It
-does not compose the Smithers engine's remote step-cache and artifact layers.
-See [remote caching](docs/workspace/remote-caching.md) for that distinction.
+The `smithers-build` CLI uses `/ac` and `/cas` directly for target success
+values and declared output blobs (including deterministic 16 MiB chunking for
+large files). It does not compose the Smithers engine's remote step-cache and
+artifact layers. See [remote caching](docs/workspace/remote-caching.md) for
+that distinction.
 
 ## Development
 

@@ -52,7 +52,7 @@ can run those writers directly.
 
 The executor gives each target its own in-memory runtime and provides:
 
-- pnpm install actions;
+- pnpm and Bun install actions;
 - process execution and output capture;
 - filegroup expansion and declared-output verification;
 - generated-file writes/checks and package-manifest synchronization;
@@ -77,7 +77,8 @@ registry. `--plan` remains non-executing.
 | `GithubCiGen`                                                  | `build`, `lint` | Yes; CI selects its checking form                                  |
 | `DocsParity`                                                   | `docs`          | Yes                                                                |
 | `NewPackage`                                                   | `run`           | Yes; requires `--name` and creates a package                       |
-| `PnpmWorkspace`                                                | `run`           | Yes                                                                |
+| `Install`                                                      | `run`           | Yes; runs the install flow under pnpm or Bun                       |
+| `PnpmWorkspace`                                                | `build`, `lint` | Yes; generates and drift-checks `pnpm-workspace.yaml`              |
 | `Clean`, `Dev`, `VitestWatch`                                  | `run`           | Yes; the watch processes hold their execution slot                 |
 | `Changesets.Version`                                           | `run`, `lint`   | Yes; `run` writes, `lint` checks in a scratch copy                 |
 | `Changesets.Publish`                                           | `run`           | Refuses at the outward-action gate; publication is not implemented |
@@ -101,9 +102,11 @@ A target that declares several kinds may execute a different form under each one
 check, write, and refresh targets.
 
 The planner resolves attributes, declared inputs, cacheability, and therefore
-content keys per verb. `ci` plans lint first, then build, test, and docs, and
-keeps the first occurrence when merging by label. A generator shared by build and lint
-therefore contributes its non-mutating check form to CI.
+content keys per verb. `ci` plans lint first, then build, test, and docs.
+Views with the same label and `keyPreview` are deduplicated; when keys differ,
+the `lint` view takes priority regardless of plan order, and conflicting
+non-lint views are rejected. A generator shared by build and lint therefore
+contributes its non-mutating check form to CI.
 
 See [Verb-effective attrs](../concepts/targets.md#verb-effective-attrs).
 
@@ -173,11 +176,11 @@ lookup.
 
 ## Installing dependencies
 
-`smithers-build install` takes no label. It executes the one-round install flow
-under the pnpm layer and returns the canonical workspace, manager, recorded
-nodes, and link manifest.
+`smithers-build install` takes no label. It selects the workspace's `Install`
+target and executes the one-round install flow under the declared package
+manager (pnpm or Bun).
 
-The declared store is fixed at `.flows/store/pnpm`. If `--cache-dir` or the
+The declared store is fixed at `.flows/store/<manager>`. If `--cache-dir` or the
 root `Workspace` declaration selects another directory, inside or outside the
 workspace, install refuses rather than declaring one path and writing another.
 Other verbs support custom cache directories, including ones outside the

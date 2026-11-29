@@ -1,18 +1,21 @@
 # Wiring
 
 `@smthrs/build` is a pnpm workspace package of the Smithers repository at
-`packages/smithers/build`, alongside the private `@smthrs/targets` and `@smthrs/build-cli`
-packages. The workspace install links everything; there is no separate
-install step.
+`packages/smithers/build`, alongside `@smthrs/targets` and `@smthrs/build-cli`.
+All three publish publicly to npm with dual ESM/CommonJS output. The workspace
+install links everything; there is no separate install step.
 
 ## Compile-time dependencies
 
-| Dependency       | Version      | Use                                            |
-| ---------------- | ------------ | ---------------------------------------------- |
-| `effect`         | `4.1.1`      | Effects, schemas, layers, files, and processes |
-| `@smthrs/flow`   | `1.0.0-rc.0` | Actions, flows, annotations, and file inputs   |
-| `@smthrs/plan`   | `1.0.0-rc.0` | Planned nodes                                  |
-| `@smthrs/crypto` | `1.0.0-rc.0` | SHA-256 digests                                |
+| Dependency       | Version       | Use                                            |
+| ---------------- | ------------- | ---------------------------------------------- |
+| `effect`         | `4.1.1`       | Effects, schemas, layers, files, and processes |
+| `@smthrs/flow`   | `1.0.0-rc.23` | Actions, flows, annotations, and file inputs   |
+| `@smthrs/plan`   | `1.0.0-rc.23` | Planned nodes                                  |
+| `@smthrs/crypto` | `1.0.0-rc.23` | SHA-256 digests                                |
+| `jsonc-parser`   | `3.3.1`       | Parsing Bun's text `bun.lock`                  |
+| `smol-toml`      | `1.8.0`       | Parsing Bun's `bunfig.toml`                    |
+| `yaml`           | `2.9.0`       | Parsing `pnpm-workspace.yaml`                  |
 
 The build CLI additionally uses the Smithers engine, action implementations,
 and Node platform services declared in `../build-cli/package.json`.
@@ -24,7 +27,7 @@ The Smithers checkout uses pnpm. Its `pnpm-workspace.yaml` includes
 
 1. The three packages live at `packages/smithers/build`, `packages/smithers/build/targets`,
    and `packages/smithers/build/build-cli`.
-2. Published runtime dependencies use exact `1.0.0-rc.0` versions. Private
+2. Published runtime dependencies use exact release-candidate versions. Private
    tooling edges use `workspace:*`. `linkWorkspacePackages` resolves both to
    local packages; no `file:` or `link:` specifiers remain.
 3. The root `pnpm install` creates the package links and owns the single
@@ -34,11 +37,10 @@ The Smithers checkout uses pnpm. Its `pnpm-workspace.yaml` includes
    `build-cli`, and `infra`.
 
 No TypeScript path mapping is required. `tsconfig.json`, the build scripts,
-the source export map, and the pinned tooling dependencies copy the current
-`@smthrs/flow` package shape. The export map resolves to `src/*.ts`, because
-the package is private and every consumer of it is in this workspace; a
-published dual ESM/CJS map is what a `publishConfig` would carry, and this
-package has none.
+the source export map, and the pinned tooling dependencies follow the
+`@smthrs/flow` package shape. In the workspace, `exports` resolves directly to
+`src/*.ts`; `publishConfig.exports` carries the published dual ESM/CJS map under
+`dist/`.
 
 ## PACKAGE.ts imports
 
@@ -103,7 +105,7 @@ should always pass one.
 in-memory flows runtime per invocation, anchors the package-manager service to
 the canonical workspace root, and never changes process-wide `cwd`. The
 `install` command requires the default `.flows` configuration because the
-declared store boundary is fixed at `.flows/store/pnpm`.
+declared store boundary is fixed at `.flows/store/<manager>`.
 
 ## Target executor composition
 
@@ -114,7 +116,7 @@ provides implementations for:
 - shared process execution and output capture;
 - generated-file write/check and package-manifest synchronization;
 - declared-output verification and filegroup expansion;
-- install actions under pnpm;
+- install actions under pnpm and Bun;
 - GitHub workflow checks, documentation parity, LLM review, and package
   scaffolding.
 
@@ -140,10 +142,12 @@ separately.
 
 ## Remote caches
 
-The `smithers-build` target-result cache speaks `/ac` directly. `RemoteCacheStore` and
-`RemoteArtifacts` in the Smithers engine are a different composition: they store
-engine step rows and artifact blobs through `/ac` and `/cas`. The `smithers-build` CLI
-does not provide those engine layers today.
+The `smithers-build` target-result cache speaks `/ac` and `/cas` directly for
+target success values and declared output blobs (including deterministic 16 MiB
+chunking for large files). `RemoteCacheStore` and `RemoteArtifacts` in the
+Smithers engine are a different composition: they store engine step rows and
+artifact blobs through `/ac` and `/cas`. The `smithers-build` CLI does not
+provide those engine layers.
 
 An embedding host that needs engine-level remote artifacts must compose those
 layers with its local step cache and artifact store itself. Endpoint and

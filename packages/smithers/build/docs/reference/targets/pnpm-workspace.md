@@ -41,7 +41,7 @@ second file free to disagree with it.
 | `mode`                  | `"write" \| "check"`      | `"check"` | Write the file, or verify the checked-in copy |
 
 A manager that is not pnpm is refused at construction, not at execution: a
-PACKAGE.ts file that declares npm and then asks for a pnpm workspace definition
+PACKAGE.ts file that declares Bun and then asks for a pnpm workspace definition
 is wrong when it is written, and reporting it then names the line to edit.
 
 Package entries are plain strings, not `Input.glob` declarations. A generator's

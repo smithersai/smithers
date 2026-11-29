@@ -35,47 +35,48 @@ Admission also requires complete input and output identities. See
 **Executes** means the target's plan runs through its declared CLI verb, either
 as a root or as a dependency. **Plans only** means the target is
 planned, queried, and graphed normally, but executing it fails on a missing
-action implementation. No catalog target ends in `NotImplemented`; that machinery
-exists for future additions and is unused. See
+action implementation. Package-executor rules lower to `NotImplemented` under a
+bare Flow runtime and are dispatched natively by `@smthrs/build-cli`. See
 [Running targets](../../workspace/running-targets.md#what-executes).
 
 ## Build
 
-| Target                         | Kinds   | Cacheable    | Status   | Summary                                                                        |
-| ------------------------------ | ------- | ------------ | -------- | ------------------------------------------------------------------------------ |
-| [TsBuild](ts-build.md)         | `build` | Never        | Executes | Builds a JavaScript distribution with `tsc -p` or `tsup`.                      |
-| [DtsBuild](dts-build.md)       | `build` | Never        | Executes | Emits type declarations with `tsc --emitDeclarationOnly` or `tsup --dts-only`. |
-| [Typecheck](typecheck.md)      | `build` | Never        | Executes | Checks a package with `tsc --noEmit` or TypeScript build mode.                 |
-| [ToolBuild](tool-build.md)     | `build` | `cache` attr | Executes | Runs an arbitrary command for a non-TypeScript toolchain.                      |
-| [TypedocDocs](typedoc-docs.md) | `build` | Never        | Executes | Generates API documentation with TypeDoc.                                      |
-| [NodeBinary](node-binary.md)   | `build` | Never        | Executes | Runs one JavaScript program under the declared runtime, for its files.         |
+| Target                         | Kinds   | Cacheable         | Status   | Summary                                                                            |
+| ------------------------------ | ------- | ----------------- | -------- | ---------------------------------------------------------------------------------- |
+| [TsBuild](ts-build.md)         | `build` | Confined evidence | Executes | Builds a JavaScript distribution with `vibelang -p`, `tsup`, or a build program.   |
+| [DtsBuild](dts-build.md)       | `build` | Never             | Executes | Emits type declarations with `vibelang --emitDeclarationOnly` or `tsup --dts-only`. |
+| [Typecheck](typecheck.md)      | `build` | Confined evidence | Executes | Checks a package with `vibelang --noEmit` or TypeScript build mode.                |
+| [ToolBuild](tool-build.md)     | `build` | `cache` attr      | Executes | Runs an arbitrary command for a non-TypeScript toolchain.                          |
+| [TypedocDocs](typedoc-docs.md) | `build` | Never             | Executes | Generates API documentation with TypeDoc.                                          |
+| [NodeBinary](node-binary.md)   | `build` | Never             | Executes | Runs one JavaScript program under the declared runtime, for its files.             |
 
 ## Test
 
-| Target                               | Kinds  | Cacheable | Status   | Summary                                                     |
-| ------------------------------------ | ------ | --------- | -------- | ----------------------------------------------------------- |
-| [Vitest](vitest.md)                  | `test` | Never     | Executes | Runs `vitest run` over a declared test set.                 |
-| [VitestCoverage](vitest-coverage.md) | `test` | Never     | Executes | Runs `vitest run` with coverage and thresholds.             |
-| [VitestWatch](vitest-watch.md)       | `run`  | Never     | Executes | Runs an interactive `vitest watch` session.                 |
-| [NodeTest](node-test.md)             | `test` | `cache` attr | Executes | Runs one JavaScript program whose exit code is the verdict. |
-| [CargoTest](cargo.md)                | `test` | Never     | Executes | Runs `cargo test` under the declared Rust toolchain.        |
+| Target                               | Kinds  | Cacheable                        | Status   | Summary                                                     |
+| ------------------------------------ | ------ | -------------------------------- | -------- | ----------------------------------------------------------- |
+| [Vitest](vitest.md)                  | `test` | Confined evidence                | Executes | Runs `vitest run` over a declared test set.                 |
+| [VitestCoverage](vitest-coverage.md) | `test` | Never                            | Executes | Runs `vitest run` with coverage and thresholds.             |
+| [VitestWatch](vitest-watch.md)       | `run`  | Never                            | Executes | Runs an interactive `vitest watch` session.                 |
+| [NodeTest](node-test.md)             | `test` | Confined evidence or `cache` attr | Executes | Runs one JavaScript program whose exit code is the verdict. |
+| [CargoTest](cargo.md)                | `test` | Never                            | Executes | Runs `cargo test` under the declared Rust toolchain.        |
 
 ## Lint
 
-| Target                         | Kinds  | Cacheable | Status   | Summary                                                                               |
-| ------------------------------ | ------ | --------- | -------- | ------------------------------------------------------------------------------------- |
-| [EsLint](es-lint.md)           | `lint` | Never     | Executes | Runs ESLint over declared source sets with a flat config.                             |
-| [BiomeCheck](biome-check.md)   | `lint` | Never     | Executes | Runs `biome check` and `biome format` without writing files.                          |
-| [Dprint](dprint.md)            | `lint` | Never     | Executes | Checks formatting with `dprint check`, or rewrites it with `dprint fmt`.              |
-| [DepsLint](deps-lint.md)       | `lint` | Never     | Executes | Checks dependency declarations with knip or depcheck.                                 |
-| [PackageLint](package-lint.md) | `lint` | Never     | Executes | Checks the published package surface with publint and attw.                           |
-| [LlmLint](llm-lint.md)         | `lint` | Never     | Executes | Reviews changed files with a model against a rubric, through the claude or codex CLI. |
-| [CargoLint](cargo.md)          | `lint` | Never     | Executes | Runs `cargo fmt --check` or `cargo clippy` under the declared Rust toolchain.         |
+| Target                         | Kinds    | Cacheable         | Status   | Summary                                                                               |
+| ------------------------------ | -------- | ----------------- | -------- | ------------------------------------------------------------------------------------- |
+| [EsLint](es-lint.md)           | `lint`   | Confined evidence | Executes | Runs ESLint over declared source sets with a flat config.                             |
+| [BiomeCheck](biome-check.md)   | `lint`   | Never             | Executes | Runs `biome check` and `biome format` without writing files.                          |
+| [Dprint](dprint.md)            | `lint`   | Confined evidence | Executes | Checks formatting with `dprint check`, or rewrites it with `dprint fmt`.              |
+| [DepsLint](deps-lint.md)       | `lint`   | Never             | Executes | Checks dependency declarations with knip or depcheck.                                 |
+| [PackageLint](package-lint.md) | `lint`   | Never             | Executes | Checks the published package surface with publint and attw.                           |
+| [LlmLint](llm-lint.md)         | `review` | Never             | Executes | Reviews changed files with a model against a rubric, through the claude or codex CLI. |
+| [CargoLint](cargo.md)          | `lint`   | Never             | Executes | Runs `cargo fmt --check` or `cargo clippy` under the declared Rust toolchain.         |
 
 ## Generation
 
 | Target                                    | Kinds           | Cacheable              | Status                  | Summary                                                                      |
 | ----------------------------------------- | --------------- | ---------------------- | ----------------------- | ---------------------------------------------------------------------------- |
+| [PnpmWorkspace](pnpm-workspace.md)        | `build`, `lint` | Never                  | Executes                | Generates and drift-checks `pnpm-workspace.yaml`.                            |
 | [SortPackageJson](sort-package-json.md)   | `build`, `lint` | Never                  | Executes                | Validates or rewrites `package.json` key ordering.                           |
 | [PackageJson](package-json-gen.md)        | `lint` / `run`  | Check only             | Executes                | Expands a typed manifest declaration into check, write, and refresh targets. |
 | [GithubCiGen](github-ci-gen.md)           | `build`, `lint` | Effective `check` mode | Executes                | Generates the GitHub Actions CI workflow from declared jobs and targets.     |
@@ -94,9 +95,9 @@ exists for future additions and is unused. See
 
 ## Install, release, and processes
 
-| Target                             | Kinds | Cacheable | Status                        | Summary                                                               |
-| ---------------------------------- | ----- | --------- | ----------------------------- | --------------------------------------------------------------------- |
-| [PnpmWorkspace](pnpm-workspace.md) | `run` | Never     | Executes                      | Runs the smithers-build install flow for a pnpm workspace.            |
+| Target                             | Kinds         | Cacheable  | Status                        | Summary                                                               |
+| ---------------------------------- | ------------- | ---------- | ----------------------------- | --------------------------------------------------------------------- |
+| [Install](install.md)              | `run`         | Never      | Executes                      | Runs the smithers-build install flow for pnpm or Bun.                 |
 | [NewPackage](new-package.md)       | `run` | Never     | Executes                      | Scaffolds one package named with the invocation's `--name` option.    |
 | [Changesets.Version](changesets.md) | `run`, `lint` | Check only | Executes | Applies versioning or checks for drift. |
 | [Changesets.Publish](changesets.md) | `run` | Never | Refuses at outward gate | Declares a release train publication; transport is not implemented. |

@@ -235,7 +235,7 @@ every value the boundary resolved, plus a brokered destination URL, its origin,
 and its request target, is rewritten back out of the response before the child
 sees it.
 
-`Outward` is the shared refusal gate for the five rules that push bytes to
+`Outward` is the shared refusal gate for the six rules that push bytes to
 somebody else's machine. It reads declarations only: a required credential the
 declaration never names is refused here, and a variable that is declared but
 unset is refused later, at the transport boundary. No outward rule has a
@@ -297,8 +297,10 @@ and launcher constraints.
 `Compose` holds the rules that are about other rules: `Generate` (check by
 default, `--write` applies, and check mode restores the declared write set
 including file type and permissions), `Suite`, `Alias`, `Materialize`, and
-`Files.Test`. `PackageDefaults` applies a function you provide to matching
-package directories. Keep shared package conventions in your repository.
+`Files.Test`. `PackageDefaults` constructs pure package-default declarations,
+though the CLI does not automatically consume `PackageDefaults` exports; declare
+each package's targets in its own `PACKAGE.ts`. Keep shared package conventions
+in your repository.
 `Generate` accepts separate `args` only with `bin`. The `command` form
 contains complete shell text, including arguments; `command` and `script`
 reject separate `args` instead of silently dropping them.

@@ -55,7 +55,7 @@ of `ci`, whose merged graph plans lint, build, test, and docs.
 The CLI executor supplies implementations for process execution, output
 capture, filegroups, generated files, package-manifest synchronization,
 workflow and documentation checks, LLM review, package scaffolding, and the
-pnpm install actions, including `ExecIrreversibleLive`. `NpmPublish` and
+pnpm and Bun install actions, including `ExecIrreversibleLive`. `NpmPublish` and
 `JsrPublish` have a `run` verb gate and default to `--dry-run`; setting the
 resolved attribute `dryRun: false` allows real publication. `Changesets.Version`
 executes versioning, while `Changesets.Publish` currently refuses at its
@@ -127,7 +127,7 @@ workspace store per checkout, and a warm store elsewhere on the machine is not
 reused.
 
 A composition that drives `PackageManager` directly, outside the install Flow,
-can pass `storeDirectory` to `makePnpm`, `layerPnpm`, or `layerNoop`. It is an
-absolute host path outside the project root, used for both `pnpm fetch` and the
-offline link, and it restores the shared store. `Install.executeFetch` refuses a
+can pass `storeDirectory` to `makePnpm`, `layerPnpm`, `makeBun`, `layerBun`, or
+`layerNoop`. It is an absolute host path outside the project root, used for both
+fetch and the offline link, and it restores a shared host store. `Install.executeFetch` refuses a
 service whose store is not `.flows/store/<manager>`.

@@ -33,7 +33,7 @@ const check = Smithers.Typecheck({
 
 const test = Smithers.Vitest({
   tests: [tests],
-  sources: [sources, examples],
+  sources: [sources, examples, Smithers.file("README.md"), Smithers.glob("docs/**/*.md")],
   deps: [lib, testSupport],
   config: Smithers.file("vitest.config.ts"),
   environment: "node",

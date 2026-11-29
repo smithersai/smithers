@@ -45,7 +45,7 @@ Three consequences follow.
   layers, and its capability ceiling.
 - **Host access is a layer.** Spawning a process, writing a file, and calling a
   model are all actions whose implementations arrive as Effect layers. Swapping
-  npm for pnpm is a layer swap, not a branch.
+  pnpm for Bun is a layer swap, not a branch.
 
 See [Target definitions and targets](../concepts/targets.md) and
 [Actions and boundaries](../concepts/actions-and-boundaries.md).
@@ -55,12 +55,12 @@ See [Target definitions and targets](../concepts/targets.md) and
 |                   | smithers build                                                                                                                       | Bazel                                               | Turborepo                                      | nx                                         |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- | ---------------------------------------------- | ------------------------------------------ |
 | Build file        | `PACKAGE.ts`, plain TypeScript                                                                                                       | `BUILD.bazel`, Starlark                             | `turbo.json` plus package scripts              | `project.json` plus plugins                |
-| Unit of work      | Target: a target call exported by name                                                                                               | Target: a target call with a `name` attribute       | Task: a package script                         | Target: an executor invocation             |
+| Unit of work      | Target: a target call in the exported `Package` map                                                                                  | Target: a target call with a `name` attribute       | Task: a package script                         | Target: an executor invocation             |
 | Dependency edges  | Direct `import` between `PACKAGE.ts` files                                                                                           | `deps` attribute holding label strings              | Inferred from `package.json` plus `dependsOn`  | Inferred from imports plus explicit config |
 | Input declaration | `file()`, `glob()`, `gitDiff()`                                                                                                      | `srcs`, `glob()`                                    | Package directory hashing, `inputs` globs      | Named input sets                           |
 | Sandboxing        | Per-target `ExecSandbox`: workspace and network confinement; native runtime and explicit external-read grants; Docker where declared | Per-action sandbox                                  | None                                           | None                                       |
 | Cache key         | sha256 over target id, canonicalized attrs, input digests, and dependency keys                                                       | Action digest over declared inputs and command line | Hash over package files, dependencies, and env | Hash over inputs and project graph         |
-| Remote cache      | HTTP `/ac` read-through for CLI results; `/ac` and `/cas` services for the engine step cache                                         | gRPC remote execution API                           | Vercel Remote Cache                            | Nx Cloud                                   |
+| Remote cache      | HTTP `/ac` and `/cas` read-through for CLI results and declared outputs; `/ac` and `/cas` services for the engine step cache         | gRPC remote execution API                           | Vercel Remote Cache                            | Nx Cloud                                   |
 | Language          | TypeScript                                                                                                                           | Starlark                                            | JSON                                           | JSON plus TypeScript plugins               |
 
 smithers build takes Bazel's target model and label grammar, Turborepo's presentation

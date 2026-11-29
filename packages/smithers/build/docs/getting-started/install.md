@@ -93,7 +93,7 @@ globs refuse to descend into it, and its name never reaches a content key. See
 
 The ordinary target verbs accept another configured directory through
 `--cache-dir`. The dedicated `smithers-build install` verb requires `.flows`,
-because its declared pnpm store boundary is fixed at `.flows/store/pnpm`.
+because its declared store boundary is fixed at `.flows/store/<manager>`.
 
 ## Next
 

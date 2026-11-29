@@ -17,16 +17,21 @@ smithers build borrows four disciplines from Bazel:
 4. Publication is atomic and first-writer-safe. Readers see either the old
    complete value or the new complete value, never a partial file.
 
-The implementation does not yet have Bazel's sandbox. It therefore does not
-claim that effects declarations prove hermetic execution, and it does not admit
-install actions to a shared engine cache. Being explicit about that difference
-is part of the design: a weak observation is not relabelled as a hard boundary.
+Target tools run under `ExecSandbox` (bubblewrap on Linux, seatbelt on macOS,
+or Docker where declared); an unenforceable confinement fails the target closed.
+Native confinement restricts workspace and host reads while allowing enumerated
+runtime paths and explicit external-read grants, and denies known home
+credentials unless explicitly granted; it is not blanket host-file isolation.
+Install actions retain `expected` boundaries and are not admitted to a shared
+engine cache, because a weak observation is never relabelled as a hard boundary.
 
 ## 2. Authoring and analysis
 
-A `PACKAGE.ts` file is an executable TypeScript module. Named target exports are
-indexed under path-derived labels. Importing another target value creates a
-dependency edge; attributes never contain label strings.
+A `PACKAGE.ts` file is an executable TypeScript module. Each module exports one
+`Package = Smithers.Package({ targets })` map whose keys are indexed under
+path-derived labels; naked top-level target exports fail with
+`naked_target_export`. Importing another target value creates a dependency edge;
+attributes never contain label strings.
 
 Rule construction is pure. Inputs such as `file()`, `glob()`, and `gitDiff()`
 are declarations, not reads. Workspace discovery expands them later and stores
@@ -100,7 +105,7 @@ not snapshot-restorable.
 Installation is one flow of three actions in a single round:
 
 ```text
-Measure({}) -> Fetch[manager]({ content }) -> Link({ content, store })
+Measure({ manager }) -> Fetch[manager]({ content }) -> Link({ content, store })
 ```
 
 The split keeps planning pure, and the flow runs in one round. The manager is a
@@ -118,7 +123,10 @@ manager in PACKAGE.ts removes the reason for the trampoline.
 `Measure` reports content and only content:
 
 - the manager lockfile path and SHA-256 digest;
-- the project `.npmrc` path and digest, or `null`.
+- the project `.npmrc` path and digest, or `null`;
+- for pnpm, the hook file (`.pnpmfile.mjs`, else `.pnpmfile.cjs`) and
+  `pnpm-workspace.yaml` digests when present;
+- for Bun, `bunfig.toml` when present and every patch file `bun.lock` names.
 
 Manager identity, manager version, and platform are not content. They are the
 identity of two services and come from them: `PackageManager` answers for which
@@ -286,8 +294,10 @@ the 1 MiB action entry. Every index and chunk is a direct retention reference;
 1000 unique references, 16 GiB of unique whole files, and the action body
 limit bound publication and remote hydration. Aggregate index sizes are checked
 before large-file assembly; complete legacy local hits retain their behavior. A cache
-handle serializes CAS exchanges across target workers, buffering at most one
-artifact rather than one whole large file. Remote file-result timestamps are
+handle runs CAS exchanges concurrently across target workers through an adaptive
+limiter (starting at two concurrent transfers, halving on `429`, and growing up
+to eight), buffering at most one 16 MiB artifact per active transfer rather than
+a whole large file. Remote file-result timestamps are
 canonical; the actual publication time stays in envelope metadata and is restored in local
 result receipts.
 
@@ -315,19 +325,20 @@ barriers.
 
 ## 9. Known limitations
 
-1. **No general sandbox.** Effects declarations do not confine arbitrary tools.
-2. **No shared install replay.** All install boundaries remain `expected`.
-3. **pnpm and Bun installation only.** A Bun install needs Bun 1.4.1 and a
-   text lockfile, and refuses local-path dependencies; see
-   `docs/concepts/install.md`.
-4. **Whole-lockfile granularity.** There is no rules_js-style per-package fetch
+1. **Install effects boundaries remain `expected`.** Target tools run under
+   `ExecSandbox` (bubblewrap, seatbelt, or Docker), while install flow actions
+   retain `expected` boundaries and stay out of the shared engine cache.
+2. **Whole-lockfile granularity.** There is no rules_js-style per-package fetch
    graph yet.
-5. **Lifecycle scripts disabled.** Arbitrary dependency code needs a separate,
+3. **pnpm and Bun installation only.** A Bun install needs Bun 1.4.1 or newer
+   and a text `bun.lock`, and refuses local-path dependencies; see
+   `docs/concepts/install.md`.
+4. **Lifecycle scripts disabled.** Arbitrary dependency code needs a separate,
    non-sealed execution model.
-6. **Engine layers remain separate.** The CLI now uses `/ac` and `/cas` for
-   target results and declared files. Embedding hosts still wire engine
+5. **Engine layers remain separate.** The CLI uses `/ac` and `/cas` for
+   target results and declared output files. Embedding hosts still wire engine
    step/artifact layers independently.
-7. **Irreversible actions gated.** Release mutations require an explicit
+6. **Irreversible actions gated.** Release mutations require an explicit
    executor with a different retry and approval policy.
 
 Changing any item requires changing the implementation, adversarial tests, and

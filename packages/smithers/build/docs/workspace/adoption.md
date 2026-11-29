@@ -62,11 +62,13 @@ change still invalidates dependency resolution.
 
 ## What is still outside it
 
-**Tests and type checks are cached once they pass confined; builds are not.**
-`Vitest`, `NodeTest`, `Typecheck` and `EsLint` results are reused after a run
-confined to the target's declared inputs proved it read nothing else. This
-workspace declares `S.Sandbox.None()`, so each target gets one confined attempt
-on a host with `bwrap` and keeps its unconfined verdict when the attempt fails.
+**Builds, type checks, tests, lints, formatters, and benchmarks are cached once
+they pass confined.** `Vitest`, `VitestBench`, `NodeTest`, `NodeBench`,
+`Typecheck`, `EsLint`, `Dprint`, and `TsBuild` results are reused (locally and
+remotely, with declared outputs restored for `TsBuild`) after a run confined to
+the target's declared inputs proved it read nothing else. This workspace
+declares `S.Sandbox.None()`, so each target gets one confined attempt on a host
+with `bwrap` and keeps its unconfined verdict when the attempt fails.
 See [Results reused with evidence](caching.md#results-reused-with-evidence).
 
 What that found here, on the first two packages it ran on:
@@ -80,12 +82,11 @@ What that found here, on the first two packages it ran on:
 
 Each row was a stale hit waiting to happen: an edit to a fixture did not re-key
 the test that read it. A package whose `test` still runs prints the paths its
-confined attempt could not read; declaring them is what makes it hit.
-
-`TsBuild` and `Dprint` are reused after a confined run, like tests, type checks
-and lints, so a `test` that hits does not wait for its package's `lib` to build.
-A declared [Nix environment](../concepts/environments.md) contributes identity
-but does not make these targets cacheable. See
+confined attempt could not read; declaring them is what makes it hit. Because
+`TsBuild` is reused with its outputs, a `test` that hits does not wait for its
+package's `lib` to build. A declared
+[Nix environment](../concepts/environments.md) contributes identity but does not
+by itself make targets cacheable. See
 [What is not reused](caching.md#what-is-not-reused).
 
 **Clean-slate builds are not reproduced.** The pipeline used to wipe every

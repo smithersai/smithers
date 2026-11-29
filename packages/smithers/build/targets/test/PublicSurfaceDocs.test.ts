@@ -99,10 +99,24 @@ describe("catalog and reference accuracy", () => {
       expect(rows.get(rule), rule).toBe("yes")
     }
     for (const rule of ["Go.Generate", "Go.Lint"]) expect(rows.get(rule), rule).toBe("no")
+    for (const rule of ["Dprint", "EsLint", "TsBuild", "Typecheck", "Vitest", "VitestBench"]) {
+      expect(rows.get(rule), rule).toBe("evidence")
+    }
+    for (const rule of ["NodeBench", "NodeTest"]) {
+      expect(rows.get(rule), rule).toBe("evidence / by attrs")
+    }
     expect(rows.get("Generate")).toBe("check")
     expect(rows.get("Shell.Test")).toBe("execute")
     expect(rows.get("Repo.Target")).toBe("clean repository")
     expect(readDoc("docs/rules.md")).toContain("`cache: false`")
+  })
+
+  it("documents Bun install support and Generate check-mode caching in targets reference", () => {
+    const reference = readDoc("docs/reference/targets.md")
+    expect(reference).not.toMatch(/Bun manager runs tools but cannot install|Install` refuses it as `unsupported`/i)
+    expect(reference).toContain("Both pnpm and Bun run tools and install through `Install`")
+    expect(reference).toContain("cache: \"check\"")
+    expect(reference).not.toMatch(/`run` and `lint` verbs, is not cacheable/)
   })
 
   it("documents the accepted Cargo.Fetch selector and explicit module exports", () => {

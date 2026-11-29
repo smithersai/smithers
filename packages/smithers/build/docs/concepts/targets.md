@@ -59,9 +59,9 @@ Calling a target is pure. In order:
    any depth, with a visited set for cycles. Every target found becomes a
    dependency; every declared input found becomes an input.
 3. The target's optional `inputs(attrs)` function contributes further declared
-   inputs. `PnpmWorkspace` uses this to declare its lockfile and manifests;
-   `PackageJsonCheck` and `GithubCiGen` use it to declare their output file in
-   check mode.
+   inputs. `Install` uses this to declare its lockfile, configuration, and
+   manifests; `PackageJsonCheck` and `GithubCiGen` use it to declare their
+   output file in check mode.
 4. The declaration is constructed and metadata attached. Dependencies and inputs are
    deduplicated, and `kinds` is deduplicated too.
 5. `cacheable` is resolved: a boolean, or the result of `cache(attrs)`, defaulting
@@ -82,14 +82,16 @@ flow registration and execution identities explicitly.
 
 ## Kinds
 
-`Target.Kind` is `"build" | "test" | "lint" | "run" | "docs"`. A target declares
-the verbs its targets participate in.
+`Target.Kind` is `"build" | "test" | "lint" | "run" | "docs" | "review" | "bench"`.
+A target declares the verbs its targets participate in.
 
 ```ts
 const buildKinds = ["build"] // TsBuild
-const generatedKinds = ["build", "lint"] // SortPackageJson, GithubCiGen
-const runKinds = ["run"] // PnpmWorkspace, Clean, Dev, Changesets, publishes
+const generatedKinds = ["build", "lint"] // PnpmWorkspace, SortPackageJson, GithubCiGen
+const runKinds = ["run"] // Install, Clean, Dev, Changesets, publishes
 const docsKinds = ["docs"] // DocsParity
+const reviewKinds = ["review"] // LlmLint
+const benchKinds = ["bench"] // VitestBench, NodeBench
 ```
 
 The `run` verb executes explicitly selected run targets, including source-tree
@@ -164,28 +166,27 @@ separate target calls to create distinct values and labels.
 A target declares both channels as schemas. They default to `Schema.Void` and
 `Schema.Never`.
 
-| Channel | Typical value                                                                                                                                                   |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Success | `Exec.Result` for a single tool run, `Outputs` for a producing build, a target-specific struct for a multi-run target                                           |
-| Error   | `Exec.ExecError` for tool runs, a `WriteFileError` or `DriftError` union for generators, `ReviewError` for `LlmLint`, `PackageManagerError` for `PnpmWorkspace` |
+| Channel | Typical value                                                                                                                                             |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Success | `Exec.Result` for a single tool run, `Outputs` for a producing build, a target-specific struct for a multi-run target                                     |
+| Error   | `Exec.ExecError` for tool runs, a `WriteFileError` or `DriftError` union for generators, `ReviewError` for `LlmLint`, `PackageManagerError` for `Install` |
 
 The success value is what the result cache stores, clamped to what JSON can hold.
 
 ## Not-implemented stubs
 
-`@smthrs/targets` ships machinery for catalog stubs: a `NotImplemented` tagged
-error, a sealed `smithers-build/not-implemented` action, `Target.notImplemented(id)`
-to plan a stub node, and `Target.layerNotImplemented` to turn that node into the
-typed failure.
+`@smthrs/targets` ships machinery for package-executor rules and stubs: a
+`NotImplemented` tagged error, a sealed `smithers-build/not-implemented` action,
+`Target.notImplemented(id)` to plan a stub node, and `Target.layerNotImplemented`
+to turn that node into the typed failure.
 
-**No target in the current catalog uses it.** Every catalog target has a real
-implementation. The machinery remains for future catalog additions, and the
-executor keeps the layer in scope so a stub would fail cleanly rather than refuse
-to interpret.
-
-That is not the same as saying every target runs today. Several targets call actions
-whose implementations the CLI executor does not provide. See
-[Running targets](../workspace/running-targets.md#what-executes).
+Package-executor rules lower to `Target.notImplemented` when explicitly lowered
+with `Target.plan(target)` under a bare Flow runtime, and are dispatched natively
+by `@smthrs/build-cli`. Seven deferred rules (`Npm.Publish`, `Changesets.Publish`,
+`Github.Pr`, `Github.Release`, `Github.Pages`, `Git.Pr`, and `Npm.Downstream`)
+are refused during planning by the package executor; see
+[Running targets](../workspace/running-targets.md#what-executes) and
+[Catalog rules](../../targets/docs/rules.md).
 
 ## Next
 

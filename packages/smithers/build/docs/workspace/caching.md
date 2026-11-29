@@ -58,25 +58,19 @@ Two substitutions happen inside `inputs.attrs` before hashing:
   The pattern text and path never reach the key directly; only the content
   digest does.
 
-`layers` and `capabilities` are hand-maintained tables in the planner:
+`capabilities` is derived by `RulePolicy.capabilities(rule, mode, sandbox, hasOutputs)`:
 
-| Target             | `layers`                   | `capabilities`                      |
-| ------------------ | -------------------------- | ----------------------------------- |
-| `PnpmWorkspace`    | `["package-manager:pnpm"]` | `fs:read`, `fs:write`, `proc:spawn` |
-| `LlmLint`          | `["model:<model attr>"]`   | `git:diff`, `model:call`            |
-| `Clean`            | `[]`                       | `fs:delete`                         |
-| `Dev`, `ToolBuild` | `[]`                       | `proc:spawn`                        |
-| Everything else    | `[]`                       | `fs:read`, `proc:spawn`             |
+- Every planned rule starts with `fs:read` and `proc:spawn`.
+- Rules that write (`mode === "write"`, a rule whose policy sets `writes: true`,
+  or any target with declared outputs) add `fs:write`.
+- Rules whose resolved sandbox opens the network add `net:open` (`sandbox: "none"`
+  or `{ network: true }`) or `net:loopback` (`{ network: "loopback" }`).
 
-Under a declared [Nix environment](../concepts/environments.md) every target
-whose capabilities include `proc:spawn` also carries `nix:<store hash>`: the
-32-character hash of the closure its tools resolve from. The hash comes from
-the resolved store path, not from the flake's text, so two flakes that
-evaluate to one closure share keys and one flake evaluated by two nixpkgs
-pins does not.
-
-Deriving both lists from the real flow graph and its resolved layers, instead of
-maintaining them by hand, is an open design question.
+Under a declared [Nix environment](../concepts/environments.md), `layers` carries
+`nix:<store hash>`: the 32-character hash of the closure its tools resolve from.
+The hash comes from the resolved store path, not from the flake's text, so two
+flakes that evaluate to one closure share keys and one flake evaluated by two
+nixpkgs pins does not. Otherwise `layers` is empty.
 
 ### Executable and environment identity
 
@@ -150,16 +144,16 @@ boolean or a function of decoded attrs. This fails safe for custom targets and f
 catalog targets that invoke an external tool whose complete toolchain identity is
 not yet key material.
 
-| Target                                                           | Cacheable                                                                                               |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `DocsParity`, `Filegroup`                                        | Always; each is a bounded in-process check over declared content                                        |
-| `PackageJsonCheck`                                               | Only with no generated fields; generated-field checks consult host-local state                          |
-| `GithubCiGen`                                                    | In `check` mode; never in `write` mode                                                                  |
-| `Vitest`, `NodeTest`, `Typecheck`, `EsLint`, `Dprint`, `TsBuild` | After a confined run; see [Results reused with evidence](#results-reused-with-evidence)                 |
-| `ToolBuild`, `NodeTest`                                          | Also when the declaration sets `cache: true`                                                            |
-| Rules the executor runs natively                                 | As their rule policy says; `Shell.Test` caches in `execute` mode                                        |
-| `Shell.Test` with `observe`                                      | From what its run read; see [Results reused from what a run read](#results-reused-from-what-a-run-read) |
-| Every other catalog target                                       | Never                                                                                                   |
+| Target                                                                                       | Cacheable                                                                                               |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `DocsParity`, `Filegroup`                                                                    | Always; each is a bounded in-process check over declared content                                        |
+| `PackageJsonCheck`                                                                           | Only with no generated fields; generated-field checks consult host-local state                          |
+| `GithubCiGen`                                                                                | In `check` mode; never in `write` mode                                                                  |
+| `Vitest`, `VitestBench`, `NodeTest`, `NodeBench`, `Typecheck`, `EsLint`, `Dprint`, `TsBuild` | After a confined run; see [Results reused with evidence](#results-reused-with-evidence)                 |
+| `ToolBuild`, `NodeTest`, `NodeBench`                                                         | Also when the declaration sets `cache: true`                                                            |
+| Rules the executor runs natively                                                             | As their rule policy says; `Shell.Test` caches in `execute` mode                                        |
+| `Shell.Test` with `observe`                                                                  | From what its run read; see [Results reused from what a run read](#results-reused-from-what-a-run-read) |
+| Every other catalog target                                                                   | Never                                                                                                   |
 
 Mutation, long-lived processes, model calls, and external publication are never
 cached. `cache: true` on a `NodeTest` is the declaration's assertion that `srcs`
@@ -181,10 +175,10 @@ A test runner, a type checker, a linter, a formatter and a build each start a
 program that can read any file it can reach. The declared inputs key the result,
 so a read the declaration does not name leaves the key unchanged while the
 verdict moves. A stale green test is the worst thing a build cache can return.
-`Vitest`, `NodeTest`, `Typecheck`, `EsLint`, `Dprint` and `TsBuild` are
-therefore reused on one condition: the run that produced the result was confined
-to what its key covers. A build's declared outputs are stored with its result
-and put back on a hit.
+`Vitest`, `VitestBench`, `NodeTest`, `NodeBench`, `Typecheck`, `EsLint`, `Dprint`
+and `TsBuild` are therefore reused on one condition: the run that produced the
+result was confined to what its key covers. A build's declared outputs are stored
+with its result and put back on a hit.
 
 **What the key covers.** Beside the declared inputs, the dependency keys, the
 lockfile, the package manager, the runtime and the declared environment:
@@ -283,8 +277,9 @@ modes, and it differs from an unconfined run in two ways a declaration has to
 know about:
 
 - A file the run writes outside its declared outputs is discarded: a coverage
-  report, a JUnit file, a snapshot. None of these targets declares outputs, so a
-  hit restores none either.
+  report, a JUnit file, a snapshot. `TsBuild` declares `outDir` and restores its
+  outputs on a hit; the check, lint, format, test, and benchmark targets declare
+  no outputs, so a hit restores none.
 - A file the declaration does not name does not exist for the run. A case that
   is skipped when a file or a host tool is missing is skipped, and the suite can
   pass without it. A coverage threshold catches that; nothing else does.
@@ -320,7 +315,7 @@ network, `services`, `Typecheck` in build or incremental mode, and `EsLint` or
 `Dprint` with `fix: true` are never reused. The planned node carries the reason as
 `uncachedBecause`.
 
-[Affected selection](affected.md) does not change. A result that is never
+[Affected selection](../reference/cli.md#affected) does not change. A result that is never
 stored still has to rerun, so a file no declaration names selects every
 tool-backed target in its package, as before
 (`build-cli/test/AffectedEvidence.test.ts`).

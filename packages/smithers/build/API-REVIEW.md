@@ -71,11 +71,12 @@ an argv of its own.
 targets in dependency order with bounded parallelism (`--jobs`), keep-going
 semantics (a failure skips only its dependent cone), and per-target cache
 lookups keyed by the planner key preview. Green cacheable results are stored
-in the workspace cache under `<cacheDirectory>/cache` or the HTTP `/ac` remote
+in the workspace cache under `<cacheDirectory>/cache` (with captured outputs in
+`<cacheDirectory>/cas`) and replicated through the HTTP `/ac` and `/cas` remote
 declared by `RemoteCache`; `SMITHERS_CACHE_URL` overrides its endpoint and
 `--no-cache` bypasses reads while still writing.
 `--plan` prints the inert structured plan instead of executing. `ci` merges
-the build, test, and lint plans over one pattern. `query` and `graph` stay
+the lint, build, test, and docs plans over one pattern. `query` and `graph` stay
 inert. `smithers-build install` plans and executes the `Install.Install` Flow over the layer
 the declared toolchain selects; the root `Install` target calls the same Flow
 with the declared manager as its payload. The executor derives both the
@@ -135,10 +136,10 @@ build, test, and lint set, and otherwise emits one command per declared kind.
 
 ## Known limitations
 
-- artifact store not yet wired; hits are validated, not materialized.
-- Environment variables stay out of keys for now.
 - General closure problem (tsconfig extends chains, config imports,
-  gitignored-but-compiled files).
+  gitignored-but-compiled files) when a target runs outside confinement.
+- Engine step-cache and artifact layers (`RemoteCacheStore` / `RemoteArtifacts`)
+  remain composed separately from the CLI's `/ac` and `/cas` result cache.
 
 ## Open API questions
 
