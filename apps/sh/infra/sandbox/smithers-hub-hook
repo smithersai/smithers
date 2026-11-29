@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Global git post-commit hook inside every smithers.sh sandbox.
+# Committing in the sandbox immediately syncs/records the commit on the hub itself.
+set -euo pipefail
+
+if [[ -z "${SMITHERS_HUB_URL:-}" || -z "${SMITHERS_SANDBOX_ID:-}" || -z "${SMITHERS_TOKEN:-}" ]]; then
+  exit 0
+fi
+
+sha="$(git rev-parse --short=12 HEAD 2>/dev/null || true)"
+msg="$(git log -1 --pretty=%s 2>/dev/null || true)"
+author="$(git log -1 --pretty=%an 2>/dev/null || true)"
+branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
+
+if [[ -z "$sha" ]]; then
+  exit 0
+fi
+
+payload="$(node -e 'console.log(JSON.stringify({ sha: process.argv[1], message: process.argv[2], author: process.argv[3], branch: process.argv[4] }))' "$sha" "$msg" "$author" "$branch")"
+
+curl -fsS -X POST "${SMITHERS_HUB_URL%/}/api/sandboxes/${SMITHERS_SANDBOX_ID}/commit" \
+  -H "content-type: application/json" \
+  -H "authorization: Bearer ${SMITHERS_TOKEN}" \
+  -d "$payload" >/dev/null 2>&1 || true

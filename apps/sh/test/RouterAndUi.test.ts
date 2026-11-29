@@ -1,0 +1,102 @@
+import { Effect } from "effect"
+import { describe, expect, it } from "vitest"
+import { makeFetchHubClient } from "../src/client/HubClient.ts"
+import { AppRoute } from "../src/ui/routes.ts"
+import { type AuthConfig, signUserToken } from "../worker/Auth.ts"
+import type { SandboxTerminalBridge } from "../worker/CodeModeMcp.ts"
+import { HubCore, makeMemoryHubStore } from "../worker/HubCore.ts"
+import { handleRequest } from "../worker/Router.ts"
+
+const auth: AuthConfig = {
+  sessionSecret: "test-secret-smithers-sh",
+  maintainerLogins: new Set(["will"]),
+  allowDevLogin: true,
+}
+
+const makeTestApp = () => {
+  const hub = new HubCore({ store: makeMemoryHubStore() })
+  const terminal: SandboxTerminalBridge = {
+    exec: (id, cmd) => Effect.succeed({ exitCode: 0, output: `${id}:${cmd}`, durationMs: 1 }),
+    screen: (id) => Effect.succeed(`screen:${id}`),
+    send: () => Effect.void,
+  }
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+    const req = new Request(url.startsWith("http") ? url : `http://smithers.sh${url}`, init)
+    return Effect.runPromise(
+      handleRequest(req, {
+        hub,
+        auth,
+        terminal,
+        ws: { upgrade: () => Effect.succeed(new Response("ok", { status: 200 })) },
+      }),
+    )
+  }
+  return { hub, fetchImpl }
+}
+
+describe("HTTP Router, Client SDK, and @effect/ui Routes", () => {
+  it("matches /, /:org/:repo, and /:org/:repo/:sandboxId routes cleanly", () => {
+    expect(AppRoute.Home()._tag).toBe("Home")
+    const repo = AppRoute.Repo({ params: { org: "smithersai", repo: "zmux" } })
+    expect(repo._tag).toBe("Repo")
+    expect(repo.params).toEqual({ org: "smithersai", repo: "zmux" })
+    const sb = AppRoute.RepoSandbox({
+      params: { org: "smithersai", repo: "zmux", sandboxId: "sb-123" },
+    })
+    expect(sb.params.sandboxId).toBe("sb-123")
+  })
+
+  it("serves full HubClient lifecycle over HTTP with Bearer token auth", async () => {
+    const { fetchImpl } = makeTestApp()
+
+    // Unauthenticated session
+    const anonClient = makeFetchHubClient({ baseUrl: "http://smithers.sh", fetchImpl })
+    const anonSession = await Effect.runPromise(anonClient.session())
+    expect(anonSession.authenticated).toBe(false)
+
+    // Authenticated maintainer client (same protocol used by browser, CLI, and bare-metal clients)
+    const token = await Effect.runPromise(
+      signUserToken({ id: "gh:1", login: "will", avatarUrl: "", role: "maintainer" }, auth.sessionSecret),
+    )
+    const client = makeFetchHubClient({ baseUrl: "http://smithers.sh", token, fetchImpl })
+
+    const session = await Effect.runPromise(client.session())
+    expect(session.authenticated).toBe(true)
+    expect(session.user?.login).toBe("will")
+
+    // Empty sandbox at smithers.sh/
+    const empty = await Effect.runPromise(client.openSandbox({ kind: "empty" }))
+    expect(empty.sandbox.kind).toBe("empty")
+
+    // Repo sandbox at smithers.sh/smithersai/smithers
+    const repoMain = await Effect.runPromise(
+      client.openSandbox({ kind: "repo", org: "smithersai", repo: "smithers" }),
+    )
+    expect(repoMain.sandbox.isMain).toBe(true)
+
+    // Fork -> Commit -> Changeset -> Merge
+    const forked = await Effect.runPromise(
+      client.forkSandbox({ sourceSandboxId: repoMain.sandbox.id, branch: "will/minimal" }),
+    )
+    await Effect.runPromise(
+      client.recordCommit(forked.sandbox.id, {
+        sha: "11223344",
+        message: "feat: minimal terminal",
+        author: "will",
+        branch: "will/minimal",
+      }),
+    )
+    const cs = await Effect.runPromise(
+      client.createChangeset({ sandboxId: forked.sandbox.id, title: "Minimal terminal" }),
+    )
+    const merged = await Effect.runPromise(client.mergeChangeset(cs.id))
+    expect(merged.changeset.status).toBe("merged")
+    expect(merged.mainSandbox.headCommit?.sha).toBe("11223344")
+
+    // Mint MCP / CLI token
+    const minted = await Effect.runPromise(client.mintToken())
+    expect(minted.mcpUrl).toBe("http://smithers.sh/api/mcp")
+    expect(minted.cliAttachExample).toContain("smithers-sh attach")
+  })
+})

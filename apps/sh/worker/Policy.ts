@@ -1,0 +1,140 @@
+import { Config, Effect } from "effect"
+import { ForbiddenError, QuotaExceededError, UnauthorizedError } from "../src/protocol/Errors.ts"
+import type { QuotaUsage, Sandbox, User } from "../src/protocol/Schemas.ts"
+
+export interface QuotaLimits {
+  readonly maxSandboxes: number
+  readonly maxForksPerDay: number
+  readonly maxComputeMinutesPerDay: number
+}
+
+export const DEFAULT_QUOTA_LIMITS: QuotaLimits = {
+  maxSandboxes: 2,
+  maxForksPerDay: 5,
+  maxComputeMinutesPerDay: 120,
+}
+
+export const quotaLimitsConfig = Effect.gen(function* () {
+  const maxSandboxes = yield* Config.Number("NON_MAINTAINER_MAX_SANDBOXES").pipe(
+    Config.withDefault(DEFAULT_QUOTA_LIMITS.maxSandboxes),
+  )
+  const maxForksPerDay = yield* Config.Number("NON_MAINTAINER_MAX_FORKS_PER_DAY").pipe(
+    Config.withDefault(DEFAULT_QUOTA_LIMITS.maxForksPerDay),
+  )
+  const maxComputeMinutesPerDay = yield* Config.Number("NON_MAINTAINER_MAX_COMPUTE_MINUTES_PER_DAY").pipe(
+    Config.withDefault(DEFAULT_QUOTA_LIMITS.maxComputeMinutesPerDay),
+  )
+  return { maxSandboxes, maxForksPerDay, maxComputeMinutesPerDay } satisfies QuotaLimits
+})
+
+export const isMaintainer = (user: User): boolean => user.role === "maintainer"
+
+export const requireUser = (
+  user: User | null,
+): Effect.Effect<User, UnauthorizedError> =>
+  user === null
+    ? Effect.fail(new UnauthorizedError({ message: "Sign in with GitHub to use sandboxes." }))
+    : Effect.succeed(user)
+
+/**
+ * Who may drive (write/exec/commit) a sandbox:
+ * - `main` branch sandbox: maintainers only.
+ * - Any forked or empty sandbox: its owner or a maintainer.
+ */
+export const canDriveSandbox = (user: User, sandbox: Sandbox): boolean => {
+  if (sandbox.isMain) return isMaintainer(user)
+  return sandbox.ownerId === user.id || isMaintainer(user)
+}
+
+export const requireDriveSandbox = (
+  user: User,
+  sandbox: Sandbox,
+): Effect.Effect<void, ForbiddenError> =>
+  canDriveSandbox(user, sandbox)
+    ? Effect.void
+    : Effect.fail(
+        new ForbiddenError({
+          code: sandbox.isMain ? "main_maintainer_only" : "sandbox_read_only",
+          message: sandbox.isMain
+            ? "Only maintainers can drive the main branch sandbox. Fork it to make changes."
+            : "You have read-only access to this sandbox. Fork it to drive your own copy.",
+        }),
+      )
+
+export const requireMaintainer = (
+  user: User,
+  action: string,
+): Effect.Effect<void, ForbiddenError> =>
+  isMaintainer(user)
+    ? Effect.void
+    : Effect.fail(
+        new ForbiddenError({
+          code: "maintainer_required",
+          message: `Only maintainers can ${action}.`,
+        }),
+      )
+
+export const checkSandboxCreateQuota = (
+  user: User,
+  quota: QuotaUsage,
+): Effect.Effect<void, QuotaExceededError> => {
+  if (isMaintainer(user) || quota.unlimited) return Effect.void
+  if (quota.activeSandboxes >= quota.maxSandboxes) {
+    return Effect.fail(
+      new QuotaExceededError({
+        metric: "activeSandboxes",
+        current: quota.activeSandboxes,
+        limit: quota.maxSandboxes,
+        message: `Non-maintainer sandbox limit reached (${quota.activeSandboxes}/${quota.maxSandboxes}). Stop an existing sandbox to open another.`,
+      }),
+    )
+  }
+  if (quota.computeMinutesToday >= quota.maxComputeMinutesPerDay) {
+    return Effect.fail(
+      new QuotaExceededError({
+        metric: "computeMinutesToday",
+        current: quota.computeMinutesToday,
+        limit: quota.maxComputeMinutesPerDay,
+        message: `Daily compute limit reached (${quota.computeMinutesToday}/${quota.maxComputeMinutesPerDay} min).`,
+      }),
+    )
+  }
+  return Effect.void
+}
+
+export const checkForkQuota = (
+  user: User,
+  quota: QuotaUsage,
+): Effect.Effect<void, QuotaExceededError> =>
+  Effect.gen(function* () {
+    if (isMaintainer(user) || quota.unlimited) return
+    yield* checkSandboxCreateQuota(user, quota)
+    if (quota.forksToday >= quota.maxForksPerDay) {
+      return yield* Effect.fail(
+        new QuotaExceededError({
+          metric: "forksToday",
+          current: quota.forksToday,
+          limit: quota.maxForksPerDay,
+          message: `Daily fork limit reached (${quota.forksToday}/${quota.maxForksPerDay}).`,
+        }),
+      )
+    }
+  })
+
+export const buildQuotaUsage = (
+  user: User,
+  counters: {
+    readonly activeSandboxes: number
+    readonly forksToday: number
+    readonly computeMinutesToday: number
+  },
+  limits: QuotaLimits = DEFAULT_QUOTA_LIMITS,
+): QuotaUsage => ({
+  activeSandboxes: counters.activeSandboxes,
+  maxSandboxes: limits.maxSandboxes,
+  forksToday: counters.forksToday,
+  maxForksPerDay: limits.maxForksPerDay,
+  computeMinutesToday: counters.computeMinutesToday,
+  maxComputeMinutesPerDay: limits.maxComputeMinutesPerDay,
+  unlimited: isMaintainer(user),
+})

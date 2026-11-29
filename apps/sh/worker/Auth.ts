@@ -1,0 +1,180 @@
+import { Effect } from "effect"
+import type { User, UserRole } from "../src/protocol/Schemas.ts"
+
+export interface AuthConfig {
+  readonly sessionSecret: string
+  readonly githubClientId?: string
+  readonly githubClientSecret?: string
+  readonly maintainerLogins: ReadonlySet<string>
+  readonly allowDevLogin: boolean
+}
+
+const COOKIE_NAME = "smithers_sh_session"
+const encoder = new TextEncoder()
+
+const toBase64Url = (bytes: Uint8Array): string => {
+  let bin = ""
+  for (const b of bytes) bin += String.fromCharCode(b)
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "")
+}
+
+const fromBase64Url = (str: string): Uint8Array => {
+  const padded = str.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((str.length + 3) % 4)
+  const bin = atob(padded)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+
+const hmacKey = (secret: string) =>
+  crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"],
+  )
+
+export const signUserToken = (
+  user: User,
+  secret: string,
+  ttlSeconds = 30 * 24 * 3600,
+): Effect.Effect<string> =>
+  Effect.promise(async () => {
+    const payload = {
+      ...user,
+      exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+    }
+    const payloadB64 = toBase64Url(encoder.encode(JSON.stringify(payload)))
+    const key = await hmacKey(secret)
+    const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(payloadB64)))
+    return `${payloadB64}.${toBase64Url(sig)}`
+  })
+
+export const verifyUserToken = (
+  token: string,
+  secret: string,
+): Effect.Effect<User | null> =>
+  Effect.promise(async () => {
+    const dot = token.indexOf(".")
+    if (dot <= 0) return null
+    const payloadB64 = token.slice(0, dot)
+    const sigB64 = token.slice(dot + 1)
+    try {
+      const key = await hmacKey(secret)
+      const sigBytes = fromBase64Url(sigB64)
+      const sigBuf = new Uint8Array(sigBytes.byteLength)
+      sigBuf.set(sigBytes)
+      const ok = await crypto.subtle.verify("HMAC", key, sigBuf, encoder.encode(payloadB64))
+      if (!ok) return null
+      const parsed = JSON.parse(new TextDecoder().decode(fromBase64Url(payloadB64))) as {
+        id?: string
+        login?: string
+        avatarUrl?: string
+        role?: UserRole
+        exp?: number
+      }
+      if (!parsed.id || !parsed.login || !parsed.role) return null
+      if (typeof parsed.exp === "number" && parsed.exp < Math.floor(Date.now() / 1000)) return null
+      return {
+        id: parsed.id,
+        login: parsed.login,
+        avatarUrl: parsed.avatarUrl ?? "",
+        role: parsed.role === "maintainer" ? "maintainer" : "user",
+      }
+    } catch {
+      return null
+    }
+  })
+
+const readCookie = (request: Request, name: string): string | null => {
+  const header = request.headers.get("cookie")
+  if (!header) return null
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=")
+    if (eq <= 0) continue
+    if (part.slice(0, eq).trim() === name) return decodeURIComponent(part.slice(eq + 1).trim())
+  }
+  return null
+}
+
+export const authenticateRequest = (
+  request: Request,
+  config: AuthConfig,
+): Effect.Effect<User | null> =>
+  Effect.gen(function* () {
+    const authz = request.headers.get("authorization")
+    if (authz && authz.toLowerCase().startsWith("bearer ")) {
+      const bearer = authz.slice(7).trim()
+      return yield* verifyUserToken(bearer, config.sessionSecret)
+    }
+    // WebSockets from browsers can also pass `?token=` when connecting cross-origin or from CLI
+    const url = new URL(request.url)
+    const queryToken = url.searchParams.get("token")
+    if (queryToken) {
+      const verified = yield* verifyUserToken(queryToken, config.sessionSecret)
+      if (verified) return verified
+    }
+    const cookie = readCookie(request, COOKIE_NAME)
+    if (!cookie) return null
+    return yield* verifyUserToken(cookie, config.sessionSecret)
+  })
+
+export const sessionCookieHeader = (token: string, secure: boolean, maxAge = 30 * 24 * 3600): string =>
+  `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? "; Secure" : ""}`
+
+export const clearSessionCookieHeader = (secure: boolean): string =>
+  `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`
+
+export const resolveRole = (login: string, config: AuthConfig): UserRole =>
+  config.maintainerLogins.has(login.toLowerCase()) ? "maintainer" : "user"
+
+export const exchangeGitHubCode = (
+  code: string,
+  config: AuthConfig,
+): Effect.Effect<User, Error> =>
+  Effect.tryPromise({
+    try: async () => {
+      if (!config.githubClientId || !config.githubClientSecret) {
+        throw new Error("GitHub OAuth is not configured.")
+      }
+      const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
+        method: "POST",
+        headers: {
+          accept: "application/json",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          client_id: config.githubClientId,
+          client_secret: config.githubClientSecret,
+          code,
+        }),
+      })
+      const tokenJson = (await tokenRes.json()) as { access_token?: string; error_description?: string }
+      if (!tokenJson.access_token) {
+        throw new Error(tokenJson.error_description ?? "GitHub OAuth token exchange failed")
+      }
+      const userRes = await fetch("https://api.github.com/user", {
+        headers: {
+          accept: "application/vnd.github+json",
+          authorization: `Bearer ${tokenJson.access_token}`,
+          "user-agent": "smithers-sh/0.1",
+        },
+      })
+      if (!userRes.ok) {
+        throw new Error(`GitHub user lookup failed (${userRes.status})`)
+      }
+      const gh = (await userRes.json()) as {
+        id: number
+        login: string
+        avatar_url?: string
+      }
+      return {
+        id: `gh:${gh.id}`,
+        login: gh.login,
+        avatarUrl: gh.avatar_url ?? "",
+        role: resolveRole(gh.login, config),
+      } satisfies User
+    },
+    catch: (e) => (e instanceof Error ? e : new Error(String(e))),
+  })

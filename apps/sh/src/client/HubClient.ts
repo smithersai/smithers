@@ -1,0 +1,165 @@
+import { Context, Effect, Layer } from "effect"
+import { HubTransportError } from "../protocol/Errors.ts"
+import type {
+  Changeset,
+  CommitInfo,
+  CreateChangesetRequest,
+  ForkSandboxRequest,
+  OpenSandboxRequest,
+  QuotaUsage,
+  RecordCommitRequest,
+  Sandbox,
+  SandboxExecResponse,
+  SessionInfo,
+} from "../protocol/Schemas.ts"
+
+export interface HubClientService {
+  readonly baseUrl: string
+  readonly wsUrlFor: (sandboxId: string) => string
+  readonly session: () => Effect.Effect<SessionInfo, HubTransportError>
+  readonly listSandboxes: (filter?: {
+    readonly org?: string
+    readonly repo?: string
+    readonly kind?: "empty" | "repo"
+  }) => Effect.Effect<{ readonly sandboxes: ReadonlyArray<Sandbox>; readonly quota: QuotaUsage }, HubTransportError>
+  readonly openSandbox: (
+    req: OpenSandboxRequest,
+  ) => Effect.Effect<{ readonly sandbox: Sandbox; readonly quota: QuotaUsage }, HubTransportError>
+  readonly getSandbox: (sandboxId: string) => Effect.Effect<Sandbox, HubTransportError>
+  readonly forkSandbox: (
+    req: ForkSandboxRequest,
+  ) => Effect.Effect<{ readonly sandbox: Sandbox; readonly quota: QuotaUsage }, HubTransportError>
+  readonly stopSandbox: (
+    sandboxId: string,
+  ) => Effect.Effect<{ readonly sandbox: Sandbox; readonly quota: QuotaUsage }, HubTransportError>
+  readonly recordCommit: (
+    sandboxId: string,
+    req: RecordCommitRequest,
+  ) => Effect.Effect<{ readonly sandbox: Sandbox; readonly commit: CommitInfo }, HubTransportError>
+  readonly execSandbox: (
+    sandboxId: string,
+    command: string,
+    timeoutMs?: number,
+  ) => Effect.Effect<SandboxExecResponse, HubTransportError>
+  readonly listChangesets: (
+    org: string,
+    repo: string,
+  ) => Effect.Effect<ReadonlyArray<Changeset>, HubTransportError>
+  readonly createChangeset: (
+    req: CreateChangesetRequest,
+  ) => Effect.Effect<Changeset, HubTransportError>
+  readonly mergeChangeset: (
+    changesetId: string,
+  ) => Effect.Effect<{ readonly changeset: Changeset; readonly mainSandbox: Sandbox }, HubTransportError>
+  readonly mintToken: () => Effect.Effect<
+    { readonly token: string; readonly mcpUrl: string; readonly cliAttachExample: string },
+    HubTransportError
+  >
+}
+
+export class HubClient extends Context.Service<HubClient, HubClientService>()("@smthrs/sh/HubClient") {}
+
+export interface FetchHubClientOptions {
+  readonly baseUrl?: string
+  readonly token?: string
+  readonly fetchImpl?: typeof fetch
+}
+
+/**
+ * Client-agnostic HTTP client for smithers.sh.
+ * Runs identically in the browser (`smithers.sh`), local CLI (`smithers-sh`), and bare-metal clients.
+ */
+export const makeFetchHubClient = (options: FetchHubClientOptions = {}): HubClientService => {
+  const baseUrl = (options.baseUrl ?? "").replace(/\/$/, "")
+  const fetcher = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
+
+  const requestJson = <T>(path: string, init?: RequestInit): Effect.Effect<T, HubTransportError> =>
+    Effect.tryPromise({
+      try: async () => {
+        const headers: Record<string, string> = {
+          ...(init?.body ? { "content-type": "application/json" } : {}),
+          ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
+        }
+        const res = await fetcher(`${baseUrl}${path}`, {
+          credentials: "include",
+          ...init,
+          headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) },
+        })
+        const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+        if (!res.ok) {
+          throw new HubTransportError({
+            status: res.status,
+            message: typeof data["message"] === "string" ? data["message"] : `HTTP ${res.status}`,
+          })
+        }
+        return data as T
+      },
+      catch: (err) =>
+        err instanceof HubTransportError
+          ? err
+          : new HubTransportError({
+              message: err instanceof Error ? err.message : String(err),
+            }),
+    })
+
+  const wsUrlFor = (sandboxId: string): string => {
+    const resolvedBase =
+      baseUrl ||
+      (typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8787")
+    const wsBase = resolvedBase.replace(/^https:/, "wss:").replace(/^http:/, "ws:")
+    const tokenQuery = options.token ? `?token=${encodeURIComponent(options.token)}` : ""
+    return `${wsBase}/api/sandboxes/${encodeURIComponent(sandboxId)}/ws${tokenQuery}`
+  }
+
+  return {
+    baseUrl,
+    wsUrlFor,
+    session: () => requestJson<SessionInfo>("/api/session"),
+    listSandboxes: (filter) => {
+      const qs = new URLSearchParams()
+      if (filter?.org) qs.set("org", filter.org)
+      if (filter?.repo) qs.set("repo", filter.repo)
+      if (filter?.kind) qs.set("kind", filter.kind)
+      const q = qs.toString()
+      return requestJson(`/api/sandboxes${q ? `?${q}` : ""}`)
+    },
+    openSandbox: (req) =>
+      requestJson("/api/sandboxes/open", { method: "POST", body: JSON.stringify(req) }),
+    getSandbox: (sandboxId) =>
+      requestJson<{ readonly sandbox: Sandbox }>(`/api/sandboxes/${encodeURIComponent(sandboxId)}`).pipe(
+        Effect.map((r) => r.sandbox),
+      ),
+    forkSandbox: (req) =>
+      requestJson(`/api/sandboxes/${encodeURIComponent(req.sourceSandboxId)}/fork`, {
+        method: "POST",
+        body: JSON.stringify(req.branch ? { branch: req.branch } : {}),
+      }),
+    stopSandbox: (sandboxId) =>
+      requestJson(`/api/sandboxes/${encodeURIComponent(sandboxId)}/stop`, { method: "POST" }),
+    recordCommit: (sandboxId, req) =>
+      requestJson(`/api/sandboxes/${encodeURIComponent(sandboxId)}/commit`, {
+        method: "POST",
+        body: JSON.stringify(req),
+      }),
+    execSandbox: (sandboxId, command, timeoutMs) =>
+      requestJson(`/api/sandboxes/${encodeURIComponent(sandboxId)}/exec`, {
+        method: "POST",
+        body: JSON.stringify(timeoutMs !== undefined ? { command, timeoutMs } : { command }),
+      }),
+    listChangesets: (org, repo) =>
+      requestJson<{ readonly changesets: ReadonlyArray<Changeset> }>(
+        `/api/repos/${encodeURIComponent(org)}/${encodeURIComponent(repo)}/changesets`,
+      ).pipe(Effect.map((r) => r.changesets)),
+    createChangeset: (req) =>
+      requestJson<{ readonly changeset: Changeset }>("/api/changesets", {
+        method: "POST",
+        body: JSON.stringify(req),
+      }).pipe(Effect.map((r) => r.changeset)),
+    mergeChangeset: (changesetId) =>
+      requestJson(`/api/changesets/${encodeURIComponent(changesetId)}/merge`, { method: "POST" }),
+    mintToken: () => requestJson("/api/tokens", { method: "POST" }),
+  }
+}
+
+export const HubClientLive = (options?: FetchHubClientOptions): Layer.Layer<HubClient> =>
+  Layer.succeed(HubClient, makeFetchHubClient(options))

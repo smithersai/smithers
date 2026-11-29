@@ -1,0 +1,322 @@
+import { Effect, Result } from "effect"
+import type { ShError } from "../src/protocol/Errors.ts"
+import type {
+  CreateChangesetRequest,
+  ForkSandboxRequest,
+  OpenSandboxRequest,
+  RecordCommitRequest,
+  SandboxExecRequest,
+  SessionInfo,
+  User,
+} from "../src/protocol/Schemas.ts"
+import {
+  type AuthConfig,
+  authenticateRequest,
+  clearSessionCookieHeader,
+  exchangeGitHubCode,
+  resolveRole,
+  sessionCookieHeader,
+  signUserToken,
+} from "./Auth.ts"
+import {
+  handleCodeModeMcp,
+  type JsonRpcRequest,
+  type SandboxTerminalBridge,
+} from "./CodeModeMcp.ts"
+import type { HubCore } from "./HubCore.ts"
+import { requireDriveSandbox, requireUser } from "./Policy.ts"
+
+export interface SandboxWebSocketHandler {
+  readonly upgrade: (request: Request, sandboxId: string, user: User) => Effect.Effect<Response>
+}
+
+export interface RouterDeps {
+  readonly hub: HubCore
+  readonly auth: AuthConfig
+  readonly terminal: SandboxTerminalBridge
+  readonly ws: SandboxWebSocketHandler
+}
+
+const json = (body: unknown, status = 200, headers?: Record<string, string>): Response =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      ...headers,
+    },
+  })
+
+const errorResponse = (err: ShError): Response => {
+  switch (err._tag) {
+    case "UnauthorizedError":
+      return json({ error: err._tag, message: err.message }, 401)
+    case "ForbiddenError":
+      return json({ error: err._tag, code: err.code, message: err.message }, 403)
+    case "QuotaExceededError":
+      return json(
+        {
+          error: err._tag,
+          metric: err.metric,
+          current: err.current,
+          limit: err.limit,
+          message: err.message,
+        },
+        429,
+      )
+    case "NotDriverError":
+      return json({ error: err._tag, currentDriver: err.currentDriver, message: err.message }, 409)
+    case "SandboxNotFoundError":
+      return json({ error: err._tag, sandboxId: err.sandboxId, message: "Sandbox not found." }, 404)
+    case "ChangesetNotFoundError":
+      return json({ error: err._tag, changesetId: err.changesetId, message: "Changeset not found." }, 404)
+    case "ChangesetConflictError":
+      return json({ error: err._tag, message: err.message }, 409)
+    case "HubTransportError":
+      return json({ error: err._tag, message: err.message }, err.status ?? 502)
+  }
+}
+
+const readJson = <T>(request: Request): Effect.Effect<T, Error> =>
+  Effect.tryPromise({
+    try: () => request.json() as Promise<T>,
+    catch: () => new Error("Invalid JSON request body"),
+  })
+
+export const handleRequest = (
+  request: Request,
+  deps: RouterDeps,
+): Effect.Effect<Response> =>
+  Effect.gen(function* () {
+    const url = new URL(request.url)
+    const path = url.pathname
+    const method = request.method.toUpperCase()
+    const isSecure = url.protocol === "https:"
+
+    // --- Auth routes ---
+    if (path === "/auth/github" && method === "GET") {
+      const returnTo = url.searchParams.get("returnTo") ?? "/"
+      if (deps.auth.githubClientId) {
+        const redirectUri = `${url.origin}/auth/callback`
+        const ghUrl = new URL("https://github.com/login/oauth/authorize")
+        ghUrl.searchParams.set("client_id", deps.auth.githubClientId)
+        ghUrl.searchParams.set("redirect_uri", redirectUri)
+        ghUrl.searchParams.set("scope", "read:user repo")
+        ghUrl.searchParams.set("state", returnTo)
+        return Response.redirect(ghUrl.toString(), 302)
+      }
+      if (deps.auth.allowDevLogin) {
+        const login = url.searchParams.get("login") ?? "will"
+        const roleParam = url.searchParams.get("role")
+        const role =
+          roleParam === "user"
+            ? "user"
+            : roleParam === "maintainer"
+              ? "maintainer"
+              : resolveRole(login, deps.auth)
+        const devUser: User = {
+          id: `dev:${login}`,
+          login,
+          avatarUrl: `https://github.com/${encodeURIComponent(login)}.png?size=64`,
+          role,
+        }
+        const token = yield* signUserToken(devUser, deps.auth.sessionSecret)
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location: returnTo.startsWith("/") ? returnTo : "/",
+            "set-cookie": sessionCookieHeader(token, isSecure),
+          },
+        })
+      }
+      return json({ error: "auth_not_configured", message: "GitHub OAuth is not configured." }, 503)
+    }
+
+    if (path === "/auth/callback" && method === "GET") {
+      const code = url.searchParams.get("code")
+      const state = url.searchParams.get("state") ?? "/"
+      if (!code) return json({ error: "missing_code", message: "Missing OAuth code." }, 400)
+      const userResult = yield* Effect.result(exchangeGitHubCode(code, deps.auth))
+      if (Result.isFailure(userResult)) {
+        return json({ error: "oauth_failed", message: userResult.failure.message }, 401)
+      }
+      const token = yield* signUserToken(userResult.success, deps.auth.sessionSecret)
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: state.startsWith("/") ? state : "/",
+          "set-cookie": sessionCookieHeader(token, isSecure),
+        },
+      })
+    }
+
+    if (path === "/auth/logout" && (method === "POST" || method === "GET")) {
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: "/",
+          "set-cookie": clearSessionCookieHeader(isSecure),
+        },
+      })
+    }
+
+    // --- Session info ---
+    const maybeUser = yield* authenticateRequest(request, deps.auth)
+
+    if (path === "/api/session" && method === "GET") {
+      const quota = maybeUser ? yield* deps.hub.quotaOf(maybeUser) : null
+      const info: SessionInfo = {
+        authenticated: maybeUser !== null,
+        user: maybeUser,
+        quota,
+        authMode: deps.auth.githubClientId ? "github" : "dev",
+      }
+      return json(info)
+    }
+
+    // All remaining /api/* routes require GitHub sign-in
+    const userRes = yield* Effect.result(requireUser(maybeUser))
+    if (Result.isFailure(userRes)) return errorResponse(userRes.failure)
+    const user = userRes.success
+
+    // Mint a bearer token for local CLI, bare-metal client, or external MCP Code Mode agent
+    if (path === "/api/tokens" && method === "POST") {
+      const token = yield* signUserToken(user, deps.auth.sessionSecret, 7 * 24 * 3600)
+      return json({
+        token,
+        user,
+        mcpUrl: `${url.origin}/api/mcp`,
+        cliAttachExample: `smithers-sh attach --url ${url.origin} --token ${token}`,
+      })
+    }
+
+    // --- Smithers Code Mode MCP endpoint ---
+    if (path === "/api/mcp" && method === "POST") {
+      const bodyRes = yield* Effect.result(readJson<JsonRpcRequest>(request))
+      if (Result.isFailure(bodyRes)) {
+        return json(
+          { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } },
+          400,
+        )
+      }
+      const rpcResp = yield* handleCodeModeMcp(deps.hub, deps.terminal, user, bodyRes.success)
+      return json(rpcResp)
+    }
+
+    // --- Sandboxes ---
+    if (path === "/api/sandboxes" && method === "GET") {
+      const org = url.searchParams.get("org") ?? undefined
+      const repo = url.searchParams.get("repo") ?? undefined
+      const kind = (url.searchParams.get("kind") as "empty" | "repo" | null) ?? undefined
+      const sandboxes = yield* deps.hub.listSandboxes(user, {
+        ...(org ? { org } : {}),
+        ...(repo ? { repo } : {}),
+        ...(kind ? { kind } : {}),
+      })
+      const quota = yield* deps.hub.quotaOf(user)
+      return json({ sandboxes, quota })
+    }
+
+    if (path === "/api/sandboxes/open" && method === "POST") {
+      const bodyRes = yield* Effect.result(readJson<OpenSandboxRequest>(request))
+      if (Result.isFailure(bodyRes)) {
+        return json({ error: "bad_request", message: bodyRes.failure.message }, 400)
+      }
+      const res = yield* Effect.result(deps.hub.openSandbox(user, bodyRes.success))
+      if (Result.isFailure(res)) return errorResponse(res.failure)
+      const quota = yield* deps.hub.quotaOf(user)
+      return json({ sandbox: res.success, quota }, 201)
+    }
+
+    const sandboxMatch = path.match(/^\/api\/sandboxes\/([^/]+)(?:\/(fork|stop|commit|exec|ws))?$/)
+    if (sandboxMatch) {
+      const sandboxId = decodeURIComponent(sandboxMatch[1]!)
+      const action = sandboxMatch[2]
+
+      if (!action && method === "GET") {
+        const res = yield* Effect.result(deps.hub.getSandbox(sandboxId))
+        return Result.isFailure(res) ? errorResponse(res.failure) : json({ sandbox: res.success })
+      }
+
+      if (action === "fork" && method === "POST") {
+        const bodyRes = yield* readJson<Partial<ForkSandboxRequest>>(request).pipe(
+          Effect.catch(() => Effect.succeed({} as Partial<ForkSandboxRequest>)),
+        )
+        const res = yield* Effect.result(
+          deps.hub.forkSandbox(user, {
+            sourceSandboxId: sandboxId,
+            ...(bodyRes.branch ? { branch: bodyRes.branch } : {}),
+          }),
+        )
+        if (Result.isFailure(res)) return errorResponse(res.failure)
+        const quota = yield* deps.hub.quotaOf(user)
+        return json({ sandbox: res.success, quota }, 201)
+      }
+
+      if (action === "stop" && method === "POST") {
+        const res = yield* Effect.result(deps.hub.stopSandbox(user, sandboxId))
+        if (Result.isFailure(res)) return errorResponse(res.failure)
+        const quota = yield* deps.hub.quotaOf(user)
+        return json({ sandbox: res.success, quota })
+      }
+
+      if (action === "commit" && method === "POST") {
+        const bodyRes = yield* Effect.result(readJson<RecordCommitRequest>(request))
+        if (Result.isFailure(bodyRes)) {
+          return json({ error: "bad_request", message: bodyRes.failure.message }, 400)
+        }
+        const res = yield* Effect.result(deps.hub.recordCommit(user, sandboxId, bodyRes.success))
+        return Result.isFailure(res) ? errorResponse(res.failure) : json(res.success, 201)
+      }
+
+      if (action === "exec" && method === "POST") {
+        const sbRes = yield* Effect.result(deps.hub.getSandbox(sandboxId))
+        if (Result.isFailure(sbRes)) return errorResponse(sbRes.failure)
+        const permRes = yield* Effect.result(requireDriveSandbox(user, sbRes.success))
+        if (Result.isFailure(permRes)) return errorResponse(permRes.failure)
+        const bodyRes = yield* Effect.result(readJson<SandboxExecRequest>(request))
+        if (Result.isFailure(bodyRes)) {
+          return json({ error: "bad_request", message: bodyRes.failure.message }, 400)
+        }
+        const execRes = yield* Effect.result(
+          deps.terminal.exec(sandboxId, bodyRes.success.command, bodyRes.success.timeoutMs),
+        )
+        return Result.isFailure(execRes)
+          ? json({ error: "exec_failed", message: execRes.failure.message }, 500)
+          : json(execRes.success)
+      }
+
+      if (action === "ws" && method === "GET") {
+        const sbRes = yield* Effect.result(deps.hub.getSandbox(sandboxId))
+        if (Result.isFailure(sbRes)) return errorResponse(sbRes.failure)
+        return yield* deps.ws.upgrade(request, sandboxId, user)
+      }
+    }
+
+    // --- Stacked Changesets ---
+    const repoCsMatch = path.match(/^\/api\/repos\/([^/]+)\/([^/]+)\/changesets$/)
+    if (repoCsMatch && method === "GET") {
+      const org = decodeURIComponent(repoCsMatch[1]!)
+      const repo = decodeURIComponent(repoCsMatch[2]!)
+      const changesets = yield* deps.hub.listChangesets(org, repo)
+      return json({ changesets })
+    }
+
+    if (path === "/api/changesets" && method === "POST") {
+      const bodyRes = yield* Effect.result(readJson<CreateChangesetRequest>(request))
+      if (Result.isFailure(bodyRes)) {
+        return json({ error: "bad_request", message: bodyRes.failure.message }, 400)
+      }
+      const res = yield* Effect.result(deps.hub.createChangeset(user, bodyRes.success))
+      return Result.isFailure(res) ? errorResponse(res.failure) : json({ changeset: res.success }, 201)
+    }
+
+    const mergeMatch = path.match(/^\/api\/changesets\/([^/]+)\/merge$/)
+    if (mergeMatch && method === "POST") {
+      const changesetId = decodeURIComponent(mergeMatch[1]!)
+      const res = yield* Effect.result(deps.hub.mergeChangeset(user, changesetId))
+      return Result.isFailure(res) ? errorResponse(res.failure) : json(res.success)
+    }
+
+    return json({ error: "not_found", message: `Route not found: ${method} ${path}` }, 404)
+  })
