@@ -93,9 +93,20 @@ export const handleRequest = (
     const method = request.method.toUpperCase()
     const isSecure = url.protocol === "https:"
 
+    // --- Hosted GitHub App OAuth pass-through via CHAT_API (smithers.sh) ---
+    if (deps.auth.chatApi && path.startsWith("/api/auth/")) {
+      return yield* Effect.promise(() => deps.auth.chatApi!.fetch(request))
+    }
+
     // --- Auth routes ---
     if (path === "/auth/github" && method === "GET") {
-      const returnTo = url.searchParams.get("returnTo") ?? "/"
+      const returnTo = url.searchParams.get("returnTo") ?? "/app"
+      if (deps.auth.chatApi) {
+        return Response.redirect(
+          `${url.origin}/api/auth/sign-in?return=${encodeURIComponent(returnTo.startsWith("/") ? returnTo : "/app")}`,
+          302,
+        )
+      }
       if (deps.auth.githubClientId) {
         const redirectUri = `${url.origin}/auth/callback`
         const ghUrl = new URL("https://github.com/login/oauth/authorize")
@@ -124,7 +135,7 @@ export const handleRequest = (
         return new Response(null, {
           status: 302,
           headers: {
-            location: returnTo.startsWith("/") ? returnTo : "/",
+            location: returnTo.startsWith("/") ? returnTo : "/app",
             "set-cookie": sessionCookieHeader(token, isSecure),
           },
         })
@@ -134,7 +145,7 @@ export const handleRequest = (
 
     if (path === "/auth/callback" && method === "GET") {
       const code = url.searchParams.get("code")
-      const state = url.searchParams.get("state") ?? "/"
+      const state = url.searchParams.get("state") ?? "/app"
       if (!code) return json({ error: "missing_code", message: "Missing OAuth code." }, 400)
       const userResult = yield* Effect.result(exchangeGitHubCode(code, deps.auth))
       if (Result.isFailure(userResult)) {
@@ -144,13 +155,29 @@ export const handleRequest = (
       return new Response(null, {
         status: 302,
         headers: {
-          location: state.startsWith("/") ? state : "/",
+          location: state.startsWith("/") ? state : "/app",
           "set-cookie": sessionCookieHeader(token, isSecure),
         },
       })
     }
 
     if (path === "/auth/logout" && (method === "POST" || method === "GET")) {
+      if (deps.auth.chatApi) {
+        const cookie = request.headers.get("cookie")
+        const res = yield* Effect.promise(() =>
+          deps.auth.chatApi!.fetch(
+            new Request(`${url.origin}/api/auth/sign-out`, {
+              method: "POST",
+              headers: cookie ? { cookie } : {},
+            }),
+          ),
+        )
+        const headers = new Headers({ location: "/" })
+        const setCookie = res.headers.get("set-cookie")
+        if (setCookie) headers.append("set-cookie", setCookie)
+        headers.append("set-cookie", clearSessionCookieHeader(isSecure))
+        return new Response(null, { status: 302, headers })
+      }
       return new Response(null, {
         status: 302,
         headers: {
@@ -169,7 +196,7 @@ export const handleRequest = (
         authenticated: maybeUser !== null,
         user: maybeUser,
         quota,
-        authMode: deps.auth.githubClientId ? "github" : "dev",
+        authMode: deps.auth.chatApi || deps.auth.githubClientId ? "github" : "dev",
       }
       return json(info)
     }

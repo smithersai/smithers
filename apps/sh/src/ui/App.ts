@@ -10,6 +10,7 @@ import {
   SessionInfo,
   User,
 } from "../protocol/Schemas.ts"
+import { renderLanding } from "./LandingView.ts"
 import { AppRoute } from "./routes.ts"
 import { TerminalMount, TerminalMountEvent } from "./TerminalMount.ts"
 
@@ -251,6 +252,8 @@ export const AppCommandsLayer = Layer.mergeAll(
   MintMcpTokenCmd.layer,
 )
 
+const isWorkspaceRoute = (route: AppRoute): boolean => route._tag !== "Landing"
+
 const wsUrlForBrowser = (sandboxId: string): string => {
   const origin =
     typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8787"
@@ -262,7 +265,8 @@ const activeSandboxOf = (model: AppModel): Sandbox | null =>
 
 const routeLabelOf = (route: AppRoute): string =>
   AppRoute.match(route, {
-    Home: () => "smithers.sh",
+    Landing: () => "Smithers",
+    App: () => "smithers.sh",
     Repo: ({ params }) => `${params.org}/${params.repo}`,
     RepoSandbox: ({ params }) => `${params.org}/${params.repo}`,
     NotFound: () => "smithers.sh",
@@ -310,7 +314,7 @@ export const App = Html.component({
 
   update: {
     ChangedRoute: ($, { route }) =>
-      $.model.authenticated
+      $.model.authenticated && isWorkspaceRoute(route)
         ? $.evolve({ route, error: null }).run(OpenWorkspaceForRoute.make({ route }))
         : $.evolve({ route, error: null }),
 
@@ -322,7 +326,9 @@ export const App = Html.component({
         user: info.user,
         quota: info.quota,
       })
-      return info.authenticated ? step.run(OpenWorkspaceForRoute.make({ route: $.model.route })) : step
+      return info.authenticated && isWorkspaceRoute($.model.route)
+        ? step.run(OpenWorkspaceForRoute.make({ route: $.model.route }))
+        : step
     },
 
     WorkspaceLoaded: ($, { activeSandbox, sandboxes, changesets, quota }) => {
@@ -474,14 +480,26 @@ export const App = Html.component({
   ],
 
   head: ({ model }) => {
+    if (model.route._tag === "Landing") return [Head.title("Smithers")]
     const active = activeSandboxOf(model)
     const suffix = active ? ` · ${active.branch}` : ""
     return [Head.title(`${routeLabelOf(model.route)}${suffix}`)]
   },
 
   view: (h, model) => {
+    if (model.route._tag === "Landing") {
+      return renderLanding(h, {
+        authenticated: model.authenticated,
+        authMode: model.authMode,
+      })
+    }
+
     if (!model.authenticated && !model.loading) {
-      const returnTo = typeof window !== "undefined" ? window.location.pathname : "/"
+      const returnTo = typeof window !== "undefined" ? window.location.pathname : "/app"
+      const primarySignIn =
+        model.authMode === "github"
+          ? `/api/auth/sign-in?return=${encodeURIComponent(returnTo)}`
+          : `/auth/github?returnTo=${encodeURIComponent(returnTo)}`
       return h.div.class("sh-auth-gate").children(
         h.h1("smithers.sh"),
         h.p(
@@ -492,7 +510,7 @@ export const App = Html.component({
         h.div.class("sh-row").children(
           h.a
             .class("sh-btn primary")
-            .attr("href", `/auth/github?returnTo=${encodeURIComponent(returnTo)}`)
+            .attr("href", primarySignIn)
             .children(model.authMode === "github" ? "Sign in with GitHub" : "Sign in (Maintainer)"),
           model.authMode === "dev"
             ? h.a

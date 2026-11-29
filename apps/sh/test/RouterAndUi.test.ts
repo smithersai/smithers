@@ -36,8 +36,9 @@ const makeTestApp = () => {
 }
 
 describe("HTTP Router, Client SDK, and @effect/ui Routes", () => {
-  it("matches /, /:org/:repo, and /:org/:repo/:sandboxId routes cleanly", () => {
-    expect(AppRoute.Home()._tag).toBe("Home")
+  it("matches /, /app, /:org/:repo, and /:org/:repo/:sandboxId routes cleanly", () => {
+    expect(AppRoute.Landing()._tag).toBe("Landing")
+    expect(AppRoute.App()._tag).toBe("App")
     const repo = AppRoute.Repo({ params: { org: "smithersai", repo: "zmux" } })
     expect(repo._tag).toBe("Repo")
     expect(repo.params).toEqual({ org: "smithersai", repo: "zmux" })
@@ -45,6 +46,67 @@ describe("HTTP Router, Client SDK, and @effect/ui Routes", () => {
       params: { org: "smithersai", repo: "zmux", sandboxId: "sb-123" },
     })
     expect(sb.params.sandboxId).toBe("sb-123")
+  })
+
+  it("authenticates users via CHAT_API service binding and proxies /api/auth/*", async () => {
+    const hub = new HubCore({ store: makeMemoryHubStore() })
+    const terminal: SandboxTerminalBridge = {
+      exec: (id, cmd) => Effect.succeed({ exitCode: 0, output: `${id}:${cmd}`, durationMs: 1 }),
+      screen: (id) => Effect.succeed(`screen:${id}`),
+      send: () => Effect.void,
+    }
+    const chatApi = {
+      fetch: async (input: RequestInfo | URL) => {
+        const req = input instanceof Request ? input : new Request(input)
+        const u = new URL(req.url)
+        if (u.pathname === "/api/auth/session") {
+          const cookie = req.headers.get("cookie") ?? ""
+          if (cookie.includes("host_sess=valid")) {
+            return new Response(
+              JSON.stringify({ signedIn: true, personId: "42", login: "will", role: "admin" }),
+              { headers: { "content-type": "application/json" } },
+            )
+          }
+          return new Response(JSON.stringify({ signedIn: false, available: true }), {
+            headers: { "content-type": "application/json" },
+          })
+        }
+        if (u.pathname === "/api/auth/sign-in") {
+          return Response.redirect("https://github.com/login/oauth/authorize?client_id=test", 302)
+        }
+        return new Response("not found", { status: 404 })
+      },
+    }
+    const hostedAuth: AuthConfig = {
+      sessionSecret: "test-secret",
+      chatApi,
+      maintainerLogins: new Set(["will"]),
+      allowDevLogin: false,
+    }
+    const call = (path: string, headers?: Record<string, string>) =>
+      Effect.runPromise(
+        handleRequest(new Request(`https://smithers.sh${path}`, headers ? { headers } : {}), {
+          hub,
+          auth: hostedAuth,
+          terminal,
+          ws: { upgrade: () => Effect.succeed(new Response("ok")) },
+        }),
+      )
+
+    const signInRes = await call("/api/auth/sign-in?return=%2Fapp")
+    expect(signInRes.status).toBe(302)
+    expect(signInRes.headers.get("location")).toContain("github.com/login/oauth")
+
+    const sessionRes = await call("/api/session", { cookie: "host_sess=valid" })
+    const session = (await sessionRes.json()) as {
+      authenticated: boolean
+      authMode: string
+      user: { login: string; role: string }
+    }
+    expect(session.authenticated).toBe(true)
+    expect(session.authMode).toBe("github")
+    expect(session.user.login).toBe("will")
+    expect(session.user.role).toBe("maintainer")
   })
 
   it("serves full HubClient lifecycle over HTTP with Bearer token auth", async () => {

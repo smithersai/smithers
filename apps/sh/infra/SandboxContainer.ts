@@ -1,8 +1,8 @@
-import * as Cloudflare from "alchemy/Cloudflare"
+import * as Cloudflare from "@alchemy.run/cloudflare"
 
 /**
  * Cloudflare Container image for smithers.sh sandboxes:
- * runs `zmuxd` + git + jj + node + pnpm + smithers-hub-hook + smithers-mcp.
+ * runs `zmuxd` + git + node + pnpm + smithers-hub-hook + smithers-mcp.
  */
 export class ShSandboxContainer extends Cloudflare.Container<ShSandboxContainer>()(
   "ShSandboxContainer",

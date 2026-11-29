@@ -2,7 +2,8 @@ import { Route } from "@effect/ui"
 import { Schema } from "effect"
 
 export const AppRoute = Route.union({
-  Home: Route.make("/"),
+  Landing: Route.make("/"),
+  App: Route.make("/app"),
   Repo: Route.make("/:org/:repo", {
     params: {
       org: Schema.String,

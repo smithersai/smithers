@@ -1,166 +1,65 @@
-import { Effect } from "effect"
-import type { SandboxExecResponse, TerminalClientMessage, User } from "../src/protocol/Schemas.ts"
-import type { AuthConfig } from "./Auth.ts"
-import type { SandboxTerminalBridge } from "./CodeModeMcp.ts"
-import { HubCore, makeMemoryHubStore } from "./HubCore.ts"
-import { handleRequest } from "./Router.ts"
-import { SandboxSessionCoordinator } from "./SandboxObject.ts"
-
-export interface WorkerEnv {
-  readonly ASSETS?: Fetcher
-  readonly SESSION_SECRET?: string
-  readonly GITHUB_CLIENT_ID?: string
-  readonly GITHUB_CLIENT_SECRET?: string
-  readonly MAINTAINER_LOGINS?: string
-  readonly AUTH_DEV_MODE?: string
+/**
+ * smithers.sh Cloudflare site Worker (`Cloudflare.Website.Vite`):
+ * - Forwards `/api/*` and `/auth/*` (including WebSocket upgrades) to `SH_API`.
+ * - Serves static assets (`/assets/*`, icons, social card) from `ASSETS`.
+ * - Serves the SPA `index.html` for `/`, `/app`, `/:org/:repo`, and `/:org/:repo/:sandboxId`
+ *   so `/` renders the Smithers landing page and `/app` / `/:org/:repo` start the minimal terminal app.
+ */
+export interface SiteEnv {
+  readonly ASSETS: Fetcher
+  readonly SH_API: Fetcher
 }
 
-const sessions = new Map<string, { coordinator: SandboxSessionCoordinator; scrollback: string; cols: number; rows: number }>()
-let singletonHub: HubCore | null = null
+const STATIC_EXTENSIONS = new Set([
+  "js",
+  "mjs",
+  "cjs",
+  "css",
+  "wasm",
+  "map",
+  "svg",
+  "png",
+  "jpg",
+  "jpeg",
+  "ico",
+  "webp",
+  "woff2",
+  "json",
+  "txt",
+])
 
-const getHub = (): HubCore => {
-  if (!singletonHub) singletonHub = new HubCore({ store: makeMemoryHubStore() })
-  return singletonHub
+const isMissingAssetPath = (pathname: string): boolean => {
+  if (pathname.startsWith("/assets/")) return true
+  const segment = pathname.slice(pathname.lastIndexOf("/") + 1)
+  const dot = segment.lastIndexOf(".")
+  if (dot <= 0) return false
+  return STATIC_EXTENSIONS.has(segment.slice(dot + 1).toLowerCase())
 }
-
-const getOrCreateSession = (sandboxId: string, hub: HubCore) => {
-  let entry = sessions.get(sandboxId)
-  if (!entry) {
-    const state = {
-      scrollback: `\x1b[1;32msmithers.sh\x1b[0m sandbox \x1b[36m${sandboxId}\x1b[0m ready (zmux + Cloudflare Containers)\r\n$ `,
-      cols: 120,
-      rows: 36,
-    }
-    const coordinator = new SandboxSessionCoordinator(
-      {
-        write: (data) => {
-          state.scrollback = (state.scrollback + data).slice(-65536)
-          coordinator.broadcastOutput(data)
-        },
-        resize: (cols, rows) => {
-          state.cols = cols
-          state.rows = rows
-        },
-        replay: () => ({ data: state.scrollback, cols: state.cols, rows: state.rows }),
-      },
-      (lease) => {
-        void Effect.runPromise(hub.updateLease(sandboxId, () => lease).pipe(Effect.ignore))
-      },
-    )
-    entry = {
-      coordinator,
-      get scrollback() {
-        return state.scrollback
-      },
-      set scrollback(v: string) {
-        state.scrollback = v
-      },
-      get cols() {
-        return state.cols
-      },
-      set cols(v: number) {
-        state.cols = v
-      },
-      get rows() {
-        return state.rows
-      },
-      set rows(v: number) {
-        state.rows = v
-      },
-    }
-    sessions.set(sandboxId, entry)
-  }
-  return entry
-}
-
-const makeAuthConfig = (env: WorkerEnv): AuthConfig => ({
-  sessionSecret: env.SESSION_SECRET || "dev-smithers-sh-session-secret-change-in-prod",
-  ...(env.GITHUB_CLIENT_ID ? { githubClientId: env.GITHUB_CLIENT_ID } : {}),
-  ...(env.GITHUB_CLIENT_SECRET ? { githubClientSecret: env.GITHUB_CLIENT_SECRET } : {}),
-  maintainerLogins: new Set(
-    (env.MAINTAINER_LOGINS ?? "will,williamcory,evmts,fucory")
-      .split(",")
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean),
-  ),
-  allowDevLogin: env.AUTH_DEV_MODE !== "false" && !env.GITHUB_CLIENT_ID,
-})
 
 export default {
-  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+  async fetch(request: Request, env: SiteEnv): Promise<Response> {
     const url = new URL(request.url)
-    if (!url.pathname.startsWith("/api/") && !url.pathname.startsWith("/auth/")) {
-      if (env.ASSETS) {
-        return env.ASSETS.fetch(request)
+
+    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) {
+      return env.SH_API.fetch(request)
+    }
+
+    // Serve exact static files directly if they exist (except `/` and `/index.html`)
+    if (url.pathname !== "/" && url.pathname !== "/index.html") {
+      const assetRes = await env.ASSETS.fetch(request)
+      if (assetRes.status !== 404) return assetRes
+      if (isMissingAssetPath(url.pathname)) {
+        return new Response("Not found", { status: 404 })
       }
-      return new Response("smithers.sh worker running", { status: 200 })
     }
 
-    const hub = getHub()
-    const auth = makeAuthConfig(env)
-
-    const terminal: SandboxTerminalBridge = {
-      exec: (sandboxId, command) =>
-        Effect.sync(() => {
-          const started = Date.now()
-          const entry = getOrCreateSession(sandboxId, hub)
-          const line = `$ ${command}\r\n`
-          entry.coordinator.broadcastOutput(line)
-          return {
-            exitCode: 0,
-            output: `executed in ${sandboxId}: ${command}`,
-            durationMs: Date.now() - started,
-          } satisfies SandboxExecResponse
-        }),
-      screen: (sandboxId) =>
-        Effect.sync(() => getOrCreateSession(sandboxId, hub).scrollback),
-      send: (sandboxId, data) =>
-        Effect.sync(() => {
-          getOrCreateSession(sandboxId, hub).coordinator.broadcastOutput(data)
-        }),
-    }
-
-    return Effect.runPromise(
-      handleRequest(request, {
-        hub,
-        auth,
-        terminal,
-        ws: {
-          upgrade: (_req, sandboxId, user: User) =>
-            Effect.gen(function* () {
-              const sb = yield* hub.getSandbox(sandboxId).pipe(Effect.orDie)
-              const pair = new WebSocketPair()
-              const [clientSock, serverSock] = Object.values(pair) as [WebSocket, WebSocket]
-              serverSock.accept()
-
-              const clientId = crypto.randomUUID()
-              const entry = getOrCreateSession(sandboxId, hub)
-              entry.coordinator.attach(
-                clientId,
-                {
-                  socket: serverSock,
-                  user,
-                  principal: { type: "human", id: user.id, label: user.login },
-                },
-                sb,
-              )
-
-              serverSock.addEventListener("message", (event) => {
-                try {
-                  const parsed = JSON.parse(String(event.data)) as TerminalClientMessage
-                  entry.coordinator.handleClientMessage(clientId, parsed)
-                } catch {
-                  // Ignore malformed client message
-                }
-              })
-              serverSock.addEventListener("close", () => {
-                entry.coordinator.detach(clientId)
-              })
-
-              return new Response(null, { status: 101, webSocket: clientSock })
-            }),
-        },
-      }),
-    )
+    // Serve SPA shell for `/`, `/app`, `/:org/:repo`, `/:org/:repo/:sandboxId`
+    const indexUrl = new URL("/index.html", url.origin)
+    const htmlRes = await env.ASSETS.fetch(new Request(indexUrl, { method: "GET" }))
+    const headers = new Headers(htmlRes.headers)
+    headers.set("cache-control", "public, max-age=0, must-revalidate")
+    headers.set("content-security-policy", "frame-ancestors 'none'")
+    headers.set("x-frame-options", "DENY")
+    return new Response(htmlRes.body, { status: htmlRes.status, headers })
   },
 }

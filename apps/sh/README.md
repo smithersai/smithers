@@ -4,7 +4,8 @@ Minimal, terminal-first Smithers sandbox client and Cloudflare hub built on blee
 
 ## What it does
 
-- **`smithers.sh`** → drops straight into a terminal in an empty sandbox.
+- **`smithers.sh` (`/`)** → the Smithers landing page; clicking **Get started for free** opens `/app` and **Explore live repo** opens `/smithersai/smithers`.
+- **`smithers.sh/app`** → drops straight into a terminal in an empty sandbox.
 - **`smithers.sh/<org>/<repo>`** → opens that repository's sandbox (`main` by default).
 - **Minimal left sidebar** — sandbox switcher, **Fork**, **Stacked Changesets** (create/stack/merge), single-driver/multi-viewer control badge, and GitHub sign-in / quota pill. Everything else is the terminal.
 - **Permissions & quotas** — GitHub sign-in required. Only maintainers can drive/commit on `main` or merge changesets into `main`. Non-maintainers can view `main`, fork sandboxes, open empty sandboxes, and create stacked changesets within daily/active quotas.

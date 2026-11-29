@@ -1,10 +1,15 @@
 import { Effect } from "effect"
 import type { User, UserRole } from "../src/protocol/Schemas.ts"
 
+export interface AuthUpstreamFetcher {
+  readonly fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+}
+
 export interface AuthConfig {
   readonly sessionSecret: string
   readonly githubClientId?: string
   readonly githubClientSecret?: string
+  readonly chatApi?: AuthUpstreamFetcher
   readonly maintainerLogins: ReadonlySet<string>
   readonly allowDevLogin: boolean
 }
@@ -98,6 +103,45 @@ const readCookie = (request: Request, name: string): string | null => {
   return null
 }
 
+const authenticateViaChatApi = (
+  request: Request,
+  config: AuthConfig,
+): Effect.Effect<User | null> =>
+  Effect.promise(async () => {
+    if (!config.chatApi) return null
+    const cookie = request.headers.get("cookie")
+    if (!cookie) return null
+    try {
+      const origin = new URL(request.url).origin
+      const res = await config.chatApi.fetch(
+        new Request(`${origin}/api/auth/session`, {
+          method: "GET",
+          headers: { cookie },
+        }),
+      )
+      if (!res.ok) return null
+      const data = (await res.json()) as {
+        signedIn?: boolean
+        personId?: string
+        login?: string
+        role?: string | null
+      }
+      if (!data.signedIn || !data.login) return null
+      const isMaint =
+        data.role === "admin" ||
+        data.role === "maintainer" ||
+        config.maintainerLogins.has(data.login.toLowerCase())
+      return {
+        id: data.personId ? `gh:${data.personId}` : `gh:${data.login}`,
+        login: data.login,
+        avatarUrl: `https://github.com/${encodeURIComponent(data.login)}.png?size=64`,
+        role: isMaint ? "maintainer" : "user",
+      } satisfies User
+    } catch {
+      return null
+    }
+  })
+
 export const authenticateRequest = (
   request: Request,
   config: AuthConfig,
@@ -108,7 +152,6 @@ export const authenticateRequest = (
       const bearer = authz.slice(7).trim()
       return yield* verifyUserToken(bearer, config.sessionSecret)
     }
-    // WebSockets from browsers can also pass `?token=` when connecting cross-origin or from CLI
     const url = new URL(request.url)
     const queryToken = url.searchParams.get("token")
     if (queryToken) {
@@ -116,8 +159,14 @@ export const authenticateRequest = (
       if (verified) return verified
     }
     const cookie = readCookie(request, COOKIE_NAME)
-    if (!cookie) return null
-    return yield* verifyUserToken(cookie, config.sessionSecret)
+    if (cookie) {
+      const verified = yield* verifyUserToken(cookie, config.sessionSecret)
+      if (verified) return verified
+    }
+    if (config.chatApi) {
+      return yield* authenticateViaChatApi(request, config)
+    }
+    return null
   })
 
 export const sessionCookieHeader = (token: string, secure: boolean, maxAge = 30 * 24 * 3600): string =>
