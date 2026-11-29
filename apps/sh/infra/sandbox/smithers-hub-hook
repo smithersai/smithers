@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
 # Global git post-commit hook inside every smithers.sh sandbox.
-# Committing in the sandbox immediately syncs/records the commit on the hub itself.
+# Committing inside `/s/<org>/<repo>` triggers `sfs commit` to publish directly to Layer 1 CitC Hub,
+# and records the commit on the smithers.sh hub sandbox & open changeset state.
 set -euo pipefail
-
-if [[ -z "${SMITHERS_HUB_URL:-}" || -z "${SMITHERS_SANDBOX_ID:-}" || -z "${SMITHERS_TOKEN:-}" ]]; then
-  exit 0
-fi
 
 sha="$(git rev-parse --short=12 HEAD 2>/dev/null || true)"
 msg="$(git log -1 --pretty=%s 2>/dev/null || true)"
@@ -13,6 +10,22 @@ author="$(git log -1 --pretty=%an 2>/dev/null || true)"
 branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
 
 if [[ -z "$sha" ]]; then
+  exit 0
+fi
+
+# If running inside `/s/<org>/<repo>` with a live `sfsd` control plane, commit overlay to Layer 1 Hub!
+if [[ "${PWD}" == /s/*/* && -x /usr/local/bin/sfs ]]; then
+  rel="${PWD#/s/}"
+  repo_id="$(printf '%s' "$rel" | cut -d/ -f1-2)"
+  ctl_url="${SFS_CTL_URL:-http://127.0.0.1:7781}"
+  if [[ -n "${SFS_CTL_TOKEN:-}" ]]; then
+    sfs commit --ctl "$ctl_url" --ctl-token "$SFS_CTL_TOKEN" "$repo_id" -m "${msg:-commit from sandbox}" >/dev/null 2>&1 || true
+  else
+    sfs commit --ctl "$ctl_url" "$repo_id" -m "${msg:-commit from sandbox}" >/dev/null 2>&1 || true
+  fi
+fi
+
+if [[ -z "${SMITHERS_HUB_URL:-}" || -z "${SMITHERS_SANDBOX_ID:-}" || -z "${SMITHERS_TOKEN:-}" ]]; then
   exit 0
 fi
 

@@ -55,6 +55,14 @@ export interface HubClientService {
     { readonly token: string; readonly mcpUrl: string; readonly cliAttachExample: string },
     HubTransportError
   >
+  readonly mintHubToken: (repos?: ReadonlyArray<string>) => Effect.Effect<
+    { readonly token: string; readonly actor: string; readonly hubUrl: string; readonly mountExample: string },
+    HubTransportError
+  >
+  readonly hubHealth: () => Effect.Effect<
+    { readonly ok: boolean; readonly service: string; readonly storage: string },
+    HubTransportError
+  >
 }
 
 export class HubClient extends Context.Service<HubClient, HubClientService>()("@smthrs/sh/HubClient") {}
@@ -158,6 +166,12 @@ export const makeFetchHubClient = (options: FetchHubClientOptions = {}): HubClie
     mergeChangeset: (changesetId) =>
       requestJson(`/api/changesets/${encodeURIComponent(changesetId)}/merge`, { method: "POST" }),
     mintToken: () => requestJson("/api/tokens", { method: "POST" }),
+    mintHubToken: (repos) =>
+      requestJson("/api/hub/token", {
+        method: "POST",
+        body: JSON.stringify(repos ? { repos } : {}),
+      }),
+    hubHealth: () => requestJson("/api/hub/v1/health"),
   }
 }
 

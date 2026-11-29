@@ -1,9 +1,27 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { ContainerSession, SandboxObject as SandboxHost } from "@smthrs/platform-cloudflare"
+import type { RuntimeContext } from "alchemy"
 import * as Output from "alchemy/Output"
-import { Cause, Context, Effect, Option, type Redacted } from "effect"
+import { Cause, Context, Effect, Layer, Option, type Redacted, Stream } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
+import { ShBlobs, shWorkerBuild } from "../infra/HubStorage.ts"
+import { ShSandboxContainer } from "../infra/SandboxContainer.ts"
 import type { Sandbox, SandboxExecResponse, TerminalClientMessage, User } from "../src/protocol/Schemas.ts"
 import { type AuthConfig, type AuthUpstreamFetcher, authenticateRequest } from "./Auth.ts"
+import {
+  ensureCitcSandbox,
+  forkCitcSandbox,
+  handleCitcHubHttp,
+  mintCitcToken,
+  normalizeCitcActor,
+} from "./CitcBridge.ts"
+import {
+  HubLive,
+  makeDoSqlExecutor,
+  MetadataStoreSql,
+  ObjectStoreR2,
+  type R2BucketBinding,
+} from "./citc/index.ts"
 import type { SandboxTerminalBridge } from "./CodeModeMcp.ts"
 import { HubCore } from "./HubCore.ts"
 import { makeDurableObjectHubStore } from "./HubObject.ts"
@@ -29,6 +47,16 @@ interface WsAttachment {
   readonly user: User
   readonly sandbox: Sandbox
 }
+
+interface LoopbackExports {
+  readonly exports: {
+    readonly default: (options: { readonly props: Record<string, string> }) => unknown
+  }
+}
+
+const BOX_PROP = "shBoxId"
+const HUB_INTERCEPT_ADDR = "169.254.1.1:80"
+const MAX_EXEC_OUTPUT_BYTES = 256 * 1024
 
 const isFetcher = (v: unknown): v is AuthUpstreamFetcher =>
   typeof v === "object" && v !== null && typeof (v as { fetch?: unknown }).fetch === "function"
@@ -129,78 +157,73 @@ const makeAuthConfig = (env: Readonly<Record<string, unknown>>): AuthConfig => {
   }
 }
 
-const runBuiltinCommand = (
-  line: string,
-  meta: { readonly sandboxId: string; readonly label: string; readonly branch: string; readonly login: string },
-): { readonly output: string; readonly clear?: boolean } => {
-  const trimmed = line.trim()
-  if (!trimmed) return { output: "" }
-  const [cmd, ...rest] = trimmed.split(/\s+/)
-  const arg = rest.join(" ")
-  switch (cmd) {
-    case "help":
-      return {
-        output:
-          "Built-in sandbox shell commands: help, pwd, whoami, ls, echo, date, uname, git status, git branch, clear\r\n" +
-          "Tip: click 'MCP / CLI' in the sidebar to attach an external agent or local CLI.\r\n",
-      }
-    case "pwd":
-      return { output: `/workspace/${meta.label.replace(/[:/]+/g, "/")}\r\n` }
-    case "whoami":
-      return { output: `${meta.login}\r\n` }
-    case "uname":
-      return { output: "Linux smithers-sandbox 6.6.0 cloudflare-edge x86_64\r\n" }
-    case "date":
-      return { output: `${new Date().toUTCString()}\r\n` }
-    case "ls":
-      return { output: ".smithers  README.md\r\n" }
-    case "echo":
-      return { output: `${arg}\r\n` }
-    case "clear":
-      return { output: "\x1b[2J\x1b[H", clear: true }
-    case "git":
-      if (rest[0] === "status") {
-        return { output: `On branch ${meta.branch}\r\nnothing to commit, working tree clean\r\n` }
-      }
-      if (rest[0] === "branch") {
-        return { output: `* ${meta.branch}\r\n` }
-      }
-      return { output: `git ${rest.join(" ")}: sandbox branch ${meta.branch}\r\n` }
-    default:
-      return { output: `[${meta.sandboxId}] ${trimmed}\r\n` }
-  }
-}
+const collectBoundedText = (
+  stream: Stream.Stream<Uint8Array, unknown>,
+  maxBytes = MAX_EXEC_OUTPUT_BYTES,
+): Effect.Effect<string> =>
+  Effect.suspend(() => {
+    const chunks: Array<Uint8Array> = []
+    let total = 0
+    return Stream.runForEach(stream, (chunk) =>
+      Effect.sync(() => {
+        if (total >= maxBytes) return
+        const slice =
+          total + chunk.byteLength > maxBytes ? chunk.subarray(0, maxBytes - total) : chunk
+        chunks.push(slice)
+        total += slice.byteLength
+      }),
+    ).pipe(
+      Effect.catchCause(() => Effect.void),
+      Effect.map(() => {
+        const merged = new Uint8Array(total)
+        let off = 0
+        for (const c of chunks) {
+          merged.set(c, off)
+          off += c.byteLength
+        }
+        return new TextDecoder().decode(merged)
+      }),
+    )
+  })
 
 /**
- * Per-sandbox Durable Object:
- * Owns the multiplayer single-driver lease, lossless scrollback replay, live output fanout,
- * hibernatable WebSocket sessions (`Cloudflare.upgrade()`), and terminal `exec` / `screen` / `send`.
+ * Per-sandbox Container-enabled Durable Object (`ShBoxObject`):
+ * - Owns the real Cloudflare Container (`ShSandboxContainer` with pure-Zig `sfs`/`sfsd`, `jj`, `git`, `bun`, `node`, `pnpm`).
+ * - Intercepts outbound HTTP to `http://169.254.1.1:80` -> `ShApi` -> Layer 1 CitC Hub (R2 + DO SQLite).
+ * - Owns multiplayer single-driver lease, lossless scrollback replay, and hibernatable WebSockets (`Cloudflare.upgrade()`).
  */
-export class ShSandboxObject extends Cloudflare.DurableObject<ShSandboxObject>()(
-  "ShSandboxObject",
+export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
+  "ShBoxObject",
   Effect.gen(function* () {
     const state = yield* Cloudflare.DurableObjectState
+    const box = yield* ShSandboxContainer
+    const workerEnv = yield* Cloudflare.WorkerEnvironment
+
     return Effect.gen(function* () {
       let sandboxId = "sandbox"
-      let sandboxLabel = "sandbox"
-      let sandboxBranch = "scratch"
-      let activeLogin = "user"
+      let activeLogin = "smithers"
       let scrollback = ""
       let lineBuffer = ""
       let cols = 120
       let rows = 36
       let initialized = false
+      let sfsBooted = false
+      let runtimeServices: Context.Context<RuntimeContext> | undefined
 
-      const ensureInit = (id: string, label: string, branch = "scratch", login = "user") => {
+      const own = Cloudflare.fromCloudflareFetcher(
+        (state.raw as unknown as LoopbackExports).exports.default({
+          props: { [BOX_PROP]: state.id.toString() },
+        }) as unknown as Parameters<typeof Cloudflare.fromCloudflareFetcher>[0],
+      )
+
+      const ensureInit = (id: string, label: string, login = "smithers") => {
         sandboxId = id
-        sandboxLabel = label
-        sandboxBranch = branch
-        activeLogin = login
+        if (login.length > 0) activeLogin = login
         if (initialized) return
         initialized = true
         scrollback =
-          `\x1b[1;32msmithers.sh\x1b[0m sandbox \x1b[36m${label}\x1b[0m ready (zmux + Cloudflare)\r\n` +
-          `\x1b[2mType 'help' or any command below, or connect via MCP Code Mode / smithers-sh CLI.\x1b[0m\r\n$ `
+          `\x1b[1;32msmithers.sh\x1b[0m sandbox \x1b[36m${label}\x1b[0m ready (sfs + Cloudflare Container)\r\n` +
+          `\x1b[2mVirtual monorepo hub: /s • Tools: sfs, jj, git, bun, pnpm, node, smithers-mcp\x1b[0m\r\n$ `
       }
 
       const emitOutput = (chunk: string) => {
@@ -208,25 +231,148 @@ export class ShSandboxObject extends Cloudflare.DurableObject<ShSandboxObject>()
         coordinator.broadcastOutput(chunk)
       }
 
+      const envRecord = () => workerEnv as unknown as Readonly<Record<string, unknown>>
+
+      const runInContainer = (
+        command: string,
+      ): Effect.Effect<SandboxExecResponse, never, RuntimeContext> =>
+        Effect.gen(function* () {
+          const started = Date.now()
+          const auth = makeAuthConfig(envRecord())
+          const actor = normalizeCitcActor(activeLogin)
+          const hubToken = mintCitcToken(auth.sessionSecret, actor)
+
+          const woken = yield* SandboxHost.wake(box, {
+            instance: "basic",
+            intercepts: [{ host: HUB_INTERCEPT_ADDR, fetcher: own }],
+          }).pipe(Effect.result)
+
+          if (woken._tag === "Failure") {
+            logStructured("error", "sh_box.container_wake_failed", {
+              sandboxId,
+              error: String(woken.failure),
+            })
+            return {
+              exitCode: 1,
+              output: `container unavailable: ${String(woken.failure)}\n`,
+              durationMs: Date.now() - started,
+            }
+          }
+
+          const envVars: Record<string, string> = {
+            HOME: "/home/smithers",
+            TERM: "xterm-256color",
+            SMITHERS_SANDBOX_ID: sandboxId,
+            SMITHERS_ACTOR: actor,
+            SFS_HUB_URL: `http://${HUB_INTERCEPT_ADDR}`,
+            SFS_HUB_TOKEN: hubToken,
+            SFS_CTL_URL: "http://127.0.0.1:7781",
+          }
+
+          const session = yield* ContainerSession.make(box, {
+            id: state.id.toString(),
+            workdir: "/workspace",
+            user: "1000:1000",
+            env: envVars,
+          })
+
+          // Boot `sfsd` once per container incarnation so `/s` and `sfs` CLI are live against Layer 1 Hub!
+          if (!sfsBooted) {
+            const bootCode = yield* Effect.scoped(
+              Effect.gen(function* () {
+                const proc = yield* session.spawn("/usr/local/bin/sfs-boot", {})
+                const [, , code] = yield* Effect.all(
+                  [
+                    Stream.runDrain(proc.stdout).pipe(Effect.catchCause(() => Effect.void)),
+                    Stream.runDrain(proc.stderr).pipe(Effect.catchCause(() => Effect.void)),
+                    proc.exitCode,
+                  ],
+                  { concurrency: "unbounded" },
+                )
+                return code
+              }),
+            ).pipe(Effect.catchCause(() => Effect.succeed(1)))
+            if (bootCode === 0) sfsBooted = true
+          }
+
+          return yield* Effect.scoped(
+            Effect.gen(function* () {
+              const proc = yield* session.spawn(command, {})
+              const [stdout, stderr, exitCode] = yield* Effect.all(
+                [
+                  collectBoundedText(proc.stdout),
+                  collectBoundedText(proc.stderr),
+                  proc.exitCode.pipe(Effect.catchCause(() => Effect.succeed(1))),
+                ],
+                { concurrency: "unbounded" },
+              )
+              return {
+                exitCode,
+                output: stderr.length > 0 ? `${stdout}${stderr}` : stdout,
+                durationMs: Date.now() - started,
+              }
+            }),
+          ).pipe(
+            Effect.catchCause((cause) =>
+              Effect.succeed({
+                exitCode: 1,
+                output: `exec failed: ${String(cause)}\n`,
+                durationMs: Date.now() - started,
+              }),
+            ),
+          )
+        })
+
       const coordinator = new SandboxSessionCoordinator({
         write: (data) => {
           for (let i = 0; i < data.length; i++) {
             const ch = data[i]!
             if (ch === "\r" || ch === "\n") {
-              const command = lineBuffer
+              const command = lineBuffer.trim()
               lineBuffer = ""
-              const res = runBuiltinCommand(command, {
-                sandboxId,
-                label: sandboxLabel,
-                branch: sandboxBranch,
-                login: activeLogin,
-              })
-              if (res.clear) {
-                scrollback = "$ "
-                coordinator.broadcastOutput(`${res.output}$ `)
-              } else {
-                emitOutput(`\r\n${res.output}$ `)
+              emitOutput("\r\n")
+              if (command.length === 0) {
+                emitOutput("$ ")
+                continue
               }
+              if (command === "clear") {
+                scrollback = "$ "
+                coordinator.broadcastOutput("\x1b[2J\x1b[H$ ")
+                continue
+              }
+              if (!runtimeServices) {
+                emitOutput("container runtime unavailable\r\n$ ")
+                continue
+              }
+              const execPromise = Effect.runPromise(
+                runInContainer(command).pipe(
+                  Effect.provideContext(runtimeServices),
+                  Effect.tap((res) =>
+                    Effect.sync(() => {
+                      logStructured("info", "sh_box.ws_exec_done", {
+                        sandboxId,
+                        exitCode: res.exitCode,
+                        durationMs: res.durationMs,
+                      })
+                      const formatted = res.output.replace(/\r?\n/g, "\r\n")
+                      const suffix =
+                        formatted.length === 0 || formatted.endsWith("\r\n") ? "$ " : "\r\n$ "
+                      emitOutput(`${formatted}${suffix}`)
+                    }),
+                  ),
+                  Effect.catchCause((cause) =>
+                    Effect.sync(() => {
+                      logStructured("error", "sh_box.ws_exec_failed", {
+                        sandboxId,
+                        ...errorDetails(cause),
+                      })
+                      emitOutput("$ ")
+                    }),
+                  ),
+                ),
+              )
+              const rawState = state.raw as unknown as { waitUntil?: (p: Promise<unknown>) => void }
+              rawState.waitUntil?.(execPromise)
             } else if (ch === "\x7f" || ch === "\b") {
               if (lineBuffer.length > 0) {
                 lineBuffer = lineBuffer.slice(0, -1)
@@ -266,7 +412,7 @@ export class ShSandboxObject extends Cloudflare.DurableObject<ShSandboxObject>()
             const label = att.sandbox.repo
               ? `${att.sandbox.repo.org}/${att.sandbox.repo.repo}:${att.sandbox.branch}`
               : att.sandbox.id
-            ensureInit(att.sandbox.id, label, att.sandbox.branch, att.user.login)
+            ensureInit(att.sandbox.id, label, att.user.login)
             coordinator.attach(
               att.clientId,
               {
@@ -284,6 +430,7 @@ export class ShSandboxObject extends Cloudflare.DurableObject<ShSandboxObject>()
 
       return {
         fetch: Effect.gen(function* () {
+          runtimeServices = yield* Effect.context<RuntimeContext>()
           const httpReq = yield* HttpServerRequest.HttpServerRequest
           const request = httpReq.source as Request
           const url = new URL(request.url)
@@ -306,7 +453,7 @@ export class ShSandboxObject extends Cloudflare.DurableObject<ShSandboxObject>()
               const label = sandbox.repo
                 ? `${sandbox.repo.org}/${sandbox.repo.repo}:${sandbox.branch}`
                 : sandbox.id
-              ensureInit(sandbox.id, label, sandbox.branch, user.login)
+              ensureInit(sandbox.id, label, user.login)
 
               const [response, serverSocket] = yield* Cloudflare.upgrade()
               const clientId = crypto.randomUUID()
@@ -322,7 +469,7 @@ export class ShSandboxObject extends Cloudflare.DurableObject<ShSandboxObject>()
                 sandbox,
               )
 
-              logStructured("info", "sh_sandbox.ws_attached", {
+              logStructured("info", "sh_box.ws_attached", {
                 requestId,
                 sandboxId: sandbox.id,
                 role: user.role,
@@ -337,21 +484,17 @@ export class ShSandboxObject extends Cloudflare.DurableObject<ShSandboxObject>()
                     sandboxId: string
                     command: string
                     label?: string
+                    actor?: string
                   }>,
               )
-              ensureInit(body.sandboxId, body.label ?? body.sandboxId)
-              const started = Date.now()
-              const result = runBuiltinCommand(body.command, {
-                sandboxId,
-                label: sandboxLabel,
-                branch: sandboxBranch,
-                login: activeLogin,
-              })
-              emitOutput(`$ ${body.command}\r\n${result.output}$ `)
-              const resp: SandboxExecResponse = {
-                exitCode: 0,
-                output: result.output.replace(/\r\n/g, "\n").trim() || `[${sandboxId}] ${body.command}`,
-                durationMs: Date.now() - started,
+              ensureInit(body.sandboxId, body.label ?? body.sandboxId, body.actor ?? activeLogin)
+              emitOutput(`$ ${body.command}\r\n`)
+              const resp = yield* runInContainer(body.command)
+              const formatted = resp.output.replace(/\r?\n/g, "\r\n")
+              if (formatted.length > 0) {
+                emitOutput(`${formatted}${formatted.endsWith("\r\n") ? "$ " : "\r\n$ "}`)
+              } else {
+                emitOutput("$ ")
               }
               return HttpServerResponse.raw(
                 new Response(JSON.stringify(resp), {
@@ -392,7 +535,7 @@ export class ShSandboxObject extends Cloudflare.DurableObject<ShSandboxObject>()
           }).pipe(
             Effect.catchCause((cause) =>
               Effect.succeed(
-                internalErrorResponse("sh_sandbox", requestId, request.method, url.pathname, cause),
+                internalErrorResponse("sh_box", requestId, request.method, url.pathname, cause),
               ),
             ),
           )
@@ -402,6 +545,7 @@ export class ShSandboxObject extends Cloudflare.DurableObject<ShSandboxObject>()
           socket: Cloudflare.WebSocket,
           message: string | ArrayBuffer,
         ) {
+          runtimeServices = yield* Effect.context<RuntimeContext>()
           yield* Effect.sync(() => {
             const att = socket.deserializeAttachment() as WsAttachment | null
             if (!att?.clientId) return
@@ -434,15 +578,30 @@ export class ShSandboxObject extends Cloudflare.DurableObject<ShSandboxObject>()
   }),
 ) {}
 
+interface ShHubObjectShape {
+  readonly fetch: Effect.Effect<
+    HttpServerResponse.HttpServerResponse,
+    never,
+    HttpServerRequest.HttpServerRequest | RuntimeContext
+  >
+}
+
 /**
- * Singleton SQLite-backed Hub Durable Object:
- * Persists sandboxes, hub commits, stacked changesets, and daily user quotas on Cloudflare.
+ * Singleton SQLite + R2 Hub Durable Object:
+ * - Persists `smithers.sh` sandboxes, stacked changesets, and daily user quotas in DO SQLite.
+ * - Runs Layer 1 CitC Hub (`@smithers/hub`) over raw DO SQLite (`citc_kv` with atomic CAS) +
+ *   Cloudflare R2 (`ShBlobs`) for immutable SHA-256 blobs, SFS1 manifests, sandbox overlays,
+ *   3-way stack rebases, and Smithers `pnpm`/`bun` package stores.
  */
-export class ShHubObject extends Cloudflare.DurableObject<ShHubObject>()(
+export class ShHubObject extends Cloudflare.DurableObject<ShHubObject, ShHubObjectShape>()(
   "ShHubObject",
+) {}
+
+export const shHubObjectLive = ShHubObject.make(
   Effect.gen(function* () {
     const state = yield* Cloudflare.DurableObjectState
-    const sandboxes = yield* ShSandboxObject
+    const sandboxes = yield* ShBoxObject
+    const blobsBinding = yield* Cloudflare.R2.ReadWriteBucket(ShBlobs)
     const workerEnv = yield* Cloudflare.WorkerEnvironment
 
     return Effect.gen(function* () {
@@ -454,6 +613,7 @@ export class ShHubObject extends Cloudflare.DurableObject<ShHubObject>()(
         throw new Error("ShHubObject: Durable Object raw SQLite storage is unavailable")
       }
       const hub = new HubCore({ store: makeDurableObjectHubStore(rawSql) })
+      const citcSql = makeDoSqlExecutor(rawSql)
 
       return {
         fetch: Effect.gen(function* () {
@@ -466,70 +626,78 @@ export class ShHubObject extends Cloudflare.DurableObject<ShHubObject>()(
           return yield* Effect.gen(function* () {
             const env = workerEnv as unknown as Readonly<Record<string, unknown>>
             const auth = makeAuthConfig(env)
+            const r2Raw = (yield* blobsBinding.raw) as unknown as R2BucketBinding
+            const citcLayer = HubLive.pipe(
+              Layer.provide(Layer.mergeAll(ObjectStoreR2(r2Raw), MetadataStoreSql(citcSql))),
+            )
 
             const terminal: SandboxTerminalBridge = {
               exec: (sandboxId, command) =>
-                Effect.tryPromise({
-                  try: async () => {
-                    const stub = sandboxes.getByName(sandboxId)
-                    const httpRes = await Effect.runPromise(
-                      stub.fetch(
-                        HttpServerRequest.fromWeb(
-                          new Request("http://sandbox/internal/exec", {
-                            method: "POST",
-                            headers: {
-                              "content-type": "application/json",
-                              "x-smithers-request-id": requestId,
-                            },
-                            body: JSON.stringify({ sandboxId, command }),
+                Effect.gen(function* () {
+                  const sb = yield* hub
+                    .getSandbox(sandboxId)
+                    .pipe(Effect.catchCause(() => Effect.succeed(null)))
+                  const stub = sandboxes.getByName(sandboxId)
+                  const httpRes = yield* stub
+                    .fetch(
+                      HttpServerRequest.fromWeb(
+                        new Request("http://sandbox/internal/exec", {
+                          method: "POST",
+                          headers: {
+                            "content-type": "application/json",
+                            "x-smithers-request-id": requestId,
+                          },
+                          body: JSON.stringify({
+                            sandboxId,
+                            command,
+                            actor: sb?.ownerLogin ?? "smithers",
                           }),
-                        ),
+                        }),
                       ),
                     )
-                    const res = HttpServerResponse.toWeb(httpRes)
-                    return (await res.json()) as SandboxExecResponse
-                  },
-                  catch: (e) => (e instanceof Error ? e : new Error(String(e))),
+                    .pipe(Effect.mapError((e) => new Error(String(e))))
+                  const res = HttpServerResponse.toWeb(httpRes)
+                  return yield* Effect.tryPromise({
+                    try: () => res.json() as Promise<SandboxExecResponse>,
+                    catch: (e) => (e instanceof Error ? e : new Error(String(e))),
+                  })
                 }),
               screen: (sandboxId) =>
-                Effect.tryPromise({
-                  try: async () => {
-                    const stub = sandboxes.getByName(sandboxId)
-                    const httpRes = await Effect.runPromise(
-                      stub.fetch(
-                        HttpServerRequest.fromWeb(
-                          new Request(
-                            `http://sandbox/internal/screen?id=${encodeURIComponent(sandboxId)}`,
-                            { headers: { "x-smithers-request-id": requestId } },
-                          ),
+                Effect.gen(function* () {
+                  const stub = sandboxes.getByName(sandboxId)
+                  const httpRes = yield* stub
+                    .fetch(
+                      HttpServerRequest.fromWeb(
+                        new Request(
+                          `http://sandbox/internal/screen?id=${encodeURIComponent(sandboxId)}`,
+                          { headers: { "x-smithers-request-id": requestId } },
                         ),
                       ),
                     )
-                    const res = HttpServerResponse.toWeb(httpRes)
-                    return await res.text()
-                  },
-                  catch: (e) => (e instanceof Error ? e : new Error(String(e))),
+                    .pipe(Effect.mapError((e) => new Error(String(e))))
+                  const res = HttpServerResponse.toWeb(httpRes)
+                  return yield* Effect.tryPromise({
+                    try: () => res.text(),
+                    catch: (e) => (e instanceof Error ? e : new Error(String(e))),
+                  })
                 }),
               send: (sandboxId, data) =>
-                Effect.tryPromise({
-                  try: async () => {
-                    const stub = sandboxes.getByName(sandboxId)
-                    await Effect.runPromise(
-                      stub.fetch(
-                        HttpServerRequest.fromWeb(
-                          new Request("http://sandbox/internal/send", {
-                            method: "POST",
-                            headers: {
-                              "content-type": "application/json",
-                              "x-smithers-request-id": requestId,
-                            },
-                            body: JSON.stringify({ sandboxId, data }),
-                          }),
-                        ),
+                Effect.gen(function* () {
+                  const stub = sandboxes.getByName(sandboxId)
+                  yield* stub
+                    .fetch(
+                      HttpServerRequest.fromWeb(
+                        new Request("http://sandbox/internal/send", {
+                          method: "POST",
+                          headers: {
+                            "content-type": "application/json",
+                            "x-smithers-request-id": requestId,
+                          },
+                          body: JSON.stringify({ sandboxId, data }),
+                        }),
                       ),
                     )
-                  },
-                  catch: (e) => (e instanceof Error ? e : new Error(String(e))),
+                    .pipe(Effect.mapError((e) => new Error(String(e))))
                 }),
             }
 
@@ -537,6 +705,20 @@ export class ShHubObject extends Cloudflare.DurableObject<ShHubObject>()(
               hub,
               auth,
               terminal,
+              citc: {
+                handleHttp: (req, verifiedActor) =>
+                  handleCitcHubHttp(req, {
+                    sessionSecret: auth.sessionSecret,
+                    ...(verifiedActor ? { verifiedActor } : {}),
+                    storageBackend: "r2+do-sqlite",
+                  }).pipe(Effect.provide(citcLayer)),
+                ensureSandbox: (actorLogin, sb) =>
+                  ensureCitcSandbox(actorLogin, sb).pipe(Effect.provide(citcLayer)),
+                forkSandbox: (actorLogin, sourceSandboxId, newSb) =>
+                  forkCitcSandbox(actorLogin, sourceSandboxId, newSb).pipe(
+                    Effect.provide(citcLayer),
+                  ),
+              },
               ws: {
                 upgrade: (req, sandboxId, user) =>
                   Effect.gen(function* () {
@@ -589,10 +771,11 @@ export class ShHubObject extends Cloudflare.DurableObject<ShHubObject>()(
       }
     })
   }),
-) {}
+)
 
 export const shApiProps = {
   main: "worker/ShApi.ts",
+  build: shWorkerBuild,
   compatibility: { date: "2026-10-01", flags: ["nodejs_compat", "enable_request_signal"] },
   workersDev: { enabled: false, previewsEnabled: false },
   observability: {
@@ -619,7 +802,7 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
     }
 
     const hubNamespace = yield* ShHubObject
-    const sandboxNamespace = yield* ShSandboxObject
+    const sandboxNamespace = yield* ShBoxObject
     const workerEnv = yield* Cloudflare.WorkerEnvironment
     return {
       fetch: Effect.gen(function* () {
@@ -630,6 +813,14 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
         const env = workerEnv as unknown as Readonly<Record<string, unknown>>
 
         return yield* Effect.gen(function* () {
+          // Intercepted outbound HTTP from a Cloudflare Container (`http://169.254.1.1:80/v1/...`):
+          // route directly to ShHubObject's Layer 1 CitC Hub (verified via `Authorization: Bearer sh1.`).
+          const execCtx = yield* Cloudflare.WorkerExecutionContext
+          const props = (execCtx.raw as { readonly props?: Record<string, unknown> }).props
+          if (props && typeof props[BOX_PROP] === "string") {
+            return yield* hubNamespace.getByName("hub").fetch(httpReq)
+          }
+
           // Proxy /api/auth/* directly to CHAT_API without a Durable Object hop so all Set-Cookie headers stay intact.
           if (url.pathname.startsWith("/api/auth/") && isFetcher(env["CHAT_API"])) {
             const authRes = yield* Effect.promise(() =>
@@ -644,7 +835,7 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
             return HttpServerResponse.raw(authRes)
           }
 
-          // Forward WebSocket upgrades directly to ShSandboxObject without converting a 101 response through toWeb().
+          // Forward WebSocket upgrades directly to ShBoxObject without converting a 101 response through toWeb().
           const wsMatch = url.pathname.match(/^\/api\/sandboxes\/([^/]+)\/ws$/)
           if (wsMatch && request.method.toUpperCase() === "GET") {
             if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
@@ -721,5 +912,8 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
         )
       }),
     }
-  }),
+  }).pipe(
+    Effect.provide(shHubObjectLive),
+    Effect.provide(Cloudflare.R2.ReadWriteBucketBinding),
+  ),
 ) {}

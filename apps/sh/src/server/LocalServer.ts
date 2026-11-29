@@ -9,10 +9,20 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { extname, join, resolve } from "node:path"
-import { Effect } from "effect"
+import { Effect, Layer, ManagedRuntime } from "effect"
 import { WebSocketServer } from "ws"
 import type { SandboxExecResponse, TerminalClientMessage, User } from "../protocol/Schemas.ts"
 import { type AuthConfig, authenticateRequest } from "../../worker/Auth.ts"
+import {
+  ensureCitcSandbox,
+  forkCitcSandbox,
+  handleCitcHubHttp,
+} from "../../worker/CitcBridge.ts"
+import {
+  HubLive,
+  MetadataStoreMemory,
+  ObjectStoreMemory,
+} from "../../worker/citc/index.ts"
 import type { SandboxTerminalBridge } from "../../worker/CodeModeMcp.ts"
 import { HubCore, makeMemoryHubStore } from "../../worker/HubCore.ts"
 import { handleRequest } from "../../worker/Router.ts"
@@ -76,6 +86,9 @@ export const startLocalServer = (options: LocalServerOptions = {}) => {
   mkdirSync(dataDir, { recursive: true })
 
   const hub = new HubCore({ store: makeMemoryHubStore() })
+  const citcRuntime = ManagedRuntime.make(
+    HubLive.pipe(Layer.provide(Layer.mergeAll(ObjectStoreMemory(), MetadataStoreMemory))),
+  )
   const ghClientId = options.auth?.githubClientId ?? process.env.GITHUB_CLIENT_ID
   const ghClientSecret = options.auth?.githubClientSecret ?? process.env.GITHUB_CLIENT_SECRET
   const auth: AuthConfig = {
@@ -230,6 +243,24 @@ export const startLocalServer = (options: LocalServerOptions = {}) => {
             hub,
             auth,
             terminal,
+            citc: {
+              handleHttp: (req, verifiedActor) =>
+                Effect.promise(() =>
+                  citcRuntime.runPromise(
+                    handleCitcHubHttp(req, {
+                      sessionSecret: auth.sessionSecret,
+                      ...(verifiedActor ? { verifiedActor } : {}),
+                      storageBackend: "memory",
+                    }),
+                  ),
+                ),
+              ensureSandbox: (actorLogin, sb) =>
+                Effect.promise(() => citcRuntime.runPromise(ensureCitcSandbox(actorLogin, sb))),
+              forkSandbox: (actorLogin, sourceSandboxId, newSb) =>
+                Effect.promise(() =>
+                  citcRuntime.runPromise(forkCitcSandbox(actorLogin, sourceSandboxId, newSb)),
+                ),
+            },
             ws: {
               upgrade: () => Effect.succeed(new Response("Upgrade Required", { status: 426 })),
             },
@@ -327,7 +358,9 @@ export const startLocalServer = (options: LocalServerOptions = {}) => {
       }
       wss.close()
       server.closeAllConnections()
-      server.close(() => resolve())
+      server.close(() => {
+        void citcRuntime.dispose().finally(() => resolve())
+      })
     })
 
   return new Promise<{

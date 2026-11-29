@@ -68,6 +68,83 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     expect(unauth.status()).toBe(401)
   })
 
+  test("Layer 1 CitC Hub health, fail-closed auth, and SFS1/BCH1 round-trip", async ({
+    request,
+    baseURL,
+  }) => {
+    const prod = isProduction(baseURL)
+
+    // Public health endpoint reports live storage backend (r2+do-sqlite on Cloudflare prod, memory locally)
+    const healthRes = await request.get("/api/hub/v1/health")
+    expect(healthRes.status()).toBe(200)
+    expect(await healthRes.json()).toEqual({
+      ok: true,
+      service: "smithers-hub",
+      storage: prod ? "r2+do-sqlite" : "memory",
+    })
+
+    // Fail-closed 401 for unauthenticated CitC Hub repo access
+    const unauthRepos = await request.get("/api/hub/v1/repos")
+    expect(unauthRepos.status()).toBe(401)
+
+    if (!prod) {
+      // Local dev sign-in -> mint sh1. bearer -> create repo -> put blob -> commit -> fetch SFS1 + BCH1
+      const loginRes = await request.get("/auth/github?login=will&role=maintainer", {
+        maxRedirects: 0,
+      })
+      expect(loginRes.status()).toBe(302)
+
+      const mintRes = await request.post("/api/hub/token", { data: {} })
+      expect(mintRes.status()).toBe(200)
+      const { token } = (await mintRes.json()) as { token: string }
+      expect(token.startsWith("sh1.")).toBe(true)
+
+      const createRes = await request.post("/api/hub/v1/repos", {
+        headers: { authorization: `Bearer ${token}` },
+        data: { org: "e2e", name: "virtual-mono", visibility: "private" },
+      })
+      expect(createRes.status()).toBe(201)
+
+      const putRes = await request.put("/api/hub/v1/blobs/auto", {
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/octet-stream",
+        },
+        data: Buffer.from("console.log('citc-e2e-ok')\n"),
+      })
+      expect(putRes.status()).toBe(201)
+      const { sha256 } = (await putRes.json()) as { sha256: string }
+
+      const commitRes = await request.post("/api/hub/v1/repos/e2e/virtual-mono/commits", {
+        headers: { authorization: `Bearer ${token}` },
+        data: {
+          targetRef: "main",
+          message: "feat: e2e citc commit",
+          delta: [{ path: "index.js", op: "put", sha256, mode: 0o100644 }],
+        },
+      })
+      expect(commitRes.status()).toBe(201)
+      const { commitId } = (await commitRes.json()) as { commitId: string }
+
+      const treeRes = await request.get(
+        `/api/hub/v1/repos/e2e/virtual-mono/commits/${commitId}/tree.sfs1`,
+        { headers: { authorization: `Bearer ${token}` } },
+      )
+      expect(treeRes.status()).toBe(200)
+      expect(treeRes.headers()["cache-control"]).toBe("private, no-store")
+      const treeBuf = await treeRes.body()
+      expect(treeBuf.subarray(0, 4).toString("utf8")).toBe("SFS1")
+
+      const batchRes = await request.post("/api/hub/v1/blobs/batch", {
+        headers: { authorization: `Bearer ${token}` },
+        data: { sha256s: [sha256] },
+      })
+      expect(batchRes.status()).toBe(200)
+      const batchBuf = await batchRes.body()
+      expect(batchBuf.subarray(0, 4).toString("utf8")).toBe("BCH1")
+    }
+  })
+
   test("clicking Sign in with GitHub on / and /app hits the server (never swallowed by BrowserRouter)", async ({
     page,
     baseURL,
@@ -168,6 +245,7 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     const prod = isProduction(baseURL)
     const sessionFile = resolveProdSessionFile()
     test.skip(!prod || !sessionFile, "Requires production BASE_URL and ~/.smithers-e2e/smithers.sh/session.json")
+    test.setTimeout(90_000)
 
     const ctx = await browser.newContext({
       ...(baseURL ? { baseURL } : {}),
@@ -210,9 +288,42 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     const term = page.locator(".sh-terminal-host pre")
     await expect(term).toContainText("smithers.sh", { timeout: 10_000 })
     await term.click()
-    await page.keyboard.type("echo PROD_LIVE_OK")
+    await page.keyboard.type("echo PROD_LIVE_OK && jj --version && ls /usr/local/bin/sfs")
     await page.keyboard.press("Enter")
-    await expect(term).toContainText("PROD_LIVE_OK", { timeout: 10_000 })
+    await expect(term).toContainText("jj 0.39.0", { timeout: 45_000 })
+    await expect(term).toContainText("/usr/local/bin/sfs", { timeout: 10_000 })
+
+    // 2b. Verify live Layer 1 CitC Hub (R2 ShBlobs + DO SQLite citc_kv) end-to-end on smithers.sh!
+    const mintHubRes = await page.request.post("/api/hub/token", { data: {} })
+    expect(mintHubRes.status()).toBe(200)
+    const { token: hubToken } = (await mintHubRes.json()) as { token: string }
+    expect(hubToken.startsWith("sh1.")).toBe(true)
+
+    const prodBlobText = `smithers-citc-prod-e2e-${Date.now()}\n`
+    const putBlobRes = await page.request.put("/api/hub/v1/blobs/auto", {
+      headers: {
+        authorization: `Bearer ${hubToken}`,
+        "content-type": "application/octet-stream",
+      },
+      data: Buffer.from(prodBlobText),
+    })
+    expect(putBlobRes.status()).toBe(201)
+    const { sha256: prodBlobSha } = (await putBlobRes.json()) as { sha256: string }
+    expect(prodBlobSha).toHaveLength(64)
+
+    const getBlobRes = await page.request.get(`/api/hub/v1/blobs/${prodBlobSha}`, {
+      headers: { authorization: `Bearer ${hubToken}` },
+    })
+    expect(getBlobRes.status()).toBe(200)
+    expect(getBlobRes.headers()["cache-control"]).toBe("private, no-store")
+    expect((await getBlobRes.body()).toString("utf8")).toBe(prodBlobText)
+
+    const batchRes = await page.request.post("/api/hub/v1/blobs/batch", {
+      headers: { authorization: `Bearer ${hubToken}` },
+      data: { sha256s: [prodBlobSha] },
+    })
+    expect(batchRes.status()).toBe(200)
+    expect((await batchRes.body()).subarray(0, 4).toString("utf8")).toBe("BCH1")
 
     // 3. Mint MCP / CLI token from the sidebar
     await page.locator("button", { hasText: "MCP / CLI" }).click()
@@ -238,6 +349,24 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     expect(forkRes.status()).toBe(201)
     const forkedPayload = (await forkRes.json()) as { sandbox: { id: string } }
     await expect(page.locator(".sh-pill.driving")).toContainText("Driving", { timeout: 10_000 })
+
+    // Verify live Cloudflare Container `/s` FUSE mount + write/read overlay + loopback Hub inside the forked sandbox
+    const fuseExecRes = await page.request.post(
+      `/api/sandboxes/${encodeURIComponent(forkedPayload.sandbox.id)}/exec`,
+      {
+        data: {
+          command:
+            "cat /tmp/sfsd.ready.json && echo --- && echo citc-fuse-prod-ok > /s/smithersai/smithers/e2e-check.txt && cat /s/smithersai/smithers/e2e-check.txt && curl -sS http://169.254.1.1:80/v1/health",
+        },
+      },
+    )
+    expect(fuseExecRes.status()).toBe(200)
+    const fuseExec = (await fuseExecRes.json()) as { exitCode: number; output: string }
+    expect(fuseExec.exitCode).toBe(0)
+    expect(fuseExec.output).toContain('"ready":true')
+    expect(fuseExec.output).toContain('"mount":"/s"')
+    expect(fuseExec.output).toContain("citc-fuse-prod-ok")
+    expect(fuseExec.output).toContain('"storage":"r2+do-sqlite"')
 
     // Clean up forked sandbox so test user quota stays clear across repeated deploys
     const stopRes = await page.request.post(`/api/sandboxes/${encodeURIComponent(forkedPayload.sandbox.id)}/stop`)

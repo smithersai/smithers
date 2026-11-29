@@ -11,7 +11,7 @@
     "dev": "vite",
     "dev:server": "node src/server/LocalServer.ts",
     "build": "vite build",
-    "typecheck": "vibelang -p tsconfig.json && vibelang -p worker/tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p worker/tsconfig.json",
     "test": "vitest run",
     "e2e": "playwright test",
     "e2e:prod": "BASE_URL=https://smithers.sh playwright test",

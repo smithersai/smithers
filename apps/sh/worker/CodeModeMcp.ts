@@ -18,9 +18,23 @@ export interface SandboxTerminalBridge {
   readonly send: (sandboxId: string, data: string) => Effect.Effect<void, Error>
 }
 
+export interface CitcMcpBridge {
+  readonly request: (
+    method: string,
+    path: string,
+    body?: string | Uint8Array,
+    contentType?: string,
+  ) => Effect.Effect<Response>
+  readonly mintToken: (repos?: ReadonlyArray<string>) => {
+    readonly token: string
+    readonly actor: string
+    readonly hubUrl: string
+  }
+}
+
 interface SdkDocEntry {
   readonly name: string
-  readonly category: "sandboxes" | "changesets" | "terminal" | "hub"
+  readonly category: "sandboxes" | "changesets" | "terminal" | "hub" | "citc"
   readonly signature: string
   readonly description: string
 }
@@ -104,6 +118,36 @@ export const CODE_MODE_SDK_CATALOG: ReadonlyArray<SdkDocEntry> = [
     signature: "smithers.changesets.merge(changesetId: string): Promise<{ changeset: Changeset; mainSandbox: Sandbox }>",
     description: "Merge a changeset into main in stack order (maintainer-only).",
   },
+  {
+    name: "smithers.citc.listRepos",
+    category: "citc",
+    signature: "smithers.citc.listRepos(): Promise<Array<{ id: string; org: string; name: string; defaultBranch: string; visibility: string }>>",
+    description: "List virtual monorepo repositories in the Layer 1 CitC Hub (R2 + DO SQLite).",
+  },
+  {
+    name: "smithers.citc.resolveRef",
+    category: "citc",
+    signature: "smithers.citc.resolveRef(org: string, repo: string, ref?: string): Promise<{ repoId: string; ref: string; commitId: string; role: string; writable: boolean }>",
+    description: "Resolve a CitC branch/stack ref to its snapshot commitId and writability.",
+  },
+  {
+    name: "smithers.citc.putBlob",
+    category: "citc",
+    signature: "smithers.citc.putBlob(content: string): Promise<{ sha256: string; size: number }>",
+    description: "Store content-addressed UTF-8 text bytes into the CitC Hub object store (R2).",
+  },
+  {
+    name: "smithers.citc.commit",
+    category: "citc",
+    signature: "smithers.citc.commit(org: string, repo: string, req: { targetRef: string; message: string; delta: Array<{ path: string; op: 'put' | 'mkdir' | 'symlink' | 'tombstone'; sha256?: string; mode?: number; target?: string }> }): Promise<Record<string, unknown>>",
+    description: "Atomically publish a new CitC snapshot commit onto a branch or stack ref.",
+  },
+  {
+    name: "smithers.citc.mintSfsToken",
+    category: "citc",
+    signature: "smithers.citc.mintSfsToken(repos?: string[]): Promise<{ token: string; actor: string; hubUrl: string }>",
+    description: "Mint a signed sh1. bearer token for mounting `/s` via `sfsd`.",
+  },
 ]
 
 export const searchCatalog = (query?: string): ReadonlyArray<SdkDocEntry> => {
@@ -147,6 +191,7 @@ export const handleCodeModeMcp = (
   terminal: SandboxTerminalBridge,
   user: User,
   rpc: JsonRpcRequest,
+  citc?: CitcMcpBridge,
 ): Effect.Effect<JsonRpcResponse> =>
   Effect.gen(function* () {
     const id = rpc.id ?? null
@@ -322,6 +367,62 @@ export const handleCodeModeMcp = (
             runEff(hub.createChangeset(user, req)),
           merge: (changesetId: string) =>
             runEff(hub.mergeChangeset(user, changesetId)),
+        }),
+        citc: Object.freeze({
+          listRepos: async () => {
+            if (!citc) throw new Error("CitC Hub is not enabled on this server")
+            const res = await runEff(citc.request("GET", "/api/hub/v1/repos"))
+            if (!res.ok) throw new Error(await res.text())
+            const data = (await res.json()) as { repos: ReadonlyArray<Record<string, unknown>> }
+            return data.repos
+          },
+          resolveRef: async (org: string, repo: string, ref = "main") => {
+            if (!citc) throw new Error("CitC Hub is not enabled on this server")
+            const res = await runEff(
+              citc.request(
+                "GET",
+                `/api/hub/v1/repos/${encodeURIComponent(org)}/${encodeURIComponent(repo)}/refs/${ref}`,
+              ),
+            )
+            if (!res.ok) throw new Error(await res.text())
+            return (await res.json()) as Record<string, unknown>
+          },
+          putBlob: async (content: string) => {
+            if (!citc) throw new Error("CitC Hub is not enabled on this server")
+            const bytes = new TextEncoder().encode(content)
+            const res = await runEff(
+              citc.request("PUT", "/api/hub/v1/blobs/auto", bytes, "application/octet-stream"),
+            )
+            if (!res.ok) throw new Error(await res.text())
+            return (await res.json()) as { sha256: string; size: number }
+          },
+          commit: async (
+            org: string,
+            repo: string,
+            req: {
+              readonly targetRef: string
+              readonly message: string
+              readonly baseCommitId?: string
+              readonly expectedHeadCommitId?: string
+              readonly delta: ReadonlyArray<Record<string, unknown>>
+            },
+          ) => {
+            if (!citc) throw new Error("CitC Hub is not enabled on this server")
+            const res = await runEff(
+              citc.request(
+                "POST",
+                `/api/hub/v1/repos/${encodeURIComponent(org)}/${encodeURIComponent(repo)}/commits`,
+                JSON.stringify(req),
+                "application/json",
+              ),
+            )
+            if (!res.ok) throw new Error(await res.text())
+            return (await res.json()) as Record<string, unknown>
+          },
+          mintSfsToken: async (repos?: ReadonlyArray<string>) => {
+            if (!citc) throw new Error("CitC Hub is not enabled on this server")
+            return citc.mintToken(repos)
+          },
         }),
       })
 

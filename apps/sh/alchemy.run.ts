@@ -2,7 +2,7 @@
  * Alchemy stack for smithers.sh (`apps/sh`).
  *
  * - `ShApi`: Effect-native Cloudflare Worker hosting the SQLite `ShHubObject` Durable Object,
- *   per-sandbox multiplayer `ShSandboxObject` Durable Objects, and a service binding to
+ *   per-sandbox multiplayer `ShBoxObject` Durable Objects (Container-enabled with `sfs`/`sfsd`), and a service binding to
  *   `CHAT_API` (`smithers-mvp-chatapi-prod-64oro5spovmjtjc2`) for live GitHub App sign-in.
  * - `smithers-sh`: Vite + `@effect/ui` site Worker serving the `smithers.sh` landing page at `/`,
  *   the minimal terminal sandbox app at `/app` and `/:org/:repo`, and forwarding `/api/*` + `/auth/*`

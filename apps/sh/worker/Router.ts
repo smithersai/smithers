@@ -23,6 +23,7 @@ import {
   type JsonRpcRequest,
   type SandboxTerminalBridge,
 } from "./CodeModeMcp.ts"
+import { mintCitcToken, normalizeCitcActor } from "./CitcBridge.ts"
 import type { HubCore } from "./HubCore.ts"
 import { requireDriveSandbox, requireUser } from "./Policy.ts"
 
@@ -30,11 +31,22 @@ export interface SandboxWebSocketHandler {
   readonly upgrade: (request: Request, sandboxId: string, user: User) => Effect.Effect<Response>
 }
 
+export interface CitcHubBridge {
+  readonly handleHttp: (request: Request, verifiedActor?: string) => Effect.Effect<Response>
+  readonly ensureSandbox: (actorLogin: string, sandbox: import("../src/protocol/Schemas.ts").Sandbox) => Effect.Effect<void>
+  readonly forkSandbox: (
+    actorLogin: string,
+    sourceSandboxId: string,
+    newSandbox: import("../src/protocol/Schemas.ts").Sandbox,
+  ) => Effect.Effect<void>
+}
+
 export interface RouterDeps {
   readonly hub: HubCore
   readonly auth: AuthConfig
   readonly terminal: SandboxTerminalBridge
   readonly ws: SandboxWebSocketHandler
+  readonly citc?: CitcHubBridge
 }
 
 const json = (body: unknown, status = 200, headers?: Record<string, string>): Response =>
@@ -196,6 +208,13 @@ export const handleRequest = (
       })
     }
 
+    // --- Layer 1 CitC Hub HTTP API (`/api/hub/v1/*` and container loopback `/v1/*`) ---
+    if (deps.citc && (path.startsWith("/api/hub/v1/") || path.startsWith("/v1/"))) {
+      // Authenticate optional smithers.sh session cookie / bearer token (direct `sh1.` tokens verify inside `handleHubRequest`)
+      const maybeShUser = yield* authenticateRequest(request, deps.auth)
+      return yield* deps.citc.handleHttp(request, maybeShUser?.login)
+    }
+
     // --- Session info ---
     const maybeUser = yield* authenticateRequest(request, deps.auth)
 
@@ -214,6 +233,23 @@ export const handleRequest = (
     const userRes = yield* Effect.result(requireUser(maybeUser))
     if (Result.isFailure(userRes)) return errorResponse(userRes.failure)
     const user = userRes.success
+
+    // Mint a signed Layer 1 CitC Hub bearer token (`sh1.<payload>.<hmac>`) for `sfs` / `sfsd`
+    if (path === "/api/hub/token" && method === "POST") {
+      const bodyRes = yield* readJson<{ readonly repos?: ReadonlyArray<string> }>(request).pipe(
+        Effect.catch(() => Effect.succeed({} as { readonly repos?: ReadonlyArray<string> })),
+      )
+      const actor = normalizeCitcActor(user.login)
+      const hubToken = mintCitcToken(deps.auth.sessionSecret, actor, bodyRes.repos)
+      const hubUrl = `${url.origin}/api/hub`
+      return json({
+        token: hubToken,
+        actor,
+        hubUrl,
+        ...(bodyRes.repos ? { repos: bodyRes.repos } : {}),
+        mountExample: `sfsd daemon --hub ${hubUrl} --actor ${actor} --token ${hubToken} --sandbox sb-local --mode nfs`,
+      })
+    }
 
     // Mint a bearer token for local CLI, bare-metal client, or external MCP Code Mode agent
     if (path === "/api/tokens" && method === "POST") {
@@ -235,7 +271,46 @@ export const handleRequest = (
           400,
         )
       }
-      const rpcResp = yield* handleCodeModeMcp(deps.hub, deps.terminal, user, bodyRes.success)
+      const citcBridge = deps.citc
+        ? {
+            request: (
+              reqMethod: string,
+              reqPath: string,
+              reqBody?: string | Uint8Array,
+              contentType?: string,
+            ) =>
+              deps.citc!.handleHttp(
+                new Request(`${url.origin}${reqPath}`, {
+                  method: reqMethod,
+                  ...(contentType ? { headers: { "content-type": contentType } } : {}),
+                  ...(reqBody !== undefined
+                    ? {
+                        body:
+                          typeof reqBody === "string"
+                            ? reqBody
+                            : new Uint8Array(reqBody),
+                      }
+                    : {}),
+                }),
+                user.login,
+              ),
+            mintToken: (repos?: ReadonlyArray<string>) => {
+              const actor = normalizeCitcActor(user.login)
+              return {
+                token: mintCitcToken(deps.auth.sessionSecret, actor, repos),
+                actor,
+                hubUrl: `${url.origin}/api/hub`,
+              }
+            },
+          }
+        : undefined
+      const rpcResp = yield* handleCodeModeMcp(
+        deps.hub,
+        deps.terminal,
+        user,
+        bodyRes.success,
+        citcBridge,
+      )
       return json(rpcResp)
     }
 
@@ -260,6 +335,7 @@ export const handleRequest = (
       }
       const res = yield* Effect.result(deps.hub.openSandbox(user, bodyRes.success))
       if (Result.isFailure(res)) return errorResponse(res.failure)
+      if (deps.citc) yield* deps.citc.ensureSandbox(user.login, res.success)
       const quota = yield* deps.hub.quotaOf(user)
       return json({ sandbox: res.success, quota }, 201)
     }
@@ -285,6 +361,7 @@ export const handleRequest = (
           }),
         )
         if (Result.isFailure(res)) return errorResponse(res.failure)
+        if (deps.citc) yield* deps.citc.forkSandbox(user.login, sandboxId, res.success)
         const quota = yield* deps.hub.quotaOf(user)
         return json({ sandbox: res.success, quota }, 201)
       }

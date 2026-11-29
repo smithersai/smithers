@@ -1,36 +1,56 @@
-# smithers.sh minimal sandbox container:
-# Debian trixie + bash + git + curl + Node + pnpm + zmux (zmuxd/zmux) + smithers-hub-hook + smithers-mcp.
-# Committing inside the sandbox triggers the post-commit hook so commits land on the hub immediately.
+# smithers.sh CitC sandbox container:
+# Debian trixie + bash + git + jj + curl + Node + pnpm + Bun + zmux + pure-Zig sfs/sfsd + smithers-mcp.
+# Zero Rust. Static musl `sfs`/`sfsd` (~500 KB) mounts `/s` against Layer 1 CitC Hub over
+# the Cloudflare Container outbound HTTP intercept (`http://169.254.1.1:80`).
 FROM debian:trixie-slim@sha256:a29215f6a35e51e22adffa17f89e9d2ef06214e64a2bad10d765c46aea49f11f
-ARG TARGETARCH
+ARG TARGETARCH=amd64
 ARG NODE_VERSION=26.5.0
 ARG NODE_SHA256_AMD64=22b5f47ad6ae78837e4c2b846019965ce1a06ba143de176102294a1bf44fc677
 ARG NODE_SHA256_ARM64=308e5fe89a82461ba5a6cf15ff5221b2cdbd7ae87600aa72bb3c3fbdc66412d1
 ARG PNPM_VERSION=11.25.0
+ARG JJ_VERSION=0.39.0
+ARG JJ_SHA256_AMD64=8da8d96e9c8696c21ad47847a63d533e249acb0449d9af0f0562b5ea7b024f04
+ARG JJ_SHA256_ARM64=15bbb0199adf57929d1e3cd90ae0b47356858cbe374814769815a1fb87d5ad1d
+ARG BUN_VERSION=1.4.4
+ARG BUN_SHA256_AMD64=bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c
+ARG BUN_SHA256_ARM64=baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e
 ARG ZMUX_VERSION=v0.5.0
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends bash ca-certificates curl git less libatomic1 openssh-client tini \
+  && apt-get install -y --no-install-recommends bash ca-certificates curl git less libatomic1 openssh-client tini unzip \
   && rm -rf /var/lib/apt/lists/* \
   && case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
-       amd64) arch=x64; sum=$NODE_SHA256_AMD64; zmux_arch=linux-x64 ;; \
-       arm64) arch=arm64; sum=$NODE_SHA256_ARM64; zmux_arch=linux-arm64 ;; \
+       amd64) arch=x64; sum=$NODE_SHA256_AMD64; jjarch=x86_64; jjsum=$JJ_SHA256_AMD64; bunarch=x64; bunsum=$BUN_SHA256_AMD64; zmux_arch=linux-x64 ;; \
+       arm64) arch=arm64; sum=$NODE_SHA256_ARM64; jjarch=aarch64; jjsum=$JJ_SHA256_ARM64; bunarch=aarch64; bunsum=$BUN_SHA256_ARM64; zmux_arch=linux-arm64 ;; \
        *) echo "unsupported arch" >&2; exit 1 ;; \
      esac \
   && curl -fsSLo /tmp/node.tar.gz "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-$arch.tar.gz" \
   && echo "$sum  /tmp/node.tar.gz" | sha256sum -c - \
   && tar -xzf /tmp/node.tar.gz -C /usr/local --strip-components=1 --no-same-owner \
   && rm /tmp/node.tar.gz \
+  && curl -fsSLo /tmp/jj.tar.gz "https://github.com/jj-vcs/jj/releases/download/v$JJ_VERSION/jj-v$JJ_VERSION-$jjarch-unknown-linux-musl.tar.gz" \
+  && echo "$jjsum  /tmp/jj.tar.gz" | sha256sum -c - \
+  && tar -xzf /tmp/jj.tar.gz -C /usr/local/bin --no-same-owner ./jj \
+  && rm /tmp/jj.tar.gz \
+  && curl -fsSLo /tmp/bun.zip "https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/bun-linux-$bunarch.zip" \
+  && echo "$bunsum  /tmp/bun.zip" | sha256sum -c - \
+  && unzip -q /tmp/bun.zip -d /tmp/bun-dist \
+  && install -m 0755 "/tmp/bun-dist/bun-linux-$bunarch/bun" /usr/local/bin/bun \
+  && ln -s bun /usr/local/bin/bunx \
+  && rm -rf /tmp/bun.zip /tmp/bun-dist \
   && npm install -g "pnpm@$PNPM_VERSION" \
   && npm cache clean --force \
   && (curl -fsSL "https://github.com/smithersai/zmux/releases/download/$ZMUX_VERSION/zmux-$zmux_arch.tar.gz" \
       | tar -xz -C /usr/local/bin zmux zmuxd zmux-connect || true) \
   && useradd --create-home --shell /bin/bash --uid 1000 smithers \
-  && install -d -o smithers -g smithers -m 0775 /workspace /usr/local/share/smithers-hooks
+  && install -d -o smithers -g smithers -m 0775 /workspace /s /usr/local/share/smithers-hooks
 
+COPY bin/sfs-${TARGETARCH:-amd64} /usr/local/bin/sfs
+COPY sfs-boot /usr/local/bin/sfs-boot
 COPY smithers-hub-hook /usr/local/share/smithers-hooks/post-commit
 COPY smithers-mcp.mjs /usr/local/bin/smithers-mcp
-RUN chmod +x /usr/local/share/smithers-hooks/post-commit /usr/local/bin/smithers-mcp \
+RUN chmod 0755 /usr/local/bin/sfs /usr/local/bin/sfs-boot /usr/local/share/smithers-hooks/post-commit /usr/local/bin/smithers-mcp \
+  && ln -s /usr/local/bin/sfs /usr/local/bin/sfsd \
   && git config --system safe.directory '*' \
   && git config --system core.hooksPath /usr/local/share/smithers-hooks
 
