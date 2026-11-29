@@ -6,6 +6,7 @@ import { type AuthConfig, signUserToken } from "../worker/Auth.ts"
 import type { SandboxTerminalBridge } from "../worker/CodeModeMcp.ts"
 import { HubCore, makeMemoryHubStore } from "../worker/HubCore.ts"
 import { handleRequest } from "../worker/Router.ts"
+import { handleSiteRequest } from "../worker/index.ts"
 
 const auth: AuthConfig = {
   sessionSecret: "test-secret-smithers-sh",
@@ -36,6 +37,23 @@ const makeTestApp = () => {
 }
 
 describe("HTTP Router, Client SDK, and @effect/ui Routes", () => {
+  it("serves a no-store /sw.js kill-switch that clears legacy PWA caches and unregisters itself", async () => {
+    const noopFetcher = {
+      fetch: async () => new Response("not found", { status: 404 }),
+    }
+    const res = await handleSiteRequest(new Request("https://smithers.sh/sw.js"), {
+      ASSETS: noopFetcher,
+      SH_API: noopFetcher,
+    })
+    expect(res.status).toBe(200)
+    expect(res.headers.get("content-type")).toContain("application/javascript")
+    expect(res.headers.get("cache-control")).toContain("no-store")
+    const body = await res.text()
+    expect(body).toContain("skipWaiting")
+    expect(body).toContain("caches.keys")
+    expect(body).toContain("unregister")
+  })
+
   it("matches /, /app, /:org/:repo, and /:org/:repo/:sandboxId routes cleanly", () => {
     expect(AppRoute.Landing()._tag).toBe("Landing")
     expect(AppRoute.App()._tag).toBe("App")

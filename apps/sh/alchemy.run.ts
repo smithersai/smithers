@@ -71,7 +71,7 @@ export default Alchemy.Stack(
       compatibility: { date: "2026-10-01", flags: ["enable_request_signal"] },
       assets: {
         notFoundHandling: "none",
-        runWorkerFirst: ["/", "/index.html", "/api/*", "/auth/*"],
+        runWorkerFirst: ["/", "/index.html", "/sw.js", "/api/*", "/auth/*"],
       },
       env: {
         SH_API: shApi,

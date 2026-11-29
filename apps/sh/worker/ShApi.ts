@@ -344,9 +344,18 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
     }
 
     const hubNamespace = yield* ShHubObject
+    const workerEnv = yield* Cloudflare.WorkerEnvironment
     return {
       fetch: Effect.gen(function* () {
         const httpReq = yield* HttpServerRequest.HttpServerRequest
+        const request = httpReq.source as Request
+        const url = new URL(request.url)
+        const env = workerEnv as unknown as Readonly<Record<string, unknown>>
+        // Proxy /api/auth/* directly to CHAT_API without a Durable Object hop so all Set-Cookie headers stay intact.
+        if (url.pathname.startsWith("/api/auth/") && isFetcher(env["CHAT_API"])) {
+          const authRes = yield* Effect.promise(() => (env["CHAT_API"] as AuthUpstreamFetcher).fetch(request))
+          return HttpServerResponse.raw(authRes)
+        }
         return yield* hubNamespace.getByName("hub").fetch(httpReq).pipe(Effect.orDie)
       }),
     }

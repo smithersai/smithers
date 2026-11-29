@@ -11,6 +11,14 @@ import "./styles.css"
 const root = document.getElementById("root")
 if (!root) throw new Error("Missing #root mount element")
 
+// Unregister any lingering legacy PWA service workers so clients never get stuck on old precaches.
+if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+  void navigator.serviceWorker
+    .getRegistrations()
+    .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+    .catch(() => {})
+}
+
 void tryLoadGhosttySurfaceFactory().then((factory) => {
   if (factory) registerTerminalSurfaceFactory(factory)
 })
