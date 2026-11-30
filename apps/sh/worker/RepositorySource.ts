@@ -1,4 +1,4 @@
-import { Effect, Metric, Result } from "effect"
+import { Clock, Effect, Metric, Result } from "effect"
 import type { RepositorySourceStatus as Status } from "../src/protocol/RepositorySource.ts"
 import type { User } from "../src/protocol/Schemas.ts"
 import { ForbiddenError, HubTransportError } from "../src/protocol/Errors.ts"
@@ -21,7 +21,7 @@ type ImportRecord = {
   readonly state: SourceState
   readonly workspaceAvailable: boolean
   readonly receipt?: RepositorySourceReceipt
-  readonly failure?: { code: string; message: string; retryable: boolean }
+  readonly failure?: { code: string; message: string; retryable: boolean; retryAtMs?: number }
 }
 type Operations = {
   readonly import: (
@@ -40,10 +40,10 @@ const recordKey = (slug: string) => "repo-source/request/" + slug
 const pinKey = (id: string) => "repo-source/pin/" + id
 const forbidden = () =>
   new ForbiddenError({ code: "repository_source_forbidden", message: "Repository source access denied." })
-const unavailable = (code: string, message: string, status = 503) =>
-  new HubTransportError({ code, message, status })
-const flowError = (code: string, message: string, retryable: boolean) =>
-  new RepositorySourceFlowError({ code, message, retryable })
+const unavailable = (code: string, message: string, status = 503, retryAtMs?: number) =>
+  new HubTransportError({ code, message, status, ...(retryAtMs === undefined ? {} : { retryAtMs }) })
+const flowError = (code: string, message: string, retryable: boolean, retryAtMs?: number) =>
+  new RepositorySourceFlowError({ code, message, retryable, ...(retryAtMs === undefined ? {} : { retryAtMs }) })
 const storageError = (err: HubError) =>
   err._tag === "HubStorageError"
     ? flowError("source_storage_unavailable", "Repository storage is unavailable.", true)
@@ -94,7 +94,7 @@ export const repositorySources = (
           if (prior) return JSON.parse(prior) as RepositorySourcePin
           const pin = yield* reader
             .resolve(input.owner, input.repo)
-            .pipe(Effect.mapError((e) => flowError(e.code, e.message, e.retryable)))
+            .pipe(Effect.mapError((e) => flowError(e.code, e.message, e.retryable, e.retryAtMs)))
           if (yield* journal.compareAndSwap(key, null, JSON.stringify(pin))) return pin
           const winner = yield* journal.get(key)
           if (!winner)
@@ -106,14 +106,14 @@ export const repositorySources = (
       enumerate: (input, pin) =>
         fenced(input).pipe(
           Effect.andThen(reader.enumerate(pin)),
-          Effect.mapError((e) => flowError(e.code, e.message, e.retryable)),
+          Effect.mapError((e) => flowError(e.code, e.message, e.retryable, e.retryAtMs)),
         ),
       stage: (input, pin, entry) =>
         Effect.gen(function* () {
           yield* fenced(input)
           const bytes = yield* reader
             .readBlob(pin, entry)
-            .pipe(Effect.mapError((e) => flowError(e.code, e.message, e.retryable)))
+            .pipe(Effect.mapError((e) => flowError(e.code, e.message, e.retryable, e.retryAtMs)))
           const sha256 = yield* raw.putBlob(input.actorLogin, bytes).pipe(Effect.mapError(storageError))
           return {
             path: entry.path,
@@ -185,6 +185,7 @@ export const repositorySources = (
             canAdd: canReplace(user, record),
             canResume: samePerson && record.state !== "ready" && record.failure?.retryable !== false,
             ...(samePerson ? { requestId: record.input.operationId } : {}),
+            ...(record.failure?.retryAtMs === undefined ? {} : { retryAtMs: record.failure.retryAtMs }),
             ...(record.receipt ? { sourceCommitOid: record.receipt.sourceCommitOid } : {}),
             ...(record.failure ? { error: record.failure.message, retryable: record.failure.retryable } : {}),
           } satisfies Status
@@ -237,6 +238,10 @@ export const repositorySources = (
             if (record.state === "failed" && record.failure?.retryable === false) {
               return yield* Effect.fail(unavailable(record.failure.code, record.failure.message, 409))
             }
+            if (record.failure?.retryAtMs !== undefined && (yield* Clock.currentTimeMillis) < record.failure.retryAtMs) {
+              yield* count("launch", "deferred")
+              return yield* Effect.fail(unavailable(record.failure.code, record.failure.message, 503, record.failure.retryAtMs))
+            }
             const running = JSON.stringify({
               state: "importing",
               workspaceAvailable: record.workspaceAvailable,
@@ -249,19 +254,19 @@ export const repositorySources = (
             }
             const result = yield* Effect.result(engine.import(record.input))
             if (Result.isFailure(result)) {
-              const { code, message, retryable } = result.failure
+              const { code, message, retryable, retryAtMs } = result.failure
               const failed = JSON.stringify({
                 state: "failed",
                 workspaceAvailable: record.workspaceAvailable,
                 input: record.input,
-                failure: { code, message, retryable },
+                failure: { code, message, retryable, ...(retryAtMs === undefined ? {} : { retryAtMs }) },
               } satisfies ImportRecord)
               if (!(yield* journal.compareAndSwap(key, running, failed))) {
                 const latest = yield* read(slug)
                 if (latest?.input.operationId === id && latest.state === "ready") return yield* status(user, slug)
               }
               yield* count("launch", "failed")
-              return yield* Effect.fail(unavailable(code, message, retryable ? 503 : 409))
+              return yield* Effect.fail(unavailable(code, message, retryable ? 503 : 409, retryAtMs))
             }
             const settled = JSON.stringify({
               state: "ready",

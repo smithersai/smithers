@@ -61,6 +61,7 @@ it("reads a complete immutable snapshot through a real local HTTP Git fixture", 
   const explicitEmpty = [{ path: "empty", type: "tree", mode: "040000", sha: emptyTree }]
   const explicitEmptySha = hash("tree", treeBytes(explicitEmpty))
   const nested = [...children.map((e) => ({ ...e, path: `dir/${e.path}` })), ...rootChildren]
+  const primaryResetMs = (Math.ceil(Date.now() / 1000) + 3600) * 1000
   let fault = ""
   const seen: string[] = []
   const server = createServer((req, res) => {
@@ -79,8 +80,18 @@ it("reads a complete immutable snapshot through a real local HTTP Git fixture", 
       return
     }
     if (fault === "secondary403") {
+      // Every API response can carry a reset even with ample primary quota.
+      res.setHeader("x-ratelimit-remaining", "42")
+      res.setHeader("x-ratelimit-reset", String(primaryResetMs / 1000))
+      res.setHeader("retry-after", "185")
       res.statusCode = 403
       res.end('{"message":"You have exceeded a secondary rate limit"}')
+      return
+    }
+    if (fault === "deferred403") {
+      res.statusCode = 403
+      res.setHeader("retry-after", "121")
+      res.end('{"message":"Forbidden"}')
       return
     }
     if (fault === "forbidden") {
@@ -91,6 +102,7 @@ it("reads a complete immutable snapshot through a real local HTTP Git fixture", 
     if (fault === "rate403") {
       res.statusCode = 403
       res.setHeader("x-ratelimit-remaining", "0")
+      res.setHeader("x-ratelimit-reset", String(primaryResetMs / 1000))
       res.end('{"message":"API rate limit exceeded"}')
       return
     }
@@ -256,14 +268,20 @@ it("reads a complete immutable snapshot through a real local HTTP Git fixture", 
     ).toMatchObject({ code: "unsupported_empty_directory" })
     fault = "root-empty"
     expect(await Effect.runPromise(source.enumerate({ ...pin, treeSha: emptyTree }))).toEqual([])
-    fault = "rate"
+    fault = "rate403"
     expect(await Effect.runPromise(Effect.flip(source.resolve("acme", "demo")))).toMatchObject({
-      code: "upstream_rate_limited",
-      retryable: true,
+      code: "upstream_rate_limited", retryable: true, retryAtMs: primaryResetMs,
+      message: expect.stringContaining(new Date(primaryResetMs).toUTCString()),
     })
+    for (const [condition, expectedWait] of [["secondary403", 185_000], ["deferred403", 121_000], ["rate", 60_000]] as const) {
+      fault = condition
+      const before = Date.now()
+      const limited = await Effect.runPromise(Effect.flip(source.resolve("acme", "demo")))
+      expect(limited).toMatchObject({ code: "upstream_rate_limited", retryable: true })
+      expect(limited.retryAtMs!).toBeGreaterThanOrEqual(before + expectedWait)
+      expect(limited.retryAtMs!).toBeLessThanOrEqual(Date.now() + expectedWait + 1000)
+    }
     for (const [failure, code] of [
-      ["rate403", "upstream_rate_limited"],
-      ["secondary403", "upstream_rate_limited"],
       ["forbidden", "upstream_forbidden"],
       ["oversized", "response_budget"],
       ["declared-oversized", "response_budget"],

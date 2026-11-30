@@ -93,7 +93,8 @@ const errorResponse = (err: ShError): Response => {
     case "ChangesetConflictError":
       return json({ error: err._tag, message: err.message }, 409)
     case "HubTransportError":
-      return json({ error: err.code ?? err._tag, message: err.message }, err.status ?? 502)
+      return json({ error: err.code ?? err._tag, message: err.message }, err.status ?? 502,
+        err.retryAtMs === undefined ? undefined : { "retry-after": new Date(err.retryAtMs).toUTCString() })
   }
 }
 

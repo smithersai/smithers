@@ -6,6 +6,7 @@ export schema error RepositorySourceFlowError {
   code: string
   message: string
   retryable: boolean
+  retryAtMs?: number
 }
 export schema RepositorySourceInput {
   operationId: string
@@ -60,7 +61,13 @@ const Step = Flow.make("sh/RepositorySourceStep", {
 })
 schema Outcome {
   answer?: string
-  error?: { code: string; message: string; retryable: boolean }
+  error?: { code: string; message: string; retryable: boolean; retryAtMs?: number }
+}
+schema DeferredAttempt {
+  attempt: number
+  retryAtMs: number
+  code: string
+  message: string
 }
 export effect function makeRepositorySourceFlowHost(journal: ChangesetJournal, runtime: ChangesetRuntime, callbacks: RepositorySourceCallbacks) {
   const lock = try Semaphore.make(1)
@@ -74,7 +81,15 @@ export effect function makeRepositorySourceFlowHost(journal: ChangesetJournal, r
     }
     const counterKey = "repository-source-flow/attempt/" + key + "/" + name
     const counter = try journal.get(counterKey)
-    const attempt = Number(counter ?? "0")
+    // Existing journals hold a decimal attempt. A dated refusal reserves the
+    // next attempt atomically, including for duplicate launches waiting on serial.
+    const deferred = counter?.startsWith("{")
+      ? try Effect.orDie(Schema.decodeUnknownEffect(Schema.fromJsonString(DeferredAttempt))(counter))
+      : undefined
+    if (deferred && (try Clock.currentTimeMillis) < deferred.retryAtMs) {
+      throw new RepositorySourceFlowError({ code: deferred.code, message: deferred.message, retryable: true, retryAtMs: deferred.retryAtMs })
+    }
+    const attempt = deferred?.attempt ?? Number(counter ?? "0")
     const executionId = "repository-source/" + key + "/" + name + "/" + attempt
     const stageName = name.startsWith("blob/") ? "blob" : name
     try logInfo("sh.repository_source.stage").pipe(annotateLogs({ stage: stageName, outcome: "requested", attempt }))
@@ -85,7 +100,7 @@ export effect function makeRepositorySourceFlowHost(journal: ChangesetJournal, r
         return Action.make({ name: "sh/repository-source/" + name, success: Schema.String,
           execute: Effect.match(body, {
             onSuccess: (answer) => JSON.stringify({ answer }),
-            onFailure: (error) => JSON.stringify({ error: { code: error.code, message: error.message, retryable: error.retryable } }),
+            onFailure: (error) => JSON.stringify({ error: { code: error.code, message: error.message, retryable: error.retryable, retryAtMs: error.retryAtMs } }),
           }),
         })
       })
@@ -102,8 +117,12 @@ export effect function makeRepositorySourceFlowHost(journal: ChangesetJournal, r
     }
     const failure = result.error!
     try logWarning("sh.repository_source.stage").pipe(annotateLogs({ stage: stageName, outcome: "refused", attempt, code: failure.code, retryable: failure.retryable }))
-    if (failure.retryable) try journal.compareAndSwap(counterKey, counter, String(attempt + 1))
-    throw new RepositorySourceFlowError({ code: failure.code, message: failure.message, retryable: failure.retryable })
+    if (failure.retryable) {
+      const next = failure.retryAtMs === undefined ? String(attempt + 1)
+        : JSON.stringify({ attempt: attempt + 1, retryAtMs: failure.retryAtMs, code: failure.code, message: failure.message })
+      try journal.compareAndSwap(counterKey, counter, next)
+    }
+    throw new RepositorySourceFlowError(failure)
   }
   return {
     import: (input: RepositorySourceInput) => serial(effect {

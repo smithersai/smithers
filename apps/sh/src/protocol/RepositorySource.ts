@@ -10,5 +10,6 @@ export const RepositorySourceStatus = Schema.Struct({
   sourceCommitOid: Schema.optional(Schema.String),
   error: Schema.optional(Schema.String),
   retryable: Schema.optional(Schema.Boolean),
+  retryAtMs: Schema.optional(Schema.Number),
 })
 export type RepositorySourceStatus = typeof RepositorySourceStatus.Type

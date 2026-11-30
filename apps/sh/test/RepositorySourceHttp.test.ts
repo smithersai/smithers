@@ -60,7 +60,7 @@ async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), "sh-source-http-")),
     seen: string[] = []
   let fault = "",
-    failBlob = false
+    blobsUntilLimit = 0
   const upstream = createServer((req, res) => {
     expect(req.headers.authorization).toBeUndefined()
     expect(req.headers.cookie).toBeUndefined()
@@ -94,9 +94,10 @@ async function fixture() {
         }),
       )
     }
-    if (failBlob) {
-      failBlob = false
-      res.statusCode = 429
+    if (blobsUntilLimit > 0 && --blobsUntilLimit === 0) {
+      res.statusCode = 403
+      res.setHeader("x-ratelimit-remaining", "0")
+      res.setHeader("x-ratelimit-reset", String(Math.ceil(Date.now() / 1000) + 3))
       return res.end('{"message":"fixture unavailable"}')
     }
     const file = files.find((f) => path.endsWith(f.sha))
@@ -192,8 +193,8 @@ async function fixture() {
     setFault(v: string) {
       fault = v
     },
-    failNextBlob() {
-      failBlob = true
+    limitSecondBlob() {
+      blobsUntilLimit = 2
     },
     async restart(provisioner = "will") {
       await server.close()
@@ -289,26 +290,36 @@ describe("normal Add through public HTTP and durable SQLite", () => {
       expect(
         (await f.request("/api/sandboxes/open", "POST", { kind: "repo", org: "acme", repo: "demo" })).status,
       ).toBe(409)
-      f.failNextBlob()
-      expect(
-        (await f.request("/api/repos/acme/demo/add/launch", "POST", { requestId: status.requestId })).status,
-      ).toBe(503)
-      expect(await f.json("/api/repos/acme/demo/source")).toMatchObject({
-        state: "failed",
-        retryable: true,
-        requestId: status.requestId,
+      f.limitSecondBlob()
+      const refused = await f.request("/api/repos/acme/demo/add/launch", "POST", { requestId: status.requestId })
+      expect(refused.status).toBe(503)
+      const failed = await f.json("/api/repos/acme/demo/source")
+      expect(failed).toMatchObject({
+        state: "failed", retryable: true, requestId: status.requestId, retryAtMs: expect.any(Number),
       })
+      expect(failed.error).toContain(new Date(failed.retryAtMs).toUTCString())
+      expect(refused.headers.get("retry-after")).toBe(new Date(failed.retryAtMs).toUTCString())
+      const requests = [...f.seen]
+      const blobRequests = requests.filter(path => path.includes("/git/blobs/"))
+      expect(blobRequests).toHaveLength(2)
       expect(await f.json("/api/hub/v1/repos")).toEqual({ repos: [] })
       await f.restart()
-      expect(await f.json("/api/repos/acme/demo/source")).toMatchObject({
-        state: "failed",
-        requestId: status.requestId,
-      })
+      expect(await f.json("/api/repos/acme/demo/source")).toEqual(failed)
+      const early = await f.request("/api/repos/acme/demo/add/launch", "POST", { requestId: status.requestId })
+      expect(early.status).toBe(503)
+      expect(early.headers.get("retry-after")).toBe(refused.headers.get("retry-after"))
+      expect(await early.json()).toMatchObject({ error: "upstream_rate_limited", message: failed.error })
+      expect(f.seen).toEqual(requests)
+      expect(await f.json("/api/sandboxes")).toMatchObject({ sandboxes: [] })
+      await new Promise(resolve => setTimeout(resolve, Math.max(0, failed.retryAtMs - Date.now())))
       expect(
         await f.json("/api/repos/acme/demo/add/launch", "POST", { requestId: status.requestId }),
-      ).toMatchObject({ state: "ready", sourceCommitOid: commitSha })
+      ).toMatchObject({ state: "ready", sourceCommitOid: commitSha, requestId: status.requestId })
       expect(f.seen.filter((p) => p === "/repos/acme/demo")).toHaveLength(1)
       expect(f.seen.filter((p) => p.includes("/branches/"))).toHaveLength(1)
+      expect(f.seen.filter((p) => p.includes("/git/trees/"))).toHaveLength(1)
+      expect(f.seen.filter(p => p === blobRequests[0])).toHaveLength(1)
+      expect(f.seen.filter(p => p === blobRequests[1])).toHaveLength(2)
       const ref = (await f.json("/api/hub/v1/repos/acme/demo/refs/release/x")) as {
         commitId: string
       }

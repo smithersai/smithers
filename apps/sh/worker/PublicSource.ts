@@ -3,7 +3,7 @@
  * attest modes or complete tree identity, so direct Git trees are verified. */
 import { GitHub } from "@smthrs/integrations"
 import { gitObjectHash } from "./citc/GitFormat.ts"
-import { Data, Effect, Schema, Stream } from "effect"
+import { Clock, Data, Effect, Schema, Stream } from "effect"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
@@ -12,6 +12,7 @@ export class PublicSourceError extends Data.TaggedError("PublicSourceError")<{
   readonly code: string
   readonly message: string
   readonly retryable: boolean
+  readonly retryAtMs?: number
 }> {}
 export interface SourcePin {
   readonly owner: string
@@ -63,6 +64,20 @@ const messages: Readonly<Record<string, string>> = {
     "Explicit empty Git directories cannot be imported. Add a file to each empty directory.",
   response_budget: "GitHub's response exceeds the initial import budget. Use a smaller repository.",
   incomplete_tree: "GitHub returned an incomplete source tree. Use a smaller repository and retry.",
+}
+// GitHubClient preserves the provider's uncapped waits. A primary reset header
+// accompanies even healthy responses and is meaningful only with a spent budget.
+const quotaError = (details: Readonly<Record<string, unknown>> | undefined, now: number) => {
+  const delay = details?.retryAfterUncappedMillis
+  const reset = details?.ratelimitRemaining === "0" ? details.rateLimitResetAt : undefined
+  const deadlines = [typeof delay === "number" ? now + delay : undefined, reset]
+    .filter((value): value is number => typeof value === "number" && Number.isSafeInteger(value) &&
+      value >= now && value <= 8_640_000_000_000_000)
+  const retryAtMs = Math.ceil((deadlines.length ? Math.max(...deadlines) : now + 60_000) / 1000) * 1000
+  return new PublicSourceError({
+    code: "upstream_rate_limited", retryable: true, retryAtMs,
+    message: `GitHub rate limit reached. Retry at ${new Date(retryAtMs).toUTCString()}.`,
+  })
 }
 const refuse = (code: string) =>
   new PublicSourceError({
@@ -183,27 +198,26 @@ export const make = (policy: PublicSourcePolicy = defaultPolicy) =>
       )
     const get = <A>(path: string, schema: Schema.Schema<A>) =>
       client.request("GET", path, undefined, { schema }).pipe(
-        Effect.mapError((error) => {
-          if (error.message.includes("source_response_budget")) return refuse("response_budget")
-          if (error.details?.rateLimited === true || error.details?.status === 429) {
-            return new PublicSourceError({
-              code: "upstream_rate_limited",
-              message: "GitHub's anonymous read quota is exhausted. Retry after the quota resets.",
-              retryable: true,
-            })
+        Effect.catch((error) => {
+          if (error.message.includes("source_response_budget")) return Effect.fail(refuse("response_budget"))
+          const delay = error.details?.retryAfterUncappedMillis
+          const deferredForbidden = error.details?.status === 403 && typeof delay === "number" &&
+            Number.isSafeInteger(delay) && delay >= 0
+          if (error.details?.rateLimited === true || error.details?.status === 429 || deferredForbidden) {
+            return Clock.currentTimeMillis.pipe(Effect.flatMap(now => Effect.fail(quotaError(error.details, now))))
           }
           if (error.details?.status === 403) {
-            return new PublicSourceError({
+            return Effect.fail(new PublicSourceError({
               code: "upstream_forbidden",
               message: "GitHub refused anonymous access. Check that the repository is public, then retry.",
               retryable: false,
-            })
+            }))
           }
-          return new PublicSourceError({
+          return Effect.fail(new PublicSourceError({
             code: "upstream_unavailable",
             message: "GitHub could not return public source. Retry later.",
             retryable: error.details?.retryable === true,
-          })
+          }))
         }),
       )
     const base = (p: { owner: string; repo: string }) =>
