@@ -40,8 +40,7 @@ it("keeps non-library members in the full inventory used by barrel and containme
       "smithers/ui/repo-view",
       "smithers/ui/terminal-frame",
       "smithers/ui/ui-css",
-      "smithers/build/infra",
-      "lemmascript"
+      "smithers/build/infra"
     ]
   ) {
     assert.ok(inventory.manifests.some((entry) => entry.name === name))
@@ -88,19 +87,4 @@ it("the private ui-css kit keeps its Bun suite behind the scalar 100% coverage g
   const declaration = readFileSync(join(directory, "PACKAGE.ts"), "utf8")
   assert.match(declaration, /const unitTests = Smithers\.NodeTest\(\{\s*runtime: Smithers\.Runtime\.Bun\(/)
   assert.match(declaration, /targets: \{[\s\S]*?\bunitTests\b/)
-})
-
-it("the vendored LemmaScript keeps its upstream harness as the package test", () => {
-  const { packagesDir } = readWorkspaceInventory()
-  const directory = join(packagesDir, "lemmascript")
-  const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"))
-  assert.equal(manifest.private, true)
-  assert.equal(manifest.exports, undefined)
-  assert.equal(manifest.publishConfig, undefined)
-  assert.equal(manifest.scripts.test, "bash tools/test-fixtures.sh")
-  assert.match(readFileSync(join(directory, "tools/test-fixtures.sh"), "utf8"), /--test tools\/tests\/\*\.test\.ts/)
-  const declaration = readFileSync(join(directory, "PACKAGE.ts"), "utf8")
-  assert.match(declaration, /const test = Smithers\.Shell\.Test\(/)
-  assert.ok(declaration.includes("pnpm --filter @smthrs/lemmascript test"))
-  assert.match(declaration, /targets: \{[\s\S]*?\btest\b/)
 })

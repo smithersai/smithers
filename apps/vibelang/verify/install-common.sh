@@ -5,9 +5,6 @@ TOOLS="$ROOT/.tools"
 command -v node >/dev/null
 command -v pnpm >/dev/null
 mkdir -p "$TOOLS/downloads" "$TOOLS/bin"
-# LemmaScript is the workspace package @smthrs/lemmascript (decision 0018).
-LEMMASCRIPT=$(cd -- "$ROOT/../../../packages/lemmascript" && pwd)
-pnpm --dir "$LEMMASCRIPT" run build
 URL="https://github.com/dafny-lang/dafny/releases/download/v4.11.0/$ASSET"
 bash "$ROOT/fetch.sh" "$URL" "$SHA256" "$TOOLS/downloads/$ASSET"
 # Only replace our own install directory; no global changes.

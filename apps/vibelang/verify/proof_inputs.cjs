@@ -1,7 +1,7 @@
 // The files TypeScript reads for each staged proof root: what LemmaScript's ts-morph project loads when `lsc gen` reads
 // that root under the run's tsconfig (lsc.ts finds the nearest tsconfig.json). proof_cache.py keys a reused proof on them.
 const path = require("node:path");
-const { ts } = require(path.resolve(__dirname, "../../../packages/lemmascript/node_modules/ts-morph"));
+const { ts } = require("./compiler.cjs").morph;
 const [config, ...roots] = process.argv.slice(2);
 const parsed = ts.getParsedCommandLineOfConfigFile(path.resolve(config), {}, {
   ...ts.sys,
@@ -23,5 +23,5 @@ for (const root of roots) {
   inputs[root] = program.getSourceFiles().map((file) => path.resolve(file.fileName)).sort();
   if (!inputs[root].includes(path.resolve(root))) throw new Error("TypeScript did not read the proof root " + root);
 }
-const version = require(path.resolve(__dirname, "../../../packages/lemmascript/node_modules/ts-morph/package.json")).version;
+const version = require("./compiler.cjs").version;
 process.stdout.write(JSON.stringify({ typescript: ts.version, tsMorph: version, inputs }));

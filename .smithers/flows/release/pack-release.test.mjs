@@ -194,7 +194,7 @@ test("workspaces covers every non-private engine and agent package under package
     tooling.filter(([, manifest]) => manifest.private === true).map(([, manifest]) => manifest.name).sort(),
     [
       "@smthrs/app-state", "@smthrs/build-infra", "@smthrs/eval-agent",
-      "@smthrs/lemmascript", "@smthrs/repo-targets", "@smthrs/rpc"
+      "@smthrs/repo-targets", "@smthrs/rpc"
     ]
   )
 })

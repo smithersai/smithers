@@ -227,7 +227,6 @@
     "//packages/fuzz:lib": 6200,
     "//packages/fuzz:lint": 4400,
     "//packages/fuzz:test": 8300,
-    "//packages/lemmascript:test": 493500,
     "//packages/repo-targets:__private_Filegroup_1": 1,
     "//packages/repo-targets:barrels": 2200,
     "//packages/repo-targets:bunCoverage": 17600,

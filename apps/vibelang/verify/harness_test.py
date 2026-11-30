@@ -63,7 +63,8 @@ class StrictSourceChecks(unittest.TestCase):
         from lsc_fresh import link
         with tempfile.TemporaryDirectory(dir=ROOT / '.checks') as folder:
             root = pathlib.Path(folder)
-            package, tools = root / 'packages/lemmascript', root / 'apps/vibelang/verify/.tools'
+            tools = root / '.tools'
+            package = tools / 'lemmascript' / 'example-digest'
             (package / 'tools/dist').mkdir(parents=True)
             (package / 'tools/dist/lsc.js').write_text('built\n')
             (tools / 'bin').mkdir(parents=True)
@@ -74,7 +75,7 @@ class StrictSourceChecks(unittest.TestCase):
                 else: lsc.symlink_to(package / 'tools/dist/lsc.js')
                 link(tools, package)
                 self.assertTrue(lsc.is_symlink(), stale)
-                self.assertEqual(os.readlink(lsc), '../../../../../packages/lemmascript/tools/dist/lsc.js', stale)
+                self.assertEqual(os.readlink(lsc), '../lemmascript/example-digest/tools/dist/lsc.js', stale)
                 self.assertEqual(lsc.resolve(), (package / 'tools/dist/lsc.js').resolve(), stale)
 
     def test_a_function_named_by_a_dafny_keyword_is_verified_under_its_escaped_name(self):

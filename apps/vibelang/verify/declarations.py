@@ -37,7 +37,8 @@ def parses_as_typescript(path):
         script = ("const ts=require(process.argv[1]).ts;const f=process.argv[2];"
                   "const s=ts.createSourceFile(f,require('fs').readFileSync(f,'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);"
                   "process.stdout.write(String(s.parseDiagnostics.length))")
-        ts_morph = pathlib.Path(__file__).resolve().parents[3] / 'packages/lemmascript/node_modules/ts-morph'
+        from lsc_fresh import PACKAGE
+        ts_morph = PACKAGE / 'node_modules/ts-morph'
         p = subprocess.run(['node', '-e', script, str(ts_morph), str(path)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
         if p.returncode: raise SystemExit(f'Could not parse {path}:\n{p.stdout}')
         _parses[path] = p.stdout.strip() == '0'

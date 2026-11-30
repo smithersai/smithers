@@ -1,5 +1,8 @@
 # 0018. Proofs of all app decisions
 
+The proof harness now installs the [Smithers LemmaScript fork](https://github.com/smithersai/lemmascript) from the commit and SHA-256 in `verify/lemmascript.lock.json`. References below to the former workspace package describe the original proof campaigns.
+
+
 **Status:** in progress, 2026-11-07. **Rulings:** VL-9, VL-29. Lane `vl-proveall`.
 
 The proof consumes production VibeLang modules in LemmaScript's plain TypeScript subset, with unchanged `//@`

@@ -1,4 +1,4 @@
-const {Project, ts} = require('../../../packages/lemmascript/node_modules/ts-morph');
+const {Project, ts} = require("./compiler.cjs").morph;
 const fs = require('fs');
 const path = require('path');
 // --json prints {files, diagnostics: {file: text}} and exits 0 whatever it finds, so a mutation run can tell an

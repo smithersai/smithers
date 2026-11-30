@@ -77,7 +77,6 @@
     "@playwright/test": "1.62.1",
     "@smthrs/fuzz": "workspace:*",
     "@smthrs/journal": "workspace:*",
-    "@smthrs/lemmascript": "workspace:*",
     "@smthrs/mvp": "workspace:*",
     "@smthrs/platform-node": "workspace:*",
     "@smthrs/testing": "workspace:*",

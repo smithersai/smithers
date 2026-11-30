@@ -27,7 +27,7 @@ LemmaScript emission or Dafny resolution. They do not count as rejected executab
 which production behavior each leaves unproved and the retained host reproduction directory. `test` on a literal pattern proves since LemmaScript’s RegExp subset (0018 third-lane batch 24). The current
 `regexp.ts`, `regexp-flags.ts` and `regexp-replace.ts` isolate still-unsupported capture extraction, flags and
 replacement; these are tool refusals, not negative-contract evidence. Word boundaries remain covered by the
-refusal regression in `packages/lemmascript/tools/tests/regex.test.ts`.
+refusal regression in [the compiler regex test](https://github.com/smithersai/lemmascript/blob/96a05ab988bcb171cc863d88b87a6a3825a1052e/tools/tests/regex.test.ts).
 
 `unicode-case.ts` shows a correct non-ASCII casing contract the backend cannot prove (casing is exact only on ASCII strings, so no false casing claim proves either); `event-key.ts` retains the
 production fixed-width storage-key contract that number conversion/padding cannot currently lower. Both have
@@ -77,7 +77,7 @@ annotations written before `while` are dropped without a diagnostic, so the corr
 loop body they are kept. A method call on a spread array literal (`[...a, ...b].slice(0, n)`) is the
 `array-literal-map.ts` receiver-type gap; `historyDecision.vibe` binds the literal to a typed constant first.
 
-Fixed in `packages/lemmascript` by this batch, each with a passing and a failing fixture and a unit test:
+Fixed in [the Smithers compiler fork](https://github.com/smithersai/lemmascript) by this batch, each with a passing and a failing fixture and a unit test:
 `//@ safe-slice` now clamps one-argument array slices and every string slice (`safe-slice-suffix.ts`); a two-parameter
 `map` callback binds the index (`map-index.ts`); a record field declared `real` is a Dafny `real`, where it was an
 integer (`real-field.ts`; before the fix `real-field-wrong.ts` verified a false claim); a generic interface or object

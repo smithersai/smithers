@@ -63,9 +63,10 @@ def proof_dependencies(roots,production):
     return sorted(found),snapshots
 
 # LemmaScript renames a TypeScript name that Dafny reserves (`fresh` becomes `fresh_`) and one with a leading `_`
-# (`_x` becomes `i_x`); see `dafnyBaseName` in packages/lemmascript/tools/src/dafny-emit.ts. The keyword set is read
+# (`_x` becomes `i_x`); see `dafnyBaseName` in the pinned compiler’s tools/src/dafny-emit.ts. The keyword set is read
 # from that file so the harness and the emitter cannot disagree.
-EMITTER = pathlib.Path(__file__).resolve().parents[3] / 'packages/lemmascript/tools/src/dafny-emit.ts'
+from lsc_fresh import PACKAGE
+EMITTER = PACKAGE / 'tools/src/dafny-emit.ts'
 
 def dafny_keywords(emitter: pathlib.Path = EMITTER):
     block = re.search(r'const DAFNY_KEYWORDS = new Set\(\[(.*?)\]\);', emitter.read_text(), re.S)

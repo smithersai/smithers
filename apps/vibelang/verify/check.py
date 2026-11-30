@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fresh lsc generation + Dafny verification. Never trusts saved .dfy files."""
 import atexit, concurrent.futures, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile, time
+from lsc_fresh import PACKAGE
 from sources import production_sources, require_proved, proof_dependencies, VERIFY, dafny_keywords, dafny_name
 from proof_additions import add_proof_steps, insertion_names
 from declarations import stage as stage_declarations, copied_imports, declared_imports
@@ -78,7 +79,7 @@ config.write_text(json.dumps({'string-semantics':'javascript-utf16','dafny-libra
 atexit.register(lambda: config.unlink(missing_ok=True))
 # A mutant is always proved: its rejection is the point. Every other staged module may reuse an identical earlier proof.
 reusable={staged:origin for staged,origin in shown.items() if staged not in mutant_files}
-cache_keys=proof_cache.keys(APP,run,reusable,json.loads(config.read_text()),APP==ROOT.parent,proof_cache.tools_digest(ROOT/'.tools',ROOT.parents[2]/'packages/lemmascript'),proof_cache.harness_digest()) if reusable else {}
+cache_keys=proof_cache.keys(APP,run,reusable,json.loads(config.read_text()),APP==ROOT.parent,proof_cache.tools_digest(ROOT/'.tools',PACKAGE),proof_cache.harness_digest()) if reusable else {}
 
 commands=[]
 def command(args, cwd, wall_seconds=180):

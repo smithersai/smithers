@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Rebuild the vendored LemmaScript when its sources are newer than its build (decision 0018).
+"""Install the pinned Smithers LemmaScript fork and restore its portable executable link."""
+import fcntl
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
 
-`.tools/bin/lsc` links to packages/lemmascript/tools/dist/lsc.js by a relative path. `run-heavy --add` delivers it to a
-box as a copied file, which can't resolve ts-morph, so `link` restores the link before every run. A rebase past a LemmaScript patch changes the sources
-but not that build, so without this check every proof and mutation would run the old tool and report nothing about it.
-"""
-import os, pathlib, subprocess, sys
-
-PACKAGE = pathlib.Path(__file__).resolve().parents[3] / 'packages/lemmascript'
-TOOLS = pathlib.Path(__file__).resolve().parent / '.tools'
+ROOT = pathlib.Path(__file__).resolve().parent
+TOOLS = ROOT / '.tools'
+PIN = json.loads((ROOT / 'lemmascript.lock.json').read_text())
+PACKAGE = TOOLS / 'lemmascript' / PIN['sha256']
 
 
 def stale(package: pathlib.Path = PACKAGE) -> bool:
@@ -25,18 +28,33 @@ def link(tools: pathlib.Path = TOOLS, package: pathlib.Path = PACKAGE):
     target = os.path.relpath(package / 'tools/dist/lsc.js', lsc.parent)
     if lsc.is_symlink() and os.readlink(lsc) == target: return
     lsc.parent.mkdir(parents=True, exist_ok=True)
-    if lsc.is_symlink() or lsc.exists(): lsc.unlink()
-    lsc.symlink_to(target)
+    with tempfile.TemporaryDirectory(dir=lsc.parent) as temporary:
+        replacement = pathlib.Path(temporary) / 'lsc'
+        replacement.symlink_to(target)
+        os.replace(replacement, lsc)
 
 
 def main():
-    if stale():
-        print('LemmaScript sources changed since its build: rebuilding', file=sys.stderr)
-        subprocess.run(['pnpm', '--dir', str(PACKAGE), 'run', 'build'], check=True, stdout=sys.stderr)
-        # tsc leaves an unchanged output's time alone; mark the build as current.
-        (PACKAGE / 'tools/dist/lsc.js').touch()
-    if stale(): raise SystemExit('LemmaScript build is still older than its sources')
-    link()
+    PACKAGE.parent.mkdir(parents=True, exist_ok=True)
+    with (PACKAGE.parent / '.install.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not PACKAGE.exists():
+            with tempfile.TemporaryDirectory(dir=PACKAGE.parent) as temporary:
+                scratch = pathlib.Path(temporary)
+                archive = scratch / 'lemmascript.tar.gz'
+                source = scratch / 'source'
+                source.mkdir()
+                url = f"https://codeload.github.com/smithersai/lemmascript/tar.gz/{PIN['revision']}"
+                subprocess.run(['bash', str(ROOT / 'fetch.sh'), url, PIN['sha256'], str(archive)], check=True, stdout=sys.stderr)
+                subprocess.run(['tar', '-xzf', str(archive), '--strip-components=1', '-C', str(source)], check=True)
+                subprocess.run(['npm', 'ci', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'], cwd=source, check=True, stdout=sys.stderr)
+                subprocess.run(['npm', 'run', 'build'], cwd=source, check=True, stdout=sys.stderr)
+                (source / 'tools/dist/lsc.js').touch()
+                source.rename(PACKAGE)
+        elif stale():
+            subprocess.run(['npm', 'run', 'build'], cwd=PACKAGE, check=True, stdout=sys.stderr)
+            (PACKAGE / 'tools/dist/lsc.js').touch()
+        link()
 
 
 if __name__ == '__main__':

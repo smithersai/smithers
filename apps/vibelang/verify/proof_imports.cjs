@@ -1,7 +1,7 @@
 // Value imports can expose assumed contracts. Read syntax, including aliases, re-exports and single quotes.
 const fs = require("node:fs");
 const path = require("node:path");
-const { ts } = require(path.resolve(__dirname, "../../../packages/lemmascript/node_modules/ts-morph"));
+const { ts } = require("./compiler.cjs").morph;
 const file = process.argv[2];
 // The caller passes the text on stdin, lowered as the proof stages it (spec_functions.py); `file` names it in errors.
 const source = ts.createSourceFile(file, fs.readFileSync(0, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);

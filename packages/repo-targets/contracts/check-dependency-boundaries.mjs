@@ -48,9 +48,7 @@ const scannedRoots = ["packages/", "apps/"]
 // data roots: executable app code and other packages' fixtures remain checked.
 const reviewSnapshotRoots = [
   "apps/maintainer-site/queue/before/",
-  "apps/maintainer-site/test/fixtures/",
-  // Synthetic LemmaScript verifier inputs importing abstract hostlib declarations.
-  "packages/lemmascript/tools/fixtures/"
+  "apps/maintainer-site/test/fixtures/"
 ]
 const evalSuites = [
   "packages/smithers/agent/regression",
