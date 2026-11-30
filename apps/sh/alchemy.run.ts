@@ -8,6 +8,7 @@
  *   the minimal terminal sandbox app at `/app` and `/:org/:repo`, and forwarding `/api/*` + `/auth/*`
  *   to `ShApi`.
  */
+import { output as guiOutput, release as guiRelease } from "../gui-assets/release.mjs"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
 import { Config, Effect, Layer, Option } from "effect"
@@ -71,7 +72,10 @@ export default Alchemy.Stack(
           ? { domain: null }
           : {}
 
-    const site = yield* Cloudflare.Website.Vite("smithers-sh", {
+    const site = yield* Cloudflare.Website.StaticSite("smithers-sh", {
+      command: "pnpm run build",
+      outdir: guiOutput("terminal", guiRelease().sha256),
+      memo: false,
       main: "worker/index.ts",
       compatibility: { date: "2026-10-01", flags: ["enable_request_signal"] },
       assets: {

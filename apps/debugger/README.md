@@ -1,5 +1,8 @@
 # Smithers script debugger
 
+The optional browser UI uses the [GUI release and digest](../gui-assets/README.md). The MCP server can run headless.
+
+
 A local proof of concept. A coding agent writes Smithers scripts in VibeLang
 over MCP, saves them, runs them on the durable engine and reads back real call
 frames. A switch turns on an Effect UI debugger for those same runs.

@@ -1,9 +1,10 @@
 import { defineConfig } from "@playwright/test"
+import { output, release } from "../gui-assets/release.mjs"
 import { resolve } from "node:path"
 
 const baseURL = process.env.BASE_URL ?? "http://127.0.0.1:4173"
 const isRemote = Boolean(process.env.BASE_URL)
-const distDir = resolve(import.meta.dirname, "dist")
+const distDir = isRemote ? "" : resolve(import.meta.dirname, output("terminal", release().sha256))
 
 export default defineConfig({
   testDir: "./e2e",

@@ -26,11 +26,13 @@ New containers reach Hub through the host binding scoped to their sandbox and mo
 
 ## Run locally
 
+Configure the [GUI release and digest](../gui-assets/README.md) to serve the terminal browser client.
+
 ```bash
 # Terminal 1: start local / bare-metal hub (real shell sandboxes + WebSocket multiplayer + MCP)
 pnpm --filter @smthrs/sh dev:server
 
-# Terminal 2: start @effect/ui frontend
+# Terminal 2: serve the GUI release against the local hub
 pnpm --filter @smthrs/sh dev
 
 # Optional: attach from your local terminal or bare-metal host

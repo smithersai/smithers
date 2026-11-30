@@ -18,3 +18,9 @@ export const workerBuild = {
     })],
   },
 }
+
+// The document Worker matches the browser's route grammar inside workerd. TanStack
+// chooses its server implementation through the workerd package-export condition.
+export const siteWorkerBuild = {
+  input: { ...workerBuild.input, resolve: { conditionNames: ["workerd", "worker", "import", "default"] } },
+}

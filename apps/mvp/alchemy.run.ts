@@ -39,6 +39,7 @@
  *
  * ChatApi reads its settings with Effect Config; see docs/features/chat.md#configuration.
  */
+import { output as guiOutput, release as guiRelease } from "../gui-assets/release.mjs"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Neon from "@alchemy.run/neon"
 import * as Alchemy from "alchemy"
@@ -57,6 +58,7 @@ import { directUrl, Postgres } from "./infra/Postgres.ts"
 import * as Secrets from "./infra/Secrets.ts"
 import { SessionSigningKeyGate } from "./infra/SessionSigningKeyGate.ts"
 import * as SignIn from "./infra/SignIn.ts"
+import { siteWorkerBuild } from "./infra/WorkerBuild.ts"
 import { siteAssets } from "./infra/SiteAssets.ts"
 import ChatApi from "./worker/ChatApi.ts"
 import DevChatApi from "./worker/DevChatApi.ts"
@@ -125,7 +127,11 @@ export default Alchemy.Stack(
         Effect.provideService(SignIn.SigningSecrets, signingSecrets),
         Effect.provideService(Secrets.Secret, secretsKey)
       )
-    const site = yield* Cloudflare.Website.Vite("smithers-mvp", {
+    const site = yield* Cloudflare.Website.StaticSite("smithers-mvp", {
+      command: "pnpm run build",
+      outdir: guiOutput("workbench", guiRelease().sha256),
+      build: siteWorkerBuild,
+      memo: false,
       main: "worker/index.ts",
       compatibility: { date: "2026-10-01", flags: ["enable_request_signal"] },
       // Existing static files bypass the Worker on Cloudflare's CDN edge; `/` and `/index.html` run the Worker first,

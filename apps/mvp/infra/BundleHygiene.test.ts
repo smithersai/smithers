@@ -1,15 +1,15 @@
-// M3 release gate over the production frontend in apps/mvp/dist: no legacy `jjhub` codename, no bundled secret or
+// M3 release gate over the production frontend from smithersai/gui: no legacy `jjhub` codename, no bundled secret or
 // `.env` file, and no frame that pairs `allow-same-origin` with markup the app does not already own and document.
-// It reads the build `pnpm run build` leaves behind, and builds it first when dist/ is absent.
-import { spawnSync } from "node:child_process"
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
+// It reads the same verified release archive the document Worker deploys.
+import { installWorkbench } from "./gui-build.ts"
+import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { beforeAll, describe, expect, it } from "vitest"
 
 const MVP = fileURLToPath(new URL("..", import.meta.url))
 const ROOT = join(MVP, "..", "..")
-const DIST = join(MVP, "dist")
+let DIST: string
 
 /** Every emitted file under dist/, relative to dist/. */
 const files = (directory: string = DIST): ReadonlyArray<string> =>
@@ -30,11 +30,8 @@ const contexts = (text: string, pattern: RegExp): ReadonlyArray<string> =>
     text.slice(Math.max(0, match.index - 80), match.index + match[0].length + 80)
   )
 
-beforeAll(() => {
-  if (existsSync(join(DIST, "index.html"))) return
-  const vite = join(MVP, "node_modules", "vite", "bin", "vite.js")
-  const built = spawnSync(process.execPath, [vite, "build"], { cwd: MVP, stdio: "inherit", timeout: 600_000 })
-  if (built.status !== 0) throw new Error(`vite build exited ${built.status}`)
+beforeAll(async () => {
+  DIST = await installWorkbench()
 }, 660_000)
 
 describe("apps/mvp/dist hygiene", () => {

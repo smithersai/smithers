@@ -8,7 +8,7 @@
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
     "db:migrate": "node db/migrate.ts",
-    "build": "vite build",
+    "build": "node infra/gui-build.ts",
     "plan": "node infra/deploy/run.mjs plan",
     "deploy": "node infra/deploy/run.mjs deploy",
     "destroy": "NODE_OPTIONS=\"${NODE_OPTIONS:-} --import=vibelang/register\" alchemy destroy --stage prod",
