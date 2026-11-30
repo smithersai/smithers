@@ -457,6 +457,22 @@ body,
   font-size: 13px;
 }
 
+.sh-host-form {
+  display: grid;
+  gap: 10px;
+  width: min(320px, calc(100% - 32px));
+}
+
+.sh-host-form .sh-input,
+.sh-host-form .sh-btn {
+  min-height: 44px;
+}
+
+.sh-host-form .sh-input {
+  font-size: 16px;
+  padding: 8px;
+}
+
 .sh-auth-gate h1 {
   font-size: 18px;
   font-weight: 600;

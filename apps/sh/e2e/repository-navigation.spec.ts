@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { expect, test } from "@playwright/test"
-import type { APIRequestContext } from "@playwright/test"
+import type { APIRequestContext, Page } from "@playwright/test"
 import { provisionDemoRepository } from "./fixtures.ts"
 
 type SandboxInventory = {
@@ -32,21 +32,12 @@ const inventory = async (request: APIRequestContext) => {
   }
 }
 
-test("first visit and reload offer to request an unadded repo without writing", async ({ page }) => {
-  const repo = `gh14-navigation/unadded-${randomUUID()}.js`
-  const admissionPath = `/api/repos/${repo}/admission`
-  const expectUnapproved = async () => {
-    const admission = await page.request.get(admissionPath, { maxRedirects: 0 })
-    expect(admission.status(), "public repository admission lookup").toBe(200)
-    expect(await admission.json()).toEqual({ approved: false })
-  }
-  await expectUnapproved()
-
+const guardNavigation = async (page: Page, allowedApi: readonly string[]) => {
   const unexpected: string[] = []
   await page.route("**/*", (route) => {
     const { pathname } = new URL(route.request().url())
     const method = route.request().method()
-    const unexpectedApi = pathname.startsWith("/api/") && !["/api/session", admissionPath].includes(pathname)
+    const unexpectedApi = pathname.startsWith("/api/") && !allowedApi.includes(pathname)
     if (!["GET", "HEAD"].includes(method) || unexpectedApi) {
       unexpected.push(`${method} ${pathname}`)
       return route.abort()
@@ -58,6 +49,50 @@ test("first visit and reload offer to request an unadded repo without writing", 
     socket.close()
   })
   page.on("pageerror", (error) => unexpected.push(error.message))
+
+  return unexpected
+}
+
+test("Host a repo lets a visitor choose a GitHub repository before requesting it", async ({ page }) => {
+  const repo = `navigation-fixture/host-${randomUUID()}.js`
+  const reservedName = `host-${randomUUID()}.js`
+  const unexpected = await guardNavigation(page, [
+    "/api/session", `/api/repos/${repo}/admission`, `/api/repos/docs/${reservedName}/admission`,
+  ])
+  await page.goto("/")
+  await page.getByRole("link", { name: "Host a repo", exact: true }).click()
+  const field = page.getByRole("textbox", { name: "GitHub repository" })
+  await expect(field).toBeVisible()
+  await page.reload()
+  await field.fill("https://example.org/owner/repo")
+  await field.press("Enter")
+  await expect(page.getByRole("alert")).toBeVisible()
+  await field.fill(`https://github.com/${repo.toUpperCase()}.git`)
+  await field.press("Enter")
+  await expect(page).toHaveURL(url => url.pathname === "/" + repo)
+  await expect(page.getByRole("button", { name: "Request to add repo", exact: true })).toBeVisible()
+  await page.goBack()
+  await field.fill(`docs/${reservedName}`)
+  await page.getByRole("button", { name: "Continue" }).click()
+  await expect(page).toHaveURL(url => url.pathname === `/app/repos/docs/${reservedName}`)
+  const request = page.getByRole("button", { name: "Request to add repo", exact: true })
+  await expect(request).toBeVisible()
+  await page.reload()
+  await expect(request).toBeVisible()
+  expect(unexpected).toEqual([])
+})
+
+test("first visit and reload offer to request an unadded repo without writing", async ({ page }) => {
+  const repo = `gh14-navigation/unadded-${randomUUID()}.js`
+  const admissionPath = `/api/repos/${repo}/admission`
+  const expectUnapproved = async () => {
+    const admission = await page.request.get(admissionPath, { maxRedirects: 0 })
+    expect(admission.status(), "public repository admission lookup").toBe(200)
+    expect(await admission.json()).toEqual({ approved: false })
+  }
+  await expectUnapproved()
+
+  const unexpected = await guardNavigation(page, ["/api/session", admissionPath])
 
   const expectRequestButton = async () => {
     await expect(page.getByRole("heading", { name: repo, exact: true })).toBeVisible()
@@ -242,7 +277,11 @@ test("a real repository request receipt preserves admission and duplicate positi
   const org = `gh14-${randomUUID().replaceAll("-", "")}`
   const repo = ".github"
   const url = `/${org}/.GitHub.git`
-  await page.goto(url)
+  await page.goto("/")
+  await page.getByRole("link", { name: "Host a repo", exact: true }).click()
+  await page.getByRole("textbox", { name: "GitHub repository" }).fill(`https://github.com${url}`)
+  await page.getByRole("button", { name: "Continue" }).click()
+  await expect(page).toHaveURL(location => location.pathname === `/${org}/${repo}`)
   const submit = async () => {
     const response = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/waitlist/join")
     await page.getByRole("button", { name: "Request to add repo", exact: true }).click()
@@ -298,7 +337,10 @@ test("approved but unprovisioned repository requires an explicit Add even after 
   expect(await admission.json()).toEqual({ approved: true })
   const writes: string[] = []
   page.on("request", request => { if (request.method() === "POST") writes.push(new URL(request.url()).pathname) })
-  await page.goto("/e2e/awaiting-setup")
+  await page.goto("/")
+  await page.getByRole("link", { name: "Host a repo", exact: true }).click()
+  await page.getByRole("textbox", { name: "GitHub repository" }).fill("e2e/awaiting-setup")
+  await page.getByRole("button", { name: "Continue" }).click()
   const add = page.getByRole("button", { name: "Add repo", exact: true })
   await expect(add).toBeEnabled()
   await page.reload()

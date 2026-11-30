@@ -64,7 +64,7 @@ export const renderLanding = <Msg>(
         .attr("rel", "noopener noreferrer")
         .children("CI"),
       h.a.attr("href", "/docs").attr("target", "_self").children("Docs"),
-      h.a.attr("href", "/app").children("Host a repo"),
+      h.a.attr("href", "/host").children("Host a repo"),
       h.a
         .attr("href", SOURCE_URL)
         .attr("target", "_blank")

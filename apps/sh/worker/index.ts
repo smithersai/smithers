@@ -63,6 +63,9 @@ const missingPathKind = (pathname: string): "asset" | "repository" | "page" => {
   const name = segments[segments.length - 1]!
   const dot = name.lastIndexOf(".")
   if (dot <= 0 || !STATIC_EXTENSIONS.has(name.slice(dot + 1).toLowerCase())) return "page"
+  if (segments.length === 4 && owner === "app" && segments[1] === "repos" && !isRepositoryOwnerRoute(segments[2]!)) {
+    return canonicalSlug(segments[2], name) ? "repository" : "asset"
+  }
   return segments.length === 2 && isRepositoryOwnerRoute(owner) && canonicalSlug(owner, name) !== undefined
     ? "repository" : "asset"
 }

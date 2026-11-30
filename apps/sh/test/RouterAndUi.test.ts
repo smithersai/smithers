@@ -2,7 +2,8 @@ import { repositoryAdmission } from "../worker/RepositoryAdmission.ts"
 import { Effect, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { makeFetchHubClient } from "../src/client/HubClient.ts"
-import { AppRoute } from "../src/ui/routes.ts"
+import { AppRoute, repositoryRoute } from "../src/ui/routes.ts"
+import { hostingRepositorySlug } from "../src/protocol/Repository.ts"
 import { type AuthConfig, signUserToken, workerAuthConfig } from "../worker/Auth.ts"
 import type { SandboxTerminalBridge } from "../worker/CodeModeMcp.ts"
 import { HubCore, makeMemoryHubStore } from "../worker/HubCore.ts"
@@ -90,12 +91,28 @@ describe("HTTP Router, Client SDK, and @effect/ui Routes", () => {
     expect(Option.isSome(AppRoute.parse("/smithersai/smithers"))).toBe(true)
     expect(Option.isSome(AppRoute.parse("/smithersai/smithers/sb-123"))).toBe(true)
 
+    expect(AppRoute.parse("/host")).toEqual(Option.some(AppRoute.Host()))
+    expect(AppRoute.parse("/host/hello")).toEqual(Option.some(repositoryRoute("host", "hello")))
+    expect(AppRoute.parse("/app/repos/api/tool.js")).toEqual(Option.some(repositoryRoute("api", "tool.js")))
+    expect(AppRoute.parse("/app/repos/api/tool.js/sb-123")).toEqual(Option.some(repositoryRoute("api", "tool.js", "sb-123")))
     // Server-handled routes MUST parse as None so BrowserRouter never intercepts clicks on them!
     expect(Option.isNone(AppRoute.parse("/api/auth/sign-in?return=%2Fapp"))).toBe(true)
     expect(Option.isNone(AppRoute.parse("/auth/github?returnTo=%2Fapp"))).toBe(true)
     expect(Option.isNone(AppRoute.parse("/auth/logout"))).toBe(true)
     expect(Option.isNone(AppRoute.parse("/docs"))).toBe(true)
     expect(Option.isNone(AppRoute.parse("/docs/quickstart"))).toBe(true)
+  })
+
+  it("selects only a GitHub repository root from hosting form input", () => {
+    for (const value of [" Example/Project.git ", "HTTPS://GITHUB.COM:443/Example/Project/?tab=readme#top"]) {
+      expect(hostingRepositorySlug(value)).toBe("example/project")
+    }
+    expect(hostingRepositorySlug("org/.github")).toBe("org/.github")
+    for (const value of ["", "foo", "//github.com/org/repo", "https://example.org/org/repo",
+      "https://user@github.com/org/repo", "https://github.com:8000/org/repo", "org/repo/tree/main",
+      "org/../other", "org/repo%2fname", "https://github.com/org/repo/issues", "https://github.com.evil.test/org/repo"]) {
+      expect(hostingRepositorySlug(value)).toBeUndefined()
+    }
   })
 
   it("authenticates users via CHAT_API service binding and proxies /api/auth/*", async () => {

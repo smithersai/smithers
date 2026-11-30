@@ -19,3 +19,12 @@ export const canonicalSlug = (org: unknown, repo: unknown): string | undefined =
     ? `${owner}/${name}`
     : undefined
 }
+
+/** A hosting form selects an internal repository route. Never navigate to the supplied URL. */
+export const hostingRepositorySlug = (input: string): string | undefined => {
+  const value = input.trim()
+  const url = /^https:\/\/github\.com(?::443)?\/([^?#]*)/i.exec(value)
+  const match = /^([^/\s]+)\/([^/\s]+)\/?$/.exec(url?.[1] ?? value)
+  if (!match) return undefined
+  return canonicalSlug(match[1], match[2])
+}

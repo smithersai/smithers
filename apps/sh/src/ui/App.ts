@@ -13,14 +13,16 @@ import {
   User,
 } from "../protocol/Schemas.ts"
 import { RepositorySourceStatus } from "../protocol/RepositorySource.ts"
+import { hostingRepositorySlug } from "../protocol/Repository.ts"
 import { renderLanding } from "./LandingView.ts"
-import { AppRoute } from "./routes.ts"
+import { AppRoute, isRepositoryRoute, isRepositorySandboxRoute, repositoryRoute } from "./routes.ts"
 import { TerminalMount, TerminalMountEvent } from "./TerminalMount.ts"
 
 const AppModel = Schema.Struct({
   route: AppRoute,
   loading: Schema.Boolean,
   routeVersion: Schema.Number,
+  hostingInputInvalid: Schema.Boolean,
   admission: Schema.Literals(["none", "checking", "approved", "unapproved", "error"]),
   source: Schema.NullOr(RepositorySourceStatus),
   sourceBusy: Schema.Boolean,
@@ -55,6 +57,7 @@ export type AppModel = typeof AppModel.Type
 
 export const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
+  SelectedHostingRepository: { slug: Schema.NullOr(Schema.String) },
   SessionLoaded: { info: SessionInfo },
   AdmissionLoaded: { routeVersion: Schema.Number, approved: Schema.Boolean },
   SourceLoaded: { routeVersion: Schema.Number, status: RepositorySourceStatus },
@@ -222,17 +225,17 @@ export class OpenWorkspaceForRoute extends Command.Service<OpenWorkspaceForRoute
       const hub = yield* HubClient
       return ({ route, routeVersion }) =>
         Effect.gen(function* () {
-          if (route._tag === "Repo" || route._tag === "RepoSandbox") {
+          if (isRepositoryRoute(route)) {
             const org = route.params.org.trim().toLowerCase()
             const repo = route.params.repo.trim().toLowerCase().replace(/\.git$/, "")
-            const opened = route._tag === "Repo"
+            const opened = !isRepositorySandboxRoute(route)
               ? (yield* hub.openSandbox({ kind: "repo", org, repo })).sandbox
               : undefined
             const [listed, changesets] = yield* Effect.all([
               hub.listSandboxes({ org, repo }),
               hub.listChangesets(org, repo),
             ])
-            const activeSandbox = route._tag === "RepoSandbox"
+            const activeSandbox = isRepositorySandboxRoute(route)
               ? listed.sandboxes.find((sandbox) => sandbox.id === route.params.sandboxId)
               : opened
             if (!activeSandbox) {
@@ -392,16 +395,12 @@ export const AppCommandsLayer = Layer.mergeAll(
   MintMcpTokenCmd.layer,
 )
 
-const isRepositoryRoute = (route: AppRoute): route is Extract<AppRoute, { _tag: "Repo" | "RepoSandbox" }> =>
-  route._tag === "Repo" || route._tag === "RepoSandbox"
-
 const isScratchRoute = (route: AppRoute) => route._tag === "App" || route._tag === "AppSandbox"
 
 const sandboxRoute = (sandbox: Sandbox) => {
   if (!sandbox.repo) return AppRoute.AppSandbox({ params: { sandboxId: sandbox.id } })
   const { org, repo } = sandbox.repo
-  return sandbox.isMain ? AppRoute.Repo({ params: { org, repo } })
-    : AppRoute.RepoSandbox({ params: { org, repo, sandboxId: sandbox.id } })
+  return repositoryRoute(org, repo, sandbox.isMain ? undefined : sandbox.id)
 }
 
 const wsUrlForBrowser = (sandboxId: string): string => {
@@ -418,10 +417,13 @@ const activeSandboxOf = (model: AppModel): Sandbox | null => {
 const routeLabelOf = (route: AppRoute): string =>
   AppRoute.match(route, {
     Landing: () => "Smithers",
+    Host: () => "Host a repo",
     App: () => "smithers.sh",
     AppSandbox: () => "smithers.sh",
     Repo: ({ params }) => `${params.org}/${params.repo}`,
     RepoSandbox: ({ params }) => `${params.org}/${params.repo}`,
+    ReservedRepo: ({ params }) => `${params.org}/${params.repo}`,
+    ReservedRepoSandbox: ({ params }) => `${params.org}/${params.repo}`,
   })
 
 export const App = Html.component({
@@ -436,6 +438,7 @@ export const App = Html.component({
       route: $.props.route,
       loading: true,
       routeVersion: 0,
+      hostingInputInvalid: false,
       admission: isRepositoryRoute($.props.route) ? "checking" : "none",
       source: null, sourceBusy: false, sourceWorkspace: false, sourceError: null,
       requestStatus: "idle",
@@ -463,10 +466,16 @@ export const App = Html.component({
   },
 
   update: {
+    SelectedHostingRepository: ($, { slug }) => {
+      if ($.model.route._tag !== "Host") return $.model
+      if (!slug) return $.evolve({ hostingInputInvalid: true })
+      const [org, repo] = slug.split("/") as [string, string]
+      return $.run(Router.push(AppRoute, repositoryRoute(org, repo)).pipe(Command.asNoop))
+    },
     ChangedRoute: ($, { route }) => {
       const routeVersion = $.model.routeVersion + 1
       const step = $.evolve({
-        route, routeVersion, error: null,
+        route, routeVersion, error: null, hostingInputInvalid: false,
         admission: isRepositoryRoute(route) ? "checking" : "none",
         source: null, sourceBusy: false, sourceWorkspace: false, sourceError: null,
         requestStatus: "idle", requestPosition: null,
@@ -594,10 +603,10 @@ export const App = Html.component({
       if (routeVersion !== $.model.routeVersion) return $.model
       const nextSandboxes = $.model.sandboxes.filter((s) => s.id !== sandboxId)
       const stopRequests = $.model.stopRequests.filter((id) => id !== sandboxId)
-      if ($.model.activeSandboxId === sandboxId && ($.model.route._tag === "RepoSandbox" || $.model.route._tag === "AppSandbox")) {
+      if ($.model.activeSandboxId === sandboxId && (isRepositorySandboxRoute($.model.route) || $.model.route._tag === "AppSandbox")) {
         const fallback = nextSandboxes[0]
-        const target = fallback ? sandboxRoute(fallback) : $.model.route._tag === "RepoSandbox"
-          ? AppRoute.Repo({ params: { org: $.model.route.params.org, repo: $.model.route.params.repo } }) : AppRoute.App()
+        const target = fallback ? sandboxRoute(fallback) : isRepositorySandboxRoute($.model.route)
+          ? repositoryRoute($.model.route.params.org, $.model.route.params.repo) : AppRoute.App()
         return $.evolve({ sandboxes: nextSandboxes, stopRequests, activeSandboxId: null, quota, connected: false, youAreDriver: false, canDrive: false })
           .run(Router.replace(AppRoute, target).pipe(Command.asNoop))
       }
@@ -772,6 +781,25 @@ export const App = Html.component({
       })
     }
 
+    if (model.route._tag === "Host") {
+      return h.main.class("sh-auth-gate").children(
+        h.h1("Host a repo"),
+        h.form.class("sh-host-form")
+          .on("submit", ({ fields }) => AppMessage.SelectedHostingRepository({ slug: hostingRepositorySlug(fields.repository ?? "") ?? null }))
+          .children(
+            h.label.attr("for", "hosting-repo").children("GitHub repository"),
+            h.input.class("sh-input").attr("id", "hosting-repo").attr("name", "repository")
+              .attr("placeholder", "owner/repo or GitHub URL").attr("required", "")
+              .attr("aria-invalid", model.hostingInputInvalid ? "true" : undefined)
+              .attr("aria-describedby", model.hostingInputInvalid ? "hosting-error" : undefined),
+            model.hostingInputInvalid
+              ? h.p.attr("id", "hosting-error").attr("role", "alert").children("Enter an owner/repo name or a GitHub repository URL.")
+              : null,
+            h.button.class("sh-btn primary").attr("type", "submit").children("Continue"),
+          ),
+      )
+    }
+
     if (isRepositoryRoute(model.route) && model.admission !== "approved") {
       return h.main.class("sh-auth-gate sh-repo-admission").children(
         h.h1(routeLabelOf(model.route)),
@@ -819,7 +847,7 @@ export const App = Html.component({
             )
           : null,
         h.p(
-          model.route._tag === "Repo" || model.route._tag === "RepoSandbox"
+          isRepositoryRoute(model.route)
             ? `Sign in with GitHub to open ${routeLabelOf(model.route)}`
             : "Sign in with GitHub to open a terminal sandbox.",
         ),

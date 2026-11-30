@@ -55,6 +55,8 @@ The durable capture, land and finalize steps use `@smthrs/flow`, `@smthrs/plan` 
 
 ## Repository hosting requests
 
+The landing page's **Host a repo** link opens `/host` for visitors and signed-in people. Enter `owner/repo` or a GitHub repository URL and choose **Continue** to see the repository's existing hosting state. An unapproved repository offers **Request to add repo**. An approved repository awaiting installation offers **Add repo** to its hosting operator. A GitHub owner whose name is also a reserved site path, such as `docs`, opens under `/app/repos/docs/<repo>`.
+
 Visiting a repository URL checks `GET /api/repos/:org/:repo/admission`. The lookup reads the deployment’s team-approved public repository list, configured with `SH_PUBLIC_APPROVED_REPOSITORIES` as comma-separated `owner/repo` names. An empty list approves no repositories. Only put team-approved, publicly disclosable repositories here. A listing records permission to host that repository. The deployment separately names the operators allowed to initialize its storage in `SH_REPOSITORY_PROVISIONERS`. Both lists default to empty. Viewing a repository URL reads its status. On an approved repository, **Add repo** records the operator’s explicit request. The browser starts the import with the returned request ID. An existing workspace stays available, and its operator can select **Import source**. An import into existing storage requires an untouched bootstrap. A conflicting branch or an existing edit leaves the workspace intact.
 
 | Action | HTTP request | Result |
