@@ -812,8 +812,9 @@ it.skipIf(process.env.SFS_NATIVE_SMOKE !== "1")(
       loseAcceptedReply = true
       await expect(run("commit", "acme/demo", "-m", "pending target rebind", "--expected-git-tree-oid", verifiedTree)).rejects.toThrow()
       const other = await f.json("/api/sandboxes/open", "POST", { kind: "empty" }) as { sandbox: { id: string } }
+      const issuedAt = Date.now()
       alternateScope = { id: other.sandbox.id, token: signAuthToken(deriveCitcHubSecret(f.server.auth.sessionSecret), {
-        actor: "alice", sandbox: other.sandbox.id, repos: [], iatMs: Date.now(), expMs: Date.now() + 60_000,
+        actor: "alice", sandbox: other.sandbox.id, repos: [], iatMs: issuedAt, expMs: issuedAt + 60_000,
       }) }
       const stopForRebind = new Promise<void>(resolve => daemon!.once("exit", () => resolve()))
       daemon.kill("SIGKILL")

@@ -60,12 +60,13 @@ it("projects two scoped native commits without app hooks and preserves explicit 
         branch: fork.branch,
       }),
     )
+    const issuedAt = Date.now()
     const token = signAuthToken(deriveCitcHubSecret(secret), {
       actor,
       sandbox: fork.id,
       repos: [slug],
-      iatMs: Date.now(),
-      expMs: Date.now() + 60000,
+      iatMs: issuedAt,
+      expMs: issuedAt + 60000,
     })
     const native = async (path: string, init?: RequestInit) => {
       const headers = new Headers(init?.headers)
