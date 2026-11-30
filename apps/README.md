@@ -14,7 +14,8 @@ The applications in this repository, as pnpm workspace members (`apps/*` in
 | `apps/bazel-site/` | — | The static bazel.smithers.sh explainer for Bazel engineers. |
 | `apps/patterns-site/` | — | The static patterns.smithers.sh page. |
 | `apps/vibelang/` | `@smthrs/vibelang-site` | The VibeLang coding factory app (`vibelang.smithers.sh`) with Lean 4 reference specs. |
-| [`apps/vibelang-desktop/`](vibelang-desktop/README.md) | `@smthrs/vibelang-desktop` | Electrobun desktop wrapper for the VibeLang coding factory. |
+
+The [archived Electrobun prototype](https://github.com/smithersai/smithers/tree/b27d6b95153a375ee7000625cc4253de0b2c7018/apps/vibelang-desktop) includes its acceptance tests, build instructions, and the corresponding web app in the same revision.
 
 The old app (`apps/app`), its edge Worker (`apps/server`) and the Go backend
 were removed on 2026-10-21. Read them with

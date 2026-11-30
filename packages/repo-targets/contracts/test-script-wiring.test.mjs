@@ -101,8 +101,7 @@ export const unreachedMembers = (directories, rows, patterns, exempt) =>
  */
 const unreachedExemptions = new Map([
   ["apps/mvp", "Its suites need the Postgres stack and no ci.yml job selects them; #5450 decides whether they join CI."],
-  ["apps/vibelang", "No ci.yml job selects its suites; #5450 decides whether they join CI."],
-  ["apps/vibelang-desktop", "No ci.yml job selects its suites; #5450 decides whether they join CI."]
+  ["apps/vibelang", "No ci.yml job selects its suites; #5450 decides whether they join CI."]
 ])
 
 describe("test-script wiring", () => {

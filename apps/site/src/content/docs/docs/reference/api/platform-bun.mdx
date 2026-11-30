@@ -337,7 +337,7 @@ that refuses with `DesktopUnavailable`, so a browser bundle of this package neve
 port, zero, asks the OS to choose one. The server closes with the layer's scope. Its Bun adapter is loaded only when
 the layer is built; ordinary package imports do not start a socket or load native FFI.
 
-The VibeLang desktop app is a composition example in `apps/vibelang-desktop`. Its native Linux acceptance test
+The [archived VibeLang desktop app](https://github.com/smithersai/smithers/tree/b27d6b95153a375ee7000625cc4253de0b2c7018/apps/vibelang-desktop) shows how to compose these services. Its native Linux acceptance test
 runs both exports under Xvfb and drives the real native folder chooser and the real OpenAI-compatible HTTP/SSE path.
 
 ### Crash-safe local edits

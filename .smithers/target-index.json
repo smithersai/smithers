@@ -53117,10 +53117,6 @@
       },
       {
         "kind": "file",
-        "path": "apps/vibelang-desktop/package.json"
-      },
-      {
-        "kind": "file",
         "path": "evals/authoring/package.json"
       },
       {
@@ -53608,10 +53604,6 @@
       {
         "kind": "file",
         "path": "apps/vibelang/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/vibelang-desktop/package.json"
       },
       {
         "kind": "file",
@@ -55313,10 +55305,6 @@
       },
       {
         "kind": "file",
-        "path": "apps/vibelang-desktop/package.json"
-      },
-      {
-        "kind": "file",
         "path": "evals/authoring/package.json"
       },
       {
@@ -56010,288 +55998,6 @@
     ],
     "source": {
       "file": "apps/tui/PACKAGE.ts"
-    }
-  },
-  {
-    "label": "//apps/vibelang-desktop:bench",
-    "package": "apps/vibelang-desktop",
-    "name": "bench",
-    "rule": "NodeBench",
-    "kinds": [
-      "bench"
-    ],
-    "cacheable": true,
-    "inputs": [
-      {
-        "kind": "file",
-        "path": "apps/vibelang-desktop/bench/run.ts"
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/src/**/*.vibe",
-        "exclude": []
-      },
-      {
-        "kind": "file",
-        "path": "apps/vibelang-desktop/bench/run.ts"
-      },
-      {
-        "kind": "file",
-        "path": "apps/vibelang-desktop/bunfig.toml"
-      }
-    ],
-    "outputs": [],
-    "dependencies": [],
-    "source": {
-      "file": "apps/vibelang-desktop/PACKAGE.ts"
-    }
-  },
-  {
-    "label": "//apps/vibelang-desktop:e2e",
-    "package": "apps/vibelang-desktop",
-    "name": "e2e",
-    "rule": "Shell.Test",
-    "kinds": [
-      "test"
-    ],
-    "summary": "Run the native app under Xvfb: crash recovery, folder authority, the real picker and a local model.",
-    "exclusive": true,
-    "cacheable": false,
-    "inputs": [
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/src/**",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/test/**",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/e2e/**",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/*.ts",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/verify/*.vibe",
-        "exclude": []
-      },
-      {
-        "kind": "file",
-        "path": "apps/vibelang-desktop/package.json"
-      }
-    ],
-    "outputs": [],
-    "dependencies": [
-      "//apps/vibelang:typecheck"
-    ],
-    "source": {
-      "file": "apps/vibelang-desktop/PACKAGE.ts"
-    }
-  },
-  {
-    "label": "//apps/vibelang-desktop:test",
-    "package": "apps/vibelang-desktop",
-    "name": "test",
-    "rule": "Shell.Test",
-    "kinds": [
-      "test"
-    ],
-    "summary": "Exercise desktop admission, controls, real folders and faulty HTTP services.",
-    "cacheable": false,
-    "inputs": [
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/src/**",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/test/**",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/e2e/**",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/*.ts",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/verify/*.vibe",
-        "exclude": []
-      },
-      {
-        "kind": "file",
-        "path": "apps/vibelang-desktop/package.json"
-      }
-    ],
-    "outputs": [],
-    "dependencies": [
-      "//apps/vibelang:typecheck"
-    ],
-    "source": {
-      "file": "apps/vibelang-desktop/PACKAGE.ts"
-    }
-  },
-  {
-    "label": "//apps/vibelang-desktop:typecheck",
-    "package": "apps/vibelang-desktop",
-    "name": "typecheck",
-    "rule": "Shell.Test",
-    "kinds": [
-      "test"
-    ],
-    "summary": "Typecheck the native host and shared Foldkit wrapper.",
-    "cacheable": false,
-    "inputs": [
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/src/**",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/test/**",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/e2e/**",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/*.ts",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/verify/*.vibe",
-        "exclude": []
-      },
-      {
-        "kind": "file",
-        "path": "apps/vibelang-desktop/package.json"
-      }
-    ],
-    "outputs": [],
-    "dependencies": [
-      "//apps/vibelang:typecheck"
-    ],
-    "source": {
-      "file": "apps/vibelang-desktop/PACKAGE.ts"
-    }
-  },
-  {
-    "label": "//apps/vibelang-desktop:verify",
-    "package": "apps/vibelang-desktop",
-    "name": "verify",
-    "rule": "Shell.Test",
-    "kinds": [
-      "test"
-    ],
-    "summary": "Prove local endpoint, model availability and file admission contracts.",
-    "cacheable": false,
-    "inputs": [
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/src/**",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/test/**",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/e2e/**",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/*.ts",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/verify/*.vibe",
-        "exclude": []
-      },
-      {
-        "kind": "file",
-        "path": "apps/vibelang-desktop/package.json"
-      }
-    ],
-    "outputs": [],
-    "dependencies": [
-      "//apps/vibelang:typecheck",
-      "//apps/vibelang:verify"
-    ],
-    "source": {
-      "file": "apps/vibelang-desktop/PACKAGE.ts"
-    }
-  },
-  {
-    "label": "//apps/vibelang-desktop:verifyBroken",
-    "package": "apps/vibelang-desktop",
-    "name": "verifyBroken",
-    "rule": "Shell.Test",
-    "kinds": [
-      "test"
-    ],
-    "summary": "Check that every mutation of a policy decision fails a proof obligation.",
-    "cacheable": false,
-    "inputs": [
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/src/**",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/test/**",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/e2e/**",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/*.ts",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/verify/*.vibe",
-        "exclude": []
-      },
-      {
-        "kind": "file",
-        "path": "apps/vibelang-desktop/package.json"
-      }
-    ],
-    "outputs": [],
-    "dependencies": [
-      "//apps/vibelang:typecheck",
-      "//apps/vibelang:verify"
-    ],
-    "source": {
-      "file": "apps/vibelang-desktop/PACKAGE.ts"
     }
   },
   {
@@ -65804,7 +65510,6 @@
       "//packages/repo-targets:repositoryInputs_617070732f73697465",
       "//packages/repo-targets:repositoryInputs_617070732f747569",
       "//packages/repo-targets:repositoryInputs_617070732f766962656c616e67",
-      "//packages/repo-targets:repositoryInputs_617070732f766962656c616e672d6465736b746f70",
       "//packages/repo-targets:repositoryInputs_6576616c732f617574686f72696e67",
       "//packages/repo-targets:repositoryInputs_7061636b616765732f6369",
       "//packages/repo-targets:repositoryInputs_7061636b616765732f6566666563742d636f64652d73746f72616765",
@@ -66149,26 +65854,6 @@
       {
         "kind": "glob",
         "pattern": "apps/vibelang/**/*",
-        "exclude": []
-      }
-    ],
-    "outputs": [],
-    "dependencies": [],
-    "source": {
-      "file": "packages/repo-targets/PACKAGE.ts"
-    }
-  },
-  {
-    "label": "//packages/repo-targets:repositoryInputs_617070732f766962656c616e672d6465736b746f70",
-    "package": "packages/repo-targets",
-    "name": "repositoryInputs_617070732f766962656c616e672d6465736b746f70",
-    "rule": "Filegroup",
-    "kinds": [],
-    "cacheable": true,
-    "inputs": [
-      {
-        "kind": "glob",
-        "pattern": "apps/vibelang-desktop/**/*",
         "exclude": []
       }
     ],
