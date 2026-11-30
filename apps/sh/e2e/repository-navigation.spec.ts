@@ -35,8 +35,11 @@ const inventory = async (request: APIRequestContext) => {
 const guardNavigation = async (page: Page, allowedApi: readonly string[]) => {
   const unexpected: string[] = []
   await page.route("**/*", (route) => {
-    const { pathname } = new URL(route.request().url())
+    const { origin, pathname } = new URL(route.request().url())
     const method = route.request().method()
+    // The production edge injects a performance beacon. Suppress its write during this navigation test.
+    if (origin === "https://smithers.sh" && pathname === "/cdn-cgi/rum" && method === "POST")
+      return route.fulfill({ status: 204 })
     const unexpectedApi = pathname.startsWith("/api/") && !allowedApi.includes(pathname)
     if (!["GET", "HEAD"].includes(method) || unexpectedApi) {
       unexpected.push(`${method} ${pathname}`)
