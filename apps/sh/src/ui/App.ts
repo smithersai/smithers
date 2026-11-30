@@ -8,6 +8,7 @@ import {
   QuotaUsage,
   Sandbox,
   sandboxIsRunnable,
+  recoveryMessage,
   SessionInfo,
   User,
 } from "../protocol/Schemas.ts"
@@ -1068,7 +1069,7 @@ export const App = Html.component({
                   (frame) => AppMessage.TerminalEvent({ ...frame, routeVersion: model.routeVersion }),
                 ),
               )
-          : h.div.class("sh-auth-gate").children(h.p.attr("role", "status").children(active?.status === "recovery-required" ? "Recovery required. Compute is off; draft checkpoint unavailable." : active?.status === "stopping" ? "Stopping" : active?.status === "stopped" ? "Stopped" : "Starting sandbox...")),
+          : h.div.class("sh-auth-gate").children(h.p.attr("role", "status").children(active?.status === "recovery-required" ? recoveryMessage(active) : active?.status === "stopping" ? "Stopping" : active?.status === "stopped" ? "Stopped" : "Starting sandbox...")),
       ),
     )
   },

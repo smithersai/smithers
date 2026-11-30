@@ -1,6 +1,6 @@
 import { Config, Effect } from "effect"
 import { ForbiddenError, HubTransportError, QuotaExceededError, UnauthorizedError } from "../src/protocol/Errors.ts"
-import type { QuotaUsage, Sandbox, User } from "../src/protocol/Schemas.ts"
+import { recoveryMessage, type QuotaUsage, type Sandbox, type User } from "../src/protocol/Schemas.ts"
 
 export interface QuotaLimits {
   readonly maxSandboxes: number
@@ -39,7 +39,7 @@ export const requireUser = (
 /** Execution never revives a stopped sandbox; metadata remains readable. */
 export const requireRunningSandbox = (sandbox: Sandbox): Effect.Effect<void, HubTransportError> =>
   sandbox.status === "recovery-required"
-    ? Effect.fail(new HubTransportError({ code: "sandbox_recovery_required", status: 409, message: "Recovery required. Compute is off; the draft checkpoint is unavailable." }))
+    ? Effect.fail(new HubTransportError({ code: "sandbox_recovery_required", status: 409, message: recoveryMessage(sandbox) }))
     : sandbox.status === "stopping"
     ? Effect.fail(new HubTransportError({ code: "sandbox_stopping", status: 409, message: "Sandbox is stopping. Retry Stop to finish." }))
     : sandbox.status === "stopped"

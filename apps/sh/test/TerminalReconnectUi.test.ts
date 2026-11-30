@@ -167,7 +167,7 @@ describe("terminal attachment authority", () => {
       const recovery = { ...sandbox, status: "recovery-required" as const }
       scene.resolve(LoadSession, AppMessage.SessionLoaded({ info: { authenticated: true, authMode: "dev", quota: { ...quota, activeSandboxes: 0 }, user } }))
         .resolve(OpenWorkspaceForRoute, AppMessage.WorkspaceLoaded({ routeVersion: 0, activeSandbox: recovery, sandboxes: [recovery], changesets: [], quota: { ...quota, activeSandboxes: 0 } }))
-        .expect(HtmlLocator.role("status")).toHaveText("Recovery required. Compute is off; draft checkpoint unavailable.")
+        .expect(HtmlLocator.role("status")).toHaveText("Recovery required. No container snapshot is available.")
         .expect(HtmlLocator.role("button", { name: "Reconnect" })).toBeAbsent()
         .expect(HtmlLocator.role("button", { name: "Stop sandbox" })).toBeAbsent()
         .expect(HtmlLocator.role("button", { name: "Fork" })).toBeDisabled(true)

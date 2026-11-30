@@ -91,6 +91,10 @@ export const Sandbox = Schema.Struct({
 })
 export type Sandbox = typeof Sandbox.Type
 
+export const recoveryMessage = (sandbox: Sandbox): string => sandbox.repo
+  ? "Recovery required. Only repository changes flushed to Hub can be restored."
+  : "Recovery required. No container snapshot is available."
+
 export const sandboxIsRunnable = (sandbox: Pick<Sandbox, "status"> | null | undefined): boolean =>
   sandbox !== null && sandbox !== undefined && sandbox.status !== "stopping" && sandbox.status !== "stopped" && sandbox.status !== "recovery-required"
 
