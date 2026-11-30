@@ -1,4 +1,6 @@
 import { Effect } from "effect"
+import { reconcileChangesetMerge, type ReconcileChangesetMerge } from "./ChangesetReconciliation.ts"
+import type { ChangesetOperations, ChangesetOperationCallbacks, MergeChangesetInput } from "./ChangesetService.ts"
 import {
   ChangesetConflictError,
   ChangesetNotFoundError,
@@ -42,9 +44,18 @@ export interface HubStore {
   readonly listSandboxes: () => Effect.Effect<ReadonlyArray<Sandbox>>
   readonly getSandbox: (id: string) => Effect.Effect<Sandbox | null>
   readonly saveSandbox: (sandbox: Sandbox) => Effect.Effect<void>
+  readonly insertSandboxIfAbsent: (sandbox: Sandbox) => Effect.Effect<Sandbox>
+  readonly modifySandbox: (id: string, update: (current: Sandbox) => Sandbox) => Effect.Effect<Sandbox, SandboxNotFoundError | ChangesetConflictError>
   readonly listChangesets: (repoKey?: string) => Effect.Effect<ReadonlyArray<Changeset>>
   readonly getChangeset: (id: string) => Effect.Effect<Changeset | null>
   readonly saveChangeset: (changeset: Changeset) => Effect.Effect<void>
+  readonly compareAndSwapChangeset: (id: string, expected: Changeset | null, next: Changeset) => Effect.Effect<boolean>
+  readonly reconcileMerge: (input: ReconcileChangesetMerge) => Effect.Effect<{ changeset: Changeset; mainSandbox: Sandbox }, ChangesetConflictError>
+  readonly journal: {
+    readonly get: (key: string) => Effect.Effect<string | null>
+    readonly put: (key: string, value: string) => Effect.Effect<void>
+    readonly compareAndSwap: (key: string, expected: string | null, value: string) => Effect.Effect<boolean>
+  }
   readonly getUsage: (userId: string, dayKey: string) => Effect.Effect<UserUsageCounters>
   readonly saveUsage: (userId: string, usage: UserUsageCounters) => Effect.Effect<void>
 }
@@ -53,6 +64,7 @@ export const makeMemoryHubStore = (): HubStore => {
   const sandboxes = new Map<string, Sandbox>()
   const changesets = new Map<string, Changeset>()
   const usage = new Map<string, UserUsageCounters>()
+  const journal = new Map<string, string>()
 
   return {
     listSandboxes: () => Effect.sync(() => [...sandboxes.values()]),
@@ -61,6 +73,21 @@ export const makeMemoryHubStore = (): HubStore => {
       Effect.sync(() => {
         sandboxes.set(sb.id, sb)
       }),
+    insertSandboxIfAbsent: (sandbox) => Effect.sync(() => {
+      const existing = sandboxes.get(sandbox.id)
+      if (existing) return existing
+      sandboxes.set(sandbox.id, sandbox)
+      return sandbox
+    }),
+    modifySandbox: (id, update) => Effect.try({
+      try: () => {
+        const current = sandboxes.get(id)
+        if (!current) throw new SandboxNotFoundError({ sandboxId: id })
+        const next = update(current)
+        sandboxes.set(id, next)
+        return next
+      }, catch: (error) => error instanceof SandboxNotFoundError || error instanceof ChangesetConflictError ? error : new ChangesetConflictError({ message: "Sandbox changed." }),
+    }),
     listChangesets: (repoKey) =>
       Effect.sync(() => {
         const all = [...changesets.values()]
@@ -74,6 +101,31 @@ export const makeMemoryHubStore = (): HubStore => {
       Effect.sync(() => {
         changesets.set(cs.id, cs)
       }),
+    compareAndSwapChangeset: (id, expected, next) => Effect.sync(() => {
+      if (JSON.stringify(changesets.get(id) ?? null) !== JSON.stringify(expected)) return false
+      changesets.set(id, next)
+      return true
+    }),
+    reconcileMerge: (input) => Effect.try({
+      try: () => {
+        const result = reconcileChangesetMerge(changesets.get(input.changesetId) ?? null, sandboxes.get(input.mainSandboxId) ?? null, input)
+        changesets.set(result.changeset.id, result.changeset)
+        sandboxes.set(result.mainSandbox.id, result.mainSandbox)
+        for (const [id, child] of changesets) if (child.parentChangesetId === result.changeset.id && child.status === "open") {
+          changesets.set(id, { ...child, baseBranch: result.changeset.repo.defaultBranch })
+        }
+        return result
+      }, catch: (error) => error instanceof ChangesetConflictError ? error : new ChangesetConflictError({ message: "Could not reconcile storage landing." }),
+    }),
+    journal: {
+      get: (key) => Effect.sync(() => journal.get(key) ?? null),
+      put: (key, value) => Effect.sync(() => { journal.set(key, value) }),
+      compareAndSwap: (key, expected, value) => Effect.sync(() => {
+        if ((journal.get(key) ?? null) !== expected) return false
+        journal.set(key, value)
+        return true
+      }),
+    },
     getUsage: (userId, dayKey) =>
       Effect.sync(() => {
         const current = usage.get(userId)
@@ -110,6 +162,14 @@ export interface HubCoreOptions {
   readonly admission?: RepositoryAdmission
   readonly prepareRepository?: (user: User, org: string, repo: string) => Effect.Effect<void, ForbiddenError | HubTransportError>
   readonly prepareFork?: (user: User, source: Sandbox, fork: Sandbox) => Effect.Effect<void, ForbiddenError | HubTransportError>
+  readonly changesetOperations?: ChangesetOperations
+  readonly changesetStorage?: Omit<ChangesetOperationCallbacks, "finalize"> & {
+    readonly repository: (user: User, org: string, repo: string) => Effect.Effect<import("../src/protocol/Schemas.ts").RepoRef, ChangesetConflictError | ForbiddenError | HubTransportError>
+    readonly authorizeCapture: (user: User, sandbox: Sandbox) => Effect.Effect<void, ChangesetConflictError | ForbiddenError | HubTransportError>
+    readonly authorizeMerge: (user: User, snapshot: import("../src/protocol/Schemas.ts").ChangesetSnapshot) => Effect.Effect<void, ChangesetConflictError | ForbiddenError | HubTransportError>
+    readonly verifyLanding: (user: User, receipt: import("../src/protocol/Schemas.ts").ChangesetLandReceipt, currentMainCommitId: string) => Effect.Effect<CommitInfo, ChangesetConflictError | ForbiddenError | HubTransportError>
+    readonly readMain: (user: User, repo: { org: string; repo: string; defaultBranch: string }) => Effect.Effect<CommitInfo, ChangesetConflictError | ForbiddenError | HubTransportError>
+  }
   readonly limits?: QuotaLimits
   readonly now?: () => number
 }
@@ -122,8 +182,12 @@ export class HubCore {
   readonly #prepareRepository: HubCoreOptions["prepareRepository"]
   readonly #prepareFork: HubCoreOptions["prepareFork"]
   readonly preparesForks: boolean
+  #changesetOperations: ChangesetOperations | undefined
+  readonly #changesetStorage: HubCoreOptions["changesetStorage"]
 
   constructor(options: HubCoreOptions) {
+    this.#changesetOperations = options.changesetOperations
+    this.#changesetStorage = options.changesetStorage
     this.admission = options.admission ?? noRepositoryAdmission
     this.#store = options.store
     this.#limits = options.limits ?? DEFAULT_QUOTA_LIMITS
@@ -131,6 +195,29 @@ export class HubCore {
     this.#prepareRepository = options.prepareRepository
     this.#prepareFork = options.prepareFork
     this.preparesForks = options.prepareFork !== undefined
+  }
+
+  setChangesetOperations(operations: ChangesetOperations): void {
+    if (this.#changesetOperations && this.#changesetOperations !== operations) throw new Error("Changeset operations are already bound")
+    this.#changesetOperations = operations
+  }
+
+  finalizeChangesetMerge(input: MergeChangesetInput, receipt: import("../src/protocol/Schemas.ts").ChangesetLandReceipt): Effect.Effect<void, ChangesetConflictError | ForbiddenError | HubTransportError> {
+    const self = this
+    return Effect.gen(function* () {
+      yield* requireMaintainer(input.user, "merge changesets into main")
+      const cs = yield* self.#store.getChangeset(input.changesetId)
+      if (!cs || !self.#changesetStorage) return yield* Effect.fail(new ChangesetConflictError({ message: "Verified changeset storage is unavailable." }))
+      yield* requireRepositoryAdmission(self.admission, cs.repo.org, cs.repo.repo)
+      yield* self.#changesetStorage.authorizeMerge(input.user, input.snapshot)
+      const mainSandboxId = `main-${cs.repo.org.toLowerCase()}-${cs.repo.repo.toLowerCase()}`
+      const observedMain = yield* self.#store.getSandbox(mainSandboxId)
+      if (!observedMain) return yield* Effect.fail(new ChangesetConflictError({ message: "Main sandbox projection is unavailable." }))
+      const currentMainCommit = yield* self.#changesetStorage.readMain(input.user, cs.repo)
+      const landedCommit = yield* self.#changesetStorage.verifyLanding(input.user, receipt, currentMainCommit.sha)
+      yield* self.#store.reconcileMerge({ changesetId: cs.id, receipt, currentMainCommit, landedCommit,
+        expectedMainHead: observedMain.storageHeadCommitId ?? null, mainSandboxId, now: self.#now() })
+    })
   }
 
   quotaOf(user: User): Effect.Effect<QuotaUsage> {
@@ -196,7 +283,7 @@ export class HubCore {
   openSandbox(
     user: User,
     req: OpenSandboxRequest,
-  ): Effect.Effect<Sandbox, QuotaExceededError | ForbiddenError | HubTransportError> {
+  ): Effect.Effect<Sandbox, QuotaExceededError | ForbiddenError | HubTransportError | ChangesetConflictError | SandboxNotFoundError> {
     const self = this
     return Effect.gen(function* () {
       const now = self.#now()
@@ -243,10 +330,11 @@ export class HubCore {
         )
       }
 
-      const targetBranch = req.branch?.trim() || "main"
       yield* requireRepositoryAdmission(self.admission, org, repo)
       if (self.#prepareRepository) yield* self.#prepareRepository(user, org, repo)
-      const isMain = targetBranch === "main"
+      const repository = self.#changesetStorage ? yield* self.#changesetStorage.repository(user, org, repo) : { org, repo, defaultBranch: "main" }
+      const targetBranch = req.branch?.trim() || repository.defaultBranch
+      const isMain = targetBranch === repository.defaultBranch
       const slug = repoSlug(org, repo)
 
       const existing = all.find(
@@ -254,10 +342,17 @@ export class HubCore {
           s.kind === "repo" &&
           s.repo !== null &&
           repoSlug(s.repo.org, s.repo.repo) === slug &&
-          s.branch === targetBranch &&
+          (isMain ? s.isMain : s.branch === targetBranch) &&
           s.status !== "stopped",
       )
-      if (existing) return existing
+      if (existing) {
+        if (existing.isMain && (existing.branch !== repository.defaultBranch || existing.repo?.defaultBranch !== repository.defaultBranch)) {
+          return yield* self.#store.modifySandbox(existing.id, (current) => current.repo?.defaultBranch === repository.defaultBranch && current.branch === repository.defaultBranch
+            ? current : { ...current, branch: repository.defaultBranch, repo: repository,
+                headCommit: null, storageHeadCommitId: undefined, updatedAt: now })
+        }
+        return existing
+      }
 
       // Non-maintainers can view/initialize the shared main sandbox (read-only),
       // while personal branch sandboxes count against quota.
@@ -269,7 +364,7 @@ export class HubCore {
       const sandbox: Sandbox = {
         id: isMain ? `main-${org.toLowerCase()}-${repo.toLowerCase()}` : randomId("sb"),
         kind: "repo",
-        repo: { org, repo, defaultBranch: "main" },
+        repo: repository,
         branch: targetBranch,
         isMain,
         parentSandboxId: null,
@@ -282,6 +377,7 @@ export class HubCore {
         createdAt: now,
         updatedAt: now,
       }
+      if (isMain) return yield* self.#store.insertSandboxIfAbsent(sandbox)
       yield* self.#store.saveSandbox(sandbox)
       return sandbox
     })
@@ -369,7 +465,7 @@ export class HubCore {
     req: RecordCommitRequest,
   ): Effect.Effect<
     { readonly sandbox: Sandbox; readonly commit: CommitInfo },
-    SandboxNotFoundError | ForbiddenError
+    SandboxNotFoundError | ForbiddenError | ChangesetConflictError | HubTransportError
   > {
     const self = this
     return Effect.gen(function* () {
@@ -377,7 +473,7 @@ export class HubCore {
       yield* requireDriveSandbox(user, sb)
 
       const now = self.#now()
-      const commit: CommitInfo = {
+      let commit: CommitInfo = {
         sha: req.sha,
         message: req.message,
         author: req.author || user.login,
@@ -385,26 +481,21 @@ export class HubCore {
         timestamp: req.timestamp ?? now,
       }
 
-      const nextSandbox: Sandbox = {
-        ...sb,
-        headCommit: commit,
-        commits: [...sb.commits, commit],
-        updatedAt: now,
+      if (sb.isMain) {
+        if (!sb.repo || !self.#changesetStorage) return yield* Effect.fail(new ChangesetConflictError({ message: "Main commit receipts require verified storage." }))
+        const verified = yield* self.#changesetStorage.readMain(user, sb.repo)
+        if (req.sha !== verified.sha) return yield* Effect.fail(new ChangesetConflictError({ message: "Commit receipt does not match actual storage main." }))
+        commit = verified
       }
-      yield* self.#store.saveSandbox(nextSandbox)
-
-      if (sb.repo) {
-        const repoKey = repoSlug(sb.repo.org, sb.repo.repo)
-        const changesets = yield* self.#store.listChangesets(repoKey)
-        for (const cs of changesets) {
-          if (cs.sandboxId === sb.id && cs.status === "open") {
-            yield* self.#store.saveChangeset({
-              ...cs,
-              commits: [...cs.commits, commit],
-            })
-          }
+      const nextSandbox = yield* self.#store.modifySandbox(sb.id, (current) => {
+        if (sb.isMain && current.storageHeadCommitId !== sb.storageHeadCommitId && current.storageHeadCommitId !== commit.sha) {
+          throw new ChangesetConflictError({ message: "Main advanced before this commit receipt." })
         }
-      }
+        return { ...current, headCommit: commit,
+          commits: current.commits.some((entry) => entry.sha === commit.sha) ? current.commits : [...current.commits, commit],
+          ...(sb.isMain ? { storageHeadCommitId: commit.sha } : {}), updatedAt: now,
+        }
+      })
 
       return { sandbox: nextSandbox, commit }
     })
@@ -413,17 +504,11 @@ export class HubCore {
   updateLease(
     sandboxId: string,
     updater: (lease: DriverLease) => DriverLease,
-  ): Effect.Effect<Sandbox, SandboxNotFoundError | ForbiddenError> {
+  ): Effect.Effect<Sandbox, SandboxNotFoundError | ForbiddenError | ChangesetConflictError> {
     const self = this
     return Effect.gen(function* () {
-      const sb = yield* self.getSandbox(sandboxId)
-      const next: Sandbox = {
-        ...sb,
-        lease: updater(sb.lease),
-        updatedAt: self.#now(),
-      }
-      yield* self.#store.saveSandbox(next)
-      return next
+      yield* self.getSandbox(sandboxId)
+      return yield* self.#store.modifySandbox(sandboxId, (current) => ({ ...current, lease: updater(current.lease), updatedAt: self.#now() }))
     })
   }
 
@@ -439,7 +524,7 @@ export class HubCore {
     req: CreateChangesetRequest,
   ): Effect.Effect<
     Changeset,
-    SandboxNotFoundError | ForbiddenError | ChangesetNotFoundError | ChangesetConflictError
+    SandboxNotFoundError | ForbiddenError | ChangesetNotFoundError | ChangesetConflictError | HubTransportError
   > {
     const self = this
     return Effect.gen(function* () {
@@ -461,9 +546,19 @@ export class HubCore {
         )
       }
 
+      if (!self.#changesetOperations || !self.#changesetStorage) return yield* Effect.fail(new ChangesetConflictError({ message: "Verified changeset storage is unavailable." }))
+      yield* self.#changesetStorage.authorizeCapture(user, sb)
+      if (req.requestId !== undefined && !/^[A-Za-z0-9._-]{1,48}$/.test(req.requestId)) return yield* Effect.fail(new ChangesetConflictError({ message: "Invalid changeset request key." }))
+      const id = req.requestId ? `cs-${req.requestId}` : randomId("cs")
+      const existing = yield* self.#store.getChangeset(id)
+      if (existing && (existing.authorId !== user.id || existing.sandboxId !== sb.id || existing.title !== (req.title.trim() || sb.branch) ||
+          (existing.requestParentChangesetId ?? null) !== (req.parentChangesetId ?? null))) {
+        return yield* Effect.fail(new ChangesetConflictError({ message: "Changeset request key belongs to a different request." }))
+      }
+      if (existing?.storageSnapshot) return existing
       let baseBranch = sb.repo.defaultBranch
       let stackIndex = 0
-      let parentChangesetId: string | null = req.parentChangesetId ?? null
+      let parentChangesetId: string | null = existing?.parentChangesetId ?? req.parentChangesetId ?? null
 
       if (parentChangesetId) {
         const parent = yield* self.#store.getChangeset(parentChangesetId)
@@ -479,7 +574,7 @@ export class HubCore {
         }
         baseBranch = parent.status === "merged" ? sb.repo.defaultBranch : parent.branch
         stackIndex = parent.stackIndex + 1
-      } else if (sb.parentSandboxId) {
+      } else if (!existing && sb.parentSandboxId) {
         // Automatically stack onto an open changeset if this sandbox was forked from one!
         const repoChangesets = yield* self.#store.listChangesets(repoSlug(sb.repo.org, sb.repo.repo))
         const inferredParent = repoChangesets.find(
@@ -492,16 +587,19 @@ export class HubCore {
         }
       }
 
+      const parent = parentChangesetId ? yield* self.#store.getChangeset(parentChangesetId) : null
+      if (parent && !parent.storageSnapshot) return yield* Effect.fail(new ChangesetConflictError({ message: "Parent changeset has no verified storage snapshot." }))
       const now = self.#now()
-      const changeset: Changeset = {
-        id: randomId("cs"),
+      const changeset: Changeset = existing ?? {
+        id,
         repo: sb.repo,
         sandboxId: sb.id,
         branch: sb.branch,
         baseBranch,
         parentChangesetId,
+        requestParentChangesetId: req.parentChangesetId ?? null,
         title: req.title.trim() || sb.branch,
-        status: "open",
+        status: "capturing",
         commits: [...sb.commits],
         authorId: user.id,
         authorLogin: user.login,
@@ -509,95 +607,65 @@ export class HubCore {
         createdAt: now,
         mergedAt: null,
       }
-      yield* self.#store.saveChangeset(changeset)
-      return changeset
+      // Insert once: duplicate requests and old continuations cannot reopen a landed row.
+      if (!existing && !(yield* self.#store.compareAndSwapChangeset(id, null, changeset))) {
+        return yield* Effect.fail(new ChangesetConflictError({ message: "Changeset request is already being captured. Retry the same request." }))
+      }
+      const snapshot = yield* self.#changesetOperations.capture({ user, sandbox: sb, snapshotId: id,
+        ...(parent?.storageSnapshot ? { parentSnapshotId: parent.storageSnapshot.snapshotId } : {}) })
+      const latest = yield* self.#store.getChangeset(id)
+      if (latest?.storageSnapshot) return latest
+      if (!latest || latest.status !== "capturing") return yield* Effect.fail(new ChangesetConflictError({ message: "Changeset capture changed. Retry the same request." }))
+      const captured: Changeset = { ...latest, status: "open", storageSnapshot: snapshot,
+        commits: [{ sha: snapshot.headCommitId, message: latest.title, author: user.login, branch: latest.branch, timestamp: now }],
+      }
+      if (!(yield* self.#store.compareAndSwapChangeset(id, latest, captured))) {
+        const observed = yield* self.#store.getChangeset(id)
+        if (observed?.storageSnapshot?.snapshotId === snapshot.snapshotId) return observed
+        return yield* Effect.fail(new ChangesetConflictError({ message: "Changeset capture changed. Retry the same request." }))
+      }
+      return captured
     })
   }
 
   mergeChangeset(
     user: User,
     changesetId: string,
+    authority: "person" | "agent" = "agent",
   ): Effect.Effect<
     { readonly changeset: Changeset; readonly mainSandbox: Sandbox },
     ChangesetNotFoundError | ForbiddenError | ChangesetConflictError | HubTransportError
   > {
     const self = this
     return Effect.gen(function* () {
+      if (authority !== "person") return yield* Effect.fail(new ForbiddenError({ code: "person_required", message: "A person must merge this changeset." }))
       yield* requireMaintainer(user, "merge changesets into main")
-
       const cs = yield* self.#store.getChangeset(changesetId)
       if (!cs) return yield* Effect.fail(new ChangesetNotFoundError({ changesetId }))
-      if (cs.status !== "open") {
-        return yield* Effect.fail(
-          new ChangesetConflictError({
-            message: `Changeset ${cs.id} is already ${cs.status}.`,
-          }),
-        )
+      yield* requireRepositoryAdmission(self.admission, cs.repo.org, cs.repo.repo)
+      if (!cs.storageSnapshot || !self.#changesetOperations) return yield* Effect.fail(new ChangesetConflictError({ message: "Changeset has no verified storage snapshot." }))
+      if (!self.#changesetStorage) return yield* Effect.fail(new ChangesetConflictError({ message: "Verified changeset storage is unavailable." }))
+      yield* self.#changesetStorage.authorizeMerge(user, cs.storageSnapshot)
+      if (cs.status === "merged" && cs.landReceipt) {
+        const currentMain = yield* self.#store.getSandbox(`main-${cs.repo.org.toLowerCase()}-${cs.repo.repo.toLowerCase()}`)
+        if (!currentMain) return yield* Effect.fail(new ChangesetConflictError({ message: "Main sandbox projection is unavailable." }))
+        return { changeset: cs, mainSandbox: currentMain }
       }
-
+      if (cs.status === "merged" && !cs.landReceipt) return yield* Effect.fail(new ChangesetConflictError({ message: "Legacy merge has no verified storage receipt." }))
+      if (cs.status !== "open" && cs.status !== "merged") return yield* Effect.fail(new ChangesetConflictError({ message: "Changeset is closed." }))
       if (cs.parentChangesetId) {
         const parent = yield* self.#store.getChangeset(cs.parentChangesetId)
-        if (parent && parent.status !== "merged") {
-          return yield* Effect.fail(
-            new ChangesetConflictError({
-              message: `Merge parent changeset "${parent.title}" (${parent.id}) before merging "${cs.title}".`,
-            }),
-          )
+        if (!parent || parent.status !== "merged" || !parent.landReceipt || parent.storageSnapshot?.snapshotId !== cs.storageSnapshot.parentSnapshotId) {
+          return yield* Effect.fail(new ChangesetConflictError({ message: "Merge the verified parent changeset first." }))
         }
       }
-
-      const now = self.#now()
-      const mainSandbox = yield* self.openSandbox(user, {
-        kind: "repo",
-        org: cs.repo.org,
-        repo: cs.repo.repo,
-        branch: cs.repo.defaultBranch,
-      }).pipe(Effect.orDie)
-
-      // Deduplicate commits already on main and land this changeset's commits onto main
-      const existingShas = new Set(mainSandbox.commits.map((c) => c.sha))
-      const incoming = cs.commits
-        .filter((c) => !existingShas.has(c.sha))
-        .map((c) => ({ ...c, branch: cs.repo.defaultBranch }))
-
-      const mergeCommit: CommitInfo =
-        incoming.length > 0
-          ? incoming[incoming.length - 1]!
-          : {
-              sha: randomId("m").replace("m-", ""),
-              message: `Merge changeset ${cs.title} (${cs.branch})`,
-              author: user.login,
-              branch: cs.repo.defaultBranch,
-              timestamp: now,
-            }
-
-      const updatedMain: Sandbox = {
-        ...mainSandbox,
-        headCommit: mergeCommit,
-        commits: incoming.length > 0 ? [...mainSandbox.commits, ...incoming] : [...mainSandbox.commits, mergeCommit],
-        updatedAt: now,
-      }
-      yield* self.#store.saveSandbox(updatedMain)
-
-      const mergedCs: Changeset = {
-        ...cs,
-        status: "merged",
-        mergedAt: now,
-      }
-      yield* self.#store.saveChangeset(mergedCs)
-
-      // Restack direct children onto main now that this changeset has landed
-      const allRepoCs = yield* self.#store.listChangesets(repoSlug(cs.repo.org, cs.repo.repo))
-      for (const child of allRepoCs) {
-        if (child.parentChangesetId === cs.id && child.status === "open") {
-          yield* self.#store.saveChangeset({
-            ...child,
-            baseBranch: cs.repo.defaultBranch,
-          })
-        }
-      }
-
-      return { changeset: mergedCs, mainSandbox: updatedMain }
+      yield* self.#changesetOperations.merge({ user, changesetId, snapshot: cs.storageSnapshot,
+        operationId: `land-${cs.id}-${cs.storageSnapshot.snapshotId}` })
+      // Durable flow results may be older than a subsequent merge; read current projections.
+      const changeset = yield* self.#store.getChangeset(changesetId)
+      const mainSandbox = yield* self.#store.getSandbox(`main-${cs.repo.org.toLowerCase()}-${cs.repo.repo.toLowerCase()}`)
+      if (!changeset?.landReceipt || changeset.status !== "merged" || !mainSandbox) return yield* Effect.fail(new ChangesetConflictError({ message: "Storage landed; application reconciliation must be retried." }))
+      return { changeset, mainSandbox }
     })
   }
 }

@@ -8,12 +8,13 @@ import { ShBlobs, shWorkerBuild } from "../infra/HubStorage.ts"
 import { ShSandboxContainer } from "../infra/SandboxContainer.ts"
 import type { Sandbox, SandboxExecResponse, TerminalClientMessage, User } from "../src/protocol/Schemas.ts"
 import { HubTransportError, UnauthorizedError } from "../src/protocol/Errors.ts"
-import { type AuthConfig, type AuthUpstreamFetcher, authenticateRequest } from "./Auth.ts"
+import { type AuthUpstreamFetcher, authenticateRequest, isAuthFetcher, workerAuthConfig } from "./Auth.ts"
 import {
   ensureCitcSandbox,
   forkCitcSandbox,
   handleCitcHubHttp,
   prepareCitcRepository,
+  changesetStorageCallbacks,
 } from "./CitcBridge.ts"
 import {
   HubLive,
@@ -24,6 +25,8 @@ import {
 } from "./citc/index.ts"
 import type { SandboxTerminalBridge } from "./CodeModeMcp.ts"
 import { HubCore } from "./HubCore.ts"
+import { makeCloudflareChangesetOperations } from "./CloudflareChangesetFlowHost.vibe"
+import type { ObjectDatabase } from "@smthrs/platform-cloudflare"
 import { makeDurableObjectHubStore } from "./HubObject.ts"
 import { handleRequest } from "./Router.ts"
 import { SandboxSessionCoordinator } from "./SandboxObject.ts"
@@ -37,6 +40,8 @@ export class SessionSecret extends Context.Service<
   SessionSecret,
   { readonly value: Output.Output<Redacted.Redacted<string>> }
 >()("@smthrs/sh/SessionSecret") {}
+
+export class DevelopmentLogin extends Context.Service<DevelopmentLogin, { readonly enabled: boolean }>()("@smthrs/sh/DevelopmentLogin") {}
 
 export class ChatApiService extends Context.Service<
   ChatApiService,
@@ -68,9 +73,6 @@ interface LoopbackExports {
 const BOX_PROP = "shBoxId"
 const HUB_INTERCEPT_ADDR = "169.254.1.1:80"
 const MAX_EXEC_OUTPUT_BYTES = 256 * 1024
-
-const isFetcher = (v: unknown): v is AuthUpstreamFetcher =>
-  typeof v === "object" && v !== null && typeof (v as { fetch?: unknown }).fetch === "function"
 
 const logStructured = (
   level: "info" | "warn" | "error",
@@ -129,40 +131,6 @@ const internalErrorResponse = (
       },
     ),
   )
-}
-
-const makeAuthConfig = (env: Readonly<Record<string, unknown>>): AuthConfig => {
-  const secret =
-    typeof env["SESSION_SECRET"] === "string" && env["SESSION_SECRET"].length > 0
-      ? env["SESSION_SECRET"]
-      : "dev-smithers-sh-session-secret-change-in-prod"
-  const ghClientId =
-    typeof env["GITHUB_CLIENT_ID"] === "string" && env["GITHUB_CLIENT_ID"].length > 0
-      ? env["GITHUB_CLIENT_ID"]
-      : undefined
-  const ghClientSecret =
-    typeof env["GITHUB_CLIENT_SECRET"] === "string" && env["GITHUB_CLIENT_SECRET"].length > 0
-      ? env["GITHUB_CLIENT_SECRET"]
-      : undefined
-  const chatApi = isFetcher(env["CHAT_API"]) ? env["CHAT_API"] : undefined
-  const maintainersRaw =
-    typeof env["MAINTAINER_LOGINS"] === "string"
-      ? env["MAINTAINER_LOGINS"]
-      : "will,williamcory,evmts,fucory,roninjin10"
-
-  return {
-    sessionSecret: secret,
-    ...(ghClientId ? { githubClientId: ghClientId } : {}),
-    ...(ghClientSecret ? { githubClientSecret: ghClientSecret } : {}),
-    ...(chatApi ? { chatApi } : {}),
-    maintainerLogins: new Set(
-      maintainersRaw
-        .split(",")
-        .map((s) => s.trim().toLowerCase())
-        .filter(Boolean),
-    ),
-    allowDevLogin: env["AUTH_DEV_MODE"] !== "false" && !ghClientId && !chatApi,
-  }
 }
 
 const collectBoundedText = (
@@ -673,11 +641,18 @@ export const shHubObjectLive = ShHubObject.make(
       const citcSql = makeDoSqlExecutor(rawSql)
       const r2Raw = (yield* blobsBinding.raw) as unknown as R2BucketBinding
       const citcLayer = HubLive.pipe(Layer.provideMerge(Layer.mergeAll(ObjectStoreR2(r2Raw), MetadataStoreSql(citcSql))))
+      const rawStorage = (state.raw as unknown as { storage: ObjectDatabase.Storage & { transactionSync<A>(body: () => A): A } }).storage
+      const store = makeDurableObjectHubStore(rawSql, (body) => rawStorage.transactionSync(body))
+      const storageCallbacks = yield* changesetStorageCallbacks(admission).pipe(Effect.provide(citcLayer))
       const hub = new HubCore({
-        store: makeDurableObjectHubStore(rawSql), admission,
+        store, admission, changesetStorage: storageCallbacks,
         prepareRepository: (user, org, repo) => prepareCitcRepository(user.login, org, repo, admission).pipe(Effect.provide(citcLayer)),
         prepareFork: (user, source, fork) => forkCitcSandbox(user.login, source.id, fork, admission).pipe(Effect.provide(citcLayer)),
       })
+      hub.setChangesetOperations(yield* makeCloudflareChangesetOperations(
+        state.id.toString(), rawStorage, store.journal,
+        { ...storageCallbacks, finalize: (input, receipt) => hub.finalizeChangesetMerge(input, receipt) },
+      ))
 
       return {
         fetch: Effect.gen(function* () {
@@ -689,7 +664,7 @@ export const shHubObjectLive = ShHubObject.make(
 
           return yield* Effect.gen(function* () {
             const env = workerEnv as unknown as Readonly<Record<string, unknown>>
-            const auth = makeAuthConfig(env)
+            const auth = workerAuthConfig(env)
             const requireTerminalAccess = (sandboxId: string) => Effect.gen(function* () {
               const user = yield* authenticateRequest(request, auth)
               if (!user) return yield* Effect.fail(new UnauthorizedError({ message: "Sign in to use sandboxes." }))
@@ -799,11 +774,12 @@ export const shHubObjectLive = ShHubObject.make(
               auth,
               terminal,
               citc: {
-                handleHttp: (req, verifiedActor) =>
+                handleHttp: (req, verifiedActor, options) =>
                   handleCitcHubHttp(req, {
                     sessionSecret: auth.sessionSecret,
                     admission,
                     ...(verifiedActor ? { verifiedActor } : {}),
+                      ...(options?.personAction ? { personAction: true as const } : {}),
                     storageBackend: "r2+do-sqlite",
                   }).pipe(Effect.provide(citcLayer)),
                 ensureSandbox: (actorLogin, sb) =>
@@ -886,6 +862,8 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
   shApiProps,
   Effect.gen(function* () {
     const self = yield* Cloudflare.Worker
+    const development = yield* Effect.serviceOption(DevelopmentLogin)
+    yield* Output.named(Output.literal(Option.isSome(development) && development.value.enabled ? "true" : "false"), "AUTH_DEV_MODE")
     const hosting = yield* Effect.serviceOption(PublicRepositoryHosting)
     yield* Output.named(Output.literal(Option.isSome(hosting) ? hosting.value.slugs : ""), "SH_PUBLIC_APPROVED_REPOSITORIES")
     yield* Output.named(Output.literal(Option.isSome(hosting) ? hosting.value.provisioners : ""), "SH_REPOSITORY_PROVISIONERS")
@@ -920,20 +898,20 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
           if (isWaitlistJoin(request)) {
             return HttpServerResponse.raw(yield* forwardWaitlistJoin(
               request,
-              isFetcher(env["CHAT_API"]) ? env["CHAT_API"] : undefined,
+              isAuthFetcher(env["CHAT_API"]) ? env["CHAT_API"] : undefined,
               fromSandbox ? "sandbox" : "site",
             ))
           }
 
           if (fromSandbox) {
             const binding = executionFromProps(props ?? {})
-            const delegated = binding ? delegateStorageRequest(request, binding, makeAuthConfig(env).sessionSecret) : undefined
+            const delegated = binding ? delegateStorageRequest(request, binding, workerAuthConfig(env).sessionSecret) : undefined
             if (!delegated) return HttpServerResponse.raw(Response.json({ error: "sandbox_scope_required" }, { status: 403 }))
             return yield* hubNamespace.getByName("hub").fetch(HttpServerRequest.fromWeb(delegated))
           }
 
           // Proxy /api/auth/* directly to CHAT_API without a Durable Object hop so all Set-Cookie headers stay intact.
-          if (url.pathname.startsWith("/api/auth/") && isFetcher(env["CHAT_API"])) {
+          if (url.pathname.startsWith("/api/auth/") && isAuthFetcher(env["CHAT_API"])) {
             const authRes = yield* Effect.promise(() =>
               (env["CHAT_API"] as AuthUpstreamFetcher).fetch(request),
             )
@@ -967,7 +945,7 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
               )
             }
             const sandboxId = decodeURIComponent(wsMatch[1]!)
-            const auth = makeAuthConfig(env)
+            const auth = workerAuthConfig(env)
             const user = yield* authenticateRequest(request, auth)
             if (!user) {
               return HttpServerResponse.raw(

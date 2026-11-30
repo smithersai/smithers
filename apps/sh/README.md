@@ -16,7 +16,9 @@ Minimal, terminal-first Smithers sandbox client and Cloudflare hub built on blee
 
 ## Changeset publication
 
-The terminal app’s merge handler updates the changeset status and the main sandbox’s commit list. It has no call that advances the CitC default ref or sends a commit or pull request to GitHub. To verify publication today, read the destination ref and its file tree. The changeset status alone describes only the app record.
+Creating a changeset captures the committed file tree on its fork. A maintainer’s merge applies the captured changes to the current CitC default branch, preserves independent edits and advances the shared main mount. An overlapping edit or a changed source ref returns a conflict. A retry uses the stored landing receipt. The response identifies the source commit, landed commit and manifest. To verify the files, resolve the default ref and read its tree from the Hub.
+
+The durable capture, land and finalize steps use `@smthrs/flow`, `@smthrs/plan` and the Node or Cloudflare host from the [library catalog](../../docs/libraries.md). Publishing to GitHub requires a separate explicit action. The terminal’s merge control publishes to CitC.
 
 ## Repository hosting requests
 
@@ -46,6 +48,7 @@ node apps/sh/src/cli/main.ts attach --url http://127.0.0.1:8787 --token <token>
 ```bash
 pnpm --filter @smthrs/sh typecheck
 pnpm --filter @smthrs/sh test
+FLOWS_WORKERD_SMOKE=1 pnpm --filter @smthrs/sh test  # Includes a real local Durable Object restart
 pnpm --filter @smthrs/sh e2e          # Real Chromium E2E against built SPA + local hub
 pnpm --filter @smthrs/sh e2e:prod     # Real Chromium E2E against https://smithers.sh
 pnpm --filter @smthrs/sh deploy       # Pre-deploy E2E -> Alchemy deploy -> Post-deploy live E2E

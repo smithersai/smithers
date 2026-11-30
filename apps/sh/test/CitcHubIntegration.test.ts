@@ -145,12 +145,13 @@ describe("CitC Hub integration (R2 + DO SQLite + Router + CodeModeMcp + LocalSer
           terminal: dummyTerminal,
           ws: { upgrade: () => Effect.succeed(new Response("no", { status: 426 })) },
           citc: {
-            handleHttp: (req, verifiedActor) =>
+            handleHttp: (req, verifiedActor, person) =>
               Effect.promise(() =>
                 citcRuntime.runPromise(
                   handleCitcHubHttp(req, {
                     sessionSecret: testAuth.sessionSecret, admission: repositoryAdmission("smithersai/smithers", new Set(["will"])),
                     ...(verifiedActor ? { verifiedActor } : {}),
+                    ...(person?.personAction ? { personAction: true } : {}),
                     storageBackend: "r2+do-sqlite",
                   }),
                 ),
@@ -238,10 +239,11 @@ describe("CitC Hub integration (R2 + DO SQLite + Router + CodeModeMcp + LocalSer
       expect(objects.has(`blobs/${fileSha}`)).toBe(true)
 
       const commitRes = await callRouter(
-        new Request("http://169.254.1.1/v1/repos/smithersai/smithers/commits", {
+        new Request("https://smithers.sh/api/hub/v1/repos/smithersai/smithers/commits", {
           method: "POST",
           headers: {
-            authorization: `Bearer ${minted.token}`,
+            cookie: `smithers_sh_session=${willToken}`,
+            origin: "https://smithers.sh",
             "content-type": "application/json",
           },
           body: JSON.stringify({
@@ -413,7 +415,7 @@ describe("CitC Hub integration (R2 + DO SQLite + Router + CodeModeMcp + LocalSer
       expect(await health.json()).toEqual({
         ok: true,
         service: "smithers-hub",
-        storage: "memory",
+        storage: "sqlite",
       })
 
       const unauth = await fetch(`${srv.url}/api/hub/v1/repos`)

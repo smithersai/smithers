@@ -84,11 +84,26 @@ export const Sandbox = Schema.Struct({
   lease: DriverLease,
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
+  storageHeadCommitId: Schema.optional(Schema.String),
 })
 export type Sandbox = typeof Sandbox.Type
 
-export const ChangesetStatus = Schema.Literals(["open", "merged", "closed"])
+export const ChangesetStatus = Schema.Literals(["capturing", "open", "merged", "closed"])
 export type ChangesetStatus = typeof ChangesetStatus.Type
+
+export const ChangesetSnapshot = Schema.Struct({
+  snapshotId: Schema.String, repoId: Schema.String, sandboxId: Schema.String,
+  sourceRef: Schema.String, baseCommitId: Schema.String, headCommitId: Schema.String,
+  parentSnapshotId: Schema.optional(Schema.String),
+})
+export type ChangesetSnapshot = typeof ChangesetSnapshot.Type
+
+export const ChangesetLandReceipt = Schema.Struct({
+  operationId: Schema.String, repoId: Schema.String, snapshotId: Schema.String, sandboxId: Schema.String,
+  baseCommitId: Schema.String, headCommitId: Schema.String, previousMainCommitId: Schema.String,
+  landedCommitId: Schema.String, gitTreeOid: Schema.String, manifestSha256: Schema.String,
+})
+export type ChangesetLandReceipt = typeof ChangesetLandReceipt.Type
 
 export const Changeset = Schema.Struct({
   id: Schema.String,
@@ -97,6 +112,7 @@ export const Changeset = Schema.Struct({
   branch: Schema.String,
   baseBranch: Schema.String,
   parentChangesetId: Schema.NullOr(Schema.String),
+  requestParentChangesetId: Schema.optional(Schema.NullOr(Schema.String)),
   title: Schema.String,
   status: ChangesetStatus,
   commits: Schema.Array(CommitInfo),
@@ -105,6 +121,8 @@ export const Changeset = Schema.Struct({
   stackIndex: Schema.Number,
   createdAt: Schema.Number,
   mergedAt: Schema.NullOr(Schema.Number),
+  storageSnapshot: Schema.optional(ChangesetSnapshot),
+  landReceipt: Schema.optional(ChangesetLandReceipt),
 })
 export type Changeset = typeof Changeset.Type
 
@@ -123,6 +141,7 @@ export const ForkSandboxRequest = Schema.Struct({
 export type ForkSandboxRequest = typeof ForkSandboxRequest.Type
 
 export const CreateChangesetRequest = Schema.Struct({
+  requestId: Schema.optional(Schema.String),
   sandboxId: Schema.String,
   title: Schema.String,
   parentChangesetId: Schema.optional(Schema.NullOr(Schema.String)),

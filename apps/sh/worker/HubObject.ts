@@ -1,4 +1,6 @@
 import { Effect } from "effect"
+import { ChangesetConflictError, SandboxNotFoundError } from "../src/protocol/Errors.ts"
+import { reconcileChangesetMerge } from "./ChangesetReconciliation.ts"
 import type { Changeset, Sandbox } from "../src/protocol/Schemas.ts"
 import { HubCore, type HubStore, type UserUsageCounters } from "./HubCore.ts"
 
@@ -14,7 +16,7 @@ interface DoSqlStorage {
  * Durable Object SQLite-backed HubStore for Cloudflare Workers.
  * Keeps sandboxes, commits, stacked changesets, and daily user quotas durable with zero external DB setup.
  */
-export const makeDurableObjectHubStore = (sql: DoSqlStorage): HubStore => {
+export const makeDurableObjectHubStore = (sql: DoSqlStorage, transactionSync?: <A>(body: () => A) => A): HubStore => {
   if (!sql || typeof sql.exec !== "function") {
     throw new Error("DurableObject raw SQLite storage is unavailable (missing sql.exec)")
   }
@@ -27,6 +29,7 @@ export const makeDurableObjectHubStore = (sql: DoSqlStorage): HubStore => {
   probe.toArray()
 
   sql.exec(`
+    CREATE TABLE IF NOT EXISTS changeset_flow_journal (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sandboxes (
       id TEXT PRIMARY KEY,
       json TEXT NOT NULL,
@@ -68,6 +71,21 @@ export const makeDurableObjectHubStore = (sql: DoSqlStorage): HubStore => {
           sb.updatedAt,
         )
       }),
+    insertSandboxIfAbsent: (sandbox) => Effect.sync(() => {
+      sql.exec("INSERT OR IGNORE INTO sandboxes (id, json, updated_at) VALUES (?, ?, ?)", sandbox.id, JSON.stringify(sandbox), sandbox.updatedAt)
+      const row = sql.exec("SELECT json FROM sandboxes WHERE id = ?", sandbox.id).toArray()[0]
+      if (!row) throw new Error("Sandbox insertion did not produce a row")
+      return JSON.parse(String(row["json"])) as Sandbox
+    }),
+    modifySandbox: (id, update) => Effect.try({
+      try: () => {
+        const rows = sql.exec("SELECT json FROM sandboxes WHERE id = ?", id).toArray()
+        if (!rows[0]) throw new SandboxNotFoundError({ sandboxId: id })
+        const next = update(JSON.parse(String(rows[0]["json"])) as Sandbox)
+        sql.exec("UPDATE sandboxes SET json = ?, updated_at = ? WHERE id = ?", JSON.stringify(next), next.updatedAt, id)
+        return next
+      }, catch: (error) => error instanceof SandboxNotFoundError || error instanceof ChangesetConflictError ? error : new ChangesetConflictError({ message: "Sandbox changed." }),
+    }),
     listChangesets: (repoKey) =>
       Effect.sync(() => {
         const rows = repoKey
@@ -99,6 +117,50 @@ export const makeDurableObjectHubStore = (sql: DoSqlStorage): HubStore => {
           cs.createdAt,
         )
       }),
+    compareAndSwapChangeset: (id, expected, next) => Effect.sync(() => {
+      if (expected === null) {
+        const repoKey = `${next.repo.org}/${next.repo.repo}`.toLowerCase()
+        sql.exec("INSERT OR IGNORE INTO changesets (id, repo_key, stack_index, json, created_at) VALUES (?, ?, ?, ?, ?)", id, repoKey, next.stackIndex, JSON.stringify(next), next.createdAt)
+      } else sql.exec("UPDATE changesets SET json = ? WHERE id = ? AND json = ?", JSON.stringify(next), id, JSON.stringify(expected))
+      return Number(sql.exec("SELECT changes() AS n").toArray()[0]?.["n"] ?? 0) === 1
+    }),
+    reconcileMerge: (input) => Effect.try({
+      try: () => {
+        if (!transactionSync) throw new ChangesetConflictError({ message: "Atomic merge reconciliation is unavailable." })
+        return transactionSync(() => {
+          const csRows = sql.exec("SELECT json FROM changesets WHERE id = ?", input.changesetId).toArray()
+          const mainRows = sql.exec("SELECT json FROM sandboxes WHERE id = ?", input.mainSandboxId).toArray()
+          const projected = reconcileChangesetMerge(
+            csRows[0] ? JSON.parse(String(csRows[0]["json"])) as Changeset : null,
+            mainRows[0] ? JSON.parse(String(mainRows[0]["json"])) as Sandbox : null, input,
+          )
+          sql.exec("UPDATE changesets SET json = ? WHERE id = ?", JSON.stringify(projected.changeset), projected.changeset.id)
+          sql.exec("UPDATE sandboxes SET json = ?, updated_at = ? WHERE id = ?", JSON.stringify(projected.mainSandbox), projected.mainSandbox.updatedAt, projected.mainSandbox.id)
+          const repoKey = `${projected.changeset.repo.org}/${projected.changeset.repo.repo}`.toLowerCase()
+          for (const row of sql.exec("SELECT json FROM changesets WHERE repo_key = ?", repoKey).toArray()) {
+            const child = JSON.parse(String(row["json"])) as Changeset
+            if (child.parentChangesetId === projected.changeset.id && child.status === "open") {
+              sql.exec("UPDATE changesets SET json = ? WHERE id = ?", JSON.stringify({ ...child, baseBranch: projected.changeset.repo.defaultBranch }), child.id)
+            }
+          }
+          return projected
+        })
+      }, catch: (error) => error instanceof ChangesetConflictError ? error : new ChangesetConflictError({ message: "Could not reconcile storage landing." }),
+    }),
+    journal: {
+      get: (key) => Effect.sync(() => {
+        const rows = sql.exec("SELECT value FROM changeset_flow_journal WHERE key = ?", key).toArray()
+        return rows[0] ? String(rows[0]["value"]) : null
+      }),
+      put: (key, value) => Effect.sync(() => { sql.exec("INSERT OR REPLACE INTO changeset_flow_journal (key,value) VALUES (?,?)", key, value) }),
+      compareAndSwap: (key, expected, value) => Effect.sync(() => {
+        if (expected === null) sql.exec("INSERT OR IGNORE INTO changeset_flow_journal (key,value) VALUES (?,?)", key, value)
+        else sql.exec("UPDATE changeset_flow_journal SET value = ? WHERE key = ? AND value = ?", value, key, expected)
+        // This synchronous statement is in the same input gate as the mutation.
+        const changed = sql.exec("SELECT changes() AS n").toArray()[0]
+        return Number(changed?.["n"] ?? 0) === 1
+      }),
+    },
     getUsage: (userId, dayKey) =>
       Effect.sync(() => {
         const rows = sql

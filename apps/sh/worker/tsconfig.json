@@ -19,5 +19,5 @@
     "skipLibCheck": true,
     "types": ["@cloudflare/workers-types", "node"]
   },
-  "include": ["./**/*.ts"]
+  "include": ["./**/*.ts", "./**/*.vibe"]
 }

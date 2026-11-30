@@ -59,6 +59,12 @@ export interface SandboxMountRecord {
   readonly ref: string
   readonly baseCommitId: string
   readonly writable: boolean
+  readonly forkBaseCommitId?: string
+}
+
+export interface MetadataTransaction {
+  readonly checks: ReadonlyArray<{ readonly namespace: string; readonly key: string; readonly expectedJson: string | undefined }>
+  readonly writes: ReadonlyArray<{ readonly namespace: string; readonly key: string; readonly valueJson: string }>
 }
 
 export interface OverlayEntryRecord {
@@ -95,6 +101,7 @@ export interface PackageStoreRecord {
 }
 
 export interface SqlExecutor {
+  atomic(transaction: MetadataTransaction): Promise<boolean>
   get(namespace: string, key: string): Promise<string | undefined>
   put(namespace: string, key: string, valueJson: string): Promise<void>
   createIfAbsent(namespace: string, key: string, valueJson: string): Promise<boolean>
@@ -109,6 +116,7 @@ export interface SqlExecutor {
 }
 
 export interface MetadataStoreService {
+  readonly atomic: (transaction: MetadataTransaction) => Effect.Effect<boolean, HubStorageError>
   readonly get: (namespace: string, key: string) => Effect.Effect<string | undefined, HubStorageError>
   readonly put: (
     namespace: string,
@@ -150,6 +158,13 @@ export const MetadataStoreMemory: Layer.Layer<MetadataStore> = Layer.effect(
       return m
     }
     return {
+      atomic: (transaction) => transaction.writes.length === 0
+        ? Effect.fail(new HubStorageError({ operation: "metadata.memory.atomic", message: "Atomic metadata transaction requires writes" }))
+        : Effect.sync(() => {
+        if (transaction.checks.some((check) => store.get(check.namespace)?.get(check.key) !== check.expectedJson)) return false
+        for (const write of transaction.writes) ensureNs(write.namespace).set(write.key, write.valueJson)
+        return true
+      }),
       get: (ns, k) => Effect.sync(() => store.get(ns)?.get(k)),
       put: (ns, k, v) =>
         Effect.sync(() => {
@@ -188,6 +203,10 @@ export const MetadataStoreMemory: Layer.Layer<MetadataStore> = Layer.effect(
 
 export function MetadataStoreSql(executor: SqlExecutor): Layer.Layer<MetadataStore> {
   return Layer.succeed(MetadataStore, {
+    atomic: (transaction) => Effect.tryPromise({
+      try: () => executor.atomic(transaction),
+      catch: () => new HubStorageError({ operation: "metadata.sql.atomic", message: "Atomic metadata transaction failed" }),
+    }),
     get: (namespace, key) =>
       Effect.tryPromise({
         try: () => executor.get(namespace, key),

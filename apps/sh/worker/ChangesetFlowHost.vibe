@@ -1,0 +1,93 @@
+import type * as Digest from "effect/crypto/Digest"
+import { Action, Flow, FlowRuntime } from "@smthrs/flow"
+import { Node } from "@smthrs/plan"
+import { ChangesetConflictError, ForbiddenError, HubTransportError } from "../src/protocol/Errors.ts"
+import { ChangesetSnapshot, ChangesetLandReceipt } from "../src/protocol/Schemas.ts"
+import type { ChangesetOperationCallbacks, ChangesetOperations, ChangesetOperationError } from "./ChangesetService.ts"
+
+const Step = Flow.make("sh/ChangesetStep", {
+  description: "Capture, land or finalize one immutable changeset intent.", modelInvocable: false,
+  payload: { identity: Schema.String, stage: Schema.String }, success: Schema.String,
+  body: () => Node.succeed(""),
+})
+
+/** Only opaque identity metadata and counters, never credentials or file contents. */
+export interface ChangesetJournal {
+  get(key: string): (string | null)!!
+  put(key: string, value: string): void!!
+  compareAndSwap(key: string, expected: string | null, next: string): boolean!!
+}
+export type ChangesetRuntime = (executionId: string, registration: Layer.Layer<never, never, FlowRuntime.FlowRuntime | Digest.Digest>) => Layer.Layer<FlowRuntime.FlowRuntime>
+
+schema Outcome {
+  answer?: string
+  error?: { tag: "ChangesetConflictError" | "ForbiddenError" | "HubTransportError"; message: string; code?: string; status?: number }
+}
+
+/**
+ * A failed attempt advances only on the next explicit invocation. This is not
+ * a retry scheduler: the SDK owns dispatch, leases, journal replay and recovery.
+ * Each successful stage keeps its execution forever, including land when a
+ * later finalize fails. The storage API also deduplicates operationId, closing
+ * the crash window between the external write and the engine's receipt.
+ */
+export effect function makeChangesetFlowHost(journal: ChangesetJournal, runtime: ChangesetRuntime, callbacks: ChangesetOperationCallbacks) {
+  const lock = try Semaphore.make(1)
+  const serial = Semaphore.withPermits(lock, 1)
+  effect function stage(key: string, identity: string, name: string, body: string!ChangesetOperationError) {
+    const bindingKey = "changeset-flow/identity/" + key
+    const binding = try journal.get(bindingKey)
+    if (binding !== null && binding !== identity) throw new ChangesetConflictError({ message: "Changeset operation identity changed." })
+    if (binding === null && !(try journal.compareAndSwap(bindingKey, null, identity))) {
+      if ((try journal.get(bindingKey)) !== identity) throw new ChangesetConflictError({ message: "Changeset operation identity changed." })
+    }
+    const counterKey = "changeset-flow/attempt/" + key + "/" + name
+    const counter = try journal.get(counterKey)
+    const attempt = Number(counter ?? "0")
+    const executionId = "changeset/" + key + "/" + name + "/" + attempt
+    const registration = Layer.effectDiscard(effect {
+      const host = try FlowRuntime.FlowRuntime
+      try host.register(Step, (payload) => {
+        if (payload.identity !== identity || payload.stage !== name) return Effect.die("Changeset journal intent mismatch")
+        return Action.make({ name: "sh/changeset/" + name, success: Schema.String,
+          execute: Effect.match(body, {
+            onSuccess: (answer) => JSON.stringify({ answer }),
+            onFailure: (error) => JSON.stringify({ error: { tag: error._tag, message: error.message,
+              ...("code" in error && error.code !== undefined ? { code: error.code } : {}),
+              ...("status" in error && error.status !== undefined ? { status: error.status } : {}),
+            } }),
+          }),
+        })
+      })
+    })
+    const encoded = try scoped(Effect.orDie(Effect.provide(effect {
+      return try (try FlowRuntime.FlowRuntime).execute(Step, { executionId, payload: { identity, stage: name } })
+    }, runtime(executionId, registration)))).pipe(Effect.onExit((outcome) =>
+      outcome._tag === "Failure" ? journal.compareAndSwap(counterKey, counter, String(attempt + 1)).pipe(Effect.asVoid) : Effect.void,
+    ))
+    const result = try Effect.orDie(Schema.decodeUnknownEffect(Schema.fromJsonString(Outcome))(encoded))
+    if (result.answer !== undefined) return result.answer
+    try journal.compareAndSwap(counterKey, counter, String(attempt + 1))
+    const failure = result.error!
+    match (failure.tag) {
+      when "ChangesetConflictError": throw new ChangesetConflictError({ message: failure.message });
+      when "ForbiddenError": throw new ForbiddenError({ code: failure.code ?? "forbidden", message: failure.message });
+      when "HubTransportError": throw new HubTransportError({ message: failure.message, ...(failure.code === undefined ? {} : { code: failure.code }), ...(failure.status === undefined ? {} : { status: failure.status }) });
+    }
+  }
+  return {
+    capture: (input: import("./ChangesetService.ts").CaptureChangesetInput) => serial(effect {
+      const identity = JSON.stringify([input.user.id, input.user.login, input.sandbox.id, input.sandbox.repo?.org ?? null, input.sandbox.repo?.repo ?? null, input.snapshotId, input.parentSnapshotId ?? null])
+      const encoded = try stage("capture/" + input.snapshotId, identity, "capture", effect { return JSON.stringify(try callbacks.capture(input)) })
+      return try Effect.orDie(Schema.decodeUnknownEffect(Schema.fromJsonString(ChangesetSnapshot))(encoded))
+    }),
+    merge: (input: import("./ChangesetService.ts").MergeChangesetInput) => serial(effect {
+      const identity = JSON.stringify([input.user.id, input.changesetId, input.operationId, input.snapshot.repoId, input.snapshot.sandboxId, input.snapshot.snapshotId, input.snapshot.sourceRef, input.snapshot.baseCommitId, input.snapshot.headCommitId, input.snapshot.parentSnapshotId ?? null])
+      const key = "merge/" + JSON.stringify([input.user.id, input.operationId])
+      const encoded = try stage(key, identity, "land", effect { return JSON.stringify(try callbacks.land(input)) })
+      const receipt = try Effect.orDie(Schema.decodeUnknownEffect(Schema.fromJsonString(ChangesetLandReceipt))(encoded))
+      try stage(key, identity, "finalize", effect { try callbacks.finalize(input, receipt); return "" })
+      return receipt
+    }),
+  }
+}

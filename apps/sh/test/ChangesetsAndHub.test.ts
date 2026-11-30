@@ -1,101 +1,144 @@
-import { repositoryAdmission } from "../worker/RepositoryAdmission.ts"
-import { Effect, Result } from "effect"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { Effect, Layer, ManagedRuntime, Result } from "effect"
 import { describe, expect, it } from "vitest"
-import type { User } from "../src/protocol/Schemas.ts"
+import type { Sandbox, User } from "../src/protocol/Schemas.ts"
 import { HubCore, makeMemoryHubStore } from "../worker/HubCore.ts"
+import { changesetStorageCallbacks, forkCitcSandbox, prepareCitcRepository } from "../worker/CitcBridge.ts"
+import { admittedCitcHub } from "../worker/CitcAdmission.ts"
+import { repositoryAdmission } from "../worker/RepositoryAdmission.ts"
+import { Hub, HubLive, MetadataStoreMemory, ObjectStoreMemory } from "../worker/citc/index.ts"
+import { makeNodeChangesetOperations } from "../src/server/NodeChangesetFlowHost.vibe"
+import { HubTransportError } from "../src/protocol/Errors.ts"
 
-const maintainer: User = { id: "gh:1", login: "will", avatarUrl: "", role: "maintainer" }
-const contributor: User = { id: "gh:2", login: "alice", avatarUrl: "", role: "user" }
+const alice: User = { id: "fixture:alice", login: "alice", avatarUrl: "", role: "maintainer" }
+const bob: User = { id: "fixture:bob", login: "bob", avatarUrl: "", role: "maintainer" }
+const admission = repositoryAdmission("demo/repo", new Set(["alice"]))
+const run = Effect.runPromise
 
-describe("Stacked Changesets and Commit-on-Sandbox = Commit-on-Hub", () => {
-  it("infers stack relationships across forked sandboxes, enforces stack-order merges, and lands commits on main", async () => {
-    const hub = new HubCore({ admission: repositoryAdmission("smithersai/smithers"),
-      store: makeMemoryHubStore(),
-      limits: { maxSandboxes: 5, maxForksPerDay: 10, maxComputeMinutesPerDay: 120 },
-    })
-
-    const mainSb = await Effect.runPromise(
-      hub.openSandbox(maintainer, { kind: "repo", org: "smithersai", repo: "smithers" }),
-    )
-
-    // Fork 1 from main + commit + changeset 1
-    const fork1 = await Effect.runPromise(
-      hub.forkSandbox(contributor, { sourceSandboxId: mainSb.id, branch: "alice/part-1" }),
-    )
-    await Effect.runPromise(
-      hub.recordCommit(contributor, fork1.id, {
-        sha: "c1000001",
-        message: "feat: part 1",
-        author: contributor.login,
-        branch: fork1.branch,
-      }),
-    )
-    const cs1 = await Effect.runPromise(
-      hub.createChangeset(contributor, { sandboxId: fork1.id, title: "Part 1: base layer" }),
-    )
-    expect(cs1.stackIndex).toBe(0)
-    expect(cs1.baseBranch).toBe("main")
-
-    // Additional commit in fork1 automatically updates open changeset 1 on the hub
-    await Effect.runPromise(
-      hub.recordCommit(contributor, fork1.id, {
-        sha: "c1000002",
-        message: "test: part 1",
-        author: contributor.login,
-        branch: fork1.branch,
-      }),
-    )
-
-    // Fork 2 from fork1 -> automatically stacks on top of cs1!
-    const fork2 = await Effect.runPromise(
-      hub.forkSandbox(contributor, { sourceSandboxId: fork1.id, branch: "alice/part-2" }),
-    )
-    await Effect.runPromise(
-      hub.recordCommit(contributor, fork2.id, {
-        sha: "c2000001",
-        message: "feat: part 2",
-        author: contributor.login,
-        branch: fork2.branch,
-      }),
-    )
-    const cs2 = await Effect.runPromise(
-      hub.createChangeset(contributor, { sandboxId: fork2.id, title: "Part 2: stacked layer" }),
-    )
-    expect(cs2.parentChangesetId).toBe(cs1.id)
-    expect(cs2.stackIndex).toBe(1)
-    expect(cs2.baseBranch).toBe("alice/part-1")
-
-    // Non-maintainer cannot merge changesets
-    const nonMaintainerMerge = await Effect.runPromise(
-      Effect.result(hub.mergeChangeset(contributor, cs1.id)),
-    )
-    expect(Result.isFailure(nonMaintainerMerge)).toBe(true)
-
-    // Maintainer cannot merge child before parent (stack order enforced)
-    const outOfOrder = await Effect.runPromise(
-      Effect.result(hub.mergeChangeset(maintainer, cs2.id)),
-    )
-    expect(Result.isFailure(outOfOrder)).toBe(true)
-    if (Result.isFailure(outOfOrder)) {
-      expect(outOfOrder.failure._tag).toBe("ChangesetConflictError")
-    }
-
-    // Merge cs1 -> commits land on main & cs2 restacks onto main
-    const merged1 = await Effect.runPromise(hub.mergeChangeset(maintainer, cs1.id))
-    expect(merged1.changeset.status).toBe("merged")
-    expect(merged1.mainSandbox.commits.map((c) => c.sha)).toEqual(["c1000001", "c1000002"])
-
-    const afterFirstMerge = await Effect.runPromise(hub.listChangesets("smithersai", "smithers"))
-    const restackedCs2 = afterFirstMerge.find((c) => c.id === cs2.id)!
-    expect(restackedCs2.baseBranch).toBe("main")
-
-    // Now merge cs2 cleanly onto main
-    const merged2 = await Effect.runPromise(hub.mergeChangeset(maintainer, cs2.id))
-    expect(merged2.changeset.status).toBe("merged")
-    expect(merged2.mainSandbox.commits.map((c) => c.sha)).toEqual([
-      "c1000001",
-      "c1000002",
-      "c2000001",
-    ])
+const fixture = async (body: (value: Awaited<ReturnType<typeof createFixture>>) => Promise<void>) => {
+  const value = await createFixture()
+  try { await body(value) } finally { await value.close() }
+}
+const createFixture = async () => {
+  const directory = await mkdtemp(join(tmpdir(), "sh-app-changeset-"))
+  const runtime = ManagedRuntime.make(HubLive.pipe(Layer.provide(Layer.mergeAll(MetadataStoreMemory, ObjectStoreMemory()))))
+  const raw = await runtime.runPromise(Hub)
+  await run(admittedCitcHub(raw, admission).createRepo({ actor: "alice", org: "demo", name: "repo", visibility: "public" }))
+  const callbacks = await runtime.runPromise(changesetStorageCallbacks(admission))
+  let failRead = false
+  const storage = { ...callbacks, readMain: (...args: Parameters<typeof callbacks.readMain>) => failRead
+    ? Effect.fail(new HubTransportError({ status: 503, message: "Injected storage read failure." })) : callbacks.readMain(...args) }
+  const store = makeMemoryHubStore()
+  // Use the actual storage service; no substituted source or landing implementation.
+  const core = new HubCore({ store, admission, changesetStorage: storage,
+    prepareRepository: (user, org, repo) => Effect.promise(() => runtime.runPromise(prepareCitcRepository(user.login, org, repo, admission))),
+    prepareFork: (user, source, fork) => Effect.promise(() => runtime.runPromise(forkCitcSandbox(user.login, source.id, fork, admission))),
   })
+  core.setChangesetOperations(await run(makeNodeChangesetOperations("fixture-host", join(directory, "flows.sqlite"), store.journal,
+    { ...callbacks, finalize: (input, receipt) => core.finalizeChangesetMerge(input, receipt) })))
+  const main = (await run(core.openSandbox(alice, { kind: "repo", org: "demo", repo: "repo" })))
+  const commit = async (sandbox: Sandbox, path: string, text: string) => {
+    const mount = (await run(raw.getSandbox("alice", sandbox.id))).mounts[0]!
+    const head = await run(raw.resolveRef("alice", mount.repoId, mount.ref))
+    const sha256 = await run(raw.putBlob("alice", new TextEncoder().encode(text)))
+    const committed = await run(raw.commit({ actor: "alice", repoId: mount.repoId, targetRef: mount.ref,
+      baseCommitId: head.commitId, expectedHeadCommitId: head.commitId, message: path,
+      delta: [{ path, op: "put", sha256, mode: 0o100644 }],
+    }))
+    await run(core.recordCommit(alice, sandbox.id, { sha: committed.commitId, message: path, author: "alice", branch: sandbox.branch }))
+    return committed
+  }
+  const tree = async () => {
+    const main = await run(raw.resolveRef("alice", "demo/repo", "main"))
+    return { main, entries: await run(raw.getTree("alice", "demo/repo", main.commitId)) }
+  }
+  return { core, store, raw, main, commit, tree, failRead: (value: boolean) => { failRead = value }, close: async () => { await runtime.dispose(); await rm(directory, { recursive: true, force: true }) } }
+}
+
+describe("verified app changesets over real storage and durable flows", () => {
+  it("lands parent and child files in order, retains immutable inference on request replay and rejects stale app saves", async () => fixture(async ({ core, store, main, commit, tree }) => {
+    const parentFork = await run(core.forkSandbox(alice, { sourceSandboxId: main.id, branch: "parent" }))
+    await commit(parentFork, "parent.txt", "parent\n")
+    const parent = await run(core.createChangeset(alice, { sandboxId: parentFork.id, title: "Parent", requestId: "parent" }))
+    const childFork = await run(core.forkSandbox(alice, { sourceSandboxId: parentFork.id, branch: "child" }))
+    await commit(childFork, "child.txt", "child\n")
+    const request = { sandboxId: childFork.id, title: "Child", requestId: "child" }
+    const child = await run(core.createChangeset(alice, request))
+    expect(child.storageSnapshot?.parentSnapshotId).toBe(parent.storageSnapshot?.snapshotId)
+    expect(Result.isFailure(await run(Effect.result(core.mergeChangeset(alice, child.id, "person"))))).toBe(true)
+    await run(core.mergeChangeset(alice, parent.id, "person"))
+    expect((await run(core.createChangeset(alice, request))).id).toBe(child.id)
+    const merged = await run(core.mergeChangeset(alice, child.id, "person"))
+    expect((await tree()).entries.map((entry) => entry.path)).toEqual(["child.txt", "parent.txt"])
+    expect(merged.mainSandbox.storageHeadCommitId).toBe((await tree()).main.commitId)
+    // A late initial open built this empty candidate before either landing.
+    const lateOpen = await run(store.insertSandboxIfAbsent(main))
+    expect(lateOpen.headCommit).toEqual(merged.mainSandbox.headCommit)
+    expect(lateOpen.storageHeadCommitId).toBe(merged.mainSandbox.storageHeadCommitId)
+    expect((await run(core.getSandbox(main.id))).headCommit).toEqual(merged.mainSandbox.headCommit)
+    expect(await run(store.compareAndSwapChangeset(child.id, child, { ...child, status: "open" }))).toBe(false)
+    expect((await run(store.getChangeset(child.id)))?.status).toBe("merged")
+    const replay = await run(core.mergeChangeset(alice, child.id, "person"))
+    expect(replay.changeset.landReceipt).toEqual(merged.changeset.landReceipt)
+    const late = await run(Effect.result(core.recordCommit(alice, main.id, { sha: parent.storageSnapshot!.headCommitId, message: "late hook", author: "alice", branch: "main" })))
+    expect(Result.isFailure(late)).toBe(true)
+    expect((await run(core.getSandbox(main.id))).storageHeadCommitId).toBe(merged.mainSandbox.storageHeadCommitId)
+  }))
+
+  it("freezes approval and display commit identity; changed source never marks merged", async () => fixture(async ({ core, store, main, commit, tree }) => {
+    const fork = await run(core.forkSandbox(alice, { sourceSandboxId: main.id }))
+    await commit(fork, "one.txt", "one")
+    const cs = await run(core.createChangeset(alice, { sandboxId: fork.id, title: "Frozen", requestId: "frozen" }))
+    const prior = await tree()
+    await commit(fork, "two.txt", "two")
+    expect((await run(store.getChangeset(cs.id)))?.storageSnapshot).toEqual(cs.storageSnapshot)
+    expect((await run(store.getChangeset(cs.id)))?.commits).toEqual(cs.commits)
+    expect(Result.isFailure(await run(Effect.result(core.mergeChangeset(alice, cs.id, "person"))))).toBe(true)
+    expect((await run(store.getChangeset(cs.id)))?.status).toBe("open")
+    expect((await tree()).main.commitId).toBe(prior.main.commitId)
+  }))
+
+  it("denies unauthorized first claimant, then lets the storage maintainer land; agents never merge", async () => fixture(async ({ core, main, commit }) => {
+    const fork = await run(core.forkSandbox(alice, { sourceSandboxId: main.id }))
+    await commit(fork, "authorized.txt", "approved")
+    const cs = await run(core.createChangeset(alice, { sandboxId: fork.id, title: "Role", requestId: "role" }))
+    expect(Result.isFailure(await run(Effect.result(core.mergeChangeset(bob, cs.id, "person"))))).toBe(true)
+    expect(Result.isFailure(await run(Effect.result(core.mergeChangeset(alice, cs.id))))).toBe(true)
+    expect((await run(core.mergeChangeset(alice, cs.id, "person"))).changeset.status).toBe("merged")
+  }))
+
+  it("recovers actual landing after a failed app read and allows another entitled person to finalize the original receipt", async () => fixture(async ({ core, raw, store, main, commit, tree, failRead }) => {
+    await run(raw.grantRole({ actor: "alice", repoId: "demo/repo", targetActor: "bob", role: "maintainer" }))
+    const fork = await run(core.forkSandbox(alice, { sourceSandboxId: main.id }))
+    await commit(fork, "recovery.txt", "recover me")
+    const cs = await run(core.createChangeset(alice, { sandboxId: fork.id, title: "Recovery", requestId: "recovery" }))
+    failRead(true)
+    expect(Result.isFailure(await run(Effect.result(core.mergeChangeset(alice, cs.id, "person"))))).toBe(true)
+    const landed = await tree()
+    expect(landed.entries.map((entry) => entry.path)).toEqual(["recovery.txt"])
+    expect((await run(store.getChangeset(cs.id)))?.status).toBe("open")
+    failRead(false)
+    await run(raw.grantRole({ actor: "alice", repoId: "demo/repo", targetActor: "alice", role: "viewer" }))
+    expect(Result.isFailure(await run(Effect.result(core.mergeChangeset(alice, cs.id, "person"))))).toBe(true)
+    const recovered = await run(core.mergeChangeset(bob, cs.id, "person"))
+    expect(recovered.changeset.landReceipt?.landedCommitId).toBe(landed.main.commitId)
+    expect((await tree()).main.commitId).toBe(landed.main.commitId)
+  }))
+
+  it("rejects empty label-only changes without inventing a merge commit and reuses a failed persisted request", async () => fixture(async ({ core, main, tree, commit }) => {
+    const fork = await run(core.forkSandbox(alice, { sourceSandboxId: main.id }))
+    await run(core.recordCommit(alice, fork.id, { sha: "display-label", message: "not storage", author: "alice", branch: fork.branch }))
+    const before = await tree()
+    expect(Result.isFailure(await run(Effect.result(core.createChangeset(alice, { sandboxId: fork.id, title: "Empty" }))))).toBe(true)
+    expect((await tree()).main.commitId).toBe(before.main.commitId)
+    const pending = (await run(core.listChangesets("demo", "repo")))[0]!
+    expect(pending.status).toBe("capturing")
+    await commit(fork, "ready.txt", "real content now")
+    const retried = await run(core.createChangeset(alice, { sandboxId: fork.id, title: "Empty", requestId: pending.id.slice(3) }))
+    expect(retried.id).toBe(pending.id)
+    expect(retried.status).toBe("open")
+    expect(retried.storageSnapshot).toBeDefined()
+  }))
 })

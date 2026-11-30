@@ -75,13 +75,13 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
   }) => {
     const prod = isProduction(baseURL)
 
-    // Public health endpoint reports live storage backend (r2+do-sqlite on Cloudflare prod, memory locally)
+    // Public health endpoint reports live storage backend (r2+do-sqlite on Cloudflare prod, SQLite locally)
     const healthRes = await request.get("/api/hub/v1/health")
     expect(healthRes.status()).toBe(200)
     expect(await healthRes.json()).toEqual({
       ok: true,
       service: "smithers-hub",
-      storage: prod ? "r2+do-sqlite" : "memory",
+      storage: prod ? "r2+do-sqlite" : "sqlite",
     })
 
     // Fail-closed 401 for unauthenticated CitC Hub repo access
@@ -123,13 +123,18 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
       expect(putRes.status()).toBe(201)
       const { sha256 } = (await putRes.json()) as { sha256: string }
 
-      const commitRes = await request.post("/api/hub/v1/repos/e2e/virtual-mono/commits", {
-        headers: { authorization: `Bearer ${token}` },
-        data: {
-          targetRef: "main",
-          message: "feat: e2e citc commit",
-          delta: [{ path: "index.js", op: "put", sha256, mode: 0o100644 }],
-        },
+      const commitUrl = "/api/hub/v1/repos/e2e/virtual-mono/commits"
+      const change = {
+        targetRef: "main",
+        message: "feat: e2e citc commit",
+        delta: [{ path: "index.js", op: "put", sha256, mode: 0o100644 }],
+      }
+      const delegated = await request.post(commitUrl, {
+        headers: { authorization: `Bearer ${token}` }, data: change,
+      })
+      expect(delegated.status()).toBe(403)
+      const commitRes = await request.post(commitUrl, {
+        headers: { origin: new URL(baseURL!).origin }, data: change,
       })
       expect(commitRes.status()).toBe(201)
       const { commitId } = (await commitRes.json()) as { commitId: string }
@@ -419,8 +424,29 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     await expect(mPage.locator(".sh-item.active")).toContainText("main")
     await expect(mPage.locator(".sh-pill.driving")).toContainText("Driving")
 
+    const forkResponse = mPage.waitForResponse(response =>
+      response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/fork"))
     await mPage.locator("button", { hasText: "Fork" }).click()
+    const fork = await (await forkResponse).json() as { sandbox: { id: string } }
     await expect(mPage.locator(".sh-item.active")).not.toContainText("main ★")
+
+    const storage = "/api/hub/v1"
+    const repo = storage + "/repos/smithersai/smithers"
+    const sandbox = await mPage.request.get(storage + "/sandboxes/" + fork.sandbox.id)
+    expect(sandbox.status()).toBe(200)
+    const { mounts: [mount] } = await sandbox.json()
+    const file = { path: "browser-merge.txt", text: "landed by the browser maintainer" }
+    const blob = await mPage.request.put(storage + "/blobs/auto", {
+      data: Buffer.from(file.text), headers: { "content-type": "application/octet-stream" },
+    })
+    expect(blob.status()).toBe(201)
+    const { sha256 } = await blob.json()
+    const commit = await mPage.request.post(repo + "/commits", { data: {
+      targetRef: mount.ref, expectedHeadCommitId: mount.baseCommitId,
+      message: "Add the browser test file",
+      delta: [{ op: "put", path: file.path, sha256, mode: 0o100644 }],
+    } })
+    expect(commit.status()).toBe(201)
 
     await mPage.locator("input.sh-input").fill("E2E stacked fix")
     await mPage.locator(".sh-section:has-text('Changesets') button", { hasText: "+" }).click()
@@ -429,6 +455,15 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
 
     await mPage.locator(".sh-cs-card button", { hasText: "Merge to main" }).click()
     await expect(mPage.locator(".sh-cs-card")).toContainText("merged")
+
+    const ref = await mPage.request.get(repo + "/refs/main")
+    expect(ref.status()).toBe(200)
+    const { commitId } = await ref.json()
+    const tree = await mPage.request.get(repo + "/commits/" + commitId + "/tree.json")
+    expect(tree.status()).toBe(200)
+    expect((await tree.json()).entries).toContainEqual(expect.objectContaining({ path: file.path, sha256 }))
+    const landedFile = await mPage.request.get(storage + "/blobs/" + sha256)
+    expect(await landedFile.text()).toBe(file.text)
 
     // --- Non-maintainer context (multiplayer viewer on main + quota-limited fork + MCP token) ---
     const userCtx = await browser.newContext(baseURL ? { baseURL } : {})

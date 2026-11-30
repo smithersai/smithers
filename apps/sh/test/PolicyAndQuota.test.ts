@@ -68,16 +68,11 @@ describe("Policy, Permissions, and Non-Maintainer Quotas", () => {
       expect(blockedCommit.failure._tag).toBe("ForbiddenError")
     }
 
-    // Maintainer commits directly on main = committed on hub
-    const mainCommit = await Effect.runPromise(
-      hub.recordCommit(maintainer, mainSb.id, {
-        sha: "deadbeef",
-        message: "feat: initial",
-        author: maintainer.login,
-        branch: "main",
-      }),
-    )
-    expect(mainCommit.sandbox.headCommit?.sha).toBe("deadbeef")
+    // A maintainer's commit label needs a receipt from storage too.
+    await expect(Effect.runPromise(hub.recordCommit(maintainer, mainSb.id, {
+      sha: "deadbeef", message: "feat: initial", author: maintainer.login, branch: "main",
+    }))).rejects.toMatchObject({ _tag: "ChangesetConflictError" })
+    expect((await Effect.runPromise(hub.getSandbox(mainSb.id))).headCommit).toBeNull()
 
     // Anyone can fork main into their own writable sandbox
     const forked = await Effect.runPromise(
@@ -96,7 +91,7 @@ describe("Policy, Permissions, and Non-Maintainer Quotas", () => {
         branch: forked.branch,
       }),
     )
-    expect(forkCommit.sandbox.commits.map((c) => c.sha)).toEqual(["deadbeef", "cafe0001"])
+    expect(forkCommit.sandbox.commits.map((c) => c.sha)).toEqual(["cafe0001"])
   })
 
   it("enforces active sandbox and daily fork quotas for non-maintainers, and frees quota on stop", async () => {

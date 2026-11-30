@@ -37,3 +37,28 @@ export const saveLocalPreferences = (preferences: LocalClientPreferences): void 
     // Storage may be unavailable or full.
   }
 }
+
+export interface PendingChangesetRequest { readonly userId: string; readonly requestId: string; readonly sandboxId: string; readonly title: string }
+const requestKey = (userId: string, sandboxId: string, title: string) =>
+  `smithers.sh.changeset-request.v1:${encodeURIComponent(userId)}:${encodeURIComponent(sandboxId)}:${encodeURIComponent(title)}`
+
+/** Pending input identity only; workspace/terminal snapshots are never stored here. */
+export const pendingChangesetRequest = (
+  userId: string, sandboxId: string, title: string, previous: PendingChangesetRequest | null,
+): PendingChangesetRequest => {
+  if (previous?.userId === userId && previous.sandboxId === sandboxId && previous.title === title) return previous
+  try {
+    const raw = typeof sessionStorage === "undefined" ? null : sessionStorage.getItem(requestKey(userId, sandboxId, title))
+    const stored: unknown = raw ? JSON.parse(raw) : null
+    if (stored && typeof stored === "object" && "requestId" in stored && typeof stored.requestId === "string" && /^[a-f0-9-]{36}$/.test(stored.requestId)) {
+      return { userId, requestId: stored.requestId, sandboxId, title }
+    }
+  } catch { /* Storage may be unavailable; current input identity still lives in the model. */ }
+  const value = { userId, requestId: crypto.randomUUID(), sandboxId, title }
+  try { if (typeof sessionStorage !== "undefined") sessionStorage.setItem(requestKey(userId, sandboxId, title), JSON.stringify(value)) } catch {}
+  return value
+}
+
+export const settleChangesetRequest = (userId: string, sandboxId: string, title: string): void => {
+  try { if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(requestKey(userId, sandboxId, title)) } catch {}
+}

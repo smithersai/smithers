@@ -3,7 +3,7 @@ import { Effect, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { makeFetchHubClient } from "../src/client/HubClient.ts"
 import { AppRoute } from "../src/ui/routes.ts"
-import { type AuthConfig, signUserToken } from "../worker/Auth.ts"
+import { type AuthConfig, signUserToken, workerAuthConfig } from "../worker/Auth.ts"
 import type { SandboxTerminalBridge } from "../worker/CodeModeMcp.ts"
 import { HubCore, makeMemoryHubStore } from "../worker/HubCore.ts"
 import { makeDurableObjectHubStore } from "../worker/HubObject.ts"
@@ -16,7 +16,7 @@ const auth: AuthConfig = {
   allowDevLogin: true,
 }
 
-const makeTestApp = () => {
+const makeTestApp = (config: AuthConfig = auth) => {
   const hub = new HubCore({ admission: repositoryAdmission("smithersai/smithers"), store: makeMemoryHubStore() })
   const terminal: SandboxTerminalBridge = {
     exec: (id, cmd) => Effect.succeed({ exitCode: 0, output: `${id}:${cmd}`, durationMs: 1 }),
@@ -29,7 +29,7 @@ const makeTestApp = () => {
     return Effect.runPromise(
       handleRequest(req, {
         hub,
-        auth,
+        auth: config,
         terminal,
         ws: { upgrade: () => Effect.succeed(new Response("ok", { status: 200 })) },
       }),
@@ -39,6 +39,23 @@ const makeTestApp = () => {
 }
 
 describe("HTTP Router, Client SDK, and @effect/ui Routes", () => {
+  it("keeps hosted authentication closed when an identity binding or signing secret is missing", async () => {
+    const secret = { SESSION_SECRET: "local-fixture-secret" }
+    expect(() => workerAuthConfig({})).toThrow("signing secret")
+    expect(() => workerAuthConfig({ AUTH_DEV_MODE: "true", SESSION_SECRET: "" })).toThrow("signing secret")
+    for (const settings of [secret, { ...secret, AUTH_DEV_MODE: "false" }]) {
+      const closed = workerAuthConfig(settings)
+      expect(closed.allowDevLogin).toBe(false)
+      const { fetchImpl } = makeTestApp(closed)
+      const response = await fetchImpl("https://smithers.sh/auth/github?login=will&role=maintainer")
+      expect(response.headers.get("set-cookie")).toBeNull()
+      expect(response.status).toBe(503)
+      expect((await fetchImpl("https://smithers.sh/api/session")).status).toBe(503)
+    }
+    expect(workerAuthConfig({ ...secret, AUTH_DEV_MODE: "true" }).allowDevLogin).toBe(true)
+    expect(workerAuthConfig({ ...secret, AUTH_DEV_MODE: "true", GITHUB_CLIENT_ID: "client" }).allowDevLogin).toBe(false)
+  })
+
   it("serves a no-store /sw.js kill-switch that clears legacy PWA caches and unregisters itself", async () => {
     const noopFetcher = {
       fetch: async () => new Response("not found", { status: 404 }),
@@ -142,7 +159,7 @@ describe("HTTP Router, Client SDK, and @effect/ui Routes", () => {
     expect(session.user.role).toBe("maintainer")
   })
 
-  it("serves full HubClient lifecycle over HTTP with Bearer token auth", async () => {
+  it("serves delegated sandbox operations and rejects unverified changesets and person-only merge", async () => {
     const { fetchImpl } = makeTestApp()
 
     // Unauthenticated session
@@ -170,7 +187,7 @@ describe("HTTP Router, Client SDK, and @effect/ui Routes", () => {
     )
     expect(repoMain.sandbox.isMain).toBe(true)
 
-    // Fork -> Commit -> Changeset -> Merge
+    // A delegated caller can record a fork commit. Capturing its files requires storage.
     const forked = await Effect.runPromise(
       client.forkSandbox({ sourceSandboxId: repoMain.sandbox.id, branch: "will/minimal" }),
     )
@@ -182,12 +199,10 @@ describe("HTTP Router, Client SDK, and @effect/ui Routes", () => {
         branch: "will/minimal",
       }),
     )
-    const cs = await Effect.runPromise(
-      client.createChangeset({ sandboxId: forked.sandbox.id, title: "Minimal terminal" }),
-    )
-    const merged = await Effect.runPromise(client.mergeChangeset(cs.id))
-    expect(merged.changeset.status).toBe("merged")
-    expect(merged.mainSandbox.headCommit?.sha).toBe("11223344")
+    await expect(Effect.runPromise(client.createChangeset({
+      sandboxId: forked.sandbox.id, title: "Minimal terminal",
+    }))).rejects.toMatchObject({ status: 409 })
+    await expect(Effect.runPromise(client.mergeChangeset("fixture-change"))).rejects.toMatchObject({ status: 403 })
 
     // Mint MCP / CLI token
     const minted = await Effect.runPromise(client.mintToken())

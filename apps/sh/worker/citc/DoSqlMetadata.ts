@@ -28,6 +28,27 @@ export const makeDoSqlExecutor = (sql: DoSqlStorage): SqlExecutor => {
   `)
 
   return {
+    async atomic(transaction) {
+      if (transaction.writes.length === 0) throw new Error("Atomic metadata transaction requires writes")
+      const checks = JSON.stringify(transaction.checks.map((check) => ({ ...check, expectedJson: check.expectedJson ?? null })))
+      const writes = JSON.stringify(transaction.writes)
+      // One SQLite statement: materialize every precondition before any row changes.
+      const changed = sql.exec(`
+        WITH eligible(ok) AS MATERIALIZED (
+          SELECT NOT EXISTS (
+            SELECT 1 FROM json_each(?) c
+            LEFT JOIN citc_kv existing ON existing.ns = json_extract(c.value, '$.namespace') AND existing.k = json_extract(c.value, '$.key')
+            WHERE existing.value_json IS NOT json_extract(c.value, '$.expectedJson')
+          )
+        )
+        INSERT INTO citc_kv (ns, k, value_json)
+        SELECT json_extract(w.value, '$.namespace'), json_extract(w.value, '$.key'), json_extract(w.value, '$.valueJson')
+        FROM json_each(?) w WHERE (SELECT ok FROM eligible)
+        ON CONFLICT(ns, k) DO UPDATE SET value_json = excluded.value_json
+        RETURNING ns, k
+      `, checks, writes).toArray()
+      return changed.length === transaction.writes.length
+    },
     async get(namespace, key) {
       const rows = sql
         .exec("SELECT value_json FROM citc_kv WHERE ns = ? AND k = ?", namespace, key)

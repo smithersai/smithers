@@ -5,7 +5,7 @@
  * as the Cloudflare Worker, backed by real local shell processes (or `zmux`) and real WebSockets.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { extname, join, resolve } from "node:path"
@@ -19,14 +19,19 @@ import {
   forkCitcSandbox,
   handleCitcHubHttp,
   prepareCitcRepository,
+  changesetStorageCallbacks,
 } from "../../worker/CitcBridge.ts"
 import {
   HubLive,
-  MetadataStoreMemory,
-  ObjectStoreMemory,
+  MetadataStoreSql,
+  ObjectStoreR2,
+  makeDoSqlExecutor,
 } from "../../worker/citc/index.ts"
 import type { SandboxTerminalBridge } from "../../worker/CodeModeMcp.ts"
-import { HubCore, makeMemoryHubStore } from "../../worker/HubCore.ts"
+import { makeDurableObjectHubStore } from "../../worker/HubObject.ts"
+import { openLocalStorage } from "./LocalStorage.ts"
+import { makeNodeChangesetOperations } from "./NodeChangesetFlowHost.vibe"
+import { HubCore } from "../../worker/HubCore.ts"
 import { handleRequest } from "../../worker/Router.ts"
 import { SandboxSessionCoordinator } from "../../worker/SandboxObject.ts"
 import { handleSiteRequest, type SiteFetcher } from "../../worker/index.ts"
@@ -82,10 +87,11 @@ export interface LocalServerOptions {
   readonly repositoryProvisioners?: string
 }
 
-export const startLocalServer = (options: LocalServerOptions = {}) => {
+export const startLocalServer = async (options: LocalServerOptions = {}) => {
   const port = options.port ?? Number(process.env.PORT ?? 8787)
   const host = options.host ?? process.env.HOST ?? "127.0.0.1"
-  const dataDir = options.dataDir ?? join(tmpdir(), "smithers-sh-sandboxes")
+  const ownDataDir = options.dataDir === undefined
+  const dataDir = options.dataDir ?? mkdtempSync(join(tmpdir(), "smithers-sh-sandboxes-"))
   const staticDir = options.staticDir ?? process.env.SMITHERS_SH_DIST
   mkdirSync(dataDir, { recursive: true })
 
@@ -93,17 +99,24 @@ export const startLocalServer = (options: LocalServerOptions = {}) => {
     options.publicApprovedRepositories ?? process.env.SH_PUBLIC_APPROVED_REPOSITORIES ?? "",
     new Set((options.repositoryProvisioners ?? process.env.SH_REPOSITORY_PROVISIONERS ?? "").split(",").map((s) => s.trim()).filter(Boolean)),
   )
-  const hub = new HubCore({ store: makeMemoryHubStore(), admission,
-    prepareRepository: (user, org, repo) => runCitc(prepareCitcRepository(user.login, org, repo, admission)),
-    prepareFork: (user, source, fork) => runCitc(forkCitcSandbox(user.login, source.id, fork, admission)),
-  })
+  const localStorage = openLocalStorage(join(dataDir, "application.sqlite"))
+  const store = makeDurableObjectHubStore(localStorage.sql, localStorage.transactionSync)
   const citcRuntime = ManagedRuntime.make(
-    HubLive.pipe(Layer.provide(Layer.mergeAll(ObjectStoreMemory(), MetadataStoreMemory))),
+    HubLive.pipe(Layer.provide(Layer.mergeAll(ObjectStoreR2(localStorage.objects), MetadataStoreSql(makeDoSqlExecutor(localStorage.sql))))),
   )
   const runCitc = <A, E>(effect: Effect.Effect<A, E, import("../../worker/citc/index.ts").Hub>): Effect.Effect<A, E> =>
     Effect.promise(() => citcRuntime.runPromise(Effect.result(effect))).pipe(
       Effect.flatMap((result) => Result.isFailure(result) ? Effect.fail(result.failure) : Effect.succeed(result.success)),
     )
+  const storageCallbacks = await citcRuntime.runPromise(changesetStorageCallbacks(admission))
+  const hub = new HubCore({ store, admission, changesetStorage: storageCallbacks,
+    prepareRepository: (user, org, repo) => runCitc(prepareCitcRepository(user.login, org, repo, admission)),
+    prepareFork: (user, source, fork) => runCitc(forkCitcSandbox(user.login, source.id, fork, admission)),
+  })
+  hub.setChangesetOperations(await Effect.runPromise(makeNodeChangesetOperations(
+    `local-${dataDir}`, join(dataDir, "changeset-flows.sqlite"), store.journal,
+    { ...storageCallbacks, finalize: (input, receipt) => hub.finalizeChangesetMerge(input, receipt) },
+  )))
   const ghClientId = options.auth?.githubClientId ?? process.env.GITHUB_CLIENT_ID
   const ghClientSecret = options.auth?.githubClientSecret ?? process.env.GITHUB_CLIENT_SECRET
   const auth: AuthConfig = {
@@ -260,14 +273,15 @@ export const startLocalServer = (options: LocalServerOptions = {}) => {
             auth,
             terminal,
             citc: {
-              handleHttp: (req, verifiedActor) =>
+              handleHttp: (req, verifiedActor, options) =>
                 Effect.promise(() =>
                   citcRuntime.runPromise(
                     handleCitcHubHttp(req, {
                       sessionSecret: auth.sessionSecret,
                       admission,
                       ...(verifiedActor ? { verifiedActor } : {}),
-                      storageBackend: "memory",
+                      ...(options?.personAction ? { personAction: true as const } : {}),
+                      storageBackend: "sqlite",
                     }),
                   ),
                 ),
@@ -374,7 +388,11 @@ export const startLocalServer = (options: LocalServerOptions = {}) => {
       wss.close()
       server.closeAllConnections()
       server.close(() => {
-        void citcRuntime.dispose().finally(() => resolve())
+        void citcRuntime.dispose().finally(() => {
+          localStorage.close()
+          if (ownDataDir) rmSync(dataDir, { recursive: true, force: true })
+          resolve()
+        })
       })
     })
 
@@ -400,7 +418,13 @@ export const startLocalServer = (options: LocalServerOptions = {}) => {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  startLocalServer().then(({ url }) => {
+  const options = process.argv.includes("--temporary")
+    ? {}
+    : { dataDir: process.env.SMITHERS_SH_DATA_DIR ?? join(tmpdir(), "smithers-sh-local") }
+  startLocalServer(options).then(({ url, close }) => {
     console.log(`smithers.sh local hub listening at ${url}`)
+    const shutdown = () => { void close().then(() => process.exit(0)) }
+    process.once("SIGTERM", shutdown)
+    process.once("SIGINT", shutdown)
   })
 }

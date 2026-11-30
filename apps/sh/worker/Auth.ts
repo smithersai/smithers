@@ -14,6 +14,41 @@ export interface AuthConfig {
   readonly allowDevLogin: boolean
 }
 
+export const isAuthFetcher = (v: unknown): v is AuthUpstreamFetcher =>
+  typeof v === "object" && v !== null && typeof (v as { fetch?: unknown }).fetch === "function"
+
+export const workerAuthConfig = (env: Readonly<Record<string, unknown>>): AuthConfig => {
+  const secret = env["SESSION_SECRET"]
+  if (typeof secret !== "string" || secret.length === 0) throw new Error("Worker session signing secret is unavailable")
+  const ghClientId =
+    typeof env["GITHUB_CLIENT_ID"] === "string" && env["GITHUB_CLIENT_ID"].length > 0
+      ? env["GITHUB_CLIENT_ID"]
+      : undefined
+  const ghClientSecret =
+    typeof env["GITHUB_CLIENT_SECRET"] === "string" && env["GITHUB_CLIENT_SECRET"].length > 0
+      ? env["GITHUB_CLIENT_SECRET"]
+      : undefined
+  const chatApi = isAuthFetcher(env["CHAT_API"]) ? env["CHAT_API"] : undefined
+  const maintainersRaw =
+    typeof env["MAINTAINER_LOGINS"] === "string"
+      ? env["MAINTAINER_LOGINS"]
+      : "will,williamcory,evmts,fucory,roninjin10"
+
+  return {
+    sessionSecret: secret,
+    ...(ghClientId ? { githubClientId: ghClientId } : {}),
+    ...(ghClientSecret ? { githubClientSecret: ghClientSecret } : {}),
+    ...(chatApi ? { chatApi } : {}),
+    maintainerLogins: new Set(
+      maintainersRaw
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+    allowDevLogin: env["AUTH_DEV_MODE"] === "true" && !ghClientId && !chatApi,
+  }
+}
+
 const COOKIE_NAME = "smithers_sh_session"
 const encoder = new TextEncoder()
 
@@ -44,10 +79,12 @@ export const signUserToken = (
   user: User,
   secret: string,
   ttlSeconds = 30 * 24 * 3600,
+  purpose: "session" | "delegated" = "session",
 ): Effect.Effect<string> =>
   Effect.promise(async () => {
     const payload = {
       ...user,
+      purpose,
       exp: Math.floor(Date.now() / 1000) + ttlSeconds,
     }
     const payloadB64 = toBase64Url(encoder.encode(JSON.stringify(payload)))
@@ -59,6 +96,7 @@ export const signUserToken = (
 export const verifyUserToken = (
   token: string,
   secret: string,
+  requiredPurpose?: "session",
 ): Effect.Effect<User | null> =>
   Effect.promise(async () => {
     const dot = token.indexOf(".")
@@ -78,8 +116,9 @@ export const verifyUserToken = (
         avatarUrl?: string
         role?: UserRole
         exp?: number
+        purpose?: string
       }
-      if (!parsed.id || !parsed.login || !parsed.role) return null
+      if (!parsed.id || !parsed.login || !parsed.role || (requiredPurpose && parsed.purpose !== requiredPurpose)) return null
       if (typeof parsed.exp === "number" && parsed.exp < Math.floor(Date.now() / 1000)) return null
       return {
         id: parsed.id,
@@ -186,6 +225,17 @@ export const authenticateRequest = (
       return yield* authenticateViaChatApi(request, config)
     }
     return null
+  })
+
+/** People merge (AGENTS.md trust boundary, rulings M-47/BR-7). Delegated tokens never become person sessions. */
+export const authenticatePersonMergeRequest = (request: Request, config: AuthConfig): Effect.Effect<User | null> =>
+  Effect.gen(function* () {
+    const url = new URL(request.url)
+    if (request.headers.has("authorization") || url.searchParams.has("token") ||
+        request.headers.get("origin") !== url.origin || request.headers.get("sec-fetch-site") === "cross-site") return null
+    const cookie = readCookie(request, COOKIE_NAME)
+    if (cookie) return yield* verifyUserToken(cookie, config.sessionSecret, "session")
+    return config.chatApi ? yield* authenticateViaChatApi(request, config) : null
   })
 
 export const sessionCookieHeader = (token: string, secure: boolean, maxAge = 30 * 24 * 3600): string =>

@@ -2,7 +2,7 @@ import { Command, Head, Mount, Router, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Layer, Schema } from "effect"
 import { HubClient } from "../client/HubClient.ts"
-import { loadLocalPreferences, saveLocalPreferences } from "../client/LocalStore.ts"
+import { loadLocalPreferences, saveLocalPreferences, pendingChangesetRequest, settleChangesetRequest } from "../client/LocalStore.ts"
 import {
   Changeset,
   QuotaUsage,
@@ -33,6 +33,9 @@ const AppModel = Schema.Struct({
   connected: Schema.Boolean,
   sidebarOpen: Schema.Boolean,
   changesetTitle: Schema.String,
+  creatingChangeset: Schema.Boolean,
+  createRequest: Schema.NullOr(Schema.Struct({ userId: Schema.String, requestId: Schema.String, sandboxId: Schema.String, title: Schema.String })),
+  mergingChangesets: Schema.Array(Schema.String),
   mcpSnippet: Schema.NullOr(Schema.String),
   driverCommandSeq: Schema.Number,
   driverCommand: Schema.NullOr(Schema.Literals(["claim_driver", "release_driver"])),
@@ -91,6 +94,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   ChangedChangesetTitle: { value: Schema.String },
   ClickedCreateChangeset: {},
   ClickedMergeChangeset: { changesetId: Schema.String },
+  ClickedRetryChangesetCapture: { changesetId: Schema.String },
   ClickedClaimDriver: {},
   ClickedReleaseDriver: {},
   ClickedMintMcp: {},
@@ -241,15 +245,15 @@ export class StopSandboxCmd extends Command.Service<StopSandboxCmd>()("sh/StopSa
 export class CreateChangesetCmd extends Command.Service<CreateChangesetCmd>()(
   "sh/CreateChangeset",
   {
-    args: { sandboxId: Schema.String, title: Schema.String, routeVersion: Schema.Number },
+    args: { sandboxId: Schema.String, title: Schema.String, requestId: Schema.String, parentChangesetId: Schema.optional(Schema.NullOr(Schema.String)), routeVersion: Schema.Number },
     success: AppMessage,
   },
 ) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const hub = yield* HubClient
-      return ({ sandboxId, title, routeVersion }) =>
-        hub.createChangeset({ sandboxId, title }).pipe(
+      return ({ sandboxId, title, requestId, parentChangesetId, routeVersion }) =>
+        hub.createChangeset({ sandboxId, title, requestId, ...(parentChangesetId !== undefined ? { parentChangesetId } : {}) }).pipe(
           Effect.match({
             onSuccess: (changeset) => AppMessage.ChangesetCreated({ changeset, routeVersion }),
             onFailure: (err) => AppMessage.ScopedRequestFailed({ routeVersion, message: err.message }),
@@ -363,6 +367,7 @@ export const App = Html.component({
       connected: false,
       sidebarOpen: cached.sidebarOpen,
       changesetTitle: "",
+      creatingChangeset: false, createRequest: null, mergingChangesets: [],
       mcpSnippet: null,
       driverCommandSeq: 0,
       driverCommand: null,
@@ -382,6 +387,7 @@ export const App = Html.component({
         sandboxes: [], activeSandboxId: null, changesets: [],
         connected: false, youAreDriver: false, canDrive: false,
         mcpSnippet: null, changesetTitle: "", driverCommand: null,
+        creatingChangeset: false, createRequest: null, mergingChangesets: [],
       })
       if (isRepositoryRoute(route)) return step.run(CheckRepositoryAdmission.make({ ...route.params, routeVersion }))
       return !$.model.loading && $.model.authenticated && route._tag === "App"
@@ -429,7 +435,7 @@ export const App = Html.component({
     RepositoryRequestFailed: ($, { routeVersion }) => routeVersion === $.model.routeVersion
       ? $.evolve({ requestStatus: "error" }) : $.model,
     ScopedRequestFailed: ($, { routeVersion, message }) => routeVersion === $.model.routeVersion
-      ? $.evolve({ loading: false, error: message }) : $.model,
+      ? $.evolve({ loading: false, error: message, creatingChangeset: false, mergingChangesets: [] }) : $.model,
     ClickedRetryWorkspace: ($) => $.model.authenticated &&
       ($.model.route._tag === "App" || (isRepositoryRoute($.model.route) && $.model.admission === "approved"))
       ? $.evolve({ error: null }).run(OpenWorkspaceForRoute.make({
@@ -476,15 +482,18 @@ export const App = Html.component({
       })
     },
 
-    ChangesetCreated: ($, { changeset, routeVersion }) =>
-      routeVersion !== $.model.routeVersion ? $.model : $.evolve({
-        changesets: [...$.model.changesets, changeset],
-        changesetTitle: "",
-        error: null,
-      }),
+    ChangesetCreated: ($, { changeset, routeVersion }) => {
+      if (routeVersion !== $.model.routeVersion) return $.model
+      if (changeset.storageSnapshot) settleChangesetRequest(changeset.authorId, changeset.sandboxId, changeset.title)
+      return $.evolve({
+        changesets: [...$.model.changesets.filter((entry) => entry.id !== changeset.id), changeset],
+        changesetTitle: "", creatingChangeset: false, createRequest: null, error: null,
+      })
+    },
 
     ChangesetMerged: ($, { changeset, mainSandbox, routeVersion }) =>
       routeVersion !== $.model.routeVersion ? $.model : $.evolve({
+        mergingChangesets: $.model.mergingChangesets.filter((id) => id !== changeset.id),
         changesets: $.model.changesets.map((c) =>
           c.id === changeset.id
             ? changeset
@@ -520,12 +529,23 @@ export const App = Html.component({
 
     ClickedCreateChangeset: ($) => {
       const active = activeSandboxOf($.model)
-      if (!active || active.isMain || !active.repo) return $.model
+      if (!active || active.isMain || !active.repo || !$.model.user || $.model.creatingChangeset) return $.model
       const title = $.model.changesetTitle.trim() || active.branch
-      return $.run(CreateChangesetCmd.make({ sandboxId: active.id, title, routeVersion: $.model.routeVersion }))
+      const request = pendingChangesetRequest($.model.user.id, active.id, title, $.model.createRequest)
+      return $.evolve({ creatingChangeset: true, createRequest: request }).run(CreateChangesetCmd.make({ ...request, routeVersion: $.model.routeVersion }))
     },
 
-    ClickedMergeChangeset: ($, { changesetId }) => $.run(MergeChangesetCmd.make({ changesetId, routeVersion: $.model.routeVersion })),
+    ClickedRetryChangesetCapture: ($, { changesetId }) => {
+      const cs = $.model.changesets.find((entry) => entry.id === changesetId)
+      if (!cs || cs.status !== "capturing" || cs.authorId !== $.model.user?.id || $.model.creatingChangeset) return $.model
+      const request = { userId: cs.authorId, requestId: cs.id.slice(3), sandboxId: cs.sandboxId, title: cs.title, parentChangesetId: cs.requestParentChangesetId ?? null }
+      return $.evolve({ creatingChangeset: true, createRequest: request }).run(CreateChangesetCmd.make({ ...request, routeVersion: $.model.routeVersion }))
+    },
+
+    ClickedMergeChangeset: ($, { changesetId }) => {
+      if ($.model.mergingChangesets.includes(changesetId)) return $.model
+      return $.evolve({ mergingChangesets: [...$.model.mergingChangesets, changesetId] }).run(MergeChangesetCmd.make({ changesetId, routeVersion: $.model.routeVersion }))
+    },
 
     ClickedClaimDriver: ($) =>
       $.evolve({
@@ -759,6 +779,7 @@ export const App = Html.component({
                       .on("input", ({ value }) => AppMessage.ChangedChangesetTitle({ value })),
                     h.button
                       .class("sh-btn")
+                      .attr("disabled", model.creatingChangeset ? "" : undefined)
                       .on("click", AppMessage.ClickedCreateChangeset())
                       .children("+"),
                   )
@@ -774,20 +795,24 @@ export const App = Html.component({
                         .children(
                           h.div.class("sh-row").children(
                             h.span(cs.title),
-                            h.span.class("sh-muted").children(cs.status),
+                            h.span.class("sh-muted").children(cs.storageSnapshot ? cs.status : cs.status === "capturing" ? "capturing" : "unverified"),
                           ),
                           h.div.class("sh-muted").children(
                             `${cs.branch} → ${cs.baseBranch} · ${cs.commits.length} commits`,
                           ),
-                          cs.status === "open" && isMaintainer
+                          cs.status === "open" && cs.storageSnapshot && isMaintainer
                             ? h.button
                                 .class("sh-btn primary")
+                                .attr("disabled", model.mergingChangesets.includes(cs.id) ? "" : undefined)
                                 .on(
                                   "click",
                                   AppMessage.ClickedMergeChangeset({ changesetId: cs.id }),
                                 )
                                 .children("Merge to main")
-                            : null,
+                            : cs.status === "capturing" && cs.authorId === model.user?.id
+                              ? h.button.class("sh-btn").attr("disabled", model.creatingChangeset ? "" : undefined)
+                                  .on("click", AppMessage.ClickedRetryChangesetCapture({ changesetId: cs.id })).children("Retry")
+                              : null,
                         ),
                     ),
                   ),

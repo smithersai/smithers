@@ -20,10 +20,13 @@ export {
   HubLive,
   type BatchBlobEntry,
   type CommitInput,
+  type ChangesetSnapshot,
+  type ChangesetLandReceipt,
   type DeltaEntry,
   type HubService,
   type PeerHubClient,
   type ResolvedRef,
+  type SharedMainWrite,
 } from "./Hub.ts"
 export {
   applyManifestDelta,
@@ -54,6 +57,7 @@ export {
   type SandboxMountRecord,
   type SandboxRecord,
   type SqlExecutor,
+  type MetadataTransaction,
   type StackRecord,
 } from "./MetadataStore.ts"
 export {

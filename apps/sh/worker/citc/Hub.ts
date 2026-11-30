@@ -36,6 +36,7 @@ import {
 import { threeWayMergeTrees } from "./Merge.ts"
 import {
   type CommitRecord,
+  type MetadataTransaction,
   MetadataStore,
   type OverlayEntryRecord,
   type PackageStoreRecord,
@@ -50,7 +51,13 @@ import { ObjectStore } from "./ObjectStore.ts"
 
 export type DeltaEntry = ManifestDeltaEntry
 
+export interface SharedMainWrite {
+  readonly sandboxId: string
+  readonly isTrustedOwner: (owner: string) => boolean
+}
+
 export interface CommitInput {
+  readonly sharedMain?: SharedMainWrite
   readonly actor: string
   readonly repoId: string
   readonly baseCommitId?: string
@@ -68,6 +75,29 @@ export interface ResolvedRef {
   readonly commitId: string
   readonly role: RepoRole
   readonly writable: boolean
+}
+
+export interface ChangesetSnapshot {
+  readonly snapshotId: string
+  readonly repoId: string
+  readonly sandboxId: string
+  readonly sourceRef: string
+  readonly baseCommitId: string
+  readonly headCommitId: string
+  readonly parentSnapshotId?: string
+}
+
+export interface ChangesetLandReceipt {
+  readonly operationId: string
+  readonly repoId: string
+  readonly snapshotId: string
+  readonly sandboxId: string
+  readonly baseCommitId: string
+  readonly headCommitId: string
+  readonly previousMainCommitId: string
+  readonly landedCommitId: string
+  readonly gitTreeOid: string
+  readonly manifestSha256: string
 }
 
 export interface BatchBlobEntry {
@@ -95,6 +125,9 @@ export interface PeerHubClient {
 }
 
 export interface HubService {
+  readonly isAncestor: (actor: string, repoId: string, ancestorCommitId: string, descendantCommitId: string) => Effect.Effect<boolean, HubError>
+  readonly captureChangeset: (input: { readonly actor: string; readonly repoId: string; readonly sandboxId: string; readonly snapshotId: string; readonly parentSnapshotId?: string }) => Effect.Effect<ChangesetSnapshot, HubError>
+  readonly landChangeset: (input: { readonly actor: string; readonly repoId: string; readonly snapshotId: string; readonly operationId: string; readonly mainSandboxId: string; readonly isTrustedMainOwner: (owner: string) => boolean; readonly message?: string }) => Effect.Effect<ChangesetLandReceipt, HubError>
   readonly createRepo: (input: {
     readonly actor: string
     readonly org: string
@@ -184,6 +217,7 @@ export interface HubService {
   }) => Effect.Effect<StackRecord, HubError>
 
   readonly landStack: (input: {
+    readonly sharedMain?: SharedMainWrite
     readonly actor: string
     readonly repoId: string
     readonly stackId: string
@@ -215,6 +249,7 @@ export interface HubService {
     readonly sourceSandboxId: string
     readonly newSandboxId?: string
     readonly allowedRepos?: ReadonlyArray<string>
+    readonly independentRef?: boolean
   }) => Effect.Effect<SandboxRecord, HubError>
 
   readonly saveOverlay: (input: {
@@ -243,6 +278,7 @@ export interface HubService {
   ) => Effect.Effect<Uint8Array, HubError>
 
   readonly syncFromPeer: (input: {
+    readonly sharedMain?: SharedMainWrite
     readonly actor: string
     readonly peer: PeerHubClient
     readonly repoId: string
@@ -643,6 +679,10 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
       readonly expectedRefRaw: string | undefined
       readonly verifyBlobProvenance: boolean
       readonly allowedRepos?: ReadonlyArray<string>
+      readonly publication?: {
+        readonly checks: MetadataTransaction["checks"]
+        readonly writes: (commit: CommitRecord) => MetadataTransaction["writes"]
+      }
     }): Effect.Effect<CommitRecord, HubError> =>
       Effect.gen(function* () {
         const oidByPath = new Map<string, string>()
@@ -735,12 +775,19 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
           commitId: commitRecord.commitId,
           updatedAt: nowMs,
         }
-        const casOk = yield* meta.compareAndSwap(
+        if (params.publication) {
+          yield* recordBlobScope(manifestSha256, { repoId: params.repoId })
+          for (const sha of fileShas) yield* recordBlobScope(sha, { repoId: params.repoId })
+        }
+        const casOk = yield* (params.publication ? meta.atomic({
+          checks: [{ namespace: NS_REF, key: refKey(params.repoId, params.targetRef), expectedJson: params.expectedRefRaw }, ...params.publication.checks],
+          writes: [{ namespace: NS_REF, key: refKey(params.repoId, params.targetRef), valueJson: JSON.stringify(nextRef) }, ...params.publication.writes(commitRecord)],
+        }) : meta.compareAndSwap(
           NS_REF,
           refKey(params.repoId, params.targetRef),
           params.expectedRefRaw,
           JSON.stringify(nextRef),
-        )
+        ))
         if (!casOk) {
           const currentRaw = yield* meta.get(NS_REF, refKey(params.repoId, params.targetRef))
           const actualHead =
@@ -758,14 +805,186 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
           )
         }
 
-        yield* recordBlobScope(manifestSha256, { repoId: params.repoId })
-        for (const sha of fileShas) {
-          yield* recordBlobScope(sha, { repoId: params.repoId })
+        if (!params.publication) {
+          yield* recordBlobScope(manifestSha256, { repoId: params.repoId })
+          for (const sha of fileShas) {
+            yield* recordBlobScope(sha, { repoId: params.repoId })
+          }
         }
         return commitRecord
       })
 
+    const snapshotKey = (repoId: string, id: string) => `${repoId}:${id}`
+    const snapshotNs = "changeset_snapshot"
+    const operationNs = "changeset_land_operation"
+    const landedNs = "changeset_landed_snapshot"
+    const conflict = (repo: string, message: string) => new HubConflictError({ repo, message })
+    const descendsFrom = (repoId: string, head: string, ancestor: string): Effect.Effect<boolean, HubError> => Effect.gen(function* () {
+      const pending = [head]
+      const seen = new Set<string>()
+      while (pending.length > 0) {
+        const id = pending.pop()!
+        if (id === ancestor) return true
+        if (seen.has(id)) continue
+        if (seen.size >= 10000) return yield* Effect.fail(conflict(repoId, "Commit ancestry exceeds verification bound"))
+        seen.add(id)
+        const commit = yield* loadCommitRecord(repoId, id)
+        pending.push(...commit.parentIds)
+      }
+      return false
+    })
+    const sharedMainPublication = (repo: RepoRecord, targetRef: string, targetCommitId: string | undefined, binding: SharedMainWrite | undefined) => Effect.gen(function* () {
+      if (!binding) return undefined
+      if (targetRef !== repo.defaultBranch || targetCommitId === undefined || binding.sandboxId !== `main-${repo.org}-${repo.name}`) return yield* Effect.fail(conflict(repo.id, "Protected main write has no authoritative target"))
+      const raw = yield* meta.get(NS_SANDBOX, binding.sandboxId)
+      if (raw === undefined) return yield* Effect.fail(conflict(repo.id, "Protected main backing is missing"))
+      const main = JSON.parse(raw) as SandboxRecord
+      const mount = main.mounts[0]
+      if (!binding.isTrustedOwner(main.owner) || main.mounts.length !== 1 || !mount || mount.repoId !== repo.id || mount.ref !== repo.defaultBranch || main.overlay.length !== 0) return yield* Effect.fail(conflict(repo.id, "Protected main backing is unsafe to advance"))
+      if (!(yield* descendsFrom(repo.id, targetCommitId, mount.baseCommitId))) return yield* Effect.fail(conflict(repo.id, "Pinned main does not belong to current default history"))
+      const now = yield* Clock.currentTimeMillis
+      return {
+        checks: [{ namespace: NS_SANDBOX, key: binding.sandboxId, expectedJson: raw }],
+        writes: (commit: CommitRecord): MetadataTransaction["writes"] => [{ namespace: NS_SANDBOX, key: binding.sandboxId, valueJson: JSON.stringify({ ...main, generation: main.generation + 1, updatedAt: now, mounts: [{ ...mount, baseCommitId: commit.commitId }] } satisfies SandboxRecord) }],
+      }
+    })
+
+    const sourceState = (actor: string, repoId: string, sandboxId: string) => Effect.gen(function* () {
+      const { repo, role } = yield* requireRead(actor, repoId)
+      if (repo.visibility !== "public") return yield* Effect.fail(new HubPermissionError({ actor, repo: repoId, action: "read", message: "Changeset capture requires a public repository" }))
+      const raw = yield* meta.get(NS_SANDBOX, sandboxId)
+      if (raw === undefined) return yield* Effect.fail(new HubNotFoundError({ kind: "sandbox", id: sandboxId, message: "Changeset source sandbox is missing" }))
+      const sandbox = JSON.parse(raw) as SandboxRecord
+      if (role !== "maintainer" && !canAccessSandbox(actor, sandbox)) return yield* Effect.fail(new HubPermissionError({ actor, repo: repoId, action: "read", message: "Changeset source access is denied" }))
+      const mount = sandbox.mounts[0]
+      if (sandbox.mounts.length !== 1 || !mount || mount.repoId !== repoId || mount.ref !== `stacks/${sandbox.owner}/${sandboxId}` || !mount.forkBaseCommitId) {
+        return yield* Effect.fail(conflict(repoId, "Changeset source has no verified independent fork base and ref"))
+      }
+      const refRaw = yield* meta.get(NS_REF, refKey(repoId, mount.ref))
+      if (refRaw === undefined) return yield* Effect.fail(conflict(repoId, "Changeset source ref is missing"))
+      const ref = JSON.parse(refRaw) as RefRecord
+      if (ref.repoId !== repoId || ref.name !== mount.ref) return yield* Effect.fail(conflict(repoId, "Changeset source ref does not match its sandbox"))
+      return { repo, sandbox, mount, raw, ref, refRaw }
+    })
+
     return {
+      isAncestor: (actor, repoId, ancestorCommitId, descendantCommitId) => Effect.gen(function* () {
+        yield* requireRead(actor, repoId)
+        yield* loadCommitRecord(repoId, ancestorCommitId)
+        yield* loadCommitRecord(repoId, descendantCommitId)
+        return yield* descendsFrom(repoId, descendantCommitId, ancestorCommitId)
+      }).pipe(Effect.withSpan("Hub.isAncestor")),
+
+      captureChangeset: (input) => Effect.gen(function* () {
+        yield* validateIdentifier("snapshotId", input.snapshotId)
+        const source = yield* sourceState(input.actor, input.repoId, input.sandboxId)
+        const key = snapshotKey(input.repoId, input.snapshotId)
+        const existing = yield* meta.get(snapshotNs, key)
+        if (existing !== undefined) {
+          const snapshot = JSON.parse(existing) as ChangesetSnapshot
+          if (snapshot.repoId !== input.repoId || snapshot.snapshotId !== input.snapshotId || snapshot.sandboxId !== input.sandboxId || snapshot.parentSnapshotId !== input.parentSnapshotId) return yield* Effect.fail(conflict(input.repoId, "Snapshot identity is already bound to different input"))
+          return snapshot
+        }
+        const baseCommitId = source.mount.forkBaseCommitId!
+        const headCommitId = source.ref.commitId
+        const base = yield* loadCommitRecord(input.repoId, baseCommitId)
+        const head = yield* loadCommitRecord(input.repoId, headCommitId)
+        if (base.manifestSha256 === head.manifestSha256) return yield* Effect.fail(conflict(input.repoId, "Changeset has no committed file changes"))
+        if (!(yield* descendsFrom(input.repoId, headCommitId, baseCommitId))) return yield* Effect.fail(conflict(input.repoId, "Source head is not descended from its immutable fork base"))
+        const checks: Array<MetadataTransaction["checks"][number]> = [
+          { namespace: snapshotNs, key, expectedJson: undefined },
+          { namespace: NS_SANDBOX, key: input.sandboxId, expectedJson: source.raw },
+          { namespace: NS_REF, key: refKey(input.repoId, source.mount.ref), expectedJson: source.refRaw },
+        ]
+        if (input.parentSnapshotId) {
+          const parentKey = snapshotKey(input.repoId, input.parentSnapshotId)
+          const parentRaw = yield* meta.get(snapshotNs, parentKey)
+          if (parentRaw === undefined || (JSON.parse(parentRaw) as ChangesetSnapshot).headCommitId !== baseCommitId) return yield* Effect.fail(conflict(input.repoId, "Child fork base does not match the immutable parent head"))
+          checks.push({ namespace: snapshotNs, key: parentKey, expectedJson: parentRaw })
+        }
+        const snapshot: ChangesetSnapshot = { snapshotId: input.snapshotId, repoId: input.repoId, sandboxId: input.sandboxId, sourceRef: source.mount.ref, baseCommitId, headCommitId, ...(input.parentSnapshotId ? { parentSnapshotId: input.parentSnapshotId } : {}) }
+        const stored = yield* meta.atomic({ checks, writes: [{ namespace: snapshotNs, key, valueJson: JSON.stringify(snapshot) }] })
+        if (!stored) return yield* Effect.fail(conflict(input.repoId, "Source changed while capturing changeset"))
+        return snapshot
+      }).pipe(Effect.withSpan("Hub.captureChangeset")),
+
+      landChangeset: (input) => Effect.gen(function* () {
+        yield* validateIdentifier("operationId", input.operationId)
+        const repo = yield* loadRepo(input.repoId)
+        const grantKey = aclKey(input.repoId, input.actor)
+        const grant = yield* meta.get(NS_ACL, grantKey)
+        if (repo.visibility !== "public" || !grant || (JSON.parse(grant) as { role: RepoRole }).role !== "maintainer") {
+          return yield* Effect.fail(new HubPermissionError({ actor: input.actor, repo: input.repoId, action: "land", message: "Only an authenticated repository maintainer can land public changesets" }))
+        }
+        const opKey = snapshotKey(input.repoId, input.operationId)
+        const key = snapshotKey(input.repoId, input.snapshotId)
+        const prior = yield* meta.get(operationNs, opKey)
+        if (prior !== undefined) {
+          const receipt = JSON.parse(prior) as ChangesetLandReceipt
+          if (receipt.snapshotId !== input.snapshotId || receipt.repoId !== input.repoId) return yield* Effect.fail(conflict(input.repoId, "Landing operation is bound to a different snapshot"))
+          return receipt
+        }
+        const priorSnapshot = yield* meta.get(landedNs, key)
+        if (priorSnapshot !== undefined) {
+          const receipt = JSON.parse(priorSnapshot) as ChangesetLandReceipt
+          if (receipt.operationId !== input.operationId || receipt.repoId !== input.repoId || receipt.snapshotId !== input.snapshotId) {
+            return yield* Effect.fail(conflict(input.repoId, "Snapshot already landed under a different operation"))
+          }
+          return receipt
+        }
+        const snapshotRaw = yield* meta.get(snapshotNs, key)
+        if (snapshotRaw === undefined) return yield* Effect.fail(conflict(input.repoId, "Changeset has no verified immutable snapshot"))
+        const snapshot = JSON.parse(snapshotRaw) as ChangesetSnapshot
+        if (snapshot.repoId !== input.repoId || snapshot.snapshotId !== input.snapshotId) return yield* Effect.fail(conflict(input.repoId, "Snapshot record does not match its identity"))
+        const source = yield* sourceState(input.actor, input.repoId, snapshot.sandboxId)
+        if (source.mount.ref !== snapshot.sourceRef || source.mount.forkBaseCommitId !== snapshot.baseCommitId || source.ref.commitId !== snapshot.headCommitId) return yield* Effect.fail(conflict(input.repoId, "Changeset source changed after capture"))
+        const targetRaw = yield* meta.get(NS_REF, refKey(input.repoId, repo.defaultBranch))
+        if (targetRaw === undefined) return yield* Effect.fail(conflict(input.repoId, "Main ref is missing"))
+        const target = JSON.parse(targetRaw) as RefRecord
+        const checks: Array<MetadataTransaction["checks"][number]> = [
+          { namespace: NS_ACL, key: grantKey, expectedJson: grant },
+          { namespace: operationNs, key: opKey, expectedJson: undefined }, { namespace: landedNs, key, expectedJson: undefined },
+          { namespace: snapshotNs, key, expectedJson: snapshotRaw },
+          { namespace: NS_SANDBOX, key: snapshot.sandboxId, expectedJson: source.raw },
+          { namespace: NS_REF, key: refKey(input.repoId, snapshot.sourceRef), expectedJson: source.refRaw },
+        ]
+        if (snapshot.parentSnapshotId) {
+          const parentKey = snapshotKey(input.repoId, snapshot.parentSnapshotId)
+          const parentRaw = yield* meta.get(landedNs, parentKey)
+          if (parentRaw === undefined) return yield* Effect.fail(conflict(input.repoId, "Parent changeset must land first"))
+          const parent = JSON.parse(parentRaw) as ChangesetLandReceipt
+          if (!(yield* descendsFrom(input.repoId, target.commitId, parent.landedCommitId))) return yield* Effect.fail(conflict(input.repoId, "Main no longer contains the landed parent"))
+          checks.push({ namespace: landedNs, key: parentKey, expectedJson: parentRaw })
+        }
+        const mainRaw = yield* meta.get(NS_SANDBOX, input.mainSandboxId)
+        if (mainRaw === undefined) return yield* Effect.fail(conflict(input.repoId, "Shared main backing is missing"))
+        const main = JSON.parse(mainRaw) as SandboxRecord
+        const mainMount = main.mounts[0]
+        if (input.mainSandboxId !== `main-${repo.org}-${repo.name}` || !input.isTrustedMainOwner(main.owner) || main.mounts.length !== 1 || !mainMount || mainMount.repoId !== input.repoId || mainMount.ref !== repo.defaultBranch || main.overlay.length !== 0) return yield* Effect.fail(conflict(input.repoId, "Shared main backing is unsafe to advance"))
+        checks.push({ namespace: NS_SANDBOX, key: input.mainSandboxId, expectedJson: mainRaw })
+        const merged = threeWayMergeTrees(yield* decodeCommitEntries(input.repoId, snapshot.baseCommitId), yield* decodeCommitEntries(input.repoId, target.commitId), yield* decodeCommitEntries(input.repoId, snapshot.headCommitId))
+        if (!merged.ok) return yield* Effect.fail(new HubConflictError({ repo: input.repoId, ref: repo.defaultBranch, conflicts: merged.conflicts.map((entry) => entry.path), message: "Changeset conflicts with current main" }))
+        let receipt: ChangesetLandReceipt | undefined
+        const published = yield* Effect.result(publishCommitAtomic({ actor: input.actor, repoId: input.repoId, parentIds: [target.commitId], entries: merged.merged, message: input.message ?? `Land changeset ${input.snapshotId}`, targetRef: repo.defaultBranch, expectedRefRaw: targetRaw, verifyBlobProvenance: true,
+          publication: { checks, writes: (commit) => {
+            receipt = { operationId: input.operationId, repoId: input.repoId, snapshotId: input.snapshotId, sandboxId: snapshot.sandboxId, baseCommitId: snapshot.baseCommitId, headCommitId: snapshot.headCommitId, previousMainCommitId: target.commitId, landedCommitId: commit.commitId, gitTreeOid: commit.gitTreeOid, manifestSha256: commit.manifestSha256 }
+            return [
+              { namespace: operationNs, key: opKey, valueJson: JSON.stringify(receipt) },
+              { namespace: landedNs, key, valueJson: JSON.stringify(receipt) },
+              { namespace: NS_SANDBOX, key: input.mainSandboxId, valueJson: JSON.stringify({ ...main, generation: main.generation + 1, mounts: [{ ...mainMount, baseCommitId: commit.commitId }] } satisfies SandboxRecord) },
+            ]
+          } },
+        }))
+        if (published._tag === "Failure") {
+          if (published.failure._tag === "HubConflictError") {
+            const recovered = yield* meta.get(operationNs, opKey)
+            if (recovered !== undefined && (JSON.parse(recovered) as ChangesetLandReceipt).snapshotId === input.snapshotId) return JSON.parse(recovered) as ChangesetLandReceipt
+          }
+          return yield* Effect.fail(published.failure)
+        }
+        return receipt!
+      }).pipe(Effect.withSpan("Hub.landChangeset")),
+
       createRepo: (input) =>
         Effect.gen(function* () {
           yield* validateIdentifier("org", input.org)
@@ -973,6 +1192,7 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
             catch: (cause) => new HubInvalidInputError({ field: "delta", message: String(cause) }),
           })
 
+          const sharedPublication = yield* sharedMainPublication(repo, input.targetRef, existingRef?.commitId, input.sharedMain)
           const commitRecord = yield* publishCommitAtomic({
             actor: input.actor,
             ...(input.email !== undefined ? { email: input.email } : {}),
@@ -983,6 +1203,7 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
             targetRef: input.targetRef,
             expectedRefRaw: existingRefRaw,
             verifyBlobProvenance: true,
+            ...(sharedPublication ? { publication: sharedPublication } : {}),
             ...(input.allowedRepos !== undefined ? { allowedRepos: input.allowedRepos } : {}),
           })
 
@@ -1248,6 +1469,7 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
           }
 
           const headEntries = yield* decodeCommitEntries(input.repoId, headRef.commitId)
+          const sharedPublication = yield* sharedMainPublication(repo, stack.baseRef, targetMain.commitId, input.sharedMain)
           const landedCommit = yield* publishCommitAtomic({
             actor: input.actor,
             repoId: input.repoId,
@@ -1257,6 +1479,7 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
             targetRef: stack.baseRef,
             expectedRefRaw: targetMainRaw,
             verifyBlobProvenance: true,
+            ...(sharedPublication ? { publication: sharedPublication } : {}),
           })
 
           const nowMs = yield* Clock.currentTimeMillis
@@ -1300,11 +1523,11 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
               const ref = `stacks/${input.actor}/${sandboxId}`
               const createdRef = yield* meta.createIfAbsent(NS_REF, refKey(req.repoId, ref), JSON.stringify({ repoId: req.repoId, name: ref, commitId: req.commitId, updatedAt: nowMs } satisfies RefRecord))
               if (!createdRef) return yield* Effect.fail(new HubConflictError({ repo: req.repoId, ref, message: "sandbox branch already exists" }))
-              mounts.push({ repoId: req.repoId, ref, baseCommitId: req.commitId, writable: true })
+              mounts.push({ repoId: req.repoId, ref, baseCommitId: req.commitId, forkBaseCommitId: req.commitId, writable: true })
             } else {
               const ref = req.ref ?? repo.defaultBranch
               const resolved = yield* resolveRefInternal(input.actor, req.repoId, ref)
-              mounts.push({ repoId: req.repoId, ref, baseCommitId: resolved.commitId, writable: resolved.writable })
+              mounts.push({ repoId: req.repoId, ref, baseCommitId: resolved.commitId, forkBaseCommitId: resolved.commitId, writable: resolved.writable })
             }
           }
           const record: SandboxRecord = {
@@ -1408,23 +1631,39 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
 
           const nowMs = yield* Clock.currentTimeMillis
           const forkedMounts: Array<SandboxMountRecord> = []
+          const forkChecks: Array<MetadataTransaction["checks"][number]> = [{ namespace: NS_SANDBOX, key: input.sourceSandboxId, expectedJson: srcRaw }, { namespace: NS_SANDBOX, key: newSandboxId, expectedJson: undefined }]
+          const forkWrites: Array<MetadataTransaction["writes"][number]> = []
           for (const m of src.mounts) {
             const { repo, role } = yield* requireRead(input.actor, m.repoId, input.allowedRepos)
+            let baseCommitId = m.baseCommitId
+            if (input.independentRef === true) {
+              const sourceRefRaw = yield* meta.get(NS_REF, refKey(m.repoId, m.ref))
+              if (sourceRefRaw === undefined) return yield* Effect.fail(conflict(m.repoId, "Independent fork source ref is missing"))
+              const sourceRef = JSON.parse(sourceRefRaw) as RefRecord
+              if (sourceRef.repoId !== m.repoId || sourceRef.name !== m.ref) return yield* Effect.fail(conflict(m.repoId, "Independent fork source ref does not match its mount"))
+              baseCommitId = sourceRef.commitId
+              yield* loadCommitRecord(m.repoId, baseCommitId)
+              forkChecks.push({ namespace: NS_REF, key: refKey(m.repoId, m.ref), expectedJson: sourceRefRaw })
+            }
             let targetRef = m.ref
             let writable = canWriteRef(input.actor, role, repo.defaultBranch, m.ref)
-            if (!writable) {
+            if (!writable || input.independentRef === true) {
               targetRef = `stacks/${input.actor}/${newSandboxId}`
               const forkedRef: RefRecord = {
                 repoId: m.repoId,
                 name: targetRef,
-                commitId: m.baseCommitId,
+                commitId: baseCommitId,
                 updatedAt: nowMs,
               }
-              const refOk = yield* meta.createIfAbsent(
+              if (input.independentRef === true) {
+                forkChecks.push({ namespace: NS_REF, key: refKey(m.repoId, targetRef), expectedJson: undefined })
+                forkWrites.push({ namespace: NS_REF, key: refKey(m.repoId, targetRef), valueJson: JSON.stringify(forkedRef) })
+              }
+              const refOk = input.independentRef === true || (yield* meta.createIfAbsent(
                 NS_REF,
                 refKey(m.repoId, targetRef),
                 JSON.stringify(forkedRef),
-              )
+              ))
               if (!refOk) {
                 return yield* Effect.fail(
                   new HubConflictError({
@@ -1439,12 +1678,14 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
             forkedMounts.push({
               repoId: m.repoId,
               ref: targetRef,
-              baseCommitId: m.baseCommitId,
+              baseCommitId,
+              forkBaseCommitId: baseCommitId,
               writable,
             })
           }
 
-          for (const entry of src.overlay) {
+          const inheritedOverlay = input.independentRef === true ? [] : src.overlay
+          for (const entry of inheritedOverlay) {
             if (entry.op === "put" && entry.sha256 !== undefined) {
               yield* requireBlobReadAccess(src.owner, entry.sha256)
             }
@@ -1457,14 +1698,17 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
             generation: 1,
             parentSandboxId: src.sandboxId,
             mounts: forkedMounts,
-            overlay: [...src.overlay],
+            overlay: [...inheritedOverlay],
             updatedAt: nowMs,
           }
-          const created = yield* meta.createIfAbsent(
+          const created = yield* (input.independentRef === true ? meta.atomic({
+            checks: forkChecks,
+            writes: [...forkWrites, { namespace: NS_SANDBOX, key: newSandboxId, valueJson: JSON.stringify(forked) }],
+          }) : meta.createIfAbsent(
             NS_SANDBOX,
             newSandboxId,
             JSON.stringify(forked),
-          )
+          ))
           if (!created) {
             return yield* Effect.fail(
               new HubConflictError({
@@ -1473,7 +1717,7 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
               }),
             )
           }
-          for (const entry of src.overlay) {
+          for (const entry of inheritedOverlay) {
             if (entry.op === "put" && entry.sha256 !== undefined) {
               yield* recordBlobScope(entry.sha256, { sandboxId: newSandboxId })
             }
@@ -1543,6 +1787,10 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
               ref: m.ref,
               baseCommitId: m.baseCommitId,
               writable: canWriteRef(input.actor, role, repo.defaultBranch, m.ref),
+              ...(() => {
+                const prior = existing.mounts.find((entry) => entry.repoId === m.repoId && entry.ref === m.ref)
+                return prior?.forkBaseCommitId ? { forkBaseCommitId: prior.forkBaseCommitId } : {}
+              })(),
             })
           }
 
@@ -1785,6 +2033,15 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
             }
           }
 
+          const protectedRepo = input.sharedMain ? (yield* requireRead(input.actor, input.repoId)).repo : undefined
+          const sharedPublication = protectedRepo ? yield* sharedMainPublication(protectedRepo, input.ref, existingRef?.commitId, input.sharedMain) : undefined
+          if (sharedPublication && existingRef) {
+            // Hosted protected sync accepts locally verified committed ancestry only.
+            const verifiedRemote = yield* loadCommitRecord(input.repoId, remoteCommit.commitId)
+            if (verifiedRemote.manifestSha256 !== remoteCommit.manifestSha256 || verifiedRemote.gitTreeOid !== remoteCommit.gitTreeOid || verifiedRemote.gitCommitOid !== remoteCommit.gitCommitOid || verifiedRemote.author !== remoteCommit.author || verifiedRemote.message !== remoteCommit.message || verifiedRemote.timestampSec !== remoteCommit.timestampSec || JSON.stringify(verifiedRemote.parentIds) !== JSON.stringify(remoteCommit.parentIds)) return yield* Effect.fail(conflict(input.repoId, "Peer commit does not match verified local immutable history"))
+            if (!(yield* descendsFrom(input.repoId, remoteCommit.commitId, existingRef.commitId))) return yield* Effect.fail(conflict(input.repoId, "Protected sync must fast-forward the default ref"))
+          }
+
           const fileShas: Array<string> = []
           for (const entry of entries) {
             if (entry.kind !== "file") continue
@@ -1852,12 +2109,19 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
             commitId: remoteCommit.commitId,
             updatedAt: nowMs,
           }
-          const swapped = yield* meta.compareAndSwap(
+          if (sharedPublication) {
+            yield* recordBlobScope(remoteCommit.manifestSha256, { repoId: input.repoId })
+            for (const sha of fileShas) yield* recordBlobScope(sha, { repoId: input.repoId })
+          }
+          const swapped = yield* (sharedPublication ? meta.atomic({
+            checks: [{ namespace: NS_REF, key: refKey(input.repoId, input.ref), expectedJson: existingRefRaw }, ...sharedPublication.checks],
+            writes: [{ namespace: NS_REF, key: refKey(input.repoId, input.ref), valueJson: JSON.stringify(refRec) }, ...sharedPublication.writes(remoteCommit)],
+          }) : meta.compareAndSwap(
             NS_REF,
             refKey(input.repoId, input.ref),
             existingRefRaw,
             JSON.stringify(refRec),
-          )
+          ))
           if (!swapped) {
             return yield* Effect.fail(
               new HubConflictError({
@@ -1868,9 +2132,9 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
             )
           }
 
-          yield* recordBlobScope(remoteCommit.manifestSha256, { repoId: input.repoId })
-          for (const sha of fileShas) {
-            yield* recordBlobScope(sha, { repoId: input.repoId })
+          if (!sharedPublication) {
+            yield* recordBlobScope(remoteCommit.manifestSha256, { repoId: input.repoId })
+            for (const sha of fileShas) yield* recordBlobScope(sha, { repoId: input.repoId })
           }
           return remoteCommit
         }).pipe(Effect.withSpan("Hub.syncFromPeer")),

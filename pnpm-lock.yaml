@@ -798,12 +798,27 @@ importers:
       '@effect/ui':
         specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui@e0ea92fc40
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@e0ea92fc40(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c))
+      '@smthrs/engine-store':
+        specifier: workspace:*
+        version: link:../../packages/smithers/flows/engine-store
+      '@smthrs/flow':
+        specifier: workspace:*
+        version: link:../../packages/smithers/flows/flow
       '@smthrs/observability':
         specifier: workspace:*
         version: link:../../packages/smithers/flows/observability
+      '@smthrs/plan':
+        specifier: workspace:*
+        version: link:../../packages/smithers/flows/plan
       '@smthrs/platform-cloudflare':
         specifier: workspace:*
         version: link:../../packages/smithers/flows/platform-cloudflare
+      '@smthrs/platform-node':
+        specifier: workspace:*
+        version: link:../../packages/smithers/flows/platform-node
+      '@smthrs/run-store':
+        specifier: workspace:*
+        version: link:../../packages/smithers/flows/run-store
       '@smthrs/sandbox':
         specifier: workspace:*
         version: link:../../packages/smithers/flows/sandbox
@@ -838,9 +853,15 @@ importers:
       alchemy:
         specifier: 2.0.0-beta.85
         version: 2.0.0-beta.85(patch_hash=32cafa1a4611a2e5a676c64a67de43d30408f883b68ab8efd9e9551d42df13b7)(a7d63ebf47f71e237db70c2ddae2ea9b)
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       happy-dom:
         specifier: 20.13.2
         version: 20.13.2
+      miniflare:
+        specifier: 5.20261019.0-beta
+        version: 5.20261019.0-beta(@types/node@26.4.1)
       typescript:
         specifier: ^5.9.3
         version: 5.9.3

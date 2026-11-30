@@ -1,3 +1,4 @@
+import { ForbiddenError } from "../src/protocol/Errors.ts"
 import { Effect } from "effect"
 import type {
   Changeset,
@@ -109,14 +110,8 @@ export const CODE_MODE_SDK_CATALOG: ReadonlyArray<SdkDocEntry> = [
   {
     name: "smithers.changesets.create",
     category: "changesets",
-    signature: "smithers.changesets.create(req: { sandboxId: string; title: string; parentChangesetId?: string | null }): Promise<Changeset>",
+    signature: "smithers.changesets.create(req: { sandboxId: string; title: string; requestId?: string; parentChangesetId?: string | null }): Promise<Changeset>",
     description: "Create a stacked changeset from a forked repo sandbox.",
-  },
-  {
-    name: "smithers.changesets.merge",
-    category: "changesets",
-    signature: "smithers.changesets.merge(changesetId: string): Promise<{ changeset: Changeset; mainSandbox: Sandbox }>",
-    description: "Merge a changeset into main in stack order (maintainer-only).",
   },
   {
     name: "smithers.citc.listRepos",
@@ -363,10 +358,10 @@ export const handleCodeModeMcp = (
         changesets: Object.freeze({
           list: (org: string, repo: string): Promise<ReadonlyArray<Changeset>> =>
             runEff(hub.listChangesets(org, repo)),
-          create: (req: { sandboxId: string; title: string; parentChangesetId?: string | null }): Promise<Changeset> =>
+          create: (req: { sandboxId: string; title: string; requestId?: string; parentChangesetId?: string | null }): Promise<Changeset> =>
             runEff(hub.createChangeset(user, req)),
-          merge: (changesetId: string) =>
-            runEff(hub.mergeChangeset(user, changesetId)),
+          merge: (_changesetId: string) =>
+            runEff(Effect.fail(new ForbiddenError({ code: "person_required", message: "A person must merge this changeset." }))),
         }),
         citc: Object.freeze({
           listRepos: async () => {

@@ -1,6 +1,7 @@
 import { Effect } from "effect"
-import { ForbiddenError, HubTransportError } from "../src/protocol/Errors.ts"
+import { ChangesetConflictError, ForbiddenError, HubTransportError } from "../src/protocol/Errors.ts"
 import { admittedCitcHub } from "./CitcAdmission.ts"
+import { personGuardedCitcHub } from "./CitcPersonPolicy.ts"
 import { noRepositoryAdmission, requireRepositoryAdmission, type RepositoryAdmission } from "./RepositoryAdmission.ts"
 import type { Sandbox } from "../src/protocol/Schemas.ts"
 import {
@@ -48,6 +49,7 @@ export const mintCitcToken = (
 }
 
 export interface CitcHttpBridgeOptions {
+  readonly personAction?: true
   readonly admission?: RepositoryAdmission
   readonly sessionSecret: string
   readonly verifiedActor?: string
@@ -68,7 +70,11 @@ export const handleCitcHubHttp = (
     authSecret: deriveCitcHubSecret(options.sessionSecret),
     ...(options.verifiedActor ? { verifiedActor: normalizeCitcActor(options.verifiedActor) } : {}),
     storageBackend: options.storageBackend,
-    }).pipe(Effect.provideService(Hub, admittedCitcHub(hub, options.admission ?? noRepositoryAdmission)))
+    }).pipe(Effect.provideService(Hub, personGuardedCitcHub(
+      admittedCitcHub(hub, options.admission ?? noRepositoryAdmission),
+      options.personAction && options.verifiedActor ? normalizeCitcActor(options.verifiedActor) : undefined,
+      (options.admission ?? noRepositoryAdmission).canProvision,
+    )))
   })
 
 const hostingRefusal = () => new ForbiddenError({ code: "repository_not_added", message: "Repository not added." })
@@ -138,5 +144,81 @@ export const forkCitcSandbox = (
     yield* hub.createSandbox({ actor, sandboxId: newSandbox.id, mounts: [{ repoId: source.repoId, commitId: source.commitId }] }).pipe(Effect.mapError(hostingRefusal))
     return
   }
-  yield* hub.forkSandbox({ actor, sourceSandboxId, newSandboxId: newSandbox.id }).pipe(Effect.mapError(hostingRefusal))
+  yield* hub.forkSandbox({ actor, sourceSandboxId, newSandboxId: newSandbox.id, independentRef: true }).pipe(Effect.mapError(hostingRefusal))
+})
+
+/** Authenticated app operations use real immutable storage, never display commit labels. */
+export const changesetStorageCallbacks = (
+  admission: RepositoryAdmission,
+): Effect.Effect<Omit<import("./ChangesetService.ts").ChangesetOperationCallbacks, "finalize"> & {
+  readonly repository: (user: import("../src/protocol/Schemas.ts").User, org: string, repo: string) => Effect.Effect<import("../src/protocol/Schemas.ts").RepoRef, import("./ChangesetService.ts").ChangesetOperationError>
+  readonly authorizeCapture: (user: import("../src/protocol/Schemas.ts").User, sandbox: import("../src/protocol/Schemas.ts").Sandbox) => Effect.Effect<void, import("./ChangesetService.ts").ChangesetOperationError>
+  readonly authorizeMerge: (user: import("../src/protocol/Schemas.ts").User, snapshot: import("../src/protocol/Schemas.ts").ChangesetSnapshot) => Effect.Effect<void, import("./ChangesetService.ts").ChangesetOperationError>
+  readonly verifyLanding: (user: import("../src/protocol/Schemas.ts").User, receipt: import("../src/protocol/Schemas.ts").ChangesetLandReceipt, currentMainCommitId: string) => Effect.Effect<import("../src/protocol/Schemas.ts").CommitInfo, import("./ChangesetService.ts").ChangesetOperationError>
+  readonly readMain: (user: import("../src/protocol/Schemas.ts").User, repo: { org: string; repo: string; defaultBranch: string }) => Effect.Effect<import("../src/protocol/Schemas.ts").CommitInfo, import("./ChangesetService.ts").ChangesetOperationError>
+}, never, Hub> => Effect.gen(function* () {
+  const hub = admittedCitcHub(yield* Hub, admission)
+  const storageError = (error: import("./citc/index.ts").HubError): import("./ChangesetService.ts").ChangesetOperationError => {
+    if (error._tag === "HubPermissionError" || error._tag === "HubAuthError") return new ForbiddenError({ code: "storage_permission_required", message: "Storage permission denied." })
+    if (error._tag === "HubConflictError" || error._tag === "HubInvalidInputError" || error._tag === "HubNotFoundError") return new ChangesetConflictError({ message: error.message })
+    return new HubTransportError({ status: 503, message: "Changeset storage is unavailable." })
+  }
+  const repository = (user: import("../src/protocol/Schemas.ts").User, org: string, name: string) => Effect.gen(function* () {
+    yield* requireRepositoryAdmission(admission, org, name)
+    const repos = yield* hub.listRepos(normalizeCitcActor(user.login)).pipe(Effect.mapError(storageError))
+    const record = repos.find((entry) => entry.id === `${org}/${name}`.toLowerCase())
+    if (!record) return yield* Effect.fail(new ForbiddenError({ code: "repository_not_added", message: "Repository not added." }))
+    return { org: record.org, repo: record.name, defaultBranch: record.defaultBranch }
+  })
+  return {
+    repository,
+    authorizeCapture: (user, sandbox) => Effect.gen(function* () {
+      if (!sandbox.repo) return yield* Effect.fail(new ChangesetConflictError({ message: "A repository sandbox is required." }))
+      yield* requireRepositoryAdmission(admission, sandbox.repo.org, sandbox.repo.repo)
+      const actor = normalizeCitcActor(user.login)
+      const role = yield* hub.getRole(actor, `${sandbox.repo.org}/${sandbox.repo.repo}`.toLowerCase()).pipe(Effect.mapError(storageError))
+      if (role !== "maintainer") yield* hub.getSandbox(actor, sandbox.id).pipe(Effect.mapError(storageError))
+    }),
+    authorizeMerge: (user, snapshot) => Effect.gen(function* () {
+      const parts = snapshot.repoId.split("/")
+      yield* requireRepositoryAdmission(admission, parts[0] ?? "", parts[1] ?? "")
+      const role = yield* hub.getRole(normalizeCitcActor(user.login), snapshot.repoId).pipe(Effect.mapError(storageError))
+      if (role !== "maintainer") return yield* Effect.fail(new ForbiddenError({ code: "storage_maintainer_required", message: "Repository storage maintainer permission is required." }))
+    }),
+    capture: (input) => Effect.gen(function* () {
+      const repo = input.sandbox.repo
+      if (!repo) return yield* Effect.fail(new ChangesetConflictError({ message: "A repository sandbox is required." }))
+      yield* requireRepositoryAdmission(admission, repo.org, repo.repo)
+      return yield* hub.captureChangeset({ actor: normalizeCitcActor(input.user.login), repoId: `${repo.org}/${repo.repo}`.toLowerCase(),
+        sandboxId: input.sandbox.id, snapshotId: input.snapshotId,
+        ...(input.parentSnapshotId ? { parentSnapshotId: input.parentSnapshotId } : {}),
+      }).pipe(Effect.mapError(storageError))
+    }),
+    land: (input) => Effect.gen(function* () {
+      const parts = input.snapshot.repoId.split("/")
+      yield* requireRepositoryAdmission(admission, parts[0] ?? "", parts[1] ?? "")
+      return yield* hub.landChangeset({ actor: normalizeCitcActor(input.user.login), repoId: input.snapshot.repoId,
+        snapshotId: input.snapshot.snapshotId, operationId: input.operationId,
+        mainSandboxId: `main-${parts[0]}-${parts[1]}`, isTrustedMainOwner: (owner) => admission.canProvision(owner),
+        message: `Land changeset ${input.changesetId}`,
+      }).pipe(Effect.mapError(storageError))
+    }),
+    verifyLanding: (user, receipt, currentMainCommitId) => Effect.gen(function* () {
+      const actor = normalizeCitcActor(user.login)
+      const valid = yield* hub.isAncestor(actor, receipt.repoId, receipt.landedCommitId, currentMainCommitId).pipe(Effect.mapError(storageError))
+      if (!valid) return yield* Effect.fail(new ChangesetConflictError({ message: "Storage main no longer contains this landing." }))
+      const commit = yield* hub.getCommit(actor, receipt.repoId, receipt.landedCommitId).pipe(Effect.mapError(storageError))
+      const parts = receipt.repoId.split("/")
+      const actual = yield* repository(user, parts[0]!, parts[1]!)
+      return { sha: commit.commitId, author: commit.author, message: commit.message, branch: actual.defaultBranch, timestamp: commit.timestampSec * 1000 }
+    }),
+    readMain: (user, repo) => Effect.gen(function* () {
+      yield* requireRepositoryAdmission(admission, repo.org, repo.repo)
+      const actor = normalizeCitcActor(user.login)
+      const actual = yield* repository(user, repo.org, repo.repo)
+      const ref = yield* hub.resolveRef(actor, `${actual.org}/${actual.repo}`.toLowerCase(), actual.defaultBranch).pipe(Effect.mapError(storageError))
+      const commit = yield* hub.getCommit(actor, ref.repoId, ref.commitId).pipe(Effect.mapError(storageError))
+      return { sha: commit.commitId, author: commit.author, message: commit.message, branch: actual.defaultBranch, timestamp: commit.timestampSec * 1000 }
+    }),
+  }
 })

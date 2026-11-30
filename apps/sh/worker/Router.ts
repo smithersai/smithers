@@ -14,6 +14,7 @@ import type {
 import {
   type AuthConfig,
   authenticateRequest,
+  authenticatePersonMergeRequest,
   clearSessionCookieHeader,
   exchangeGitHubCode,
   resolveRole,
@@ -35,7 +36,7 @@ export interface SandboxWebSocketHandler {
 }
 
 export interface CitcHubBridge {
-  readonly handleHttp: (request: Request, verifiedActor?: string) => Effect.Effect<Response>
+  readonly handleHttp: (request: Request, verifiedActor?: string, options?: { readonly personAction?: true }) => Effect.Effect<Response>
   readonly ensureSandbox: (actorLogin: string, sandbox: import("../src/protocol/Schemas.ts").Sandbox) => Effect.Effect<void, ForbiddenError | HubTransportError>
   readonly forkSandbox: (
     actorLogin: string,
@@ -234,19 +235,23 @@ export const handleRequest = (
     if (deps.citc && (path.startsWith("/api/hub/v1/") || path.startsWith("/v1/"))) {
       // Authenticate optional smithers.sh session cookie / bearer token (direct `sh1.` tokens verify inside `handleHubRequest`)
       const maybeShUser = yield* authenticateRequest(request, deps.auth)
-      return yield* deps.citc.handleHttp(request, maybeShUser?.login)
+      const person = yield* authenticatePersonMergeRequest(request, deps.auth)
+      return yield* deps.citc.handleHttp(request, maybeShUser?.login, person && person.id === maybeShUser?.id && person.login === maybeShUser.login ? { personAction: true } : undefined)
     }
 
     // --- Session info ---
     const maybeUser = yield* authenticateRequest(request, deps.auth)
 
     if (path === "/api/session" && method === "GET") {
+      if (!maybeUser && !deps.auth.chatApi && !deps.auth.githubClientId && !deps.auth.allowDevLogin) {
+        return json({ error: "auth_not_configured", message: "GitHub sign-in is unavailable." }, 503)
+      }
       const quota = maybeUser ? yield* deps.hub.quotaOf(maybeUser) : null
       const info: SessionInfo = {
         authenticated: maybeUser !== null,
         user: maybeUser,
         quota,
-        authMode: deps.auth.chatApi || deps.auth.githubClientId ? "github" : "dev",
+        authMode: deps.auth.allowDevLogin && !deps.auth.chatApi && !deps.auth.githubClientId ? "dev" : "github",
       }
       return json(info)
     }
@@ -275,7 +280,7 @@ export const handleRequest = (
 
     // Mint a bearer token for local CLI, bare-metal client, or external MCP Code Mode agent
     if (path === "/api/tokens" && method === "POST") {
-      const token = yield* signUserToken(user, deps.auth.sessionSecret, 7 * 24 * 3600)
+      const token = yield* signUserToken(user, deps.auth.sessionSecret, 7 * 24 * 3600, "delegated")
       return json({
         token,
         user,
@@ -466,7 +471,9 @@ export const handleRequest = (
     const mergeMatch = path.match(/^\/api\/changesets\/([^/]+)\/merge$/)
     if (mergeMatch && method === "POST") {
       const changesetId = decodeURIComponent(mergeMatch[1]!)
-      const res = yield* Effect.result(deps.hub.mergeChangeset(user, changesetId))
+      const person = yield* authenticatePersonMergeRequest(request, deps.auth)
+      if (!person) return json({ error: "ForbiddenError", code: "person_session_required", message: "Sign in as a person to merge this changeset." }, 403)
+      const res = yield* Effect.result(deps.hub.mergeChangeset(person, changesetId, "person"))
       return Result.isFailure(res) ? errorResponse(res.failure) : json(res.success)
     }
 
