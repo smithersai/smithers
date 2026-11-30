@@ -1,3 +1,5 @@
+import { requestIdOf } from "./RequestId.ts"
+
 /**
  * smithers.sh Cloudflare site Worker (`Cloudflare.Website.Vite`):
  * - Serves `/sw.js` as a no-store kill-switch that clears legacy apps/mvp Workbox caches and unregisters itself.
@@ -57,7 +59,7 @@ const isMissingAssetPath = (pathname: string): boolean => {
 
 export const handleSiteRequest = async (request: Request, env: SiteEnv): Promise<Response> => {
   const url = new URL(request.url)
-  const requestId = request.headers.get("x-smithers-request-id") || crypto.randomUUID()
+  const requestId = requestIdOf(request)
 
   // Always serve a fresh kill-switch for /sw.js so browsers stuck on the old apps/mvp Workbox PWA
   // immediately clear their old precache, unregister the legacy service worker, and reload cleanly.
@@ -111,7 +113,7 @@ export const handleSiteRequest = async (request: Request, env: SiteEnv): Promise
         statusText: res.statusText,
         headers: outHeaders,
       })
-    } catch (err) {
+    } catch {
       console.error(
         JSON.stringify({
           ts: new Date().toISOString(),
@@ -121,8 +123,7 @@ export const handleSiteRequest = async (request: Request, env: SiteEnv): Promise
           method: request.method,
           path: url.pathname,
           durationMs: Date.now() - started,
-          errorName: err instanceof Error ? err.name : typeof err,
-          errorMessage: err instanceof Error ? err.message : String(err),
+          outcome: "transport_failed",
         }),
       )
       return new Response(

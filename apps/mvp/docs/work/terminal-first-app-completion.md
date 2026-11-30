@@ -23,6 +23,8 @@ The check gracefully stopped that fork's daemon, waited for the old mount to dis
 
 ## Remaining acceptance work
 
+The release brief calls for repository hosting requests to go to a team-reviewed waitlist. The existing waitlist records deduplicated submissions in Postgres. Before the terminal route change, a POST with an empty body object reached the general sign-in gate for a visitor and returned route-not-found for a signed-in person. The terminal service now has forwarding code for the existing endpoint. Verify the deployed route, the explicit request control, and the server-side hosting decision separately. The personal Projects roster, workspace existence and waitlist position each answer a different question from hosting approval.
+
 The local browser regression in `apps/sh/e2e/repository-navigation.spec.ts` signs in and visits a fresh repository URL with no prior add. Both inventories went from zero to one on first navigation and stayed at one on reload. The test records its expected failure at the inventory assertions so a repaired first visit is visible as an unexpected pass.
 
 - Implement the [explicit repository add](../decisions/0178-explicit-repository-add.md). The terminal UI currently calls sandbox open on navigation; its server can provision a sandbox and seed the CitC Hub. Verify an unadded URL is side-effect-free across all entry points. Then verify a known file at the admitted revision and the pinned revision on reopen.

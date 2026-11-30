@@ -26,6 +26,7 @@ import {
 import { mintCitcToken, normalizeCitcActor } from "./CitcBridge.ts"
 import type { HubCore } from "./HubCore.ts"
 import { requireDriveSandbox, requireUser } from "./Policy.ts"
+import { forwardWaitlistJoin, isWaitlistJoin } from "./WaitlistProxy.ts"
 
 export interface SandboxWebSocketHandler {
   readonly upgrade: (request: Request, sandboxId: string, user: User) => Effect.Effect<Response>
@@ -104,6 +105,11 @@ export const handleRequest = (
     const path = url.pathname
     const method = request.method.toUpperCase()
     const isSecure = url.protocol === "https:"
+
+    // The hosted waitlist admits signed-out people too; preserve its authentication boundary.
+    if (isWaitlistJoin(request)) {
+      return yield* forwardWaitlistJoin(request, deps.auth.chatApi)
+    }
 
     // --- Health check (unauthenticated) ---
     if (path === "/api/health" && method === "GET") {

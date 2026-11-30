@@ -27,6 +27,8 @@ import { HubCore } from "./HubCore.ts"
 import { makeDurableObjectHubStore } from "./HubObject.ts"
 import { handleRequest } from "./Router.ts"
 import { SandboxSessionCoordinator } from "./SandboxObject.ts"
+import { forwardWaitlistJoin, isWaitlistJoin } from "./WaitlistProxy.ts"
+import { requestIdOf } from "./RequestId.ts"
 
 export class SessionSecret extends Context.Service<
   SessionSecret,
@@ -119,9 +121,6 @@ const internalErrorResponse = (
     ),
   )
 }
-
-const requestIdOf = (request: Request): string =>
-  request.headers.get("x-smithers-request-id") || crypto.randomUUID()
 
 const makeAuthConfig = (env: Readonly<Record<string, unknown>>): AuthConfig => {
   const secret =
@@ -817,7 +816,16 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
           // route directly to ShHubObject's Layer 1 CitC Hub (verified via `Authorization: Bearer sh1.`).
           const execCtx = yield* Cloudflare.WorkerExecutionContext
           const props = (execCtx.raw as { readonly props?: Record<string, unknown> }).props
-          if (props && typeof props[BOX_PROP] === "string") {
+          const fromSandbox = typeof props?.[BOX_PROP] === "string"
+          if (isWaitlistJoin(request)) {
+            return HttpServerResponse.raw(yield* forwardWaitlistJoin(
+              request,
+              isFetcher(env["CHAT_API"]) ? env["CHAT_API"] : undefined,
+              fromSandbox ? "sandbox" : "site",
+            ))
+          }
+
+          if (fromSandbox) {
             return yield* hubNamespace.getByName("hub").fetch(httpReq)
           }
 
