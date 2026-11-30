@@ -66,7 +66,7 @@ export type CommitInfo = typeof CommitInfo.Type
 export const SandboxKind = Schema.Literals(["empty", "repo"])
 export type SandboxKind = typeof SandboxKind.Type
 
-export const SandboxStatus = Schema.Literals(["starting", "ready", "sleeping", "stopping", "stopped"])
+export const SandboxStatus = Schema.Literals(["starting", "ready", "sleeping", "stopping", "stopped", "recovery-required"])
 export type SandboxStatus = typeof SandboxStatus.Type
 
 export const Sandbox = Schema.Struct({
@@ -89,6 +89,9 @@ export const Sandbox = Schema.Struct({
   stopOperationId: Schema.optional(Schema.String),
 })
 export type Sandbox = typeof Sandbox.Type
+
+export const sandboxIsRunnable = (sandbox: Pick<Sandbox, "status"> | null | undefined): boolean =>
+  sandbox !== null && sandbox !== undefined && sandbox.status !== "stopping" && sandbox.status !== "stopped" && sandbox.status !== "recovery-required"
 
 export const ChangesetStatus = Schema.Literals(["capturing", "open", "merged", "closed"])
 export type ChangesetStatus = typeof ChangesetStatus.Type

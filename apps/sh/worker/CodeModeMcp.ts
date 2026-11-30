@@ -9,10 +9,10 @@ import type {
 import type { HubCore } from "./HubCore.ts"
 import { requireDriveSandbox, requireRunningSandbox } from "./Policy.ts"
 
-import type { SandboxStopReceipt } from "./SandboxStop.ts"
+import type { SandboxStopOutcome } from "./SandboxStop.ts"
 
 export interface SandboxTerminalBridge {
-  readonly stop?: (sandboxId: string, operationId: string) => Effect.Effect<SandboxStopReceipt, Error>
+  readonly stop?: (sandboxId: string, operationId: string) => Effect.Effect<SandboxStopOutcome, Error>
   readonly exec: (
     sandboxId: string,
     command: string,
@@ -315,13 +315,13 @@ export const handleCodeModeMcp = (
           open: (req: { kind: "empty" | "repo"; org?: string; repo?: string; branch?: string }): Promise<Sandbox> =>
             runEff(hub.openSandbox(user, req)),
           get: (sandboxId: string): Promise<Sandbox> =>
-            runEff(hub.getSandbox(sandboxId)),
+            runEff(hub.getSandboxForUser(user, sandboxId)),
           fork: (sourceSandboxId: string, branch?: string): Promise<Sandbox> =>
             runEff(hub.forkSandbox(user, branch !== undefined ? { sourceSandboxId, branch } : { sourceSandboxId })),
           stop: (sandboxId: string): Promise<Sandbox> =>
             runEff(Effect.gen(function* () {
               const pending = yield* hub.requestStopSandbox(user, sandboxId)
-              if (pending.status === "stopped") return pending
+              if (pending.status === "stopped" || pending.status === "recovery-required") return pending
               if (!terminal.stop) return yield* Effect.fail(new Error("Stop is not confirmed. Retry Stop."))
               const receipt = yield* terminal.stop(sandboxId, pending.stopOperationId!)
               return yield* hub.finalizeStopSandbox(user, sandboxId, receipt)
@@ -343,7 +343,7 @@ export const handleCodeModeMcp = (
           exec: (sandboxId: string, command: string, cmdTimeoutMs?: number) =>
             runEff(
               Effect.gen(function* () {
-                const sb = yield* hub.getSandbox(sandboxId)
+                const sb = yield* hub.getSandboxForUser(user, sandboxId, false)
                 yield* requireRunningSandbox(sb)
                 yield* requireDriveSandbox(user, sb)
                 return yield* terminal.exec(sandboxId, command, cmdTimeoutMs)
@@ -352,7 +352,7 @@ export const handleCodeModeMcp = (
           send: (sandboxId: string, data: string) =>
             runEff(
               Effect.gen(function* () {
-                const sb = yield* hub.getSandbox(sandboxId)
+                const sb = yield* hub.getSandboxForUser(user, sandboxId, false)
                 yield* requireRunningSandbox(sb)
                 yield* requireDriveSandbox(user, sb)
                 return yield* terminal.send(sandboxId, data)
@@ -361,7 +361,7 @@ export const handleCodeModeMcp = (
           screen: (sandboxId: string) =>
             runEff(
               Effect.gen(function* () {
-                const sandbox = yield* hub.getSandbox(sandboxId)
+                const sandbox = yield* hub.getSandboxForUser(user, sandboxId, false)
                 yield* requireRunningSandbox(sandbox)
                 return yield* terminal.screen(sandboxId)
               }),

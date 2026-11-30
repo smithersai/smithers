@@ -117,11 +117,13 @@ export const makeDurableObjectHubStore = (sql: DoSqlStorage, transactionSync?: <
           cs.createdAt,
         )
       }),
-    compareAndSwapChangeset: (id, expected, next) => Effect.sync(() => {
+    compareAndSwapChangeset: (id, expected, next, runnableSandboxId) => Effect.sync(() => {
       if (expected === null) {
         const repoKey = `${next.repo.org}/${next.repo.repo}`.toLowerCase()
-        sql.exec("INSERT OR IGNORE INTO changesets (id, repo_key, stack_index, json, created_at) VALUES (?, ?, ?, ?, ?)", id, repoKey, next.stackIndex, JSON.stringify(next), next.createdAt)
-      } else sql.exec("UPDATE changesets SET json = ? WHERE id = ? AND json = ?", JSON.stringify(next), id, JSON.stringify(expected))
+        if (runnableSandboxId === undefined) sql.exec("INSERT OR IGNORE INTO changesets (id, repo_key, stack_index, json, created_at) VALUES (?, ?, ?, ?, ?)", id, repoKey, next.stackIndex, JSON.stringify(next), next.createdAt)
+        else sql.exec("INSERT OR IGNORE INTO changesets (id, repo_key, stack_index, json, created_at) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM sandboxes WHERE id = ? AND json_extract(json, '$.status') NOT IN ('stopping', 'stopped', 'recovery-required'))", id, repoKey, next.stackIndex, JSON.stringify(next), next.createdAt, runnableSandboxId)
+      } else if (runnableSandboxId === undefined) sql.exec("UPDATE changesets SET json = ? WHERE id = ? AND json = ?", JSON.stringify(next), id, JSON.stringify(expected))
+      else sql.exec("UPDATE changesets SET json = ? WHERE id = ? AND json = ? AND EXISTS (SELECT 1 FROM sandboxes WHERE id = ? AND json_extract(json, '$.status') NOT IN ('stopping', 'stopped', 'recovery-required'))", JSON.stringify(next), id, JSON.stringify(expected), runnableSandboxId)
       return Number(sql.exec("SELECT changes() AS n").toArray()[0]?.["n"] ?? 0) === 1
     }),
     reconcileMerge: (input) => Effect.try({

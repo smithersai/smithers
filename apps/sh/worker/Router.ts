@@ -408,9 +408,9 @@ export const handleRequest = (
       const action = sandboxMatch[2]
 
       if (!action && method === "GET") {
-        const res = yield* Effect.result(deps.hub.getSandbox(sandboxId))
+        const res = yield* Effect.result(deps.hub.getSandboxForUser(user, sandboxId))
         if (Result.isFailure(res)) return errorResponse(res.failure)
-        if (deps.citc) {
+        if (deps.citc && res.success.status !== "recovery-required") {
           const access = yield* Effect.result(deps.citc.ensureSandbox(user.login, res.success))
           if (Result.isFailure(access)) return errorResponse(access.failure)
         }
@@ -440,7 +440,7 @@ export const handleRequest = (
         const pending = yield* Effect.result(deps.hub.requestStopSandbox(user, sandboxId))
         if (Result.isFailure(pending)) return errorResponse(pending.failure)
         let sandbox = pending.success
-        if (sandbox.status !== "stopped") {
+        if (sandbox.status !== "stopped" && sandbox.status !== "recovery-required") {
           if (!deps.terminal.stop) return json({ error: "terminal_stop_unavailable", message: "Stop is not confirmed. Retry Stop." }, 503)
           const stopped = yield* Effect.result(deps.terminal.stop(sandboxId, sandbox.stopOperationId!))
           if (Result.isFailure(stopped)) return stopped.failure instanceof HubTransportFailure
@@ -464,7 +464,7 @@ export const handleRequest = (
       }
 
       if (action === "exec" && method === "POST") {
-        const sbRes = yield* Effect.result(deps.hub.getSandbox(sandboxId))
+        const sbRes = yield* Effect.result(deps.hub.getSandboxForUser(user, sandboxId, false))
         if (Result.isFailure(sbRes)) return errorResponse(sbRes.failure)
         const running = yield* Effect.result(requireRunningSandbox(sbRes.success))
         if (Result.isFailure(running)) return errorResponse(running.failure)
@@ -485,7 +485,7 @@ export const handleRequest = (
       }
 
       if (action === "ws" && method === "GET") {
-        const sbRes = yield* Effect.result(deps.hub.getSandbox(sandboxId))
+        const sbRes = yield* Effect.result(deps.hub.getSandboxForUser(user, sandboxId, false))
         if (Result.isFailure(sbRes)) return errorResponse(sbRes.failure)
         const running = yield* Effect.result(requireRunningSandbox(sbRes.success))
         if (Result.isFailure(running)) return errorResponse(running.failure)

@@ -7,6 +7,7 @@ import {
   Changeset,
   QuotaUsage,
   Sandbox,
+  sandboxIsRunnable,
   SessionInfo,
   User,
 } from "../protocol/Schemas.ts"
@@ -87,6 +88,7 @@ export const AppMessage = UiSchema.TaggedEnum({
     sandboxId: Schema.String,
     quota: QuotaUsage,
   },
+  SandboxRecoveryRequired: { routeVersion: Schema.Number, sandbox: Sandbox, quota: QuotaUsage },
   SandboxStopFailed: { routeVersion: Schema.Number, sandboxId: Schema.String, sandbox: Schema.NullOr(Sandbox), message: Schema.String },
   ChangesetCreated: {
     routeVersion: Schema.Number,
@@ -293,7 +295,10 @@ export class StopSandboxCmd extends Command.Service<StopSandboxCmd>()("sh/StopSa
       return ({ sandboxId, routeVersion }) =>
         hub.stopSandbox(sandboxId).pipe(
           Effect.matchEffect({
-            onSuccess: ({ quota }) => Effect.succeed(AppMessage.SandboxStopped({ sandboxId, quota, routeVersion })),
+            onSuccess: ({ sandbox, quota }) => Effect.succeed(sandbox.status === "recovery-required"
+              ? AppMessage.SandboxRecoveryRequired({ sandbox, quota, routeVersion })
+              : sandbox.status === "stopped" ? AppMessage.SandboxStopped({ sandboxId, quota, routeVersion })
+                : AppMessage.SandboxStopFailed({ sandboxId, sandbox, routeVersion, message: "Stop is not confirmed. Retry Stop." })),
             onFailure: (err) => hub.getSandbox(sandboxId).pipe(Effect.match({
               onSuccess: (sandbox) => AppMessage.SandboxStopFailed({ routeVersion, sandboxId, sandbox, message: err.message }),
               onFailure: () => AppMessage.SandboxStopFailed({ routeVersion, sandboxId, sandbox: null, message: err.message }),
@@ -565,6 +570,7 @@ export const App = Html.component({
         sandboxes: merged,
         activeSandboxId: activeSandbox.id,
         ...($.model.activeSandboxId === activeSandbox.id ? {} : { connected: false, terminalConnecting: true, terminalAttachment: $.model.terminalAttachment + 1, youAreDriver: false, canDrive: false, driverCommand: null }),
+        ...(!sandboxIsRunnable(activeSandbox) ? { connected: false, terminalConnecting: false, terminalAttachment: $.model.terminalAttachment + 1, youAreDriver: false, canDrive: false, driverCommand: null } : {}),
         changesets,
         quota,
         error: null,
@@ -600,10 +606,20 @@ export const App = Html.component({
       })
     },
 
+    SandboxRecoveryRequired: ($, { routeVersion, sandbox, quota }) => {
+      if (routeVersion !== $.model.routeVersion) return $.model
+      const active = $.model.activeSandboxId === sandbox.id
+      return $.evolve({
+        sandboxes: $.model.sandboxes.map(previous => previous.id === sandbox.id ? sandbox : previous),
+        stopRequests: $.model.stopRequests.filter(id => id !== sandbox.id), quota, error: null,
+        ...(active ? { connected: false, terminalConnecting: false, youAreDriver: false, canDrive: false, driverCommand: null, terminalAttachment: $.model.terminalAttachment + 1 } : {}),
+      })
+    },
+
     SandboxStopFailed: ($, { routeVersion, sandboxId, sandbox, message }) => {
       if (routeVersion !== $.model.routeVersion) return $.model
       const current = sandbox?.id === sandboxId ? sandbox : null
-      const paused = $.model.activeSandboxId === sandboxId && (current?.status === "stopping" || current?.status === "stopped")
+      const paused = $.model.activeSandboxId === sandboxId && current !== null && !sandboxIsRunnable(current)
       return $.evolve({ error: message, stopRequests: $.model.stopRequests.filter((id) => id !== sandboxId),
         ...(current ? { sandboxes: $.model.sandboxes.map((previous) => previous.id === sandboxId ? current : previous) } : {}),
         ...(paused ? { connected: false, terminalConnecting: false, youAreDriver: false, canDrive: false, driverCommand: null, terminalAttachment: $.model.terminalAttachment + 1 } : {}),
@@ -651,12 +667,12 @@ export const App = Html.component({
 
     ClickedFork: ($) => {
       const active = activeSandboxOf($.model)
-      return active && active.status !== "stopping" && active.status !== "stopped" && !$.model.stopRequests.includes(active.id) ? $.run(ForkSandboxCmd.make({ sourceSandboxId: active.id, routeVersion: $.model.routeVersion })) : $.model
+      return active && sandboxIsRunnable(active) && !$.model.stopRequests.includes(active.id) ? $.run(ForkSandboxCmd.make({ sourceSandboxId: active.id, routeVersion: $.model.routeVersion })) : $.model
     },
 
     ClickedStopSandbox: ($, { sandboxId }) => {
       const sandbox = $.model.sandboxes.find((entry) => entry.id === sandboxId)
-      if (!sandbox || sandbox.isMain || sandbox.status === "stopped" || $.model.stopRequests.includes(sandboxId) || (sandbox.ownerId !== $.model.user?.id && $.model.user?.role !== "maintainer")) return $.model
+      if (!sandbox || sandbox.isMain || sandbox.status === "stopped" || sandbox.status === "recovery-required" || $.model.stopRequests.includes(sandboxId) || (sandbox.ownerId !== $.model.user?.id && $.model.user?.role !== "maintainer")) return $.model
       return $.evolve({ stopRequests: [...$.model.stopRequests, sandboxId], error: null }).run(StopSandboxCmd.make({ sandboxId, routeVersion: $.model.routeVersion }))
     },
 
@@ -664,7 +680,7 @@ export const App = Html.component({
 
     ClickedCreateChangeset: ($) => {
       const active = activeSandboxOf($.model)
-      if (!active || active.status === "stopping" || active.status === "stopped" || active.isMain || !active.repo || !$.model.user || $.model.creatingChangeset) return $.model
+      if (!active || !sandboxIsRunnable(active) || active.isMain || !active.repo || !$.model.user || $.model.creatingChangeset) return $.model
       const title = $.model.changesetTitle.trim() || active.branch
       const request = pendingChangesetRequest($.model.user.id, active.id, title, $.model.createRequest)
       return $.evolve({ creatingChangeset: true, createRequest: request }).run(CreateChangesetCmd.make({ ...request, routeVersion: $.model.routeVersion }))
@@ -682,7 +698,7 @@ export const App = Html.component({
       return $.evolve({ mergingChangesets: [...$.model.mergingChangesets, changesetId] }).run(MergeChangesetCmd.make({ changesetId, routeVersion: $.model.routeVersion }))
     },
 
-    ClickedReconnect: ($) => activeSandboxOf($.model)?.status !== "stopped" && activeSandboxOf($.model)?.status !== "stopping" && activeSandboxOf($.model) && !$.model.stopRequests.includes($.model.activeSandboxId!) && !$.model.connected && !$.model.terminalConnecting
+    ClickedReconnect: ($) => sandboxIsRunnable(activeSandboxOf($.model)) && !$.model.stopRequests.includes($.model.activeSandboxId!) && !$.model.connected && !$.model.terminalConnecting
       ? $.evolve({ terminalAttachment: $.model.terminalAttachment + 1, terminalConnecting: true, connected: false, youAreDriver: false, canDrive: false, driverCommand: null, error: null }) : $.model,
 
     ClickedClaimDriver: ($) => !$.model.connected || !$.model.canDrive || $.model.youAreDriver ? $.model :
@@ -869,7 +885,7 @@ export const App = Html.component({
                         ? `○ Viewing (${driverLabel})`
                         : "○ Viewing",
                   ),
-                !model.connected && !model.terminalConnecting && active && active.status !== "stopped" && active.status !== "stopping" && !model.stopRequests.includes(active.id)
+                !model.connected && !model.terminalConnecting && active && sandboxIsRunnable(active) && !model.stopRequests.includes(active.id)
                   ? h.button.class("sh-btn").on("click", AppMessage.ClickedReconnect()).children("Reconnect") : null,
                 model.youAreDriver
                   ? h.button
@@ -895,7 +911,7 @@ export const App = Html.component({
                 h.span("Sandboxes"),
                 h.button
                   .class("sh-btn")
-                  .attr("disabled", !active || active.status === "stopping" || active.status === "stopped" || model.stopRequests.includes(active.id) ? "" : undefined)
+                  .attr("disabled", !active || !sandboxIsRunnable(active) || model.stopRequests.includes(active.id) ? "" : undefined)
                   .on("click", AppMessage.ClickedFork())
                   .children("Fork"),
               ),
@@ -909,12 +925,13 @@ export const App = Html.component({
                         .children(
                           h.span(sb.isMain ? `${sb.branch} ★` : sb.branch),
                           sb.status === "stopping" ? h.span.class("sh-muted").children("Stopping") : null,
+                          sb.status === "recovery-required" ? h.span.class("sh-error").children("Recovery required") : null,
                           h.span.class("sh-muted").children(
                             sb.commits.length > 0 ? `${sb.commits.length}c` : "",
                           ),
                           sb.storageReadError ? h.span.class("sh-error").attr("role", "alert").children(sb.storageReadError === "forbidden" ? "Storage access denied" : "Storage unavailable") : null,
                         ),
-                      !sb.isMain && sb.status !== "stopped" && (sb.ownerId === model.user?.id || isMaintainer)
+                      !sb.isMain && sb.status !== "stopped" && sb.status !== "recovery-required" && (sb.ownerId === model.user?.id || isMaintainer)
                         ? h.button
                             .class("sh-btn")
                             .attr("title", sb.status === "stopping" ? "Retry stop" : "Stop sandbox")
@@ -1022,7 +1039,7 @@ export const App = Html.component({
                 .children("×"),
             )
           : null,
-        active && active.status !== "stopping" && active.status !== "stopped"
+        active && sandboxIsRunnable(active)
           ? h.div.key("terminal")
               .class("sh-terminal-host")
               .onMount(
@@ -1038,7 +1055,7 @@ export const App = Html.component({
                   (frame) => AppMessage.TerminalEvent({ ...frame, routeVersion: model.routeVersion }),
                 ),
               )
-          : h.div.class("sh-auth-gate").children(h.p.attr("role", "status").children(active?.status === "stopping" ? "Stopping" : active?.status === "stopped" ? "Stopped" : "Starting sandbox...")),
+          : h.div.class("sh-auth-gate").children(h.p.attr("role", "status").children(active?.status === "recovery-required" ? "Recovery required. Compute is off; draft checkpoint unavailable." : active?.status === "stopping" ? "Stopping" : active?.status === "stopped" ? "Stopped" : "Starting sandbox...")),
       ),
     )
   },

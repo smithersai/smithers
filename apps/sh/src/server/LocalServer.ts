@@ -19,6 +19,7 @@ import type { SandboxExecResponse, TerminalClientMessage, User } from "../protoc
 import { type AuthConfig, authenticateRequest } from "../../worker/Auth.ts"
 import { repositoryAdmission } from "../../worker/RepositoryAdmission.ts"
 import {
+  authorizeCitcSandboxRead,
   ensureCitcSandbox,
   forkCitcSandbox,
   handleCitcHubHttp,
@@ -127,6 +128,7 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
   )))
   const hub = new HubCore({
     store, admission, changesetStorage: storageCallbacks,
+    authorizeRecoveryRead: (user, sandbox) => runCitc(authorizeCitcSandboxRead(user.login, sandbox, admission)),
     prepareRepository: (user, org, repo) => sources.checkOpen(org, repo).pipe(Effect.andThen(runCitc(prepareCitcRepository(user.login, org, repo, admission)))),
     prepareFork: (user, source, fork) => runCitc(forkCitcSandbox(user.login, source.id, fork, admission)),
   })
@@ -443,7 +445,7 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
       return
     }
     const sb = await Effect.runPromise(
-      hub.getSandbox(sandboxId).pipe(Effect.catch(() => Effect.succeed(null))),
+      hub.getSandboxForUser(user, sandboxId, false).pipe(Effect.catch(() => Effect.succeed(null))),
     )
     if (!sb) {
       socket.write("HTTP/1.1 404 Not Found\r\n\r\n")

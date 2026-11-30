@@ -138,6 +138,127 @@ async function verifyForkCommits(
   expect((await (await page.request.get(defaultRef)).json()).commitId).toBe(baseCommit)
 }
 
+async function verifyContainerLoss(
+  page: Page,
+  origin: string,
+  slug: string,
+  boxRequest: (id: string, path: string, body?: object) => Promise<{ status: number; json(): Promise<unknown> }>,
+  trackSnapshot: (id: string) => void,
+) {
+  // Lose the entire writable layer after saving one draft and before saving its next edit.
+  const login = await page.request.get(new URL("/auth/github?login=eviction-member&role=user", origin).href, { maxRedirects: 0 })
+  expect(login.status()).toBe(302)
+  const api = (path: string) => new URL(path, origin).href
+  const post = (path: string) => page.request.post(api(path), { data: {} })
+  const [owner, name] = slug.toUpperCase().split("/")
+  const alias = `${owner}/${name}.git`
+  const opened = await page.request.post(api("/api/sandboxes/open"), { data: { kind: "repo", org: owner, repo: name + ".git" } })
+  expect(opened.ok()).toBe(true)
+  const { sandbox: main } = await opened.json()
+  expect(`${main.repo.org}/${main.repo.repo}`).toBe(slug)
+  const mainFork = `/api/sandboxes/${main.id}/fork`
+  const other = await page.request.post(api("/api/sandboxes/open"), { data: { kind: "empty" } })
+  expect(other.status()).toBe(201)
+  const otherId = (await other.json()).sandbox.id
+  const doomed = await post(mainFork)
+  expect(doomed.status()).toBe(201)
+  const { sandbox: lost, quota: quotaBeforeLoss } = await doomed.json()
+  await page.goto(api(`/${alias}/${lost.id}`))
+  const driving = page.locator(".sh-pill.driving")
+  const terminal = page.locator(".sh-terminal-host pre")
+  await see(driving).toBeVisible({ timeout: 75_000 })
+  const durable = randomUUID()
+  const unsaved = randomUUID()
+  const hash = (value: string) => createHash("sha256").update(value).digest("hex")
+  await terminal.click()
+  await page.keyboard.type([
+    `printf %s ${durable} > eviction.txt`,
+    "sfs flush >/dev/null",
+    `printf %s ${unsaved} > eviction.txt`,
+    `printf %s ${unsaved} > /workspace/local-only`,
+    "sha256sum eviction.txt",
+  ].join(" && "))
+  await page.keyboard.press("Enter")
+  await see(terminal).toContainText(hash(unsaved))
+  expect(quotaBeforeLoss.activeSandboxes).toBe(quotaBeforeLoss.maxSandboxes)
+  expect(await (await post(mainFork)).json()).toMatchObject({ error: "QuotaExceededError", metric: "activeSandboxes" })
+  const retained = api(`/api/hub/v1/sandboxes/${lost.id}`)
+  const savedDraft = await (await page.request.get(retained)).json()
+  expect(savedDraft.mounts).toContainEqual(expect.objectContaining({ repoId: slug }))
+  expect(savedDraft.overlay).toContainEqual(expect.objectContaining({ path: "eviction.txt", sha256: hash(durable) }))
+  // Keep the shell attached when its provider abruptly removes compute.
+  const lostRow = page.locator("li").filter({ has: page.getByRole("button", { name: lost.branch, exact: true }) })
+  const stopButton = lostRow.getByTitle("Stop sandbox")
+  await see(stopButton).toBeVisible()
+  const evicted = await boxRequest(lost.id, "/test/evict")
+  expect(evicted.status).toBe(200)
+  expect(await evicted.json()).toEqual({ running: false, info: null })
+  const stopLost = api(`/api/sandboxes/${lost.id}/stop`)
+  const response = page.waitForResponse(request => request.url() === stopLost && request.request().method() === "POST")
+  await stopButton.click()
+  const handled = await response
+  const loss = await handled.json()
+  expect(handled.status(), JSON.stringify(loss)).toBe(200)
+  expect(loss.sandbox.status).toBe("recovery-required")
+  expect(loss.quota.activeSandboxes).toBe(quotaBeforeLoss.activeSandboxes - 1)
+  const proof = await boxRequest(lost.id, "/internal/stop", { sandboxId: lost.id, operationId: loss.sandbox.stopOperationId })
+  expect(proof.status).toBe(200)
+  expect(await proof.json()).toEqual({
+    sandboxId: lost.id, operationId: loss.sandbox.stopOperationId, outcome: "compute-absent",
+    absenceVerified: true, computeStopped: true, checkpointAvailable: false,
+  })
+  const retried = await (await page.request.post(stopLost)).json()
+  expect(retried.sandbox.stopOperationId).toBe(loss.sandbox.stopOperationId)
+  expect(retried.quota.activeSandboxes).toBe(loss.quota.activeSandboxes)
+  const recoveryRow = page.locator("li").filter({ hasText: lost.branch })
+  await see(recoveryRow).toContainText("Recovery required")
+  await recoveryRow.getByRole("button", { name: /Recovery required/ }).click()
+  await see(page.getByRole("status").filter({ hasText: "Recovery required" })).toBeVisible()
+  await page.reload()
+  await see(page.getByRole("status").filter({ hasText: "Recovery required" })).toBeVisible()
+  await see(page.locator(".sh-terminal-host")).toHaveCount(0)
+  const afterLoss = await (await page.request.get(retained)).json()
+  expect(afterLoss.generation).toBe(savedDraft.generation)
+  expect(afterLoss.overlay).toEqual(savedDraft.overlay)
+  expect(await (await page.request.get(new URL(`/api/hub/v1/blobs/${hash(durable)}`, origin).href)).text()).toBe(durable)
+  const freshFork = await post(mainFork)
+  expect(freshFork.status()).toBe(201)
+  const { sandbox: replacement } = await freshFork.json()
+  // A provider that lost a start acknowledgment can still materialize compute.
+  // Both slots are full again. Stop must keep the slot until the outcome is known.
+  expect((await boxRequest(otherId, "/test/defer-next-start")).status).toBe(204)
+  const failedStart = await page.request.post(api(`/api/sandboxes/${otherId}/exec`), { data: { command: "true" } })
+  expect(failedStart.status()).toBe(503)
+  const pending = await post(`/api/sandboxes/${otherId}/stop`)
+  expect(pending.status()).toBe(503)
+  expect(await pending.json()).toMatchObject({ error: "stop_start_unsettled" })
+  expect(await (await post(mainFork)).json()).toMatchObject({ error: "QuotaExceededError", metric: "activeSandboxes" })
+  const lateStart = await boxRequest(otherId, "/test/complete-start")
+  expect(lateStart.status).toBe(200)
+  expect(await lateStart.json()).toEqual({ running: true })
+  expect((await boxRequest(otherId, "/test/lose-stopped-observation")).status).toBe(204)
+  const uncertainStop = await post(`/api/sandboxes/${otherId}/stop`)
+  expect(uncertainStop.status()).toBe(503)
+  expect(await uncertainStop.json()).toMatchObject({ error: "stop_observation_failed" })
+  const observed = await boxRequest(otherId, "/test/observed-snapshot")
+  expect(observed.status).toBe(200)
+  const { id: firstSnapshot } = await observed.json() as { id: string }
+  expect(firstSnapshot).toMatch(/^[a-f0-9-]{36}$/i)
+  trackSnapshot(firstSnapshot)
+  expect(await (await post(mainFork)).json()).toMatchObject({ error: "QuotaExceededError", metric: "activeSandboxes" })
+  const finished = await post(`/api/sandboxes/${otherId}/stop`)
+  expect(finished.status()).toBe(200)
+  const { sandbox: checkpointed } = await finished.json()
+  expect(checkpointed.status).toBe("stopped")
+  const replay = await boxRequest(otherId, "/internal/stop", { sandboxId: otherId, operationId: checkpointed.stopOperationId })
+  const checkpoint = await replay.json() as { checkpointKind: string; checkpointId: string }
+  expect(checkpoint).toMatchObject({ checkpointKind: "snapshot", checkpointId: firstSnapshot })
+  const differentOperation = await boxRequest(otherId, "/internal/stop", { sandboxId: otherId, operationId: randomUUID() })
+  expect(differentOperation.status).toBe(409)
+  expect(await differentOperation.json()).toMatchObject({ error: "stop_identity_conflict" })
+  expect((await post(`/api/sandboxes/${replacement.id}/stop`)).status()).toBe(200)
+}
+
 // Exercise the actual Alchemy Worker and both Durable Objects through the browser.
 it.skipIf(process.env.SH_CONTAINER_BROWSER_TEST !== "1")(
   "Chromium reattaches to the same hosted PTY and streams before command completion",
@@ -169,7 +290,7 @@ it.skipIf(process.env.SH_CONTAINER_BROWSER_TEST !== "1")(
           ),
         ),
       )
-      const faultModule = "commit-response-fault.mjs"
+      const faultModule = "terminal-faults.mjs"
       modules[faultModule] = { type: "esm", contents: await readFile(join(root, "test/workerd", faultModule), "utf8") }
       mf = new Miniflare({
         containerEngine: {
@@ -507,6 +628,19 @@ it.skipIf(process.env.SH_CONTAINER_BROWSER_TEST !== "1")(
       await see(terminal).toContainText(/new-shell=P\d+/)
       expect(/new-shell=P(\d+)/.exec(await terminal.innerText())![1]).not.toBe(pid)
       await observer.close()
+
+      const member = await browser.newPage()
+      try {
+        await verifyContainerLoss(member, origin, slug, (id, path, body) =>
+          boxes.get(boxes.idFromName(id)).fetch("http://sandbox" + path, {
+            method: "POST",
+            ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
+          }),
+          id => snapshotImages.add(`workerd-container-snap-${id}`),
+        )
+      } finally {
+        await member.close()
+      }
 
       // Write through the live terminal, then recover those bytes independently
       // from the provider checkpoint created by the sidebar's Stop operation.

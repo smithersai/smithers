@@ -73,7 +73,7 @@ The previous CLI treated an unsupported `add owner/repo` command as an attachmen
 
 The final local app run passed all 201 tests across 35 files with the real public import, native SFS, workerd, Chromium and the native terminal enabled. The separate Playwright suite passed ten local scenarios. Native image checks passed on Linux arm64 and amd64. The [pinned SFS source](https://github.com/smithersai/sfs/tree/bd6b0b914cc8f88dfc98dd6285e847848e89c822) preserves the underlying filesystem during unmount and finishes framed HTTP reads as soon as the bytes arrive. All 15 native HTTP cases passed. The kernel probes preserved the underlying tmpfs on both architectures as root and UID 1000.
 
-Stop released the quota slot for a fork that had never been attached, twice through the actual API. An identical retry returned the original result. If previously started compute disappears before any checkpoint, Stop keeps its quota charged and requires recovery. Two such sandboxes can exhaust the current two-slot limit. Recovery for this case remains open. The three changed Cloudflare terminal SDK files reached 100% statement, branch, function and line coverage. The broader SDK run, excluding the separate MVP container fixture, passed 216 assertions and missed the package-wide coverage gate in `ContainerSession.ts` and `SandboxObject.ts`.
+Stop released the quota slot for a fork that had never been attached, twice through the actual API. An identical retry returned the original result. At that revision, losing previously started compute before a checkpoint could exhaust both quota slots. The container-loss check below exercises the repair. The three changed Cloudflare terminal SDK files reached 100% statement, branch, function and line coverage. The broader SDK run, excluding the separate MVP container fixture, passed 216 assertions and missed the package-wide coverage gate in `ContainerSession.ts` and `SandboxObject.ts`.
 
 ## Commits from a mounted fork
 
@@ -87,6 +87,18 @@ The Linux regression reproduced a second rejection case: when the reply to a per
 
 The final local app run passed 224 tests, including the real Chromium fork and container mount. Both Linux architectures passed the installed-image checks. A separate run of seven source and daemon tests passed with an extra process restart during an unresolved flush. The final browser build produced `index-BPjNWVYf.js`. Production still served `index-Dku-CQ77.js` on November 30. The Add and commit checks above used local infrastructure.
 
+## Container loss during a draft
+
+[Decision 0179](../decisions/0179-terminal-recovery-after-compute-loss.md) records when a lost guest releases an active slot.
+
+A regular account filled both sandbox slots on the local production Worker bundle. In one mounted fork it saved a file with `sfs flush`, overwrote it with different bytes, and wrote a scratch file in `/workspace`. The test provider destroyed the entire container while the member was attached. On the previous Worker, Stop returned HTTP 503 (`stop_bound_identity`). The active quota was already full.
+
+On the corrected Worker, the sidebar Stop action received a distinct, operation-bound compute-absence outcome after the local provider twice reported no running container and no container metadata. The sandbox displayed **Recovery required** across reload. Retrying Stop retained the same operation. The account could open a replacement fork. Independent Hub reads verified the original overlay generation and the exact last flushed bytes. No whole-filesystem checkpoint exists for the newer local edits. This run exercised workerd, Docker and the actual Linux FUSE mount.
+
+A separate fault interrupted a provider start acknowledgment while both slots were full. An early version released the slot before the delayed start completed. The corrected Worker kept the quota charged and refused a new fork. After the delayed start brought up the actual scratch container, Stop recorded the live guest and took a provider snapshot. A fault hid the provider’s final observation. The quota stayed charged until a retry verified absence and returned the original snapshot. A different operation ID for that sandbox returned HTTP 409. An unsettled start that never produces positive provider evidence, including a legacy start intent without a settled marker, still needs operator investigation. A deployment rollback must retain readers for both the stored absence receipt and the recovery status.
+
+The release candidate passed all 249 terminal app tests with workerd, Chromium, Docker and native SFS enabled. The separate Playwright run passed ten local cases and skipped three opt-in cases. The app typechecked and built. A second Chromium run fetched the real public `smithersai/hub` repository after an explicit Add. It compared the pinned README with the mounted file and ran the eviction, quota and recovery checks against a fork of that imported tree. The confirmed production browser asset remained `index-Dku-CQ77.js`; the locally tested asset was `index-BrWoj9Iu.js`.
+
 ## Remaining acceptance work
 
 The release brief calls for repository hosting requests to go to a team-reviewed waitlist. The existing waitlist records deduplicated submissions in Postgres. Before the terminal route change, a POST with an empty body object reached the general sign-in gate for a visitor and returned route-not-found for a signed-in person. The terminal service now has forwarding code for the existing endpoint. Verify the deployed route, the explicit request control, and the server-side hosting decision separately. The personal Projects roster, workspace existence and waitlist position each answer a different question from hosting approval.
@@ -97,7 +109,7 @@ On November 30 a separate local Chromium run used the real hosted waitlist handl
 
 - Verify the production hosting list with a team member before rollout, then repeat the unadded and approved navigation checks on the deployed revision. Verify a known GitHub file and the pinned source revision on reopen.
 - Verify container storage identity across driver/viewer changes and existing containers at rollout. Review of the November 29 Worker found an attachment could change the identity later selected for container storage. The review did not establish production misuse.
-- Verify draft recovery through whole-container eviction and abrupt failure before an explicit flush.
+- Repeat the container-loss and saved-overlay checks on a disposable hosted fork after rollout. Restoring the last saved overlay into a usable recovery workspace and protecting changes that existed only on the lost filesystem remain open.
 - Verify a stateful terminal session across commands and reconnects. The November 29 deployed Worker buffered input up to a newline, executed a command in the container and broadcast its output. Repeat the retained-PTY checks on the deployed revision after rollout.
 - After rollout, verify a maintainer’s merge on an approved disposable repository by independently reading the landed file from the default ref and a new fork. Exercise explicit GitHub publication separately with an authorized disposable remote and a verified pull-request receipt.
 

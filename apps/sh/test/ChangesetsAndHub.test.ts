@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Layer, ManagedRuntime, Result } from "effect"
+import { Deferred, Effect, Layer, ManagedRuntime, Result } from "effect"
 import { describe, expect, it } from "vitest"
 import type { Sandbox, User } from "../src/protocol/Schemas.ts"
 import { signUserToken } from "../worker/Auth.ts"
@@ -29,6 +29,7 @@ const createFixture = async () => {
   const raw = await runtime.runPromise(Hub)
   await run(admittedCitcHub(raw, admission).createRepo({ actor: "alice", org: "demo", name: "repo", visibility: "public" }))
   const callbacks = await runtime.runPromise(changesetStorageCallbacks(admission))
+  let capturePause: { entered: Deferred.Deferred<void>; release: Deferred.Deferred<void> } | undefined
   let failRead = false
   let blockedFork: string | undefined
   const projectionCalls: string[] = []
@@ -44,7 +45,10 @@ const createFixture = async () => {
     prepareFork: (user, source, fork) => Effect.promise(() => runtime.runPromise(forkCitcSandbox(user.login, source.id, fork, admission))),
   })
   core.setChangesetOperations(await run(makeNodeChangesetOperations("fixture-host", join(directory, "flows.sqlite"), store.journal,
-    { ...callbacks, finalize: (input, receipt) => core.finalizeChangesetMerge(input, receipt) })))
+    { ...callbacks, capture: input => callbacks.capture(input).pipe(Effect.tap(() => Effect.gen(function* () {
+      const pause = capturePause
+      if (pause) { yield* Deferred.succeed(pause.entered, undefined); yield* Deferred.await(pause.release); capturePause = undefined }
+    }))), finalize: (input, receipt) => core.finalizeChangesetMerge(input, receipt) })))
   const main = (await run(core.openSandbox(alice, { kind: "repo", org: "demo", repo: "repo" })))
   const commit = async (sandbox: Sandbox, path: string, text: string) => {
     const mount = (await run(raw.getSandbox("alice", sandbox.id))).mounts[0]!
@@ -61,7 +65,12 @@ const createFixture = async () => {
     const main = await run(raw.resolveRef("alice", "demo/repo", "main"))
     return { main, entries: await run(raw.getTree("alice", "demo/repo", main.commitId)) }
   }
-  return { core, store, raw, main, commit, tree, projectionCalls, blockFork: (id: string | undefined) => { blockedFork = id }, failRead: (value: boolean) => { failRead = value }, close: async () => { await runtime.dispose(); await rm(directory, { recursive: true, force: true }) } }
+  return { core, store, raw, main, commit, tree, pauseCapture: async () => {
+    const entered = await run(Deferred.make<void>())
+    const release = await run(Deferred.make<void>())
+    capturePause = { entered, release }
+    return { entered: () => run(Deferred.await(entered)), release: () => run(Deferred.succeed(release, undefined)) }
+  }, projectionCalls, blockFork: (id: string | undefined) => { blockedFork = id }, failRead: (value: boolean) => { failRead = value }, close: async () => { await runtime.dispose(); await rm(directory, { recursive: true, force: true }) } }
 }
 
 describe("verified app changesets over real storage and durable flows", () => {
@@ -186,6 +195,37 @@ describe("verified app changesets over real storage and durable flows", () => {
     expect((await run(core.requestStopSandbox(alice, "legacy"))).status).toBe("stopping")
     expect(projectionCalls).toEqual([])
     expect((await run(core.quotaOf(alice))).activeSandboxes).toBe(quotaBeforeStop.activeSandboxes)
+  }))
+
+  it("replays an authorized completed capture after recovery without starting new capture work", async () => fixture(async ({ core, main, commit }) => {
+    const fork = await run(core.forkSandbox(alice, { sourceSandboxId: main.id }))
+    await commit(fork, "replay.txt", "retained review")
+    const request = { sandboxId: fork.id, title: "Completed capture", requestId: "completed-replay" }
+    const captured = await run(core.createChangeset(alice, request))
+    const pending = await run(core.requestStopSandbox(alice, fork.id))
+    await run(core.finalizeStopSandbox(alice, fork.id, { sandboxId: fork.id, operationId: pending.stopOperationId!, outcome: "compute-absent", computeStopped: true, absenceVerified: true, checkpointAvailable: false }))
+    expect(await run(core.createChangeset(alice, request))).toEqual(captured)
+    expect((await run(Effect.result(core.createChangeset(alice, { ...request, title: "New capture", requestId: "new-after-recovery" }))))._tag).toBe("Failure")
+    expect((await run(Effect.result(core.createChangeset(alice, { ...request, title: "Different intent" }))))._tag).toBe("Failure")
+    expect((await run(Effect.result(core.createChangeset(bob, request))))._tag).toBe("Failure")
+  }))
+
+  it("completes an already-authorized storage-only capture when Stop wins during its receipt", async () => fixture(async ({ core, store, main, commit, pauseCapture }) => {
+    const fork = await run(core.forkSandbox(alice, { sourceSandboxId: main.id }))
+    await commit(fork, "overlap.txt", "reviewed durable data")
+    const pause = await pauseCapture()
+    const request = { sandboxId: fork.id, title: "Overlapping capture", requestId: "overlapping-capture" }
+    const capturing = run(core.createChangeset(alice, request))
+    await pause.entered()
+    const pending = await run(core.requestStopSandbox(alice, fork.id))
+    await run(core.finalizeStopSandbox(alice, fork.id, { sandboxId: fork.id, operationId: pending.stopOperationId!, outcome: "compute-absent", computeStopped: true, absenceVerified: true, checkpointAvailable: false }))
+    await pause.release()
+    const completed = await capturing
+    expect(completed.status).toBe("open")
+    expect(completed.storageSnapshot).toBeDefined()
+    expect((await run(store.getChangeset(completed.id)))?.status).toBe("open")
+    expect(await run(core.createChangeset(alice, request))).toEqual(completed)
+    expect((await run(core.getSandbox(fork.id, false))).status).toBe("recovery-required")
   }))
 
 })

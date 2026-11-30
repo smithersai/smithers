@@ -57,7 +57,7 @@ export class SandboxSessionCoordinator {
     sandbox: Sandbox,
     now = Date.now(),
   ): void {
-    if (this.#stopped || sandbox.status === "stopped" || sandbox.status === "stopping") { client.socket.close(1000, "Sandbox stopping"); return }
+    if (this.#stopped || sandbox.status === "stopped" || sandbox.status === "stopping" || sandbox.status === "recovery-required") { client.socket.close(1000, "Sandbox stopping"); return }
     const canDrive = canDriveSandbox(client.user, sandbox)
     const connected: ConnectedClient = { ...client, canDrive }
     this.#clients.set(clientId, connected)

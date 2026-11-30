@@ -147,4 +147,32 @@ describe("terminal attachment authority", () => {
     }).pipe(Effect.scoped, Effect.runSync)
   })
 
+  it("retains a recovery-required sandbox after verified absence without claiming checkpoint success", () => {
+    Effect.gen(function* () {
+      const story = yield* setup
+      const recovery = { ...sandbox, status: "recovery-required" as const, lease: { driver: null, viewers: [], acquiredAt: null }, stopOperationId: "absence-proof" }
+      story.send(AppMessage.ClickedStopSandbox({ sandboxId: sandbox.id }))
+        .resolve(StopSandboxCmd, AppMessage.SandboxRecoveryRequired({ sandbox: recovery, quota: { ...quota, activeSandboxes: 0 }, routeVersion: 0 }))
+      expect(story.current.model.sandboxes).toEqual([recovery])
+      expect(story.current.model.activeSandboxId).toBe(sandbox.id)
+      expect(story.current.model.quota?.activeSandboxes).toBe(0)
+      expect(story.current.model.youAreDriver).toBe(false)
+      expect(story.current.model.connected).toBe(false)
+      story.send(AppMessage.ClickedFork()).send(AppMessage.ClickedReconnect()).send(AppMessage.ClickedStopSandbox({ sandboxId: sandbox.id })).expectNone()
+    }).pipe(Effect.scoped, Effect.runSync)
+  })
+  it("shows compute absence and missing checkpoint without a reconnect or stop button", () => {
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(App, { route: AppRoute.App() })
+      const recovery = { ...sandbox, status: "recovery-required" as const }
+      scene.resolve(LoadSession, AppMessage.SessionLoaded({ info: { authenticated: true, authMode: "dev", quota: { ...quota, activeSandboxes: 0 }, user } }))
+        .resolve(OpenWorkspaceForRoute, AppMessage.WorkspaceLoaded({ routeVersion: 0, activeSandbox: recovery, sandboxes: [recovery], changesets: [], quota: { ...quota, activeSandboxes: 0 } }))
+        .expect(HtmlLocator.role("status")).toHaveText("Recovery required. Compute is off; draft checkpoint unavailable.")
+        .expect(HtmlLocator.role("button", { name: "Reconnect" })).toBeAbsent()
+        .expect(HtmlLocator.role("button", { name: "Stop sandbox" })).toBeAbsent()
+        .expect(HtmlLocator.role("button", { name: "Fork" })).toBeDisabled(true)
+        .expectNone()
+    }).pipe(Effect.scoped, Effect.runSync)
+  })
+
 })
