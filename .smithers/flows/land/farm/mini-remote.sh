@@ -83,7 +83,7 @@ if [ "$(cat "$stamp" 2>/dev/null)" != "$hash" ]; then
 fi
 
 SERVICES=$E2E
-case "$CWD" in apps/mvp|apps/mvp/*|packages/effect-electric|packages/smithers/flows/database|packages/smithers) SERVICES=1;; esac
+case "$CWD" in apps/mvp|apps/mvp/*|packages/smithers/flows/database|packages/smithers) SERVICES=1;; esac
 for setting in "${PASS[@]+"${PASS[@]}"}"; do
   case "$setting" in MINI_RUN_SERVICES=0) SERVICES=0;; MINI_RUN_SERVICES=1) SERVICES=1;; esac
 done

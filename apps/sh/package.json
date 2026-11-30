@@ -8,9 +8,9 @@
     "smithers-sh": "./src/cli/main.ts"
   },
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev-site.mjs",
     "dev:server": "node --import=vibelang/register src/server/LocalServer.ts",
-    "build": "vite build",
+    "build": "node ../gui-assets/release.mjs terminal",
     "typecheck": "vibelang -p tsconfig.json && vibelang -p worker/tsconfig.json",
     "test": "vitest run",
     "e2e": "playwright test",
@@ -20,18 +20,17 @@
     "alchemy:deploy": "NODE_OPTIONS=\"${NODE_OPTIONS:-} --import=vibelang/register\" alchemy deploy --stage prod --yes"
   },
   "dependencies": {
-    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@e0ea92fc40",
-    "@smthrs/engine-store": "workspace:*",
-    "@smthrs/flow": "workspace:*",
     "@smthrs/observability": "workspace:*",
-    "@smthrs/plan": "workspace:*",
     "@smthrs/platform-cloudflare": "workspace:*",
-    "@smthrs/platform-node": "workspace:*",
-    "@smthrs/run-store": "workspace:*",
     "@smthrs/sandbox": "workspace:*",
     "effect": "4.1.6",
     "vibelang-runtime": "0.0.13",
-    "ws": "8.22.0"
+    "ws": "8.22.0",
+    "@smthrs/engine-store": "workspace:*",
+    "@smthrs/flow": "workspace:*",
+    "@smthrs/plan": "workspace:*",
+    "@smthrs/platform-node": "workspace:*",
+    "@smthrs/run-store": "workspace:*"
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.85",
@@ -41,14 +40,13 @@
     "@types/node": "26.4.1",
     "@types/ws": "^8.18.1",
     "alchemy": "2.0.0-beta.85",
-    "esbuild": "0.28.2",
-    "happy-dom": "20.13.2",
-    "miniflare": "5.20261019.0-beta",
     "typescript": "^5.9.3",
     "vibelang": "0.0.13",
     "vibelang-unplugin": "0.0.13",
     "vibelang-vite": "0.0.13",
     "vite": "8.3.4",
-    "vitest": "5.0.0"
+    "vitest": "5.0.0",
+    "miniflare": "5.20261019.0-beta",
+    "esbuild": "0.28.2"
   }
 }

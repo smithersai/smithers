@@ -77,7 +77,7 @@ elif [ "$drift" = 1 ]; then
 else
   set -- test "$@"
 fi
-cli=packages/smithers/build/build-cli/src/main.js
+cli=node_modules/@smthrs/build-cli/src/main.js
 test_status=0
 if [ "$drift" = 1 ]; then
   # Every gate runs even after one fails, so a single verdict names all the

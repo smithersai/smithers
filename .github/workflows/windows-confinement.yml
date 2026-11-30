@@ -6,8 +6,6 @@ on:
       - .github/workflows/windows-confinement.yml
       - .github/scripts/windows-confinement.test.mjs
       - "packages/smithers/flows/platform-node/**"
-      - "packages/smithers/build/build-cli/**"
-      - "packages/smithers/build/targets/**"
       - pnpm-lock.yaml
       - .node-version
   pull_request:
@@ -15,8 +13,6 @@ on:
       - .github/workflows/windows-confinement.yml
       - .github/scripts/windows-confinement.test.mjs
       - "packages/smithers/flows/platform-node/**"
-      - "packages/smithers/build/build-cli/**"
-      - "packages/smithers/build/targets/**"
       - pnpm-lock.yaml
       - .node-version
   workflow_dispatch:
@@ -57,8 +53,6 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Verify native directory listing and confinement coverage
         run: pnpm --dir packages/smithers/flows/platform-node exec vitest run test/DeclaredDirectoryListing.test.ts test/ProcessSandbox.test.ts test/ProcessSandboxWriteProtection.test.ts test/ProcessToolchain.test.ts --coverage.include=src/ProcessSandbox.ts
-      - name: Verify CLI outputs, cache, comparison, and denials
-        run: pnpm --dir packages/smithers/build/build-cli exec vitest run test/WindowsConfinement.test.ts --coverage.enabled=false
   windows-wsl2:
     name: Windows WSL2 confined CLI
     runs-on: windows-2025
@@ -143,10 +137,6 @@ jobs:
           [System.IO.File]::WriteAllText($path, $script.Replace("`r", ''), [System.Text.UTF8Encoding]::new($false))
           wsl --distribution Ubuntu-24.04 --user root --cd $env:RUNNER_TEMP --exec bash windows-confinement-setup.sh $env:GITHUB_WORKSPACE
           if ($LASTEXITCODE -ne 0) { throw 'WSL2 toolchain provisioning failed' }
-      - name: Execute confined fixtures from native Windows through WSL2
-        env:
-          SMITHERS_WSL_WORKSPACE: /home/confinement/workspace
-        run: pnpm --dir packages/smithers/build/build-cli exec vitest run test/WindowsConfinement.test.ts --coverage.enabled=false
       - name: Verify declared directory traversal and coverage in WSL2
         shell: pwsh
         run: |

@@ -272,7 +272,7 @@ The correlation matches the shape response's `x-request-id`.
 `electric_shape_responses` counter carry `reason` on every 503:
 `sse_refused`, `shape_refused`, `electric_unavailable`, `electric_503`,
 `validate_failed` or `validate_superseded`
-([paths](../../../../packages/effect-electric/docs/shape-proxy.md)).
+([paths](https://github.com/smithersai/effect-local-first/blob/main/packages/effect-electric/docs/shape-proxy.md)).
 Other statuses omit it. Failed validation and denial fences still return 503 without a cursor. The SDK retains `replay_required` for hosts without a persisted recovery transition; the notification feed no longer needs that fallback.
 No URL, parameter, row, body, header value or token enters these diagnostics;
 request IDs never become metric attributes.

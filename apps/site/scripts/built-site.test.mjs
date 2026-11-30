@@ -1,3 +1,4 @@
+import { ensureGuiTestInput } from "../../mvp/infra/gui-test-input.mjs"
 import assert from "node:assert/strict"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -277,7 +278,8 @@ test("the bug door can link to the app-owned report route, but unknown app paths
   assert.equal(checkBuiltSite(root, ["/app/bugs/report#missing"]).failures.length, 1)
 })
 
-test("personal-flow and settings guides can link to declared app routes without allowing unknown routes", (t) => {
+test("personal-flow and settings guides can link to declared app routes without allowing unknown routes", async (t) => {
+  await ensureGuiTestInput()
   const root = fixture(t, {
     "docs/guide/index.html":
       "<a href=\"https://smithers.sh/app/flows\">Flows</a><a href=\"https://smithers.sh/app/settings\">Settings</a>"

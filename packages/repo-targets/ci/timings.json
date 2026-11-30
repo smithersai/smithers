@@ -925,10 +925,7 @@
     "//packages/smithers/flows/secrets:jevRules",
     "//packages/smithers/migrate:importRules",
     "//packages/smithers/notifications:jevRules",
-    "//packages/smithers/ui/repo-view:jevRules",
-    "//packages/smithers/ui/terminal-frame:jevRules",
-    "//packages/smithers/ui/views:jevRules",
-    "//packages/smithers/ui:jevRules"
+    "//packages/smithers/ui/views:jevRules"
   ],
   "censored": [
     {

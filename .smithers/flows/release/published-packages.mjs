@@ -16,8 +16,6 @@ export const publishedPackages = [
   "@smthrs/agent",
   "@smthrs/app-core",
   "@smthrs/artifacts",
-  "@smthrs/build",
-  "@smthrs/build-cli",
   "@smthrs/canonical",
   "@smthrs/capability",
   "@smthrs/cli",
@@ -60,11 +58,9 @@ export const publishedPackages = [
   "@smthrs/std",
   "@smthrs/step-cache",
   "@smthrs/sync",
-  "@smthrs/targets",
   "@smthrs/testing",
   "@smthrs/time-travel",
   "@smthrs/triggers",
   "@smthrs/views",
-  "smithers-ci",
   "smthrs"
 ]

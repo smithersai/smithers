@@ -1,5 +1,16 @@
 # apps/mvp
 
+The browser workbench, plugins, PWA assets and frontend suites are maintained in
+[smithersai/gui](https://github.com/smithersai/gui/tree/2e55d7a26621d907a322d9e9b24d681a2d9c331e/web/workbench).
+The host keeps its Worker, infrastructure, database and shared protocol source here.
+App tests, lint, typechecking, benchmarks and Playwright restore the pinned GUI test
+input at its original import paths. Run `node infra/gui-test-input.mjs` in this
+directory before invoking those tools directly. The app scripts perform this step
+automatically. For offline use, set `SMITHERS_GUI_SOURCE_ARCHIVE` to a codeload
+archive matching `infra/gui-source.json`. Edit browser code in the GUI repository.
+The production build uses the separately verified GUI asset bundle. Browser source paths
+in the product guidance below refer to the GUI workbench.
+
 The Smithers app, hosted only, built from scratch one feature at a time (Will, 2026-10-19; SCOPE-1, SCOPE-8). Work lands on `main` before Will reviews it, and he reviews every feature (HOST-3). [The rulings](docs/rulings.md) are the source of truth. It is the base every later feature builds on, so each feature lands with its architecture, tests, observability, benchmarks and docs, never "later".
 
 ## Everything is a plugin

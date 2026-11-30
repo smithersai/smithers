@@ -14,7 +14,6 @@ const testSupportFiles = [
   Smithers.glob("test/**/*.ts"),
   Smithers.glob("test-utils/**"),
   Smithers.file("//packages/smithers/flows/database/src/TestSchemas.ts"),
-  Smithers.file("//packages/ci/dprint.json"),
   Smithers.file("//.smithers/flows/package.json"),
   Smithers.glob("scripts/**"),
   Smithers.glob("ci/**"),
@@ -27,10 +26,8 @@ const registryTestInputs = Smithers.Filegroup({
 })
 const testSupport = Smithers.Filegroup({
   srcs: [
-    Smithers.file("//packages/smithers/build/targets/test-support/plan.ts"),
-    Smithers.file("//packages/smithers/build/build-cli/src/internal/InputPackage.ts"),
+    Smithers.file("//packages/repo-targets/test/plan.ts"),
     // `NativeCoverage.test.ts` evaluates a child's declaration module through the CLI's tsx resolution.
-    Smithers.file("//packages/smithers/build/build-cli/src/effect-resolution.js"),
     // The registry cache-input regression reads its declarations, discovery sources, fixtures, and production flow.
     registryPackage.issueSweepSources,
     registryTestInputs
@@ -254,7 +251,6 @@ const testPinRegister = Smithers.NodeTest({
 /** The workspace packages whose manifests declare private Effect adapters. */
 const privateAdapterManifests = [
   "packages/smithers",
-  "packages/smithers/build/build-cli",
   "packages/smithers/migrate",
   "packages/smithers/flows/platform-node",
   "packages/smithers/flows/platform-bun",
@@ -336,7 +332,7 @@ const runnerContract = Smithers.NodeTest({
 /** Every red required target in a CI log has an owned known-red entry. */
 const knownRedCoverage = Smithers.NodeTest({
   runner: Smithers.testRunner([Smithers.file("//packages/repo-targets/contracts/check-known-red-coverage.test.mjs")]),
-  srcs: [...contracts, Smithers.file("//packages/smithers/build/build-cli/src/KnownRed.ts")],
+  srcs: [...contracts, Smithers.file("//pnpm-lock.yaml")],
   deps: []
 })
 
@@ -369,8 +365,6 @@ const workspacePackages = Smithers.NodeTest({
     Smithers.file("//packages/repo-targets/scripts/workspace-root.mjs"),
     Smithers.file("//packages/repo-targets/scripts/fuzz-repo.mjs"),
     // fuzz-repo.mjs writes the observer's syscall header from these two.
-    Smithers.file("//packages/smithers/build/build-cli/scripts/build-observe.mjs"),
-    Smithers.file("//packages/smithers/build/build-cli/src/internal/RecordedCalls.ts")
   ],
   deps: []
 })
@@ -423,7 +417,7 @@ const publicExportMaps = Smithers.NodeTest({
   runner: Smithers.testRunner([Smithers.file("//packages/repo-targets/contracts/public-export-maps.test.mjs")]),
   srcs: [
     ...contracts,
-    Smithers.file("//packages/smithers/build/build-cli/scripts/public-export-map.mjs"),
+    Smithers.file("//packages/repo-targets/scripts/public-export-map.mjs"),
     Smithers.file("//packages/repo-targets/contracts/fixtures/public-export-surface.json"),
     Smithers.file("//pnpm-workspace.yaml")
   ],

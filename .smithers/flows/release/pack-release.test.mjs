@@ -166,6 +166,8 @@ test("workspaces covers every non-private engine and agent package under package
       .filter((entry) => entry.isDirectory() && entry.name !== "node_modules")
       .flatMap((entry) => {
         const directory = parent === "" ? entry.name : `${parent}/${entry.name}`
+        // These grouping directories own nested packages without a parent manifest.
+        if (directory === "smithers/ui" || directory === "smithers/agent/harness/benchmarks") return directories(directory)
         return existsSync(join(packagesRoot, directory, "package.json"))
           ? [directory, ...directories(directory)]
           : []
@@ -181,19 +183,17 @@ test("workspaces covers every non-private engine and agent package under package
 
   assert.deepEqual([...releaseGroups].sort(), ["agent", "engine", "tooling"])
   assert.deepEqual([...packedWorkspaces].sort(), published.sort())
-  // The build runtime is public because the CLI requires it. Infrastructure
-  // deployment and repository-local policy remain private and cannot enter
-  // the tarball set by accident.
+  // Repository policy stays private. The build runtime and CLI publish in smithers-ci.
   const tooling = manifests.filter(([, manifest]) => manifest.smthrs?.group === "tooling")
   assert.ok(tooling.length > 0)
   assert.deepEqual(
     tooling.filter(([, manifest]) => manifest.private !== true).map(([, manifest]) => manifest.name).sort(),
-    ["@smthrs/app-core", "@smthrs/build", "@smthrs/build-cli", "@smthrs/targets", "smithers-ci"]
+    ["@smthrs/app-core"]
   )
   assert.deepEqual(
     tooling.filter(([, manifest]) => manifest.private === true).map(([, manifest]) => manifest.name).sort(),
     [
-      "@smthrs/app-state", "@smthrs/build-infra", "@smthrs/eval-agent",
+      "@smthrs/app-state", "@smthrs/eval-agent", "@smthrs/eval-swebench",
       "@smthrs/repo-targets", "@smthrs/rpc"
     ]
   )
@@ -208,7 +208,7 @@ test("importing the release scripts reads no workspace tree", async () => {
   // roster error before the importer could call anything.
   const fixture = await mkdtemp(join(tmpdir(), "smithers-pack-release-import-"))
   try {
-    for (const file of ["packages/repo-targets/scripts/workspace-packages.mjs", "packages/repo-targets/scripts/workspace-root.mjs", "packages/smithers/build/build-cli/scripts/build-observe.mjs", "packages/smithers/build/build-cli/src/internal/RecordedCalls.ts", ...["pack-release.mjs", "published-packages.mjs", "publish-release.mjs", "packed-export-targets.mjs", "build-release.mjs", "release-native-helpers.mjs"].map((name) => `.smithers/flows/release/${name}`)]) {
+    for (const file of ["packages/repo-targets/scripts/workspace-packages.mjs", "packages/repo-targets/scripts/workspace-root.mjs", ...["pack-release.mjs", "published-packages.mjs", "publish-release.mjs", "packed-export-targets.mjs", "build-release.mjs", "release-native-helpers.mjs"].map((name) => `.smithers/flows/release/${name}`)]) {
       await mkdir(dirname(join(fixture, file)), { recursive: true })
       await cp(join(repoRoot, file), join(fixture, file))
     }
@@ -233,14 +233,14 @@ test("importing the release scripts reads no workspace tree", async () => {
   }
 })
 
-test("the packed set is exactly the 53 names the RC contract publishes", () => {
+test("the packed set is exactly the 50 names the RC contract publishes", () => {
   // `publishedPackages` is the release decision; group membership is
   // only how it is enforced. Restating the roster here means a package that
   // joins or leaves the release has to change both files in one diff.
   const manifests = readWorkspaceManifests()
   const packed = packedWorkspaces.map((directory) => manifests.get(directory).name)
 
-  assert.equal(publishedPackages.length, 54)
+  assert.equal(publishedPackages.length, 50)
   assert.deepEqual([...packed].sort(), [...publishedPackages].sort())
   assert.ok(publishedPackages.includes("smthrs"), "the unscoped deprecation notice publishes with the RC")
 })
@@ -472,7 +472,7 @@ test("every published library takes Effect as a ranged peer and every executable
   const installed = published.filter((manifest) => !library(manifest) && manifest.peerDependencies?.effect !== undefined)
   assert.deepEqual(
     installed.map((manifest) => [manifest.name, manifest.peerDependencies.effect, manifest.dependencies?.effect]).sort(),
-    ["@smthrs/build-cli", "@smthrs/cli", "@smthrs/migrate", "smithers-ci"].map((name) => [name, EXPECTED_EFFECT_VERSION, undefined]),
+    ["@smthrs/cli", "@smthrs/migrate"].map((name) => [name, EXPECTED_EFFECT_VERSION, undefined]),
     "executables require the exact tested peer and never a nested Effect runtime"
   )
   const misplaced = published
@@ -1368,9 +1368,7 @@ test("packing refuses a package whose shipped program its build did not make, re
   ].join("\n")
   await writeFile(join(directory, "build.mjs"), build(false))
   await assert.rejects(assertBuilt(directory, manifest), {
-    message: `smithers-pack-stale-fixture ships ${program}, and its build did not make it. It is built with zig 0.17.1: ` +
-      "on PATH, named by SMITHERS_ZIG, or fetched by packages/smithers/build/build-cli/scripts/build-observe.mjs, " +
-      "which says why it could not."
+    message: `smithers-pack-stale-fixture ships ${program}, and its build did not make it. Build the package, then pack again.`
   })
   await assert.rejects(assertBuilt(directory, manifest, { rebuild: false }), /ships native\/out\/linux-x64\/smthrs-observe, and it is not built\./)
   manifest.publishConfig.executableFiles = ["bin/tool"]
@@ -1484,7 +1482,7 @@ const requestDistTag = (name, version, tag) =>
   })
 
 test("a dist-tag request may name any package a release publishes, and no other", () => {
-  for (const name of ["smithers-ci", "@smthrs/cli", "smthrs"]) {
+  for (const name of ["@smthrs/views", "@smthrs/cli", "smthrs"]) {
     assert.ok(publishedPackages.includes(name))
     const accepted = requestDistTag(name, "1.0.0-rc.19", "latest")
     assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr)
@@ -1492,9 +1490,10 @@ test("a dist-tag request may name any package a release publishes, and no other"
   }
   for (const [name, version, tag, reason] of [
     ["smithers-orchestrator", "1.0.0", "latest", /package must be one a release publishes .*got 'smithers-orchestrator'/],
+    ["smithers-ci", "1.0.0", "latest", /package must be one a release publishes/],
     ["@smthrs/not-published", "1.0.0", "latest", /package must be one a release publishes/],
-    ["smithers-ci", "1.0", "latest", /version must be an exact version .*got '1\.0'/],
-    ["smithers-ci", "1.0.0", "Latest", /tag must be a lowercase word .*got 'Latest'/]
+    ["@smthrs/cli", "1.0", "latest", /version must be an exact version .*got '1\.0'/],
+    ["@smthrs/cli", "1.0.0", "Latest", /tag must be a lowercase word .*got 'Latest'/]
   ]) {
     const refused = requestDistTag(name, version, tag)
     assert.equal(refused.status, 1, name)

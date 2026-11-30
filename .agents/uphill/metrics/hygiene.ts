@@ -29,7 +29,6 @@ const coreDirs = [
   "apps/mvp/plugins",
   "apps/mvp/worker",
   "packages/rpc/src",
-  "packages/smithers/ui/src",
 ]
 
 const anyRe = /\b(?::\s*any\b|\bas\s+any\b)/g

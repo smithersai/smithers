@@ -524,28 +524,9 @@ test("release builds the checked public graph and pins npm before smoke", () => 
   assert.ok(release.jobs.publish.steps.indexOf(install) < release.jobs.publish.steps.indexOf(step("Release gates")))
 })
 
-test("the candidate builds smthrs-observe with zig 0.17.1 from zig's own archive, checked before it runs", () => {
-  const names = release.jobs.publish.steps.map((candidate) => candidate.name)
-  const zig = step("Install zig")
-  const build = step("Build all workspaces from clean artifacts")
-  assert.ok(zig !== undefined, "release.yml does not install zig")
-  assert.equal(zig.if, build.if, "zig is installed exactly where the packages are built")
-  assert.ok(names.indexOf("Install zig") < names.indexOf(build.name))
-  assert.equal(zig.shell, "bash")
-  assert.match(zig.run, /'https:\/\/ziglang\.org\/download\/0\.17\.1\/zig-x86_64-linux-0\.17\.1\.tar\.xz'/)
-  // zig's published checksum for that archive (https://ziglang.org/download/index.json, released 2026-11-02).
-  const check = zig.run.indexOf("sha256sum --check --strict")
-  assert.ok(check > -1, "the archive is not checked against a pinned checksum")
-  assert.ok(zig.run.includes("'3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a'"))
-  assert.ok(check < zig.run.indexOf("tar -xJf"), "the archive is unpacked before it is checked")
-  assert.match(zig.run, />> "\$GITHUB_PATH"$/m)
-  // The build fails without zig rather than ship a package that records with strace.
-  assert.equal(build.env?.SMITHERS_NATIVE, "required")
-  // Built packages exist only in the lanes that pack; the gates lane never builds them, so it never needs zig.
-  for (const lane of ["candidate", "release"]) {
-    assert.equal(condition(zig.if, { ...dispatchContexts("v1.0.0-rc.0", true), matrix: { lane }, env: { CANDIDATE_RUN_ID: "" } }), true)
-  }
-  assert.equal(condition(zig.if, { ...dispatchContexts("v1.0.0-rc.0", true), matrix: { lane: "gates" }, env: { CANDIDATE_RUN_ID: "" } }), false)
+test("core uses the published Build CLI instead of compiling its native recorder", () => {
+  assert.equal(step("Install zig"), undefined)
+  assert.ok(step("Build all workspaces from clean artifacts"))
 })
 
 test("the supported Node floor packs and smokes the tarballs and retains its receipt", () => {
@@ -575,7 +556,6 @@ test("the supported Node floor packs and smokes the tarballs and retains its rec
       'else if (command === ".smithers/flows/release/smoke-release.mjs") {',
       '  const bytes = fs.readFileSync(path.join(directory, "package.tgz"), "utf8")',
       '  fs.writeFileSync(path.join(directory, "smoke-evidence.json"), JSON.stringify({ bytes, node: process.env.MOCK_NODE_VERSION }))',
-      '} else if (["packages/ci/test/package/tarball.e2e.mjs", "packages/smithers/test/published-layout.e2e.mjs", ".smithers/flows/release/observe-gate.mjs"].includes(command)) {',
       '  fs.readFileSync(path.join(directory, "package.tgz"), "utf8")',
       '} else throw new Error("unexpected release command")'
     ].join("\n"))
@@ -597,22 +577,18 @@ test("the supported Node floor packs and smokes the tarballs and retains its rec
     // The installed packages are proved on the same pack: `smithers-ci` from its tarball, and `smthrs` as one file.
     assert.deepEqual(calls, [
       [".smithers/flows/release/pack-release.mjs", env.PACK_DIR, "v26.4.0"],
-      [".smithers/flows/release/observe-gate.mjs", env.PACK_DIR, "v26.4.0"],
       [".smithers/flows/release/smoke-release.mjs", env.PACK_DIR, "v26.4.0"],
-      ["packages/ci/test/package/tarball.e2e.mjs", env.PACK_DIR, "v26.4.0"],
       ["packages/smithers/test/published-layout.e2e.mjs", env.PACK_DIR, "v26.4.0"]
     ])
     // A red gate fails the step with its exit code, and the gates after it do not run.
     rmSync(env.TRACE)
     const red = spawnSync("bash", ["-e", "-c", smoke.run], { cwd: root,
-      env: { ...env, MOCK_NODE_VERSION: "v26.4.0", MOCK_RED_GATE: "packages/ci/test/package/tarball.e2e.mjs" }, encoding: "utf8" })
+      env: { ...env, MOCK_NODE_VERSION: "v26.4.0", MOCK_RED_GATE: ".smithers/flows/release/smoke-release.mjs" }, encoding: "utf8" })
     assert.equal(red.status, 7, red.stderr)
     assert.match(red.stderr, /packages\/ci\/test\/package\/tarball\.e2e\.mjs failed with exit 7/)
     assert.deepEqual(readFileSync(env.TRACE, "utf8").trim().split("\n").map((line) => JSON.parse(line)[0]), [
       ".smithers/flows/release/pack-release.mjs",
-      ".smithers/flows/release/observe-gate.mjs",
       ".smithers/flows/release/smoke-release.mjs",
-      "packages/ci/test/package/tarball.e2e.mjs"
     ])
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
@@ -655,12 +631,9 @@ test("a checkout of main runs every pack gate with one command, building what th
     assert.deepEqual(calls, [
       { name: "pnpm", args: ["exec", "smthrs", "build", "//packages/...:lib"], helper: built },
       // The recorder is built with the pinned zig or the run stops: the observe gate refuses a pack without it.
-      { name: "node", args: ["packages/smithers/build/build-cli/scripts/build-observe.mjs"], helper: built, native: "required" },
       { name: "cargo", args: ["build", "--locked", "-p", "smithers-ffi", "--bin", "smithers-jj-export"], helper: built },
       { name: "node", args: [".smithers/flows/release/pack-release.mjs", directory, "--built"], helper: built, directory: true },
-      { name: "node", args: [".smithers/flows/release/observe-gate.mjs", directory], helper: built, directory: true },
       { name: "node", args: [".smithers/flows/release/smoke-release.mjs", directory], helper: built, directory: true },
-      { name: "node", args: ["packages/ci/test/package/tarball.e2e.mjs", directory], helper: built, directory: true },
       { name: "node", args: ["packages/smithers/test/published-layout.e2e.mjs", directory], helper: built, directory: true }
     ])
     // The temporary pack is removed afterwards.

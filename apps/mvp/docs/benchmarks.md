@@ -37,7 +37,7 @@ The bench's own tests: `node --test bench/`. Typecheck: `tsc -p bench`.
 
 A run starts one headless Chromium and one **follower**. The follower is a Node client that follows the `messages` shape live through ChatApi's proxy for the whole run, from `offset=now`. It records when Electric delivers each row and each change to it. The run asks a seed question, then runs the suites in order: `load`, `cmdk`, `shape`, `repo`, `answer`, `sync` and `concurrent`. Nothing records video or traces.
 
-**Pages ask.** The composer sends `POST /api/questions` through its outbox. Chromium's Resource Timing records the response. The follower records Electric's delivery to Node. The paired [test agent](../e2e/attach.ts) writes the word through `conversation_respond` for the delivered question and revokes its grant when the suite finishes.
+**Pages ask.** The composer sends `POST /api/questions` through its outbox. Chromium's Resource Timing records the response. The follower records Electric's delivery to Node. The paired [test agent](https://github.com/smithersai/gui/blob/2e55d7a26621d907a322d9e9b24d681a2d9c331e/web/workbench/e2e/attach.ts) writes the word through `conversation_respond` for the delivered question and revokes its grant when the suite finishes.
 
 **Seed.** A throwaway page asks `bench-<run>-seed` to warm the dev server, the MCP route and Electric. It also gives the load and shape suites a newest message to look for. Measured suites start after the seed passes.
 

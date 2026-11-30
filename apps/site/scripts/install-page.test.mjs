@@ -50,7 +50,7 @@ function validateCommands(text, commands) {
 }
 
 test("all documented CLI commands and arguments exist in the source CLI", async () => {
-  const { installEffectResolution } = await import(join(root, "packages/smithers/build/build-cli/src/effect-resolution.js"))
+  const { installEffectResolution } = await import("@smthrs/build-cli/effect-resolution")
   installEffectResolution()
   const { makeCli } = await import(join(root, "packages/smithers/src/Cli.ts"))
   const cli = makeCli({ environment: { ...process.env, NO_COLOR: "1" } })
@@ -209,7 +209,7 @@ test("the landing's run note names the published CLI's Node floor", () => {
 })
 
 test("MCP doctor help describes the smoke test instead of registration", async () => {
-  const { installEffectResolution } = await import(join(root, "packages/smithers/build/build-cli/src/effect-resolution.js"))
+  const { installEffectResolution } = await import("@smthrs/build-cli/effect-resolution")
   installEffectResolution()
   const { makeCli } = await import(join(root, "packages/smithers/src/Cli.ts"))
   let output = ""

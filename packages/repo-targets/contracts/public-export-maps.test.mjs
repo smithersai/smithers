@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { describe, it } from "node:test"
-import { auditPublicExports, explicitMap, exportTarget, publicSubpaths, sourceSubpaths } from "../../smithers/build/build-cli/scripts/public-export-map.mjs"
+import { auditPublicExports, explicitMap, exportTarget, publicSubpaths, sourceSubpaths } from "../scripts/public-export-map.mjs"
 import { libraryPackages, repoRoot } from "../scripts/workspace-packages.mjs"
 
 const baseline = JSON.parse(readFileSync(new URL("./fixtures/public-export-surface.json", import.meta.url), "utf8"))

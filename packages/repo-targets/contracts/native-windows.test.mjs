@@ -15,7 +15,7 @@ const portableSuites = [
   {
     name: 'Test remaining Windows package suites',
     commands: [
-      '--dir packages/smithers/build/infra exec vitest run --coverage.reportOnFailure --coverage.reportsDirectory "$RUNNER_TEMP/portable-package-coverage/infra"',
+
       '--dir packages/testing exec vitest run --coverage.reportOnFailure --coverage.reportsDirectory "$RUNNER_TEMP/portable-package-coverage/testing"',
       '--dir packages/smithers/mcp exec vitest run --coverage.reportOnFailure --coverage.reportsDirectory "$RUNNER_TEMP/portable-package-coverage/mcp"',
       '--dir packages/smithers/flows/platform-bun exec vitest run --coverage.reportOnFailure --coverage.reportsDirectory "$RUNNER_TEMP/portable-package-coverage/platform-bun"',
@@ -27,8 +27,8 @@ const portableSuites = [
     name: 'Test build and CLI package suites',
     commands: [
       '--dir packages/smthrs-deprecation exec vitest run --reporter=verbose --coverage.reportOnFailure --coverage.reportsDirectory "$RUNNER_TEMP/portable-package-coverage/deprecation"',
-      '--dir packages/smithers/build/targets exec vitest run --reporter=verbose --coverage.reportOnFailure --coverage.reportsDirectory "$RUNNER_TEMP/portable-package-coverage/targets"',
-      '--dir packages/smithers/build/build-cli exec vitest run --reporter=verbose --coverage.reportOnFailure --coverage.reportsDirectory "$RUNNER_TEMP/portable-package-coverage/build-cli"'
+
+
     ]
   }
 ]

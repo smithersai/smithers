@@ -41,14 +41,6 @@ export const versionedTemplates = []
  * version; the bump and the `--check` mode then cover it for free.
  */
 export const versionedSources = [
-  // `smithers-ci apply` writes this version into the workflow it generates, on
-  // its `smithers-ci` and its `@smthrs/cli` lines. The train publishes both
-  // packages at it, so the pinned packages always exist.
-  {
-    path: "packages/ci/src/generate/Render.ts",
-    declaration: "the smithers-ci and @smthrs/cli version of the generated workflow",
-    pattern: /^(const release = ")([^"]*)(")$/m
-  },
   {
     path: "packages/smithers/flows/observability/src/Otlp.ts",
     declaration: "defaultServiceVersion",
@@ -156,26 +148,6 @@ export const versionedSources = [
     declaration: "the kernel on the bun install line",
     pattern: /(bun add\s+@smthrs\/platform-bun@\S+\s+effect\s+@smthrs\/kernel@)([^\s`]+)()/
   })),
-  // The build pages declare the CLI and the authoring package as exact
-  // devDependencies, at the candidate the pages document.
-  ...[
-    "packages/smithers/build/docs/getting-started/install.md",
-    "packages/smithers/build/targets/docs/README.md",
-    "packages/smithers/build/targets/docs/reference/targets.md"
-  ].flatMap((path) => [
-    {
-      path,
-      package: "packages/smithers/build/build-cli",
-      declaration: "the build-cli devDependency",
-      pattern: /("@smthrs\/build-cli": ")([^"]+)(")/
-    },
-    {
-      path,
-      package: "packages/smithers/build/targets",
-      declaration: "the targets devDependency",
-      pattern: /("@smthrs\/targets": ")([^"]+)(")/
-    }
-  ]),
   // The registry is not in the barrel, and it must match the barrel's version.
   {
     path: "packages/smithers/flows/docs/guides/discover-flows-from-a-registry.md",

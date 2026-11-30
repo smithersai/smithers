@@ -6,14 +6,14 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
-import { installEffectResolution } from "../../../packages/smithers/build/build-cli/src/effect-resolution.js"
+import { installEffectResolution } from "@smthrs/build-cli/effect-resolution"
 
 installEffectResolution()
 const { Smithers: S } = await import("@smthrs/targets")
 const { metadata } = await import("@smthrs/targets/Target")
 const { Package } = await import("../PACKAGE.ts")
-const { PackageIndex } = await import("../../../packages/smithers/build/build-cli/src/PackageIndex.ts")
-const { plan } = await import("../../../packages/smithers/build/build-cli/src/internal/PackagePlanner.ts")
+const { PackageIndex } = await import("@smthrs/build-cli/PackageIndex")
+const { plan } = await import("@smthrs/build-cli/PackageExec")
 
 test("site build inputs change identity when screenshot bytes or membership change", async () => {
   const root = mkdtempSync(join(tmpdir(), "smithers-site-inputs-"))

@@ -143,7 +143,7 @@
     "@smthrs/patterns": "1.0.0-rc.23",
     "@smthrs/platform-node": "1.0.0-rc.23",
     "@smthrs/registry": "1.0.0-rc.23",
-    "@smthrs/targets": "1.0.0-rc.23",
+    "@smthrs/targets": "1.0.0-rc.24",
     "@types/node": "26.4.1",
     "@vitest/coverage-v8": "5.0.0",
     "dprint": "0.57.1",

@@ -25,7 +25,6 @@ import { spawn } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { cpus, tmpdir } from "node:os"
 import { dirname, join, relative } from "node:path"
-import { pathToFileURL } from "node:url"
 import { isMain, repoRoot as rootDir } from "./workspace-root.mjs"
 
 const switches = new Set([
@@ -447,25 +446,7 @@ async function runRustFuzz(libfuzzerSeconds) {
   return allOk
 }
 
-/**
- * Writes the observer's syscall table to `<observeFuzzDir>/.gen/calls.h` unless
- * the file already holds the current `callsHeader()` output. A header left by an
- * earlier run is replaced, so the Zig suites never fuzz against an old table.
- */
-export async function ensureObserveCallsHeader(observeFuzzDir) {
-  const genDir = join(observeFuzzDir, ".gen")
-  const headerPath = join(genDir, "calls.h")
-  const buildObserveUrl =
-    pathToFileURL(join(rootDir, "packages/smithers/build/build-cli/scripts/build-observe.mjs")).href
-  const { callsHeader } = await import(buildObserveUrl)
-  const header = callsHeader()
-  if (existsSync(headerPath) && readFileSync(headerPath, "utf8") === header) return
-  mkdirSync(genDir, { recursive: true })
-  writeFileSync(headerPath, header, "utf8")
-}
-
 async function runZigFuzz(zigRuns) {
-  const observeFuzzDir = join(rootDir, "packages/smithers/build/build-cli/native/fuzz")
   const ffiFuzzDir = join(rootDir, "packages/smithers-ffi/fuzz")
   const useFuzzMode = zigRuns > 0 && process.platform === "linux"
   console.log(
@@ -474,7 +455,6 @@ async function runZigFuzz(zigRuns) {
       : "\n=== Zig Native Fuzz Suites ==="
   )
 
-  await ensureObserveCallsHeader(observeFuzzDir)
 
   const buildLib = await execAsync("cargo", ["build", "-p", "smithers-ffi", "--lib"], rootDir, process.env)
   if (buildLib.code !== 0) {
@@ -485,7 +465,6 @@ async function runZigFuzz(zigRuns) {
 
   const zigArgs = useFuzzMode ? ["build", "test", `--fuzz=${zigRuns}`] : ["build", "test", "--summary", "all"]
   const targets = [
-    { name: "observe.c (C helpers + keyOf bounds)", dir: observeFuzzDir },
     { name: "smithers-ffi (live_document C ABI)", dir: ffiFuzzDir }
   ]
   let allOk = true

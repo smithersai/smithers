@@ -30,7 +30,7 @@ process.chdir(root)
 // the complete control/build dependency graph's startup cost hundreds of times.
 // installEffectResolution also installs vibelang/register, which compiles the
 // VibeLang modules the CLI reaches.
-const { installEffectResolution } = await import(join(root, "packages/smithers/build/build-cli/src/effect-resolution.js"))
+const { installEffectResolution } = await import("@smthrs/build-cli/effect-resolution")
 installEffectResolution()
 const { makeCli } = await import(join(root, "packages/smithers/src/Cli.ts"))
 const environment = { ...process.env, NO_COLOR: "1" }

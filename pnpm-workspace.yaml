@@ -20,7 +20,6 @@ packages:
   - "packages/smithers/*"
   - "packages/smithers/agent/*"
   - "packages/smithers/agent/harness/benchmarks/*"
-  - "packages/smithers/build/*"
   - "packages/smithers/flows/*"
   - "packages/smithers/ui/*"
   - ".smithers/flows"
@@ -54,6 +53,10 @@ verifyDepsBeforeRun: false
 
 # Keep transitive prerelease adapters on the same tested Effect family.
 overrides:
+  # Declarations and the independently published Build CLI must load the same SDK instances.
+  "@smthrs/core": "workspace:*"
+  "@smthrs/flow": "workspace:*"
+  "@smthrs/plan": "workspace:*"
   # One Vitest 5.0.0 peer runtime: optional happy-dom must not create two copies
   # between @effect/vitest and a package's CLI (which loses the current suite).
   "vitest@5.0.0>happy-dom": "20.13.2"

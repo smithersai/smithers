@@ -74,15 +74,16 @@ const alchemyBundler = async () => {
 }
 
 /** The test Worker `entry` as Alchemy's bundler emits it: each output file by name, and what it is. */
-export const bundle = async (entry: string) => {
+export const bundle = async (entry: string, options: typeof workerBuild.input & { resolve?: { conditionNames: string[] } } = workerBuild.input) => {
   const { rolldown, cloudflare } = await alchemyBundler()
   const build = await rolldown.rolldown({
     input: entry,
     cwd: MVP,
     external: ["lightningcss", "fsevents"],
     // Alchemy's Bundle.build puts the Worker's own build plugins (infra/WorkerBuild.ts) before its Cloudflare ones.
+    ...options,
     plugins: [
-      workerBuild.input.plugins,
+      options.plugins,
       cloudflare({ compatibilityDate: COMPATIBILITY.date, compatibilityFlags: COMPATIBILITY.flags })
     ] as never,
     checks: { unresolvedImport: false, ineffectiveDynamicImport: false }

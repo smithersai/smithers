@@ -37,16 +37,19 @@
     "@smthrs/rpc": "workspace:*",
     "@smthrs/sandbox": "workspace:*",
     "@smthrs/std": "workspace:*",
+    "@smthrs/ui": "https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz",
+    "@smthrs/ui-css": "https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz",
+    "@smthrs/ui-styleguide": "https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz",
     "diff": "9.0.0",
     "effect": "4.1.1",
     "react": "19.2.8",
-    "string-width": "7.2.0",
-    "@smthrs/ui": "workspace:*"
+    "string-width": "7.2.0"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
+    "@smthrs/fuzz": "workspace:*",
+    "@smthrs/testing": "workspace:*",
     "@types/react": "19.2.18",
-    "@smthrs/ui-styleguide": "workspace:*",
     "@xterm/headless": "6.0.0",
     "bun-types": "^1.4.0",
     "dprint": "0.57.1",
@@ -56,8 +59,6 @@
     "eslint-plugin-unicorn": "65.0.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "8.69.0",
-    "vibelang": "0.0.13",
-    "@smthrs/testing": "workspace:*",
-    "@smthrs/fuzz": "workspace:*"
+    "vibelang": "0.0.13"
   }
 }

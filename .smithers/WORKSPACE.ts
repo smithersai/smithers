@@ -68,17 +68,6 @@ export const Workspace = S.Workspace("smithers", {
     default: S.Sandbox.None(),
     microsandbox: S.Sandbox.Microsandbox({ environment })
   }),
-  repos: {
-    "fixture-chain-exec": S.LocalRepository("packages/smithers/build/build-cli/test/fixtures/chain-exec"),
-    "fixture-force-spec": S.LocalRepository("packages/smithers/build/build-cli/test/fixtures/force-spec"),
-    "fixture-multi-repo": S.LocalRepository("packages/smithers/build/build-cli/test/fixtures/multi-repo"),
-    "fixture-multi-repo-credentials": S.LocalRepository(
-      "packages/smithers/build/build-cli/test/fixtures/multi-repo-credentials"
-    ),
-    "fixture-steps-form": S.LocalRepository("packages/smithers/build/build-cli/test/fixtures/steps-form"),
-    "fixture-target-body": S.LocalRepository("packages/smithers/build/build-cli/test/fixtures/target-body"),
-    "fixture-viem-node-spec": S.LocalRepository("packages/smithers/build/build-cli/test/fixtures/viem-node-spec")
-  },
   // Gitignored caches with no CACHEDIR.TAG: run evidence, the pnpm store, and
   // scratch. Discovery is ignore-blind, so each one costs its full size on
   // every `smthrs` verb until it is named here.

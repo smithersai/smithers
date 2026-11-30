@@ -18,7 +18,6 @@ import { describe, expect, expectTypeOf, it } from "vitest"
 import { Package as PluginPackage } from "../../smithers/agent/plugin/PACKAGE.ts"
 import { Package as RegistryPackage } from "../../smithers/agent/registry/PACKAGE.ts"
 import * as Discovery from "../../smithers/agent/registry/src/Discovery.ts"
-import { inputPackage } from "../../smithers/build/build-cli/src/internal/InputPackage.ts"
 import { Package as StepCachePackage } from "../../smithers/flows/step-cache/PACKAGE.ts"
 import { BuildAndCheckTypeScriptPackage } from "../src/BuildAndCheckTypeScriptPackage.ts"
 import { WorkspaceSources } from "../src/WorkspaceSources.ts"
@@ -312,7 +311,8 @@ describe("BuildAndCheckTypeScriptPackage test data", () => {
     const paths = new Set<string>()
     const visit = async (target: Target.AnyTarget): Promise<void> => {
       const metadata = Target.metadata(target)
-      const anchor = inputPackage(metadata, registry)
+      const cwd = metadata.target === "Filegroup" ? (metadata.attrs as { readonly cwd: string }).cwd : "."
+      const anchor = cwd === "." ? registry : Input.resolvePath("", cwd)
       for (const input of metadata.inputs) {
         if (input._tag === "File") paths.add(Input.resolvePath(anchor, input.path))
         if (input._tag === "Glob") {

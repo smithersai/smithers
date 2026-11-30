@@ -12,7 +12,7 @@ Code Storage, the Effect fuzz contribution, GUI clients and UI components,
 and the VibeLang prototype archive. Keep the application’s existing contracts
 and deployments working through each independently verified consumer switch.
 
-The source baseline is b27d6b95153a375ee7000625cc4253de0b2c7018. The GUI terminal also incorporates the repository-admission feature from 89213bb4dab92092f9ceffa8db833afd932ae276.
+The source baseline is b27d6b95153a375ee7000625cc4253de0b2c7018. The coordinated consumer rehearsal uses 0d3b284f1a246ff439e7d52288211dcd9140ead8, including repository admission, default-branch landing and the standalone LemmaScript fork.
 
 ## Verified destinations
 
@@ -43,3 +43,9 @@ maintainer. The Comments prerelease should use a prerelease dist-tag.
 The combined CI release needs trusted publishing for smithers-ci via `smithers-mirror-release.yml` and @smthrs/build, @smthrs/targets and @smthrs/build-cli via `build-packages.yml` in smithersai/smithers-ci after the maintainer review. The three browser applications and private GUI component tarballs use GUI release assets.
 
 The site’s broad documentation suite reported the same eight failing tests on the compiler cutover and on its unchanged parent (204 passed on each). The release packaging, workspace inventory, local CI runner and generated target/CI parity checks passed.
+
+## Coordinated consumer rehearsal
+
+The consumer installs the three Effect adapters at 0.1.0 and the four CI and Build packages at 1.0.0-rc.24. Five GUI libraries come from the web-2026-11-30 GitHub release. Each app declares its required library peers directly. Both locks record the SHA-512 of each verified release tarball.
+
+A fresh Linux workspace resolved the real candidate archives under pnpm’s default transitive-URL policy and completed a frozen install. The rehearsal supplied the five future GUI URLs with their exact release bytes and staged the seven npm candidates in a loopback registry. It exempted these new versions from the waiting period in that fixture. Fresh public installation requires the same published bytes and the normal release-age policy.

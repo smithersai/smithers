@@ -42,7 +42,7 @@ const outRoot = join(site, "src", "content", "docs", "docs", "reference")
 const sources = [
   { package: "packages/smithers/flows/flow" },
   { package: "packages/smithers/flows/engine" },
-  { package: "packages/smithers/build/targets" }
+  { package: "node_modules/@smthrs/targets", sourceDir: "packages/smithers/build/targets", editBase: "https://github.com/smithersai/smithers-ci/edit/main/" }
 ]
 
 /** The areas this script owns under `reference/`, in sidebar order. */
@@ -95,9 +95,9 @@ const required = (fields, key, path) => {
 }
 
 /** Reads one colocated page into its emitted form. */
-const readPage = async (pkg, file) => {
-  const sourcePath = posix.join(pkg, "docs", "reference", file)
-  const text = await readFile(join(root, sourcePath), "utf8")
+const readPage = async (source, file) => {
+  const sourcePath = posix.join(source.sourceDir ?? source.package, "docs", "reference", file)
+  const text = await readFile(join(root, source.package, "docs", "reference", file), "utf8")
   const { fields, body } = parseFrontmatter(text, sourcePath)
   const area = required(fields, "area", sourcePath)
   if (!(area in areas) && area !== "targets") throw new Error(`${sourcePath}: unknown area ${area}; one of ${Object.keys(areas).join(", ")}`)
@@ -114,6 +114,7 @@ const readPage = async (pkg, file) => {
     slug,
     order,
     sourcePath,
+    editBase: source.editBase ?? editBase,
     title: required(fields, "title", sourcePath),
     description: required(fields, "description", sourcePath),
     body: rewriteCrossPackageLinks(toMdx(body), sourcePath).replace(/\s+$/, "") + "\n"
@@ -161,14 +162,14 @@ const rewriteCrossPackageLinks = (body, sourcePath) =>
 
 const renderPage = (page) => {
   const packageRoot = page.sourcePath.split("/docs/reference/")[0]
-  const sourceLinks = `> **Source:** [implementation](${editBase.replace("/edit/", "/tree/")}${packageRoot}/src) · [reference source](${editBase.replace("/edit/", "/blob/")}${page.sourcePath})`
+  const sourceLinks = `> **Source:** [implementation](${page.editBase.replace("/edit/", "/tree/")}${packageRoot}/src) · [reference source](${page.editBase.replace("/edit/", "/blob/")}${page.sourcePath})`
   return [
     "---",
     `${owner} edit ${page.sourcePath} and run:`,
     `#   ${regenerate}`,
     `title: ${yamlString(page.title)}`,
     `description: ${yamlString(page.description)}`,
-    `editUrl: ${yamlString(editBase + page.sourcePath)}`,
+    `editUrl: ${yamlString(page.editBase + page.sourcePath)}`,
     "sidebar:",
     `  order: ${page.order}`,
     "---",
@@ -241,7 +242,7 @@ const main = async () => {
     if (!(await exists(directory))) continue
     const files = (await readdir(directory)).filter((file) => file.endsWith(".md")).sort()
     for (const file of files) {
-      const page = await readPage(source.package, file)
+      const page = await readPage(source, file)
       if (page.area === "api") pages.push(page)
     }
   }

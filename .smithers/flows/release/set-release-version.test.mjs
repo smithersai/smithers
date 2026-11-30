@@ -122,7 +122,7 @@ test("this workspace is internally coherent at its current version", () => {
 
 test("workspace discovery follows every pnpm-workspace package glob", () => {
   const directories = new Set(readManifests().map(({ directory }) => directory))
-  assert.equal(directories.has("packages/smithers/build/infra"), true)
+  assert.equal(directories.has("packages/smithers/build/infra"), false)
   assert.equal(directories.has(".smithers/flows/coding"), true)
   assert.equal(directories.has("apps/site"), true)
   assert.equal(directories.has("packages/rpc"), true)
@@ -163,17 +163,6 @@ test("the MCP client identity is a versioned source", () => {
     retargetSource(text, "1.0.0-rc.1", source),
     text.replace('version: "1.0.0-rc.0"', 'version: "1.0.0-rc.1"')
   )
-})
-
-test("the generated workflow installs smithers-ci and @smthrs/cli at the one version a bump writes", () => {
-  const source = versionedSources.find(({ path }) => path === "packages/ci/src/generate/Render.ts")
-  assert.ok(source, "Render.ts is not in versionedSources")
-  const text = readFileSync(join(repoRoot, source.path), "utf8")
-  const bumped = retargetSource(text, "9.9.9-rc.1", source)
-  assert.equal(bumped, text.replace(/^const release = "[^"]*"$/m, 'const release = "9.9.9-rc.1"'))
-  // Every package the workflow installs takes that constant, so no pin is left behind.
-  const pins = [...bumped.matchAll(/--package=(smithers-ci|@smthrs\/cli)@([^\s`]+)/g)].map(([, name, version]) => [name, version])
-  assert.deepEqual(pins, [["smithers-ci", "${release}"], ["@smthrs/cli", "${release}"]])
 })
 
 test("the storage release policy is a versioned source", () => {
@@ -331,30 +320,6 @@ test("every Bun host page that declares the kernel on its install line names the
   )
 })
 
-test("every build page that pins the CLI devDependency names the version the bump writes", () => {
-  // A pin the bump does not know goes stale silently: these pages said rc.1 at rc.7.
-  const rows = versionedSources.filter(({ declaration }) => declaration === "the build-cli devDependency")
-  const pages = ["packages/smithers/build/docs", "packages/smithers/build/targets/docs"]
-    .flatMap((directory) =>
-      readdirSync(join(repoRoot, directory), { recursive: true }).map((entry) => join(directory, String(entry)))
-    )
-    .filter((page) => page.endsWith(".md"))
-  const giving = pages.filter((page) => /"@smthrs\/build-cli": "/.test(readFileSync(join(repoRoot, page), "utf8")))
-  assert.deepEqual(rows.map(({ path }) => path).sort(), giving.sort())
-  for (const page of giving) {
-    // retargetSource rewrites the first match only, so a page pins each package once.
-    const text = readFileSync(join(repoRoot, page), "utf8")
-    assert.equal(text.match(/"@smthrs\/build-cli": "/g).length, 1, page + " pins @smthrs/build-cli more than once")
-    assert.equal(text.match(/"@smthrs\/targets": "/g).length, 1, page + " pins @smthrs/targets more than once")
-  }
-  const targets = versionedSources.find(({ declaration, path }) => declaration === "the targets devDependency" && path === rows[0].path)
-  const block = '"@smthrs/build-cli": "1.0.0-rc.7",\n"@smthrs/targets": "1.0.0-rc.7"'
-  assert.equal(
-    retargetSource(retargetSource(block, "1.0.0-rc.8", rows[0]), "1.0.0-rc.8", targets),
-    '"@smthrs/build-cli": "1.0.0-rc.8",\n"@smthrs/targets": "1.0.0-rc.8"'
-  )
-})
-
 test("releaseChangelog moves the unreleased entries under a dated heading for the version", () => {
   const text = [
     "# Changelog",
@@ -415,4 +380,8 @@ test("every versioned changelog has a section for the version its package declar
     assert.deepEqual(changelogMismatches(owner.manifest.version), [])
     assert.deepEqual(changelogMismatches("9.9.9"), [`${path}: no \`## [9.9.9]\` section`])
   }
+})
+
+test("core releases leave independently released CI and Build artifacts to their owner", () => {
+  assert.ok(versionedSources.every(({ path }) => !/^(?:packages\/ci|packages\/smithers\/build)\//.test(path)))
 })

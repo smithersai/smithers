@@ -377,7 +377,7 @@ const cliBundle = Smithers.NodeTest({
     Smithers.file("//packages/smithers/scripts/build-bundle.mjs"),
     Smithers.file("//packages/smithers/bin/bundle-origin.mjs"),
     Smithers.file("//packages/smithers/package.json"),
-    Smithers.file("//packages/smithers/build/build-cli/src/effect-resolution.js")
+    Smithers.file("//pnpm-lock.yaml")
   ],
   deps: [lib]
 })

@@ -61,8 +61,8 @@
     "@smthrs/platform-cloudflare": "workspace:*",
     "@smthrs/registry": "workspace:*",
     "@smthrs/sandbox": "workspace:*",
-    "@smthrs/ui-css": "workspace:*",
-    "@smthrs/ui-styleguide": "workspace:*",
+    "@smthrs/ui-css": "https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz",
+    "@smthrs/ui-styleguide": "https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz",
     "effect": "4.1.1",
     "foldkit": "0.170.0",
     "vibelang-runtime": "0.0.13"

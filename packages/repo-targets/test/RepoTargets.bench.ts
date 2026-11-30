@@ -39,15 +39,15 @@ const sampleSources: ReadonlyArray<ImportRulesCheck.Source> = Array.from({ lengt
 describe("@smthrs/repo-targets", () => {
   test("WorkspaceSources reach resolution (cached manifest)", async ({ bench }) => {
     // Prime manifest cache once before measuring steady-state graph walk.
-    WorkspaceSources({ cwd: "packages/smithers/build/targets" })
+    WorkspaceSources({ cwd: "packages/smithers/flows/plan" })
     await bench("WorkspaceSources (targets)", () => {
-      WorkspaceSources({ cwd: "packages/smithers/build/targets" })
+      WorkspaceSources({ cwd: "packages/smithers/flows/plan" })
     }).run(opts)
   })
 
   test("BuildAndCheckTypeScriptPackage macro expansion", async ({ bench }) => {
     await bench("BuildAndCheckTypeScriptPackage", () => {
-      BuildAndCheckTypeScriptPackage({ cwd: "packages/smithers/build/targets" })
+      BuildAndCheckTypeScriptPackage({ cwd: "packages/smithers/flows/plan" })
     }).run(opts)
   })
 

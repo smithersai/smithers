@@ -10,7 +10,7 @@ test("packing reuses graph builds only after every published library has settled
   const { Package } = await import("../PACKAGE.ts")
   assert.deepEqual(Smithers.Target.metadata(Package.releasePack).attrs.args, ["dist/release-packs", "--built"])
   const plan = JSON.parse(execFileSync(process.execPath, [
-    "packages/smithers/build/build-cli/src/main.js",
+    "node_modules/@smthrs/build-cli/src/main.js",
     "build", "//.smithers/flows:releasePack", "--plan", "--json"
   ], { cwd: new URL("../../..", import.meta.url), encoding: "utf8", timeout: 300_000, maxBuffer: 16 * 1024 * 1024 }))
   const pack = plan.targets.find((target) => target.label === "//.smithers/flows:releasePack")
@@ -25,7 +25,7 @@ test("the shipping-links gate depends on the site build even when selected alone
   // Query the evaluated declarations: an earlier workflow step cannot supply
   // the route oracle when this target runs on its own or through //apps/site/....
   const graph = JSON.parse(execFileSync(process.execPath, [
-    "packages/smithers/build/build-cli/src/main.js",
+    "node_modules/@smthrs/build-cli/src/main.js",
     "query",
     "deps(//apps/site:smithersLinks)",
     "--json"
@@ -40,7 +40,7 @@ test("the shipping-links gate depends on the site build even when selected alone
 
 test("the cached site build measures every external release URL input", () => {
   const explain = (label) => JSON.parse(execFileSync(process.execPath, [
-    "packages/smithers/build/build-cli/src/main.js",
+    "node_modules/@smthrs/build-cli/src/main.js",
     "explain", label, "--json"
   ], { cwd: new URL("../../..", import.meta.url), encoding: "utf8", timeout: 300_000, maxBuffer: 16 * 1024 * 1024 }))
   const site = explain("//apps/site:build")

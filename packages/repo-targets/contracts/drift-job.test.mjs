@@ -296,11 +296,11 @@ test('public build declarations match release-style tsc for all source files', a
     await write(root, 'pnpm-workspace.yaml', 'packages:\n  - "packages/*"\n')
     await mkdir(join(root, 'packages'))
     const buildRoot = join(root, 'packages/build')
-    await cp(join(repositoryRoot, 'packages/smithers/build/src'), join(buildRoot, 'src'), { recursive: true })
-    await cp(join(repositoryRoot, 'packages/smithers/build/package.json'), join(buildRoot, 'package.json'))
-    await cp(join(repositoryRoot, 'packages/smithers/build/tsconfig.json'), join(buildRoot, 'tsconfig.json'))
+    await cp(join(repositoryRoot, 'node_modules/@smthrs/build/src'), join(buildRoot, 'src'), { recursive: true })
+    await cp(join(repositoryRoot, 'node_modules/@smthrs/build/package.json'), join(buildRoot, 'package.json'))
+    await write(root, 'packages/build/tsconfig.json', "{\n  \"compilerOptions\": {\n    \"target\": \"ES2024\",\n    \"lib\": [\"ES2024\", \"DOM\", \"DOM.Iterable\"],\n    \"module\": \"NodeNext\",\n    \"moduleResolution\": \"NodeNext\",\n    \"moduleDetection\": \"force\",\n    \"strict\": true,\n    \"noUncheckedIndexedAccess\": true,\n    \"exactOptionalPropertyTypes\": true,\n    \"noImplicitOverride\": true,\n    \"noFallthroughCasesInSwitch\": true,\n    \"verbatimModuleSyntax\": true,\n    \"allowImportingTsExtensions\": true,\n    \"erasableSyntaxOnly\": true,\n    \"isolatedModules\": true,\n    \"skipLibCheck\": true,\n    \"rootDir\": \"src\",\n    \"outDir\": \"dist/esm\",\n    \"declaration\": true,\n    \"declarationMap\": true,\n    \"sourceMap\": true,\n    \"inlineSources\": true,\n    \"rewriteRelativeImportExtensions\": true,\n    \"types\": [],\n    \"plugins\": [\n      {\n        \"name\": \"@effect/language-service\",\n        \"namespaceImportPackages\": [\"effect\", \"@effect/*\"],\n        \"includeSuggestionsInTsc\": false,\n        \"ignoreEffectWarningsInTscExitCode\": true,\n        \"ignoreEffectErrorsInTscExitCode\": true,\n        \"diagnosticSeverity\": {\n          \"globalErrorInEffectFailure\": \"off\"\n        }\n      }\n    ]\n  },\n  \"include\": [\"src/**/*\"]\n}\n")
     await symlink(join(repositoryRoot, 'node_modules'), join(root, 'node_modules'), 'dir')
-    await symlink(join(repositoryRoot, 'packages/smithers/build/node_modules'), join(buildRoot, 'node_modules'), 'dir')
+    await symlink(join(repositoryRoot, 'node_modules'), join(buildRoot, 'node_modules'), 'dir')
     await write(root, 'packages/build/src/Added.ts', 'export interface Added { value: string }\n')
     // Checking the private seed creates B first; a noCheck declaration emit
     // reaches the exported conditional first and creates A first instead.

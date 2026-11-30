@@ -116,7 +116,6 @@ jobs:
         shell: bash
         run: |
           suite_status=0
-          pnpm --dir packages/smithers/build/infra exec vitest run --coverage.reportOnFailure --coverage.reportsDirectory "$RUNNER_TEMP/portable-package-coverage/infra" || suite_status=1
           pnpm --dir packages/testing exec vitest run --coverage.reportOnFailure --coverage.reportsDirectory "$RUNNER_TEMP/portable-package-coverage/testing" || suite_status=1
           pnpm --dir packages/smithers/mcp exec vitest run --coverage.reportOnFailure --coverage.reportsDirectory "$RUNNER_TEMP/portable-package-coverage/mcp" || suite_status=1
           pnpm --dir packages/smithers/flows/platform-bun exec vitest run --coverage.reportOnFailure --coverage.reportsDirectory "$RUNNER_TEMP/portable-package-coverage/platform-bun" || suite_status=1
@@ -129,8 +128,6 @@ jobs:
         run: |
           suite_status=0
           pnpm --dir packages/smthrs-deprecation exec vitest run --reporter=verbose --coverage.reportOnFailure --coverage.reportsDirectory "$RUNNER_TEMP/portable-package-coverage/deprecation" || suite_status=1
-          pnpm --dir packages/smithers/build/targets exec vitest run --reporter=verbose --coverage.reportOnFailure --coverage.reportsDirectory "$RUNNER_TEMP/portable-package-coverage/targets" || suite_status=1
-          pnpm --dir packages/smithers/build/build-cli exec vitest run --reporter=verbose --coverage.reportOnFailure --coverage.reportsDirectory "$RUNNER_TEMP/portable-package-coverage/build-cli" || suite_status=1
           exit "$suite_status"
       - name: Preserve portable package coverage diagnostics
         if: always() && inputs.portablePackages == true

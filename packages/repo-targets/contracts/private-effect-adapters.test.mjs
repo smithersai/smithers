@@ -93,7 +93,7 @@ test("private adapter declarations reject incomplete, mutable, and consumer reso
   assert.deepEqual(privateEffectAdapters(peerExecutable), adapters)
   peerExecutable.peerDependencies.effect = "^" + version
   assert.throws(() => privateEffectAdapters(peerExecutable), /exact Effect peer matching their build release/)
-  for (const name of ["packages/smithers", "packages/smithers/build/build-cli", "packages/smithers/migrate"]) {
+  for (const name of ["packages/smithers", "packages/smithers/migrate"]) {
     const published = JSON.parse(readFileSync(join(root, name, "package.json"), "utf8"))
     assert.deepEqual(privateEffectAdapters(published), published.smthrs.privateEffectAdapters, name)
   }
@@ -213,7 +213,7 @@ test("real adapters share Effect across owners, CJS and ESM, and preserve typed 
       client?.terminate()
       await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
     }
-    const nativeCompilerRequire = createRequire(join(root, "packages/smithers/build/build-cli/package.json"))
+    const nativeCompilerRequire = createRequire(import.meta.resolve("@smthrs/build-cli/package.json"))
     const compilers = [sourceRequire, nativeCompilerRequire].map((require) =>
       join(dirname(require.resolve("typescript/package.json")), "bin/tsc")
     )

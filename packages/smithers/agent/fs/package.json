@@ -89,7 +89,7 @@
     "coverage": "vitest --coverage"
   },
   "dependencies": {
-    "@smthrs/build-cli": "1.0.0-rc.23",
+    "@smthrs/build-cli": "1.0.0-rc.24",
     "@smthrs/canonical": "1.0.0-rc.23",
     "@smthrs/core": "workspace:*",
     "@smthrs/flow": "workspace:*",

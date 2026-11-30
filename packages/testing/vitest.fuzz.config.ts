@@ -16,7 +16,6 @@ function workspaceAliases(): Array<{ readonly find: string | RegExp; readonly re
     "packages",
     "packages/smithers",
     "packages/smithers/agent",
-    "packages/smithers/build",
     "packages/smithers/flows",
     "packages/smithers/ui"
   ]
@@ -85,7 +84,6 @@ export default defineConfig({
         "packages/smithers/agent/*/src/**/*.{ts,vibe}",
         "packages/smithers/ui/*/src/**/*.{ts,vibe}",
         "packages/smithers/notifications/src/**/*.{ts,vibe}",
-        "packages/ci/src/**/*.{ts,vibe}",
         "packages/effect-*/src/**/*.{ts,vibe}",
         "packages/errors/src/**/*.{ts,vibe}",
         "packages/rpc/src/**/*.{ts,vibe}"

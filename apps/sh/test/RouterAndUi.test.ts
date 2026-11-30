@@ -1,8 +1,7 @@
 import { repositoryAdmission } from "../worker/RepositoryAdmission.ts"
-import { Effect, Option } from "effect"
+import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { makeFetchHubClient } from "../src/client/HubClient.ts"
-import { AppRoute } from "../src/ui/routes.ts"
 import { type AuthConfig, signUserToken, workerAuthConfig } from "../worker/Auth.ts"
 import type { SandboxTerminalBridge } from "../worker/CodeModeMcp.ts"
 import { HubCore, makeMemoryHubStore } from "../worker/HubCore.ts"
@@ -38,7 +37,7 @@ const makeTestApp = (config: AuthConfig = auth) => {
   return { hub, fetchImpl }
 }
 
-describe("HTTP Router, Client SDK, and @effect/ui Routes", () => {
+describe("HTTP router and client SDK", () => {
   it("keeps hosted authentication closed when an identity binding or signing secret is missing", async () => {
     const secret = { SESSION_SECRET: "local-fixture-secret" }
     expect(() => workerAuthConfig({})).toThrow("signing secret")
@@ -71,31 +70,6 @@ describe("HTTP Router, Client SDK, and @effect/ui Routes", () => {
     expect(body).toContain("skipWaiting")
     expect(body).toContain("caches.keys")
     expect(body).toContain("unregister")
-  })
-
-  it("matches /, /app, /:org/:repo, and /:org/:repo/:sandboxId and leaves /api/*, /auth/*, and /docs to the server", () => {
-    expect(AppRoute.Landing()._tag).toBe("Landing")
-    expect(AppRoute.App()._tag).toBe("App")
-    const repo = AppRoute.Repo({ params: { org: "smithersai", repo: "zmux" } })
-    expect(repo._tag).toBe("Repo")
-    expect(repo.params).toEqual({ org: "smithersai", repo: "zmux" })
-    const sb = AppRoute.RepoSandbox({
-      params: { org: "smithersai", repo: "zmux", sandboxId: "sb-123" },
-    })
-    expect(sb.params.sandboxId).toBe("sb-123")
-
-    // Client routes parse as Some
-    expect(Option.isSome(AppRoute.parse("/"))).toBe(true)
-    expect(Option.isSome(AppRoute.parse("/app"))).toBe(true)
-    expect(Option.isSome(AppRoute.parse("/smithersai/smithers"))).toBe(true)
-    expect(Option.isSome(AppRoute.parse("/smithersai/smithers/sb-123"))).toBe(true)
-
-    // Server-handled routes MUST parse as None so BrowserRouter never intercepts clicks on them!
-    expect(Option.isNone(AppRoute.parse("/api/auth/sign-in?return=%2Fapp"))).toBe(true)
-    expect(Option.isNone(AppRoute.parse("/auth/github?returnTo=%2Fapp"))).toBe(true)
-    expect(Option.isNone(AppRoute.parse("/auth/logout"))).toBe(true)
-    expect(Option.isNone(AppRoute.parse("/docs"))).toBe(true)
-    expect(Option.isNone(AppRoute.parse("/docs/quickstart"))).toBe(true)
   })
 
   it("authenticates users via CHAT_API service binding and proxies /api/auth/*", async () => {

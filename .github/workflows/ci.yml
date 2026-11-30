@@ -27,7 +27,7 @@ jobs:
       - name: "Validate GitHub Actions workflows"
         uses: "docker://rhysd/actionlint@sha256:6f03470d0152251d7f07f7c4dc019dbe7024c72cd952f839544c7798843efa8f"
         with:
-          "args": ".github/workflows/ci.yml .github/workflows/release.yml .github/workflows/release-auth.yml .github/workflows/npm-dist-tag.yml .github/workflows/distribution.yml .github/workflows/reliability.yml .github/workflows/native-windows.yml .github/workflows/drift.yml .github/workflows/recorder.yml .github/workflows/windows-confinement.yml"
+          "args": ".github/workflows/ci.yml .github/workflows/release.yml .github/workflows/release-auth.yml .github/workflows/npm-dist-tag.yml .github/workflows/distribution.yml .github/workflows/reliability.yml .github/workflows/native-windows.yml .github/workflows/drift.yml .github/workflows/windows-confinement.yml"
       - name: "Install Go"
         uses: "actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff"
         with:
@@ -146,12 +146,12 @@ jobs:
       - name: "Install Playwright browsers"
         id: setup
         run: |
-          cd 'packages/smithers/ui'
+          cd 'packages/smithers/flows/platform-browser'
           pnpm exec playwright install --with-deps 'chromium' 'webkit'
         shell: "bash"
       - name: "Workspace targets"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs ci '//packages/ci:check' '//packages/ci:circular' '//packages/ci:docs' '//packages/ci:fmt' '//packages/ci:lib' '//packages/ci:lint' '//packages/ci:testCli' '//packages/ci:testNative' '//packages/ci:testReplay' '//packages/ci:testRest' '//packages/ci:toolCaches' '//packages/effect-code-storage:*' '//packages/effect-electric:*' '//packages/effect-tanstack-db:*' '//packages/errors:*' '//packages/fuzz:*' '//packages/repo-targets:*' '//packages/rpc:*' '//packages/smithers/agent/chain:*' '//packages/smithers/agent/evals:*' '//packages/smithers/agent/fs:*' '//packages/smithers/agent/harness-detect:*' '//packages/smithers/agent/harness/benchmarks/ale:*' '//packages/smithers/agent/harness/benchmarks/cell-comparison:*' '//packages/smithers/agent/harness/benchmarks/harbor:*' '//packages/smithers/agent/harness/benchmarks/swebench:*' '//packages/smithers/agent/harness:*' '//packages/smithers/agent/integrations:*' '//packages/smithers/agent/memory:*' '//packages/smithers/agent/model-host:*' '//packages/smithers/agent/model:*' '//packages/smithers/agent/plugin:*' '//packages/smithers/agent/registry:*' '//packages/smithers/agent/regression:*' '//packages/smithers/agent/scorers:*' '//packages/smithers/agent/std:*' '//packages/smithers/agent/triggers:*' '//packages/smithers/agent:*' '//packages/smithers/app-core:*' '//packages/smithers/build/build-cli:*' '//packages/smithers/build/infra:*' '//packages/smithers/build/targets:*' '//packages/smithers/build:*' '//packages/smithers/control:*' '//packages/smithers/flows/artifacts:*' '//packages/smithers/flows/canonical:*' '//packages/smithers/flows/capability:*' '//packages/smithers/flows/core:*' '//packages/smithers/flows/crypto:*' '//packages/smithers/flows/database:*' '//packages/smithers/flows/engine-store:*' '//packages/smithers/flows/engine:*' '//packages/smithers/flows/flow:*' '//packages/smithers/flows/jj-wasm:*' '//packages/smithers/flows/jj:*' '//packages/smithers/flows/journal:*' '//packages/smithers/flows/kernel:*' '//packages/smithers/flows/keys:*' '//packages/smithers/flows/merge-queue:*' '//packages/smithers/flows/observability:*' '//packages/smithers/flows/patterns:*' '//packages/smithers/flows/plan-store:*' '//packages/smithers/flows/plan:*' '//packages/smithers/flows/platform-browser:*' '//packages/smithers/flows/platform-bun:*' '//packages/smithers/flows/platform-cloudflare:*' '//packages/smithers/flows/platform-node:*' '//packages/smithers/flows/run-store:*' '//packages/smithers/flows/sandbox:*' '//packages/smithers/flows/secrets:*' '//packages/smithers/flows/step-cache:*' '//packages/smithers/flows/sync:*' '//packages/smithers/flows/time-travel:*' '//packages/smithers/flows:*' '//packages/smithers/gateway:*' '//packages/smithers/mcp:*' '//packages/smithers/migrate:*' '//packages/smithers/notifications:*' '//packages/smithers/ui/repo-view:*' '//packages/smithers/ui/terminal-frame:*' '//packages/smithers/ui/ui-css:*' '//packages/smithers/ui/ui-styleguide:*' '//packages/smithers/ui/views:*' '//packages/smithers/ui:*' '//packages/smithers:*' '//packages/smthrs-deprecation:*' '//packages/testing:*' --jobs 2 --shard ${{ matrix.shard }}/9 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
+        run: "pnpm exec smthrs ci '//packages/errors:*' '//packages/fuzz:*' '//packages/repo-targets:*' '//packages/rpc:*' '//packages/smithers/agent/chain:*' '//packages/smithers/agent/evals:*' '//packages/smithers/agent/fs:*' '//packages/smithers/agent/harness-detect:*' '//packages/smithers/agent/harness/benchmarks/ale:*' '//packages/smithers/agent/harness/benchmarks/cell-comparison:*' '//packages/smithers/agent/harness/benchmarks/harbor:*' '//packages/smithers/agent/harness/benchmarks/swebench:*' '//packages/smithers/agent/harness:*' '//packages/smithers/agent/integrations:*' '//packages/smithers/agent/memory:*' '//packages/smithers/agent/model-host:*' '//packages/smithers/agent/model:*' '//packages/smithers/agent/plugin:*' '//packages/smithers/agent/registry:*' '//packages/smithers/agent/regression:*' '//packages/smithers/agent/scorers:*' '//packages/smithers/agent/std:*' '//packages/smithers/agent/triggers:*' '//packages/smithers/agent:*' '//packages/smithers/app-core:*' '//packages/smithers/control:*' '//packages/smithers/flows/artifacts:*' '//packages/smithers/flows/canonical:*' '//packages/smithers/flows/capability:*' '//packages/smithers/flows/core:*' '//packages/smithers/flows/crypto:*' '//packages/smithers/flows/database:*' '//packages/smithers/flows/engine-store:*' '//packages/smithers/flows/engine:*' '//packages/smithers/flows/flow:*' '//packages/smithers/flows/jj-wasm:*' '//packages/smithers/flows/jj:*' '//packages/smithers/flows/journal:*' '//packages/smithers/flows/kernel:*' '//packages/smithers/flows/keys:*' '//packages/smithers/flows/merge-queue:*' '//packages/smithers/flows/observability:*' '//packages/smithers/flows/patterns:*' '//packages/smithers/flows/plan-store:*' '//packages/smithers/flows/plan:*' '//packages/smithers/flows/platform-browser:*' '//packages/smithers/flows/platform-bun:*' '//packages/smithers/flows/platform-cloudflare:*' '//packages/smithers/flows/platform-node:*' '//packages/smithers/flows/run-store:*' '//packages/smithers/flows/sandbox:*' '//packages/smithers/flows/secrets:*' '//packages/smithers/flows/step-cache:*' '//packages/smithers/flows/sync:*' '//packages/smithers/flows/time-travel:*' '//packages/smithers/flows:*' '//packages/smithers/gateway:*' '//packages/smithers/mcp:*' '//packages/smithers/migrate:*' '//packages/smithers/notifications:*' '//packages/smithers/ui/views:*' '//packages/smithers:*' '//packages/smthrs-deprecation:*' '//packages/testing:*' --jobs 2 --shard ${{ matrix.shard }}/9 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
@@ -294,7 +294,7 @@ jobs:
       - name: "Install Playwright browsers"
         id: setup
         run: |
-          cd 'packages/smithers/ui'
+          cd 'packages/smithers/flows/platform-browser'
           pnpm exec playwright install --with-deps 'chromium'
         shell: "bash"
       - name: "Repository flows"
@@ -854,7 +854,7 @@ jobs:
           "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
           "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
           "MSYS2_ARG_CONV_EXCL": "//"
-      - name: "Release tools and host recorders"
+      - name: "Release tools"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
         run: "pnpm exec smthrs test '//.smithers/flows:releaseTools' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
         shell: "bash"
@@ -1404,7 +1404,7 @@ jobs:
       - name: "Install Playwright browsers"
         id: setup
         run: |
-          cd 'packages/smithers/ui'
+          cd 'packages/smithers/flows/platform-browser'
           pnpm exec playwright install --with-deps 'chromium' 'webkit'
         shell: "bash"
       - name: "Package test targets"
@@ -1565,12 +1565,12 @@ jobs:
       - name: "Install Playwright browsers"
         id: setup
         run: |
-          cd 'packages/smithers/ui'
+          cd 'packages/smithers/flows/platform-browser'
           pnpm exec playwright install --with-deps 'chromium' 'webkit'
         shell: "bash"
       - name: "Package test targets"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//packages/ci:testNative' '//packages/effect-electric:*' '//packages/effect-tanstack-db:*' '//packages/smithers/agent/chain:*' '//packages/smithers/agent/harness-detect:*' '//packages/smithers/build:*' '//packages/smithers/mcp:*' '//packages/smithers/ui/ui-css:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
+        run: "pnpm exec smthrs test '//packages/smithers/agent/evals:*' '//packages/smithers/agent/harness-detect:*' '//packages/smithers/flows/engine-store:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
@@ -1726,12 +1726,12 @@ jobs:
       - name: "Install Playwright browsers"
         id: setup
         run: |
-          cd 'packages/smithers/ui'
+          cd 'packages/smithers/flows/platform-browser'
           pnpm exec playwright install --with-deps 'chromium' 'webkit'
         shell: "bash"
       - name: "Package test targets"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//packages/ci:testRest' '//packages/smithers/agent/registry:*' '//packages/smithers/flows/capability:*' '//packages/smithers/flows/jj-wasm:*' '//packages/smithers/flows/kernel:*' '//packages/smithers/flows/keys:*' '//packages/smithers/flows/secrets:*' '//packages/smithers/ui/views:*' '//packages/testing:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
+        run: "pnpm exec smthrs test '//packages/smithers/agent/chain:*' '//packages/smithers/agent/plugin:*' '//packages/smithers/flows/platform-browser:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
@@ -1887,12 +1887,12 @@ jobs:
       - name: "Install Playwright browsers"
         id: setup
         run: |
-          cd 'packages/smithers/ui'
+          cd 'packages/smithers/flows/platform-browser'
           pnpm exec playwright install --with-deps 'chromium' 'webkit'
         shell: "bash"
       - name: "Package test targets"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//packages/smithers/agent/harness/benchmarks/harbor:*' '//packages/smithers/agent/integrations:*' '//packages/smithers/agent/regression:*' '//packages/smithers/agent/scorers:*' '//packages/smithers/agent/triggers:*' '//packages/smithers/build/build-cli:*' '//packages/smithers/flows/merge-queue:*' '//packages/smithers/flows/platform-node:*' '//packages/smithers/flows:*' '//packages/smithers/ui/repo-view:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
+        run: "pnpm exec smthrs test '//packages/smithers/agent/model:*' '//packages/smithers/agent/regression:*' '//packages/smithers/agent/scorers:*' '//packages/smithers/agent:*' '//packages/smithers/notifications:*' '//packages/smthrs-deprecation:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
@@ -2048,12 +2048,12 @@ jobs:
       - name: "Install Playwright browsers"
         id: setup
         run: |
-          cd 'packages/smithers/ui'
+          cd 'packages/smithers/flows/platform-browser'
           pnpm exec playwright install --with-deps 'chromium' 'webkit'
         shell: "bash"
       - name: "Package test targets"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//packages/ci:testReplay' '//packages/smithers/agent/harness/benchmarks/swebench:*' '//packages/smithers/agent/model:*' '//packages/smithers/flows/crypto:*' '//packages/smithers/flows/jj:*' '//packages/smithers/flows/patterns:*' '//packages/smithers/flows/platform-cloudflare:*' '//packages/smithers/flows/run-store:*' '//packages/smithers/migrate:*' '//packages/smithers/ui/terminal-frame:*' '//packages/smthrs-deprecation:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
+        run: "pnpm exec smthrs test '//packages/repo-targets:*' '//packages/smithers/agent/registry:*' '//packages/smithers/agent/std:*' '//packages/smithers/flows/canonical:*' '//packages/smithers/flows/crypto:*' '//packages/smithers/flows/secrets:*' '//packages/smithers/flows/sync:*' '//packages/testing:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
@@ -2209,12 +2209,12 @@ jobs:
       - name: "Install Playwright browsers"
         id: setup
         run: |
-          cd 'packages/smithers/ui'
+          cd 'packages/smithers/flows/platform-browser'
           pnpm exec playwright install --with-deps 'chromium' 'webkit'
         shell: "bash"
       - name: "Package test targets"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//packages/effect-code-storage:*' '//packages/errors:*' '//packages/smithers/build/infra:*' '//packages/smithers/control:*' '//packages/smithers/flows/artifacts:*' '//packages/smithers/flows/core:*' '//packages/smithers/flows/engine-store:*' '//packages/smithers/flows/flow:*' '//packages/smithers/flows/journal:*' '//packages/smithers/flows/platform-bun:*' '//packages/smithers/ui/ui-styleguide:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
+        run: "pnpm exec smthrs test '//packages/errors:*' '//packages/smithers/agent/harness:*' '//packages/smithers/agent/model-host:*' '//packages/smithers/flows/core:*' '//packages/smithers/flows/jj:*' '//packages/smithers/flows/keys:*' '//packages/smithers/flows/platform-bun:*' '//packages/smithers/flows/sandbox:*' '//packages/smithers/gateway:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
@@ -2370,12 +2370,12 @@ jobs:
       - name: "Install Playwright browsers"
         id: setup
         run: |
-          cd 'packages/smithers/ui'
+          cd 'packages/smithers/flows/platform-browser'
           pnpm exec playwright install --with-deps 'chromium' 'webkit'
         shell: "bash"
       - name: "Package test targets"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//packages/ci:circular' '//packages/fuzz:*' '//packages/smithers/agent/harness/benchmarks/ale:*' '//packages/smithers/agent/plugin:*' '//packages/smithers/build/targets:*' '//packages/smithers/flows/database:*' '//packages/smithers/flows/engine:*' '//packages/smithers/flows/observability:*' '//packages/smithers/flows/platform-browser:*' '//packages/smithers/flows/step-cache:*' '//packages/smithers/flows/sync:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
+        run: "pnpm exec smthrs test '//packages/smithers/agent/memory:*' '//packages/smithers/agent/triggers:*' '//packages/smithers/app-core:*' '//packages/smithers/control:*' '//packages/smithers/flows/capability:*' '//packages/smithers/flows/engine:*' '//packages/smithers/flows/flow:*' '//packages/smithers/flows/patterns:*' '//packages/smithers/flows/plan-store:*' '//packages/smithers/flows/step-cache:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
@@ -2531,12 +2531,12 @@ jobs:
       - name: "Install Playwright browsers"
         id: setup
         run: |
-          cd 'packages/smithers/ui'
+          cd 'packages/smithers/flows/platform-browser'
           pnpm exec playwright install --with-deps 'chromium' 'webkit'
         shell: "bash"
       - name: "Package test targets"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//packages/rpc:*' '//packages/smithers/agent/fs:*' '//packages/smithers/agent/harness/benchmarks/cell-comparison:*' '//packages/smithers/agent/harness:*' '//packages/smithers/agent:*' '//packages/smithers/flows/plan:*' '//packages/smithers/flows/sandbox:*' '//packages/smithers/gateway:*' '//packages/smithers/notifications:*' '//packages/smithers/ui:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
+        run: "pnpm exec smthrs test '//packages/fuzz:*' '//packages/rpc:*' '//packages/smithers/agent/fs:*' '//packages/smithers/agent/harness/benchmarks/swebench:*' '//packages/smithers/flows/database:*' '//packages/smithers/flows/journal:*' '//packages/smithers/flows/run-store:*' '//packages/smithers/flows/time-travel:*' '//packages/smithers/mcp:*' '//packages/smithers/migrate:*' '//packages/smithers/ui/views:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
@@ -2692,12 +2692,12 @@ jobs:
       - name: "Install Playwright browsers"
         id: setup
         run: |
-          cd 'packages/smithers/ui'
+          cd 'packages/smithers/flows/platform-browser'
           pnpm exec playwright install --with-deps 'chromium' 'webkit'
         shell: "bash"
       - name: "Package test targets"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//packages/ci:testCli' '//packages/repo-targets:*' '//packages/smithers/agent/evals:*' '//packages/smithers/agent/memory:*' '//packages/smithers/agent/model-host:*' '//packages/smithers/agent/std:*' '//packages/smithers/app-core:*' '//packages/smithers/flows/canonical:*' '//packages/smithers/flows/plan-store:*' '//packages/smithers/flows/time-travel:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
+        run: "pnpm exec smthrs test '//packages/smithers/agent/harness/benchmarks/ale:*' '//packages/smithers/agent/harness/benchmarks/cell-comparison:*' '//packages/smithers/agent/harness/benchmarks/harbor:*' '//packages/smithers/agent/integrations:*' '//packages/smithers/flows/artifacts:*' '//packages/smithers/flows/jj-wasm:*' '//packages/smithers/flows/kernel:*' '//packages/smithers/flows/merge-queue:*' '//packages/smithers/flows/observability:*' '//packages/smithers/flows/plan:*' '//packages/smithers/flows/platform-cloudflare:*' '//packages/smithers/flows/platform-node:*' '//packages/smithers/flows:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"

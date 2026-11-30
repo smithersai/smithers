@@ -4,7 +4,6 @@ import { rmSync } from "node:fs"
 import { join } from "node:path"
 import { dependencyOrder, readWorkspaceManifests, workspaceDependencies } from "./pack-release.mjs"
 import { isMain, repoRoot } from "../../../packages/repo-targets/scripts/workspace-packages.mjs"
-import { findZig } from "../../../packages/smithers/build/build-cli/scripts/build-observe.mjs"
 
 /**
  * Optional peers and development dependencies can point back to their host
@@ -20,19 +19,12 @@ export const buildRelease = (root = repoRoot, manifests = readWorkspaceManifests
       throw new Error(`${directory}: release package has no build script`)
     }
   }
-  // A release that must ship smthrs-observe stops here, before an hour of builds, when it cannot.
-  if (process.env.SMITHERS_NATIVE === "required") {
-    const { problem } = findZig()
-    if (problem !== undefined) throw new Error(`smthrs-observe: ${problem}; install zig 0.17.1 or unset SMITHERS_NATIVE`)
-  }
   for (const directory of order) {
     const packageRoot = join(root, directory)
     rmSync(join(packageRoot, "dist"), { recursive: true, force: true })
     console.log(`Building ${manifests.get(directory).name}`)
     // Installation is a separate frozen gate. A build must never auto-install
     // or silently refresh the dependency graph being certified.
-    // A release ships the native programs a package builds where their compiler is there (`smthrs-observe` in
-    // @smthrs/build-cli, with zig 0.17.1). SMITHERS_NATIVE=required makes a build without it fail.
     const result = spawnSync("pnpm", ["--dir", packageRoot, "--config.verify-deps-before-run=error", "run", "build"], {
       cwd: root, stdio: "inherit", env: { ...process.env, SMITHERS_NATIVE: process.env.SMITHERS_NATIVE ?? "1" }
     })

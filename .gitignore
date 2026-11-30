@@ -30,7 +30,6 @@ packages/*/dist-firefox/
 !/packages/smithers/flows/platform-bun/src/Electrobun.d.ts
 !/packages/smithers/flows/platform-cloudflare/test/workerd/cloudflare-workers.d.ts
 !/packages/smithers/migrate/test/fixtures/jsx-single/mdx-assets.d.ts
-!/packages/smithers/ui/ui-styleguide/tests/bunTest.d.ts
 !/packages/smithers/ui/views/test/fixtures/wasm.d.ts
 !/packages/smithers/vendor/opentui-native/runtime.d.ts
 *.vibe.text.d.ts

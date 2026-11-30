@@ -450,7 +450,7 @@ const ci = Smithers.GithubCiGen({
         jj,
         ripgrep,
         apt: graphSystemTools,
-        playwright: Smithers.CiToolchain.Playwright({ cwd: "packages/smithers/ui", browsers: ["chromium", "webkit"] }),
+        playwright: Smithers.CiToolchain.Playwright({ cwd: "packages/smithers/flows/platform-browser", browsers: ["chromium", "webkit"] }),
         go,
         zig,
         foundry,
@@ -467,7 +467,6 @@ const ci = Smithers.GithubCiGen({
             ".github/workflows/reliability.yml",
             ".github/workflows/native-windows.yml",
             ".github/workflows/drift.yml",
-            ".github/workflows/recorder.yml",
             ".github/workflows/windows-confinement.yml"
           ]
         })
@@ -492,7 +491,7 @@ const ci = Smithers.GithubCiGen({
         jj,
         ripgrep,
         apt: bubblewrap,
-        playwright: Smithers.CiToolchain.Playwright({ cwd: "packages/smithers/ui", browsers: ["chromium"] }),
+        playwright: Smithers.CiToolchain.Playwright({ cwd: "packages/smithers/flows/platform-browser", browsers: ["chromium"] }),
         go,
         zig,
         foundry,
@@ -646,7 +645,7 @@ const ci = Smithers.GithubCiGen({
         { name: "Release smoke", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:releaseSmoke" },
         { name: "npm consumer dedupe", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:npmDedupe" },
         { name: "npm consumer dedupe cells", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:npmDedupeUnit" },
-        { name: "Release tools and host recorders", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:releaseTools" },
+        { name: "Release tools", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:releaseTools" },
         { name: "Release step flows", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:releaseSteps" }
       ]
     },
@@ -765,7 +764,7 @@ const ci = Smithers.GithubCiGen({
         jj,
         ripgrep,
         apt: packageSystemTools,
-        playwright: Smithers.CiToolchain.Playwright({ cwd: "packages/smithers/ui", browsers: ["chromium", "webkit"] }),
+        playwright: Smithers.CiToolchain.Playwright({ cwd: "packages/smithers/flows/platform-browser", browsers: ["chromium", "webkit"] }),
         go,
         zig,
         foundry,

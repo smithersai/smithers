@@ -195,7 +195,7 @@ case "$CWD:$LIGHT" in apps/mvp:0|apps/mvp/*:0)
   ;;
 esac
 case "$CWD" in
-  apps/mvp|apps/mvp/*|packages/effect-electric|packages/smithers/flows/database)
+  apps/mvp|apps/mvp/*|packages/smithers/flows/database)
     say "checking farm integration services"
     SERVICES_STARTED=1
     set -m
