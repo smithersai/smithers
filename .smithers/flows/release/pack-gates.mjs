@@ -1,7 +1,6 @@
 /**
  * The release's gates on its packed tarballs, in the order the publish job
- * runs them: pack, then the install smoke of every package, then
- * `smithers-ci` from its tarball, then the installed `smthrs` as one file.
+ * runs them: pack, then the install smoke of every package, then the installed `smthrs` as one file.
  *
  * The publish job's "Pack and smoke-test release artifacts" step runs this
  * file, so a checkout of `main` runs the same list between releases.
@@ -10,8 +9,7 @@
  *
  * With a directory, as the release passes it, the packages must already be
  * built and the pack rebuilds each one. With none, it builds every library
- * through the build graph and `smthrs-observe` with the pinned zig (a pack
- * without it fails the observe gate), packs what it built into a temporary
+ * through the build graph, packs what it built into a temporary
  * directory and removes that directory afterwards. A pack made here carries no native
  * helpers (the release downloads them for every platform), so the installed
  * CLI is given the `smithers-jj-export` this checkout builds, as ci.yml gives
@@ -33,9 +31,7 @@ const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url))
 /** Each gate's program, relative to the repository root, given the pack directory. */
 export const packGates = [
   ".smithers/flows/release/pack-release.mjs",
-  ".smithers/flows/release/observe-gate.mjs",
   ".smithers/flows/release/smoke-release.mjs",
-  "packages/ci/test/package/tarball.e2e.mjs",
   "packages/smithers/test/published-layout.e2e.mjs"
 ]
 
@@ -68,10 +64,6 @@ if (isMain(import.meta)) {
   }
   const steps = [
     ...(given === undefined ? [["pnpm", ["exec", "smthrs", "build", "//packages/...:lib"]]] : []),
-    // The release builds it in each package's build (SMITHERS_NATIVE=required); the graph's `lib` does not.
-    ...(given === undefined
-      ? [["node", ["packages/smithers/build/build-cli/scripts/build-observe.mjs"], { SMITHERS_NATIVE: "required" }]]
-      : []),
     ...(buildsHelper ? [["cargo", ["build", "--locked", "-p", "smithers-ffi", "--bin", "smithers-jj-export"]]] : []),
     ...packGates.map((gate, index) => ["node", index === 0 && given === undefined ? [gate, directory, "--built"] : [gate, directory]])
   ]

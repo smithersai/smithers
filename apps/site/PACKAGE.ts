@@ -28,9 +28,6 @@ import { Package as registryPackage } from "../../packages/smithers/agent/regist
 import { Package as scorersPackage } from "../../packages/smithers/agent/scorers/PACKAGE.ts"
 import { Package as stdPackage } from "../../packages/smithers/agent/std/PACKAGE.ts"
 import { Package as triggersPackage } from "../../packages/smithers/agent/triggers/PACKAGE.ts"
-import { Package as buildCliPackage } from "../../packages/smithers/build/build-cli/PACKAGE.ts"
-import { Package as buildPackage } from "../../packages/smithers/build/PACKAGE.ts"
-import { Package as targetsPackage } from "../../packages/smithers/build/targets/PACKAGE.ts"
 import { Package as controlPackage } from "../../packages/smithers/control/PACKAGE.ts"
 import { Package as artifactsPackage } from "../../packages/smithers/flows/artifacts/PACKAGE.ts"
 import { Package as canonicalPackage } from "../../packages/smithers/flows/canonical/PACKAGE.ts"
@@ -163,7 +160,7 @@ const build = Smithers.ToolBuild({
 const referenceIngest = Smithers.Generate({
   summary: "Copy colocated package reference pages into the docs tree; check drift under lint.",
   script: Smithers.file("scripts/ingest-reference.mjs"),
-  data: [flowPackage.referencePages, enginePackage.referencePages, targetsPackage.referencePages],
+  data: [flowPackage.referencePages, enginePackage.referencePages, Smithers.file("//pnpm-lock.yaml")],
   changes: ["src/content/docs/docs/reference/api/**"]
 })
 // --- end reference docs pipeline ------------------------------------------
@@ -265,8 +262,6 @@ const docsRegressionTest = Smithers.Shell.Test({
 const apiPackages = {
   agent: agentPackage,
   artifacts: artifactsPackage,
-  build: buildPackage,
-  "build-cli": buildCliPackage,
   canonical: canonicalPackage,
   capability: capabilityPackage,
   chain: chainPackage,
@@ -353,7 +348,7 @@ const docsTextTest = Smithers.Shell.Test({
     Smithers.file("scripts/flows-location.test.mjs"),
     Smithers.file("src/data/migration-paths.json"),
     Smithers.file("src/components/HeroStage.astro"),
-    Smithers.file("//packages/smithers/build/targets/docs/guides/review-isolation.md"),
+    Smithers.file("//pnpm-lock.yaml"),
     Smithers.file("scripts/docs-text.mjs"),
     Smithers.file("scripts/docs-text.test.mjs"),
     Smithers.file("scripts/inline-comment.test.mjs"),
@@ -376,7 +371,7 @@ const docsTextTest = Smithers.Shell.Test({
     Smithers.file("scripts/gen-cli-data.mjs"),
     Smithers.file("scripts/gen-cli-data.test.mjs"),
     cliPackage.docsSources,
-    Smithers.file("//packages/smithers/build/build-cli/src/effect-resolution.js")
+    Smithers.file("//pnpm-lock.yaml")
   ]
 })
 
@@ -416,7 +411,7 @@ const checkExitTest = Smithers.Shell.Test({
     // The copied tree carries every member manifest and each documented
     // package's docs; explicit files cross package boundaries, a glob cannot.
     ...workspacePackages().map(({ dir }) => Smithers.file(`//${dir}/package.json`)),
-    ...[...Object.values(apiPackages), flowPackage, enginePackage, targetsPackage].map((pkg) => pkg.docsFiles)
+    ...[...Object.values(apiPackages), flowPackage, enginePackage].map((pkg) => pkg.docsFiles)
   ]
 })
 
@@ -565,8 +560,6 @@ const docsRuntimeTests = Smithers.Shell.Test({
     Smithers.file("scripts/deployment.test.mjs"),
     Smithers.file("package.json"),
     Smithers.file("docs-redirect/alchemy.run.ts"),
-    Smithers.file("//apps/bazel-site/alchemy.run.ts"),
-    Smithers.file("//apps/bazel-site/site/index.html"),
     Smithers.file("//apps/patterns-site/alchemy.run.ts"),
     Smithers.file("//apps/patterns-site/site/index.html"),
     Smithers.file("docs-redirect/src/deploymentConfig.ts"),
@@ -583,7 +576,7 @@ const docsRuntimeTests = Smithers.Shell.Test({
     enginePackage.docsSources,
     agentPackage.lib,
     flowsPackage.lib,
-    targetsPackage.lib
+    Smithers.file("//pnpm-lock.yaml")
   ]
 })
 

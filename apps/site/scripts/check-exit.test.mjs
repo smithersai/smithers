@@ -108,7 +108,7 @@ test("ingest-reference --check names the stale page and the fix command", () => 
       copy(root, join(relative(repo, dir), "package.json"))
     }
     walk(join(repo, "packages"))
-    for (const source of ["packages/smithers/flows/flow", "packages/smithers/flows/engine", "packages/smithers/build/targets"]) {
+    for (const source of ["packages/smithers/flows/flow", "packages/smithers/flows/engine", "node_modules/@smthrs/targets"]) {
       copy(root, `${source}/docs`)
     }
     assert.equal(check(root, "ingest-reference.mjs").status, 0, "the copied tree starts clean")

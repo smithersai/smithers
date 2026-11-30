@@ -6,8 +6,8 @@ import { copyFile, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/prom
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import * as Input from "../../../../packages/smithers/build/targets/src/Input.ts"
-import * as LlmLint from "../../../../packages/smithers/build/targets/src/LlmLint.ts"
+import * as Input from "@smthrs/targets/Input"
+import * as LlmLint from "@smthrs/targets/LlmLint"
 import { materializeFixture } from "./fixtureRepo.ts"
 import { reportPath, scoreSecurity, type SecurityObservation } from "./security-completion-score.ts"
 import { reproduce } from "./security-reproduction.ts"
@@ -31,7 +31,7 @@ const receipts: Array<unknown> = []
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: directory, encoding: "utf8" }).trim()
 const implementationSha256 = createHash("sha256").update(
   await readFile(
-    new URL("../../../../packages/smithers/build/targets/src/LlmLint.ts", import.meta.url)
+    new URL(import.meta.resolve("@smthrs/targets/LlmLint"))
   )
 ).digest("hex")
 

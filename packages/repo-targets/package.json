@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@effect/sql-pg": "4.1.1",
-    "@smthrs/targets": "workspace:*",
+    "@smthrs/targets": "1.0.0-rc.23",
     "effect": "4.1.1",
     "vibelang": "0.0.13"
   },

@@ -9,7 +9,7 @@
     "test": "bun validate.ts && bun test validate.test.ts"
   },
   "devDependencies": {
-    "@smthrs/targets": "workspace:*",
+    "@smthrs/targets": "1.0.0-rc.23",
     "@types/node": "26.4.1",
     "typescript": "5.9.3",
     "vibelang": "0.0.13"

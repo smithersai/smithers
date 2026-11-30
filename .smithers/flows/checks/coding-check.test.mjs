@@ -46,7 +46,7 @@ test("a stalled install is terminated and retried before the requested check", (
   assert.equal(result.status, 0)
   assert.equal(attempts.length, 2)
   assert.match(result.stderr, /timed out; retrying once/)
-  assert.equal(checked, "packages/smithers/build/build-cli/src/main.js test //.smithers/flows:codingNative")
+  assert.equal(checked, "node_modules/@smthrs/build-cli/src/main.js test //.smithers/flows:codingNative")
 })
 
 test("a second stalled install fails without running checks", () => {
@@ -68,7 +68,7 @@ test("target results are seeded before the check and saved after it, even when i
     const { result, calls } = fixture(mode)
     assert.equal(result.status, status)
     assert.deepEqual(calls, [".smithers/flows/checks/check-cache.mjs seed .",
-      "packages/smithers/build/build-cli/src/main.js test //.smithers/flows:codingNative", ".smithers/flows/checks/check-cache.mjs save ."])
+      "node_modules/@smthrs/build-cli/src/main.js test //.smithers/flows:codingNative", ".smithers/flows/checks/check-cache.mjs save ."])
   }
 })
 
@@ -113,7 +113,7 @@ case "$1" in packages/*) printf '%s\\n' "$@" > "$FIXTURE/argv.log" ;; esac
     })
     assert.equal(result.status, 0, result.stderr)
     assert.deepEqual(readFileSync(join(root, "argv.log"), "utf8").trim().split("\n"), [
-      "packages/smithers/build/build-cli/src/main.js", "affected", "lint", "//...",
+      "node_modules/@smthrs/build-cli/src/main.js", "affected", "lint", "//...",
       "--known-red", ".github/ci-known-red.json",
       "--files", ".smithers/flows/coding/todo.ts", "--files", "docs/a file.md", "--files", "[id].tsx", "--files", "*.tsx"
     ])

@@ -10,7 +10,7 @@ it("does not credit native tsx copies with Vite-transformed coverage", () => {
   // Coverage filenames use real paths, including through macOS TMPDIR aliases.
   const root = realpathSync(mkdtempSync(join(tmpdir(), "vitest-native-coverage-")))
   const require = createRequire(import.meta.url)
-  const loaderRequire = createRequire(new URL("../../smithers/build/build-cli/package.json", import.meta.url))
+  const loaderRequire = createRequire(new URL(import.meta.resolve("@smthrs/build-cli/package.json")))
   const tsx = pathToFileURL(loaderRequire.resolve("tsx/esm/api")).href
   const source = `export const neverCalled = (n: number): number => {
   if (n > 0) return n * 2
@@ -81,7 +81,7 @@ it("remaps a child's tsx-rewritten declaration module through Node's source map"
   // child runs, and on Vite's counters, never beside them, for a file a worker imported too.
   const root = realpathSync(mkdtempSync(join(tmpdir(), "vitest-loader-child-coverage-")))
   const require = createRequire(import.meta.url)
-  const resolution = new URL("../../smithers/build/build-cli/src/effect-resolution.js", import.meta.url).href
+  const resolution = import.meta.resolve("@smthrs/build-cli/effect-resolution")
   try {
     symlinkSync(fileURLToPath(new URL("../node_modules", import.meta.url)), join(root, "node_modules"), "dir")
     writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module" }))
@@ -162,7 +162,7 @@ it("counts a tsx child's arms on Vite's counters where the two conversions disag
   // keyed their counters apart and the child's arms reported 0. The child's hits now convert through Vite's code.
   const root = realpathSync(mkdtempSync(join(tmpdir(), "vitest-loader-columns-coverage-")))
   const require = createRequire(import.meta.url)
-  const resolution = new URL("../../smithers/build/build-cli/src/effect-resolution.js", import.meta.url).href
+  const resolution = import.meta.resolve("@smthrs/build-cli/effect-resolution")
   try {
     symlinkSync(fileURLToPath(new URL("../node_modules", import.meta.url)), join(root, "node_modules"), "dir")
     writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module" }))

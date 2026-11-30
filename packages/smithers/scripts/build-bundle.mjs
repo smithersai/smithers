@@ -90,7 +90,6 @@ export const optionalProbes = ["bufferutil", "utf-8-validate", "pg-native", "pg-
 
 /** The packages a declaration module shares with the CLI, by the package that owns the resolution. */
 export const ownedPackages = {
-  "packages/smithers/build/build-cli": ["effect", "@smthrs/targets", "@smthrs/plan", "@smthrs/core", "@smthrs/flow"],
   "packages/smithers": ["@smthrs/agent", "@smthrs/integrations", "@smthrs/patterns", "@smthrs/evals", "@smthrs/scorers"]
 }
 

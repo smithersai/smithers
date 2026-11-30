@@ -26,7 +26,7 @@
       "inputs": [
         "packages/smithers/flows/platform-node/src/NodeRuntime.ts",
         "packages/smithers/agent/docs/concepts/agent-loop.md",
-        "packages/smithers/build/targets/docs/README.md"
+        "node_modules/@smthrs/targets/docs/README.md"
       ],
       "related": [
         "flows",
@@ -97,8 +97,8 @@
       "kind": "current",
       "document": ".smithers/wiki/pages/build-graph.md",
       "inputs": [
-        "packages/smithers/build/targets/docs/README.md",
-        "packages/smithers/build/docs/reference/targets/filegroup.md",
+        "node_modules/@smthrs/targets/docs/README.md",
+        "node_modules/@smthrs/build/docs/reference/targets/filegroup.md",
         ".smithers/flows/wiki/PACKAGE.ts"
       ],
       "related": [

@@ -42,7 +42,7 @@ const outRoot = join(site, "src", "content", "docs", "docs", "reference")
 const sources = [
   { package: "packages/smithers/flows/flow" },
   { package: "packages/smithers/flows/engine" },
-  { package: "packages/smithers/build/targets" }
+  { package: "node_modules/@smthrs/targets" }
 ]
 
 /** The areas this script owns under `reference/`, in sidebar order. */

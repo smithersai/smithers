@@ -34,7 +34,7 @@ const { values } = parseArgs({
     base: { type: "string", default: "HEAD" },
     stack: {
       type: "string",
-      default: "packages/smithers/agent/memory,packages/smithers/flows/journal,apps/site,packages/smithers/build/targets"
+      default: "packages/smithers/agent/memory,packages/smithers/flows/journal,apps/site,packages/repo-targets"
     },
     insert: { type: "string", default: "packages/smithers/notifications" },
     verb: { type: "string", default: "ci" },
@@ -109,7 +109,7 @@ const exportRevision = (change, index) => {
 const planOf = (root) => {
   const started = performance.now()
   const stdout = run(process.execPath, [
-    "packages/smithers/build/build-cli/src/main.js", values.verb, values.pattern, "--plan", "--format", "json"
+    "node_modules/@smthrs/build-cli/src/main.js", values.verb, values.pattern, "--plan", "--format", "json"
   ], { cwd: root, env: environment, stdio: ["ignore", "pipe", "ignore"] })
   const plan = JSON.parse(stdout)
   // The input oracle needs the full planned node; a verb whose report omits
@@ -166,7 +166,7 @@ const executeRevision = (root) => {
   const results = executeLabels.map((label) => {
     const started = performance.now()
     const result = spawnSync(process.execPath, [
-      "packages/smithers/build/build-cli/src/main.js", "ci", label, "--format", "json"
+      "node_modules/@smthrs/build-cli/src/main.js", "ci", label, "--format", "json"
     ], { cwd: root, env: environment, encoding: "utf8", maxBuffer: 1 << 30 })
     const wallMs = Math.round(performance.now() - started)
     let report

@@ -207,10 +207,6 @@ const codingPackages = [
   "packages/smithers/agent/scorers",
   "packages/smithers/agent/std",
   "packages/smithers/agent/triggers",
-  "packages/smithers/build",
-  "packages/smithers/build/build-cli",
-  "packages/smithers/build/infra",
-  "packages/smithers/build/targets",
   "packages/smithers/control",
   "packages/smithers/flows",
   "packages/smithers/flows/artifacts",
@@ -793,7 +789,7 @@ const checkRunner = Smithers.NodeTest({
   srcs: [
     Smithers.file("//.smithers/flows/checks/coding-check.sh"),
     Smithers.file("//.smithers/flows/checks/check-cache.mjs"),
-    Smithers.file("//packages/smithers/build/build-cli/src/KnownRed.ts")
+    Smithers.file("//pnpm-lock.yaml")
   ],
   deps: [],
   cwd
@@ -892,9 +888,7 @@ const releaseSources = [
 const packDirectory = "dist/release-packs"
 
 const privateAdapterManifests = [
-  "packages/ci",
   "packages/smithers",
-  "packages/smithers/build/build-cli",
   "packages/smithers/migrate",
   "packages/smithers/flows/platform-node",
   "packages/smithers/flows/platform-bun",
@@ -1047,8 +1041,7 @@ const releasePack = Smithers.NodeBinary({
   // `smthrs-observe` is built by build-cli's `observe`, not its `lib`; packing refuses a build-cli without it.
   deps: [
     apiBaseline,
-    Smithers.Target.subtree("//packages/...", "lib"),
-    Smithers.Target.subtree("//packages/smithers/build/build-cli/...", "observe")
+    Smithers.Target.subtree("//packages/...", "lib")
   ]
 })
 

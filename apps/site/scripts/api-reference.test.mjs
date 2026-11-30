@@ -226,7 +226,7 @@ test("harness event table, failure count and host requirements match the source"
 })
 
 test("build API tables cover public install, manager, and runtime helpers", () => {
-  const dir = "packages/smithers/build"
+  const dir = "node_modules/@smthrs/build"
   members(dir, "Install", "Requires InstallFlow")
   members(dir, "PackageManager", "Diagnostic Digest StoreManifest storeManifest storeManifestText pnpmfileNames pnpmfileOf defaultCredentialHosts npmrcDigest lockfileDigest packageJsonDigest linkedTreeManifest")
   members(dir, "Runtime", "lookupEnvironmentNames")

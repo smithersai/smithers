@@ -24,7 +24,7 @@
     "@effect/platform-node": "4.1.1"
   },
   "devDependencies": {
-    "@smthrs/targets": "workspace:*",
+    "@smthrs/targets": "1.0.0-rc.23",
     "@types/node": "26.4.1",
     "bun-types": "^1.4.0",
     "typescript": "5.9.3",
