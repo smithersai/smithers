@@ -9,10 +9,14 @@ Minimal, terminal-first Smithers sandbox client and Cloudflare hub built on blee
 - **`smithers.sh/<org>/<repo>`** → checks hosting approval. An unadded repository shows **Request to add**. An approved public repository opens its workspace after sign-in.
 - **Minimal left sidebar** — sandbox switcher, **Fork**, **Stacked Changesets** (create/stack/merge), single-driver/multi-viewer control badge, and GitHub sign-in / quota pill. Everything else is the terminal.
 - **Permissions & quotas** — GitHub sign-in required. Only maintainers can drive/commit on `main` or merge changesets into `main`. Non-maintainers can view `main`, fork sandboxes, open empty sandboxes, and create stacked changesets within daily/active quotas.
-- **Commit in sandbox = commit on hub** — `infra/sandbox/smithers-hub-hook` pushes every git commit immediately into the hub sandbox & open changeset state.
+- **Sandbox commits** — The post-commit hook attempts an SFS commit in the mounted repository. It records commit metadata in the app when its app credentials are available. The hook suppresses publication errors, so a successful local commit alone gives no publication receipt.
 - **Single-driver multiplayer** — one principal drives (human today, `agent` principal built in for later), others watch live read-only with lossless `zmux` replay.
 - **Client-agnostic architecture** — the browser (`smithers.sh`), local CLI (`smithers-sh`), and bare-metal clients (`nyc-01`/`nyc-02`) speak the exact same `HubClient` + WebSocket protocol.
 - **Bring Your Own Agent + Smithers Code Mode MCP** — run any agent inside the sandbox with preinstalled `smithers-mcp`, or attach an external agent to `/api/mcp` (`smithers_search` + `smithers_execute`).
+
+## Changeset publication
+
+The terminal app’s merge handler updates the changeset status and the main sandbox’s commit list. It has no call that advances the CitC default ref or sends a commit or pull request to GitHub. To verify publication today, read the destination ref and its file tree. The changeset status alone describes only the app record.
 
 ## Repository hosting requests
 
