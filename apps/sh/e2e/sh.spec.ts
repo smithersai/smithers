@@ -64,6 +64,17 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     expect(response.status()).toBe(405)
     expect(response.headers().allow).toBe("POST")
     expect(response.headers()["cache-control"]).toContain("no-store")
+
+    // Both bodies omit repoUrl, so validation stops before a hosting request can be stored.
+    const missingRepo = { data: {}, maxRedirects: 0 }
+    const anonymous = await request.post("/api/waitlist/join", missingRepo)
+    expect(anonymous.status(), "anonymous request reached the waitlist validator").toBe(400)
+    expect(await anonymous.json()).toEqual({ error: "invalid_repo_url" })
+    const expired = await request.post("/api/waitlist/join", {
+      ...missingRepo, headers: { cookie: "__Host-smithers_session=expired-release-check" },
+    })
+    expect(expired.status(), "the bound ChatApi checks its session before validating the repo").toBe(401)
+    expect(await expired.json()).toEqual({ error: "authentication" })
   })
 
   test("/sw.js kill-switch evicts legacy PWA caches and missing assets return 404", async ({
