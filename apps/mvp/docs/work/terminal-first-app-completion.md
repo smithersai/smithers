@@ -45,6 +45,12 @@ Local Chromium exercised Add, reload during an unresolved import, retry after fa
 
 The final build passed 173 tests with native SFS and workerd enabled. The separate Playwright run passed nine local scenarios and skipped two production scenarios and the opt-in waitlist database check. A local workerd service with SQLite and R2 imported 100 files across 32 directories, exactly 4 MiB including a 1 MiB blob. Its receipt matched the complete 132-entry tree, and an independent read returned the expected file bytes. A final local replay of all public Hub blobs at the pinned revision reproduced the upstream tree. Hosted timing and resource limits still need deployment verification.
 
+## Terminal daemon startup
+
+The sandbox entrypoint passed `--foreground` to the pinned zmux 0.5.0 daemon. The actual Linux arm64 release returned exit 2 for that flag. The old shell entrypoint discarded the error and ran `sleep infinity`. A full native arm64 build also exposed a separate issue: the `TARGETARCH=amd64` default downloaded x86-64 tools into an arm64 image. The corrected image uses the build platform, checks the release archive SHA-256, starts the daemon under `tini` and surfaces startup failures.
+
+The full Linux arm64 image on Docker and the full native Linux amd64 image on rootless Podman both passed the offline image smoke on November 30. All three zmux executables reported 0.5.0. The smoke requires a reachable daemon with client auto-spawning disabled. It checks the image architecture and the ELF machine type of all bundled native tools. Two independent clients send commands to the same named PTY and a third reads the result, verifying both `cd /tmp` and a shell variable survived. The hosted Worker’s WebSocket path still buffers input to a newline, spawns a process per command and keeps scrollback in Worker memory. Browser reattachment to a persistent PTY remains open.
+
 ## Remaining acceptance work
 
 The release brief calls for repository hosting requests to go to a team-reviewed waitlist. The existing waitlist records deduplicated submissions in Postgres. Before the terminal route change, a POST with an empty body object reached the general sign-in gate for a visitor and returned route-not-found for a signed-in person. The terminal service now has forwarding code for the existing endpoint. Verify the deployed route, the explicit request control, and the server-side hosting decision separately. The personal Projects roster, workspace existence and waitlist position each answer a different question from hosting approval.

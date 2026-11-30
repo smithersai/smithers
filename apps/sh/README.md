@@ -10,7 +10,7 @@ Minimal, terminal-first Smithers sandbox client and Cloudflare hub built on blee
 - **Minimal left sidebar** — sandbox switcher, **Fork**, **Stacked Changesets** (create/stack/merge), single-driver/multi-viewer control badge, and GitHub sign-in / quota pill. Everything else is the terminal.
 - **Permissions & quotas** — GitHub sign-in required. Only maintainers can drive/commit on `main` or merge changesets into `main`. Non-maintainers can view `main`, fork sandboxes, open empty sandboxes, and create stacked changesets within daily/active quotas.
 - **Sandbox commits** — The post-commit hook attempts an SFS commit in the mounted repository. It records commit metadata in the app when its app credentials are available. The hook suppresses publication errors, so a successful local commit alone gives no publication receipt.
-- **Single-driver multiplayer** — one principal drives (human today, `agent` principal built in for later), others watch live read-only with lossless `zmux` replay.
+- **Single-driver multiplayer** — one principal drives (human today, `agent` principal built in for later), others watch live read-only. A reconnect to the same live terminal Worker receives its most recent 65,536 JavaScript string units of output. Worker hibernation clears that in-memory history.
 - **Client-agnostic architecture** — the browser (`smithers.sh`), local CLI (`smithers-sh`), and bare-metal clients (`nyc-01`/`nyc-02`) speak the exact same `HubClient` + WebSocket protocol.
 - **Bring Your Own Agent + Smithers Code Mode MCP** — run any agent inside the sandbox with preinstalled `smithers-mcp`, or attach an external agent to `/api/mcp` (`smithers_search` + `smithers_execute`).
 
@@ -52,6 +52,12 @@ pnpm --filter @smthrs/sh dev
 # Optional: attach from your local terminal or bare-metal host
 node apps/sh/src/cli/main.ts attach --url http://127.0.0.1:8787 --token <token>
 ```
+
+## Container terminal
+
+The image entrypoint runs `zmuxd` under `tini`. The daemon owns each PTY, including the shell’s current directory and environment while the container is alive. The browser Worker currently launches one process per submitted line. Its browser session does not yet attach to this PTY.
+
+To test a built image, run `apps/sh/scripts/test-terminal-image.sh IMAGE arm64` or use `amd64` for an x86-64 image. The check starts the actual image with networking disabled, verifies the native tools match the requested architecture, and opens the same shell from separate clients. Set `CONTAINER_ENGINE=podman` to use Podman.
 
 ## Verify & deploy
 
