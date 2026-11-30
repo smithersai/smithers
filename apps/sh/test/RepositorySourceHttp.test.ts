@@ -56,7 +56,7 @@ const root = [
 ]
 const treeSha = digest("tree", tree(root)),
   commitSha = "a".repeat(40)
-async function fixture() {
+async function fixture(publicApprovedRepositories = "acme/demo") {
   const directory = await mkdtemp(join(tmpdir(), "sh-source-http-")),
     seen: string[] = []
   let fault = "",
@@ -77,7 +77,7 @@ async function fixture() {
       )
     if (path.includes("/branches/"))
       return res.end(
-        JSON.stringify({ name: "release/x", commit: { sha: commitSha, commit: { tree: { sha: treeSha } } } }),
+        JSON.stringify({ name: "release/x", commit: { sha: fault === "moved" ? "b".repeat(40) : commitSha, commit: { tree: { sha: treeSha } } } }),
       )
     if (path.includes("/git/trees/")) {
       const sha = new URL(path, "http://fixture").pathname.split("/").at(-1)!
@@ -144,7 +144,7 @@ async function fixture() {
     port: 0,
     dataDir: directory,
     sourceReader,
-    publicApprovedRepositories: "acme/demo",
+    publicApprovedRepositories,
     repositoryProvisioners: "will",
   }
   let server = await startLocalServer(options)
@@ -209,6 +209,54 @@ async function fixture() {
   }
 }
 describe("normal Add through public HTTP and durable SQLite", () => {
+  it("lets the owner add an unlisted repository and publishes admission only after source installation", async () => {
+    const f = await fixture("")
+    const path = "/api/repos/acme/demo"
+    const visitor = { cookie: "" }
+    const publicAdmission = () => f.request(path + "/admission", "GET", undefined, visitor).then(r => r.json())
+    try {
+      expect(await publicAdmission()).toEqual({ approved: false })
+      expect(await f.json(path + "/admission")).toEqual({ approved: false, canAdd: true })
+      expect(await f.json(path + "/source")).toMatchObject({ state: "unadded", canAdd: true })
+      const other = { cookie: await f.login("another-person") }
+      expect((await f.request(path + "/add", "POST", undefined, other)).status).toBe(403)
+      expect(f.seen).toEqual([])
+      const added = await f.json(path + "/add", "POST")
+      expect(await publicAdmission()).toEqual({ approved: false })
+      expect(await f.json(path + "/add/launch", "POST", { requestId: added.requestId })).toMatchObject({ state: "ready", sourceCommitOid: commitSha })
+      await f.restart()
+      expect(await publicAdmission()).toEqual({ approved: true })
+      expect(await f.json(path + "/source")).toMatchObject({ state: "ready", canAdd: false })
+      await f.restart("replacement")
+      expect(await publicAdmission()).toEqual({ approved: false })
+      await f.restart()
+      expect(await publicAdmission()).toEqual({ approved: true })
+      const refPath = "/api/hub/v1/repos/acme/demo/refs/release/x"
+      const { commitId: base } = await f.json(refPath)
+      const edited = await f.json("/api/hub/v1/repos/acme/demo/commits", "POST", {
+        targetRef: "release/x", baseCommitId: base, expectedHeadCommitId: base, message: "Remove imported file",
+        delta: [{ op: "tombstone", path: "README.md" }],
+      })
+      // An older public import predates persisted operator approval.
+      f.sql(db => db.prepare("UPDATE changeset_flow_journal SET value = json_remove(value, '$.operatorAdded') WHERE key = ?").run("repo-source/request/acme/demo"))
+      expect(await publicAdmission()).toEqual({ approved: false })
+      expect(await f.json(path + "/source")).toMatchObject({ state: "unadded", canAdd: true })
+      f.setFault("moved")
+      const moved = await f.json(path + "/add", "POST")
+      expect((await f.request(path + "/add/launch", "POST", { requestId: moved.requestId })).status).toBe(409)
+      expect(await publicAdmission()).toEqual({ approved: false })
+      f.setFault("")
+      const renewed = await f.json(path + "/add", "POST")
+      expect(renewed.requestId).not.toBe(added.requestId)
+      expect(await publicAdmission()).toEqual({ approved: false })
+      expect(await f.json(path + "/add/launch", "POST", { requestId: renewed.requestId })).toMatchObject({ state: "ready", sourceCommitOid: commitSha })
+      expect(await publicAdmission()).toEqual({ approved: true })
+      expect(await f.json(refPath)).toMatchObject({ commitId: edited.commitId })
+    } finally {
+      await f.close()
+    }
+  })
+
   it("requires a fresh explicit request after a hosting operator is replaced", async () => {
     const f = await fixture()
     try {
@@ -471,7 +519,7 @@ describe("normal Add through public HTTP and durable SQLite", () => {
   it.each(["private", "identity"])(
     "refuses %s upstream before source storage",
     async (fault) => {
-      const f = await fixture()
+      const f = await fixture("")
       try {
         f.setFault(fault)
         const a = (await f.json("/api/repos/acme/demo/add", "POST")) as {
@@ -492,6 +540,7 @@ describe("normal Add through public HTTP and durable SQLite", () => {
         expect(
           (await f.request("/api/repos/acme/demo/add/launch", "POST", { requestId: a.requestId })).status,
         ).toBe(409)
+        expect(await (await f.request("/api/repos/acme/demo/admission", "GET", undefined, { cookie: "" })).json()).toEqual({ approved: false })
         expect(f.seen).toEqual(["/repos/acme/demo"])
       } finally {
         await f.close()
@@ -763,8 +812,9 @@ it.skipIf(process.env.SFS_NATIVE_SMOKE !== "1")(
       loseAcceptedReply = true
       await expect(run("commit", "acme/demo", "-m", "pending target rebind", "--expected-git-tree-oid", verifiedTree)).rejects.toThrow()
       const other = await f.json("/api/sandboxes/open", "POST", { kind: "empty" }) as { sandbox: { id: string } }
+      const issuedAt = Date.now()
       alternateScope = { id: other.sandbox.id, token: signAuthToken(deriveCitcHubSecret(f.server.auth.sessionSecret), {
-        actor: "alice", sandbox: other.sandbox.id, repos: [], iatMs: Date.now(), expMs: Date.now() + 60_000,
+        actor: "alice", sandbox: other.sandbox.id, repos: [], iatMs: issuedAt, expMs: issuedAt + 60_000,
       }) }
       const stopForRebind = new Promise<void>(resolve => daemon!.once("exit", () => resolve()))
       daemon.kill("SIGKILL")

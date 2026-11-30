@@ -120,7 +120,7 @@ export const handleRequest = (
       return yield* forwardWaitlistJoin(request, deps.auth.chatApi)
     }
 
-    // This discloses only the configured public approval list, never stored private repositories.
+    // Public status discloses approved slugs. Only the signed-in operator sees the option to add others.
     const admissionMatch = path.match(/^\/api\/repos\/([^/]+)\/([^/]+)\/admission$/)
     if (admissionMatch && method === "GET") {
       let org: string
@@ -131,7 +131,10 @@ export const handleRequest = (
       } catch {
         return json({ approved: false })
       }
-      return json({ approved: deps.hub.admission.isApproved(org, repo) })
+      const approved = deps.hub.admission.isApproved(org, repo)
+      if (approved || !canonicalSlug(org, repo) || !request.headers.has("cookie")) return json({ approved })
+      const user = yield* authenticateRequest(request, deps.auth)
+      return json(user && deps.hub.admission.canProvision(user.login) ? { approved, canAdd: true } : { approved })
     }
 
     // --- Health check (unauthenticated) ---

@@ -33,7 +33,7 @@ import {
   makeDoSqlExecutor,
 } from "../../worker/citc/index.ts"
 import type { SandboxTerminalBridge } from "../../worker/CodeModeMcp.ts"
-import { makeDurableObjectHubStore } from "../../worker/HubObject.ts"
+import { makeDurableObjectHubStore, operatorAddedRepository } from "../../worker/HubObject.ts"
 import { openLocalStorage } from "./LocalStorage.ts"
 import { FetchHttpClient } from "effect/http"
 import { repositorySources } from "../../worker/RepositorySource.ts"
@@ -107,11 +107,12 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
   const staticDir = options.staticDir ?? process.env.SMITHERS_SH_DIST
   mkdirSync(dataDir, { recursive: true })
 
+  const localStorage = openLocalStorage(join(dataDir, "application.sqlite"))
   const admission = repositoryAdmission(
     options.publicApprovedRepositories ?? process.env.SH_PUBLIC_APPROVED_REPOSITORIES ?? "",
     new Set((options.repositoryProvisioners ?? process.env.SH_REPOSITORY_PROVISIONERS ?? "").split(",").map((s) => s.trim()).filter(Boolean)),
+    operatorAddedRepository(localStorage.sql),
   )
-  const localStorage = openLocalStorage(join(dataDir, "application.sqlite"))
   const store = makeDurableObjectHubStore(localStorage.sql, localStorage.transactionSync)
   const citcRuntime = ManagedRuntime.make(
     HubLive.pipe(Layer.provide(Layer.mergeAll(ObjectStoreR2(localStorage.objects), MetadataStoreSql(makeDoSqlExecutor(localStorage.sql))))),

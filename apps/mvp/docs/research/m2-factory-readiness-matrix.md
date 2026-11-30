@@ -24,7 +24,7 @@ No repository-local `plugins/` or `plugin.json` was observed in the nine audited
 
 ## Third-party example forks
 
-The registry at [exampleForks.ts](https://github.com/smithersai/gui/blob/2249d0f8b7b361d28668e046af38220d2d9f1003/web/workbench/src/features/repo/exampleForks.ts) returns `forkOrg: "smithersai"`, upstream slug, and canonical upstream URL. The repo header consumes this metadata. Live HTTP/2 200 checks against `https://smithers.sh` verified all seven routes load with zero redirects.
+The registry at [exampleForks.ts](https://github.com/smithersai/gui/blob/7a819fc6ea1f959686d1c1394a00b1a52771932a/web/workbench/src/features/repo/exampleForks.ts) returns `forkOrg: "smithersai"`, upstream slug, and canonical upstream URL. The repo header consumes this metadata. Live HTTP/2 200 checks against `https://smithers.sh` verified all seven routes load with zero redirects.
 
 On 2026-11-25, all seven forks were inventoried inside isolated Cloudflare Sandboxes (`cfbox` jobs `88f33ab6e704978a50500641` for `eliza` and `f76e6cad2f45a8a29e6b974e` for the six other forks, 0.0 MiB empty upload, zero host secrets, zero local Eliza checkout). Every fork already ships `.smithers/factory.json`, `.smithers/home.json`, and tailored workflows.
 

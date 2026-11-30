@@ -5,7 +5,7 @@ import { ForbiddenError, HubTransportError } from "../src/protocol/Errors.ts"
 import { admittedCitcHub } from "./CitcAdmission.ts"
 import type { ChangesetJournal } from "./ChangesetFlowHost.vibe"
 import type { PublicSource } from "./PublicSource.ts"
-import { canonicalSlug, type RepositoryAdmission } from "./RepositoryAdmission.ts"
+import { canonicalSlug, sourceRequestKey, type RepositoryAdmission } from "./RepositoryAdmission.ts"
 import {
   RepositorySourceFlowError,
   type RepositorySourceCallbacks,
@@ -18,6 +18,8 @@ import { Hub, type HubError, type TreeEntry } from "./citc/index.ts"
 type SourceState = "requested" | "importing" | "failed" | "ready"
 type ImportRecord = {
   readonly input: RepositorySourceInput
+  readonly previousReceipt?: RepositorySourceReceipt | undefined
+  readonly operatorAdded?: true
   readonly state: SourceState
   readonly workspaceAvailable: boolean
   readonly receipt?: RepositorySourceReceipt
@@ -36,7 +38,6 @@ export interface RepositorySources {
   readonly checkOpen: (org: string, repo: string) => Effect.Effect<void, HubTransportError>
 }
 
-const recordKey = (slug: string) => "repo-source/request/" + slug
 const pinKey = (id: string) => "repo-source/pin/" + id
 const forbidden = () =>
   new ForbiddenError({ code: "repository_source_forbidden", message: "Repository source access denied." })
@@ -63,11 +64,12 @@ export const repositorySources = (
     const raw = yield* Hub
     const hub = admittedCitcHub(raw, admission)
     const read = (slug: string) =>
-      journal.get(recordKey(slug)).pipe(Effect.map((text) => (text ? (JSON.parse(text) as ImportRecord) : null)))
+      journal.get(sourceRequestKey(slug)).pipe(Effect.map((text) => (text ? (JSON.parse(text) as ImportRecord) : null)))
     const authorized = (input: RepositorySourceInput) =>
-      admission.canProvision(input.actorLogin) && admission.isApproved(input.owner, input.repo)
+      admission.canProvision(input.actorLogin) && canonicalSlug(input.owner, input.repo) === input.owner + "/" + input.repo
     const canReplace = (user: User, row: ImportRecord) => {
-      if (row.state === "ready" || !admission.canProvision(user.login)) return false
+      if (!admission.canProvision(user.login)) return false
+      if (row.state === "ready") return !admission.isApproved(row.input.owner, row.input.repo)
       if (!admission.canProvision(row.input.actorLogin)) return true
       if (row.input.actorId !== user.id) return false
       return row.input.actorLogin !== user.login || (row.state === "failed" && row.failure?.retryable === false)
@@ -131,6 +133,17 @@ export const repositorySources = (
             return yield* Effect.fail(
               flowError("source_identity_mismatch", "Source repository identity changed.", false),
             )
+          // Re-admit the verified hosted snapshot without replacing the branch or its later edits.
+          const prior = (yield* read(slug))?.previousReceipt
+          if (prior && prior.sourceCommitOid === pin.commitSha && prior.gitTreeOid === pin.treeSha && prior.defaultBranch === pin.defaultBranch) {
+            const repos = yield* raw.listRepos(input.actorLogin).pipe(Effect.mapError(storageError))
+            if (prior.repoId !== slug || prior.canonicalRepo !== slug ||
+                !repos.some(repo => repo.id === slug && repo.visibility === "public"))
+              return yield* Effect.fail(flowError("source_identity_mismatch", "The previous public import could not be verified.", false))
+            const commit = yield* Effect.result(raw.getCommit(input.actorLogin, slug, prior.commitId))
+            if (Result.isSuccess(commit)) return prior
+            if (commit.failure._tag !== "HubNotFoundError") return yield* Effect.fail(storageError(commit.failure))
+          }
           const entries = yield* Effect.forEach(staged, (entry) =>
             Effect.gen(function* () {
               if (entry.kind === "file") return entry as TreeEntry
@@ -163,10 +176,10 @@ export const repositorySources = (
       const status = (user: User, slug: string) =>
         Effect.gen(function* () {
           const [owner, repo] = slug.split("/")
-          if (!owner || !repo || !admission.isApproved(owner, repo)) return yield* Effect.fail(forbidden())
           const operator = admission.canProvision(user.login)
+          if (!owner || !repo || canonicalSlug(owner, repo) !== slug || (!operator && !admission.isApproved(owner, repo))) return yield* Effect.fail(forbidden())
           const record = yield* read(slug)
-          if (!record) {
+          if (!record || (record.state === "ready" && !admission.isApproved(owner, repo))) {
             const visible = yield* hub
               .listRepos(user.login)
               .pipe(
@@ -195,9 +208,9 @@ export const repositorySources = (
         request: (user, slug) =>
           Effect.gen(function* () {
             const [owner, repo] = slug.split("/")
-            if (!owner || !repo || !admission.canProvision(user.login) || !admission.isApproved(owner, repo))
+            if (!owner || !repo || canonicalSlug(owner, repo) !== slug || !admission.canProvision(user.login))
               return yield* Effect.fail(forbidden())
-            const prior = yield* journal.get(recordKey(slug))
+            const prior = yield* journal.get(sourceRequestKey(slug))
             const previous = prior ? (JSON.parse(prior) as ImportRecord) : null
             if (previous && !canReplace(user, previous)) return yield* status(user, slug)
             const visible = yield* hub
@@ -213,17 +226,18 @@ export const repositorySources = (
               owner,
               repo,
             }
+            const previousReceipt = previous?.state === "ready" ? previous.receipt : previous?.previousReceipt
             const added = yield* journal.compareAndSwap(
-              recordKey(slug),
+              sourceRequestKey(slug),
               prior,
-              JSON.stringify({ state: "requested", workspaceAvailable, input } satisfies ImportRecord),
+              JSON.stringify({ state: "requested", workspaceAvailable, input, previousReceipt } satisfies ImportRecord),
             )
             yield* count("request", added ? "accepted" : "duplicate")
             return yield* status(user, slug)
           }).pipe(Effect.withSpan("sh.repository_source.request")),
         launch: (user, slug, id) =>
           Effect.gen(function* () {
-            const key = recordKey(slug)
+            const key = sourceRequestKey(slug)
             const before = yield* journal.get(key)
             const record = before ? (JSON.parse(before) as ImportRecord) : undefined
             if (
@@ -244,6 +258,7 @@ export const repositorySources = (
             }
             const running = JSON.stringify({
               state: "importing",
+              previousReceipt: record.previousReceipt,
               workspaceAvailable: record.workspaceAvailable,
               input: record.input,
             } satisfies ImportRecord)
@@ -257,6 +272,7 @@ export const repositorySources = (
               const { code, message, retryable, retryAtMs } = result.failure
               const failed = JSON.stringify({
                 state: "failed",
+                previousReceipt: record.previousReceipt,
                 workspaceAvailable: record.workspaceAvailable,
                 input: record.input,
                 failure: { code, message, retryable, ...(retryAtMs === undefined ? {} : { retryAtMs }) },
@@ -270,6 +286,7 @@ export const repositorySources = (
             }
             const settled = JSON.stringify({
               state: "ready",
+              ...(!admission.isApproved(record.input.owner, record.input.repo) ? { operatorAdded: true as const } : {}),
               workspaceAvailable: record.workspaceAvailable,
               input: record.input,
               receipt: result.success,

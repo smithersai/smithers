@@ -67,12 +67,13 @@ const fixture = Effect.gen(function* () {
   })
   const mount = fork.mounts[0]!
   const secret = "fork-native-local-test-secret-only"
+  const issuedAt = Date.now()
   const token = signAuthToken(secret, {
     actor: "owner",
     sandbox: "fork-box",
     repos: ["demo/repo"],
-    iatMs: Date.now(),
-    expMs: Date.now() + 60000,
+    iatMs: issuedAt,
+    expMs: issuedAt + 60000,
   })
   const call = (path: string, init?: RequestInit) =>
     handleHubRequest(

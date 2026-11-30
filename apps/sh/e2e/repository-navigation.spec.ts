@@ -35,8 +35,11 @@ const inventory = async (request: APIRequestContext) => {
 const guardNavigation = async (page: Page, allowedApi: readonly string[]) => {
   const unexpected: string[] = []
   await page.route("**/*", (route) => {
-    const { pathname } = new URL(route.request().url())
+    const { origin, pathname } = new URL(route.request().url())
     const method = route.request().method()
+    // The production edge injects a performance beacon. Suppress its write during this navigation test.
+    if (origin === "https://smithers.sh" && pathname === "/cdn-cgi/rum" && method === "POST")
+      return route.fulfill({ status: 204 })
     const unexpectedApi = pathname.startsWith("/api/") && !allowedApi.includes(pathname)
     if (!["GET", "HEAD"].includes(method) || unexpectedApi) {
       unexpected.push(`${method} ${pathname}`)
@@ -199,13 +202,13 @@ test("GH-14: signed-in navigation and reload never add an unadded repository", a
     dispatchEvent(new PopStateEvent("popstate"))
   }, repositoryPath)
   await expect(page).toHaveURL(new URL(repositoryPath, baseURL!).href)
-  await expect(page.getByRole("button", { name: "Request to add repo", exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Add repo", exact: true })).toBeVisible()
   await expect(page.locator(".sh-terminal-host, .sh-shell")).toHaveCount(0)
   const afterNavigation = await inventory(page.request)
 
   await page.reload()
   await expect(page).toHaveURL(new URL(repositoryPath, baseURL!).href)
-  await expect(page.getByRole("button", { name: "Request to add repo", exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Add repo", exact: true })).toBeVisible()
   await expect(page.locator(".sh-terminal-host, .sh-shell")).toHaveCount(0)
   const afterReload = await inventory(page.request)
   expect(errors, "navigation and reload must render without browser errors").toEqual([])
