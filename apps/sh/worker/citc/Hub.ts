@@ -57,6 +57,12 @@ export interface SharedMainWrite {
 }
 
 export interface CommitInput {
+  /** Injected from authenticated delegation, never accepted from request JSON. */
+  readonly sandboxScope?: string
+  /** Reject before publication unless the immutable candidate is this exact Git tree. */
+  readonly expectedGitTreeOid?: string
+  /** Required for delegated commits; protects atomic target-overlay reconciliation. */
+  readonly expectedGeneration?: number
   readonly sharedMain?: SharedMainWrite
   readonly actor: string
   readonly repoId: string
@@ -219,7 +225,7 @@ export interface HubService {
     sandboxScope?: string,
   ) => Effect.Effect<ReadonlyArray<BatchBlobEntry>, HubError>
 
-  readonly commit: (input: CommitInput) => Effect.Effect<CommitRecord, HubError>
+  readonly commit: (input: CommitInput) => Effect.Effect<CommitRecord & { readonly sandboxGeneration?: number }, HubError>
 
   readonly createStack: (input: {
     readonly actor: string
@@ -561,10 +567,14 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
                 (allowedRepos === undefined || allowedRepos.includes(entry.repoId)))) return
             for (const mount of sandbox.mounts) {
               if (allowedRepos !== undefined && !allowedRepos.includes(mount.repoId)) continue
-              const commit = yield* loadCommitRecord(mount.repoId, mount.baseCommitId)
-              if (commit.manifestSha256 === sha256) return
-              const entries = yield* decodeCommitEntries(mount.repoId, mount.baseCommitId)
-              if (entries.some((entry) => entry.sha256 === sha256)) return
+              for (const commitId of new Set([mount.baseCommitId, ...Object.values(sandbox.commitReceipts ?? {})])) {
+                const rawCommit = yield* meta.get(NS_COMMIT, commitKey(mount.repoId, commitId))
+                if (rawCommit === undefined) continue
+                const commit = JSON.parse(rawCommit) as CommitRecord
+                if (commit.manifestSha256 === sha256) return
+                const entries = yield* decodeCommitEntries(mount.repoId, commitId)
+                if (entries.some((entry) => entry.sha256 === sha256)) return
+              }
             }
           }
           return yield* Effect.fail(new HubPermissionError({
@@ -706,6 +716,8 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
       readonly message: string
       readonly targetRef: string
       readonly expectedRefRaw: string | undefined
+      readonly expectedGitTreeOid?: string
+      readonly gitBaseEntries?: ReadonlyArray<TreeEntry>
       readonly verifyBlobProvenance: boolean
       /** Internal source publication supplies identities verified at immutable upload. */
       readonly verifiedBlobOids?: ReadonlyMap<string, string>
@@ -744,6 +756,38 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
           catch: (cause) => new HubInvalidInputError({ field: "entries", message: String(cause) }),
         })
 
+        if (params.expectedGitTreeOid !== undefined) {
+          const baseByPath = new Map((params.gitBaseEntries ?? []).map((entry) => [entry.path, entry]))
+          const populatedDirectories = new Set<string>()
+          for (const entry of canonical) {
+            let slash = entry.path.indexOf("/")
+            while (slash !== -1) {
+              populatedDirectories.add(entry.path.slice(0, slash))
+              slash = entry.path.indexOf("/", slash + 1)
+            }
+          }
+          for (const entry of canonical) {
+            const previous = baseByPath.get(entry.path)
+            if (!previous || previous.kind !== entry.kind || previous.mode !== entry.mode) {
+              const canonicalMode = entry.kind === "dir" ? 0o040755 : entry.kind === "symlink" ? 0o120777 : (entry.mode & 0o111) !== 0 ? 0o100755 : 0o100644
+              // Git attests only its two canonical regular-file modes. A change
+              // from inherited 0600 to 0755 also grants read permissions absent
+              // from the Git tree, even though the executable bit changes.
+              const changedInheritedMode = previous?.kind === entry.kind
+              const canonicalFileTransition = entry.kind === "file" && previous?.kind === "file" &&
+                (previous.mode === 0o100644 || previous.mode === 0o100755) &&
+                (entry.mode === 0o100644 || entry.mode === 0o100755) &&
+                ((previous.mode & ~0o111) === (entry.mode & ~0o111))
+              if (entry.mode !== canonicalMode || (changedInheritedMode && !canonicalFileTransition)) return yield* Effect.fail(new HubInvalidInputError({ code: "verified_tree_candidate_rejected", field: "expectedGitTreeOid", message: "Candidate changes metadata not represented by the committed Git tree." }))
+            }
+            const type = entry.mode & 0o170000
+            const representable = entry.kind === "file" ? (type === 0 || type === 0o100000) : entry.kind === "symlink" ? (type === 0 || type === 0o120000) : (type === 0 || type === 0o040000) && populatedDirectories.has(entry.path)
+            if (entry.kind === "symlink" && (entry.target === undefined || entry.target.includes("\0") || new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(new TextEncoder().encode(entry.target)) !== entry.target)) return yield* Effect.fail(new HubInvalidInputError({ code: "verified_tree_candidate_rejected", field: "expectedGitTreeOid", message: "Candidate symlink cannot be represented." }))
+            if (!representable) return yield* Effect.fail(new HubInvalidInputError({ code: "verified_tree_candidate_rejected", field: "expectedGitTreeOid", message: "Candidate contains a feature not representable in the committed Git tree." }))
+          }
+        }
+        const treeOid = computeGitTreeOid(canonical, oidByPath)
+        if (params.expectedGitTreeOid !== undefined && params.expectedGitTreeOid !== treeOid) return yield* Effect.fail(new HubInvalidInputError({ code: "verified_tree_candidate_rejected", field: "expectedGitTreeOid", message: "Candidate manifest does not match the committed Git tree." }))
         const encodedManifest = yield* Effect.try({
           try: () => encodeSfs1Manifest(canonical),
           catch: (cause) =>
@@ -764,7 +808,6 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
         }
 
         const authorEmail = params.email ?? `${params.actor}@smithers.sh`
-        const treeOid = computeGitTreeOid(canonical, oidByPath)
         const commitOid = computeGitCommitOid({
           treeOid,
           parentOids: parentGitOids,
@@ -1314,6 +1357,22 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
 
       commit: (input) =>
         Effect.gen(function* () {
+          if (input.expectedGitTreeOid !== undefined && !/^[0-9a-f]{40}$/.test(input.expectedGitTreeOid)) return yield* Effect.fail(new HubInvalidInputError({ field: "expectedGitTreeOid", message: "Expected a canonical Git tree OID." }))
+          if (input.sandboxScope !== undefined || input.expectedGitTreeOid !== undefined) {
+            const seen = new Set<string>()
+            for (const entry of (Array.isArray(input.delta) ? input.delta : [])) {
+              if (typeof entry !== "object" || entry === null || typeof entry.path !== "string") return yield* Effect.fail(new HubInvalidInputError({ field: "delta", message: "Invalid candidate entry." }))
+              if (seen.has(entry.path)) return yield* Effect.fail(new HubInvalidInputError({ field: "delta", message: "Duplicate candidate path." }))
+              seen.add(entry.path)
+              if (entry.mode !== undefined) {
+                const type = entry.mode & 0o170000
+                const expectedType = entry.op === "put" ? 0o100000 : entry.op === "mkdir" ? 0o040000 : entry.op === "symlink" ? 0o120000 : 0
+                if (!Number.isSafeInteger(entry.mode) || entry.mode < 0 || (type !== 0 && type !== expectedType)) return yield* Effect.fail(new HubInvalidInputError({ field: "delta.mode", message: "Unsupported candidate mode." }))
+              }
+            }
+          }
+          const authorizationRepoRaw = input.sandboxScope === undefined ? undefined : yield* meta.get(NS_REPO, input.repoId)
+          const authorizationAclRaw = input.sandboxScope === undefined ? undefined : yield* meta.get(NS_ACL, aclKey(input.repoId, input.actor))
           const { repo, role } = yield* requireRead(input.actor, input.repoId, input.allowedRepos)
           if (!canWriteRef(input.actor, role, repo.defaultBranch, input.targetRef)) {
             return yield* Effect.fail(
@@ -1325,6 +1384,34 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
                 message: `${input.actor} (${role}) cannot write ref ${input.targetRef} on ${input.repoId}`,
               }),
             )
+          }
+
+          let acceptedGeneration: number | undefined
+          let forkPublication: Parameters<typeof publishCommitAtomic>[0]["publication"]
+          if (input.sandboxScope !== undefined) {
+            const sandboxRaw = yield* meta.get(NS_SANDBOX, input.sandboxScope)
+            const sandbox = sandboxRaw === undefined ? undefined : JSON.parse(sandboxRaw) as SandboxRecord
+            const mount = sandbox?.mounts.find((m) => m.repoId === input.repoId && m.ref === input.targetRef)
+            if (!sandbox || sandbox.owner !== input.actor || !mount?.writable || !mount.forkBaseCommitId || input.targetRef !== `stacks/${input.actor}/${input.sandboxScope}` || input.targetRef === repo.defaultBranch || !input.baseCommitId) {
+              return yield* Effect.fail(new HubPermissionError({ actor: input.actor, repo: input.repoId, action: "write", message: "Commit requires an owned writable independent fork and explicit base." }))
+            }
+            if (!Number.isSafeInteger(input.expectedGeneration) || input.expectedGeneration! < 0) return yield* Effect.fail(new HubInvalidInputError({ field: "expectedGeneration", message: "Scoped commit requires a sandbox generation." }))
+            const proof = sha256Hex(new TextEncoder().encode(JSON.stringify({ repoId: input.repoId, ref: input.targetRef, base: input.baseCommitId, expected: input.expectedHeadCommitId ?? input.baseCommitId, message: input.message, delta: input.delta, expectedGitTreeOid: input.expectedGitTreeOid, expectedGeneration: input.expectedGeneration })))
+            const receipt = sandbox.commitReceipts?.[proof]
+            if (receipt) {
+              const generation = sandbox.commitReceiptGenerations?.[proof]
+              if (generation === undefined) return yield* Effect.fail(conflict(input.repoId, "Accepted commit generation is missing"))
+              return { ...(yield* loadCommitRecord(input.repoId, receipt)), sandboxGeneration: generation }
+            }
+            if (sandbox.generation !== input.expectedGeneration) return yield* Effect.fail(conflict(input.repoId, "Fork commit sandbox generation changed"))
+            acceptedGeneration = sandbox.generation + 1
+            if (mount.baseCommitId !== input.baseCommitId || (input.expectedHeadCommitId !== undefined && input.expectedHeadCommitId !== input.baseCommitId)) return yield* Effect.fail(conflict(input.repoId, "Fork commit base does not match pinned mount"))
+            if (!Array.isArray(input.delta)) return yield* Effect.fail(new HubInvalidInputError({ field: "delta", message: "Expected candidate entries." }))
+            for (const entry of input.delta) if (entry.op === "put" && entry.sha256) yield* requireBlobReadAccess(input.actor, entry.sha256, input.allowedRepos, input.sandboxScope)
+            forkPublication = {
+              checks: [{ namespace: NS_SANDBOX, key: input.sandboxScope, expectedJson: sandboxRaw }, { namespace: NS_ACL, key: aclKey(input.repoId, input.actor), expectedJson: authorizationAclRaw }, { namespace: NS_REPO, key: input.repoId, expectedJson: authorizationRepoRaw }],
+              writes: (commit) => [{ namespace: NS_SANDBOX, key: input.sandboxScope!, valueJson: JSON.stringify({ ...sandbox, generation: sandbox.generation + 1, overlay: sandbox.overlay.filter((entry) => entry.repoId !== input.repoId), commitReceiptGenerations: { ...sandbox.commitReceiptGenerations, [proof]: sandbox.generation + 1 }, mounts: sandbox.mounts.map((m) => m === mount ? { ...m, baseCommitId: commit.commitId } : m), commitReceipts: { ...sandbox.commitReceipts, [proof]: commit.commitId } } satisfies SandboxRecord) }],
+            }
           }
 
           const existingRefRaw = yield* meta.get(NS_REF, refKey(input.repoId, input.targetRef))
@@ -1347,17 +1434,17 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
           }
 
           if (
-            existingRef !== undefined &&
+            (existingRef !== undefined || input.sandboxScope !== undefined) &&
             input.baseCommitId !== undefined &&
-            input.baseCommitId !== existingRef.commitId
+            input.baseCommitId !== existingRef?.commitId
           ) {
             return yield* Effect.fail(
               new HubConflictError({
                 repo: input.repoId,
                 ref: input.targetRef,
                 expected: input.baseCommitId,
-                actual: existingRef.commitId,
-                message: `baseCommitId ${input.baseCommitId} does not match current head ${existingRef.commitId}`,
+                ...(existingRef !== undefined ? { actual: existingRef.commitId } : {}),
+                message: `baseCommitId ${input.baseCommitId} does not match current head ${existingRef?.commitId ?? "missing"}`,
               }),
             )
           }
@@ -1383,7 +1470,8 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
             targetRef: input.targetRef,
             expectedRefRaw: existingRefRaw,
             verifyBlobProvenance: true,
-            ...(sharedPublication ? { publication: sharedPublication } : {}),
+            ...(input.expectedGitTreeOid !== undefined ? { expectedGitTreeOid: input.expectedGitTreeOid, gitBaseEntries: baseEntries } : {}),
+            ...(forkPublication ? { publication: forkPublication } : sharedPublication ? { publication: sharedPublication } : {}),
             ...(input.allowedRepos !== undefined ? { allowedRepos: input.allowedRepos } : {}),
           })
 
@@ -1409,7 +1497,7 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
               )
             }
           }
-          return commitRecord
+          return { ...commitRecord, ...(acceptedGeneration !== undefined ? { sandboxGeneration: acceptedGeneration } : {}) }
         }).pipe(Effect.withSpan("Hub.commit")),
 
       createStack: (input) =>
@@ -1947,6 +2035,7 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
           }
 
           const rawMounts = input.mounts ?? existing.mounts
+          if (input.sandboxScope !== undefined && (input.sandboxScope !== input.sandboxId || rawMounts.length !== existing.mounts.length || rawMounts.some((mount) => !existing.mounts.some((prior) => prior.repoId === mount.repoId && prior.ref === mount.ref && prior.baseCommitId === mount.baseCommitId)))) return yield* Effect.fail(new HubPermissionError({ actor: input.actor, repo: input.sandboxId, action: "write", message: "Outside sandbox mount delegation." }))
           const validatedMounts: Array<SandboxMountRecord> = []
           const mountedRepoSet = new Set<string>()
           for (const m of rawMounts) {
@@ -1962,13 +2051,13 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
             const { repo, role } = yield* requireRead(input.actor, m.repoId, input.allowedRepos)
             yield* resolveRefInternal(input.actor, m.repoId, m.ref)
             yield* loadCommitRecord(m.repoId, m.baseCommitId)
+            const prior = existing.mounts.find((entry) => entry.repoId === m.repoId && entry.ref === m.ref)
             validatedMounts.push({
               repoId: m.repoId,
               ref: m.ref,
               baseCommitId: m.baseCommitId,
-              writable: canWriteRef(input.actor, role, repo.defaultBranch, m.ref),
+              writable: (input.sandboxScope === undefined || prior?.writable === true) && canWriteRef(input.actor, role, repo.defaultBranch, m.ref),
               ...(() => {
-                const prior = existing.mounts.find((entry) => entry.repoId === m.repoId && entry.ref === m.ref)
                 return prior?.forkBaseCommitId ? { forkBaseCommitId: prior.forkBaseCommitId } : {}
               })(),
             })

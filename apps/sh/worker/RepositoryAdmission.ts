@@ -1,19 +1,13 @@
+import { canonicalSlug } from "../src/protocol/Repository.ts"
 import { Effect, Metric } from "effect"
 import { ForbiddenError } from "../src/protocol/Errors.ts"
+
+export { canonicalSlug }
 
 /** Only publicly disclosable team-approved slugs belong here. This grants no source or drive permission. */
 export interface RepositoryAdmission {
   readonly isApproved: (org: string, repo: string) => boolean
   readonly canProvision: (actor: string) => boolean
-}
-
-export const canonicalSlug = (org: unknown, repo: unknown): string | undefined => {
-  if (typeof org !== "string" || typeof repo !== "string") return undefined
-  const owner = org.trim().toLowerCase()
-  const name = repo.trim().toLowerCase().replace(/\.git$/, "")
-  return /^[a-z0-9][a-z0-9-]{0,38}$/.test(owner) && /^[a-z0-9._-]{1,100}$/.test(name) && name !== "." && name !== ".."
-    ? `${owner}/${name}`
-    : undefined
 }
 
 export const repositoryAdmission = (publicApprovedSlugs = "", provisioners: ReadonlySet<string> = new Set()): RepositoryAdmission => {

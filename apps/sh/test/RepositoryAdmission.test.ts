@@ -159,6 +159,10 @@ describe("public repository hosting admission", () => {
       const main = yield* core.openSandbox(person, { kind: "repo", org: "smithersai", repo: "smithers" })
       yield* ensureCitcSandbox("alice", main, publicAdmission)
       yield* ensureCitcSandbox("bob", main, publicAdmission)
+      const effective = yield* admittedCitcHub(raw, publicAdmission).getSandbox("alice", main.id)
+      expect(effective.mounts[0]?.writable).toBe(false)
+      expect((yield* raw.getSandbox("alice", main.id)).mounts[0]?.writable).toBe(true)
+
       const backing = yield* raw.getSandbox("alice", main.id)
       expect(backing.owner).toBe("alice")
       expect(Result.isFailure(yield* Effect.result(raw.getSandbox("bob", main.id)))).toBe(true)

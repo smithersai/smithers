@@ -79,6 +79,30 @@ describe("repository source durable host over real SQLite", () => {
     } finally { await rm(directory, { recursive: true, force: true }) }
   }, 60_000)
 
+  it("fences a queued retry at the durable step and retains the deadline on reopen", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "sh-source-quota-"))
+    try {
+      const state = journal()
+      const retryAtMs = Date.now() + 3_600_000
+      let reads = 0
+      const failure = { code: "upstream_rate_limited", message: "Retry after reset.", retryable: true, retryAtMs }
+      const callbacks: RepositorySourceCallbacks = {
+        pin: () => Effect.succeed(pin),
+        enumerate: () => Effect.succeed(entries),
+        stage: () => Effect.suspend(() => { reads++; return Effect.fail(new RepositorySourceFlowError(failure)) }),
+        finalize: () => Effect.die("must not publish"),
+      }
+      const open = () => Effect.runPromise(makeNodeRepositorySourceOperations("fixture", join(directory, "journal.sqlite"), state.service, callbacks))
+      const host = await open()
+      const launch = (engine: typeof host) => Effect.runPromise(Effect.flip(engine.import(input)))
+      for (const result of await Promise.all([launch(host), launch(host)])) expect(result).toMatchObject(failure)
+      const before = new Map(state.rows)
+      expect(await launch(await open())).toMatchObject(failure)
+      expect(state.rows).toEqual(before)
+      expect(reads).toBe(1)
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  })
+
   it("retries a transient failure explicitly, retains permanent refusals", async () => {
     const directory = await mkdtemp(join(tmpdir(), "sh-source-refusal-"))
     try {

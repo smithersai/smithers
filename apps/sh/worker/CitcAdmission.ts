@@ -34,6 +34,9 @@ export const admittedCitcHub = (hub: HubService, admission: RepositoryAdmission)
     if (sandboxId.startsWith("main-")) {
       if (sandbox.mounts.length !== 1) return yield* Effect.fail(denied(actor, sandboxId))
       yield* publicMainCommit(actor, sandboxId, sandbox.mounts[0]!.repoId)
+      // The overlay endpoint refuses edits to shared main. Advertise that same
+      // permission to SFS so a file write fails before it can appear saved.
+      return { ...sandbox, mounts: sandbox.mounts.map((mount) => ({ ...mount, writable: false })) }
     }
     return sandbox
   })

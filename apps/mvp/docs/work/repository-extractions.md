@@ -12,7 +12,9 @@ Code Storage, the Effect fuzz contribution, GUI clients and UI components,
 and the VibeLang prototype archive. Keep the application’s existing contracts
 and deployments working through each independently verified consumer switch.
 
-The source baseline is b27d6b95153a375ee7000625cc4253de0b2c7018. The coordinated consumer rehearsal uses 0d3b284f1a246ff439e7d52288211dcd9140ead8, including repository admission, default-branch landing and the standalone LemmaScript fork.
+Keep the Worker and headless contracts, CLI, TUI, maintainer app and product documentation with Smithers. The GUI repository owns the browser clients and their five UI packages. Defer separate repositories for jj-ffi and @smthrs/secrets.
+
+The source baseline is b27d6b95153a375ee7000625cc4253de0b2c7018. The GUI terminal includes the public repository admission, default branch and explicit import changes through Smithers b5b1775fc438. The later sandbox image fix in f78311caec0c belongs to the Smithers host.
 
 ## Verified destinations
 
@@ -21,17 +23,29 @@ The source baseline is b27d6b95153a375ee7000625cc4253de0b2c7018. The coordinated
 - [LemmaScript compatibility branch](https://github.com/smithersai/lemmascript/tree/smithers/v0.6.6) carries the patched compiler and regression fixtures on the upstream v0.6.6 base. New clones of the fork select this branch by default. Its [standalone verification](https://github.com/smithersai/lemmascript/actions/runs/46384645191) passed; the independent Linux campaign passed all 457 unit tests and the full Dafny fixture suite. The proof harness installs the immutable fork archive with a checked SHA-256 and the fork’s own npm lockfile. All 65 consumer harness tests passed on Linux after removal of the vendored compiler. The install and real positive/negative Dafny checks also passed on macOS.
 - [Effect fuzz proposal](https://github.com/Effect-TS/effect/pull/11146) is ready for maintainer review. The seven focused suites and upstream automated checks passed, including the long corpus-tail regression. Switch the SDK when a compatible Effect release includes these APIs.
 - [GUI client proposal](https://github.com/smithersai/gui/pull/45) carries the terminal, debugger and workbench clients and their UI packages. The [host cutover](https://github.com/smithersai/smithers/commit/322561a11fdacc5a942f803996d350f375ac1abe) serves versioned GUI assets through the real terminal, debugger, and workbench Worker in workerd. Release metadata verifies the browser’s sandbox command limit matches the host. The [staged workbench cutover](https://github.com/smithersai/smithers/commit/d12179572e0474633136e38c111e8cdc08d10841) removes 1,540 browser files and retains 168 modules the host uses. Its 36 mixed suites reproduced two existing parent failures: the visitor quota HTTP response and the missing app/project/add eval. Production cutover awaits a published GUI release and verification of the hosted service.
-- [CI and Build](https://github.com/smithersai/smithers-ci/pull/7) combines the CLI contracts, Build tooling and Bazel site. The [Smithers consumer branch](https://github.com/smithersai/smithers/tree/codex/extract-ci-build-cutover) retains repository policy coverage and uses the published rc.23 versions for rehearsal. Upgrade its four pins and lockfile integrities together after the maintainer releases rc.24.
-- [Prototype snapshot](https://github.com/smithersai/smithers/tree/b27d6b95153a375ee7000625cc4253de0b2c7018/apps/vibelang) and [desktop wrapper](https://github.com/smithersai/smithers/tree/b27d6b95153a375ee7000625cc4253de0b2c7018/apps/vibelang-desktop) are recoverable together on the archive/vibelang-factory-2026-11-30 branch, including the original lockfile and tooling. The desktop app has no live callers and its workspace entry has been removed. The deployed wiki reads and writes apps/vibelang/wiki on Smithers main.
+- [CI and Build](https://github.com/smithersai/smithers-ci/pull/7) combines the CLI contracts, Build tooling and Bazel site. The combined Smithers branch pins all four rc.24 candidates. The installed CLI passed the npx and bunx replay tests. The published rc.23 meanings of `smithers-ci inventory` and `smithers-ci replay` are preserved. The standalone variants now run under `smithers-ci cloud`. A maintainer publishes the coordinated rc.24 release.
+- [Prototype snapshot](https://github.com/smithersai/smithers/tree/b27d6b95153a375ee7000625cc4253de0b2c7018/apps/vibelang) and [desktop wrapper](https://github.com/smithersai/smithers/tree/b27d6b95153a375ee7000625cc4253de0b2c7018/apps/vibelang-desktop) are recoverable together on the archive/vibelang-factory-2026-11-30 branch, including the original lockfile and tooling. The desktop app has no live callers and its workspace entry has been removed. The deployed wiki reads and writes apps/vibelang/wiki on Smithers main. Leave the web app in service until Will decides whether to retire it.
 
-Will chose the published rc.23 command meanings for smithers-ci inventory and replay. The standalone variants move under smithers-ci cloud.
+## Combined Smithers cutover
+
+The [combined consumer revision](https://github.com/smithersai/smithers/commit/1bd03d95a02383c047b7da5a505c1c9881412ed4) passed a cold dependency resolution and frozen install using the twelve candidate archives. Both the pnpm and Bun locks match their SHA-512 integrities. The twelve are the three adapters, four CI and Build packages and five GUI libraries. All six GUI and adapter telemetry cases passed against PostgreSQL 18.
+
+The [hosted GUI verification](https://github.com/smithersai/gui/actions/runs/46394221033) built the browser archive `9823bf4704dcbe197fc55c4d627ba2ff57a9bc63d73e2bc26b961bb14a09ede5` (SHA-256). The full terminal run against that archive passed 158 tests in 22 suites with one existing skip, including the opt-in workerd and Chromium checks. Chromium exercised public repository admission, explicit import and persistence. Land the consumer changes after the registry packages and GUI release assets resolve at their public URLs with the tested checksums. Reconcile any newer host or browser changes at that point.
+
+The next combined review includes [the repository-first landing page, terminal recovery and account-bound waitlist changes](https://github.com/smithersai/smithers/commit/28432fc2b50a4679fbdf446616eec52d60dc24c7). Core owns the host, CLI, database and mounted-fork integration fixture. The [GUI source](https://github.com/smithersai/gui/commit/2249d0f8b7b361d28668e046af38220d2d9f1003) owns the terminal reconnect tests and browser implementation. The [hosted browser archive](https://github.com/smithersai/gui/actions/runs/46519064398) has SHA-256 `58b195dc33ecb67639470bbd13a6e0676a778855a0144a050c8ac9c16b7869a3`. The production workbench Worker served those assets in workerd. Chromium verified terminal recovery against Docker and signed-in and anonymous repository requests against PostgreSQL.
+
+Against the hosted archive, the Linux terminal suite passed 223 cases with four opt-in skips. Separate opt-in runs passed the hosted Docker/Chromium recovery, native zmux and signed-in PostgreSQL account checks. All 33 workbench waitlist, telemetry and Worker cases passed.
+
+The twelve staged release tarballs, including [the updated Build CLI and CI CLI](https://github.com/smithersai/smithers-ci/commit/a9060471df969d438456cfe6856ff5771dfe67fc), match both lockfiles. A fresh Linux pnpm store passed frozen installation with those bytes, and Bun accepted the frozen lock. The CI CLI currently includes generated UI assets whose timestamp can change on rebuild. Compare the npm registry integrity to the review lock when the maintainer publishes and rerun the frozen install if it differs.
+
+The Linux recorder can omit pathname mutations when a file is replaced concurrently. Its fixture recorded 1,200 completed calls, while independent reads of three raw traces found 1,098, 1,105 and 1,082 mutation records. The same test failed on the unchanged source and the [hosted rerun](https://github.com/smithersai/smithers-ci/actions/runs/46391851079/job/141762427067). Cache misclassification was not observed. This remains an open correctness issue for the CI maintainer.
 
 
 ## First npm publications
 
 Use the verified Linux release archives. The first three adapter versions are
 0.1.0. Publishing and trusted-publisher setup require an authenticated npm
-maintainer. The Comments prerelease should use a prerelease dist-tag.
+maintainer. Use the prerelease dist-tag for Comments and publish TanStack DB before Electric, which depends on it. All four initial packages use `release.yml` in their owning GitHub repository and the `npm-publish` environment for trusted publishing.
 
 | Package | Verification run | SHA-256 of publishable archive |
 | --- | --- | --- |
@@ -40,14 +54,6 @@ maintainer. The Comments prerelease should use a prerelease dist-tag.
 | @smthrs/effect-tanstack-db | [Local-first](https://github.com/smithersai/effect-local-first/actions/runs/46379583158) | `b9d2db86597dba7e6ca627d9966697895d168a42d94e563836a166e9be777ee6` |
 | @smthrs/effect-electric | [Local-first](https://github.com/smithersai/effect-local-first/actions/runs/46379583158) | `9db520636d487df4308b47abd785f8dba0edf2b6286aa9ed756aeeb7344b1edb` |
 
-The combined CI release needs trusted publishing for smithers-ci via `smithers-mirror-release.yml` and @smthrs/build, @smthrs/targets and @smthrs/build-cli via `build-packages.yml` in smithersai/smithers-ci after the maintainer review. The three browser applications and private GUI component tarballs use GUI release assets.
+Verify the npm trusted-publisher bindings for smithers-ci via `smithers-mirror-release.yml` and @smthrs/build, @smthrs/targets and @smthrs/build-cli via `build-packages.yml` in smithersai/smithers-ci after the maintainer review. The three browser applications and [five private GUI component tarballs](https://github.com/smithersai/smithers/commit/0560bf5aa1edd5a769832f6d580b78dc7b7fb91c) use release assets from smithersai/gui. Their first proposed tag is `web-2026-11-30`.
 
-The site’s broad documentation suite reported the same eight failing tests on the compiler cutover and on its unchanged parent (204 passed on each). The release packaging, workspace inventory, local CI runner and generated target/CI parity checks passed.
-
-## Coordinated consumer rehearsal
-
-The consumer installs the three Effect adapters at 0.1.0 and the four CI and Build packages at 1.0.0-rc.24. Five GUI libraries come from the web-2026-11-30 GitHub release. Each app declares its required library peers directly. Both locks record the SHA-512 of each verified release tarball.
-
-The subsequent host revision b5b1775fc438170c6a1e4017d52f1079a96e9eba adds verified public repository source import after explicit admission. Smithers owns the source schema, Node and Cloudflare hosts, and storage. GUI owns the terminal admission and source views. The host browser integration exercises the release bundle against its actual local API.
-
-A fresh Linux workspace resolved the real candidate archives under pnpm’s default transitive-URL policy and completed a frozen install. The rehearsal supplied the five future GUI URLs with their exact release bytes and staged the seven npm candidates in a loopback registry. It exempted these new versions from the waiting period in that fixture. Fresh public installation requires the same published bytes and the normal release-age policy.
+The site’s broad documentation suite reported the same eight failing tests on the compiler cutover and on its unchanged parent (204 passed on each). The release packaging, workspace inventory, local CI runner and generated target/CI parity checks passed. In the combined checkout, the aggregate CI selector exceeded its 120-second deadline during concurrent runs. The full independent inventory passed all 20 tests and all 69 distinct selections within their original deadlines. The aggregate took 16.7 seconds in that run. A separate comparison on the same Linux host took 19.9 seconds for the combined selection and 103.9 seconds for the parent workspace’s selection.

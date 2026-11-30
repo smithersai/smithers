@@ -22,6 +22,15 @@ describe("waitlist/join", () => {
   test("validates and normalizes HTTPS repo URLs strictly and deduplicates GitHub aliases", () => {
     expect(normalizeWaitlistUrl("https://GitHub.com/Evmts/Voltaire.git/")).toBe("https://github.com/evmts/voltaire")
     expect(normalizeWaitlistUrl("https://github.com/Org/Repo?token=secret#top")).toBe("https://github.com/org/repo")
+    expect(normalizeWaitlistUrl("https://GitHub.com/Org/.GitHub.git/")).toBe("https://github.com/org/.github")
+    expect(normalizeWaitlistUrl("https://github.com/org/.github-private")).toBe("https://github.com/org/.github-private")
+    expect(normalizeWaitlistUrl("https://github.com/.org/repo")).toBeUndefined()
+    expect(normalizeWaitlistUrl("https://github.com/org/.git")).toBeUndefined()
+    expect(normalizeWaitlistUrl("https://github.com/org/.git.git")).toBeUndefined()
+    expect(normalizeWaitlistUrl("https://github.com/org/..")).toBeUndefined()
+    expect(normalizeWaitlistUrl("https://github.com/org/" + "a".repeat(101))).toBeUndefined()
+    const longest = "https://github.com/org/" + "a".repeat(100)
+    expect(normalizeWaitlistUrl(longest)).toBe(longest)
     expect(normalizeWaitlistUrl("https://github.com/org/repo/issues/1")).toBeUndefined()
     expect(normalizeWaitlistUrl("https://github.com/org")).toBeUndefined()
     expect(normalizeWaitlistUrl("http://github.com/org/repo")).toBeUndefined()
@@ -33,7 +42,7 @@ describe("waitlist/join", () => {
     expect(normalizeWaitlistUrl("https://example.com/Group/Sub.git")).toBe("https://example.com/group/sub")
     expect(normalizeWaitlistUrl("https://example.com/.git")).toBeUndefined()
     expect(normalizeWaitlistUrl("https://github.com/-org/repo")).toBeUndefined()
-    expect(normalizeWaitlistUrl("https://github.com/org/-repo")).toBeUndefined()
+    expect(normalizeWaitlistUrl("https://github.com/org/-repo")).toBe("https://github.com/org/-repo")
     expect(normalizeWaitlistUrl("https://:pass@github.com/org/repo")).toBeUndefined()
     for (const raw of [undefined, "", "x".repeat(WAITLIST_MAX_URL_LENGTH + 1), "https://github.com/org/\u0001repo", "invalid URL"]) {
       expect(normalizeWaitlistUrl(raw)).toBeUndefined()
@@ -110,6 +119,7 @@ describe("waitlist/join", () => {
           )
           const anon = yield* Effect.promise(() =>
             callJoin({
+              headers: { cookie: "site_preference=dark" },
               body: JSON.stringify({ repoUrl: "https://github.com/acme/widget", workflowNote: "should-not-persist" }),
             }),
           )
@@ -138,9 +148,12 @@ describe("waitlist/join", () => {
           const refusedDevice = yield* Effect.promise(() =>
             callJoin({ headers: { "x-smithers-device-person": "refused" } }),
           )
+          const refusedCookies = yield* Effect.promise(() => Promise.all(
+            ["__Host-smithers_session", "smithers_session"].map(name => callJoin({ headers: { cookie: `${name}=stale` } })),
+          ))
           const rows = yield* sql<{ readonly requester: string; readonly workflow_note: string }>`
             SELECT requester, workflow_note FROM waitlist_entries ORDER BY position ASC`
-          return { first, second, denied, refusedCred, anon, unavailable, wrongMethod, big, invalid, refusedDevice, rows }
+          return { first, second, denied, refusedCred, anon, unavailable, wrongMethod, big, invalid, refusedDevice, refusedCookies, rows }
         }).pipe(Effect.provide(dbLayer)),
       ),
     )
@@ -163,6 +176,7 @@ describe("waitlist/join", () => {
     expect(result.wrongMethod.status).toBe(405)
     expect(result.big.status).toBe(413)
     expect(result.refusedDevice).toEqual({ status: 401, json: { error: "authentication" } })
+    for (const refusal of result.refusedCookies) expect(refusal).toEqual({ status: 401, json: { error: "authentication" } })
     expect(result.invalid.map(({ status, json }) => [status, json.error])).toEqual([
       [400, "invalid_body"],
       [400, "invalid_json"],

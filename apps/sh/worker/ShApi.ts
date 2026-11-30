@@ -1,15 +1,16 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { ContainerSession, SandboxObject as SandboxHost } from "@smthrs/platform-cloudflare"
+import { ContainerSession, ContainerTerminal, SandboxObject as SandboxHost } from "@smthrs/platform-cloudflare"
 import type { RuntimeContext } from "alchemy"
 import * as Output from "alchemy/Output"
-import { Cause, Context, Effect, Layer, Option, type Redacted, Stream } from "effect"
+import { Cause, Context, Effect, Layer, Option, type Redacted, Scope, Semaphore, Stream } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { ShBlobs, shWorkerBuild } from "../infra/HubStorage.ts"
 import { ShSandboxContainer } from "../infra/SandboxContainer.ts"
-import type { Sandbox, SandboxExecResponse, TerminalClientMessage, User } from "../src/protocol/Schemas.ts"
+import type { Sandbox, SandboxExecResponse, User } from "../src/protocol/Schemas.ts"
 import { HubTransportError, UnauthorizedError } from "../src/protocol/Errors.ts"
 import { type AuthUpstreamFetcher, authenticateRequest, isAuthFetcher, workerAuthConfig } from "./Auth.ts"
 import {
+  authorizeCitcSandboxRead,
   ensureCitcSandbox,
   forkCitcSandbox,
   handleCitcHubHttp,
@@ -33,40 +34,39 @@ import { makeCloudflareChangesetOperations } from "./CloudflareChangesetFlowHost
 import type { ObjectDatabase } from "@smthrs/platform-cloudflare"
 import { makeDurableObjectHubStore } from "./HubObject.ts"
 import { handleRequest } from "./Router.ts"
-import { SandboxSessionCoordinator } from "./SandboxObject.ts"
+import { requireRunningSandbox } from "./Policy.ts"
+import { runCloudflareStop } from "./CloudflareStopFlowHost.vibe"
+import { stopHostedRuntime, wakeHostedRuntime, requireSettledHostedAbsence, settleHostedLiveStart } from "./HostedStop.ts"
+import { verifiedSfsGeneration } from "./SfsStopCheckpoint.ts"
+import { stopBudget, validStopOutcome } from "./SandboxStop.ts"
+import { HostedTerminalSession } from "./HostedTerminal.ts"
 import { forwardWaitlistJoin, isWaitlistJoin } from "./WaitlistProxy.ts"
 import { requestIdOf } from "./RequestId.ts"
 import { repositoryAdmission } from "./RepositoryAdmission.ts"
 import { resolveSandboxExecution, type SandboxExecutionDescriptor } from "./SandboxExecution.ts"
-import { BoxStorageIdentity, delegateStorageRequest, executionFromProps, executionProps, storageBoundaryDecision, storageBoundaryKey } from "./BoxStorageScope.ts"
+import { BoxStorageIdentity, delegateStorageRequest, executionDescriptor, executionFromProps, executionProps, storageBoundaryDecision, storageBoundaryKey } from "./BoxStorageScope.ts"
 
 export class SessionSecret extends Context.Service<
   SessionSecret,
   { readonly value: Output.Output<Redacted.Redacted<string>> }
->()("@smthrs/sh/SessionSecret") {}
+>()("@smthrs/sh/SessionSecret") { }
 
-export class DevelopmentLogin extends Context.Service<DevelopmentLogin, { readonly enabled: boolean }>()("@smthrs/sh/DevelopmentLogin") {}
+export class DevelopmentLogin extends Context.Service<DevelopmentLogin, { readonly enabled: boolean }>()("@smthrs/sh/DevelopmentLogin") { }
 
 export class ChatApiService extends Context.Service<
   ChatApiService,
   { readonly service: string }
->()("@smthrs/sh/ChatApiService") {}
+>()("@smthrs/sh/ChatApiService") { }
 
 export class PublicRepositoryHosting extends Context.Service<
   PublicRepositoryHosting,
   { readonly slugs: string; readonly provisioners: string }
->()("@smthrs/sh/PublicRepositoryHosting") {}
+>()("@smthrs/sh/PublicRepositoryHosting") { }
 
 interface DoSqlStorage {
   exec(query: string, ...bindings: Array<unknown>): { toArray(): Array<Record<string, unknown>> }
 }
 
-interface WsAttachment {
-  readonly clientId: string
-  readonly user: User
-  readonly sandbox: Sandbox
-  readonly execution?: SandboxExecutionDescriptor
-}
 
 interface LoopbackExports {
   readonly exports: {
@@ -170,7 +170,7 @@ const collectBoundedText = (
  * Per-sandbox Container-enabled Durable Object (`ShBoxObject`):
  * - Owns the real Cloudflare Container (`ShSandboxContainer` with pure-Zig `sfs`/`sfsd`, `jj`, `git`, `bun`, `node`, `pnpm`).
  * - Intercepts outbound HTTP to `http://169.254.1.1:80` -> `ShApi` -> Layer 1 CitC Hub (R2 + DO SQLite).
- * - Owns multiplayer single-driver lease, lossless scrollback replay, and hibernatable WebSockets (`Cloudflare.upgrade()`).
+ * - Owns the single-driver lease; ordinary scoped sockets stream the retained zmux PTY and its native VT replay.
  */
 export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
   "ShBoxObject",
@@ -179,17 +179,56 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
     const box = yield* ShSandboxContainer
 
     return Effect.gen(function* () {
+      const terminalScope = yield* Scope.Scope
       let sandboxId = "sandbox"
       const storageIdentity = new BoxStorageIdentity()
-      let driverId: string | null = null
       let storageReady = false
-      let scrollback = ""
-      let lineBuffer = ""
-      let cols = 120
-      let rows = 36
-      let initialized = false
       let sfsBooted = false
-      let runtimeServices: Context.Context<RuntimeContext> | undefined
+      // One opaque name inside each isolated container; no repository path in telemetry.
+      const terminalName = "00000000-0000-4000-8000-000000000001"
+      const lifecycleSql = (state.raw as unknown as {storage:{sql:DoSqlStorage}}).storage.sql
+      lifecycleSql.exec("CREATE TABLE IF NOT EXISTS sh_terminal_lifecycle (k TEXT PRIMARY KEY, value TEXT NOT NULL)")
+      const lifecycleGet = (key:string) => {
+        const row=lifecycleSql.exec("SELECT value FROM sh_terminal_lifecycle WHERE k = ?",key).toArray()[0]
+        return typeof row?.value === "string" ? row.value : null
+      }
+      const lifecyclePut = (key:string,value:string) => {lifecycleSql.exec("INSERT INTO sh_terminal_lifecycle(k,value) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET value=excluded.value",key,value)}
+      const stopJournal = {
+        get: (key: string) => Effect.sync(() => lifecycleGet(key)),
+        put: (key: string, value: string) =>
+          Effect.sync(() => lifecyclePut(key, value)),
+        claim: (key: string, value: string) =>
+          Effect.sync(() => {
+            lifecycleSql.exec(
+              "INSERT OR IGNORE INTO sh_terminal_lifecycle(k,value) VALUES(?,?)",
+              key,
+              value,
+            )
+            return lifecycleGet(key) === value
+          }),
+        list: (prefix: string) =>
+          Effect.sync(() =>
+            lifecycleSql
+              .exec(
+                "SELECT k,value FROM sh_terminal_lifecycle WHERE substr(k,1,?) = ?",
+                prefix.length,
+                prefix,
+              )
+              .toArray()
+              .map((row) => ({ key: String(row.k), value: String(row.value) })),
+          ),
+      }
+      let activityMarked = lifecycleGet("pristine") === "false"
+      const markActivity = () => {
+        if (activityMarked) return
+        lifecyclePut("pristine", "false")
+        activityMarked = true
+      }
+      let freshBoundary = false
+      const terminal = new HostedTerminalSession(box, {
+        name: terminalName, user: "1000:1000", onActivity: markActivity,
+        env: { HOME: "/home/smithers", TERM: "xterm-256color" },
+      })
 
       const ownFor = (binding: SandboxExecutionDescriptor) => Cloudflare.fromCloudflareFetcher(
         (state.raw as unknown as LoopbackExports).exports.default({
@@ -197,14 +236,9 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
         }) as unknown as Parameters<typeof Cloudflare.fromCloudflareFetcher>[0],
       )
 
-      const ensureInit = (sandbox: Sandbox, execution: unknown, label: string): boolean => {
+      const ensureInit = (sandbox: Sandbox, execution: unknown, _label: string): boolean => {
         if (!storageIdentity.bind(sandbox, execution)) return false
         sandboxId = sandbox.id
-        if (initialized) return true
-        initialized = true
-        scrollback =
-          `\x1b[1;32msmithers.sh\x1b[0m sandbox \x1b[36m${label}\x1b[0m ready (sfs + Cloudflare Container)\r\n` +
-          `\x1b[2mVirtual monorepo hub: /s • Tools: sfs, jj, git, bun, pnpm, node, smithers-mcp\x1b[0m\r\n$ `
         return true
       }
 
@@ -214,9 +248,11 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
         const binding = storageIdentity.binding
         if (!binding) return false
         if (storageReady) return true
-        const storage = (state.raw as unknown as { storage: {
-          get(key: string): Promise<unknown>; put(key: string, value: unknown): Promise<void>
-        } }).storage
+        const storage = (state.raw as unknown as {
+          storage: {
+            get(key: string): Promise<unknown>; put(key: string, value: unknown): Promise<void>
+          }
+        }).storage
         const boundary = storageBoundaryKey(binding)
         const previous = yield* Effect.promise(() => storage.get("terminal-storage-boundary"))
         const decision = storageBoundaryDecision(previous, yield* box.running, binding)
@@ -224,231 +260,221 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
           logStructured("warn", "sh_box.storage_boundary_refused", { outcome: "legacy_session_requires_migration" })
           return false
         }
-        if (decision === "initialize") yield* Effect.promise(() => storage.put("terminal-storage-boundary", boundary))
+        if (decision === "initialize") {
+          freshBoundary = previous === undefined || previous === null
+          yield* Effect.promise(() => storage.put("terminal-storage-boundary", boundary))
+        }
         storageReady = true
         return true
       }).pipe(Effect.catchCause(() => Effect.succeed(false)))
 
-      const emitOutput = (chunk: string) => {
-        scrollback = (scrollback + chunk).slice(-65536)
-        coordinator.broadcastOutput(chunk)
-      }
 
-      const runInContainer = (
-        command: string,
-      ): Effect.Effect<SandboxExecResponse, never, RuntimeContext> =>
-        Effect.gen(function* () {
-          const started = Date.now()
-          const binding = storageIdentity.binding
-          if (!binding || !(yield* prepareStorageBoundary())) return {
-            exitCode: 1, output: "Legacy storage session needs migration before execution.\n", durationMs: Date.now() - started,
-          }
-
-          const woken = yield* SandboxHost.wake(box, {
-            instance: "basic",
-            intercepts: [{ host: HUB_INTERCEPT_ADDR, fetcher: ownFor(binding) }],
-          }).pipe(Effect.result)
-
-          if (woken._tag === "Failure") {
-            logStructured("error", "sh_box.container_wake_failed", {
-              sandboxId,
-              error: String(woken.failure),
-            })
-            return {
-              exitCode: 1,
-              output: `container unavailable: ${String(woken.failure)}\n`,
-              durationMs: Date.now() - started,
-            }
-          }
-          if (woken.success === "started") sfsBooted = false
-
-          const envVars: Record<string, string> = {
-            HOME: "/home/smithers",
-            TERM: "xterm-256color",
-            SMITHERS_SANDBOX_ID: sandboxId,
-            SMITHERS_ACTOR: "sandbox",
-            SFS_HUB_URL: `http://${HUB_INTERCEPT_ADDR}`,
-            SFS_HUB_TOKEN: "",
-            SFS_CTL_URL: "http://127.0.0.1:7781",
-          }
-
-          const session = yield* ContainerSession.make(box, {
-            id: state.id.toString(),
-            workdir: "/workspace",
-            user: "1000:1000",
-            env: envVars,
-          })
-
-          // Boot `sfsd` once per container incarnation so `/s` and `sfs` CLI are live against Layer 1 Hub!
-          if (!sfsBooted) {
-            const bootCode = yield* Effect.scoped(
-              Effect.gen(function* () {
-                const proc = yield* session.spawn("/usr/local/bin/sfs-boot", {})
-                const [, , code] = yield* Effect.all(
-                  [
-                    Stream.runDrain(proc.stdout).pipe(Effect.catchCause(() => Effect.void)),
-                    Stream.runDrain(proc.stderr).pipe(Effect.catchCause(() => Effect.void)),
-                    proc.exitCode,
-                  ],
-                  { concurrency: "unbounded" },
-                )
-                return code
-              }),
-            ).pipe(Effect.catchCause(() => Effect.succeed(1)))
-            if (bootCode === 0) sfsBooted = true
-          }
-
-          return yield* Effect.scoped(
-            Effect.gen(function* () {
-              const proc = yield* session.spawn(command, {})
-              const [stdout, stderr, exitCode] = yield* Effect.all(
-                [
-                  collectBoundedText(proc.stdout),
-                  collectBoundedText(proc.stderr),
-                  proc.exitCode.pipe(Effect.catchCause(() => Effect.succeed(1))),
-                ],
-                { concurrency: "unbounded" },
-              )
-              return {
-                exitCode,
-                output: stderr.length > 0 ? `${stdout}${stderr}` : stdout,
-                durationMs: Date.now() - started,
-              }
-            }),
-          ).pipe(
-            Effect.catchCause((cause) =>
-              Effect.succeed({
-                exitCode: 1,
-                output: `exec failed: ${String(cause)}\n`,
-                durationMs: Date.now() - started,
-              }),
-            ),
-          )
-        })
-
-      const coordinator = new SandboxSessionCoordinator({
-        write: (data) => {
-          for (let i = 0; i < data.length; i++) {
-            const ch = data[i]!
-            if (ch === "\r" || ch === "\n") {
-              const command = lineBuffer.trim()
-              lineBuffer = ""
-              emitOutput("\r\n")
-              if (command.length === 0) {
-                emitOutput("$ ")
-                continue
-              }
-              if (command === "clear") {
-                scrollback = "$ "
-                coordinator.broadcastOutput("\x1b[2J\x1b[H$ ")
-                continue
-              }
-              if (!runtimeServices) {
-                emitOutput("container runtime unavailable\r\n$ ")
-                continue
-              }
-              const execPromise = Effect.runPromise(
-                runInContainer(command).pipe(
-                  Effect.provideContext(runtimeServices),
-                  Effect.tap((res) =>
-                    Effect.sync(() => {
-                      logStructured("info", "sh_box.ws_exec_done", {
-                        sandboxId,
-                        exitCode: res.exitCode,
-                        durationMs: res.durationMs,
-                      })
-                      const formatted = res.output.replace(/\r?\n/g, "\r\n")
-                      const suffix =
-                        formatted.length === 0 || formatted.endsWith("\r\n") ? "$ " : "\r\n$ "
-                      emitOutput(`${formatted}${suffix}`)
-                    }),
-                  ),
-                  Effect.catchCause((cause) =>
-                    Effect.sync(() => {
-                      logStructured("error", "sh_box.ws_exec_failed", {
-                        sandboxId,
-                        ...errorDetails(cause),
-                      })
-                      emitOutput("$ ")
-                    }),
-                  ),
-                ),
-              )
-              const rawState = state.raw as unknown as { waitUntil?: (p: Promise<unknown>) => void }
-              rawState.waitUntil?.(execPromise)
-            } else if (ch === "\x7f" || ch === "\b") {
-              if (lineBuffer.length > 0) {
-                lineBuffer = lineBuffer.slice(0, -1)
-                coordinator.broadcastOutput("\b \b")
-              }
-            } else if (ch === "\x03") {
-              lineBuffer = ""
-              emitOutput("^C\r\n$ ")
-            } else if (ch >= " " || ch === "\t") {
-              lineBuffer += ch
-              emitOutput(ch)
-            }
-          }
-        },
-        resize: (c, r) => {
-          cols = c
-          rows = r
-        },
-        replay: () => ({ data: scrollback, cols, rows }),
-      }, (lease) => {
-        const next = lease.driver?.id ?? null
-        if (next !== driverId) {
-          lineBuffer = ""
-          driverId = next
-        }
-      })
-
-      const wrapSocket = (ws: Cloudflare.WebSocket) => ({
-        send: (data: string) => {
-          ws.ws.send(data)
-        },
-        close: (code?: number, reason?: string) => {
-          ws.ws.close(code, reason)
-        },
-      })
-
-      // Rehydrate any hibernated WebSocket clients cleanly on DO wake.
-      const existingSockets = yield* state.getWebSockets()
-      for (const ws of existingSockets) {
-        try {
-          const att = ws.deserializeAttachment() as WsAttachment | null
-          if (att?.clientId && att.user && att.sandbox) {
-            const label = att.sandbox.repo
-              ? `${att.sandbox.repo.org}/${att.sandbox.repo.repo}:${att.sandbox.branch}`
-              : att.sandbox.id
-            if (!att.execution || !ensureInit(att.sandbox, att.execution, label)) {
-              ws.ws.close(1012, "Reconnect to refresh sandbox authorization")
-              continue
-            }
-            coordinator.attach(
-              att.clientId,
+      const startup = yield* Semaphore.make(1)
+      const serialStartup = Semaphore.withPermits(startup, 1)
+      const unavailable = (code: string, message: string, status = 503) => new HubTransportError({ code, message, status })
+      const prepareContainer = () => serialStartup(Effect.gen(function* () {
+        const stopped = yield* state.storage.get<boolean>("terminal-stopped")
+        if (stopped) return yield* Effect.fail(unavailable("sandbox_stopped", "Sandbox is stopped. Open another sandbox to continue.", 409))
+        const binding = storageIdentity.binding
+        if (!binding || !(yield* prepareStorageBoundary())) return yield* Effect.fail(unavailable(
+          "legacy_storage_session_requires_migration", "Legacy storage session needs migration before execution.", 409,
+        ))
+        const woken = yield* wakeHostedRuntime({
+          journal: stopJournal,
+          sandboxId,
+          running: box.running,
+          wake: (existingOnly) =>
+            SandboxHost.wake(
               {
-                socket: wrapSocket(ws),
-                user: att.user,
-                principal: { type: "human", id: att.user.id, label: att.user.login },
+                running: existingOnly ? Effect.succeed(true) : box.running,
+                start: (options) => box.start(options),
+                setInactivityTimeout: (duration) =>
+                  box.setInactivityTimeout(duration),
+                interceptOutboundHttp: (host, fetcher) =>
+                  box.interceptOutboundHttp(host, fetcher),
+                interceptAllOutboundHttp: (fetcher) =>
+                  box.interceptAllOutboundHttp(fetcher),
+                interceptOutboundHttps: (host, fetcher) =>
+                  box.interceptOutboundHttps(host, fetcher),
               },
-              att.sandbox,
-            )
-          }
-        } catch {
-          // Ignore sockets without valid attachments
+              {
+                instance: "basic",
+                intercepts: [
+                  { host: HUB_INTERCEPT_ADDR, fetcher: ownFor(binding) },
+                ],
+              },
+            ),
+        }).pipe(
+          Effect.mapError((error) =>
+            error instanceof HubTransportError
+              ? error
+              : unavailable(
+                  "container_unavailable",
+                  "Container unavailable. Reconnect to try again.",
+                ),
+          ),
+        )
+        if (woken === "started") {
+          sfsBooted = false
+          if (freshBoundary && lifecycleGet("pristine") === null) lifecyclePut("pristine","true")
         }
+        const session = yield* ContainerSession.make(box, {
+          id: state.id.toString(), workdir: "/workspace", user: "1000:1000",
+          env: {
+            HOME: "/home/smithers", TERM: "xterm-256color", SMITHERS_SANDBOX_ID: sandboxId,
+            SMITHERS_ACTOR: "sandbox", SFS_HUB_URL: `http://${HUB_INTERCEPT_ADDR}`,
+            SFS_HUB_TOKEN: "", SFS_CTL_URL: "http://127.0.0.1:7781",
+          },
+        })
+        const runCheck = (command: string, env?: Record<string, string>) => Effect.scoped(Effect.gen(function* () {
+          const process = yield* session.spawn(command, env === undefined ? {} : { env })
+          const [, , code] = yield* Effect.all([
+            Stream.runDrain(process.stdout), Stream.runDrain(process.stderr), process.exitCode,
+          ], { concurrency: "unbounded" })
+          return code
+        })).pipe(Effect.catchCause(() => Effect.succeed(1)))
+        if (!sfsBooted) {
+          const repo = binding.repoIds.length > 0
+          const boot = yield* runCheck("/usr/local/bin/sfs-boot", { SFS_REQUIRE_MOUNT: repo ? "1" : "0" })
+          sfsBooted = boot === 0
+          if (!sfsBooted && repo) {
+            const stage = boot === 70 ? "readiness_timeout" : boot === 71 || boot === 73 ? "kernel_mount"
+              : boot === 72 ? "source_hydration" : "daemon_startup"
+            logStructured("error", "sh_box.runtime_check_failed", { stage, outcome: "failed", exitCode: boot })
+            return yield* Effect.fail(unavailable("repository_filesystem_unavailable", "Repository filesystem could not start. Reconnect after storage recovers."))
+          }
+        }
+        if (binding.repoIds.length !== 0) {
+          // A boot acknowledgment or an ordinary directory is not a mounted repository.
+          // Check again for every attach, including a retained native shell.
+          const mounted = yield* runCheck(`awk '$5 == "/s" { mounted=1 } END { exit !mounted }' /proc/self/mountinfo || exit 41; test -d "$SFS_REPO_DIR" && test -x "$SFS_REPO_DIR" || exit 42`, { SFS_REPO_DIR: "/s/" + binding.repoIds[0] })
+          if (mounted !== 0) {
+            sfsBooted = false
+            logStructured("error", "sh_box.runtime_check_failed", { stage: "repository_mount", outcome: "failed", exitCode: mounted })
+            return yield* Effect.fail(mounted === 42
+              ? unavailable("repository_source_unavailable", "Repository directory is unavailable. Reconnect after source storage recovers.")
+              : unavailable("repository_mount_unavailable", "Repository filesystem is not mounted. Reconnect after storage recovers."))
+          }
+        }
+        return session
+      })).pipe(Effect.tapError(error => Effect.sync(() => {
+        logStructured("error", "sh_box.runtime_unavailable", { outcome: "failed", code: error.code ?? "runtime_unavailable" })
+      })))
+
+      const runInContainer = (command: string): Effect.Effect<SandboxExecResponse, HubTransportError, RuntimeContext> => Effect.gen(function* () {
+        const started = Date.now()
+        const session = yield* prepareContainer()
+        return yield* Effect.scoped(Effect.gen(function* () {
+          const process = yield* serialStartup(Effect.gen(function* () {
+            if (yield* state.storage.get<boolean>("terminal-stopped")) return yield* Effect.fail(unavailable("sandbox_stopped", "Sandbox is stopped. Open another sandbox to continue.", 409))
+            return yield* session.spawn(command, {})
+          }))
+          const [stdout, stderr, exitCode] = yield* Effect.all([
+            collectBoundedText(process.stdout), collectBoundedText(process.stderr), process.exitCode,
+          ], { concurrency: "unbounded" })
+          return { exitCode, output: stdout + stderr, durationMs: Date.now() - started }
+        })).pipe(Effect.catchCause(cause => {
+          const failure = Cause.findErrorOption(cause)
+          return Option.isSome(failure) && failure.value instanceof HubTransportError
+            ? Effect.fail(failure.value)
+            : Effect.succeed({ exitCode: 1, output: "Execution failed.\n", durationMs: Date.now() - started })
+        }))
+      })
+
+      const prepareInteractive = (): Effect.Effect<void, HubTransportError, RuntimeContext> => Effect.gen(function* () {
+        yield* prepareContainer()
+        yield* serialStartup(Effect.gen(function* () {
+        if (yield* state.storage.get<boolean>("terminal-stopped")) return yield* Effect.fail(unavailable("sandbox_stopped", "Sandbox is stopped. Open another sandbox to continue.", 409))
+        const binding = storageIdentity.binding!
+        yield* ContainerTerminal.ensureSession(box, {
+          backend: "zmux", name: terminalName, user: "1000:1000", shell: "/usr/local/bin/smithers-terminal-shell",
+          cwd: binding.repoIds.length === 0 ? "/workspace" : "/s/" + binding.repoIds[0],
+          env: { HOME: "/home/smithers", TERM: "xterm-256color" },
+        }).pipe(Effect.mapError(() => unavailable("terminal_unavailable", "Terminal could not start. Reconnect to try again.")))
+        }))
+      }).pipe(Effect.timeout("60 seconds"),Effect.mapError(error=>error instanceof HubTransportError?error:unavailable("terminal_bootstrap_timeout","Terminal startup timed out. Reconnect to try again.")))
+      const runtimeFailure = (error: HubTransportError) => HttpServerResponse.raw(Response.json({
+        error: error.code ?? "terminal_unavailable", message: error.message,
+      }, { status: error.status ?? 503, headers: { "cache-control": "no-store" } }))
+
+      // Old hibernatable sockets cannot own a live scoped process. Reauthorize
+      // them through the ordinary socket path, preserving the daemon's PTY.
+      for (const socket of yield* state.getWebSockets()) {
+        yield* socket.close(1012, "Reconnect to the terminal")
       }
 
       return {
         fetch: Effect.gen(function* () {
-          runtimeServices = yield* Effect.context<RuntimeContext>()
           const httpReq = yield* HttpServerRequest.HttpServerRequest
           const request = httpReq.source as Request
           const url = new URL(request.url)
           const requestId = requestIdOf(request)
 
           return yield* Effect.gen(function* () {
+            if (url.pathname === "/internal/stop" && request.method === "POST") {
+              const body = yield* Effect.promise(() => request.json() as Promise<{ sandboxId: string; operationId: string }>)
+              if (typeof body.sandboxId !== "string" || typeof body.operationId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(body.operationId)) return HttpServerResponse.raw(Response.json({ error: "invalid_stop_request" }, { status: 400 }))
+              yield* state.storage.put("terminal-stopped", true)
+              const receipt = yield* serialStartup(runCloudflareStop(state.id.toString(), (state.raw as unknown as { storage: ObjectDatabase.Storage }).storage, stopJournal, body.sandboxId, body.operationId, stopHostedRuntime({
+                sandboxId: body.sandboxId, operationId: body.operationId, container: box,
+                journal: stopJournal,
+                quiesce: terminal.stop(),
+                certifyLiveStart: settleHostedLiveStart(stopJournal, body.sandboxId),
+                certifyAbsentStart: Effect.gen(function* () {
+                  const boundary = yield* state.storage.get("terminal-storage-boundary")
+                  yield* requireSettledHostedAbsence(
+                    stopJournal,
+                    body.sandboxId,
+                    (boundary !== undefined && boundary !== null) ||
+                      lifecycleGet("pristine") !== null || activityMarked,
+                  )
+                }),
+                missingCheckpoint: Effect.gen(function* () {
+                  const boundary = yield* state.storage.get("terminal-storage-boundary")
+                  return (boundary !== undefined && boundary !== null) || lifecycleGet("pristine") !== null || activityMarked || lifecycleGet("runtime-start-intent") !== null
+                }),
+                checkpoint: running => Effect.gen(function* () {
+                  const pristine = lifecycleGet("pristine")
+                  const boundary = yield* state.storage.get("terminal-storage-boundary")
+                  const bound = typeof boundary === "string" ? yield* Effect.try({ try: () => JSON.parse(boundary) as { repoIds?: unknown }, catch: () => unavailable("stop_bound_parse", "Storage checkpoint is unavailable. This attempt did not signal Stop; Retry Stop.") }) : undefined
+                  let storageGeneration: number | undefined
+                  if (bound && Array.isArray(bound.repoIds) && bound.repoIds.length !== 0) {
+                    const binding = executionDescriptor(bound)
+                    const checkpointFailure = (stage = "native_transport") => unavailable("stop_" + stage, "Repository checkpoint is not confirmed. Stop was not signaled; Retry Stop.")
+                    if (!running || !binding || binding.sandboxId !== body.sandboxId) return yield* Effect.fail(checkpointFailure("bound_identity"))
+                    // The native flush returns only after the Hub CAS and scoped WAL
+                    // persistence. Verify the resulting generation independently;
+                    // the following rootfs snapshot also retains local WAL/spill.
+                    const session = yield* ContainerSession.make(box, { id: state.id.toString(), workdir: "/workspace", user: "1000:1000", env: {} })
+                    const native = yield* Effect.scoped(Effect.gen(function* () {
+                      const process = yield* session.spawn(`curl -fsS --max-time ${stopBudget.nativeMetadataSeconds} http://127.0.0.1:7781/ctl/stats || exit 71; printf "\\n" && curl -fsS --max-time ${stopBudget.nativeFlushSeconds} -X POST http://127.0.0.1:7781/ctl/flush || exit 72; printf "\\n" && curl -fsS --max-time ${stopBudget.nativeMetadataSeconds} "http://127.0.0.1:7781/ctl/status/$SFS_STOP_REPO" || exit 73`, { env: { SFS_STOP_REPO: binding.repoIds[0]! } })
+                      const [stdout, , code] = yield* Effect.all([collectBoundedText(process.stdout), Stream.runDrain(process.stderr), process.exitCode], { concurrency: "unbounded" })
+                      if (code !== 0) return yield* Effect.fail(checkpointFailure(code === 71 ? "native_stats" : code === 72 ? "native_flush" : code === 73 ? "native_mount" : "native_exec"))
+                      return yield* Effect.try({ try: () => stdout.trim().split("\n").map(line => JSON.parse(line)), catch: () => checkpointFailure("native_parse") })
+                    })).pipe(Effect.timeout(stopBudget.nativeMs), Effect.mapError(error => error instanceof HubTransportError ? error : checkpointFailure("native_transport")))
+                    const response = yield* ownFor(binding).fetch(HttpServerRequest.fromWeb(new Request("http://hub/v1/sandboxes/" + encodeURIComponent(binding.sandboxId)))).pipe(Effect.mapError(() => checkpointFailure("hub_get")))
+                    const web = HttpServerResponse.toWeb(response)
+                    if (!web.ok) return yield* Effect.fail(checkpointFailure("hub_status"))
+                    const remote = yield* Effect.tryPromise({ try: () => web.json() as Promise<{ sandboxId: string; generation: number; mounts: Array<{ repoId: string; baseCommitId: string }> }>, catch: () => checkpointFailure("hub_parse") })
+                    storageGeneration = verifiedSfsGeneration(native, remote, binding.sandboxId, binding.repoIds[0]!)
+                    if (storageGeneration === undefined) return yield* Effect.fail(checkpointFailure("hub_match"))
+                  }
+                  if (running) {
+                    const image = yield* box.inspect().pipe(Effect.mapError(() => unavailable("stop_image_identity", "Running image identity is unavailable. This attempt did not signal Stop; Retry Stop.")))
+                    if (!image || typeof image.image !== "string" || image.image.length === 0) return yield* Effect.fail(unavailable("stop_image_identity", "Running image identity is unavailable. This attempt did not signal Stop; Retry Stop."))
+                    const snapshot = yield* box.snapshotContainer({ name: "stop-" + crypto.randomUUID() }).pipe(Effect.timeout(stopBudget.snapshotMs), Effect.mapError(() => unavailable("stop_snapshot", "Workspace snapshot is not confirmed. This attempt did not signal Stop; Retry Stop.")))
+                    if (typeof snapshot.id !== "string" || snapshot.id.length === 0 || snapshot.id.length > 512 || !Number.isSafeInteger(snapshot.size) || snapshot.size < 0) return yield* Effect.fail(unavailable("stop_snapshot", "Workspace snapshot is not confirmed. This attempt did not signal Stop; Retry Stop."))
+                    return { kind: "snapshot" as const, id: snapshot.id, image: image.image, size: snapshot.size, ...(storageGeneration === undefined ? {} : { storageGeneration }) }
+                  }
+                  // The storage boundary is durably written before every possible wake.
+                  // Its absence plus no activity is evidence of never-started state;
+                  // a disappeared previously started guest is never called pristine.
+                  if ((boundary !== undefined && boundary !== null) || pristine !== null || activityMarked || lifecycleGet("runtime-start-intent") !== null) return yield* Effect.fail(unavailable("stop_checkpoint_missing", "Compute is unavailable and its draft checkpoint is not confirmed. Recovery is required."))
+                  return { kind: "pristine" as const, id: "pristine:" + body.operationId }
+                }),
+              }))).pipe(Effect.result)
+              return receipt._tag === "Success" ? HttpServerResponse.raw(Response.json(receipt.success)) : runtimeFailure(receipt.failure)
+            }
             if (url.pathname === "/internal/ws") {
               const sbHeader = request.headers.get("x-smithers-sandbox")
               const userHeader = request.headers.get("x-smithers-user")
@@ -462,6 +488,8 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
                 )
               }
               const sandbox = JSON.parse(sbHeader) as Sandbox
+              const running = yield* requireRunningSandbox(sandbox).pipe(Effect.result)
+              if (running._tag === "Failure") return runtimeFailure(running.failure)
               const user = JSON.parse(userHeader) as User
               const label = sandbox.repo
                 ? `${sandbox.repo.org}/${sandbox.repo.repo}:${sandbox.branch}`
@@ -474,24 +502,18 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
                 Response.json({ error: "legacy_storage_session_requires_migration", message: "Legacy storage session needs migration before execution." }, { status: 409 }),
               )
 
-              const [response, serverSocket] = yield* Cloudflare.upgrade()
+              const ready = yield* prepareInteractive().pipe(Effect.result)
+              if (ready._tag === "Failure") return runtimeFailure(ready.failure)
+              const Pair = (globalThis as unknown as { WebSocketPair: new () => { 0: Cloudflare.RawWebSocket; 1: Cloudflare.RawWebSocket } }).WebSocketPair
+              const pair = new Pair()
+              pair[1].accept()
               const clientId = crypto.randomUUID()
-              serverSocket.serializeAttachment({ clientId, user, sandbox, execution: storageIdentity.binding! } satisfies WsAttachment)
-
-              coordinator.attach(
-                clientId,
-                {
-                  socket: wrapSocket(serverSocket),
-                  user,
-                  principal: { type: "human", id: user.id, label: user.login },
-                },
-                sandbox,
-              )
+              yield* Effect.forkIn(terminal.attach(clientId, user, sandbox, pair[1]), terminalScope)
+              const response = HttpServerResponse.raw(new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit))
 
               logStructured("info", "sh_box.ws_attached", {
                 requestId,
-                sandboxId: sandbox.id,
-                role: user.role,
+                outcome: "attached",
               })
               return response
             }
@@ -507,22 +529,21 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
                     label?: string
                   }>,
               )
+              if (body.sandbox) {
+                const running = yield* requireRunningSandbox(body.sandbox).pipe(Effect.result)
+                if (running._tag === "Failure") return runtimeFailure(running.failure)
+              }
               if (!body.sandbox || body.sandbox.id !== body.sandboxId || !ensureInit(body.sandbox, body.execution, body.label ?? body.sandboxId)) {
                 return HttpServerResponse.raw(Response.json({ error: "sandbox_execution_identity_mismatch" }, { status: 403 }))
               }
               if (!(yield* prepareStorageBoundary())) return HttpServerResponse.raw(Response.json({
                 error: "legacy_storage_session_requires_migration", message: "Legacy storage session needs migration before execution.",
               }, { status: 409 }))
-              emitOutput(`$ ${body.command}\r\n`)
-              const resp = yield* runInContainer(body.command)
-              const formatted = resp.output.replace(/\r?\n/g, "\r\n")
-              if (formatted.length > 0) {
-                emitOutput(`${formatted}${formatted.endsWith("\r\n") ? "$ " : "\r\n$ "}`)
-              } else {
-                emitOutput("$ ")
-              }
+              markActivity()
+              const resp = yield* runInContainer(body.command).pipe(Effect.result)
+              if (resp._tag === "Failure") return runtimeFailure(resp.failure)
               return HttpServerResponse.raw(
-                new Response(JSON.stringify(resp), {
+                new Response(JSON.stringify(resp.success), {
                   headers: {
                     "content-type": "application/json",
                     "x-smithers-request-id": requestId,
@@ -532,21 +553,27 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
             }
 
             if (url.pathname === "/internal/screen") {
-              return HttpServerResponse.raw(
-                new Response(scrollback, {
-                  headers: { "x-smithers-request-id": requestId },
-                }),
-              )
+              const sandboxHeader = request.headers.get("x-smithers-sandbox")
+              const executionHeader = request.headers.get("x-smithers-execution")
+              if (!sandboxHeader || !executionHeader) return HttpServerResponse.raw(Response.json({ error: "sandbox_execution_identity_missing" }, { status: 403 }))
+              const sandbox = JSON.parse(sandboxHeader) as Sandbox
+              const running = yield* requireRunningSandbox(sandbox).pipe(Effect.result)
+              if (running._tag === "Failure") return runtimeFailure(running.failure)
+              if (!ensureInit(sandbox, JSON.parse(executionHeader), "")) return HttpServerResponse.raw(Response.json({ error: "sandbox_execution_identity_mismatch" }, { status: 403 }))
+              const screen = yield* runInContainer("zmux --no-spawn screen " + terminalName + " --format plain").pipe(Effect.result)
+              if (screen._tag === "Failure") return runtimeFailure(screen.failure)
+              if (screen.success.exitCode !== 0) return runtimeFailure(unavailable("terminal_screen_unavailable", "Terminal screen is unavailable. Open the terminal first."))
+              return HttpServerResponse.raw(new Response(screen.success.output, { headers: { "x-smithers-request-id": requestId, "cache-control": "no-store" } }))
             }
 
             if (url.pathname === "/internal/send" && request.method === "POST") {
               const body = yield* Effect.promise(
-                () => request.json() as Promise<{ sandboxId: string; data: string }>,
+                () => request.json() as Promise<{ sandboxId: string; data: string; user?: User }>,
               )
-              emitOutput(body.data)
-              return HttpServerResponse.raw(
-                new Response("ok", { headers: { "x-smithers-request-id": requestId } }),
-              )
+              const sent = body.sandboxId === sandboxId && body.user !== undefined && terminal.send(body.user.id, body.data)
+              return HttpServerResponse.raw(new Response(sent ? "ok" : "Terminal driver required.", {
+                status: sent ? 200 : 409, headers: { "x-smithers-request-id": requestId },
+              }))
             }
 
             return HttpServerResponse.raw(
@@ -556,52 +583,18 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
               }),
             )
           }).pipe(
-            Effect.catchCause((cause) =>
+            Effect.catchCause(() =>
               Effect.succeed(
-                internalErrorResponse("sh_box", requestId, request.method, url.pathname, cause),
+                HttpServerResponse.raw(Response.json({ error: "terminal_request_failed", message: "Terminal request failed." }, { status: 500, headers: { "x-smithers-request-id": requestId } })),
               ),
             ),
           )
         }),
 
-        webSocketMessage: Effect.fn(function* (
-          socket: Cloudflare.WebSocket,
-          message: string | ArrayBuffer,
-        ) {
-          runtimeServices = yield* Effect.context<RuntimeContext>()
-          const safe = yield* prepareStorageBoundary()
-          yield* Effect.sync(() => {
-            const att = socket.deserializeAttachment() as WsAttachment | null
-            if (!att?.clientId) return
-            if (!safe) { socket.ws.close(1012, "Legacy storage session needs migration"); return }
-            const text =
-              typeof message === "string" ? message : new TextDecoder().decode(new Uint8Array(message))
-            try {
-              const parsed = JSON.parse(text) as TerminalClientMessage
-              coordinator.handleClientMessage(att.clientId, parsed)
-            } catch {
-              // Ignore malformed client frames
-            }
-          })
-        }),
-
-        webSocketClose: Effect.fn(function* (socket: Cloudflare.WebSocket) {
-          yield* Effect.sync(() => {
-            const att = socket.deserializeAttachment() as WsAttachment | null
-            if (att?.clientId) coordinator.detach(att.clientId)
-          })
-        }),
-
-        webSocketError: Effect.fn(function* (socket: Cloudflare.WebSocket) {
-          yield* Effect.sync(() => {
-            const att = socket.deserializeAttachment() as WsAttachment | null
-            if (att?.clientId) coordinator.detach(att.clientId)
-          })
-        }),
       }
     })
   }),
-) {}
+) { }
 
 interface ShHubObjectShape {
   readonly fetch: Effect.Effect<
@@ -620,7 +613,7 @@ interface ShHubObjectShape {
  */
 export class ShHubObject extends Cloudflare.DurableObject<ShHubObject, ShHubObjectShape>()(
   "ShHubObject",
-) {}
+) { }
 
 export const shHubObjectLive = ShHubObject.make(
   Effect.gen(function* () {
@@ -655,6 +648,7 @@ export const shHubObjectLive = ShHubObject.make(
       ))
       const hub = new HubCore({
         store, admission, changesetStorage: storageCallbacks,
+        authorizeRecoveryRead: (user, sandbox) => authorizeCitcSandboxRead(user.login, sandbox, admission).pipe(Effect.provide(citcLayer)),
         prepareRepository: (user, org, repo) => sources.checkOpen(org, repo).pipe(Effect.andThen(prepareCitcRepository(user.login, org, repo, admission)), Effect.provide(citcLayer)),
         prepareFork: (user, source, fork) => forkCitcSandbox(user.login, source.id, fork, admission).pipe(Effect.provide(citcLayer)),
       })
@@ -677,7 +671,8 @@ export const shHubObjectLive = ShHubObject.make(
             const requireTerminalAccess = (sandboxId: string) => Effect.gen(function* () {
               const user = yield* authenticateRequest(request, auth)
               if (!user) return yield* Effect.fail(new UnauthorizedError({ message: "Sign in to use sandboxes." }))
-              const sandbox = yield* hub.getSandbox(sandboxId)
+              const sandbox = yield* hub.getSandboxForUser(user, sandboxId, false)
+              yield* requireRunningSandbox(sandbox)
               yield* ensureCitcSandbox(user.login, sandbox, admission).pipe(Effect.provide(citcLayer))
               const execution = yield* resolveSandboxExecution(sandbox, admission).pipe(Effect.provide(citcLayer))
               return { sandbox: { ...sandbox, ownerLogin: execution.actor }, execution }
@@ -692,12 +687,28 @@ export const shHubObjectLive = ShHubObject.make(
                 : Response.json({ error: "sandbox_execution_unavailable" }, {
                   status: resolved.failure._tag === "HubTransportError" ? resolved.failure.status ?? 503
                     : resolved.failure._tag === "UnauthorizedError" ? 401
-                    : resolved.failure._tag === "SandboxNotFoundError" ? 404 : 403,
+                      : resolved.failure._tag === "SandboxNotFoundError" ? 404 : 403,
                   headers: { "cache-control": "no-store" },
                 }))
             }
 
             const terminal: SandboxTerminalBridge = {
+              stop: (sandboxId,operationId) => Effect.gen(function* () {
+                const response = yield* sandboxes.getByName(sandboxId).fetch(HttpServerRequest.fromWeb(
+                  new Request("http://sandbox/internal/stop", { method: "POST", headers: { "x-smithers-request-id": requestId,"content-type":"application/json" },body:JSON.stringify({sandboxId,operationId}) }),
+                )).pipe(Effect.timeout(stopBudget.requestMs),Effect.mapError(() => new HubTransportError({ status: 503, code: "terminal_stop_failed", message: "Stop is not confirmed. Retry Stop." })))
+                const web=HttpServerResponse.toWeb(response)
+                if (!web.ok) {
+                  const payload = yield* Effect.tryPromise({ try: () => web.json() as Promise<unknown>, catch: () => undefined }).pipe(Effect.orElseSucceed(() => undefined))
+                  const raw = payload && typeof payload === "object" ? payload as { error?: unknown; code?: unknown } : undefined
+                  const candidate = typeof raw?.code === "string" ? raw.code : raw?.error
+                  const code = typeof candidate === "string" && /^stop_[a-z_]{1,56}$/.test(candidate) ? candidate : "terminal_stop_failed"
+                  return yield* Effect.fail(new HubTransportError({ status: 503, code, message: "Stop is not confirmed. Retry Stop; compute state and checkpoint recovery will be checked." }))
+                }
+                const receipt:unknown=yield* Effect.promise(()=>web.json())
+                if(!validStopOutcome(receipt,sandboxId,operationId))return yield* Effect.fail(new HubTransportError({status:503,code:"stop_receipt_invalid",message:"Stop is not confirmed. Retry Stop."}))
+                return receipt
+              }),
               exec: (sandboxId, command) =>
                 Effect.gen(function* () {
                   const { sandbox: sb, execution } = yield* requireTerminalAccess(sandboxId)
@@ -739,19 +750,20 @@ export const shHubObjectLive = ShHubObject.make(
                 }),
               screen: (sandboxId) =>
                 Effect.gen(function* () {
-                  yield* requireTerminalAccess(sandboxId)
+                  const { sandbox, execution } = yield* requireTerminalAccess(sandboxId)
                   const stub = sandboxes.getByName(sandboxId)
                   const httpRes = yield* stub
                     .fetch(
                       HttpServerRequest.fromWeb(
                         new Request(
                           `http://sandbox/internal/screen?id=${encodeURIComponent(sandboxId)}`,
-                          { headers: { "x-smithers-request-id": requestId } },
+                          { headers: { "x-smithers-request-id": requestId, "x-smithers-sandbox": JSON.stringify(sandbox), "x-smithers-execution": JSON.stringify(execution) } },
                         ),
                       ),
                     )
                     .pipe(Effect.mapError((e) => new Error(String(e))))
                   const res = HttpServerResponse.toWeb(httpRes)
+                  if (!res.ok) return yield* Effect.fail(new HubTransportError({ status: res.status, code: "terminal_screen_unavailable", message: "Terminal screen is unavailable." }))
                   return yield* Effect.tryPromise({
                     try: () => res.text(),
                     catch: (e) => (e instanceof Error ? e : new Error(String(e))),
@@ -760,8 +772,9 @@ export const shHubObjectLive = ShHubObject.make(
               send: (sandboxId, data) =>
                 Effect.gen(function* () {
                   yield* requireTerminalAccess(sandboxId)
+                  const sender = yield* authenticateRequest(request, auth)
                   const stub = sandboxes.getByName(sandboxId)
-                  yield* stub
+                  const httpRes = yield* stub
                     .fetch(
                       HttpServerRequest.fromWeb(
                         new Request("http://sandbox/internal/send", {
@@ -770,11 +783,13 @@ export const shHubObjectLive = ShHubObject.make(
                             "content-type": "application/json",
                             "x-smithers-request-id": requestId,
                           },
-                          body: JSON.stringify({ sandboxId, data }),
+                          body: JSON.stringify({ sandboxId, data, user: sender }),
                         }),
                       ),
                     )
                     .pipe(Effect.mapError((e) => new Error(String(e))))
+                  const res = HttpServerResponse.toWeb(httpRes)
+                  if (!res.ok) return yield* Effect.fail(new HubTransportError({ status: res.status, code: "terminal_driver_required", message: "Claim the terminal driver before sending input." }))
                 }),
             }
 
@@ -788,7 +803,7 @@ export const shHubObjectLive = ShHubObject.make(
                     sessionSecret: auth.sessionSecret,
                     admission,
                     ...(verifiedActor ? { verifiedActor } : {}),
-                      ...(options?.personAction ? { personAction: true as const } : {}),
+                    ...(options?.personAction ? { personAction: true as const } : {}),
                     storageBackend: "r2+do-sqlite",
                   }).pipe(Effect.provide(citcLayer)),
                 ensureSandbox: (actorLogin, sb) =>
@@ -801,7 +816,7 @@ export const shHubObjectLive = ShHubObject.make(
               ws: {
                 upgrade: (req, sandboxId, user) =>
                   Effect.gen(function* () {
-                    const sb = yield* hub.getSandbox(sandboxId).pipe(Effect.orDie)
+                    const sb = yield* hub.getSandboxForUser(user, sandboxId, false).pipe(Effect.orDie)
                     const execution = yield* resolveSandboxExecution(sb, admission).pipe(Effect.provide(citcLayer), Effect.orDie)
                     const stub = sandboxes.getByName(sandboxId)
                     const headers = new Headers(req.headers)
@@ -985,8 +1000,8 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
               ),
             )
             const lookupRes = yield* hubNamespace.getByName("hub").fetch(lookupReq)
+            if (lookupRes.status < 200 || lookupRes.status >= 300) return lookupRes
             const lookupWeb = HttpServerResponse.toWeb(lookupRes)
-            if (!lookupWeb.ok) return lookupRes
             const { sandbox, execution } = yield* Effect.promise(
               () => lookupWeb.json() as Promise<{ readonly sandbox: Sandbox; readonly execution: SandboxExecutionDescriptor }>,
             )
@@ -1015,4 +1030,4 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
     Effect.provide(shHubObjectLive),
     Effect.provide(Cloudflare.R2.ReadWriteBucketBinding),
   ),
-) {}
+) { }

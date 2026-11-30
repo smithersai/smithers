@@ -13,43 +13,55 @@
  *   smithers-sh changeset create <sandboxId> <title>
  *   smithers-sh changeset merge <changesetId>
  */
+import { parseArgs } from "node:util"
+import { canonicalSlug } from "../protocol/Repository.ts"
 import { Effect } from "effect"
+import WebSocket from "ws"
 import type { TerminalClientMessage, TerminalServerMessage } from "../protocol/Schemas.ts"
 import { makeFetchHubClient } from "../client/HubClient.ts"
 
-const parseArgs = (argv: ReadonlyArray<string>) => {
-  const flags = new Map<string, string>()
-  const positional: Array<string> = []
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!
-    if (arg.startsWith("--")) {
-      const key = arg.slice(2)
-      const next = argv[i + 1]
-      if (next && !next.startsWith("--")) {
-        flags.set(key, next)
-        i++
-      } else {
-        flags.set(key, "true")
-      }
-    } else {
-      positional.push(arg)
+const parseCommand = (args: string[]) => {
+  let parsed
+  try {
+    parsed = parseArgs({
+      args, allowPositionals: true, tokens: true,
+      options: {
+        url: { type: "string" }, token: { type: "string" }, repo: { type: "string" },
+        sandbox: { type: "string" }, branch: { type: "string" }, parent: { type: "string" },
+      },
+    })
+  } catch {
+    throw new Error("Unknown option or missing option value.")
+  }
+  for (const name of ["repo", "sandbox"]) {
+    if (parsed.tokens.filter((token) => token.kind === "option" && token.name === name).length > 1) {
+      throw new Error("Supply each repository or sandbox target once.")
     }
   }
-  return { flags, positional }
+  return parsed
+}
+
+const parseRepo = (value: string) => {
+  const [owner, name, ...rest] = value.split("/")
+  const slug = canonicalSlug(owner, name)
+  if (!slug || rest.length) {
+    throw new Error("Expected a repository in owner/repo form.")
+  }
+  const slash = slug.indexOf("/")
+  return { org: slug.slice(0, slash), repo: slug.slice(slash + 1) }
 }
 
 const main = async () => {
-  const { flags, positional } = parseArgs(process.argv.slice(2))
+  const { values, positionals: positional } = parseCommand(process.argv.slice(2))
   const cmd = positional[0] ?? "attach"
-  const baseUrl = flags.get("url") ?? process.env.SMITHERS_HUB_URL ?? "http://127.0.0.1:8787"
-  const token = flags.get("token") ?? process.env.SMITHERS_TOKEN
+  const baseUrl = values.url ?? process.env.SMITHERS_HUB_URL ?? "http://127.0.0.1:8787"
+  const token = values.token ?? process.env.SMITHERS_TOKEN
   const client = makeFetchHubClient({ baseUrl, ...(token ? { token } : {}) })
 
   if (cmd === "ls") {
-    const repoArg = flags.get("repo")
-    const [org, repo] = repoArg ? repoArg.split("/") : [undefined, undefined]
+    const repoArg = values.repo
     const res = await Effect.runPromise(
-      client.listSandboxes(org && repo ? { org, repo } : undefined),
+      client.listSandboxes(repoArg === undefined ? undefined : parseRepo(repoArg)),
     )
     for (const sb of res.sandboxes) {
       const label = sb.repo ? `${sb.repo.org}/${sb.repo.repo}:${sb.branch}` : `empty:${sb.branch}`
@@ -65,7 +77,7 @@ const main = async () => {
       console.error("Usage: smithers-sh fork <sandboxId> [--branch <name>]")
       process.exit(1)
     }
-    const branch = flags.get("branch")
+    const branch = values.branch
     const res = await Effect.runPromise(
       client.forkSandbox(branch ? { sourceSandboxId, branch } : { sourceSandboxId }),
     )
@@ -82,7 +94,7 @@ const main = async () => {
         console.error("Usage: smithers-sh changeset create <sandboxId> <title>")
         process.exit(1)
       }
-      const parentChangesetId = flags.get("parent") ?? null
+      const parentChangesetId = values.parent ?? null
       const cs = await Effect.runPromise(
         client.createChangeset({ sandboxId, title, parentChangesetId }),
       )
@@ -101,14 +113,26 @@ const main = async () => {
     }
   }
 
-  // Default: `attach` to an existing sandbox, repo, or empty sandbox
-  let sandboxId = flags.get("sandbox")
+  if (cmd !== "attach") {
+    throw new Error(cmd === "add"
+      ? "Request or add the repository on smithers.sh."
+      : "Expected attach, ls, fork, changeset create, or changeset merge.")
+  }
+
+  if (values.branch !== undefined || values.parent !== undefined || positional.length > 2) {
+    throw new Error("Unexpected attach arguments.")
+  }
+  if ((values.repo !== undefined && positional[1] !== undefined) ||
+      (values.sandbox !== undefined && (values.repo !== undefined || positional[1] !== undefined))) {
+    throw new Error("Choose one repository or sandbox to attach to.")
+  }
+  if (values.sandbox !== undefined && !values.sandbox.trim()) throw new Error("Expected a sandbox ID.")
+  let sandboxId = values.sandbox
   if (!sandboxId) {
-    const repoArg = flags.get("repo") ?? positional[1]
-    if (repoArg && repoArg.includes("/")) {
-      const [org, repo] = repoArg.split("/")
+    const repoArg = values.repo ?? positional[1]
+    if (repoArg !== undefined) {
       const res = await Effect.runPromise(
-        client.openSandbox({ kind: "repo", org: org!, repo: repo! }),
+        client.openSandbox({ kind: "repo", ...parseRepo(repoArg) }),
       )
       sandboxId = res.sandbox.id
     } else {
@@ -117,36 +141,36 @@ const main = async () => {
     }
   }
 
-  const wsUrl = client.wsUrlFor(sandboxId)
-  const ws = new WebSocket(wsUrl)
+  const ws = new WebSocket(client.wsUrlFor(sandboxId, "header"), {
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+  })
   let canSend = false
+  let replayed = false
+  let reportedFailure = false
 
   const sendMsg = (msg: TerminalClientMessage) => {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg))
   }
+  const sendSize = () => {
+    if (replayed && canSend && process.stdin.isTTY) {
+      sendMsg({ type: "resize", cols: process.stdout.columns || 120, rows: process.stdout.rows || 36 })
+    }
+  }
 
   ws.addEventListener("open", () => {
-    const cols = process.stdout.columns || 120
-    const rows = process.stdout.rows || 36
-    sendMsg({ type: "resize", cols, rows })
     if (process.stdin.isTTY) {
       process.stdin.setRawMode(true)
+      process.stdin.setEncoding("utf8")
       process.stdin.resume()
-      process.stdin.on("data", (chunk: Buffer) => {
+      process.stdin.on("data", (chunk: string) => {
         // Ctrl-] detaches cleanly like telnet / zmux
-        if (chunk.length === 1 && chunk[0] === 0x1d) {
-          ws.close()
+        if (chunk === "\u001d") {
+          ws.close(1000)
           return
         }
-        if (canSend) sendMsg({ type: "input", data: chunk.toString("utf8") })
+        if (replayed && canSend) sendMsg({ type: "input", data: chunk })
       })
-      process.stdout.on("resize", () => {
-        sendMsg({
-          type: "resize",
-          cols: process.stdout.columns || 120,
-          rows: process.stdout.rows || 36,
-        })
-      })
+      process.stdout.on("resize", sendSize)
     }
   })
 
@@ -155,8 +179,14 @@ const main = async () => {
       const msg = JSON.parse(String(event.data)) as TerminalServerMessage
       if (msg.type === "replay" || msg.type === "output") {
         process.stdout.write(msg.data)
+        if (msg.type === "replay") {
+          replayed = true
+          sendSize()
+        }
       } else if (msg.type === "lease") {
+        const gained = !canSend && msg.youAreDriver
         canSend = msg.youAreDriver
+        if (gained) sendSize()
       } else if (msg.type === "error") {
         process.stderr.write(`\r\n[smithers.sh] ${msg.message}\r\n`)
       }
@@ -165,9 +195,15 @@ const main = async () => {
     }
   })
 
-  ws.addEventListener("close", () => {
+  ws.addEventListener("error", () => {
+    reportedFailure = true
+    process.stderr.write("\r\n[smithers.sh] Terminal connection failed.\r\n")
+  })
+  ws.addEventListener("close", (event) => {
     if (process.stdin.isTTY) process.stdin.setRawMode(false)
-    process.exit(0)
+    const failed = reportedFailure || (event.code !== 1000 && event.code !== 1001)
+    if (failed && !reportedFailure) process.stderr.write("\r\n[smithers.sh] Terminal disconnected.\r\n")
+    process.exit(failed ? 1 : 0)
   })
 }
 

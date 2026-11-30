@@ -14,6 +14,7 @@ import type {
 import {
   type AuthConfig,
   authenticateRequest,
+  lookupSession,
   authenticatePersonMergeRequest,
   clearSessionCookieHeader,
   exchangeGitHubCode,
@@ -28,7 +29,7 @@ import {
 } from "./CodeModeMcp.ts"
 import { mintCitcToken, normalizeCitcActor } from "./CitcBridge.ts"
 import type { HubCore } from "./HubCore.ts"
-import { requireDriveSandbox, requireUser } from "./Policy.ts"
+import { requireDriveSandbox, requireRunningSandbox, requireUser } from "./Policy.ts"
 import { forwardWaitlistJoin, isWaitlistJoin } from "./WaitlistProxy.ts"
 
 import { canonicalSlug } from "./RepositoryAdmission.ts"
@@ -93,7 +94,8 @@ const errorResponse = (err: ShError): Response => {
     case "ChangesetConflictError":
       return json({ error: err._tag, message: err.message }, 409)
     case "HubTransportError":
-      return json({ error: err.code ?? err._tag, message: err.message }, err.status ?? 502)
+      return json({ error: err.code ?? err._tag, message: err.message }, err.status ?? 502,
+        err.retryAtMs === undefined ? undefined : { "retry-after": new Date(err.retryAtMs).toUTCString() })
   }
 }
 
@@ -134,10 +136,11 @@ export const handleRequest = (
 
     // --- Health check (unauthenticated) ---
     if (path === "/api/health" && method === "GET") {
-      yield* deps.hub.listSandboxes(
+      const health = yield* Effect.result(deps.hub.listSandboxes(
         { id: "health", login: "health", avatarUrl: "", role: "user" },
         { kind: "empty" },
-      )
+      ))
+      if (Result.isFailure(health)) return errorResponse(health.failure)
       return json({ ok: true, service: "smithers-sh" })
     }
 
@@ -244,9 +247,9 @@ export const handleRequest = (
     }
 
     // --- Session info ---
-    const maybeUser = yield* authenticateRequest(request, deps.auth)
-
     if (path === "/api/session" && method === "GET") {
+      const maybeUser = yield* lookupSession(request, deps.auth)
+      if (maybeUser === undefined) return json({ error: "session_unavailable", message: "Could not check your account. Try again." }, 503)
       if (!maybeUser && !deps.auth.chatApi && !deps.auth.githubClientId && !deps.auth.allowDevLogin) {
         return json({ error: "auth_not_configured", message: "GitHub sign-in is unavailable." }, 503)
       }
@@ -261,7 +264,7 @@ export const handleRequest = (
     }
 
     // All remaining /api/* routes require GitHub sign-in
-    const userRes = yield* Effect.result(requireUser(maybeUser))
+    const userRes = yield* Effect.result(requireUser(yield* authenticateRequest(request, deps.auth)))
     if (Result.isFailure(userRes)) return errorResponse(userRes.failure)
     const user = userRes.success
 
@@ -329,36 +332,36 @@ export const handleRequest = (
       }
       const citcBridge = deps.citc
         ? {
-            request: (
-              reqMethod: string,
-              reqPath: string,
-              reqBody?: string | Uint8Array,
-              contentType?: string,
-            ) =>
-              deps.citc!.handleHttp(
-                new Request(`${url.origin}${reqPath}`, {
-                  method: reqMethod,
-                  ...(contentType ? { headers: { "content-type": contentType } } : {}),
-                  ...(reqBody !== undefined
-                    ? {
-                        body:
-                          typeof reqBody === "string"
-                            ? reqBody
-                            : new Uint8Array(reqBody),
-                      }
-                    : {}),
-                }),
-                user.login,
-              ),
-            mintToken: (repos?: ReadonlyArray<string>) => {
-              const actor = normalizeCitcActor(user.login)
-              return {
-                token: mintCitcToken(deps.auth.sessionSecret, actor, repos),
-                actor,
-                hubUrl: `${url.origin}/api/hub`,
-              }
-            },
-          }
+          request: (
+            reqMethod: string,
+            reqPath: string,
+            reqBody?: string | Uint8Array,
+            contentType?: string,
+          ) =>
+            deps.citc!.handleHttp(
+              new Request(`${url.origin}${reqPath}`, {
+                method: reqMethod,
+                ...(contentType ? { headers: { "content-type": contentType } } : {}),
+                ...(reqBody !== undefined
+                  ? {
+                    body:
+                      typeof reqBody === "string"
+                        ? reqBody
+                        : new Uint8Array(reqBody),
+                  }
+                  : {}),
+              }),
+              user.login,
+            ),
+          mintToken: (repos?: ReadonlyArray<string>) => {
+            const actor = normalizeCitcActor(user.login)
+            return {
+              token: mintCitcToken(deps.auth.sessionSecret, actor, repos),
+              actor,
+              hubUrl: `${url.origin}/api/hub`,
+            }
+          },
+        }
         : undefined
       const rpcResp = yield* handleCodeModeMcp(
         deps.hub,
@@ -375,11 +378,13 @@ export const handleRequest = (
       const org = url.searchParams.get("org") ?? undefined
       const repo = url.searchParams.get("repo") ?? undefined
       const kind = (url.searchParams.get("kind") as "empty" | "repo" | null) ?? undefined
-      const sandboxes = yield* deps.hub.listSandboxes(user, {
+      const roster = yield* Effect.result(deps.hub.listSandboxes(user, {
         ...(org ? { org } : {}),
         ...(repo ? { repo } : {}),
         ...(kind ? { kind } : {}),
-      })
+      }))
+      if (Result.isFailure(roster)) return errorResponse(roster.failure)
+      const sandboxes = roster.success
       const quota = yield* deps.hub.quotaOf(user)
       return json({ sandboxes, quota })
     }
@@ -405,9 +410,9 @@ export const handleRequest = (
       const action = sandboxMatch[2]
 
       if (!action && method === "GET") {
-        const res = yield* Effect.result(deps.hub.getSandbox(sandboxId))
+        const res = yield* Effect.result(deps.hub.getSandboxForUser(user, sandboxId))
         if (Result.isFailure(res)) return errorResponse(res.failure)
-        if (deps.citc) {
+        if (deps.citc && res.success.status !== "recovery-required") {
           const access = yield* Effect.result(deps.citc.ensureSandbox(user.login, res.success))
           if (Result.isFailure(access)) return errorResponse(access.failure)
         }
@@ -434,10 +439,21 @@ export const handleRequest = (
       }
 
       if (action === "stop" && method === "POST") {
-        const res = yield* Effect.result(deps.hub.stopSandbox(user, sandboxId))
-        if (Result.isFailure(res)) return errorResponse(res.failure)
+        const pending = yield* Effect.result(deps.hub.requestStopSandbox(user, sandboxId))
+        if (Result.isFailure(pending)) return errorResponse(pending.failure)
+        let sandbox = pending.success
+        if (sandbox.status !== "stopped" && sandbox.status !== "recovery-required") {
+          if (!deps.terminal.stop) return json({ error: "terminal_stop_unavailable", message: "Stop is not confirmed. Retry Stop." }, 503)
+          const stopped = yield* Effect.result(deps.terminal.stop(sandboxId, sandbox.stopOperationId!))
+          if (Result.isFailure(stopped)) return stopped.failure instanceof HubTransportFailure
+            ? errorResponse(stopped.failure)
+            : json({ error: "terminal_stop_failed", message: "Stop is not confirmed. Retry Stop." }, 503)
+          const completed = yield* Effect.result(deps.hub.finalizeStopSandbox(user, sandboxId, stopped.success))
+          if (Result.isFailure(completed)) return errorResponse(completed.failure)
+          sandbox = completed.success
+        }
         const quota = yield* deps.hub.quotaOf(user)
-        return json({ sandbox: res.success, quota })
+        return json({ sandbox, quota })
       }
 
       if (action === "commit" && method === "POST") {
@@ -450,8 +466,10 @@ export const handleRequest = (
       }
 
       if (action === "exec" && method === "POST") {
-        const sbRes = yield* Effect.result(deps.hub.getSandbox(sandboxId))
+        const sbRes = yield* Effect.result(deps.hub.getSandboxForUser(user, sandboxId, false))
         if (Result.isFailure(sbRes)) return errorResponse(sbRes.failure)
+        const running = yield* Effect.result(requireRunningSandbox(sbRes.success))
+        if (Result.isFailure(running)) return errorResponse(running.failure)
         const permRes = yield* Effect.result(requireDriveSandbox(user, sbRes.success))
         if (Result.isFailure(permRes)) return errorResponse(permRes.failure)
         const bodyRes = yield* Effect.result(readJson<SandboxExecRequest>(request))
@@ -469,8 +487,10 @@ export const handleRequest = (
       }
 
       if (action === "ws" && method === "GET") {
-        const sbRes = yield* Effect.result(deps.hub.getSandbox(sandboxId))
+        const sbRes = yield* Effect.result(deps.hub.getSandboxForUser(user, sandboxId, false))
         if (Result.isFailure(sbRes)) return errorResponse(sbRes.failure)
+        const running = yield* Effect.result(requireRunningSandbox(sbRes.success))
+        if (Result.isFailure(running)) return errorResponse(running.failure)
         if (deps.citc) {
           const access = yield* Effect.result(deps.citc.ensureSandbox(user.login, sbRes.success))
           if (Result.isFailure(access)) return errorResponse(access.failure)

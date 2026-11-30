@@ -14,7 +14,7 @@ const makeSocket = () => {
     sent,
     socket: {
       send: (raw: string) => sent.push(JSON.parse(raw) as TerminalServerMessage),
-      close: () => {},
+      close: () => { },
     },
   }
 }
@@ -32,7 +32,7 @@ describe("Multiplayer Single-Driver Lease & Terminal Coordinator", () => {
         ptyWrites.push(data)
         coord.broadcastOutput(data)
       },
-      resize: () => {},
+      resize: () => { },
       replay: () => ({ data: "$ ", cols: 120, rows: 36 }),
     })
 
@@ -92,4 +92,21 @@ describe("Multiplayer Single-Driver Lease & Terminal Coordinator", () => {
       label: "claude-code",
     })
   })
+})
+
+it("retains the driver while another socket for the same principal remains", async () => {
+  const hub = new HubCore({ admission: repositoryAdmission("smithersai/smithers"), store: makeMemoryHubStore() })
+  const sandbox = await Effect.runPromise(hub.openSandbox(maintainer, { kind: "repo", org: "smithersai", repo: "smithers" }))
+  const writes: string[] = []
+  const coordinator = new SandboxSessionCoordinator({ write: data => { writes.push(data) }, resize: () => { }, replay: () => ({ data: "", cols: 120, rows: 36 }) })
+  const client = { socket: makeSocket().socket, user: maintainer, principal: { type: "human" as const, id: maintainer.id, label: maintainer.login } }
+  coordinator.attach("old", client, sandbox, 1)
+  coordinator.attach("new", client, sandbox, 2)
+  coordinator.detach("old")
+  expect(coordinator.lease.driver?.id).toBe(maintainer.id)
+  expect(coordinator.lease.acquiredAt).toBe(1)
+  coordinator.handleClientMessage("new", { type: "input", data: "still driving" })
+  expect(writes).toEqual(["still driving"])
+  coordinator.detach("new")
+  expect(coordinator.lease.driver).toBeNull()
 })

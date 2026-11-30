@@ -1,6 +1,6 @@
 import { Config, Effect } from "effect"
-import { ForbiddenError, QuotaExceededError, UnauthorizedError } from "../src/protocol/Errors.ts"
-import type { QuotaUsage, Sandbox, User } from "../src/protocol/Schemas.ts"
+import { ForbiddenError, HubTransportError, QuotaExceededError, UnauthorizedError } from "../src/protocol/Errors.ts"
+import { recoveryMessage, type QuotaUsage, type Sandbox, type User } from "../src/protocol/Schemas.ts"
 
 export interface QuotaLimits {
   readonly maxSandboxes: number
@@ -36,6 +36,16 @@ export const requireUser = (
     ? Effect.fail(new UnauthorizedError({ message: "Sign in with GitHub to use sandboxes." }))
     : Effect.succeed(user)
 
+/** Execution never revives a stopped sandbox; metadata remains readable. */
+export const requireRunningSandbox = (sandbox: Sandbox): Effect.Effect<void, HubTransportError> =>
+  sandbox.status === "recovery-required"
+    ? Effect.fail(new HubTransportError({ code: "sandbox_recovery_required", status: 409, message: recoveryMessage(sandbox) }))
+    : sandbox.status === "stopping"
+    ? Effect.fail(new HubTransportError({ code: "sandbox_stopping", status: 409, message: "Sandbox is stopping. Retry Stop to finish." }))
+    : sandbox.status === "stopped"
+    ? Effect.fail(new HubTransportError({ code: "sandbox_stopped", status: 409, message: "Sandbox is stopped. Open another sandbox to continue." }))
+    : Effect.void
+
 /**
  * Who may drive (write/exec/commit) a sandbox:
  * - `main` branch sandbox: maintainers only.
@@ -53,13 +63,13 @@ export const requireDriveSandbox = (
   canDriveSandbox(user, sandbox)
     ? Effect.void
     : Effect.fail(
-        new ForbiddenError({
-          code: sandbox.isMain ? "main_maintainer_only" : "sandbox_read_only",
-          message: sandbox.isMain
-            ? "Only maintainers can drive the main branch sandbox. Fork it to make changes."
-            : "You have read-only access to this sandbox. Fork it to drive your own copy.",
-        }),
-      )
+      new ForbiddenError({
+        code: sandbox.isMain ? "main_maintainer_only" : "sandbox_read_only",
+        message: sandbox.isMain
+          ? "Only maintainers can drive the main branch sandbox. Fork it to make changes."
+          : "You have read-only access to this sandbox. Fork it to drive your own copy.",
+      }),
+    )
 
 export const requireMaintainer = (
   user: User,
@@ -68,11 +78,11 @@ export const requireMaintainer = (
   isMaintainer(user)
     ? Effect.void
     : Effect.fail(
-        new ForbiddenError({
-          code: "maintainer_required",
-          message: `Only maintainers can ${action}.`,
-        }),
-      )
+      new ForbiddenError({
+        code: "maintainer_required",
+        message: `Only maintainers can ${action}.`,
+      }),
+    )
 
 export const checkSandboxCreateQuota = (
   user: User,

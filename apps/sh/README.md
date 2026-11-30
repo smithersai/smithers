@@ -1,6 +1,6 @@
 # `smithers.sh` (`apps/sh`)
 
-Minimal, terminal-first Smithers sandbox client and Cloudflare hub built on bleeding-edge **`@effect/ui`**, **`ghostty-effect`** (Ghostty `libghostty-vt` WASM in Effect/VibeLang), and **`@smithers/zmux-effect`** (`smithersai/zmux` Effect/VibeLang API).
+Terminal-first sandbox client built with `@effect/ui`, a Cloudflare Worker, and a retained zmux shell in each container. The browser includes a text surface and an optional Ghostty adapter. The default build currently uses the text surface.
 
 ## What it does
 
@@ -9,10 +9,43 @@ Minimal, terminal-first Smithers sandbox client and Cloudflare hub built on blee
 - **`smithers.sh/<org>/<repo>`** → checks hosting approval. An unadded repository shows **Request to add**. An approved repository with no workspace shows **Add repo** to a signed-in hosting operator. Its terminal opens once the source files are ready.
 - **Minimal left sidebar** — sandbox switcher, **Fork**, **Stacked Changesets** (create/stack/merge), single-driver/multi-viewer control badge, and GitHub sign-in / quota pill. Everything else is the terminal.
 - **Permissions & quotas** — GitHub sign-in required. Only maintainers can drive/commit on `main` or merge changesets into `main`. Non-maintainers can view `main`, fork sandboxes, open empty sandboxes, and create stacked changesets within daily/active quotas.
-- **Sandbox commits** — The post-commit hook attempts an SFS commit in the mounted repository. It records commit metadata in the app when its app credentials are available. The hook suppresses publication errors, so a successful local commit alone gives no publication receipt.
-- **Single-driver multiplayer** — one principal drives (human today, `agent` principal built in for later), others watch live read-only with lossless `zmux` replay.
+- **Sandbox commits** — `sfs commit` on a writable fork returns a CitC commit ID. Sandbox history and changesets read the stored commit receipts.
+- **Single-driver multiplayer** — one principal drives (human today, `agent` principal built in for later), others watch live read-only. Each browser attaches to the sandbox’s retained PTY. A reconnect receives a native terminal snapshot and fresh driver status.
 - **Client-agnostic architecture** — the browser (`smithers.sh`), local CLI (`smithers-sh`), and bare-metal clients (`nyc-01`/`nyc-02`) speak the exact same `HubClient` + WebSocket protocol.
 - **Bring Your Own Agent + Smithers Code Mode MCP** — run any agent inside the sandbox with preinstalled `smithers-mcp`, or attach an external agent to `/api/mcp` (`smithers_search` + `smithers_execute`).
+
+## How repository files reach a shell
+
+```mermaid
+flowchart LR
+    person["Browser or CLI"] -->|HTTP or WebSocket| api["ShApi · Cloudflare Worker"]
+    api -->|repo status, Add, open| hub["ShHubObject · app state and CitC Hub"]
+    hub -->|explicit Add pins and verifies source| github["GitHub"]
+    hub -->|refs, commits, sandbox records| sql["Durable Object SQLite"]
+    hub -->|file bytes and manifests| r2["Cloudflare R2"]
+    api -->|terminal attachment| box["ShBoxObject · one per sandbox"]
+    box -->|attach| shell["zmux shell · Cloudflare Container"]
+    shell -->|file I/O at /s/owner/repo| sfs["SFS · Linux FUSE"]
+    sfs -->|fetch base or flush fork edits via scoped HTTP| hub
+```
+
+The hosted app builds its Hub service from [the embedded CitC implementation](worker/citc/index.ts). The Worker supplies SQLite and R2 through Effect layers in [ShApi](worker/ShApi.ts). SFS runs inside the container. A program can open `/s/owner/repo/README.md` as an ordinary file while Hub holds the pinned tree and its contents.
+
+## Commit a file from the terminal
+
+In a repository fork, run the following with the name of the mounted repository.
+
+```sh
+cd /s/owner/repo
+printf 'hello\n' > greeting.txt
+sfs commit owner/repo -m 'Add greeting'
+```
+
+The daemon sends the fork’s current commit, storage generation and changed files to Hub through the container’s scoped connection. Hub advances the fork and returns its commit ID. Creating a changeset in the sidebar captures that revision for review. The default branch advances when a maintainer merges the changeset.
+
+If the commit reply is lost, the mount temporarily refuses edits. Retry the same command with the same message. SFS asks Hub for the outcome of the saved request. An accepted commit returns its original ID. A verified Git tree rejection leaves the draft available for correction. If Hub cannot establish the outcome, the draft stays frozen.
+
+An imported mount contains the source files. For a Git working copy rooted at the mount, the sandbox’s post-commit hook reads the local commit’s tree ID and asks Hub to verify it before publication. An extra untracked file or a permission change that Git cannot represent causes the hook to report failure and preserves the draft. Git has already created its local commit when this hook runs. `jj commit` uses Jujutsu’s own commit path. Use `sfs commit` to publish the mounted fork directly.
 
 ## Changeset publication
 
@@ -21,6 +54,8 @@ Creating a changeset captures the committed file tree on its fork. A maintainer�
 The durable capture, land and finalize steps use `@smthrs/flow`, `@smthrs/plan` and the Node or Cloudflare host from the [library catalog](../../docs/libraries.md). Publishing to GitHub requires a separate explicit action. The terminal’s merge control publishes to CitC.
 
 ## Repository hosting requests
+
+The landing page's **Host a repo** link opens `/host` for visitors and signed-in people. Enter `owner/repo` or a GitHub repository URL and choose **Continue** to see the repository's existing hosting state. An unapproved repository offers **Request to add repo**. An approved repository awaiting installation offers **Add repo** to its hosting operator. A GitHub owner whose name is also a reserved site path, such as `docs`, opens under `/app/repos/docs/<repo>`.
 
 Visiting a repository URL checks `GET /api/repos/:org/:repo/admission`. The lookup reads the deployment’s team-approved public repository list, configured with `SH_PUBLIC_APPROVED_REPOSITORIES` as comma-separated `owner/repo` names. An empty list approves no repositories. Only put team-approved, publicly disclosable repositories here. A listing records permission to host that repository. The deployment separately names the operators allowed to initialize its storage in `SH_REPOSITORY_PROVISIONERS`. Both lists default to empty. Viewing a repository URL reads its status. On an approved repository, **Add repo** records the operator’s explicit request. The browser starts the import with the returned request ID. An existing workspace stays available, and its operator can select **Import source**. An import into existing storage requires an untouched bootstrap. A conflicting branch or an existing edit leaves the workspace intact.
 
@@ -32,7 +67,7 @@ Visiting a repository URL checks `GET /api/repos/:org/:repo/admission`. The look
 
 Source import uses the catalog’s `@smthrs/integrations` GitHub client and `@smthrs/flow` with its Node or Cloudflare runtime. It pins the public default-branch commit, verifies each Git blob and reconstructs the complete Git tree. The stored receipt identifies both the upstream commit and the CitC commit that a new fork mounts. Reloading only reads status. After an interrupted launch, the original operator can resume the same request. If that operator loses hosting authority, a current operator can explicitly start a fresh request.
 
-The importer supports regular files, executable files and symlinks with UTF-8 targets. It refuses truncated trees, submodules and explicit empty subdirectories. The tested import envelope is 100 files, 32 subdirectories, 1 MiB per file and 4 MiB in total. GitHub’s anonymous request quota can stop an import earlier. The Smithers monorepo exceeds the current limits.
+The importer supports regular files, executable files and symlinks with UTF-8 targets. It refuses truncated trees, submodules and explicit empty subdirectories. The tested import envelope is 100 files, 32 subdirectories, 1 MiB per file and 4 MiB in total. If GitHub rate-limits an import, the app shows the UTC time to retry and the launch API returns it in the `Retry-After` header. **Retry import** uses the same request and pinned revision. Retrying early, including after a reload, makes no upstream request. After the wait, the import resumes at the interrupted step. The Smithers monorepo exceeds the current limits.
 
 `POST /api/waitlist/join` forwards a hosting request to the existing waitlist service through the `CHAT_API` binding. Signed-out visitors can submit a repository URL. A submission receipt records a request for team review. A missing or unavailable binding returns HTTP 503. The Worker records a `sh_api.waitlist_proxy` span and counts requests by outcome in `smithers_sh_waitlist_requests`. See the [waitlist contract](../mvp/docs/features/waitlist.md).
 
@@ -43,6 +78,8 @@ New containers reach Hub through the host binding scoped to their sandbox and mo
 ## Run locally
 
 Configure the [GUI release and digest](../gui-assets/README.md) to serve the terminal browser client.
+
+Use `smithers-sh attach --repo owner/repo` for an existing repository. Request or add a new repository in the browser. An unsupported CLI command or malformed `--repo` exits before contacting the server.
 
 ```bash
 # Terminal 1: start local / bare-metal hub (real shell sandboxes + WebSocket multiplayer + MCP)
@@ -55,6 +92,30 @@ pnpm --filter @smthrs/sh dev
 node apps/sh/src/cli/main.ts attach --url http://127.0.0.1:8787 --token <token>
 ```
 
+## Container terminal
+
+The image starts `zmuxd` under `tini` as user 1000. The daemon starts Bash with a small allowlist of environment variables. The shell keeps its process ID, directory and variables while the container and shell are alive.
+
+Each browser WebSocket reaches the sandbox’s Durable Object. It checks the driver lease and uses the catalog’s `@smthrs/platform-cloudflare` `ContainerTerminal` to run a private stdio client in the container. The client uses the pinned official zmux SDK over a Unix socket. Every viewer receives the current terminal screen and subsequent output. Only the current driver can send input or resize. Closing a tab ends that tab’s client. Reconnect attaches to the same shell, including an exited shell’s final screen.
+
+The CLI attaches to the same shell and sends its bearer credential in the WebSocket authorization header. It returns a failure exit code if the connection is refused. After Bash exits, the current driver can press Enter to start a fresh shell.
+
+Selecting a fork records its ID in the URL. Repository forks use `/<org>/<repo>/<sandboxId>` and scratch sandboxes use `/app/<sandboxId>`. A reload uses that exact ID. An inaccessible or stopped sandbox shows an error.
+
+**Stop** disconnects terminal clients. On a fork, SFS flushes the mounted draft to Hub and the Worker independently checks the sandbox, base commit and overlay generation. The provider then snapshots files outside the mount, including `/workspace`. A stopped receipt requires confirmation that compute ended. If compute status is uncertain, the sandbox keeps its slot and Stop can be retried. If the provider confirms that a previously started container is gone and no checkpoint exists, the sidebar shows **Recovery required** and releases the slot. Hub retains the last flushed repository draft. Files written only inside the lost container have no verified checkpoint. If a start acknowledgment is missing, the slot stays charged until the host can establish what happened. A retry takes a fresh checkpoint if compute is still running. These checkpoints preserve files. Shell processes and their memory end with the container.
+
+### Recover a flushed repository draft through the API
+
+As the fork owner, read `GET /api/hub/v1/sandboxes/{lostId}` to get the saved mounts and overlay. Create a fresh personal fork of the same repo and read its Hub sandbox record **before opening the terminal**. Continue only when the new fork has an empty overlay, a separate writable ref and the same repository and base commit as the lost mount. If the base differs, stop here.
+
+Send `PUT /api/hub/v1/sandboxes/{newId}/overlay` with `{ "expectedGeneration": <new fork generation>, "overlay": <saved overlay> }`. Omit `mounts` to preserve the new fork's ref. If the request conflicts or the reply is lost, read the new fork again. A matching overlay and unchanged mounts confirm the copy. Stop if the fork contains different changes. After success, open the new fork and verify the recovered files. The original draft stays in Hub. This restores the saved repository changes. Files that existed only in the old container, including scratch files in `/workspace`, require a container snapshot.
+
+The local browser-to-container test uses Chromium, workerd and Docker. Build the image with `docker build -t smithers-sh-pty-test:local apps/sh/infra/sandbox`, then run `SH_CONTAINER_BROWSER_TEST=1 pnpm --filter @smthrs/sh exec vitest run test/HostedTerminalBrowser.test.ts`. It runs the production Worker bundle and verifies the kernel mount, a fork write with independent Hub readback, the same shell PID across reload, Ctrl-C and driver handoff. Add `SH_LIVE_PUBLIC_IMPORT=1` to import public `smithersai/hub` through the button and compare its mounted README with the pinned upstream bytes. On a new fork it compares every path, Git file mode and blob ID to the pinned GitHub tree, reloads, verifies the browser reconnects to the same fork, and repeats the comparison before writing. To use a different small public repository within the import limits above, choose one with a root `README.md` and set `SH_E2E_REPOSITORY=owner/repo`. This optional run consumes GitHub’s anonymous API quota.
+
+The sandbox uses the two static SFS binaries built with Zig 0.17.1 from [smithersai/sfs at f767d31](https://github.com/smithersai/sfs/tree/f767d31889a97f36cc86b20dae8931105fd0a9af). In that checkout run `zig build -Dtarget=aarch64-linux-musl -Doptimize=ReleaseSmall` or substitute `x86_64-linux-musl`. The image includes Debian’s standard `fusermount3`. SFS opens the kernel mount as the sandbox user, and startup waits for the daemon’s hydration and mount receipt. Shared main exposes a read-only checkout. A fork has a writable overlay that `sfs flush` persists to Hub.
+
+To test a built image, run `apps/sh/scripts/test-terminal-image.sh IMAGE arm64` or use `amd64` for an x86-64 image. The check starts the actual image with networking disabled, verifies the native tools match the requested architecture, and opens the same shell from separate clients. Set `CONTAINER_ENGINE=podman` to use Podman.
+
 ## Verify & deploy
 
 ```bash
@@ -63,6 +124,19 @@ pnpm --filter @smthrs/sh test
 FLOWS_WORKERD_SMOKE=1 pnpm --filter @smthrs/sh test  # Includes a real local Durable Object restart
 SFS_NATIVE_SMOKE=1 pnpm --filter @smthrs/sh test      # Native sfs on PATH or SFS_NATIVE_BINARY
 pnpm --filter @smthrs/sh e2e          # Real Chromium E2E against built SPA + local hub
+pnpm --filter @smthrs/sh e2e:waitlist  # Chromium, signed-in and signed-out receipts, isolated local Postgres
 pnpm --filter @smthrs/sh e2e:prod     # Real Chromium E2E against https://smithers.sh
 pnpm --filter @smthrs/sh deploy       # Pre-deploy E2E -> Alchemy deploy -> Post-deploy live E2E
 ```
+
+Repository pages may have asset-like names, such as `/mrdoob/three.js`. After checking for a real static file, the site serves the app for a document request to that repository. Missing scripts, styles and other assets return 404. The site records the routing outcome and request ID without the repository name.
+
+The signed-out release check visits and reloads a fresh, unapproved repository URL and expects **Request to add repo**. Run it alone with `pnpm --filter @smthrs/sh e2e:prod --grep "first visit and reload"`.
+
+The signed-in fork check uses `SH_E2E_REPOSITORY`, a canonical `owner/repo` that the team has already added for release testing. It requires an authenticated test session and a completed source import. It writes and removes a unique file on a new fork and stops the fork. A signed-in production release run fails if the fixture is missing. Playwright reports the check as skipped when there is no production session.
+
+The terminal site and API ship from `apps/sh`. The bound ChatApi ships independently from `apps/mvp`. For a change to both, load the hosted configuration and run `pnpm --filter @smthrs/mvp run plan --include ChatApi`. This selects ChatApi and its declared dependencies in the prod stage. Review the plan, then run `pnpm --filter @smthrs/mvp run deploy --include ChatApi --yes` before releasing the terminal.
+
+The live waitlist check sends `HEAD /api/waitlist/join` and expects `405 Allow: POST`. It then posts an empty JSON object twice. The signed-out request must return `400 invalid_repo_url`, and the request with an expired session cookie must return `401 authentication`. Both bodies omit the repository URL. If the expired-cookie request returns the same validation error as the anonymous request, check which ChatApi version the terminal is bound to. After updating the backend, rerun `pnpm --filter @smthrs/sh e2e:prod --grep "public waitlist is reachable"`. This post-deploy check detects a mismatch after the terminal is already live.
+
+Before deployment, `e2e:waitlist` verifies submission and database readback using the local test Postgres (`pnpm --filter @smthrs/mvp db:up`). It checks the receipt against the stored request, including a repeat submission from the canonical URL.

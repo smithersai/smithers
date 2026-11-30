@@ -1,0 +1,68 @@
+import { Action, Flow, FlowRuntime } from "@smthrs/flow"
+import { Node } from "@smthrs/plan"
+import { CloudflareRuntime, ObjectDatabase } from "@smthrs/platform-cloudflare"
+import type { RuntimeContext } from "alchemy"
+import { HubTransportError } from "../src/protocol/Errors.ts"
+import type { SandboxStopOutcome } from "./SandboxStop.ts"
+import { bindHostedStop, type StopJournal } from "./HostedStop.ts"
+
+const Stop = Flow.make("sh/StopSandbox", {
+  description: "Checkpoint and verify one sandbox compute stop.", modelInvocable: false,
+  payload: { operationId: Schema.String }, success: Schema.String,
+  body: () => Node.succeed(""),
+})
+schema Outcome { answer?: string; error?: { code?: string; message: string; status?: number } }
+schema Receipt {
+  sandboxId: string
+  operationId: string
+  checkpointKind: "pristine" | "sfs" | "snapshot" | "local"
+  checkpointId: string
+  checkpointImage?: string
+  checkpointSize?: number
+  computeStopped: true
+}
+schema ComputeAbsent {
+  sandboxId: string
+  operationId: string
+  outcome: "compute-absent"
+  computeStopped: true
+  absenceVerified: true
+  checkpointAvailable: false
+}
+const StopOutcome = Schema.Union([Receipt, ComputeAbsent])
+/** Successful stop receipts replay; only an explicit retry advances a failed
+ * attempt. Checkpoint storage closes the external write/engine receipt gap. */
+export effect function runCloudflareStop(hostId: string, storage: ObjectDatabase.Storage, journal: StopJournal, sandboxId: string, operationId: string, body: SandboxStopOutcome!HubTransportError!RuntimeContext) {
+  try bindHostedStop(journal, sandboxId, operationId)
+  const context = try Effect.context<RuntimeContext>()
+  const identityKey = "stop-flow/identity/" + operationId
+  const identity = try journal.get(identityKey)
+  if (identity !== null && identity !== sandboxId) throw new HubTransportError({ code: "stop_identity_conflict", status: 409, message: "Stop request changed." })
+  if (identity === null) try journal.put(identityKey, sandboxId)
+  const counterKey = "stop-flow/attempt/" + operationId
+  const counter = try journal.get(counterKey)
+  const attempt = Number(counter ?? "0")
+  if (!Number.isSafeInteger(attempt) || attempt < 0) throw new HubTransportError({ code: "stop_metadata_invalid", status: 503, message: "Stop metadata is unavailable. Retry Stop." })
+  const executionId = "sandbox-stop/" + operationId + "/" + attempt
+  const registration = Layer.effectDiscard(effect {
+    const runtime = try FlowRuntime.FlowRuntime
+    try runtime.register(Stop, (payload) => {
+      if (payload.operationId !== operationId) return Effect.die("Stop intent mismatch")
+      return Action.make({ name: "sandbox.stop", success: Schema.String,
+        execute: Effect.match(Effect.provideContext(body, context), {
+          onSuccess: answer => JSON.stringify({ answer: JSON.stringify(answer) }),
+          onFailure: error => JSON.stringify({ error: { code: error.code, status: error.status, message: error.message } }),
+        }),
+      })
+    })
+  })
+  const encoded = try scoped(Effect.orDie(Effect.provide(effect {
+    return try (try FlowRuntime.FlowRuntime).execute(Stop, { executionId, payload: { operationId } })
+  }, CloudflareRuntime.layer({ hostId, executionId, flow: "sh/StopSandbox" }, registration).pipe(Layer.provide(ObjectDatabase.layer(storage)), Layer.orDie)))).pipe(Effect.onExit(exit =>
+    exit._tag === "Failure" ? journal.put(counterKey, String(attempt + 1)) : Effect.void,
+  ))
+  const outcome = try Schema.decodeUnknownEffect(Schema.fromJsonString(Outcome))(encoded).pipe(Effect.mapError(() => new HubTransportError({ code: "stop_receipt_invalid", status: 503, message: "Stop receipt is unavailable. Retry Stop." })))
+  if (outcome.answer !== undefined) return try Schema.decodeUnknownEffect(Schema.fromJsonString(StopOutcome))(outcome.answer).pipe(Effect.mapError(() => new HubTransportError({ code: "stop_receipt_invalid", status: 503, message: "Stop receipt is unavailable. Retry Stop." })))
+  try journal.put(counterKey, String(attempt + 1))
+  throw new HubTransportError({ ...(outcome.error?.code === undefined ? {} : { code: outcome.error.code }), status: outcome.error?.status ?? 503, message: outcome.error?.message ?? "Stop is not confirmed. Retry Stop." })
+}

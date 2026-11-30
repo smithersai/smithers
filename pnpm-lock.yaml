@@ -10854,7 +10854,7 @@ packages:
         optional: true
 
   '@smthrs/build-cli@1.0.0-rc.24':
-    resolution: {integrity: sha512-oWZjIR4hq59NNXMDIp3IPvECTRWXT+yI3sjcQzErOa0Dz9/iC2RaJG2UCuaz/X0MC1tUSuqsS+qSzFGoQepMeA==}
+    resolution: {integrity: sha512-7R92LoJQDHGM2TvDpdjiYZKiKlVoC2EHDQXluZKF+ur//hQfMUHToRtrFIWNTo01rUfpkHyj69lcnOkmVgnhag==}
     engines: {node: '>=22.19.0'}
     hasBin: true
     peerDependencies:
@@ -15572,7 +15572,7 @@ packages:
     engines: {node: '>= 6.0.0', npm: '>= 3.0.0'}
 
   smithers-ci@1.0.0-rc.24:
-    resolution: {integrity: sha512-rKNkoTkCF0E9M+uTNSdFzlNvwihl9g7MHRZWkIxcQtQttV0dBa1oWTJjYfOIv1WL/PKmESLIDpNed4uweui3qg==}
+    resolution: {integrity: sha512-BAFRkwGuj7PlVltN+IwLerdKGaurQFysSsRNDshux6G4QuX6NzO7PLmz6vu/1zK/T+xeficeTH6j1+EGBUfWSQ==}
     engines: {node: '>=26.4.0'}
     hasBin: true
     peerDependencies:

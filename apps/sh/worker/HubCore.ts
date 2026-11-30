@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Metric } from "effect"
 import { reconcileChangesetMerge, type ReconcileChangesetMerge } from "./ChangesetReconciliation.ts"
 import type { ChangesetOperations, ChangesetOperationCallbacks, MergeChangesetInput } from "./ChangesetService.ts"
 import {
@@ -20,8 +20,10 @@ import {
   type RecordCommitRequest,
   type Sandbox,
   type User,
+  sandboxIsRunnable,
   repoSlug,
 } from "../src/protocol/Schemas.ts"
+import { validStopOutcome, validComputeAbsentReceipt, type SandboxStopOutcome } from "./SandboxStop.ts"
 import { emptyLease } from "./DriverLease.ts"
 import { noRepositoryAdmission, requireRepositoryAdmission, type RepositoryAdmission } from "./RepositoryAdmission.ts"
 import {
@@ -31,6 +33,7 @@ import {
   DEFAULT_QUOTA_LIMITS,
   type QuotaLimits,
   requireDriveSandbox,
+  requireRunningSandbox,
   requireMaintainer,
 } from "./Policy.ts"
 
@@ -49,7 +52,7 @@ export interface HubStore {
   readonly listChangesets: (repoKey?: string) => Effect.Effect<ReadonlyArray<Changeset>>
   readonly getChangeset: (id: string) => Effect.Effect<Changeset | null>
   readonly saveChangeset: (changeset: Changeset) => Effect.Effect<void>
-  readonly compareAndSwapChangeset: (id: string, expected: Changeset | null, next: Changeset) => Effect.Effect<boolean>
+  readonly compareAndSwapChangeset: (id: string, expected: Changeset | null, next: Changeset, runnableSandboxId?: string) => Effect.Effect<boolean>
   readonly reconcileMerge: (input: ReconcileChangesetMerge) => Effect.Effect<{ changeset: Changeset; mainSandbox: Sandbox }, ChangesetConflictError>
   readonly journal: {
     readonly get: (key: string) => Effect.Effect<string | null>
@@ -101,7 +104,8 @@ export const makeMemoryHubStore = (): HubStore => {
       Effect.sync(() => {
         changesets.set(cs.id, cs)
       }),
-    compareAndSwapChangeset: (id, expected, next) => Effect.sync(() => {
+    compareAndSwapChangeset: (id, expected, next, runnableSandboxId) => Effect.sync(() => {
+      if (runnableSandboxId !== undefined && !sandboxIsRunnable(sandboxes.get(runnableSandboxId))) return false
       if (JSON.stringify(changesets.get(id) ?? null) !== JSON.stringify(expected)) return false
       changesets.set(id, next)
       return true
@@ -162,17 +166,21 @@ export interface HubCoreOptions {
   readonly admission?: RepositoryAdmission
   readonly prepareRepository?: (user: User, org: string, repo: string) => Effect.Effect<void, ForbiddenError | HubTransportError>
   readonly prepareFork?: (user: User, source: Sandbox, fork: Sandbox) => Effect.Effect<void, ForbiddenError | HubTransportError>
+  readonly authorizeRecoveryRead?: (user: User, sandbox: Sandbox) => Effect.Effect<void, ForbiddenError | HubTransportError>
   readonly changesetOperations?: ChangesetOperations
   readonly changesetStorage?: Omit<ChangesetOperationCallbacks, "finalize"> & {
     readonly repository: (user: User, org: string, repo: string) => Effect.Effect<import("../src/protocol/Schemas.ts").RepoRef, ChangesetConflictError | ForbiddenError | HubTransportError>
     readonly authorizeCapture: (user: User, sandbox: Sandbox) => Effect.Effect<void, ChangesetConflictError | ForbiddenError | HubTransportError>
     readonly authorizeMerge: (user: User, snapshot: import("../src/protocol/Schemas.ts").ChangesetSnapshot) => Effect.Effect<void, ChangesetConflictError | ForbiddenError | HubTransportError>
     readonly verifyLanding: (user: User, receipt: import("../src/protocol/Schemas.ts").ChangesetLandReceipt, currentMainCommitId: string) => Effect.Effect<CommitInfo, ChangesetConflictError | ForbiddenError | HubTransportError>
+    readonly readFork?: (sandbox: Sandbox) => Effect.Effect<{ readonly head: CommitInfo | null; readonly storageHeadCommitId: string; readonly commits: ReadonlyArray<CommitInfo> }, ForbiddenError | HubTransportError>
     readonly readMain: (user: User, repo: { org: string; repo: string; defaultBranch: string }) => Effect.Effect<CommitInfo, ChangesetConflictError | ForbiddenError | HubTransportError>
   }
   readonly limits?: QuotaLimits
   readonly now?: () => number
 }
+
+const recoveryReadOmissions = Metric.counter("smithers_sh_recovery_read_omissions", { incremental: true })
 
 export class HubCore {
   readonly admission: RepositoryAdmission
@@ -183,9 +191,11 @@ export class HubCore {
   readonly #prepareFork: HubCoreOptions["prepareFork"]
   readonly preparesForks: boolean
   #changesetOperations: ChangesetOperations | undefined
+  readonly #authorizeRecoveryRead: HubCoreOptions["authorizeRecoveryRead"]
   readonly #changesetStorage: HubCoreOptions["changesetStorage"]
 
   constructor(options: HubCoreOptions) {
+    this.#authorizeRecoveryRead = options.authorizeRecoveryRead
     this.#changesetOperations = options.changesetOperations
     this.#changesetStorage = options.changesetStorage
     this.admission = options.admission ?? noRepositoryAdmission
@@ -230,7 +240,7 @@ export class HubCore {
         self.#store.getUsage(user.id, dayKey),
       ])
       const activeSandboxes = allSandboxes.filter(
-        (s) => s.ownerId === user.id && !s.isMain && s.status !== "stopped" &&
+        (s) => s.ownerId === user.id && !s.isMain && s.status !== "stopped" && s.status !== "recovery-required" &&
           (s.repo === null || self.admission.isApproved(s.repo.org, s.repo.repo)),
       ).length
       return buildQuotaUsage(
@@ -245,14 +255,44 @@ export class HubCore {
     })
   }
 
+  /** Read projection only: native storage commits never require an app hook. */
+  #projectSandbox(sandbox: Sandbox, tolerateUnavailable = false): Effect.Effect<Sandbox, ForbiddenError | HubTransportError> {
+    const read = this.#changesetStorage?.readFork
+    if (!read || !sandbox.repo || sandbox.isMain || sandbox.status === "recovery-required") return Effect.succeed(sandbox)
+    return read(sandbox).pipe(Effect.map(projected => {
+      const commits = [...sandbox.commits]
+      for (const commit of projected.commits) {
+        const existing = commits.findIndex(entry => entry.sha === commit.sha)
+        if (existing < 0) commits.push(commit)
+        else commits[existing] = commit
+      }
+      const { storageReadError: _stale, ...metadata } = sandbox
+      return { ...metadata, headCommit: projected.head ?? sandbox.headCommit, commits, storageHeadCommitId: projected.storageHeadCommitId }
+    }), Effect.catch(error => {
+      if (!tolerateUnavailable) return Effect.fail(error)
+      const { storageHeadCommitId: _unverified, ...metadata } = sandbox
+      return Effect.succeed({ ...metadata, storageReadError: error instanceof ForbiddenError ? "forbidden" as const : "unavailable" as const })
+    }))
+  }
+
+  #authorizeRecovery(user: User, sandbox: Sandbox): Effect.Effect<void, ForbiddenError | HubTransportError> {
+    if (sandbox.status !== "recovery-required") return Effect.void
+    if (this.#authorizeRecoveryRead) return this.#authorizeRecoveryRead(user, sandbox)
+    return sandbox.ownerId === user.id ? Effect.void : Effect.fail(new ForbiddenError({ code: "sandbox_read_only", message: "Sandbox is unavailable." }))
+  }
+
+  getSandboxForUser(user: User, sandboxId: string, projectCommits = true): Effect.Effect<Sandbox, SandboxNotFoundError | ForbiddenError | HubTransportError> {
+    return this.getSandbox(sandboxId, projectCommits).pipe(Effect.tap(sandbox => this.#authorizeRecovery(user, sandbox)))
+  }
+
   listSandboxes(
     user: User,
     filter?: { readonly org?: string; readonly repo?: string; readonly kind?: "empty" | "repo" },
-  ): Effect.Effect<ReadonlyArray<Sandbox>> {
+  ): Effect.Effect<ReadonlyArray<Sandbox>, ForbiddenError | HubTransportError> {
     const self = this
     return Effect.gen(function* () {
       const all = yield* self.#store.listSandboxes()
-      return all
+      const visible = all
         .filter((s) => {
           if (s.status === "stopped") return false
           if (s.repo && !self.admission.isApproved(s.repo.org, s.repo.repo)) return false
@@ -267,16 +307,26 @@ export class HubCore {
           return true
         })
         .sort((a, b) => Number(b.isMain) - Number(a.isMain) || b.updatedAt - a.updatedAt)
+      const authorized = yield* Effect.forEach(visible, sandbox => self.#authorizeRecovery(user, sandbox).pipe(
+        Effect.as(sandbox), Effect.catch(error => {
+          const reason = error instanceof ForbiddenError ? "forbidden" : "unavailable"
+          return Metric.update(Metric.withAttributes(recoveryReadOmissions, { reason }), 1).pipe(
+            Effect.andThen(reason === "unavailable" ? Effect.logWarning("sh.recovery_read.omitted").pipe(Effect.annotateLogs({ reason })) : Effect.void),
+            Effect.as(null),
+          )
+        }),
+      ), { concurrency: 8 })
+      return yield* Effect.forEach(authorized.filter((sandbox): sandbox is Sandbox => sandbox !== null), sandbox => self.#projectSandbox(sandbox, true), { concurrency: 8 })
     })
   }
 
-  getSandbox(sandboxId: string): Effect.Effect<Sandbox, SandboxNotFoundError | ForbiddenError> {
+  getSandbox(sandboxId: string, projectCommits = true): Effect.Effect<Sandbox, SandboxNotFoundError | ForbiddenError | HubTransportError> {
     const self = this
     return Effect.gen(function* () {
       const sb = yield* self.#store.getSandbox(sandboxId)
       if (!sb) return yield* Effect.fail(new SandboxNotFoundError({ sandboxId }))
       if (sb.repo) yield* requireRepositoryAdmission(self.admission, sb.repo.org, sb.repo.repo)
-      return sb
+      return projectCommits ? yield* self.#projectSandbox(sb) : sb
     })
   }
 
@@ -292,7 +342,7 @@ export class HubCore {
       if (req.kind === "empty") {
         // Reuse the user's most recent active empty sandbox if one already exists
         const existing = all.find(
-          (s) => s.kind === "empty" && s.ownerId === user.id && s.status !== "stopped",
+          (s) => s.kind === "empty" && s.ownerId === user.id && s.status !== "stopped" && s.status !== "stopping" && s.status !== "recovery-required",
         )
         if (existing) return existing
 
@@ -343,7 +393,7 @@ export class HubCore {
           s.repo !== null &&
           repoSlug(s.repo.org, s.repo.repo) === slug &&
           (isMain ? s.isMain : s.branch === targetBranch) &&
-          s.status !== "stopped",
+          s.status !== "stopped" && s.status !== "stopping" && s.status !== "recovery-required",
       )
       if (existing) {
         if (existing.isMain && (existing.branch !== repository.defaultBranch || existing.repo?.defaultBranch !== repository.defaultBranch)) {
@@ -389,7 +439,8 @@ export class HubCore {
   ): Effect.Effect<Sandbox, SandboxNotFoundError | QuotaExceededError | ForbiddenError | HubTransportError> {
     const self = this
     return Effect.gen(function* () {
-      const source = yield* self.getSandbox(req.sourceSandboxId)
+      const source = yield* self.getSandboxForUser(user, req.sourceSandboxId)
+      yield* requireRunningSandbox(source)
       const quota = yield* self.quotaOf(user)
       yield* checkForkQuota(user, quota)
 
@@ -426,30 +477,42 @@ export class HubCore {
     })
   }
 
-  stopSandbox(
-    user: User,
-    sandboxId: string,
-  ): Effect.Effect<Sandbox, SandboxNotFoundError | ForbiddenError> {
+  /** Reserve one immutable stop intent without releasing its charged quota. */
+  requestStopSandbox(user: User, sandboxId: string) {
     const self = this
     return Effect.gen(function* () {
-      const sb = yield* self.getSandbox(sandboxId)
-      if (sb.isMain) {
-        return yield* Effect.fail(
-          new ForbiddenError({
-            code: "cannot_stop_main",
-            message: "The main branch sandbox cannot be deleted.",
-          }),
-        )
-      }
-      yield* requireDriveSandbox(user, sb)
-      const stopped: Sandbox = {
-        ...sb,
-        status: "stopped",
-        lease: emptyLease(),
-        updatedAt: self.#now(),
-      }
-      yield* self.#store.saveSandbox(stopped)
-      return stopped
+      const observed = yield* self.getSandbox(sandboxId, false)
+      yield* self.#authorizeRecovery(user, observed)
+      if (observed.isMain) return yield* Effect.fail(new ForbiddenError({ code: "cannot_stop_main", message: "The main branch sandbox cannot be stopped." }))
+      yield* requireDriveSandbox(user, observed)
+      const operationId = observed.stopOperationId ?? crypto.randomUUID()
+      return yield* self.#store.modifySandbox(sandboxId, current => (current.status === "stopped" || current.status === "recovery-required") ? current : {
+        ...current, status: "stopping", stopOperationId: current.stopOperationId ?? operationId,
+        lease: emptyLease(), updatedAt: self.#now(),
+      })
+    })
+  }
+
+  /** Called only after a host verifies checkpoint+stop or confirmed absence without a checkpoint. */
+  finalizeStopSandbox(user: User, sandboxId: string, receipt: SandboxStopOutcome) {
+    const self = this
+    return Effect.gen(function* () {
+      const observed = yield* self.getSandbox(sandboxId, false)
+      yield* requireDriveSandbox(user, observed)
+      if (!observed.stopOperationId || !validStopOutcome(receipt, sandboxId, observed.stopOperationId)) return yield* Effect.fail(new HubTransportError({ code: "stop_receipt_invalid", status: 503, message: "Stop is not confirmed. Retry Stop." }))
+      const key = "sandbox-stop/receipt/" + observed.stopOperationId
+      const recovery = validComputeAbsentReceipt(receipt, sandboxId, observed.stopOperationId)
+      const completionStatus = recovery ? "recovery-required" as const : "stopped" as const
+      const encoded = recovery
+        ? JSON.stringify({ sandboxId, operationId: receipt.operationId, outcome: "compute-absent", computeStopped: true, absenceVerified: true, checkpointAvailable: false })
+        : JSON.stringify({ sandboxId, operationId: receipt.operationId, checkpointKind: receipt.checkpointKind, checkpointId: receipt.checkpointId, ...(receipt.checkpointImage === undefined ? {} : { checkpointImage: receipt.checkpointImage }), ...(receipt.checkpointSize === undefined ? {} : { checkpointSize: receipt.checkpointSize }), computeStopped: true })
+      if (!(yield* self.#store.journal.compareAndSwap(key, null, encoded)) && (yield* self.#store.journal.get(key)) !== encoded) return yield* Effect.fail(new ChangesetConflictError({ message: "Stop completion identity changed." }))
+      const completed = yield* self.#store.modifySandbox(sandboxId, current => {
+        if (current.stopOperationId !== receipt.operationId || (current.status !== "stopping" && current.status !== completionStatus)) throw new ChangesetConflictError({ message: "Stop request changed." })
+        return { ...current, status: completionStatus, lease: emptyLease(), updatedAt: self.#now() }
+      })
+      if (completed.status !== completionStatus || completed.stopOperationId !== receipt.operationId) return yield* Effect.fail(new ChangesetConflictError({ message: "Stop request changed." }))
+      return completed
     })
   }
 
@@ -469,7 +532,9 @@ export class HubCore {
   > {
     const self = this
     return Effect.gen(function* () {
-      const sb = yield* self.getSandbox(sandboxId)
+      const sb = yield* self.getSandbox(sandboxId, false)
+      yield* self.#authorizeRecovery(user, sb)
+      yield* requireRunningSandbox(sb)
       yield* requireDriveSandbox(user, sb)
 
       const now = self.#now()
@@ -488,6 +553,7 @@ export class HubCore {
         commit = verified
       }
       const nextSandbox = yield* self.#store.modifySandbox(sb.id, (current) => {
+        if (!sandboxIsRunnable(current)) throw new ChangesetConflictError({ message: "Sandbox is no longer running." })
         if (sb.isMain && current.storageHeadCommitId !== sb.storageHeadCommitId && current.storageHeadCommitId !== commit.sha) {
           throw new ChangesetConflictError({ message: "Main advanced before this commit receipt." })
         }
@@ -504,11 +570,18 @@ export class HubCore {
   updateLease(
     sandboxId: string,
     updater: (lease: DriverLease) => DriverLease,
-  ): Effect.Effect<Sandbox, SandboxNotFoundError | ForbiddenError | ChangesetConflictError> {
+  ): Effect.Effect<Sandbox, SandboxNotFoundError | ForbiddenError | HubTransportError | ChangesetConflictError> {
     const self = this
     return Effect.gen(function* () {
-      yield* self.getSandbox(sandboxId)
-      return yield* self.#store.modifySandbox(sandboxId, (current) => ({ ...current, lease: updater(current.lease), updatedAt: self.#now() }))
+      yield* self.getSandbox(sandboxId, false)
+      return yield* self.#store.modifySandbox(sandboxId, (current) => {
+        const lease = updater(current.lease)
+        if (!sandboxIsRunnable(current)) {
+          if (lease.driver !== null || lease.viewers.length !== 0) throw new ChangesetConflictError({ message: "Sandbox is no longer running." })
+          return { ...current, lease: emptyLease() }
+        }
+        return { ...current, lease, updatedAt: self.#now() }
+      })
     })
   }
 
@@ -528,7 +601,8 @@ export class HubCore {
   > {
     const self = this
     return Effect.gen(function* () {
-      const sb = yield* self.getSandbox(req.sandboxId)
+      const sb = yield* self.getSandbox(req.sandboxId, false)
+      yield* self.#authorizeRecovery(user, sb)
       yield* requireDriveSandbox(user, sb)
 
       if (!sb.repo) {
@@ -556,6 +630,11 @@ export class HubCore {
         return yield* Effect.fail(new ChangesetConflictError({ message: "Changeset request key belongs to a different request." }))
       }
       if (existing?.storageSnapshot) return existing
+      // A persisted person-authorized capture only reads retained storage and
+      // seals its identity-bound receipt. Stop fences new intents, not replay
+      // or completion of that immutable review snapshot.
+      if (!existing) yield* requireRunningSandbox(sb)
+      const projected = existing ? sb : yield* self.#projectSandbox(sb)
       let baseBranch = sb.repo.defaultBranch
       let stackIndex = 0
       let parentChangesetId: string | null = existing?.parentChangesetId ?? req.parentChangesetId ?? null
@@ -600,7 +679,7 @@ export class HubCore {
         requestParentChangesetId: req.parentChangesetId ?? null,
         title: req.title.trim() || sb.branch,
         status: "capturing",
-        commits: [...sb.commits],
+        commits: [...projected.commits],
         authorId: user.id,
         authorLogin: user.login,
         stackIndex,
@@ -608,16 +687,21 @@ export class HubCore {
         mergedAt: null,
       }
       // Insert once: duplicate requests and old continuations cannot reopen a landed row.
-      if (!existing && !(yield* self.#store.compareAndSwapChangeset(id, null, changeset))) {
+      if (!existing && !(yield* self.#store.compareAndSwapChangeset(id, null, changeset, sb.id))) {
+        const current = yield* self.#store.getSandbox(sb.id)
+        if (current) yield* requireRunningSandbox(current)
         return yield* Effect.fail(new ChangesetConflictError({ message: "Changeset request is already being captured. Retry the same request." }))
       }
-      const snapshot = yield* self.#changesetOperations.capture({ user, sandbox: sb, snapshotId: id,
+      const snapshot = yield* self.#changesetOperations.capture({ user, sandbox: projected, snapshotId: id,
         ...(parent?.storageSnapshot ? { parentSnapshotId: parent.storageSnapshot.snapshotId } : {}) })
       const latest = yield* self.#store.getChangeset(id)
       if (latest?.storageSnapshot) return latest
       if (!latest || latest.status !== "capturing") return yield* Effect.fail(new ChangesetConflictError({ message: "Changeset capture changed. Retry the same request." }))
-      const captured: Changeset = { ...latest, status: "open", storageSnapshot: snapshot,
-        commits: [{ sha: snapshot.headCommitId, message: latest.title, author: user.login, branch: latest.branch, timestamp: now }],
+      const captured: Changeset = {
+        ...latest, status: "open", storageSnapshot: snapshot,
+        commits: latest.commits.some(commit => commit.sha === snapshot.headCommitId) ? latest.commits : [
+          ...latest.commits, { sha: snapshot.headCommitId, message: latest.title, author: user.login, branch: latest.branch, timestamp: now },
+        ],
       }
       if (!(yield* self.#store.compareAndSwapChangeset(id, latest, captured))) {
         const observed = yield* self.#store.getChangeset(id)

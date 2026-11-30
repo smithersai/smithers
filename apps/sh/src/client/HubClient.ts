@@ -1,4 +1,5 @@
 import { Context, Effect, Layer, Schema } from "effect"
+import { DEVICE_PERSON_HEADER } from "../../../mvp/src/features/auth/contract.ts"
 import { WAITLIST_JOIN_ROUTE } from "../../../mvp/src/features/waitlist/contract.ts"
 import type { WaitlistJoinResponse } from "../../../mvp/src/features/waitlist/contract.ts"
 import { RepositorySourceStatus } from "../protocol/RepositorySource.ts"
@@ -18,13 +19,13 @@ import type {
 
 export interface HubClientService {
   readonly baseUrl: string
-  readonly wsUrlFor: (sandboxId: string) => string
+  readonly wsUrlFor: (sandboxId: string, authentication?: "query" | "header") => string
   readonly session: () => Effect.Effect<SessionInfo, HubTransportError>
   readonly repositorySource: (org: string, repo: string) => Effect.Effect<RepositorySourceStatus, HubTransportError>
   readonly addRepositorySource: (org: string, repo: string) => Effect.Effect<RepositorySourceStatus, HubTransportError>
   readonly launchRepositorySource: (org: string, repo: string, requestId: string) => Effect.Effect<RepositorySourceStatus, HubTransportError>
   readonly repositoryAdmission: (org: string, repo: string) => Effect.Effect<{ readonly approved: boolean }, HubTransportError>
-  readonly requestRepository: (repoUrl: string) => Effect.Effect<WaitlistJoinResponse, HubTransportError>
+  readonly requestRepository: (repoUrl: string, personId?: string | null) => Effect.Effect<WaitlistJoinResponse, HubTransportError>
   readonly listSandboxes: (filter?: {
     readonly org?: string
     readonly repo?: string
@@ -121,25 +122,27 @@ export const makeFetchHubClient = (options: FetchHubClientOptions = {}): HubClie
             }),
     })
 
+  const session = () => requestJson<SessionInfo>("/api/session")
+
   const sourceStatus = (org: string, repo: string, suffix: string, init?: RequestInit) =>
     requestJson<unknown>(`/api/repos/${encodeURIComponent(org)}/${encodeURIComponent(repo)}/${suffix}`, init).pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(RepositorySourceStatus)),
       Effect.mapError((error) => error instanceof HubTransportError ? error : new HubTransportError({ message: "Invalid repository source status." })),
     )
 
-  const wsUrlFor = (sandboxId: string): string => {
+  const wsUrlFor = (sandboxId: string, authentication: "query" | "header" = "query"): string => {
     const resolvedBase =
       baseUrl ||
       (typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8787")
     const wsBase = resolvedBase.replace(/^https:/, "wss:").replace(/^http:/, "ws:")
-    const tokenQuery = options.token ? `?token=${encodeURIComponent(options.token)}` : ""
+    const tokenQuery = authentication === "query" && options.token ? `?token=${encodeURIComponent(options.token)}` : ""
     return `${wsBase}/api/sandboxes/${encodeURIComponent(sandboxId)}/ws${tokenQuery}`
   }
 
   return {
     baseUrl,
     wsUrlFor,
-    session: () => requestJson<SessionInfo>("/api/session"),
+    session,
     repositorySource: (org, repo) => sourceStatus(org, repo, "source"),
     addRepositorySource: (org, repo) => sourceStatus(org, repo, "add", { method: "POST" }),
     launchRepositorySource: (org, repo, requestId) => sourceStatus(org, repo, "add/launch", { method: "POST", body: JSON.stringify({ requestId }) }),
@@ -149,15 +152,27 @@ export const makeFetchHubClient = (options: FetchHubClientOptions = {}): HubClie
       ).pipe(Effect.flatMap((data) => typeof data.approved === "boolean"
         ? Effect.succeed({ approved: data.approved })
         : Effect.fail(new HubTransportError({ message: "Could not check repository admission." })))),
-    requestRepository: (repoUrl) => {
+    requestRepository: (repoUrl, expectedPerson) => Effect.gen(function* () {
+      let personId = expectedPerson
+      if (personId == null) {
+        const current = yield* session().pipe(Effect.mapError(error => new HubTransportError({ code: "session_unavailable", message: error.message })))
+        if (current.authenticated === true && current.user?.personId && expectedPerson === undefined) personId = current.user.personId
+        else if (current.authenticated !== false || current.user !== null) {
+          return yield* Effect.fail(new HubTransportError({ status: 401, message: "Check your account and try again." }))
+        }
+      }
       const canonicalUrl = repoUrl.replace(/\.git$/i, "").toLowerCase()
-      return requestJson<{ readonly status?: unknown; readonly repoUrl?: unknown; readonly position?: unknown }>(
-        WAITLIST_JOIN_ROUTE, { method: "POST", body: JSON.stringify({ repoUrl: canonicalUrl }) },
+      return yield* requestJson<{ readonly status?: unknown; readonly repoUrl?: unknown; readonly position?: unknown }>(
+        WAITLIST_JOIN_ROUTE, {
+          method: "POST",
+          ...(personId == null ? { credentials: "omit" } : { headers: { [DEVICE_PERSON_HEADER]: personId } }),
+          body: JSON.stringify({ repoUrl: canonicalUrl }),
+        },
       ).pipe(Effect.flatMap((data) => data.status === "submitted" && data.repoUrl === canonicalUrl &&
           typeof data.position === "number" && Number.isSafeInteger(data.position) && data.position > 0
         ? Effect.succeed({ status: "submitted" as const, repoUrl: canonicalUrl, position: data.position })
         : Effect.fail(new HubTransportError({ message: "No request receipt received. Try again." }))))
-    },
+    }),
     listSandboxes: (filter) => {
       const qs = new URLSearchParams()
       if (filter?.org) qs.set("org", filter.org)

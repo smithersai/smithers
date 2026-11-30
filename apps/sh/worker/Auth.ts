@@ -145,7 +145,7 @@ const readCookie = (request: Request, name: string): string | null => {
 const authenticateViaChatApi = (
   request: Request,
   config: AuthConfig,
-): Effect.Effect<User | null> =>
+): Effect.Effect<User | null | undefined> =>
   Effect.promise(async () => {
     if (!config.chatApi) return null
     const cookie = request.headers.get("cookie")
@@ -167,7 +167,7 @@ const authenticateViaChatApi = (
             status: res.status,
           }),
         )
-        return null
+        return undefined
       }
       const data = (await res.json()) as {
         signedIn?: boolean
@@ -175,13 +175,18 @@ const authenticateViaChatApi = (
         login?: string
         role?: string | null
       }
-      if (!data.signedIn || !data.login) return null
+      if (data.signedIn === false) return null
+      if (data.signedIn !== true || typeof data.login !== "string" || !data.login || typeof data.personId !== "string" || !data.personId) {
+        console.warn(JSON.stringify({ event: "auth.chat_api_invalid_session" }))
+        return undefined
+      }
       const isMaint =
         data.role === "admin" ||
         data.role === "maintainer" ||
         config.maintainerLogins.has(data.login.toLowerCase())
       return {
-        id: data.personId ? `gh:${data.personId}` : `gh:${data.login}`,
+        id: `gh:${data.personId}`,
+        personId: data.personId,
         login: data.login,
         avatarUrl: `https://github.com/${encodeURIComponent(data.login)}.png?size=64`,
         role: isMaint ? "maintainer" : "user",
@@ -192,18 +197,18 @@ const authenticateViaChatApi = (
           ts: new Date().toISOString(),
           level: "error",
           event: "auth.chat_api_exception",
-          errorName: err instanceof Error ? err.name : typeof err,
-          errorMessage: err instanceof Error ? err.message : String(err),
+          reason: err instanceof SyntaxError ? "invalid_json" : "upstream_failure",
         }),
       )
-      return null
+      return undefined
     }
   })
 
-export const authenticateRequest = (
+/** A failed upstream read is undefined. A verified sign-out is null. */
+export const lookupSession = (
   request: Request,
   config: AuthConfig,
-): Effect.Effect<User | null> =>
+): Effect.Effect<User | null | undefined> =>
   Effect.gen(function* () {
     const authz = request.headers.get("authorization")
     if (authz && authz.toLowerCase().startsWith("bearer ")) {
@@ -227,6 +232,9 @@ export const authenticateRequest = (
     return null
   })
 
+export const authenticateRequest = (request: Request, config: AuthConfig): Effect.Effect<User | null> =>
+  lookupSession(request, config).pipe(Effect.map(user => user ?? null))
+
 /** People merge (AGENTS.md trust boundary, rulings M-47/BR-7). Delegated tokens never become person sessions. */
 export const authenticatePersonMergeRequest = (request: Request, config: AuthConfig): Effect.Effect<User | null> =>
   Effect.gen(function* () {
@@ -235,7 +243,7 @@ export const authenticatePersonMergeRequest = (request: Request, config: AuthCon
         request.headers.get("origin") !== url.origin || request.headers.get("sec-fetch-site") === "cross-site") return null
     const cookie = readCookie(request, COOKIE_NAME)
     if (cookie) return yield* verifyUserToken(cookie, config.sessionSecret, "session")
-    return config.chatApi ? yield* authenticateViaChatApi(request, config) : null
+    return (yield* authenticateViaChatApi(request, config)) ?? null
   })
 
 export const sessionCookieHeader = (token: string, secure: boolean, maxAge = 30 * 24 * 3600): string =>

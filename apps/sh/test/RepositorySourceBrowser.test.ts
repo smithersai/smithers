@@ -1,8 +1,10 @@
 import { chromium, expect as browserExpect } from "@playwright/test"
 import { Effect } from "effect"
-import { preview } from "vite"
 import { materialize } from "../../gui-assets/release.mjs"
+import { preview } from "vite"
 import { resolve } from "node:path"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { describe, expect, it } from "vitest"
 import { startLocalServer } from "../src/server/LocalServer.ts"
 import { computeGitTreeOid, hashGitBlob, sha256Hex } from "../worker/citc/GitFormat.ts"
@@ -32,16 +34,22 @@ describe("repository Add in real Chromium and local HTTP", () => {
   it("gates visits, honors one explicit Add, resumes the same persisted key after reload, and opens only at real completion", async () => {
     let release!: () => void
     const fixture = sourceFixture(new Promise<void>((resolve) => { release = resolve }))
-    let failedOnce = false
+    let retryAttempts = 0
+    let retryAtMs = 0
     const reader: PublicSource = { ...fixture.reader, resolve: (owner, repo) => {
-      if (repo === "retry" && !failedOnce) { failedOnce = true; return Effect.fail(new PublicSourceError({ code: "fixture_unavailable", message: "Source temporarily unavailable.", retryable: true })) }
+      if (repo === "retry" && ++retryAttempts === 1) {
+        retryAtMs = Math.ceil(Date.now() / 1000) * 1000 + 3000
+        return Effect.fail(new PublicSourceError({ code: "upstream_rate_limited", retryAtMs,
+          message: `GitHub rate limit reached. Retry at ${new Date(retryAtMs).toUTCString()}.`, retryable: true }))
+      }
       return fixture.reader.resolve(owner, repo)
     } }
     const api = await startLocalServer({ port: 0, publicApprovedRepositories: "e2e/source,e2e/awaiting,e2e/retry", repositoryProvisioners: "will", sourceReader: reader })
+    const cacheDir = await mkdtemp(resolve(tmpdir(), "sh-add-vite-"))
     const root = resolve(import.meta.dirname, "..")
     const outDir = await materialize("terminal", root)
     const vite = await preview({
-      configFile: false, root, logLevel: "error", build: { outDir },
+      configFile: false, root, cacheDir, logLevel: "error", build: { outDir },
       preview: { port: 0, proxy: { "/api": { target: api.url, ws: true }, "/auth": { target: api.url } } },
     })
     const url = vite.resolvedUrls!.local[0]!
@@ -50,13 +58,29 @@ describe("repository Add in real Chromium and local HTTP", () => {
     const writes: string[] = []
     const sockets: string[] = []
     const errors: string[] = []
+    const failedAssets: string[] = []
+    page.on("response", (response) => {
+      if (response.status() >= 400 && response.request().resourceType() === "script") {
+        failedAssets.push(`${response.status()} ${new URL(response.url()).pathname.split("/").pop()}`)
+      }
+    })
     page.on("pageerror", (error) => errors.push(error.message))
     page.on("websocket", (socket) => { if (new URL(socket.url()).pathname.startsWith("/api/sandboxes/")) sockets.push(socket.url()) })
     page.on("request", (request) => { if (request.method() === "POST") writes.push(new URL(request.url()).pathname) })
     try {
       await page.goto(new URL("/auth/github?login=will&role=maintainer&returnTo=%2Fe2e%2Fsource", url).href)
       const add = page.getByRole("button", { name: "Add repo", exact: true })
-      await add.waitFor()
+      try {
+        await add.waitFor()
+      } catch (cause) {
+        const session = await (await page.request.get(new URL("/api/session", url).href)).json()
+        const admission = await (await page.request.get(new URL("/api/repos/e2e/source/admission", url).href)).json()
+        const source = await (await page.request.get(new URL("/api/repos/e2e/source/source", url).href)).json()
+        throw new Error(`Add screen failed: ${JSON.stringify({
+          route: new URL(page.url()).pathname, authenticated: session.authenticated, approved: admission.approved,
+          source: source.state, canAdd: source.canAdd, failedAssets, pageErrors: errors.length,
+        })}`, { cause })
+      }
       expect(await page.locator(".sh-terminal-host").count()).toBe(0)
       expect(writes).toEqual([])
       expect(sockets).toEqual([])
@@ -106,20 +130,34 @@ describe("repository Add in real Chromium and local HTTP", () => {
       // Fault injection is a failed Effect source service; retry uses the real fixture.
       await page.goto(new URL("/e2e/retry", url).href)
       await page.getByRole("button", { name: "Add repo", exact: true }).click()
-      await page.getByRole("alert").filter({ hasText: "Source temporarily unavailable." }).waitFor()
+      const refusal = page.getByRole("alert").filter({ hasText: "GitHub rate limit reached." })
+      await refusal.waitFor()
+      await browserExpect(refusal).toContainText(new Date(retryAtMs).toUTCString())
       expect(await page.locator(".sh-terminal-host").count()).toBe(0)
       const failedStatus = await (await page.request.get(new URL("/api/repos/e2e/retry/source", url).href)).json()
       expect(failedStatus.state).toBe("failed")
+      expect(failedStatus.retryAtMs).toBe(retryAtMs)
       await page.reload()
-      await page.getByRole("button", { name: "Retry import", exact: true }).click()
+      await browserExpect(refusal).toBeVisible()
+      const resume = page.getByRole("button", { name: "Retry import", exact: true })
+      const earlyLaunch = page.waitForResponse(res => new URL(res.url()).pathname === "/api/repos/e2e/retry/add/launch")
+      await resume.click()
+      expect((await earlyLaunch).status()).toBe(503)
+      await browserExpect(refusal).toContainText(new Date(retryAtMs).toUTCString())
+      expect(await page.locator(".sh-terminal-host").count()).toBe(0)
+      expect(retryAttempts).toBe(1)
+      await new Promise(resolve => setTimeout(resolve, Math.max(0, retryAtMs - Date.now())))
+      await resume.click()
       await page.locator(".sh-terminal-host").waitFor()
       const retriedStatus = await (await page.request.get(new URL("/api/repos/e2e/retry/source", url).href)).json()
       expect(retriedStatus.state).toBe("ready")
       expect(retriedStatus.requestId).toBe(failedStatus.requestId)
+      expect(retryAttempts).toBe(2)
     } finally {
       release()
       await browser.close()
       await vite.close()
+      await rm(cacheDir, { recursive: true, force: true })
       await api.close()
     }
   }, 60_000)

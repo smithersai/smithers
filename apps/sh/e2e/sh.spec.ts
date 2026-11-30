@@ -2,6 +2,8 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { expect, test } from "@playwright/test"
+import { canonicalSlug } from "../src/protocol/Repository.ts"
+import { verifyMountedFork } from "./mounted-fork.ts"
 import { provisionDemoRepository } from "./fixtures.ts"
 
 const isProduction = (baseURL: string | undefined): boolean =>
@@ -43,9 +45,36 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     await page.goto("/", { waitUntil: "networkidle" })
     await page.locator("a", { hasText: "Explore live repo" }).click()
     await expect(page).toHaveURL(/\/smithersai\/smithers$/)
-    await expect(page.locator(".sh-auth-gate p")).toContainText("smithersai/smithers")
+    const admission = await page.request.get("/api/repos/smithersai/smithers/admission")
+    expect(admission.status()).toBe(200)
+    const { approved } = await admission.json()
+    expect(typeof approved).toBe("boolean")
+    if (approved) {
+      await expect(page.locator(".sh-auth-gate p")).toContainText("smithersai/smithers")
+    } else {
+      await expect(page.getByRole("button", { name: "Request to add repo", exact: true })).toBeVisible()
+    }
 
     expect(errors).toEqual([])
+  })
+
+  test("public waitlist is reachable without submitting a hosting request", async ({ request, baseURL }) => {
+    test.skip(!isProduction(baseURL) && process.env["E2E_WAITLIST_REAL_UPSTREAM"] !== "1", "Requires the bound waitlist service")
+    const response = await request.head("/api/waitlist/join", { maxRedirects: 0 })
+    expect(response.status()).toBe(405)
+    expect(response.headers().allow).toBe("POST")
+    expect(response.headers()["cache-control"]).toContain("no-store")
+
+    // Both bodies omit repoUrl, so validation stops before a hosting request can be stored.
+    const missingRepo = { data: {}, maxRedirects: 0 }
+    const anonymous = await request.post("/api/waitlist/join", missingRepo)
+    expect(anonymous.status(), "anonymous request reached the waitlist validator").toBe(400)
+    expect(await anonymous.json()).toEqual({ error: "invalid_repo_url" })
+    const expired = await request.post("/api/waitlist/join", {
+      ...missingRepo, headers: { cookie: "__Host-smithers_session=expired-release-check" },
+    })
+    expect(expired.status(), "the bound ChatApi checks its session before validating the repo").toBe(401)
+    expect(await expired.json()).toEqual({ error: "authentication" })
   })
 
   test("/sw.js kill-switch evicts legacy PWA caches and missing assets return 404", async ({
@@ -251,7 +280,7 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     await expect(page).toHaveTitle(/Smithers/)
   })
 
-  test("signed-in production flow on smithers.sh: /api/session, live WebSocket terminal, fork, MCP token, and zero 5xx", async ({
+  test("signed-in production flow on smithers.sh: /api/session, live WebSocket terminal, MCP token, and zero 5xx", async ({
     browser,
     baseURL,
   }) => {
@@ -299,12 +328,12 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     await expect(page.locator(".sh-pill.driving")).toContainText("Driving", { timeout: 10_000 })
 
     const term = page.locator(".sh-terminal-host pre")
-    await expect(term).toContainText("smithers.sh", { timeout: 10_000 })
+    await expect(term).toContainText(/[$#] /, { timeout: 15_000 })
     await term.click()
-    await page.keyboard.type("echo PROD_LIVE_OK && jj --version && ls /usr/local/bin/sfs")
+    await page.keyboard.type('jj --version && test -x /usr/local/bin/sfs && printf "PROD_%s\\n" LIVE_OK')
     await page.keyboard.press("Enter")
     await expect(term).toContainText("jj 0.39.0", { timeout: 45_000 })
-    await expect(term).toContainText("/usr/local/bin/sfs", { timeout: 10_000 })
+    await expect(term).toContainText("PROD_LIVE_OK", { timeout: 10_000 })
 
     // 2b. Verify live Layer 1 CitC Hub (R2 ShBlobs + DO SQLite citc_kv) end-to-end on smithers.sh!
     const mintHubRes = await page.request.post("/api/hub/token", { data: {} })
@@ -343,51 +372,71 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     await expect(page.locator(".sh-mcp-box")).toContainText("/api/mcp", { timeout: 10_000 })
     await expect(page.locator(".sh-mcp-box")).toContainText("smithers-sh attach")
 
-    // 4. Open /smithersai/smithers -> main sandbox connects live; fork & clean up forked sandbox
-    await page.goto("/smithersai/smithers", { waitUntil: "networkidle" })
-    await expect(page.locator(".sh-shell")).toBeVisible({ timeout: 15_000 })
-    await expect(page.locator(".sh-item.active")).toContainText("main", { timeout: 10_000 })
-    await expect(page.locator(".sh-section-title", { hasText: "live" })).toBeVisible({
-      timeout: 15_000,
-    })
-
-    // Fork main and verify we become driver on the forked sandbox, then stop the fork to keep quota clean
-    const [forkRes] = await Promise.all([
-      page.waitForResponse(
-        (res) => res.url().includes("/fork") && res.request().method() === "POST",
-        { timeout: 15_000 },
-      ),
-      page.locator("button", { hasText: "Fork" }).click(),
-    ])
-    expect(forkRes.status()).toBe(201)
-    const forkedPayload = (await forkRes.json()) as { sandbox: { id: string } }
-    await expect(page.locator(".sh-pill.driving")).toContainText("Driving", { timeout: 10_000 })
-
-    // Verify live Cloudflare Container `/s` FUSE mount + write/read overlay + loopback Hub inside the forked sandbox
-    const fuseExecRes = await page.request.post(
-      `/api/sandboxes/${encodeURIComponent(forkedPayload.sandbox.id)}/exec`,
-      {
-        data: {
-          command:
-            "cat /tmp/sfsd.ready.json && echo --- && echo citc-fuse-prod-ok > /s/smithersai/smithers/e2e-check.txt && cat /s/smithersai/smithers/e2e-check.txt && curl -sS http://169.254.1.1:80/v1/health",
-        },
-      },
-    )
-    expect(fuseExecRes.status()).toBe(200)
-    const fuseExec = (await fuseExecRes.json()) as { exitCode: number; output: string }
-    expect(fuseExec.exitCode).toBe(0)
-    expect(fuseExec.output).toContain('"ready":true')
-    expect(fuseExec.output).toContain('"mount":"/s"')
-    expect(fuseExec.output).toContain("citc-fuse-prod-ok")
-    expect(fuseExec.output).toContain('"storage":"r2+do-sqlite"')
-
-    // Clean up forked sandbox so test user quota stays clear across repeated deploys
-    const stopRes = await page.request.post(`/api/sandboxes/${encodeURIComponent(forkedPayload.sandbox.id)}/stop`)
-    expect(stopRes.status()).toBe(200)
-
     expect(serverErrors).toEqual([])
     expect(errors).toEqual([])
     await ctx.close()
+  })
+
+  test("an explicitly added production repo opens with a writable fork", async ({ browser, baseURL }) => {
+    const fixture = process.env["SH_E2E_REPOSITORY"]
+    const sessionFile = resolveProdSessionFile()
+    test.skip(!isProduction(baseURL) || !sessionFile, "Requires a production session")
+    expect(fixture, "Set SH_E2E_REPOSITORY to an already-added disposable public repo").toBeTruthy()
+    test.setTimeout(150_000)
+    const parts = fixture!.split("/")
+    expect(parts).toHaveLength(2)
+    const repo = canonicalSlug(parts[0], parts[1])
+    expect(repo, "use a canonical owner/repo name").toBe(fixture)
+
+    const ctx = await browser.newContext({ baseURL: baseURL!, storageState: sessionFile! })
+    try {
+      const page = await ctx.newPage()
+      const errors: string[] = []
+      page.on("pageerror", error => errors.push(error.message))
+      page.on("console", message => { if (message.type() === "error") errors.push(message.text()) })
+      page.on("response", response => {
+        if (response.status() >= 500) errors.push(`${response.status()} ${new URL(response.url()).pathname}`)
+      })
+      const admission = await page.request.get(`/api/repos/${repo}/admission`)
+      expect(admission.status()).toBe(200)
+      expect(await admission.json()).toEqual({ approved: true })
+      const inventory = await page.request.get("/api/hub/v1/repos")
+      expect(inventory.status()).toBe(200)
+      const { repos } = await inventory.json() as { repos: { id: string; visibility: string }[] }
+      expect(repos.some(entry => entry.id === repo && entry.visibility === "public"), "fixture is public in Hub").toBe(true)
+      const source = await page.request.get(`/api/repos/${repo}/source`)
+      expect(source.status()).toBe(200)
+      expect(await source.json()).toMatchObject({ state: "ready", sourceCommitOid: expect.stringMatching(/^[a-f0-9]{40}$/) })
+      await page.goto(`/${repo}`, { waitUntil: "networkidle" })
+      await expect(page.locator(".sh-shell")).toBeVisible({ timeout: 15_000 })
+      await expect(page.locator(".sh-section-title", { hasText: "live" })).toBeVisible({
+        timeout: 15_000,
+      })
+
+      // Fork main and verify we become driver on the forked sandbox, then stop the fork to keep quota clean
+      const [forkRes] = await Promise.all([
+        page.waitForResponse(
+          (res) => res.url().includes("/fork") && res.request().method() === "POST",
+          { timeout: 15_000 },
+        ),
+        page.locator("button", { hasText: "Fork" }).click(),
+      ])
+      expect(forkRes.status()).toBe(201)
+      const forkedPayload = (await forkRes.json()) as { sandbox: { id: string } }
+      const sandboxPath = `/api/sandboxes/${encodeURIComponent(forkedPayload.sandbox.id)}`
+      try {
+        await expect(page).toHaveURL(new URL(`/${repo}/${forkedPayload.sandbox.id}`, baseURL!).href)
+        await expect(page.locator(".sh-pill.driving")).toContainText("Driving", { timeout: 45_000 })
+        await verifyMountedFork(page.request, new URL(sandboxPath + "/exec", baseURL!).href, repo!)
+      } finally {
+        const stop = await page.request.post(`${sandboxPath}/stop`)
+        expect.soft(stop.status(), "fork stop response").toBe(200)
+        if (stop.ok()) expect.soft(await stop.json()).toMatchObject({ sandbox: { status: "stopped" } })
+      }
+      expect(errors).toEqual([])
+    } finally {
+      await ctx.close()
+    }
   })
 
   test("full local terminal, multiplayer driver/viewer, fork, stacked changesets, and MCP flow", async ({
@@ -430,6 +479,13 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     const fork = await (await forkResponse).json() as { sandbox: { id: string } }
     await expect(mPage.locator(".sh-item.active")).not.toContainText("main ★")
 
+    await expect(mPage).toHaveURL(new URL(`/smithersai/smithers/${fork.sandbox.id}`, baseURL).href)
+    const restored = mPage.waitForEvent("websocket", { predicate: ws => new URL(ws.url()).pathname === `/api/sandboxes/${fork.sandbox.id}/ws` })
+    await mPage.reload()
+    await restored
+    await expect(mPage.locator(".sh-item.active")).not.toContainText("main ★")
+    await expect(mPage.locator(".sh-section-title", { hasText: "live" })).toBeVisible()
+
     const storage = "/api/hub/v1"
     const repo = storage + "/repos/smithersai/smithers"
     const sandbox = await mPage.request.get(storage + "/sandboxes/" + fork.sandbox.id)
@@ -464,6 +520,19 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     expect((await tree.json()).entries).toContainEqual(expect.objectContaining({ path: file.path, sha256 }))
     const landedFile = await mPage.request.get(storage + "/blobs/" + sha256)
     expect(await landedFile.text()).toBe(file.text)
+
+    const stopped = await mPage.request.post(`/api/sandboxes/${fork.sandbox.id}/stop`)
+    expect(stopped.ok()).toBe(true)
+    const revisit = await maintainerCtx.newPage()
+    const attemptedSockets: string[] = []
+    revisit.on("websocket", (socket) => {
+      if (new URL(socket.url()).pathname.startsWith("/api/sandboxes/")) attemptedSockets.push(socket.url())
+    })
+    await revisit.goto(`/smithersai/smithers/${fork.sandbox.id}`)
+    await expect(revisit.getByText("Sandbox unavailable.", { exact: true })).toBeVisible()
+    await expect(revisit.locator(".sh-terminal-host")).toHaveCount(0)
+    expect(attemptedSockets).toEqual([])
+    await revisit.close()
 
     // --- Non-maintainer context (multiplayer viewer on main + quota-limited fork + MCP token) ---
     const userCtx = await browser.newContext(baseURL ? { baseURL } : {})

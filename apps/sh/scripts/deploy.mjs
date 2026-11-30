@@ -36,6 +36,8 @@ step("Pre-deploy: local Playwright E2E (built SPA + real shell + multiplayer)", 
   "e2e",
 ])
 
+step("Pre-deploy: repository hosting requests with local Postgres", "pnpm", ["run", "e2e:waitlist"])
+
 // 2. Alchemy deploy
 step("Deploy: Alchemy Cloudflare production deploy", "pnpm", ["run", "alchemy:deploy"], {
   APP_DOMAIN: appDomain,

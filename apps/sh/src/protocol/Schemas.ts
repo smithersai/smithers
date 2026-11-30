@@ -22,6 +22,7 @@ export type UserRole = typeof UserRole.Type
 
 export const User = Schema.Struct({
   id: Schema.String,
+  personId: Schema.optionalKey(Schema.String),
   login: Schema.String,
   avatarUrl: Schema.String,
   role: UserRole,
@@ -66,7 +67,7 @@ export type CommitInfo = typeof CommitInfo.Type
 export const SandboxKind = Schema.Literals(["empty", "repo"])
 export type SandboxKind = typeof SandboxKind.Type
 
-export const SandboxStatus = Schema.Literals(["starting", "ready", "sleeping", "stopped"])
+export const SandboxStatus = Schema.Literals(["starting", "ready", "sleeping", "stopping", "stopped", "recovery-required"])
 export type SandboxStatus = typeof SandboxStatus.Type
 
 export const Sandbox = Schema.Struct({
@@ -85,8 +86,17 @@ export const Sandbox = Schema.Struct({
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
   storageHeadCommitId: Schema.optional(Schema.String),
+  storageReadError: Schema.optional(Schema.Literals(["unavailable", "forbidden"])),
+  stopOperationId: Schema.optional(Schema.String),
 })
 export type Sandbox = typeof Sandbox.Type
+
+export const recoveryMessage = (sandbox: Sandbox): string => sandbox.repo
+  ? "Recovery required. Only repository changes flushed to Hub can be restored."
+  : "Recovery required. No container snapshot is available."
+
+export const sandboxIsRunnable = (sandbox: Pick<Sandbox, "status"> | null | undefined): boolean =>
+  sandbox !== null && sandbox !== undefined && sandbox.status !== "stopping" && sandbox.status !== "stopped" && sandbox.status !== "recovery-required"
 
 export const ChangesetStatus = Schema.Literals(["capturing", "open", "merged", "closed"])
 export type ChangesetStatus = typeof ChangesetStatus.Type

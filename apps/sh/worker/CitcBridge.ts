@@ -3,6 +3,7 @@ import { ChangesetConflictError, ForbiddenError, HubTransportError } from "../sr
 import { admittedCitcHub } from "./CitcAdmission.ts"
 import { personGuardedCitcHub } from "./CitcPersonPolicy.ts"
 import { noRepositoryAdmission, requireRepositoryAdmission, type RepositoryAdmission } from "./RepositoryAdmission.ts"
+import { canonicalSlug } from "../src/protocol/Repository.ts"
 import type { Sandbox } from "../src/protocol/Schemas.ts"
 import {
   handleHubRequest,
@@ -94,11 +95,40 @@ export const prepareCitcRepository = (
       ? hostingRefusal()
       : new HubTransportError({ message: "Repository service unavailable.", status: 503 }),
   ))
-  const repoId = `${org.trim().toLowerCase()}/${name.trim().toLowerCase().replace(/\.git$/, "")}`
+  const repoId = canonicalSlug(org, name)
+  if (!repoId) return yield* Effect.fail(hostingRefusal())
   if (!visible.some((repo) => repo.id === repoId)) return yield* Effect.fail(hostingRefusal())
-  yield* hub.getPublicSandboxCommit(actor, `main-${org.trim().toLowerCase()}-${name.trim().toLowerCase().replace(/\.git$/, "")}`, repoId).pipe(Effect.mapError((error) =>
+  yield* hub.getPublicSandboxCommit(actor, `main-${repoId.replace("/", "-")}`, repoId).pipe(Effect.mapError((error) =>
     error._tag === "HubStorageError" ? new HubTransportError({ message: "Repository service unavailable.", status: 503 }) : hostingRefusal(),
   ))
+})
+
+/** Authorize metadata visibility without creating a sandbox or touching compute. */
+export const authorizeCitcSandboxRead = (
+  actorLogin: string,
+  sandbox: Sandbox,
+  admission: RepositoryAdmission = noRepositoryAdmission,
+): Effect.Effect<void, ForbiddenError | HubTransportError, Hub> => Effect.gen(function* () {
+  const actor = normalizeCitcActor(actorLogin)
+  const hub = admittedCitcHub(yield* Hub, admission)
+  const repoId = sandbox.repo ? canonicalSlug(sandbox.repo.org, sandbox.repo.repo) : undefined
+  if (sandbox.repo && !repoId) return yield* Effect.fail(hostingRefusal())
+  if (sandbox.repo) yield* prepareCitcRepository(actorLogin, sandbox.repo.org, sandbox.repo.repo, admission)
+  if (sandbox.isMain) {
+    if (!repoId || sandbox.id !== `main-${repoId.replace("/", "-")}`) return yield* Effect.fail(hostingRefusal())
+    yield* hub.getPublicSandboxCommit(actor, sandbox.id, repoId!).pipe(Effect.mapError(hostingRefusal))
+    return
+  }
+  const found = yield* Effect.result(hub.getSandbox(actor, sandbox.id))
+  if (found._tag === "Failure") {
+    if (found.failure._tag === "HubNotFoundError" && actor === normalizeCitcActor(sandbox.ownerLogin)) return
+    return yield* Effect.fail(found.failure._tag === "HubStorageError"
+      ? new HubTransportError({ status: 503, message: "Sandbox read authorization is unavailable." }) : hostingRefusal())
+  }
+  const existing = found.success
+  if (existing.sandboxId !== sandbox.id || (sandbox.repo
+    ? existing.mounts.length !== 1 || existing.mounts[0]!.repoId !== repoId!
+    : existing.mounts.length !== 0)) return yield* Effect.fail(hostingRefusal())
 })
 
 /** Mount only a real admitted repository; never grant the opening visitor a storage role. */
@@ -110,20 +140,22 @@ export const ensureCitcSandbox = (
   const actor = normalizeCitcActor(actorLogin)
   const hub = admittedCitcHub(yield* Hub, admission)
   const mounts: Array<{ readonly repoId: string; readonly ref?: string }> = []
+  const repoId = sandbox.repo ? canonicalSlug(sandbox.repo.org, sandbox.repo.repo) : undefined
+  if (sandbox.repo && !repoId) return yield* Effect.fail(hostingRefusal())
   if (sandbox.repo) {
     yield* prepareCitcRepository(actorLogin, sandbox.repo.org, sandbox.repo.repo, admission)
-    mounts.push({ repoId: `${sandbox.repo.org}/${sandbox.repo.repo}`, ref: sandbox.repo.defaultBranch })
+    mounts.push({ repoId: repoId!, ref: sandbox.repo.defaultBranch })
   }
   if (sandbox.isMain) {
-    if (!sandbox.repo || sandbox.id !== `main-${sandbox.repo.org.toLowerCase()}-${sandbox.repo.repo.toLowerCase()}`) return yield* Effect.fail(hostingRefusal())
+    if (!repoId || sandbox.id !== `main-${repoId.replace("/", "-")}`) return yield* Effect.fail(hostingRefusal())
     // This capability returns only committed public state; legacy owner names and private overlays stay opaque.
-    yield* hub.getPublicSandboxCommit(actor, sandbox.id, `${sandbox.repo.org}/${sandbox.repo.repo}`).pipe(Effect.mapError(hostingRefusal))
+    yield* hub.getPublicSandboxCommit(actor, sandbox.id, repoId!).pipe(Effect.mapError(hostingRefusal))
     return
   }
   const found = yield* Effect.result(hub.getSandbox(actor, sandbox.id))
   if (found._tag === "Success") {
     const existing = found.success
-    if (sandbox.repo && (existing.mounts.length !== 1 || existing.mounts[0]!.repoId !== `${sandbox.repo.org}/${sandbox.repo.repo}`)) return yield* Effect.fail(hostingRefusal())
+    if (sandbox.repo && (existing.mounts.length !== 1 || existing.mounts[0]!.repoId !== repoId!)) return yield* Effect.fail(hostingRefusal())
     return
   }
   if (found.failure._tag !== "HubNotFoundError" || actor !== normalizeCitcActor(sandbox.ownerLogin)) return yield* Effect.fail(hostingRefusal())
@@ -139,8 +171,10 @@ export const forkCitcSandbox = (
   if (newSandbox.repo) yield* requireRepositoryAdmission(admission, newSandbox.repo.org, newSandbox.repo.repo)
   const actor = normalizeCitcActor(actorLogin)
   const hub = admittedCitcHub(yield* Hub, admission)
-  if (newSandbox.repo && sourceSandboxId === `main-${newSandbox.repo.org.toLowerCase()}-${newSandbox.repo.repo.toLowerCase()}`) {
-    const source = yield* hub.getPublicSandboxCommit(actor, sourceSandboxId, `${newSandbox.repo.org}/${newSandbox.repo.repo}`).pipe(Effect.mapError(hostingRefusal))
+  const repoId = newSandbox.repo ? canonicalSlug(newSandbox.repo.org, newSandbox.repo.repo) : undefined
+  if (newSandbox.repo && !repoId) return yield* Effect.fail(hostingRefusal())
+  if (repoId && sourceSandboxId === `main-${repoId.replace("/", "-")}`) {
+    const source = yield* hub.getPublicSandboxCommit(actor, sourceSandboxId, repoId).pipe(Effect.mapError(hostingRefusal))
     yield* hub.createSandbox({ actor, sandboxId: newSandbox.id, mounts: [{ repoId: source.repoId, commitId: source.commitId }] }).pipe(Effect.mapError(hostingRefusal))
     return
   }
@@ -155,6 +189,7 @@ export const changesetStorageCallbacks = (
   readonly authorizeCapture: (user: import("../src/protocol/Schemas.ts").User, sandbox: import("../src/protocol/Schemas.ts").Sandbox) => Effect.Effect<void, import("./ChangesetService.ts").ChangesetOperationError>
   readonly authorizeMerge: (user: import("../src/protocol/Schemas.ts").User, snapshot: import("../src/protocol/Schemas.ts").ChangesetSnapshot) => Effect.Effect<void, import("./ChangesetService.ts").ChangesetOperationError>
   readonly verifyLanding: (user: import("../src/protocol/Schemas.ts").User, receipt: import("../src/protocol/Schemas.ts").ChangesetLandReceipt, currentMainCommitId: string) => Effect.Effect<import("../src/protocol/Schemas.ts").CommitInfo, import("./ChangesetService.ts").ChangesetOperationError>
+  readonly readFork: (sandbox: Sandbox) => Effect.Effect<{ readonly head: import("../src/protocol/Schemas.ts").CommitInfo | null; readonly storageHeadCommitId: string; readonly commits: ReadonlyArray<import("../src/protocol/Schemas.ts").CommitInfo> }, ForbiddenError | HubTransportError>
   readonly readMain: (user: import("../src/protocol/Schemas.ts").User, repo: { org: string; repo: string; defaultBranch: string }) => Effect.Effect<import("../src/protocol/Schemas.ts").CommitInfo, import("./ChangesetService.ts").ChangesetOperationError>
 }, never, Hub> => Effect.gen(function* () {
   const hub = admittedCitcHub(yield* Hub, admission)
@@ -211,6 +246,27 @@ export const changesetStorageCallbacks = (
       const parts = receipt.repoId.split("/")
       const actual = yield* repository(user, parts[0]!, parts[1]!)
       return { sha: commit.commitId, author: commit.author, message: commit.message, branch: actual.defaultBranch, timestamp: commit.timestampSec * 1000 }
+    }),
+    readFork: sandbox => Effect.gen(function* () {
+      const refuse = () => new HubTransportError({ code: "sandbox_commit_projection_unavailable", status: 503, message: "Sandbox commit history is unavailable." })
+      if (!sandbox.repo || sandbox.isMain) return yield* Effect.fail(refuse())
+      yield* requireRepositoryAdmission(admission, sandbox.repo.org, sandbox.repo.repo)
+      const actor = normalizeCitcActor(sandbox.ownerLogin)
+      const repoId = canonicalSlug(sandbox.repo.org, sandbox.repo.repo)
+      if (!repoId) return yield* Effect.fail(refuse())
+      const visible = yield* hub.listRepos(actor).pipe(Effect.mapError(refuse))
+      if (!visible.some(repo => repo.id === repoId && repo.visibility === "public")) return yield* Effect.fail(new ForbiddenError({ code: "repository_not_added", message: "Repository not added." }))
+      const record = yield* hub.getSandbox(actor, sandbox.id).pipe(Effect.mapError(refuse))
+      const mount = record.mounts[0]
+      if (record.sandboxId !== sandbox.id || record.owner !== actor || record.mounts.length !== 1 || mount?.repoId !== repoId) return yield* Effect.fail(refuse())
+      // Accepted native commit receipts are atomically journaled by storage.
+      // Read their immutable records directly; never walk ancestry per poll.
+      const ids = [...new Set(Object.values(record.commitReceipts ?? {}))]
+      const commits = yield* Effect.forEach(ids, id => hub.getCommit(actor, repoId, id).pipe(Effect.mapError(refuse)), { concurrency: 8 })
+      if (commits.some(commit => commit.repoId !== repoId)) return yield* Effect.fail(refuse())
+      const display = (commit: typeof commits[number]) => ({ sha: commit.commitId, author: commit.author, message: commit.message, branch: sandbox.branch, timestamp: commit.timestampSec * 1000 })
+      const head = ids.length === 0 ? null : yield* hub.getCommit(actor, repoId, mount.baseCommitId).pipe(Effect.map(display), Effect.mapError(refuse))
+      return { head, storageHeadCommitId: mount.baseCommitId, commits: commits.map(display) }
     }),
     readMain: (user, repo) => Effect.gen(function* () {
       yield* requireRepositoryAdmission(admission, repo.org, repo.repo)

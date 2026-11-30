@@ -79,6 +79,10 @@ export interface OverlayEntryRecord {
 }
 
 export interface SandboxRecord {
+  /** Original accepted generations, including after response loss and later commits. */
+  readonly commitReceiptGenerations?: Readonly<Record<string, number>>
+  /** Proof digest to immutable commit, in acceptance order; no file contents. */
+  readonly commitReceipts?: Readonly<Record<string, string>>
   readonly sandboxId: string
   readonly owner: string
   readonly allowedActors: ReadonlyArray<string>
