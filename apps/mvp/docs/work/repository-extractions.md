@@ -48,4 +48,6 @@ The site’s broad documentation suite reported the same eight failing tests on 
 
 The consumer installs the three Effect adapters at 0.1.0 and the four CI and Build packages at 1.0.0-rc.24. Five GUI libraries come from the web-2026-11-30 GitHub release. Each app declares its required library peers directly. Both locks record the SHA-512 of each verified release tarball.
 
+The subsequent host revision b5b1775fc438170c6a1e4017d52f1079a96e9eba adds verified public repository source import after explicit admission. Smithers owns the source schema, Node and Cloudflare hosts, and storage. GUI owns the terminal admission and source views. The host browser integration exercises the release bundle against its actual local API.
+
 A fresh Linux workspace resolved the real candidate archives under pnpm’s default transitive-URL policy and completed a frozen install. The rehearsal supplied the five future GUI URLs with their exact release bytes and staged the seven npm candidates in a loopback registry. It exempted these new versions from the waiting period in that fixture. Fresh public installation requires the same published bytes and the normal release-age policy.

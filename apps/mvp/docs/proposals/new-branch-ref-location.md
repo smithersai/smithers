@@ -176,11 +176,11 @@ This is an evidence limit, not a claim about every run outside this clone.
   [work note](../work/conversations-and-history.md) explicitly records history
   and archive GIFs, but says `/new` ran only in unit/device tests because the
   local server lacked Code Storage credentials.
-- [conversations.spec.ts](https://github.com/smithersai/gui/blob/2e55d7a26621d907a322d9e9b24d681a2d9c331e/web/workbench/e2e/conversations.spec.ts) still contains the
+- [conversations.spec.ts](https://github.com/smithersai/gui/blob/5f0cd9aacefd30ce4741cb8ec99dc4c2598ef2bc/web/workbench/e2e/conversations.spec.ts) still contains the
   real success test, gated on `member` and `codeStorage`. It submits `/new` from
   the device's initial page and waits for a fresh branch URL and another device's
   list. Its other tests track already-existing Spoon-Knife branches; their passes
-  do not prove creation. [Fixtures](https://github.com/smithersai/gui/blob/2e55d7a26621d907a322d9e9b24d681a2d9c331e/web/workbench/e2e/devices.ts) choose the initial page,
+  do not prove creation. [Fixtures](https://github.com/smithersai/gui/blob/5f0cd9aacefd30ce4741cb8ec99dc4c2598ef2bc/web/workbench/e2e/devices.ts) choose the initial page,
   so a run may start in the account's configured existing branch conversation.
 - [Production e2e records](../work/prod-e2e.md) show successful existing-branch
   conversations and failures of `POST /api/branches {create:true}`; they contain

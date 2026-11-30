@@ -1,6 +1,7 @@
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Schema } from "effect"
 import { WAITLIST_JOIN_ROUTE } from "../../../mvp/src/features/waitlist/contract.ts"
 import type { WaitlistJoinResponse } from "../../../mvp/src/features/waitlist/contract.ts"
+import { RepositorySourceStatus } from "../protocol/RepositorySource.ts"
 import { HubTransportError } from "../protocol/Errors.ts"
 import type {
   Changeset,
@@ -19,6 +20,9 @@ export interface HubClientService {
   readonly baseUrl: string
   readonly wsUrlFor: (sandboxId: string) => string
   readonly session: () => Effect.Effect<SessionInfo, HubTransportError>
+  readonly repositorySource: (org: string, repo: string) => Effect.Effect<RepositorySourceStatus, HubTransportError>
+  readonly addRepositorySource: (org: string, repo: string) => Effect.Effect<RepositorySourceStatus, HubTransportError>
+  readonly launchRepositorySource: (org: string, repo: string, requestId: string) => Effect.Effect<RepositorySourceStatus, HubTransportError>
   readonly repositoryAdmission: (org: string, repo: string) => Effect.Effect<{ readonly approved: boolean }, HubTransportError>
   readonly requestRepository: (repoUrl: string) => Effect.Effect<WaitlistJoinResponse, HubTransportError>
   readonly listSandboxes: (filter?: {
@@ -103,6 +107,7 @@ export const makeFetchHubClient = (options: FetchHubClientOptions = {}): HubClie
         if (!res.ok) {
           throw new HubTransportError({
             status: res.status,
+            ...(typeof data["code"] === "string" ? { code: data["code"] } : {}),
             message: typeof data["message"] === "string" ? data["message"] : `HTTP ${res.status}`,
           })
         }
@@ -115,6 +120,12 @@ export const makeFetchHubClient = (options: FetchHubClientOptions = {}): HubClie
               message: err instanceof Error ? err.message : String(err),
             }),
     })
+
+  const sourceStatus = (org: string, repo: string, suffix: string, init?: RequestInit) =>
+    requestJson<unknown>(`/api/repos/${encodeURIComponent(org)}/${encodeURIComponent(repo)}/${suffix}`, init).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(RepositorySourceStatus)),
+      Effect.mapError((error) => error instanceof HubTransportError ? error : new HubTransportError({ message: "Invalid repository source status." })),
+    )
 
   const wsUrlFor = (sandboxId: string): string => {
     const resolvedBase =
@@ -129,6 +140,9 @@ export const makeFetchHubClient = (options: FetchHubClientOptions = {}): HubClie
     baseUrl,
     wsUrlFor,
     session: () => requestJson<SessionInfo>("/api/session"),
+    repositorySource: (org, repo) => sourceStatus(org, repo, "source"),
+    addRepositorySource: (org, repo) => sourceStatus(org, repo, "add", { method: "POST" }),
+    launchRepositorySource: (org, repo, requestId) => sourceStatus(org, repo, "add/launch", { method: "POST", body: JSON.stringify({ requestId }) }),
     repositoryAdmission: (org, repo) =>
       requestJson<{ readonly approved?: unknown }>(
         `/api/repos/${encodeURIComponent(org)}/${encodeURIComponent(repo)}/admission`,

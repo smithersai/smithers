@@ -124,7 +124,31 @@ export interface PeerHubClient {
   readonly getBlob: (actor: string, sha256: string) => Effect.Effect<Uint8Array, HubError>
 }
 
+/** Trusted server integration input; deliberately absent from the HTTP dispatcher. */
+export interface SourceSnapshotInput {
+  readonly actor: string
+  readonly repoId: string
+  readonly canonicalRepo: string
+  readonly defaultBranch: string
+  readonly sourceCommitOid: string
+  readonly expectedTreeOid: string
+  readonly bootstrapCommitId?: string
+  readonly entries: ReadonlyArray<TreeEntry>
+  readonly sharedMain: SharedMainWrite
+}
+export interface SourceSnapshotReceipt {
+  readonly repoId: string
+  readonly canonicalRepo: string
+  readonly defaultBranch: string
+  readonly sourceCommitOid: string
+  readonly gitTreeOid: string
+  readonly commitId: string
+  readonly manifestSha256: string
+}
+
 export interface HubService {
+  readonly getSourceSnapshot: (actor: string, repoId: string) => Effect.Effect<SourceSnapshotReceipt | undefined, HubError>
+  readonly installSourceSnapshot: (input: SourceSnapshotInput) => Effect.Effect<SourceSnapshotReceipt, HubError>
   readonly isAncestor: (actor: string, repoId: string, ancestorCommitId: string, descendantCommitId: string) => Effect.Effect<boolean, HubError>
   readonly captureChangeset: (input: { readonly actor: string; readonly repoId: string; readonly sandboxId: string; readonly snapshotId: string; readonly parentSnapshotId?: string }) => Effect.Effect<ChangesetSnapshot, HubError>
   readonly landChangeset: (input: { readonly actor: string; readonly repoId: string; readonly snapshotId: string; readonly operationId: string; readonly mainSandboxId: string; readonly isTrustedMainOwner: (owner: string) => boolean; readonly message?: string }) => Effect.Effect<ChangesetLandReceipt, HubError>
@@ -298,6 +322,8 @@ const NS_STACK = "stack"
 const NS_SANDBOX = "sandbox"
 const NS_STORE = "pkgstore"
 const NS_BLOB_GIT_OID = "blob_git_oid"
+const NS_VERIFIED_BLOB = "verified_git_blob"
+interface VerifiedGitBlob { readonly sha256: string; readonly gitOid: string; readonly byteLength: number }
 const NS_BLOB_SCOPE = "blob_scope"
 
 const MAX_BATCH_BLOBS = 128
@@ -596,11 +622,14 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
     ): Effect.Effect<string, HubError> =>
       Effect.gen(function* () {
         const sha256 = yield* objects.put(bytes, opts.expectedSha256)
+        const oid = hashGitBlob(bytes)
+        const verified: VerifiedGitBlob = { sha256, gitOid: oid, byteLength: bytes.byteLength }
+        const verifiedJson = JSON.stringify(verified)
         const existing = yield* meta.get(NS_BLOB_GIT_OID, sha256)
-        if (existing === undefined) {
-          const oid = hashGitBlob(bytes)
-          yield* meta.createIfAbsent(NS_BLOB_GIT_OID, sha256, JSON.stringify(oid))
-        }
+        const previousVerified = yield* meta.get(NS_VERIFIED_BLOB, sha256)
+        if ((existing !== undefined && existing !== JSON.stringify(oid)) || (previousVerified !== undefined && previousVerified !== verifiedJson) || sha256Hex(bytes) !== sha256) return yield* Effect.fail(new HubStorageError({ operation: "blob.verify", message: "Immutable blob identity conflict" }))
+        yield* meta.createIfAbsent(NS_BLOB_GIT_OID, sha256, JSON.stringify(oid))
+        yield* meta.createIfAbsent(NS_VERIFIED_BLOB, sha256, verifiedJson)
         if (opts.uploader !== undefined || opts.repoId !== undefined || opts.publicStore === true || opts.sandboxUploader !== undefined) {
           yield* recordBlobScope(sha256, {
             ...(opts.uploader !== undefined ? { uploader: opts.uploader } : {}),
@@ -678,6 +707,8 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
       readonly targetRef: string
       readonly expectedRefRaw: string | undefined
       readonly verifyBlobProvenance: boolean
+      /** Internal source publication supplies identities verified at immutable upload. */
+      readonly verifiedBlobOids?: ReadonlyMap<string, string>
       readonly allowedRepos?: ReadonlyArray<string>
       readonly publication?: {
         readonly checks: MetadataTransaction["checks"]
@@ -694,10 +725,12 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
             if (params.verifyBlobProvenance) {
               yield* requireBlobReadAccess(params.actor, entry.sha256, params.allowedRepos)
             }
-            const blobBytes = yield* objects.get(entry.sha256)
-            oidByPath.set(entry.path, hashGitBlob(blobBytes))
+            const stagedOid = params.verifiedBlobOids?.get(entry.path)
+            if (params.verifiedBlobOids !== undefined && stagedOid === undefined) return yield* Effect.fail(new HubStorageError({ operation: "commit.source", message: "Missing verified source blob identity" }))
+            const blobBytes = stagedOid === undefined ? yield* objects.get(entry.sha256) : undefined
+            oidByPath.set(entry.path, stagedOid ?? hashGitBlob(blobBytes!))
             fileShas.push(entry.sha256)
-            verifiedEntries.push({ ...entry, size: blobBytes.byteLength })
+            verifiedEntries.push({ ...entry, size: blobBytes?.byteLength ?? entry.size })
           } else {
             if (entry.kind === "symlink") {
               oidByPath.set(entry.path, hashGitBlob(new TextEncoder().encode(entry.target ?? "")))
@@ -763,11 +796,11 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
           timestampSec,
         }
 
-        yield* meta.createIfAbsent(
-          NS_COMMIT,
-          commitKey(params.repoId, commitRecord.commitId),
-          JSON.stringify(commitRecord),
-        )
+        const immutableKey = commitKey(params.repoId, commitRecord.commitId)
+        const immutableJson = JSON.stringify(commitRecord)
+        const immutableRaw = params.publication ? yield* meta.get(NS_COMMIT, immutableKey) : undefined
+        if (immutableRaw !== undefined && immutableRaw !== immutableJson) return yield* Effect.fail(new HubStorageError({ operation: "commit.publish", message: "Immutable commit identity conflict" }))
+        if (!params.publication) yield* meta.createIfAbsent(NS_COMMIT, immutableKey, immutableJson)
 
         const nextRef: RefRecord = {
           repoId: params.repoId,
@@ -780,8 +813,8 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
           for (const sha of fileShas) yield* recordBlobScope(sha, { repoId: params.repoId })
         }
         const casOk = yield* (params.publication ? meta.atomic({
-          checks: [{ namespace: NS_REF, key: refKey(params.repoId, params.targetRef), expectedJson: params.expectedRefRaw }, ...params.publication.checks],
-          writes: [{ namespace: NS_REF, key: refKey(params.repoId, params.targetRef), valueJson: JSON.stringify(nextRef) }, ...params.publication.writes(commitRecord)],
+          checks: [{ namespace: NS_COMMIT, key: immutableKey, expectedJson: immutableRaw }, { namespace: NS_REF, key: refKey(params.repoId, params.targetRef), expectedJson: params.expectedRefRaw }, ...params.publication.checks],
+          writes: [{ namespace: NS_COMMIT, key: immutableKey, valueJson: immutableJson }, { namespace: NS_REF, key: refKey(params.repoId, params.targetRef), valueJson: JSON.stringify(nextRef) }, ...params.publication.writes(commitRecord)],
         }) : meta.compareAndSwap(
           NS_REF,
           refKey(params.repoId, params.targetRef),
@@ -985,6 +1018,149 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
         return receipt!
       }).pipe(Effect.withSpan("Hub.landChangeset")),
 
+      getSourceSnapshot: (actor, repoId) => Effect.gen(function* () {
+        const { repo } = yield* requireRead(actor, repoId)
+        if (repo.visibility !== "public") return yield* Effect.fail(conflict(repoId, "Source installation requires a public repository"))
+        const raw = yield* meta.get("source_snapshot", repoId)
+        return raw === undefined ? undefined : (JSON.parse(raw) as { receipt: SourceSnapshotReceipt }).receipt
+      }).pipe(Effect.withSpan("Hub.getSourceSnapshot")),
+      installSourceSnapshot: (input) => Effect.gen(function* () {
+        const invalid = (message: string) => new HubInvalidInputError({ field: "sourceSnapshot", message })
+        const initialRepoRaw = yield* meta.get(NS_REPO, input.repoId)
+        const repo = initialRepoRaw === undefined ? undefined : (yield* requireRead(input.actor, input.repoId)).repo
+        if (repo ? (yield* resolveActorRole(input.actor, repo)) !== "maintainer" : !input.sharedMain.isTrustedOwner(input.actor)) return yield* Effect.fail(new HubPermissionError({ actor: input.actor, repo: input.repoId, action: "write", message: "Source installation requires trusted operator access" }))
+        if (repo !== undefined && repo.visibility !== "public") return yield* Effect.fail(conflict(input.repoId, "Source installation requires a public repository"))
+        const parts = input.repoId.split("/")
+        if (parts.length !== 2 || input.repoId !== input.canonicalRepo || input.sharedMain.sandboxId !== `main-${parts[0]}-${parts[1]}`) return yield* Effect.fail(invalid("Invalid source target identity"))
+        yield* validateIdentifier("org", parts[0]!)
+        yield* validateIdentifier("name", parts[1]!)
+        if (input.defaultBranch.length === 0 || input.defaultBranch.length > 1024 || /[\x00-\x20\x7f~^:?*\[\\]/.test(input.defaultBranch) || input.defaultBranch.includes("..") || input.defaultBranch.includes("@{") || input.defaultBranch.split("/").some((part) => part.length === 0 || part.startsWith(".") || part.endsWith(".") || part.endsWith(".lock"))) return yield* Effect.fail(invalid("Invalid source default branch"))
+        if ((repo !== undefined && repo.defaultBranch !== input.defaultBranch) || !/^[0-9a-f]{40}$/.test(input.sourceCommitOid) || !/^[0-9a-f]{40}$/.test(input.expectedTreeOid) || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(input.canonicalRepo)) return yield* Effect.fail(invalid("Invalid source identity or default branch"))
+        const seen = new Set<string>()
+        const oidByPath = new Map<string, string>()
+        for (const entry of input.entries) {
+          const validPath = yield* Effect.try({ try: () => normalizeManifestPath(entry.path), catch: () => invalid("Invalid source path") })
+          if (validPath !== entry.path || seen.has(entry.path) || (entry.kind !== "file" && entry.kind !== "symlink") || (entry.kind === "file" ? (entry.mode !== 0o100644 && entry.mode !== 0o100755) || entry.target !== undefined : entry.mode !== 0o120000 || typeof entry.target !== "string") || !/^[0-9a-f]{64}$/.test(entry.sha256)) return yield* Effect.fail(invalid("Unsupported source entry, duplicate path or mode"))
+          seen.add(entry.path)
+          const scope = parseBlobScope(yield* meta.get(NS_BLOB_SCOPE, entry.sha256))
+          if (!scope.uploaders.includes(input.actor)) return yield* Effect.fail(invalid("Source blob was not staged by this actor"))
+          const verifiedRaw = yield* meta.get(NS_VERIFIED_BLOB, entry.sha256)
+          if (verifiedRaw === undefined || !(yield* objects.has(entry.sha256))) return yield* Effect.fail(invalid("Source blob identity is not verified"))
+          const verified = yield* Effect.try({ try: () => JSON.parse(verifiedRaw) as VerifiedGitBlob, catch: () => invalid("Malformed source blob identity") })
+          if (verified === null || typeof verified !== "object") return yield* Effect.fail(invalid("Malformed source blob identity"))
+          const oid = verified.gitOid
+          const verifiedOid = yield* meta.get(NS_BLOB_GIT_OID, entry.sha256)
+          if (verified.sha256 !== entry.sha256 || !/^[0-9a-f]{40}$/.test(oid) || !Number.isSafeInteger(verified.byteLength) || verified.byteLength < 0 || verified.byteLength !== entry.size || verifiedOid !== JSON.stringify(oid)) return yield* Effect.fail(invalid("Source blob identity is not verified"))
+          if (entry.kind === "symlink") {
+            const targetBytes = new TextEncoder().encode(entry.target!)
+            if (targetBytes.length === 0 || targetBytes.length > 65535 || entry.target!.includes("\0") || new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(targetBytes) !== entry.target || sha256Hex(targetBytes) !== entry.sha256) return yield* Effect.fail(invalid("Unrepresentable source symlink"))
+          }
+          oidByPath.set(entry.path, oid)
+        }
+        for (const path of seen) {
+          const parts = path.split("/")
+          for (let i = 1; i < parts.length; i++) if (seen.has(parts.slice(0, i).join("/"))) return yield* Effect.fail(invalid("Source file conflicts with a directory"))
+        }
+        const entries = yield* Effect.try({ try: () => canonicalizeTreeEntries(input.entries), catch: () => invalid("Invalid source entries") })
+        if (computeGitTreeOid(entries, oidByPath) !== input.expectedTreeOid) return yield* Effect.fail(invalid("Source Git tree identity mismatch"))
+        const fingerprint = sha256Hex(new TextEncoder().encode(JSON.stringify({ canonicalRepo: input.canonicalRepo, defaultBranch: input.defaultBranch, sourceCommitOid: input.sourceCommitOid, expectedTreeOid: input.expectedTreeOid, bootstrapCommitId: input.bootstrapCommitId ?? null, sandboxId: input.sharedMain.sandboxId, entries })))
+        const receiptNs = "source_snapshot"
+        const previous = yield* meta.get(receiptNs, input.repoId)
+        if (previous !== undefined) {
+          const saved = JSON.parse(previous) as { fingerprint: string; receipt: SourceSnapshotReceipt }
+          if ((yield* meta.get(NS_REPO, input.repoId)) === undefined || saved.fingerprint !== fingerprint) return yield* Effect.fail(conflict(input.repoId, "A different source snapshot is already installed"))
+          return saved.receipt
+        }
+        if (repo === undefined) {
+          if (input.bootstrapCommitId !== undefined) return yield* Effect.fail(conflict(input.repoId, "Missing repository cannot have an existing bootstrap"))
+          // No repository identity becomes visible until the verified source is complete.
+          const mainRaw = yield* meta.get(NS_SANDBOX, input.sharedMain.sandboxId)
+          const oldAcl = yield* meta.get(NS_ACL, aclKey(input.repoId, input.actor))
+          const oldBootstrap = yield* meta.get("repository_bootstrap", input.repoId)
+          const refs = yield* meta.list(NS_REF, `${input.repoId}:`)
+          const commits = yield* meta.list(NS_COMMIT, `${input.repoId}:`)
+          const grants = yield* meta.list(NS_ACL, `${input.repoId}:`)
+          const sandboxes = yield* meta.list(NS_SANDBOX)
+          if (mainRaw !== undefined || oldAcl !== undefined || oldBootstrap !== undefined || refs.length !== 0 || commits.length !== 0 || grants.length !== 0 || sandboxes.some((raw) => {
+            const sandbox = JSON.parse(raw) as SandboxRecord
+            return sandbox.mounts.some((mount) => mount.repoId === input.repoId) || sandbox.overlay.some((entry) => entry.repoId === input.repoId)
+          })) {
+            const saved = yield* meta.get(receiptNs, input.repoId)
+            if (saved !== undefined) {
+              const recovered = JSON.parse(saved) as { fingerprint: string; receipt: SourceSnapshotReceipt }
+              if (recovered.fingerprint === fingerprint) return recovered.receipt
+            }
+            return yield* Effect.fail(conflict(input.repoId, "Source target has unknown existing repository data"))
+          }
+          const now = yield* Clock.currentTimeMillis
+          const createdRepo: RepoRecord = { id: input.repoId, org: parts[0]!, name: parts[1]!, defaultBranch: input.defaultBranch, visibility: "public", createdAt: now }
+          let receipt: SourceSnapshotReceipt | undefined
+          const result = yield* Effect.result(publishCommitAtomic({ actor: input.actor, repoId: input.repoId, parentIds: [], entries, verifiedBlobOids: oidByPath, message: `Import ${input.canonicalRepo}@${input.sourceCommitOid}`, targetRef: input.defaultBranch, expectedRefRaw: undefined, verifyBlobProvenance: false, publication: {
+            checks: [
+              { namespace: NS_REPO, key: input.repoId, expectedJson: undefined },
+              { namespace: NS_ACL, key: aclKey(input.repoId, input.actor), expectedJson: undefined },
+              { namespace: NS_SANDBOX, key: input.sharedMain.sandboxId, expectedJson: undefined },
+              { namespace: "repository_bootstrap", key: input.repoId, expectedJson: undefined },
+              { namespace: receiptNs, key: input.repoId, expectedJson: undefined },
+            ],
+            writes: (commit) => {
+              receipt = { repoId: input.repoId, canonicalRepo: input.canonicalRepo, defaultBranch: input.defaultBranch, sourceCommitOid: input.sourceCommitOid, gitTreeOid: commit.gitTreeOid, commitId: commit.commitId, manifestSha256: commit.manifestSha256 }
+              const main: SandboxRecord = { sandboxId: input.sharedMain.sandboxId, owner: input.actor, allowedActors: [], generation: 1, mounts: [{ repoId: input.repoId, ref: input.defaultBranch, baseCommitId: commit.commitId, forkBaseCommitId: commit.commitId, writable: true }], overlay: [], updatedAt: now }
+              return [
+                { namespace: NS_REPO, key: input.repoId, valueJson: JSON.stringify(createdRepo) },
+                { namespace: NS_ACL, key: aclKey(input.repoId, input.actor), valueJson: JSON.stringify({ role: "maintainer" }) },
+                { namespace: NS_SANDBOX, key: input.sharedMain.sandboxId, valueJson: JSON.stringify(main) },
+                { namespace: receiptNs, key: input.repoId, valueJson: JSON.stringify({ fingerprint, receipt }) },
+              ]
+            },
+          } }))
+          if (result._tag === "Failure") {
+            const saved = yield* meta.get(receiptNs, input.repoId)
+            if (saved !== undefined) {
+              const recovered = JSON.parse(saved) as { fingerprint: string; receipt: SourceSnapshotReceipt }
+              if (recovered.fingerprint === fingerprint) return recovered.receipt
+            }
+            return yield* Effect.fail(result.failure)
+          }
+          return receipt!
+        }
+        const repoRaw = yield* meta.get(NS_REPO, input.repoId)
+        if (repoRaw !== initialRepoRaw || repoRaw !== JSON.stringify(repo)) return yield* Effect.fail(conflict(input.repoId, "Source repository changed"))
+        const bootstrapRaw = yield* meta.get("repository_bootstrap", input.repoId)
+        const bootstrapCommitId = input.bootstrapCommitId ?? (bootstrapRaw === undefined ? undefined : (JSON.parse(bootstrapRaw) as { commitId: string }).commitId)
+        if (bootstrapCommitId === undefined || bootstrapRaw === undefined || (JSON.parse(bootstrapRaw) as { commitId: string }).commitId !== bootstrapCommitId) return yield* Effect.fail(conflict(input.repoId, "Source bootstrap has no trusted creation receipt"))
+        const aclRaw = yield* meta.get(NS_ACL, aclKey(input.repoId, input.actor))
+        if (aclRaw === undefined || (JSON.parse(aclRaw) as { role: string }).role !== "maintainer") return yield* Effect.fail(conflict(input.repoId, "Source installation grant changed"))
+        const refRaw = yield* meta.get(NS_REF, refKey(input.repoId, input.defaultBranch))
+        if (refRaw === undefined || (JSON.parse(refRaw) as RefRecord).commitId !== bootstrapCommitId) return yield* Effect.fail(conflict(input.repoId, "Source target is no longer bootstrap"))
+        const bootstrap = yield* loadCommitRecord(input.repoId, bootstrapCommitId)
+        const bootstrapEntries = yield* decodeCommitEntries(input.repoId, bootstrapCommitId)
+        if (bootstrap.author !== (JSON.parse(bootstrapRaw) as { actor: string }).actor || bootstrap.parentIds.length !== 0 || bootstrap.message !== "chore: initialize repository" || bootstrapEntries.length !== 0) return yield* Effect.fail(conflict(input.repoId, "Unknown bootstrap provenance"))
+        const publication = yield* sharedMainPublication(repo, input.defaultBranch, bootstrapCommitId, input.sharedMain)
+        const mainRaw = yield* meta.get(NS_SANDBOX, input.sharedMain.sandboxId)
+        const main = mainRaw === undefined ? undefined : JSON.parse(mainRaw) as SandboxRecord
+        if (!publication || !main || main.allowedActors.length !== 0 || main.generation !== 1 || main.parentSandboxId !== undefined || main.mounts[0]?.baseCommitId !== bootstrapCommitId || main.mounts[0]?.forkBaseCommitId !== bootstrapCommitId || !main.mounts[0]?.writable) return yield* Effect.fail(conflict(input.repoId, "Source shared mount is not untouched bootstrap"))
+        // Reuse the exact sandbox bytes checked by sharedMainPublication; no intervening mutation may escape its CAS.
+        if (publication.checks[0]?.expectedJson !== mainRaw) return yield* Effect.fail(conflict(input.repoId, "Source shared mount changed"))
+        let receipt: SourceSnapshotReceipt | undefined
+        const result = yield* Effect.result(publishCommitAtomic({ actor: input.actor, repoId: input.repoId, parentIds: [bootstrapCommitId], entries, verifiedBlobOids: oidByPath, message: `Import ${input.canonicalRepo}@${input.sourceCommitOid}`, targetRef: input.defaultBranch, expectedRefRaw: refRaw, verifyBlobProvenance: false, publication: {
+          checks: [...publication.checks, { namespace: "repository_bootstrap", key: input.repoId, expectedJson: bootstrapRaw }, { namespace: NS_REPO, key: input.repoId, expectedJson: repoRaw }, { namespace: NS_ACL, key: aclKey(input.repoId, input.actor), expectedJson: aclRaw }, { namespace: receiptNs, key: input.repoId, expectedJson: undefined }],
+          writes: (commit) => {
+            receipt = { repoId: input.repoId, canonicalRepo: input.canonicalRepo, defaultBranch: input.defaultBranch, sourceCommitOid: input.sourceCommitOid, gitTreeOid: commit.gitTreeOid, commitId: commit.commitId, manifestSha256: commit.manifestSha256 }
+            return [...publication.writes(commit), { namespace: receiptNs, key: input.repoId, valueJson: JSON.stringify({ fingerprint, receipt }) }]
+          },
+        } }))
+        if (result._tag === "Failure") {
+          const recovered = yield* meta.get(receiptNs, input.repoId)
+          if (recovered !== undefined) {
+            const saved = JSON.parse(recovered) as { fingerprint: string; receipt: SourceSnapshotReceipt }
+            if (saved.fingerprint === fingerprint) return saved.receipt
+          }
+          return yield* Effect.fail(result.failure)
+        }
+        return receipt!
+      }).pipe(Effect.withSpan("Hub.installSourceSnapshot")),
+
       createRepo: (input) =>
         Effect.gen(function* () {
           yield* validateIdentifier("org", input.org)
@@ -1016,6 +1192,10 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
             targetRef: defaultBranch,
             expectedRefRaw: undefined,
             verifyBlobProvenance: false,
+            publication: {
+              checks: [{ namespace: "repository_bootstrap", key: id, expectedJson: undefined }],
+              writes: (commit) => [{ namespace: "repository_bootstrap", key: id, valueJson: JSON.stringify({ commitId: commit.commitId, actor: input.actor }) }],
+            },
           })
           return record
         }).pipe(Effect.withSpan("Hub.createRepo")),

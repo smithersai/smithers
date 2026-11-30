@@ -27,6 +27,8 @@ export {
   type PeerHubClient,
   type ResolvedRef,
   type SharedMainWrite,
+  type SourceSnapshotInput,
+  type SourceSnapshotReceipt,
 } from "./Hub.ts"
 export {
   applyManifestDelta,

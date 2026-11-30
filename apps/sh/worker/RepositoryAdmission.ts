@@ -7,7 +7,7 @@ export interface RepositoryAdmission {
   readonly canProvision: (actor: string) => boolean
 }
 
-const canonicalSlug = (org: unknown, repo: unknown): string | undefined => {
+export const canonicalSlug = (org: unknown, repo: unknown): string | undefined => {
   if (typeof org !== "string" || typeof repo !== "string") return undefined
   const owner = org.trim().toLowerCase()
   const name = repo.trim().toLowerCase().replace(/\.git$/, "")

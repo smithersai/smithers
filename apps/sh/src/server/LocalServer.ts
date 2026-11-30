@@ -30,6 +30,10 @@ import {
 import type { SandboxTerminalBridge } from "../../worker/CodeModeMcp.ts"
 import { makeDurableObjectHubStore } from "../../worker/HubObject.ts"
 import { openLocalStorage } from "./LocalStorage.ts"
+import { FetchHttpClient } from "effect/http"
+import { repositorySources } from "../../worker/RepositorySource.ts"
+import * as PublicSource from "../../worker/PublicSource.ts"
+import { makeNodeRepositorySourceOperations } from "./NodeRepositorySourceFlowHost.vibe"
 import { makeNodeChangesetOperations } from "./NodeChangesetFlowHost.vibe"
 import { HubCore } from "../../worker/HubCore.ts"
 import { handleRequest } from "../../worker/Router.ts"
@@ -81,6 +85,7 @@ export interface LocalServerOptions {
   readonly port?: number
   readonly host?: string
   readonly dataDir?: string
+  readonly sourceReader?: PublicSource.PublicSource
   readonly staticDir?: string
   readonly auth?: Partial<AuthConfig>
   readonly publicApprovedRepositories?: string
@@ -109,8 +114,13 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
       Effect.flatMap((result) => Result.isFailure(result) ? Effect.fail(result.failure) : Effect.succeed(result.success)),
     )
   const storageCallbacks = await citcRuntime.runPromise(changesetStorageCallbacks(admission))
+  const sourceReader = options.sourceReader ?? await Effect.runPromise(PublicSource.make().pipe(Effect.provide(FetchHttpClient.layer)))
+  const source = await citcRuntime.runPromise(repositorySources(store.journal, admission, sourceReader))
+  const sources = source.connect(await Effect.runPromise(makeNodeRepositorySourceOperations(
+    `local-${dataDir}`, join(dataDir, "repository-source-flows.sqlite"), store.journal, source.callbacks,
+  )))
   const hub = new HubCore({ store, admission, changesetStorage: storageCallbacks,
-    prepareRepository: (user, org, repo) => runCitc(prepareCitcRepository(user.login, org, repo, admission)),
+    prepareRepository: (user, org, repo) => sources.checkOpen(org, repo).pipe(Effect.andThen(runCitc(prepareCitcRepository(user.login, org, repo, admission)))),
     prepareFork: (user, source, fork) => runCitc(forkCitcSandbox(user.login, source.id, fork, admission)),
   })
   hub.setChangesetOperations(await Effect.runPromise(makeNodeChangesetOperations(
@@ -269,7 +279,7 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
       fetch: (r) =>
         Effect.runPromise(
           handleRequest(r, {
-            hub,
+            hub, sources,
             auth,
             terminal,
             citc: {

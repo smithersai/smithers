@@ -28,6 +28,7 @@
     "ws": "8.22.0",
     "@smthrs/engine-store": "workspace:*",
     "@smthrs/flow": "workspace:*",
+    "@smthrs/integrations": "workspace:*",
     "@smthrs/plan": "workspace:*",
     "@smthrs/platform-node": "workspace:*",
     "@smthrs/run-store": "workspace:*"
