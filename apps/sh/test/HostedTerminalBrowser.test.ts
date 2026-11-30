@@ -9,6 +9,7 @@ import { join } from "node:path"
 import { Miniflare } from "miniflare"
 import { createServer } from "vite"
 import { expect, it } from "vitest"
+import { canonicalSlug } from "../src/protocol/Repository.ts"
 import { verifyMountedFork } from "../e2e/mounted-fork.ts"
 
 async function verifyForkCommits(
@@ -271,7 +272,9 @@ it.skipIf(process.env.SH_CONTAINER_BROWSER_TEST !== "1")(
     const root = fileURLToPath(new URL("../", import.meta.url))
     const worker = `sh-pty-${randomUUID()}`
     const liveImport = process.env.SH_LIVE_PUBLIC_IMPORT === "1"
-    const slug = liveImport ? "smithersai/hub" : "e2e/terminal"
+    const slug = liveImport ? (process.env.SH_E2E_REPOSITORY ?? "smithersai/hub") : "e2e/terminal"
+    const [owner, repo] = slug.split("/")
+    expect(canonicalSlug(owner, repo), "Use a canonical public owner/repo").toBe(slug)
     const built = await mkdtemp(join(tmpdir(), "sh-pty-worker-"))
     let mf: Miniflare | undefined
     let vite: Awaited<ReturnType<typeof createServer>> | undefined
@@ -405,6 +408,7 @@ it.skipIf(process.env.SH_CONTAINER_BROWSER_TEST !== "1")(
       expect(beforeAdd.status()).toBe(200)
       expect((await beforeAdd.json()).repos).toEqual([])
       expect(launches).toEqual([])
+      let imported: { sourceCommit: string; storageCommit: string } | undefined
       let readmeHash: string | undefined
       if (liveImport) {
         const completed = page.waitForResponse(
@@ -435,6 +439,7 @@ it.skipIf(process.env.SH_CONTAINER_BROWSER_TEST !== "1")(
         const ref = await page.request.get(new URL(`${storage}/refs/${installed.defaultBranch}`, origin).href)
         expect(ref.status()).toBe(200)
         const { commitId } = await ref.json()
+        imported = { sourceCommit: sourceCommitOid, storageCommit: commitId }
         const tree = await page.request.get(new URL(`${storage}/commits/${commitId}/tree.json`, origin).href)
         expect(tree.status()).toBe(200)
         const { entries } = await tree.json()
@@ -501,7 +506,49 @@ it.skipIf(process.env.SH_CONTAINER_BROWSER_TEST !== "1")(
       const fork = await (await forked).json()
       await see(page).toHaveURL(new URL(`/${slug}/${fork.sandbox.id}`, origin).href)
       await see(driving).toBeVisible({ timeout: 75_000 })
-      await verifyMountedFork(page.request, new URL(`/api/sandboxes/${fork.sandbox.id}/exec`, origin).href, slug)
+      const forkUrl = new URL(`/${slug}/${fork.sandbox.id}`, origin).href
+      const execUrl = new URL(`/api/sandboxes/${fork.sandbox.id}/exec`, origin).href
+      let verifySource: (() => Promise<void>) | undefined
+      if (imported) {
+        const { sourceCommit, storageCommit } = imported
+        const upstream = await fetch(`https://api.github.com/repos/${slug}/git/trees/${sourceCommit}?recursive=1`)
+        expect(upstream.status).toBe(200)
+        const manifest = await upstream.json() as {
+          truncated: boolean
+          tree: Array<{ path: string; type: string; mode: string; sha: string }>
+        }
+        expect(manifest.truncated).toBe(false)
+        expect(manifest.tree.length).toBeGreaterThan(0)
+        const expected = manifest.tree.map(({ path, type, mode, sha }) =>
+          type === "tree" ? { path, mode } : { path, mode, sha })
+        const byPath = (a: { path: string }, b: { path: string }) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0
+        expected.sort(byPath)
+        const scan = await readFile(join(root, "test/workerd/mounted-git-entries.mjs"), "utf8")
+        verifySource = async () => {
+          const snapshot = await page.request.get(new URL(`/api/hub/v1/sandboxes/${fork.sandbox.id}`, origin).href)
+          expect(snapshot.status()).toBe(200)
+          expect((await snapshot.json()).mounts).toContainEqual(expect.objectContaining({ repoId: slug, baseCommitId: storageCommit }))
+          const response = await page.request.post(execUrl, {
+            data: { command: `cd '/s/${slug}' && node --input-type=module <<'SMITHERS_SCAN'
+${scan}
+SMITHERS_SCAN` },
+          })
+          expect(response.status()).toBe(200)
+          const result = await response.json()
+          expect(result.exitCode).toBe(0)
+          expect(JSON.parse(result.output).sort(byPath)).toEqual(expected)
+        }
+      }
+      await verifySource?.()
+      const forkSocket = page.waitForEvent("websocket", {
+        predicate: socket => new URL(socket.url()).pathname === `/api/sandboxes/${fork.sandbox.id}/ws`,
+      })
+      await page.reload()
+      await forkSocket
+      await see(page).toHaveURL(forkUrl)
+      await see(driving).toBeVisible({ timeout: 75_000 })
+      await verifySource?.()
+      await verifyMountedFork(page.request, execUrl, slug)
       const draft = "worker-terminal-checkout"
       await command(
         `printf %s ${draft} > browser-proof.txt && sfs flush --ctl http://127.0.0.1:7781 >/dev/null && printf 'draft-%s\\n' durable`,
