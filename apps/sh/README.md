@@ -114,6 +114,7 @@ pnpm --filter @smthrs/sh test
 FLOWS_WORKERD_SMOKE=1 pnpm --filter @smthrs/sh test  # Includes a real local Durable Object restart
 SFS_NATIVE_SMOKE=1 pnpm --filter @smthrs/sh test      # Native sfs on PATH or SFS_NATIVE_BINARY
 pnpm --filter @smthrs/sh e2e          # Real Chromium E2E against built SPA + local hub
+pnpm --filter @smthrs/sh e2e:waitlist  # Chromium, actual waitlist handler and isolated local Postgres schema
 pnpm --filter @smthrs/sh e2e:prod     # Real Chromium E2E against https://smithers.sh
 pnpm --filter @smthrs/sh deploy       # Pre-deploy E2E -> Alchemy deploy -> Post-deploy live E2E
 ```
@@ -121,3 +122,5 @@ pnpm --filter @smthrs/sh deploy       # Pre-deploy E2E -> Alchemy deploy -> Post
 The signed-out release check visits and reloads a fresh, unapproved repository URL and expects **Request to add repo**. Run it alone with `pnpm --filter @smthrs/sh e2e:prod --grep "first visit and reload"`.
 
 The signed-in fork check uses `SH_E2E_REPOSITORY`, a canonical `owner/repo` that the team has already added for release testing. It requires an authenticated test session and a completed source import. It writes and removes a unique file on a new fork and stops the fork. A signed-in production release run fails if the fixture is missing. Playwright reports the check as skipped when there is no production session.
+
+The release suite checks the live waitlist binding with a signed-out `HEAD /api/waitlist/join` and expects `405 Allow: POST`. For a full submission and database readback, `e2e:waitlist` uses the local test Postgres (`pnpm --filter @smthrs/mvp db:up`). It checks the receipt against the stored request, including a repeat submission from the canonical URL.

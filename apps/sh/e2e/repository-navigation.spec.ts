@@ -202,8 +202,9 @@ test("unapproved deep links stay gated and signed-out visitors can request with 
 test("a real repository request receipt preserves admission and duplicate position", async ({ page, baseURL }) => {
   const local = baseURL && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(baseURL).hostname)
   test.skip(!local || process.env["E2E_WAITLIST_REAL_UPSTREAM"] !== "1", "Requires local app connected to real disposable waitlist backend")
-  const repo = `receipt-${randomUUID()}`
-  const url = `/gh14-navigation/${repo}`
+  const org = `gh14-${randomUUID().replaceAll("-", "")}`
+  const repo = ".github"
+  const url = `/${org}/.GitHub.git`
   await page.goto(url)
   const submit = async () => {
     const response = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/waitlist/join")
@@ -211,16 +212,16 @@ test("a real repository request receipt preserves admission and duplicate positi
     const receipt = await response
     expect(receipt.ok()).toBe(true)
     const body = await receipt.json() as { status: string; repoUrl: string; position: number }
-    expect(body).toMatchObject({ status: "submitted", repoUrl: `https://github.com/gh14-navigation/${repo}` })
+    expect(body).toMatchObject({ status: "submitted", repoUrl: `https://github.com/${org}/${repo}` })
     await expect(page.getByRole("status")).toHaveText(`Requested · #${body.position}`)
     await expect(page.getByRole("button", { name: "Request to add repo", exact: true })).toHaveCount(0)
     await expect(page.locator(".sh-terminal-host, .sh-shell")).toHaveCount(0)
     return body.position
   }
   const position = await submit()
-  await page.reload()
+  await page.goto(`/${org}/${repo}`)
   expect(await submit()).toBe(position)
-  const admission = await page.request.get(`/api/repos/gh14-navigation/${repo}/admission`)
+  const admission = await page.request.get(`/api/repos/${org}/${repo}/admission`)
   expect(admission.status()).toBe(200)
   expect(await admission.json()).toEqual({ approved: false })
 })

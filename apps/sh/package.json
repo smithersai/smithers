@@ -14,6 +14,7 @@
     "typecheck": "vibelang -p tsconfig.json && vibelang -p worker/tsconfig.json",
     "test": "vitest run",
     "e2e": "playwright test",
+    "e2e:waitlist": "pnpm run build && node --import=vibelang/register scripts/test-waitlist.mjs",
     "e2e:prod": "BASE_URL=https://smithers.sh playwright test",
     "deploy": "node scripts/deploy.mjs",
     "alchemy:dev": "NODE_OPTIONS=\"${NODE_OPTIONS:-} --import=vibelang/register\" alchemy dev",

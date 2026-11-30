@@ -1,5 +1,6 @@
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { SqlClient } from "effect/sql"
+import { NAME_PATTERN } from "../../src/features/repo/contract.ts"
 import {
   WAITLIST_JOIN_ROUTE,
   WAITLIST_MAX_BODY_BYTES,
@@ -11,7 +12,7 @@ import { Sessions } from "../Actor.vibe"
 import { readBounded } from "../Body.vibe"
 
 const CONTROL_CHARS = /[\u0000-\u001F\u007F]/
-const GITHUB_SEGMENT = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/
+const GITHUB_OWNER_SEGMENT = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/
 const NO_STORE = { "cache-control": "no-store" }
 
 export const waitlistJoins = Metric.counter("smithers_waitlist_joins", {
@@ -48,7 +49,7 @@ export function normalizeWaitlistUrl(raw: unknown): string | undefined {
     const segments = cleanPath.split("/").filter((seg) => seg.length > 0)
     if (segments.length !== 2) return undefined
     const [owner, repo] = segments
-    if (!GITHUB_SEGMENT.test(owner!) || !GITHUB_SEGMENT.test(repo!)) return undefined
+    if (!GITHUB_OWNER_SEGMENT.test(owner!) || !NAME_PATTERN.test(repo!) || repo === ".git") return undefined
     return `https://github.com/${owner}/${repo}`
   }
   return `https://${host}${cleanPath}`

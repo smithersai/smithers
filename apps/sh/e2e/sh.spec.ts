@@ -58,6 +58,14 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     expect(errors).toEqual([])
   })
 
+  test("public waitlist is reachable without submitting a hosting request", async ({ request, baseURL }) => {
+    test.skip(!isProduction(baseURL) && process.env["E2E_WAITLIST_REAL_UPSTREAM"] !== "1", "Requires the bound waitlist service")
+    const response = await request.head("/api/waitlist/join", { maxRedirects: 0 })
+    expect(response.status()).toBe(405)
+    expect(response.headers().allow).toBe("POST")
+    expect(response.headers()["cache-control"]).toContain("no-store")
+  })
+
   test("/sw.js kill-switch evicts legacy PWA caches and missing assets return 404", async ({
     request,
   }) => {
