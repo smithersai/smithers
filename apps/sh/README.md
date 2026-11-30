@@ -42,6 +42,8 @@ New containers reach Hub through the host binding scoped to their sandbox and mo
 
 ## Run locally
 
+Use `smithers-sh attach --repo owner/repo` for an existing repository. Request or add a new repository in the browser. An unsupported CLI command or malformed `--repo` exits before contacting the server.
+
 ```bash
 # Terminal 1: start local / bare-metal hub (real shell sandboxes + WebSocket multiplayer + MCP)
 pnpm --filter @smthrs/sh dev:server
