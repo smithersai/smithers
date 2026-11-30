@@ -242,9 +242,7 @@ const codingPackages = [
   "packages/smithers/gateway",
   "packages/smithers/mcp",
   "packages/smithers/migrate",
-  "packages/smithers/notifications",
-  "packages/smithers/ui",
-  "packages/smithers/ui/ui-styleguide"
+  "packages/smithers/notifications"
 ] as const
 const codingBackend = codingPackages.map((cwd) =>
   Smithers.Filegroup({

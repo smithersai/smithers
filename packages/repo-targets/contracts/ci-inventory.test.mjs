@@ -30,27 +30,7 @@ let opened
 const packageIndex = () => opened ??= openPackageIndex({ workspace: root })
 
 const durableBrowser = "//packages/smithers/flows/platform-browser:browserTest"
-const browserProbes = new Map([
-  ["//packages/smithers/ui:browserProbes", "generated-view.browser.test.ts"],
-  ["//packages/smithers/ui/repo-view:browserProbes", "html-preview.browser.test.tsx"],
-  ["//packages/smithers/ui/terminal-frame:browserProbes", "terminal-frame.browser.test.ts"]
-])
-
-test("terminal unit tests select their directory rather than matching browser test filenames", async () => {
-  const index = await packageIndex()
-  const declaration = index.targets().find((target) =>
-    target.label === "//packages/smithers/ui/terminal-frame:unitTests"
-  )
-  assert.ok(declaration)
-  assert.deepEqual(runnerFor(Target.metadata(declaration.target), index.workspace, "test"), [
-    "bun",
-    "test",
-    "--isolate",
-    "./test"
-  ])
-})
-
-test("jobs selecting UI browser probes install the packages' pinned Chromium", () => {
+test("jobs selecting the durable browser suite install its pinned Chromium", () => {
   const jobs = {
     ...workflowJobs(".github/workflows/ci.yml"),
     release: workflowJobs(".github/workflows/release.yml").publish
@@ -59,16 +39,13 @@ test("jobs selecting UI browser probes install the packages' pinned Chromium", (
     const steps = jobs[job].steps
     const install = steps.findIndex((step) => step.name === "Install Playwright browsers")
     assert.ok(install >= 0, `${job}: install Playwright's browser before running probes`)
-    assert.match(steps[install].run, /cd 'packages\/smithers\/ui'\npnpm exec playwright install --with-deps 'chromium'/)
+    assert.match(steps[install].run, /cd 'packages\/smithers\/flows\/platform-browser'\npnpm exec playwright install --with-deps 'chromium'/)
     // The release runs its gates through one release/gates flow step.
     const firstGate = job === "release"
       ? steps.findIndex((step) => step.name === "Release gates")
       : steps.findIndex((step) => targetInvocation(step.run))
     assert.ok(firstGate >= 0 && install < firstGate, `${job}: install Playwright's browser before the first gate`)
   }
-  const version = (cwd) => JSON.parse(readFileSync(join(root, cwd, "package.json"), "utf8")).devDependencies.playwright
-  assert.equal(version("packages/smithers/ui"), version("packages/smithers/ui/terminal-frame"))
-  assert.equal(version("packages/smithers/ui"), version("packages/smithers/ui/repo-view"))
   assert.match(jobs["apps-e2e"].steps.find((step) => step.name === "Install system packages").run, /'tmux'/)
 })
 
@@ -119,7 +96,7 @@ const assertE2eRunner = (row) => {
   const name = label.split(":").at(-1)
   if (/^browser|^e2e|faults$/i.test(name)) {
     assert.ok(
-      name === "faults" || label === "//apps/tui:e2eTests" || label === durableBrowser || browserProbes.has(label),
+      name === "faults" || label === "//apps/tui:e2eTests" || label === durableBrowser,
       `${label}: classify and verify this suite's E2E runner`
     )
   }
@@ -140,21 +117,6 @@ const assertE2eRunner = (row) => {
     assert.match(harness, /import \{[^}]*\bchromium\b[^}]*\} from "playwright"/)
     assert.match(harness, /chromium\.launchPersistentContext\(/)
   }
-  if (browserProbes.has(label)) {
-    const cwd = label.slice(2).split(":")[0]
-    assert.equal(row.rule, "NodeTest")
-    assert.equal(row.cwd, cwd)
-    assert.deepEqual(row.runner, ["bun", "test", "browser"])
-    assert.ok(
-      row.inputs.some((input) =>
-        input.pattern === `//${cwd}/browser/**/*.ts` || input.pattern === `//${cwd}/browser/**/*.tsx`
-      ),
-      "the browser probes must be declared inputs"
-    )
-    const probe = readFileSync(join(root, cwd, "browser", browserProbes.get(label)), "utf8")
-    assert.match(probe, /import \{[^}]*\bchromium\b[^}]*\} from "playwright"/)
-    assert.match(probe, /chromium\.launch\(/)
-  }
 }
 
 test("the durable browser suite has a classified real Chromium runner", async () => {
@@ -171,22 +133,6 @@ test("the durable browser suite has a classified real Chromium runner", async ()
   })
   assert.throws(() => assertE2eRunner({ label: "//packages/unknown:browserTest" }), /classify and verify/)
 })
-
-for (const label of browserProbes.keys()) {
-  test(`${label} has a classified real Chromium runner`, async () => {
-    const index = await packageIndex()
-    const declaration = index.targets().find((target) => target.label === label)
-    assert.ok(declaration, "the browser probe suite must remain declared")
-    const metadata = Target.metadata(declaration.target)
-    assertE2eRunner({
-      label,
-      rule: metadata.target,
-      cwd: metadata.attrs.cwd,
-      runner: runnerFor(metadata, index.workspace, "test"),
-      inputs: metadata.attrs.srcs
-    })
-  })
-}
 
 test("the CI host-size suite always plans a fresh bundle", async () => {
   const index = await packageIndex()
@@ -548,7 +494,6 @@ test("required CI resolves package, app, script and evaluation suites to real ru
       ["//packages/repo-targets:webBundleContract", "browser"],
       [durableBrowser, "test"],
       [durableBrowser, "packages"],
-      ...[...browserProbes.keys()].flatMap((label) => [[label, "test"], [label, "packages"]]),
       ["//packages/smithers/gateway:test", "test"],
       ["//packages/smithers/flows/jj:test", "packages"]
     ]

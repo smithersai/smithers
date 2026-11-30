@@ -27,7 +27,6 @@ const surfaces = [
   ["apps/mvp/plugins", "apps/mvp/plugins"],
   ["apps/mvp/worker", "apps/mvp/worker"],
   ["packages/rpc/src", "packages/rpc/src"],
-  ["packages/smithers/ui/src", "packages/smithers/ui/src"],
 ] as const
 
 for (const [label, rel] of surfaces) {

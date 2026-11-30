@@ -508,7 +508,7 @@ jobs:
         id: setup
         if: matrix.lane != 'candidate'
         run: |
-          cd 'packages/smithers/ui'
+          cd 'packages/smithers/flows/platform-browser'
           pnpm exec playwright install --with-deps 'chromium' 'webkit'
         shell: bash
       # The release gates run every CI gate of the generated

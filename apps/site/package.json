@@ -17,6 +17,7 @@
     "test:redirect": "bun test docs-redirect/src"
   },
   "devDependencies": {
+    "@smthrs/ui-styleguide": "https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz",
     "@astrojs/check": "^0.9.10",
     "@effect/platform-node": "4.1.1",
     "@effect/platform-node-shared": "4.1.1",
@@ -46,7 +47,7 @@
     "@smthrs/sync": "workspace:*",
     "@smthrs/testing": "workspace:*",
     "@smthrs/time-travel": "workspace:*",
-    "@smthrs/ui": "workspace:*",
+    "@smthrs/ui": "https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz",
     "@types/bun": "1.4.4",
     "@types/react": "^19.2.18",
     "effect": "4.1.1",
