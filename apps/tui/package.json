@@ -41,12 +41,13 @@
     "effect": "4.1.1",
     "react": "19.2.8",
     "string-width": "7.2.0",
-    "@smthrs/ui": "https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz"
+    "@smthrs/ui": "https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz",
+    "@smthrs/ui-css": "https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz",
+    "@smthrs/ui-styleguide": "https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
     "@types/react": "19.2.18",
-    "@smthrs/ui-styleguide": "https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz",
     "@xterm/headless": "6.0.0",
     "bun-types": "^1.4.0",
     "dprint": "0.57.1",

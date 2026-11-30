@@ -122,7 +122,13 @@ importers:
         version: link:packages/smithers/agent/triggers
       '@smthrs/ui':
         specifier: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz
-        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz(45586a4b97d56d93dc1a49cc52f2a8fc)
+        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz(974f59a670ac216ed8774ec5a0ab7a1e)
+      '@smthrs/ui-css':
+        specifier: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz
+        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz(@smthrs/ui-styleguide@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz)
+      '@smthrs/ui-styleguide':
+        specifier: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz
+        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz
       '@types/node':
         specifier: 26.4.1
         version: 26.4.1
@@ -622,7 +628,7 @@ importers:
         version: link:../../packages/smithers/agent/registry
       '@smthrs/repo-view':
         specifier: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-repo-view-0.1.0.tgz
-        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-repo-view-0.1.0.tgz(b007069cbf3c5cba483c79292fa492aa)
+        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-repo-view-0.1.0.tgz(@codemirror/language@6.12.4)(@smthrs/ui-css@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz(@smthrs/ui-styleguide@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz))(@smthrs/ui@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz(974f59a670ac216ed8774ec5a0ab7a1e))(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@10.2.2)(typescript@5.9.3)
       '@smthrs/review':
         specifier: workspace:*
         version: link:../../.smithers/flows/review
@@ -643,16 +649,19 @@ importers:
         version: link:../../packages/smithers/flows/sync
       '@smthrs/terminal-frame':
         specifier: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-terminal-frame-0.1.0.tgz
-        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-terminal-frame-0.1.0.tgz(2d4cd6ed60e26ffa7a43beb6f8b9a112)
+        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-terminal-frame-0.1.0.tgz(a1f1b03a44e4247fb104d4dd4eb15e97)
       '@smthrs/triggers':
         specifier: workspace:*
         version: link:../../packages/smithers/agent/triggers
       '@smthrs/ui':
         specifier: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz
-        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz(45586a4b97d56d93dc1a49cc52f2a8fc)
+        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz(974f59a670ac216ed8774ec5a0ab7a1e)
       '@smthrs/ui-css':
         specifier: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz
-        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz
+        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz(@smthrs/ui-styleguide@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz)
+      '@smthrs/ui-styleguide':
+        specifier: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz
+        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz
       '@smthrs/views':
         specifier: workspace:*
         version: link:../../packages/smithers/ui/views
@@ -973,7 +982,10 @@ importers:
         version: link:../../packages/smithers/flows/time-travel
       '@smthrs/ui':
         specifier: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz
-        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz(45586a4b97d56d93dc1a49cc52f2a8fc)
+        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz(974f59a670ac216ed8774ec5a0ab7a1e)
+      '@smthrs/ui-css':
+        specifier: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz
+        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz(@smthrs/ui-styleguide@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz)
       '@smthrs/ui-styleguide':
         specifier: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz
         version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz
@@ -1069,7 +1081,13 @@ importers:
         version: link:../../packages/smithers/agent/std
       '@smthrs/ui':
         specifier: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz
-        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz(45586a4b97d56d93dc1a49cc52f2a8fc)
+        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz(974f59a670ac216ed8774ec5a0ab7a1e)
+      '@smthrs/ui-css':
+        specifier: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz
+        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz(@smthrs/ui-styleguide@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz)
+      '@smthrs/ui-styleguide':
+        specifier: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz
+        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz
       diff:
         specifier: 9.0.0
         version: 9.0.0
@@ -1092,9 +1110,6 @@ importers:
       '@smthrs/testing':
         specifier: workspace:*
         version: link:../../packages/testing
-      '@smthrs/ui-styleguide':
-        specifier: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz
-        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz
       '@types/react':
         specifier: 19.2.18
         version: 19.2.18
@@ -1175,7 +1190,7 @@ importers:
         version: link:../../packages/smithers/flows/sandbox
       '@smthrs/ui-css':
         specifier: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz
-        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz
+        version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz(@smthrs/ui-styleguide@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz)
       '@smthrs/ui-styleguide':
         specifier: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz
         version: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz
@@ -12469,31 +12484,39 @@ packages:
       effect: 4.1.1
 
   '@smthrs/repo-view@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-repo-view-0.1.0.tgz':
-    resolution: {integrity: sha512-i6S0hxxNZ9kjZAEuqdsCVMae/BU/KPmb4b4JKIaG2GOytz/RLMihFw+cTid1zvNbg2gvNXxoHruLGCgLdWjTJQ==, tarball: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-repo-view-0.1.0.tgz}
+    resolution: {integrity: sha512-KFza/ovoi4tOhGBkZY0E8DXh+zKeZHY50Ws/W0VqLwROqQ8zZC3rFh+e3uuoptj4nSj04XsZlJJgT+uLYDiygw==, tarball: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-repo-view-0.1.0.tgz}
     version: 0.1.0
     peerDependencies:
+      '@smthrs/ui': 1.0.0-rc.0
+      '@smthrs/ui-css': 1.0.0-rc.0
       react: ^19.2.8
       react-dom: ^19.2.8
 
   '@smthrs/terminal-frame@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-terminal-frame-0.1.0.tgz':
-    resolution: {integrity: sha512-Mdsr0crUmE2QgpSRANnbMwDHlb8MV6OpvAkQ39ZUgBsEKCiSBMEsVVbwkCmGofmGMrXDMnDj2V14SbX3Ifh+iw==, tarball: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-terminal-frame-0.1.0.tgz}
+    resolution: {integrity: sha512-BWAdlD02R0SSQrHiL3T6maKWL5nww1wMINTbUWlGBVLZsiSgXGPJUld5+k4Q60F2NPt36YmFCLThM/nM61r3PQ==, tarball: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-terminal-frame-0.1.0.tgz}
     version: 0.1.0
     peerDependencies:
+      '@smthrs/ui': 1.0.0-rc.0
+      '@smthrs/ui-css': 1.0.0-rc.0
       react: ^19.2.8
       react-dom: ^19.2.8
 
   '@smthrs/ui-css@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz':
-    resolution: {integrity: sha512-3bsvekgJZiEU8I/zBot/5Z9MzpQIaa5ve5gDVUqNeu7GKLhrZx51l2/+Zhs7mxFXuEELhLTBeNAMfhePzgOjhg==, tarball: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz}
+    resolution: {integrity: sha512-4Rhlxn+yA8m2DL6HG1h+UqmQrr6CHCi3oJOJjfzCraeQZcmyIp6T5tB6RrWl4B/AHOq65XBv84v43mXNYqeXAg==, tarball: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz}
     version: 1.0.0-rc.0
+    peerDependencies:
+      '@smthrs/ui-styleguide': 1.0.0-rc.0
 
   '@smthrs/ui-styleguide@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz':
     resolution: {integrity: sha512-vjtrVIzp2bf2pBkELXW7UCKPgHUET8B60/nT8eIrCAkXU+7N9FAnbmtv+uXPGmYKtpBBWBkRu012nVIBYy9aLg==, tarball: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz}
     version: 1.0.0-rc.0
 
   '@smthrs/ui@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz':
-    resolution: {integrity: sha512-+b9XN4BbvJIbiEcTxQjDBygZFllIE6hDhvhfqKGyV1xBKbyIpEGTGmd7/Ql8D7tELw3NBuvma1blB8+gLTfRXA==, tarball: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz}
+    resolution: {integrity: sha512-aQD7C7dh9yy+ZL1j2wdsbzWl+BB2t1YBWB6NLCbSQ6UC0Zi0AXWD0ZpFvyECk9bJ79DtW++hSix4wj1FCKnTqw==, tarball: https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz}
     version: 1.0.0-rc.0
     peerDependencies:
+      '@smthrs/ui-css': 1.0.0-rc.0
+      '@smthrs/ui-styleguide': 1.0.0-rc.0
       react: ^19.2.8
       react-dom: ^19.2.8
 
@@ -13396,26 +13419,14 @@ packages:
   '@vscode/l10n@0.0.18':
     resolution: {integrity: sha512-KYSIHVmslkaCDyw013pphY+d7x1qV8IZupYfeIfzNA+nsaWHbn5uPuQRvdRFsa9zFzGeudPuoGoZ1Op4jrJXIQ==}
 
-  '@vue/compiler-core@3.5.42':
-    resolution: {integrity: sha512-2Ye1ilMtKXxl8qZUrQ5j0CdgenFp/HFQmta6rfRyfEsTG69L6Wk+tWuNoHYHMx9E8tF2Slvdg1FuwDvAXdy1LQ==}
-
   '@vue/compiler-core@3.5.46':
     resolution: {integrity: sha512-yb+N8/mgBcoeqCJPVyJI/D3OphLrSMXnB3ZQUNmRLU/1fsMW4bFfdJWNi9oIj7+EA3ULKKkP7b/VCpcYQYeiuQ==}
-
-  '@vue/compiler-dom@3.5.42':
-    resolution: {integrity: sha512-qbhQZEFmycr+ni/qyuccS4sucNN7VAbDfbkvNxWOX2VfgFm90MNs3/UhRNKoPMEIVn0F8gdlYjLPvqxHwHeQOA==}
 
   '@vue/compiler-dom@3.5.46':
     resolution: {integrity: sha512-Bj3lCSw3DQnDRDxw115XqdLDd0+18Nftlgd8OXSGG+ud74hxJIE17eYrM+VWgQrTMsvJbLh9Hzf2MkwAzru36Q==}
 
-  '@vue/compiler-sfc@3.5.42':
-    resolution: {integrity: sha512-fkCAFB4okcAANGMThboWnScp/gzWjU0ZSkVnjTIiplmMDq2uq0tIB3j+xVu4rhv5rvOgBySCysudmbMd6xRRqw==}
-
   '@vue/compiler-sfc@3.5.46':
     resolution: {integrity: sha512-hjUvMxGh+QIgegwksfp6BRBYleE/a8veZHvTR6sa+o+bM4HU+WnrUZlhN0X+pDcsl8Lhwmbu72xPvLMk3XUwog==}
-
-  '@vue/compiler-ssr@3.5.42':
-    resolution: {integrity: sha512-xmLk3wLkbizPAiLyomjgFFosf2ys9b5Ghb+oh/k2tnvipNz8OFrQOiTcWCzyK7MpBp9KkyGtfvgfLUivbmuGYA==}
 
   '@vue/compiler-ssr@3.5.46':
     resolution: {integrity: sha512-qebChL3aP0m1k+TlSf+fZWvOwAf3flBCi5o+n01ykR3DX4mTIWheFltmoiQ12+z66/4cGeXqbB2P7sPWkGhQNQ==}
@@ -13431,9 +13442,6 @@ packages:
 
   '@vue/server-renderer@3.5.46':
     resolution: {integrity: sha512-4mc0YWREc6OZ5pDCigvKPDzIUV+aciiH92yvyTS6xaHHxW/80rMceQQn11pYe7OEEBt2YQgYWR9zF8QF30GJUQ==}
-
-  '@vue/shared@3.5.42':
-    resolution: {integrity: sha512-2rPxex1jQf4jvl9MOHl6YaXCPcrNqz/FstMOEh3QWY+/OME9nQTvl9WYeCwhW7AFjaR0SnngZGlp/wkR6rkI6g==}
 
   '@vue/shared@3.5.46':
     resolution: {integrity: sha512-P1WePbdzHrcIciWtmY2Im9EFhdakd3rZxYqvalOa3SfoxtF35Q8Uhmj1tKn6bWP4utcOpN8ao6BoJUItq0Uf+g==}
@@ -14201,9 +14209,6 @@ packages:
   csso@5.0.5:
     resolution: {integrity: sha512-0LrrStPOdJj+SPCCrGhzryycLjwcgUSHBtxNA8aIDxf0GLsRh1cKYhB00Gd1lDOS4yGH69+SNn13+TWbVHETFQ==}
     engines: {node: ^10 || ^12.20.0 || ^14.13.0 || >=15.0.0, npm: '>=7.0.0'}
-
-  csstype@3.2.3:
-    resolution: {integrity: sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==}
 
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
@@ -24428,7 +24433,7 @@ snapshots:
       - '@effect/platform-node'
       - supports-color
 
-  '@smthrs/repo-view@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-repo-view-0.1.0.tgz(b007069cbf3c5cba483c79292fa492aa)':
+  '@smthrs/repo-view@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-repo-view-0.1.0.tgz(@codemirror/language@6.12.4)(@smthrs/ui-css@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz(@smthrs/ui-styleguide@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz))(@smthrs/ui@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz(974f59a670ac216ed8774ec5a0ab7a1e))(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@10.2.2)(typescript@5.9.3)':
     dependencies:
       '@codemirror/commands': 6.11.0
       '@codemirror/state': 6.7.2
@@ -24436,34 +24441,23 @@ snapshots:
       '@milkdown/crepe': 7.22.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.0)(supports-color@10.2.2)(typescript@5.9.3)
       '@milkdown/kit': 7.22.1(@codemirror/language@6.12.4)(@codemirror/state@6.7.2)(@codemirror/view@6.43.11)(supports-color@10.2.2)(typescript@5.9.3)
       '@pierre/diffs': 1.5.2(@shikijs/themes@4.4.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@smthrs/ui': https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz(45586a4b97d56d93dc1a49cc52f2a8fc)
-      '@smthrs/ui-css': https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz
+      '@smthrs/ui': https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz(974f59a670ac216ed8774ec5a0ab7a1e)
+      '@smthrs/ui-css': https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz(@smthrs/ui-styleguide@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz)
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
     transitivePeerDependencies:
       - '@codemirror/language'
-      - '@effect/platform-browser'
-      - '@effect/platform-bun'
-      - '@effect/platform-node'
-      - '@effect/sql-pg'
-      - '@effect/sql-sqlite-node'
-      - '@effect/vitest'
       - '@shikijs/themes'
-      - '@types/react'
-      - '@types/react-dom'
       - prosemirror-model
       - prosemirror-state
       - prosemirror-view
-      - react-is
-      - redux
       - supports-color
       - typescript
-      - vitest
 
-  '@smthrs/terminal-frame@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-terminal-frame-0.1.0.tgz(2d4cd6ed60e26ffa7a43beb6f8b9a112)':
+  '@smthrs/terminal-frame@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-terminal-frame-0.1.0.tgz(a1f1b03a44e4247fb104d4dd4eb15e97)':
     dependencies:
-      '@smthrs/ui': https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz(45586a4b97d56d93dc1a49cc52f2a8fc)
-      '@smthrs/ui-css': https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz
+      '@smthrs/ui': https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz(974f59a670ac216ed8774ec5a0ab7a1e)
+      '@smthrs/ui-css': https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz(@smthrs/ui-styleguide@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz)
       '@smthrs/views': 1.0.0-rc.23(@effect/platform-browser@4.1.1(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)))(@effect/platform-bun@4.1.1(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)))(@effect/platform-node@4.1.1(patch_hash=4c847974aaaa856cdd95d47a4967846c538a41d29e2bdcf809741616c536e026)(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c))(redis@6.2.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)))(@effect/vitest@4.1.1(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c))(vitest@5.0.0))(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c))(supports-color@10.2.2)(vitest@5.0.0)
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
@@ -24474,21 +24468,17 @@ snapshots:
       - '@effect/sql-pg'
       - '@effect/sql-sqlite-node'
       - '@effect/vitest'
-      - '@types/react'
-      - '@types/react-dom'
       - effect
-      - react-is
-      - redux
       - supports-color
       - vitest
 
-  '@smthrs/ui-css@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz':
+  '@smthrs/ui-css@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz(@smthrs/ui-styleguide@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz)':
     dependencies:
       '@smthrs/ui-styleguide': https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz
 
   '@smthrs/ui-styleguide@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz': {}
 
-  '@smthrs/ui@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz(45586a4b97d56d93dc1a49cc52f2a8fc)':
+  '@smthrs/ui@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz(974f59a670ac216ed8774ec5a0ab7a1e)':
     dependencies:
       '@codemirror/autocomplete': 6.20.3
       '@codemirror/commands': 6.11.0
@@ -24501,7 +24491,7 @@ snapshots:
       '@codemirror/state': 6.7.2
       '@codemirror/view': 6.43.11
       '@lezer/highlight': 1.2.3
-      '@smthrs/ui-css': https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz
+      '@smthrs/ui-css': https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz(@smthrs/ui-styleguide@https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz)
       '@smthrs/ui-styleguide': https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-styleguide-1.0.0-rc.0.tgz
       '@smthrs/views': 1.0.0-rc.23(@effect/platform-browser@4.1.1(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)))(@effect/platform-bun@4.1.1(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)))(@effect/platform-node@4.1.1(patch_hash=4c847974aaaa856cdd95d47a4967846c538a41d29e2bdcf809741616c536e026)(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c))(redis@6.2.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)))(@effect/vitest@4.1.1(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c))(vitest@5.0.0))(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c))(supports-color@10.2.2)(vitest@5.0.0)
       '@types/d3-force': 3.0.10
@@ -24932,7 +24922,7 @@ snapshots:
 
   '@types/react@19.2.18':
     dependencies:
-      csstype: 3.2.3
+      csstype: 3.2.4
 
   '@types/resolve@1.20.2': {}
 
@@ -25527,14 +25517,6 @@ snapshots:
 
   '@vscode/l10n@0.0.18': {}
 
-  '@vue/compiler-core@3.5.42':
-    dependencies:
-      '@babel/parser': 7.29.8
-      '@vue/shared': 3.5.42
-      entities: 7.0.1
-      estree-walker: 2.0.2
-      source-map-js: 1.2.2
-
   '@vue/compiler-core@3.5.46':
     dependencies:
       '@babel/parser': 7.29.15
@@ -25543,27 +25525,10 @@ snapshots:
       estree-walker: 2.0.2
       source-map-js: 1.2.4
 
-  '@vue/compiler-dom@3.5.42':
-    dependencies:
-      '@vue/compiler-core': 3.5.42
-      '@vue/shared': 3.5.42
-
   '@vue/compiler-dom@3.5.46':
     dependencies:
       '@vue/compiler-core': 3.5.46
       '@vue/shared': 3.5.46
-
-  '@vue/compiler-sfc@3.5.42':
-    dependencies:
-      '@babel/parser': 7.29.8
-      '@vue/compiler-core': 3.5.42
-      '@vue/compiler-dom': 3.5.42
-      '@vue/compiler-ssr': 3.5.42
-      '@vue/shared': 3.5.42
-      estree-walker: 2.0.2
-      magic-string: 0.30.21
-      postcss: 8.5.31
-      source-map-js: 1.2.2
 
   '@vue/compiler-sfc@3.5.46':
     dependencies:
@@ -25576,11 +25541,6 @@ snapshots:
       magic-string: 0.30.21
       postcss: 8.5.34
       source-map-js: 1.2.4
-
-  '@vue/compiler-ssr@3.5.42':
-    dependencies:
-      '@vue/compiler-dom': 3.5.42
-      '@vue/shared': 3.5.42
 
   '@vue/compiler-ssr@3.5.46':
     dependencies:
@@ -25608,8 +25568,6 @@ snapshots:
       '@vue/compiler-ssr': 3.5.46
       '@vue/runtime-dom': 3.5.46
       '@vue/shared': 3.5.46
-
-  '@vue/shared@3.5.42': {}
 
   '@vue/shared@3.5.46': {}
 
@@ -26477,8 +26435,6 @@ snapshots:
     dependencies:
       css-tree: 2.2.1
 
-  csstype@3.2.3: {}
-
   csstype@3.2.4: {}
 
   cytoscape-cose-bilkent@4.1.0(cytoscape@3.34.2):
@@ -26850,7 +26806,7 @@ snapshots:
   detective-vue2@2.3.0(supports-color@10.2.2)(typescript@5.9.3):
     dependencies:
       '@dependents/detective-less': 5.0.3
-      '@vue/compiler-sfc': 3.5.42
+      '@vue/compiler-sfc': 3.5.46
       detective-es6: 5.0.2
       detective-sass: 6.0.2
       detective-scss: 5.0.2
@@ -26863,7 +26819,7 @@ snapshots:
   detective-vue2@2.3.0(supports-color@8.1.1)(typescript@5.9.3):
     dependencies:
       '@dependents/detective-less': 5.0.3
-      '@vue/compiler-sfc': 3.5.42
+      '@vue/compiler-sfc': 3.5.46
       detective-es6: 5.0.2
       detective-sass: 6.0.2
       detective-scss: 5.0.2
@@ -29556,7 +29512,7 @@ snapshots:
     dependencies:
       '@babel/parser': 7.29.8
       '@babel/types': 7.29.8
-      source-map-js: 1.2.2
+      source-map-js: 1.2.4
 
   make-asynchronous@1.1.0:
     dependencies:

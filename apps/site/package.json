@@ -48,6 +48,7 @@
     "@smthrs/testing": "workspace:*",
     "@smthrs/time-travel": "workspace:*",
     "@smthrs/ui": "https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-1.0.0-rc.0.tgz",
+    "@smthrs/ui-css": "https://github.com/smithersai/gui/releases/download/web-2026-11-30/smthrs-ui-css-1.0.0-rc.0.tgz",
     "@types/bun": "1.4.4",
     "@types/react": "^19.2.18",
     "effect": "4.1.1",
