@@ -236,12 +236,18 @@ describe("explicit repository source consent", () => {
             status: { state: "ready", canAdd: false, canResume: false },
           }),
         )
-        .expectExact(CheckRepositorySource.make({ ...route.params, routeVersion: 1 }))
-        .resolve(
-          CheckRepositorySource.make({ ...route.params, routeVersion: 1 }),
-          AppMessage.SourceFailed({ routeVersion: 1, message: "unavailable" }),
-        )
-      expect(scene.current.model.source).toBeNull()
+        .expectExact(CheckRepositoryAdmission.make({ ...route.params, routeVersion: 1 }))
+        .resolve(CheckRepositoryAdmission, AppMessage.AdmissionLoaded({ routeVersion: 1, approved: false }))
+        .expectNone()
+      expect(scene.current.model.admission).toBe("unapproved")
+      scene.send(AppMessage.SessionLoaded({ info: session }))
+        .expectExact(CheckRepositoryAdmission.make({ ...route.params, routeVersion: 2 }))
+        .resolve(CheckRepositoryAdmission, AppMessage.AdmissionLoaded({ routeVersion: 2, approved: true }))
+        .expectExact(CheckRepositorySource.make({ ...route.params, routeVersion: 2 }))
+        .resolve(CheckRepositorySource, AppMessage.SourceLoaded({
+          routeVersion: 2, status: { state: "unadded", canAdd: true, canResume: false },
+        }))
+      expect(scene.current.model.source?.canAdd).toBe(true)
       expect(scene.current.model.activeSandboxId).toBeNull()
     }).pipe(Effect.scoped, Effect.runSync)
   })

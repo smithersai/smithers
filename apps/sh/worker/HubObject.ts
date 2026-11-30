@@ -3,6 +3,7 @@ import { ChangesetConflictError, SandboxNotFoundError } from "../src/protocol/Er
 import { reconcileChangesetMerge } from "./ChangesetReconciliation.ts"
 import type { Changeset, Sandbox } from "../src/protocol/Schemas.ts"
 import { HubCore, type HubStore, type UserUsageCounters } from "./HubCore.ts"
+import { sourceRequestKey } from "./RepositoryAdmission.ts"
 
 interface SqlCursor {
   toArray(): Array<Record<string, unknown>>
@@ -10,6 +11,17 @@ interface SqlCursor {
 
 interface DoSqlStorage {
   exec(query: string, ...bindings: Array<unknown>): SqlCursor
+}
+
+/** A successful explicit Add publishes admission together with the source receipt. */
+export const operatorAddedRepository = (sql: DoSqlStorage) => (slug: string): string | undefined => {
+  const [row] = sql.exec(
+    `SELECT json_extract(value, '$.input.actorLogin') AS operator FROM changeset_flow_journal
+       WHERE key = ? AND json_extract(value, '$.state') = 'ready' AND json_extract(value, '$.operatorAdded') = 1
+       AND json_extract(value, '$.receipt.canonicalRepo') = ? AND json_extract(value, '$.receipt.repoId') = ?`,
+    sourceRequestKey(slug), slug, slug,
+  ).toArray()
+  return typeof row?.["operator"] === "string" ? row["operator"] : undefined
 }
 
 /**

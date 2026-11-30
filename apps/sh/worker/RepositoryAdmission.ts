@@ -10,7 +10,9 @@ export interface RepositoryAdmission {
   readonly canProvision: (actor: string) => boolean
 }
 
-export const repositoryAdmission = (publicApprovedSlugs = "", provisioners: ReadonlySet<string> = new Set()): RepositoryAdmission => {
+export const sourceRequestKey = (slug: string) => "repo-source/request/" + slug
+
+export const repositoryAdmission = (publicApprovedSlugs = "", provisioners: ReadonlySet<string> = new Set(), addedBy: (slug: string) => string | undefined = () => undefined): RepositoryAdmission => {
   const approved = new Set(publicApprovedSlugs.split(",").flatMap((entry) => {
     const parts = entry.trim().split("/")
     const slug = parts.length === 2 ? canonicalSlug(parts[0], parts[1]) : undefined
@@ -19,7 +21,10 @@ export const repositoryAdmission = (publicApprovedSlugs = "", provisioners: Read
   const trustedProvisioners = new Set([...provisioners].map((actor) => actor.toLowerCase()))
   return { canProvision: (actor) => trustedProvisioners.has(actor.toLowerCase()), isApproved: (org, repo) => {
     const slug = canonicalSlug(org, repo)
-    return slug !== undefined && approved.has(slug)
+    if (!slug) return false
+    if (approved.has(slug)) return true
+    const operator = addedBy(slug)
+    return operator !== undefined && trustedProvisioners.has(operator.toLowerCase())
   } }
 }
 

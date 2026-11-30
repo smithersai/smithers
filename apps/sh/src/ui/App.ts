@@ -155,7 +155,7 @@ export class CheckRepositoryAdmission extends Command.Service<CheckRepositoryAdm
     const hub = yield* HubClient
     return ({ org, repo, routeVersion }) => hub.repositoryAdmission(org, repo).pipe(
       Effect.match({
-        onSuccess: ({ approved }) => AppMessage.AdmissionLoaded({ routeVersion, approved }),
+        onSuccess: ({ approved, canAdd }) => AppMessage.AdmissionLoaded({ routeVersion, approved: approved || canAdd === true }),
         onFailure: () => AppMessage.AdmissionFailed({ routeVersion }),
       }),
     )
@@ -493,7 +493,7 @@ export const App = Html.component({
       const accountChanged = ($.model.user !== null || !$.model.loading) && $.model.user?.id !== info.user?.id
       const version = $.model.routeVersion + (accountChanged ? 1 : 0)
       const step = $.evolve({
-        ...(accountChanged ? { routeVersion: version, requestStatus: "idle" as const, requestPosition: null, source: null, sourceBusy: false, sourceWorkspace: false, sourceError: null, sandboxes: [], activeSandboxId: null, changesets: [], connected: false, youAreDriver: false, canDrive: false, driverCommand: null, stopRequests: [], terminalConnecting: true, terminalAttachment: $.model.terminalAttachment + 1 } : {}),
+        ...(accountChanged ? { admission: isRepositoryRoute($.model.route) ? "checking" as const : "none" as const, routeVersion: version, requestStatus: "idle" as const, requestPosition: null, source: null, sourceBusy: false, sourceWorkspace: false, sourceError: null, sandboxes: [], activeSandboxId: null, changesets: [], connected: false, youAreDriver: false, canDrive: false, driverCommand: null, stopRequests: [], terminalConnecting: true, terminalAttachment: $.model.terminalAttachment + 1 } : {}),
         loading: false,
         authenticated: info.authenticated,
         authMode: info.authMode,
@@ -503,7 +503,7 @@ export const App = Html.component({
       })
       const route = $.model.route
       const routeVersion = version
-      if (accountChanged && isRepositoryRoute(route) && $.model.admission === "checking") return step.run(CheckRepositoryAdmission.make({ ...route.params, routeVersion }))
+      if (accountChanged && isRepositoryRoute(route)) return step.run(CheckRepositoryAdmission.make({ ...route.params, routeVersion }))
       if (!accountChanged && $.model.sourceBusy) return step
       if (isRepositoryRoute(route)) return info.authenticated && $.model.admission === "approved"
         ? step.run(CheckRepositorySource.make({ ...route.params, routeVersion })) : step

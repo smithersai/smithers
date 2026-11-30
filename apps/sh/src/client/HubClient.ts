@@ -24,7 +24,7 @@ export interface HubClientService {
   readonly repositorySource: (org: string, repo: string) => Effect.Effect<RepositorySourceStatus, HubTransportError>
   readonly addRepositorySource: (org: string, repo: string) => Effect.Effect<RepositorySourceStatus, HubTransportError>
   readonly launchRepositorySource: (org: string, repo: string, requestId: string) => Effect.Effect<RepositorySourceStatus, HubTransportError>
-  readonly repositoryAdmission: (org: string, repo: string) => Effect.Effect<{ readonly approved: boolean }, HubTransportError>
+  readonly repositoryAdmission: (org: string, repo: string) => Effect.Effect<{ readonly approved: boolean; readonly canAdd?: boolean }, HubTransportError>
   readonly requestRepository: (repoUrl: string, personId?: string | null) => Effect.Effect<WaitlistJoinResponse, HubTransportError>
   readonly listSandboxes: (filter?: {
     readonly org?: string
@@ -147,10 +147,10 @@ export const makeFetchHubClient = (options: FetchHubClientOptions = {}): HubClie
     addRepositorySource: (org, repo) => sourceStatus(org, repo, "add", { method: "POST" }),
     launchRepositorySource: (org, repo, requestId) => sourceStatus(org, repo, "add/launch", { method: "POST", body: JSON.stringify({ requestId }) }),
     repositoryAdmission: (org, repo) =>
-      requestJson<{ readonly approved?: unknown }>(
+      requestJson<{ readonly approved?: unknown; readonly canAdd?: unknown }>(
         `/api/repos/${encodeURIComponent(org)}/${encodeURIComponent(repo)}/admission`,
       ).pipe(Effect.flatMap((data) => typeof data.approved === "boolean"
-        ? Effect.succeed({ approved: data.approved })
+        ? Effect.succeed({ approved: data.approved, canAdd: data.canAdd === true })
         : Effect.fail(new HubTransportError({ message: "Could not check repository admission." })))),
     requestRepository: (repoUrl, expectedPerson) => Effect.gen(function* () {
       let personId = expectedPerson

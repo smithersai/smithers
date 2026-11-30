@@ -32,7 +32,7 @@ import * as PublicSource from "./PublicSource.ts"
 import { makeCloudflareRepositorySourceOperations } from "./CloudflareRepositorySourceFlowHost.vibe"
 import { makeCloudflareChangesetOperations } from "./CloudflareChangesetFlowHost.vibe"
 import type { ObjectDatabase } from "@smthrs/platform-cloudflare"
-import { makeDurableObjectHubStore } from "./HubObject.ts"
+import { makeDurableObjectHubStore, operatorAddedRepository } from "./HubObject.ts"
 import { handleRequest } from "./Router.ts"
 import { requireRunningSandbox } from "./Policy.ts"
 import { runCloudflareStop } from "./CloudflareStopFlowHost.vibe"
@@ -634,6 +634,7 @@ export const shHubObjectLive = ShHubObject.make(
       const admission = repositoryAdmission(
         typeof env["SH_PUBLIC_APPROVED_REPOSITORIES"] === "string" ? env["SH_PUBLIC_APPROVED_REPOSITORIES"] : "",
         new Set(typeof env["SH_REPOSITORY_PROVISIONERS"] === "string" ? env["SH_REPOSITORY_PROVISIONERS"].split(",").map((s) => s.trim()).filter(Boolean) : []),
+        operatorAddedRepository(rawSql),
       )
       const citcSql = makeDoSqlExecutor(rawSql)
       const r2Raw = (yield* blobsBinding.raw) as unknown as R2BucketBinding
