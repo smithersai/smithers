@@ -1,37 +1,56 @@
 #!/usr/bin/env bash
-# Global git post-commit hook inside every smithers.sh sandbox.
-# Committing inside `/s/<org>/<repo>` triggers `sfs commit` to publish directly to Layer 1 CitC Hub,
-# and records the commit on the smithers.sh hub sandbox & open changeset state.
+# Git compatibility: publish only when native SFS proves the whole overlay is
+# exactly the committed Git tree. jj does not invoke Git post-commit hooks.
 set -euo pipefail
 
-sha="$(git rev-parse --short=12 HEAD 2>/dev/null || true)"
-msg="$(git log -1 --pretty=%s 2>/dev/null || true)"
-author="$(git log -1 --pretty=%an 2>/dev/null || true)"
-branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
-
-if [[ -z "$sha" ]]; then
-  exit 0
+cwd=$(pwd -P) || exit 1
+case "$cwd" in /s/*/*) ;; *) exit 0 ;; esac
+relative=${cwd#/s/}
+org=${relative%%/*}
+relative=${relative#*/}
+repo=${relative%%/*}
+[[ $org =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ && $repo =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && $repo != . && $repo != .. ]] || exit 1
+root=/s/$org/$repo
+fail() {
+  printf '%s\n' 'CitC commit not confirmed; the local Git commit still exists. Check sfs status before retrying.' >&2
+  exit 1
+}
+# Production Git interoperability needs canonical object metadata: an edit-message
+# file can be stale, and a nested Git repository is not the mounted repository.
+top=$(git rev-parse --show-toplevel 2>/dev/null) || fail
+[[ $top == "$root" ]] || fail
+tree=$(git rev-parse --verify 'HEAD^{tree}' 2>/dev/null) || fail
+[[ $tree =~ ^[a-f0-9]{40}$ ]] || fail
+message=$(git log -1 --format=%s 2>/dev/null) || fail
+[[ -n $message ]] || message='commit from sandbox'
+printf '%s\n' 'Local Git commit created. Verifying its tree before committing to CitC.' >&2
+# Older CLIs ignored unknown flags, so capability-check before any mutation.
+capability=$(/usr/local/bin/sfs commit-capabilities 2>/dev/null) || fail
+[[ $capability == verified-git-tree-v1 ]] || fail
+# Fixed private endpoint, no app POST or credentials. Native verification and
+# publication must share one transaction; mismatches leave the draft untouched.
+if receipt=$(/usr/local/bin/sfs commit --ctl http://127.0.0.1:7781 "$org/$repo" -m "$message" --expected-git-tree-oid "$tree" 2>/dev/null); then
+  printf '%s\n' 'CitC commit created from the verified Git tree.' >&2
+else
+  reason=$(node -e '
+    let response
+    try { response = JSON.parse(require("node:fs").readFileSync(0, "utf8")) } catch {}
+    const allowed = ["CommitOutcomeUnknown", "CommitAcceptedRecoveryRequired",
+      "Conflict", "CommitRejected", "AccessDenied", "FlushOutcomeUnknown", "CommitIntentTooLarge"]
+    if (allowed.includes(response?.reason)) process.stdout.write(response.reason)
+  ' 2>/dev/null <<< "$receipt") || reason=
+  case "$reason" in
+    CommitOutcomeUnknown)
+      printf '%s\n' 'CitC outcome unknown; writes are paused. Retry the same commit or reconnect to reconcile. The local Git commit still exists.' >&2 ;;
+    CommitAcceptedRecoveryRequired)
+      printf '%s\n' 'CitC accepted the commit; local recovery is required. Reconnect to reconcile. The local Git commit still exists.' >&2 ;;
+    FlushOutcomeUnknown)
+      printf '%s\n' 'CitC commit refused until the prior flush is resolved. Run sfs flush before retrying. The local Git commit still exists.' >&2 ;;
+    CommitIntentTooLarge)
+      printf '%s\n' 'CitC commit exceeds the native intent limit. The local Git commit and SFS draft remain.' >&2 ;;
+    Conflict|CommitRejected|AccessDenied)
+      printf '%s\n' 'CitC rejected the commit; the local Git commit and SFS draft remain. Check tree, permissions and generation before retrying.' >&2 ;;
+    *) fail ;;
+  esac
+  exit 1
 fi
-
-# If running inside `/s/<org>/<repo>` with a live `sfsd` control plane, commit overlay to Layer 1 Hub!
-if [[ "${PWD}" == /s/*/* && -x /usr/local/bin/sfs ]]; then
-  rel="${PWD#/s/}"
-  repo_id="$(printf '%s' "$rel" | cut -d/ -f1-2)"
-  ctl_url="${SFS_CTL_URL:-http://127.0.0.1:7781}"
-  if [[ -n "${SFS_CTL_TOKEN:-}" ]]; then
-    sfs commit --ctl "$ctl_url" --ctl-token "$SFS_CTL_TOKEN" "$repo_id" -m "${msg:-commit from sandbox}" >/dev/null 2>&1 || true
-  else
-    sfs commit --ctl "$ctl_url" "$repo_id" -m "${msg:-commit from sandbox}" >/dev/null 2>&1 || true
-  fi
-fi
-
-if [[ -z "${SMITHERS_HUB_URL:-}" || -z "${SMITHERS_SANDBOX_ID:-}" || -z "${SMITHERS_TOKEN:-}" ]]; then
-  exit 0
-fi
-
-payload="$(node -e 'console.log(JSON.stringify({ sha: process.argv[1], message: process.argv[2], author: process.argv[3], branch: process.argv[4] }))' "$sha" "$msg" "$author" "$branch")"
-
-curl -fsS -X POST "${SMITHERS_HUB_URL%/}/api/sandboxes/${SMITHERS_SANDBOX_ID}/commit" \
-  -H "content-type: application/json" \
-  -H "authorization: Bearer ${SMITHERS_TOKEN}" \
-  -d "$payload" >/dev/null 2>&1 || true

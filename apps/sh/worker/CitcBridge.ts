@@ -155,6 +155,7 @@ export const changesetStorageCallbacks = (
   readonly authorizeCapture: (user: import("../src/protocol/Schemas.ts").User, sandbox: import("../src/protocol/Schemas.ts").Sandbox) => Effect.Effect<void, import("./ChangesetService.ts").ChangesetOperationError>
   readonly authorizeMerge: (user: import("../src/protocol/Schemas.ts").User, snapshot: import("../src/protocol/Schemas.ts").ChangesetSnapshot) => Effect.Effect<void, import("./ChangesetService.ts").ChangesetOperationError>
   readonly verifyLanding: (user: import("../src/protocol/Schemas.ts").User, receipt: import("../src/protocol/Schemas.ts").ChangesetLandReceipt, currentMainCommitId: string) => Effect.Effect<import("../src/protocol/Schemas.ts").CommitInfo, import("./ChangesetService.ts").ChangesetOperationError>
+  readonly readFork: (sandbox: Sandbox) => Effect.Effect<{ readonly head: import("../src/protocol/Schemas.ts").CommitInfo | null; readonly storageHeadCommitId: string; readonly commits: ReadonlyArray<import("../src/protocol/Schemas.ts").CommitInfo> }, ForbiddenError | HubTransportError>
   readonly readMain: (user: import("../src/protocol/Schemas.ts").User, repo: { org: string; repo: string; defaultBranch: string }) => Effect.Effect<import("../src/protocol/Schemas.ts").CommitInfo, import("./ChangesetService.ts").ChangesetOperationError>
 }, never, Hub> => Effect.gen(function* () {
   const hub = admittedCitcHub(yield* Hub, admission)
@@ -211,6 +212,26 @@ export const changesetStorageCallbacks = (
       const parts = receipt.repoId.split("/")
       const actual = yield* repository(user, parts[0]!, parts[1]!)
       return { sha: commit.commitId, author: commit.author, message: commit.message, branch: actual.defaultBranch, timestamp: commit.timestampSec * 1000 }
+    }),
+    readFork: sandbox => Effect.gen(function* () {
+      const refuse = () => new HubTransportError({ code: "sandbox_commit_projection_unavailable", status: 503, message: "Sandbox commit history is unavailable." })
+      if (!sandbox.repo || sandbox.isMain) return yield* Effect.fail(refuse())
+      yield* requireRepositoryAdmission(admission, sandbox.repo.org, sandbox.repo.repo)
+      const actor = normalizeCitcActor(sandbox.ownerLogin)
+      const visible = yield* hub.listRepos(actor).pipe(Effect.mapError(refuse))
+      if (!visible.some(repo => repo.id === `${sandbox.repo!.org}/${sandbox.repo!.repo}`.toLowerCase() && repo.visibility === "public")) return yield* Effect.fail(new ForbiddenError({ code: "repository_not_added", message: "Repository not added." }))
+      const record = yield* hub.getSandbox(actor, sandbox.id).pipe(Effect.mapError(refuse))
+      const repoId = `${sandbox.repo.org}/${sandbox.repo.repo}`.toLowerCase()
+      const mount = record.mounts[0]
+      if (record.sandboxId !== sandbox.id || record.owner !== actor || record.mounts.length !== 1 || mount?.repoId !== repoId) return yield* Effect.fail(refuse())
+      // Accepted native commit receipts are atomically journaled by storage.
+      // Read their immutable records directly; never walk ancestry per poll.
+      const ids = [...new Set(Object.values(record.commitReceipts ?? {}))]
+      const commits = yield* Effect.forEach(ids, id => hub.getCommit(actor, repoId, id).pipe(Effect.mapError(refuse)), { concurrency: 8 })
+      if (commits.some(commit => commit.repoId !== repoId)) return yield* Effect.fail(refuse())
+      const display = (commit: typeof commits[number]) => ({ sha: commit.commitId, author: commit.author, message: commit.message, branch: sandbox.branch, timestamp: commit.timestampSec * 1000 })
+      const head = ids.length === 0 ? null : yield* hub.getCommit(actor, repoId, mount.baseCommitId).pipe(Effect.map(display), Effect.mapError(refuse))
+      return { head, storageHeadCommitId: mount.baseCommitId, commits: commits.map(display) }
     }),
     readMain: (user, repo) => Effect.gen(function* () {
       yield* requireRepositoryAdmission(admission, repo.org, repo.repo)

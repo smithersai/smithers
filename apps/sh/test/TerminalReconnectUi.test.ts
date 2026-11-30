@@ -136,4 +136,15 @@ describe("terminal attachment authority", () => {
       story.expectNone()
     }).pipe(Effect.scoped, Effect.runSync)
   })
+  it("marks historical commit counts unavailable without hiding the sandbox", () => {
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(App, { route: AppRoute.App() })
+      const legacy = { ...sandbox, status: "stopping" as const, branch: "legacy", storageReadError: "unavailable" as const, commits: [{ sha: "historical-label", message: "old", author: "will", branch: "legacy", timestamp: 1 }] }
+      scene.resolve(LoadSession, AppMessage.SessionLoaded({ info: { authenticated: true, authMode: "dev", quota, user } }))
+        .resolve(OpenWorkspaceForRoute, AppMessage.WorkspaceLoaded({ routeVersion: 0, activeSandbox: legacy, sandboxes: [legacy], changesets: [], quota }))
+        .expect(HtmlLocator.role("alert")).toHaveText("Storage unavailable")
+        .expectNone()
+    }).pipe(Effect.scoped, Effect.runSync)
+  })
+
 })

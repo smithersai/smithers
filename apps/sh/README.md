@@ -9,7 +9,7 @@ Terminal-first sandbox client built with `@effect/ui`, a Cloudflare Worker, and 
 - **`smithers.sh/<org>/<repo>`** → checks hosting approval. An unadded repository shows **Request to add**. An approved repository with no workspace shows **Add repo** to a signed-in hosting operator. Its terminal opens once the source files are ready.
 - **Minimal left sidebar** — sandbox switcher, **Fork**, **Stacked Changesets** (create/stack/merge), single-driver/multi-viewer control badge, and GitHub sign-in / quota pill. Everything else is the terminal.
 - **Permissions & quotas** — GitHub sign-in required. Only maintainers can drive/commit on `main` or merge changesets into `main`. Non-maintainers can view `main`, fork sandboxes, open empty sandboxes, and create stacked changesets within daily/active quotas.
-- **Sandbox commits** — The post-commit hook attempts an SFS commit in the mounted repository. It records commit metadata in the app when its app credentials are available. The hook suppresses publication errors, so a successful local commit alone gives no publication receipt.
+- **Sandbox commits** — `sfs commit` on a writable fork returns a CitC commit ID. Sandbox history and changesets read the stored commit receipts.
 - **Single-driver multiplayer** — one principal drives (human today, `agent` principal built in for later), others watch live read-only. Each browser attaches to the sandbox’s retained PTY. A reconnect receives a native terminal snapshot and fresh driver status.
 - **Client-agnostic architecture** — the browser (`smithers.sh`), local CLI (`smithers-sh`), and bare-metal clients (`nyc-01`/`nyc-02`) speak the exact same `HubClient` + WebSocket protocol.
 - **Bring Your Own Agent + Smithers Code Mode MCP** — run any agent inside the sandbox with preinstalled `smithers-mcp`, or attach an external agent to `/api/mcp` (`smithers_search` + `smithers_execute`).
@@ -30,6 +30,22 @@ flowchart LR
 ```
 
 The hosted app builds its Hub service from [the embedded CitC implementation](worker/citc/index.ts). The Worker supplies SQLite and R2 through Effect layers in [ShApi](worker/ShApi.ts). SFS runs inside the container. A program can open `/s/owner/repo/README.md` as an ordinary file while Hub holds the pinned tree and its contents.
+
+## Commit a file from the terminal
+
+In a repository fork, run the following with the name of the mounted repository.
+
+```sh
+cd /s/owner/repo
+printf 'hello\n' > greeting.txt
+sfs commit owner/repo -m 'Add greeting'
+```
+
+The daemon sends the fork’s current commit, storage generation and changed files to Hub through the container’s scoped connection. Hub advances the fork and returns its commit ID. Creating a changeset in the sidebar captures that revision for review. The default branch advances when a maintainer merges the changeset.
+
+If the commit reply is lost, the mount temporarily refuses edits. Retry the same command with the same message. SFS asks Hub for the outcome of the saved request. An accepted commit returns its original ID. A verified Git tree rejection leaves the draft available for correction. If Hub cannot establish the outcome, the draft stays frozen.
+
+An imported mount contains the source files. For a Git working copy rooted at the mount, the sandbox’s post-commit hook reads the local commit’s tree ID and asks Hub to verify it before publication. An extra untracked file or a permission change that Git cannot represent causes the hook to report failure and preserves the draft. Git has already created its local commit when this hook runs. `jj commit` uses Jujutsu’s own commit path. Use `sfs commit` to publish the mounted fork directly.
 
 ## Changeset publication
 
@@ -86,7 +102,7 @@ Selecting a fork records its ID in the URL. Repository forks use `/<org>/<repo>/
 
 The local browser-to-container test uses Chromium, workerd and Docker. Build the image with `docker build -t smithers-sh-pty-test:local apps/sh/infra/sandbox`, then run `SH_CONTAINER_BROWSER_TEST=1 pnpm --filter @smthrs/sh exec vitest run test/HostedTerminalBrowser.test.ts`. It runs the production Worker bundle and verifies the kernel mount, a fork write with independent Hub readback, the same shell PID across reload, Ctrl-C and driver handoff. Add `SH_LIVE_PUBLIC_IMPORT=1` to import public `smithersai/hub` through the button and compare its mounted README with the pinned upstream bytes. This optional run consumes GitHub’s anonymous API quota.
 
-The sandbox uses the two static SFS binaries built with Zig 0.17.1 from [smithersai/sfs at bd6b0b9](https://github.com/smithersai/sfs/tree/bd6b0b914cc8f88dfc98dd6285e847848e89c822). In that checkout run `zig build -Dtarget=aarch64-linux-musl -Doptimize=ReleaseSmall` or substitute `x86_64-linux-musl`. The image includes Debian’s standard `fusermount3`. SFS opens the kernel mount as the sandbox user, and startup waits for the daemon’s hydration and mount receipt. Shared main exposes a read-only checkout. A fork has a writable overlay that `sfs flush` persists to Hub.
+The sandbox uses the two static SFS binaries built with Zig 0.17.1 from [smithersai/sfs at f767d31](https://github.com/smithersai/sfs/tree/f767d31889a97f36cc86b20dae8931105fd0a9af). In that checkout run `zig build -Dtarget=aarch64-linux-musl -Doptimize=ReleaseSmall` or substitute `x86_64-linux-musl`. The image includes Debian’s standard `fusermount3`. SFS opens the kernel mount as the sandbox user, and startup waits for the daemon’s hydration and mount receipt. Shared main exposes a read-only checkout. A fork has a writable overlay that `sfs flush` persists to Hub.
 
 To test a built image, run `apps/sh/scripts/test-terminal-image.sh IMAGE arm64` or use `amd64` for an x86-64 image. The check starts the actual image with networking disabled, verifies the native tools match the requested architecture, and opens the same shell from separate clients. Set `CONTAINER_ENGINE=podman` to use Podman.
 

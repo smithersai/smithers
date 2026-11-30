@@ -117,3 +117,5 @@ assert.equal(stderr, "")
 assert.ok(ready && marker && ended)
 console.log("Shipped private SDK helper, scope, marker and bounded exit verified.")
 NODE
+
+"$runtime" exec -i "$container" node --input-type=module < "$(dirname "$0")/test-hub-hook-native.mjs"

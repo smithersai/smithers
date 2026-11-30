@@ -85,6 +85,7 @@ export const Sandbox = Schema.Struct({
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
   storageHeadCommitId: Schema.optional(Schema.String),
+  storageReadError: Schema.optional(Schema.Literals(["unavailable", "forbidden"])),
   stopOperationId: Schema.optional(Schema.String),
 })
 export type Sandbox = typeof Sandbox.Type

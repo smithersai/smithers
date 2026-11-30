@@ -912,6 +912,7 @@ export const App = Html.component({
                           h.span.class("sh-muted").children(
                             sb.commits.length > 0 ? `${sb.commits.length}c` : "",
                           ),
+                          sb.storageReadError ? h.span.class("sh-error").attr("role", "alert").children(sb.storageReadError === "forbidden" ? "Storage access denied" : "Storage unavailable") : null,
                         ),
                       !sb.isMain && sb.status !== "stopped" && (sb.ownerId === model.user?.id || isMaintainer)
                         ? h.button

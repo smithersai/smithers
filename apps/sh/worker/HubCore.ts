@@ -170,6 +170,7 @@ export interface HubCoreOptions {
     readonly authorizeCapture: (user: User, sandbox: Sandbox) => Effect.Effect<void, ChangesetConflictError | ForbiddenError | HubTransportError>
     readonly authorizeMerge: (user: User, snapshot: import("../src/protocol/Schemas.ts").ChangesetSnapshot) => Effect.Effect<void, ChangesetConflictError | ForbiddenError | HubTransportError>
     readonly verifyLanding: (user: User, receipt: import("../src/protocol/Schemas.ts").ChangesetLandReceipt, currentMainCommitId: string) => Effect.Effect<CommitInfo, ChangesetConflictError | ForbiddenError | HubTransportError>
+    readonly readFork?: (sandbox: Sandbox) => Effect.Effect<{ readonly head: CommitInfo | null; readonly storageHeadCommitId: string; readonly commits: ReadonlyArray<CommitInfo> }, ForbiddenError | HubTransportError>
     readonly readMain: (user: User, repo: { org: string; repo: string; defaultBranch: string }) => Effect.Effect<CommitInfo, ChangesetConflictError | ForbiddenError | HubTransportError>
   }
   readonly limits?: QuotaLimits
@@ -247,14 +248,34 @@ export class HubCore {
     })
   }
 
+  /** Read projection only: native storage commits never require an app hook. */
+  #projectSandbox(sandbox: Sandbox, tolerateUnavailable = false): Effect.Effect<Sandbox, ForbiddenError | HubTransportError> {
+    const read = this.#changesetStorage?.readFork
+    if (!read || !sandbox.repo || sandbox.isMain) return Effect.succeed(sandbox)
+    return read(sandbox).pipe(Effect.map(projected => {
+      const commits = [...sandbox.commits]
+      for (const commit of projected.commits) {
+        const existing = commits.findIndex(entry => entry.sha === commit.sha)
+        if (existing < 0) commits.push(commit)
+        else commits[existing] = commit
+      }
+      const { storageReadError: _stale, ...metadata } = sandbox
+      return { ...metadata, headCommit: projected.head ?? sandbox.headCommit, commits, storageHeadCommitId: projected.storageHeadCommitId }
+    }), Effect.catch(error => {
+      if (!tolerateUnavailable) return Effect.fail(error)
+      const { storageHeadCommitId: _unverified, ...metadata } = sandbox
+      return Effect.succeed({ ...metadata, storageReadError: error instanceof ForbiddenError ? "forbidden" as const : "unavailable" as const })
+    }))
+  }
+
   listSandboxes(
     user: User,
     filter?: { readonly org?: string; readonly repo?: string; readonly kind?: "empty" | "repo" },
-  ): Effect.Effect<ReadonlyArray<Sandbox>> {
+  ): Effect.Effect<ReadonlyArray<Sandbox>, ForbiddenError | HubTransportError> {
     const self = this
     return Effect.gen(function* () {
       const all = yield* self.#store.listSandboxes()
-      return all
+      const visible = all
         .filter((s) => {
           if (s.status === "stopped") return false
           if (s.repo && !self.admission.isApproved(s.repo.org, s.repo.repo)) return false
@@ -269,16 +290,17 @@ export class HubCore {
           return true
         })
         .sort((a, b) => Number(b.isMain) - Number(a.isMain) || b.updatedAt - a.updatedAt)
+      return yield* Effect.forEach(visible, sandbox => self.#projectSandbox(sandbox, true), { concurrency: 8 })
     })
   }
 
-  getSandbox(sandboxId: string): Effect.Effect<Sandbox, SandboxNotFoundError | ForbiddenError> {
+  getSandbox(sandboxId: string, projectCommits = true): Effect.Effect<Sandbox, SandboxNotFoundError | ForbiddenError | HubTransportError> {
     const self = this
     return Effect.gen(function* () {
       const sb = yield* self.#store.getSandbox(sandboxId)
       if (!sb) return yield* Effect.fail(new SandboxNotFoundError({ sandboxId }))
       if (sb.repo) yield* requireRepositoryAdmission(self.admission, sb.repo.org, sb.repo.repo)
-      return sb
+      return projectCommits ? yield* self.#projectSandbox(sb) : sb
     })
   }
 
@@ -433,7 +455,7 @@ export class HubCore {
   requestStopSandbox(user: User, sandboxId: string) {
     const self = this
     return Effect.gen(function* () {
-      const observed = yield* self.getSandbox(sandboxId)
+      const observed = yield* self.getSandbox(sandboxId, false)
       if (observed.isMain) return yield* Effect.fail(new ForbiddenError({ code: "cannot_stop_main", message: "The main branch sandbox cannot be stopped." }))
       yield* requireDriveSandbox(user, observed)
       const operationId = observed.stopOperationId ?? crypto.randomUUID()
@@ -448,7 +470,7 @@ export class HubCore {
   finalizeStopSandbox(user: User, sandboxId: string, receipt: SandboxStopReceipt) {
     const self = this
     return Effect.gen(function* () {
-      const observed = yield* self.getSandbox(sandboxId)
+      const observed = yield* self.getSandbox(sandboxId, false)
       yield* requireDriveSandbox(user, observed)
       if (!observed.stopOperationId || !validStopReceipt(receipt, sandboxId, observed.stopOperationId)) return yield* Effect.fail(new HubTransportError({ code: "stop_receipt_invalid", status: 503, message: "Stop is not confirmed. Retry Stop." }))
       const key = "sandbox-stop/receipt/" + observed.stopOperationId
@@ -478,7 +500,7 @@ export class HubCore {
   > {
     const self = this
     return Effect.gen(function* () {
-      const sb = yield* self.getSandbox(sandboxId)
+      const sb = yield* self.getSandbox(sandboxId, false)
       yield* requireDriveSandbox(user, sb)
 
       const now = self.#now()
@@ -513,10 +535,10 @@ export class HubCore {
   updateLease(
     sandboxId: string,
     updater: (lease: DriverLease) => DriverLease,
-  ): Effect.Effect<Sandbox, SandboxNotFoundError | ForbiddenError | ChangesetConflictError> {
+  ): Effect.Effect<Sandbox, SandboxNotFoundError | ForbiddenError | HubTransportError | ChangesetConflictError> {
     const self = this
     return Effect.gen(function* () {
-      yield* self.getSandbox(sandboxId)
+      yield* self.getSandbox(sandboxId, false)
       return yield* self.#store.modifySandbox(sandboxId, (current) => ({ ...current, lease: updater(current.lease), updatedAt: self.#now() }))
     })
   }
@@ -625,8 +647,11 @@ export class HubCore {
       const latest = yield* self.#store.getChangeset(id)
       if (latest?.storageSnapshot) return latest
       if (!latest || latest.status !== "capturing") return yield* Effect.fail(new ChangesetConflictError({ message: "Changeset capture changed. Retry the same request." }))
-      const captured: Changeset = { ...latest, status: "open", storageSnapshot: snapshot,
-        commits: [{ sha: snapshot.headCommitId, message: latest.title, author: user.login, branch: latest.branch, timestamp: now }],
+      const captured: Changeset = {
+        ...latest, status: "open", storageSnapshot: snapshot,
+        commits: latest.commits.some(commit => commit.sha === snapshot.headCommitId) ? latest.commits : [
+          ...latest.commits, { sha: snapshot.headCommitId, message: latest.title, author: user.login, branch: latest.branch, timestamp: now },
+        ],
       }
       if (!(yield* self.#store.compareAndSwapChangeset(id, latest, captured))) {
         const observed = yield* self.#store.getChangeset(id)

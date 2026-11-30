@@ -2,13 +2,141 @@ import { execFileSync, spawn } from "node:child_process"
 import { once } from "node:events"
 import { createHash, randomUUID } from "node:crypto"
 import { fileURLToPath } from "node:url"
-import { chromium, expect as see } from "@playwright/test"
+import { chromium, expect as see, type Locator, type Page } from "@playwright/test"
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Miniflare } from "miniflare"
 import { createServer } from "vite"
 import { expect, it } from "vitest"
+
+async function verifyForkCommits(
+  page: Page,
+  terminal: Locator,
+  command: (line: string) => Promise<void>,
+  origin: string,
+  slug: string,
+  sandboxId: string,
+  dropCommitReply: (status: 201 | 400) => Promise<void>,
+) {
+  // Commit twice through the daemon inside the real mounted fork. No app commit
+  // callback is sent between them. The next app read must see both receipts.
+  const storageBase = `/api/hub/v1/repos/${slug}`
+  const defaultRef = new URL(`${storageBase}/refs/main`, origin).href
+  const baseRef = await page.request.get(defaultRef)
+  expect(baseRef.status()).toBe(200)
+  const baseCommit = (await baseRef.json()).commitId
+  const forkMessages = ["native first", "native second"]
+  const nativeOids: string[] = []
+  for (const [index, message] of forkMessages.entries()) {
+    await command(`if printf %s content-${index} > native-${index}.txt; then printf 'write-${index}-%s\\n' saved; else printf 'write-${index}-%s\\n' failed; fi`)
+    await see(terminal).toContainText(`write-${index}-saved`)
+
+    const publish = `sfs commit ${slug} -m '${message}' >/tmp/native-commit.json`
+    if (index === 0) {
+      await command("exec 9<native-0.txt && printf 'open-%s\\n' retained")
+      await see(terminal).toContainText("open-retained")
+      await dropCommitReply(201)
+      await command(`if ${publish}; then printf 'reply-%s\\n' unexpected; else printf 'reply-%s\\n' lost; fi`)
+      await see(terminal).toContainText("reply-lost")
+      await command("if (printf extra >> native-0.txt) 2>/dev/null; then printf 'append-%s\\n' accepted; else printf 'append-%s\\n' refused; fi")
+      await see(terminal).toContainText("append-refused")
+      await command("if (printf extra > after-ambiguous.txt) 2>/dev/null; then printf 'create-%s\\n' accepted; else printf 'create-%s\\n' refused; fi")
+      await see(terminal).toContainText("create-refused")
+    }
+    await command(`${publish}; node -p '"receipt-"+${index}+"="+(require("/tmp/native-commit.json").commitId || "refused")'`)
+    const receipt = new RegExp(`receipt-${index}=([a-f0-9]{40}|refused)`)
+    await see(terminal).toContainText(receipt, { timeout: 15_000 })
+    const oid = receipt.exec(await terminal.innerText())![1]!
+    expect(oid, `Native commit ${index + 1} must return its immutable Hub receipt`).toMatch(/^[a-f0-9]{40}$/)
+    nativeOids.push(oid)
+    if (index === 0) {
+      await command(`test ! -e after-ambiguous.txt && test "$(cat <&9)" = content-0 && exec 9<&- && printf 'handle-%s\\n' retained`)
+      await see(terminal).toContainText("handle-retained")
+    }
+  }
+  const details = await page.request.get(new URL(`/api/sandboxes/${sandboxId}`, origin).href)
+  expect(details.status()).toBe(200)
+  const projected = (await details.json()).sandbox
+  const commits = projected.commits.slice(-2)
+  for (const [index, message] of forkMessages.entries()) {
+    expect(commits[index]).toMatchObject({ sha: nativeOids[index], message })
+  }
+  const head = nativeOids[1]!
+  expect(projected.headCommit.sha).toBe(head)
+  expect(head).not.toBe(baseCommit)
+  const nativeTree = await page.request.get(new URL(`${storageBase}/commits/${head}/tree.json`, origin).href)
+  expect(nativeTree.status()).toBe(200)
+  const treeEntries = (await nativeTree.json()).entries
+  for (const index of [0, 1]) {
+    const sha256 = createHash("sha256").update(`content-${index}`).digest("hex")
+    expect(treeEntries).toContainEqual(expect.objectContaining({ path: `native-${index}.txt`, sha256 }))
+  }
+  const captured = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/changesets")
+  await page.locator("input.sh-input").fill("Native shell commits")
+  await page.locator(".sh-section:has-text('Changesets') button", { hasText: "+" }).click()
+  const changeset = await captured
+  expect(changeset.status()).toBe(201)
+  const reviewed = (await changeset.json()).changeset
+  expect(reviewed.storageSnapshot).toMatchObject({ baseCommitId: baseCommit, headCommitId: head })
+  expect(reviewed.commits.slice(-2).map((entry: { sha: string }) => entry.sha)).toEqual(nativeOids)
+  await see(page.locator(".sh-cs-card")).toContainText("Native shell commits")
+  await see(page.locator(".sh-cs-card")).toContainText("2 commits")
+  // Build a Git commit with jj. Keep its metadata outside the mounted tree,
+  // then call the image's configured Git hook in the actual mounted worktree.
+  await command([
+    "printf %s recorded > git-reviewed.txt",
+    "mkdir /workspace/review-fixture",
+    "cp -R . /workspace/review-fixture/",
+    "(cd /workspace/review-fixture",
+    "jj git init --colocate .",
+    "jj --config 'user.name=Test Author' --config 'user.email=fixture@example.test' commit -m 'Review exact Git tree') >/tmp/fixture-init.log 2>&1",
+    "printf 'fixture-%s\\n' committed",
+  ].join(" && "))
+  await see(terminal).toContainText("fixture-committed", { timeout: 20_000 })
+  const gitHook = 'GIT_DIR=/workspace/review-fixture/.git GIT_WORK_TREE="$PWD" /usr/local/share/smithers-hooks/post-commit'
+  await dropCommitReply(400)
+  await command([
+    `printf %s private-draft > only-in-working-tree.txt`,
+    `if ${gitHook} >/tmp/hook-out 2>&1; then printf 'hook-%s\\n' unexpected; else printf 'hook-%s\\n' declined; fi`,
+  ].join(" && "))
+  await see(terminal).toContainText("hook-declined")
+  await command("if (printf extra >> only-in-working-tree.txt) 2>/dev/null; then printf 'draft-%s\\n' changed; else printf 'draft-%s\\n' frozen; fi")
+  await see(terminal).toContainText("draft-frozen")
+  await command(`if ${gitHook} >/tmp/hook-out 2>&1; then printf 'retry-%s\\n' unexpected; else printf 'retry-%s\\n' declined; fi`)
+  await see(terminal).toContainText("retry-declined")
+  const forkStorage = new URL(`/api/hub/v1/sandboxes/${sandboxId}`, origin).href
+  const afterRefusal = await page.request.get(forkStorage)
+  expect((await afterRefusal.json()).mounts[0].baseCommitId).toBe(head)
+  await dropCommitReply(400)
+  await command([
+    `test "$(cat only-in-working-tree.txt)" = private-draft`,
+    `rm only-in-working-tree.txt`,
+    `old_mode=$(stat -c %a native-0.txt)`,
+    `chmod 600 native-0.txt`,
+    `if ${gitHook} >/tmp/hook-out 2>&1; then printf 'mode-%s\\n' unexpected; else printf 'mode-%s\\n' declined; fi`,
+  ].join(" && "))
+  await see(terminal).toContainText("mode-declined")
+  await command(`if ${gitHook} >/tmp/hook-out 2>&1; then printf 'mode-retry-%s\\n' unexpected; else printf 'mode-retry-%s\\n' declined; fi`)
+  await see(terminal).toContainText("mode-retry-declined")
+  expect((await (await page.request.get(forkStorage)).json()).mounts[0].baseCommitId).toBe(head)
+  await command([
+    `test "$(stat -c %a native-0.txt)" = 600`,
+    `chmod "$old_mode" native-0.txt`,
+    `${gitHook} >/tmp/hook-out 2>&1`,
+    `printf 'hook-%s\\n' accepted`,
+  ].join(" && "))
+  await see(terminal).toContainText("hook-accepted", { timeout: 15_000 })
+  const published = (await (await page.request.get(new URL(`/api/sandboxes/${sandboxId}`, origin).href)).json()).sandbox
+  expect(published.headCommit.message).toBe("Review exact Git tree")
+  expect(published.headCommit.sha).not.toBe(head)
+  const gitSnapshot = await page.request.get(new URL(`${storageBase}/commits/${published.headCommit.sha}/tree.json`, origin).href)
+  const gitEntries = (await gitSnapshot.json()).entries as { path: string; sha256?: string }[]
+  expect(gitEntries).toContainEqual(expect.objectContaining({ path: "git-reviewed.txt", sha256: createHash("sha256").update("recorded").digest("hex") }))
+  expect(gitEntries.some(entry => entry.path === "only-in-working-tree.txt")).toBe(false)
+
+  expect((await (await page.request.get(defaultRef)).json()).commitId).toBe(baseCommit)
+}
 
 // Exercise the actual Alchemy Worker and both Durable Objects through the browser.
 it.skipIf(process.env.SH_CONTAINER_BROWSER_TEST !== "1")(
@@ -41,6 +169,8 @@ it.skipIf(process.env.SH_CONTAINER_BROWSER_TEST !== "1")(
           ),
         ),
       )
+      const faultModule = "commit-response-fault.mjs"
+      modules[faultModule] = { type: "esm", contents: await readFile(join(root, "test/workerd", faultModule), "utf8") }
       mf = new Miniflare({
         containerEngine: {
           localDocker: {
@@ -55,7 +185,7 @@ it.skipIf(process.env.SH_CONTAINER_BROWSER_TEST !== "1")(
               name: worker,
               compatibilityDate: "2026-10-01",
               compatibilityFlags: ["nodejs_compat", "enable_request_signal"],
-              manifest: { mainModule: "ShApi.js", modules },
+              manifest: { mainModule: faultModule, modules },
               env: {
                 ShHubObject: { type: "durable-object", worker, exportName: "ShHubObject" },
                 ShBoxObject: { type: "durable-object", worker, exportName: "ShBoxObject" },
@@ -269,6 +399,11 @@ it.skipIf(process.env.SH_CONTAINER_BROWSER_TEST !== "1")(
       const saved = await page.request.get(new URL(`/api/hub/v1/blobs/${draftHash}`, origin).href)
       expect(saved.status()).toBe(200)
       expect(await saved.text()).toBe(draft)
+      const hubs = await mf.getDurableObjectNamespace("ShHubObject", worker)
+      await verifyForkCommits(page, terminal, command, origin, slug, fork.sandbox.id, async (status) => {
+        const armed = await hubs.get(hubs.idFromName("hub")).fetch("http://hub/test/drop-next-commit-reply", { method: "POST", body: String(status) })
+        expect(armed.status).toBe(204)
+      })
       const lastDraft = randomUUID()
       const lastHash = createHash("sha256").update(lastDraft).digest("hex")
       await command(`printf %s ${lastDraft} > before-stop.txt && printf %s ${lastDraft} > /workspace/fork-proof && sha256sum before-stop.txt`)

@@ -44,6 +44,8 @@ export class HubStorageError extends Data.TaggedError("HubStorageError")<{
 }> {}
 
 export class HubInvalidInputError extends Data.TaggedError("HubInvalidInputError")<{
+  /** Canonical verified candidate was rejected before any publication. */
+  readonly code?: "verified_tree_candidate_rejected"
   readonly field: string
   readonly message: string
 }> {}

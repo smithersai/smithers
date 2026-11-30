@@ -10,7 +10,7 @@
  */
 import { Clock, Effect } from "effect"
 import { verifyAuthToken } from "./Auth.ts"
-import { HubAuthError, type HubError, HubPermissionError, HubStorageError } from "./Errors.ts"
+import { HubAuthError, HubInvalidInputError, type HubError, HubPermissionError, HubStorageError } from "./Errors.ts"
 import { sha256Hex } from "./GitFormat.ts"
 import { type DeltaEntry, Hub } from "./Hub.ts"
 import type { OverlayEntryRecord, SandboxMountRecord } from "./MetadataStore.ts"
@@ -275,11 +275,12 @@ export function handleHubRequest(
         const blob = segments[0] === "v1" && segments[1] === "blobs" && segments.length === 3 &&
           (method === "GET" || method === "PUT" || (method === "POST" && segments[2] === "batch"))
         const list = method === "GET" && segments[0] === "v1" && segments[1] === "repos" && segments.length === 2
+        const forkCommit = method === "POST" && maybeRepo !== undefined && segments[4] === "commits" && (segments.length === 5 || (segments.length === 6 && segments[5] === "verified-tree"))
         const repoRead = method === "GET" && maybeRepo !== undefined && delegated.mounts.some((mount) =>
           mount.repoId === maybeRepo && (segments[4] === "refs"
             ? segments.slice(5).join("/") === mount.ref
-            : segments[4] === "commits" && segments[5] === mount.baseCommitId))
-        if (!blob && !list && !repoRead && !(ownSandbox &&
+            : segments[4] === "commits" && (segments[5] === mount.baseCommitId || Object.values(delegated.commitReceipts ?? {}).includes(segments[5]!))))
+        if (!forkCommit && !blob && !list && !repoRead && !(ownSandbox &&
             ((method === "GET" && segments.length === 3) ||
              (method === "PUT" && segments.length === 4 && segments[3] === "overlay")))) return yield* Effect.fail(denyScope())
       }
@@ -389,7 +390,7 @@ export function handleHubRequest(
         segments[0] === "v1" &&
         segments[1] === "repos" &&
         segments[4] === "commits" &&
-        segments.length === 5
+        (segments.length === 5 || (segments.length === 6 && segments[5] === "verified-tree"))
       ) {
         const repoId = `${segments[2]}/${segments[3]}`
         const body = yield* Effect.tryPromise({
@@ -397,6 +398,8 @@ export function handleHubRequest(
             request.json() as Promise<{
               readonly baseCommitId?: string
               readonly expectedHeadCommitId?: string
+              readonly expectedGeneration?: number
+              readonly expectedGitTreeOid?: string
               readonly targetRef: string
               readonly message: string
               readonly delta: ReadonlyArray<DeltaEntry>
@@ -404,13 +407,17 @@ export function handleHubRequest(
           catch: (cause) =>
             new HubStorageError({ operation: "http.commit.json", message: String(cause), cause }),
         })
+        if (segments[5] === "verified-tree" && (typeof body.expectedGitTreeOid !== "string" || !/^[0-9a-f]{40}$/.test(body.expectedGitTreeOid))) return yield* Effect.fail(new HubInvalidInputError({ field: "expectedGitTreeOid", message: "Verified commit requires a canonical Git tree OID." }))
         const commitRec = yield* hub.commit({
           actor,
+          ...(sandboxScope !== undefined ? { sandboxScope } : {}),
           repoId,
           ...(body.baseCommitId !== undefined ? { baseCommitId: body.baseCommitId } : {}),
           ...(body.expectedHeadCommitId !== undefined
             ? { expectedHeadCommitId: body.expectedHeadCommitId }
             : {}),
+          ...(body.expectedGeneration !== undefined ? { expectedGeneration: body.expectedGeneration } : {}),
+          ...(body.expectedGitTreeOid !== undefined ? { expectedGitTreeOid: body.expectedGitTreeOid } : {}),
           targetRef: body.targetRef,
           message: body.message,
           delta: body.delta,
@@ -542,7 +549,7 @@ export function handleHubRequest(
         const sandboxId = segments[2]!
         const sbx = yield* hub.getSandbox(actor, sandboxId, allowedRepos)
         return Response.json(
-          { ...sbx, ...(delegated ? { owner: "sandbox", allowedActors: [] } : {}), callerActor: delegated ? "sandbox" : actor },
+          { ...sbx, ...(delegated ? { owner: "sandbox", allowedActors: [], commitProtocol: "sandbox-generation-v1" } : {}), callerActor: delegated ? "sandbox" : actor },
           { headers: { "cache-control": "private, no-store" } },
         )
       }
@@ -637,7 +644,7 @@ export function handleHubRequest(
         })
         if (delegated && body.mounts !== undefined && (body.mounts.length !== delegated.mounts.length ||
             body.mounts.some((mount) => !delegated.mounts.some((bound) => bound.repoId === mount.repoId &&
-              bound.ref === mount.ref && bound.baseCommitId === mount.baseCommitId && bound.writable === mount.writable)))) {
+              bound.ref === mount.ref && bound.baseCommitId === mount.baseCommitId)))) {
           return yield* Effect.fail(denyScope())
         }
         const updated = yield* hub.saveOverlay({
@@ -663,7 +670,7 @@ export function handleHubRequest(
     return yield* dispatch.pipe(
       Effect.catch((e: HubError) =>
         Effect.succeed(
-          Response.json({ error: e.message, tag: e._tag }, { status: errorToStatus(e) }),
+          Response.json({ error: e.message, tag: e._tag, ...(e._tag === "HubInvalidInputError" && e.code !== undefined ? { code: e.code } : {}) }, { status: errorToStatus(e) }),
         ),
       ),
     )

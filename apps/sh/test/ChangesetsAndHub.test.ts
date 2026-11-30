@@ -4,13 +4,15 @@ import { join } from "node:path"
 import { Effect, Layer, ManagedRuntime, Result } from "effect"
 import { describe, expect, it } from "vitest"
 import type { Sandbox, User } from "../src/protocol/Schemas.ts"
+import { signUserToken } from "../worker/Auth.ts"
+import { handleRequest } from "../worker/Router.ts"
 import { HubCore, makeMemoryHubStore } from "../worker/HubCore.ts"
 import { changesetStorageCallbacks, forkCitcSandbox, prepareCitcRepository } from "../worker/CitcBridge.ts"
 import { admittedCitcHub } from "../worker/CitcAdmission.ts"
 import { repositoryAdmission } from "../worker/RepositoryAdmission.ts"
 import { Hub, HubLive, MetadataStoreMemory, ObjectStoreMemory } from "../worker/citc/index.ts"
 import { makeNodeChangesetOperations } from "../src/server/NodeChangesetFlowHost.vibe"
-import { HubTransportError } from "../src/protocol/Errors.ts"
+import { ForbiddenError, HubTransportError } from "../src/protocol/Errors.ts"
 
 const alice: User = { id: "fixture:alice", login: "alice", avatarUrl: "", role: "maintainer" }
 const bob: User = { id: "fixture:bob", login: "bob", avatarUrl: "", role: "maintainer" }
@@ -28,7 +30,12 @@ const createFixture = async () => {
   await run(admittedCitcHub(raw, admission).createRepo({ actor: "alice", org: "demo", name: "repo", visibility: "public" }))
   const callbacks = await runtime.runPromise(changesetStorageCallbacks(admission))
   let failRead = false
-  const storage = { ...callbacks, readMain: (...args: Parameters<typeof callbacks.readMain>) => failRead
+  let blockedFork: string | undefined
+  const projectionCalls: string[] = []
+  const storage = { ...callbacks, readFork: (sandbox: Sandbox) => {
+      projectionCalls.push(sandbox.id)
+      return sandbox.id === blockedFork ? Effect.fail(new ForbiddenError({ code: "storage_permission_required", message: "Storage permission denied." })) : callbacks.readFork(sandbox)
+    }, readMain: (...args: Parameters<typeof callbacks.readMain>) => failRead
     ? Effect.fail(new HubTransportError({ status: 503, message: "Injected storage read failure." })) : callbacks.readMain(...args) }
   const store = makeMemoryHubStore()
   // Use the actual storage service; no substituted source or landing implementation.
@@ -54,7 +61,7 @@ const createFixture = async () => {
     const main = await run(raw.resolveRef("alice", "demo/repo", "main"))
     return { main, entries: await run(raw.getTree("alice", "demo/repo", main.commitId)) }
   }
-  return { core, store, raw, main, commit, tree, failRead: (value: boolean) => { failRead = value }, close: async () => { await runtime.dispose(); await rm(directory, { recursive: true, force: true }) } }
+  return { core, store, raw, main, commit, tree, projectionCalls, blockFork: (id: string | undefined) => { blockedFork = id }, failRead: (value: boolean) => { failRead = value }, close: async () => { await runtime.dispose(); await rm(directory, { recursive: true, force: true }) } }
 }
 
 describe("verified app changesets over real storage and durable flows", () => {
@@ -141,4 +148,44 @@ describe("verified app changesets over real storage and durable flows", () => {
     expect(retried.status).toBe("open")
     expect(retried.storageSnapshot).toBeDefined()
   }))
+  it("keeps healthy rows available while marking legacy and denied heads unverified, and filters before projection", async () => fixture(async ({ core, store, main, projectionCalls, blockFork }) => {
+    const fork = await run(core.forkSandbox(alice, { sourceSandboxId: main.id }))
+    const historical = { sha: "old-display-only", author: "alice", message: "Historical", branch: "legacy", timestamp: 1 }
+    await run(store.saveSandbox({ ...fork, id: "legacy", commits: [historical], headCommit: historical, storageHeadCommitId: "unverified-old-head" }))
+    await run(store.saveSandbox({ ...fork, id: "stopped", status: "stopped" }))
+    await run(store.saveSandbox({ ...fork, id: "hidden", repo: { org: "unapproved", repo: "private", defaultBranch: "main" } }))
+    const storedBeforeRead = JSON.stringify(await run(store.getSandbox(fork.id)))
+    projectionCalls.length = 0
+    const rows = await run(core.listSandboxes(alice))
+    expect(rows.find(row => row.id === fork.id)?.storageHeadCommitId).toBeDefined()
+    expect(rows.find(row => row.id === "legacy")).toMatchObject({ storageReadError: "unavailable", commits: [historical] })
+    expect(rows.find(row => row.id === "legacy")?.storageHeadCommitId).toBeUndefined()
+    expect(projectionCalls.sort()).toEqual([fork.id, "legacy"].sort())
+    expect(JSON.stringify(await run(store.getSandbox(fork.id)))).toBe(storedBeforeRead)
+    expect(rows.some(row => row.id === "hidden" || row.id === "stopped")).toBe(false)
+    const secret = "projection-router-fixture-secret"
+    const token = await run(signUserToken(alice, secret))
+    const response = await run(handleRequest(new Request("https://fixture/api/sandboxes", { headers: { authorization: "Bearer " + token } }), {
+      hub: core, auth: { sessionSecret: secret, maintainerLogins: new Set(["alice"]), allowDevLogin: false },
+      terminal: { exec: () => Effect.die("Read executed terminal"), screen: () => Effect.die("Read opened terminal"), send: () => Effect.die("Read wrote terminal") },
+      ws: { upgrade: () => Effect.die("Read upgraded socket") },
+    }))
+    expect(response.status).toBe(200)
+    const roster = await response.json()
+    expect(roster.sandboxes).toHaveLength(rows.length)
+    expect(roster.sandboxes).toContainEqual(expect.objectContaining({ id: "legacy", storageReadError: "unavailable" }))
+    expect(roster.sandboxes).toContainEqual(expect.objectContaining({ id: fork.id, storageHeadCommitId: expect.any(String) }))
+    blockFork(fork.id)
+    const denied = await run(core.listSandboxes(alice))
+    expect(denied.find(row => row.id === fork.id)?.storageReadError).toBe("forbidden")
+    expect(denied.find(row => row.id === fork.id)?.storageHeadCommitId).toBeUndefined()
+    expect(denied.some(row => row.id === main.id)).toBe(true)
+    expect((await run(Effect.result(core.getSandbox(fork.id))))._tag).toBe("Failure")
+    projectionCalls.length = 0
+    const quotaBeforeStop = await run(core.quotaOf(alice))
+    expect((await run(core.requestStopSandbox(alice, "legacy"))).status).toBe("stopping")
+    expect(projectionCalls).toEqual([])
+    expect((await run(core.quotaOf(alice))).activeSandboxes).toBe(quotaBeforeStop.activeSandboxes)
+  }))
+
 })

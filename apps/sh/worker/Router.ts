@@ -134,10 +134,11 @@ export const handleRequest = (
 
     // --- Health check (unauthenticated) ---
     if (path === "/api/health" && method === "GET") {
-      yield* deps.hub.listSandboxes(
+      const health = yield* Effect.result(deps.hub.listSandboxes(
         { id: "health", login: "health", avatarUrl: "", role: "user" },
         { kind: "empty" },
-      )
+      ))
+      if (Result.isFailure(health)) return errorResponse(health.failure)
       return json({ ok: true, service: "smithers-sh" })
     }
 
@@ -375,11 +376,13 @@ export const handleRequest = (
       const org = url.searchParams.get("org") ?? undefined
       const repo = url.searchParams.get("repo") ?? undefined
       const kind = (url.searchParams.get("kind") as "empty" | "repo" | null) ?? undefined
-      const sandboxes = yield* deps.hub.listSandboxes(user, {
+      const roster = yield* Effect.result(deps.hub.listSandboxes(user, {
         ...(org ? { org } : {}),
         ...(repo ? { repo } : {}),
         ...(kind ? { kind } : {}),
-      })
+      }))
+      if (Result.isFailure(roster)) return errorResponse(roster.failure)
+      const sandboxes = roster.success
       const quota = yield* deps.hub.quotaOf(user)
       return json({ sandboxes, quota })
     }

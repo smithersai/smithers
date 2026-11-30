@@ -496,6 +496,7 @@ it.skipIf(process.env.SFS_NATIVE_SMOKE !== "1")(
   async () => {
     const f = await fixture()
     let daemon: ReturnType<typeof spawn> | undefined
+    let nativeProxy: ReturnType<typeof createServer> | undefined
     try {
       const accepted = (await f.json("/api/repos/acme/demo/add", "POST")) as { requestId: string }
       expect(
@@ -518,6 +519,63 @@ it.skipIf(process.env.SFS_NATIVE_SMOKE !== "1")(
         iatMs: now,
         expMs: now + 60_000,
       })
+      const hubRequest = async (path: string, init: RequestInit = {}) => {
+        const response = await fetch(f.server.url + "/api/hub/v1/" + path, {
+          ...init, headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...init.headers },
+        })
+        expect(response.ok).toBe(true)
+        return response.json() as Promise<any>
+      }
+      const nativeBytes = Buffer.from("native verified draft\n")
+      const uploaded = await hubRequest("blobs/auto", { method: "PUT", body: new Uint8Array(nativeBytes) })
+      const initialSandbox = await hubRequest(`sandboxes/${fork.sandbox.id}`)
+      await hubRequest(`sandboxes/${fork.sandbox.id}/overlay`, { method: "PUT", body: JSON.stringify({
+        expectedGeneration: initialSandbox.generation,
+        overlay: [{ repoId: "acme/demo", path: "README.md", op: "put", sha256: uploaded.sha256, mode: 0o100600 }],
+      }) })
+      const verifiedTree = digest("tree", tree(root.map(entry => entry.path === "README.md"
+        ? { ...entry, sha: digest("blob", nativeBytes) } : entry)))
+      let alternateScope: { id: string; token: string } | undefined
+      let failUnacceptedFlush = false
+      let denyNextReplay = false
+      let loseAcceptedReply = false
+      let loseRejectedReply = false
+      nativeProxy = createServer(async (req, res) => {
+        const chunks: Buffer[] = []
+        for await (const chunk of req) chunks.push(Buffer.from(chunk))
+        if (failUnacceptedFlush && req.method === "PUT" && req.url?.endsWith("/overlay")) {
+          failUnacceptedFlush = false
+          res.writeHead(503, { "content-type": "application/json" })
+          res.end(JSON.stringify({ error: "faulty transport before publication" }))
+          return
+        }
+        if (denyNextReplay && req.url?.endsWith("/commits/verified-tree")) {
+          denyNextReplay = false
+          res.writeHead(403, { "content-type": "application/json" })
+          res.end(JSON.stringify({ tag: "HubPermissionError", error: "denied" }))
+          return
+        }
+        const method = req.method ?? "GET"
+        const response = await fetch(f.server.url + "/api/hub" + req.url, {
+          method, headers: { authorization: `Bearer ${alternateScope && req.url?.startsWith(`/v1/sandboxes/${alternateScope.id}`) ? alternateScope.token : token}`, "content-type": "application/json" },
+          ...(method === "GET" || method === "HEAD" ? {} : { body: new Uint8Array(Buffer.concat(chunks)) }),
+        })
+        const body = Buffer.from(await response.arrayBuffer())
+        if (loseRejectedReply && req.url?.endsWith("/commits/verified-tree") && response.status === 400) {
+          loseRejectedReply = false
+          res.destroy()
+          return
+        }
+        if (loseAcceptedReply && req.url?.endsWith("/commits/verified-tree") && response.status === 201) {
+          loseAcceptedReply = false
+          res.destroy() // Accepted authoritative write; native never receives its receipt.
+          return
+        }
+        res.writeHead(response.status, { "content-type": response.headers.get("content-type") ?? "application/json" })
+        res.end(body)
+      })
+      await new Promise<void>(resolve => nativeProxy!.listen(0, "127.0.0.1", resolve))
+      const nativeHubUrl = `http://127.0.0.1:${(nativeProxy.address() as { port: number }).port}`
       const ctlToken = randomUUID()
       const binary = process.env.SFS_NATIVE_BINARY ?? "sfs"
       const cache = join(f.directory, "native-cache")
@@ -526,7 +584,7 @@ it.skipIf(process.env.SFS_NATIVE_SMOKE !== "1")(
         [
           "daemon",
           "--hub",
-          f.server.url + "/api/hub",
+          nativeHubUrl,
           "--actor",
           "alice",
           "--token",
@@ -550,7 +608,7 @@ it.skipIf(process.env.SFS_NATIVE_SMOKE !== "1")(
         ],
         { stdio: ["ignore", "pipe", "pipe"] },
       )
-      const ready = await new Promise<{ ctlPort: number; hydratedOverlayEntries: number }>(
+      const awaitReady = () => new Promise<{ ctlPort: number; hydratedOverlayEntries: number }>(
         (resolve, reject) => {
           const timer = setTimeout(() => reject(new Error("Native daemon did not become ready.")), 15_000)
           let output = ""
@@ -573,7 +631,8 @@ it.skipIf(process.env.SFS_NATIVE_SMOKE !== "1")(
           })
         },
       )
-      expect(ready.hydratedOverlayEntries).toBe(0)
+      let ready = await awaitReady()
+      expect(ready.hydratedOverlayEntries).toBe(1)
       const run = (command: string, ...args: string[]) =>
         new Promise<string>((resolve, reject) => {
           const child = spawn(
@@ -608,6 +667,113 @@ it.skipIf(process.env.SFS_NATIVE_SMOKE !== "1")(
       })
       expect(stats.batchPrefetches).toBeGreaterThanOrEqual(2)
       expect(stats.manifestsLoaded).toBeGreaterThanOrEqual(1)
+      let before = await hubRequest(`sandboxes/${fork.sandbox.id}`)
+      // A lost deterministic rejection must reconcile after restart and permit
+      // subsequent work; generic denial cannot serve as this proof.
+      loseRejectedReply = true
+      await expect(run("commit", "acme/demo", "-m", "lost metadata rejection", "--expected-git-tree-oid", verifiedTree)).rejects.toThrow()
+      expect(JSON.parse(await run("status", "acme/demo")).publicationFrozen).toBe(true)
+      const rejectionArgs = daemon.spawnargs.slice(1)
+      const restart = async () => {
+        const exited = new Promise<void>(resolve => daemon!.once("exit", () => resolve()))
+        daemon!.kill("SIGKILL")
+        await exited
+        daemon = spawn(binary, rejectionArgs, { stdio: ["ignore", "pipe", "pipe"] })
+        ready = await awaitReady()
+      }
+      await restart()
+      expect(JSON.parse(await run("status", "acme/demo"))).toMatchObject({ publicationFrozen: false })
+      // Correct the original POSIX-only mode through the real scoped draft API.
+      const stopForModeFix = new Promise<void>(resolve => daemon!.once("exit", () => resolve()))
+      daemon.kill("SIGKILL")
+      await stopForModeFix
+      const rejectedDraft = await hubRequest(`sandboxes/${fork.sandbox.id}`)
+      await hubRequest(`sandboxes/${fork.sandbox.id}/overlay`, { method: "PUT", body: JSON.stringify({
+        expectedGeneration: rejectedDraft.generation,
+        overlay: [{ repoId: "acme/demo", path: "README.md", op: "put", sha256: uploaded.sha256, mode: 0o100644 }],
+      }) })
+      daemon = spawn(binary, rejectionArgs, { stdio: ["ignore", "pipe", "pipe"] })
+      ready = await awaitReady()
+      before = await hubRequest(`sandboxes/${fork.sandbox.id}`)
+      failUnacceptedFlush = true
+      await expect(run("flush")).rejects.toThrow()
+      await expect(run("commit", "acme/demo", "-m", "unresolved flush must refuse", "--expected-git-tree-oid", verifiedTree)).rejects.toThrow()
+      // Hydration must recover the unresolved flush from its persisted next-generation mount index.
+      await restart()
+      const stillUnresolved = await fetch(`http://127.0.0.1:${ready.ctlPort}/ctl/commit-verified/acme/demo`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${ctlToken}`, "content-type": "application/json" },
+        body: JSON.stringify({ message: "unresolved flush after restart", expectedGitTreeOid: verifiedTree }),
+      })
+      expect(stillUnresolved.status).toBe(503)
+      expect(await stillUnresolved.json()).toMatchObject({ reason: "FlushOutcomeUnknown" })
+      expect((await hubRequest(`sandboxes/${fork.sandbox.id}`)).generation).toBe(before.generation)
+      await run("flush")
+      before = await hubRequest(`sandboxes/${fork.sandbox.id}`)
+      const originalInstance = JSON.parse(await run("status", "acme/demo")).instanceId
+      await expect(run("commit", "acme/demo", "-m", "wrong tree", "--expected-git-tree-oid", treeSha)).rejects.toThrow()
+      expect((await hubRequest(`sandboxes/${fork.sandbox.id}`)).generation).toBe(before.generation)
+      expect(JSON.parse(await run("status", "acme/demo")).publicationFrozen).toBe(false)
+      loseAcceptedReply = true
+      await expect(run("commit", "acme/demo", "-m", "verified native", "--expected-git-tree-oid", verifiedTree)).rejects.toThrow()
+      expect(JSON.parse(await run("stats")).generation).toBe(before.generation)
+      expect(JSON.parse(await run("status", "acme/demo")).publicationFrozen).toBe(true)
+      await expect(run("flush")).rejects.toThrow()
+      await expect(run("commit", "acme/demo", "-m", "different request", "--expected-git-tree-oid", verifiedTree)).rejects.toThrow()
+      denyNextReplay = true
+      await expect(run("commit", "acme/demo", "-m", "verified native", "--expected-git-tree-oid", verifiedTree)).rejects.toThrow()
+      expect(JSON.parse(await run("status", "acme/demo")).publicationFrozen).toBe(true)
+      const nativeCommit = JSON.parse(await run("commit", "acme/demo", "-m", "verified native", "--expected-git-tree-oid", verifiedTree))
+      expect(nativeCommit.sandboxGeneration).toBe(before.generation + 1)
+      expect(JSON.parse(await run("status", "acme/demo")).instanceId).toBe(originalInstance)
+      const saved = await hubRequest(`sandboxes/${fork.sandbox.id}`)
+      expect(saved.overlay).toEqual([])
+      expect(saved.mounts[0].baseCommitId).toBe(nativeCommit.commitId)
+      expect(saved.mounts[0].forkBaseCommitId).toBe(initialSandbox.mounts[0].forkBaseCommitId)
+      expect(JSON.parse(await run("stats")).generation).toBe(nativeCommit.sandboxGeneration)
+      await run("flush")
+      const second = JSON.parse(await run("commit", "acme/demo", "-m", "second verified native", "--expected-git-tree-oid", verifiedTree))
+      expect(second.sandboxGeneration).toBeGreaterThan(nativeCommit.sandboxGeneration)
+      loseAcceptedReply = true
+      await expect(run("commit", "acme/demo", "-m", "restart reconciliation", "--expected-git-tree-oid", verifiedTree)).rejects.toThrow()
+      const finalSaved = await hubRequest(`sandboxes/${fork.sandbox.id}`)
+      expect(JSON.parse(await run("status", "acme/demo")).publicationFrozen).toBe(true)
+      const nativeArgs = daemon.spawnargs.slice(1)
+      const crashed = new Promise<void>(resolve => daemon!.once("exit", () => resolve()))
+      daemon.kill("SIGKILL")
+      await crashed
+      daemon = spawn(binary, nativeArgs, { stdio: ["ignore", "pipe", "pipe"] })
+      ready = await awaitReady()
+      expect(ready.hydratedOverlayEntries).toBe(0)
+      expect(JSON.parse(await run("status", "acme/demo")).baseCommitId).toBe(finalSaved.mounts[0].baseCommitId)
+      await run("flush")
+      // A different live sandbox must not expose A while A has an unresolved
+      // persisted intent. Its own filesystem remains usable and unfrozen.
+      loseAcceptedReply = true
+      await expect(run("commit", "acme/demo", "-m", "pending target rebind", "--expected-git-tree-oid", verifiedTree)).rejects.toThrow()
+      const other = await f.json("/api/sandboxes/open", "POST", { kind: "empty" }) as { sandbox: { id: string } }
+      alternateScope = { id: other.sandbox.id, token: signAuthToken(deriveCitcHubSecret(f.server.auth.sessionSecret), {
+        actor: "alice", sandbox: other.sandbox.id, repos: [], iatMs: Date.now(), expMs: Date.now() + 60_000,
+      }) }
+      const stopForRebind = new Promise<void>(resolve => daemon!.once("exit", () => resolve()))
+      daemon.kill("SIGKILL")
+      await stopForRebind
+      const otherArgs = [...nativeArgs]
+      otherArgs[otherArgs.indexOf("--sandbox") + 1] = other.sandbox.id
+      daemon = spawn(binary, otherArgs, { stdio: ["ignore", "pipe", "pipe"] })
+      ready = await awaitReady()
+      const deniedRebind = await fetch(`http://127.0.0.1:${ready.ctlPort}/ctl/rebind`, { method: "POST",
+        headers: { authorization: `Bearer ${ctlToken}`, "content-type": "application/json" }, body: JSON.stringify({ sandboxId: fork.sandbox.id }) })
+      expect(deniedRebind.ok).toBe(false)
+      expect(await deniedRebind.json()).toMatchObject({ reason: "PendingTargetCommit" })
+      expect(JSON.parse(await run("stats"))).toMatchObject({ sandboxId: other.sandbox.id, hydratedOk: true, mountedRepos: 0 })
+      await run("flush")
+      const stopOther = new Promise<void>(resolve => daemon!.once("exit", () => resolve()))
+      daemon.kill("SIGKILL")
+      await stopOther
+      daemon = spawn(binary, nativeArgs, { stdio: ["ignore", "pipe", "pipe"] })
+      ready = await awaitReady()
+      expect(JSON.parse(await run("status", "acme/demo")).publicationFrozen).toBe(false)
     } finally {
       if (daemon?.pid !== undefined && daemon.exitCode === null) {
         const stopped = new Promise<void>((resolve) => daemon!.once("exit", () => resolve()))
@@ -616,6 +782,7 @@ it.skipIf(process.env.SFS_NATIVE_SMOKE !== "1")(
         await stopped
         clearTimeout(timer)
       }
+      if (nativeProxy) await new Promise<void>(resolve => nativeProxy!.close(() => resolve()))
       await f.close()
     }
   },
