@@ -17,6 +17,8 @@ A signed-in end-to-end check exercised repo open, fork, container command execut
 
 ## Remaining acceptance work
 
+The local browser regression in `apps/sh/e2e/repository-navigation.spec.ts` signs in and visits a fresh repository URL with no prior add. Both inventories went from zero to one on first navigation and stayed at one on reload. The test records its expected failure at the inventory assertions so a repaired first visit is visible as an unexpected pass.
+
 - Implement the [explicit repository add](../decisions/0178-explicit-repository-add.md). The terminal UI currently calls sandbox open on navigation; its server can provision a sandbox and seed the CitC Hub. Verify an unadded URL is side-effect-free across all entry points. Then verify a known file at the admitted revision and the pinned revision on reopen.
 - Trace an edit across flush, restart, reopen, and a second client. Verify the exact bytes and base revision.
 - Verify a stateful terminal session across commands and reconnects. The current Worker buffers input up to a newline, executes a command in the container, and broadcasts output.
