@@ -1,3 +1,4 @@
+import { repositoryAdmission } from "../worker/RepositoryAdmission.ts"
 import { Effect, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { makeFetchHubClient } from "../src/client/HubClient.ts"
@@ -16,7 +17,7 @@ const auth: AuthConfig = {
 }
 
 const makeTestApp = () => {
-  const hub = new HubCore({ store: makeMemoryHubStore() })
+  const hub = new HubCore({ admission: repositoryAdmission("smithersai/smithers"), store: makeMemoryHubStore() })
   const terminal: SandboxTerminalBridge = {
     exec: (id, cmd) => Effect.succeed({ exitCode: 0, output: `${id}:${cmd}`, durationMs: 1 }),
     screen: (id) => Effect.succeed(`screen:${id}`),
@@ -81,7 +82,7 @@ describe("HTTP Router, Client SDK, and @effect/ui Routes", () => {
   })
 
   it("authenticates users via CHAT_API service binding and proxies /api/auth/*", async () => {
-    const hub = new HubCore({ store: makeMemoryHubStore() })
+    const hub = new HubCore({ admission: repositoryAdmission("smithersai/smithers"), store: makeMemoryHubStore() })
     const terminal: SandboxTerminalBridge = {
       exec: (id, cmd) => Effect.succeed({ exitCode: 0, output: `${id}:${cmd}`, durationMs: 1 }),
       screen: (id) => Effect.succeed(`screen:${id}`),

@@ -10,7 +10,7 @@
  */
 import { Clock, Effect } from "effect"
 import { verifyAuthToken } from "./Auth.ts"
-import { HubAuthError, type HubError, HubStorageError } from "./Errors.ts"
+import { HubAuthError, type HubError, HubPermissionError, HubStorageError } from "./Errors.ts"
 import { sha256Hex } from "./GitFormat.ts"
 import { type DeltaEntry, Hub } from "./Hub.ts"
 import type { OverlayEntryRecord, SandboxMountRecord } from "./MetadataStore.ts"
@@ -81,6 +81,7 @@ function readBoundedBodyBytes(
 
 interface AuthenticatedPrincipal {
   readonly actor: string
+  readonly sandbox?: string
   readonly allowedRepos?: ReadonlyArray<string>
 }
 
@@ -164,6 +165,7 @@ function authenticateHubRequest(
       }
       return Effect.succeed({
         actor: verified.payload.actor,
+        ...(verified.payload.sandbox !== undefined ? { sandbox: verified.payload.sandbox } : {}),
         ...(verified.payload.repos !== undefined ? { allowedRepos: verified.payload.repos } : {}),
       })
     }
@@ -265,6 +267,22 @@ export function handleHubRequest(
       const principal = yield* authenticateHubRequest(request, options, nowMs, maybeRepo)
       const actor = principal.actor
       const allowedRepos = principal.allowedRepos
+      const sandboxScope = principal.sandbox
+      const delegated = sandboxScope === undefined ? undefined : yield* hub.getSandbox(actor, sandboxScope, allowedRepos)
+      const denyScope = () => new HubPermissionError({ actor, repo: "sandbox", action: "read", message: "Outside sandbox delegation." })
+      if (delegated) {
+        const ownSandbox = segments[0] === "v1" && segments[1] === "sandboxes" && segments[2] === sandboxScope
+        const blob = segments[0] === "v1" && segments[1] === "blobs" && segments.length === 3 &&
+          (method === "GET" || method === "PUT" || (method === "POST" && segments[2] === "batch"))
+        const list = method === "GET" && segments[0] === "v1" && segments[1] === "repos" && segments.length === 2
+        const repoRead = method === "GET" && maybeRepo !== undefined && delegated.mounts.some((mount) =>
+          mount.repoId === maybeRepo && (segments[4] === "refs"
+            ? segments.slice(5).join("/") === mount.ref
+            : segments[4] === "commits" && segments[5] === mount.baseCommitId))
+        if (!blob && !list && !repoRead && !(ownSandbox &&
+            ((method === "GET" && segments.length === 3) ||
+             (method === "PUT" && segments.length === 4 && segments[3] === "overlay")))) return yield* Effect.fail(denyScope())
+      }
 
       // GET /v1/repos
       if (method === "GET" && segments[0] === "v1" && segments[1] === "repos" && segments.length === 2) {
@@ -308,7 +326,10 @@ export function handleHubRequest(
       ) {
         const repoId = `${segments[2]}/${segments[3]}`
         const ref = segments.slice(5).join("/")
-        const resolved = yield* hub.resolveRef(actor, repoId, ref)
+        const mount = delegated?.mounts.find((entry) => entry.repoId === repoId && entry.ref === ref)
+        const resolved = mount
+          ? { repoId, ref, commitId: mount.baseCommitId, role: "viewer" as const, writable: mount.writable }
+          : yield* hub.resolveRef(actor, repoId, ref)
         return Response.json(resolved, { headers: { "cache-control": "private, no-store" } })
       }
 
@@ -477,7 +498,7 @@ export function handleHubRequest(
           catch: (cause) =>
             new HubStorageError({ operation: "http.batch.json", message: String(cause), cause }),
         })
-        const items = yield* hub.getBlobsBatch(actor, body.sha256s, allowedRepos)
+        const items = yield* hub.getBlobsBatch(actor, body.sha256s, allowedRepos, sandboxScope)
         return new Response(new Uint8Array(encodeBatchResponse(items)), {
           status: 200,
           headers: {
@@ -490,7 +511,7 @@ export function handleHubRequest(
       // GET /v1/blobs/:sha256
       if (method === "GET" && segments[0] === "v1" && segments[1] === "blobs" && segments.length === 3) {
         const sha256 = segments[2]!
-        const bytes = yield* hub.getBlob(actor, sha256, allowedRepos)
+        const bytes = yield* hub.getBlob(actor, sha256, allowedRepos, sandboxScope)
         return new Response(new Uint8Array(bytes), {
           status: 200,
           headers: {
@@ -504,7 +525,7 @@ export function handleHubRequest(
       if (method === "PUT" && segments[0] === "v1" && segments[1] === "blobs" && segments.length === 3) {
         const sha256 = segments[2]!
         const bytes = yield* readBoundedBodyBytes(request, maxBodyBytes, "http.putBlob.body")
-        const stored = yield* hub.putBlob(actor, bytes, sha256 === "auto" ? undefined : sha256)
+        const stored = yield* hub.putBlob(actor, bytes, sha256 === "auto" ? undefined : sha256, sandboxScope)
         return Response.json(
           { sha256: stored, size: bytes.byteLength },
           { status: 201, headers: { "cache-control": "private, no-store" } },
@@ -521,7 +542,7 @@ export function handleHubRequest(
         const sandboxId = segments[2]!
         const sbx = yield* hub.getSandbox(actor, sandboxId, allowedRepos)
         return Response.json(
-          { ...sbx, callerActor: actor },
+          { ...sbx, ...(delegated ? { owner: "sandbox", allowedActors: [] } : {}), callerActor: delegated ? "sandbox" : actor },
           { headers: { "cache-control": "private, no-store" } },
         )
       }
@@ -614,8 +635,14 @@ export function handleHubRequest(
               cause,
             }),
         })
+        if (delegated && body.mounts !== undefined && (body.mounts.length !== delegated.mounts.length ||
+            body.mounts.some((mount) => !delegated.mounts.some((bound) => bound.repoId === mount.repoId &&
+              bound.ref === mount.ref && bound.baseCommitId === mount.baseCommitId && bound.writable === mount.writable)))) {
+          return yield* Effect.fail(denyScope())
+        }
         const updated = yield* hub.saveOverlay({
           actor,
+          ...(sandboxScope !== undefined ? { sandboxScope } : {}),
           sandboxId,
           ...(body.mounts !== undefined ? { mounts: body.mounts } : {}),
           ...(body.expectedGeneration !== undefined
@@ -625,7 +652,7 @@ export function handleHubRequest(
           overlay: body.overlay,
         })
         return Response.json(
-          { ...updated, callerActor: actor },
+          { ...updated, ...(delegated ? { owner: "sandbox", allowedActors: [] } : {}), callerActor: delegated ? "sandbox" : actor },
           { headers: { "cache-control": "private, no-store" } },
         )
       }

@@ -1,3 +1,4 @@
+import { repositoryAdmission } from "../worker/RepositoryAdmission.ts"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import type { User } from "../src/protocol/Schemas.ts"
@@ -16,7 +17,7 @@ const makeBridge = (): SandboxTerminalBridge => ({
 
 describe("Smithers Code Mode MCP Server", () => {
   it("exposes compact search + execute tools and lets agents orchestrate sandboxes and stacked changesets", async () => {
-    const hub = new HubCore({ store: makeMemoryHubStore() })
+    const hub = new HubCore({ admission: repositoryAdmission("smithersai/ghostty-effect"), store: makeMemoryHubStore() })
     const bridge = makeBridge()
 
     const listResp = await Effect.runPromise(

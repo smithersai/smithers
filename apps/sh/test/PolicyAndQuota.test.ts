@@ -1,3 +1,4 @@
+import { repositoryAdmission } from "../worker/RepositoryAdmission.ts"
 import { Effect, Result } from "effect"
 import { describe, expect, it } from "vitest"
 import type { User } from "../src/protocol/Schemas.ts"
@@ -19,6 +20,20 @@ const contributor: User = {
 }
 
 describe("Policy, Permissions, and Non-Maintainer Quotas", () => {
+  it("releases active slots for withdrawn repositories while retaining fork usage and stored work", async () => {
+    const store = makeMemoryHubStore()
+    const now = () => Date.UTC(2026, 10, 30)
+    const admitted = new HubCore({ store, now, admission: repositoryAdmission("example/project") })
+    const withdrawn = new HubCore({ store, now })
+    const main = await Effect.runPromise(admitted.openSandbox(contributor, { kind: "repo", org: "example", repo: "project" }))
+    const fork = await Effect.runPromise(admitted.forkSandbox(contributor, { sourceSandboxId: main.id }))
+    await Effect.runPromise(admitted.openSandbox(contributor, { kind: "empty" }))
+    expect(await Effect.runPromise(admitted.quotaOf(contributor))).toMatchObject({ activeSandboxes: 2, forksToday: 1 })
+    expect(await Effect.runPromise(withdrawn.quotaOf(contributor))).toMatchObject({ activeSandboxes: 1, forksToday: 1 })
+    expect(await Effect.runPromise(withdrawn.listSandboxes(contributor))).toHaveLength(1)
+    expect(await Effect.runPromise(store.getSandbox(fork.id))).toEqual(fork)
+  })
+
   it("requires GitHub login for sandbox usage", async () => {
     const res = await Effect.runPromise(Effect.result(requireUser(null)))
     expect(Result.isFailure(res)).toBe(true)
@@ -28,7 +43,7 @@ describe("Policy, Permissions, and Non-Maintainer Quotas", () => {
   })
 
   it("allows only maintainers to drive and commit on main, while non-maintainers view and fork", async () => {
-    const hub = new HubCore({ store: makeMemoryHubStore() })
+    const hub = new HubCore({ admission: repositoryAdmission("smithersai/smithers,smithersai/zmux"), store: makeMemoryHubStore() })
 
     const mainSb = await Effect.runPromise(
       hub.openSandbox(contributor, { kind: "repo", org: "smithersai", repo: "smithers" }),
@@ -85,7 +100,7 @@ describe("Policy, Permissions, and Non-Maintainer Quotas", () => {
   })
 
   it("enforces active sandbox and daily fork quotas for non-maintainers, and frees quota on stop", async () => {
-    const hub = new HubCore({
+    const hub = new HubCore({ admission: repositoryAdmission("smithersai/smithers,smithersai/zmux"),
       store: makeMemoryHubStore(),
       limits: { maxSandboxes: 2, maxForksPerDay: 3, maxComputeMinutesPerDay: 60 },
     })

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { expect, test } from "@playwright/test"
 import type { APIRequestContext } from "@playwright/test"
+import { provisionDemoRepository } from "./fixtures.ts"
 
 type SandboxInventory = {
   id: string
@@ -35,12 +36,12 @@ test("GH-14: signed-in navigation and reload never add an unadded repository", a
   page,
   baseURL,
 }, testInfo) => {
-  // This known-broken regression may provision resources today. Never run it remotely.
+  // Keep resource and waitlist regression tests on the local app only.
   const local = baseURL && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(baseURL).hostname)
   test.skip(!local, "Local-only regression: never provision production resources")
 
   const suffix = randomUUID()
-  const login = `gh14-${suffix}`
+  const login = "will"
   const org = "gh14-navigation"
   const repo = `unadded-${suffix}`
   const repositoryPath = `/${org}/${repo}`
@@ -60,6 +61,12 @@ test("GH-14: signed-in navigation and reload never add an unadded repository", a
     user: { login },
   })
 
+  await provisionDemoRepository(page.request)
+
+  // Seed a real approved workspace first; a route change must discard it.
+  await page.goto("/smithersai/smithers")
+  await expect(page.locator(".sh-item.active")).toContainText("main")
+  await expect(page.locator(".sh-section-title", { hasText: "live" })).toBeVisible()
   const before = await inventory(page.request)
   expect(before.sandboxes.some((s) => s.repo?.org === org && s.repo.repo === repo)).toBe(false)
   expect(before.repos.some((r) => r.org === org && r.name === repo)).toBe(false)
@@ -67,18 +74,27 @@ test("GH-14: signed-in navigation and reload never add an unadded repository", a
   const errors: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
 
-  // Await actual page/network completion rather than sleeping or waiting for a
-  // sandbox to appear: a fixed implementation must be allowed to leave it absent.
-  await page.goto(repositoryPath, { waitUntil: "networkidle" })
+  const sandboxRequests: string[] = []
+  const sockets: string[] = []
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/sandboxes")) sandboxRequests.push(request.method())
+  })
+  page.on("websocket", (socket) => sockets.push(socket.url()))
+
+  // Exercise the browser router without replacing the loaded document/cache.
+  await page.evaluate((url) => {
+    history.pushState(null, "", url)
+    dispatchEvent(new PopStateEvent("popstate"))
+  }, repositoryPath)
   await expect(page).toHaveURL(new URL(repositoryPath, baseURL!).href)
-  await expect(page.locator(".sh-shell")).toBeVisible()
-  await expect(page.locator(".sh-footer")).toContainText(`@${login}`)
+  await expect(page.getByRole("button", { name: "Request to add repo", exact: true })).toBeVisible()
+  await expect(page.locator(".sh-terminal-host, .sh-shell")).toHaveCount(0)
   const afterNavigation = await inventory(page.request)
 
-  await page.reload({ waitUntil: "networkidle" })
+  await page.reload()
   await expect(page).toHaveURL(new URL(repositoryPath, baseURL!).href)
-  await expect(page.locator(".sh-shell")).toBeVisible()
-  await expect(page.locator(".sh-footer")).toContainText(`@${login}`)
+  await expect(page.getByRole("button", { name: "Request to add repo", exact: true })).toBeVisible()
+  await expect(page.locator(".sh-terminal-host, .sh-shell")).toHaveCount(0)
   const afterReload = await inventory(page.request)
   expect(errors, "navigation and reload must render without browser errors").toEqual([])
 
@@ -87,16 +103,127 @@ test("GH-14: signed-in navigation and reload never add an unadded repository", a
     contentType: "application/json",
   })
 
-  // TEST-5: only these inventory assertions are expected to fail. Authentication,
-  // rendering, API and reload failures above remain ordinary test failures.
-  // When GH-14 is fixed, Playwright reports an unexpected pass: remove this marker.
-  test.fail(true, "GH-14: route opening currently creates a main sandbox and CitC Hub repo")
-  expect.soft(afterNavigation.sandboxes, "navigation must preserve sandbox inventory")
+  expect(sandboxRequests, "unapproved routes must not read or open sandboxes").toEqual([])
+  expect(sockets, "unapproved routes must not mount terminal sockets").toEqual([])
+  expect(afterNavigation.sandboxes, "navigation must preserve sandbox inventory")
     .toEqual(before.sandboxes)
-  expect.soft(afterNavigation.repos, "navigation must preserve CitC Hub inventory")
+  expect(afterNavigation.repos, "navigation must preserve CitC Hub inventory")
     .toEqual(before.repos)
-  expect.soft(afterReload.sandboxes, "reload must preserve the original sandbox inventory")
+  expect(afterReload.sandboxes, "reload must preserve the original sandbox inventory")
     .toEqual(before.sandboxes)
-  expect.soft(afterReload.repos, "reload must preserve the original CitC Hub inventory")
+  expect(afterReload.repos, "reload must preserve the original CitC Hub inventory")
     .toEqual(before.repos)
+
+  // Approval remains sufficient for a visitor to open the existing repo; no
+  // individual add request is inferred from the visitor's personal roster.
+  const main = before.sandboxes.find((sandbox) => sandbox.repo?.org === "smithersai" &&
+    sandbox.repo.repo === "smithers" && sandbox.branch === "main")!
+  await page.goto(`/smithersai/smithers/${main.id}`)
+  await expect(page.locator(".sh-item.active")).toContainText("main")
+  await expect(page.locator(".sh-section-title", { hasText: "live" })).toBeVisible()
+  await page.goto(`/SmithersAI/Smithers.git/${main.id}`)
+  await expect(page.locator(".sh-item.active")).toContainText("main")
+  await expect(page.locator(".sh-section-title", { hasText: "live" })).toBeVisible()
+})
+
+
+test("unapproved deep links stay gated and signed-out visitors can request with honest failure/retry", async ({ page, baseURL }) => {
+  const local = baseURL && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(baseURL).hostname)
+  test.skip(!local, "Local-only request regression")
+  test.skip(process.env["E2E_WAITLIST_REAL_UPSTREAM"] === "1", "This case exercises the real local service's unavailable upstream")
+  const repo = `unadded-${randomUUID()}`
+  const sandboxRequests: string[] = []
+  const submissions: unknown[] = []
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith("/api/sandboxes")) sandboxRequests.push(path)
+    if (path === "/api/waitlist/join") submissions.push(request.postDataJSON())
+  })
+  await page.goto(`/gh14-navigation/${repo}/not-an-approved-sandbox`)
+  const button = page.getByRole("button", { name: "Request to add repo", exact: true })
+  await expect(button).toBeVisible()
+  await expect(page.locator(".sh-terminal-host, .sh-shell")).toHaveCount(0)
+  // Two clicks in one browser turn must submit once, even before HTTP settles.
+  const failed = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/waitlist/join")
+  await button.evaluate((node: HTMLButtonElement) => { node.click(); node.click() })
+  expect((await failed).status()).toBe(503)
+  await expect(page.getByRole("alert")).toHaveText("Request failed. Try again.")
+  await expect(button).toBeEnabled()
+  expect(submissions).toEqual([{ repoUrl: `https://github.com/gh14-navigation/${repo}` }])
+  const retry = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/waitlist/join")
+  await button.click()
+  expect((await retry).status()).toBe(503)
+  await expect(page.getByRole("alert")).toBeVisible()
+  expect(submissions).toHaveLength(2)
+  expect(sandboxRequests).toEqual([])
+  await expect(page.getByRole("status")).toHaveCount(0)
+})
+
+test("a real repository request receipt preserves admission and duplicate position", async ({ page, baseURL }) => {
+  const local = baseURL && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(baseURL).hostname)
+  test.skip(!local || process.env["E2E_WAITLIST_REAL_UPSTREAM"] !== "1", "Requires local app connected to real disposable waitlist backend")
+  const repo = `receipt-${randomUUID()}`
+  const url = `/gh14-navigation/${repo}`
+  await page.goto(url)
+  const submit = async () => {
+    const response = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/waitlist/join")
+    await page.getByRole("button", { name: "Request to add repo", exact: true }).click()
+    const receipt = await response
+    expect(receipt.ok()).toBe(true)
+    const body = await receipt.json() as { status: string; repoUrl: string; position: number }
+    expect(body).toMatchObject({ status: "submitted", repoUrl: `https://github.com/gh14-navigation/${repo}` })
+    await expect(page.getByRole("status")).toHaveText(`Requested · #${body.position}`)
+    await expect(page.getByRole("button", { name: "Request to add repo", exact: true })).toHaveCount(0)
+    await expect(page.locator(".sh-terminal-host, .sh-shell")).toHaveCount(0)
+    return body.position
+  }
+  const position = await submit()
+  await page.reload()
+  expect(await submit()).toBe(position)
+  const admission = await page.request.get(`/api/repos/gh14-navigation/${repo}/admission`)
+  expect(admission.status()).toBe(200)
+  expect(await admission.json()).toEqual({ approved: false })
+})
+
+
+test("legacy workspace cache migrates to sidebar preference without mounting an unapproved terminal", async ({ page, baseURL }) => {
+  const local = baseURL && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(baseURL).hostname)
+  test.skip(!local, "Local-only storage migration")
+  await page.goto("/")
+  await page.evaluate(() => {
+    localStorage.setItem("smithers.sh.local.v1", JSON.stringify({
+      sidebarOpen: false,
+      sandboxes: [{ id: "retired-terminal", repo: { org: "legacy", repo: "private" } }],
+      changesets: [{ title: "retired changeset" }],
+      lastSandboxId: "retired-terminal",
+      updatedAt: 100,
+    }))
+    localStorage.removeItem("smithers.sh.preferences.v1")
+  })
+  await page.goto(`/gh14-navigation/cache-${randomUUID()}`)
+  await expect(page.getByRole("button", { name: "Request to add repo", exact: true })).toBeVisible()
+  await expect(page.locator(".sh-terminal-host, .sh-shell")).toHaveCount(0)
+  expect(await page.evaluate(() => ({
+    old: localStorage.getItem("smithers.sh.local.v1"),
+    preferences: JSON.parse(localStorage.getItem("smithers.sh.preferences.v1")!),
+  }))).toEqual({ old: null, preferences: { sidebarOpen: false } })
+})
+
+test("approved but unprovisioned repository opens fail visibly and retry without creating storage", async ({ page, baseURL }) => {
+  const local = baseURL && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(baseURL).hostname)
+  test.skip(!local, "Local-only unprovisioned approval fixture")
+  const login = await page.request.get("/auth/github?login=will&role=maintainer&returnTo=%2F", { maxRedirects: 0 })
+  expect(login.status()).toBe(302)
+  const before = await inventory(page.request)
+  expect(before.repos.some((repo) => repo.org === "e2e" && repo.name === "awaiting-setup")).toBe(false)
+  const admission = await page.request.get("/api/repos/e2e/awaiting-setup/admission")
+  expect(await admission.json()).toEqual({ approved: true })
+  await page.goto("/e2e/awaiting-setup")
+  await expect(page.getByRole("alert")).toHaveText("Repository not added.")
+  await expect(page.locator(".sh-terminal-host, .sh-shell")).toHaveCount(0)
+  const retry = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/sandboxes/open")
+  await page.getByRole("button", { name: "Retry", exact: true }).click()
+  expect((await retry).status()).toBe(403)
+  await expect(page.getByRole("alert")).toHaveText("Repository not added.")
+  expect(await inventory(page.request)).toEqual(before)
 })

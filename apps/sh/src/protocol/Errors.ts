@@ -34,6 +34,7 @@ export class ChangesetConflictError extends Data.TaggedError("ChangesetConflictE
 }> {}
 
 export class HubTransportError extends Data.TaggedError("HubTransportError")<{
+  readonly code?: string
   readonly status?: number
   readonly message: string
 }> {}

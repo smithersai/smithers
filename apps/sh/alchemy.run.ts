@@ -11,7 +11,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
 import { Config, Effect, Layer, Option } from "effect"
-import ShApi, { ChatApiService, SessionSecret } from "./worker/ShApi.ts"
+import ShApi, { ChatApiService, PublicRepositoryHosting, SessionSecret } from "./worker/ShApi.ts"
 
 const ShSessionSecret = Alchemy.Random("ShSessionSecret")
 
@@ -39,7 +39,12 @@ export default Alchemy.Stack(
       () => (dev ? "" : "smithers-mvp-chatapi-prod-64oro5spovmjtjc2"),
     )
 
-    const shApiBase = ShApi.pipe(Effect.provideService(SessionSecret, sessionSecret))
+    const publicApprovedSlugs = yield* Config.String("SH_PUBLIC_APPROVED_REPOSITORIES").pipe(Config.withDefault(""), Effect.orDie)
+    const provisioners = yield* Config.String("SH_REPOSITORY_PROVISIONERS").pipe(Config.withDefault(""), Effect.orDie)
+    const shApiBase = ShApi.pipe(
+      Effect.provideService(SessionSecret, sessionSecret),
+      Effect.provideService(PublicRepositoryHosting, { slugs: publicApprovedSlugs, provisioners }),
+    )
     const shApi = yield* (resolvedChatApi
       ? shApiBase.pipe(Effect.provideService(ChatApiService, { service: resolvedChatApi }))
       : shApiBase)

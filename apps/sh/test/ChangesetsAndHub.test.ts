@@ -1,3 +1,4 @@
+import { repositoryAdmission } from "../worker/RepositoryAdmission.ts"
 import { Effect, Result } from "effect"
 import { describe, expect, it } from "vitest"
 import type { User } from "../src/protocol/Schemas.ts"
@@ -8,7 +9,7 @@ const contributor: User = { id: "gh:2", login: "alice", avatarUrl: "", role: "us
 
 describe("Stacked Changesets and Commit-on-Sandbox = Commit-on-Hub", () => {
   it("infers stack relationships across forked sandboxes, enforces stack-order merges, and lands commits on main", async () => {
-    const hub = new HubCore({
+    const hub = new HubCore({ admission: repositoryAdmission("smithersai/smithers"),
       store: makeMemoryHubStore(),
       limits: { maxSandboxes: 5, maxForksPerDay: 10, maxComputeMinutesPerDay: 120 },
     })

@@ -35,7 +35,7 @@ describe("Local / Bare-Metal Server End-to-End (HTTP + Real Shell + Real WebSock
   })
 
   it("runs a real sandbox shell, multiplayer driver/viewer WebSockets, and Code Mode MCP over HTTP", async () => {
-    const srv = await startLocalServer({ port: 0 })
+    const srv = await startLocalServer({ port: 0, publicApprovedRepositories: "smithersai/smithers", repositoryProvisioners: "will" })
     closeServer = srv.close
 
     const maintainerToken = await Effect.runPromise(
@@ -53,6 +53,12 @@ describe("Local / Bare-Metal Server End-to-End (HTTP + Real Shell + Real WebSock
 
     const maintainerClient = makeFetchHubClient({ baseUrl: srv.url, token: maintainerToken })
     const viewerClient = makeFetchHubClient({ baseUrl: srv.url, token: viewerToken })
+
+    const provisioned = await fetch(`${srv.url}/api/hub/v1/repos`, {
+      method: "POST", headers: { authorization: `Bearer ${maintainerToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ org: "smithersai", name: "smithers", visibility: "public" }),
+    })
+    expect(provisioned.status).toBe(201)
 
     // Open smithersai/smithers main sandbox
     const { sandbox: mainSb } = await Effect.runPromise(

@@ -1,5 +1,7 @@
 import { Effect, Result } from "effect"
 import type { ShError } from "../src/protocol/Errors.ts"
+import type { ForbiddenError, HubTransportError } from "../src/protocol/Errors.ts"
+import { HubTransportError as HubTransportFailure } from "../src/protocol/Errors.ts"
 import type {
   CreateChangesetRequest,
   ForkSandboxRequest,
@@ -34,12 +36,12 @@ export interface SandboxWebSocketHandler {
 
 export interface CitcHubBridge {
   readonly handleHttp: (request: Request, verifiedActor?: string) => Effect.Effect<Response>
-  readonly ensureSandbox: (actorLogin: string, sandbox: import("../src/protocol/Schemas.ts").Sandbox) => Effect.Effect<void>
+  readonly ensureSandbox: (actorLogin: string, sandbox: import("../src/protocol/Schemas.ts").Sandbox) => Effect.Effect<void, ForbiddenError | HubTransportError>
   readonly forkSandbox: (
     actorLogin: string,
     sourceSandboxId: string,
     newSandbox: import("../src/protocol/Schemas.ts").Sandbox,
-  ) => Effect.Effect<void>
+  ) => Effect.Effect<void, ForbiddenError | HubTransportError>
 }
 
 export interface RouterDeps {
@@ -86,7 +88,7 @@ const errorResponse = (err: ShError): Response => {
     case "ChangesetConflictError":
       return json({ error: err._tag, message: err.message }, 409)
     case "HubTransportError":
-      return json({ error: err._tag, message: err.message }, err.status ?? 502)
+      return json({ error: err.code ?? err._tag, message: err.message }, err.status ?? 502)
   }
 }
 
@@ -109,6 +111,20 @@ export const handleRequest = (
     // The hosted waitlist admits signed-out people too; preserve its authentication boundary.
     if (isWaitlistJoin(request)) {
       return yield* forwardWaitlistJoin(request, deps.auth.chatApi)
+    }
+
+    // This discloses only the configured public approval list, never stored private repositories.
+    const admissionMatch = path.match(/^\/api\/repos\/([^/]+)\/([^/]+)\/admission$/)
+    if (admissionMatch && method === "GET") {
+      let org: string
+      let repo: string
+      try {
+        org = decodeURIComponent(admissionMatch[1]!)
+        repo = decodeURIComponent(admissionMatch[2]!)
+      } catch {
+        return json({ approved: false })
+      }
+      return json({ approved: deps.hub.admission.isApproved(org, repo) })
     }
 
     // --- Health check (unauthenticated) ---
@@ -341,7 +357,10 @@ export const handleRequest = (
       }
       const res = yield* Effect.result(deps.hub.openSandbox(user, bodyRes.success))
       if (Result.isFailure(res)) return errorResponse(res.failure)
-      if (deps.citc) yield* deps.citc.ensureSandbox(user.login, res.success)
+      if (deps.citc) {
+        const ensured = yield* Effect.result(deps.citc.ensureSandbox(user.login, res.success))
+        if (Result.isFailure(ensured)) return errorResponse(ensured.failure)
+      }
       const quota = yield* deps.hub.quotaOf(user)
       return json({ sandbox: res.success, quota }, 201)
     }
@@ -353,7 +372,12 @@ export const handleRequest = (
 
       if (!action && method === "GET") {
         const res = yield* Effect.result(deps.hub.getSandbox(sandboxId))
-        return Result.isFailure(res) ? errorResponse(res.failure) : json({ sandbox: res.success })
+        if (Result.isFailure(res)) return errorResponse(res.failure)
+        if (deps.citc) {
+          const access = yield* Effect.result(deps.citc.ensureSandbox(user.login, res.success))
+          if (Result.isFailure(access)) return errorResponse(access.failure)
+        }
+        return json({ sandbox: res.success })
       }
 
       if (action === "fork" && method === "POST") {
@@ -367,7 +391,10 @@ export const handleRequest = (
           }),
         )
         if (Result.isFailure(res)) return errorResponse(res.failure)
-        if (deps.citc) yield* deps.citc.forkSandbox(user.login, sandboxId, res.success)
+        if (deps.citc && !deps.hub.preparesForks) {
+          const ensured = yield* Effect.result(deps.citc.forkSandbox(user.login, sandboxId, res.success))
+          if (Result.isFailure(ensured)) return errorResponse(ensured.failure)
+        }
         const quota = yield* deps.hub.quotaOf(user)
         return json({ sandbox: res.success, quota }, 201)
       }
@@ -401,13 +428,19 @@ export const handleRequest = (
           deps.terminal.exec(sandboxId, bodyRes.success.command, bodyRes.success.timeoutMs),
         )
         return Result.isFailure(execRes)
-          ? json({ error: "exec_failed", message: execRes.failure.message }, 500)
+          ? execRes.failure instanceof HubTransportFailure
+            ? errorResponse(execRes.failure)
+            : json({ error: "exec_failed", message: execRes.failure.message }, 500)
           : json(execRes.success)
       }
 
       if (action === "ws" && method === "GET") {
         const sbRes = yield* Effect.result(deps.hub.getSandbox(sandboxId))
         if (Result.isFailure(sbRes)) return errorResponse(sbRes.failure)
+        if (deps.citc) {
+          const access = yield* Effect.result(deps.citc.ensureSandbox(user.login, sbRes.success))
+          if (Result.isFailure(access)) return errorResponse(access.failure)
+        }
         return yield* deps.ws.upgrade(request, sandboxId, user)
       }
     }
@@ -417,8 +450,8 @@ export const handleRequest = (
     if (repoCsMatch && method === "GET") {
       const org = decodeURIComponent(repoCsMatch[1]!)
       const repo = decodeURIComponent(repoCsMatch[2]!)
-      const changesets = yield* deps.hub.listChangesets(org, repo)
-      return json({ changesets })
+      const changesets = yield* Effect.result(deps.hub.listChangesets(org, repo))
+      return Result.isFailure(changesets) ? errorResponse(changesets.failure) : json({ changesets: changesets.success })
     }
 
     if (path === "/api/changesets" && method === "POST") {

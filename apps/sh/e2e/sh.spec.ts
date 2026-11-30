@@ -2,6 +2,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { expect, test } from "@playwright/test"
+import { provisionDemoRepository } from "./fixtures.ts"
 
 const isProduction = (baseURL: string | undefined): boolean =>
   Boolean(baseURL && !baseURL.includes("127.0.0.1") && !baseURL.includes("localhost"))
@@ -99,9 +100,16 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
       const { token } = (await mintRes.json()) as { token: string }
       expect(token.startsWith("sh1.")).toBe(true)
 
-      const createRes = await request.post("/api/hub/v1/repos", {
+      // Public hosting approval must never turn into permission to host private source.
+      const privateRes = await request.post("/api/hub/v1/repos", {
         headers: { authorization: `Bearer ${token}` },
         data: { org: "e2e", name: "virtual-mono", visibility: "private" },
+      })
+      expect(privateRes.status()).toBe(403)
+
+      const createRes = await request.post("/api/hub/v1/repos", {
+        headers: { authorization: `Bearer ${token}` },
+        data: { org: "e2e", name: "virtual-mono", visibility: "public" },
       })
       expect(createRes.status()).toBe(201)
 
@@ -380,8 +388,11 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
   test("full local terminal, multiplayer driver/viewer, fork, stacked changesets, and MCP flow", async ({
     browser,
     baseURL,
+    request,
   }) => {
     test.skip(isProduction(baseURL), "Interactive dev sign-in E2E runs locally pre-deploy")
+
+    await provisionDemoRepository(request)
 
     // --- Maintainer context ---
     const maintainerCtx = await browser.newContext(baseURL ? { baseURL } : {})

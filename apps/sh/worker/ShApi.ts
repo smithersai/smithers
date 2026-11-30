@@ -7,13 +7,13 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { ShBlobs, shWorkerBuild } from "../infra/HubStorage.ts"
 import { ShSandboxContainer } from "../infra/SandboxContainer.ts"
 import type { Sandbox, SandboxExecResponse, TerminalClientMessage, User } from "../src/protocol/Schemas.ts"
+import { HubTransportError, UnauthorizedError } from "../src/protocol/Errors.ts"
 import { type AuthConfig, type AuthUpstreamFetcher, authenticateRequest } from "./Auth.ts"
 import {
   ensureCitcSandbox,
   forkCitcSandbox,
   handleCitcHubHttp,
-  mintCitcToken,
-  normalizeCitcActor,
+  prepareCitcRepository,
 } from "./CitcBridge.ts"
 import {
   HubLive,
@@ -29,6 +29,9 @@ import { handleRequest } from "./Router.ts"
 import { SandboxSessionCoordinator } from "./SandboxObject.ts"
 import { forwardWaitlistJoin, isWaitlistJoin } from "./WaitlistProxy.ts"
 import { requestIdOf } from "./RequestId.ts"
+import { repositoryAdmission } from "./RepositoryAdmission.ts"
+import { resolveSandboxExecution, type SandboxExecutionDescriptor } from "./SandboxExecution.ts"
+import { BoxStorageIdentity, delegateStorageRequest, executionFromProps, executionProps, storageBoundaryDecision, storageBoundaryKey } from "./BoxStorageScope.ts"
 
 export class SessionSecret extends Context.Service<
   SessionSecret,
@@ -40,6 +43,11 @@ export class ChatApiService extends Context.Service<
   { readonly service: string }
 >()("@smthrs/sh/ChatApiService") {}
 
+export class PublicRepositoryHosting extends Context.Service<
+  PublicRepositoryHosting,
+  { readonly slugs: string; readonly provisioners: string }
+>()("@smthrs/sh/PublicRepositoryHosting") {}
+
 interface DoSqlStorage {
   exec(query: string, ...bindings: Array<unknown>): { toArray(): Array<Record<string, unknown>> }
 }
@@ -48,6 +56,7 @@ interface WsAttachment {
   readonly clientId: string
   readonly user: User
   readonly sandbox: Sandbox
+  readonly execution?: SandboxExecutionDescriptor
 }
 
 interface LoopbackExports {
@@ -196,11 +205,12 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
   Effect.gen(function* () {
     const state = yield* Cloudflare.DurableObjectState
     const box = yield* ShSandboxContainer
-    const workerEnv = yield* Cloudflare.WorkerEnvironment
 
     return Effect.gen(function* () {
       let sandboxId = "sandbox"
-      let activeLogin = "smithers"
+      const storageIdentity = new BoxStorageIdentity()
+      let driverId: string | null = null
+      let storageReady = false
       let scrollback = ""
       let lineBuffer = ""
       let cols = 120
@@ -209,41 +219,62 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
       let sfsBooted = false
       let runtimeServices: Context.Context<RuntimeContext> | undefined
 
-      const own = Cloudflare.fromCloudflareFetcher(
+      const ownFor = (binding: SandboxExecutionDescriptor) => Cloudflare.fromCloudflareFetcher(
         (state.raw as unknown as LoopbackExports).exports.default({
-          props: { [BOX_PROP]: state.id.toString() },
+          props: { [BOX_PROP]: state.id.toString(), ...executionProps(binding) },
         }) as unknown as Parameters<typeof Cloudflare.fromCloudflareFetcher>[0],
       )
 
-      const ensureInit = (id: string, label: string, login = "smithers") => {
-        sandboxId = id
-        if (login.length > 0) activeLogin = login
-        if (initialized) return
+      const ensureInit = (sandbox: Sandbox, execution: unknown, label: string): boolean => {
+        if (!storageIdentity.bind(sandbox, execution)) return false
+        sandboxId = sandbox.id
+        if (initialized) return true
         initialized = true
         scrollback =
           `\x1b[1;32msmithers.sh\x1b[0m sandbox \x1b[36m${label}\x1b[0m ready (sfs + Cloudflare Container)\r\n` +
           `\x1b[2mVirtual monorepo hub: /s • Tools: sfs, jj, git, bun, pnpm, node, smithers-mcp\x1b[0m\r\n$ `
+        return true
       }
+
+      // Legacy processes may retain broad credentials and unflushed state.
+      // Refuse them; only an operator may flush/migrate them. Never destroy here.
+      const prepareStorageBoundary = (): Effect.Effect<boolean, never, RuntimeContext> => Effect.gen(function* () {
+        const binding = storageIdentity.binding
+        if (!binding) return false
+        if (storageReady) return true
+        const storage = (state.raw as unknown as { storage: {
+          get(key: string): Promise<unknown>; put(key: string, value: unknown): Promise<void>
+        } }).storage
+        const boundary = storageBoundaryKey(binding)
+        const previous = yield* Effect.promise(() => storage.get("terminal-storage-boundary"))
+        const decision = storageBoundaryDecision(previous, yield* box.running, binding)
+        if (decision === "migration-required") {
+          logStructured("warn", "sh_box.storage_boundary_refused", { outcome: "legacy_session_requires_migration" })
+          return false
+        }
+        if (decision === "initialize") yield* Effect.promise(() => storage.put("terminal-storage-boundary", boundary))
+        storageReady = true
+        return true
+      }).pipe(Effect.catchCause(() => Effect.succeed(false)))
 
       const emitOutput = (chunk: string) => {
         scrollback = (scrollback + chunk).slice(-65536)
         coordinator.broadcastOutput(chunk)
       }
 
-      const envRecord = () => workerEnv as unknown as Readonly<Record<string, unknown>>
-
       const runInContainer = (
         command: string,
       ): Effect.Effect<SandboxExecResponse, never, RuntimeContext> =>
         Effect.gen(function* () {
           const started = Date.now()
-          const auth = makeAuthConfig(envRecord())
-          const actor = normalizeCitcActor(activeLogin)
-          const hubToken = mintCitcToken(auth.sessionSecret, actor)
+          const binding = storageIdentity.binding
+          if (!binding || !(yield* prepareStorageBoundary())) return {
+            exitCode: 1, output: "Legacy storage session needs migration before execution.\n", durationMs: Date.now() - started,
+          }
 
           const woken = yield* SandboxHost.wake(box, {
             instance: "basic",
-            intercepts: [{ host: HUB_INTERCEPT_ADDR, fetcher: own }],
+            intercepts: [{ host: HUB_INTERCEPT_ADDR, fetcher: ownFor(binding) }],
           }).pipe(Effect.result)
 
           if (woken._tag === "Failure") {
@@ -257,14 +288,15 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
               durationMs: Date.now() - started,
             }
           }
+          if (woken.success === "started") sfsBooted = false
 
           const envVars: Record<string, string> = {
             HOME: "/home/smithers",
             TERM: "xterm-256color",
             SMITHERS_SANDBOX_ID: sandboxId,
-            SMITHERS_ACTOR: actor,
+            SMITHERS_ACTOR: "sandbox",
             SFS_HUB_URL: `http://${HUB_INTERCEPT_ADDR}`,
-            SFS_HUB_TOKEN: hubToken,
+            SFS_HUB_TOKEN: "",
             SFS_CTL_URL: "http://127.0.0.1:7781",
           }
 
@@ -391,6 +423,12 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
           rows = r
         },
         replay: () => ({ data: scrollback, cols, rows }),
+      }, (lease) => {
+        const next = lease.driver?.id ?? null
+        if (next !== driverId) {
+          lineBuffer = ""
+          driverId = next
+        }
       })
 
       const wrapSocket = (ws: Cloudflare.WebSocket) => ({
@@ -411,7 +449,10 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
             const label = att.sandbox.repo
               ? `${att.sandbox.repo.org}/${att.sandbox.repo.repo}:${att.sandbox.branch}`
               : att.sandbox.id
-            ensureInit(att.sandbox.id, label, att.user.login)
+            if (!att.execution || !ensureInit(att.sandbox, att.execution, label)) {
+              ws.ws.close(1012, "Reconnect to refresh sandbox authorization")
+              continue
+            }
             coordinator.attach(
               att.clientId,
               {
@@ -439,7 +480,8 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
             if (url.pathname === "/internal/ws") {
               const sbHeader = request.headers.get("x-smithers-sandbox")
               const userHeader = request.headers.get("x-smithers-user")
-              if (!sbHeader || !userHeader) {
+              const executionHeader = request.headers.get("x-smithers-execution")
+              if (!sbHeader || !userHeader || !executionHeader) {
                 return HttpServerResponse.raw(
                   new Response(JSON.stringify({ error: "bad_request", message: "Missing sandbox headers" }), {
                     status: 400,
@@ -452,11 +494,17 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
               const label = sandbox.repo
                 ? `${sandbox.repo.org}/${sandbox.repo.repo}:${sandbox.branch}`
                 : sandbox.id
-              ensureInit(sandbox.id, label, user.login)
+              const execution: unknown = JSON.parse(executionHeader)
+              if (!ensureInit(sandbox, execution, label)) return HttpServerResponse.raw(
+                Response.json({ error: "sandbox_execution_identity_mismatch" }, { status: 403 }),
+              )
+              if (!(yield* prepareStorageBoundary())) return HttpServerResponse.raw(
+                Response.json({ error: "legacy_storage_session_requires_migration", message: "Legacy storage session needs migration before execution." }, { status: 409 }),
+              )
 
               const [response, serverSocket] = yield* Cloudflare.upgrade()
               const clientId = crypto.randomUUID()
-              serverSocket.serializeAttachment({ clientId, user, sandbox } satisfies WsAttachment)
+              serverSocket.serializeAttachment({ clientId, user, sandbox, execution: storageIdentity.binding! } satisfies WsAttachment)
 
               coordinator.attach(
                 clientId,
@@ -481,12 +529,18 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
                 () =>
                   request.json() as Promise<{
                     sandboxId: string
+                    sandbox: Sandbox
+                    execution: SandboxExecutionDescriptor
                     command: string
                     label?: string
-                    actor?: string
                   }>,
               )
-              ensureInit(body.sandboxId, body.label ?? body.sandboxId, body.actor ?? activeLogin)
+              if (!body.sandbox || body.sandbox.id !== body.sandboxId || !ensureInit(body.sandbox, body.execution, body.label ?? body.sandboxId)) {
+                return HttpServerResponse.raw(Response.json({ error: "sandbox_execution_identity_mismatch" }, { status: 403 }))
+              }
+              if (!(yield* prepareStorageBoundary())) return HttpServerResponse.raw(Response.json({
+                error: "legacy_storage_session_requires_migration", message: "Legacy storage session needs migration before execution.",
+              }, { status: 409 }))
               emitOutput(`$ ${body.command}\r\n`)
               const resp = yield* runInContainer(body.command)
               const formatted = resp.output.replace(/\r?\n/g, "\r\n")
@@ -506,7 +560,6 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
             }
 
             if (url.pathname === "/internal/screen") {
-              ensureInit(url.searchParams.get("id") ?? "sandbox", url.searchParams.get("id") ?? "sandbox")
               return HttpServerResponse.raw(
                 new Response(scrollback, {
                   headers: { "x-smithers-request-id": requestId },
@@ -518,7 +571,6 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
               const body = yield* Effect.promise(
                 () => request.json() as Promise<{ sandboxId: string; data: string }>,
               )
-              ensureInit(body.sandboxId, body.sandboxId)
               emitOutput(body.data)
               return HttpServerResponse.raw(
                 new Response("ok", { headers: { "x-smithers-request-id": requestId } }),
@@ -545,9 +597,11 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
           message: string | ArrayBuffer,
         ) {
           runtimeServices = yield* Effect.context<RuntimeContext>()
+          const safe = yield* prepareStorageBoundary()
           yield* Effect.sync(() => {
             const att = socket.deserializeAttachment() as WsAttachment | null
             if (!att?.clientId) return
+            if (!safe) { socket.ws.close(1012, "Legacy storage session needs migration"); return }
             const text =
               typeof message === "string" ? message : new TextDecoder().decode(new Uint8Array(message))
             try {
@@ -611,8 +665,19 @@ export const shHubObjectLive = ShHubObject.make(
       if (!rawSql) {
         throw new Error("ShHubObject: Durable Object raw SQLite storage is unavailable")
       }
-      const hub = new HubCore({ store: makeDurableObjectHubStore(rawSql) })
+      const env = workerEnv as unknown as Readonly<Record<string, unknown>>
+      const admission = repositoryAdmission(
+        typeof env["SH_PUBLIC_APPROVED_REPOSITORIES"] === "string" ? env["SH_PUBLIC_APPROVED_REPOSITORIES"] : "",
+        new Set(typeof env["SH_REPOSITORY_PROVISIONERS"] === "string" ? env["SH_REPOSITORY_PROVISIONERS"].split(",").map((s) => s.trim()).filter(Boolean) : []),
+      )
       const citcSql = makeDoSqlExecutor(rawSql)
+      const r2Raw = (yield* blobsBinding.raw) as unknown as R2BucketBinding
+      const citcLayer = HubLive.pipe(Layer.provideMerge(Layer.mergeAll(ObjectStoreR2(r2Raw), MetadataStoreSql(citcSql))))
+      const hub = new HubCore({
+        store: makeDurableObjectHubStore(rawSql), admission,
+        prepareRepository: (user, org, repo) => prepareCitcRepository(user.login, org, repo, admission).pipe(Effect.provide(citcLayer)),
+        prepareFork: (user, source, fork) => forkCitcSandbox(user.login, source.id, fork, admission).pipe(Effect.provide(citcLayer)),
+      })
 
       return {
         fetch: Effect.gen(function* () {
@@ -625,17 +690,33 @@ export const shHubObjectLive = ShHubObject.make(
           return yield* Effect.gen(function* () {
             const env = workerEnv as unknown as Readonly<Record<string, unknown>>
             const auth = makeAuthConfig(env)
-            const r2Raw = (yield* blobsBinding.raw) as unknown as R2BucketBinding
-            const citcLayer = HubLive.pipe(
-              Layer.provide(Layer.mergeAll(ObjectStoreR2(r2Raw), MetadataStoreSql(citcSql))),
-            )
+            const requireTerminalAccess = (sandboxId: string) => Effect.gen(function* () {
+              const user = yield* authenticateRequest(request, auth)
+              if (!user) return yield* Effect.fail(new UnauthorizedError({ message: "Sign in to use sandboxes." }))
+              const sandbox = yield* hub.getSandbox(sandboxId)
+              yield* ensureCitcSandbox(user.login, sandbox, admission).pipe(Effect.provide(citcLayer))
+              const execution = yield* resolveSandboxExecution(sandbox, admission).pipe(Effect.provide(citcLayer))
+              return { sandbox: { ...sandbox, ownerLogin: execution.actor }, execution }
+            })
+
+            // Service-only path: the public site forwards only /api/* and /auth/*.
+            const executionMatch = url.pathname.match(/^\/internal\/sandbox-execution\/([^/]+)$/)
+            if (executionMatch && request.method === "GET") {
+              const resolved = yield* Effect.result(requireTerminalAccess(decodeURIComponent(executionMatch[1]!)))
+              return HttpServerResponse.raw(resolved._tag === "Success"
+                ? Response.json(resolved.success, { headers: { "cache-control": "no-store" } })
+                : Response.json({ error: "sandbox_execution_unavailable" }, {
+                  status: resolved.failure._tag === "HubTransportError" ? resolved.failure.status ?? 503
+                    : resolved.failure._tag === "UnauthorizedError" ? 401
+                    : resolved.failure._tag === "SandboxNotFoundError" ? 404 : 403,
+                  headers: { "cache-control": "no-store" },
+                }))
+            }
 
             const terminal: SandboxTerminalBridge = {
               exec: (sandboxId, command) =>
                 Effect.gen(function* () {
-                  const sb = yield* hub
-                    .getSandbox(sandboxId)
-                    .pipe(Effect.catchCause(() => Effect.succeed(null)))
+                  const { sandbox: sb, execution } = yield* requireTerminalAccess(sandboxId)
                   const stub = sandboxes.getByName(sandboxId)
                   const httpRes = yield* stub
                     .fetch(
@@ -648,14 +729,25 @@ export const shHubObjectLive = ShHubObject.make(
                           },
                           body: JSON.stringify({
                             sandboxId,
+                            sandbox: sb,
+                            execution,
                             command,
-                            actor: sb?.ownerLogin ?? "smithers",
+                            actor: sb.ownerLogin,
                           }),
                         }),
                       ),
                     )
                     .pipe(Effect.mapError((e) => new Error(String(e))))
                   const res = HttpServerResponse.toWeb(httpRes)
+                  if (!res.ok) {
+                    const body = yield* Effect.promise(() => res.json().catch(() => ({})) as Promise<{ error?: unknown }>)
+                    const legacy = body.error === "legacy_storage_session_requires_migration"
+                    return yield* Effect.fail(new HubTransportError({
+                      status: res.status,
+                      code: legacy ? "legacy_storage_session_requires_migration" : "sandbox_execution_failed",
+                      message: legacy ? "Legacy storage session needs migration before execution." : "Sandbox execution failed.",
+                    }))
+                  }
                   return yield* Effect.tryPromise({
                     try: () => res.json() as Promise<SandboxExecResponse>,
                     catch: (e) => (e instanceof Error ? e : new Error(String(e))),
@@ -663,6 +755,7 @@ export const shHubObjectLive = ShHubObject.make(
                 }),
               screen: (sandboxId) =>
                 Effect.gen(function* () {
+                  yield* requireTerminalAccess(sandboxId)
                   const stub = sandboxes.getByName(sandboxId)
                   const httpRes = yield* stub
                     .fetch(
@@ -682,6 +775,7 @@ export const shHubObjectLive = ShHubObject.make(
                 }),
               send: (sandboxId, data) =>
                 Effect.gen(function* () {
+                  yield* requireTerminalAccess(sandboxId)
                   const stub = sandboxes.getByName(sandboxId)
                   yield* stub
                     .fetch(
@@ -708,13 +802,14 @@ export const shHubObjectLive = ShHubObject.make(
                 handleHttp: (req, verifiedActor) =>
                   handleCitcHubHttp(req, {
                     sessionSecret: auth.sessionSecret,
+                    admission,
                     ...(verifiedActor ? { verifiedActor } : {}),
                     storageBackend: "r2+do-sqlite",
                   }).pipe(Effect.provide(citcLayer)),
                 ensureSandbox: (actorLogin, sb) =>
-                  ensureCitcSandbox(actorLogin, sb).pipe(Effect.provide(citcLayer)),
+                  ensureCitcSandbox(actorLogin, sb, admission).pipe(Effect.provide(citcLayer)),
                 forkSandbox: (actorLogin, sourceSandboxId, newSb) =>
-                  forkCitcSandbox(actorLogin, sourceSandboxId, newSb).pipe(
+                  forkCitcSandbox(actorLogin, sourceSandboxId, newSb, admission).pipe(
                     Effect.provide(citcLayer),
                   ),
               },
@@ -722,9 +817,11 @@ export const shHubObjectLive = ShHubObject.make(
                 upgrade: (req, sandboxId, user) =>
                   Effect.gen(function* () {
                     const sb = yield* hub.getSandbox(sandboxId).pipe(Effect.orDie)
+                    const execution = yield* resolveSandboxExecution(sb, admission).pipe(Effect.provide(citcLayer), Effect.orDie)
                     const stub = sandboxes.getByName(sandboxId)
                     const headers = new Headers(req.headers)
-                    headers.set("x-smithers-sandbox", JSON.stringify(sb))
+                    headers.set("x-smithers-sandbox", JSON.stringify({ ...sb, ownerLogin: execution.actor }))
+                    headers.set("x-smithers-execution", JSON.stringify(execution))
                     headers.set("x-smithers-user", JSON.stringify(user))
                     headers.set("x-smithers-request-id", requestId)
                     const httpRes = yield* stub
@@ -789,6 +886,9 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
   shApiProps,
   Effect.gen(function* () {
     const self = yield* Cloudflare.Worker
+    const hosting = yield* Effect.serviceOption(PublicRepositoryHosting)
+    yield* Output.named(Output.literal(Option.isSome(hosting) ? hosting.value.slugs : ""), "SH_PUBLIC_APPROVED_REPOSITORIES")
+    yield* Output.named(Output.literal(Option.isSome(hosting) ? hosting.value.provisioners : ""), "SH_REPOSITORY_PROVISIONERS")
     const secret = yield* Effect.serviceOption(SessionSecret)
     if (Option.isSome(secret)) {
       yield* Output.named(secret.value.value, "SESSION_SECRET")
@@ -826,7 +926,10 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
           }
 
           if (fromSandbox) {
-            return yield* hubNamespace.getByName("hub").fetch(httpReq)
+            const binding = executionFromProps(props ?? {})
+            const delegated = binding ? delegateStorageRequest(request, binding, makeAuthConfig(env).sessionSecret) : undefined
+            if (!delegated) return HttpServerResponse.raw(Response.json({ error: "sandbox_scope_required" }, { status: 403 }))
+            return yield* hubNamespace.getByName("hub").fetch(HttpServerRequest.fromWeb(delegated))
           }
 
           // Proxy /api/auth/* directly to CHAT_API without a Durable Object hop so all Set-Cookie headers stay intact.
@@ -890,18 +993,19 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
             if (authz) lookupHeaders.set("authorization", authz)
             const lookupReq = HttpServerRequest.fromWeb(
               new Request(
-                `${url.origin}/api/sandboxes/${encodeURIComponent(sandboxId)}${url.search}`,
+                `${url.origin}/internal/sandbox-execution/${encodeURIComponent(sandboxId)}${url.search}`,
                 { method: "GET", headers: lookupHeaders },
               ),
             )
             const lookupRes = yield* hubNamespace.getByName("hub").fetch(lookupReq)
             const lookupWeb = HttpServerResponse.toWeb(lookupRes)
             if (!lookupWeb.ok) return lookupRes
-            const { sandbox } = yield* Effect.promise(
-              () => lookupWeb.json() as Promise<{ readonly sandbox: Sandbox }>,
+            const { sandbox, execution } = yield* Effect.promise(
+              () => lookupWeb.json() as Promise<{ readonly sandbox: Sandbox; readonly execution: SandboxExecutionDescriptor }>,
             )
             const wsHeaders = new Headers(request.headers)
             wsHeaders.set("x-smithers-sandbox", JSON.stringify(sandbox))
+            wsHeaders.set("x-smithers-execution", JSON.stringify(execution))
             wsHeaders.set("x-smithers-user", JSON.stringify(user))
             wsHeaders.set("x-smithers-request-id", requestId)
             const forwarded = HttpServerRequest.fromWeb(

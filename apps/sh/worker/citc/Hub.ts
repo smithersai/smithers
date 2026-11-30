@@ -145,18 +145,21 @@ export interface HubService {
     actor: string,
     bytes: Uint8Array,
     expectedSha256?: string,
+    sandboxScope?: string,
   ) => Effect.Effect<string, HubError>
 
   readonly getBlob: (
     actor: string,
     sha256: string,
     allowedRepos?: ReadonlyArray<string>,
+    sandboxScope?: string,
   ) => Effect.Effect<Uint8Array, HubError>
 
   readonly getBlobsBatch: (
     actor: string,
     sha256s: ReadonlyArray<string>,
     allowedRepos?: ReadonlyArray<string>,
+    sandboxScope?: string,
   ) => Effect.Effect<ReadonlyArray<BatchBlobEntry>, HubError>
 
   readonly commit: (input: CommitInput) => Effect.Effect<CommitRecord, HubError>
@@ -190,7 +193,7 @@ export interface HubService {
   readonly createSandbox: (input: {
     readonly actor: string
     readonly sandboxId?: string
-    readonly mounts?: ReadonlyArray<{ readonly repoId: string; readonly ref?: string }>
+    readonly mounts?: ReadonlyArray<{ readonly repoId: string; readonly ref?: string; readonly commitId?: string }>
     readonly allowedActors?: ReadonlyArray<string>
     readonly allowedRepos?: ReadonlyArray<string>
   }) => Effect.Effect<SandboxRecord, HubError>
@@ -200,6 +203,12 @@ export interface HubService {
     sandboxId: string,
     allowedRepos?: ReadonlyArray<string>,
   ) => Effect.Effect<SandboxRecord, HubError>
+
+  /** Public committed projection only: excludes owner, ACL, refs and unpublished overlays. */
+  readonly getPublicSandboxCommit: (actor: string, sandboxId: string, repoId: string, validation?: {
+    readonly isTrustedOwner?: (owner: string) => boolean
+    readonly expectedRef?: string
+  }) => Effect.Effect<{ readonly repoId: string; readonly commitId: string }, HubError>
 
   readonly forkSandbox: (input: {
     readonly actor: string
@@ -215,6 +224,7 @@ export interface HubService {
     readonly overlay: ReadonlyArray<OverlayEntryRecord>
     readonly expectedGeneration?: number
     readonly allowedRepos?: ReadonlyArray<string>
+    readonly sandboxScope?: string
   }) => Effect.Effect<SandboxRecord, HubError>
 
   readonly registerPackageStore: (input: {
@@ -263,6 +273,7 @@ interface BlobScopeRecord {
   readonly repos: ReadonlyArray<string>
   readonly uploaders: ReadonlyArray<string>
   readonly sandboxes: ReadonlyArray<string>
+  readonly sandboxUploads: ReadonlyArray<string>
 }
 
 const repoKey = (org: string, name: string): string => `${org}/${name}`
@@ -311,7 +322,7 @@ function computeSnapshotCommitId(params: {
 
 function parseBlobScope(raw: string | undefined): BlobScopeRecord {
   if (raw === undefined) {
-    return { publicStore: false, repos: [], uploaders: [], sandboxes: [] }
+    return { publicStore: false, repos: [], uploaders: [], sandboxes: [], sandboxUploads: [] }
   }
   const parsed = JSON.parse(raw) as Partial<BlobScopeRecord>
   return {
@@ -319,6 +330,7 @@ function parseBlobScope(raw: string | undefined): BlobScopeRecord {
     repos: parsed.repos ?? [],
     uploaders: parsed.uploaders ?? [],
     sandboxes: parsed.sandboxes ?? [],
+    sandboxUploads: parsed.sandboxUploads ?? [],
   }
 }
 
@@ -426,6 +438,7 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
         readonly repoId?: string
         readonly uploader?: string
         readonly sandboxId?: string
+        readonly sandboxUploader?: string
       },
     ): Effect.Effect<void, HubError> =>
       Effect.gen(function* () {
@@ -449,6 +462,8 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
             repos,
             uploaders,
             sandboxes,
+            sandboxUploads: patch.sandboxUploader !== undefined && !c.sandboxUploads.includes(patch.sandboxUploader)
+              ? [...c.sandboxUploads, patch.sandboxUploader] : c.sandboxUploads,
           } satisfies BlobScopeRecord)
           if (prevRaw === nextJson) return
           const swapped = yield* meta.compareAndSwap(NS_BLOB_SCOPE, sha256, prevRaw, nextJson)
@@ -469,11 +484,31 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
       actor: string,
       sha256: string,
       allowedRepos?: ReadonlyArray<string>,
+      sandboxScope?: string,
     ): Effect.Effect<void, HubError> =>
       Effect.gen(function* () {
         const raw = yield* meta.get(NS_BLOB_SCOPE, sha256)
         const scope = parseBlobScope(raw)
         if (scope.publicStore) return
+        if (sandboxScope !== undefined) {
+          const sandboxRaw = yield* meta.get(NS_SANDBOX, sandboxScope)
+          const sandbox = sandboxRaw === undefined ? undefined : JSON.parse(sandboxRaw) as SandboxRecord
+          if (sandbox && canAccessSandbox(actor, sandbox)) {
+            if (scope.sandboxUploads.includes(sandboxScope)) return
+            if (sandbox.overlay.some((entry) => entry.op === "put" && entry.sha256 === sha256 &&
+                (allowedRepos === undefined || allowedRepos.includes(entry.repoId)))) return
+            for (const mount of sandbox.mounts) {
+              if (allowedRepos !== undefined && !allowedRepos.includes(mount.repoId)) continue
+              const commit = yield* loadCommitRecord(mount.repoId, mount.baseCommitId)
+              if (commit.manifestSha256 === sha256) return
+              const entries = yield* decodeCommitEntries(mount.repoId, mount.baseCommitId)
+              if (entries.some((entry) => entry.sha256 === sha256)) return
+            }
+          }
+          return yield* Effect.fail(new HubPermissionError({
+            actor, repo: "blob", action: "read", message: "Blob is outside the delegated sandbox.",
+          }))
+        }
         if (scope.uploaders.includes(actor)) {
           if (allowedRepos === undefined) return
           const allowedFreshOrInScope =
@@ -520,6 +555,7 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
         readonly uploader?: string
         readonly repoId?: string
         readonly publicStore?: boolean
+        readonly sandboxUploader?: string
       },
     ): Effect.Effect<string, HubError> =>
       Effect.gen(function* () {
@@ -529,9 +565,10 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
           const oid = hashGitBlob(bytes)
           yield* meta.createIfAbsent(NS_BLOB_GIT_OID, sha256, JSON.stringify(oid))
         }
-        if (opts.uploader !== undefined || opts.repoId !== undefined || opts.publicStore === true) {
+        if (opts.uploader !== undefined || opts.repoId !== undefined || opts.publicStore === true || opts.sandboxUploader !== undefined) {
           yield* recordBlobScope(sha256, {
             ...(opts.uploader !== undefined ? { uploader: opts.uploader } : {}),
+            ...(opts.sandboxUploader !== undefined ? { sandboxUploader: opts.sandboxUploader } : {}),
             ...(opts.repoId !== undefined ? { repoId: opts.repoId } : {}),
             ...(opts.publicStore !== undefined ? { publicStore: opts.publicStore } : {}),
           })
@@ -825,19 +862,29 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
       getTreeSfs1: (actor, repoId, commitId) =>
         readTreeSfs1Internal(actor, repoId, commitId).pipe(Effect.withSpan("Hub.getTreeSfs1")),
 
-      putBlob: (actor, bytes, expectedSha256) =>
-        storeBlobWithGitOid(bytes, {
+      putBlob: (actor, bytes, expectedSha256, sandboxScope) =>
+        Effect.gen(function* () {
+          if (sandboxScope !== undefined) {
+            const raw = yield* meta.get(NS_SANDBOX, sandboxScope)
+            const sandbox = raw === undefined ? undefined : JSON.parse(raw) as SandboxRecord
+            if (!sandbox || !canAccessSandbox(actor, sandbox)) return yield* Effect.fail(new HubPermissionError({
+              actor, repo: "sandbox", action: "write", message: "Sandbox access denied.",
+            }))
+          }
+          return yield* storeBlobWithGitOid(bytes, {
           ...(expectedSha256 !== undefined ? { expectedSha256 } : {}),
           uploader: actor,
+          ...(sandboxScope !== undefined ? { sandboxUploader: sandboxScope } : {}),
+        })
         }).pipe(Effect.withSpan("Hub.putBlob")),
 
-      getBlob: (actor, sha256, allowedRepos) =>
+      getBlob: (actor, sha256, allowedRepos, sandboxScope) =>
         Effect.gen(function* () {
-          yield* requireBlobReadAccess(actor, sha256, allowedRepos)
+          yield* requireBlobReadAccess(actor, sha256, allowedRepos, sandboxScope)
           return yield* objects.get(sha256)
         }).pipe(Effect.withSpan("Hub.getBlob")),
 
-      getBlobsBatch: (actor, sha256s, allowedRepos) =>
+      getBlobsBatch: (actor, sha256s, allowedRepos, sandboxScope) =>
         Effect.gen(function* () {
           if (sha256s.length > MAX_BATCH_BLOBS) {
             return yield* Effect.fail(
@@ -850,7 +897,7 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
           const results: Array<BatchBlobEntry> = []
           let totalBytes = 0
           for (const h of sha256s) {
-            yield* requireBlobReadAccess(actor, h, allowedRepos)
+            yield* requireBlobReadAccess(actor, h, allowedRepos, sandboxScope)
             const bytes = yield* objects.get(h)
             totalBytes += bytes.byteLength
             if (totalBytes > MAX_BATCH_BYTES) {
@@ -1246,14 +1293,19 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
             }
             seenRepos.add(req.repoId)
             const repo = yield* loadRepo(req.repoId)
-            const ref = req.ref ?? repo.defaultBranch
-            const resolved = yield* resolveRefInternal(input.actor, req.repoId, ref)
-            mounts.push({
-              repoId: req.repoId,
-              ref,
-              baseCommitId: resolved.commitId,
-              writable: resolved.writable,
-            })
+            if (req.commitId !== undefined) {
+              // A caller-owned branch can start at any independently readable committed revision.
+              yield* requireRead(input.actor, req.repoId, input.allowedRepos)
+              yield* loadCommitRecord(req.repoId, req.commitId)
+              const ref = `stacks/${input.actor}/${sandboxId}`
+              const createdRef = yield* meta.createIfAbsent(NS_REF, refKey(req.repoId, ref), JSON.stringify({ repoId: req.repoId, name: ref, commitId: req.commitId, updatedAt: nowMs } satisfies RefRecord))
+              if (!createdRef) return yield* Effect.fail(new HubConflictError({ repo: req.repoId, ref, message: "sandbox branch already exists" }))
+              mounts.push({ repoId: req.repoId, ref, baseCommitId: req.commitId, writable: true })
+            } else {
+              const ref = req.ref ?? repo.defaultBranch
+              const resolved = yield* resolveRefInternal(input.actor, req.repoId, ref)
+              mounts.push({ repoId: req.repoId, ref, baseCommitId: resolved.commitId, writable: resolved.writable })
+            }
           }
           const record: SandboxRecord = {
             sandboxId,
@@ -1304,6 +1356,21 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
           }
           return rec
         }).pipe(Effect.withSpan("Hub.getSandbox")),
+
+      getPublicSandboxCommit: (actor, sandboxId, repoId, validation) => Effect.gen(function* () {
+        const { repo } = yield* requireRead(actor, repoId)
+        if (repo.visibility !== "public") return yield* Effect.fail(new HubPermissionError({ actor, repo: repoId, action: "read", message: "public committed projection requires a public repository" }))
+        const raw = yield* meta.get(NS_SANDBOX, sandboxId)
+        if (raw === undefined) return yield* Effect.fail(new HubNotFoundError({ kind: "sandbox", id: sandboxId, message: "sandbox not found" }))
+        const source = JSON.parse(raw) as SandboxRecord
+        if (source.mounts.length !== 1 || source.mounts[0]!.repoId !== repoId) return yield* Effect.fail(new HubPermissionError({ actor, repo: repoId, action: "read", message: "committed projection does not match repository" }))
+        if ((validation?.isTrustedOwner && !validation.isTrustedOwner(source.owner)) || (validation?.expectedRef !== undefined && source.mounts[0]!.ref !== validation.expectedRef)) {
+          return yield* Effect.fail(new HubPermissionError({ actor, repo: repoId, action: "read", message: "committed projection has no trusted provenance" }))
+        }
+        const commitId = source.mounts[0]!.baseCommitId
+        yield* loadCommitRecord(repoId, commitId)
+        return { repoId, commitId }
+      }).pipe(Effect.withSpan("Hub.getPublicSandboxCommit")),
 
       forkSandbox: (input) =>
         Effect.gen(function* () {
@@ -1514,7 +1581,7 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
                 )
               }
               const lowerSha = entry.sha256.toLowerCase()
-              yield* requireBlobReadAccess(input.actor, lowerSha, input.allowedRepos)
+              yield* requireBlobReadAccess(input.actor, lowerSha, input.allowedRepos, input.sandboxScope)
               const bytes = yield* objects.get(lowerSha)
               validatedOverlay.push({
                 ...entry,

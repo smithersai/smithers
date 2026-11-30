@@ -6,7 +6,7 @@ Minimal, terminal-first Smithers sandbox client and Cloudflare hub built on blee
 
 - **`smithers.sh` (`/`)** → the Smithers landing page; clicking **Get started for free** opens `/app` and **Explore live repo** opens `/smithersai/smithers`.
 - **`smithers.sh/app`** → drops straight into a terminal in an empty sandbox.
-- **`smithers.sh/<org>/<repo>`** → opens that repository's sandbox (`main` by default).
+- **`smithers.sh/<org>/<repo>`** → checks hosting approval. An unadded repository shows **Request to add**. An approved public repository opens its workspace after sign-in.
 - **Minimal left sidebar** — sandbox switcher, **Fork**, **Stacked Changesets** (create/stack/merge), single-driver/multi-viewer control badge, and GitHub sign-in / quota pill. Everything else is the terminal.
 - **Permissions & quotas** — GitHub sign-in required. Only maintainers can drive/commit on `main` or merge changesets into `main`. Non-maintainers can view `main`, fork sandboxes, open empty sandboxes, and create stacked changesets within daily/active quotas.
 - **Commit in sandbox = commit on hub** — `infra/sandbox/smithers-hub-hook` pushes every git commit immediately into the hub sandbox & open changeset state.
@@ -16,7 +16,13 @@ Minimal, terminal-first Smithers sandbox client and Cloudflare hub built on blee
 
 ## Repository hosting requests
 
+Visiting a repository URL checks `GET /api/repos/:org/:repo/admission`. The lookup reads the deployment’s team-approved public repository list, configured with `SH_PUBLIC_APPROVED_REPOSITORIES` as comma-separated `owner/repo` names. An empty list approves no repositories. Only put team-approved, publicly disclosable repositories here. A listing records permission to host that repository. The deployment separately names the operators allowed to initialize its storage in `SH_REPOSITORY_PROVISIONERS`. An operator creates the public Hub record explicitly with `POST /api/hub/v1/repos`. Opening a link never creates it. Both lists default to empty. GitHub source import and maintainer access have separate requirements.
+
 `POST /api/waitlist/join` forwards a hosting request to the existing waitlist service through the `CHAT_API` binding. Signed-out visitors can submit a repository URL. A submission receipt records a request for team review. A missing or unavailable binding returns HTTP 503. The Worker records a `sh_api.waitlist_proxy` span and counts requests by outcome in `smithers_sh_waitlist_requests`. See the [waitlist contract](../mvp/docs/features/waitlist.md).
+
+## Existing terminal sessions
+
+New containers reach Hub through the host binding scoped to their sandbox and mounted repository. Attaching a viewer keeps the same storage identity. An already-running container that uses the older credential receives HTTP 409 (`legacy_storage_session_requires_migration`) on execution. Preserve outstanding drafts and complete an operator-managed restart before accepting new commands there. A previously issued credential retains its original expiry. Changing the signing secret requires a separate operator decision because other Hub clients use it too.
 
 ## Run locally
 

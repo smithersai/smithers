@@ -1,3 +1,4 @@
+import { repositoryAdmission } from "../worker/RepositoryAdmission.ts"
 import { DatabaseSync } from "node:sqlite"
 import { Effect, Layer, ManagedRuntime } from "effect"
 import { describe, expect, it } from "vitest"
@@ -7,9 +8,11 @@ import {
   ensureCitcSandbox,
   forkCitcSandbox,
   handleCitcHubHttp,
+  prepareCitcRepository,
 } from "../worker/CitcBridge.ts"
 import {
   decodeSfs1Manifest,
+  Hub,
   HubLive,
   makeDoSqlExecutor,
   MetadataStoreSql,
@@ -132,7 +135,7 @@ describe("CitC Hub integration (R2 + DO SQLite + Router + CodeModeMcp + LocalSer
       Layer.provide(Layer.mergeAll(ObjectStoreR2(bucket), MetadataStoreSql(citcSql))),
     )
     const citcRuntime = ManagedRuntime.make(citcLayer)
-    const hub = new HubCore({ store: makeMemoryHubStore() })
+    const hub = new HubCore({ admission: repositoryAdmission("smithersai/smithers", new Set(["will"])), store: makeMemoryHubStore(), prepareRepository: (user, org, repo) => prepareCitcRepository(user.login, org, repo, repositoryAdmission("smithersai/smithers", new Set(["will"]))).pipe(Effect.provide(citcLayer)) })
 
     const callRouter = (request: Request) =>
       Effect.runPromise(
@@ -146,17 +149,17 @@ describe("CitC Hub integration (R2 + DO SQLite + Router + CodeModeMcp + LocalSer
               Effect.promise(() =>
                 citcRuntime.runPromise(
                   handleCitcHubHttp(req, {
-                    sessionSecret: testAuth.sessionSecret,
+                    sessionSecret: testAuth.sessionSecret, admission: repositoryAdmission("smithersai/smithers", new Set(["will"])),
                     ...(verifiedActor ? { verifiedActor } : {}),
                     storageBackend: "r2+do-sqlite",
                   }),
                 ),
               ),
             ensureSandbox: (actorLogin, sb) =>
-              Effect.promise(() => citcRuntime.runPromise(ensureCitcSandbox(actorLogin, sb))),
+              Effect.promise(() => citcRuntime.runPromise(ensureCitcSandbox(actorLogin, sb, repositoryAdmission("smithersai/smithers", new Set(["will"]))))),
             forkSandbox: (actorLogin, sourceSandboxId, newSb) =>
               Effect.promise(() =>
-                citcRuntime.runPromise(forkCitcSandbox(actorLogin, sourceSandboxId, newSb)),
+                citcRuntime.runPromise(forkCitcSandbox(actorLogin, sourceSandboxId, newSb, repositoryAdmission("smithersai/smithers", new Set(["will"])))),
               ),
           },
         }),
@@ -196,7 +199,7 @@ describe("CitC Hub integration (R2 + DO SQLite + Router + CodeModeMcp + LocalSer
       expect(minted.actor).toBe("will")
       expect(minted.hubUrl).toBe("https://smithers.sh/api/hub")
 
-      // 4. Create a PRIVATE repo via container loopback `/v1/repos` using `sh1.` bearer
+      // 4. Public hosting admission rejects private provisioning even with a valid `sh1.` bearer.
       const createRepoRes = await callRouter(
         new Request("http://169.254.1.1/v1/repos", {
           method: "POST",
@@ -207,8 +210,19 @@ describe("CitC Hub integration (R2 + DO SQLite + Router + CodeModeMcp + LocalSer
           body: JSON.stringify({ org: "acme", name: "secret-mono", visibility: "private" }),
         }),
       )
-      expect(createRepoRes.status).toBe(201)
-      expect(createRepoRes.headers.get("cache-control")).toBe("private, no-store")
+      expect(createRepoRes.status).toBe(403)
+      expect(await createRepoRes.json()).toMatchObject({ error: "repository_not_added" })
+      // Seed an existing private repository through the independent storage SDK to verify its ACLs below.
+      await citcRuntime.runPromise(Effect.gen(function* () {
+        const storage = yield* Hub
+        yield* storage.createRepo({ actor: "will", org: "acme", name: "secret-mono", visibility: "private" })
+      }))
+
+      const publicCreate = await callRouter(new Request("http://169.254.1.1/v1/repos", {
+        method: "POST", headers: { authorization: `Bearer ${minted.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ org: "smithersai", name: "smithers", visibility: "public" }),
+      }))
+      expect(publicCreate.status).toBe(201)
 
       // 5. Upload blob into R2 and commit onto `main`
       const fileContent = new TextEncoder().encode("export const answer = 42\n")
@@ -224,7 +238,7 @@ describe("CitC Hub integration (R2 + DO SQLite + Router + CodeModeMcp + LocalSer
       expect(objects.has(`blobs/${fileSha}`)).toBe(true)
 
       const commitRes = await callRouter(
-        new Request("http://169.254.1.1/v1/repos/acme/secret-mono/commits", {
+        new Request("http://169.254.1.1/v1/repos/smithersai/smithers/commits", {
           method: "POST",
           headers: {
             authorization: `Bearer ${minted.token}`,
@@ -244,7 +258,7 @@ describe("CitC Hub integration (R2 + DO SQLite + Router + CodeModeMcp + LocalSer
       // 6. Fetch binary SFS1 manifest & verify exact entry decoding + private cache-control
       const treeRes = await callRouter(
         new Request(
-          `https://smithers.sh/api/hub/v1/repos/acme/secret-mono/commits/${commitRec.commitId}/tree.sfs1`,
+          `https://smithers.sh/api/hub/v1/repos/smithersai/smithers/commits/${commitRec.commitId}/tree.sfs1`,
           { headers: { authorization: `Bearer ${minted.token}` } },
         ),
       )
@@ -280,7 +294,7 @@ describe("CitC Hub integration (R2 + DO SQLite + Router + CodeModeMcp + LocalSer
         "export const answer = 42\n",
       )
 
-      // 8. Private tenant isolation: another signed-in user CANNOT probe or read acme/secret-mono blobs
+      // 8. The approved public repository remains readable to another signed-in viewer.
       const eveToken = await Effect.runPromise(
         signUserToken(
           { id: "gh:2", login: "eve", avatarUrl: "", role: "user" },
@@ -292,9 +306,9 @@ describe("CitC Hub integration (R2 + DO SQLite + Router + CodeModeMcp + LocalSer
           headers: { authorization: `Bearer ${eveToken}` },
         }),
       )
-      expect(eveBlobRes.status).toBe(403)
+      expect(eveBlobRes.status).toBe(200)
 
-      // 9. Opening and forking a smithers.sh repo sandbox auto-seeds & forks its CitC sandbox
+      // 9. Opening and forking use the explicitly provisioned repository; opening never creates source.
       const openSbRes = await callRouter(
         new Request("https://smithers.sh/api/sandboxes/open", {
           method: "POST",
@@ -340,8 +354,13 @@ describe("CitC Hub integration (R2 + DO SQLite + Router + CodeModeMcp + LocalSer
         }),
       )
       expect(citcForkRes.status).toBe(200)
-      const citcFork = (await citcForkRes.json()) as { parentSandboxId?: string }
-      expect(citcFork.parentSandboxId).toBe(mainSb.id)
+      const citcFork = (await citcForkRes.json()) as { mounts: Array<{ baseCommitId: string }>; overlay: Array<unknown> }
+      const sourceCommit = await citcRuntime.runPromise(Effect.gen(function* () {
+        const storage = yield* Hub
+        return yield* storage.getPublicSandboxCommit("will", mainSb.id, "smithersai/smithers")
+      }))
+      expect(citcFork.mounts[0]!.baseCommitId).toBe(sourceCommit.commitId)
+      expect(citcFork.overlay).toEqual([])
 
       // 10. Code Mode MCP exposes `smithers.citc` end-to-end
       const mcpRes = await callRouter(
@@ -387,7 +406,7 @@ describe("CitC Hub integration (R2 + DO SQLite + Router + CodeModeMcp + LocalSer
   })
 
   it("serves CitC Hub over live TCP in LocalServer", async () => {
-    const srv = await startLocalServer({ port: 0 })
+    const srv = await startLocalServer({ port: 0, publicApprovedRepositories: "smithersai/smithers", repositoryProvisioners: "will" })
     try {
       const health = await fetch(`${srv.url}/api/hub/v1/health`)
       expect(health.status).toBe(200)

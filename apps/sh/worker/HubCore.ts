@@ -3,6 +3,7 @@ import {
   ChangesetConflictError,
   ChangesetNotFoundError,
   ForbiddenError,
+  HubTransportError,
   QuotaExceededError,
   SandboxNotFoundError,
 } from "../src/protocol/Errors.ts"
@@ -20,6 +21,7 @@ import {
   repoSlug,
 } from "../src/protocol/Schemas.ts"
 import { emptyLease } from "./DriverLease.ts"
+import { noRepositoryAdmission, requireRepositoryAdmission, type RepositoryAdmission } from "./RepositoryAdmission.ts"
 import {
   buildQuotaUsage,
   checkForkQuota,
@@ -105,19 +107,30 @@ const sanitizeBranch = (raw: string): string =>
 
 export interface HubCoreOptions {
   readonly store: HubStore
+  readonly admission?: RepositoryAdmission
+  readonly prepareRepository?: (user: User, org: string, repo: string) => Effect.Effect<void, ForbiddenError | HubTransportError>
+  readonly prepareFork?: (user: User, source: Sandbox, fork: Sandbox) => Effect.Effect<void, ForbiddenError | HubTransportError>
   readonly limits?: QuotaLimits
   readonly now?: () => number
 }
 
 export class HubCore {
+  readonly admission: RepositoryAdmission
   readonly #store: HubStore
   readonly #limits: QuotaLimits
   readonly #now: () => number
+  readonly #prepareRepository: HubCoreOptions["prepareRepository"]
+  readonly #prepareFork: HubCoreOptions["prepareFork"]
+  readonly preparesForks: boolean
 
   constructor(options: HubCoreOptions) {
+    this.admission = options.admission ?? noRepositoryAdmission
     this.#store = options.store
     this.#limits = options.limits ?? DEFAULT_QUOTA_LIMITS
     this.#now = options.now ?? (() => Date.now())
+    this.#prepareRepository = options.prepareRepository
+    this.#prepareFork = options.prepareFork
+    this.preparesForks = options.prepareFork !== undefined
   }
 
   quotaOf(user: User): Effect.Effect<QuotaUsage> {
@@ -130,7 +143,8 @@ export class HubCore {
         self.#store.getUsage(user.id, dayKey),
       ])
       const activeSandboxes = allSandboxes.filter(
-        (s) => s.ownerId === user.id && !s.isMain && s.status !== "stopped",
+        (s) => s.ownerId === user.id && !s.isMain && s.status !== "stopped" &&
+          (s.repo === null || self.admission.isApproved(s.repo.org, s.repo.repo)),
       ).length
       return buildQuotaUsage(
         user,
@@ -154,6 +168,7 @@ export class HubCore {
       return all
         .filter((s) => {
           if (s.status === "stopped") return false
+          if (s.repo && !self.admission.isApproved(s.repo.org, s.repo.repo)) return false
           if (filter?.kind && s.kind !== filter.kind) return false
           if (filter?.org && filter?.repo) {
             return (
@@ -168,11 +183,12 @@ export class HubCore {
     })
   }
 
-  getSandbox(sandboxId: string): Effect.Effect<Sandbox, SandboxNotFoundError> {
+  getSandbox(sandboxId: string): Effect.Effect<Sandbox, SandboxNotFoundError | ForbiddenError> {
     const self = this
     return Effect.gen(function* () {
       const sb = yield* self.#store.getSandbox(sandboxId)
       if (!sb) return yield* Effect.fail(new SandboxNotFoundError({ sandboxId }))
+      if (sb.repo) yield* requireRepositoryAdmission(self.admission, sb.repo.org, sb.repo.repo)
       return sb
     })
   }
@@ -180,7 +196,7 @@ export class HubCore {
   openSandbox(
     user: User,
     req: OpenSandboxRequest,
-  ): Effect.Effect<Sandbox, QuotaExceededError | ForbiddenError> {
+  ): Effect.Effect<Sandbox, QuotaExceededError | ForbiddenError | HubTransportError> {
     const self = this
     return Effect.gen(function* () {
       const now = self.#now()
@@ -216,8 +232,8 @@ export class HubCore {
         return sandbox
       }
 
-      const org = (req.org ?? "").trim()
-      const repo = (req.repo ?? "").trim()
+      const org = (req.org ?? "").trim().toLowerCase()
+      const repo = (req.repo ?? "").trim().toLowerCase().replace(/\.git$/, "")
       if (!org || !repo) {
         return yield* Effect.fail(
           new ForbiddenError({
@@ -228,6 +244,8 @@ export class HubCore {
       }
 
       const targetBranch = req.branch?.trim() || "main"
+      yield* requireRepositoryAdmission(self.admission, org, repo)
+      if (self.#prepareRepository) yield* self.#prepareRepository(user, org, repo)
       const isMain = targetBranch === "main"
       const slug = repoSlug(org, repo)
 
@@ -255,8 +273,8 @@ export class HubCore {
         branch: targetBranch,
         isMain,
         parentSandboxId: null,
-        ownerId: isMain ? "hub" : user.id,
-        ownerLogin: isMain ? org : user.login,
+        ownerId: user.id,
+        ownerLogin: user.login,
         status: "ready",
         headCommit: null,
         commits: [],
@@ -272,7 +290,7 @@ export class HubCore {
   forkSandbox(
     user: User,
     req: ForkSandboxRequest,
-  ): Effect.Effect<Sandbox, SandboxNotFoundError | QuotaExceededError> {
+  ): Effect.Effect<Sandbox, SandboxNotFoundError | QuotaExceededError | ForbiddenError | HubTransportError> {
     const self = this
     return Effect.gen(function* () {
       const source = yield* self.getSandbox(req.sourceSandboxId)
@@ -302,6 +320,7 @@ export class HubCore {
         createdAt: now,
         updatedAt: now,
       }
+      if (self.#prepareFork) yield* self.#prepareFork(user, source, forked)
       yield* self.#store.saveSandbox(forked)
       yield* self.#store.saveUsage(user.id, {
         ...counters,
@@ -394,7 +413,7 @@ export class HubCore {
   updateLease(
     sandboxId: string,
     updater: (lease: DriverLease) => DriverLease,
-  ): Effect.Effect<Sandbox, SandboxNotFoundError> {
+  ): Effect.Effect<Sandbox, SandboxNotFoundError | ForbiddenError> {
     const self = this
     return Effect.gen(function* () {
       const sb = yield* self.getSandbox(sandboxId)
@@ -411,8 +430,8 @@ export class HubCore {
   listChangesets(
     org: string,
     repo: string,
-  ): Effect.Effect<ReadonlyArray<Changeset>> {
-    return this.#store.listChangesets(repoSlug(org, repo))
+  ): Effect.Effect<ReadonlyArray<Changeset>, ForbiddenError> {
+    return requireRepositoryAdmission(this.admission, org, repo).pipe(Effect.flatMap(() => this.#store.listChangesets(repoSlug(org, repo))))
   }
 
   createChangeset(
@@ -500,7 +519,7 @@ export class HubCore {
     changesetId: string,
   ): Effect.Effect<
     { readonly changeset: Changeset; readonly mainSandbox: Sandbox },
-    ChangesetNotFoundError | ForbiddenError | ChangesetConflictError
+    ChangesetNotFoundError | ForbiddenError | ChangesetConflictError | HubTransportError
   > {
     const self = this
     return Effect.gen(function* () {

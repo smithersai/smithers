@@ -1,51 +1,39 @@
-import type { Changeset, Sandbox } from "../protocol/Schemas.ts"
+const PREFERENCES_KEY = "smithers.sh.preferences.v1"
+const LEGACY_KEY = "smithers.sh.local.v1"
 
-const STORAGE_KEY = "smithers.sh.local.v1"
-
-export interface LocalClientSnapshot {
-  readonly sandboxes: ReadonlyArray<Sandbox>
-  readonly changesets: ReadonlyArray<Changeset>
-  readonly lastSandboxId: string | null
+export interface LocalClientPreferences {
   readonly sidebarOpen: boolean
-  readonly updatedAt: number
 }
 
-const emptySnapshot = (): LocalClientSnapshot => ({
-  sandboxes: [],
-  changesets: [],
-  lastSandboxId: null,
-  sidebarOpen: true,
-  updatedAt: 0,
-})
-
-/**
- * Local-first client cache:
- * - Browser persists to `localStorage` so reloads paint immediately before sync completes.
- * - Non-browser (CLI / bare-metal / tests) degrades cleanly to an in-memory map.
- */
-export const loadLocalSnapshot = (): LocalClientSnapshot => {
+/** Preserve sidebar preference while retiring cached workspace and terminal metadata. */
+export const loadLocalPreferences = (): LocalClientPreferences => {
+  let sidebarOpen = true
   try {
-    if (typeof localStorage === "undefined") return emptySnapshot()
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return emptySnapshot()
-    const parsed = JSON.parse(raw) as Partial<LocalClientSnapshot>
-    return {
-      sandboxes: Array.isArray(parsed.sandboxes) ? parsed.sandboxes : [],
-      changesets: Array.isArray(parsed.changesets) ? parsed.changesets : [],
-      lastSandboxId: typeof parsed.lastSandboxId === "string" ? parsed.lastSandboxId : null,
-      sidebarOpen: typeof parsed.sidebarOpen === "boolean" ? parsed.sidebarOpen : true,
-      updatedAt: typeof parsed.updatedAt === "number" ? parsed.updatedAt : 0,
+    if (typeof localStorage === "undefined") return { sidebarOpen }
+    const raw = localStorage.getItem(PREFERENCES_KEY) ?? localStorage.getItem(LEGACY_KEY)
+    if (raw) {
+      try {
+        const value: unknown = JSON.parse(raw)
+        if (value !== null && typeof value === "object" && "sidebarOpen" in value &&
+            typeof value.sidebarOpen === "boolean") sidebarOpen = value.sidebarOpen
+      } catch {
+        // Malformed legacy data is discarded too.
+      }
     }
+    localStorage.setItem(PREFERENCES_KEY, JSON.stringify({ sidebarOpen }))
+    localStorage.removeItem(LEGACY_KEY)
   } catch {
-    return emptySnapshot()
+    // Storage may be unavailable; the preference remains usable for this page.
   }
+  return { sidebarOpen }
 }
 
-export const saveLocalSnapshot = (snapshot: LocalClientSnapshot): void => {
+export const saveLocalPreferences = (preferences: LocalClientPreferences): void => {
   try {
     if (typeof localStorage === "undefined") return
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot))
+    localStorage.setItem(PREFERENCES_KEY, JSON.stringify({ sidebarOpen: preferences.sidebarOpen }))
+    localStorage.removeItem(LEGACY_KEY)
   } catch {
-    // Ignore storage quota errors
+    // Storage may be unavailable or full.
   }
 }

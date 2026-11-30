@@ -9,14 +9,16 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { extname, join, resolve } from "node:path"
-import { Effect, Layer, ManagedRuntime } from "effect"
+import { Effect, Layer, ManagedRuntime, Result } from "effect"
 import { WebSocketServer } from "ws"
 import type { SandboxExecResponse, TerminalClientMessage, User } from "../protocol/Schemas.ts"
 import { type AuthConfig, authenticateRequest } from "../../worker/Auth.ts"
+import { repositoryAdmission } from "../../worker/RepositoryAdmission.ts"
 import {
   ensureCitcSandbox,
   forkCitcSandbox,
   handleCitcHubHttp,
+  prepareCitcRepository,
 } from "../../worker/CitcBridge.ts"
 import {
   HubLive,
@@ -76,6 +78,8 @@ export interface LocalServerOptions {
   readonly dataDir?: string
   readonly staticDir?: string
   readonly auth?: Partial<AuthConfig>
+  readonly publicApprovedRepositories?: string
+  readonly repositoryProvisioners?: string
 }
 
 export const startLocalServer = (options: LocalServerOptions = {}) => {
@@ -85,13 +89,25 @@ export const startLocalServer = (options: LocalServerOptions = {}) => {
   const staticDir = options.staticDir ?? process.env.SMITHERS_SH_DIST
   mkdirSync(dataDir, { recursive: true })
 
-  const hub = new HubCore({ store: makeMemoryHubStore() })
+  const admission = repositoryAdmission(
+    options.publicApprovedRepositories ?? process.env.SH_PUBLIC_APPROVED_REPOSITORIES ?? "",
+    new Set((options.repositoryProvisioners ?? process.env.SH_REPOSITORY_PROVISIONERS ?? "").split(",").map((s) => s.trim()).filter(Boolean)),
+  )
+  const hub = new HubCore({ store: makeMemoryHubStore(), admission,
+    prepareRepository: (user, org, repo) => runCitc(prepareCitcRepository(user.login, org, repo, admission)),
+    prepareFork: (user, source, fork) => runCitc(forkCitcSandbox(user.login, source.id, fork, admission)),
+  })
   const citcRuntime = ManagedRuntime.make(
     HubLive.pipe(Layer.provide(Layer.mergeAll(ObjectStoreMemory(), MetadataStoreMemory))),
   )
+  const runCitc = <A, E>(effect: Effect.Effect<A, E, import("../../worker/citc/index.ts").Hub>): Effect.Effect<A, E> =>
+    Effect.promise(() => citcRuntime.runPromise(Effect.result(effect))).pipe(
+      Effect.flatMap((result) => Result.isFailure(result) ? Effect.fail(result.failure) : Effect.succeed(result.success)),
+    )
   const ghClientId = options.auth?.githubClientId ?? process.env.GITHUB_CLIENT_ID
   const ghClientSecret = options.auth?.githubClientSecret ?? process.env.GITHUB_CLIENT_SECRET
   const auth: AuthConfig = {
+    ...(options.auth?.chatApi ? { chatApi: options.auth.chatApi } : {}),
     sessionSecret: options.auth?.sessionSecret ?? process.env.SESSION_SECRET ?? "local-dev-smithers-sh-secret",
     ...(ghClientId ? { githubClientId: ghClientId } : {}),
     ...(ghClientSecret ? { githubClientSecret: ghClientSecret } : {}),
@@ -249,17 +265,16 @@ export const startLocalServer = (options: LocalServerOptions = {}) => {
                   citcRuntime.runPromise(
                     handleCitcHubHttp(req, {
                       sessionSecret: auth.sessionSecret,
+                      admission,
                       ...(verifiedActor ? { verifiedActor } : {}),
                       storageBackend: "memory",
                     }),
                   ),
                 ),
               ensureSandbox: (actorLogin, sb) =>
-                Effect.promise(() => citcRuntime.runPromise(ensureCitcSandbox(actorLogin, sb))),
+                runCitc(ensureCitcSandbox(actorLogin, sb, admission)),
               forkSandbox: (actorLogin, sourceSandboxId, newSb) =>
-                Effect.promise(() =>
-                  citcRuntime.runPromise(forkCitcSandbox(actorLogin, sourceSandboxId, newSb)),
-                ),
+                runCitc(forkCitcSandbox(actorLogin, sourceSandboxId, newSb, admission)),
             },
             ws: {
               upgrade: () => Effect.succeed(new Response("Upgrade Required", { status: 426 })),

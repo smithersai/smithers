@@ -1,4 +1,6 @@
 import { Context, Effect, Layer } from "effect"
+import { WAITLIST_JOIN_ROUTE } from "../../../mvp/src/features/waitlist/contract.ts"
+import type { WaitlistJoinResponse } from "../../../mvp/src/features/waitlist/contract.ts"
 import { HubTransportError } from "../protocol/Errors.ts"
 import type {
   Changeset,
@@ -17,6 +19,8 @@ export interface HubClientService {
   readonly baseUrl: string
   readonly wsUrlFor: (sandboxId: string) => string
   readonly session: () => Effect.Effect<SessionInfo, HubTransportError>
+  readonly repositoryAdmission: (org: string, repo: string) => Effect.Effect<{ readonly approved: boolean }, HubTransportError>
+  readonly requestRepository: (repoUrl: string) => Effect.Effect<WaitlistJoinResponse, HubTransportError>
   readonly listSandboxes: (filter?: {
     readonly org?: string
     readonly repo?: string
@@ -93,7 +97,9 @@ export const makeFetchHubClient = (options: FetchHubClientOptions = {}): HubClie
           ...init,
           headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) },
         })
-        const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+        const decoded: unknown = await res.json().catch(() => ({}))
+        const data = decoded !== null && typeof decoded === "object" && !Array.isArray(decoded)
+          ? decoded as Record<string, unknown> : {}
         if (!res.ok) {
           throw new HubTransportError({
             status: res.status,
@@ -123,6 +129,21 @@ export const makeFetchHubClient = (options: FetchHubClientOptions = {}): HubClie
     baseUrl,
     wsUrlFor,
     session: () => requestJson<SessionInfo>("/api/session"),
+    repositoryAdmission: (org, repo) =>
+      requestJson<{ readonly approved?: unknown }>(
+        `/api/repos/${encodeURIComponent(org)}/${encodeURIComponent(repo)}/admission`,
+      ).pipe(Effect.flatMap((data) => typeof data.approved === "boolean"
+        ? Effect.succeed({ approved: data.approved })
+        : Effect.fail(new HubTransportError({ message: "Could not check repository admission." })))),
+    requestRepository: (repoUrl) => {
+      const canonicalUrl = repoUrl.replace(/\.git$/i, "").toLowerCase()
+      return requestJson<{ readonly status?: unknown; readonly repoUrl?: unknown; readonly position?: unknown }>(
+        WAITLIST_JOIN_ROUTE, { method: "POST", body: JSON.stringify({ repoUrl: canonicalUrl }) },
+      ).pipe(Effect.flatMap((data) => data.status === "submitted" && data.repoUrl === canonicalUrl &&
+          typeof data.position === "number" && Number.isSafeInteger(data.position) && data.position > 0
+        ? Effect.succeed({ status: "submitted" as const, repoUrl: canonicalUrl, position: data.position })
+        : Effect.fail(new HubTransportError({ message: "No request receipt received. Try again." }))))
+    },
     listSandboxes: (filter) => {
       const qs = new URLSearchParams()
       if (filter?.org) qs.set("org", filter.org)

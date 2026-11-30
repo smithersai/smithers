@@ -21,6 +21,10 @@ export default defineConfig({
     : {
         webServer: {
           command: `pnpm run build && PORT=4173 SMITHERS_SH_DIST=${JSON.stringify(distDir)} node src/server/LocalServer.ts`,
+          env: {
+            SH_PUBLIC_APPROVED_REPOSITORIES: "smithersai/smithers,e2e/virtual-mono,e2e/awaiting-setup",
+            SH_REPOSITORY_PROVISIONERS: "will",
+          },
           url: "http://127.0.0.1:4173/api/session",
           reuseExistingServer: false,
           timeout: 60_000,

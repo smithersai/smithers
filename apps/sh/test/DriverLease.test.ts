@@ -1,3 +1,4 @@
+import { repositoryAdmission } from "../worker/RepositoryAdmission.ts"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import type { TerminalServerMessage, User } from "../src/protocol/Schemas.ts"
@@ -20,7 +21,7 @@ const makeSocket = () => {
 
 describe("Multiplayer Single-Driver Lease & Terminal Coordinator", () => {
   it("allows one driver and read-only viewers, enforces write lock, and supports release/handoff", async () => {
-    const hub = new HubCore({ store: makeMemoryHubStore() })
+    const hub = new HubCore({ admission: repositoryAdmission("smithersai/smithers"), store: makeMemoryHubStore() })
     const mainSb = await Effect.runPromise(
       hub.openSandbox(maintainer, { kind: "repo", org: "smithersai", repo: "smithers" }),
     )

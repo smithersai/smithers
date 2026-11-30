@@ -9,6 +9,7 @@ import * as nodeCrypto from "node:crypto"
 
 export interface AuthTokenPayload {
   readonly actor: string
+  readonly sandbox?: string
   readonly iatMs: number
   readonly expMs: number
   readonly repos?: ReadonlyArray<string> | undefined
@@ -51,6 +52,10 @@ export function signAuthToken(secret: string, payload: AuthTokenPayload): string
     if (!Array.isArray(payload.repos) || !payload.repos.every((r) => typeof r === "string" && r.length > 0)) {
       throw new Error("AuthTokenPayload.repos must be an array of non-empty strings")
     }
+  }
+  if (payload.sandbox !== undefined && (!/^[A-Za-z0-9._:-]{1,128}$/.test(payload.sandbox) ||
+      payload.repos === undefined || payload.expMs - payload.iatMs > 60_000 || payload.expMs <= payload.iatMs)) {
+    throw new Error("Invalid sandbox delegation")
   }
   const payloadJson = JSON.stringify(payload)
   const payloadB64 = toBase64Url(new TextEncoder().encode(payloadJson))
@@ -110,13 +115,17 @@ export function verifyAuthToken(secret: string, token: string, nowMs = Date.now(
     }
     repos = obj.repos as ReadonlyArray<string>
   }
+  if (obj.sandbox !== undefined && (typeof obj.sandbox !== "string" || !/^[A-Za-z0-9._:-]{1,128}$/.test(obj.sandbox) ||
+      repos === undefined || obj.expMs - obj.iatMs > 60_000 || obj.expMs <= obj.iatMs || obj.iatMs > nowMs)) {
+    return { ok: false, reason: "invalid_sandbox_delegation" }
+  }
   return {
     ok: true,
     payload: {
       actor: obj.actor,
       iatMs: obj.iatMs,
       expMs: obj.expMs,
-      repos
-    }
+      repos,
+      ...(typeof obj.sandbox === "string" ? { sandbox: obj.sandbox } : {}),    }
   }
 }

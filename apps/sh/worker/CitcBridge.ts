@@ -1,4 +1,7 @@
 import { Effect } from "effect"
+import { ForbiddenError, HubTransportError } from "../src/protocol/Errors.ts"
+import { admittedCitcHub } from "./CitcAdmission.ts"
+import { noRepositoryAdmission, requireRepositoryAdmission, type RepositoryAdmission } from "./RepositoryAdmission.ts"
 import type { Sandbox } from "../src/protocol/Schemas.ts"
 import {
   handleHubRequest,
@@ -45,6 +48,7 @@ export const mintCitcToken = (
 }
 
 export interface CitcHttpBridgeOptions {
+  readonly admission?: RepositoryAdmission
   readonly sessionSecret: string
   readonly verifiedActor?: string
   readonly storageBackend: string
@@ -58,106 +62,81 @@ export const handleCitcHubHttp = (
   request: Request,
   options: CitcHttpBridgeOptions,
 ): Effect.Effect<Response, never, Hub> =>
-  handleHubRequest(request, {
+  Effect.gen(function* () {
+    const hub = yield* Hub
+    return yield* handleHubRequest(request, {
     authSecret: deriveCitcHubSecret(options.sessionSecret),
     ...(options.verifiedActor ? { verifiedActor: normalizeCitcActor(options.verifiedActor) } : {}),
     storageBackend: options.storageBackend,
+    }).pipe(Effect.provideService(Hub, admittedCitcHub(hub, options.admission ?? noRepositoryAdmission)))
   })
 
-/**
- * Idempotently ensure a `smithers.sh` sandbox (and its repository, when `kind === "repo"`)
- * exists in Layer 1 CitC Hub so `/s/<org>/<repo>` is immediately mountable by `sfsd`.
- */
+const hostingRefusal = () => new ForbiddenError({ code: "repository_not_added", message: "Repository not added." })
+
+/** Opening only verifies real storage; an explicit operator provisions separately through the Hub API. */
+export const prepareCitcRepository = (
+  actorLogin: string,
+  org: string,
+  name: string,
+  admission: RepositoryAdmission,
+): Effect.Effect<void, ForbiddenError | HubTransportError, Hub> => Effect.gen(function* () {
+  yield* requireRepositoryAdmission(admission, org, name)
+  const actor = normalizeCitcActor(actorLogin)
+  const hub = admittedCitcHub(yield* Hub, admission)
+  const visible = yield* hub.listRepos(actor).pipe(Effect.mapError((error) =>
+    error._tag === "HubPermissionError" || error._tag === "HubNotFoundError"
+      ? hostingRefusal()
+      : new HubTransportError({ message: "Repository service unavailable.", status: 503 }),
+  ))
+  const repoId = `${org.trim().toLowerCase()}/${name.trim().toLowerCase().replace(/\.git$/, "")}`
+  if (!visible.some((repo) => repo.id === repoId)) return yield* Effect.fail(hostingRefusal())
+  yield* hub.getPublicSandboxCommit(actor, `main-${org.trim().toLowerCase()}-${name.trim().toLowerCase().replace(/\.git$/, "")}`, repoId).pipe(Effect.mapError((error) =>
+    error._tag === "HubStorageError" ? new HubTransportError({ message: "Repository service unavailable.", status: 503 }) : hostingRefusal(),
+  ))
+})
+
+/** Mount only a real admitted repository; never grant the opening visitor a storage role. */
 export const ensureCitcSandbox = (
   actorLogin: string,
   sandbox: Sandbox,
-): Effect.Effect<void, never, Hub> =>
-  Effect.gen(function* () {
-    const actor = normalizeCitcActor(actorLogin)
-    const hub = yield* Hub
-    const mounts: Array<{ readonly repoId: string; readonly ref?: string }> = []
+  admission: RepositoryAdmission = noRepositoryAdmission,
+): Effect.Effect<void, ForbiddenError | HubTransportError, Hub> => Effect.gen(function* () {
+  const actor = normalizeCitcActor(actorLogin)
+  const hub = admittedCitcHub(yield* Hub, admission)
+  const mounts: Array<{ readonly repoId: string; readonly ref?: string }> = []
+  if (sandbox.repo) {
+    yield* prepareCitcRepository(actorLogin, sandbox.repo.org, sandbox.repo.repo, admission)
+    mounts.push({ repoId: `${sandbox.repo.org}/${sandbox.repo.repo}`, ref: sandbox.repo.defaultBranch })
+  }
+  if (sandbox.isMain) {
+    if (!sandbox.repo || sandbox.id !== `main-${sandbox.repo.org.toLowerCase()}-${sandbox.repo.repo.toLowerCase()}`) return yield* Effect.fail(hostingRefusal())
+    // This capability returns only committed public state; legacy owner names and private overlays stay opaque.
+    yield* hub.getPublicSandboxCommit(actor, sandbox.id, `${sandbox.repo.org}/${sandbox.repo.repo}`).pipe(Effect.mapError(hostingRefusal))
+    return
+  }
+  const found = yield* Effect.result(hub.getSandbox(actor, sandbox.id))
+  if (found._tag === "Success") {
+    const existing = found.success
+    if (sandbox.repo && (existing.mounts.length !== 1 || existing.mounts[0]!.repoId !== `${sandbox.repo.org}/${sandbox.repo.repo}`)) return yield* Effect.fail(hostingRefusal())
+    return
+  }
+  if (found.failure._tag !== "HubNotFoundError" || actor !== normalizeCitcActor(sandbox.ownerLogin)) return yield* Effect.fail(hostingRefusal())
+  yield* hub.createSandbox({ actor, sandboxId: sandbox.id, mounts }).pipe(Effect.mapError(hostingRefusal))
+})
 
-    if (sandbox.repo) {
-      const org = sandbox.repo.org
-      const name = sandbox.repo.repo
-      const repoId = `${org}/${name}`
-
-      // Create the repo idempotently if not yet registered in Layer 1 Hub
-      const created = yield* hub
-        .createRepo({
-          actor,
-          org,
-          name,
-          visibility: "public",
-          defaultBranch: sandbox.repo.defaultBranch || "main",
-        })
-        .pipe(Effect.ignore)
-      void created
-
-      // Seed an initial README.md commit if the default ref has an empty tree
-      const defaultBranch = sandbox.repo.defaultBranch || "main"
-      const refCheck = yield* hub.resolveRef(actor, repoId, defaultBranch).pipe(Effect.result)
-      const isEmptyTree =
-        refCheck._tag === "Failure"
-          ? true
-          : (yield* hub
-              .getTree(actor, repoId, refCheck.success.commitId)
-              .pipe(Effect.map((entries) => entries.length === 0), Effect.catch(() => Effect.succeed(false))))
-      if (isEmptyTree) {
-        const readmeBytes = new TextEncoder().encode(
-          `# ${repoId}\n\nMounted via Smithers CitC virtual monorepo (\`/s/${repoId}\`).\n`,
-        )
-        const readmeSha = yield* hub.putBlob(actor, readmeBytes).pipe(Effect.orDie)
-        yield* hub
-          .commit({
-            actor,
-            repoId,
-            targetRef: defaultBranch,
-            message: `chore: initialize ${repoId} virtual monorepo root`,
-            delta: [
-              {
-                path: "README.md",
-                op: "put",
-                mode: 0o100644,
-                size: readmeBytes.byteLength,
-                sha256: readmeSha,
-              },
-            ],
-          })
-          .pipe(Effect.ignore)
-      }
-
-      mounts.push({ repoId, ref: defaultBranch })
-    }
-
-    yield* hub
-      .createSandbox({
-        actor,
-        sandboxId: sandbox.id,
-        mounts,
-      })
-      .pipe(Effect.ignore)
-  }).pipe(Effect.catchCause(() => Effect.void))
-
-/**
- * Idempotently fork a Layer 1 CitC sandbox overlay in O(dirty) when `forkSandbox` runs.
- */
 export const forkCitcSandbox = (
   actorLogin: string,
   sourceSandboxId: string,
   newSandbox: Sandbox,
-): Effect.Effect<void, never, Hub> =>
-  Effect.gen(function* () {
-    const actor = normalizeCitcActor(actorLogin)
-    const hub = yield* Hub
-    const forked = yield* hub
-      .forkSandbox({
-        actor,
-        sourceSandboxId,
-        newSandboxId: newSandbox.id,
-      })
-      .pipe(Effect.result)
-    if (forked._tag === "Failure") {
-      yield* ensureCitcSandbox(actorLogin, newSandbox)
-    }
-  }).pipe(Effect.catchCause(() => Effect.void))
+  admission: RepositoryAdmission = noRepositoryAdmission,
+): Effect.Effect<void, ForbiddenError | HubTransportError, Hub> => Effect.gen(function* () {
+  if (newSandbox.repo) yield* requireRepositoryAdmission(admission, newSandbox.repo.org, newSandbox.repo.repo)
+  const actor = normalizeCitcActor(actorLogin)
+  const hub = admittedCitcHub(yield* Hub, admission)
+  if (newSandbox.repo && sourceSandboxId === `main-${newSandbox.repo.org.toLowerCase()}-${newSandbox.repo.repo.toLowerCase()}`) {
+    const source = yield* hub.getPublicSandboxCommit(actor, sourceSandboxId, `${newSandbox.repo.org}/${newSandbox.repo.repo}`).pipe(Effect.mapError(hostingRefusal))
+    yield* hub.createSandbox({ actor, sandboxId: newSandbox.id, mounts: [{ repoId: source.repoId, commitId: source.commitId }] }).pipe(Effect.mapError(hostingRefusal))
+    return
+  }
+  yield* hub.forkSandbox({ actor, sourceSandboxId, newSandboxId: newSandbox.id }).pipe(Effect.mapError(hostingRefusal))
+})

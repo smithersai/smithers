@@ -108,7 +108,7 @@ export const renderLanding = <Msg>(
               h.span.class("landing-badge").children("Your fork"),
             ),
             h.p(
-              "Fork any repo in one click and work with full maintainer branches, stack, and PRs.",
+              "Fork a hosted repository and work on your own branch.",
             ),
           ),
           h.article.class("landing-card").children(
