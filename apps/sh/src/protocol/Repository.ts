@@ -1,3 +1,16 @@
+const RESERVED_TOP_LEVEL = new Set([
+  "api",
+  "auth",
+  "docs",
+  "changelogs",
+  "assets",
+  "app",
+  "sw.js",
+  "favicon.ico",
+])
+
+export const isRepositoryOwnerRoute = (owner: string): boolean => !RESERVED_TOP_LEVEL.has(owner.toLowerCase())
+
 export const canonicalSlug = (org: unknown, repo: unknown): string | undefined => {
   if (typeof org !== "string" || typeof repo !== "string") return undefined
   const owner = org.trim().toLowerCase()

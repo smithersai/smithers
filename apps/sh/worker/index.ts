@@ -1,3 +1,4 @@
+import { canonicalSlug, isRepositoryOwnerRoute } from "../src/protocol/Repository.ts"
 import { requestIdOf } from "./RequestId.ts"
 
 /**
@@ -49,12 +50,34 @@ const STATIC_EXTENSIONS = new Set([
   "txt",
 ])
 
-const isMissingAssetPath = (pathname: string): boolean => {
-  if (pathname.startsWith("/assets/")) return true
-  const segment = pathname.slice(pathname.lastIndexOf("/") + 1)
-  const dot = segment.lastIndexOf(".")
-  if (dot <= 0) return false
-  return STATIC_EXTENSIONS.has(segment.slice(dot + 1).toLowerCase())
+// An exact owner/repo page may have an asset suffix, for example /mrdoob/three.js.
+const missingPathKind = (pathname: string): "asset" | "repository" | "page" => {
+  let segments: string[]
+  try {
+    segments = pathname.replace(/\/$/, "").slice(1).split("/").map(decodeURIComponent)
+  } catch {
+    return "asset"
+  }
+  const owner = segments[0]!
+  if (owner.toLowerCase() === "assets") return "asset"
+  const name = segments[segments.length - 1]!
+  const dot = name.lastIndexOf(".")
+  if (dot <= 0 || !STATIC_EXTENSIONS.has(name.slice(dot + 1).toLowerCase())) return "page"
+  return segments.length === 2 && isRepositoryOwnerRoute(owner) && canonicalSlug(owner, name) !== undefined
+    ? "repository" : "asset"
+}
+
+const documentRequest = (request: Request): boolean => {
+  if (request.method !== "GET" && request.method !== "HEAD") return false
+  const destination = request.headers.get("sec-fetch-dest")
+  if (destination !== null) return destination === "document" || destination === "iframe"
+  const accept = request.headers.get("accept")
+  if (!accept || accept.trim() === "*/*") return true
+  return accept.toLowerCase().split(",").some(range => {
+    const [type, ...parameters] = range.split(";").map(value => value.trim())
+    const quality = parameters.find(parameter => parameter.startsWith("q="))
+    return type === "text/html" && (quality === undefined || Number(quality.slice(2)) > 0)
+  })
 }
 
 export const handleSiteRequest = async (request: Request, env: SiteEnv): Promise<Response> => {
@@ -145,12 +168,22 @@ export const handleSiteRequest = async (request: Request, env: SiteEnv): Promise
     }
   }
 
+  let variesByDestination = false
   // Serve exact static files directly if they exist (except `/` and `/index.html`)
   if (url.pathname !== "/" && url.pathname !== "/index.html") {
     const assetRes = await env.ASSETS.fetch(request)
     if (assetRes.status !== 404) return assetRes
-    if (isMissingAssetPath(url.pathname)) {
-      return new Response("Not found", { status: 404 })
+    const kind = missingPathKind(url.pathname)
+    variesByDestination = kind === "repository"
+    const assetMiss = kind === "asset" || (variesByDestination && !documentRequest(request))
+    if (variesByDestination) {
+      console.info(JSON.stringify({ event: "site.repository_route", requestId, outcome: assetMiss ? "asset_miss" : "page" }))
+    }
+    if (assetMiss) {
+      return new Response(request.method === "HEAD" ? null : "Not found", {
+        status: 404,
+        headers: variesByDestination ? { vary: "Accept, Sec-Fetch-Dest", "cache-control": "no-store", "x-smithers-request-id": requestId } : {},
+      })
     }
   }
 
@@ -158,10 +191,12 @@ export const handleSiteRequest = async (request: Request, env: SiteEnv): Promise
   const indexUrl = new URL("/index.html", url.origin)
   const htmlRes = await env.ASSETS.fetch(new Request(indexUrl, { method: "GET" }))
   const headers = new Headers(htmlRes.headers)
-  headers.set("cache-control", "public, max-age=0, must-revalidate")
+  if (variesByDestination) headers.append("vary", "Accept, Sec-Fetch-Dest")
+  headers.set("cache-control", variesByDestination ? "no-store" : "public, max-age=0, must-revalidate")
+  headers.set("x-smithers-request-id", requestId)
   headers.set("content-security-policy", "frame-ancestors 'none'")
   headers.set("x-frame-options", "DENY")
-  return new Response(htmlRes.body, { status: htmlRes.status, headers })
+  return new Response(request.method === "HEAD" ? null : htmlRes.body, { status: htmlRes.status, headers })
 }
 
 export default {

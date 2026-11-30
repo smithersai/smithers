@@ -33,7 +33,7 @@ const inventory = async (request: APIRequestContext) => {
 }
 
 test("first visit and reload offer to request an unadded repo without writing", async ({ page }) => {
-  const repo = `gh14-navigation/unadded-${randomUUID()}`
+  const repo = `gh14-navigation/unadded-${randomUUID()}.js`
   const admissionPath = `/api/repos/${repo}/admission`
   const expectUnapproved = async () => {
     const admission = await page.request.get(admissionPath, { maxRedirects: 0 })
@@ -64,12 +64,49 @@ test("first visit and reload offer to request an unadded repo without writing", 
     await expect(page.getByRole("button", { name: "Request to add repo", exact: true })).toBeVisible()
     await expect(page.locator(".sh-terminal-host, .sh-shell")).toHaveCount(0)
   }
-  await page.goto(`/${repo}`, { waitUntil: "networkidle" })
+  const document = await page.goto(`/${repo}`, { waitUntil: "networkidle" })
+  expect(document?.status(), "repository URL must serve its page").toBe(200)
   await expectRequestButton()
   await page.reload({ waitUntil: "networkidle" })
   await expectRequestButton()
   await expectUnapproved()
   expect(unexpected).toEqual([])
+})
+
+test("dotted repository documents and missing static files have distinct responses", async ({ request }) => {
+  const path = "/navigation-fixture/example.json"
+  const id = randomUUID()
+  const head = await request.head(path, { headers: { accept: "text/html", "x-smithers-request-id": id } })
+  expect(head.status()).toBe(200)
+  expect(head.headers()["content-type"]).toContain("text/html")
+  expect(head.headers()["cache-control"]).toContain("no-store")
+  expect(head.headers()["x-smithers-request-id"]).toBe(id)
+  expect(await head.body()).toHaveLength(0)
+  for (const headers of [
+    { accept: "application/json" },
+    { accept: "text/html;q=0, application/json" },
+    { accept: "*/*", "sec-fetch-dest": "script" },
+  ]) {
+    const asset = await request.get(path, { headers })
+    expect(asset.status()).toBe(404)
+    expect(asset.headers()["content-type"]).not.toContain("text/html")
+    expect(asset.headers()["cache-control"]).toContain("no-store")
+  }
+  const encoded = "/navigation-fixture/example%2Ejson"
+  const encodedPage = await request.get(encoded, { headers: { accept: "Text/HTML" } })
+  expect(encodedPage.status()).toBe(200)
+  expect(encodedPage.headers()["content-type"]).toContain("text/html")
+  const encodedScript = await request.head(encoded, { headers: { "sec-fetch-dest": "script" } })
+  expect(encodedScript.status()).toBe(404)
+  expect(encodedScript.headers().vary).toContain("Sec-Fetch-Dest")
+  expect(await encodedScript.body()).toHaveLength(0)
+  for (const missing of ["/assets/missing-build.js", "/docs/missing.js", "/missing-icon.svg", "/navigation-fixture/example/missing.js"]) {
+    const asset = await request.get(missing, { headers: { accept: "text/html" } })
+    expect(asset.status()).toBe(404)
+  }
+  const icon = await request.get("/icon.svg")
+  expect(icon.status()).toBe(200)
+  expect(icon.headers()["content-type"]).toContain("image/svg+xml")
 })
 
 test("GH-14: signed-in navigation and reload never add an unadded repository", async ({

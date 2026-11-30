@@ -1,16 +1,6 @@
 import { Route } from "@effect/ui"
 import { Schema } from "effect"
-
-const RESERVED_TOP_LEVEL = new Set([
-  "api",
-  "auth",
-  "docs",
-  "changelogs",
-  "assets",
-  "app",
-  "sw.js",
-  "favicon.ico",
-])
+import { isRepositoryOwnerRoute } from "../protocol/Repository.ts"
 
 /**
  * Valid GitHub org/owner segment — explicitly excludes server-handled top-level prefixes
@@ -18,7 +8,7 @@ const RESERVED_TOP_LEVEL = new Set([
  * intercepts clicks to server routes like `/api/auth/sign-in`, `/auth/logout`, or `/docs`.
  */
 const RepoOrg = Schema.String.check(
-  Schema.makeFilter((s) => !RESERVED_TOP_LEVEL.has(s.toLowerCase()), {
+  Schema.makeFilter(isRepositoryOwnerRoute, {
     title: "RepoOrg",
     description: "GitHub organization or owner name (excluding reserved server prefixes)",
   }),
