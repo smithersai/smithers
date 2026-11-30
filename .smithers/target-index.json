@@ -51219,11 +51219,6 @@
       },
       {
         "kind": "glob",
-        "pattern": "apps/mvp/e2e/**/*.{ts,vibe}",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
         "pattern": "apps/mvp/bench/**/*.{ts,vibe}",
         "exclude": []
       },
@@ -51439,11 +51434,6 @@
       },
       {
         "kind": "glob",
-        "pattern": "apps/mvp/playwright.config.ts",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
         "pattern": "apps/mvp/worker/!(*.test).{ts,vibe}",
         "exclude": []
       },
@@ -51494,32 +51484,7 @@
       },
       {
         "kind": "glob",
-        "pattern": "apps/mvp/playwright.config.ts",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/mvp/e2e/**/*.{ts,vibe}",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/mvp/playwright.config.ts",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
         "pattern": "apps/mvp/**/*.test.{ts,vibe}",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/mvp/e2e/**/*.{ts,vibe}",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/mvp/src/test/**/*.{ts,vibe}",
         "exclude": []
       },
       {
@@ -51539,17 +51504,7 @@
       },
       {
         "kind": "glob",
-        "pattern": "apps/mvp/e2e/**/*.spec.{ts,vibe}",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
         "pattern": "apps/mvp/**/*.test.{ts,vibe}",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/mvp/e2e/**/*.{ts,vibe}",
         "exclude": []
       },
       {
@@ -51641,6 +51596,7 @@
         "exclude": [
           "apps/mvp/docs/**",
           "apps/mvp/node_modules/**",
+          "apps/mvp/.gui-test-input/**",
           "apps/mvp/AGENTS.md"
         ]
       },
@@ -51668,7 +51624,7 @@
     "package": "apps/mvp",
     "name": "reviewDocsAgainstCode",
     "rule": "LlmLint",
-    "reviewPolicy": "{\"changes\":{\"_tag\":\"GitDiff\",\"base\":\"origin/main\",\"paths\":[\"apps/mvp/src/**\",\"apps/mvp/worker/**\",\"apps/mvp/db/**\",\"apps/mvp/e2e/**\"]},\"include\":[{\"_tag\":\"Glob\",\"pattern\":\"//apps/mvp/src/**\",\"exclude\":[]},{\"_tag\":\"Glob\",\"pattern\":\"//apps/mvp/worker/**\",\"exclude\":[]},{\"_tag\":\"Glob\",\"pattern\":\"//apps/mvp/db/**\",\"exclude\":[]},{\"_tag\":\"Glob\",\"pattern\":\"//apps/mvp/e2e/**\",\"exclude\":[]}],\"context\":[{\"_tag\":\"File\",\"path\":\"//apps/mvp/AGENTS.md\"},{\"_tag\":\"Glob\",\"pattern\":\"//apps/mvp/docs/**/*.md\",\"exclude\":[]}],\"deps\":[],\"prompt\":\"You are reviewing a diff in `smithers`, an Effect v4 coding-agent harness written from scratch. Report only violations of the rubric below. Judgment calls that the rubric does not cover are not findings. Prefer no finding over a speculative one.\",\"rubric\":\"The context files are package prose and selected site reference, concept, or guide pages.\\nCompare their current contents against the changed source, whether or not they changed.\\n1. A public export whose reference page still describes removed, renamed, or changed\\n   behavior is a warning against the reference page.\\n2. A new public export absent from its package's reference page is a warning against the\\n   reference page.\\n3. A concept page contradicted by the change is a warning against the concept page.\\nName the stale documentation page in `file`. Do not report a source file for these.\\nPrivate helpers, tests, and internal modules are out of scope.\",\"engine\":\"codex\",\"model\":\"gpt-6-luna\",\"batchSize\":3,\"failOn\":\"warning\",\"scope\":\"changed\",\"manual\":false}",
+    "reviewPolicy": "{\"changes\":{\"_tag\":\"GitDiff\",\"base\":\"origin/main\",\"paths\":[\"apps/mvp/src/**\",\"apps/mvp/worker/**\",\"apps/mvp/db/**\"]},\"include\":[{\"_tag\":\"Glob\",\"pattern\":\"//apps/mvp/src/**\",\"exclude\":[]},{\"_tag\":\"Glob\",\"pattern\":\"//apps/mvp/worker/**\",\"exclude\":[]},{\"_tag\":\"Glob\",\"pattern\":\"//apps/mvp/db/**\",\"exclude\":[]}],\"context\":[{\"_tag\":\"File\",\"path\":\"//apps/mvp/AGENTS.md\"},{\"_tag\":\"Glob\",\"pattern\":\"//apps/mvp/docs/**/*.md\",\"exclude\":[]}],\"deps\":[],\"prompt\":\"You are reviewing a diff in `smithers`, an Effect v4 coding-agent harness written from scratch. Report only violations of the rubric below. Judgment calls that the rubric does not cover are not findings. Prefer no finding over a speculative one.\",\"rubric\":\"The context files are package prose and selected site reference, concept, or guide pages.\\nCompare their current contents against the changed source, whether or not they changed.\\n1. A public export whose reference page still describes removed, renamed, or changed\\n   behavior is a warning against the reference page.\\n2. A new public export absent from its package's reference page is a warning against the\\n   reference page.\\n3. A concept page contradicted by the change is a warning against the concept page.\\nName the stale documentation page in `file`. Do not report a source file for these.\\nPrivate helpers, tests, and internal modules are out of scope.\",\"engine\":\"codex\",\"model\":\"gpt-6-luna\",\"batchSize\":3,\"failOn\":\"warning\",\"scope\":\"changed\",\"manual\":false}",
     "kinds": [
       "review"
     ],
@@ -51681,8 +51637,7 @@
         "paths": [
           "apps/mvp/src/**",
           "apps/mvp/worker/**",
-          "apps/mvp/db/**",
-          "apps/mvp/e2e/**"
+          "apps/mvp/db/**"
         ]
       },
       {
@@ -51698,11 +51653,6 @@
       {
         "kind": "glob",
         "pattern": "apps/mvp/db/**",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/mvp/e2e/**",
         "exclude": []
       },
       {
@@ -51738,6 +51688,7 @@
         "exclude": [
           "apps/mvp/docs/**",
           "apps/mvp/node_modules/**",
+          "apps/mvp/.gui-test-input/**",
           "apps/mvp/AGENTS.md"
         ]
       },
@@ -51824,6 +51775,7 @@
         "exclude": [
           "apps/mvp/docs/**",
           "apps/mvp/node_modules/**",
+          "apps/mvp/.gui-test-input/**",
           "apps/mvp/AGENTS.md"
         ]
       },

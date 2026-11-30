@@ -745,9 +745,15 @@ export const jevRules: ReadonlyArray<JevRule> = [
  * @since 1.0.0
  * @category lint
  */
+// The GUI consumes the complete rule set for its workbench. This target reviews files owned by the host.
+const hostJevRules = jevRules.map((rule) => ({
+  ...rule,
+  files: rule.files.filter((path) => !path.startsWith("e2e/") && !path.startsWith("src/test/") && path !== "playwright.config.ts")
+})).filter((rule) => rule.files.length > 0)
+
 const jevRulesTarget = JevRules({
   cwd,
-  rules: jevRules,
+  rules: hostJevRules,
   threshold: 0.7,
   summary: "Will's judgment rules for the MVP app, asked of Jev one file at a time."
 })
@@ -761,7 +767,7 @@ const jevRulesTarget = JevRules({
  */
 const reviewDocsAgainstCode = ReviewDocsAgainstCode({
   cwd,
-  include: [Smithers.glob("src/**"), Smithers.glob("worker/**"), Smithers.glob("db/**"), Smithers.glob("e2e/**")],
+  include: [Smithers.glob("src/**"), Smithers.glob("worker/**"), Smithers.glob("db/**")],
   context: [Smithers.file("AGENTS.md"), Smithers.glob("docs/**/*.md")]
 })
 
@@ -790,7 +796,7 @@ const failureLintTests = Smithers.NodeTest({
  * change leaves these targets' keys unchanged, so the result cache answers them.
  */
 const appFiles = [
-  Smithers.glob("**/*", { exclude: ["docs/**", "node_modules/**", "AGENTS.md"] }),
+  Smithers.glob("**/*", { exclude: ["docs/**", "node_modules/**", ".gui-test-input/**", "AGENTS.md"] }),
   Smithers.Target.subtree("//packages/...", "lib"),
   Smithers.Target.subtree("//packages/rpc/...", "check"),
   Smithers.Target.subtree("//packages/smithers/ui/...", "check"),
@@ -817,6 +823,7 @@ const typecheck = Smithers.Shell.Test({
   summary: "Typecheck the app, its Workers, its infrastructure and its evals with the VibeLang compiler.",
   shell: "cd apps/mvp && pnpm typecheck",
   data: appFiles,
+  inheritEnv: ["SMITHERS_GUI_SOURCE_ARCHIVE"],
   timeout: "20m"
 })
 
@@ -830,6 +837,7 @@ const lint = Smithers.Shell.Test({
   summary: "Lint the app with ESLint, failing on any warning.",
   shell: "cd apps/mvp && pnpm lint",
   data: appFiles,
+  inheritEnv: ["SMITHERS_GUI_SOURCE_ARCHIVE"],
   timeout: "20m"
 })
 
@@ -847,7 +855,7 @@ const test = Smithers.Shell.Test({
   shell: "cd apps/mvp && pnpm test",
   data: [appFiles, testDocuments],
   sandbox: "none",
-  inheritEnv: ["DOCKER_HOST", "DOCKER_CONFIG"],
+  inheritEnv: ["DOCKER_HOST", "DOCKER_CONFIG", "SMITHERS_GUI_SOURCE_ARCHIVE"],
   timeout: "120m"
 })
 

@@ -1,3 +1,4 @@
+import { ensureGuiTestInput } from "./infra/gui-test-input.mjs"
 import { randomUUID } from "node:crypto"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -9,6 +10,8 @@ import { defineConfig } from "vitest/config"
 // (db/), against the compose Postgres and Electric (`pnpm db:up`). View regressions in tests/ use a DOM environment;
 // Playwright covers real browsers. The coverage gate measures logic: every src/**/*.ts but tests and their hosts.
 const quickjsWasm = "\0mvp-quickjs-wasm"
+
+await ensureGuiTestInput()
 
 export default defineConfig({
   plugins: [

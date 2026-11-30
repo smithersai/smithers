@@ -1,9 +1,12 @@
+import { ensureGuiTestInput } from "../infra/gui-test-input.mjs"
 import { fileURLToPath } from "node:url"
 import vibelang from "vibelang-vite"
 import { defineConfig } from "vitest/config"
 import { evalFiles } from "./standalone.ts"
 
 // `pnpm eval`: explicit live model evaluations, outside the regular test suite.
+await ensureGuiTestInput()
+
 export default defineConfig({
   root: fileURLToPath(new URL("..", import.meta.url)),
   plugins: [vibelang()],

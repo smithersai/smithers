@@ -1,8 +1,0 @@
-/* Page layout only; components and colors come from @smthrs/ui. */
-.plugin-screen { min-height: 100dvh; display: flex; flex-direction: column; min-width: 0; }
-.plugin-screen-body { flex: 1; min-height: 0; }
-.plugin-screen-view { min-width: 0; }
-.plugin-screen-signin { max-width: 26rem; margin: 2rem auto; }
-.action-strip { display: flex; flex-direction: column; gap: 0.5rem; max-width: 48rem; width: 100%; margin: 0 auto; }
-.action-strip-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.action-strip-buttons [data-slot="kbd"] { margin-left: 0.5rem; }
