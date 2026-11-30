@@ -25,7 +25,7 @@ const AppModel = Schema.Struct({
   sourceBusy: Schema.Boolean,
   sourceWorkspace: Schema.Boolean,
   sourceError: Schema.NullOr(Schema.String),
-  requestStatus: Schema.Literals(["idle", "submitting", "submitted", "error"]),
+  requestStatus: Schema.Literals(["idle", "submitting", "submitted", "error", "account-error"]),
   requestPosition: Schema.NullOr(Schema.Number),
   authenticated: Schema.Boolean,
   authMode: Schema.Literals(["github", "dev"]),
@@ -66,10 +66,11 @@ export const AppMessage = UiSchema.TaggedEnum({
   ClickedRefreshSource: {},
   AdmissionFailed: { routeVersion: Schema.Number },
   RepositoryRequested: { routeVersion: Schema.Number, position: Schema.Number },
-  RepositoryRequestFailed: { routeVersion: Schema.Number },
+  RepositoryRequestFailed: { routeVersion: Schema.Number, checkAccount: Schema.optionalKey(Schema.Boolean) },
   ScopedRequestFailed: { routeVersion: Schema.Number, message: Schema.String },
   ClickedRequestRepository: {},
   ClickedRetryAdmission: {},
+  ClickedCheckRequestAccount: {},
   ClickedRetryWorkspace: {},
   WorkspaceLoaded: {
     routeVersion: Schema.Number,
@@ -159,17 +160,17 @@ export class CheckRepositoryAdmission extends Command.Service<CheckRepositoryAdm
 
 export class RequestRepository extends Command.Service<RequestRepository>()(
   "sh/RequestRepository", {
-    args: { org: Schema.String, repo: Schema.String, routeVersion: Schema.Number },
+    args: { org: Schema.String, repo: Schema.String, routeVersion: Schema.Number, personId: Schema.optionalKey(Schema.String) },
     success: AppMessage,
   },
 ) {
   static readonly layer = this.toLayer(Effect.gen(function* () {
     const hub = yield* HubClient
-    return ({ org, repo, routeVersion }) => hub.requestRepository(
-      `https://github.com/${org.toLowerCase()}/${repo.toLowerCase()}`,
+    return ({ org, repo, routeVersion, personId }) => hub.requestRepository(
+      `https://github.com/${org.toLowerCase()}/${repo.toLowerCase()}`, personId ?? null,
     ).pipe(Effect.match({
       onSuccess: ({ position }) => AppMessage.RepositoryRequested({ routeVersion, position }),
-      onFailure: () => AppMessage.RepositoryRequestFailed({ routeVersion }),
+      onFailure: (err) => AppMessage.RepositoryRequestFailed({ routeVersion, checkAccount: err.status === 401 || err.code === "session_unavailable" }),
     }))
   }))
 }
@@ -479,10 +480,10 @@ export const App = Html.component({
     },
 
     SessionLoaded: ($, { info }) => {
-      const accountChanged = $.model.user !== null && $.model.user.id !== info.user?.id
+      const accountChanged = ($.model.user !== null || !$.model.loading) && $.model.user?.id !== info.user?.id
       const version = $.model.routeVersion + (accountChanged ? 1 : 0)
       const step = $.evolve({
-        ...(accountChanged ? { routeVersion: version, source: null, sourceBusy: false, sourceWorkspace: false, sourceError: null, sandboxes: [], activeSandboxId: null, changesets: [], connected: false, youAreDriver: false, canDrive: false, driverCommand: null, stopRequests: [], terminalConnecting: true, terminalAttachment: $.model.terminalAttachment + 1 } : {}),
+        ...(accountChanged ? { routeVersion: version, requestStatus: "idle" as const, requestPosition: null, source: null, sourceBusy: false, sourceWorkspace: false, sourceError: null, sandboxes: [], activeSandboxId: null, changesets: [], connected: false, youAreDriver: false, canDrive: false, driverCommand: null, stopRequests: [], terminalConnecting: true, terminalAttachment: $.model.terminalAttachment + 1 } : {}),
         loading: false,
         authenticated: info.authenticated,
         authMode: info.authMode,
@@ -541,17 +542,23 @@ export const App = Html.component({
       ? $.evolve({ admission: "checking" }).run(CheckRepositoryAdmission.make({
           ...$.model.route.params, routeVersion: $.model.routeVersion,
         })) : $.model,
+    ClickedCheckRequestAccount: ($) => isRepositoryRoute($.model.route) && $.model.requestStatus === "account-error"
+      ? $.evolve({ loading: true, requestStatus: "idle", requestPosition: null }).run(LoadSession.make())
+      : $.model,
     ClickedRequestRepository: ($) => {
-      if (!isRepositoryRoute($.model.route) || $.model.admission !== "unapproved" ||
+      if ($.model.loading || !isRepositoryRoute($.model.route) || $.model.admission !== "unapproved" ||
           $.model.requestStatus === "submitting" || $.model.requestStatus === "submitted") return $.model
+      const user = $.model.user
+      if (user && !user.personId) return $.evolve({ requestStatus: "account-error" })
       return $.evolve({ requestStatus: "submitting" }).run(RequestRepository.make({
         ...$.model.route.params, routeVersion: $.model.routeVersion,
+        ...(user?.personId ? { personId: user.personId } : {}),
       }))
     },
     RepositoryRequested: ($, { routeVersion, position }) => routeVersion === $.model.routeVersion
       ? $.evolve({ requestStatus: "submitted", requestPosition: position }) : $.model,
-    RepositoryRequestFailed: ($, { routeVersion }) => routeVersion === $.model.routeVersion
-      ? $.evolve({ requestStatus: "error" }) : $.model,
+    RepositoryRequestFailed: ($, { routeVersion, checkAccount }) => routeVersion === $.model.routeVersion
+      ? $.evolve({ requestStatus: checkAccount ? "account-error" : "error" }) : $.model,
     ScopedRequestFailed: ($, { routeVersion, message }) => routeVersion === $.model.routeVersion
       ? $.evolve({ loading: false, error: message, creatingChangeset: false, mergingChangesets: [] }) : $.model,
     ClickedRetryWorkspace: ($) => $.model.authenticated &&
@@ -773,11 +780,17 @@ export const App = Html.component({
                 h.p.attr("role", "alert").children("Could not check repository."),
                 h.button.class("sh-btn").on("click", AppMessage.ClickedRetryAdmission()).children("Retry"),
               )
+            : model.requestStatus === "account-error"
+            ? h.div.children(
+                h.p.attr("role", "alert").children(model.user && !model.user.personId
+                  ? "Use a signed-out window to request this repo anonymously." : "Check your account before requesting."),
+                h.button.class("sh-btn").on("click", AppMessage.ClickedCheckRequestAccount()).children("Check account"),
+              )
             : h.div.children(
                 model.requestStatus === "submitted"
                   ? h.p.attr("role", "status").children(`Requested · #${model.requestPosition}`)
                   : h.button.class("sh-btn primary")
-                      .attr("disabled", model.requestStatus === "submitting" ? "" : undefined)
+                      .attr("disabled", model.loading || model.requestStatus === "submitting" ? "" : undefined)
                       .on("click", AppMessage.ClickedRequestRepository())
                       .children(model.requestStatus === "submitting" ? "Requesting…" : "Request to add repo"),
                 model.requestStatus === "error"

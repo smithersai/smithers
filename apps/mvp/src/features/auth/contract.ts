@@ -9,6 +9,8 @@
  */
 export const DEVICE_PERSON_HEADER = "x-smithers-device-person"
 
+export const SESSION_COOKIES = { secure: "__Host-smithers_session", local: "smithers_session" } as const
+
 /** The client advertises `credential-stale` here because its transport handles the server's stale-credential answer. */
 export const ACCEPTS_HEADER = "x-smithers-accepts"
 

@@ -14,6 +14,7 @@ import type {
 import {
   type AuthConfig,
   authenticateRequest,
+  lookupSession,
   authenticatePersonMergeRequest,
   clearSessionCookieHeader,
   exchangeGitHubCode,
@@ -246,9 +247,9 @@ export const handleRequest = (
     }
 
     // --- Session info ---
-    const maybeUser = yield* authenticateRequest(request, deps.auth)
-
     if (path === "/api/session" && method === "GET") {
+      const maybeUser = yield* lookupSession(request, deps.auth)
+      if (maybeUser === undefined) return json({ error: "session_unavailable", message: "Could not check your account. Try again." }, 503)
       if (!maybeUser && !deps.auth.chatApi && !deps.auth.githubClientId && !deps.auth.allowDevLogin) {
         return json({ error: "auth_not_configured", message: "GitHub sign-in is unavailable." }, 503)
       }
@@ -263,7 +264,7 @@ export const handleRequest = (
     }
 
     // All remaining /api/* routes require GitHub sign-in
-    const userRes = yield* Effect.result(requireUser(maybeUser))
+    const userRes = yield* Effect.result(requireUser(yield* authenticateRequest(request, deps.auth)))
     if (Result.isFailure(userRes)) return errorResponse(userRes.failure)
     const user = userRes.success
 

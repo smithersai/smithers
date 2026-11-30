@@ -24,6 +24,7 @@ export const waitlistErrorMessage = (error: WaitlistJoinFailed): string => {
   if (error.code === "invalid_repo_url" || error.code === "invalid_json" || error.code === "invalid_payload") {
     return "Enter a valid HTTPS repository URL."
   }
+  if (error.code === "authentication") return "Sign in again to request repository hosting."
   if (error.code === "person_only") return "Sign in directly to request repository hosting."
   if (error.code === "rate_limited") return "Too many requests. Wait a minute and try again."
   if (error.code === "too_large") return "Request is too large."

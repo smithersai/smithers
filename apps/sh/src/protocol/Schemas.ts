@@ -22,6 +22,7 @@ export type UserRole = typeof UserRole.Type
 
 export const User = Schema.Struct({
   id: Schema.String,
+  personId: Schema.optionalKey(Schema.String),
   login: Schema.String,
   avatarUrl: Schema.String,
   role: UserRole,

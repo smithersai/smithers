@@ -5,6 +5,6 @@ export default defineConfig({
   plugins: [vibelang()],
   test: {
     environment: "node",
-    include: ["test/**/*.test.ts"],
+    include: ["test/**/*.test.{ts,mjs}"],
   },
 })

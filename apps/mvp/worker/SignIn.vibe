@@ -14,6 +14,7 @@ import {
   HANDOFF_ROUTE,
   NO_DEVICE_DATA,
   SESSION_ROUTE,
+  SESSION_COOKIES,
   type SessionState,
   SIGN_IN_FAILED_PARAM,
   SIGN_IN_ROUTE,
@@ -287,14 +288,14 @@ const arrival = (request: HttpServerRequest.HttpServerRequest) => {
 const cookieNames = (secure: boolean) =>
   secure
     ? {
-      session: "__Host-smithers_session",
+      session: SESSION_COOKIES.secure,
       signIn: "__Host-smithers_sign_in",
       handoff: "__Host-smithers_handoff",
       devSignedOut: "__Host-smithers_dev_signed_out",
       devPerson: "__Host-smithers_dev_person",
     }
     : {
-      session: "smithers_session",
+      session: SESSION_COOKIES.local,
       signIn: "smithers_sign_in",
       handoff: "smithers_handoff",
       devSignedOut: "smithers_dev_signed_out",

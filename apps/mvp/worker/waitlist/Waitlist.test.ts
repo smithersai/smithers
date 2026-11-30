@@ -119,6 +119,7 @@ describe("waitlist/join", () => {
           )
           const anon = yield* Effect.promise(() =>
             callJoin({
+              headers: { cookie: "site_preference=dark" },
               body: JSON.stringify({ repoUrl: "https://github.com/acme/widget", workflowNote: "should-not-persist" }),
             }),
           )
@@ -147,9 +148,12 @@ describe("waitlist/join", () => {
           const refusedDevice = yield* Effect.promise(() =>
             callJoin({ headers: { "x-smithers-device-person": "refused" } }),
           )
+          const refusedCookies = yield* Effect.promise(() => Promise.all(
+            ["__Host-smithers_session", "smithers_session"].map(name => callJoin({ headers: { cookie: `${name}=stale` } })),
+          ))
           const rows = yield* sql<{ readonly requester: string; readonly workflow_note: string }>`
             SELECT requester, workflow_note FROM waitlist_entries ORDER BY position ASC`
-          return { first, second, denied, refusedCred, anon, unavailable, wrongMethod, big, invalid, refusedDevice, rows }
+          return { first, second, denied, refusedCred, anon, unavailable, wrongMethod, big, invalid, refusedDevice, refusedCookies, rows }
         }).pipe(Effect.provide(dbLayer)),
       ),
     )
@@ -172,6 +176,7 @@ describe("waitlist/join", () => {
     expect(result.wrongMethod.status).toBe(405)
     expect(result.big.status).toBe(413)
     expect(result.refusedDevice).toEqual({ status: 401, json: { error: "authentication" } })
+    for (const refusal of result.refusedCookies) expect(refusal).toEqual({ status: 401, json: { error: "authentication" } })
     expect(result.invalid.map(({ status, json }) => [status, json.error])).toEqual([
       [400, "invalid_body"],
       [400, "invalid_json"],

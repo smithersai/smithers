@@ -1,5 +1,6 @@
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { SqlClient } from "effect/sql"
+import { DEVICE_PERSON_HEADER, SESSION_COOKIES } from "../../src/features/auth/contract.ts"
 import { NAME_PATTERN } from "../../src/features/repo/contract.ts"
 import {
   WAITLIST_JOIN_ROUTE,
@@ -75,7 +76,8 @@ const joinRequest = effect {
   const sessions = try Sessions
   const actorOpt = try sessions.resolve
   if (Option.isNone(actorOpt)) {
-    const hasAuth = request.headers.authorization !== undefined || request.headers["x-smithers-device-person"] !== undefined
+    const hasAuth = request.headers.authorization !== undefined || request.headers[DEVICE_PERSON_HEADER] !== undefined
+      || request.cookies[SESSION_COOKIES.secure] !== undefined || request.cookies[SESSION_COOKIES.local] !== undefined
     if (hasAuth) {
       try Metric.update(Metric.withAttributes(waitlistJoins, { outcome: "authentication" }), 1)
       return json(401, { error: "authentication" })

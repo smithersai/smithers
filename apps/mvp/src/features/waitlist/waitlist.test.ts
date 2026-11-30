@@ -76,6 +76,7 @@ describe("waitlist client api", () => {
   test.each([
     [400, '{"error":"invalid_repo_url","code":"ignored"}', "invalid_repo_url"],
     [400, '{"code":"invalid_json"}', "invalid_json"],
+    [401, '{"error":"authentication"}', "authentication"],
     [403, '{"error":"person_only"}', "person_only"],
     [429, "gateway response", "rate_limited"],
     [413, '{"error":413}', "too_large"],
@@ -113,6 +114,7 @@ describe("waitlist client api", () => {
     ["invalid_repo_url", "Enter a valid HTTPS repository URL."],
     ["invalid_json", "Enter a valid HTTPS repository URL."],
     ["invalid_payload", "Enter a valid HTTPS repository URL."],
+    ["authentication", "Sign in again to request repository hosting."],
     ["person_only", "Sign in directly to request repository hosting."],
     ["rate_limited", "Too many requests. Wait a minute and try again."],
     ["too_large", "Request is too large."],
