@@ -6,7 +6,7 @@ Minimal, terminal-first Smithers sandbox client and Cloudflare hub built on blee
 
 - **`smithers.sh` (`/`)** → the Smithers landing page; clicking **Get started for free** opens `/app` and **Explore live repo** opens `/smithersai/smithers`.
 - **`smithers.sh/app`** → drops straight into a terminal in an empty sandbox.
-- **`smithers.sh/<org>/<repo>`** → checks hosting approval. An unadded repository shows **Request to add**. An approved public repository opens its workspace after sign-in.
+- **`smithers.sh/<org>/<repo>`** → checks hosting approval. An unadded repository shows **Request to add**. An approved repository with no workspace shows **Add repo** to a signed-in hosting operator. Its terminal opens once the source files are ready.
 - **Minimal left sidebar** — sandbox switcher, **Fork**, **Stacked Changesets** (create/stack/merge), single-driver/multi-viewer control badge, and GitHub sign-in / quota pill. Everything else is the terminal.
 - **Permissions & quotas** — GitHub sign-in required. Only maintainers can drive/commit on `main` or merge changesets into `main`. Non-maintainers can view `main`, fork sandboxes, open empty sandboxes, and create stacked changesets within daily/active quotas.
 - **Sandbox commits** — The post-commit hook attempts an SFS commit in the mounted repository. It records commit metadata in the app when its app credentials are available. The hook suppresses publication errors, so a successful local commit alone gives no publication receipt.
@@ -22,7 +22,17 @@ The durable capture, land and finalize steps use `@smthrs/flow`, `@smthrs/plan` 
 
 ## Repository hosting requests
 
-Visiting a repository URL checks `GET /api/repos/:org/:repo/admission`. The lookup reads the deployment’s team-approved public repository list, configured with `SH_PUBLIC_APPROVED_REPOSITORIES` as comma-separated `owner/repo` names. An empty list approves no repositories. Only put team-approved, publicly disclosable repositories here. A listing records permission to host that repository. The deployment separately names the operators allowed to initialize its storage in `SH_REPOSITORY_PROVISIONERS`. An operator creates the public Hub record explicitly with `POST /api/hub/v1/repos`. Opening a link never creates it. Both lists default to empty. GitHub source import and maintainer access have separate requirements.
+Visiting a repository URL checks `GET /api/repos/:org/:repo/admission`. The lookup reads the deployment’s team-approved public repository list, configured with `SH_PUBLIC_APPROVED_REPOSITORIES` as comma-separated `owner/repo` names. An empty list approves no repositories. Only put team-approved, publicly disclosable repositories here. A listing records permission to host that repository. The deployment separately names the operators allowed to initialize its storage in `SH_REPOSITORY_PROVISIONERS`. Both lists default to empty. Viewing a repository URL reads its status. On an approved repository, **Add repo** records the operator’s explicit request. The browser starts the import with the returned request ID. An existing workspace stays available, and its operator can select **Import source**. An import into existing storage requires an untouched bootstrap. A conflicting branch or an existing edit leaves the workspace intact.
+
+| Action | HTTP request | Result |
+| --- | --- | --- |
+| View source status | `GET /api/repos/:org/:repo/source` | Current state, including an installed GitHub commit when available |
+| Add repo | `POST /api/repos/:org/:repo/add` | Persisted request ID before any GitHub read |
+| Start or resume | `POST /api/repos/:org/:repo/add/launch` with `{ "requestId": "…" }` | A verified source receipt or an actionable failure |
+
+Source import uses the catalog’s `@smthrs/integrations` GitHub client and `@smthrs/flow` with its Node or Cloudflare runtime. It pins the public default-branch commit, verifies each Git blob and reconstructs the complete Git tree. The stored receipt identifies both the upstream commit and the CitC commit that a new fork mounts. Reloading only reads status. After an interrupted launch, the original operator can resume the same request. If that operator loses hosting authority, a current operator can explicitly start a fresh request.
+
+The importer supports regular files, executable files and symlinks with UTF-8 targets. It refuses truncated trees, submodules and explicit empty subdirectories. The tested import envelope is 100 files, 32 subdirectories, 1 MiB per file and 4 MiB in total. GitHub’s anonymous request quota can stop an import earlier. The Smithers monorepo exceeds the current limits.
 
 `POST /api/waitlist/join` forwards a hosting request to the existing waitlist service through the `CHAT_API` binding. Signed-out visitors can submit a repository URL. A submission receipt records a request for team review. A missing or unavailable binding returns HTTP 503. The Worker records a `sh_api.waitlist_proxy` span and counts requests by outcome in `smithers_sh_waitlist_requests`. See the [waitlist contract](../mvp/docs/features/waitlist.md).
 
@@ -49,6 +59,7 @@ node apps/sh/src/cli/main.ts attach --url http://127.0.0.1:8787 --token <token>
 pnpm --filter @smthrs/sh typecheck
 pnpm --filter @smthrs/sh test
 FLOWS_WORKERD_SMOKE=1 pnpm --filter @smthrs/sh test  # Includes a real local Durable Object restart
+SFS_NATIVE_SMOKE=1 pnpm --filter @smthrs/sh test      # Native sfs on PATH or SFS_NATIVE_BINARY
 pnpm --filter @smthrs/sh e2e          # Real Chromium E2E against built SPA + local hub
 pnpm --filter @smthrs/sh e2e:prod     # Real Chromium E2E against https://smithers.sh
 pnpm --filter @smthrs/sh deploy       # Pre-deploy E2E -> Alchemy deploy -> Post-deploy live E2E

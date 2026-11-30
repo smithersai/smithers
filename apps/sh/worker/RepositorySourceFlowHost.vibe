@@ -1,0 +1,127 @@
+import { Action, Flow, FlowRuntime } from "@smthrs/flow"
+import { Node } from "@smthrs/plan"
+import type { ChangesetJournal, ChangesetRuntime } from "./ChangesetFlowHost.vibe"
+
+export schema error RepositorySourceFlowError {
+  code: string
+  message: string
+  retryable: boolean
+}
+export schema RepositorySourceInput {
+  operationId: string
+  actorId: string
+  actorLogin: string
+  owner: string
+  repo: string
+}
+export schema RepositorySourcePin {
+  owner: string
+  repo: string
+  defaultBranch: string
+  commitSha: string
+  treeSha: string
+}
+export schema RepositorySourceEntry {
+  path: string
+  sha: string
+  mode: "100644" | "100755" | "120000"
+  size: number
+}
+export schema RepositorySourceReceipt {
+  repoId: string
+  canonicalRepo: string
+  defaultBranch: string
+  sourceCommitOid: string
+  gitTreeOid: string
+  commitId: string
+  manifestSha256: string
+}
+export schema RepositorySourceStagedEntry {
+  path: string
+  kind: "file" | "symlink"
+  mode: number
+  size: number
+  sha256: string
+}
+/** Callbacks must fence writes by operation identity, pin and stored receipt.
+ * pin persists its resolved value before returning; stage must be idempotent.
+ * No callback returns file contents, credentials, or upstream error bodies.
+ */
+export interface RepositorySourceCallbacks {
+  pin(input: RepositorySourceInput): RepositorySourcePin!RepositorySourceFlowError
+  enumerate(input: RepositorySourceInput, pin: RepositorySourcePin): readonly RepositorySourceEntry[]!RepositorySourceFlowError
+  stage(input: RepositorySourceInput, pin: RepositorySourcePin, entry: RepositorySourceEntry): RepositorySourceStagedEntry!RepositorySourceFlowError
+  finalize(input: RepositorySourceInput, pin: RepositorySourcePin, entries: readonly RepositorySourceStagedEntry[]): RepositorySourceReceipt!RepositorySourceFlowError
+}
+const Step = Flow.make("sh/RepositorySourceStep", {
+  description: "Pin, enumerate, stage or atomically import public repository source.", modelInvocable: false,
+  payload: { identity: Schema.String, stage: Schema.String }, success: Schema.String,
+  body: () => Node.succeed(""),
+})
+schema Outcome {
+  answer?: string
+  error?: { code: string; message: string; retryable: boolean }
+}
+export effect function makeRepositorySourceFlowHost(journal: ChangesetJournal, runtime: ChangesetRuntime, callbacks: RepositorySourceCallbacks) {
+  const lock = try Semaphore.make(1)
+  const serial = Semaphore.withPermits(lock, 1)
+  effect function stage(key: string, identity: string, name: string, body: string!RepositorySourceFlowError) {
+    const bindingKey = "repository-source-flow/identity/" + key
+    const binding = try journal.get(bindingKey)
+    if (binding !== null && binding !== identity) throw new RepositorySourceFlowError({ code: "operation_conflict", message: "Repository source operation identity changed.", retryable: false })
+    if (binding === null && !(try journal.compareAndSwap(bindingKey, null, identity))) {
+      if ((try journal.get(bindingKey)) !== identity) throw new RepositorySourceFlowError({ code: "operation_conflict", message: "Repository source operation identity changed.", retryable: false })
+    }
+    const counterKey = "repository-source-flow/attempt/" + key + "/" + name
+    const counter = try journal.get(counterKey)
+    const attempt = Number(counter ?? "0")
+    const executionId = "repository-source/" + key + "/" + name + "/" + attempt
+    const stageName = name.startsWith("blob/") ? "blob" : name
+    try logInfo("sh.repository_source.stage").pipe(annotateLogs({ stage: stageName, outcome: "requested", attempt }))
+    const registration = Layer.effectDiscard(effect {
+      const host = try FlowRuntime.FlowRuntime
+      try host.register(Step, (payload) => {
+        if (payload.identity !== identity || payload.stage !== name) return Effect.die("Repository source journal intent mismatch")
+        return Action.make({ name: "sh/repository-source/" + name, success: Schema.String,
+          execute: Effect.match(body, {
+            onSuccess: (answer) => JSON.stringify({ answer }),
+            onFailure: (error) => JSON.stringify({ error: { code: error.code, message: error.message, retryable: error.retryable } }),
+          }),
+        })
+      })
+    })
+    const encoded = try scoped(Effect.orDie(Effect.provide(effect {
+      return try (try FlowRuntime.FlowRuntime).execute(Step, { executionId, payload: { identity, stage: name } })
+    }, runtime(executionId, registration)))).pipe(Effect.onExit((outcome) =>
+      outcome._tag === "Failure" ? journal.compareAndSwap(counterKey, counter, String(attempt + 1)).pipe(Effect.asVoid) : Effect.void,
+    ))
+    const result = try Effect.orDie(Schema.decodeUnknownEffect(Schema.fromJsonString(Outcome))(encoded))
+    if (result.answer !== undefined) {
+      try logInfo("sh.repository_source.stage").pipe(annotateLogs({ stage: stageName, outcome: "completed", attempt }))
+      return result.answer
+    }
+    const failure = result.error!
+    try logWarning("sh.repository_source.stage").pipe(annotateLogs({ stage: stageName, outcome: "refused", attempt, code: failure.code, retryable: failure.retryable }))
+    if (failure.retryable) try journal.compareAndSwap(counterKey, counter, String(attempt + 1))
+    throw new RepositorySourceFlowError({ code: failure.code, message: failure.message, retryable: failure.retryable })
+  }
+  return {
+    import: (input: RepositorySourceInput) => serial(effect {
+      const identity = JSON.stringify([input.operationId, input.actorId, input.actorLogin, input.owner, input.repo])
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(input.operationId)) throw new RepositorySourceFlowError({ code: "invalid_operation", message: "Invalid source operation identity.", retryable: false })
+      const key = input.operationId
+      const pinJson = try stage(key, identity, "pin", effect { return JSON.stringify(try callbacks.pin(input)) })
+      const pin = try Effect.orDie(Schema.decodeUnknownEffect(Schema.fromJsonString(RepositorySourcePin))(pinJson))
+      const entriesJson = try stage(key, identity, "enumerate", effect { return JSON.stringify(try callbacks.enumerate(input, pin)) })
+      const entries = try Effect.orDie(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(RepositorySourceEntry)))(entriesJson))
+      const staged: RepositorySourceStagedEntry[] = []
+      let index = 0
+      for (const entry of entries) {
+        const stagedJson = try stage(key, identity, "blob/" + index++, effect { return JSON.stringify(try callbacks.stage(input, pin, entry)) })
+        staged.push(try Effect.orDie(Schema.decodeUnknownEffect(Schema.fromJsonString(RepositorySourceStagedEntry))(stagedJson)))
+      }
+      const receiptJson = try stage(key, identity, "finalize", effect { return JSON.stringify(try callbacks.finalize(input, pin, staged)) })
+      return try Effect.orDie(Schema.decodeUnknownEffect(Schema.fromJsonString(RepositorySourceReceipt))(receiptJson))
+    }),
+  }
+}

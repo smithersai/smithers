@@ -31,6 +31,9 @@ import type { HubCore } from "./HubCore.ts"
 import { requireDriveSandbox, requireUser } from "./Policy.ts"
 import { forwardWaitlistJoin, isWaitlistJoin } from "./WaitlistProxy.ts"
 
+import { canonicalSlug } from "./RepositoryAdmission.ts"
+import type { RepositorySources } from "./RepositorySource.ts"
+
 export interface SandboxWebSocketHandler {
   readonly upgrade: (request: Request, sandboxId: string, user: User) => Effect.Effect<Response>
 }
@@ -50,6 +53,7 @@ export interface RouterDeps {
   readonly auth: AuthConfig
   readonly terminal: SandboxTerminalBridge
   readonly ws: SandboxWebSocketHandler
+  readonly sources?: RepositorySources
   readonly citc?: CitcHubBridge
 }
 
@@ -260,6 +264,31 @@ export const handleRequest = (
     const userRes = yield* Effect.result(requireUser(maybeUser))
     if (Result.isFailure(userRes)) return errorResponse(userRes.failure)
     const user = userRes.success
+
+    const sourceRoute = /^\/api\/repos\/([^/]+)\/([^/]+)\/(source|add|add\/launch)$/.exec(path)
+    if (sourceRoute) {
+      const [, owner, name, action] = sourceRoute
+      let slug: string | undefined
+      try { slug = canonicalSlug(decodeURIComponent(owner!), decodeURIComponent(name!)) }
+      catch { return json({ error: "invalid_repository" }, 400) }
+      if (!slug) return json({ error: "invalid_repository" }, 400)
+      if (!deps.sources) return json({ error: "source_unavailable", message: "Repository source is unavailable." }, 503)
+      if (action === "source" && method === "GET") {
+        const state = yield* Effect.result(deps.sources.status(user, slug))
+        return Result.isFailure(state) ? errorResponse(state.failure) : json(state.success)
+      }
+      if (action === "source" || method !== "POST") return json({ error: "method_not_allowed" }, 405)
+      const person = yield* authenticatePersonMergeRequest(request, deps.auth)
+      if (!person || person.id !== user.id || person.login !== user.login) return json({ error: "person_required", message: "A person must add the repository." }, 403)
+      if (action === "add") {
+        const state = yield* Effect.result(deps.sources.request(person, slug))
+        return Result.isFailure(state) ? errorResponse(state.failure) : json(state.success, state.success.state === "ready" ? 200 : 202)
+      }
+      const body = yield* Effect.result(readJson<{ requestId?: unknown }>(request))
+      if (Result.isFailure(body) || typeof body.success?.requestId !== "string") return json({ error: "invalid_request", message: "An add request ID is required." }, 400)
+      const state = yield* Effect.result(deps.sources.launch(person, slug, body.success.requestId))
+      return Result.isFailure(state) ? errorResponse(state.failure) : json(state.success)
+    }
 
     // Mint a signed Layer 1 CitC Hub bearer token (`sh1.<payload>.<hmac>`) for `sfs` / `sfsd`
     if (path === "/api/hub/token" && method === "POST") {

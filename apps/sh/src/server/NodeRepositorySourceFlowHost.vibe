@@ -1,0 +1,15 @@
+import { NodeRuntime } from "@smthrs/platform-node"
+import { CloudflareHost } from "@smthrs/platform-cloudflare"
+import { StepBoundary, WorkspaceSandbox } from "@smthrs/engine-store"
+import { Ownership } from "@smthrs/run-store"
+import { makeRepositorySourceFlowHost, type RepositorySourceCallbacks } from "../../worker/RepositorySourceFlowHost.vibe"
+import type { ChangesetJournal } from "../../worker/ChangesetFlowHost.vibe"
+
+/** The closed host refuses process, filesystem and jj actions; only SQLite is opened. */
+export effect function makeNodeRepositorySourceOperations(hostId: string, filename: string, journal: ChangesetJournal, callbacks: RepositorySourceCallbacks) {
+  return try makeRepositorySourceFlowHost(journal, (executionId, registration) => NodeRuntime.layer({
+    filename, workspaceRoot: "/", owner: { hostId }, isAlive: Ownership.singleIncarnationLiveness,
+    sweep: { host: executionId, flow: "sh/RepositorySourceStep" },
+    canExecute: (row) => Effect.succeed(row.runId === executionId),
+  }, StepBoundary.layerUnsupported, WorkspaceSandbox.layerUnsupported, registration).pipe(Layer.provide(CloudflareHost.layer), Layer.orDie), callbacks)
+}

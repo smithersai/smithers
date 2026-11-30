@@ -3,7 +3,7 @@ import { Story } from "@effect/ui/testing"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import {
-  App, AppMessage, CheckRepositoryAdmission, LoadSession, OpenWorkspaceForRoute, RequestRepository,
+  App, AppMessage, CheckRepositoryAdmission, CheckRepositorySource, LoadSession, OpenWorkspaceForRoute, RequestRepository,
 } from "../src/ui/App.ts"
 import { AppRoute } from "../src/ui/routes.ts"
 
@@ -67,6 +67,8 @@ describe("repository admission UI state", () => {
           user: { id: "dev:will", login: "will", role: "maintainer", avatarUrl: "" },
         } }))
         .resolve(CheckRepositoryAdmission, AppMessage.AdmissionLoaded({ routeVersion: 0, approved: true }))
+        .expectExact(CheckRepositorySource.make({ ...route.params, routeVersion: 0 }))
+        .resolve(CheckRepositorySource, AppMessage.SourceLoaded({ routeVersion: 0, status: { state: "existing", canAdd: false, canResume: false } }))
         .expectExact(OpenWorkspaceForRoute.make({ route, routeVersion: 0 }))
         .resolve(OpenWorkspaceForRoute, AppMessage.ScopedRequestFailed({ routeVersion: 0, message: "Repository not added." }))
         .expect(HtmlLocator.role("alert")).toHaveText("Repository not added.")

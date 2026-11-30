@@ -10,6 +10,7 @@ import {
   SessionInfo,
   User,
 } from "../protocol/Schemas.ts"
+import { RepositorySourceStatus } from "../protocol/RepositorySource.ts"
 import { renderLanding } from "./LandingView.ts"
 import { AppRoute } from "./routes.ts"
 import { TerminalMount, TerminalMountEvent } from "./TerminalMount.ts"
@@ -19,6 +20,10 @@ const AppModel = Schema.Struct({
   loading: Schema.Boolean,
   routeVersion: Schema.Number,
   admission: Schema.Literals(["none", "checking", "approved", "unapproved", "error"]),
+  source: Schema.NullOr(RepositorySourceStatus),
+  sourceBusy: Schema.Boolean,
+  sourceWorkspace: Schema.Boolean,
+  sourceError: Schema.NullOr(Schema.String),
   requestStatus: Schema.Literals(["idle", "submitting", "submitted", "error"]),
   requestPosition: Schema.NullOr(Schema.Number),
   authenticated: Schema.Boolean,
@@ -47,6 +52,14 @@ export const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
   SessionLoaded: { info: SessionInfo },
   AdmissionLoaded: { routeVersion: Schema.Number, approved: Schema.Boolean },
+  SourceLoaded: { routeVersion: Schema.Number, status: RepositorySourceStatus },
+  SourceRequested: { routeVersion: Schema.Number, status: RepositorySourceStatus },
+  SourceLaunched: { routeVersion: Schema.Number, status: RepositorySourceStatus },
+  SourceFailed: { routeVersion: Schema.Number, message: Schema.String },
+  SourceLaunchFailed: { routeVersion: Schema.Number, message: Schema.String },
+  ClickedAddSource: {},
+  ClickedResumeSource: {},
+  ClickedRefreshSource: {},
   AdmissionFailed: { routeVersion: Schema.Number },
   RepositoryRequested: { routeVersion: Schema.Number, position: Schema.Number },
   RepositoryRequestFailed: { routeVersion: Schema.Number },
@@ -150,6 +163,40 @@ export class RequestRepository extends Command.Service<RequestRepository>()(
     ).pipe(Effect.match({
       onSuccess: ({ position }) => AppMessage.RepositoryRequested({ routeVersion, position }),
       onFailure: () => AppMessage.RepositoryRequestFailed({ routeVersion }),
+    }))
+  }))
+}
+
+export class CheckRepositorySource extends Command.Service<CheckRepositorySource>()("sh/CheckRepositorySource", {
+  args: { org: Schema.String, repo: Schema.String, routeVersion: Schema.Number }, success: AppMessage,
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function* () {
+    const hub = yield* HubClient
+    return ({ org, repo, routeVersion }) => hub.repositorySource(org, repo).pipe(Effect.match({
+      onSuccess: (status) => AppMessage.SourceLoaded({ routeVersion, status }),
+      onFailure: (error) => AppMessage.SourceFailed({ routeVersion, message: error.message }),
+    }))
+  }))
+}
+export class AddRepositorySource extends Command.Service<AddRepositorySource>()("sh/AddRepositorySource", {
+  args: { org: Schema.String, repo: Schema.String, routeVersion: Schema.Number }, success: AppMessage,
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function* () {
+    const hub = yield* HubClient
+    return ({ org, repo, routeVersion }) => hub.addRepositorySource(org, repo).pipe(Effect.match({
+      onSuccess: (status) => AppMessage.SourceRequested({ routeVersion, status }),
+      onFailure: (error) => AppMessage.SourceFailed({ routeVersion, message: error.message }),
+    }))
+  }))
+}
+export class LaunchRepositorySource extends Command.Service<LaunchRepositorySource>()("sh/LaunchRepositorySource", {
+  args: { org: Schema.String, repo: Schema.String, requestId: Schema.String, routeVersion: Schema.Number }, success: AppMessage,
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function* () {
+    const hub = yield* HubClient
+    return ({ org, repo, requestId, routeVersion }) => hub.launchRepositorySource(org, repo, requestId).pipe(Effect.match({
+      onSuccess: (status) => AppMessage.SourceLaunched({ routeVersion, status }),
+      onFailure: (error) => AppMessage.SourceLaunchFailed({ routeVersion, message: error.message }),
     }))
   }))
 }
@@ -310,6 +357,9 @@ export const AppCommandsLayer = Layer.mergeAll(
   LoadSession.layer,
   CheckRepositoryAdmission.layer,
   RequestRepository.layer,
+  CheckRepositorySource.layer,
+  AddRepositorySource.layer,
+  LaunchRepositorySource.layer,
   OpenWorkspaceForRoute.layer,
   ForkSandboxCmd.layer,
   StopSandboxCmd.layer,
@@ -353,6 +403,7 @@ export const App = Html.component({
       loading: true,
       routeVersion: 0,
       admission: isRepositoryRoute($.props.route) ? "checking" : "none",
+      source: null, sourceBusy: false, sourceWorkspace: false, sourceError: null,
       requestStatus: "idle",
       requestPosition: null,
       authenticated: false,
@@ -383,6 +434,7 @@ export const App = Html.component({
       const step = $.evolve({
         route, routeVersion, error: null,
         admission: isRepositoryRoute(route) ? "checking" : "none",
+        source: null, sourceBusy: false, sourceWorkspace: false, sourceError: null,
         requestStatus: "idle", requestPosition: null,
         sandboxes: [], activeSandboxId: null, changesets: [],
         connected: false, youAreDriver: false, canDrive: false,
@@ -395,7 +447,10 @@ export const App = Html.component({
     },
 
     SessionLoaded: ($, { info }) => {
+      const accountChanged = $.model.user !== null && $.model.user.id !== info.user?.id
+      const version = $.model.routeVersion + (accountChanged ? 1 : 0)
       const step = $.evolve({
+        ...(accountChanged ? { routeVersion: version, source: null, sourceBusy: false, sourceWorkspace: false, sourceError: null, sandboxes: [], activeSandboxId: null, changesets: [], connected: false } : {}),
         loading: false,
         authenticated: info.authenticated,
         authMode: info.authMode,
@@ -404,9 +459,11 @@ export const App = Html.component({
         error: null,
       })
       const route = $.model.route
-      const routeVersion = $.model.routeVersion
+      const routeVersion = version
+      if (accountChanged && isRepositoryRoute(route) && $.model.admission === "checking") return step.run(CheckRepositoryAdmission.make({ ...route.params, routeVersion }))
+      if (!accountChanged && $.model.sourceBusy) return step
       if (isRepositoryRoute(route)) return info.authenticated && $.model.admission === "approved"
-        ? step.run(OpenWorkspaceForRoute.make({ route, routeVersion })) : step
+        ? step.run(CheckRepositorySource.make({ ...route.params, routeVersion })) : step
       return info.authenticated && route._tag === "App"
         ? step.run(OpenWorkspaceForRoute.make({ route, routeVersion })) : step
     },
@@ -415,8 +472,37 @@ export const App = Html.component({
       if (routeVersion !== $.model.routeVersion || !isRepositoryRoute($.model.route)) return $.model
       const step = $.evolve({ admission: approved ? "approved" : "unapproved" })
       return approved && $.model.authenticated
-        ? step.run(OpenWorkspaceForRoute.make({ route: $.model.route, routeVersion })) : step
+        ? step.run(CheckRepositorySource.make({ ...$.model.route.params, routeVersion })) : step
     },
+    SourceLoaded: ($, { routeVersion, status }) => {
+      if (routeVersion !== $.model.routeVersion || !$.model.authenticated || !isRepositoryRoute($.model.route)) return $.model
+      const opens = status.workspaceAvailable === true || status.state === "existing" || status.state === "ready"
+      const step = $.evolve({ source: status, sourceBusy: false, sourceError: null, sourceWorkspace: $.model.sourceWorkspace || opens })
+      return opens && !$.model.activeSandboxId ? step.run(OpenWorkspaceForRoute.make({ route: $.model.route, routeVersion })) : step
+    },
+    SourceRequested: ($, { routeVersion, status }) => {
+      if (routeVersion !== $.model.routeVersion || !$.model.authenticated || !isRepositoryRoute($.model.route) || !$.model.sourceBusy) return $.model
+      if (status.state === "ready") return $.evolve({ source: status, sourceBusy: false, sourceWorkspace: true }).run(OpenWorkspaceForRoute.make({ route: $.model.route, routeVersion }))
+      if (!status.requestId || !status.canResume) return $.evolve({ source: status, sourceBusy: false, sourceError: null })
+      return $.evolve({ source: status, sourceBusy: true, sourceError: null }).run(LaunchRepositorySource.make({ ...$.model.route.params, requestId: status.requestId, routeVersion }))
+    },
+    SourceLaunched: ($, { routeVersion, status }) => {
+      if (routeVersion !== $.model.routeVersion || !$.model.authenticated || !isRepositoryRoute($.model.route)) return $.model
+      const ready = status.state === "ready"
+      const step = $.evolve({ source: status, sourceBusy: false, sourceError: ready ? null : "Import did not complete.", sourceWorkspace: $.model.sourceWorkspace || ready })
+      return ready ? step.run(OpenWorkspaceForRoute.make({ route: $.model.route, routeVersion })) : step
+    },
+    SourceLaunchFailed: ($, { routeVersion, message }) => {
+      if (routeVersion !== $.model.routeVersion || !isRepositoryRoute($.model.route)) return $.model
+      return $.evolve({ sourceBusy: true, sourceError: message }).run(CheckRepositorySource.make({ ...$.model.route.params, routeVersion }))
+    },
+    SourceFailed: ($, { routeVersion, message }) => routeVersion !== $.model.routeVersion ? $.model : $.evolve({ sourceBusy: false, sourceError: message }),
+    ClickedAddSource: ($) => !isRepositoryRoute($.model.route) || !$.model.authenticated || !$.model.source?.canAdd || $.model.sourceBusy ? $.model
+      : $.evolve({ sourceBusy: true, sourceError: null }).run(AddRepositorySource.make({ ...$.model.route.params, routeVersion: $.model.routeVersion })),
+    ClickedResumeSource: ($) => !isRepositoryRoute($.model.route) || !$.model.authenticated || !$.model.source?.canResume || !$.model.source.requestId || $.model.sourceBusy ? $.model
+      : $.evolve({ sourceBusy: true, sourceError: null }).run(LaunchRepositorySource.make({ ...$.model.route.params, requestId: $.model.source.requestId, routeVersion: $.model.routeVersion })),
+    ClickedRefreshSource: ($) => !isRepositoryRoute($.model.route) || !$.model.authenticated || $.model.sourceBusy ? $.model
+      : $.evolve({ sourceError: null, sourceBusy: true }).run(CheckRepositorySource.make({ ...$.model.route.params, routeVersion: $.model.routeVersion })),
     AdmissionFailed: ($, { routeVersion }) => routeVersion === $.model.routeVersion
       ? $.evolve({ admission: "error" }) : $.model,
     ClickedRetryAdmission: ($) => isRepositoryRoute($.model.route) && $.model.admission === "error"
@@ -437,7 +523,7 @@ export const App = Html.component({
     ScopedRequestFailed: ($, { routeVersion, message }) => routeVersion === $.model.routeVersion
       ? $.evolve({ loading: false, error: message, creatingChangeset: false, mergingChangesets: [] }) : $.model,
     ClickedRetryWorkspace: ($) => $.model.authenticated &&
-      ($.model.route._tag === "App" || (isRepositoryRoute($.model.route) && $.model.admission === "approved"))
+      ($.model.route._tag === "App" || (isRepositoryRoute($.model.route) && $.model.admission === "approved" && $.model.sourceWorkspace))
       ? $.evolve({ error: null }).run(OpenWorkspaceForRoute.make({
           route: $.model.route, routeVersion: $.model.routeVersion,
         })) : $.model,
@@ -671,6 +757,20 @@ export const App = Html.component({
       )
     }
 
+    const showSourceFailure = model.source?.state === "failed" && !model.sourceError &&
+      (!model.sourceWorkspace || model.source.canAdd || model.source.canResume)
+    const sourcePanel = isRepositoryRoute(model.route) ? h.div.class("sh-source-status").attr("data-request-id", model.source?.requestId).children(
+      model.sourceBusy || model.source?.state === "requested" || model.source?.state === "importing"
+        ? h.p.attr("role", "status").children(model.source?.requestId ? `${model.source.state === "importing" ? "Importing" : "Requested"} · ${model.source.requestId}` : model.source?.state === "importing" ? "Importing…" : model.source?.state === "requested" ? "Requested" : "Requesting…")
+        : showSourceFailure ? h.p.attr("role", "alert").children(model.source?.error ?? "Import failed.") : null,
+      model.sourceError ? h.p.attr("role", "alert").children(model.sourceError) : null,
+      model.source?.canAdd ? h.button.class("sh-btn").attr("disabled", model.sourceBusy ? "" : undefined).on("click", AppMessage.ClickedAddSource()).children(model.sourceWorkspace ? "Import source" : "Add repo") : null,
+      model.source?.canResume ? h.button.class("sh-btn").attr("disabled", model.sourceBusy ? "" : undefined).on("click", AppMessage.ClickedResumeSource()).children("Retry import") : null,
+      !model.source && !model.sourceError ? h.p.attr("role", "status").children("Checking source…") : null,
+      model.source?.state === "unadded" && !model.source.canAdd ? h.p.attr("role", "status").children("Awaiting setup") : null,
+      model.sourceError || model.source?.state === "requested" || model.source?.state === "importing" ? h.button.class("sh-btn").attr("disabled", model.sourceBusy ? "" : undefined).on("click", AppMessage.ClickedRefreshSource()).children("Refresh") : null,
+    ) : null
+    if (isRepositoryRoute(model.route) && !model.sourceWorkspace) return h.main.class("sh-auth-gate sh-source-gate").children(h.h1(routeLabelOf(model.route)), sourcePanel)
     const active = activeSandboxOf(model)
     if (!active && model.error) {
       return h.main.class("sh-auth-gate").children(
@@ -696,6 +796,7 @@ export const App = Html.component({
             .children(model.sidebarOpen ? "⟨" : "⟩"),
         ),
 
+        sourcePanel,
         model.sidebarOpen
           ? h.div.class("sh-section").children(
               h.div.class("sh-section-title").children(

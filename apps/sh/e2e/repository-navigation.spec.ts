@@ -209,7 +209,7 @@ test("legacy workspace cache migrates to sidebar preference without mounting an 
   }))).toEqual({ old: null, preferences: { sidebarOpen: false } })
 })
 
-test("approved but unprovisioned repository opens fail visibly and retry without creating storage", async ({ page, baseURL }) => {
+test("approved but unprovisioned repository requires an explicit Add even after reload", async ({ page, baseURL }) => {
   const local = baseURL && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(baseURL).hostname)
   test.skip(!local, "Local-only unprovisioned approval fixture")
   const login = await page.request.get("/auth/github?login=will&role=maintainer&returnTo=%2F", { maxRedirects: 0 })
@@ -218,12 +218,16 @@ test("approved but unprovisioned repository opens fail visibly and retry without
   expect(before.repos.some((repo) => repo.org === "e2e" && repo.name === "awaiting-setup")).toBe(false)
   const admission = await page.request.get("/api/repos/e2e/awaiting-setup/admission")
   expect(await admission.json()).toEqual({ approved: true })
+  const writes: string[] = []
+  page.on("request", request => { if (request.method() === "POST") writes.push(new URL(request.url()).pathname) })
   await page.goto("/e2e/awaiting-setup")
-  await expect(page.getByRole("alert")).toHaveText("Repository not added.")
+  const add = page.getByRole("button", { name: "Add repo", exact: true })
+  await expect(add).toBeEnabled()
+  await page.reload()
+  await expect(add).toBeEnabled()
   await expect(page.locator(".sh-terminal-host, .sh-shell")).toHaveCount(0)
-  const retry = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/sandboxes/open")
-  await page.getByRole("button", { name: "Retry", exact: true }).click()
-  expect((await retry).status()).toBe(403)
-  await expect(page.getByRole("alert")).toHaveText("Repository not added.")
+  expect(writes).not.toContain("/api/repos/e2e/awaiting-setup/add")
+  expect(writes).not.toContain("/api/repos/e2e/awaiting-setup/add/launch")
+  expect(writes).not.toContain("/api/sandboxes/open")
   expect(await inventory(page.request)).toEqual(before)
 })

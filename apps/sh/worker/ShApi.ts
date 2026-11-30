@@ -25,6 +25,10 @@ import {
 } from "./citc/index.ts"
 import type { SandboxTerminalBridge } from "./CodeModeMcp.ts"
 import { HubCore } from "./HubCore.ts"
+import { FetchHttpClient } from "effect/http"
+import { repositorySources } from "./RepositorySource.ts"
+import * as PublicSource from "./PublicSource.ts"
+import { makeCloudflareRepositorySourceOperations } from "./CloudflareRepositorySourceFlowHost.vibe"
 import { makeCloudflareChangesetOperations } from "./CloudflareChangesetFlowHost.vibe"
 import type { ObjectDatabase } from "@smthrs/platform-cloudflare"
 import { makeDurableObjectHubStore } from "./HubObject.ts"
@@ -644,9 +648,14 @@ export const shHubObjectLive = ShHubObject.make(
       const rawStorage = (state.raw as unknown as { storage: ObjectDatabase.Storage & { transactionSync<A>(body: () => A): A } }).storage
       const store = makeDurableObjectHubStore(rawSql, (body) => rawStorage.transactionSync(body))
       const storageCallbacks = yield* changesetStorageCallbacks(admission).pipe(Effect.provide(citcLayer))
+      const sourceReader = yield* PublicSource.make().pipe(Effect.provide(FetchHttpClient.layer), Effect.orDie)
+      const source = yield* repositorySources(store.journal, admission, sourceReader).pipe(Effect.provide(citcLayer))
+      const sources = source.connect(yield* makeCloudflareRepositorySourceOperations(
+        state.id.toString(), rawStorage, store.journal, source.callbacks,
+      ))
       const hub = new HubCore({
         store, admission, changesetStorage: storageCallbacks,
-        prepareRepository: (user, org, repo) => prepareCitcRepository(user.login, org, repo, admission).pipe(Effect.provide(citcLayer)),
+        prepareRepository: (user, org, repo) => sources.checkOpen(org, repo).pipe(Effect.andThen(prepareCitcRepository(user.login, org, repo, admission)), Effect.provide(citcLayer)),
         prepareFork: (user, source, fork) => forkCitcSandbox(user.login, source.id, fork, admission).pipe(Effect.provide(citcLayer)),
       })
       hub.setChangesetOperations(yield* makeCloudflareChangesetOperations(
@@ -770,7 +779,7 @@ export const shHubObjectLive = ShHubObject.make(
             }
 
             const webRes = yield* handleRequest(request, {
-              hub,
+              hub, sources,
               auth,
               terminal,
               citc: {

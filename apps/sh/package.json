@@ -23,6 +23,7 @@
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@e0ea92fc40",
     "@smthrs/engine-store": "workspace:*",
     "@smthrs/flow": "workspace:*",
+    "@smthrs/integrations": "workspace:*",
     "@smthrs/observability": "workspace:*",
     "@smthrs/plan": "workspace:*",
     "@smthrs/platform-cloudflare": "workspace:*",
