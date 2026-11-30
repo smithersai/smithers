@@ -9,6 +9,7 @@ import { join } from "node:path"
 import { Miniflare } from "miniflare"
 import { createServer } from "vite"
 import { expect, it } from "vitest"
+import { verifyMountedFork } from "../e2e/mounted-fork.ts"
 
 async function verifyForkCommits(
   page: Page,
@@ -500,6 +501,7 @@ it.skipIf(process.env.SH_CONTAINER_BROWSER_TEST !== "1")(
       const fork = await (await forked).json()
       await see(page).toHaveURL(new URL(`/${slug}/${fork.sandbox.id}`, origin).href)
       await see(driving).toBeVisible({ timeout: 75_000 })
+      await verifyMountedFork(page.request, new URL(`/api/sandboxes/${fork.sandbox.id}/exec`, origin).href, slug)
       const draft = "worker-terminal-checkout"
       await command(
         `printf %s ${draft} > browser-proof.txt && sfs flush --ctl http://127.0.0.1:7781 >/dev/null && printf 'draft-%s\\n' durable`,

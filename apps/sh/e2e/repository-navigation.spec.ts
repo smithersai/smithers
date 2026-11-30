@@ -32,6 +32,46 @@ const inventory = async (request: APIRequestContext) => {
   }
 }
 
+test("first visit and reload offer to request an unadded repo without writing", async ({ page }) => {
+  const repo = `gh14-navigation/unadded-${randomUUID()}`
+  const admissionPath = `/api/repos/${repo}/admission`
+  const expectUnapproved = async () => {
+    const admission = await page.request.get(admissionPath, { maxRedirects: 0 })
+    expect(admission.status(), "public repository admission lookup").toBe(200)
+    expect(await admission.json()).toEqual({ approved: false })
+  }
+  await expectUnapproved()
+
+  const unexpected: string[] = []
+  await page.route("**/*", (route) => {
+    const { pathname } = new URL(route.request().url())
+    const method = route.request().method()
+    const unexpectedApi = pathname.startsWith("/api/") && !["/api/session", admissionPath].includes(pathname)
+    if (!["GET", "HEAD"].includes(method) || unexpectedApi) {
+      unexpected.push(`${method} ${pathname}`)
+      return route.abort()
+    }
+    return route.continue()
+  })
+  await page.routeWebSocket("**/*", (socket) => {
+    unexpected.push(`WebSocket ${new URL(socket.url()).pathname}`)
+    socket.close()
+  })
+  page.on("pageerror", (error) => unexpected.push(error.message))
+
+  const expectRequestButton = async () => {
+    await expect(page.getByRole("heading", { name: repo, exact: true })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Request to add repo", exact: true })).toBeVisible()
+    await expect(page.locator(".sh-terminal-host, .sh-shell")).toHaveCount(0)
+  }
+  await page.goto(`/${repo}`, { waitUntil: "networkidle" })
+  await expectRequestButton()
+  await page.reload({ waitUntil: "networkidle" })
+  await expectRequestButton()
+  await expectUnapproved()
+  expect(unexpected).toEqual([])
+})
+
 test("GH-14: signed-in navigation and reload never add an unadded repository", async ({
   page,
   baseURL,

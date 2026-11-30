@@ -117,3 +117,7 @@ pnpm --filter @smthrs/sh e2e          # Real Chromium E2E against built SPA + lo
 pnpm --filter @smthrs/sh e2e:prod     # Real Chromium E2E against https://smithers.sh
 pnpm --filter @smthrs/sh deploy       # Pre-deploy E2E -> Alchemy deploy -> Post-deploy live E2E
 ```
+
+The signed-out release check visits and reloads a fresh, unapproved repository URL and expects **Request to add repo**. Run it alone with `pnpm --filter @smthrs/sh e2e:prod --grep "first visit and reload"`.
+
+The signed-in fork check uses `SH_E2E_REPOSITORY`, a canonical `owner/repo` that the team has already added for release testing. It requires an authenticated test session and a completed source import. It writes and removes a unique file on a new fork and stops the fork. A signed-in production release run fails if the fixture is missing. Playwright reports the check as skipped when there is no production session.
