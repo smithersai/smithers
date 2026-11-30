@@ -1244,7 +1244,7 @@ Tests: `worker/home/Api.test.ts` verifies one existing role outcome line per fre
 Every ShapeProxy 503 completion line and both its per-route counter and
 `electric_shape_responses` include a closed `reason`: `sse_refused`,
 `shape_refused`, `electric_unavailable`, `electric_503`, `validate_failed`,
-`validate_superseded`, or `replay_required` ([paths](../../../packages/effect-electric/docs/shape-proxy.md)).
+`validate_superseded`, or `replay_required` ([paths](https://github.com/smithersai/effect-local-first/blob/main/packages/effect-electric/docs/shape-proxy.md)).
 Other statuses omit it. The existing generated `correlationId` remains on the
 line and response's `x-request-id`; it is never a metric attribute.
 

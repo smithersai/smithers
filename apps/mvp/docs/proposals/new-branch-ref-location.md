@@ -50,10 +50,10 @@ explicitly before implementation; existing wording must be reconciled then.
 
 ## Code Storage primary-source research
 
-Read the package's [source](../../../../packages/effect-code-storage/src/CodeStorage.ts),
-[signer](../../../../packages/effect-code-storage/src/internal/token.ts),
-[docs](../../../../packages/effect-code-storage/docs/README.md) and
-[API reference](../../../../packages/effect-code-storage/docs/api.md).
+Read the package's [source](https://github.com/smithersai/effect-code-storage/blob/main/src/CodeStorage.ts),
+[signer](https://github.com/smithersai/effect-code-storage/blob/main/src/internal/token.ts),
+[docs](https://github.com/smithersai/effect-code-storage/blob/main/docs/README.md) and
+[API reference](https://github.com/smithersai/effect-code-storage/blob/main/docs/api.md).
 
 Provider documents were fetched read-only from its own Markdown endpoints with
 HTTPS, following its [documentation index](https://code.storage/docs/llms.txt)

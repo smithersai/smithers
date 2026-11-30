@@ -257,7 +257,7 @@ const jevRulesFor = (role: Role, tests: ReadonlyArray<string>): ReadonlyArray<Je
  * ```ts
  * import { SdkRules } from "@smthrs/repo-targets"
  *
- * const { importRules, jevRules } = SdkRules({ cwd: "packages/effect-electric", role: "library" })
+ * const { importRules, jevRules } = SdkRules({ cwd: "packages/errors", role: "library" })
  * ```
  *
  * @category macros

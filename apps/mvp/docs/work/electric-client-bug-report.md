@@ -46,7 +46,7 @@ Evidence: recent user text and lead replies from session `6253ecf2`, extracted t
 Three defects in `@electric-sql/client` 1.5.28, the latest:
 1. It moves a live stream's offset to each subset snapshot's offset. With paging, sync can skip updates, which loses streamed answer text.
 2. It never restarts a shape stopped by a response missing Electric's headers, such as a gateway error page. Only a page reload recovers.
-3. It takes a response's offset from its headers before it parses the body, so a batch cut short is skipped when the shape restarts, and an empty 200 body is read as `[]` with no error. The branch workspace's builder saw the lost row on 2026-10-20. Draft with a reproduction: [`packages/effect-electric/electric-client-offset-bug.md`](../../../../packages/effect-electric/electric-client-offset-bug.md).
+3. It takes a response's offset from its headers before it parses the body, so a batch cut short is skipped when the shape restarts, and an empty 200 body is read as `[]` with no error. The branch workspace's builder saw the lost row on 2026-10-20. Draft with a reproduction: [`packages/effect-electric/electric-client-offset-bug.md`](https://github.com/smithersai/effect-local-first/blob/main/packages/effect-electric/electric-client-offset-bug.md).
 
 ## Why
 

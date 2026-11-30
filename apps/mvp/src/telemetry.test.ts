@@ -1,5 +1,6 @@
 import { FlowRegistry } from "./flows/registry.vibe"
-import { join } from "node:path"
+import { createRequire } from "node:module"
+import { dirname, join } from "node:path"
 import { Persistence } from "@smthrs/effect-tanstack-db"
 import { FetchHttpClient } from "effect/http"
 import { signInHarness } from "../worker/test/signIn"
@@ -231,11 +232,13 @@ describe("the contract", () => {
   // app's browser code or the SDK packages it names, or is one a library forms at run time.
   test("names only records the app or its SDK packages emit", () => {
     const root = join(import.meta.dirname, "..", "..", "..")
+    const resolvePackage = createRequire(import.meta.url).resolve
     const sources = [
       join(import.meta.dirname),
+      ...["@smthrs/effect-tanstack-db", "@smthrs/effect-electric"].map((name) =>
+        join(dirname(resolvePackage(name + "/package.json")), "src")
+      ),
       ...[
-        "packages/effect-tanstack-db/src",
-        "packages/effect-electric/src",
         "packages/smithers/flows/platform-browser/src",
         "packages/smithers/flows/src",
         "packages/smithers/flows/engine-store/src",

@@ -55,10 +55,10 @@ export const BROWSER_SAFE = [
   { name: "@smthrs/model-host", entry: "packages/smithers/agent/model-host/src/index.ts" },
   { name: "@smthrs/rpc", entry: "packages/rpc/src/index.ts" },
   // The app's state and sync libraries (apps/mvp's browser and Worker): TanStack DB and Electric through Effect.
-  { name: "@smthrs/effect-tanstack-db", entry: "packages/effect-tanstack-db/src/index.ts" },
-  { name: "@smthrs/effect-electric", entry: "packages/effect-electric/src/index.ts" },
+  { name: "@smthrs/effect-tanstack-db", entry: "apps/mvp/tests/fixtures/browser-entries/effect-tanstack-db.ts" },
+  { name: "@smthrs/effect-electric", entry: "apps/mvp/tests/fixtures/browser-entries/effect-electric.ts" },
   // Pierre's git hosting for repository import and reads (apps/mvp's Worker and the agent's repo flows).
-  { name: "@smthrs/effect-code-storage", entry: "packages/effect-code-storage/src/index.ts" },
+  { name: "@smthrs/effect-code-storage", entry: "apps/mvp/tests/fixtures/browser-entries/effect-code-storage.ts" },
   // The secrets egress (apps/mvp's Worker, decision 0005 §4): placeholders, bindings, substitution and scrubbing.
   { name: "@smthrs/secrets", entry: "packages/smithers/flows/secrets/src/index.ts" },
   // The GitHub client, webhook verification and OAuth PKCE the repository-clone flow runs on the Cloudflare host.
