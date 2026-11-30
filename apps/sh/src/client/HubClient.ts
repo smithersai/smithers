@@ -18,7 +18,7 @@ import type {
 
 export interface HubClientService {
   readonly baseUrl: string
-  readonly wsUrlFor: (sandboxId: string) => string
+  readonly wsUrlFor: (sandboxId: string, authentication?: "query" | "header") => string
   readonly session: () => Effect.Effect<SessionInfo, HubTransportError>
   readonly repositorySource: (org: string, repo: string) => Effect.Effect<RepositorySourceStatus, HubTransportError>
   readonly addRepositorySource: (org: string, repo: string) => Effect.Effect<RepositorySourceStatus, HubTransportError>
@@ -127,12 +127,12 @@ export const makeFetchHubClient = (options: FetchHubClientOptions = {}): HubClie
       Effect.mapError((error) => error instanceof HubTransportError ? error : new HubTransportError({ message: "Invalid repository source status." })),
     )
 
-  const wsUrlFor = (sandboxId: string): string => {
+  const wsUrlFor = (sandboxId: string, authentication: "query" | "header" = "query"): string => {
     const resolvedBase =
       baseUrl ||
       (typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8787")
     const wsBase = resolvedBase.replace(/^https:/, "wss:").replace(/^http:/, "ws:")
-    const tokenQuery = options.token ? `?token=${encodeURIComponent(options.token)}` : ""
+    const tokenQuery = authentication === "query" && options.token ? `?token=${encodeURIComponent(options.token)}` : ""
     return `${wsBase}/api/sandboxes/${encodeURIComponent(sandboxId)}/ws${tokenQuery}`
   }
 

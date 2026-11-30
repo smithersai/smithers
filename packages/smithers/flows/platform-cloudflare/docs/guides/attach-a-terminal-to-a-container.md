@@ -97,6 +97,10 @@ const open = (terminalId: string) =>
 The name must be a lowercase UUID, and the user a `uid:gid` that is not root. The working directory admits only letters,
 digits, `.`, `_`, `-` and `/`, because tmux expands formats in it.
 
+For a zmux image, pass `backend: "zmux"` both when ensuring the session and when attaching. The image must run `zmuxd` as the shell user and provide the executable `/usr/local/bin/smithers-terminal-attach`. The helper in `apps/sh/infra/sandbox` uses the official zmux SDK. It attaches read-only with native resize disabled, replays terminal state and never respawns an exited pane.
+
+If a live session can change drivers, supply `inputToken` and `onInputTokenChange` on the attach options. The callback returns an opaque value for the current grant and `undefined` for a viewer. Rotate the value when the grant changes and notify subscribers. The bridge checks the grant again before handing queued input to the guest.
+
 ## 4. Bridge each socket
 
 The Worker authorizes the request and decides the viewer's access before it

@@ -37,6 +37,7 @@ export interface SandboxPtySink {
  */
 export class SandboxSessionCoordinator {
   #lease: DriverLease = emptyLease()
+  #stopped = false
   readonly #clients = new Map<string, ConnectedClient>()
   readonly #pty: SandboxPtySink
   readonly #onLeaseChange?: (lease: DriverLease) => void
@@ -56,6 +57,7 @@ export class SandboxSessionCoordinator {
     sandbox: Sandbox,
     now = Date.now(),
   ): void {
+    if (this.#stopped || sandbox.status === "stopped" || sandbox.status === "stopping") { client.socket.close(1000, "Sandbox stopping"); return }
     const canDrive = canDriveSandbox(client.user, sandbox)
     const connected: ConnectedClient = { ...client, canDrive }
     this.#clients.set(clientId, connected)
@@ -76,12 +78,30 @@ export class SandboxSessionCoordinator {
     const client = this.#clients.get(clientId)
     if (!client) return
     this.#clients.delete(clientId)
+    // A browser reconnect may overlap its previous socket. The principal owns
+    // the lease until its final live attachment leaves.
+    if ([...this.#clients.values()].some(other => other.principal.id === client.principal.id && other.principal.type === client.principal.type)) {
+      this.#broadcastLease()
+      return
+    }
     this.#lease = leaveLease(this.#lease, client.principal)
     this.#onLeaseChange?.(this.#lease)
     this.#broadcastLease()
   }
 
+  stop(reason = "Sandbox stopping"): void {
+    this.#stopped = true
+    this.#lease = emptyLease()
+    this.#onLeaseChange?.(this.#lease)
+    this.#broadcastLease()
+    for (const client of this.#clients.values()) {
+      try { client.socket.close(1000, reason) } catch { }
+    }
+    this.#clients.clear()
+  }
+
   handleClientMessage(clientId: string, msg: TerminalClientMessage, now = Date.now()): void {
+    if (this.#stopped) return
     const client = this.#clients.get(clientId)
     if (!client) return
 

@@ -22,6 +22,7 @@ import {
   type User,
   repoSlug,
 } from "../src/protocol/Schemas.ts"
+import { validStopReceipt, type SandboxStopReceipt } from "./SandboxStop.ts"
 import { emptyLease } from "./DriverLease.ts"
 import { noRepositoryAdmission, requireRepositoryAdmission, type RepositoryAdmission } from "./RepositoryAdmission.ts"
 import {
@@ -31,6 +32,7 @@ import {
   DEFAULT_QUOTA_LIMITS,
   type QuotaLimits,
   requireDriveSandbox,
+  requireRunningSandbox,
   requireMaintainer,
 } from "./Policy.ts"
 
@@ -292,7 +294,7 @@ export class HubCore {
       if (req.kind === "empty") {
         // Reuse the user's most recent active empty sandbox if one already exists
         const existing = all.find(
-          (s) => s.kind === "empty" && s.ownerId === user.id && s.status !== "stopped",
+          (s) => s.kind === "empty" && s.ownerId === user.id && s.status !== "stopped" && s.status !== "stopping",
         )
         if (existing) return existing
 
@@ -343,7 +345,7 @@ export class HubCore {
           s.repo !== null &&
           repoSlug(s.repo.org, s.repo.repo) === slug &&
           (isMain ? s.isMain : s.branch === targetBranch) &&
-          s.status !== "stopped",
+          s.status !== "stopped" && s.status !== "stopping",
       )
       if (existing) {
         if (existing.isMain && (existing.branch !== repository.defaultBranch || existing.repo?.defaultBranch !== repository.defaultBranch)) {
@@ -390,6 +392,7 @@ export class HubCore {
     const self = this
     return Effect.gen(function* () {
       const source = yield* self.getSandbox(req.sourceSandboxId)
+      yield* requireRunningSandbox(source)
       const quota = yield* self.quotaOf(user)
       yield* checkForkQuota(user, quota)
 
@@ -426,30 +429,36 @@ export class HubCore {
     })
   }
 
-  stopSandbox(
-    user: User,
-    sandboxId: string,
-  ): Effect.Effect<Sandbox, SandboxNotFoundError | ForbiddenError> {
+  /** Reserve one immutable stop intent without releasing its charged quota. */
+  requestStopSandbox(user: User, sandboxId: string) {
     const self = this
     return Effect.gen(function* () {
-      const sb = yield* self.getSandbox(sandboxId)
-      if (sb.isMain) {
-        return yield* Effect.fail(
-          new ForbiddenError({
-            code: "cannot_stop_main",
-            message: "The main branch sandbox cannot be deleted.",
-          }),
-        )
-      }
-      yield* requireDriveSandbox(user, sb)
-      const stopped: Sandbox = {
-        ...sb,
-        status: "stopped",
-        lease: emptyLease(),
-        updatedAt: self.#now(),
-      }
-      yield* self.#store.saveSandbox(stopped)
-      return stopped
+      const observed = yield* self.getSandbox(sandboxId)
+      if (observed.isMain) return yield* Effect.fail(new ForbiddenError({ code: "cannot_stop_main", message: "The main branch sandbox cannot be stopped." }))
+      yield* requireDriveSandbox(user, observed)
+      const operationId = observed.stopOperationId ?? crypto.randomUUID()
+      return yield* self.#store.modifySandbox(sandboxId, current => current.status === "stopped" ? current : {
+        ...current, status: "stopping", stopOperationId: current.stopOperationId ?? operationId,
+        lease: emptyLease(), updatedAt: self.#now(),
+      })
+    })
+  }
+
+  /** Called only after a host has verified both checkpoint and compute stop. */
+  finalizeStopSandbox(user: User, sandboxId: string, receipt: SandboxStopReceipt) {
+    const self = this
+    return Effect.gen(function* () {
+      const observed = yield* self.getSandbox(sandboxId)
+      yield* requireDriveSandbox(user, observed)
+      if (!observed.stopOperationId || !validStopReceipt(receipt, sandboxId, observed.stopOperationId)) return yield* Effect.fail(new HubTransportError({ code: "stop_receipt_invalid", status: 503, message: "Stop is not confirmed. Retry Stop." }))
+      const key = "sandbox-stop/receipt/" + observed.stopOperationId
+      const encoded = JSON.stringify({ sandboxId, operationId: receipt.operationId, checkpointKind: receipt.checkpointKind, checkpointId: receipt.checkpointId, ...(receipt.checkpointImage === undefined ? {} : { checkpointImage: receipt.checkpointImage }), ...(receipt.checkpointSize === undefined ? {} : { checkpointSize: receipt.checkpointSize }), computeStopped: true })
+      if (!(yield* self.#store.journal.compareAndSwap(key, null, encoded)) && (yield* self.#store.journal.get(key)) !== encoded) return yield* Effect.fail(new ChangesetConflictError({ message: "Stop completion identity changed." }))
+      const completed = yield* self.#store.modifySandbox(sandboxId, current => current.stopOperationId === receipt.operationId
+        ? { ...current, status: "stopped", lease: emptyLease(), updatedAt: self.#now() }
+        : current)
+      if (completed.status !== "stopped" || completed.stopOperationId !== receipt.operationId) return yield* Effect.fail(new ChangesetConflictError({ message: "Stop request changed." }))
+      return completed
     })
   }
 

@@ -1,4 +1,5 @@
 import { Effect } from "effect"
+import { requireRunningSandbox } from "./Policy.ts"
 import { ForbiddenError, HubTransportError } from "../src/protocol/Errors.ts"
 import type { Sandbox } from "../src/protocol/Schemas.ts"
 import { Hub, MetadataStore } from "./citc/index.ts"
@@ -15,6 +16,7 @@ export const resolveSandboxExecution = (
   sandbox: Sandbox,
   admission: RepositoryAdmission,
 ): Effect.Effect<SandboxExecutionDescriptor, ForbiddenError | HubTransportError, Hub | MetadataStore> => Effect.gen(function* () {
+  yield* requireRunningSandbox(sandbox)
   const refuse = () => new ForbiddenError({ code: "sandbox_execution_unavailable", message: "Sandbox execution is unavailable." })
   const metadata = yield* MetadataStore
   const raw = yield* metadata.get("sandbox", sandbox.id).pipe(Effect.mapError(() => new HubTransportError({ message: "Sandbox service unavailable.", status: 503 })))

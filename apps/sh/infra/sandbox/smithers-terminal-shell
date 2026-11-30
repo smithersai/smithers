@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Retain the native PTY when its interactive Bash exits. Only an authorized
+# driver can send the empty line that starts another shell; observers cannot.
+set -u
+# Caught handlers reset when Bash executes a child; ignored signals would leak
+# into commands such as sleep and make the next shell immune to Ctrl-C.
+trap ':' INT QUIT TSTP
+# Give each interactive shell its own foreground group and recover the terminal
+# even when that shell dies without restoring its parent's foreground group.
+set -m
+while [[ -t 0 && -t 1 ]]; do
+  /bin/bash --noprofile --norc
+  stty sane <&0 2>/dev/null || exit 0
+  printf '\r\nShell exited. Press Enter to start a new shell.\r\n'
+  while :; do
+    if IFS= read -r line; then
+      [[ -z "$line" ]] && break
+    else
+      # Ctrl-D and interrupted reads leave a usable TTY. A real hangup does not.
+      [[ -t 0 ]] && stty -g <&0 >/dev/null 2>&1 || exit 0
+    fi
+  done
+done

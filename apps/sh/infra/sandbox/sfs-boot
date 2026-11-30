@@ -1,70 +1,69 @@
 #!/usr/bin/env bash
-# Boot helper inside every smithers.sh Cloudflare Container:
-# Starts `sfsd` pointed at the Cloudflare Container loopback Hub (`http://169.254.1.1:80`),
-# mounting `/s` via Linux `/dev/fuse` when the container kernel permits FUSE, or running `sfsd`
-# in `--mode nfs` + local control plane (`127.0.0.1:7781`) otherwise.
+# Start the sandbox's SFS daemon and wait for its native readiness record.
 set -euo pipefail
 
-HUB_URL="${SFS_HUB_URL:-http://169.254.1.1:80}"
-SANDBOX_ID="${SMITHERS_SANDBOX_ID:-sbx_default}"
-ACTOR="${SMITHERS_ACTOR:-smithers}"
-CACHE_DIR="${SFS_CACHE_DIR:-/tmp/sfs-cache}"
-OVERLAY_DIR="${SFS_OVERLAY_DIR:-/tmp/sfs-overlay}"
-CTL_PORT="${SFS_CTL_PORT:-7781}"
-MOUNT_DIR="${SFS_MOUNT:-/s}"
+mount_dir=${SFS_MOUNT:-/s}
+cache_dir=${SFS_CACHE_DIR:-/tmp/sfs-cache}
+overlay_dir=${SFS_OVERLAY_DIR:-/tmp/sfs-overlay}
+require_mount=${SFS_REQUIRE_MOUNT:-0}
+ready_file=/tmp/sfsd.ready.json
+error_file=/tmp/sfsd.err.log
+pid_file=/tmp/sfsd.pid
+daemon=$(command -v sfsd)
 
-# Idempotent: if sfsd is already running and answering its control plane, exit cleanly.
-if [[ -f /tmp/sfsd.pid ]] && kill -0 "$(cat /tmp/sfsd.pid)" 2>/dev/null; then
-  echo "sfsd:running:$(cat /tmp/sfsd.pid)"
-  exit 0
-fi
+# Return only a stage and an exit code. Native diagnostics may contain source paths.
+await_ready() {
+  local pid=$1 mode=$2 deadline=$((SECONDS + 60))
+  while [[ $SECONDS -lt $deadline ]]; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      if grep -Eq 'MountFailed|OpenFuseFailed|FuseHelper' "$error_file" 2>/dev/null; then return 71; fi
+      if grep -Fq 'startup_hydrate' "$error_file" 2>/dev/null; then return 72; fi
+      return 74
+    fi
+    if grep -Fq '"ready":true' "$ready_file" 2>/dev/null; then
+      if [[ $mode == any ]]; then return 0; fi
+      if grep -Fq '"mode":"fuse"' "$ready_file" &&
+        awk -v target="$mount_dir" '$5 == target { mounted=1 } END { exit !mounted }' /proc/self/mountinfo; then
+        return 0
+      fi
+      return 71
+    fi
+    sleep 0.1
+  done
+  return 70
+}
 
-mkdir -p "$CACHE_DIR" "$OVERLAY_DIR" "$MOUNT_DIR"
-
-TOKEN_ARGS=()
-if [[ -n "${SFS_HUB_TOKEN:-}" ]]; then
-  TOKEN_ARGS=(--token "$SFS_HUB_TOKEN")
-fi
-CTL_TOKEN_ARGS=()
-if [[ -n "${SFS_CTL_TOKEN:-}" ]]; then
-  CTL_TOKEN_ARGS=(--ctl-token "$SFS_CTL_TOKEN")
-fi
-
-# Prefer real Linux kernel /dev/fuse when permitted; fall back cleanly to loopback NFSv3 + control plane.
-if [[ -e /dev/fuse && -w /dev/fuse ]]; then
-  nohup sfsd daemon \
-    --hub "$HUB_URL" \
-    --actor "$ACTOR" \
-    "${TOKEN_ARGS[@]}" \
-    "${CTL_TOKEN_ARGS[@]}" \
-    --sandbox "$SANDBOX_ID" \
-    --cache "$CACHE_DIR" \
-    --overlay-dir "$OVERLAY_DIR" \
-    --mode fuse \
-    --mount "$MOUNT_DIR" \
-    --ctl-port "$CTL_PORT" \
-    </dev/null >/tmp/sfsd.ready.json 2>/tmp/sfsd.err.log &
-  SFSD_PID=$!
-  sleep 0.3
-  if kill -0 "$SFSD_PID" 2>/dev/null; then
-    echo "$SFSD_PID" >/tmp/sfsd.pid
-    echo "sfsd:fuse:$SFSD_PID"
+mkdir -p "$cache_dir" "$overlay_dir" "$mount_dir"
+mode=any
+[[ $require_mount != 1 ]] || mode=fuse
+if [[ -r $pid_file ]]; then
+  read -r pid < "$pid_file" || pid=
+  if [[ $pid =~ ^[1-9][0-9]*$ && /proc/$pid/exe -ef $daemon ]]; then
+    await_ready "$pid" "$mode"
     exit 0
   fi
 fi
 
-nohup sfsd daemon \
-  --hub "$HUB_URL" \
-  --actor "$ACTOR" \
-  "${TOKEN_ARGS[@]}" \
-  "${CTL_TOKEN_ARGS[@]}" \
-  --sandbox "$SANDBOX_ID" \
-  --cache "$CACHE_DIR" \
-  --overlay-dir "$OVERLAY_DIR" \
-  --mode nfs \
-  --ctl-port "$CTL_PORT" \
-  </dev/null >/tmp/sfsd.ready.json 2>/tmp/sfsd.err.log &
-SFSD_PID=$!
-echo "$SFSD_PID" >/tmp/sfsd.pid
-sleep 0.2
-echo "sfsd:nfs:$SFSD_PID"
+args=(daemon --hub "${SFS_HUB_URL:-http://169.254.1.1:80}" --actor "${SMITHERS_ACTOR:-smithers}"
+  --sandbox "${SMITHERS_SANDBOX_ID:-sbx_default}" --cache "$cache_dir" --overlay-dir "$overlay_dir"
+  --ctl-port "${SFS_CTL_PORT:-7781}")
+[[ -z ${SFS_HUB_TOKEN:-} ]] || args+=(--token "$SFS_HUB_TOKEN")
+[[ -z ${SFS_CTL_TOKEN:-} ]] || args+=(--ctl-token "$SFS_CTL_TOKEN")
+
+start_daemon() {
+  nohup "$daemon" "${args[@]}" "$@" </dev/null >"$ready_file" 2>"$error_file" &
+  pid=$!
+  printf '%s\n' "$pid" >"$pid_file"
+}
+
+if [[ -w /dev/fuse ]]; then
+  start_daemon --mode fuse --mount "$mount_dir"
+  if await_ready "$pid" fuse; then exit 0; else result=$?; fi
+  # A timeout leaves the same daemon available to a later explicit reconnect.
+  # Only scratch sandboxes may fall back after a definitive mount failure.
+  if [[ $require_mount == 1 || $result != 71 ]]; then exit "$result"; fi
+elif [[ $require_mount == 1 ]]; then
+  exit 73
+fi
+start_daemon --mode nfs
+await_ready "$pid" any

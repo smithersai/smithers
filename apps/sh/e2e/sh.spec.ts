@@ -430,6 +430,13 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     const fork = await (await forkResponse).json() as { sandbox: { id: string } }
     await expect(mPage.locator(".sh-item.active")).not.toContainText("main ★")
 
+    await expect(mPage).toHaveURL(new URL(`/smithersai/smithers/${fork.sandbox.id}`, baseURL).href)
+    const restored = mPage.waitForEvent("websocket", { predicate: ws => new URL(ws.url()).pathname === `/api/sandboxes/${fork.sandbox.id}/ws` })
+    await mPage.reload()
+    await restored
+    await expect(mPage.locator(".sh-item.active")).not.toContainText("main ★")
+    await expect(mPage.locator(".sh-section-title", { hasText: "live" })).toBeVisible()
+
     const storage = "/api/hub/v1"
     const repo = storage + "/repos/smithersai/smithers"
     const sandbox = await mPage.request.get(storage + "/sandboxes/" + fork.sandbox.id)
@@ -464,6 +471,19 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     expect((await tree.json()).entries).toContainEqual(expect.objectContaining({ path: file.path, sha256 }))
     const landedFile = await mPage.request.get(storage + "/blobs/" + sha256)
     expect(await landedFile.text()).toBe(file.text)
+
+    const stopped = await mPage.request.post(`/api/sandboxes/${fork.sandbox.id}/stop`)
+    expect(stopped.ok()).toBe(true)
+    const revisit = await maintainerCtx.newPage()
+    const attemptedSockets: string[] = []
+    revisit.on("websocket", (socket) => {
+      if (new URL(socket.url()).pathname.startsWith("/api/sandboxes/")) attemptedSockets.push(socket.url())
+    })
+    await revisit.goto(`/smithersai/smithers/${fork.sandbox.id}`)
+    await expect(revisit.getByText("Sandbox unavailable.", { exact: true })).toBeVisible()
+    await expect(revisit.locator(".sh-terminal-host")).toHaveCount(0)
+    expect(attemptedSockets).toEqual([])
+    await revisit.close()
 
     // --- Non-maintainer context (multiplayer viewer on main + quota-limited fork + MCP token) ---
     const userCtx = await browser.newContext(baseURL ? { baseURL } : {})

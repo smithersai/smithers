@@ -36,11 +36,14 @@ const AppModel = Schema.Struct({
   youAreDriver: Schema.Boolean,
   canDrive: Schema.Boolean,
   connected: Schema.Boolean,
+  terminalConnecting: Schema.Boolean,
+  terminalAttachment: Schema.Number,
   sidebarOpen: Schema.Boolean,
   changesetTitle: Schema.String,
   creatingChangeset: Schema.Boolean,
   createRequest: Schema.NullOr(Schema.Struct({ userId: Schema.String, requestId: Schema.String, sandboxId: Schema.String, title: Schema.String })),
   mergingChangesets: Schema.Array(Schema.String),
+  stopRequests: Schema.Array(Schema.String),
   mcpSnippet: Schema.NullOr(Schema.String),
   driverCommandSeq: Schema.Number,
   driverCommand: Schema.NullOr(Schema.Literals(["claim_driver", "release_driver"])),
@@ -84,6 +87,7 @@ export const AppMessage = UiSchema.TaggedEnum({
     sandboxId: Schema.String,
     quota: QuotaUsage,
   },
+  SandboxStopFailed: { routeVersion: Schema.Number, sandboxId: Schema.String, sandbox: Schema.NullOr(Sandbox), message: Schema.String },
   ChangesetCreated: {
     routeVersion: Schema.Number,
     changeset: Changeset,
@@ -108,11 +112,12 @@ export const AppMessage = UiSchema.TaggedEnum({
   ClickedCreateChangeset: {},
   ClickedMergeChangeset: { changesetId: Schema.String },
   ClickedRetryChangesetCapture: { changesetId: Schema.String },
+  ClickedReconnect: {},
   ClickedClaimDriver: {},
   ClickedReleaseDriver: {},
   ClickedMintMcp: {},
   ClickedDismissError: {},
-  TerminalEvent: { sandboxId: Schema.String, routeVersion: Schema.Number, event: TerminalMountEvent },
+  TerminalEvent: { sandboxId: Schema.String, routeVersion: Schema.Number, attachmentId: Schema.Number, event: TerminalMountEvent },
 })
 export type AppMessage = typeof AppMessage.Type
 
@@ -216,18 +221,19 @@ export class OpenWorkspaceForRoute extends Command.Service<OpenWorkspaceForRoute
           if (route._tag === "Repo" || route._tag === "RepoSandbox") {
             const org = route.params.org.trim().toLowerCase()
             const repo = route.params.repo.trim().toLowerCase().replace(/\.git$/, "")
-            const activeSandbox =
-              route._tag === "RepoSandbox"
-                ? yield* hub.getSandbox(route.params.sandboxId)
-                : (yield* hub.openSandbox({ kind: "repo", org, repo })).sandbox
-            if (activeSandbox.repo?.org.toLowerCase() !== org.toLowerCase() ||
-                activeSandbox.repo.repo.toLowerCase() !== repo.toLowerCase()) {
-              return AppMessage.ScopedRequestFailed({ routeVersion, message: "Sandbox does not belong to this repository." })
-            }
+            const opened = route._tag === "Repo"
+              ? (yield* hub.openSandbox({ kind: "repo", org, repo })).sandbox
+              : undefined
             const [listed, changesets] = yield* Effect.all([
               hub.listSandboxes({ org, repo }),
               hub.listChangesets(org, repo),
             ])
+            const activeSandbox = route._tag === "RepoSandbox"
+              ? listed.sandboxes.find((sandbox) => sandbox.id === route.params.sandboxId)
+              : opened
+            if (!activeSandbox) {
+              return AppMessage.ScopedRequestFailed({ routeVersion, message: "Sandbox unavailable." })
+            }
             return AppMessage.WorkspaceLoaded({
               routeVersion,
               activeSandbox,
@@ -237,10 +243,16 @@ export class OpenWorkspaceForRoute extends Command.Service<OpenWorkspaceForRoute
             })
           }
 
+          if (route._tag === "AppSandbox") {
+            const listed = yield* hub.listSandboxes({ kind: "empty" })
+            const selected = listed.sandboxes.find(sandbox => sandbox.id === route.params.sandboxId)
+            if (!selected) return AppMessage.ScopedRequestFailed({ routeVersion, message: "Sandbox unavailable." })
+            return AppMessage.WorkspaceLoaded({ routeVersion, activeSandbox: selected, sandboxes: [...listed.sandboxes], changesets: [], quota: listed.quota })
+          }
           const opened = yield* hub.openSandbox({ kind: "empty" })
           const listed = yield* hub.listSandboxes({ kind: "empty" })
           return AppMessage.WorkspaceLoaded({
-              routeVersion,
+            routeVersion,
             activeSandbox: opened.sandbox,
             sandboxes: [...listed.sandboxes],
             changesets: [],
@@ -280,9 +292,12 @@ export class StopSandboxCmd extends Command.Service<StopSandboxCmd>()("sh/StopSa
       const hub = yield* HubClient
       return ({ sandboxId, routeVersion }) =>
         hub.stopSandbox(sandboxId).pipe(
-          Effect.match({
-            onSuccess: ({ quota }) => AppMessage.SandboxStopped({ sandboxId, quota, routeVersion }),
-            onFailure: (err) => AppMessage.ScopedRequestFailed({ routeVersion, message: err.message }),
+          Effect.matchEffect({
+            onSuccess: ({ quota }) => Effect.succeed(AppMessage.SandboxStopped({ sandboxId, quota, routeVersion })),
+            onFailure: (err) => hub.getSandbox(sandboxId).pipe(Effect.match({
+              onSuccess: (sandbox) => AppMessage.SandboxStopFailed({ routeVersion, sandboxId, sandbox, message: err.message }),
+              onFailure: () => AppMessage.SandboxStopFailed({ routeVersion, sandboxId, sandbox: null, message: err.message }),
+            })),
           }),
         )
     }),
@@ -354,6 +369,8 @@ export class MintMcpTokenCmd extends Command.Service<MintMcpTokenCmd>()("sh/Mint
 }
 
 export const AppCommandsLayer = Layer.mergeAll(
+  Router.Push.layer,
+  Router.Replace.layer,
   LoadSession.layer,
   CheckRepositoryAdmission.layer,
   RequestRepository.layer,
@@ -371,6 +388,15 @@ export const AppCommandsLayer = Layer.mergeAll(
 const isRepositoryRoute = (route: AppRoute): route is Extract<AppRoute, { _tag: "Repo" | "RepoSandbox" }> =>
   route._tag === "Repo" || route._tag === "RepoSandbox"
 
+const isScratchRoute = (route: AppRoute) => route._tag === "App" || route._tag === "AppSandbox"
+
+const sandboxRoute = (sandbox: Sandbox) => {
+  if (!sandbox.repo) return AppRoute.AppSandbox({ params: { sandboxId: sandbox.id } })
+  const { org, repo } = sandbox.repo
+  return sandbox.isMain ? AppRoute.Repo({ params: { org, repo } })
+    : AppRoute.RepoSandbox({ params: { org, repo, sandboxId: sandbox.id } })
+}
+
 const wsUrlForBrowser = (sandboxId: string): string => {
   const origin =
     typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8787"
@@ -386,6 +412,7 @@ const routeLabelOf = (route: AppRoute): string =>
   AppRoute.match(route, {
     Landing: () => "Smithers",
     App: () => "smithers.sh",
+    AppSandbox: () => "smithers.sh",
     Repo: ({ params }) => `${params.org}/${params.repo}`,
     RepoSandbox: ({ params }) => `${params.org}/${params.repo}`,
   })
@@ -415,10 +442,10 @@ export const App = Html.component({
       changesets: [],
       youAreDriver: false,
       canDrive: false,
-      connected: false,
+      connected: false, terminalConnecting: true, terminalAttachment: 0,
       sidebarOpen: cached.sidebarOpen,
       changesetTitle: "",
-      creatingChangeset: false, createRequest: null, mergingChangesets: [],
+      creatingChangeset: false, createRequest: null, mergingChangesets: [], stopRequests: [],
       mcpSnippet: null,
       driverCommandSeq: 0,
       driverCommand: null,
@@ -437,12 +464,12 @@ export const App = Html.component({
         source: null, sourceBusy: false, sourceWorkspace: false, sourceError: null,
         requestStatus: "idle", requestPosition: null,
         sandboxes: [], activeSandboxId: null, changesets: [],
-        connected: false, youAreDriver: false, canDrive: false,
+        connected: false, youAreDriver: false, canDrive: false, terminalConnecting: true, terminalAttachment: $.model.terminalAttachment + 1,
         mcpSnippet: null, changesetTitle: "", driverCommand: null,
-        creatingChangeset: false, createRequest: null, mergingChangesets: [],
+        creatingChangeset: false, createRequest: null, mergingChangesets: [], stopRequests: [],
       })
       if (isRepositoryRoute(route)) return step.run(CheckRepositoryAdmission.make({ ...route.params, routeVersion }))
-      return !$.model.loading && $.model.authenticated && route._tag === "App"
+      return !$.model.loading && $.model.authenticated && isScratchRoute(route)
         ? step.run(OpenWorkspaceForRoute.make({ route, routeVersion })) : step
     },
 
@@ -450,7 +477,7 @@ export const App = Html.component({
       const accountChanged = $.model.user !== null && $.model.user.id !== info.user?.id
       const version = $.model.routeVersion + (accountChanged ? 1 : 0)
       const step = $.evolve({
-        ...(accountChanged ? { routeVersion: version, source: null, sourceBusy: false, sourceWorkspace: false, sourceError: null, sandboxes: [], activeSandboxId: null, changesets: [], connected: false } : {}),
+        ...(accountChanged ? { routeVersion: version, source: null, sourceBusy: false, sourceWorkspace: false, sourceError: null, sandboxes: [], activeSandboxId: null, changesets: [], connected: false, youAreDriver: false, canDrive: false, driverCommand: null, stopRequests: [], terminalConnecting: true, terminalAttachment: $.model.terminalAttachment + 1 } : {}),
         loading: false,
         authenticated: info.authenticated,
         authMode: info.authMode,
@@ -464,7 +491,7 @@ export const App = Html.component({
       if (!accountChanged && $.model.sourceBusy) return step
       if (isRepositoryRoute(route)) return info.authenticated && $.model.admission === "approved"
         ? step.run(CheckRepositorySource.make({ ...route.params, routeVersion })) : step
-      return info.authenticated && route._tag === "App"
+      return info.authenticated && isScratchRoute(route)
         ? step.run(OpenWorkspaceForRoute.make({ route, routeVersion })) : step
     },
 
@@ -523,7 +550,7 @@ export const App = Html.component({
     ScopedRequestFailed: ($, { routeVersion, message }) => routeVersion === $.model.routeVersion
       ? $.evolve({ loading: false, error: message, creatingChangeset: false, mergingChangesets: [] }) : $.model,
     ClickedRetryWorkspace: ($) => $.model.authenticated &&
-      ($.model.route._tag === "App" || (isRepositoryRoute($.model.route) && $.model.admission === "approved" && $.model.sourceWorkspace))
+      (isScratchRoute($.model.route) || (isRepositoryRoute($.model.route) && $.model.admission === "approved" && $.model.sourceWorkspace))
       ? $.evolve({ error: null }).run(OpenWorkspaceForRoute.make({
           route: $.model.route, routeVersion: $.model.routeVersion,
         })) : $.model,
@@ -537,6 +564,7 @@ export const App = Html.component({
         loading: false,
         sandboxes: merged,
         activeSandboxId: activeSandbox.id,
+        ...($.model.activeSandboxId === activeSandbox.id ? {} : { connected: false, terminalConnecting: true, terminalAttachment: $.model.terminalAttachment + 1, youAreDriver: false, canDrive: false, driverCommand: null }),
         changesets,
         quota,
         error: null,
@@ -545,26 +573,40 @@ export const App = Html.component({
 
     SandboxForked: ($, { sandbox, quota, routeVersion }) => {
       if (routeVersion !== $.model.routeVersion) return $.model
-      const nextSandboxes = [...$.model.sandboxes, sandbox]
-      return $.evolve({
-        sandboxes: nextSandboxes,
-        activeSandboxId: sandbox.id,
-        quota,
-        error: null,
-      })
+      return $.evolve({ quota, error: null }).run(Router.push(AppRoute, sandboxRoute(sandbox)).pipe(Command.asNoop))
     },
 
     SandboxStopped: ($, { sandboxId, quota, routeVersion }) => {
       if (routeVersion !== $.model.routeVersion) return $.model
       const nextSandboxes = $.model.sandboxes.filter((s) => s.id !== sandboxId)
+      const stopRequests = $.model.stopRequests.filter((id) => id !== sandboxId)
+      if ($.model.activeSandboxId === sandboxId && ($.model.route._tag === "RepoSandbox" || $.model.route._tag === "AppSandbox")) {
+        const fallback = nextSandboxes[0]
+        const target = fallback ? sandboxRoute(fallback) : $.model.route._tag === "RepoSandbox"
+          ? AppRoute.Repo({ params: { org: $.model.route.params.org, repo: $.model.route.params.repo } }) : AppRoute.App()
+        return $.evolve({ sandboxes: nextSandboxes, stopRequests, activeSandboxId: null, quota, connected: false, youAreDriver: false, canDrive: false })
+          .run(Router.replace(AppRoute, target).pipe(Command.asNoop))
+      }
       const nextActive =
         $.model.activeSandboxId === sandboxId
           ? (nextSandboxes[0]?.id ?? null)
           : $.model.activeSandboxId
       return $.evolve({
         sandboxes: nextSandboxes,
+        stopRequests,
         activeSandboxId: nextActive,
+        ...($.model.activeSandboxId === nextActive ? {} : { connected: false, terminalConnecting: true, terminalAttachment: $.model.terminalAttachment + 1, youAreDriver: false, canDrive: false, driverCommand: null }),
         quota,
+      })
+    },
+
+    SandboxStopFailed: ($, { routeVersion, sandboxId, sandbox, message }) => {
+      if (routeVersion !== $.model.routeVersion) return $.model
+      const current = sandbox?.id === sandboxId ? sandbox : null
+      const paused = $.model.activeSandboxId === sandboxId && (current?.status === "stopping" || current?.status === "stopped")
+      return $.evolve({ error: message, stopRequests: $.model.stopRequests.filter((id) => id !== sandboxId),
+        ...(current ? { sandboxes: $.model.sandboxes.map((previous) => previous.id === sandboxId ? current : previous) } : {}),
+        ...(paused ? { connected: false, terminalConnecting: false, youAreDriver: false, canDrive: false, driverCommand: null, terminalAttachment: $.model.terminalAttachment + 1 } : {}),
       })
     },
 
@@ -601,21 +643,28 @@ export const App = Html.component({
       return $.evolve({ sidebarOpen })
     },
 
-    ClickedSelectSandbox: ($, { sandboxId }) =>
-      $.evolve({ activeSandboxId: sandboxId, error: null }),
+    ClickedSelectSandbox: ($, { sandboxId }) => {
+      const selected = $.model.sandboxes.find(sandbox => sandbox.id === sandboxId)
+      return selected && sandboxId !== $.model.activeSandboxId
+        ? $.run(Router.push(AppRoute, sandboxRoute(selected)).pipe(Command.asNoop)) : $.model
+    },
 
     ClickedFork: ($) => {
       const active = activeSandboxOf($.model)
-      return active ? $.run(ForkSandboxCmd.make({ sourceSandboxId: active.id, routeVersion: $.model.routeVersion })) : $.model
+      return active && active.status !== "stopping" && active.status !== "stopped" && !$.model.stopRequests.includes(active.id) ? $.run(ForkSandboxCmd.make({ sourceSandboxId: active.id, routeVersion: $.model.routeVersion })) : $.model
     },
 
-    ClickedStopSandbox: ($, { sandboxId }) => $.run(StopSandboxCmd.make({ sandboxId, routeVersion: $.model.routeVersion })),
+    ClickedStopSandbox: ($, { sandboxId }) => {
+      const sandbox = $.model.sandboxes.find((entry) => entry.id === sandboxId)
+      if (!sandbox || sandbox.isMain || sandbox.status === "stopped" || $.model.stopRequests.includes(sandboxId) || (sandbox.ownerId !== $.model.user?.id && $.model.user?.role !== "maintainer")) return $.model
+      return $.evolve({ stopRequests: [...$.model.stopRequests, sandboxId], error: null }).run(StopSandboxCmd.make({ sandboxId, routeVersion: $.model.routeVersion }))
+    },
 
     ChangedChangesetTitle: ($, { value }) => $.evolve({ changesetTitle: value }),
 
     ClickedCreateChangeset: ($) => {
       const active = activeSandboxOf($.model)
-      if (!active || active.isMain || !active.repo || !$.model.user || $.model.creatingChangeset) return $.model
+      if (!active || active.status === "stopping" || active.status === "stopped" || active.isMain || !active.repo || !$.model.user || $.model.creatingChangeset) return $.model
       const title = $.model.changesetTitle.trim() || active.branch
       const request = pendingChangesetRequest($.model.user.id, active.id, title, $.model.createRequest)
       return $.evolve({ creatingChangeset: true, createRequest: request }).run(CreateChangesetCmd.make({ ...request, routeVersion: $.model.routeVersion }))
@@ -633,13 +682,16 @@ export const App = Html.component({
       return $.evolve({ mergingChangesets: [...$.model.mergingChangesets, changesetId] }).run(MergeChangesetCmd.make({ changesetId, routeVersion: $.model.routeVersion }))
     },
 
-    ClickedClaimDriver: ($) =>
+    ClickedReconnect: ($) => activeSandboxOf($.model)?.status !== "stopped" && activeSandboxOf($.model)?.status !== "stopping" && activeSandboxOf($.model) && !$.model.stopRequests.includes($.model.activeSandboxId!) && !$.model.connected && !$.model.terminalConnecting
+      ? $.evolve({ terminalAttachment: $.model.terminalAttachment + 1, terminalConnecting: true, connected: false, youAreDriver: false, canDrive: false, driverCommand: null, error: null }) : $.model,
+
+    ClickedClaimDriver: ($) => !$.model.connected || !$.model.canDrive || $.model.youAreDriver ? $.model :
       $.evolve({
         driverCommandSeq: $.model.driverCommandSeq + 1,
         driverCommand: "claim_driver",
       }),
 
-    ClickedReleaseDriver: ($) =>
+    ClickedReleaseDriver: ($) => !$.model.connected || !$.model.youAreDriver ? $.model :
       $.evolve({
         driverCommandSeq: $.model.driverCommandSeq + 1,
         driverCommand: "release_driver",
@@ -649,10 +701,14 @@ export const App = Html.component({
 
     ClickedDismissError: ($) => $.evolve({ error: null }),
 
-    TerminalEvent: ($, { event, sandboxId, routeVersion }) =>
-      routeVersion !== $.model.routeVersion || sandboxId !== $.model.activeSandboxId ? $.model : TerminalMountEvent.match(event, {
-        Connected: () => $.evolve({ connected: true }),
-        Disconnected: () => $.evolve({ connected: false }),
+    TerminalEvent: ($, { event, sandboxId, routeVersion, attachmentId }) =>
+      routeVersion !== $.model.routeVersion || sandboxId !== $.model.activeSandboxId || attachmentId !== $.model.terminalAttachment ? $.model : TerminalMountEvent.match(event, {
+        Connecting: () => $.evolve({ connected: false, terminalConnecting: true, youAreDriver: false, canDrive: false, driverCommand: null, sandboxes: $.model.sandboxes.map((sandbox) => sandbox.id === sandboxId ? { ...sandbox, lease: { driver: null, viewers: [], acquiredAt: null } } : sandbox) }),
+        Connected: () => $.evolve({ connected: true, terminalConnecting: false }),
+        Disconnected: () => $.evolve({ connected: false, terminalConnecting: false, youAreDriver: false, canDrive: false, driverCommand: null, sandboxes: $.model.sandboxes.map((sandbox) => sandbox.id === sandboxId ? { ...sandbox, lease: { driver: null, viewers: [], acquiredAt: null } } : sandbox) }),
+        SessionStopping: () => $.evolve({ connected: false, terminalConnecting: false, youAreDriver: false, canDrive: false, driverCommand: null, sandboxes: $.model.sandboxes.map((sandbox) => sandbox.id === sandboxId ? { ...sandbox, status: "stopping", lease: { driver: null, viewers: [], acquiredAt: null } } : sandbox) }),
+        SessionEnded: ({ message }) => $.evolve({ connected: false, terminalConnecting: false, youAreDriver: false, canDrive: false, driverCommand: null, error: message, sandboxes: $.model.sandboxes.map((sandbox) => sandbox.id === sandboxId ? { ...sandbox, lease: { driver: null, viewers: [], acquiredAt: null } } : sandbox) }),
+        SessionStopped: ({ message }) => $.evolve({ connected: false, terminalConnecting: false, youAreDriver: false, canDrive: false, driverCommand: null, error: message, sandboxes: $.model.sandboxes.map((sandbox) => sandbox.id === sandboxId ? { ...sandbox, status: "stopped", lease: { driver: null, viewers: [], acquiredAt: null } } : sandbox) }),
         LeaseUpdated: ({ lease, youAreDriver, canDrive }) =>
           $.evolve({
             youAreDriver,
@@ -727,7 +783,7 @@ export const App = Html.component({
       return h.div.class("sh-auth-gate").children(
         h.h1("smithers.sh"),
         model.error
-          ? h.div.class("sh-error-banner").children(
+          ? h.div.class("sh-error-banner").attr("role", "alert").children(
               h.span(`Session check failed: ${model.error}`),
               h.a.class("sh-btn").attr("href", returnTo).attr("target", "_self").children("Retry"),
             )
@@ -781,7 +837,7 @@ export const App = Html.component({
     }
     const isMaintainer = model.user?.role === "maintainer"
     const isRepoView = active?.repo !== null && active?.repo !== undefined
-    const driverLabel = active?.lease.driver?.label ?? null
+    const driverLabel = model.connected ? active?.lease.driver?.label ?? null : null
 
     return h.div.class("sh-shell").children(
       h.aside.class(model.sidebarOpen ? "sh-sidebar" : "sh-sidebar collapsed").children(
@@ -801,7 +857,7 @@ export const App = Html.component({
           ? h.div.class("sh-section").children(
               h.div.class("sh-section-title").children(
                 h.span("Control"),
-                h.span(model.connected ? "live" : "connecting"),
+                h.span(model.connected ? "live" : model.terminalConnecting ? "connecting" : "offline"),
               ),
               h.div.class("sh-row").children(
                 h.span
@@ -813,6 +869,8 @@ export const App = Html.component({
                         ? `○ Viewing (${driverLabel})`
                         : "○ Viewing",
                   ),
+                !model.connected && !model.terminalConnecting && active && active.status !== "stopped" && active.status !== "stopping" && !model.stopRequests.includes(active.id)
+                  ? h.button.class("sh-btn").on("click", AppMessage.ClickedReconnect()).children("Reconnect") : null,
                 model.youAreDriver
                   ? h.button
                       .class("sh-btn")
@@ -837,7 +895,7 @@ export const App = Html.component({
                 h.span("Sandboxes"),
                 h.button
                   .class("sh-btn")
-                  .attr("disabled", active === null ? "" : undefined)
+                  .attr("disabled", !active || active.status === "stopping" || active.status === "stopped" || model.stopRequests.includes(active.id) ? "" : undefined)
                   .on("click", AppMessage.ClickedFork())
                   .children("Fork"),
               ),
@@ -850,16 +908,19 @@ export const App = Html.component({
                         .on("click", AppMessage.ClickedSelectSandbox({ sandboxId: sb.id }))
                         .children(
                           h.span(sb.isMain ? `${sb.branch} ★` : sb.branch),
+                          sb.status === "stopping" ? h.span.class("sh-muted").children("Stopping") : null,
                           h.span.class("sh-muted").children(
                             sb.commits.length > 0 ? `${sb.commits.length}c` : "",
                           ),
                         ),
-                      !sb.isMain && (sb.ownerId === model.user?.id || isMaintainer)
+                      !sb.isMain && sb.status !== "stopped" && (sb.ownerId === model.user?.id || isMaintainer)
                         ? h.button
                             .class("sh-btn")
-                            .attr("title", "Stop sandbox")
+                            .attr("title", sb.status === "stopping" ? "Retry stop" : "Stop sandbox")
+                            .attr("aria-label", sb.status === "stopping" ? "Retry stop" : "Stop sandbox")
+                            .attr("disabled", model.stopRequests.includes(sb.id) ? "" : undefined)
                             .on("click", AppMessage.ClickedStopSandbox({ sandboxId: sb.id }))
-                            .children("×")
+                            .children(sb.status === "stopping" ? "Retry stop" : "×")
                         : null,
                     ),
                   ),
@@ -952,7 +1013,7 @@ export const App = Html.component({
 
       h.main.class("sh-terminal-area").children(
         model.error
-          ? h.div.class("sh-error-banner").children(
+          ? h.div.class("sh-error-banner").attr("role", "alert").children(
               h.span(model.error),
               h.button
                 .class("sh-btn")
@@ -960,22 +1021,23 @@ export const App = Html.component({
                 .children("×"),
             )
           : null,
-        active
-          ? h.div
+        active && active.status !== "stopping" && active.status !== "stopped"
+          ? h.div.key("terminal")
               .class("sh-terminal-host")
               .onMount(
                 Mount.map(
                   TerminalMount({
                     sandboxId: active.id,
+                    attachmentId: model.terminalAttachment,
                     wsUrl: wsUrlForBrowser(active.id),
                     readOnly: !model.youAreDriver,
                     driverCommandSeq: model.driverCommandSeq,
                     driverCommand: model.driverCommand,
                   }),
-                  (event) => AppMessage.TerminalEvent({ event, sandboxId: active.id, routeVersion: model.routeVersion }),
+                  (frame) => AppMessage.TerminalEvent({ ...frame, routeVersion: model.routeVersion }),
                 ),
               )
-          : h.div.class("sh-auth-gate").children(h.p.attr("role", "status").children("Starting sandbox...")),
+          : h.div.class("sh-auth-gate").children(h.p.attr("role", "status").children(active?.status === "stopping" ? "Stopping" : active?.status === "stopped" ? "Stopped" : "Starting sandbox...")),
       ),
     )
   },

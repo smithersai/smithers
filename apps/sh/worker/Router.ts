@@ -28,7 +28,7 @@ import {
 } from "./CodeModeMcp.ts"
 import { mintCitcToken, normalizeCitcActor } from "./CitcBridge.ts"
 import type { HubCore } from "./HubCore.ts"
-import { requireDriveSandbox, requireUser } from "./Policy.ts"
+import { requireDriveSandbox, requireRunningSandbox, requireUser } from "./Policy.ts"
 import { forwardWaitlistJoin, isWaitlistJoin } from "./WaitlistProxy.ts"
 
 import { canonicalSlug } from "./RepositoryAdmission.ts"
@@ -329,36 +329,36 @@ export const handleRequest = (
       }
       const citcBridge = deps.citc
         ? {
-            request: (
-              reqMethod: string,
-              reqPath: string,
-              reqBody?: string | Uint8Array,
-              contentType?: string,
-            ) =>
-              deps.citc!.handleHttp(
-                new Request(`${url.origin}${reqPath}`, {
-                  method: reqMethod,
-                  ...(contentType ? { headers: { "content-type": contentType } } : {}),
-                  ...(reqBody !== undefined
-                    ? {
-                        body:
-                          typeof reqBody === "string"
-                            ? reqBody
-                            : new Uint8Array(reqBody),
-                      }
-                    : {}),
-                }),
-                user.login,
-              ),
-            mintToken: (repos?: ReadonlyArray<string>) => {
-              const actor = normalizeCitcActor(user.login)
-              return {
-                token: mintCitcToken(deps.auth.sessionSecret, actor, repos),
-                actor,
-                hubUrl: `${url.origin}/api/hub`,
-              }
-            },
-          }
+          request: (
+            reqMethod: string,
+            reqPath: string,
+            reqBody?: string | Uint8Array,
+            contentType?: string,
+          ) =>
+            deps.citc!.handleHttp(
+              new Request(`${url.origin}${reqPath}`, {
+                method: reqMethod,
+                ...(contentType ? { headers: { "content-type": contentType } } : {}),
+                ...(reqBody !== undefined
+                  ? {
+                    body:
+                      typeof reqBody === "string"
+                        ? reqBody
+                        : new Uint8Array(reqBody),
+                  }
+                  : {}),
+              }),
+              user.login,
+            ),
+          mintToken: (repos?: ReadonlyArray<string>) => {
+            const actor = normalizeCitcActor(user.login)
+            return {
+              token: mintCitcToken(deps.auth.sessionSecret, actor, repos),
+              actor,
+              hubUrl: `${url.origin}/api/hub`,
+            }
+          },
+        }
         : undefined
       const rpcResp = yield* handleCodeModeMcp(
         deps.hub,
@@ -434,10 +434,21 @@ export const handleRequest = (
       }
 
       if (action === "stop" && method === "POST") {
-        const res = yield* Effect.result(deps.hub.stopSandbox(user, sandboxId))
-        if (Result.isFailure(res)) return errorResponse(res.failure)
+        const pending = yield* Effect.result(deps.hub.requestStopSandbox(user, sandboxId))
+        if (Result.isFailure(pending)) return errorResponse(pending.failure)
+        let sandbox = pending.success
+        if (sandbox.status !== "stopped") {
+          if (!deps.terminal.stop) return json({ error: "terminal_stop_unavailable", message: "Stop is not confirmed. Retry Stop." }, 503)
+          const stopped = yield* Effect.result(deps.terminal.stop(sandboxId, sandbox.stopOperationId!))
+          if (Result.isFailure(stopped)) return stopped.failure instanceof HubTransportFailure
+            ? errorResponse(stopped.failure)
+            : json({ error: "terminal_stop_failed", message: "Stop is not confirmed. Retry Stop." }, 503)
+          const completed = yield* Effect.result(deps.hub.finalizeStopSandbox(user, sandboxId, stopped.success))
+          if (Result.isFailure(completed)) return errorResponse(completed.failure)
+          sandbox = completed.success
+        }
         const quota = yield* deps.hub.quotaOf(user)
-        return json({ sandbox: res.success, quota })
+        return json({ sandbox, quota })
       }
 
       if (action === "commit" && method === "POST") {
@@ -452,6 +463,8 @@ export const handleRequest = (
       if (action === "exec" && method === "POST") {
         const sbRes = yield* Effect.result(deps.hub.getSandbox(sandboxId))
         if (Result.isFailure(sbRes)) return errorResponse(sbRes.failure)
+        const running = yield* Effect.result(requireRunningSandbox(sbRes.success))
+        if (Result.isFailure(running)) return errorResponse(running.failure)
         const permRes = yield* Effect.result(requireDriveSandbox(user, sbRes.success))
         if (Result.isFailure(permRes)) return errorResponse(permRes.failure)
         const bodyRes = yield* Effect.result(readJson<SandboxExecRequest>(request))
@@ -471,6 +484,8 @@ export const handleRequest = (
       if (action === "ws" && method === "GET") {
         const sbRes = yield* Effect.result(deps.hub.getSandbox(sandboxId))
         if (Result.isFailure(sbRes)) return errorResponse(sbRes.failure)
+        const running = yield* Effect.result(requireRunningSandbox(sbRes.success))
+        if (Result.isFailure(running)) return errorResponse(running.failure)
         if (deps.citc) {
           const access = yield* Effect.result(deps.citc.ensureSandbox(user.login, sbRes.success))
           if (Result.isFailure(access)) return errorResponse(access.failure)

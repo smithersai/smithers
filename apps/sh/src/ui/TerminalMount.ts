@@ -4,12 +4,19 @@ import {
   CommitInfo,
   DriverLease,
   type TerminalClientMessage,
-  type TerminalServerMessage,
+  TerminalServerMessage,
 } from "../protocol/Schemas.ts"
 
+/** One attempt's open/native-readiness deadline; reconnect is always explicit. */
+export const TERMINAL_HANDSHAKE_TIMEOUT_MS = 90_000
+
 export const TerminalMountEvent = UiSchema.TaggedEnum({
+  Connecting: {},
   Connected: {},
   Disconnected: {},
+  SessionStopped: { message: Schema.String },
+  SessionEnded: { message: Schema.String },
+  SessionStopping: {},
   LeaseUpdated: {
     lease: DriverLease,
     youAreDriver: Schema.Boolean,
@@ -30,6 +37,7 @@ export type TerminalMountEvent = typeof TerminalMountEvent.Type
  * (and degrades cleanly in headless/test environments).
  */
 export interface TerminalSurface {
+  readonly replace: (data: string) => void
   readonly write: (data: string) => void
   readonly setReadOnly: (readOnly: boolean) => void
   readonly focus: () => void
@@ -47,7 +55,7 @@ export type TerminalSurfaceFactory = (
  * Default lightweight DOM fallback surface used only if `ghostty-effect` WASM isn't registered yet;
  * `main.ts` registers `ghostty-effect` as the active surface factory.
  */
-const makeFallbackSurface: TerminalSurfaceFactory = (container, options) => {
+export const makeFallbackSurface: TerminalSurfaceFactory = (container, options) => {
   let readOnly = options.readOnly
   const inputListeners = new Set<(data: string) => void>()
   const resizeListeners = new Set<(cols: number, rows: number) => void>()
@@ -79,8 +87,24 @@ const makeFallbackSurface: TerminalSurfaceFactory = (container, options) => {
     }
   }
   pre.addEventListener("keydown", onKeyDown)
+  let lastSize: { cols: number; rows: number } | undefined
+  const measure = () => {
+    const style = getComputedStyle(pre)
+    const fontSize = Number.parseFloat(style.fontSize) || 13
+    const context = document.createElement("canvas").getContext("2d")
+    if (context) context.font = style.font
+    const cellWidth = context?.measureText("M").width || fontSize * 0.6
+    const lineHeight = Number.parseFloat(style.lineHeight) || fontSize * 1.4
+    const size = { cols: Math.max(1, Math.floor(pre.clientWidth / cellWidth)), rows: Math.max(1, Math.floor(pre.clientHeight / lineHeight)) }
+    if (size.cols === lastSize?.cols && size.rows === lastSize.rows) return
+    lastSize = size
+    for (const listener of resizeListeners) listener(size.cols, size.rows)
+  }
+  const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure)
+  observer?.observe(pre)
 
   return {
+    replace: (chunk) => { pre.textContent = stripAnsi(chunk); pre.scrollTop = pre.scrollHeight },
     write: (chunk) => {
       pre.textContent = (pre.textContent ?? "") + stripAnsi(chunk)
       pre.scrollTop = pre.scrollHeight
@@ -94,10 +118,13 @@ const makeFallbackSurface: TerminalSurfaceFactory = (container, options) => {
       return () => inputListeners.delete(fn)
     },
     onResize: (fn) => {
+      measure()
       resizeListeners.add(fn)
+      if (lastSize) fn(lastSize.cols, lastSize.rows)
       return () => resizeListeners.delete(fn)
     },
     dispose: () => {
+      observer?.disconnect()
       pre.removeEventListener("keydown", onKeyDown)
       inputListeners.clear()
       resizeListeners.clear()
@@ -117,12 +144,18 @@ export const registerTerminalSurfaceFactory = (factory: TerminalSurfaceFactory):
  * 1. `ghostty-effect` Canvas2D WASM terminal renderer
  * 2. Live WebSocket to the sandbox's `zmux` session coordinator
  * 3. Reactive `readOnly` & driver claim/release commands streamed from the Elm Model
+ *
+ * Catalog: @effect/ui Mount owns the connection. platform-browser TerminalSocket
+ * speaks binary TerminalProtocol ready/ended frames, while this existing endpoint
+ * uses JSON replay/lease/driver frames. Preserve that protocol with one explicit
+ * reconnect per person action; input and commands are never retried or queued.
  */
 export const TerminalMount = Mount.makeStream(
   "TerminalMount",
   {
     args: {
       sandboxId: Schema.String,
+      attachmentId: Schema.Number,
       wsUrl: Schema.String,
       readOnly: Schema.Boolean,
       driverCommandSeq: Schema.Number,
@@ -130,130 +163,216 @@ export const TerminalMount = Mount.makeStream(
     },
   },
   (node: HTMLDivElement, initialArgs, changes) =>
-    Stream.callback<TerminalMountEvent>((queue) =>
+    Stream.callback<{ readonly sandboxId: string; readonly attachmentId: number; readonly event: TerminalMountEvent }>((queue) =>
       Effect.acquireRelease(
         Effect.sync(() => {
           let disposed = false
           let surface: TerminalSurface | null = null
           let ws: WebSocket | null = null
+          let args = initialArgs
+          let generation = 0
           let lastCmdSeq = initialArgs.driverCommandSeq
-          let readOnly = initialArgs.readOnly
+          let freshLease = false
+          let driver = false
+          let replayed = false
+          let latestSize: { cols: number; rows: number } | undefined
+          let sentSize: { cols: number; rows: number } | undefined
+          let surfaceAttempt = 0
+          let closeSocket: (() => void) | undefined
           const cleanups: Array<() => void> = []
+          const decode = Schema.decodeUnknownSync(TerminalServerMessage)
 
-          const emit = (ev: TerminalMountEvent) => {
-            if (!disposed) Queue.offerUnsafe(queue, ev)
+          const send = (message: TerminalClientMessage) => {
+            // Delivery-unknown input and commands are never queued or replayed.
+            if (replayed && freshLease && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message))
           }
-
-          const send = (msg: TerminalClientMessage) => {
-            if (ws && ws.readyState === WebSocket.OPEN) {
-              ws.send(JSON.stringify(msg))
-            }
+          const resize = () => {
+            if (!driver || !freshLease || !replayed || ws?.readyState !== WebSocket.OPEN || !latestSize || (latestSize.cols === sentSize?.cols && latestSize.rows === sentSize.rows)) return
+            sentSize = latestSize
+            send({ type: "resize", ...latestSize })
           }
-
-          const connect = (wsUrl: string) => {
-            if (ws) {
-              try {
-                ws.close()
-              } catch {
-                // ignore
-              }
+          const connect = () => {
+            closeSocket?.()
+            const id = ++generation
+            const attachment = { sandboxId: args.sandboxId, attachmentId: args.attachmentId }
+            const live = () => !disposed && id === generation
+            const emit = (event: TerminalMountEvent) => {
+              if (live()) Queue.offerUnsafe(queue, { ...attachment, event })
             }
-            ws = new WebSocket(wsUrl)
-            ws.addEventListener("open", () => {
-              emit(TerminalMountEvent.Connected())
-              surface?.focus()
-            })
-            ws.addEventListener("message", (event) => {
-              try {
-                const msg = JSON.parse(String(event.data)) as TerminalServerMessage
-                switch (msg.type) {
-                  case "replay":
-                  case "output":
-                    surface?.write(msg.data)
-                    break
-                  case "lease":
-                    readOnly = !msg.youAreDriver
-                    surface?.setReadOnly(readOnly)
-                    emit(
-                      TerminalMountEvent.LeaseUpdated({
-                        lease: msg.lease,
-                        youAreDriver: msg.youAreDriver,
-                        canDrive: msg.canDrive,
-                      }),
-                    )
-                    break
-                  case "commit":
-                    emit(
-                      TerminalMountEvent.CommitObserved({
-                        sandboxId: msg.sandboxId,
-                        commit: msg.commit,
-                      }),
-                    )
-                    break
-                  case "error":
-                    emit(TerminalMountEvent.TerminalError({ message: msg.message }))
-                    break
-                  default:
-                    break
-                }
-              } catch {
-                // ignore malformed frames
-              }
-            })
-            ws.addEventListener("close", () => {
+            freshLease = false
+            driver = false
+            replayed = false
+            sentSize = undefined
+            let pendingLease: Extract<TerminalServerMessage, { type: "lease" }> | undefined
+            let handshakeTimer: ReturnType<typeof setTimeout> | undefined
+            const clearHandshake = () => {
+              if (handshakeTimer !== undefined) clearTimeout(handshakeTimer)
+              handshakeTimer = undefined
+            }
+            surface?.setReadOnly(true)
+            surface?.replace("")
+            emit(TerminalMountEvent.Connecting())
+            let socket: WebSocket
+            try { socket = new WebSocket(args.wsUrl) } catch {
               emit(TerminalMountEvent.Disconnected())
-            })
-          }
-
-          void Promise.resolve(activeSurfaceFactory(node, { readOnly })).then((created) => {
-            if (disposed) {
-              created.dispose()
+              emit(TerminalMountEvent.TerminalError({ message: "Could not connect to terminal." }))
               return
             }
-            surface = created
-            cleanups.push(
-              created.onInput((data) => {
-                if (!readOnly) send({ type: "input", data })
-              }),
-            )
-            cleanups.push(
-              created.onResize((cols, rows) => {
-                if (!readOnly) send({ type: "resize", cols, rows })
-              }),
-            )
-            connect(initialArgs.wsUrl)
-          })
-
-          // Follow reactive prop changes from @effect/ui without remounting the DOM host
-          let currentSandboxId = initialArgs.sandboxId
-          const changesFiber = Effect.runFork(
-            Stream.runForEach(changes, (next) =>
-              Effect.sync(() => {
-                readOnly = next.readOnly
-                surface?.setReadOnly(next.readOnly)
-                if (next.sandboxId !== currentSandboxId) {
-                  currentSandboxId = next.sandboxId
-                  connect(next.wsUrl)
+            ws = socket
+            const onOpen = () => {
+              if (!live()) return
+              surface?.focus()
+            }
+            const onMessage = (event: MessageEvent) => {
+              if (!live()) return
+              let message: TerminalServerMessage
+              try { message = decode(JSON.parse(String(event.data))) } catch { return }
+              switch (message.type) {
+                case "replay":
+                  clearHandshake()
+                  surface?.replace(message.data)
+                  if (!replayed) {
+                    replayed = true
+                    emit(TerminalMountEvent.Connected())
+                    if (pendingLease) {
+                      surface?.setReadOnly(!driver)
+                      emit(TerminalMountEvent.LeaseUpdated({ lease: pendingLease.lease, youAreDriver: pendingLease.youAreDriver, canDrive: pendingLease.canDrive }))
+                      resize()
+                    }
+                  }
+                  break
+                case "output": surface?.write(message.data); break
+                case "lease": {
+                  const wasDriver = driver
+                  freshLease = true
+                  driver = message.youAreDriver
+                  pendingLease = message
+                  if (!driver || !wasDriver) sentSize = undefined
+                  surface?.setReadOnly(!replayed || !driver)
+                  if (replayed) {
+                    emit(TerminalMountEvent.LeaseUpdated({ lease: message.lease, youAreDriver: message.youAreDriver, canDrive: message.canDrive }))
+                    resize()
+                  }
+                  break
                 }
-                if (next.driverCommand && next.driverCommandSeq !== lastCmdSeq) {
-                  lastCmdSeq = next.driverCommandSeq
-                  send({ type: next.driverCommand })
-                }
-              }),
-            ),
-          )
-
-          return () => {
-            disposed = true
-            void Effect.runFork(Fiber.interrupt(changesFiber))
-            for (const fn of cleanups) fn()
-            if (ws) {
-              try {
-                ws.close()
-              } catch {
-                // ignore
+                case "commit":
+                  if (message.sandboxId === attachment.sandboxId) emit(TerminalMountEvent.CommitObserved({ sandboxId: message.sandboxId, commit: message.commit }))
+                  break
+                case "status":
+                  if (message.status === "stopping") {
+                    driver = false
+                    freshLease = false
+                    surface?.setReadOnly(true)
+                    emit(TerminalMountEvent.SessionStopping())
+                    closeSocket?.()
+                  } else if (message.status === "stopped") {
+                    driver = false
+                    freshLease = false
+                    surface?.setReadOnly(true)
+                    emit(TerminalMountEvent.SessionEnded({ message: message.message ?? "Terminal session ended. Reconnect to try again." }))
+                    closeSocket?.()
+                  }
+                  break
+                case "error":
+                  emit(TerminalMountEvent.TerminalError({ message: message.message }))
+                  if (!replayed) onClose()
+                  break
               }
             }
+            const onClose = (event?: CloseEvent) => {
+              if (!live()) return
+              freshLease = false
+              driver = false
+              surface?.setReadOnly(true)
+              emit(event?.code === 1000 && event.reason === "Sandbox stopped"
+                ? TerminalMountEvent.SessionStopped({ message: "Terminal session ended." })
+                : event?.code === 1000 && event.reason === "Sandbox stopping"
+                  ? TerminalMountEvent.SessionStopping()
+                  : TerminalMountEvent.Disconnected())
+              // Remove every listener now; even a late frame from this transport is stale.
+              closeSocket?.()
+            }
+            const onError = () => {
+              if (live()) onClose()
+            }
+            socket.addEventListener("open", onOpen)
+            socket.addEventListener("message", onMessage)
+            socket.addEventListener("close", onClose)
+            socket.addEventListener("error", onError)
+            closeSocket = () => {
+              clearHandshake()
+              socket.removeEventListener("open", onOpen)
+              socket.removeEventListener("message", onMessage)
+              socket.removeEventListener("close", onClose)
+              socket.removeEventListener("error", onError)
+              if (ws === socket) ws = null
+              if (id === generation) generation++
+              try { socket.close() } catch { /* Already closed. */ }
+              closeSocket = undefined
+            }
+            handshakeTimer = setTimeout(() => {
+              if (!live() || replayed) return
+              emit(TerminalMountEvent.TerminalError({ message: "Terminal connection timed out. Reconnect to try again." }))
+              onClose()
+            }, TERMINAL_HANDSHAKE_TIMEOUT_MS)
+          }
+
+          const initialize = () => {
+            const attempt = ++surfaceAttempt
+            const attachment = { sandboxId: args.sandboxId, attachmentId: args.attachmentId }
+            let partial: TerminalSurface | undefined
+            const attemptCleanups: Array<() => void> = []
+            const host = document.createElement("div")
+            host.style.cssText = "width:100%;height:100%"
+            node.replaceChildren(host)
+            void Promise.resolve().then(() => activeSurfaceFactory(host, { readOnly: true })).then((created) => {
+              if (disposed || attempt !== surfaceAttempt) { created.dispose(); host.remove(); return }
+              partial = created
+              surface = created
+              attemptCleanups.push(created.onInput((data) => { if (driver && !args.readOnly) send({ type: "input", data }) }))
+              attemptCleanups.push(created.onResize((cols, rows) => {
+                if (!Number.isFinite(cols) || !Number.isFinite(rows) || cols < 1 || rows < 1) return
+                latestSize = { cols: Math.min(65535, Math.trunc(cols)), rows: Math.min(65535, Math.trunc(rows)) }
+                resize()
+              }))
+              connect()
+              cleanups.push(...attemptCleanups)
+              partial = undefined
+            }).catch(() => {
+              for (const cleanup of attemptCleanups) cleanup()
+              partial?.dispose()
+              if (disposed || attempt !== surfaceAttempt) return
+              closeSocket?.()
+              surface = null
+              host.remove()
+              Queue.offerUnsafe(queue, { ...attachment, event: TerminalMountEvent.Disconnected() })
+              Queue.offerUnsafe(queue, { ...attachment, event: TerminalMountEvent.TerminalError({ message: "Could not open terminal. Reconnect to try again." }) })
+            })
+          }
+          initialize()
+
+          const changesFiber = Effect.runFork(Stream.runForEach(changes, (next) => Effect.sync(() => {
+            const reattach = next.sandboxId !== args.sandboxId || next.wsUrl !== args.wsUrl || next.attachmentId !== args.attachmentId
+            args = next
+            if (reattach) {
+              lastCmdSeq = next.driverCommandSeq
+              if (surface) connect()
+              else initialize()
+              return
+            }
+            surface?.setReadOnly(!replayed || !freshLease || !driver || next.readOnly)
+            if (next.driverCommandSeq > lastCmdSeq) {
+              lastCmdSeq = next.driverCommandSeq
+              if (next.driverCommand) send({ type: next.driverCommand })
+            }
+          })))
+          return () => {
+            disposed = true
+            surfaceAttempt++
+            generation++
+            void Effect.runFork(Fiber.interrupt(changesFiber))
+            closeSocket?.()
+            for (const cleanup of cleanups) cleanup()
             surface?.dispose()
           }
         }),

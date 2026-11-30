@@ -120,7 +120,9 @@ describe("Policy, Permissions, and Non-Maintainer Quotas", () => {
     }
 
     // Stopping one frees active sandbox slot
-    await Effect.runPromise(hub.stopSandbox(contributor, fork1.id))
+    const pendingStop = await Effect.runPromise(hub.requestStopSandbox(contributor, fork1.id))
+    expect((await Effect.runPromise(hub.quotaOf(contributor))).activeSandboxes).toBe(2)
+    await Effect.runPromise(hub.finalizeStopSandbox(contributor, fork1.id, { sandboxId: fork1.id, operationId: pendingStop.stopOperationId!, checkpointKind: "pristine", checkpointId: "pristine", computeStopped: true }))
     const fork3 = await Effect.runPromise(
       hub.forkSandbox(contributor, { sourceSandboxId: mainSb.id, branch: "f3" }),
     )

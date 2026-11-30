@@ -27,6 +27,7 @@ const RepoOrg = Schema.String.check(
 export const AppRoute = Route.union({
   Landing: Route.make("/"),
   App: Route.make("/app"),
+  AppSandbox: Route.make("/app/:sandboxId", { params: { sandboxId: Schema.String } }),
   Repo: Route.make("/:org/:repo", {
     params: {
       org: RepoOrg,

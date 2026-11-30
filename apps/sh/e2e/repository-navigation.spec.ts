@@ -231,3 +231,30 @@ test("approved but unprovisioned repository requires an explicit Add even after 
   expect(writes).not.toContain("/api/sandboxes/open")
   expect(await inventory(page.request)).toEqual(before)
 })
+
+test("scratch fork selection and reload reopen the same sandbox", async ({ page, baseURL }) => {
+  test.skip(!baseURL || !["127.0.0.1", "localhost", "[::1]"].includes(new URL(baseURL).hostname), "Uses local development sign-in")
+  const rootOpened = page.waitForResponse(r => new URL(r.url()).pathname === "/api/sandboxes/open" && r.request().method() === "POST")
+  await page.goto("/auth/github?login=scratch-route&returnTo=%2Fapp")
+  const root = (await (await rootOpened).json()).sandbox
+  await expect(page.locator(".sh-pill.driving")).toBeVisible()
+  const forked = page.waitForResponse(r => new URL(r.url()).pathname === `/api/sandboxes/${root.id}/fork` && r.request().method() === "POST")
+  await page.getByRole("button", { name: "Fork", exact: true }).click()
+  const fork = (await (await forked).json()).sandbox
+  const target = new URL(`/app/${fork.id}`, baseURL).href
+  await expect(page).toHaveURL(target)
+  const restored = page.waitForEvent("websocket", { predicate: ws => new URL(ws.url()).pathname === `/api/sandboxes/${fork.id}/ws` })
+  await page.reload()
+  await restored
+  await expect(page.locator(".sh-pill.driving")).toBeVisible()
+  await page.getByRole("button", { name: root.branch, exact: true }).click()
+  await expect(page).toHaveURL(new URL(`/app/${root.id}`, baseURL).href)
+  await page.goBack()
+  await expect(page).toHaveURL(target)
+  await expect(page.locator(".sh-item.active")).toContainText(fork.branch)
+  const opens: string[] = []
+  page.on("request", req => { if (new URL(req.url()).pathname === "/api/sandboxes/open") opens.push(req.method()) })
+  await page.goto("/app/missing-sandbox")
+  await expect(page.getByRole("alert")).toHaveText("Sandbox unavailable.")
+  expect(opens).toEqual([])
+})

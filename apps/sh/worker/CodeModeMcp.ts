@@ -7,9 +7,12 @@ import type {
   User,
 } from "../src/protocol/Schemas.ts"
 import type { HubCore } from "./HubCore.ts"
-import { requireDriveSandbox } from "./Policy.ts"
+import { requireDriveSandbox, requireRunningSandbox } from "./Policy.ts"
+
+import type { SandboxStopReceipt } from "./SandboxStop.ts"
 
 export interface SandboxTerminalBridge {
+  readonly stop?: (sandboxId: string, operationId: string) => Effect.Effect<SandboxStopReceipt, Error>
   readonly exec: (
     sandboxId: string,
     command: string,
@@ -87,7 +90,7 @@ export const CODE_MODE_SDK_CATALOG: ReadonlyArray<SdkDocEntry> = [
     name: "smithers.terminal.exec",
     category: "terminal",
     signature: "smithers.terminal.exec(sandboxId: string, command: string, timeoutMs?: number): Promise<{ exitCode: number; output: string; durationMs: number }>",
-    description: "Run a shell command in the sandbox zmux pane and return structured exitCode + output (requires drive permission).",
+    description: "Run a command in a separate process and return exitCode + output (requires drive permission).",
   },
   {
     name: "smithers.terminal.send",
@@ -171,7 +174,7 @@ export interface JsonRpcResponse {
   readonly error?: { readonly code: number; readonly message: string; readonly data?: unknown }
 }
 
-const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as new (
+const AsyncFunction = Object.getPrototypeOf(async function () { }).constructor as new (
   ...args: Array<string>
 ) => (...values: Array<unknown>) => Promise<unknown>
 
@@ -316,7 +319,13 @@ export const handleCodeModeMcp = (
           fork: (sourceSandboxId: string, branch?: string): Promise<Sandbox> =>
             runEff(hub.forkSandbox(user, branch !== undefined ? { sourceSandboxId, branch } : { sourceSandboxId })),
           stop: (sandboxId: string): Promise<Sandbox> =>
-            runEff(hub.stopSandbox(user, sandboxId)),
+            runEff(Effect.gen(function* () {
+              const pending = yield* hub.requestStopSandbox(user, sandboxId)
+              if (pending.status === "stopped") return pending
+              if (!terminal.stop) return yield* Effect.fail(new Error("Stop is not confirmed. Retry Stop."))
+              const receipt = yield* terminal.stop(sandboxId, pending.stopOperationId!)
+              return yield* hub.finalizeStopSandbox(user, sandboxId, receipt)
+            })),
           commit: (
             sandboxId: string,
             commit: { sha: string; message: string; branch?: string },
@@ -335,6 +344,7 @@ export const handleCodeModeMcp = (
             runEff(
               Effect.gen(function* () {
                 const sb = yield* hub.getSandbox(sandboxId)
+                yield* requireRunningSandbox(sb)
                 yield* requireDriveSandbox(user, sb)
                 return yield* terminal.exec(sandboxId, command, cmdTimeoutMs)
               }),
@@ -343,6 +353,7 @@ export const handleCodeModeMcp = (
             runEff(
               Effect.gen(function* () {
                 const sb = yield* hub.getSandbox(sandboxId)
+                yield* requireRunningSandbox(sb)
                 yield* requireDriveSandbox(user, sb)
                 return yield* terminal.send(sandboxId, data)
               }),
@@ -350,7 +361,8 @@ export const handleCodeModeMcp = (
           screen: (sandboxId: string) =>
             runEff(
               Effect.gen(function* () {
-                yield* hub.getSandbox(sandboxId)
+                const sandbox = yield* hub.getSandbox(sandboxId)
+                yield* requireRunningSandbox(sandbox)
                 return yield* terminal.screen(sandboxId)
               }),
             ),

@@ -37,6 +37,7 @@ export const makeGhosttySurfaceFactory = (
     const scope = await Effect.runPromise(Scope.make())
     const inputListeners = new Set<(data: string) => void>()
     const resizeListeners = new Set<(cols: number, rows: number) => void>()
+    let latestSize: { cols: number; rows: number } | undefined
 
     const terminal = await Effect.runPromise(
       ghostty.Terminal.make({
@@ -72,12 +73,17 @@ export const makeGhosttySurfaceFactory = (
         terminal.streams.resize,
         ({ cols, rows }: { readonly cols: number; readonly rows: number }) =>
           Effect.sync(() => {
+            latestSize = { cols, rows }
             for (const fn of resizeListeners) fn(cols, rows)
           }),
       ),
     )
 
     return {
+      replace: (data) => {
+        // RIS resets the prior screen, cursor, attributes and scrollback before replay.
+        void Effect.runPromise(terminal.write("\x1bc" + data).pipe(Effect.ignore))
+      },
       write: (data) => {
         void Effect.runPromise(terminal.write(data).pipe(Effect.ignore))
       },
@@ -93,6 +99,7 @@ export const makeGhosttySurfaceFactory = (
       },
       onResize: (fn) => {
         resizeListeners.add(fn)
+        if (latestSize) fn(latestSize.cols, latestSize.rows)
         return () => resizeListeners.delete(fn)
       },
       dispose: () => {

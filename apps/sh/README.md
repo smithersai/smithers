@@ -1,6 +1,6 @@
 # `smithers.sh` (`apps/sh`)
 
-Minimal, terminal-first Smithers sandbox client and Cloudflare hub built on bleeding-edge **`@effect/ui`**, **`ghostty-effect`** (Ghostty `libghostty-vt` WASM in Effect/VibeLang), and **`@smithers/zmux-effect`** (`smithersai/zmux` Effect/VibeLang API).
+Terminal-first sandbox client built with `@effect/ui`, a Cloudflare Worker, and a retained zmux shell in each container. The browser includes a text surface and an optional Ghostty adapter. The default build currently uses the text surface.
 
 ## What it does
 
@@ -10,9 +10,26 @@ Minimal, terminal-first Smithers sandbox client and Cloudflare hub built on blee
 - **Minimal left sidebar** — sandbox switcher, **Fork**, **Stacked Changesets** (create/stack/merge), single-driver/multi-viewer control badge, and GitHub sign-in / quota pill. Everything else is the terminal.
 - **Permissions & quotas** — GitHub sign-in required. Only maintainers can drive/commit on `main` or merge changesets into `main`. Non-maintainers can view `main`, fork sandboxes, open empty sandboxes, and create stacked changesets within daily/active quotas.
 - **Sandbox commits** — The post-commit hook attempts an SFS commit in the mounted repository. It records commit metadata in the app when its app credentials are available. The hook suppresses publication errors, so a successful local commit alone gives no publication receipt.
-- **Single-driver multiplayer** — one principal drives (human today, `agent` principal built in for later), others watch live read-only. A reconnect to the same live terminal Worker receives its most recent 65,536 JavaScript string units of output. Worker hibernation clears that in-memory history.
+- **Single-driver multiplayer** — one principal drives (human today, `agent` principal built in for later), others watch live read-only. Each browser attaches to the sandbox’s retained PTY. A reconnect receives a native terminal snapshot and fresh driver status.
 - **Client-agnostic architecture** — the browser (`smithers.sh`), local CLI (`smithers-sh`), and bare-metal clients (`nyc-01`/`nyc-02`) speak the exact same `HubClient` + WebSocket protocol.
 - **Bring Your Own Agent + Smithers Code Mode MCP** — run any agent inside the sandbox with preinstalled `smithers-mcp`, or attach an external agent to `/api/mcp` (`smithers_search` + `smithers_execute`).
+
+## How repository files reach a shell
+
+```mermaid
+flowchart LR
+    person["Browser or CLI"] -->|HTTP or WebSocket| api["ShApi · Cloudflare Worker"]
+    api -->|repo status, Add, open| hub["ShHubObject · app state and CitC Hub"]
+    hub -->|explicit Add pins and verifies source| github["GitHub"]
+    hub -->|refs, commits, sandbox records| sql["Durable Object SQLite"]
+    hub -->|file bytes and manifests| r2["Cloudflare R2"]
+    api -->|terminal attachment| box["ShBoxObject · one per sandbox"]
+    box -->|attach| shell["zmux shell · Cloudflare Container"]
+    shell -->|file I/O at /s/owner/repo| sfs["SFS · Linux FUSE"]
+    sfs -->|fetch base or flush fork edits via scoped HTTP| hub
+```
+
+The hosted app builds its Hub service from [the embedded CitC implementation](worker/citc/index.ts). The Worker supplies SQLite and R2 through Effect layers in [ShApi](worker/ShApi.ts). SFS runs inside the container. A program can open `/s/owner/repo/README.md` as an ordinary file while Hub holds the pinned tree and its contents.
 
 ## Changeset publication
 
@@ -57,7 +74,19 @@ node apps/sh/src/cli/main.ts attach --url http://127.0.0.1:8787 --token <token>
 
 ## Container terminal
 
-The image entrypoint runs `zmuxd` under `tini`. The daemon owns each PTY, including the shell’s current directory and environment while the container is alive. The browser Worker currently launches one process per submitted line. Its browser session does not yet attach to this PTY.
+The image starts `zmuxd` under `tini` as user 1000. The daemon starts Bash with a small allowlist of environment variables. The shell keeps its process ID, directory and variables while the container and shell are alive.
+
+Each browser WebSocket reaches the sandbox’s Durable Object. It checks the driver lease and uses the catalog’s `@smthrs/platform-cloudflare` `ContainerTerminal` to run a private stdio client in the container. The client uses the pinned official zmux SDK over a Unix socket. Every viewer receives the current terminal screen and subsequent output. Only the current driver can send input or resize. Closing a tab ends that tab’s client. Reconnect attaches to the same shell, including an exited shell’s final screen.
+
+The CLI attaches to the same shell and sends its bearer credential in the WebSocket authorization header. It returns a failure exit code if the connection is refused. After Bash exits, the current driver can press Enter to start a fresh shell.
+
+Selecting a fork records its ID in the URL. Repository forks use `/<org>/<repo>/<sandboxId>` and scratch sandboxes use `/app/<sandboxId>`. A reload uses that exact ID. An inaccessible or stopped sandbox shows an error.
+
+**Stop** disconnects terminal clients. On a fork, SFS flushes the mounted draft to Hub and the Worker independently checks the sandbox, base commit and overlay generation. The provider then snapshots files outside the mount, including `/workspace`. A stopped receipt requires confirmation that compute ended. An unconfirmed stop stays charged and can be retried. A retry takes a fresh checkpoint if compute is still running. These checkpoints preserve files. Shell processes and their memory end with the container.
+
+The local browser-to-container test uses Chromium, workerd and Docker. Build the image with `docker build -t smithers-sh-pty-test:local apps/sh/infra/sandbox`, then run `SH_CONTAINER_BROWSER_TEST=1 pnpm --filter @smthrs/sh exec vitest run test/HostedTerminalBrowser.test.ts`. It runs the production Worker bundle and verifies the kernel mount, a fork write with independent Hub readback, the same shell PID across reload, Ctrl-C and driver handoff. Add `SH_LIVE_PUBLIC_IMPORT=1` to import public `smithersai/hub` through the button and compare its mounted README with the pinned upstream bytes. This optional run consumes GitHub’s anonymous API quota.
+
+The sandbox uses the two static SFS binaries built with Zig 0.17.1 from [smithersai/sfs at bd6b0b9](https://github.com/smithersai/sfs/tree/bd6b0b914cc8f88dfc98dd6285e847848e89c822). In that checkout run `zig build -Dtarget=aarch64-linux-musl -Doptimize=ReleaseSmall` or substitute `x86_64-linux-musl`. The image includes Debian’s standard `fusermount3`. SFS opens the kernel mount as the sandbox user, and startup waits for the daemon’s hydration and mount receipt. Shared main exposes a read-only checkout. A fork has a writable overlay that `sfs flush` persists to Hub.
 
 To test a built image, run `apps/sh/scripts/test-terminal-image.sh IMAGE arm64` or use `amd64` for an x86-64 image. The check starts the actual image with networking disabled, verifies the native tools match the requested architecture, and opens the same shell from separate clients. Set `CONTAINER_ENGINE=podman` to use Podman.
 

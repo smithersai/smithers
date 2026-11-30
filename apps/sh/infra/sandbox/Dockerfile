@@ -15,11 +15,13 @@ ARG BUN_VERSION=1.4.4
 ARG BUN_SHA256_AMD64=bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c
 ARG BUN_SHA256_ARM64=baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e
 ARG ZMUX_VERSION=v0.5.0
+ARG ZMUX_SDK_REV=c1ca3a3b691a09618f4bbb6b850161afdcaa3b7d
+ARG ZMUX_SDK_SHA256=7d7cd8dead1c845c246fb8a01496add3d9b2096962bcff42ca6cdcb318e3e801
 ARG ZMUX_SHA256_AMD64=6e51f4612da23087186253bfa34ea80632f5679adc5c3316cfbd3a48638aedfe
 ARG ZMUX_SHA256_ARM64=19bc7017aef6ac1996374ae398ac964b0c5e6bc4ce92ad6518010c5740df9c24
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends bash ca-certificates curl git less libatomic1 openssh-client tini unzip \
+  && apt-get install -y --no-install-recommends bash ca-certificates curl fuse3 git less libatomic1 openssh-client tini unzip \
   && rm -rf /var/lib/apt/lists/* \
   && case "$TARGETARCH" in \
        amd64) arch=x64; sum=$NODE_SHA256_AMD64; jjarch=x86_64; jjsum=$JJ_SHA256_AMD64; bunarch=x64; bunsum=$BUN_SHA256_AMD64; zmux_arch=linux-x64; zmux_sum=$ZMUX_SHA256_AMD64 ;; \
@@ -46,6 +48,11 @@ RUN apt-get update \
   && echo "$zmux_sum  /tmp/zmux.tar.gz" | sha256sum -c - \
   && tar -xzf /tmp/zmux.tar.gz -C /usr/local/bin --no-same-owner zmux zmuxd zmux-connect \
   && rm /tmp/zmux.tar.gz \
+  && curl -fsSLo /tmp/zmux-sdk.tar.gz "https://codeload.github.com/smithersai/zmux/tar.gz/$ZMUX_SDK_REV" \
+  && echo "$ZMUX_SDK_SHA256  /tmp/zmux-sdk.tar.gz" | sha256sum -c - \
+  && mkdir -p /usr/local/lib/zmux-sdk \
+  && tar -xzf /tmp/zmux-sdk.tar.gz -C /usr/local/lib/zmux-sdk --strip-components=3 --no-same-owner "zmux-$ZMUX_SDK_REV/sdk/ts/src" "zmux-$ZMUX_SDK_REV/sdk/ts/package.json" \
+  && rm /tmp/zmux-sdk.tar.gz \
   && useradd --create-home --shell /bin/bash --uid 1000 smithers \
   && install -d -o smithers -g smithers -m 0775 /workspace /s /usr/local/share/smithers-hooks
 
@@ -53,12 +60,16 @@ COPY bin/sfs-${TARGETARCH} /usr/local/bin/sfs
 COPY sfs-boot /usr/local/bin/sfs-boot
 COPY smithers-hub-hook /usr/local/share/smithers-hooks/post-commit
 COPY smithers-mcp.mjs /usr/local/bin/smithers-mcp
-RUN chmod 0755 /usr/local/bin/sfs /usr/local/bin/sfs-boot /usr/local/share/smithers-hooks/post-commit /usr/local/bin/smithers-mcp \
+COPY smithers-terminal-attach.mjs /usr/local/bin/smithers-terminal-attach
+COPY smithers-terminal-shell /usr/local/bin/smithers-terminal-shell
+RUN chmod 0755 /usr/local/bin/sfs /usr/local/bin/sfs-boot /usr/local/share/smithers-hooks/post-commit /usr/local/bin/smithers-mcp /usr/local/bin/smithers-terminal-attach /usr/local/bin/smithers-terminal-shell \
   && ln -s /usr/local/bin/sfs /usr/local/bin/sfsd \
   && git config --system safe.directory '*' \
   && git config --system core.hooksPath /usr/local/share/smithers-hooks
 
-ENV LANG=C.UTF-8 TERM=xterm-256color
+ENV HOME=/home/smithers USER=smithers LOGNAME=smithers SHELL=/bin/bash LANG=C.UTF-8 TERM=xterm-256color
 USER smithers
 WORKDIR /workspace
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/zmuxd", "--idle-seconds", "0"]
+# Session.create inherits zmuxd's environment. The provider exec environment is
+# unrelated, so allowlist here before the daemon can spawn any retained shell.
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/bin/env", "-i", "HOME=/home/smithers", "USER=smithers", "LOGNAME=smithers", "SHELL=/bin/bash", "PATH=/usr/local/bin:/usr/bin:/bin", "TERM=xterm-256color", "LANG=C.UTF-8", "/usr/local/bin/zmuxd", "--idle-seconds", "0"]

@@ -4,13 +4,17 @@
  * Runs the EXACT same `handleRequest`, `HubCore`, `SandboxSessionCoordinator`, and `CodeModeMcp`
  * as the Cloudflare Worker, backed by real local shell processes (or `zmux`) and real WebSockets.
  */
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
+import { ProcessReaper, ScopedProcess } from "@smthrs/platform-node"
+import { createHash, randomUUID } from "node:crypto"
+import { lstat, mkdir, open, readFile, readdir, readlink, rename, unlink } from "node:fs/promises"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { extname, join, resolve } from "node:path"
-import { Effect, Layer, ManagedRuntime, Result } from "effect"
+import { Effect, Exit, Layer, ManagedRuntime, Queue, Result, Scope, Stream } from "effect"
 import { WebSocketServer } from "ws"
+import { HubTransportError } from "../protocol/Errors.ts"
+import type { SandboxStopReceipt } from "../../worker/SandboxStop.ts"
 import type { SandboxExecResponse, TerminalClientMessage, User } from "../protocol/Schemas.ts"
 import { type AuthConfig, authenticateRequest } from "../../worker/Auth.ts"
 import { repositoryAdmission } from "../../worker/RepositoryAdmission.ts"
@@ -37,6 +41,7 @@ import { makeNodeRepositorySourceOperations } from "./NodeRepositorySourceFlowHo
 import { makeNodeChangesetOperations } from "./NodeChangesetFlowHost.vibe"
 import { HubCore } from "../../worker/HubCore.ts"
 import { handleRequest } from "../../worker/Router.ts"
+import { requireRunningSandbox } from "../../worker/Policy.ts"
 import { SandboxSessionCoordinator } from "../../worker/SandboxObject.ts"
 import { handleSiteRequest, type SiteFetcher } from "../../worker/index.ts"
 
@@ -74,7 +79,8 @@ const makeDiskAssetsFetcher = (distDir: string): SiteFetcher => {
 
 interface LocalPtySession {
   readonly coordinator: SandboxSessionCoordinator
-  readonly proc: ChildProcessWithoutNullStreams
+  readonly process: ScopedProcess.Handle
+  readonly input: Queue.Queue<Uint8Array>
   readonly cwd: string
   scrollback: string
   cols: number
@@ -119,7 +125,8 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
   const sources = source.connect(await Effect.runPromise(makeNodeRepositorySourceOperations(
     `local-${dataDir}`, join(dataDir, "repository-source-flows.sqlite"), store.journal, source.callbacks,
   )))
-  const hub = new HubCore({ store, admission, changesetStorage: storageCallbacks,
+  const hub = new HubCore({
+    store, admission, changesetStorage: storageCallbacks,
     prepareRepository: (user, org, repo) => sources.checkOpen(org, repo).pipe(Effect.andThen(runCitc(prepareCitcRepository(user.login, org, repo, admission)))),
     prepareFork: (user, source, fork) => runCitc(forkCitcSandbox(user.login, source.id, fork, admission)),
   })
@@ -145,114 +152,206 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
     allowDevLogin: options.auth?.allowDevLogin ?? true,
   }
 
-  const sessions = new Map<string, LocalPtySession>()
-
-  const getOrCreateSession = (sandboxId: string): LocalPtySession => {
-    let entry = sessions.get(sandboxId)
-    if (entry) return entry
-
-    const cwd = join(dataDir, sandboxId.replace(/[^a-zA-Z0-9._-]/g, "_"))
-    mkdirSync(cwd, { recursive: true })
-
-    const proc = spawn("/bin/sh", [], {
-      cwd,
-      env: {
-        ...process.env,
-        TERM: "xterm-256color",
-        SMITHERS_SANDBOX_ID: sandboxId,
-        SMITHERS_HUB_URL: `http://${host}:${port}`,
-      },
-      stdio: ["pipe", "pipe", "pipe"],
-    })
-
-    const state: LocalPtySession = {
-      coordinator: null as unknown as SandboxSessionCoordinator,
-      proc,
-      cwd,
-      scrollback: `\x1b[1;32msmithers.sh\x1b[0m local sandbox \x1b[36m${sandboxId}\x1b[0m (${cwd})\r\n`,
-      cols: 120,
-      rows: 36,
+  // Catalog: ScopedProcess contains each local process tree and observes bounded
+  // cleanup. Filesystem operations stay in this local composition root.
+  interface OwnedProcess { readonly id: string; readonly scope: Scope.Closeable; handle?: ScopedProcess.Handle }
+  interface ProcessIdentity { readonly ownerPid: number; readonly ownerStartedAtMs: number | null; readonly bootedAtMs: number; readonly pgid?: number; readonly groupStartedAtMs?: number | null }
+  localStorage.sql.exec("CREATE TABLE IF NOT EXISTS local_process_owners (id TEXT PRIMARY KEY, sandbox_id TEXT NOT NULL, identity_json TEXT NOT NULL)")
+  const processSystem = ProcessReaper.systemFor(process.platform)
+  const ownerStart = processSystem.startedAtMs(process.pid)
+  const ownerIdentity: ProcessIdentity = { ownerPid: process.pid, ownerStartedAtMs: ownerStart._tag === "started" ? ownerStart.startedAtMs : null, bootedAtMs: processSystem.bootedAtMs() }
+  const oldCompute = () => new HubTransportError({ status: 503, code: "local_compute_unaccounted", message: "Prior local compute has not been confirmed stopped. Retry Stop after its process cleanup completes." })
+  const reconcilePrevious = (sandboxId: string) => {
+    const records = localStorage.sql.exec("SELECT id, identity_json FROM local_process_owners WHERE sandbox_id=?", sandboxId).toArray()
+    for (const row of records) {
+      const identity = JSON.parse(String(row.identity_json)) as ProcessIdentity
+      // Observations never authorize signals. A reused/live/unknown process group
+      // is left alone; only a dead owner and a vacant recorded group retire it.
+      const liveness = Number.isSafeInteger(identity.ownerPid) && identity.ownerPid > 1 ? processSystem.isAlive(identity.ownerPid) : "unknown"
+      const start = liveness === "alive" ? processSystem.startedAtMs(identity.ownerPid) : undefined
+      const rebooted = Number.isFinite(identity.bootedAtMs) && Math.abs(processSystem.bootedAtMs() - identity.bootedAtMs) > ProcessReaper.identityToleranceMs
+      const ownerGone = rebooted || liveness === "dead" || (start?._tag === "started" && identity.ownerStartedAtMs !== null && Math.abs(start.startedAtMs - identity.ownerStartedAtMs) > ProcessReaper.identityToleranceMs)
+      if (!ownerGone) throw oldCompute()
+      if (!Number.isSafeInteger(identity.pgid) || identity.pgid! <= 1) throw new HubTransportError({ status: 503, code: "local_compute_identity_missing", message: "Prior local process identity is incomplete. Stop is not confirmed." })
+      const snapshot = ProcessReaper.groupVacant(identity.pgid!) ? undefined : ProcessReaper.groupSnapshotFor(process.platform)(identity.pgid!)
+      if (!ProcessReaper.groupVacant(identity.pgid!) && (!snapshot || snapshot.members.some((member) => !member.zombie))) throw oldCompute()
+      localStorage.sql.exec("DELETE FROM local_process_owners WHERE id=? AND identity_json=?", row.id, row.identity_json)
     }
-
-    const coordinator = new SandboxSessionCoordinator(
-      {
-        write: (data) => {
-          if (!proc.killed && proc.stdin.writable) {
-            // Normalize CR -> LF for piped /bin/sh (equivalent to PTY ICRNL)
-            proc.stdin.write(data.replace(/\r/g, "\n"))
-          }
-        },
-        resize: (cols, rows) => {
-          state.cols = cols
-          state.rows = rows
-        },
+  }
+  const sessions = new Map<string, Promise<LocalPtySession>>()
+  const processes = new Map<string, Set<OwnedProcess>>()
+  const stopping = new Set<string>()
+  const stopRequests = new Map<string, Promise<SandboxStopReceipt>>()
+  const stopStages = new Map<string, string>()
+  const workspaceOf = (id: string) => join(dataDir, id.replace(/[^a-zA-Z0-9._-]/g, "_"))
+  const unavailable = () => new HubTransportError({ status: 503, code: "stop_not_confirmed", message: "Compute stop or local workspace durability is not confirmed. Retry Stop." })
+  const spawnOwned = async (sandboxId: string, options: ScopedProcess.Options): Promise<OwnedProcess & { handle: ScopedProcess.Handle }> => {
+    const scope = await Effect.runPromise(Scope.make())
+    const owned: OwnedProcess = { id: randomUUID(), scope }
+    if (stopping.has(sandboxId)) { await Effect.runPromise(Scope.close(scope, Exit.succeed(undefined))); throw unavailable() }
+    const tracked = processes.get(sandboxId) ?? new Set<OwnedProcess>()
+    processes.set(sandboxId, tracked)
+    tracked.add(owned)
+    try {
+      // Reserve before launch. A crash before the group identity is recorded is
+      // deliberately unaccounted on restart, never mistaken for no compute.
+      localStorage.sql.exec("INSERT INTO local_process_owners (id,sandbox_id,identity_json) VALUES (?,?,?)", owned.id, sandboxId, JSON.stringify(ownerIdentity))
+      owned.handle = await Effect.runPromise(ScopedProcess.spawn(options).pipe(Scope.provide(scope)))
+      const pgid = Number(owned.handle.pid), groupStart = processSystem.startedAtMs(pgid)
+      localStorage.sql.exec("UPDATE local_process_owners SET identity_json=? WHERE id=?", JSON.stringify({ ...ownerIdentity, pgid, groupStartedAtMs: groupStart._tag === "started" ? groupStart.startedAtMs : null }), owned.id)
+      return owned as OwnedProcess & { handle: ScopedProcess.Handle }
+    } catch (error) {
+      await Effect.runPromise(Scope.close(scope, Exit.succeed(undefined)))
+      localStorage.sql.exec("DELETE FROM local_process_owners WHERE id=?", owned.id)
+      tracked.delete(owned)
+      throw error
+    }
+  }
+  const release = async (sandboxId: string, owned: OwnedProcess) => {
+    await Effect.runPromise(Scope.close(owned.scope, Exit.succeed(undefined)))
+    localStorage.sql.exec("DELETE FROM local_process_owners WHERE id=?", owned.id)
+    processes.get(sandboxId)?.delete(owned)
+  }
+  const getOrCreateSession = (sandboxId: string): Promise<LocalPtySession> => {
+    const existing = sessions.get(sandboxId)
+    if (existing) return existing
+    const pending = (async () => {
+      reconcilePrevious(sandboxId)
+      const cwd = workspaceOf(sandboxId)
+      mkdirSync(cwd, { recursive: true })
+      const owned = await spawnOwned(sandboxId, { command: "/bin/sh", cwd, stdin: "pipe", env: { ...process.env, TERM: "xterm-256color", SMITHERS_SANDBOX_ID: sandboxId, SMITHERS_HUB_URL: `http://${host}:${port}` } })
+      const input = await Effect.runPromise(Queue.bounded<Uint8Array>(256))
+      const state: LocalPtySession = { coordinator: null as unknown as SandboxSessionCoordinator, process: owned.handle, input, cwd, scrollback: `\x1b[1;32msmithers.sh\x1b[0m local sandbox \x1b[36m${sandboxId}\x1b[0m (${cwd})\r\n`, cols: 120, rows: 36 }
+      const write = (data: string) => {
+        if (!stopping.has(sandboxId)) Queue.offerUnsafe(input, new TextEncoder().encode(data.replace(/\r/g, "\n")))
+      }
+      const coordinator = new SandboxSessionCoordinator({
+        write,
+        resize: (cols, rows) => { state.cols = cols; state.rows = rows },
         replay: () => ({ data: state.scrollback, cols: state.cols, rows: state.rows }),
-      },
-      (lease) => {
-        void Effect.runPromise(hub.updateLease(sandboxId, () => lease).pipe(Effect.ignore))
-      },
-    )
-
-    const onOutput = (chunk: Buffer) => {
-      const text = chunk.toString("utf8")
-      state.scrollback = (state.scrollback + text).slice(-65536)
-      coordinator.broadcastOutput(text)
-    }
-    proc.stdout.on("data", onOutput)
-    proc.stderr.on("data", onOutput)
-
-    const resolved: LocalPtySession = { ...state, coordinator }
-    sessions.set(sandboxId, resolved)
-    return resolved
+      }, (lease) => { void Effect.runPromise(hub.updateLease(sandboxId, () => lease).pipe(Effect.ignore)) })
+      Object.assign(state, { coordinator })
+      const consume = (output: Stream.Stream<Uint8Array, unknown>) => {
+        const decoder = new TextDecoder()
+        return Stream.runForEach(output, (chunk) => Effect.sync(() => {
+          const text = decoder.decode(chunk, { stream: true })
+          state.scrollback = (state.scrollback + text).slice(-65536)
+          coordinator.broadcastOutput(text)
+        })).pipe(Effect.ignore)
+      }
+      await Effect.runPromise(Effect.all([
+        Stream.run(Stream.fromQueue(input), owned.handle.stdin).pipe(Effect.ignore, Effect.forkScoped),
+        consume(owned.handle.stdout).pipe(Effect.forkScoped),
+        consume(owned.handle.stderr).pipe(Effect.forkScoped),
+      ]).pipe(Scope.provide(owned.scope)))
+      return state
+    })().catch((error) => { sessions.delete(sandboxId); throw error })
+    sessions.set(sandboxId, pending)
+    return pending
   }
 
+  /** Flush the retained local directory and an immutable, content-addressed
+   * manifest after every owned process has stopped. Receipts contain no paths
+   * or draft bytes; this is local persistence, not an off-machine backup. */
+  const checkpointLocal = async (sandboxId: string, operationId: string) => {
+    const cwd = workspaceOf(sandboxId)
+    await mkdir(cwd, { recursive: true })
+    const entries: Array<{ path: string; kind: string; mode: number; size: number; sha256?: string }> = []
+    const flushDirectory = async (directory: string) => { const file = await open(directory, "r"); try { await file.sync() } finally { await file.close() } }
+    const visit = async (directory: string, prefix: string): Promise<void> => {
+      for (const name of (await readdir(directory)).sort()) {
+        const path = join(directory, name), relative = prefix + name, info = await lstat(path)
+        if (info.isDirectory()) {
+          entries.push({ path: relative, kind: "dir", mode: info.mode, size: 0 })
+          await visit(path, relative + "/")
+        } else if (info.isFile()) {
+          const file = await open(path, "r")
+          try {
+            const hash = createHash("sha256")
+            for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk)
+            await file.sync()
+            entries.push({ path: relative, kind: "file", mode: info.mode, size: info.size, sha256: hash.digest("hex") })
+          } finally { await file.close() }
+        } else if (info.isSymbolicLink()) {
+          const target = await readlink(path)
+          entries.push({ path: relative, kind: "symlink", mode: info.mode, size: Buffer.byteLength(target), sha256: createHash("sha256").update(target).digest("hex") })
+        } else if (info.isFIFO() || info.isSocket() || info.isCharacterDevice() || info.isBlockDevice()) {
+          entries.push({ path: relative, kind: info.isFIFO() ? "fifo" : info.isSocket() ? "socket" : info.isCharacterDevice() ? "character-device" : "block-device", mode: info.mode, size: 0 })
+        } else throw unavailable()
+      }
+      await flushDirectory(directory)
+    }
+    await visit(cwd, "")
+    const manifest = JSON.stringify({ version: 1, sandboxId, operationId, entries })
+    const digest = createHash("sha256").update(manifest).digest("hex")
+    const directory = join(dataDir, ".stop-checkpoints")
+    await mkdir(directory, { recursive: true })
+    const target = join(directory, operationId + ".json")
+    if (existsSync(target)) {
+      if (await readFile(target, "utf8") !== manifest) throw unavailable()
+    } else {
+      const temporary = target + "." + randomUUID() + ".tmp"
+      try {
+        const file = await open(temporary, "wx", 0o600)
+        try { await file.writeFile(manifest); await file.sync() } finally { await file.close() }
+        await rename(temporary, target)
+      } finally { await unlink(temporary).catch(() => {}) }
+    }
+    await flushDirectory(directory)
+    await flushDirectory(dataDir)
+    return "local:" + digest
+  }
+  const stopLocal = async (sandboxId: string, operationId: string): Promise<SandboxStopReceipt> => {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(operationId)) throw unavailable()
+    const key = sandboxId + ":" + operationId
+    stopStages.set(key, "quiesce")
+    stopping.add(sandboxId)
+    const session = await sessions.get(sandboxId)
+    session?.coordinator.stop("Sandbox stopping")
+    // Scope cleanup uses the SDK's supervisor: TERM, bounded KILL, then observed
+    // process-tree vacancy, including children from concurrent exec requests.
+    stopStages.set(key, "compute-stop")
+    for (const owned of [...(processes.get(sandboxId) ?? [])]) await release(sandboxId, owned)
+    if (processes.get(sandboxId)?.size) throw unavailable()
+    stopStages.set(key, "previous-processes")
+    reconcilePrevious(sandboxId)
+    stopStages.set(key, "workspace-flush")
+    const checkpointId = await checkpointLocal(sandboxId, operationId)
+    stopStages.set(key, "receipt")
+    return { sandboxId, operationId, checkpointKind: "local", checkpointId, computeStopped: true }
+  }
   const terminal: SandboxTerminalBridge = {
-    exec: (sandboxId, command, timeoutMs = 15_000) =>
-      Effect.tryPromise({
-        try: () =>
-          new Promise<SandboxExecResponse>((resolve, reject) => {
-            const started = Date.now()
-            const session = getOrCreateSession(sandboxId)
-            const child = spawn("/bin/sh", ["-c", command], {
-              cwd: session.cwd,
-              env: {
-                ...process.env,
-                SMITHERS_SANDBOX_ID: sandboxId,
-                SMITHERS_HUB_URL: `http://${host}:${port}`,
-              },
-            })
-            let out = ""
-            child.stdout.on("data", (d: Buffer) => {
-              out += d.toString("utf8")
-            })
-            child.stderr.on("data", (d: Buffer) => {
-              out += d.toString("utf8")
-            })
-            const timer = setTimeout(() => {
-              child.kill("SIGKILL")
-              reject(new Error(`Command timed out after ${timeoutMs}ms`))
-            }, timeoutMs)
-            child.on("close", (code) => {
-              clearTimeout(timer)
-              resolve({
-                exitCode: code ?? 1,
-                output: out,
-                durationMs: Date.now() - started,
-              })
-            })
-            child.on("error", (err) => {
-              clearTimeout(timer)
-              reject(err)
-            })
-          }),
-        catch: (e) => (e instanceof Error ? e : new Error(String(e))),
-      }),
-    screen: (sandboxId) => Effect.sync(() => getOrCreateSession(sandboxId).scrollback),
-    send: (sandboxId, data) =>
-      Effect.sync(() => {
-        const s = getOrCreateSession(sandboxId)
-        if (!s.proc.killed && s.proc.stdin.writable) s.proc.stdin.write(data)
-      }),
+    stop: (sandboxId, operationId) => Effect.tryPromise({
+      try: () => {
+        const key = sandboxId + ":" + operationId
+        let request = stopRequests.get(key)
+        if (!request) { request = stopLocal(sandboxId, operationId).catch((error) => { stopRequests.delete(key); throw error }); stopRequests.set(key, request) }
+        return request
+      }, catch: (error) => error instanceof HubTransportError ? error : unavailable(),
+    }).pipe(
+      Effect.tapError(() => Effect.logWarning("sh.local.stop.failed").pipe(Effect.annotateLogs({ sandboxId, operationId, stage: stopStages.get(sandboxId + ":" + operationId) ?? "unknown" }))),
+      Effect.withSpan("sh.local.stop"),
+    ),
+    exec: (sandboxId, command, timeoutMs = 15_000) => Effect.tryPromise({
+      try: async () => {
+        const started = Date.now(), session = await getOrCreateSession(sandboxId)
+        const owned = await spawnOwned(sandboxId, { command: "/bin/sh", args: ["-c", command], cwd: session.cwd, env: { ...process.env, SMITHERS_SANDBOX_ID: sandboxId, SMITHERS_HUB_URL: `http://${host}:${port}` } })
+        try {
+          const chunks: Uint8Array[] = []
+          const collect = (stream: typeof owned.handle.stdout) => Stream.runForEach(stream, (bytes) => Effect.sync(() => { chunks.push(bytes) }))
+          const [, , status] = await Effect.runPromise(Effect.all([
+            collect(owned.handle.stdout), collect(owned.handle.stderr), ScopedProcess.status(owned.handle),
+          ], { concurrency: "unbounded" }).pipe(Effect.timeout(timeoutMs)))
+          const output = Buffer.concat(chunks.map((bytes) => Buffer.from(bytes))).toString("utf8")
+          return { exitCode: status.code ?? 1, output, durationMs: Date.now() - started }
+        } finally { await release(sandboxId, owned) }
+      }, catch: (error) => error instanceof Error ? error : new Error("Local command failed"),
+    }),
+    screen: (sandboxId) => Effect.tryPromise({ try: async () => (await getOrCreateSession(sandboxId)).scrollback, catch: () => new Error("Local terminal unavailable") }),
+    send: (sandboxId, data) => Effect.tryPromise({ try: async () => {
+      const session = await getOrCreateSession(sandboxId)
+      if (!stopping.has(sandboxId)) Queue.offerUnsafe(session.input, new TextEncoder().encode(data.replace(/\r/g, "\n")))
+    }, catch: () => new Error("Local terminal unavailable") }),
   }
 
   const wss = new WebSocketServer({ noServer: true })
@@ -309,9 +408,9 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
 
     const webRes = staticDir
       ? await handleSiteRequest(webReq, {
-          ASSETS: makeDiskAssetsFetcher(staticDir),
-          SH_API: apiFetcher,
-        })
+        ASSETS: makeDiskAssetsFetcher(staticDir),
+        SH_API: apiFetcher,
+      })
       : await apiFetcher.fetch(webReq)
 
     res.statusCode = webRes.status
@@ -352,9 +451,18 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
       return
     }
 
+    const running = await Effect.runPromise(Effect.result(requireRunningSandbox(sb)))
+    if (Result.isFailure(running)) {
+      socket.write("HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n")
+      socket.destroy()
+      return
+    }
+
     wss.handleUpgrade(req, socket, head, (ws) => {
+      void (async () => {
       const clientId = crypto.randomUUID()
-      const session = getOrCreateSession(sandboxId)
+      const session = await getOrCreateSession(sandboxId)
+      if (ws.readyState !== 1 || stopping.has(sandboxId)) { ws.close(1000, "Sandbox stopping"); return }
       session.coordinator.attach(
         clientId,
         {
@@ -375,36 +483,28 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
       ws.on("close", () => {
         session.coordinator.detach(clientId)
       })
+      })().catch(() => ws.close(1011, "Local terminal unavailable"))
     })
   })
 
-  const close = () =>
-    new Promise<void>((resolve) => {
-      for (const s of sessions.values()) {
-        try {
-          s.proc.kill("SIGKILL")
-        } catch {
-          // ignore
-        }
-      }
-      sessions.clear()
-      for (const client of wss.clients) {
-        try {
-          client.terminate()
-        } catch {
-          // ignore
-        }
-      }
-      wss.close()
-      server.closeAllConnections()
-      server.close(() => {
-        void citcRuntime.dispose().finally(() => {
-          localStorage.close()
-          if (ownDataDir) rmSync(dataDir, { recursive: true, force: true })
-          resolve()
-        })
-      })
-    })
+  const close = async () => {
+    const closed = new Promise<void>((resolve) => server.close(() => resolve()))
+    server.closeAllConnections()
+    for (const sandboxId of new Set([...sessions.keys(), ...processes.keys()])) stopping.add(sandboxId)
+    await Promise.allSettled([...sessions.values()])
+    let cleanupFailed = false
+    for (const [sandboxId, owned] of processes) {
+      for (const process of [...owned]) { try { await release(sandboxId, process) } catch { cleanupFailed = true } }
+    }
+    sessions.clear()
+    for (const client of wss.clients) { try { client.terminate() } catch { /* Already disconnected. */ } }
+    wss.close()
+    await closed
+    await citcRuntime.dispose()
+    localStorage.close()
+    if (ownDataDir && !cleanupFailed) rmSync(dataDir, { recursive: true, force: true })
+    if (cleanupFailed) throw unavailable()
+  }
 
   return new Promise<{
     readonly server: http.Server
