@@ -1,17 +1,10 @@
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { it } from "node:test"
 import ts from "typescript"
-import {
-  compilePackage,
-  copyInputDeclarations,
-  packageCompiler,
-  portableDeclarationFiles
-} from "../../../packages/repo-targets/scripts/build-library.mjs"
-import { buildPrivateEffectAdapters } from "../../../packages/repo-targets/scripts/private-effect-adapters.mjs"
+import { compilePackage } from "../../../packages/repo-targets/scripts/build-library.mjs"
 import { repoRoot } from "../../../packages/repo-targets/scripts/workspace-packages.mjs"
 import { apiSurface, assertApiBaseline, canonicalDeclaration, withDeclarationBuild } from "./check-api-baseline.mjs"
 
@@ -116,50 +109,6 @@ it("hashes the same portable Schema.Json declaration as the release compiler", a
     assert.equal(readFileSync(join(output, file), "utf8"), shipped)
     assert.deepEqual(apiSurface(root, output), apiSurface(root))
   })
-})
-
-it("emits the build-cli release declaration surface with its package compiler and copied declarations", async () => {
-  const root = mkdtempSync(join(tmpdir(), "smithers-api-build-cli-"))
-  const packageRoot = join(repoRoot, "packages/smithers/build/build-cli")
-  const memberDir = "packages/build-cli"
-  const releaseRoot = join(root, "release")
-  const releaseDir = join(releaseRoot, memberDir, "dist/esm")
-  try {
-    writeFileSync(join(root, "pnpm-workspace.yaml"), "packages:\n  - \"packages/*\"\n")
-    mkdirSync(join(root, "packages"))
-    symlinkSync(packageRoot, join(root, memberDir), "dir")
-
-    // scripts/build.mjs compiles with packageCompiler: vibelang, because
-    // build-cli's workspace dependencies hold VibeLang sources tsc cannot read.
-    const compiler = packageCompiler(packageRoot)
-    assert.equal(compiler.name, "vibelang")
-    const result = spawnSync(process.execPath, [
-      compiler.path,
-      "-p",
-      join(packageRoot, "tsconfig.json"),
-      "--outDir",
-      releaseDir
-    ], { cwd: packageRoot, encoding: "utf8" })
-    assert.equal(result.status, 0, `build-cli release compiler failed:\n${result.stdout}${result.stderr}`)
-
-    copyInputDeclarations(join(packageRoot, "src"), releaseDir)
-    portableDeclarationFiles(releaseDir)
-    await buildPrivateEffectAdapters(packageRoot, { distRoot: join(releaseRoot, memberDir, "dist") })
-
-    const releaseSurface = apiSurface(root, releaseRoot)
-    assert.deepEqual(Object.keys(releaseSurface), ["@smthrs/build-cli"])
-    const releaseDeclarations = releaseSurface["@smthrs/build-cli"].declarations
-    assert.ok(releaseDeclarations["effect-resolution.d.ts"])
-    assert.ok(releaseDeclarations["internal/js-extension-siblings.d.ts"])
-    assert.ok(releaseDeclarations["../vendor/platform-node.d.ts"])
-    assert.ok(releaseDeclarations["../vendor/node-shared/NodeFileSystem.d.ts"])
-
-    await withDeclarationBuild(root, async (emittedRoot) => {
-      assert.deepEqual(apiSurface(root, emittedRoot), releaseSurface)
-    })
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-  }
 })
 
 it("emits a VibeLang package's release declarations with vibelang", async () => {

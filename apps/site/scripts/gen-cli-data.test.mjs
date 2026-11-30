@@ -20,6 +20,7 @@ function fixture(t) {
   write("package.json", '{"type":"module"}')
   // Exercise the real CLI and declaration loader, while keeping all generated
   // output in this test's temporary directory. No command service is replaced.
+  symlinkSync(fileURLToPath(new URL("../../../node_modules", import.meta.url)), join(root, "node_modules"), "dir")
   symlinkSync(fileURLToPath(new URL("../../../packages", import.meta.url)), join(root, "packages"), "dir")
   write("apps/site/src/data/migration-paths.json", '{"paths":{"flows":"Use a flow."},"flagGroups":{}}')
   write("apps/site/src/data/help/stale.txt", "Retired help capture.\n")

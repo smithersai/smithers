@@ -472,7 +472,7 @@ test("every published library takes Effect as a ranged peer and every executable
   const installed = published.filter((manifest) => !library(manifest) && manifest.peerDependencies?.effect !== undefined)
   assert.deepEqual(
     installed.map((manifest) => [manifest.name, manifest.peerDependencies.effect, manifest.dependencies?.effect]).sort(),
-    ["@smthrs/build-cli", "@smthrs/cli", "@smthrs/migrate", "smithers-ci"].map((name) => [name, EXPECTED_EFFECT_VERSION, undefined]),
+    ["@smthrs/cli", "@smthrs/migrate"].map((name) => [name, EXPECTED_EFFECT_VERSION, undefined]),
     "executables require the exact tested peer and never a nested Effect runtime"
   )
   const misplaced = published
@@ -1368,9 +1368,7 @@ test("packing refuses a package whose shipped program its build did not make, re
   ].join("\n")
   await writeFile(join(directory, "build.mjs"), build(false))
   await assert.rejects(assertBuilt(directory, manifest), {
-    message: `smithers-pack-stale-fixture ships ${program}, and its build did not make it. It is built with zig 0.17.1: ` +
-      "on PATH, named by SMITHERS_ZIG, or fetched by packages/smithers/build/build-cli/scripts/build-observe.mjs, " +
-      "which says why it could not."
+    message: `smithers-pack-stale-fixture ships ${program}, and its build did not make it. Build the package, then pack again.`
   })
   await assert.rejects(assertBuilt(directory, manifest, { rebuild: false }), /ships native\/out\/linux-x64\/smthrs-observe, and it is not built\./)
   manifest.publishConfig.executableFiles = ["bin/tool"]

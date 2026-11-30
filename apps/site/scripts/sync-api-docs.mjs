@@ -19,6 +19,11 @@ import { libraryPackages } from "../../../packages/repo-targets/scripts/workspac
 import { mapMarkdownProse } from "./docs-text.mjs"
 
 const packageDocsByName = new Map(libraryPackages().map(({ name, dir }) => [name, `https://github.com/smithersai/smithers/tree/main/${dir}/docs`]))
+const buildRepository = "https://github.com/smithersai/smithers-ci"
+const smithersRepository = "https://github.com/smithersai/smithers"
+const buildRoot = "packages/smithers/build"
+const packagePathOf = (pkg) => pkg.sourceDir ?? relative(repoRoot, pkg.dir).split("\\").join("/")
+const repositoryForPath = (path) => path === buildRoot || path.startsWith(buildRoot + "/") ? buildRepository : smithersRepository
 const apiShortBySiteSlug = new Map([["smithers-patterns", "patterns"], ["smithers-sync", "sync"]])
 
 const siteRoot = join(dirname(fileURLToPath(import.meta.url)), "..")
@@ -60,6 +65,14 @@ function discover() {
     }
   }
   for (const root of roots) walk(root, 0)
+  for (const [short, sourceDir] of [["build", buildRoot], ["build-cli", buildRoot + "/build-cli"], ["targets", buildRoot + "/targets"]]) {
+    const dir = join(repoRoot, "node_modules", "@smthrs", short)
+    const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))
+    const apiPath = join(dir, "docs", "api.md")
+    if (!existsSync(apiPath)) continue
+    found.push({ name: manifest.name, description: manifest.description, dir, apiPath, manifest, sourceDir })
+    packageDocsByName.set(manifest.name, buildRepository + "/tree/main/" + sourceDir + "/docs")
+  }
   return found.sort((a, b) => a.name.localeCompare(b.name))
 }
 
@@ -68,7 +81,7 @@ const yamlQuote = (s) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, "\\\"").repl
 /** Rewrite old vocs-era links to Starlight routes. Returns [text, warnings]. */
 function rewriteLinks(text, pkg) {
   const warnings = []
-  let out = text
+  let out = text.replace(/https:\/\/github\.com\/smithersai\/smithers\/(tree|blob|edit)\/main\/packages\/smithers\/build\b/g, buildRepository + "/$1/main/" + buildRoot)
   // /api/<pkg> and https://smithers.sh/api/<pkg> -> /docs/reference/api/<pkg>/
   out = out.replace(
     /\]\((?:https:\/\/smithers\.sh)?\/api\/([a-z0-9-]+)(#[^)]+)?\)/gi,
@@ -105,19 +118,19 @@ function rewriteLinks(text, pkg) {
   // A source page links another package by a relative path, so the link works
   // where the page is read on GitHub. Another package's api.md is a page on
   // this site; any other file outside this docs folder is read on GitHub.
-  const repoRel = relative(repoRoot, pkg.apiPath).split("\\").join("/")
+  const repoRel = packagePathOf(pkg) + "/docs/api.md"
   out = out.replace(
     /\]\(((?:\.\.\/)+(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.md)(#[^)]+)?\)/gi,
     (_m, path, frag) => {
       const target = posix.join(posix.dirname(repoRel), path)
       const short = apiShortByPath.get(target)
       return short === undefined
-        ? `](https://github.com/smithersai/smithers/blob/main/${target}${frag ?? ""})`
+        ? `](${repositoryForPath(target)}/blob/main/${target}${frag ?? ""})`
         : `](/docs/reference/api/${short}/${frag ?? ""})`
     }
   )
   // Relative links remain precise file links in the package's source docs.
-  const docsDirUrl = `https://github.com/smithersai/smithers/blob/main/${dirname(repoRel)}`
+  const docsDirUrl = `${repositoryForPath(repoRel)}/blob/main/${dirname(repoRel)}`
   const relTarget = (file, frag) => `${docsDirUrl}/${file.replace(/^\.\//, "")}${frag ?? ""}`
   out = out.replace(/\]\((\.\/)?((?:[a-z0-9-]+\/)*[a-z0-9-]+\.md)(#[^)]+)?\)/gi, (_m, _dot, f, frag) => `](${relTarget(f, frag)})`)
   // Anything still pointing at smithers.sh is suspect: report it.
@@ -148,10 +161,10 @@ function transform(pkg) {
   if (dashes > 0) warnings.push(`${dashes} em/en dash(es) outside code fences`)
   const short = pkg.name.replace("@smthrs/", "")
   if (foreignOwned.has(short)) return { short, page: null, warnings: [] }
-  const packagePath = relative(repoRoot, pkg.dir).split("\\").join("/")
+  const packagePath = packagePathOf(pkg)
   const packageDocs = packageDocsByName.get(pkg.name)
   const siteLink = packageDocs === undefined ? "" : ` · [package docs](${packageDocs})`
-  const sourceLinks = `> **Source:** [implementation](https://github.com/smithersai/smithers/tree/main/${packagePath}/src) · [reference source](https://github.com/smithersai/smithers/blob/main/${packagePath}/docs/api.md)${siteLink}`
+  const sourceLinks = `> **Source:** [implementation](${repositoryForPath(packagePath)}/tree/main/${packagePath}/src) · [reference source](${repositoryForPath(packagePath)}/blob/main/${packagePath}/docs/api.md)${siteLink}`
   // `private: true` is what keeps a package off npm; publishConfig.access
   // alone does not. Say so on the page, so the roster label and the reference
   // page cannot disagree about what a reader can install.
@@ -168,10 +181,10 @@ function transform(pkg) {
   const page = `---
 title: ${yamlQuote(pkg.name)}
 description: ${yamlQuote(pkg.description)}
-editUrl: ${yamlQuote(`https://github.com/smithersai/smithers/edit/main/${packagePath}/docs/api.md`)}
+editUrl: ${yamlQuote(`${repositoryForPath(packagePath)}/edit/main/${packagePath}/docs/api.md`)}
 ---
 
-{/* Generated by apps/site/scripts/sync-api-docs.mjs from ${relative(repoRoot, pkg.apiPath).split("\\").join("/")}. Edit the source file, then re-run the script. */}
+{/* Generated by apps/site/scripts/sync-api-docs.mjs from ${packagePathOf(pkg) + "/docs/api.md"}. Edit the source file, then re-run the script. */}
 
 ${sourceLinks}${privateNote}${relatedLinks}
 
@@ -184,7 +197,7 @@ const packages = discover()
 const apiPackageNames = new Set(packages.map((pkg) => pkg.name))
 /** Repository path of each package's api.md -> its page under /docs/reference/api/. */
 const apiShortByPath = new Map(
-  packages.map((pkg) => [relative(repoRoot, pkg.apiPath).split("\\").join("/"), pkg.name.replace("@smthrs/", "")])
+  packages.map((pkg) => [packagePathOf(pkg) + "/docs/api.md", pkg.name.replace("@smthrs/", "")])
 )
 if (packages.length === 0) {
   throw new Error("sync-api-docs: no published packages with docs/api.md found")

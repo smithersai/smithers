@@ -3,14 +3,14 @@
 #   pnpm exec smithers-build target //apps/site:referenceIngest --write
 title: "@smthrs/targets"
 description: "What @smthrs/targets exports: the Smithers namespace of workspace declarations, catalog rules, macros, actions, and errors, with types from source."
-editUrl: "https://github.com/smithersai/smithers/edit/main/packages/smithers/build/targets/docs/reference/targets.md"
+editUrl: "https://github.com/smithersai/smithers-ci/edit/main/packages/smithers/build/targets/docs/reference/targets.md"
 sidebar:
   order: 30
 ---
 
 {/* Generated from packages/smithers/build/targets/docs/reference/targets.md. Edit the source, then run `pnpm exec smithers-build target //apps/site:referenceIngest --write`. */}
 
-> **Source:** [implementation](https://github.com/smithersai/smithers/tree/main/packages/smithers/build/targets/src) · [reference source](https://github.com/smithersai/smithers/blob/main/packages/smithers/build/targets/docs/reference/targets.md)
+> **Source:** [implementation](https://github.com/smithersai/smithers-ci/tree/main/packages/smithers/build/targets/src) · [reference source](https://github.com/smithersai/smithers-ci/blob/main/packages/smithers/build/targets/docs/reference/targets.md)
 
 
 ## Install
@@ -208,7 +208,7 @@ Constructs a Package value from an explicit target map. Each map key is the targ
 - **Signature:** `Generate(attrs: Compose.GenerateAttrs): Target`
 - **Since:** `0.1.0`
 
-A generated-output target: check by default, `--write` applies. The attrs declare `emit`, `script`, `bin`, `command`, `args`, `env`, `secrets`, `sandbox`, `stdout`, `deps`, `data`, `changes`, and `mode`, and exactly one of `emit`, `script`, `bin`, or `command` is required along with a write set. `mode` defaults to `"write"`. The rule joins the `run` and `lint` verbs, caches check-mode verdicts (`RulePolicy` `cache: "check"`), never caches write mode, and fails with `ExecError`, `DriftError`, or `NotImplemented`. Only `bin` accepts separate `args`; `command` contains complete shell text, and `command` and `script` reject separate arguments.
+A generated-output target: check by default, `--write` applies. The attrs declare `emit`, `script`, `bin`, `command`, `args`, `env`, `secrets`, `sandbox`, `stdout`, `deps`, `data`, `changes`, and `mode`, and exactly one of `emit`, `script`, `bin`, or `command` is required along with a write set. `mode` defaults to `"write"`. The rule joins the `run` and `lint` verbs, is not cacheable, and fails with `ExecError`, `DriftError`, or `NotImplemented`. Only `bin` accepts separate `args`; `command` contains complete shell text, and `command` and `script` reject separate arguments.
 
 ### `Smithers.Agents`
 
@@ -269,7 +269,7 @@ Use `Runtime.npx(spec)` as the `bin` of a `Shell` target or `Generate`. Under No
 - **Type:** the `PackageManager` module, and `type PackageManager = PackageManager.PackageManager`
 - **Since:** `0.1.0`
 
-Declared package managers, their argv spellings, and the lockfile each one writes. `PackageManager.Pnpm` takes either the workspace form `{ manifest, lockfile, version?, audit?, workspaces? }` or the legacy form `{ version: "11.21.0", runtime }`; `PackageManager.BunPackages({ runtime })` and `PackageManager.Yarn` are the other two constructors. Both pnpm and Bun run tools and install through `Install` (Bun requires Bun 1.4.1 or newer and a text `bun.lock`). `PackageManager.exec`, `.dlx`, `.install`, `.publish`, `.under`, `.lockfileName`, `.bin`, and `.required` build the argv every tool-running rule asks for, so no rule spells `pnpm` or `node` into an argv of its own.
+Declared package managers, their argv spellings, and the lockfile each one writes. `PackageManager.Pnpm` takes either the workspace form `{ manifest, lockfile, version?, audit?, workspaces? }` or the legacy form `{ version: "11.21.0", runtime }`; `PackageManager.BunPackages({ runtime })` and `PackageManager.Yarn` are the other two constructors. A Bun manager runs tools but cannot install: `Install` refuses it as `unsupported`. `PackageManager.exec`, `.dlx`, `.install`, `.publish`, `.under`, `.lockfileName`, `.bin`, and `.required` build the argv every tool-running rule asks for, so no rule spells `pnpm` or `node` into an argv of its own.
 
 The manifest form reads `packageManager: "pnpm@<version>"`. An explicit `version` selects the requirement instead, while the manifest is still parsed and measured. Resolution never invents a pin or installs a tool. With a resolved Node/Bun toolchain, `PackageManager.bin` honors the declared executable, and version mismatches refuse execution. Yarn's native behavior is unchanged. Action-backed targets also verify the runtime and manager they use before their body runs; configuration-only generators such as `PnpmWorkspace` and `GithubCiGen` do not run tool probes.
 
