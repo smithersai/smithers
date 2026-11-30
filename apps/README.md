@@ -6,7 +6,7 @@ The applications in this repository, as pnpm workspace members (`apps/*` in
 
 | Path | Name | What it is |
 | --- | --- | --- |
-| [`apps/mvp/`](mvp/AGENTS.md) | `@smthrs/mvp` | The Cloudflare host, database, and shared contracts for the [Smithers browser workbench](https://github.com/smithersai/gui/tree/90caa24adf546541165c46d7d2dd6fe59b196c8c/web/workbench). |
+| [`apps/mvp/`](mvp/AGENTS.md) | `@smthrs/mvp` | The Cloudflare host, database, and shared contracts for the [Smithers browser workbench](https://github.com/smithersai/gui/tree/3a0305e5704beaba6bb78526760c6117df547c30/web/workbench). |
 | [`apps/site/`](site/docs/UI-DOCS.md) | `@smithers/site` | The smithers.sh landing page and docs. `apps/site/docs-redirect/` is the Worker that redirects the retired `<slug>.smithers.sh` library docs sites. |
 | [`apps/tui/`](tui/README.md) | `smithers-tui` | The terminal coding agent. |
 | `apps/maintainer-site/` | `@smthrs/maintainer-site` | The maintainers' local site: the decision queue and the e2e GIFs. |
