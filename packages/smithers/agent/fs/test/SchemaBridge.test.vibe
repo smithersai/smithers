@@ -235,6 +235,15 @@ describe("SchemaBridge", () => {
     }
   })
 
+  it.effect("projects a flow with no payload fields as a command that takes nothing", effect () => {
+    const projected = try SchemaBridge.toCommandSchema(moduleRef, Schema.Struct({}))
+    expect(projected.args).toBeUndefined()
+    expect(projected.flags.size).toBe(0)
+    expect(try projected.decode(projected.assemble([], {}))).toEqual({})
+    expect((try failureOf(projected.decode(projected.assemble([], { extra: true })))).code).toBe("decode_failed")
+    expect((try failureOf(projected.decode(projected.assemble(["stray"], {})))).code).toBe("decode_failed")
+  })
+
   it.effect("supports an explicit args property and schema definitions", effect () => {
     schema WithArgs { args: string[] }
     const argsCommand = try SchemaBridge.toCommandSchema(moduleRef, WithArgs)

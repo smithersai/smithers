@@ -299,8 +299,26 @@ export effect function decodeInput(schema: Schema.Top, value: unknown): unknown!
   return admitted.value
 }
 
+// A struct with no fields. Its JSON Schema is `{ not: { type: "null" } }`,
+// which names no properties, so it is recognized from the schema itself.
+const takesNoFields = (schema: Schema.Top): boolean =>
+  SchemaAST.isObjects(schema.ast) && schema.ast.propertySignatures.length === 0 && schema.ast.indexSignatures.length === 0
+
 // Projects a schema with a JSON Schema document; anything it cannot project throws.
 const projectSchema = effect (schema: Schema.Top): CommandSchema!FsError => {
+  if (takesNoFields(schema)) {
+    // A flow with no payload fields is a command with no arguments and no
+    // options: any token is refused before the flow's own schema sees `{}`.
+    const empty = try construct(() => z.object({}).strict())
+    const none: CommandSchema = {
+      args: undefined,
+      options: empty,
+      flags: noFlags,
+      assemble: (args, options) => Object.freeze({ value: { ...positionalRecord(args), ...options } }),
+      decode: (assembly) => decodeWith(schema, empty, assembly)
+    }
+    return Object.freeze(none)
+  }
   const { definitions, root } = try construct(() => documentOf(schema))
   const resolved = try resolveReference(root, definitions)
   const properties = record(resolved.properties)

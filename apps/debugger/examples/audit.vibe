@@ -1,0 +1,49 @@
+// A script that fails: `audit/check` refuses the license on both attempts, so the child and the root run fail.
+import { Action, Flow, RetryPolicy } from "@smthrs/flow"
+import { Node } from "@smthrs/plan"
+
+schema error Refused { message: string }
+
+const List = Action.make("audit/list", {
+  payload: { project: Schema.String },
+  success: Schema.Array(Schema.String)
+})
+
+const Check = Action.make("audit/check", {
+  payload: { packages: Schema.Array(Schema.String) },
+  success: Schema.String,
+  error: Refused,
+  retryPolicy: RetryPolicy.make({ initialMs: 200, factor: 1, maxMs: 200, maxAttempts: 2 })
+})
+
+export const Scan = Flow.make("audit/scan", {
+  payload: { project: Schema.String },
+  success: Schema.String,
+  error: Refused,
+  body: ({ project }) =>
+    Node.bindPlanned(
+      List.call({ project }),
+      (packages) => Check.call({ packages })
+    )
+})
+
+export default Flow.make("audit", {
+  description: "Scan a project's packages in a child flow and fail on a refused license.",
+  payload: { project: Schema.String },
+  success: Schema.String,
+  error: Refused,
+  body: ({ project }) => Scan.child({ project })
+})
+
+export const layer = Layer.mergeAll(
+  List.toLayer(effect ({ project }) => {
+    try sleep("300 millis")
+    return [`${project}-core`, `${project}-cli`, "left-pad"]
+  }),
+  Check.toLayer(effect ({ packages }) => {
+    try sleep("300 millis")
+    const refused = packages.find((name) => name === "left-pad")
+    if (refused !== undefined) throw new Refused({ message: `${refused} has no license` })
+    return `${packages.length} packages clear`
+  })
+)

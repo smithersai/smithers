@@ -1,0 +1,69 @@
+// A nested script: `release` starts two child flows; `release/test` fails once and retries.
+import { Action, Flow, RetryPolicy } from "@smthrs/flow"
+import { Node } from "@smthrs/plan"
+
+schema error Flaky { message: string }
+
+const Compile = Action.make("release/compile", {
+  payload: { target: Schema.String },
+  success: Schema.String
+})
+
+const Test = Action.make("release/test", {
+  payload: { bundle: Schema.String },
+  success: Schema.String,
+  error: Flaky,
+  retryPolicy: RetryPolicy.make({ initialMs: 300, factor: 2, maxMs: 2000, maxAttempts: 3 })
+})
+
+const Upload = Action.make("release/upload", {
+  payload: { bundle: Schema.String },
+  success: Schema.String
+})
+
+export const Build = Flow.make("release/build", {
+  payload: { target: Schema.String },
+  success: Schema.String,
+  error: Flaky,
+  body: ({ target }) =>
+    Node.bindPlanned(
+      Compile.call({ target }),
+      (bundle) => Test.call({ bundle })
+    )
+})
+
+export const Publish = Flow.make("release/publish", {
+  payload: { bundle: Schema.String },
+  success: Schema.String,
+  body: ({ bundle }) => Upload.call({ bundle })
+})
+
+export default Flow.make("release", {
+  description: "Build a target in a child flow, then publish it in another.",
+  payload: { target: Schema.String },
+  success: Schema.String,
+  error: Flaky,
+  body: ({ target }) =>
+    Node.bindPlanned(
+      Build.child({ target }),
+      (bundle) => Publish.child({ bundle })
+    )
+})
+
+export const layer = Layer.mergeAll(
+  Compile.toLayer(effect ({ target }) => {
+    try sleep("600 millis")
+    return `${target}.tgz`
+  }),
+  Test.toLayer(effect ({ bundle }) => {
+    const attempt = try Action.CurrentAttempt
+    try sleep("400 millis")
+    if (attempt < 2) throw new Flaky({ message: `attempt ${attempt}: test runner lost its connection` })
+    try log(`tests passed for ${bundle}`)
+    return bundle
+  }),
+  Upload.toLayer(effect ({ bundle }) => {
+    try sleep("600 millis")
+    return `published ${bundle}`
+  })
+)
