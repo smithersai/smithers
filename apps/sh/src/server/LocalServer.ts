@@ -16,6 +16,7 @@ import { WebSocketServer } from "ws"
 import { HubTransportError } from "../protocol/Errors.ts"
 import type { SandboxStopReceipt } from "../../worker/SandboxStop.ts"
 import type { SandboxExecResponse, TerminalClientMessage, User } from "../protocol/Schemas.ts"
+import { TerminalInput } from "../protocol/TerminalInput.ts"
 import { type AuthConfig, authenticateRequest } from "../../worker/Auth.ts"
 import { repositoryAdmission } from "../../worker/RepositoryAdmission.ts"
 import {
@@ -232,8 +233,17 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
       const owned = await spawnOwned(sandboxId, { command: "/bin/sh", cwd, stdin: "pipe", env: { ...process.env, TERM: "xterm-256color", SMITHERS_SANDBOX_ID: sandboxId, SMITHERS_HUB_URL: `http://${host}:${port}` } })
       const input = await Effect.runPromise(Queue.bounded<Uint8Array>(256))
       const state: LocalPtySession = { coordinator: null as unknown as SandboxSessionCoordinator, process: owned.handle, input, cwd, scrollback: `\x1b[1;32msmithers.sh\x1b[0m local sandbox \x1b[36m${sandboxId}\x1b[0m (${cwd})\r\n`, cols: 120, rows: 36 }
+      const emitOutput = (rawText: string) => {
+        const text = redactCredentials(rawText)
+        state.scrollback = (state.scrollback + text).slice(-65536)
+        coordinator.broadcastOutput(text)
+      }
+      const lineInput = new TerminalInput({ prompt: "", output: emitOutput })
       const write = (data: string) => {
-        if (!stopping.has(sandboxId)) Queue.offerUnsafe(input, new TextEncoder().encode(data.replace(/\r/g, "\n")))
+        if (stopping.has(sandboxId)) return
+        for (const command of lineInput.write(data)) {
+          Queue.offerUnsafe(input, new TextEncoder().encode(`${command}\n`))
+        }
       }
       const coordinator = new SandboxSessionCoordinator({
         write,
@@ -244,9 +254,7 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
       const consume = (output: Stream.Stream<Uint8Array, unknown>) => {
         const decoder = new TextDecoder()
         return Stream.runForEach(output, (chunk) => Effect.sync(() => {
-          const text = redactCredentials(decoder.decode(chunk, { stream: true }))
-          state.scrollback = (state.scrollback + text).slice(-65536)
-          coordinator.broadcastOutput(text)
+          emitOutput(decoder.decode(chunk, { stream: true }))
         })).pipe(Effect.ignore)
       }
       await Effect.runPromise(Effect.all([

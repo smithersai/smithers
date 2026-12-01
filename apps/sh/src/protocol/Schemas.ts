@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { canonicalSlug } from "./Repository.ts"
 
 export const PrincipalType = Schema.Literals(["human", "agent"])
 export type PrincipalType = typeof PrincipalType.Type
@@ -223,4 +224,4 @@ export const TerminalServerMessage = Schema.Union([
 export type TerminalServerMessage = typeof TerminalServerMessage.Type
 
 export const repoSlug = (org: string, repo: string): string =>
-  `${org.toLowerCase()}/${repo.toLowerCase()}`
+  canonicalSlug(org, repo) ?? `${org.trim().toLowerCase()}/${repo.trim().toLowerCase().replace(/\.git$/, "")}`

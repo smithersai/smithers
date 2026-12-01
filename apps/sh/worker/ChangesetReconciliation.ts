@@ -1,5 +1,5 @@
 import { ChangesetConflictError } from "../src/protocol/Errors.ts"
-import type { Changeset, ChangesetLandReceipt, CommitInfo, Sandbox } from "../src/protocol/Schemas.ts"
+import { repoSlug, type Changeset, type ChangesetLandReceipt, type CommitInfo, type Sandbox } from "../src/protocol/Schemas.ts"
 
 export interface ReconcileChangesetMerge {
   readonly changesetId: string
@@ -25,7 +25,7 @@ export const reconcileChangesetMerge = (
       snapshot.snapshotId !== receipt.snapshotId || snapshot.repoId !== receipt.repoId ||
       snapshot.sandboxId !== receipt.sandboxId || snapshot.baseCommitId !== receipt.baseCommitId ||
       snapshot.headCommitId !== receipt.headCommitId ||
-      `${main.repo?.org}/${main.repo?.repo}`.toLowerCase() !== receipt.repoId ||
+      (main.repo ? repoSlug(main.repo.org, main.repo.repo) : "") !== receipt.repoId ||
       receipt.operationId !== `land-${cs.id}-${snapshot.snapshotId}` ||
       input.landedCommit.sha !== receipt.landedCommitId ||
       !/^[a-f0-9]{40}$/.test(receipt.landedCommitId) || !/^[a-f0-9]{40}$/.test(receipt.gitTreeOid) ||

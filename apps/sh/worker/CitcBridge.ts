@@ -200,8 +200,10 @@ export const changesetStorageCallbacks = (
   }
   const repository = (user: import("../src/protocol/Schemas.ts").User, org: string, name: string) => Effect.gen(function* () {
     yield* requireRepositoryAdmission(admission, org, name)
+    const slug = canonicalSlug(org, name)
+    if (!slug) return yield* Effect.fail(new ForbiddenError({ code: "repository_not_added", message: "Repository not added." }))
     const repos = yield* hub.listRepos(normalizeCitcActor(user.login)).pipe(Effect.mapError(storageError))
-    const record = repos.find((entry) => entry.id === `${org}/${name}`.toLowerCase())
+    const record = repos.find((entry) => entry.id === slug)
     if (!record) return yield* Effect.fail(new ForbiddenError({ code: "repository_not_added", message: "Repository not added." }))
     return { org: record.org, repo: record.name, defaultBranch: record.defaultBranch }
   })
@@ -210,8 +212,10 @@ export const changesetStorageCallbacks = (
     authorizeCapture: (user, sandbox) => Effect.gen(function* () {
       if (!sandbox.repo) return yield* Effect.fail(new ChangesetConflictError({ message: "A repository sandbox is required." }))
       yield* requireRepositoryAdmission(admission, sandbox.repo.org, sandbox.repo.repo)
+      const slug = canonicalSlug(sandbox.repo.org, sandbox.repo.repo)
+      if (!slug) return yield* Effect.fail(new ForbiddenError({ code: "repository_not_added", message: "Repository not added." }))
       const actor = normalizeCitcActor(user.login)
-      const role = yield* hub.getRole(actor, `${sandbox.repo.org}/${sandbox.repo.repo}`.toLowerCase()).pipe(Effect.mapError(storageError))
+      const role = yield* hub.getRole(actor, slug).pipe(Effect.mapError(storageError))
       if (role !== "maintainer") yield* hub.getSandbox(actor, sandbox.id).pipe(Effect.mapError(storageError))
     }),
     authorizeMerge: (user, snapshot) => Effect.gen(function* () {
@@ -224,7 +228,9 @@ export const changesetStorageCallbacks = (
       const repo = input.sandbox.repo
       if (!repo) return yield* Effect.fail(new ChangesetConflictError({ message: "A repository sandbox is required." }))
       yield* requireRepositoryAdmission(admission, repo.org, repo.repo)
-      return yield* hub.captureChangeset({ actor: normalizeCitcActor(input.user.login), repoId: `${repo.org}/${repo.repo}`.toLowerCase(),
+      const slug = canonicalSlug(repo.org, repo.repo)
+      if (!slug) return yield* Effect.fail(new ForbiddenError({ code: "repository_not_added", message: "Repository not added." }))
+      return yield* hub.captureChangeset({ actor: normalizeCitcActor(input.user.login), repoId: slug,
         sandboxId: input.sandbox.id, snapshotId: input.snapshotId,
         ...(input.parentSnapshotId ? { parentSnapshotId: input.parentSnapshotId } : {}),
       }).pipe(Effect.mapError(storageError))

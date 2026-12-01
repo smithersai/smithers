@@ -136,13 +136,19 @@ export const repositorySources = (
           // Re-admit the verified hosted snapshot without replacing the branch or its later edits.
           const prior = (yield* read(slug))?.previousReceipt
           if (prior && prior.sourceCommitOid === pin.commitSha && prior.gitTreeOid === pin.treeSha && prior.defaultBranch === pin.defaultBranch) {
-            const repos = yield* raw.listRepos(input.actorLogin).pipe(Effect.mapError(storageError))
-            if (prior.repoId !== slug || prior.canonicalRepo !== slug ||
-                !repos.some(repo => repo.id === slug && repo.visibility === "public"))
-              return yield* Effect.fail(flowError("source_identity_mismatch", "The previous public import could not be verified.", false))
-            const commit = yield* Effect.result(raw.getCommit(input.actorLogin, slug, prior.commitId))
-            if (Result.isSuccess(commit)) return prior
-            if (commit.failure._tag !== "HubNotFoundError") return yield* Effect.fail(storageError(commit.failure))
+            const readmitted = yield* Effect.result(
+              raw.readmitSourceSnapshot({
+                actor: input.actorLogin,
+                repoId: slug,
+                receipt: prior,
+                sharedMain: {
+                  sandboxId: "main-" + input.owner + "-" + input.repo,
+                  isTrustedOwner: admission.canProvision,
+                },
+              }),
+            )
+            if (Result.isSuccess(readmitted)) return readmitted.success
+            if (readmitted.failure._tag !== "HubNotFoundError") return yield* Effect.fail(storageError(readmitted.failure))
           }
           const entries = yield* Effect.forEach(staged, (entry) =>
             Effect.gen(function* () {
@@ -286,7 +292,7 @@ export const repositorySources = (
             }
             const settled = JSON.stringify({
               state: "ready",
-              ...(!admission.isApproved(record.input.owner, record.input.repo) ? { operatorAdded: true as const } : {}),
+              operatorAdded: true as const,
               workspaceAvailable: record.workspaceAvailable,
               input: record.input,
               receipt: result.success,

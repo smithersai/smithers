@@ -1,5 +1,6 @@
 import { Mount, UiSchema } from "@effect/ui"
 import { Effect, Fiber, Queue, Schema, Stream } from "effect"
+import { TerminalKey } from "../protocol/TerminalInput.ts"
 import {
   CommitInfo,
   DriverLease,
@@ -62,31 +63,60 @@ export const makeFallbackSurface: TerminalSurfaceFactory = (container, options) 
 
   const pre = document.createElement("pre")
   pre.tabIndex = 0
+  pre.setAttribute("aria-label", "Terminal")
   pre.style.cssText =
     "width:100%;height:100%;margin:0;outline:none;overflow:auto;font-family:var(--font-mono);font-size:13px;line-height:1.4;color:#e6edf3;background:transparent;white-space:pre-wrap;word-break:break-word;"
   container.innerHTML = ""
   container.appendChild(pre)
 
-  const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "")
+  const keys: Readonly<Record<string, string>> = {
+    Enter: "\r",
+    Tab: "\t",
+    Backspace: TerminalKey.backspace,
+    Delete: TerminalKey.delete,
+    ArrowLeft: TerminalKey.left,
+    ArrowRight: TerminalKey.right,
+    ArrowUp: TerminalKey.up,
+    ArrowDown: TerminalKey.down,
+    Home: TerminalKey.home,
+    End: TerminalKey.end,
+  }
+  const input = (data: string) => {
+    for (const fn of inputListeners) fn(data)
+  }
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (readOnly) return
-    let data: string | null = null
-    if (e.key === "Enter") data = "\r"
-    else if (e.key === "Backspace") data = "\x7f"
-    else if (e.key === "Tab") data = "\t"
-    else if (e.ctrlKey && e.key.length === 1) {
+    if (readOnly || e.defaultPrevented || e.isComposing || e.metaKey || e.altKey) return
+    let data: string | undefined
+    if (e.ctrlKey && e.key.length === 1 && e.key.toLowerCase() !== "v") {
       const code = e.key.toUpperCase().charCodeAt(0) - 64
       if (code >= 1 && code <= 26) data = String.fromCharCode(code)
-    } else if (e.key.length === 1 && !e.metaKey && !e.altKey) {
-      data = e.key
+    } else if (!e.ctrlKey && !e.shiftKey && Object.hasOwn(keys, e.key)) {
+      data = keys[e.key]
     }
-    if (data !== null) {
+    if (!e.ctrlKey && Array.from(e.key).length === 1) data = e.key
+    if (data !== undefined) {
       e.preventDefault()
-      for (const fn of inputListeners) fn(data)
+      input(data)
     }
   }
+  const onPaste = (e: ClipboardEvent) => {
+    e.preventDefault()
+    if (readOnly) return
+    const text = e.clipboardData?.getData("text/plain").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "")
+    if (text) input(text)
+  }
+  const applyChunk = (base: string, chunk: string): string => {
+    let transcript = base
+    // Replay can contain several line redraws. Interpret each the same way as live output.
+    for (const [index, part] of chunk.split(/\r\x1b\[2K/).entries()) {
+      if (index > 0) transcript = transcript.slice(0, transcript.lastIndexOf("\n") + 1)
+      transcript += part.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").replace(/\r\n/g, "\n")
+    }
+    return transcript.slice(-65536)
+  }
   pre.addEventListener("keydown", onKeyDown)
+  pre.addEventListener("paste", onPaste)
   let lastSize: { cols: number; rows: number } | undefined
   const measure = () => {
     const style = getComputedStyle(pre)
@@ -104,9 +134,12 @@ export const makeFallbackSurface: TerminalSurfaceFactory = (container, options) 
   observer?.observe(pre)
 
   return {
-    replace: (chunk) => { pre.textContent = stripAnsi(chunk); pre.scrollTop = pre.scrollHeight },
+    replace: (chunk) => {
+      pre.textContent = applyChunk("", chunk)
+      pre.scrollTop = pre.scrollHeight
+    },
     write: (chunk) => {
-      pre.textContent = (pre.textContent ?? "") + stripAnsi(chunk)
+      pre.textContent = applyChunk(pre.textContent ?? "", chunk)
       pre.scrollTop = pre.scrollHeight
     },
     setReadOnly: (next) => {
@@ -126,6 +159,7 @@ export const makeFallbackSurface: TerminalSurfaceFactory = (container, options) 
     dispose: () => {
       observer?.disconnect()
       pre.removeEventListener("keydown", onKeyDown)
+      pre.removeEventListener("paste", onPaste)
       inputListeners.clear()
       resizeListeners.clear()
       pre.remove()
@@ -238,6 +272,7 @@ export const TerminalMount = Mount.makeStream(
                       surface?.setReadOnly(!driver)
                       emit(TerminalMountEvent.LeaseUpdated({ lease: pendingLease.lease, youAreDriver: pendingLease.youAreDriver, canDrive: pendingLease.canDrive }))
                       resize()
+                      if (driver) surface?.focus()
                     }
                   }
                   break
@@ -252,6 +287,7 @@ export const TerminalMount = Mount.makeStream(
                   if (replayed) {
                     emit(TerminalMountEvent.LeaseUpdated({ lease: message.lease, youAreDriver: message.youAreDriver, canDrive: message.canDrive }))
                     resize()
+                    if (driver && !wasDriver) surface?.focus()
                   }
                   break
                 }

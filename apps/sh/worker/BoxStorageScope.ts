@@ -1,3 +1,4 @@
+import { canonicalSlug } from "../src/protocol/Repository.ts"
 import type { Sandbox } from "../src/protocol/Schemas.ts"
 import { deriveCitcHubSecret } from "./CitcBridge.ts"
 import { signAuthToken } from "./citc/Auth.ts"
@@ -22,7 +23,9 @@ export class BoxStorageIdentity {
   #binding: SandboxExecutionDescriptor | undefined
   bind(sandbox: Sandbox, value: unknown): boolean {
     const next = executionDescriptor(value)
-    const repoIds = sandbox.repo ? [`${sandbox.repo.org.toLowerCase()}/${sandbox.repo.repo.toLowerCase()}`] : []
+    const slug = sandbox.repo ? canonicalSlug(sandbox.repo.org, sandbox.repo.repo) : undefined
+    if (sandbox.repo && !slug) return false
+    const repoIds = slug ? [slug] : []
     if (!next || next.sandboxId !== sandbox.id || JSON.stringify(next.repoIds) !== JSON.stringify(repoIds)) return false
     if (this.#binding) return this.#binding.sandboxId === next.sandboxId && this.#binding.actor === next.actor &&
       JSON.stringify(this.#binding.repoIds) === JSON.stringify(next.repoIds)

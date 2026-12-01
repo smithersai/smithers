@@ -64,42 +64,32 @@ export const makeDoSqlExecutor = (sql: DoSqlStorage): SqlExecutor => {
       )
     },
     async createIfAbsent(namespace, key, valueJson) {
-      const existing = sql
-        .exec("SELECT 1 FROM citc_kv WHERE ns = ? AND k = ?", namespace, key)
-        .toArray()
-      if (existing.length > 0) return false
       sql.exec(
         "INSERT OR IGNORE INTO citc_kv (ns, k, value_json) VALUES (?, ?, ?)",
         namespace,
         key,
         valueJson,
       )
-      return true
+      return Number(sql.exec("SELECT changes() AS n").toArray()[0]?.["n"] ?? 0) === 1
     },
     async compareAndSwap(namespace, key, expectedJson, nextJson) {
-      const rows = sql
-        .exec("SELECT value_json FROM citc_kv WHERE ns = ? AND k = ?", namespace, key)
-        .toArray()
-      const current = rows[0] ? String(rows[0]["value_json"]) : undefined
       if (expectedJson === undefined) {
-        if (current !== undefined) return false
         sql.exec(
-          "INSERT INTO citc_kv (ns, k, value_json) VALUES (?, ?, ?)",
+          "INSERT OR IGNORE INTO citc_kv (ns, k, value_json) VALUES (?, ?, ?)",
           namespace,
           key,
           nextJson,
         )
-        return true
+      } else {
+        sql.exec(
+          "UPDATE citc_kv SET value_json = ? WHERE ns = ? AND k = ? AND value_json = ?",
+          nextJson,
+          namespace,
+          key,
+          expectedJson,
+        )
       }
-      if (current !== expectedJson) return false
-      sql.exec(
-        "UPDATE citc_kv SET value_json = ? WHERE ns = ? AND k = ? AND value_json = ?",
-        nextJson,
-        namespace,
-        key,
-        expectedJson,
-      )
-      return true
+      return Number(sql.exec("SELECT changes() AS n").toArray()[0]?.["n"] ?? 0) === 1
     },
     async del(namespace, key) {
       sql.exec("DELETE FROM citc_kv WHERE ns = ? AND k = ?", namespace, key)

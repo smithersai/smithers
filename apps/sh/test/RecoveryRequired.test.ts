@@ -7,6 +7,8 @@ import { handleCodeModeMcp } from "../worker/CodeModeMcp.ts"
 import { HubCore, makeMemoryHubStore } from "../worker/HubCore.ts"
 import { repositoryAdmission } from "../worker/RepositoryAdmission.ts"
 import { authorizeCitcSandboxRead, changesetStorageCallbacks, ensureCitcSandbox, forkCitcSandbox, handleCitcHubHttp, prepareCitcRepository } from "../worker/CitcBridge.ts"
+import { BoxStorageIdentity } from "../worker/BoxStorageScope.ts"
+import { resolveSandboxExecution } from "../worker/SandboxExecution.ts"
 import { Hub, HubLive, MetadataStoreMemory, ObjectStoreMemory } from "../worker/citc/index.ts"
 import { handleRequest } from "../worker/Router.ts"
 import type { SandboxStopOutcome } from "../worker/SandboxStop.ts"
@@ -71,7 +73,7 @@ describe("confirmed absence without a checkpoint", () => {
     }
   })
   it("uses real read-only ACLs for REST and MCP detail/list, including repository-filtered rows", async () => {
-    const runtime = ManagedRuntime.make(HubLive.pipe(Layer.provide(Layer.mergeAll(MetadataStoreMemory, ObjectStoreMemory()))))
+    const runtime = ManagedRuntime.make(HubLive.pipe(Layer.provideMerge(Layer.mergeAll(MetadataStoreMemory, ObjectStoreMemory()))))
     try {
       const storage = await runtime.runPromise(Hub)
       const admission = repositoryAdmission("recovery/repo", new Set([user.login]))
@@ -103,6 +105,9 @@ describe("confirmed absence without a checkpoint", () => {
           const legacyMain = { ...sandbox, repo: { ...sandbox.repo!, org: "ReCoVeRy", repo: "RePo.git" } }
           await run(ensureCitcSandbox(user.login, legacyMain, admission).pipe(Effect.provideService(Hub, storage)))
           await run(authorizeCitcSandboxRead(user.login, legacyMain, admission).pipe(Effect.provideService(Hub, storage)))
+          const mainExec = await runtime.runPromise(resolveSandboxExecution(legacyMain, admission))
+          expect(mainExec).toEqual({ sandboxId: "main-recovery-repo", actor: user.login, repoIds: ["recovery/repo"] })
+          expect(new BoxStorageIdentity().bind(legacyMain, mainExec)).toBe(true)
           const forked = await run(handleRequest(new Request(`https://fixture/api/sandboxes/${sandbox.id}/fork`, { method: "POST", headers: ownerHeaders, body: JSON.stringify({ branch: "owned-draft" }) }), deps))
           expect(forked.status).toBe(201)
           sandbox = (await forked.json()).sandbox
@@ -114,6 +119,9 @@ describe("confirmed absence without a checkpoint", () => {
           const legacy = { ...sandbox, repo: { ...sandbox.repo!, org: "ReCoVeRy", repo: "RePo.git" } }
           await run(ensureCitcSandbox(user.login, legacy, admission).pipe(Effect.provideService(Hub, storage)))
           await run(authorizeCitcSandboxRead(user.login, legacy, admission).pipe(Effect.provideService(Hub, storage)))
+          const forkExec = await runtime.runPromise(resolveSandboxExecution(legacy, admission))
+          expect(forkExec).toEqual({ sandboxId: sandbox.id, actor: user.login, repoIds: ["recovery/repo"] })
+          expect(new BoxStorageIdentity().bind(legacy, forkExec)).toBe(true)
         }
         const pending = await run(hub.requestStopSandbox(user, sandbox.id))
         await run(hub.finalizeStopSandbox(user, sandbox.id, absence(sandbox.id, pending.stopOperationId!)))
