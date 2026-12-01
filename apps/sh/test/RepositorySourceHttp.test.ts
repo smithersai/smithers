@@ -196,9 +196,9 @@ async function fixture(publicApprovedRepositories = "acme/demo") {
     limitSecondBlob() {
       blobsUntilLimit = 2
     },
-    async restart(provisioner = "will") {
+    async restart(provisioner = "will", approved = publicApprovedRepositories) {
       await server.close()
-      server = await startLocalServer({ ...options, repositoryProvisioners: provisioner })
+      server = await startLocalServer({ ...options, publicApprovedRepositories: approved, repositoryProvisioners: provisioner })
       cookie = await login(provisioner)
     },
     async close() {
@@ -252,6 +252,36 @@ describe("normal Add through public HTTP and durable SQLite", () => {
       expect(await f.json(path + "/add/launch", "POST", { requestId: renewed.requestId })).toMatchObject({ state: "ready", sourceCommitOid: commitSha })
       expect(await publicAdmission()).toEqual({ approved: true })
       expect(await f.json(refPath)).toMatchObject({ commitId: edited.commitId })
+      // Operator replacement re-admission transfers shared main ownership so open/fork keep working.
+      await f.restart("replacement", "")
+      expect(await publicAdmission()).toEqual({ approved: false })
+      const handover = await f.json(path + "/add", "POST")
+      expect(await f.json(path + "/add/launch", "POST", { requestId: handover.requestId })).toMatchObject({ state: "ready", sourceCommitOid: commitSha })
+      expect(await publicAdmission()).toEqual({ approved: true })
+      expect(await f.json(refPath)).toMatchObject({ commitId: edited.commitId })
+      const openedAfterHandover = await f.request("/api/sandboxes/open", "POST", { kind: "repo", org: "acme", repo: "demo" })
+      expect(openedAfterHandover.status).toBe(201)
+    } finally {
+      await f.close()
+    }
+  })
+
+  it("preserves explicit operator admission after removing the slug from SH_PUBLIC_APPROVED_REPOSITORIES", async () => {
+    const f = await fixture("acme/demo")
+    const path = "/api/repos/acme/demo"
+    const visitor = { cookie: "" }
+    const publicAdmission = () => f.request(path + "/admission", "GET", undefined, visitor).then((r) => r.json())
+    try {
+      const added = await f.json(path + "/add", "POST")
+      expect(await f.json(path + "/add/launch", "POST", { requestId: added.requestId })).toMatchObject({
+        state: "ready",
+        sourceCommitOid: commitSha,
+      })
+      // Clearing the legacy static list must not lock out a repository the operator explicitly added.
+      await f.restart("will", "")
+      expect(await publicAdmission()).toEqual({ approved: true })
+      const opened = await f.request("/api/sandboxes/open", "POST", { kind: "repo", org: "acme", repo: "demo" })
+      expect(opened.status).toBe(201)
     } finally {
       await f.close()
     }

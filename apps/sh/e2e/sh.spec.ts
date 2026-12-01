@@ -367,10 +367,7 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     expect(batchRes.status()).toBe(200)
     expect((await batchRes.body()).subarray(0, 4).toString("utf8")).toBe("BCH1")
 
-    // 3. Mint MCP / CLI token from the sidebar
-    await page.locator("button", { hasText: "MCP / CLI" }).click()
-    await expect(page.locator(".sh-mcp-box")).toContainText("/api/mcp", { timeout: 10_000 })
-    await expect(page.locator(".sh-mcp-box")).toContainText("smithers-sh attach")
+    // 3. MCP / CLI pairing is covered with synthetic credentials in `credential-smoke.spec.ts`.
 
     expect(serverErrors).toEqual([])
     expect(errors).toEqual([])

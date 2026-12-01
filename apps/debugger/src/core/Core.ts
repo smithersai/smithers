@@ -186,7 +186,8 @@ export const make = (options: Options): Core => {
       startRun(id, revisionOf(id, revision).revision, parseInput(input), wait ?? false, null),
 
     "run/list": async ({ script, limit }: { script?: string; limit?: number }) => {
-      const records = store.runs().filter((record) => script === undefined || record.scriptId === script).slice(0, limit ?? 50)
+      const bounded = limit === undefined || !Number.isFinite(limit) ? 50 : Math.max(0, Math.min(500, Math.trunc(limit)))
+      const records = store.runs().filter((record) => script === undefined || record.scriptId === script).slice(0, bounded)
       return { runs: await summaries(records) }
     },
 

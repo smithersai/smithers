@@ -155,6 +155,12 @@ export interface SourceSnapshotReceipt {
 export interface HubService {
   readonly getSourceSnapshot: (actor: string, repoId: string) => Effect.Effect<SourceSnapshotReceipt | undefined, HubError>
   readonly installSourceSnapshot: (input: SourceSnapshotInput) => Effect.Effect<SourceSnapshotReceipt, HubError>
+  readonly readmitSourceSnapshot: (input: {
+    readonly actor: string
+    readonly repoId: string
+    readonly receipt: SourceSnapshotReceipt
+    readonly sharedMain: SharedMainWrite
+  }) => Effect.Effect<SourceSnapshotReceipt, HubError>
   readonly isAncestor: (actor: string, repoId: string, ancestorCommitId: string, descendantCommitId: string) => Effect.Effect<boolean, HubError>
   readonly captureChangeset: (input: { readonly actor: string; readonly repoId: string; readonly sandboxId: string; readonly snapshotId: string; readonly parentSnapshotId?: string }) => Effect.Effect<ChangesetSnapshot, HubError>
   readonly landChangeset: (input: { readonly actor: string; readonly repoId: string; readonly snapshotId: string; readonly operationId: string; readonly mainSandboxId: string; readonly isTrustedMainOwner: (owner: string) => boolean; readonly message?: string }) => Effect.Effect<ChangesetLandReceipt, HubError>
@@ -1203,6 +1209,99 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
         }
         return receipt!
       }).pipe(Effect.withSpan("Hub.installSourceSnapshot")),
+
+      readmitSourceSnapshot: (input) => Effect.gen(function* () {
+        if (!input.sharedMain.isTrustedOwner(input.actor)) {
+          return yield* Effect.fail(new HubPermissionError({ actor: input.actor, repo: input.repoId, action: "write", message: "Source re-admission requires trusted operator access" }))
+        }
+        const parts = input.repoId.split("/")
+        if (
+          parts.length !== 2 ||
+          input.repoId !== input.receipt.repoId ||
+          input.repoId !== input.receipt.canonicalRepo ||
+          input.sharedMain.sandboxId !== `main-${parts[0]}-${parts[1]}`
+        ) {
+          return yield* Effect.fail(new HubInvalidInputError({ field: "sourceSnapshot", message: "Invalid source target identity" }))
+        }
+        const repoRaw = yield* meta.get(NS_REPO, input.repoId)
+        if (repoRaw === undefined) {
+          return yield* Effect.fail(new HubNotFoundError({ kind: "repo", id: input.repoId, message: `repo ${input.repoId} not found` }))
+        }
+        const repo = JSON.parse(repoRaw) as RepoRecord
+        if (repo.visibility !== "public" || repo.defaultBranch !== input.receipt.defaultBranch) {
+          return yield* Effect.fail(conflict(input.repoId, "The previous public import could not be verified"))
+        }
+        const snapshotRaw = yield* meta.get("source_snapshot", input.repoId)
+        if (snapshotRaw === undefined) {
+          return yield* Effect.fail(new HubNotFoundError({ kind: "repo", id: input.repoId, message: "source snapshot not found" }))
+        }
+        const saved = JSON.parse(snapshotRaw) as { receipt: SourceSnapshotReceipt }
+        const r = saved.receipt
+        if (
+          !r ||
+          r.repoId !== input.receipt.repoId ||
+          r.canonicalRepo !== input.receipt.canonicalRepo ||
+          r.defaultBranch !== input.receipt.defaultBranch ||
+          r.sourceCommitOid !== input.receipt.sourceCommitOid ||
+          r.gitTreeOid !== input.receipt.gitTreeOid ||
+          r.commitId !== input.receipt.commitId ||
+          r.manifestSha256 !== input.receipt.manifestSha256
+        ) {
+          return yield* Effect.fail(conflict(input.repoId, "The previous public import could not be verified"))
+        }
+        yield* loadCommitRecord(input.repoId, r.commitId)
+        const mainRaw = yield* meta.get(NS_SANDBOX, input.sharedMain.sandboxId)
+        if (mainRaw === undefined) {
+          return yield* Effect.fail(conflict(input.repoId, "Shared main backing is missing"))
+        }
+        const main = JSON.parse(mainRaw) as SandboxRecord
+        const mount = main.mounts[0]
+        if (
+          main.sandboxId !== input.sharedMain.sandboxId ||
+          main.mounts.length !== 1 ||
+          !mount ||
+          mount.repoId !== input.repoId ||
+          mount.ref !== repo.defaultBranch ||
+          main.overlay.length !== 0
+        ) {
+          return yield* Effect.fail(conflict(input.repoId, "Shared main backing is unsafe to re-admit"))
+        }
+        const ownerTrusted = input.sharedMain.isTrustedOwner(main.owner)
+        const ownerAclKey = aclKey(input.repoId, main.owner)
+        const ownerAclRaw = yield* meta.get(NS_ACL, ownerAclKey)
+        if (!ownerTrusted && (ownerAclRaw === undefined || (JSON.parse(ownerAclRaw) as { role: RepoRole }).role !== "maintainer")) {
+          return yield* Effect.fail(conflict(input.repoId, "Shared main backing has no trusted provenance"))
+        }
+        const actorAclKey = aclKey(input.repoId, input.actor)
+        const checks: Array<MetadataTransaction["checks"][number]> = [
+          { namespace: NS_REPO, key: input.repoId, expectedJson: repoRaw },
+          { namespace: "source_snapshot", key: input.repoId, expectedJson: snapshotRaw },
+          { namespace: NS_SANDBOX, key: input.sharedMain.sandboxId, expectedJson: mainRaw },
+          ...(ownerTrusted ? [] : [{ namespace: NS_ACL, key: ownerAclKey, expectedJson: ownerAclRaw }]),
+        ]
+        const writes: Array<MetadataTransaction["writes"][number]> = [
+          { namespace: NS_ACL, key: actorAclKey, valueJson: JSON.stringify({ role: "maintainer" }) },
+          ...(ownerTrusted
+            ? []
+            : [
+                {
+                  namespace: NS_SANDBOX,
+                  key: input.sharedMain.sandboxId,
+                  valueJson: JSON.stringify({
+                    ...main,
+                    owner: input.actor,
+                    generation: main.generation + 1,
+                    updatedAt: yield* Clock.currentTimeMillis,
+                  } satisfies SandboxRecord),
+                },
+              ]),
+        ]
+        const updated = yield* meta.atomic({ checks, writes })
+        if (!updated) {
+          return yield* Effect.fail(conflict(input.repoId, "Repository state changed while re-admitting"))
+        }
+        return r
+      }).pipe(Effect.withSpan("Hub.readmitSourceSnapshot")),
 
       createRepo: (input) =>
         Effect.gen(function* () {

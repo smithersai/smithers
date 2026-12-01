@@ -105,6 +105,20 @@ const readJson = <T>(request: Request): Effect.Effect<T, Error> =>
     catch: () => new Error("Invalid JSON request body"),
   })
 
+/** Only relative same-origin paths are valid OAuth redirect destinations; reject `//host`, `/\host`, and CR/LF. */
+export const safeReturnPath = (raw: string | null | undefined): string =>
+  typeof raw === "string" && raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/\\") && !/[\r\n]/.test(raw)
+    ? raw
+    : "/app"
+
+const tryDecodeSegment = (raw: string): string | null => {
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return null
+  }
+}
+
 export const handleRequest = (
   request: Request,
   deps: RouterDeps,
@@ -154,10 +168,10 @@ export const handleRequest = (
 
     // --- Auth routes ---
     if (path === "/auth/github" && method === "GET") {
-      const returnTo = url.searchParams.get("returnTo") ?? "/app"
+      const returnTo = safeReturnPath(url.searchParams.get("returnTo"))
       if (deps.auth.chatApi) {
         return Response.redirect(
-          `${url.origin}/api/auth/sign-in?return=${encodeURIComponent(returnTo.startsWith("/") ? returnTo : "/app")}`,
+          `${url.origin}/api/auth/sign-in?return=${encodeURIComponent(returnTo)}`,
           302,
         )
       }
@@ -189,7 +203,7 @@ export const handleRequest = (
         return new Response(null, {
           status: 302,
           headers: {
-            location: returnTo.startsWith("/") ? returnTo : "/app",
+            location: returnTo,
             "set-cookie": sessionCookieHeader(token, isSecure),
           },
         })
@@ -199,7 +213,7 @@ export const handleRequest = (
 
     if (path === "/auth/callback" && method === "GET") {
       const code = url.searchParams.get("code")
-      const state = url.searchParams.get("state") ?? "/app"
+      const state = safeReturnPath(url.searchParams.get("state"))
       if (!code) return json({ error: "missing_code", message: "Missing OAuth code." }, 400)
       const userResult = yield* Effect.result(exchangeGitHubCode(code, deps.auth))
       if (Result.isFailure(userResult)) {
@@ -209,7 +223,7 @@ export const handleRequest = (
       return new Response(null, {
         status: 302,
         headers: {
-          location: state.startsWith("/") ? state : "/app",
+          location: state,
           "set-cookie": sessionCookieHeader(token, isSecure),
         },
       })
@@ -309,7 +323,7 @@ export const handleRequest = (
         actor,
         hubUrl,
         ...(bodyRes.repos ? { repos: bodyRes.repos } : {}),
-        mountExample: `sfsd daemon --hub ${hubUrl} --actor ${actor} --token ${hubToken} --sandbox sb-local --mode nfs`,
+        mountExample: `SFS_HUB_TOKEN=<token> sfsd daemon --hub ${hubUrl} --actor ${actor} --sandbox sb-local --mode nfs`,
       })
     }
 
@@ -320,7 +334,7 @@ export const handleRequest = (
         token,
         user,
         mcpUrl: `${url.origin}/api/mcp`,
-        cliAttachExample: `smithers-sh attach --url ${url.origin} --token ${token}`,
+        cliAttachExample: `SMITHERS_TOKEN=<token> smithers-sh attach --url ${url.origin}`,
       })
     }
 
@@ -409,7 +423,8 @@ export const handleRequest = (
 
     const sandboxMatch = path.match(/^\/api\/sandboxes\/([^/]+)(?:\/(fork|stop|commit|exec|ws))?$/)
     if (sandboxMatch) {
-      const sandboxId = decodeURIComponent(sandboxMatch[1]!)
+      const sandboxId = tryDecodeSegment(sandboxMatch[1]!)
+      if (sandboxId === null) return json({ error: "bad_request", message: "Invalid sandbox identifier encoding." }, 400)
       const action = sandboxMatch[2]
 
       if (!action && method === "GET") {
@@ -505,8 +520,9 @@ export const handleRequest = (
     // --- Stacked Changesets ---
     const repoCsMatch = path.match(/^\/api\/repos\/([^/]+)\/([^/]+)\/changesets$/)
     if (repoCsMatch && method === "GET") {
-      const org = decodeURIComponent(repoCsMatch[1]!)
-      const repo = decodeURIComponent(repoCsMatch[2]!)
+      const org = tryDecodeSegment(repoCsMatch[1]!)
+      const repo = tryDecodeSegment(repoCsMatch[2]!)
+      if (org === null || repo === null) return json({ error: "bad_request", message: "Invalid repository encoding." }, 400)
       const changesets = yield* Effect.result(deps.hub.listChangesets(org, repo))
       return Result.isFailure(changesets) ? errorResponse(changesets.failure) : json({ changesets: changesets.success })
     }
@@ -522,7 +538,8 @@ export const handleRequest = (
 
     const mergeMatch = path.match(/^\/api\/changesets\/([^/]+)\/merge$/)
     if (mergeMatch && method === "POST") {
-      const changesetId = decodeURIComponent(mergeMatch[1]!)
+      const changesetId = tryDecodeSegment(mergeMatch[1]!)
+      if (changesetId === null) return json({ error: "bad_request", message: "Invalid changeset identifier encoding." }, 400)
       const person = yield* authenticatePersonMergeRequest(request, deps.auth)
       if (!person) return json({ error: "ForbiddenError", code: "person_session_required", message: "Sign in as a person to merge this changeset." }, 403)
       const res = yield* Effect.result(deps.hub.mergeChangeset(person, changesetId, "person"))

@@ -1,7 +1,7 @@
 # apps/mvp
 
 The browser workbench, plugins, PWA assets and frontend suites are maintained in
-[smithersai/gui](https://github.com/smithersai/gui/tree/7a819fc6ea1f959686d1c1394a00b1a52771932a/web/workbench).
+[smithersai/gui](https://github.com/smithersai/gui/tree/40bc4a2a0c9361d285c18bbe886de6c2bccd8a3b/web/workbench).
 The host keeps its Worker, infrastructure, database and shared protocol source here.
 App tests, lint, typechecking, benchmarks and Playwright restore the pinned GUI test
 input at its original import paths. Run `node infra/gui-test-input.mjs` in this

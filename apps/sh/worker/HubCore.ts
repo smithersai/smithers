@@ -220,7 +220,7 @@ export class HubCore {
       if (!cs || !self.#changesetStorage) return yield* Effect.fail(new ChangesetConflictError({ message: "Verified changeset storage is unavailable." }))
       yield* requireRepositoryAdmission(self.admission, cs.repo.org, cs.repo.repo)
       yield* self.#changesetStorage.authorizeMerge(input.user, input.snapshot)
-      const mainSandboxId = `main-${cs.repo.org.toLowerCase()}-${cs.repo.repo.toLowerCase()}`
+      const mainSandboxId = `main-${repoSlug(cs.repo.org, cs.repo.repo).replace("/", "-")}`
       const observedMain = yield* self.#store.getSandbox(mainSandboxId)
       if (!observedMain) return yield* Effect.fail(new ChangesetConflictError({ message: "Main sandbox projection is unavailable." }))
       const currentMainCommit = yield* self.#changesetStorage.readMain(input.user, cs.repo)
@@ -731,7 +731,7 @@ export class HubCore {
       if (!self.#changesetStorage) return yield* Effect.fail(new ChangesetConflictError({ message: "Verified changeset storage is unavailable." }))
       yield* self.#changesetStorage.authorizeMerge(user, cs.storageSnapshot)
       if (cs.status === "merged" && cs.landReceipt) {
-        const currentMain = yield* self.#store.getSandbox(`main-${cs.repo.org.toLowerCase()}-${cs.repo.repo.toLowerCase()}`)
+        const currentMain = yield* self.#store.getSandbox(`main-${repoSlug(cs.repo.org, cs.repo.repo).replace("/", "-")}`)
         if (!currentMain) return yield* Effect.fail(new ChangesetConflictError({ message: "Main sandbox projection is unavailable." }))
         return { changeset: cs, mainSandbox: currentMain }
       }
@@ -747,7 +747,7 @@ export class HubCore {
         operationId: `land-${cs.id}-${cs.storageSnapshot.snapshotId}` })
       // Durable flow results may be older than a subsequent merge; read current projections.
       const changeset = yield* self.#store.getChangeset(changesetId)
-      const mainSandbox = yield* self.#store.getSandbox(`main-${cs.repo.org.toLowerCase()}-${cs.repo.repo.toLowerCase()}`)
+      const mainSandbox = yield* self.#store.getSandbox(`main-${repoSlug(cs.repo.org, cs.repo.repo).replace("/", "-")}`)
       if (!changeset?.landReceipt || changeset.status !== "merged" || !mainSandbox) return yield* Effect.fail(new ChangesetConflictError({ message: "Storage landed; application reconciliation must be retried." }))
       return { changeset, mainSandbox }
     })

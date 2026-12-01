@@ -1,7 +1,9 @@
 import { Effect } from "effect"
 import { requireRunningSandbox } from "./Policy.ts"
 import { ForbiddenError, HubTransportError } from "../src/protocol/Errors.ts"
+import { canonicalSlug } from "../src/protocol/Repository.ts"
 import type { Sandbox } from "../src/protocol/Schemas.ts"
+import { normalizeCitcActor } from "./CitcBridge.ts"
 import { Hub, MetadataStore } from "./citc/index.ts"
 import type { RepositoryAdmission } from "./RepositoryAdmission.ts"
 
@@ -39,17 +41,17 @@ export const resolveSandboxExecution = (
   // A shared main box may expose committed public state only; no legacy owner's unpublished draft.
   if (sandbox.isMain && value.overlay.length !== 0) return yield* Effect.fail(refuse())
   if (sandbox.repo) {
-    const repoId = `${sandbox.repo.org.toLowerCase()}/${sandbox.repo.repo.toLowerCase()}`
-    if (repoIds.length !== 1 || repoIds[0] !== repoId) return yield* Effect.fail(refuse())
+    const repoId = canonicalSlug(sandbox.repo.org, sandbox.repo.repo)
+    if (!repoId || repoIds.length !== 1 || repoIds[0] !== repoId) return yield* Effect.fail(refuse())
     const hub = yield* Hub
     const visible = yield* hub.listRepos(value.owner).pipe(Effect.mapError(refuse))
     if (!visible.some((repo) => repo.id === repoId && repo.visibility === "public")) return yield* Effect.fail(refuse())
-    if (sandbox.isMain && sandbox.id !== `main-${sandbox.repo.org.toLowerCase()}-${sandbox.repo.repo.toLowerCase()}`) return yield* Effect.fail(refuse())
+    if (sandbox.isMain && sandbox.id !== `main-${repoId.replace("/", "-")}`) return yield* Effect.fail(refuse())
     if (sandbox.isMain) {
       const repo = visible.find((repo) => repo.id === repoId)!
       yield* hub.getPublicSandboxCommit(value.owner, sandbox.id, repoId, { isTrustedOwner: admission.canProvision, expectedRef: repo.defaultBranch }).pipe(Effect.mapError(refuse))
     }
   } else if (repoIds.length !== 0 || sandbox.isMain) return yield* Effect.fail(refuse())
-  if (!sandbox.isMain && value.owner !== sandbox.ownerLogin) return yield* Effect.fail(refuse())
+  if (!sandbox.isMain && value.owner !== normalizeCitcActor(sandbox.ownerLogin)) return yield* Effect.fail(refuse())
   return { sandboxId: sandbox.id, actor: value.owner, repoIds }
 }).pipe(Effect.withSpan("sh.sandbox_execution"))

@@ -15572,7 +15572,7 @@ packages:
     engines: {node: '>= 6.0.0', npm: '>= 3.0.0'}
 
   smithers-ci@1.0.0-rc.24:
-    resolution: {integrity: sha512-fKE/qBJA0msl3TDTLedjnadDOuSc5WAiH3CnAtloporWKGDoZafCVtT2W2yLU17xbmLFt5YzSGEAVygxJYZyRw==}
+    resolution: {integrity: sha512-HC5qnTl7UJKkMX5fFgrIxHN54/fQ0j6ZY5kTUVNh+Q8QrL/j9ustNaTr7s1KNWex0CEtcrFnMTcycpzyW1QxWA==}
     engines: {node: '>=26.4.0'}
     hasBin: true
     peerDependencies:

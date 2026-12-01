@@ -198,10 +198,15 @@ export function handleHubRequest(
   return Effect.gen(function* () {
     const hub = yield* Hub
     const url = new URL(request.url)
-    const rawSegs = url.pathname
-      .split("/")
-      .filter((s) => s.length > 0)
-      .map(decodeURIComponent)
+    let rawSegs: Array<string>
+    try {
+      rawSegs = url.pathname
+        .split("/")
+        .filter((s) => s.length > 0)
+        .map(decodeURIComponent)
+    } catch {
+      return Response.json({ error: "invalid URL encoding" }, { status: 400 })
+    }
     const segments =
       rawSegs[0] === "api" && rawSegs[1] === "hub" ? rawSegs.slice(2) : rawSegs
     const method = request.method.toUpperCase()

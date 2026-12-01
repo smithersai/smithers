@@ -4,6 +4,7 @@ import { ContainerTerminal } from "@smthrs/platform-cloudflare"
 import { TerminalProtocol } from "@smthrs/sandbox"
 import { Cause, Deferred, Effect } from "effect"
 import type { Sandbox, TerminalClientMessage, User } from "../src/protocol/Schemas.ts"
+import { redactCredentials } from "./Redaction.ts"
 import { SandboxSessionCoordinator } from "./SandboxObject.ts"
 type Listener = (event: ContainerTerminal.SocketEvent) => void
 interface HostedTerminalOptions {
@@ -186,7 +187,7 @@ export class HostedTerminalSession<E = never, R = never> {
             return
           }
           const bytes = frame instanceof Uint8Array ? frame : new Uint8Array(frame)
-          const data = decoder.decode(bytes, { stream: true })
+          const data = redactCredentials(decoder.decode(bytes, { stream: true }))
           if (data)
             socket.send(JSON.stringify({ type: "output", data }))
         },

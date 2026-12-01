@@ -57,12 +57,20 @@ export const listen = (options: Options): Promise<Server> =>
             response.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: { code: "ui_off", message: "The UI is off. Turn it on with: ui set --enabled true" } }))
             return
           }
-          const file = path.join(ui, url.pathname === "/" ? "index.html" : path.normalize(url.pathname))
-          if (!file.startsWith(ui + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+          const uiRoot = path.resolve(ui)
+          const relative = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\/+/, "")
+          const file = path.resolve(uiRoot, relative)
+          if (!file.startsWith(uiRoot + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
             response.writeHead(404).end()
             return
           }
-          response.writeHead(200, { "content-type": types[path.extname(file)] ?? "application/octet-stream", "cache-control": "no-store", "content-security-policy": csp, "x-content-type-options": "nosniff" }).end(fs.readFileSync(file))
+          const realRoot = fs.realpathSync(uiRoot)
+          const realFile = fs.realpathSync(file)
+          if (!realFile.startsWith(realRoot + path.sep)) {
+            response.writeHead(404).end()
+            return
+          }
+          response.writeHead(200, { "content-type": types[path.extname(realFile)] ?? "application/octet-stream", "cache-control": "no-store", "content-security-policy": csp, "x-content-type-options": "nosniff" }).end(fs.readFileSync(realFile))
           return
         }
         // A command changes state, so it is never reachable by a link, an image or a form: only a JSON
