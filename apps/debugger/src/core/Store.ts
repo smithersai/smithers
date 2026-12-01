@@ -3,7 +3,7 @@
  * of runs started here, and the UI switch. One directory, plain files, so a
  * restart reads back exactly what was written.
  */
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -55,10 +55,10 @@ const readJson = <A>(file: string): A | undefined => {
   }
 }
 
-/** Writes through a sibling temporary file, so a crash leaves the old bytes. */
+/** Writes through a unique sibling temporary file, so concurrent writes and crashes never corrupt the target. */
 const writeAtomic = (file: string, text: string): void => {
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const temporary = `${file}.${process.pid}.tmp`
+  const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`
   fs.writeFileSync(temporary, text)
   fs.renameSync(temporary, file)
 }
@@ -170,8 +170,9 @@ export const open = (root: string): Store => {
     scripts: () => names(scriptsDir).flatMap((id) => script(id) ?? []),
     script,
     source: (id, revision) => {
+      const file = scriptFile(id, revision)
       try {
-        return fs.readFileSync(scriptFile(id, revision), "utf8")
+        return fs.readFileSync(file, "utf8")
       } catch {
         return undefined
       }
@@ -196,8 +197,10 @@ export const open = (root: string): Store => {
     skills: () => names(skillsDir).flatMap((name) => skill(name) ?? []),
     skill,
     skillText: (name, revision) => {
+      if (!Number.isSafeInteger(revision) || revision < 1) throw new UnsafeName("A revision is a positive whole number")
+      const file = path.join(skillDir(name), `SKILL.r${revision}.md`)
       try {
-        return fs.readFileSync(path.join(skillDir(name), `SKILL.r${Math.trunc(revision)}.md`), "utf8")
+        return fs.readFileSync(file, "utf8")
       } catch {
         return undefined
       }
