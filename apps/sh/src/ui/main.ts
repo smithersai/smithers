@@ -2,6 +2,7 @@ import { Router } from "@effect/ui"
 import { BrowserHost, BrowserRouter } from "@effect/ui/html"
 import { Effect, Layer } from "effect"
 import { HubClientLive } from "../client/HubClient.ts"
+import { ClipboardBrowser } from "../client/PairingCredential.ts"
 import { App, AppCommandsLayer } from "./App.ts"
 import { tryLoadGhosttySurfaceFactory } from "./GhosttySurface.ts"
 import { AppRoute } from "./routes.ts"
@@ -26,7 +27,7 @@ void tryLoadGhosttySurfaceFactory().then((factory) => {
 const Main = BrowserHost.mount(App, Router.props(AppRoute), root).pipe(
   Layer.provide(AppCommandsLayer),
   Layer.provide(BrowserRouter.layer({ routes: AppRoute })),
-  Layer.provide(HubClientLive()),
+  Layer.provide(Layer.merge(HubClientLive(), ClipboardBrowser)),
 )
 
 Layer.launch(Main).pipe(Effect.runFork)

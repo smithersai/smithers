@@ -13,6 +13,7 @@ Terminal-first sandbox client built with `@effect/ui`, a Cloudflare Worker, and 
 - **Single-driver multiplayer** — one principal drives (human today, `agent` principal built in for later), others watch live read-only. Each browser attaches to the sandbox’s retained PTY. A reconnect receives a native terminal snapshot and fresh driver status.
 - **Client-agnostic architecture** — the browser (`smithers.sh`), local CLI (`smithers-sh`), and bare-metal clients (`nyc-01`/`nyc-02`) speak the exact same `HubClient` + WebSocket protocol.
 - **Bring Your Own Agent + Smithers Code Mode MCP** — run any agent inside the sandbox with preinstalled `smithers-mcp`, or attach an external agent to `/api/mcp` (`smithers_search` + `smithers_execute`).
+- **Pairing without showing the credential** — **MCP / CLI** shows the MCP URL and the attach command; **Copy token** and **Copy command** put the bearer token on the clipboard. The token is never rendered and never held in the app model.
 
 ## How repository files reach a shell
 

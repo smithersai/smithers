@@ -3,6 +3,7 @@ import { Html } from "@effect/ui/html"
 import { Effect, Layer, Schema } from "effect"
 import { HubClient } from "../client/HubClient.ts"
 import { loadLocalPreferences, saveLocalPreferences, pendingChangesetRequest, settleChangesetRequest } from "../client/LocalStore.ts"
+import { PairingCredential } from "../client/PairingCredential.ts"
 import {
   Changeset,
   QuotaUsage,
@@ -17,6 +18,8 @@ import { hostingRepositorySlug } from "../protocol/Repository.ts"
 import { renderLanding } from "./LandingView.ts"
 import { AppRoute, isRepositoryRoute, isRepositorySandboxRoute, repositoryRoute } from "./routes.ts"
 import { TerminalMount, TerminalMountEvent } from "./TerminalMount.ts"
+
+const PairingCopyTarget = Schema.Literals(["token", "command"])
 
 const AppModel = Schema.Struct({
   route: AppRoute,
@@ -48,7 +51,9 @@ const AppModel = Schema.Struct({
   createRequest: Schema.NullOr(Schema.Struct({ userId: Schema.String, requestId: Schema.String, sandboxId: Schema.String, title: Schema.String })),
   mergingChangesets: Schema.Array(Schema.String),
   stopRequests: Schema.Array(Schema.String),
-  mcpSnippet: Schema.NullOr(Schema.String),
+  // Where to connect, never the credential: `PairingCredential` holds that outside the model.
+  pairing: Schema.NullOr(Schema.Struct({ mcpUrl: Schema.String, cliCommand: Schema.String })),
+  pairingCopied: Schema.NullOr(PairingCopyTarget),
   driverCommandSeq: Schema.Number,
   driverCommand: Schema.NullOr(Schema.Literals(["claim_driver", "release_driver"])),
   error: Schema.NullOr(Schema.String),
@@ -106,7 +111,12 @@ export const AppMessage = UiSchema.TaggedEnum({
   },
   McpTokenMinted: {
     routeVersion: Schema.Number,
-    snippet: Schema.String,
+    mcpUrl: Schema.String,
+    cliCommand: Schema.String,
+  },
+  PairingCopied: {
+    routeVersion: Schema.Number,
+    target: PairingCopyTarget,
   },
   RequestFailed: {
     message: Schema.String,
@@ -123,6 +133,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   ClickedClaimDriver: {},
   ClickedReleaseDriver: {},
   ClickedMintMcp: {},
+  ClickedCopyPairing: { target: PairingCopyTarget },
   ClickedDismissError: {},
   TerminalEvent: { sandboxId: Schema.String, routeVersion: Schema.Number, attachmentId: Schema.Number, event: TerminalMountEvent },
 })
@@ -358,19 +369,34 @@ export class MergeChangesetCmd extends Command.Service<MergeChangesetCmd>()(
 }
 
 export class MintMcpTokenCmd extends Command.Service<MintMcpTokenCmd>()("sh/MintMcpToken", {
-  args: { routeVersion: Schema.Number },
+  args: { routeVersion: Schema.Number, userId: Schema.String },
   success: AppMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const hub = yield* HubClient
-      return ({ routeVersion }) =>
-        hub.mintToken().pipe(
+      const pairing = yield* PairingCredential
+      return ({ routeVersion, userId }) =>
+        pairing.mint(userId).pipe(
           Effect.match({
-            onSuccess: ({ mcpUrl, token, cliAttachExample }) =>
-              AppMessage.McpTokenMinted({
-                routeVersion,                snippet: `MCP: ${mcpUrl}\nBearer: ${token}\nCLI: ${cliAttachExample}`,
-              }),
+            onSuccess: (info) => AppMessage.McpTokenMinted({ routeVersion, ...info }),
+            onFailure: (err) => AppMessage.ScopedRequestFailed({ routeVersion, message: err.message }),
+          }),
+        )
+    }),
+  )
+}
+
+export class CopyPairingCmd extends Command.Service<CopyPairingCmd>()("sh/CopyPairing", {
+  args: { routeVersion: Schema.Number, userId: Schema.String, target: PairingCopyTarget },
+  success: AppMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const pairing = yield* PairingCredential
+      return ({ routeVersion, userId, target }) =>
+        pairing.copy(userId, target).pipe(
+          Effect.match({
+            onSuccess: () => AppMessage.PairingCopied({ routeVersion, target }),
             onFailure: (err) => AppMessage.ScopedRequestFailed({ routeVersion, message: err.message }),
           }),
         )
@@ -393,7 +419,8 @@ export const AppCommandsLayer = Layer.mergeAll(
   CreateChangesetCmd.layer,
   MergeChangesetCmd.layer,
   MintMcpTokenCmd.layer,
-)
+  CopyPairingCmd.layer,
+).pipe(Layer.provide(PairingCredential.layer))
 
 const isScratchRoute = (route: AppRoute) => route._tag === "App" || route._tag === "AppSandbox"
 
@@ -456,7 +483,8 @@ export const App = Html.component({
       sidebarOpen: cached.sidebarOpen,
       changesetTitle: "",
       creatingChangeset: false, createRequest: null, mergingChangesets: [], stopRequests: [],
-      mcpSnippet: null,
+      pairing: null,
+      pairingCopied: null,
       driverCommandSeq: 0,
       driverCommand: null,
       error: null,
@@ -481,7 +509,7 @@ export const App = Html.component({
         requestStatus: "idle", requestPosition: null,
         sandboxes: [], activeSandboxId: null, changesets: [],
         connected: false, youAreDriver: false, canDrive: false, terminalConnecting: true, terminalAttachment: $.model.terminalAttachment + 1,
-        mcpSnippet: null, changesetTitle: "", driverCommand: null,
+        pairing: null, pairingCopied: null, changesetTitle: "", driverCommand: null,
         creatingChangeset: false, createRequest: null, mergingChangesets: [], stopRequests: [],
       })
       if (isRepositoryRoute(route)) return step.run(CheckRepositoryAdmission.make({ ...route.params, routeVersion }))
@@ -493,7 +521,7 @@ export const App = Html.component({
       const accountChanged = ($.model.user !== null || !$.model.loading) && $.model.user?.id !== info.user?.id
       const version = $.model.routeVersion + (accountChanged ? 1 : 0)
       const step = $.evolve({
-        ...(accountChanged ? { admission: isRepositoryRoute($.model.route) ? "checking" as const : "none" as const, routeVersion: version, requestStatus: "idle" as const, requestPosition: null, source: null, sourceBusy: false, sourceWorkspace: false, sourceError: null, sandboxes: [], activeSandboxId: null, changesets: [], connected: false, youAreDriver: false, canDrive: false, driverCommand: null, stopRequests: [], terminalConnecting: true, terminalAttachment: $.model.terminalAttachment + 1 } : {}),
+        ...(accountChanged ? { admission: isRepositoryRoute($.model.route) ? "checking" as const : "none" as const, routeVersion: version, requestStatus: "idle" as const, requestPosition: null, source: null, sourceBusy: false, sourceWorkspace: false, sourceError: null, sandboxes: [], activeSandboxId: null, changesets: [], connected: false, youAreDriver: false, canDrive: false, driverCommand: null, stopRequests: [], pairing: null, pairingCopied: null, terminalConnecting: true, terminalAttachment: $.model.terminalAttachment + 1 } : {}),
         loading: false,
         authenticated: info.authenticated,
         authMode: info.authMode,
@@ -666,7 +694,13 @@ export const App = Html.component({
         error: null,
       }),
 
-    McpTokenMinted: ($, { snippet, routeVersion }) => routeVersion !== $.model.routeVersion ? $.model : $.evolve({ mcpSnippet: snippet }),
+    McpTokenMinted: ($, { mcpUrl, cliCommand, routeVersion }) =>
+      routeVersion !== $.model.routeVersion
+        ? $.model
+        : $.evolve({ pairing: { mcpUrl, cliCommand }, pairingCopied: null }),
+
+    PairingCopied: ($, { target, routeVersion }) =>
+      routeVersion !== $.model.routeVersion ? $.model : $.evolve({ pairingCopied: target }),
 
     RequestFailed: ($, { message }) => $.evolve({ loading: false, error: message }),
 
@@ -730,7 +764,15 @@ export const App = Html.component({
         driverCommand: "release_driver",
       }),
 
-    ClickedMintMcp: ($) => $.run(MintMcpTokenCmd.make({ routeVersion: $.model.routeVersion })),
+    ClickedMintMcp: ($) =>
+      $.model.user
+        ? $.run(MintMcpTokenCmd.make({ routeVersion: $.model.routeVersion, userId: $.model.user.id }))
+        : $.model,
+
+    ClickedCopyPairing: ($, { target }) =>
+      $.model.user
+        ? $.run(CopyPairingCmd.make({ routeVersion: $.model.routeVersion, userId: $.model.user.id, target }))
+        : $.model,
 
     ClickedDismissError: ($) => $.evolve({ error: null }),
 
@@ -1064,8 +1106,24 @@ export const App = Html.component({
                   .attr("target", "_self")
                   .children("Sign out"),
               ),
-              model.mcpSnippet
-                ? h.pre.class("sh-mcp-box").children(model.mcpSnippet)
+              model.pairing
+                ? h.pre
+                    .class("sh-mcp-box")
+                    .children(`MCP: ${model.pairing.mcpUrl}\nCLI: ${model.pairing.cliCommand}`)
+                : null,
+              model.pairing
+                ? h.div.class("sh-row").children(
+                    h.button
+                      .class("sh-btn")
+                      .on("click", AppMessage.ClickedCopyPairing({ target: "token" }))
+                      .children(model.pairingCopied === "token" ? "Copied token" : "Copy token"),
+                    h.button
+                      .class("sh-btn")
+                      .on("click", AppMessage.ClickedCopyPairing({ target: "command" }))
+                      .children(
+                        model.pairingCopied === "command" ? "Copied command" : "Copy command",
+                      ),
+                  )
                 : null,
             )
           : null,

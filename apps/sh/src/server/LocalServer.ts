@@ -10,7 +10,7 @@ import { lstat, mkdir, open, readFile, readdir, readlink, rename, unlink } from 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
-import { extname, join, resolve } from "node:path"
+import { extname, join, resolve, sep } from "node:path"
 import { Effect, Exit, Layer, ManagedRuntime, Queue, Result, Scope, Stream } from "effect"
 import { WebSocketServer } from "ws"
 import { HubTransportError } from "../protocol/Errors.ts"
@@ -43,6 +43,7 @@ import { makeNodeChangesetOperations } from "./NodeChangesetFlowHost.vibe"
 import { HubCore } from "../../worker/HubCore.ts"
 import { handleRequest } from "../../worker/Router.ts"
 import { requireRunningSandbox } from "../../worker/Policy.ts"
+import { redactCredentials } from "../../worker/Redaction.ts"
 import { SandboxSessionCoordinator } from "../../worker/SandboxObject.ts"
 import { handleSiteRequest, type SiteFetcher } from "../../worker/index.ts"
 
@@ -66,9 +67,15 @@ const makeDiskAssetsFetcher = (distDir: string): SiteFetcher => {
   return {
     fetch: async (request: Request) => {
       const url = new URL(request.url)
-      const rel = decodeURIComponent(url.pathname).replace(/^\/+/, "") || "index.html"
+      let decoded: string
+      try {
+        decoded = decodeURIComponent(url.pathname)
+      } catch {
+        return new Response("Bad request", { status: 400 })
+      }
+      const rel = decoded.replace(/^\/+/, "") || "index.html"
       const target = resolve(root, rel)
-      if (!target.startsWith(root) || !existsSync(target) || statSync(target).isDirectory()) {
+      if ((target !== root && !target.startsWith(root + sep)) || !existsSync(target) || statSync(target).isDirectory()) {
         return new Response("Not found", { status: 404 })
       }
       const bytes = readFileSync(target)
@@ -237,7 +244,7 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
       const consume = (output: Stream.Stream<Uint8Array, unknown>) => {
         const decoder = new TextDecoder()
         return Stream.runForEach(output, (chunk) => Effect.sync(() => {
-          const text = decoder.decode(chunk, { stream: true })
+          const text = redactCredentials(decoder.decode(chunk, { stream: true }))
           state.scrollback = (state.scrollback + text).slice(-65536)
           coordinator.broadcastOutput(text)
         })).pipe(Effect.ignore)
@@ -345,7 +352,7 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
           const [, , status] = await Effect.runPromise(Effect.all([
             collect(owned.handle.stdout), collect(owned.handle.stderr), ScopedProcess.status(owned.handle),
           ], { concurrency: "unbounded" }).pipe(Effect.timeout(timeoutMs)))
-          const output = Buffer.concat(chunks.map((bytes) => Buffer.from(bytes))).toString("utf8")
+          const output = redactCredentials(Buffer.concat(chunks.map((bytes) => Buffer.from(bytes))).toString("utf8"))
           return { exitCode: status.code ?? 1, output, durationMs: Date.now() - started }
         } finally { await release(sandboxId, owned) }
       }, catch: (error) => error instanceof Error ? error : new Error("Local command failed"),
@@ -431,7 +438,14 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
       socket.destroy()
       return
     }
-    const sandboxId = decodeURIComponent(match[1]!)
+    let sandboxId: string
+    try {
+      sandboxId = decodeURIComponent(match[1]!)
+    } catch {
+      socket.write("HTTP/1.1 400 Bad Request\r\n\r\n")
+      socket.destroy()
+      return
+    }
     const headers = new Headers()
     for (const [k, v] of Object.entries(req.headers)) {
       if (typeof v === "string") headers.set(k, v)

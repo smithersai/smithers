@@ -45,6 +45,7 @@ import { requestIdOf } from "./RequestId.ts"
 import { repositoryAdmission } from "./RepositoryAdmission.ts"
 import { resolveSandboxExecution, type SandboxExecutionDescriptor } from "./SandboxExecution.ts"
 import { BoxStorageIdentity, delegateStorageRequest, executionDescriptor, executionFromProps, executionProps, storageBoundaryDecision, storageBoundaryKey } from "./BoxStorageScope.ts"
+import { redactCredentials } from "./Redaction.ts"
 
 export class SessionSecret extends Context.Service<
   SessionSecret,
@@ -372,7 +373,7 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
           const [stdout, stderr, exitCode] = yield* Effect.all([
             collectBoundedText(process.stdout), collectBoundedText(process.stderr), process.exitCode,
           ], { concurrency: "unbounded" })
-          return { exitCode, output: stdout + stderr, durationMs: Date.now() - started }
+          return { exitCode, output: redactCredentials(stdout + stderr), durationMs: Date.now() - started }
         })).pipe(Effect.catchCause(cause => {
           const failure = Cause.findErrorOption(cause)
           return Option.isSome(failure) && failure.value instanceof HubTransportError
@@ -682,7 +683,11 @@ export const shHubObjectLive = ShHubObject.make(
             // Service-only path: the public site forwards only /api/* and /auth/*.
             const executionMatch = url.pathname.match(/^\/internal\/sandbox-execution\/([^/]+)$/)
             if (executionMatch && request.method === "GET") {
-              const resolved = yield* Effect.result(requireTerminalAccess(decodeURIComponent(executionMatch[1]!)))
+              let targetId: string
+              try { targetId = decodeURIComponent(executionMatch[1]!) } catch {
+                return HttpServerResponse.raw(Response.json({ error: "bad_request" }, { status: 400, headers: { "cache-control": "no-store" } }))
+              }
+              const resolved = yield* Effect.result(requireTerminalAccess(targetId))
               return HttpServerResponse.raw(resolved._tag === "Success"
                 ? Response.json(resolved.success, { headers: { "cache-control": "no-store" } })
                 : Response.json({ error: "sandbox_execution_unavailable" }, {
@@ -969,7 +974,10 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
                 ),
               )
             }
-            const sandboxId = decodeURIComponent(wsMatch[1]!)
+            let sandboxId: string
+            try { sandboxId = decodeURIComponent(wsMatch[1]!) } catch {
+              return HttpServerResponse.raw(Response.json({ error: "bad_request", message: "Invalid sandbox identifier encoding." }, { status: 400, headers: { "x-smithers-request-id": requestId } }))
+            }
             const auth = workerAuthConfig(env)
             const user = yield* authenticateRequest(request, auth)
             if (!user) {
