@@ -63,6 +63,26 @@ describe("schedulesOf", () => {
     const rows = Array.from({ length: 70 }, (_, index) => ({ on: "cron", flow: `f${index}`, cron: "0 * * * *" }))
     expect(Triggers.schedulesOf(manifest(rows))).toHaveLength(Triggers.MAX_TRIGGERS)
   })
+
+  test("rejects malformed five-field cron whitespace/field counts and accepts full range/step/list syntax with all policies", () => {
+    expect(Triggers.schedulesOf(manifest([
+      { on: "cron", flow: "valid", cron: "*/15 9-17 1,15 * 1-5", overlap: "supersede", catchUp: "all", maxCatchUp: 5 },
+      { on: "cron", flow: "lead-space", cron: " 0 * * * *" },
+      { on: "cron", flow: "trail-space", cron: "0 * * * * " },
+      { on: "cron", flow: "double-space", cron: "0  * * * *" },
+      { on: "cron", flow: "tab-sep", cron: "0\t*\t*\t*\t*" },
+      { on: "cron", flow: "four-fields", cron: "0 * * *" },
+    ]))).toEqual([
+      { on: "cron", flow: "valid", cron: "*/15 9-17 1,15 * 1-5", overlap: "supersede", catchUp: "all", maxCatchUp: 5 },
+    ])
+  })
+
+  test("MAX_TRIGGERS caps the raw manifest array before filtering cron vs event rows", () => {
+    const pushRows = Array.from({ length: Triggers.MAX_TRIGGERS }, (_, index) => ({ on: "github.push", flow: `p${index}` }))
+    expect(Triggers.schedulesOf(manifest([...pushRows, { on: "cron", flow: "beyond-cap", cron: "0 * * * *" }]))).toEqual([])
+    const withinCap = [...pushRows.slice(0, Triggers.MAX_TRIGGERS - 1), { on: "cron", flow: "at-cap", cron: "0 * * * *" }]
+    expect(Triggers.schedulesOf(manifest(withinCap)).map((row) => row.flow)).toEqual(["at-cap"])
+  })
 })
 
 describe("matches", () => {
@@ -108,6 +128,22 @@ describe("matches", () => {
     expect(Triggers.globMatches("v1.*", "v1.2")).toBe(true)
     expect(Triggers.globMatches("a+b", "a+b")).toBe(true)
     expect(Triggers.globMatches("a", "")).toBe(false)
+    expect(Triggers.globMatches("", "")).toBe(true)
+    expect(Triggers.globMatches("", "a")).toBe(false)
+    expect(Triggers.globMatches("a/**/b", "a/x/b")).toBe(true)
+    expect(Triggers.globMatches("a/**/b", "a/x/y/b")).toBe(true)
+    expect(Triggers.globMatches("a/**/b", "a/x/bc")).toBe(false)
+    expect(Triggers.globMatches("[a-z](foo)^$?\\", "[a-z](foo)^$?\\")).toBe(true)
+    expect(Triggers.globMatches("[a-z]", "a")).toBe(false)
+  })
+
+  test("empty branch, tag, or action filters match nothing, and pushes without branch or tag match nothing", () => {
+    expect(Triggers.matches({ on: "github.push", flow: "ci", branches: [] }, push("main"))).toBe(false)
+    expect(Triggers.matches({ on: "github.push", flow: "ci", tags: [] }, push(null, "v1"))).toBe(false)
+    expect(Triggers.matches({ on: "github.push", flow: "ci" }, push(null, null))).toBe(false)
+    expect(Triggers.matches({ on: "github.pull_request", flow: "ci", actions: [] }, pull("main", "opened"))).toBe(false)
+    const tooManyPatterns = Array.from({ length: 33 }, (_, index) => `branch-${index}`)
+    expect(Triggers.triggersOf(manifest([{ on: "github.push", flow: "ci", branches: tooManyPatterns }]))).toEqual([])
   })
 
   test("a pattern built to backtrack matches in a blink: no regular expression", () => {

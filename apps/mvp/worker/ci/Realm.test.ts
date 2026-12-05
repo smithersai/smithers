@@ -95,6 +95,14 @@ export default Flow.make("ci", {
     expect(await plan(`const r = require; r("node:fs")\n${CI}`)).toEqual({ _tag: "refused", reason: "import" })
     expect(await plan(`import type { Job } from "unsupported-package"\n${CI}`)).toEqual({ _tag: "refused", reason: "import" })
     expect(await plan(`import type { Job } from "@smthrs/sandbox"\n${CI}`)).toMatchObject({ _tag: "planned" })
+    expect(await plan(`export * from "./evil.ts"\n${CI}`)).toEqual({ _tag: "refused", reason: "import" })
+    expect(await plan(`import fs = require("node:fs")\n${CI}`)).toEqual({ _tag: "refused", reason: "import" })
+    expect(await plan(`type Stats = import("node:fs").Stats\n${CI}`)).toEqual({ _tag: "refused", reason: "import" })
+    expect(await plan(`const m = require?.("node:fs")\n${CI}`)).toEqual({ _tag: "refused", reason: "import" })
+    expect(await plan(`const m = globalThis.require("node:fs")\n${CI}`)).toEqual({ _tag: "refused", reason: "import" })
+    expect(await plan(`const m = globalThis?.require?.("node:fs")\n${CI}`)).toEqual({ _tag: "refused", reason: "import" })
+    expect(await plan(`const m = globalThis.import("node:fs")\n${CI}`)).toEqual({ _tag: "refused", reason: "import" })
+    expect(await plan(`export { Flow } from "@smthrs/flow"\n${CI}`)).toMatchObject({ _tag: "planned" })
   })
 
   test("stops a loop that never ends", async () => {
