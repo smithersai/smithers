@@ -440,6 +440,137 @@ theorem between_length {cron : Cron} {to : Int} : ∀ (limit : Nat) (cursor : In
         exact Nat.succ_le_succ (between_length limit first)
       · simp [if_neg inside]
 
+/-! ## Era periodicity, global unsatisfiability, and interval completeness -/
+
+/-- Shifting an epoch day by any multiple of the 400-year Gregorian era (`horizon = 146,097` days = 20,871 weeks)
+preserves month, day of month, and weekday while shifting the year by `400 * k`. -/
+theorem civil_era_periodic (epochDay k : Int) :
+    let base := civil epochDay
+    let shifted := civil (epochDay + k * horizon)
+    shifted.year = base.year + k * 400 ∧
+      shifted.month = base.month ∧
+      shifted.day = base.day ∧
+      shifted.weekday = base.weekday := by
+  unfold civil horizon
+  have hMod : (epochDay + k * ↑(146097 : Nat) + 719468) % 146097 = (epochDay + 719468) % 146097 := by
+    have hEq : epochDay + k * ↑(146097 : Nat) + 719468 = (epochDay + 719468) + 146097 * k := by omega
+    rw [hEq, Int.add_mul_emod_self_left]
+  have hDiv : (epochDay + k * ↑(146097 : Nat) + 719468) / 146097 = (epochDay + 719468) / 146097 + k := by
+    have hEq : epochDay + k * ↑(146097 : Nat) + 719468 = (epochDay + 719468) + 146097 * k := by omega
+    rw [hEq, Int.add_mul_ediv_left _ _ (by decide)]
+  have hWeek : (epochDay + k * ↑(146097 : Nat) + 4) % 7 = (epochDay + 4) % 7 := by
+    have hEq : epochDay + k * ↑(146097 : Nat) + 4 = (epochDay + 4) + 7 * (20871 * k) := by omega
+    rw [hEq, Int.add_mul_emod_self_left]
+  dsimp only
+  rw [hMod, hDiv, hWeek]
+  exact ⟨by omega, rfl, rfl, rfl⟩
+
+/-- Calendar date matching is periodic with period `horizon` days. -/
+theorem dateMatch_periodic (cron : Cron) (epochDay k : Int) :
+    dateMatch cron (epochDay + k * horizon) = dateMatch cron epochDay := by
+  have ⟨_, hMonth, hDay, hWeek⟩ := civil_era_periodic epochDay k
+  unfold dateMatch
+  dsimp only
+  rw [hMonth, hDay, hWeek]
+
+/-- Firing at a whole-second instant is periodic with period `horizon * 86400` seconds. -/
+theorem fires_era_periodic (cron : Cron) (instant k : Int) :
+    fires cron (instant + k * (horizon : Int) * 86400) = fires cron instant := by
+  have hDiv : (instant + k * (horizon : Int) * 86400) / 86400 = instant / 86400 + k * (horizon : Int) := by
+    have hEq : instant + k * (horizon : Int) * 86400 = instant + 86400 * (k * (horizon : Int)) := by omega
+    rw [hEq, Int.add_mul_ediv_left _ _ (by decide)]
+  have hMod : (instant + k * (horizon : Int) * 86400) % 86400 = instant % 86400 := by
+    have hEq : instant + k * (horizon : Int) * 86400 = instant + 86400 * (k * (horizon : Int)) := by omega
+    rw [hEq, Int.add_mul_emod_self_left]
+  unfold fires
+  rw [hDiv, hMod, dateMatch_periodic]
+
+/--
+**Global unsatisfiability completeness.** Because date matching repeats every 400-year era (`horizon` days),
+a schedule whose `nextSecond` search finds nothing within one era never fires at any instant, past or future.
+-/
+theorem nextSecond_none_never_fires {cron : Cron} {instant : Int} (h : nextSecond cron instant = none)
+    (other : Int) : fires cron other = false := by
+  have ⟨splitOther, boundOther⟩ := instant_split other
+  let base : Int := instant / 86400 + 1
+  let hPos : (horizon : Int) > 0 := by unfold horizon; omega
+  let rem : Int := (other / 86400 - base) % (horizon : Int)
+  let shift : Int := (other / 86400 - base) / (horizon : Int)
+  have hRemLo : 0 ≤ rem := Int.emod_nonneg _ (by omega)
+  have hRemHi : rem < (horizon : Int) := Int.emod_lt_of_pos _ hPos
+  have hDecomp : other / 86400 = (base + rem) + shift * (horizon : Int) := by
+    dsimp only [rem, shift]
+    unfold horizon
+    omega
+  let witness : Int := (base + rem) * 86400 + ((other % 86400).toNat : Int)
+  have hWitnessLater : instant < witness := by
+    have ⟨_, _⟩ := instant_split instant
+    omega
+  have hWitnessWithin : witness < (instant / 86400 + 1 + (horizon : Int)) * 86400 := by omega
+  have hWitnessFalse : fires cron witness = false := nextSecond_none h witness hWitnessLater hWitnessWithin
+  have hWitnessFires : fires cron witness = (dateMatch cron (base + rem) && timeMatch cron (other % 86400).toNat) :=
+    fires_at cron (base + rem) (other % 86400).toNat boundOther
+  have hOtherFires : fires cron other = (dateMatch cron (other / 86400) && timeMatch cron (other % 86400).toNat) := by
+    unfold fires
+    rfl
+  rw [hOtherFires, hDecomp, dateMatch_periodic, ← hWitnessFires]
+  exact hWitnessFalse
+
+/-- **Satisfiability soundness and completeness.** `satisfiable cron` holds iff there exists some instant at which
+`cron` fires. -/
+theorem satisfiable_iff_exists_fires (cron : Cron) :
+    satisfiable cron = true ↔ ∃ instant : Int, fires cron instant = true := by
+  unfold satisfiable
+  constructor
+  · intro h
+    cases found : nextSecond cron 0 with
+    | none => simp [found] at h
+    | some instant => exact ⟨instant, nextSecond_fires found⟩
+  · rintro ⟨instant, fired⟩
+    cases found : nextSecond cron 0 with
+    | some _ => rfl
+    | none =>
+      have absurd := nextSecond_none_never_fires found instant
+      rw [absurd] at fired
+      cases fired
+
+/-- **Monotonicity of `previousSecond`.** Asking at a later instant never answers with an earlier occurrence. -/
+theorem previousSecond_mono {cron : Cron} {first second firstFound secondFound : Int}
+    (hFirst : previousSecond cron first = some firstFound) (hSecond : previousSecond cron second = some secondFound)
+    (ordered : first ≤ second) : firstFound ≤ secondFound :=
+  previousSecond_greatest hSecond (Int.le_trans (previousSecond_le hFirst) ordered) (previousSecond_fires hFirst)
+
+/--
+**Interval completeness.** Whenever `between` finishes strictly below its `limit` cap, no firing whole-second
+instant in `(cursor, to]` is omitted.
+-/
+theorem between_complete {cron : Cron} {to : Int} : ∀ (limit : Nat) (cursor target : Int),
+    (between cron to limit cursor).length < limit →
+    cursor < target → target ≤ to → target % 1000 = 0 → firesAt cron target = true →
+    target ∈ between cron to limit cursor
+  | 0, _, _, hLen, _, _, _, _ => by omega
+  | limit + 1, cursor, target, hLen, hAfter, hBefore, hWhole, hFired => by
+    unfold between at hLen ⊢
+    cases found : next cron cursor with
+    | none =>
+      unfold next at found
+      cases hSec : nextSecond cron (cursor / 1000) with
+      | some _ => simp [hSec] at found
+      | none =>
+        have hNo := nextSecond_none_never_fires hSec (target / 1000)
+        unfold firesAt at hFired
+        rw [hNo] at hFired
+        cases hFired
+    | some first =>
+      have hFirstLe : first ≤ target := next_least found hAfter hWhole hFired
+      have hInside : first ≤ to := Int.le_trans hFirstLe hBefore
+      simp only [found, if_pos hInside, List.length_cons] at hLen ⊢
+      by_cases hEq : target = first
+      · subst hEq
+        exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _
+          (between_complete limit first target (by omega) (by omega) hBefore hWhole hFired)
+
 /-! ## The calendar and the fields -/
 
 /-- A weekday is 0 to 6, for every day before or after the epoch. -/
