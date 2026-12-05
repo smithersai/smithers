@@ -380,6 +380,7 @@ Apps are composition roots. They pick a host and use the libraries above.
 | App | Path | What it is | Runs on |
 | --- | --- | --- | --- |
 | [`@smthrs/mvp`](../apps/mvp/AGENTS.md) (private) | `apps/mvp` | The Smithers app, hosted: React over a framework-free Effect state machine, TanStack DB synced by Electric from Neon Postgres, the agent on the browser's durable engine, and Effect-native Workers deployed by Alchemy. | Browser, Cloudflare Worker |
+| [`@smthrs/sh`](../apps/sh/README.md) (private) | `apps/sh` | The terminal-first `smithers.sh` sandbox client and CitC Hub built with `@effect/ui`, Cloudflare Workers, Durable Objects, SFS, and retained zmux shells. | Browser, Cloudflare Worker, Node (CLI) |
 | [`@smithers/site`](../apps/site/docs/UI-DOCS.md) (private) | `apps/site` | The smithers.sh landing page and docs, and in `apps/site/docs-redirect` the Worker that redirects the retired `<slug>.smithers.sh` library docs sites. | Node build, browser, Cloudflare Worker |
 | [`smithers-tui`](../apps/tui/README.md) (private) | `apps/tui` | The terminal coding agent over the cell harness. | Bun, Node |
 | [`@smthrs/bug-worker`](../apps/bug-worker/README.md) (private) | `apps/bug-worker` | The bug.smithers.sh report intake. | Cloudflare Worker |

@@ -21,10 +21,10 @@ FlowExecution DO                                   SandboxObject DO + container 
 | `skipped` | a step after the one that failed: never run |
 | `cancelled` | the run was stopped |
 
-- **One machine per job.** `worker/flows/CiJobMachine.ts` names it `job-<digest of job:<run>:<job>>`: a branch machine of `kind: "job"` (`worker/BranchSandboxes.ts`) from the branch sandbox's image, which pins Node 26.5.0, pnpm 11.25.0 and git (`infra/sandbox/Dockerfile`). Two jobs of a run, and the same job of two runs, never share one. There is no separate job container class: the image and the object are the branch sandbox's.
+- **One machine per job.** `worker/flows/CiJobMachine.vibe` names it `job-<digest of job:<run>:<job>>`: a branch machine of `kind: "job"` (`worker/BranchSandboxes.vibe`) from the branch sandbox's image, which pins Node 26.5.0, pnpm 11.25.0 and git (`infra/sandbox/Dockerfile`). Two jobs of a run, and the same job of two runs, never share one. There is no separate job container class: the image and the object are the branch sandbox's.
 - **Exactly the commit.** The machine's wake fetches the one commit by its id from GitHub and checks it out detached (`worker/branch/Checkout.ts`), finishing a checkout a stopped machine left half done, so a pull request's head from a fork, which is no branch of the repository, checks out the same way. `ci/job/Checkout` reads `HEAD` back and runs no step unless it is `target.sha`.
 - **Commands only in the box.** A step is a `sh -c` command run by the sandbox tools' `run` (`@smthrs/sandbox`'s `SandboxTools`), as the box's `ci` user, never a person's. The Worker runs none.
-- **Registries only.** A job's box reaches the package registries (npm, PyPI, crates.io, Go's proxy, GitHub's releases, dprint's plugins) and nothing else, and holds no secret ([where checks run](pulls.md#where-checks-run), `worker/branch/RegistryEgress.ts`).
+- **Registries only.** A job's box reaches the package registries (npm, PyPI, crates.io, Go's proxy, GitHub's releases, dprint's plugins) and nothing else, and holds no secret ([where checks run](pulls.md#where-checks-run), `worker/branch/RegistryEgress.vibe`).
 - **At most once.** Each step is its own durable action; its tool call id is the version 5 UUID of `<run>:<job>:step:<index>`, so a step the machine started and lost settles `failed` with exit code `-1` and never runs twice.
 - **Released when done.** `ci/job/Release` stops whatever the job's steps left running (a server or a watcher started in the background) and puts the machine to sleep at once rather than waiting for its keep-alive. A job whose machine never answered is released too.
 
@@ -43,13 +43,13 @@ settles { job0: Result, job1: Result, … }   keyed by position; never fails
 
 - **Waves.** A job's wave is one past its latest need's; a wave starts when the one before it has settled.
 - **A need that didn't pass skips.** A job whose need failed, was cancelled or was skipped settles `skipped` with no steps and no machine, so a skip carries down the graph. A skipped job hasn't passed: the flow fails and its status names it (`Failed: build, test`).
-- **Machines by name.** `machine` is a name the deployment declared, never an image or an instance type; absent, the job runs on the default job machine. `worker/flows/CiJobMachine.ts` carries it onto the job's `SandboxBranch` as `machine`. The deployment routes each name to its container class; until it does, every job runs on the default ([decision 0145](../decisions/0145-gates-on-cloudflare-job-machines.md)).
+- **Machines by name.** `machine` is a name the deployment declared, never an image or an instance type; absent, the job runs on the default job machine. `worker/flows/CiJobMachine.vibe` carries it onto the job's `SandboxBranch` as `machine`. The deployment routes each name to its container class; until it does, every job runs on the default ([decision 0145](../decisions/0145-gates-on-cloudflare-job-machines.md)).
 
 A CI job starts only from a repository's flow; no route starts one by name ([no remote door](remote-flows.md#no-remote-door)).
 
 ## Machines
 
-A deployment declares job machines beside its default one ([decision 0145](../decisions/0145-gates-on-cloudflare-job-machines.md) (c)). Each is its own container class, with its own image and instance type, and its own Durable Object class with the same implementation as `SandboxObject` (`worker/BranchSandboxes.ts`). A branch names one in `SandboxBranch.machine`; without one it runs on the default machine.
+A deployment declares job machines beside its default one ([decision 0145](../decisions/0145-gates-on-cloudflare-job-machines.md) (c)). Each is its own container class, with its own image and instance type, and its own Durable Object class with the same implementation as `SandboxObject` (`worker/BranchSandboxes.vibe`). A branch names one in `SandboxBranch.machine`; without one it runs on the default machine.
 
 | Machine | Container class | Durable Object | Image | Instance type | Declared when |
 |---|---|---|---|---|---|
@@ -62,14 +62,14 @@ sandbox/Keep { machine } ─┼─ routed by machine name ─▶ "gate"        �
 box request (props)      ─┘                         anything else  ─▶ SandboxUnavailable "undeclared"; nothing wakes
 ```
 
-- **Routing.** `Machines.tool`, `Machines.commands` and `Machines.sleepIfIdle` go to the namespace of the branch's machine (`worker/branch/Machines.ts` `routed`). The generation a call ran on starts its `sandbox/Keep` with the machine in its payload, so the keep asks the same object. A box's own requests reach ChatApi with `props` naming its object and its machine (`sandboxMachine`), and ChatApi hands each back to that namespace (`answerBox`).
-- **Undeclared names.** A branch whose machine the deployment didn't declare wakes nothing: each call fails `SandboxUnavailable` with reason `undeclared` and logs `sandbox.machine`. `JobMachines.declared` (`worker/branch/JobMachines.ts`) answers the declared names, `["gate"]` or `[]`, for the plan-time check that refuses an unknown name before a job runs.
+- **Routing.** `Machines.tool`, `Machines.commands` and `Machines.sleepIfIdle` go to the namespace of the branch's machine (`worker/branch/Machines.vibe` `routed`). The generation a call ran on starts its `sandbox/Keep` with the machine in its payload, so the keep asks the same object. A box's own requests reach ChatApi with `props` naming its object and its machine (`sandboxMachine`), and ChatApi hands each back to that namespace (`answerBox`).
+- **Undeclared names.** A branch whose machine the deployment didn't declare wakes nothing: each call fails `SandboxUnavailable` with reason `undeclared` and logs `sandbox.machine`. `JobMachines.declared` (`worker/branch/JobMachines.vibe`) answers the declared names, `["gate"]` or `[]`, for the plan-time check that refuses an unknown name before a job runs.
 - **Pricing.** Each machine records the instance type it starts on in the sandbox ledger, so its awake time is priced at that type ([sandbox budgets](sandbox-budgets.md)).
 - **Off by default.** A deployment without `GATE_IMAGE` declares no `GateMachine`, `GateObject` or artifacts bucket, and production is unchanged until the gate is turned on.
 
 ## Artifacts
 
-A job box reads and writes its run's artifacts at `http://artifacts.smithers.internal/<name>` ([decision 0145](../decisions/0145-gates-on-cloudflare-job-machines.md#artifacts)). The host is an intercept, like the forge proxy's; the box's own object answers it (`worker/branch/Artifacts.ts`) from the `CiArtifacts` R2 bucket (`infra/GateMachine.ts`), declared with the gate machine. No credential enters the box.
+A job box reads and writes its run's artifacts at `http://artifacts.smithers.internal/<name>` ([decision 0145](../decisions/0145-gates-on-cloudflare-job-machines.md#artifacts)). The host is an intercept, like the forge proxy's; the box's own object answers it (`worker/branch/Artifacts.vibe`) from the `CiArtifacts` R2 bucket (`infra/GateMachine.ts`), declared with the gate machine. No credential enters the box.
 
 | Request | Answer |
 |---|---|
@@ -82,7 +82,7 @@ A job box reads and writes its run's artifacts at `http://artifacts.smithers.int
 | `PUT` over 512 MiB | 413 |
 | the bucket fails | 502 |
 
-- **Scope.** The scope is `SandboxBranch.artifacts`, which `worker/flows/CiJobMachine.ts` `machineOf` sets to a digest of `run:<run>`. Every job of a run shares it; the scope comes from the object's own branch, never the request, so no box can name another run's.
+- **Scope.** The scope is `SandboxBranch.artifacts`, which `worker/flows/CiJobMachine.vibe` `machineOf` sets to a digest of `run:<run>`. Every job of a run shares it; the scope comes from the object's own branch, never the request, so no box can name another run's.
 - **Exact length.** The body is piped through workerd's `FixedLengthStream` of the declared length, so a body longer or shorter than it said fails the write.
 - **Expiry.** The bucket deletes each object 7 days after it was written.
 - **Only the gate's boxes.** The default machine registers no artifacts intercept: its boxes reach that host only as any other host, through the registry egress, which refuses it.
@@ -120,7 +120,7 @@ FlowExecution DO
                      ─ repo/Report ─▶ smithers/<flow> success | failure (App, Commit statuses)
 ```
 
-- **The realm plans; the machines run.** `worker/ci/Realm.ts` evaluates `flow.ts` in a fresh QuickJS runtime with 8 MiB of memory, a 128 KiB stack and a step budget, against four modules: `@smthrs/flow` (`Flow.make`), `@smthrs/plan` (`Node.all`), `@smthrs/sandbox` (`CiJob.make(name, { steps, machine?, needs? }).call()`) and `effect` (`Schema`, inert but for what a form reads of a field). The body is called once with `{ run, repo, sha, ref, event }`, and, for a run by hand, the person's inputs beside them; a run's own field always wins over an input of the same name. Any other import, a relative one included, is refused, and the plan is checked as `CiJob.Jobs` outside the realm: valid jobs, unique names, each need declared before its job. The Worker and the engine never evaluate the repository's code, and no command runs anywhere but a job's machine.
+- **The realm plans; the machines run.** `worker/ci/Realm.vibe` evaluates `flow.ts` in a fresh QuickJS runtime with 8 MiB of memory, a 128 KiB stack and a step budget, against four modules: `@smthrs/flow` (`Flow.make`), `@smthrs/plan` (`Node.all`), `@smthrs/sandbox` (`CiJob.make(name, { steps, machine?, needs? }).call()`) and `effect` (`Schema`, inert but for what a form reads of a field). The body is called once with `{ run, repo, sha, ref, event }`, and, for a run by hand, the person's inputs beside them; a run's own field always wins over an input of the same name. Any other import, a relative one included, is refused, and the plan is checked as `CiJob.Jobs` outside the realm: valid jobs, unique names, each need declared before its job. The Worker and the engine never evaluate the repository's code, and no command runs anywhere but a job's machine.
 - **Exactly the commit.** `repo/Plan` reads `flow.ts` at the run's commit, and each job checks out that commit; nothing the flow returns can change the commit or the repository, and a job's `machine` only picks among the machines the deployment declared.
 - **One status per flow.** `repo/Jobs` reports `smithers/<flow>` pending as its jobs start (best effort), then success when every job passed, else failure naming the failed jobs (`Failed: lint`). A flow that can't be planned runs no job and reports failure with the reason: `Couldn't run the flow (not_found)`, `(import)`, `(syntax)`, `(limit)`, `(invalid_plan)`, `(tag)`, `(too_large)`, `(evaluation)`, `(unreadable)`, or `(machine)` when a job names a machine the deployment didn't declare ([machines](#machines)).
 - **Inputs, without running the body.** `Realm.describe` reads a flow's inputs as JSON Schema: each field of its `payload` literal beyond `run`, `repo`, `sha`, `ref` and `event`, typed `string`, `number`, `integer` or `boolean`, with `enum` from `Schema.Literal(s)` and `title`, `description` and `default` from `annotate`; required unless optional or defaulted. A field no form can fill, a payload declared as one `Schema.Struct`, or more than 32 inputs is refused `inputs`.
@@ -129,7 +129,7 @@ FlowExecution DO
 - **The flow's tag is its name.** Each entry point for `ci` must declare `Flow.make("ci", …)`.
 - **Retries.** GitHub's or Postgres' outages are retried, 1 s doubling to a minute, for 30 minutes (the report: until GitHub takes it). A refusal (no Contents or Commit statuses permission, the App not installed) is recorded once and never retried; the jobs still run.
 
-Not yet: a repository flow imports nothing but the four modules (no shared `../_ci/target.ts`); `Node.all` is the only combinator, and order between jobs is `needs` only; a person can't yet start a repository flow by hand from the app: `repo/Run` takes `event: "manual"` with inputs, and manifests declare `manual` triggers, but the routes and the Run form aren't built (`ci-parity-manual-run`). Runs are listed and watched on the [repository’s Actions page](actions.md), with Stop.
+Not yet: a repository flow imports nothing but the four modules (no shared `../_ci/target.ts`); `Node.all` is the only combinator, and order between jobs is `needs` only. Runs are listed, started by hand (`manual` triggers), retried, and watched on the [repository’s Actions page](actions.md), with Stop.
 
 ## Triggers
 

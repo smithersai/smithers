@@ -59,11 +59,7 @@ See
 [Run CI on other machines](../../build-cli/docs/guides/run-ci-on-other-machines.md).
 A module flow on the `smthrs` host reaches the same entries by name through
 `Remotes` from `@smthrs/sandbox`, once its capabilities name `remote:acquire:<name>`; see
-[Reach a declared remote from a flow](../../flows/sandbox/docs/guides/reach-a-declared-remote.md).
-
-`S.Workspace` validates its options and performs no I/O, so evaluating the
-module stays pure. For the full option list and every refusal, see
-[the workspace reference](../reference/config.md).
+[Reach a declared remote from a flow](../../../flows/sandbox/docs/guides/reach-a-declared-remote.md).
 
 Bubblewrap cannot expose host loopback without exposing the whole host network,
 so Linux refuses `{ network: "loopback" }`; use `{ network: true }` only as an
