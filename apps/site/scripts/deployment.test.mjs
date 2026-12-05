@@ -23,8 +23,8 @@ const redirectEntry = join(apps, "site/docs-redirect/alchemy.run.ts")
 const stackPaths = [...appFiles(apps)].filter(path =>
   /^(?:[^/]+\/){1,2}alchemy\.run\.ts$/.test(relative(apps, path))
 )
-// These two stacks load Vite/VibeLang through their own build pipelines.
-const compiledStacks = ["mvp", "vibelang"].map(app => join(apps, app, "alchemy.run.ts"))
+// These stacks load Vite/VibeLang through their own build pipelines.
+const compiledStacks = ["mvp", "sh", "vibelang"].map(app => join(apps, app, "alchemy.run.ts"))
 const appEntries = stackPaths.filter(path => !compiledStacks.includes(path))
 
 function* appFiles(directory) {
@@ -315,9 +315,14 @@ test("each hostname and route has one owning Worker in this repository", async (
     aliases: [{ host: "factory.example.com", path: "/acme/widgets/-/factory" }]
   }
   const { bugWorkerDomain } = await import(pathToFileURL(join(root, "apps/bug-worker/infra/Deployment.ts")).href)
+  const { shWorkerDomain } = await import(pathToFileURL(join(root, "apps/sh/infra/Domain.ts")).href)
   const bindings = new Map([
     [join(root, "apps/mvp/alchemy.run.ts"), new Map([["workerDomain(domain.value)", workerDomain(host)]])],
     [join(root, "apps/mvp/infra/DocsSite.ts"), new Map([["docsRoutes(domain)", docsRoutes(host.name)]])],
+    [
+      join(root, "apps/sh/alchemy.run.ts"),
+      new Map([["shWorkerDomain(domainName, redirects)", shWorkerDomain("sh.example.com", ["www.sh.example.com"])]])
+    ],
     [
       join(root, "apps/bug-worker/alchemy.run.ts"),
       new Map([["bugWorkerDomain(deployment)", bugWorkerDomain(await bugWorkerDeployment(BUG_WORKER_FIXTURE))]])
@@ -326,6 +331,7 @@ test("each hostname and route has one owning Worker in this repository", async (
   const bindingModules = new Map([
     [join(root, "apps/mvp/alchemy.run.ts"), join(root, "apps/mvp/infra/Domain.ts")],
     [join(root, "apps/mvp/infra/DocsSite.ts"), join(root, "apps/mvp/infra/Domain.ts")],
+    [join(root, "apps/sh/alchemy.run.ts"), join(root, "apps/sh/infra/Domain.ts")],
     [join(root, "apps/bug-worker/alchemy.run.ts"), join(root, "apps/bug-worker/infra/Deployment.ts")]
   ])
   const bazel = resolveDeployment((await import(pathToFileURL(bazelEntry).href)).deployment, {

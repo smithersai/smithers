@@ -11,6 +11,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
 import { Config, Effect, Layer, Option } from "effect"
+import { shWorkerDomain } from "./infra/Domain.ts"
 import ShApi, { ChatApiService, DevelopmentLogin, PublicRepositoryHosting, SessionSecret } from "./worker/ShApi.ts"
 
 const ShSessionSecret = Alchemy.Random("ShSessionSecret")
@@ -65,9 +66,7 @@ export default Alchemy.Stack(
 
     const domainProp =
       !dev && domainName
-        ? redirects.length > 0
-          ? { domain: { name: domainName, redirects } }
-          : { domain: domainName }
+        ? { domain: shWorkerDomain(domainName, redirects) }
         : !dev
           ? { domain: null }
           : {}

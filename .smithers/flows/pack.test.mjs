@@ -496,11 +496,17 @@ describe("the flow catalog", () => {
         return yield* discovery.scan({ source: "project", root: flowsRoot, naming: "path" })
       })
     )
+    const workflowRows = catalog.flows.filter((row) => row.path.startsWith(".smithers/workflows/"))
+    const flowRows = catalog.flows.filter((row) => !row.path.startsWith(".smithers/workflows/"))
+    for (const row of workflowRows) {
+      assert.ok(existsSync(join(repoRoot, row.path)), `${row.id} workflow file exists at ${row.path}`)
+    }
+    const workflowIds = new Set(workflowRows.map((row) => row.id))
     assert.deepEqual(
-      catalog.flows.map((row) => row.id).sort(),
-      [...scan.entries].map((entry) => entry.name).sort()
+      flowRows.map((row) => row.id).sort(),
+      [...scan.entries].filter((entry) => !workflowIds.has(entry.name)).map((entry) => entry.name).sort()
     )
-    for (const row of catalog.flows) {
+    for (const row of flowRows) {
       const entry = scan.entries.find((candidate) => candidate.name === row.id)
       assert.equal(row.description, entry.description, `${row.id} carries discovery's description`)
       assert.equal(row.path, relative(repoRoot, entry.body.path).split("\\").join("/"))
@@ -537,21 +543,22 @@ describe("the dispatcher table", () => {
   it("retires community nominations while retaining native factory dispatch", () => {
     assert.equal(projection.on.some((rule) => rule.event === "nomination"), false)
     const rules = new Map(projection.on.map((rule) => [rule.event, rule.flow]))
+    const postLand = ["backpressure-audit", "wiki-refresh", "mythical-fold", "docs-publish", "release"]
     for (
       const [event, flow] of [
         ["issue.labeled:todo", "todo"],
         ["change.opened", "review/change"],
         ["change.updated", "review/change"],
-        ["github.push:main", "coding/wiki"],
+        ["github.push:main", postLand],
         ["schedule:0 9 * * 1-5", "review"],
         ["schedule:0 2 * * *", "security-audit"],
         ["schedule:0 10 * * 1", "improve.suggest"]
       ]
     ) {
-      assert.equal(rules.get(event), flow, `${event} retains its factory flow`)
+      assert.deepEqual(rules.get(event), flow, `${event} retains its factory flow`)
     }
     assert.equal(rules.has("box.session.ended"), false)
-    assert.deepEqual(rules.get("change.landed"), ["coding/wiki"])
+    assert.deepEqual(rules.get("change.landed"), postLand)
   })
 
   it("declares one nightly security audit", () => {
@@ -585,9 +592,9 @@ describe("the dispatcher table", () => {
     }
     assert.ok(projection.on.some((rule) => rule.event === "issue.labeled:todo"))
     assert.deepEqual(projection.github, {
-      mirror: "pull",
+      mirror: "push",
       issues: "two-way",
-      changes: "send-upstream",
+      changes: "land",
       maintainers: ["roninjin10"],
       dailyTokens: 2_000_000_000
     })
@@ -678,7 +685,7 @@ describe("discovery over the project flows directory", () => {
     // own `@smthrs/flow` flow: one file, no `flows:` list, and no delegate name
     // registered on a host to join a second declaration to it.
     const modules = [
-      "gate",
+      "hill-climb",
       "issues/file-tree",
       "test/coverage-campaign",
       "land",
@@ -731,6 +738,7 @@ describe("discovery over the project flows directory", () => {
       "release/smoke",
       "release/version",
       "telegram-inbox",
+      "uphill",
       "vibelang-fuzz"
     ]
     // `checks/wiki` still delegates, and its own file says why: the host binds
@@ -754,7 +762,6 @@ describe("discovery over the project flows directory", () => {
     // The runners, schedules and registration steps are the host's to start,
     // never a model's tool.
     const hiddenModules = [
-      "gate",
       "issues/file-tree",
       "test/coverage-campaign",
       "land",
