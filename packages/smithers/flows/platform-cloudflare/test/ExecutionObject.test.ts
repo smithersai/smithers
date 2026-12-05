@@ -855,7 +855,8 @@ describe("ExecutionObject storage transactions and concurrent intent swaps", () 
       expect(
         yield* ExecutionObject.alarm(racingIdleStorage, {
           flows: [Answer],
-          runtime: Layer.empty as never
+          runtime: unbuildable,
+          router: Objects.unrouted
         })
       ).toEqual({ _tag: "Idle" })
       expect(txCount).toBeGreaterThan(0)
@@ -894,7 +895,8 @@ describe("ExecutionObject storage transactions and concurrent intent swaps", () 
       expect(
         yield* ExecutionObject.alarm(swapBeforeArm, {
           flows: [Answer],
-          runtime: Layer.empty as never,
+          runtime: unbuildable,
+          router: Objects.unrouted,
           settledRetentionMs: 60_000
         })
       ).toMatchObject({ _tag: "Settled" })
@@ -917,7 +919,8 @@ describe("ExecutionObject storage transactions and concurrent intent swaps", () 
       expect(
         yield* ExecutionObject.alarm(swapBeforeForget, {
           flows: [Answer],
-          runtime: Layer.empty as never,
+          runtime: unbuildable,
+          router: Objects.unrouted,
           settledRetentionMs: 0
         })
       ).toEqual({ _tag: "Forgotten" })

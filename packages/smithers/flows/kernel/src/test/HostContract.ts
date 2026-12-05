@@ -743,7 +743,9 @@ export const runHostContract = (
             const timed = <A, E, R>(operation: string, probe: Effect.Effect<A, E, R>) =>
               Effect.logInfo("Jj contract operation started").pipe(
                 Effect.andThen(probe),
-                Effect.onExit((exit) => Effect.logInfo("Jj contract operation finished", { outcome: exit._tag })),
+                Effect.onExit((exit) =>
+                  Effect.logInfo("Jj contract operation finished", { outcome: exit._tag })
+                ),
                 Effect.withLogSpan(operation)
               )
             yield* timed("prepare.first", jjCap.prepareChange?.("first") ?? Effect.void)
@@ -757,19 +759,20 @@ export const runHostContract = (
             if (revertCode === undefined) {
               const reverted = yield* timed("revert", revert!(second.changeId))
               expect(Array.isArray(reverted.reverted)).toBe(true)
-              expect(reverted.reverted.every((path) =>
-                typeof path === "string"
-              )).toBe(true)
+              expect(reverted.reverted.every((path) => typeof path === "string")).toBe(true)
             } else {
               yield* assertFailure(timed("revert", revert!(second.changeId)), revertCode)
             }
             yield* timed("restore", jj.restore(first.changeId))
             const workspaceName = `host-contract-${process.pid}-${++scratchSeq}`
-            yield* timed("workspaceAdd", jj.workspaceAdd(
-              workspaceName,
-              jjCap.workspacePath ?? defaultScratchPath(`${name}-jj-workspace`),
-              first.changeId
-            ))
+            yield* timed(
+              "workspaceAdd",
+              jj.workspaceAdd(
+                workspaceName,
+                jjCap.workspacePath ?? defaultScratchPath(`${name}-jj-workspace`),
+                first.changeId
+              )
+            )
             yield* timed("workspaceForget", jj.workspaceForget(workspaceName))
             expect(typeof (yield* timed("status", jj.status()))).toBe("string")
             const rootCode = jjCap.unsupported?.root
@@ -787,7 +790,10 @@ export const runHostContract = (
               expect(second.operationId).toBeTypeOf("string")
               yield* timed("opRestore", opRestore!(second.operationId!))
             } else {
-              yield* assertFailure(timed("opRestore", opRestore!(second.operationId ?? "0123456789abcdef")), opRestoreCode)
+              yield* assertFailure(
+                timed("opRestore", opRestore!(second.operationId ?? "0123456789abcdef")),
+                opRestoreCode
+              )
             }
           }),
         layer

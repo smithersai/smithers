@@ -510,77 +510,82 @@ const admit = (host: HostFacts, plugin: Decoded, state: State): Effect.Effect<vo
     const eventsOf = (
       contribution: Manifest.View | Manifest.Slot,
       at: string,
-      rowSchemas: ReadonlyArray<JsonSchema.Resolved>,
-    ) => Effect.gen(function* () {
-      const events: Array<Event> = []
-      const slot = "slot" in contribution
-      for (const [position, event] of (contribution.events ?? []).entries()) {
-        const where = `${at}.events[${position}]`
-        if (events.some((declared) => declared.name === event.name)) {
-          return yield* fail("conflict", `${where}.name`, "the event is declared twice")
-        }
-        if (slot && (tier !== "built-in" || contribution.render.kind !== "component")) {
-          return yield* fail("unsupported_point", where, "only built-in component slots dispatch events")
-        }
-        if ("local" in event) {
-          if (slot) return yield* fail("invalid", where, "slot events must run a flow")
-          events.push({ name: event.name, local: true })
-          continue
-        }
-        const payload = event.payload === undefined
-          ? undefined
-          : yield* JsonSchema.resolve(event.payload, defs, `${where}.payload`, inlining)
-        const payloads = payload === undefined ? [] : [payload]
-        const facts = yield* flowOf(event.flow, `${where}.flow`)
-        yield* atLeast(contribution.minimum, facts, `${at}.minimum`, event.flow)
-        for (const reference of yield* Effect.fromResult(Bind.references(event.args, `${where}.args`))) {
-          const path = Path.prefix(`${where}.args`, reference.at)
-          // Any index reaches `items`; `[$event.x]` is checked as a payload field below.
-          const steps = reference.path.map((segment) => typeof segment === "object" ? 0 : segment)
-          const reaches = (schemas: ReadonlyArray<JsonSchema.Resolved>) =>
-            steps.length > 0 && schemas.some((schema) => JsonSchema.at(schema, steps) !== undefined)
-          const named = reference.root === "key"
-            ? steps.join(".") === "index"
-            : reaches(reference.root === "item" ? rowSchemas : payloads)
-          if ((slot && reference.root !== "event") || !named) return yield* fail("invalid", path, "the reference reaches no field of the reads or the payload")
-          for (const segment of reference.path) {
-            if (typeof segment === "object" && !payloads.some((schema) => JsonSchema.at(schema, [segment.event]))) {
-              return yield* fail("invalid", path, "the index names no field of the event's payload")
+      rowSchemas: ReadonlyArray<JsonSchema.Resolved>
+    ) =>
+      Effect.gen(function*() {
+        const events: Array<Event> = []
+        const slot = "slot" in contribution
+        for (const [position, event] of (contribution.events ?? []).entries()) {
+          const where = `${at}.events[${position}]`
+          if (events.some((declared) => declared.name === event.name)) {
+            return yield* fail("conflict", `${where}.name`, "the event is declared twice")
+          }
+          if (slot && (tier !== "built-in" || contribution.render.kind !== "component")) {
+            return yield* fail("unsupported_point", where, "only built-in component slots dispatch events")
+          }
+          if ("local" in event) {
+            if (slot) return yield* fail("invalid", where, "slot events must run a flow")
+            events.push({ name: event.name, local: true })
+            continue
+          }
+          const payload = event.payload === undefined
+            ? undefined
+            : yield* JsonSchema.resolve(event.payload, defs, `${where}.payload`, inlining)
+          const payloads = payload === undefined ? [] : [payload]
+          const facts = yield* flowOf(event.flow, `${where}.flow`)
+          yield* atLeast(contribution.minimum, facts, `${at}.minimum`, event.flow)
+          for (const reference of yield* Effect.fromResult(Bind.references(event.args, `${where}.args`))) {
+            const path = Path.prefix(`${where}.args`, reference.at)
+            // Any index reaches `items`; `[$event.x]` is checked as a payload field below.
+            const steps = reference.path.map((segment) => typeof segment === "object" ? 0 : segment)
+            const reaches = (schemas: ReadonlyArray<JsonSchema.Resolved>) =>
+              steps.length > 0 && schemas.some((schema) => JsonSchema.at(schema, steps) !== undefined)
+            const named = reference.root === "key"
+              ? steps.join(".") === "index"
+              : reaches(reference.root === "item" ? rowSchemas : payloads)
+            if ((slot && reference.root !== "event") || !named) {
+              return yield* fail("invalid", path, "the reference reaches no field of the reads or the payload")
+            }
+            for (const segment of reference.path) {
+              if (
+                typeof segment === "object" && !payloads.some((schema) => JsonSchema.at(schema, [segment.event]))
+              ) {
+                return yield* fail("invalid", path, "the index names no field of the event's payload")
+              }
             }
           }
-        }
-        if (facts.payload !== undefined) {
-          for (const [key, value] of Object.entries(event.args)) {
-            const target = JsonSchema.property(facts.payload, key)
-            if (target === undefined) {
-              return yield* fail("invalid", Path.append(`${where}.args`, key), `${event.flow} takes no such field`)
+          if (facts.payload !== undefined) {
+            for (const [key, value] of Object.entries(event.args)) {
+              const target = JsonSchema.property(facts.payload, key)
+              if (target === undefined) {
+                return yield* fail("invalid", Path.append(`${where}.args`, key), `${event.flow} takes no such field`)
+              }
+              // The whole args already parsed, so one arg's references cannot fail.
+              const literal = Result.getOrThrow(Bind.references({ [key]: value })).length === 0
+              if (literal && Option.isSome(JsonSchema.validate(target, value))) {
+                return yield* fail(
+                  "invalid",
+                  Path.append(`${where}.args`, key),
+                  `the value fails ${event.flow}'s payload`
+                )
+              }
             }
-            // The whole args already parsed, so one arg's references cannot fail.
-            const literal = Result.getOrThrow(Bind.references({ [key]: value })).length === 0
-            if (literal && Option.isSome(JsonSchema.validate(target, value))) {
-              return yield* fail(
-                "invalid",
-                Path.append(`${where}.args`, key),
-                `the value fails ${event.flow}'s payload`
-              )
+            for (const key of facts.payload.required ?? []) {
+              if (!Object.hasOwn(event.args, key)) {
+                return yield* fail("invalid", `${where}.args`, `${event.flow} requires a field the args leave unfilled`)
+              }
             }
           }
-          for (const key of facts.payload.required ?? []) {
-            if (!Object.hasOwn(event.args, key)) {
-              return yield* fail("invalid", `${where}.args`, `${event.flow} requires a field the args leave unfilled`)
-            }
-          }
+          events.push({
+            name: event.name,
+            flow: event.flow,
+            args: event.args,
+            personOnly: facts.personOnly,
+            ...(payload === undefined ? {} : { payload })
+          })
         }
-        events.push({
-          name: event.name,
-          flow: event.flow,
-          args: event.args,
-          personOnly: facts.personOnly,
-          ...(payload === undefined ? {} : { payload })
-        })
-      }
-      return events
-    })
+        return events
+      })
 
     const views: Array<View> = []
     const routes = new Set<string>()

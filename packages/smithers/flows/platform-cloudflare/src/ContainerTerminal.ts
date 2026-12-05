@@ -155,7 +155,7 @@ export class InvalidSession extends Schema.TaggedError<InvalidSession>()(
     field: Schema.Literals(["name", "user", "cwd", "size", "shell"]),
     message: Schema.String
   }
-) { }
+) {}
 
 /**
  * `tmux new-session` failed and no session by that name runs afterwards.
@@ -171,7 +171,7 @@ export class SessionFailed extends Schema.TaggedError<SessionFailed>()(
     exitCode: Schema.Number,
     message: Schema.String
   }
-) { }
+) {}
 
 /**
  * What {@link ensureSession} found: it `created` the session, or the session
@@ -288,8 +288,21 @@ export interface AttachOptions {
  * @since 1.0.0-rc.17
  */
 export const clientTerm = "xterm-256color"
-/** Sanitized private guest failure codes; never frame contents. */
+
+/**
+ * Sanitized private guest failure codes; never frame contents.
+ *
+ * @category constants
+ * @since 1.0.0-rc.24
+ */
 export const guestFailureCodes = ZmuxTerminalBridge.failureCodes
+
+/**
+ * Sanitized zmux guest bridge failures, by `code`.
+ *
+ * @category metrics
+ * @since 1.0.0-rc.24
+ */
 export const guestFailures = Metric.counter("smithers_cloudflare_terminal_guest_failures", { incremental: true })
 
 /**
@@ -429,25 +442,50 @@ export const ensureSession = <E, R>(
   options: SessionOptions
 ): Effect.Effect<SessionOutcome, E | InvalidSession | SessionFailed, R> => {
   const exists = Effect.map(
-    run(container, options.backend === "zmux" ? [...ZmuxTerminal.probe(options.name)] : ["tmux", "has-session", "-t", target(options.name)], options),
+    run(
+      container,
+      options.backend === "zmux"
+        ? [...ZmuxTerminal.probe(options.name)]
+        : ["tmux", "has-session", "-t", target(options.name)],
+      options
+    ),
     (code) => code === 0
   )
-  return Effect.gen(function* () {
+  return Effect.gen(function*() {
     yield* checkName(options.name)
     yield* checkUser(options.user)
     yield* checkCwd(options.cwd)
-    if (options.shell !== undefined && (!/^\/[A-Za-z0-9._/-]+$/.test(options.shell) || options.shell.split("/").some(part => part === "." || part === ".."))) {
+    if (
+      options.shell !== undefined &&
+      (!/^\/[A-Za-z0-9._/-]+$/.test(options.shell) ||
+        options.shell.split("/").some((part) => part === "." || part === ".."))
+    ) {
       return yield* new InvalidSession({ field: "shell", message: "A shell is an absolute executable path" })
     }
     if (yield* exists) return "existing" as const
     const exitCode = yield* run(
       container,
-      options.backend === "zmux" ? [...ZmuxTerminal.create(options.name, options.cwd, options.shell)] : ["tmux", "new-session", "-d", "-s", options.name, "-c", options.cwd, ...(options.shell === undefined ? [] : [options.shell])],
+      options.backend === "zmux"
+        ? [...ZmuxTerminal.create(options.name, options.cwd, options.shell)]
+        : [
+          "tmux",
+          "new-session",
+          "-d",
+          "-s",
+          options.name,
+          "-c",
+          options.cwd,
+          ...(options.shell === undefined ? [] : [options.shell])
+        ],
       options
     )
     if (exitCode === 0) return "created" as const
     if (yield* exists) return "existing" as const
-    return yield* new SessionFailed({ name: options.name, exitCode, message: "Terminal multiplexer could not create the session" })
+    return yield* new SessionFailed({
+      name: options.name,
+      exitCode,
+      message: "Terminal multiplexer could not create the session"
+    })
   }).pipe((effect) =>
     Observed.observed(effect, {
       span: "terminal.session",
@@ -501,10 +539,12 @@ const textBytes = (text: string): number =>
   text.length > TerminalProtocol.maxFrameBytes ? text.length : encoder.encode(text).byteLength
 
 /** A validated frame or a content-free refusal, in arrival order. */
-type Inbound = (Binary | { readonly _tag: "Resize"; readonly control: TerminalProtocol.Resize } | {
-  readonly _tag: "Verdict"
-  readonly verdict: Verdict
-}) & { readonly permit?: unknown }
+type Inbound =
+  & (Binary | { readonly _tag: "Resize"; readonly control: TerminalProtocol.Resize } | {
+    readonly _tag: "Verdict"
+    readonly verdict: Verdict
+  })
+  & { readonly permit?: unknown }
 
 /** At most 1 MiB of retained frames across ingress, stdin and the pending write. */
 const inputByteBudget = 16 * TerminalProtocol.maxFrameBytes
@@ -569,7 +609,7 @@ export const attach = <E, R>(
   socket: Socket,
   options: AttachOptions
 ): Effect.Effect<Report, never, R> =>
-  Effect.gen(function* () {
+  Effect.gen(function*() {
     const access = options.access
     const inputToken = options.inputToken ?? (() => access === "write" ? true : undefined)
     const pipedInput = options.backend === "zmux" || access === "write" || options.inputToken !== undefined
@@ -629,7 +669,7 @@ export const attach = <E, R>(
         socket.addEventListener("error", disconnected)
       }),
       () =>
-        Effect.gen(function* () {
+        Effect.gen(function*() {
           socket.removeEventListener("message", message)
           socket.removeEventListener("close", disconnected)
           socket.removeEventListener("error", disconnected)
@@ -652,12 +692,17 @@ export const attach = <E, R>(
         yield* close(TerminalProtocol.CloseCode.unsupported)
         return { outcome: "unsupported", closeCode: TerminalProtocol.CloseCode.unsupported, bytes: counted } as const
       }
-      yield* Effect.forkScoped(Effect.gen(function* () {
-        const ready = yield* Effect.raceFirst(Deferred.await(guestReady).pipe(Effect.as(true)), Effect.sleep(budget).pipe(Effect.as(false)))
+      yield* Effect.forkScoped(Effect.gen(function*() {
+        const ready = yield* Effect.raceFirst(
+          Deferred.await(guestReady).pipe(Effect.as(true)),
+          Effect.sleep(budget).pipe(Effect.as(false))
+        )
         if (ready) return
         guestError = "terminal_ready_timeout"
         yield* Metric.update(Metric.withAttributes(guestFailures, { code: guestError }), 1)
-        yield* Effect.logWarning("cloudflare.terminal.guest_failed").pipe(Effect.annotateLogs({ code: guestError, outcome: "failed" }))
+        yield* Effect.logWarning("cloudflare.terminal.guest_failed").pipe(
+          Effect.annotateLogs({ code: guestError, outcome: "failed" })
+        )
         yield* Deferred.succeed(stop, failed)
       }))
     }
@@ -665,13 +710,15 @@ export const attach = <E, R>(
     const argv = options.backend === "zmux"
       ? [...ZmuxTerminal.attach(options.name, options.cols, options.rows)]
       : pipedInput
-        ? ["tmux", "attach-session", "-t", target(options.name)]
-        : ["tmux", "attach-session", "-f", "read-only,ignore-size", "-t", target(options.name)]
+      ? ["tmux", "attach-session", "-t", target(options.name)]
+      : ["tmux", "attach-session", "-f", "read-only,ignore-size", "-t", target(options.name)]
     const spawned = yield* Effect.raceFirst(
       Effect.exit(container.exec(argv, {
         user: options.user,
         env: envOf(options.env),
-        ...(options.backend === "zmux" ? { stdout: "pipe" as const, stderr: "ignore" as const } : { pty: { cols: options.cols, rows: options.rows } }),
+        ...(options.backend === "zmux"
+          ? { stdout: "pipe" as const, stderr: "ignore" as const }
+          : { pty: { cols: options.cols, rows: options.rows } }),
         ...(pipedInput ? { stdin: "pipe" as const } : {})
       })),
       Deferred.await(stop).pipe(Effect.as(undefined))
@@ -694,7 +741,14 @@ export const attach = <E, R>(
     }
     const process = spawned.value
     const input = yield* Effect.acquireRelease(
-      Queue.unbounded<{ readonly bytes: Uint8Array; readonly permit: unknown; readonly cost: number; readonly control?: "mode" | "resize" }>(),
+      Queue.unbounded<
+        {
+          readonly bytes: Uint8Array
+          readonly permit: unknown
+          readonly cost: number
+          readonly control?: "mode" | "resize"
+        }
+      >(),
       Queue.shutdown
     )
 
@@ -708,18 +762,23 @@ export const attach = <E, R>(
         retainedBytes += frameCost(0)
         Queue.offerUnsafe(input, { bytes: new Uint8Array(), permit: undefined, cost: frameCost(0), control: "mode" })
       }
-      yield* Effect.acquireRelease(Effect.sync(() => {
-        const unsubscribe = options.onInputTokenChange?.(notify)
-        notify()
-        return unsubscribe
-      }), unsubscribe => Effect.sync(() => unsubscribe?.()))
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const unsubscribe = options.onInputTokenChange?.(notify)
+          notify()
+          return unsubscribe
+        }),
+        (unsubscribe) => Effect.sync(() => unsubscribe?.())
+      )
     }
 
     /** The shell's output, in frames under the cap, until the attach client exits. */
-    const outbound = (stdout: Stream.Stream<Uint8Array, E | ZmuxTerminalBridge.BridgeFailure, R>): Effect.Effect<Verdict, never, R> =>
+    const outbound = (
+      stdout: Stream.Stream<Uint8Array, E | ZmuxTerminalBridge.BridgeFailure, R>
+    ): Effect.Effect<Verdict, never, R> =>
       stdout.pipe(
         Stream.runForEach((chunk) =>
-          Effect.gen(function* () {
+          Effect.gen(function*() {
             for (let offset = 0; offset < chunk.byteLength; offset += TerminalProtocol.maxFrameBytes) {
               const frame = chunk.subarray(offset, offset + TerminalProtocol.maxFrameBytes)
               yield* send(frame)
@@ -735,14 +794,21 @@ export const attach = <E, R>(
     const handle = (
       frame: Exclude<Inbound, { readonly _tag: "Verdict" }>
     ): Effect.Effect<Verdict | undefined, never, R> =>
-      Effect.gen(function* () {
+      Effect.gen(function*() {
         if (frame._tag === "Resize") {
           const permitted = frame.permit !== undefined && frame.permit === inputToken()
           if (options.backend === "zmux" && permitted) {
-            yield* Queue.offer(input, { bytes: ZmuxTerminalBridge.resize(frame.control.cols, frame.control.rows), permit: frame.permit, cost: frameCost(0), control: "resize" })
+            yield* Queue.offer(input, {
+              bytes: ZmuxTerminalBridge.resize(frame.control.cols, frame.control.rows),
+              permit: frame.permit,
+              cost: frameCost(0),
+              control: "resize"
+            })
             return undefined
           }
-          const resized = yield* Effect.exit(permitted ? process.resize(frame.control.cols, frame.control.rows) : Effect.void)
+          const resized = yield* Effect.exit(
+            permitted ? process.resize(frame.control.cols, frame.control.rows) : Effect.void
+          )
           retainedBytes -= frameCost(0)
           return Exit.isSuccess(resized) ? undefined : failed
         }
@@ -763,8 +829,8 @@ export const attach = <E, R>(
       })
 
     /** The viewer's frames, in order, until it closes or breaks the protocol. */
-    const inbound = Effect.gen(function* () {
-      for (; ;) {
+    const inbound = Effect.gen(function*() {
+      for (;;) {
         const event = yield* Queue.take(events)
         if (event._tag === "Verdict") {
           retainedBytes -= frameCost(0)
@@ -778,10 +844,10 @@ export const attach = <E, R>(
     // The next pull follows the sink's completed write. Keep the current
     // chunk charged while stdin is blocked, then release it before taking another.
     let writingBytes = 0
-    const takeInput = Effect.gen(function* () {
+    const takeInput = Effect.gen(function*() {
       retainedBytes -= writingBytes
       writingBytes = 0
-      for (; ;) {
+      for (;;) {
         const chunk = yield* Queue.take(input)
         if (chunk.control === "mode") {
           writingBytes = chunk.cost
@@ -808,8 +874,11 @@ export const attach = <E, R>(
         )
 
     /** Sends `ready`, then bridges both directions until the first of them ends. */
-    const bridge = (stdout: Stream.Stream<Uint8Array, E | ZmuxTerminalBridge.BridgeFailure, R>, stdin: Process<E, R>["stdin"]) =>
-      Effect.gen(function* () {
+    const bridge = (
+      stdout: Stream.Stream<Uint8Array, E | ZmuxTerminalBridge.BridgeFailure, R>,
+      stdin: Process<E, R>["stdin"]
+    ) =>
+      Effect.gen(function*() {
         if (options.backend !== "zmux") {
           const sent = yield* Effect.exit(send(TerminalProtocol.encodeServerControl({ type: "ready", access })))
           if (Exit.isFailure(sent)) return closed
@@ -824,19 +893,23 @@ export const attach = <E, R>(
 
     // A writer without piped stdin, or a client without output, cannot be
     // bridged: the container did not honour the exec options.
-    const guestOutput = (stdout: Stream.Stream<Uint8Array, E, R>) => ZmuxTerminalBridge.output(stdout, exited => {
-      Deferred.doneUnsafe(guestReady, Effect.void)
-      if (!exited) socket.send(TerminalProtocol.encodeServerControl({ type: "ready", access }))
-    }).pipe(Stream.tapError(error => {
-      const code = error instanceof ZmuxTerminalBridge.BridgeFailure ? error.code : "terminal_transport_failed"
-      guestError = code
-      return Metric.update(Metric.withAttributes(guestFailures, { code }), 1).pipe(Effect.andThen(
-        Effect.logWarning("cloudflare.terminal.guest_failed").pipe(Effect.annotateLogs({ code, outcome: "failed" })),
-      ))
-    }))
+    const guestOutput = (stdout: Stream.Stream<Uint8Array, E, R>) =>
+      ZmuxTerminalBridge.output(stdout, (exited) => {
+        Deferred.doneUnsafe(guestReady, Effect.void)
+        if (!exited) socket.send(TerminalProtocol.encodeServerControl({ type: "ready", access }))
+      }).pipe(Stream.tapError((error) => {
+        const code = error instanceof ZmuxTerminalBridge.BridgeFailure ? error.code : "terminal_transport_failed"
+        guestError = code
+        return Metric.update(Metric.withAttributes(guestFailures, { code }), 1).pipe(Effect.andThen(
+          Effect.logWarning("cloudflare.terminal.guest_failed").pipe(Effect.annotateLogs({ code, outcome: "failed" }))
+        ))
+      }))
     const verdict: Verdict = process.stdout === undefined || (pipedInput && process.stdin === undefined)
       ? failed
-      : yield* bridge(options.backend === "zmux" ? guestOutput(process.stdout) : process.stdout, pipedInput ? process.stdin : undefined)
+      : yield* bridge(
+        options.backend === "zmux" ? guestOutput(process.stdout) : process.stdout,
+        pipedInput ? process.stdin : undefined
+      )
 
     let closeCode: number | null
     switch (verdict._tag) {
@@ -862,19 +935,23 @@ export const attach = <E, R>(
     const closeBudget = options.closeTimeoutMs ?? 10_000
     if (verdict._tag !== "Ended") yield* Effect.ignore(Effect.timeout(process.kill(9), closeBudget))
     const cleanup = yield* Effect.exit(Effect.timeout(process.exitCode, closeBudget))
-    if (Exit.isFailure(cleanup)) yield* Effect.logWarning("cloudflare.terminal.cleanup_unconfirmed").pipe(Effect.annotateLogs({ stage: "process_exit", outcome: "unconfirmed" }))
+    if (Exit.isFailure(cleanup)) {
+      yield* Effect.logWarning("cloudflare.terminal.cleanup_unconfirmed").pipe(
+        Effect.annotateLogs({ stage: "process_exit", outcome: "unconfirmed" })
+      )
+    }
     const outcome: Outcome = verdict._tag === "Ended"
       ? "ended"
       : verdict._tag === "Closed"
-        ? "closed"
-        : verdict._tag === "Refused"
-          ? verdict.outcome
-          : "failed"
+      ? "closed"
+      : verdict._tag === "Refused"
+      ? verdict.outcome
+      : "failed"
     return { outcome, closeCode, bytes: counted }
   }).pipe(
     Effect.scoped,
     Effect.tap((report) =>
-      Effect.gen(function* () {
+      Effect.gen(function*() {
         const attributes = {
           "smithers.terminal.outcome": report.outcome,
           ...(report.closeCode === null ? {} : { "smithers.terminal.close_code": report.closeCode }),

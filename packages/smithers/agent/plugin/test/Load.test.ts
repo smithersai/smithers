@@ -1067,10 +1067,11 @@ it("types the host points from the loader's runtime vocabulary", () => {
 })
 
 describe("slot events", () => {
-  const slotWith = (render: object, event: object) => minimal("slotted", {
-    uses: ["run/answer"],
-    contributes: { slots: [{ slot: "app.home", id: "slotted/home", minimum: "member", render, events: [event] }] }
-  })
+  const slotWith = (render: object, event: object) =>
+    minimal("slotted", {
+      uses: ["run/answer"],
+      contributes: { slots: [{ slot: "app.home", id: "slotted/home", minimum: "member", render, events: [event] }] }
+    })
   const component = { kind: "component", export: "Form" }
   const event = {
     name: "submit",
@@ -1103,6 +1104,10 @@ describe("slot events", () => {
     const local = slotWith(component, { name: "local", local: true })
     expect(await refusals([builtIn(local)])).toEqual([["slotted", "invalid", "contributes.slots[0].events[0]"]])
     const item = slotWith(component, { ...event, args: { ...event.args, runId: "$item.runId" } })
-    expect(await refusals([builtIn(item)])).toEqual([["slotted", "invalid", "contributes.slots[0].events[0].args.runId"]])
+    expect(await refusals([builtIn(item)])).toEqual([[
+      "slotted",
+      "invalid",
+      "contributes.slots[0].events[0].args.runId"
+    ]])
   })
 })
