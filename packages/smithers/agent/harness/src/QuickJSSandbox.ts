@@ -456,12 +456,11 @@ const evaluated = (
   result: ReturnType<QuickJSContext["evalCode"]>,
   what: string
 ): QuickJSHandle => {
-  /* v8 ignore start -- these sources are the host's own, evaluated in a realm no cell has run in, so they fail only when the heap or the opening budget runs out inside them; a realm that small is refused earlier, at the prelude's own budget */
+  /* v8 ignore next 4 -- these sources are the host's own, evaluated in a realm no cell has run in, so they fail only when the heap or the opening budget runs out inside them; a realm that small is refused earlier, at the prelude's own budget */
   if (result.error !== undefined) {
     const cause = result.error.consume((error) => causeOf(context, error))
     throw new Error(`${what}: ${cause.message ?? "the realm gave no message"}`)
   }
-  /* v8 ignore stop */
   return result.value
 }
 
@@ -1289,14 +1288,13 @@ const openRuntime = (
       const made = context.callFunction(newDeferred, context.undefined, keep)
       const resolve = resolver as QuickJSHandle | undefined
       resolver = undefined
-      /* v8 ignore start -- the factory is the realm's own Promise constructor, captured before any cell ran, and it calls `keep` synchronously, so it fails only when the heap or the frame's budget runs out inside this one allocation */
+      /* v8 ignore next 6 -- the factory is the realm's own Promise constructor, captured before any cell ran, and it calls `keep` synchronously, so it fails only when the heap or the frame's budget runs out inside this one allocation */
       if (made.error !== undefined || resolve === undefined) {
         resolve?.dispose()
         if (made.error === undefined) made.value.dispose()
         else made.error.dispose()
         throw new Error("The realm could not allocate a host call")
       }
-      /* v8 ignore stop */
       const heapRefusal = (message: string): Cell.Rejected =>
         new Cell.Rejected({ code: "limit_exceeded", reason: "heap", message })
       // The promise is settled with a primitive handle only: `undefined` when
@@ -1307,12 +1305,11 @@ const openRuntime = (
       const settle = (value: QuickJSHandle): void => {
         const settled = context.callFunction(resolve, context.undefined, value)
         if (settled.error === undefined) settled.value.dispose()
-        /* v8 ignore start -- resolving with a primitive runs no cell code, so it fails only when queueing the reaction job itself runs out of heap */
+        /* v8 ignore next 4 -- resolving with a primitive runs no cell code, so it fails only when queueing the reaction job itself runs out of heap */
         else {
           settled.error.dispose()
           exhausted = exhausted ?? heapRefusal("Materializing the flow result exceeded the realm's limits.")
         }
-        /* v8 ignore stop */
         resolve.dispose()
       }
       const reply = (payload: Schema.Json): void => {

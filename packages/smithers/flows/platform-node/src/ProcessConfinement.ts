@@ -277,11 +277,11 @@ export const make = (options: Options = {}): KernelProcessConfinement.Service =>
       const relative = NodePath.relative(root, path)
       return relative !== ".." && !relative.startsWith(`..${NodePath.sep}`) && !NodePath.isAbsolute(relative)
     }
-    if (!within(profile.workspaceRoot, cwd)) {
-      return yield* failure("PermissionDenied", command, "command directory is outside the workspace", undefined)
-    }
     // A lexical workspace path can enter an unrelated host directory through
-    // a symlink. Check the real directory before granting or preparing a run.
+    // a symlink, and on hosts whose temp root is itself a symlink (such as
+    // macOS `/var` -> `/private/var`) a kernel-canonicalized `cwd` can carry
+    // the real prefix while `workspaceRoot` carries the alias. Check both real
+    // directories before granting or preparing a run.
     const canonical = yield* Effect.try({
       try: () => {
         const root = NodeFs.realpathSync(profile.workspaceRoot)

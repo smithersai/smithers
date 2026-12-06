@@ -418,49 +418,94 @@
       "exports": {
         "./package.json": "./package.json",
         ".": {
-          "types": "./dist/esm/index.d.ts",
-          "import": "./dist/esm/index.js",
-          "require": "./dist/cjs/index.js"
+          "import": {
+            "types": "./dist/esm/index.d.ts",
+            "default": "./dist/esm/index.js"
+          },
+          "require": {
+            "types": "./dist/cjs/index.d.ts",
+            "default": "./dist/cjs/index.js"
+          }
         },
         "./CauseReceipt": {
-          "types": "./dist/esm/CauseReceipt.d.ts",
-          "import": "./dist/esm/CauseReceipt.js",
-          "require": "./dist/cjs/CauseReceipt.js"
+          "import": {
+            "types": "./dist/esm/CauseReceipt.d.ts",
+            "default": "./dist/esm/CauseReceipt.js"
+          },
+          "require": {
+            "types": "./dist/cjs/CauseReceipt.d.ts",
+            "default": "./dist/cjs/CauseReceipt.js"
+          }
         },
         "./CliAdapter": {
-          "types": "./dist/esm/CliAdapter.d.ts",
-          "import": "./dist/esm/CliAdapter.js",
-          "require": "./dist/cjs/CliAdapter.js"
+          "import": {
+            "types": "./dist/esm/CliAdapter.d.ts",
+            "default": "./dist/esm/CliAdapter.js"
+          },
+          "require": {
+            "types": "./dist/cjs/CliAdapter.d.ts",
+            "default": "./dist/cjs/CliAdapter.js"
+          }
         },
         "./Core": {
-          "types": "./dist/esm/Core.d.ts",
-          "import": "./dist/esm/Core.js",
-          "require": "./dist/cjs/Core.js"
+          "import": {
+            "types": "./dist/esm/Core.d.ts",
+            "default": "./dist/esm/Core.js"
+          },
+          "require": {
+            "types": "./dist/cjs/Core.d.ts",
+            "default": "./dist/cjs/Core.js"
+          }
         },
         "./GuiAdapter": {
-          "types": "./dist/esm/GuiAdapter.d.ts",
-          "import": "./dist/esm/GuiAdapter.js",
-          "require": "./dist/cjs/GuiAdapter.js"
+          "import": {
+            "types": "./dist/esm/GuiAdapter.d.ts",
+            "default": "./dist/esm/GuiAdapter.js"
+          },
+          "require": {
+            "types": "./dist/cjs/GuiAdapter.d.ts",
+            "default": "./dist/cjs/GuiAdapter.js"
+          }
         },
         "./McpAdapter": {
-          "types": "./dist/esm/McpAdapter.d.ts",
-          "import": "./dist/esm/McpAdapter.js",
-          "require": "./dist/cjs/McpAdapter.js"
+          "import": {
+            "types": "./dist/esm/McpAdapter.d.ts",
+            "default": "./dist/esm/McpAdapter.js"
+          },
+          "require": {
+            "types": "./dist/cjs/McpAdapter.d.ts",
+            "default": "./dist/cjs/McpAdapter.js"
+          }
         },
         "./Principal": {
-          "types": "./dist/esm/Principal.d.ts",
-          "import": "./dist/esm/Principal.js",
-          "require": "./dist/cjs/Principal.js"
+          "import": {
+            "types": "./dist/esm/Principal.d.ts",
+            "default": "./dist/esm/Principal.js"
+          },
+          "require": {
+            "types": "./dist/cjs/Principal.d.ts",
+            "default": "./dist/cjs/Principal.js"
+          }
         },
         "./SdkAdapter": {
-          "types": "./dist/esm/SdkAdapter.d.ts",
-          "import": "./dist/esm/SdkAdapter.js",
-          "require": "./dist/cjs/SdkAdapter.js"
+          "import": {
+            "types": "./dist/esm/SdkAdapter.d.ts",
+            "default": "./dist/esm/SdkAdapter.js"
+          },
+          "require": {
+            "types": "./dist/cjs/SdkAdapter.d.ts",
+            "default": "./dist/cjs/SdkAdapter.js"
+          }
         },
         "./index": {
-          "types": "./dist/esm/index.d.ts",
-          "import": "./dist/esm/index.js",
-          "require": "./dist/cjs/index.js"
+          "import": {
+            "types": "./dist/esm/index.d.ts",
+            "default": "./dist/esm/index.js"
+          },
+          "require": {
+            "types": "./dist/cjs/index.d.ts",
+            "default": "./dist/cjs/index.js"
+          }
         }
       },
       "declarations": {
@@ -9028,6 +9073,7 @@
         "internal/SandboxedFlowGuest.d.ts": "40d6276bcb786694d3df6e2d0af1a97afddf9c435da38beed6b6237f7d585ebc",
         "internal/ScopedProcessServices.d.ts": "548ac482d51d673d51226147dabad8dfa1b390891d1040a14c2a00ce6fc37ed4",
         "internal/SupervisorProgram.d.ts": "a2f77e4d9c9cfc1275cbe094b2f259cf55645439a32a2c7e34423665ccfa59b8",
+        "internal/VibeBundler.d.ts": "0f927bd260e432bb1c1bd906a5897783496a637e9c6833c17761730f85276768",
         "internal/WindowsIdentity.d.ts": "6cf0de558c48795f4c6f461f247a4a40f1210175158177e0f265cc4877d26945",
         "internal/WindowsProcessJob.d.ts": "38cc9880a48af2c6144886058624f8317b2e1b35a803c2ed34ffa95176d69400",
         "../vendor/cjs/node-shared/NodeAddressResolver.d.ts": "51107011d7c3e68ed2635b16bb93174fdfd4c519825303855322bb18bdc61674",

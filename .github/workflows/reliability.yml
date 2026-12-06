@@ -255,7 +255,7 @@ jobs:
           case "$seed" in ''|*[!0-9]*) echo 'seed must be an unsigned 32-bit integer' >&2; exit 1 ;; esac
           pnpm exec smthrs flow start bench/jj-abi-campaign --data "{\"seed\":$seed}" --wait
       - name: Install pinned nightly for parser AddressSanitizer
-        run: rustup toolchain install nightly-2025-08-08 --profile minimal --component rust-src
+        run: rustup toolchain install nightly-2026-09-01 --profile minimal --component rust-src
       - name: Execute parser corpus under AddressSanitizer
         shell: bash
         timeout-minutes: 15
@@ -271,7 +271,7 @@ jobs:
           mkdir -p "$SMITHERS_ABI_ARTIFACT_DIR"
           SMITHERS_ABI_SEED="$(node -p "require('./reliability-artifacts/jj-abi/campaign.json').seed")"
           export SMITHERS_ABI_SEED
-          cargo +nightly-2025-08-08 test -p flows-jj --locked \
+          cargo +nightly-2026-09-01 test -p flows-jj --locked \
             -Zbuild-std --target x86_64-unknown-linux-gnu --test test_abi_parser \
             -- --nocapture 2>&1 | tee "$SMITHERS_ABI_ARTIFACT_DIR/asan.log"
           pnpm exec smthrs flow start bench/jj-abi-campaign --data '{"phase":"verify-parser"}' --wait

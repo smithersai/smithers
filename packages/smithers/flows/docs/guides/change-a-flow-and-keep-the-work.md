@@ -64,8 +64,7 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 
 const workspaceRoot = resolve("workspace")
-const digestOf = (file: string) =>
-  createHash("sha256").update(readFileSync(resolve(workspaceRoot, file))).digest("hex")
+const digestOf = (file: string) => createHash("sha256").update(readFileSync(resolve(workspaceRoot, file))).digest("hex")
 
 // A reusable step declares an input key, a file boundary, and an implementationVersion.
 const noFiles = { readSet: [], writeSet: [], boundaryMode: "hard" } as const
@@ -403,23 +402,23 @@ The key covers a step's input and file boundary, not the JavaScript inside
 `implementationVersion`:
 
 ```ts
-    RunTests.toLayer(
-      ({ plan, testFile, reporter }) =>
-        Effect.suspend(() => {
-          record("fix/RunTests")
-          const run = spawnSync(
-            process.execPath,
-            ["--test", `--test-reporter=${reporter}`, resolve(workspaceRoot, testFile)],
-            { encoding: "utf8" }
-          )
-          if (run.status !== 0) {
-            const output = `${run.stdout}${run.stderr}`.trim()
-            return Effect.fail(`node --test ${testFile} failed (exit ${run.status}):\n${output}`)
-          }
-          return Effect.succeed(`${testFile} passed, 0 failed (${reporter}): ${plan}`)
-        }),
-      { implementationVersion: "v1" }
-    )
+RunTests.toLayer(
+  ({ plan, testFile, reporter }) =>
+    Effect.suspend(() => {
+      record("fix/RunTests")
+      const run = spawnSync(
+        process.execPath,
+        ["--test", `--test-reporter=${reporter}`, resolve(workspaceRoot, testFile)],
+        { encoding: "utf8" }
+      )
+      if (run.status !== 0) {
+        const output = `${run.stdout}${run.stderr}`.trim()
+        return Effect.fail(`node --test ${testFile} failed (exit ${run.status}):\n${output}`)
+      }
+      return Effect.succeed(`${testFile} passed, 0 failed (${reporter}): ${plan}`)
+    }),
+  { implementationVersion: "v1" }
+)
 ```
 
 ```text
@@ -447,23 +446,23 @@ const RunTests = Action.make("fix/RunTests", {
 ```
 
 ```ts
-    RunTests.toLayer(
-      ({ plan, testFile, reporter }) =>
-        Effect.suspend(() => {
-          record("fix/RunTests")
-          const run = spawnSync(
-            process.execPath,
-            ["--test", `--test-reporter=${reporter}`, resolve(workspaceRoot, testFile)],
-            { encoding: "utf8" }
-          )
-          if (run.status !== 0) {
-            const output = `${run.stdout}${run.stderr}`.trim()
-            return Effect.fail(`node --test ${testFile} failed (exit ${run.status}):\n${output}`)
-          }
-          return Effect.succeed(`${testFile} passed, 0 failed (${reporter}): ${plan}`)
-        }),
-      { implementationVersion: "v2" }
-    )
+RunTests.toLayer(
+  ({ plan, testFile, reporter }) =>
+    Effect.suspend(() => {
+      record("fix/RunTests")
+      const run = spawnSync(
+        process.execPath,
+        ["--test", `--test-reporter=${reporter}`, resolve(workspaceRoot, testFile)],
+        { encoding: "utf8" }
+      )
+      if (run.status !== 0) {
+        const output = `${run.stdout}${run.stderr}`.trim()
+        return Effect.fail(`node --test ${testFile} failed (exit ${run.status}):\n${output}`)
+      }
+      return Effect.succeed(`${testFile} passed, 0 failed (${reporter}): ${plan}`)
+    }),
+  { implementationVersion: "v2" }
+)
 ```
 
 ```text

@@ -66,8 +66,12 @@ describe("documentation contracts", () => {
 
   it("declares optional test peers and documents every installed Smithers dependency", async () => {
     const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"))
-    expect(manifest.peerDependencies["@effect/vitest"]).toBe(manifest.devDependencies["@effect/vitest"])
+    // Optional Effect adapter peers are named in peerDependenciesMeta alone
+    // (#4238), while non-Effect optional peers keep their peerDependencies range.
+    expect(manifest.peerDependenciesMeta["@effect/vitest"]).toEqual({ optional: true })
+    expect(manifest.peerDependencies["@effect/vitest"]).toBeUndefined()
     for (const name of Object.keys(manifest.peerDependenciesMeta)) {
+      if (name.startsWith("@effect/")) continue
       expect(manifest.peerDependencies[name]).toBeDefined()
     }
     for (const page of ["installation.md", "README.md"]) {

@@ -509,13 +509,12 @@ export const make = (
       lister.dispose()
       names.dispose()
       installed.dispose()
-      /* v8 ignore start -- the lister answers a string whenever it answers (see above), so this is the load's time limit expiring inside it: a bundle stopped there has not loaded */
+      /* v8 ignore next 5 -- the lister answers a string whenever it answers (see above), so this is the load's time limit expiring inside it: a bundle stopped there has not loaded */
       if (text === "") {
         render.dispose()
         reduce.dispose()
         return abandon(crossed("time", "The bundle ran past its load limit"))
       }
-      /* v8 ignore stop */
       // The lister answers a string, so no text is a list too long to copy out.
       if (text === undefined) {
         render.dispose()

@@ -20,7 +20,7 @@ the ambient ceiling for an Effect without widening its parent authority.
 The package performs no I/O. It reads no files, opens no sockets, and enforces
 nothing. Its one runtime dependency is
 [`@smthrs/canonical`](https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/canonical/docs), and
-[`effect`](https://effect.website) is a peer in the range `effect@4.1.1`.
+[`effect`](https://effect.website) is a peer in the range `effect@^4.1.1`.
 It bundles for a browser unchanged. Enforcement, the grant store, the layers
 that decorate host services, and the journal live in
 [`@smthrs/kernel`](https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/kernel/docs).

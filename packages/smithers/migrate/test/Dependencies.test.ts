@@ -117,7 +117,7 @@ describe("the scan surface's dependency boundary", () => {
   })
 
   it("pins the standalone scanner runtime to the consuming project's Effect family", async () => {
-    const { EXPECTED_EFFECT_VERSION } = await import(
+    const { EXPECTED_EFFECT_VERSION, SUPPORTED_EFFECT_RANGE } = await import(
       new URL("../../../repo-targets/contracts/check-single-effect-version.mjs", import.meta.url).href
     )
     const { privateEffectAdapters } = await import(
@@ -134,6 +134,6 @@ describe("the scan surface's dependency boundary", () => {
       expect(manifest.peerDependencies?.[name]).toBeUndefined()
       expect(manifest.optionalDependencies[name]).toBeUndefined()
     }
-    expect(manifest.peerDependencies).toEqual({ effect: EXPECTED_EFFECT_VERSION })
+    expect(manifest.peerDependencies).toEqual({ effect: SUPPORTED_EFFECT_RANGE })
   })
 })

@@ -21,7 +21,7 @@ CommonJS with TypeScript declarations. It has one runtime dependency,
 `Permission.isPermissionError` validates payloads with.
 
 [`effect`](https://effect.website) requires the exact peer
-`effect@4.1.1`. It supplies the `Schema`, `Option`, and `PlatformError`
+`effect@^4.1.1`. It supplies the `Schema`, `Option`, and `PlatformError`
 types on the exported surface. Install one `effect` at that version: two copies of
 `effect` in one program are two sets of service tags.
 

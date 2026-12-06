@@ -267,7 +267,7 @@ test("every Flows page that follows the release names the version the bump write
   )
 })
 
-test("a real release bump preserves the published quickstart's complete pinned contract", () => {
+test("a real release bump updates the Flows quickstart pnpm pins alongside the other Flows pages", () => {
   const root = mkdtempSync(join(tmpdir(), "smithers-version-guide-"))
   const guide = "packages/smithers/flows/docs/quickstart.md"
   const writer = ".smithers/flows/release/set-release-version.mjs"
@@ -284,12 +284,11 @@ test("a real release bump preserves the published quickstart's complete pinned c
       cpSync(join(repoRoot, path), join(root, path))
     }
     symlinkSync(join(repoRoot, "node_modules"), join(root, "node_modules"), "dir")
-    const original = readFileSync(join(root, guide), "utf8")
     execFileSync(process.execPath, [join(root, writer), "1.0.0-rc.99"], { cwd: root, encoding: "utf8", timeout: 30_000 })
     execFileSync(process.execPath, [join(root, writer), "--check", "1.0.0-rc.99"], { cwd: root, encoding: "utf8", timeout: 30_000 })
     assert.equal(JSON.parse(readFileSync(join(root, "packages/smithers/flows/package.json"), "utf8")).version, "1.0.0-rc.99")
     assert.match(readFileSync(join(root, "packages/smithers/flows/README.md"), "utf8"), /pnpm add @smthrs\/platform-node@1\.0\.0-rc\.99 @smthrs\/flows@1\.0\.0-rc\.99/)
-    assert.equal(readFileSync(join(root, guide), "utf8"), original)
+    assert.match(readFileSync(join(root, guide), "utf8"), /pnpm add @smthrs\/platform-node@1\.0\.0-rc\.99 @smthrs\/flows@1\.0\.0-rc\.99/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

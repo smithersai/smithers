@@ -37,12 +37,12 @@ untouched until you run `bunx smithers-ci apply`.
 Every benchmark below comes from packed-tarball runs against real repositories
 with zero mocked commands ([Benchmarks](docs/about/benchmarks.md)):
 
-| Repository | Stack | Environment | Baseline to Normal | Speedup | Mismatches |
-| --- | --- | --- | --- | ---: | ---: |
-| `tj/commander.js` | JavaScript / Jest / ESLint | 4 vCPU Cloudflare Sandbox (`smthrs-observe`) | 434 s to 250 s (4 commits) | **1.74x** | **0** |
-| `smithersai/needlefish` | Zig 0.17.1 (3,180 unit tests) | Shared Linux (`just ci`, 4 commits) | 128.8 min to 99.8 min (docs commit: 35.1 min to 4 s) | **1.29x** | **0** |
-| `smithersai/vibelang` | TypeScript / Go | Linux x86_64 (`smthrs-observe`) | Native Smithers targets | **1.3x** | **0** |
-| `pallets/click` | Python / pytest / tox | Linux x86_64 (`smthrs-observe`) | Short CI dominated by startup | **0.84x** | **0** |
+| Repository              | Stack                         | Environment                                  | Baseline to Normal                                   |   Speedup | Mismatches |
+| ----------------------- | ----------------------------- | -------------------------------------------- | ---------------------------------------------------- | --------: | ---------: |
+| `tj/commander.js`       | JavaScript / Jest / ESLint    | 4 vCPU Cloudflare Sandbox (`smthrs-observe`) | 434 s to 250 s (4 commits)                           | **1.74x** |      **0** |
+| `smithersai/needlefish` | Zig 0.17.1 (3,180 unit tests) | Shared Linux (`just ci`, 4 commits)          | 128.8 min to 99.8 min (docs commit: 35.1 min to 4 s) | **1.29x** |      **0** |
+| `smithersai/vibelang`   | TypeScript / Go               | Linux x86_64 (`smthrs-observe`)              | Native Smithers targets                              |  **1.3x** |      **0** |
+| `pallets/click`         | Python / pytest / tox         | Linux x86_64 (`smthrs-observe`)              | Short CI dominated by startup                        | **0.84x** |      **0** |
 
 0 mismatches were observed across all measured replays (in a separate 4-core
 Linux native Zig build-graph benchmark on `smithersai/needlefish`, cold suite
@@ -80,12 +80,12 @@ write `.github/workflows/smithers-ci.yml` and `.smithers/WORKSPACE.smithers`.
 
 ## Documentation
 
-| Guide | What it covers |
-| --- | --- |
-| [Quickstart](docs/getting-started/quickstart.md) | First run, platform prerequisites, exit codes, and `smithers-ci apply`. |
-| [Benchmarks](docs/about/benchmarks.md) | Measured repository replays, `smthrs-observe` overhead, and soundness verification. |
-| [How it works](docs/concepts/how-it-works.md) | Inventory, generated targets, replay isolation, and reports. |
-| [Normal mode and fast mode](docs/concepts/modes.md) | Exact content caching vs. predictive test selection. |
-| [Command reference](docs/reference/cli.md) | Every subcommand, flag, environment variable, and exit code. |
-| [Untrusted repositories](docs/about/untrusted.md) | Replaying untrusted code inside a Cloudflare Sandbox. |
-| [Internal contracts](docs/internal/contracts.md) | Module contract schemas and maintainer change history. |
+| Guide                                               | What it covers                                                                      |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| [Quickstart](docs/getting-started/quickstart.md)    | First run, platform prerequisites, exit codes, and `smithers-ci apply`.             |
+| [Benchmarks](docs/about/benchmarks.md)              | Measured repository replays, `smthrs-observe` overhead, and soundness verification. |
+| [How it works](docs/concepts/how-it-works.md)       | Inventory, generated targets, replay isolation, and reports.                        |
+| [Normal mode and fast mode](docs/concepts/modes.md) | Exact content caching vs. predictive test selection.                                |
+| [Command reference](docs/reference/cli.md)          | Every subcommand, flag, environment variable, and exit code.                        |
+| [Untrusted repositories](docs/about/untrusted.md)   | Replaying untrusted code inside a Cloudflare Sandbox.                               |
+| [Internal contracts](docs/internal/contracts.md)    | Module contract schemas and maintainer change history.                              |

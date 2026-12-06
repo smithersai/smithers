@@ -77,7 +77,7 @@ describe("installation contract", () => {
 
   it("names each Effect package under the kind package.json declares it as", () => {
     const contract = unwrapped(readme).match(
-      /This package takes `effect` as an exact `([^`]+)` peer and keeps its Node platform adapters at `([^`]+)`/
+      /This package takes `effect` as a `([^`]+)` peer and keeps its Node platform adapters at `([^`]+)`/
     )
     expect(contract).not.toBeNull()
     expect(effectPackages(manifest.dependencies)).toEqual([])

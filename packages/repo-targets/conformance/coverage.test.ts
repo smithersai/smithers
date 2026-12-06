@@ -834,14 +834,17 @@ describe("coverage conformance", () => {
       "smithers/agent/harness/src/internal/fence.ts": 2,
       // Admitted Values have a defined JSON representation (5c90b4d4).
       "smithers/ui/views/src/Bridge.ts": 1,
+      // Two load-time timeout guards inside the QuickJS presentation realm whose
+      // captured intrinsics always return a string unless the load deadline expires.
+      "smithers/ui/views/src/PresentationRealm.ts": 2,
       // The lexer's alternation binds exactly one of its two groups on every
       // match, so the fallback only discharges the optional type on a
       // capture.
       "smithers/agent/harness/src/CellTurn.ts": 1,
-      // Five defend opening or per-frame limits filled by `withDefaults`
-      // and `evaluationLimits`; the sixth handles a compile error whose
-      // Error shape QuickJS guarantees. The bridge-drain directive is absent.
-      "smithers/agent/harness/src/QuickJSSandbox.ts": 6,
+      // Thirteen QuickJS realm-opening, allocation, default-limit, and
+      // pinned-binding guards that only fire on host OOM inside captured
+      // intrinsics or a broken QuickJS build.
+      "smithers/agent/harness/src/QuickJSSandbox.ts": 13,
       // One coalesce over `validate`'s closed two-member answer. The five
       // beside it belonged to the same-realm binding — its `with` scope proxy
       // and the host cell's failure path — and left with it when the filing

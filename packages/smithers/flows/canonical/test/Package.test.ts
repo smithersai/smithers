@@ -5,6 +5,7 @@ import { expect, test } from "vitest"
 test("the distribution smoke participates in the test graph after the library build", () => {
   const graph = JSON.parse(execFileSync(process.execPath, [
     "--experimental-strip-types",
+    "--import=vibelang/register",
     "--input-type=module",
     "--eval",
     `

@@ -35,7 +35,9 @@ export const UNSUPPORTED_EFFECT_VERSION = "4.0.0-rc.115"
 /** `@effect/*` packages that are not on the Effect release line. */
 const offReleaseLine = new Set([
   // The TypeScript language-service plugin has its own version line.
-  "@effect/language-service"
+  "@effect/language-service",
+  // The Effect-TS/ui component library ships from its own repository and version line.
+  "@effect/ui"
 ])
 const sections = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]
 /**

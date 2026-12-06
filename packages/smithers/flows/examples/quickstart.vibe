@@ -4,7 +4,8 @@ import { NodeRuntime } from "@smthrs/platform-node"
 /** One recorded step: read a file through the host the engine guards. */
 export const ReadNote = Action.make("quickstart/ReadNote", {
   payload: { path: Schema.String },
-  success: Schema.String
+  success: Schema.String,
+  implementationVersion: "v1"
 })
 
 /** The flow: a graph of one action, planned before any of it runs. */
@@ -21,7 +22,7 @@ const flows = (workspaceRoot: string) =>
       // Under `layerHost`, FileSystem is the kernel's guarded host surface, not raw Node.
       const files = try FileSystem.FileSystem
       return try orDie(files.readFileString(`${workspaceRoot}/${path}`))
-    })),
+    }, { implementationVersion: "v1" })),
     Layer.provideMerge(Action.layerImplementations)
   )
 

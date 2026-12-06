@@ -38,7 +38,8 @@
     "build": "node scripts/build.mjs",
     "check": "vibelang -p tsconfig.json --noEmit && vibelang -p tsconfig.test.json --noEmit",
     "circular": "node ../../repo-targets/scripts/circular.mjs",
-    "test": "vitest"
+    "test": "vitest",
+    "coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@smthrs/canonical": "1.0.0-rc.23",
@@ -73,49 +74,94 @@
     "exports": {
       "./package.json": "./package.json",
       ".": {
-        "types": "./dist/esm/index.d.ts",
-        "import": "./dist/esm/index.js",
-        "require": "./dist/cjs/index.js"
+        "import": {
+          "types": "./dist/esm/index.d.ts",
+          "default": "./dist/esm/index.js"
+        },
+        "require": {
+          "types": "./dist/cjs/index.d.ts",
+          "default": "./dist/cjs/index.js"
+        }
       },
       "./CauseReceipt": {
-        "types": "./dist/esm/CauseReceipt.d.ts",
-        "import": "./dist/esm/CauseReceipt.js",
-        "require": "./dist/cjs/CauseReceipt.js"
+        "import": {
+          "types": "./dist/esm/CauseReceipt.d.ts",
+          "default": "./dist/esm/CauseReceipt.js"
+        },
+        "require": {
+          "types": "./dist/cjs/CauseReceipt.d.ts",
+          "default": "./dist/cjs/CauseReceipt.js"
+        }
       },
       "./CliAdapter": {
-        "types": "./dist/esm/CliAdapter.d.ts",
-        "import": "./dist/esm/CliAdapter.js",
-        "require": "./dist/cjs/CliAdapter.js"
+        "import": {
+          "types": "./dist/esm/CliAdapter.d.ts",
+          "default": "./dist/esm/CliAdapter.js"
+        },
+        "require": {
+          "types": "./dist/cjs/CliAdapter.d.ts",
+          "default": "./dist/cjs/CliAdapter.js"
+        }
       },
       "./Core": {
-        "types": "./dist/esm/Core.d.ts",
-        "import": "./dist/esm/Core.js",
-        "require": "./dist/cjs/Core.js"
+        "import": {
+          "types": "./dist/esm/Core.d.ts",
+          "default": "./dist/esm/Core.js"
+        },
+        "require": {
+          "types": "./dist/cjs/Core.d.ts",
+          "default": "./dist/cjs/Core.js"
+        }
       },
       "./GuiAdapter": {
-        "types": "./dist/esm/GuiAdapter.d.ts",
-        "import": "./dist/esm/GuiAdapter.js",
-        "require": "./dist/cjs/GuiAdapter.js"
+        "import": {
+          "types": "./dist/esm/GuiAdapter.d.ts",
+          "default": "./dist/esm/GuiAdapter.js"
+        },
+        "require": {
+          "types": "./dist/cjs/GuiAdapter.d.ts",
+          "default": "./dist/cjs/GuiAdapter.js"
+        }
       },
       "./McpAdapter": {
-        "types": "./dist/esm/McpAdapter.d.ts",
-        "import": "./dist/esm/McpAdapter.js",
-        "require": "./dist/cjs/McpAdapter.js"
+        "import": {
+          "types": "./dist/esm/McpAdapter.d.ts",
+          "default": "./dist/esm/McpAdapter.js"
+        },
+        "require": {
+          "types": "./dist/cjs/McpAdapter.d.ts",
+          "default": "./dist/cjs/McpAdapter.js"
+        }
       },
       "./Principal": {
-        "types": "./dist/esm/Principal.d.ts",
-        "import": "./dist/esm/Principal.js",
-        "require": "./dist/cjs/Principal.js"
+        "import": {
+          "types": "./dist/esm/Principal.d.ts",
+          "default": "./dist/esm/Principal.js"
+        },
+        "require": {
+          "types": "./dist/cjs/Principal.d.ts",
+          "default": "./dist/cjs/Principal.js"
+        }
       },
       "./SdkAdapter": {
-        "types": "./dist/esm/SdkAdapter.d.ts",
-        "import": "./dist/esm/SdkAdapter.js",
-        "require": "./dist/cjs/SdkAdapter.js"
+        "import": {
+          "types": "./dist/esm/SdkAdapter.d.ts",
+          "default": "./dist/esm/SdkAdapter.js"
+        },
+        "require": {
+          "types": "./dist/cjs/SdkAdapter.d.ts",
+          "default": "./dist/cjs/SdkAdapter.js"
+        }
       },
       "./index": {
-        "types": "./dist/esm/index.d.ts",
-        "import": "./dist/esm/index.js",
-        "require": "./dist/cjs/index.js"
+        "import": {
+          "types": "./dist/esm/index.d.ts",
+          "default": "./dist/esm/index.js"
+        },
+        "require": {
+          "types": "./dist/cjs/index.d.ts",
+          "default": "./dist/cjs/index.js"
+        }
       }
     }
   }

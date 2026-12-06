@@ -12,14 +12,14 @@ another part directly, so parts can develop in parallel.
 | 1  | Run record         | `RunRecord`                                                                | One run: each target's label, key, time and status, its rerun attempts, and why it was skipped |
 | 2  | Plan               | `Plan`                                                                     | The targets a change selects, with keys and dependencies                                       |
 | 3  | Cache protocol     | [remote caching](../../../smithers/build/docs/workspace/remote-caching.md) | `/ac` and `/cas` over HTTP. Equal key means equal verdict                                      |
-| 4  | CI inventory       | `Inventory`                                                          | What a repository's CI does today, as shell commands                                           |
-| 5  | Replay report      | `ReplayReport`                                                       | Past commits run as the baseline, in normal mode and in fast mode, compared                    |
-| 6  | Selection          | `Selection`                                                          | Fast mode's entries, scores, settings and metrics, as the Facebook paper defines them          |
-| 7  | Command surface    | `Command`                                                            | The commands, flags and exit codes of `smithers-ci`                                            |
-| 8  | Shards             | `Shard`                                                              | Which machine runs which target                                                                |
-| 9  | Dependency closure | `Closure`                                                            | Every file a set of entry files reaches; one strategy per language                             |
-| 10 | Parts              | `Parts`                                                              | The function each part exports, so the command-line program can call it                        |
-| 11 | Target map         | `TargetMap`                                                          | Which target each CI step became, written among the generated files                            |
+| 4  | CI inventory       | `Inventory`                                                                | What a repository's CI does today, as shell commands                                           |
+| 5  | Replay report      | `ReplayReport`                                                             | Past commits run as the baseline, in normal mode and in fast mode, compared                    |
+| 6  | Selection          | `Selection`                                                                | Fast mode's entries, scores, settings and metrics, as the Facebook paper defines them          |
+| 7  | Command surface    | `Command`                                                                  | The commands, flags and exit codes of `smithers-ci`                                            |
+| 8  | Shards             | `Shard`                                                                    | Which machine runs which target                                                                |
+| 9  | Dependency closure | `Closure`                                                                  | Every file a set of entry files reaches; one strategy per language                             |
+| 10 | Parts              | `Parts`                                                                    | The function each part exports, so the command-line program can call it                        |
+| 11 | Target map         | `TargetMap`                                                                | Which target each CI step became, written among the generated files                            |
 
 ## Contract changes
 
