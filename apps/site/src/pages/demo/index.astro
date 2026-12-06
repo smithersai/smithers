@@ -2,9 +2,9 @@
 import Base from "../../layouts/Base.astro"
 import HeroStage from "../../components/HeroStage.astro"
 
-const title = "Get a demo — Smithers"
+const title = "Get a demo | Smithers"
 const description =
-  "Scope a Smithers workflow pilot or measured CI replay in a 30-minute technical call."
+  "Scope a Smithers flow pilot or measured CI replay in a 30-minute technical call."
 
 // apps/bug-worker serves bug.smithers.sh; demo requests are a route on it.
 const endpoint = "https://bug.smithers.sh/api/demo-requests"
@@ -17,11 +17,11 @@ const endpoint = "https://bug.smithers.sh/api/demo-requests"
         <h1>Book a technical scoping call</h1>
         <p>In 30 minutes, we’ll cover three things.</p>
         <ol>
-          <li>Walk through your current stack and workflow.</li>
-          <li>Pick one candidate workflow or one repository with slow CI.</li>
-          <li>Decide whether to start a 5-day measured CI replay or a workflow pilot.</li>
+          <li>Walk through your current stack and flow.</li>
+          <li>Pick one candidate flow or one repository with slow CI.</li>
+          <li>Decide whether to start a 5-day measured CI replay or a flow pilot.</li>
         </ol>
-        <p>Bring a repo link or workflow config, a recent CI run with timings if available, and what you want to improve.</p>
+        <p>Bring a repo link or flow config, a recent CI run with timings if available, and what you want to improve.</p>
       </section>
 
       <form class="card" id="demo-form" action={endpoint} method="post" novalidate>
@@ -51,7 +51,7 @@ const endpoint = "https://bug.smithers.sh/api/demo-requests"
       </form>
 
       <div class="thanks" data-thanks hidden>
-        <h2>Thanks — we'll be in touch.</h2>
+        <h2>Thanks. We'll be in touch.</h2>
         <p>Your request is in. We read every one and usually reply within a day.</p>
       </div>
     </div>

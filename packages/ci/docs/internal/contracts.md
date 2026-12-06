@@ -67,7 +67,7 @@ was safe (`sci-rough-edges`).
   `smthrs-observe`, stopped before the step ended; the line names the step.
 - **`ReplayReport.PredictedSafe.reason`** (meaning changed, shape unchanged): why it was safe to skip, from the fact
   that most decided the score (`Scoring.skipReason`); it is absent where that fact points to a failure. It was the
-  judge's sentence for the fact, which says why a target could fail.
+  model's sentence for the fact, which says why a target could fail.
 
 - **`Command.environment.SMTHRS_OBSERVE_WITH`** (added): how Smithers build records what a step reads on Linux,
   `smthrs-observe` or `strace`. A replay hands it to every run of Smithers build as the person set it; another value
@@ -296,7 +296,7 @@ changed.
   commit; a job that fails it is listed `fails-here` with its first error line and run in neither way; the report
   says how many jobs the number covers. A step that uses no CPU and prints nothing for 10 minutes fails.
 - **One wording for fast mode** (`sci-native-parity`): "the model that predicts which tests a change cannot break".
-  No page or message says judge, scorer, scored or rows.
+  No page or message says `judge`, `scorer`, `scored`, or `rows`.
 - **Never a stale pass** (`sci-never-stale`): Smithers build measures a target's declared inputs again when it starts,
   and `smithers-ci apply --check` fails when the generated files no longer match the repository.
 - **A replay starts warm** (`sci-warm-start`). Before the first counted commit, every way (the baseline, normal
@@ -597,11 +597,11 @@ and none removes):
 
 **2026-11-17, fifth round** (asked for by the program's lane):
 
-- **Fast mode's judge is the judge `smthrs` binds:** `NodeControl.layerSeatEvaluator(process.env)` from
-  `@smthrs/cli`. It is Jev with `AI_GATEWAY_API_KEY`, else the model the machine is signed in to. `Command.environment`
+- **Fast mode's model evaluator is the seat evaluator `smthrs` binds:** `NodeControl.layerSeatEvaluator(process.env)` from
+  `@smthrs/cli`. It uses the hosted evaluator with `AI_GATEWAY_API_KEY`, else the model the machine is signed in to. `Command.environment`
   lists the key. The program adds no variable of its own for the model, and `smithers-ci` depends on `@smthrs/cli`,
   which it also needs to run `smthrs`.
-- Fast mode's ledger and the judge's flow steps stay in memory for one run. The default command writes nothing
+- Fast mode's ledger and the evaluator's flow steps stay in memory for one run. The default command writes nothing
   outside its temporary copies.
 
 **2026-11-17, fourth round** (found by the lead running the parts together on needlefish and eliza):

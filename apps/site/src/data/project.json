@@ -3,7 +3,7 @@
   "support": {
     "summary": "Smithers needs Node.js 22.19 or later. The release candidate is certified on Linux with Node 26.4.0."
   },
-  "tagline": "Automate maintaining your codebase",
+  "tagline": "Durable flows with a build system's cache",
   "animation": {
     "dark": "/images/build-graph.gif",
     "light": "/images/build-graph-light.gif",

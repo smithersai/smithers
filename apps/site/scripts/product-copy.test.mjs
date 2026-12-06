@@ -23,10 +23,10 @@ test("an unreadable docs page points back to the available pages", () => {
 
 test("the landing states the Smithers 1.0 launch thesis", async () => {
   const { landingCopy } = await import("../src/data/landingCopy.ts")
-  assert.equal(landingCopy.eyebrow, "Durable workflows with a build system's cache")
+  assert.equal(landingCopy.eyebrow, "Durable flows with a build system's cache")
   assert.equal(landingCopy.headline, "Smithers 1.0")
   assert.equal(
     landingCopy.tagline,
-    "Edit a coding-agent workflow and keep every completed step whose inputs didn't change. Inspect the plan before paying, resume after a crash, and prove CI speedups at the Linux syscall boundary."
+    "Edit a coding-agent flow and keep every completed step whose inputs and files did not change. Plan before paying, resume after a crash, and prove CI speedups at the Linux syscall boundary."
   )
 })

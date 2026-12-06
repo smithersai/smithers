@@ -307,7 +307,7 @@
     <div>
       <p class="eyebrow">Fast CI for agents · Linux 5.19+ kernel recorder</p>
       <h1>Smithers <span>CI</span></h1>
-      <p class="tagline">Keep your existing CI. Record every file a step actually reads at the Linux kernel boundary, cache exact verdicts, and prove the speedup on your own git history before changing a single file.</p>
+      <p class="tagline">A fast cache that gives a stale pass is worse than no cache at all. Keep your existing CI, record every file a step actually reads at the Linux kernel boundary, and prove the speedup on your own git history before changing a single file.</p>
       <div class="actions">
         <button type="button" class="button button--primary" id="copy" data-command="bunx smithers-ci">Copy command</button>
         <a class="button" href="/docs">Read the docs</a>
@@ -351,7 +351,7 @@ nothing written to your repo</span></pre>
       <span class="stat__lbl">Across all measured replays; any mismatch exits 1 and hides the speedup</span>
     </div>
     <div class="stat">
-      <span class="stat__val"><span>1.02–1.16×</span></span>
+      <span class="stat__val"><span>1.02× to 1.16×</span></span>
       <span class="stat__lbl">Native seccomp <code>smthrs-observe</code> recording overhead</span>
     </div>
     <div class="stat">
@@ -368,11 +368,11 @@ nothing written to your repo</span></pre>
 <main class="wrap">
   <section id="how" aria-labelledby="how-heading">
     <h2 id="how-heading">How it works</h2>
-    <p class="lead">No migration to a proprietary YAML dialect. Point Smithers CI at your repository and measure exact parity on real commits first.</p>
+    <p class="lead">No migration to a proprietary YAML dialect and nothing added to <code>.gitignore</code>. Point Smithers CI at your repository and measure exact parity on real commits first.</p>
     <ol class="steps">
       <li class="card"><h3>Read</h3><p>Parses GitHub Actions, Justfile, Makefile, <code>package.json</code> scripts, and Turborepo into an explicit inventory.</p></li>
       <li class="card"><h3>Cache</h3><p><code>smthrs-observe</code> traces exact file reads inside bubblewrap; a step reruns only when an input it read changes.</p></li>
-      <li class="card"><h3>Replay</h3><p>Replays recent commits in isolated copies both ways — baseline CI vs cached — without touching your checkout or <code>$HOME</code>.</p></li>
+      <li class="card"><h3>Replay</h3><p>Replays recent commits in isolated copies both ways (baseline CI vs cached) without touching your checkout or <code>$HOME</code>.</p></li>
       <li class="card"><h3>Report</h3><p>Prints wall time, CPU seconds, why every step ran or hit cache, and flags every differing verdict immediately.</p></li>
     </ol>
   </section>
@@ -402,7 +402,7 @@ nothing written to your repo</span></pre>
         <span class="pill">JavaScript · GitHub Actions</span>
         <h3>tj/commander.js</h3>
         <p class="metric"><span>1.74×</span> faster</p>
-        <p>434s baseline → 250s normal across 4 commits in a 4 vCPU Cloudflare box (1.61×–1.83× on bare metal). 18 of 25 steps reused on one-file edits, 0 mismatches.</p>
+        <p>434s baseline → 250s normal across 4 commits in a 4 vCPU Cloudflare box (1.61× to 1.83× on bare metal). 18 of 25 steps reused on one-file edits, 0 mismatches.</p>
       </div>
       <div class="card">
         <span class="pill">Python · pytest / tox</span>
@@ -414,7 +414,7 @@ nothing written to your repo</span></pre>
         <span class="pill">Zig · 3,350 tests</span>
         <h3>smithersai/needlefish</h3>
         <p class="metric"><span>1.8s</span> warm leaf</p>
-        <p>Cold 4-core Linux suite cut from 590s → 299s; 56% of the last 600 real commits run under 30s locally; 18–139s on 4-core GitHub runners. <a href="https://needlefish-ci.smithers.sh">View live CI atlas →</a></p>
+        <p>Cold 4-core Linux suite cut from 590s → 299s; 56% of the last 600 real commits run under 30s locally; 18 to 139s on 4-core GitHub runners. <a href="https://needlefish-ci.smithers.sh">View live CI atlas →</a></p>
       </div>
       <div class="card">
         <span class="pill">TypeScript · Smithers build</span>
@@ -435,14 +435,14 @@ nothing written to your repo</span></pre>
       </div>
       <div class="card">
         <h3>Isolated, tamper-checked execution</h3>
-        <p>Every job runs in its own bubblewrap jail with an isolated <code>$HOME</code> and non-pushable Git config. Content-addressed store verified against 7 tampering attacks with 0 stale passes. Untrusted repositories replay strictly inside Cloudflare Sandboxes via <code>box-replay.mjs</code>.</p>
+        <p>Every job runs in its own bubblewrap jail with an isolated <code>$HOME</code> and non-pushable Git config. Every doubt leaves the step whole, so a gap makes CI slower, never wrong. Content-addressed store verified against 7 tampering attacks with 0 stale passes. Untrusted repositories replay strictly inside Cloudflare Sandboxes via <code>box-replay.mjs</code>.</p>
       </div>
     </div>
   </section>
 
   <section id="examples" aria-labelledby="examples-heading">
     <h2 id="examples-heading">Example repositories</h2>
-    <p class="lead">Real open-source and showcase repositories replayed with Smithers CI or built on Smithers build and coding-factory workflows.</p>
+    <p class="lead">Real open-source and showcase repositories replayed with Smithers CI or built on Smithers build and coding-factory flows.</p>
     <div class="table-wrap">
       <table>
         <thead>

@@ -6,21 +6,21 @@
     <meta name="theme-color" content="#3a756b" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
-    <title>Smithers 1.0 — Durable workflows with a build system's cache</title>
-    <meta name="description" content="Edit a durable TypeScript workflow and keep every completed step whose inputs didn't change. Inspect the plan before paying, resume after a crash, and prove CI speedups at the Linux kernel boundary." />
+    <title>Smithers 1.0: Durable flows with a build system's cache</title>
+    <meta name="description" content="Edit a durable TypeScript flow and keep every completed step whose inputs and files did not change. Plan before paying, resume after a crash, and prove CI speedups at the Linux kernel boundary." />
     <link rel="canonical" href="https://smithers.sh/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Smithers" />
     <meta property="og:url" content="https://smithers.sh/" />
-    <meta property="og:title" content="Smithers 1.0 — Durable workflows with a build system's cache" />
-    <meta property="og:description" content="Edit a durable TypeScript workflow and keep every completed step whose inputs didn't change. Inspect the plan before paying, resume after a crash, and prove CI speedups at the Linux kernel boundary." />
+    <meta property="og:title" content="Smithers 1.0: Durable flows with a build system's cache" />
+    <meta property="og:description" content="Edit a durable TypeScript flow and keep every completed step whose inputs and files did not change. Plan before paying, resume after a crash, and prove CI speedups at the Linux kernel boundary." />
     <meta property="og:image" content="https://smithers.sh/social-card.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Smithers logo and wordmark" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Smithers 1.0 — Durable workflows with a build system's cache" />
-    <meta name="twitter:description" content="Edit a durable TypeScript workflow and keep every completed step whose inputs didn't change. Inspect the plan before paying, resume after a crash, and prove CI speedups at the Linux kernel boundary." />
+    <meta name="twitter:title" content="Smithers 1.0: Durable flows with a build system's cache" />
+    <meta name="twitter:description" content="Edit a durable TypeScript flow and keep every completed step whose inputs and files did not change. Plan before paying, resume after a crash, and prove CI speedups at the Linux kernel boundary." />
     <meta name="twitter:image" content="https://smithers.sh/social-card.png" />
   </head>
   <body>
@@ -35,22 +35,22 @@
           <a href="https://github.com/smithersai/smithers">Source</a>
         </nav>
         <main class="landing-hero">
-          <p class="landing-eyebrow">Durable workflows with a build system's cache · 1.0</p>
+          <p class="landing-eyebrow">Durable flows with a build system's cache · 1.0</p>
           <h1 class="landing-title landing-title-text">Smithers</h1>
-          <p class="landing-tagline">Edit a durable TypeScript workflow and keep every completed step whose inputs didn't change. Inspect the plan before paying, resume after a crash, and prove CI speedups at the Linux kernel boundary.</p>
+          <p class="landing-tagline">Edit a durable TypeScript flow and keep every completed step whose inputs and files did not change. Plan before paying, resume after a crash, and prove CI speedups at the Linux kernel boundary.</p>
           <section class="landing-quickstart" aria-label="Quickstart">
             <article class="landing-code">
               <h2>Durable flows</h2>
               <pre><code class="landing-cmd">npm install @smthrs/platform-node@next @smthrs/flows@next effect@4.1.1</code><code class="landing-cmd">node fix.ts --plan</code><code class="landing-cmd">node fix.ts</code><samp class="landing-out">ran       fix/MakePlan
 ran       fix/RunTests
 2 of 2 steps ran</samp></pre>
-              <p>Copy fix.ts and workspace/math.test.mjs from the guide below, then append WriteReport to see 1 of 3 steps run.</p>
+              <p>Copy fix.ts and workspace/math.test.mjs from the guide below. Append WriteReport to see 1 of 3 steps run, or break math.test.mjs to see RunTests fail red.</p>
               <a class="landing-code-link" href="https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/docs/guides/change-a-flow-and-keep-the-work.md">Change a flow and keep the work →</a>
             </article>
             <article class="landing-code">
               <h2>smithers-ci</h2>
               <pre><code class="landing-cmd">bunx smithers-ci --commits 5</code></pre>
-              <p>Replays your last 5 commits with and without the cache, then reports the speedup.</p>
+              <p>Replays your last 5 commits on Linux 5.19+ (smthrs-observe), leaving your repo untouched and reporting slowdowns honestly.</p>
               <a class="landing-code-link" href="https://ci.smithers.sh">ci.smithers.sh →</a>
             </article>
           </section>

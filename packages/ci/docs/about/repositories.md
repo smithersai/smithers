@@ -30,7 +30,8 @@ Smithers CI slower, never wrong.
 | Smithers             | TypeScript | GitHub Actions running Smithers build |
 | VibeLang             | TypeScript | Smithers build                        |
 | `refcell/needlefish` | Zig        | A Justfile; no GitHub workflows       |
-| `elizaOS/eliza`      | TypeScript | Bun, Turborepo, 54 GitHub workflows   |
+| `tj/commander.js`    | JavaScript | GitHub Actions, Jest, ESLint          |
+| `pallets/click`      | Python     | GitHub Actions, pytest, tox           |
 
 ## What it does not run
 

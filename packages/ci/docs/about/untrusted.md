@@ -45,9 +45,9 @@ box is replayed one job to a box with `--job`, which this command passes to the
 replay's [`--job`](../reference/cli.md#one-job); give it once for each job:
 
 ```sh
-node packages/ci/scripts/box-replay.mjs https://github.com/elizaOS/eliza 78e44531 \
-  --packs <release tarballs> --commits 2 --out <results> --job pr-validation.yml:source-checks \
-  --job pr-validation.yml:sdk-owning
+node packages/ci/scripts/box-replay.mjs https://github.com/example/monorepo <commit> \
+  --packs <release tarballs> --commits 2 --out <results> --job ci.yml:lint \
+  --job ci.yml:test
 ```
 
 At most four boxes run at once. Each job's results are in `<results>/<n>`, and

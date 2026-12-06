@@ -60,13 +60,71 @@ ${logo}
 
 ${description}
 
+Smithers runs coding-agent backpressure as a typed **flow** on [Effect 4](https://effect.website) built around two choices:
+
+1. **Plan before running.** \`Action.make\` declares pure schemas without implementation code. \`Flow.make\` runs once in memory over inert placeholders (\`Plan.Node.bindPlanned\`) and builds a step graph you can print before opening a database or spending a token.
+2. **Identify steps by what they read, not where they sit.** Opt-in steps declare an \`idempotencyKey\`, a hard \`fileBoundary\`, an \`implementationVersion\` attested in \`toLayer\`, and \`Action.layerCacheEnvironment\`. Downstream keys hash settled upstream output bytes, so appending a step or rerunning an upstream step with identical bytes keeps eligible work instead of restarting from step 1.
+
+## Change a flow and keep the work
+
+Zero build step on Node.js 22.19+ (for the current release candidate before 1.0.0 promotes to \`latest\`, pin \`@next\` and \`effect@4.1.1\`):
+
+\`\`\`bash
+mkdir fix && cd fix
+npm init -y && npm pkg set type=module
+npm install @smthrs/platform-node@next @smthrs/flows@next effect@4.1.1
+\`\`\`
+
+Copy \`fix.ts\` and the real \`workspace/math.test.mjs\` test file from [Change a flow and keep the work](./packages/smithers/flows/docs/guides/change-a-flow-and-keep-the-work.md):
+
+\`\`\`bash
+node fix.ts --plan
+\`\`\`
+
+\`\`\`text
+will run  fix/MakePlan
+will run  fix/RunTests
+2 steps planned. Nothing has run.
+\`\`\`
+
+Run \`node fix.ts\` (\`2 of 2 steps ran\` with a real \`node --test\` pass). Append \`then((result) => WriteReport.call({ result }))\` to \`Fix\` and run \`node fix.ts\` again:
+
+\`\`\`text
+ran       fix/WriteReport
+result    report: math.test.mjs passed (spec): plan for #42
+1 of 3 steps ran
+\`\`\`
+
+Break \`workspace/math.test.mjs\` (\`assert.equal(1 + 1, 3)\`) and rerun: \`MakePlan\` stays reused while \`RunTests\` misses its SHA-256 \`fileBoundary\` digest, runs \`node --test\`, and fails red before \`WriteReport\` executes.
+
+In the five-case experiment in [How Smithers Flows work](./packages/smithers/flows/docs/concepts/how-it-works.md) (\`fix/Plan -> fix/Test -> fix/Report\`):
+
+| What changed | \`Plan\` | \`Test\` | \`Report\` | Steps that ran |
+| --- | --- | --- | --- | --- |
+| Restart after a crash (2-step flow) | reused | ran | | 1 of 2 |
+| Add a third step (\`Report\`) | reused | reused | ran | 1 of 3 |
+| Edit middle step (\`Test\`), same output bytes | reused | ran | reused | 1 of 3 |
+| First step (\`Plan\`) reruns, same output bytes | ran | reused | reused | 1 of 3 |
+| Change the input (in that fixture) | ran | ran | ran | 3 of 3 |
+
 ## Fast CI for agents (\`smithers-ci\`)
 
-Speed up existing GitHub Actions and local test loops with syscall-verified caching (\`smthrs-observe\`, Linux 5.19+), Lean 4 reference specs, and 0 mismatches across all measured replays ([ci.smithers.sh](https://ci.smithers.sh)):
+A fast cache that ever gives you a stale pass is worse than no cache at all. \`smithers-ci\` reads your existing GitHub Actions YAML, replays recent commits in an isolated copy (leaving your working tree and \`.gitignore\` untouched) inside bubblewrap under \`smthrs-observe\` (Linux 5.19+ \`seccomp-unotify\` covering 104 syscalls at \`1.02x\` to \`1.16x\` miss overhead), and exits \`1\` if cached replay ever disagrees with baseline CI ([ci.smithers.sh](https://ci.smithers.sh)):
 
 \`\`\`bash
 bunx smithers-ci --commits 5
 \`\`\`
+
+Verified packed-tarball replays ([benchmarks](./packages/ci/docs/about/benchmarks.md), 0 mismatches across all measured replays):
+
+| Repository | Stack | Measured replay | Speedup | Mismatches |
+| --- | --- | --- | ---: | ---: |
+| \`tj/commander.js\` | JS / Jest / ESLint | 434 s to 250 s across 4 commits (4 vCPU Cloudflare Sandbox; 18 of 25 steps reused) | **1.74x** | **0** |
+| \`smithersai/needlefish\` | Zig 0.17.1 (3,350 tests) | Cached replay (cold run: 590 s to 299 s; warm leaf: 1.8 s) | **1.29x** | **0** |
+| \`smithersai/vibelang\` | TypeScript / Go | Native Smithers workspace targets | **1.3x** | **0** |
+| \`pallets/click\` | Python / pytest / tox | Short CI dominated by startup | **0.84x** | **0** |
+
+Click was slower in this replay because startup cost outweighed step reuse; \`smithers-ci\` prints that outcome before you change any workflow file. Soundness is backed by 6 Lean 4 specifications (387+ theorems, 0 \`sorry\`), ~55,685 differential fuzz queries, and 7 adversarial ship reviews. For typed TypeScript build graphs (\`PACKAGE.ts\`, \`WORKSPACE.ts\`) with split-trust HTTP \`/ac\` + \`/cas\` caching, see [bazel.smithers.sh](https://bazel.smithers.sh).
 
 ## Open Smithers (\`smithers.sh\`)
 
@@ -81,7 +139,7 @@ ${supportSection("https://smithers.sh")}
 ## Install
 
 The libraries install from npm; start with the
-[Flows quickstart](./packages/smithers/flows/docs/quickstart.md). Install the \`@smthrs/cli\` package from npm to get the \`smthrs\` command
+[Flows quickstart](./packages/smithers/flows/docs/quickstart.md) or [Change a flow and keep the work](./packages/smithers/flows/docs/guides/change-a-flow-and-keep-the-work.md). Install the \`@smthrs/cli\` package from npm to get the \`smthrs\` command
 ([Installation](https://smithers.sh/docs/installation/#install-the-cli)):
 
 \`\`\`bash
@@ -99,7 +157,7 @@ ${getStarted.join("\n")}
 \`\`\`
 
 > [!TIP]
-> Ask your agent to help you figure out how Smithers can help you and your project, based on everything it knows about you.
+> Coming from Smithers 0.x? Run \`npx @smthrs/migrate\` to generate a non-destructive migration report (\`.smithers-migrate/report.md\`) before editing source. See [Upgrade from 0.x to 1.0](https://smithers.sh/migration/1.0/).
 
 ## The Smithers ecosystem
 
