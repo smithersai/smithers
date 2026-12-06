@@ -21,7 +21,7 @@ const resolveProdSessionFile = (): string | null => {
 }
 
 test.describe("smithers.sh E2E (runs locally pre-deploy AND against production post-deploy)", () => {
-  test("landing page / renders with zero errors and Start App / Explore navigate cleanly", async ({
+  test("landing page / shows the 1.0 front door and opens the labelled sandbox preview and admission screens", async ({
     page,
   }) => {
     const errors: Array<string> = []
@@ -30,28 +30,32 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
       if (m.type() === "error") errors.push(`console.error: ${m.text()}`)
     })
 
+    // Crawlers read the static page before any script runs.
+    const raw = await (await page.request.get("/")).text()
+    expect(raw).toContain("Smithers 1.0")
+    expect(raw).toContain("bunx smithers-ci --commits 5")
+
     await page.goto("/", { waitUntil: "networkidle" })
-    await expect(page).toHaveTitle("Smithers")
-    await expect(page.locator(".landing-tagline")).toHaveText("Automate maintaining your codebase")
+    await expect(page).toHaveTitle("Smithers 1.0 — Durable workflows with a build system's cache")
+    await expect(page.locator(".landing-eyebrow")).toHaveText("Durable workflows with a build system's cache · 1.0")
     expect(await page.locator(".landing-wordmark path").count()).toBeGreaterThan(300)
-    await expect(page.locator(".landing-card")).toHaveCount(3)
+    await expect(page.getByRole("region", { name: "Quickstart" })).toContainText("1 of 3 steps ran")
+    await expect(page.locator("a", { hasText: "Explore live repo" })).toHaveCount(0)
 
-    // Clicking "Get started for free" opens /app (our minimal terminal app)
-    await page.locator("a", { hasText: "Get started for free" }).click()
+    // The hosted preview is labelled as needing GitHub sign-in before its button opens /app.
+    await expect(page.getByRole("region", { name: "Hosted Sandbox Preview" })).toContainText("Sign in with GitHub")
+    await page.getByRole("link", { name: "Open a sandbox", exact: true }).click()
     await expect(page).toHaveURL(/\/app$/)
-    await expect(page.locator(".sh-auth-gate h1")).toHaveText("smithers.sh")
+    await expect(page.locator(".sh-gate h1")).toHaveText("Terminal sandbox")
+    await expect(page.getByRole("navigation", { name: "Run locally" })).toBeVisible()
 
-    // Going back to / and clicking "Explore live repo" opens /smithersai/smithers
-    await page.goto("/", { waitUntil: "networkidle" })
-    await page.locator("a", { hasText: "Explore live repo" }).click()
-    await expect(page).toHaveURL(/\/smithersai\/smithers$/)
-    const admission = await page.request.get("/api/repos/smithersai/smithers/admission")
+    // An unadded repository explains the hosted preview's limits and keeps the request.
+    await page.goto("/pallets/click", { waitUntil: "networkidle" })
+    const admission = await page.request.get("/api/repos/pallets/click/admission")
     expect(admission.status()).toBe(200)
     const { approved } = await admission.json()
-    expect(typeof approved).toBe("boolean")
-    if (approved) {
-      await expect(page.locator(".sh-auth-gate p")).toContainText("smithersai/smithers")
-    } else {
+    if (!approved) {
+      await expect(page.locator(".sh-gate-reason")).toContainText("100 files")
       await expect(page.getByRole("button", { name: "Request to add repo", exact: true })).toBeVisible()
     }
 

@@ -1,6 +1,22 @@
 import type { Html } from "@effect/ui/html"
 
 const SOURCE_URL = "https://github.com/smithersai/smithers"
+export const CI_URL = "https://ci.smithers.sh"
+export const PATTERNS_URL = "https://patterns.smithers.sh"
+export const FLOWS_GUIDE_URL =
+  "https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/docs/guides/change-a-flow-and-keep-the-work.md"
+
+export const LANDING_TITLE = "Smithers 1.0 — Durable workflows with a build system's cache"
+export const LANDING_EYEBROW = "Durable workflows with a build system's cache · 1.0"
+export const LANDING_THESIS =
+  "Edit a durable TypeScript workflow and keep every completed step whose inputs didn't change. " +
+  "Inspect the plan before paying, resume after a crash, and prove CI speedups at the Linux kernel boundary."
+/** The hosted sandbox preview's import envelope (README: 100 files, 4 MiB in total). */
+export const HOSTED_ENVELOPE = "Public GitHub repositories under 100 files and 4 MiB."
+
+const FLOWS_INSTALL = "npm install @smthrs/platform-node@next @smthrs/flows@next effect"
+const FLOWS_OUTPUT = ["ran       fix/WriteReport", "1 of 3 steps ran"]
+const CI_COMMAND = "bunx smithers-ci --commits 5"
 
 /** The Smithers box-drawing wordmark, matching @smthrs/ui Wordmark.tsx geometry. */
 const WORDMARK: ReadonlyArray<string> = [
@@ -47,6 +63,13 @@ const renderWordmark = <Msg>(h: Html.H<Msg>) =>
       ),
     )
 
+const external = <Msg>(h: Html.H<Msg>, cls: string | undefined, href: string, label: string) =>
+  h.a.attr("class", cls).attr("href", href).attr("target", "_blank").attr("rel", "noopener noreferrer").children(label)
+
+/** A command line that one click selects whole, so it copies with no script. */
+const command = <Msg>(h: Html.H<Msg>, key: string, text: string) =>
+  h.code.key(key).class("landing-cmd").children(text)
+
 export const renderLanding = <Msg>(
   h: Html.H<Msg>,
   options: { readonly authenticated: boolean; readonly authMode: "github" | "dev" },
@@ -58,18 +81,11 @@ export const renderLanding = <Msg>(
 
   return h.div.class("landing").children(
     h.nav.class("landing-top").attr("aria-label", "Site").children(
-      h.a
-        .attr("href", "https://ci.smithers.sh")
-        .attr("target", "_blank")
-        .attr("rel", "noopener noreferrer")
-        .children("CI"),
       h.a.attr("href", "/docs").attr("target", "_self").children("Docs"),
+      external(h, undefined, CI_URL, "CI"),
+      external(h, undefined, PATTERNS_URL, "Patterns"),
       h.a.attr("href", "/host").children("Host a repo"),
-      h.a
-        .attr("href", SOURCE_URL)
-        .attr("target", "_blank")
-        .attr("rel", "noopener noreferrer")
-        .children("Source"),
+      external(h, undefined, SOURCE_URL, "Source"),
       options.authenticated
         ? null
         : h.a
@@ -78,57 +94,45 @@ export const renderLanding = <Msg>(
             .attr("target", "_self")
             .children("Sign in with GitHub"),
     ),
-    h.div.class("landing-hero").children(
-      h.header.class("landing-header").children(
-        h.h1.class("landing-title").attr("aria-label", "Smithers").children(renderWordmark(h)),
-      ),
-      h.main.class("landing-body").children(
-        h.p.class("landing-tagline").children("Automate maintaining your codebase"),
-        h.nav.class("landing-actions").attr("aria-label", "Start").children(
-          h.a
-            .class("landing-btn landing-btn-solid")
-            .attr("href", "/app")
-            .children(options.authenticated ? "Open Smithers" : "Get started for free"),
-          h.a
-            .class("landing-btn landing-btn-outline")
-            .attr("href", "/smithersai/smithers")
-            .children("Explore live repo"),
+    h.main.class("landing-hero").children(
+      h.p.class("landing-eyebrow").children(LANDING_EYEBROW),
+      h.h1.class("landing-title").attr("aria-label", "Smithers").children(renderWordmark(h)),
+      h.p.class("landing-tagline").children(LANDING_THESIS),
+      h.section.class("landing-quickstart").attr("aria-label", "Quickstart").children(
+        h.article.class("landing-code").attr("aria-labelledby", "qs-flows").children(
+          h.h2.attr("id", "qs-flows").children("Durable flows"),
+          h.pre.children(
+            command(h, "install", FLOWS_INSTALL),
+            command(h, "plan", "node fix.ts --plan"),
+            command(h, "run", "node fix.ts"),
+            h.samp.class("landing-out").children(FLOWS_OUTPUT.join("\n")),
+          ),
+          external(h, "landing-code-link", FLOWS_GUIDE_URL, "Change a flow and keep the work →"),
         ),
-        h.section.class("landing-paths").attr("aria-label", "Ways to contribute").children(
-          h.article.class("landing-card").children(
-            h.div.class("landing-path-head").children(
-              h.h2("Bring your own agent"),
-              h.span.class("landing-badge landing-badge-success").children("Free"),
-            ),
-            h.p("Attach Claude Code, Codex, Antigravity, or Cursor locally over MCP."),
-          ),
-          h.article.class("landing-card").children(
-            h.div.class("landing-path-head").children(
-              h.h2("Fork & maintain"),
-              h.span.class("landing-badge").children("Your fork"),
-            ),
-            h.p(
-              "Fork a hosted repository and work on your own branch.",
-            ),
-          ),
-          h.article.class("landing-card").children(
-            h.div.class("landing-path-head").children(
-              h.h2("Cloud sandboxes"),
-              h.span.class("landing-badge landing-badge-muted").children("Pay as you go"),
-            ),
-            h.p(
-              "Run Cloudflare branch sandboxes, terminals, and CI jobs on prepaid credits (~$0.15/hr).",
-            ),
-          ),
+        h.article.class("landing-code").attr("aria-labelledby", "qs-ci").children(
+          h.h2.attr("id", "qs-ci").children("smithers-ci"),
+          h.pre.children(command(h, "ci", CI_COMMAND)),
+          h.p.children("Replays your last 5 commits with and without the cache, then reports the speedup."),
+          external(h, "landing-code-link", CI_URL, "ci.smithers.sh →"),
         ),
       ),
+      h.nav.class("landing-actions").attr("aria-label", "Start").children(
+        h.a.class("landing-btn landing-btn-solid").attr("href", "/docs").attr("target", "_self").children("Read the docs"),
+        external(h, "landing-btn landing-btn-outline", CI_URL, "Smithers CI"),
+        external(h, "landing-btn landing-btn-outline", PATTERNS_URL, "Patterns"),
+      ),
+      h.section.class("landing-hosted").attr("aria-labelledby", "hosted-title").children(
+        h.div.class("landing-path-head").children(
+          h.h2.attr("id", "hosted-title").children("Hosted Sandbox Preview"),
+          options.authenticated ? null : h.span.class("landing-badge").children("Sign in with GitHub"),
+        ),
+        h.p.children(`Terminal sandboxes on Cloudflare. ${HOSTED_ENVELOPE}`),
+        h.a
+          .class("landing-btn landing-btn-outline")
+          .attr("href", "/app")
+          .children("Open a sandbox"),
+      ),
     ),
-    h.footer.class("landing-footer").children(
-      h.a
-        .attr("href", SOURCE_URL)
-        .attr("target", "_blank")
-        .attr("rel", "noopener noreferrer")
-        .children("GitHub"),
-    ),
+    h.footer.class("landing-footer").children(external(h, undefined, SOURCE_URL, "GitHub")),
   )
 }

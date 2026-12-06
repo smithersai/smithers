@@ -11,6 +11,8 @@ import "./styles.css"
 
 const root = document.getElementById("root")
 if (!root) throw new Error("Missing #root mount element")
+// index.html ships the landing page as static HTML for crawlers and link previews; the app replaces it.
+root.replaceChildren()
 
 // Unregister any lingering legacy PWA service workers so clients never get stuck on old precaches.
 if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {

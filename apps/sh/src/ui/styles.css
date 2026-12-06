@@ -96,13 +96,22 @@ body,
 
 .landing-hero {
   flex: 1;
-  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 1.6rem;
-  padding: 2rem 0;
+  gap: 1.25rem;
+  width: min(100%, 60rem);
+  margin: 0 auto;
+  padding: 3rem 0 2rem;
+}
+
+.landing-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--landing-brand);
 }
 
 .landing-title {
@@ -113,23 +122,94 @@ body,
 
 .landing-wordmark {
   display: block;
-  width: min(100%, 38rem);
+  width: min(100%, 34rem);
   height: auto;
   fill: var(--landing-brand);
 }
 
-.landing-body {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
+.landing-tagline {
+  max-width: 44rem;
+  font-size: clamp(1.05rem, 2.1vw, 1.3rem);
+  line-height: 1.55;
+  color: var(--landing-fg);
 }
 
-.landing-tagline {
-  max-width: 52rem;
-  margin: 0 0 2rem;
-  font-size: clamp(1.25rem, 2.6vw, 1.8rem);
+.landing-quickstart {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 1rem;
+  width: 100%;
+  margin-top: 0.75rem;
+  text-align: left;
+}
+
+.landing-code,
+.landing-hosted {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 1.1rem 1.2rem;
+  border: 1px solid var(--landing-border);
+  border-radius: 0.75rem;
+  background: var(--landing-surface);
+  min-width: 0;
+}
+
+.landing-code h2,
+.landing-hosted h2 {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.landing-code pre {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: 0.5rem;
+  background: #10201d;
+  color: #e3ebe8;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  overflow-x: auto;
+}
+
+/* One click selects the whole command, so it copies without a script. */
+.landing-cmd {
+  user-select: all;
+  -webkit-user-select: all;
+  cursor: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.landing-cmd::before {
+  content: "$ ";
+  color: #7fd4c5;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.landing-out {
+  margin-top: 0.25rem;
+  white-space: pre;
+  color: #98aba6;
+  font-family: var(--font-mono);
+}
+
+.landing-code p,
+.landing-hosted p {
+  font-size: 0.92rem;
+  line-height: 1.45;
   color: var(--landing-muted);
+}
+
+.landing-code-link {
+  margin-top: auto;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--landing-brand) !important;
 }
 
 .landing-actions {
@@ -137,6 +217,7 @@ body,
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.9rem;
+  margin-top: 0.5rem;
 }
 
 .landing-btn {
@@ -166,23 +247,18 @@ body,
   background: rgba(127, 127, 127, 0.08);
 }
 
-.landing-paths {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-  gap: 1rem;
-  width: min(100%, 56rem);
-  margin-top: 2.5rem;
-  text-align: left;
+.landing a:focus-visible,
+.sh-gate a:focus-visible,
+.sh-gate button:focus-visible {
+  outline: 2px solid var(--landing-brand);
+  outline-offset: 2px;
 }
 
-.landing-card {
-  background: var(--landing-surface);
-  border: 1px solid var(--landing-border);
-  border-radius: 0.75rem;
-  padding: 1.1rem 1.2rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
+.landing-hosted {
+  width: 100%;
+  margin-top: 1.5rem;
+  text-align: left;
+  align-items: flex-start;
 }
 
 .landing-path-head {
@@ -190,19 +266,7 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-}
-
-.landing-path-head h2 {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.landing-card p {
-  margin: 0;
-  font-size: 0.92rem;
-  line-height: 1.45;
-  color: var(--landing-muted);
+  width: 100%;
 }
 
 .landing-badge {
@@ -212,18 +276,8 @@ body,
   border-radius: 999px;
   font-size: 0.75rem;
   font-weight: 600;
-  border: 1px solid var(--landing-border);
-  color: var(--landing-fg);
-}
-
-.landing-badge-success {
   background: var(--landing-success-bg);
-  border-color: transparent;
   color: var(--landing-success-fg);
-}
-
-.landing-badge-muted {
-  color: var(--landing-muted);
 }
 
 .landing-footer {
@@ -483,6 +537,95 @@ body,
   font-size: 12px;
 }
 
+/* Signed-out and unadmitted screens share the landing palette. */
+.sh-gate {
+  min-height: 100dvh;
+  height: auto;
+  width: 100%;
+  padding: 2rem 1.25rem;
+  background: var(--landing-bg);
+  color: var(--landing-fg);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  text-align: center;
+}
+
+.sh-gate a {
+  color: var(--landing-brand);
+}
+
+.sh-gate-brand {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.sh-gate-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.75rem !important;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--landing-brand) !important;
+}
+
+.sh-gate h1 {
+  font-family: var(--font-mono);
+  font-size: clamp(1.4rem, 3vw, 1.9rem);
+}
+
+.sh-gate p {
+  max-width: 34rem;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--landing-muted);
+}
+
+.sh-gate-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.sh-gate .sh-btn {
+  padding: 0.6rem 1.15rem;
+  border-radius: 0.5rem;
+  font-family: var(--font-ui);
+  font-size: 0.95rem;
+  font-weight: 600;
+  background: var(--landing-surface);
+  border-color: var(--landing-border);
+  color: var(--landing-fg);
+}
+
+.sh-gate .sh-btn.primary {
+  background: var(--landing-brand);
+  border-color: var(--landing-brand);
+  color: var(--landing-brand-fg);
+}
+
+.sh-gate .sh-btn.primary:hover:not(:disabled) {
+  background: var(--landing-brand-hover);
+}
+
+.sh-gate-local {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--landing-border);
+  border-radius: 0.75rem;
+  background: var(--landing-surface);
+}
+
+.sh-gate-local .sh-row {
+  gap: 1.1rem;
+  font-weight: 600;
+}
+
 .sh-cs-card {
   padding: 6px 7px;
   border-radius: 5px;
@@ -510,4 +653,12 @@ body,
   font-size: 10px;
   word-break: break-all;
   color: var(--blue);
+}
+
+/* The static landing page in index.html shows the name as text before the app draws the wordmark. */
+.landing-title-text {
+  font-family: var(--font-mono);
+  font-size: clamp(2.4rem, 7vw, 4rem);
+  font-weight: 700;
+  color: var(--landing-brand);
 }

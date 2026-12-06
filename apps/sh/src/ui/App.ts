@@ -15,7 +15,8 @@ import {
 } from "../protocol/Schemas.ts"
 import { RepositorySourceStatus } from "../protocol/RepositorySource.ts"
 import { hostingRepositorySlug } from "../protocol/Repository.ts"
-import { renderLanding } from "./LandingView.ts"
+import { ADMISSION_REASON, GATE_CLASS, renderGateHeader, renderGateLocal } from "./GateView.ts"
+import { LANDING_TITLE, renderLanding } from "./LandingView.ts"
 import { AppRoute, isRepositoryRoute, isRepositorySandboxRoute, repositoryRoute } from "./routes.ts"
 import { TerminalMount, TerminalMountEvent } from "./TerminalMount.ts"
 
@@ -809,7 +810,7 @@ export const App = Html.component({
   ],
 
   head: ({ model }) => {
-    if (model.route._tag === "Landing") return [Head.title("Smithers")]
+    if (model.route._tag === "Landing") return [Head.title(LANDING_TITLE)]
     const active = activeSandboxOf(model)
     const suffix = active ? ` · ${active.branch}` : ""
     return [Head.title(`${routeLabelOf(model.route)}${suffix}`)]
@@ -843,8 +844,9 @@ export const App = Html.component({
     }
 
     if (isRepositoryRoute(model.route) && model.admission !== "approved") {
-      return h.main.class("sh-auth-gate sh-repo-admission").children(
-        h.h1(routeLabelOf(model.route)),
+      return h.main.class(GATE_CLASS).children(
+        ...renderGateHeader(h, routeLabelOf(model.route), ADMISSION_REASON),
+        h.div.class("sh-gate-action sh-repo-admission").children(
         model.admission === "checking" ? h.p.attr("role", "status").children("Checking repository…")
           : model.admission === "error"
             ? h.div.children(
@@ -867,6 +869,8 @@ export const App = Html.component({
                 model.requestStatus === "error"
                   ? h.p.attr("role", "alert").children("Request failed. Try again.") : null,
               ),
+        ),
+        renderGateLocal(h),
       )
     }
 
@@ -880,19 +884,21 @@ export const App = Html.component({
         model.authMode === "github"
           ? `/api/auth/sign-in?return=${encodeURIComponent(returnTo)}`
           : `/auth/github?returnTo=${encodeURIComponent(returnTo)}`
-      return h.div.class("sh-auth-gate").children(
-        h.h1("smithers.sh"),
+      return h.main.class(GATE_CLASS).children(
+        ...renderGateHeader(
+          h,
+          isRepositoryRoute(model.route) ? routeLabelOf(model.route) : "Terminal sandbox",
+          isRepositoryRoute(model.route)
+            ? `Sign in with GitHub to open ${routeLabelOf(model.route)}.`
+            : "Sign in with GitHub to open a terminal sandbox.",
+        ),
+        h.div.class("sh-gate-action").children(
         model.error
           ? h.div.class("sh-error-banner").attr("role", "alert").children(
               h.span(`Session check failed: ${model.error}`),
               h.a.class("sh-btn").attr("href", returnTo).attr("target", "_self").children("Retry"),
             )
           : null,
-        h.p(
-          isRepositoryRoute(model.route)
-            ? `Sign in with GitHub to open ${routeLabelOf(model.route)}`
-            : "Sign in with GitHub to open a terminal sandbox.",
-        ),
         h.div.class("sh-row").children(
           h.a
             .class("sh-btn primary")
@@ -910,6 +916,8 @@ export const App = Html.component({
                 .children("Sign in (Non-maintainer)")
             : null,
         ),
+        ),
+        renderGateLocal(h),
       )
     }
 

@@ -4,7 +4,8 @@ Terminal-first sandbox client built with `@effect/ui`, a Cloudflare Worker, and 
 
 ## What it does
 
-- **`smithers.sh` (`/`)** → the Smithers landing page; clicking **Get started for free** opens `/app` and **Explore live repo** opens `/smithersai/smithers`.
+- **`smithers.sh` (`/`)** → the Smithers 1.0 landing page: the durable flows and `smithers-ci` quickstarts, links to `/docs`, [ci.smithers.sh](https://ci.smithers.sh) and [patterns.smithers.sh](https://patterns.smithers.sh), and the **Hosted Sandbox Preview**, labelled **Sign in with GitHub**, whose **Open a sandbox** opens `/app`. `index.html` carries the same copy as static HTML for crawlers and link previews; `src/ui/main.ts` replaces it on mount, and `test/FrontDoor.test.ts` keeps the two in step.
+- **Signed-out and unadmitted screens** say they belong to the hosted preview, give the import envelope (public repositories under 100 files and 4 MiB), keep **Sign in with GitHub** or **Request to add repo**, and link to the local durable flows guide, `smithers-ci` and `/docs`, which have no repository size limit.
 - **`smithers.sh/app`** → drops straight into a terminal in an empty sandbox.
 - **`smithers.sh/<org>/<repo>`** → checks hosting approval. An unadded repository shows **Request to add**. An approved repository with no workspace shows **Add repo** to a signed-in hosting operator. Its terminal opens once the source files are ready.
 - **Minimal left sidebar** — sandbox switcher, **Fork**, **Stacked Changesets** (create/stack/merge), single-driver/multi-viewer control badge, and GitHub sign-in / quota pill. Everything else is the terminal.
