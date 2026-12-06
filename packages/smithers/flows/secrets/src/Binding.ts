@@ -32,11 +32,14 @@ import { utf8 } from "./internal/bytes.ts"
 export const Name = Schema.String.check(Schema.isPattern(/^[A-Z_][A-Z0-9_]{0,63}$/))
 
 const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+const reservedSuffixes = new Set(["internal", "local", "localhost"])
 
 /**
  * Whether `text` is a host a secret may be bound to: a lowercase DNS name of
- * at least two labels, at most 253 characters, whose last label is not all
- * digits, so an IPv4 address is not one.
+ * at least two labels, at most 253 characters, whose last label is neither
+ * all digits (rejecting IPv4 addresses) nor a reserved local/private-network
+ * suffix (`.internal`, `.local`, `.localhost`, rejecting cloud metadata and
+ * mDNS/loopback names such as `metadata.google.internal`).
  *
  * @category predicates
  * @since 0.1.0
@@ -44,7 +47,11 @@ const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 export const isHost = (text: string): boolean => {
   if (text.length > 253) return false
   const labels = text.split(".")
-  return labels.length >= 2 && labels.every((part) => label.test(part)) && !/^[0-9]+$/.test(labels.at(-1)!)
+  const tld = labels.at(-1)!
+  return labels.length >= 2 &&
+    labels.every((part) => label.test(part)) &&
+    !/^[0-9]+$/.test(tld) &&
+    !reservedSuffixes.has(tld)
 }
 
 /**

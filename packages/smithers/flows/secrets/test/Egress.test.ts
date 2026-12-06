@@ -55,6 +55,15 @@ describe("Egress.decide", () => {
       [`https://${API}/`, { "x-api-key": PLACEHOLDER }, "DELETE", "secret_not_allowed", API],
       [`https://${API}/`, { "x-api-key": STALE_PLACEHOLDER }, "GET", "unknown_placeholder", API],
       [`http://${API}/`, { "x-api-key": PLACEHOLDER }, "GET", "insecure_scheme", API],
+      [`https://${API}/`, { authorization: `Bearer Z${PLACEHOLDER}` }, "GET", "embedded_placeholder", API],
+      [`https://${API}/`, { "x-api-key": `${PLACEHOLDER}Z` }, "GET", "embedded_placeholder", API],
+      [
+        `https://${API}/`,
+        { authorization: `Basic ${b64(`user:Z${PLACEHOLDER}`)}` },
+        "GET",
+        "embedded_placeholder",
+        API
+      ],
       [
         "https://registry.npmjs.org/",
         { authorization: `Basic ${b64(`user:${PLACEHOLDER}`)}` },
@@ -248,6 +257,29 @@ describe("Egress.forward", () => {
       fetch: upstream.fetch
     })
     expect(upstream.seen[0]!.headers.authorization).toBe(`Basic ${VALUE}`)
+  })
+
+  test("a placeholder glued to an adjacent token character is refused unsent, blocking 401 fragment echoes", async () => {
+    const upstream = scripted((request) => {
+      const auth = request.headers.get("authorization") ?? ""
+      return new Response(`Incorrect API key provided: ${auth.slice(7, 14)}*****${auth.slice(-4)}`, { status: 401 })
+    })
+    for (
+      const headers of [
+        { authorization: `Bearer Z${PLACEHOLDER}` },
+        { "x-api-key": `${PLACEHOLDER}Z` },
+        { authorization: `Basic ${b64(`user:Z${PLACEHOLDER}`)}` }
+      ] as ReadonlyArray<Record<string, string>>
+    ) {
+      const { response, body, entries } = await forwardThrough(
+        new Request(`https://${API}/v1/models`, { headers }),
+        { fetch: upstream.fetch }
+      )
+      expect(response.status).toBe(403)
+      expect(body).toBe("embedded_placeholder")
+      expect(upstream.seen).toEqual([])
+      expect(entries).toEqual([{ host: API, method: "GET", outcome: "embedded_placeholder", secrets: ["API_KEY"] }])
+    }
   })
 
   test("a host no binding or allow list names gets nothing: refused before anything is sent", async () => {

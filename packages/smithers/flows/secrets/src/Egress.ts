@@ -128,6 +128,9 @@ export const maximumHeaderBytes = 64 * 1024
  *   earlier generation's.
  * - `secret_not_allowed`: a secret not bound to this host or method.
  * - `insecure_scheme`: a placeholder over plain HTTP.
+ * - `embedded_placeholder`: a placeholder glued directly to an adjacent token
+ *   character (`[A-Za-z0-9_-]`), which could force an upstream 401/400 error to
+ *   echo a truncated secret fragment.
  * - `too_many_placeholders`: more than {@link maximumPlaceholders}.
  * - `headers_too_large`: headers over {@link maximumHeaderBytes} once
  *   substituted.
@@ -142,6 +145,7 @@ export const refusals = {
   unknown_placeholder: 403,
   secret_not_allowed: 403,
   insecure_scheme: 403,
+  embedded_placeholder: 403,
   too_many_placeholders: 403,
   headers_too_large: 431
 } as const
@@ -329,11 +333,23 @@ const forwardable = (headers: Readonly<Record<string, string>>) => {
 }
 
 const basic = /^basic\s+/i
+const tokenChar = /[A-Za-z0-9_-]/
 
 /** The text a header value holds placeholders in: a Basic credential decoded, any other value as is. */
 const readable = (name: string, value: string): string => {
   if (name !== "authorization" || !basic.test(value)) return value
   return fromBase64(value.replace(basic, "").trim()) ?? value
+}
+
+/** Whether any placeholder in `text` is glued directly to a token character (`[A-Za-z0-9_-]`). */
+const hasEmbeddedPlaceholder = (text: string): boolean => {
+  const pattern = /smthrs-secret-[0-9a-f]{64}/g
+  for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
+    const before = match.index > 0 ? text[match.index - 1]! : ""
+    const after = text[match.index + match[0].length] ?? ""
+    if (tokenChar.test(before) || tokenChar.test(after)) return true
+  }
+  return false
 }
 
 /** `value` with each placeholder in `values` replaced, a Basic credential decoded and encoded again. */
@@ -389,8 +405,9 @@ export const decide = (
   policy: Policy
 ): Allowed | Denied => {
   // Placeholders first, so every refusal names the secrets the request carried.
+  const headers = forwardable(request.headers)
   const found = new Set<string>()
-  for (const [name, value] of forwardable(request.headers)) {
+  for (const [name, value] of headers) {
     for (const placeholder of Placeholder.find(readable(name, value))) found.add(placeholder)
   }
   const known = new Map(policy.secrets.map((secret) => [secret.placeholder, secret]))
@@ -419,6 +436,9 @@ export const decide = (
     used.push(secret)
   }
   if (used.length > 0 && url.protocol !== "https:") return denied("insecure_scheme")
+  if (used.length > 0 && headers.some(([name, value]) => hasEmbeddedPlaceholder(readable(name, value)))) {
+    return denied("embedded_placeholder")
+  }
   return { _tag: "Allowed", host, used }
 }
 

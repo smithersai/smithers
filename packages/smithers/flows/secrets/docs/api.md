@@ -23,16 +23,16 @@ import { Binding, Egress, Placeholder, Scrub } from "@smthrs/secrets"
 
 ## `Binding`
 
-| Export                                   | Signature                                                                                                                                    |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Name`                                   | `Schema<string>`: `^[A-Z_][A-Z0-9_]{0,63}$`                                                                                                  |
-| `Host`, `isHost`                         | a lowercase DNS name of two or more labels, at most 253 characters, not ending in an all-digit label                                         |
-| `Method`                                 | `"GET" \| "HEAD" \| "POST" \| "PUT" \| "PATCH" \| "DELETE"`                                                                                  |
-| `Binding`                                | `Schema<{ name, hosts, methods? }>`: 1 to `maximumHosts` (16) hosts; methods, when present, at least one                                     |
-| `minimumValueBytes`, `maximumValueBytes` | `8`, `16384`                                                                                                                                 |
-| `valueProblem`                           | `(value: string) => "too_short" \| "too_long" \| "control_character" \| "malformed_text" \| "non_ascii" \| "surrounding_space" \| undefined` |
-| `checkValue`                             | `(value: Redacted<string>) => Effect<void, ValueInvalid>`                                                                                    |
-| `ValueInvalid`                           | `{ reason }`, never the value                                                                                                                |
+| Export                                   | Signature                                                                                                                                                 |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Name`                                   | `Schema<string>`: `^[A-Z_][A-Z0-9_]{0,63}$`                                                                                                               |
+| `Host`, `isHost`                         | a lowercase DNS name of two or more labels, at most 253 characters, not ending in an all-digit label or reserved `.internal`/`.local`/`.localhost` suffix |
+| `Method`                                 | `"GET" \| "HEAD" \| "POST" \| "PUT" \| "PATCH" \| "DELETE"`                                                                                               |
+| `Binding`                                | `Schema<{ name, hosts, methods? }>`: 1 to `maximumHosts` (16) hosts; methods, when present, at least one                                                  |
+| `minimumValueBytes`, `maximumValueBytes` | `8`, `16384`                                                                                                                                              |
+| `valueProblem`                           | `(value: string) => "too_short" \| "too_long" \| "control_character" \| "malformed_text" \| "non_ascii" \| "surrounding_space" \| undefined`              |
+| `checkValue`                             | `(value: Redacted<string>) => Effect<void, ValueInvalid>`                                                                                                 |
+| `ValueInvalid`                           | `{ reason }`, never the value                                                                                                                             |
 
 | Export         | Contract                                                                                                                                                                                    |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

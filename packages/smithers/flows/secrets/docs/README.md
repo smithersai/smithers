@@ -20,12 +20,16 @@ use a credential against the hosts it was meant for, and can't read it.
 - **Exact audiences.** A placeholder is substituted only when the request's
   URL host is exactly one of its secret's hosts, the method is one of its
   methods, the port is the scheme's own and the scheme is HTTPS. A host is a
-  lowercase DNS name: no wildcard, IP address or single label. Every other
+  lowercase DNS name: no wildcard, IP address, single label, or reserved
+  local/private suffix (`.internal`, `.local`, `.localhost`). Every other
   request with a placeholder is refused unsent, and so is any request to a
   host the policy doesn't name.
 - **Headers only.** Values go into header values, a Basic credential decoded
-  and encoded again. A placeholder in the URL or the body reaches the host as
-  the placeholder.
+  and encoded again, and only where a placeholder stands on token boundaries
+  (a placeholder glued directly to `[A-Za-z0-9_-]` is refused as
+  `embedded_placeholder` so an upstream error cannot echo a truncated fragment
+  of a mutated credential). A placeholder in the URL or the body reaches the
+  host as the placeholder.
 - **No redirects followed.** A 3xx answer returns to the guest with its
   `Location` scrubbed. The guest's next request is checked again, so a
   redirect to another host never gets a value.
@@ -96,6 +100,7 @@ scope gets new placeholders, and the old ones are refused as
 | `unknown_placeholder`   | 403    | a placeholder the policy doesn't know                                   |
 | `secret_not_allowed`    | 403    | a secret not bound to this host or method                               |
 | `insecure_scheme`       | 403    | a placeholder over plain HTTP                                           |
+| `embedded_placeholder`  | 403    | a placeholder glued directly to an adjacent token character             |
 | `too_many_placeholders` | 403    | more than 16 distinct placeholders                                      |
 | `headers_too_large`     | 431    | headers over 64 KiB after substitution                                  |
 
