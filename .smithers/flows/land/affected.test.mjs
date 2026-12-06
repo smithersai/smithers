@@ -196,7 +196,10 @@ test("apps/mvp's include list is read as string literals, and any other form ref
   assert.deepEqual(vitestIncludes(config(`\n  // tabs [decision 0017]\n  "src/**/*.test.ts", 'worker/**/*.test.ts', \`db/**/*.test.ts\`,\n`)), ["src/**/*.test.ts", "worker/**/*.test.ts", "db/**/*.test.ts"])
   assert.throws(() => vitestIncludes(config(`"src/**/*.test.ts", ...extra`)), /more than string literals/)
   assert.throws(() => vitestIncludes(config(`\`\${dir}/**/*.test.ts\``)), /more than string literals/)
+  assert.throws(() => vitestIncludes(config(`"src\\n/**/*.test.ts"`)), /more than string literals/)
   assert.throws(() => vitestIncludes(config("")), /test\.include is empty/)
+  // Escaped string literals and interpolated templates outside test.include don't disrupt scanning.
+  assert.deepEqual(vitestIncludes(`const id = "\\0virtual"\nexport default defineConfig({ plugins: [{ load() { return \`import { x } from "y"\nexport default \${id}\` } }], test: { include: ["src/**/*.test.ts"] } })`), ["src/**/*.test.ts"])
   // test.include, wherever coverage.include sits, and not a bracket in a comment.
   assert.deepEqual(vitestIncludes(`export default defineConfig({ test: { coverage: { include: ["src/**/*.ts"] }, /* include: ["x"] */ include: ["src/**/*.test.ts"] } })`), ["src/**/*.test.ts"])
   assert.throws(() => vitestIncludes(`export default defineConfig({ test: { coverage: { include: ["src/**/*.ts"] } } })`), /no test\.include list/)

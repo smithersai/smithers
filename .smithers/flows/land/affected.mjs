@@ -70,16 +70,55 @@ export const globRegExp = (glob) => new RegExp(`^${glob
  * expected file list.
  */
 export const vitestIncludes = (config) => {
-  const token = /\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/|"([^"\\]*)"|'([^'\\]*)'|`([^`\\$]*)`|([A-Za-z_$][\w$]*)|([{}[\]():,])|([^\s])/y
+  const token = /\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/|"([^"\\]*)"|'([^'\\]*)'|`([^`\\$]*)`|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|([A-Za-z_$][\w$]*)|([{}[\]():,])|([^\s])/y
+  const scanTemplate = (from) => {
+    let at = from + 1
+    while (at < config.length) {
+      const ch = config[at]
+      if (ch === "\\") { at += 2; continue }
+      if (ch === "`") return at + 1
+      if (ch === "$" && config[at + 1] === "{") {
+        at += 2
+        for (let depth = 1; at < config.length && depth > 0; ) {
+          const inner = config[at]
+          if (inner === "\\") at += 2
+          else if (inner === "{") { depth++; at++ }
+          else if (inner === "}") { depth--; at++ }
+          else if (inner === "`") at = scanTemplate(at)
+          else if (inner === "\"" || inner === "'") {
+            const quote = inner
+            for (at++; at < config.length; at++) {
+              if (config[at] === "\\") at++
+              else if (config[at] === quote) { at++; break }
+            }
+          } else if (inner === "/" && config[at + 1] === "/") {
+            at += 2
+            while (at < config.length && config[at] !== "\n") at++
+          } else if (inner === "/" && config[at + 1] === "*") {
+            const end = config.indexOf("*/", at + 2)
+            at = end < 0 ? config.length : end + 2
+          } else at++
+        }
+        continue
+      }
+      at++
+    }
+    return at
+  }
   const tokens = []
   for (let at = 0; at < config.length; ) {
     token.lastIndex = at
     const match = token.exec(config)
     if (!match) break
+    if (match[0] === "`") {
+      tokens.push({ text: "`" })
+      at = scanTemplate(at)
+      continue
+    }
     at = token.lastIndex
     if (match[1] !== undefined || match[2] !== undefined || match[3] !== undefined) tokens.push({ string: match[1] ?? match[2] ?? match[3] })
     else if (match[4] || match[5] || match[6]) tokens.push({ text: match[4] ?? match[5] ?? match[6] })
-    else if (match[0].startsWith("`")) tokens.push({ text: "`" })
+    else if (match[0].startsWith("\"") || match[0].startsWith("'")) tokens.push({ text: match[0][0] })
   }
   const refuse = (why) => { throw new Error(`${vitestConfig}: ${why}; cannot compute the affected suites, so the land refuses`) }
   // `key: {` or `key: [` at the given depth of the object that opened at `from`.

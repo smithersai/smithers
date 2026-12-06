@@ -8,6 +8,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync
@@ -92,7 +93,7 @@ const environment = [
 ]
 
 function fixture(t) {
-  const directory = mkdtempSync(join(tmpdir(), "land-review-"))
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), "land-review-")))
   const saved = Object.fromEntries(environment.map((name) => [name, process.env[name]]))
   t.after(() => {
     for (const name of environment) {
@@ -963,7 +964,7 @@ test("the shipped list covers the access areas and spares tests, generated files
       "apps/mvp/worker/flows/RevokeGitHubToken.vibe",
       "apps/mvp/worker/github/Tokens.vibe",
       "apps/mvp/worker/domains/Api.ts",
-      "apps/mvp/worker/feeds/Api.ts",
+      "apps/mvp/worker/feeds/Api.vibe",
       "apps/mvp/worker/secrets/Store.ts",
       "apps/mvp/worker/secrets/Api.vibe",
       "apps/mvp/worker/secrets/SandboxEgress.vibe",
@@ -977,7 +978,7 @@ test("the shipped list covers the access areas and spares tests, generated files
       "apps/mvp/worker/github/Api.vibe",
       "apps/mvp/worker/about/GitHubRead.ts",
       "apps/mvp/worker/RepoAbout.vibe",
-      "apps/mvp/worker/RunContent.ts",
+      "apps/mvp/worker/RunContent.vibe",
       "apps/mvp/worker/ModelEndpoint.ts",
       "apps/mvp/worker/ProtectedAuthority.vibe",
       "apps/mvp/worker/RunAuthority.ts",
