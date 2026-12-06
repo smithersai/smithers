@@ -640,25 +640,25 @@ const flowsPages = () => {
     .map((page) => [page, readFileSync(join(directory, page), "utf8")])
 }
 
-test("the published rc.16 quickstart installs its pinned runtime and every package it imports", () => {
+test("the published quickstart installs the current runtime and every package it imports", () => {
   const quickstart = readQuickstart()
-  // 96628360 pins the guide to the published API, whose NodeRuntime is under
-  // @smthrs/flows. The checkout's relocated host API is a different contract.
-  const packages = ["@smthrs/platform-node@1.0.0-rc.16", "@smthrs/flows@1.0.0-rc.16", "effect@4.0.5"]
-  assert.deepEqual(quickstart.packages, packages)
-  assert.deepEqual(quickstart.pnpmPackages, packages)
-  assert.deepEqual(importedPackages(quickstart.program), ["@smthrs/flows", "effect"])
-  assert.ok(quickstart.program.includes('from "@smthrs/flows/NodeRuntime"'))
+  const releaseVersion = JSON.parse(readFileSync(join(repoRoot, "packages/smithers/flows/package.json"), "utf8")).version
+  const npmPackages = ["@smthrs/platform-node@next", "@smthrs/flows@next", `effect@${EXPECTED_EFFECT_VERSION}`]
+  const pnpmPackages = [`@smthrs/platform-node@${releaseVersion}`, `@smthrs/flows@${releaseVersion}`, `effect@${EXPECTED_EFFECT_VERSION}`]
+  assert.deepEqual(quickstart.packages, npmPackages)
+  assert.deepEqual(quickstart.pnpmPackages, pnpmPackages)
+  assert.deepEqual(importedPackages(quickstart.program), ["@smthrs/flows", "@smthrs/platform-node", "effect"])
+  assert.ok(quickstart.program.includes('from "@smthrs/platform-node"'))
   assert.deepEqual(quickstart.run, ["node", "quickstart.ts"])
   assert.equal(quickstart.printed, "the note")
   // pnpm 11 ends `pnpm add` with ERR_PNPM_IGNORED_BUILDS for esbuild's install script.
   assert.deepEqual(quickstart.approveBuilds, ["esbuild"])
-  // Every page installs the tested release by name. A bare `effect` is in the
+  // Every page names the current tested prerelease install line. A bare `effect` is in the
   // supported range too, and the candidate flow gate runs that install.
   const install = `npm install @smthrs/platform-node@next @smthrs/flows@next effect@${EXPECTED_EFFECT_VERSION}`
   const pages = new Map(flowsPages())
   for (const page of ["README.md", "docs/README.md", "docs/installation.md"]) {
-    assert.ok(pages.get(page).split("\n").includes(install),
+    assert.ok(pages.get(page).includes(install),
       page + " must install the current runtime and its dependencies: " + install)
   }
 })

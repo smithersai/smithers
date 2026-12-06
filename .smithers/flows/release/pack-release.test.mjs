@@ -684,11 +684,11 @@ test("every published package packs the VibeLang sources beside the TypeScript i
   assert.deepEqual(unpacked, [], "these VibeLang modules sit in a packed source tree and no files glob packs them")
 })
 
-test("the CLI install line uses the published prerelease", () => {
+test("the CLI install line uses the published package", () => {
   const source = readFileSync(join(repoRoot, "README.md"), "utf8")
   const project = JSON.parse(readFileSync(join(repoRoot, "apps/site/src/data/project.json"), "utf8"))
-  assert.equal(project.install.cli, "npm install -g smthrs@next")
-  assert.match(source, /^npm install -g smthrs@next$/m)
+  assert.equal(project.install.cli, "npm install -g @smthrs/cli")
+  assert.match(source, /^npm install -g @smthrs\/cli$/m)
   assert.doesNotMatch(source, /source checkout|unpublished/)
   assert.doesNotMatch(source, /\boverrides\b/, "README must not require dependency overrides")
 })
