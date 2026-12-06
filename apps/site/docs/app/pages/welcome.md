@@ -26,4 +26,5 @@ Automate maintaining your codebase with durable flows beside your code. Start by
 | Create and run personal flows or author SDK file flows | Web app & `.smithers/flows/` | Member (web) / None (CLI) | [Flows reference](flows.md) |
 | Look up every chat `/` command and minimum role | Hosted at `smithers.sh` | Varies by command | [Chat commands](commands.md) |
 | Configure Cloudflare deployment model and sandbox limits | Operators | Admin / Operator | [Operator configuration](operator.md) |
+| See how Smithers composes with VibeLang, Smithers CI, Action, Hub, zmux, claude-p, Dub, and ghostty-effect | Ecosystem | None | [The Smithers ecosystem](ecosystem.md) |
 | Install the CLI or read the planned Mac host setup | Local or LAN Mac | None | [Install Smithers](https://smithers.sh/docs/installation/) |

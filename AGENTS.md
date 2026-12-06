@@ -352,12 +352,23 @@ theme collection ([#3403](https://github.com/smithersai/smithers/issues/3403)),
 or Pair ([#3401](https://github.com/smithersai/smithers/issues/3401)) beyond the
 branch sharing and presence Will asked for (BR-1, BR-4) needs his authorization.
 
+## The Smithers ecosystem
+
+This repository (`smithersai/smithers`, [smithers.sh](https://smithers.sh)) is the general-purpose core of the `smithersai/*` ecosystem: durable TypeScript and VibeLang workflows with a build system's cache, the `smthrs` CLI, the `@smthrs/*` Effect SDK, Smithers Cloud coding factory (`apps/mvp`, `apps/sh`), MCP, and wiki/audit/home projections. See [the ecosystem overview](docs/architecture/ecosystem.md) for the full map:
+
+- **Language layer:** [`smithersai/vibelang`](https://github.com/smithersai/vibelang) ([vibelang.sh](https://vibelang.sh)) compiles `.vibe` on TypeScript and Effect and powers VibeLang flows and migrated packages here.
+- **Incremental CI and automation:** [`smithersai/smithers-ci`](https://github.com/smithersai/smithers-ci) ([ci.smithers.sh](https://ci.smithers.sh), CLI package in `packages/ci/`) for kernel-recorded incremental CI (`smthrs-observe`), replay, and Lighthouse backpressure; [`smithersai/action`](https://github.com/smithersai/action) for GitHub Actions dispatch to Smithers Cloud; [`smithersai/hub`](https://github.com/smithersai/hub) for the Layer 1 CitC VCS Hub and sandbox coordination layer.
+- **Agent runtime primitives and interfaces:** [`smithersai/zmux`](https://github.com/smithersai/zmux) ([smithers.sh/smithersai/zmux](https://smithers.sh/smithersai/zmux), Zig PTY session multiplexer daemon), [`smithersai/claude-p`](https://github.com/smithersai/claude-p) (headless interactive Claude Code over `zmux`), [`smithersai/dangerouslyusebrowser`](https://github.com/smithersai/dangerouslyusebrowser) (Dub, Chromium fork with C++20 N-API and `incur` MCP), [`smithersai/ghostty-effect`](https://github.com/smithersai/ghostty-effect) (Effect v4 + VibeLang WASM terminal), plus [`smithersai/webui`](https://github.com/smithersai/webui) and [`smithersai/smithers-fusions`](https://github.com/smithersai/smithers-fusions).
+- **Public production factories:** Smithers is general-purpose; flagship public factories running on Smithers Cloud include the `smithersai/*` repos and the Tevm Ethereum stack (`evmts/guillotine`, `evmts/zevm`, `evmts/voltaire`, `evmts/tevm`, `evmts/stax`).
+
 ## Where to read next
 
 Task-specific maintenance guidance lives in
 [the repository skill](.agents/skills/smithers-maintenance/SKILL.md): use it for
 workspace graph changes, generated docs, benchmarks, and flow authoring. Read
-[`apps/mvp/AGENTS.md`](apps/mvp/AGENTS.md) for the app and
+[`apps/README.md`](apps/README.md) for the monorepo apps,
+[`apps/mvp/AGENTS.md`](apps/mvp/AGENTS.md) for the app,
+[`apps/sh/README.md`](apps/sh/README.md) for the terminal-first `smithers.sh` sandbox client, and
 [`apps/tui/AGENTS.md`](apps/tui/AGENTS.md) for the TUI. Keep `AGENTS.md` rules to
 behavior that applies throughout their directory trees.
 

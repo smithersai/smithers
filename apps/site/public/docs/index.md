@@ -37,4 +37,5 @@ _How Smithers sits beside GitHub, runs typed flows through three doors, and keep
 | Create and run personal flows or author SDK file flows | Web app & `.smithers/flows/` | Member (web) / None (CLI) | [Flows reference](https://smithers.sh/docs/flows/) |
 | Look up every chat `/` command and minimum role | Hosted at `smithers.sh` | Varies by command | [Chat commands](https://smithers.sh/docs/commands/) |
 | Configure Cloudflare deployment model and sandbox limits | Operators | Admin / Operator | [Operator configuration](https://smithers.sh/docs/operator/) |
+| See how Smithers composes with VibeLang, Smithers CI, Action, Hub, zmux, claude-p, Dub, and ghostty-effect | Ecosystem | None | [The Smithers ecosystem](https://smithers.sh/docs/ecosystem/) |
 | Install the CLI or read the planned Mac host setup | Local or LAN Mac | None | [Install Smithers](https://smithers.sh/docs/installation/) |

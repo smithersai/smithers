@@ -14,6 +14,7 @@
 - [Welcome to Smithers](https://smithers.sh/docs/index.md): What Smithers is, how it layers on GitHub, and where to start.
 - [Quickstart](https://smithers.sh/docs/quickstart.md): Take a five-minute tour of smithers.sh: open any GitHub repo by URL, inspect its files and issues, sign in with GitHub, add your model, and ask Smithers.
 - [Settings](https://smithers.sh/docs/settings.md): Choose your models, alert destinations and sandbox limits.
+- [The Smithers ecosystem](https://smithers.sh/docs/ecosystem.md): How smithersai/* repositories compose around Smithers 1.0: VibeLang, Smithers CI, Action, Hub, zmux, claude-p, Dub, and ghostty-effect.
 
 ## On your own Mac
 
