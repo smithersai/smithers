@@ -9,6 +9,8 @@
  */
 import { Smithers as S } from "@smthrs/targets"
 import { On, Trigger } from "@smthrs/triggers"
+import DocsFreshness from "./workflows/docs-freshness.ts"
+import Gardening from "./workflows/gardening.ts"
 import Gate from "./workflows/gate.vibe"
 import LandingCheck from "./workflows/landing-check.ts"
 
@@ -97,7 +99,27 @@ export const factory = S.Factory({
   triggers: {
     "gate-push": Trigger.bind({ flow: Gate, on: On.push({ branches: ["main", "gate/**"] }) }),
     "gate-pull-request": Trigger.bind({ flow: Gate, on: On.pullRequest() }),
-    "landing-check": Trigger.bind({ flow: LandingCheck, on: On.manual(), title: "Check landing readiness" })
+    "landing-check": Trigger.bind({ flow: LandingCheck, on: On.manual(), title: "Check landing readiness" }),
+    "gardening-daily": Trigger.bind({
+      flow: Gardening,
+      on: On.cron("0 7 * * *", { timezone: "America/Los_Angeles", overlap: "skip", catchUp: "none" }),
+      title: "Daily Gardening"
+    }),
+    "gardening-manual": Trigger.bind({
+      flow: Gardening,
+      on: On.manual(),
+      title: "Run Daily Gardening"
+    }),
+    "docs-freshness-daily": Trigger.bind({
+      flow: DocsFreshness,
+      on: On.cron("10 6 * * *", { timezone: "America/Los_Angeles", overlap: "skip", catchUp: "none" }),
+      title: "Daily Docs Freshness"
+    }),
+    "docs-freshness-manual": Trigger.bind({
+      flow: DocsFreshness,
+      on: On.manual(),
+      title: "Run Docs Freshness"
+    })
   },
   // For now GitHub writes main: a Change opens a GitHub pull request that a
   // maintainer merges there, Smithers Cloud follows GitHub's main, and issues

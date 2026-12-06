@@ -1178,6 +1178,50 @@
       "flows": []
     },
     {
+      "id": "docs-freshness",
+      "description": "Daily documentation freshness checks: docs sync parity, MVP architecture doc links, and site deployment validation.",
+      "summary": null,
+      "featured": false,
+      "kind": "ts",
+      "path": ".smithers/workflows/docs-freshness.ts",
+      "capabilities": [],
+      "model": null,
+      "modelInvocable": true,
+      "inputSchema": {
+        "dialect": "draft-2020-12",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "run": {
+              "type": "string"
+            },
+            "repo": {
+              "type": "string"
+            },
+            "sha": {
+              "type": "string"
+            },
+            "ref": {
+              "type": "string"
+            },
+            "event": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "run",
+            "repo",
+            "sha",
+            "ref",
+            "event"
+          ],
+          "additionalProperties": true
+        },
+        "definitions": {}
+      },
+      "flows": []
+    },
+    {
       "id": "docs-sync",
       "description": "Regenerate the retired docs sites' redirect map from the package docs folders, or check it and the published package tarballs.",
       "summary": null,
@@ -1192,6 +1236,50 @@
       ],
       "model": null,
       "modelInvocable": false,
+      "flows": []
+    },
+    {
+      "id": "gardening",
+      "description": "Daily repository gardening checks: prompt verification, docs freshness, target index, flow pack, and Smithers Cloud cron tests.",
+      "summary": null,
+      "featured": false,
+      "kind": "ts",
+      "path": ".smithers/workflows/gardening.ts",
+      "capabilities": [],
+      "model": null,
+      "modelInvocable": true,
+      "inputSchema": {
+        "dialect": "draft-2020-12",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "run": {
+              "type": "string"
+            },
+            "repo": {
+              "type": "string"
+            },
+            "sha": {
+              "type": "string"
+            },
+            "ref": {
+              "type": "string"
+            },
+            "event": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "run",
+            "repo",
+            "sha",
+            "ref",
+            "event"
+          ],
+          "additionalProperties": true
+        },
+        "definitions": {}
+      },
       "flows": []
     },
     {
@@ -2251,6 +2339,34 @@
         "on": "manual",
         "flow": "landing-check",
         "title": "Check landing readiness"
+      },
+      {
+        "on": "cron",
+        "flow": "gardening",
+        "title": "Daily Gardening",
+        "cron": "0 7 * * *",
+        "timezone": "America/Los_Angeles",
+        "overlap": "skip",
+        "catchUp": "none"
+      },
+      {
+        "on": "manual",
+        "flow": "gardening",
+        "title": "Run Daily Gardening"
+      },
+      {
+        "on": "cron",
+        "flow": "docs-freshness",
+        "title": "Daily Docs Freshness",
+        "cron": "10 6 * * *",
+        "timezone": "America/Los_Angeles",
+        "overlap": "skip",
+        "catchUp": "none"
+      },
+      {
+        "on": "manual",
+        "flow": "docs-freshness",
+        "title": "Run Docs Freshness"
       }
     ]
   }

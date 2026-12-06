@@ -13491,11 +13491,19 @@
       },
       {
         "kind": "file",
+        "path": ".smithers/workflows/docs-freshness.ts"
+      },
+      {
+        "kind": "file",
         "path": ".smithers/workflows/fast-check.ts"
       },
       {
         "kind": "file",
         "path": ".smithers/workflows/full-check.ts"
+      },
+      {
+        "kind": "file",
+        "path": ".smithers/workflows/gardening.ts"
       },
       {
         "kind": "file",

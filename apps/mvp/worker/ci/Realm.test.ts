@@ -243,6 +243,36 @@ test("the landing check is discoverable by hand and plans one bounded job", asyn
   })
 })
 
+test("smithersai/smithers' daily gardening and docs-freshness workflows plan cleanly in the realm", async () => {
+  const gardeningSource = sourceText(new URL("../../../../.smithers/workflows/gardening.ts", import.meta.url))
+  expect(await describeFlow(gardeningSource, "gardening")).toMatchObject({
+    _tag: "described",
+    tag: "gardening",
+    inputs: { properties: {}, required: [] },
+  })
+  const gardeningPlan = await plan(gardeningSource, "gardening", { ...payload, event: "schedule" })
+  expect(gardeningPlan).toMatchObject({ _tag: "planned", tag: "gardening" })
+  if (gardeningPlan._tag !== "planned") throw new Error("expected gardening to plan")
+  expect(gardeningPlan.jobs.map((job) => job.name)).toEqual([
+    "gardening-prompt",
+    "docs-check",
+    "target-index",
+    "pack-tests",
+    "cloud-cron-tests",
+  ])
+
+  const docsSource = sourceText(new URL("../../../../.smithers/workflows/docs-freshness.ts", import.meta.url))
+  expect(await describeFlow(docsSource, "docs-freshness")).toMatchObject({
+    _tag: "described",
+    tag: "docs-freshness",
+    inputs: { properties: {}, required: [] },
+  })
+  const docsPlan = await plan(docsSource, "docs-freshness", { ...payload, event: "schedule" })
+  expect(docsPlan).toMatchObject({ _tag: "planned", tag: "docs-freshness" })
+  if (docsPlan._tag !== "planned") throw new Error("expected docs-freshness to plan")
+  expect(docsPlan.jobs.map((job) => job.name)).toEqual(["docs-check", "mvp-docs", "site-deployment"])
+})
+
 /** A flow a person runs by hand: inputs beside the run's own fields, typed, optional, defaulted and chosen. */
 const RELEASE = `
 import { Flow } from "@smthrs/flow"

@@ -178,6 +178,34 @@ test("smithersai/smithers' own factory.json starts the gate on main, on merge-qu
   expect(Triggers.flowsFor(triggers, pull("main", "synchronize"))).toEqual(["gate"])
   expect(Triggers.flowsFor(triggers, push("feature/x"))).toEqual([])
   expect(Triggers.flowsFor(triggers, push(null, "v1.0.0"))).toEqual([])
+
+  expect(Triggers.schedulesOf(source)).toEqual([
+    {
+      on: "cron",
+      flow: "gardening",
+      title: "Daily Gardening",
+      cron: "0 7 * * *",
+      timezone: "America/Los_Angeles",
+      overlap: "skip",
+      catchUp: "none",
+      maxCatchUp: 0,
+    },
+    {
+      on: "cron",
+      flow: "docs-freshness",
+      title: "Daily Docs Freshness",
+      cron: "10 6 * * *",
+      timezone: "America/Los_Angeles",
+      overlap: "skip",
+      catchUp: "none",
+      maxCatchUp: 0,
+    },
+  ])
+  expect(Triggers.manualFlows(triggers)).toEqual([
+    { name: "landing-check", title: "Check landing readiness" },
+    { name: "gardening", title: "Run Daily Gardening" },
+    { name: "docs-freshness", title: "Run Docs Freshness" },
+  ])
 })
 
 describe("manualFlows", () => {
