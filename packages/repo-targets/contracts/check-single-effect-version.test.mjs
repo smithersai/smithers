@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import test from "node:test"
+import { satisfies } from "semver"
 
 import { readWorkspaceManifests } from "../../../.smithers/flows/release/pack-release.mjs"
 import { repoRoot } from "../scripts/workspace-packages.mjs"
@@ -23,11 +24,20 @@ const range = "^" + pin
 const manifests = (entries) =>
   new Map(entries.map((manifest, index) => [`packages/fixture-${index}`, { name: `@fixture/${index}`, ...manifest }]))
 
-test("the supported version is exactly the tested release", () => {
+test("the supported range is the tested release and every later release of its major", () => {
   assert.match(pin, /^\d+\.\d+\.\d+$/, "the tested release is one exact stable version")
   // An adapter a library installs at the tested release peers `effect` from
   // that release up, so a lower floor would promise an install that fails.
-  assert.equal(SUPPORTED_EFFECT_RANGE, pin)
+  // An exact peer refused every application on a later minor (#4238).
+  assert.equal(SUPPORTED_EFFECT_RANGE, range)
+  const [major, minor, patch] = pin.split(".").map(Number)
+  for (const version of [pin, `${major}.${minor}.${patch + 1}`, `${major}.${minor + 1}.0`, `${major}.99.0`]) {
+    assert.equal(satisfies(version, SUPPORTED_EFFECT_RANGE), true, version)
+  }
+  for (const version of [`${major}.${minor}.${patch - 1}`, `${major}.0.5`, `${major + 1}.0.0`, `${major}.${minor + 1}.0-rc.1`]) {
+    assert.equal(satisfies(version, SUPPORTED_EFFECT_RANGE), false, version)
+  }
+  assert.equal(satisfies(UNSUPPORTED_EFFECT_VERSION, SUPPORTED_EFFECT_RANGE), false)
   assert.match(UNSUPPORTED_EFFECT_VERSION, /^4\.0\.0-rc\.\d+$/)
   assert.notEqual(UNSUPPORTED_EFFECT_VERSION, pin)
 })
@@ -52,47 +62,45 @@ test("dependency-upgrade documentation uses the current Effect cohort", () => {
   assert.match(history, /`Schema\.brand`/, "the historical branded-schema re-keying caveat is retained")
 })
 
-test("published libraries and executables require the tested release", () => {
+test("a published effect peer takes the supported range and every other declaration the tested release", () => {
   const library = { peerDependencies: { effect: range } }
-  const executable = { dependencies: { effect: pin } }
-  assert.equal(expectedEffectDeclaration(library, "peerDependencies"), pin)
-  for (const section of ["dependencies", "devDependencies", "optionalDependencies"]) {
-    assert.equal(expectedEffectDeclaration(library, section), pin, section)
-    assert.equal(expectedEffectDeclaration(executable, section), pin, section)
+  const executable = { ...library, bin: { cli: "bin.js" } }
+  for (const manifest of [library, executable]) {
+    assert.equal(expectedEffectDeclaration(manifest, "peerDependencies", "effect"), range)
+    // A versioned adapter peer names the adapter the package installs for itself.
+    assert.equal(expectedEffectDeclaration(manifest, "peerDependencies", "@effect/sql-pg"), pin)
+    for (const section of ["dependencies", "devDependencies", "optionalDependencies"]) {
+      for (const name of ["effect", "@effect/sql-pg"]) {
+        assert.equal(expectedEffectDeclaration(manifest, section, name), pin, section + " " + name)
+      }
+    }
+    assert.doesNotThrow(() => assertEffectPins(effectDeclarations(manifest, "fixture")))
+    // The exact peer #4238 reported is drift now, in a library and an executable alike.
+    assert.throws(
+      () => assertEffectPins(effectDeclarations({ ...manifest, peerDependencies: { effect: pin } }, "fixture")),
+      /fixture \(peerDependencies\): effect@\d+\.\d+\.\d+ must be \^\d+\.\d+\.\d+$/m
+    )
   }
-  // An executable installs its own `effect`, so the adapters it asks its
-  // installer for have to be the ones built for that release.
-  assert.equal(expectedEffectDeclaration(executable, "peerDependencies"), pin)
-  // Executables' private adapters are built on the tested release. Their
-  // peer must select it even when npm publishes a newer Effect.
-  assert.equal(expectedEffectDeclaration({ ...library, bin: { cli: "bin.js" } }, "peerDependencies"), pin)
-  assert.throws(
-    () => assertEffectPins(effectDeclarations({ ...library, bin: { cli: "bin.js" } }, "fixture")),
-    /effect@.* must be 4\.1\.1/
-  )
   // A private package is never installed by an application.
-  assert.equal(expectedEffectDeclaration({ ...library, private: true }, "peerDependencies"), pin)
+  assert.equal(expectedEffectDeclaration({ ...library, private: true }, "peerDependencies", "effect"), pin)
 })
 
-test("the checker requires exact published library peers and refuses ranges", () => {
-  for (const name of ["effect", "@effect/sql-pg", "@effect/vitest", "@effect/new-adapter"]) {
-    const peers = (version) => ({ peerDependencies: { effect: pin, [name]: version } })
-    assert.doesNotThrow(() => assertEffectPins(effectDeclarations(peers(pin), "fixture")), name)
-    for (
-      const version of [
-        range,
-        "~" + pin,
-        ">=" + pin,
-        "^4.0.0",
-        "*",
-        UNSUPPORTED_EFFECT_VERSION,
-        "^" + UNSUPPORTED_EFFECT_VERSION
-      ]
-    ) {
-      const records = effectDeclarations(peers(version), "fixture").filter((record) => record.name === name)
-      assert.equal(records.length, 1, `${name}@${version} is read`)
+test("the checker requires the range in a published effect peer, the tested release in an adapter peer, and refuses every other form", () => {
+  const off = ["~" + pin, ">=" + pin, "^4.0.0", "*", UNSUPPORTED_EFFECT_VERSION, "^" + UNSUPPORTED_EFFECT_VERSION]
+  const only = (manifest, name) => effectDeclarations(manifest, "fixture").filter((record) => record.name === name)
+  assert.doesNotThrow(() => assertEffectPins(only({ peerDependencies: { effect: range } }, "effect")))
+  for (const version of [pin, ...off]) {
+    const records = only({ peerDependencies: { effect: version } }, "effect")
+    assert.equal(records.length, 1, `effect@${version} is read`)
+    assert.throws(() => assertEffectPins(records), /fixture \(peerDependencies\): effect@.* must be \^\d+\.\d+\.\d+$/m, version)
+  }
+  for (const name of ["@effect/sql-pg", "@effect/vitest", "@effect/new-adapter"]) {
+    const peers = (version) => only({ peerDependencies: { effect: range, [name]: version } }, name)
+    assert.doesNotThrow(() => assertEffectPins(peers(pin)), name)
+    for (const version of [range, ...off]) {
+      assert.equal(peers(version).length, 1, `${name}@${version} is read`)
       assert.throws(
-        () => assertEffectPins(records),
+        () => assertEffectPins(peers(version)),
         new RegExp(`fixture \\(peerDependencies\\): ${name.replace("/", "\\/")}@.* must be ${pin}`),
         `${name}@${version}`
       )
@@ -101,7 +109,7 @@ test("the checker requires exact published library peers and refuses ranges", ()
 })
 
 test("the checker requires the tested release everywhere else and refuses a range there", () => {
-  const owners = [{ peerDependencies: { effect: pin } }, { dependencies: { effect: pin } }, { private: true }]
+  const owners = [{ peerDependencies: { effect: range } }, { dependencies: { effect: pin } }, { private: true }]
   for (const owner of owners) {
     for (const section of ["dependencies", "devDependencies", "optionalDependencies"]) {
       for (
@@ -251,35 +259,53 @@ test("every published workspace manifest follows the declaration policy", () => 
   assert.ok(records.length > 100, `${records.length} Effect declarations is too few to be the published set`)
   assert.doesNotThrow(() => assertEffectPins(records))
   const peers = records.filter((record) => record.source.endsWith("(peerDependencies)"))
-  // Executables pin their shared peer; libraries accept the supported range.
+  // Libraries and executables alike accept the supported range; no exact effect peer remains (#4238).
   const effectPeers = peers.filter((record) => record.name === "effect")
   assert.equal(effectPeers.length, published.size - 1, "every published runtime package except the notice")
-  assert.equal(effectPeers.filter((record) => record.version === pin).length, published.size - 1)
-  assert.equal(effectPeers.filter((record) => record.version === range).length, 0)
+  assert.deepEqual([...new Set(effectPeers.map((record) => record.version))], [range])
+  // The only versioned adapter peers are the drivers the CLI installs for itself.
+  assert.deepEqual(
+    peers.filter((record) => record.name !== "effect").map((record) => [record.source, record.name, record.version]).sort(),
+    ["@effect/sql-pg", "@effect/sql-sqlite-node"].map((name) => ["packages/smithers (peerDependencies)", name, pin])
+  )
 })
 
-// npm --strict-peer-deps loads an optional peer's newest version into the peer
-// set even when nothing installs it. A ranged optional adapter peer therefore
-// refused every application pinned at the tested release the day upstream
-// published the next adapter (measured against a registry serving 4.0.5).
-test("optional Effect adapters are pinned to the tested release", () => {
+// Measured on npm 11.17 and pnpm 11.25 against a registry serving 4.1.1 and
+// 4.2.0, with the optional peer on a transitive package. A caret: npm
+// --strict-peer-deps loads the newest adapter and refuses an application on the
+// tested release. An exact version: pnpm --strict-peer-dependencies refuses an
+// application on 4.2.0 that selects the 4.2.0 adapter. No version: all eight
+// installs pass (#4238).
+test("optional Effect adapters state no version", () => {
   const meta = { peerDependenciesMeta: { "@effect/sql-pg": { optional: true }, vitest: { optional: true } } }
-  for (const version of [range, "*", undefined]) {
-    const peerDependencies = { effect: range, vitest: "5.0.0", ...(version === undefined ? {} : { "@effect/sql-pg": version }) }
+  for (const version of [pin, range, "*"]) {
+    const peerDependencies = { effect: range, vitest: "5.0.0", "@effect/sql-pg": version }
     const problems = optionalAdapterPeerProblems(manifests([{ ...meta, peerDependencies }]))
     assert.deepEqual(problems, [
-      `packages/fixture-0 (@fixture/0): optional peer @effect/sql-pg@${version ?? "(no version)"} must be pinned to ${pin}`
+      `packages/fixture-0 (@fixture/0): optional peer @effect/sql-pg@${version} must state no version: name it in peerDependenciesMeta alone`
     ])
   }
   const accepted = manifests([
     // An optional peer outside the Effect family is another rule.
     { peerDependenciesMeta: { vitest: { optional: true } }, peerDependencies: { effect: range, vitest: "^5.0.0" } },
-    { ...meta, peerDependencies: { effect: range, "@effect/sql-pg": pin } },
-    // A required adapter peer, an executable's exact optional peer, and a private package are other rules.
-    { peerDependencies: { effect: range, "@effect/opentelemetry": range } },
+    { ...meta, peerDependencies: { effect: range, vitest: "5.0.0" } },
+    // A required adapter peer, a package without an Effect peer, and a private package are other rules.
+    { peerDependencies: { effect: range, "@effect/sql-pg": pin } },
     { dependencies: { effect: pin }, peerDependencies: { "@effect/sql-pg": pin }, ...meta },
-    { private: true, peerDependencies: { "@effect/sql-pg": range }, ...meta }
+    { private: true, peerDependencies: { "@effect/sql-pg": pin }, ...meta }
   ])
   assert.deepEqual(optionalAdapterPeerProblems(accepted), [])
   assert.deepEqual(optionalAdapterPeerProblems(readWorkspaceManifests(repoRoot)), [])
+  const optional = [...readWorkspaceManifests(repoRoot).values()].flatMap((manifest) =>
+    Object.entries(manifest.peerDependenciesMeta ?? {})
+      .filter(([name, entry]) => name.startsWith("@effect/") && entry.optional === true)
+      .map(([name]) => manifest.name + " " + name)
+  )
+  assert.deepEqual(optional.sort(), [
+    "@smthrs/database @effect/sql-pg",
+    "@smthrs/database @effect/sql-sqlite-node",
+    "@smthrs/engine-store @effect/sql-pg",
+    "@smthrs/kernel @effect/vitest",
+    "@smthrs/testing @effect/vitest"
+  ])
 })

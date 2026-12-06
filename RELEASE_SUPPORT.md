@@ -48,22 +48,27 @@ Effect and its adapters are one compatibility unit. This repository is built
 and tested on `effect@4.1.1`, and the published 1.0 packages declare it this
 way:
 
-- Every published library declares `effect` as a `^4.1.1` peer dependency,
-  certified against `4.1.1` in CI. Applications can use any compatible
-  `^4.1.1` release as long as one physical `effect` installation serves the
-  entire workspace (see [#4238](https://github.com/smithersai/smithers/issues/4238)).
-- Required Effect adapters and optional adapter peers align with `4.1.1` (or
-  the matching version in your application's `^4.1.1` cohort).
+- Every published package declares `effect` as a peer at `^4.1.1`: the tested
+  release and every later release of Effect 4. An application uses one physical
+  `effect` installation in that range
+  ([#4238](https://github.com/smithersai/smithers/issues/4238)).
+- An optional Effect adapter peer states no version. An application that
+  selects an adapter installs the one released with its `effect`, and the
+  adapter's own `effect` peer holds the pair together. An adapter a package
+  installs for itself is pinned to `4.1.1`, which accepts every `effect` in
+  the range.
 - Development dependencies, workspace overrides, and both lockfiles in this
-  repository pin `4.1.1`. Privately bundled adapters use that cohort too.
+  repository use exactly `4.1.1`. Privately bundled adapters use that cohort too.
 - Executables and authoring libraries require the same physical Effect runtime.
   Install the CLI package (`@smthrs/cli`, providing the `smthrs` binary) and
-  authoring packages locally alongside `effect` (`^4.1.1`, tested on
-  `effect@4.1.1`).
+  authoring packages locally alongside one `effect`; `effect@4.1.1` is the
+  release this repository tests.
 
-`packages/repo-targets/contracts/check-single-effect-version.mjs` checks
-manifest, lockfile, and installed-runtime consistency. Release consumer gates
-exercise the supported version and reject unsupported versions.
+`packages/repo-targets/contracts/check-single-effect-version.mjs` checks these
+manifest, lockfile, and installed-runtime declarations. Release consumer gates
+install and run the candidate on `4.1.1` and on the release npm tags latest,
+fail when that latest release of Effect 4 falls outside the range, and reject
+versions below it and the next major.
 
 Reinstalling the same supported `4.1.1` runtime does not re-run completed
 steps. This is not an upgrade-compatibility guarantee; see

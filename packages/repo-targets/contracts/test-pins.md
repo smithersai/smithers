@@ -37,8 +37,8 @@ the status of each runtime, platform and storage combination.
 
 The repository is built and tested on one Effect release: every development
 dependency, both override blocks and both lockfiles pin `effect` to exactly
-`4.1.1`. A published library accepts the version `4.1.1` from its application
-as a peer. `packages/repo-targets/contracts/check-single-effect-version.mjs` enforces the one tested
+`4.1.1`. A published package accepts `^4.1.1` from its application as a peer:
+the tested release and every later release of Effect 4 (#4238). `packages/repo-targets/contracts/check-single-effect-version.mjs` enforces the one tested
 version across the workspace and the range in the published peers, and a
 candidate that moves either records the move in
 [CHANGELOG.md](../../../CHANGELOG.md).

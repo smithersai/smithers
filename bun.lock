@@ -566,7 +566,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/effect-code-storage": {
@@ -709,7 +709,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/fuzz": {
@@ -738,7 +738,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/repo-targets": {
@@ -882,7 +882,7 @@
         "@effect/sql-pg": "4.1.1",
         "@effect/sql-sqlite-node": "4.1.1",
         "@smthrs/platform-bun": "1.0.0-rc.23",
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
         "electrobun": "1.18.1",
       },
       "optionalPeers": [
@@ -945,7 +945,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/agent/chain": {
@@ -1016,7 +1016,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/agent/fs": {
@@ -1102,7 +1102,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/agent/harness-detect": {
@@ -1195,7 +1195,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/agent/memory": {
@@ -1231,7 +1231,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/agent/model": {
@@ -1269,7 +1269,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/agent/model-host": {
@@ -1342,7 +1342,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/agent/registry": {
@@ -1389,7 +1389,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/agent/regression": {
@@ -1454,7 +1454,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/agent/std": {
@@ -1497,7 +1497,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/agent/triggers": {
@@ -1534,7 +1534,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/app-core": {
@@ -1553,7 +1553,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/app-state": {
@@ -1603,7 +1603,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/build/build-cli": {
@@ -1664,7 +1664,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
         "vibelang": "0.0.13",
       },
       "optionalPeers": [
@@ -1738,7 +1738,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/control": {
@@ -1785,7 +1785,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows": {
@@ -1847,7 +1847,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/artifacts": {
@@ -1880,7 +1880,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/canonical": {
@@ -1909,7 +1909,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/capability": {
@@ -1942,7 +1942,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/core": {
@@ -1980,7 +1980,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/crypto": {
@@ -2011,7 +2011,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/database": {
@@ -2045,9 +2045,9 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "@effect/sql-pg": "4.1.1",
-        "@effect/sql-sqlite-node": "4.1.1",
-        "effect": "4.1.1",
+        "@effect/sql-pg": "*",
+        "@effect/sql-sqlite-node": "*",
+        "effect": "^4.1.1",
       },
       "optionalPeers": [
         "@effect/sql-pg",
@@ -2094,7 +2094,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/engine-store": {
@@ -2144,8 +2144,8 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "@effect/sql-pg": "4.1.1",
-        "effect": "4.1.1",
+        "@effect/sql-pg": "*",
+        "effect": "^4.1.1",
       },
       "optionalPeers": [
         "@effect/sql-pg",
@@ -2187,7 +2187,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/jj": {
@@ -2221,7 +2221,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/journal": {
@@ -2256,7 +2256,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/kernel": {
@@ -2294,8 +2294,8 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "@effect/vitest": "4.1.1",
-        "effect": "4.1.1",
+        "@effect/vitest": "*",
+        "effect": "^4.1.1",
         "vitest": "^5.0.0",
       },
       "optionalPeers": [
@@ -2335,7 +2335,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/merge-queue": {
@@ -2420,7 +2420,7 @@
         "@opentelemetry/sdk-trace-base": ">=2.11.0 <3.0.0",
         "@opentelemetry/sdk-trace-node": ">=2.11.0 <3.0.0",
         "@opentelemetry/sdk-trace-web": ">=2.11.0 <3.0.0",
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
       "optionalPeers": [
         "@opentelemetry/exporter-logs-otlp-http",
@@ -2461,7 +2461,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/plan": {
@@ -2497,7 +2497,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/plan-store": {
@@ -2532,7 +2532,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/platform-browser": {
@@ -2590,7 +2590,7 @@
         "ws": "8.22.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/platform-bun": {
@@ -2640,7 +2640,7 @@
       },
       "peerDependencies": {
         "@smthrs/platform-node": "1.0.0-rc.23",
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
         "electrobun": "1.18.1",
       },
       "optionalPeers": [
@@ -2694,7 +2694,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/platform-node": {
@@ -2750,7 +2750,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
         "vibelang-unplugin": "0.0.13",
       },
       "optionalPeers": [
@@ -2790,7 +2790,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/sandbox": {
@@ -2833,7 +2833,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/secrets": {
@@ -2894,7 +2894,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/sync": {
@@ -2933,7 +2933,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/flows/time-travel": {
@@ -2977,7 +2977,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/gateway": {
@@ -3028,7 +3028,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/mcp": {
@@ -3072,7 +3072,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/migrate": {
@@ -3128,7 +3128,7 @@
         "@smthrs/registry": "1.0.0-rc.23",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/notifications": {
@@ -3164,7 +3164,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smithers/ui": {
@@ -3336,7 +3336,7 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "effect": "4.1.1",
+        "effect": "^4.1.1",
       },
     },
     "packages/smthrs-deprecation": {
@@ -3412,8 +3412,8 @@
         "vitest": "5.0.0",
       },
       "peerDependencies": {
-        "@effect/vitest": "4.1.1",
-        "effect": "4.1.1",
+        "@effect/vitest": "*",
+        "effect": "^4.1.1",
         "vibelang": "0.0.13",
         "vitest": "^5.0.0",
       },

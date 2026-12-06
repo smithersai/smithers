@@ -225,7 +225,7 @@
     "@smthrs/sandbox": "1.0.0-rc.23"
   },
   "peerDependencies": {
-    "effect": "4.1.1"
+    "effect": "^4.1.1"
   },
   "devDependencies": {
     "@effect/language-service": "0.87.2",

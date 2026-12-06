@@ -130,13 +130,13 @@ test("runtime imports allow validated private adapters without admitting unrelat
   const library = {
     ...manifest,
     dependencies: {},
-    peerDependencies: { effect: "4.0.5" },
+    peerDependencies: { effect: "^4.0.5" },
     devDependencies: { ...manifest.devDependencies, effect: "4.0.5" }
   }
   assert.ok(dependencySets({ manifest: library }).runtime.has("@effect/platform-node"))
   assert.throws(
-    () => dependencySets({ manifest: { ...library, peerDependencies: { effect: "^4.0.5" } } }),
-    /exact Effect peer matching their build release/
+    () => dependencySets({ manifest: { ...library, peerDependencies: { effect: "4.0.5" } } }),
+    /Effect peer whose floor is their build release/
   )
 })
 

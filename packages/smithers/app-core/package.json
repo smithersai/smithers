@@ -53,7 +53,7 @@
     "dprint": "0.57.1"
   },
   "peerDependencies": {
-    "effect": "4.1.1"
+    "effect": "^4.1.1"
   },
   "files": [
     "src/**/*.ts",

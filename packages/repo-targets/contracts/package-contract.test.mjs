@@ -391,8 +391,8 @@ describe("the workspace package contract", () => {
       if (effectRuntimeOwners.has(manifest.name)) {
         assert.equal(
           manifest.peerDependencies?.effect,
-          effectVersion,
-          `${manifest.name} must share the exact tested Effect runtime with its host`
+          effectRange,
+          `${manifest.name} must share one Effect runtime with its host, anywhere in the supported range`
         )
         assert.equal(manifest.dependencies?.effect, undefined, `${manifest.name} must not install a nested Effect runtime`)
         continue
@@ -423,16 +423,11 @@ describe("the workspace package contract", () => {
       "@smthrs/platform-bun", "@smthrs/platform-node", "smithers-ci"
     ])
     for (const { manifest } of owners) {
-      // An executable requires the exact peer its adapters are built from. A
-      // library builds them from the release it develops against, and its
-      // peer starts there.
-      if (effectRuntimeOwners.has(manifest.name)) {
-        assert.equal(manifest.peerDependencies?.effect, effectVersion)
-      } else {
-        assert.equal(manifest.peerDependencies?.effect, effectRange)
-        assert.equal(manifest.devDependencies?.effect, effectVersion)
-        assert.equal(effectRange, effectVersion)
-      }
+      // Executables and libraries build their private adapters from the
+      // release they develop against, and their peer starts there (#4238).
+      assert.equal(manifest.peerDependencies?.effect, effectRange)
+      assert.equal(effectRange, "^" + effectVersion)
+      if (!effectRuntimeOwners.has(manifest.name)) assert.equal(manifest.devDependencies?.effect, effectVersion)
       assert.ok(manifest.smthrs.privateEffectAdapters.includes("@effect/platform-node-shared"))
       assert.ok(manifest.files.includes("dist/vendor/**"))
       for (const name of manifest.smthrs.privateEffectAdapters) {

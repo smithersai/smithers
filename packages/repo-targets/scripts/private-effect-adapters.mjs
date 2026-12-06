@@ -30,8 +30,10 @@ const digest = (bytes) => createHash("sha256").update(bytes).digest("hex")
 /**
  * The exact Effect release an owner builds its private adapters from.
  *
- * Executables and libraries share the exact Effect peer used to build their
- * adapters. Wider peer ranges are tracked in #4238.
+ * Executables and libraries share one Effect with their host through a peer.
+ * The adapters import Effect modules of their build release, and upstream
+ * publishes each adapter with a caret on that release, so the peer is that
+ * caret: the build release is its floor and its major its ceiling (#4238).
  */
 const adapterEffectVersion = (manifest) => {
   const installed = manifest.dependencies?.effect
@@ -39,9 +41,9 @@ const adapterEffectVersion = (manifest) => {
   if (typeof version !== "string" || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)) {
     throw new Error("Private adapters require exact Effect identity")
   }
-  const peer = version
+  const peer = "^" + version
   if (installed === undefined && manifest.peerDependencies?.effect !== peer) {
-    throw new Error("Private adapters require an exact Effect peer matching their build release")
+    throw new Error("Private adapters require an Effect peer whose floor is their build release: " + peer)
   }
   return version
 }

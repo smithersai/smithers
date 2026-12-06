@@ -17,6 +17,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { satisfies } from "semver"
 
 import { SINGLETONS, copiesOf, maxPackagesFrom, optionalPeersOf, resolveConsumerTree, resolveConsumerProfiles } from "./check-npm-dedupe.mjs"
 import { EXPECTED_EFFECT_VERSION } from "../../../packages/repo-targets/contracts/check-single-effect-version.mjs"
@@ -211,8 +212,13 @@ it("the release all-adapter consumer shares the tested Effect runtime", { timeou
   // The unscoped package is only a deprecation notice, not a runtime consumer.
   const dependencies = Object.fromEntries(manifests.filter(manifest => manifest.name.startsWith("@smthrs/"))
     .map(manifest => [manifest.name, manifest.version]))
+  // As the release smoke does: the Effect family at the tested release, which
+  // every such peer range admits, and every other peer at its range.
   for (const [name, range] of peerRangesOf(manifests)) {
-    if (!Object.hasOwn(dependencies, name)) dependencies[name] = range
+    if (Object.hasOwn(dependencies, name)) continue
+    const family = name === "effect" || name.startsWith("@effect/")
+    assert.ok(!family || satisfies(EXPECTED_EFFECT_VERSION, range), name + "@" + range + " excludes the tested release")
+    dependencies[name] = family ? EXPECTED_EFFECT_VERSION : range
   }
   const results = await resolveConsumerProfiles({
     managers: ["npm", "pnpm"],

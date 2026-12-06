@@ -187,6 +187,6 @@
     "@smthrs/fuzz": "workspace:*"
   },
   "peerDependencies": {
-    "effect": "4.1.1"
+    "effect": "^4.1.1"
   }
 }

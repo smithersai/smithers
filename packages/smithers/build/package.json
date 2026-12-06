@@ -134,7 +134,7 @@
     "yaml": "2.9.0"
   },
   "peerDependencies": {
-    "effect": "4.1.1"
+    "effect": "^4.1.1"
   },
   "devDependencies": {
     "@effect/language-service": "0.87.2",

@@ -46,6 +46,7 @@ import { mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { satisfies } from "semver"
 import { EXPECTED_EFFECT_VERSION } from "../../../packages/repo-targets/contracts/check-single-effect-version.mjs"
 import { recordSmokeSuccess, verifyLocalCandidate } from "./publish-release.mjs"
 import {
@@ -222,9 +223,13 @@ try {
   for (const manifest of installed) {
     assertNodeSupport(manifest, process.versions.node)
   }
+  // The smoke runs on the tested Effect release, which every Effect-family
+  // peer range admits. The consumer matrix runs the registry's latest Effect.
+  const tested = (name, range) =>
+    (name === "effect" || name.startsWith("@effect/")) && satisfies(EXPECTED_EFFECT_VERSION, range)
   const peers = [...peerRangesOf(installed)]
     .filter(([name]) => installed.every((manifest) => manifest.name !== name))
-    .map(([name, range]) => `${name}@${range}`)
+    .map(([name, range]) => `${name}@${tested(name, range) ? EXPECTED_EFFECT_VERSION : range}`)
   if (peers.length > 0) {
     await run("pnpm", ["--dir", smokeRoot, "add", "--ignore-scripts", ...cacheFlags, ...peers], repoRoot)
   }
@@ -370,7 +375,7 @@ try {
       })
       console.log(
         `MCP smoke ok: ${manager} ${managerVersion}, installed smthrs --mcp answered initialize as ` +
-          `${serverInfo.name} ${serverInfo.version}; ${tree.effectFamily.length} Effect-family packages all at ${EXPECTED_EFFECT_VERSION}`
+          `${serverInfo.name} ${serverInfo.version}; ${tree.effectFamily.length} Effect-family packages on one effect@${tree.effectVersion}`
       )
     }
   })

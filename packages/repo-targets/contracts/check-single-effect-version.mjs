@@ -16,10 +16,15 @@ import { isMain, repoRoot, workspacePackages } from "../scripts/workspace-packag
 export const EXPECTED_EFFECT_VERSION = "4.1.1"
 
 /**
- * The exact Effect peer every published library requires. Wider supported
- * ranges are tracked in #4238.
+ * The `effect` peer range every published package declares: the tested release
+ * and every later release of its major (#4238). The floor is the tested release because the adapters a package
+ * installs or bundles are built for it and peer `effect` from it up. The
+ * ceiling is the major because upstream adapters declare the same caret, and an
+ * exact peer refused every application on a later minor: `effect@4.2.0` failed
+ * with ERESOLVE under npm and ERR_PNPM_PEER_DEP_ISSUES under pnpm. The release
+ * consumer gate installs and runs the candidate on the registry's latest Effect.
  */
-export const SUPPORTED_EFFECT_RANGE = EXPECTED_EFFECT_VERSION
+export const SUPPORTED_EFFECT_RANGE = "^" + EXPECTED_EFFECT_VERSION
 
 /**
  * The last release candidate this repository ran on. It is below the supported
@@ -40,8 +45,17 @@ const sections = ["dependencies", "devDependencies", "peerDependencies", "option
  */
 const isFamily = (name) => name === "effect" || name.startsWith("@effect/") && !offReleaseLine.has(name)
 
-/** Every dependency and explicit peer selects the approved Effect cohort. */
-export const expectedEffectDeclaration = () => EXPECTED_EFFECT_VERSION
+/**
+ * A published package's `effect` peer takes the supported range. Every other
+ * declaration is the tested release exactly: what a package installs for
+ * itself, what the workspace develops on, a versioned adapter peer, which names
+ * the adapter its package installs, and a private package's peers, which no
+ * application installs.
+ */
+export const expectedEffectDeclaration = (manifest, section, name) =>
+  section === "peerDependencies" && name === "effect" && manifest?.private !== true
+    ? SUPPORTED_EFFECT_RANGE
+    : EXPECTED_EFFECT_VERSION
 
 export const effectDeclarations = (manifest, source) =>
   sections.flatMap((section) =>
@@ -63,7 +77,7 @@ export const effectLockVersions = (text, format) => {
     .map((match) => ({ name: match[1], version: match[2], source: format === "pnpm" ? "pnpm-lock.yaml" : "bun.lock" }))
 }
 
-/** Exact declarations, lock entries and installed versions must all agree. */
+/** Declarations match the policy; lock entries and installed versions are the tested release. */
 export const assertEffectPins = (records) => {
   const wrong = records.filter(({ version, expected = EXPECTED_EFFECT_VERSION }) => version !== expected)
   if (wrong.length > 0) {
@@ -96,7 +110,7 @@ export const nodeSharedPinProblems = (manifests) => {
       const platforms = platformsNeedingShared.filter((name) => Object.hasOwn(manifest[section] ?? {}, name))
       if (platforms.length === 0) continue
       const allowed = section === "peerDependencies" ? ["dependencies", "peerDependencies"] : ["dependencies"]
-      const wanted = allowed.map((where) => [where, expectedEffectDeclaration(manifest, where)])
+      const wanted = allowed.map((where) => [where, expectedEffectDeclaration(manifest, where, "@effect/platform-node-shared")])
       const pinned = wanted.some(([where, expected]) => manifest[where]?.["@effect/platform-node-shared"] === expected)
       if (!pinned) {
         problems.push(
@@ -121,13 +135,17 @@ export const assertNodeSharedPins = (manifests) => {
 }
 
 /**
- * An optional Effect adapter peer names the tested release exactly, in
- * `peerDependencies` beside its `peerDependenciesMeta` entry. A caret lets npm
- * select a newer adapter whose Effect floor excludes the tested runtime, even
- * when that adapter is not installed. An exact peer constrains the adapter an
- * application selects without installing it. A name in `peerDependenciesMeta`
- * alone states no version, so it is refused too: every published package
- * declares one form, and the release manifest test holds that form.
+ * An optional Effect adapter peer is named in `peerDependenciesMeta` alone,
+ * with no version in `peerDependencies`. Upstream ships each adapter with
+ * `effect` at one version and a caret on it, so the adapter an application
+ * selects is held to its Effect by the adapter's own peer. Both versioned
+ * forms refuse a supported application (#4238, measured on npm 11.17 and pnpm
+ * 11.25 against a registry serving 4.1.1 and 4.2.0): a caret makes
+ * `npm --strict-peer-deps` load the newest adapter, whose Effect floor excludes
+ * an application on the tested release, and an exact version makes
+ * `pnpm --strict-peer-dependencies` refuse an application on a later Effect
+ * that selects that release's adapter. The unversioned form installs in all
+ * eight cases: two Effects, adapter absent or selected, both managers.
  */
 export const optionalAdapterPeerProblems = (manifests) => {
   const problems = []
@@ -136,9 +154,9 @@ export const optionalAdapterPeerProblems = (manifests) => {
     for (const [name, meta] of Object.entries(manifest.peerDependenciesMeta ?? {})) {
       if (name === "effect" || !isFamily(name) || meta?.optional !== true) continue
       const version = manifest.peerDependencies[name]
-      if (version !== EXPECTED_EFFECT_VERSION) {
+      if (version !== undefined) {
         problems.push(
-          `${directory} (${manifest.name}): optional peer ${name}@${version ?? "(no version)"} must be pinned to ${EXPECTED_EFFECT_VERSION}`
+          `${directory} (${manifest.name}): optional peer ${name}@${version} must state no version: name it in peerDependenciesMeta alone`
         )
       }
     }
@@ -193,7 +211,7 @@ export const checkEffectVersions = (root = repoRoot) => {
   assertNodeSharedPins(published)
   const optional = optionalAdapterPeerProblems(published)
   if (optional.length > 0) {
-    throw new Error(`Published libraries leave an optional Effect adapter peer off the tested release:\n  ${optional.join("\n  ")}`)
+    throw new Error(`Published libraries give an optional Effect adapter peer a version:\n  ${optional.join("\n  ")}`)
   }
   const installed = installedEffectResolutions(root, published)
   assertEffectPins(installed)

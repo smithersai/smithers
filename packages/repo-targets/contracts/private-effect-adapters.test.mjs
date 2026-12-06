@@ -38,7 +38,7 @@ const manifest = () => ({
 const library = () => {
   const input = manifest()
   delete input.dependencies.effect
-  input.peerDependencies = { effect: version }
+  input.peerDependencies = { effect: "^" + version }
   input.devDependencies.effect = version
   return input
 }
@@ -89,10 +89,11 @@ test("private adapter declarations reject incomplete, mutable, and consumer reso
   assert.deepEqual(privateEffectAdapters(library()), adapters)
   const peerExecutable = library()
   peerExecutable.bin = { cli: "bin.js" }
-  peerExecutable.peerDependencies.effect = version
-  assert.deepEqual(privateEffectAdapters(peerExecutable), adapters)
   peerExecutable.peerDependencies.effect = "^" + version
-  assert.throws(() => privateEffectAdapters(peerExecutable), /exact Effect peer matching their build release/)
+  assert.deepEqual(privateEffectAdapters(peerExecutable), adapters)
+  // The exact peer refused every application on a later Effect (#4238).
+  peerExecutable.peerDependencies.effect = version
+  assert.throws(() => privateEffectAdapters(peerExecutable), /Effect peer whose floor is their build release/)
   for (const name of ["packages/smithers", "packages/smithers/build/build-cli", "packages/smithers/migrate"]) {
     const published = JSON.parse(readFileSync(join(root, name, "package.json"), "utf8"))
     assert.deepEqual(privateEffectAdapters(published), published.smthrs.privateEffectAdapters, name)
@@ -104,11 +105,12 @@ test("private adapter declarations reject incomplete, mutable, and consumer reso
     input.devDependencies.effect = value
     assert.throws(() => privateEffectAdapters(input), /exact Effect/, String(value))
   }
-  // A missing, ranged or mismatched peer cannot share the tested runtime.
-  for (const value of [undefined, "^" + version, "^4.0.0", "~" + version, ">=" + version, "*"]) {
+  // A missing, exact or mismatched peer is refused: only the caret on the
+  // build release admits that release and the later ones its adapters accept.
+  for (const value of [undefined, version, "^4.0.0", "~" + version, ">=" + version, "*"]) {
     const input = library()
     input.peerDependencies.effect = value
-    assert.throws(() => privateEffectAdapters(input), /exact Effect peer matching their build release/, String(value))
+    assert.throws(() => privateEffectAdapters(input), /Effect peer whose floor is their build release/, String(value))
   }
   // An executable installs the release itself, so a peer beside it is not read.
   const executable = manifest()

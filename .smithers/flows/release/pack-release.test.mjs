@@ -460,7 +460,7 @@ test("packsPath reads npm files globs the way npm packs them", () => {
 })
 
 
-test("every published library takes Effect as a ranged peer and every executable installs the tested release", () => {
+test("every published library and executable takes Effect as the one ranged peer", () => {
   const manifests = readWorkspaceManifests()
   const published = packedWorkspaces.map((directory) => manifests.get(directory))
   const peers = new Set(published.filter((manifest) => manifest.bin === undefined || manifest.name === "@smthrs/testing").map((manifest) => manifest.peerDependencies?.effect).filter((range) => range !== undefined))
@@ -472,8 +472,8 @@ test("every published library takes Effect as a ranged peer and every executable
   const installed = published.filter((manifest) => !library(manifest) && manifest.peerDependencies?.effect !== undefined)
   assert.deepEqual(
     installed.map((manifest) => [manifest.name, manifest.peerDependencies.effect, manifest.dependencies?.effect]).sort(),
-    ["@smthrs/build-cli", "@smthrs/cli", "@smthrs/migrate", "smithers-ci"].map((name) => [name, EXPECTED_EFFECT_VERSION, undefined]),
-    "executables require the exact tested peer and never a nested Effect runtime"
+    ["@smthrs/build-cli", "@smthrs/cli", "@smthrs/migrate", "smithers-ci"].map((name) => [name, SUPPORTED_EFFECT_RANGE, undefined]),
+    "executables take the same ranged peer and never a nested Effect runtime"
   )
   const misplaced = published
     .filter((manifest) => manifest.bin === undefined && manifest.dependencies?.effect !== undefined)
@@ -498,14 +498,14 @@ test("published adapters remain optional while executable SQL and Bun host prere
     }
   }
   const peerRanges = {
-    // An optional Effect adapter peer is the tested release exactly
+    // An optional Effect adapter peer states no version
     // (optionalAdapterPeerProblems in
-    // packages/repo-targets/contracts/check-single-effect-version.mjs): never a
-    // range, which npm --strict-peer-deps refused under a pinned application,
-    // and never peerDependenciesMeta alone.
-    "@effect/sql-sqlite-node": EXPECTED_EFFECT_VERSION,
-    "@effect/sql-pg": EXPECTED_EFFECT_VERSION,
-    "@effect/vitest": EXPECTED_EFFECT_VERSION,
+    // packages/repo-targets/contracts/check-single-effect-version.mjs): a caret
+    // refused a pinned application under npm --strict-peer-deps, and an exact
+    // version refused an application on a later Effect under pnpm (#4238).
+    "@effect/sql-sqlite-node": undefined,
+    "@effect/sql-pg": undefined,
+    "@effect/vitest": undefined,
     "@opentelemetry/exporter-logs-otlp-http": ">=0.222.0 <0.300.0",
     "@opentelemetry/exporter-metrics-otlp-http": ">=0.222.0 <0.300.0",
     "@opentelemetry/exporter-trace-otlp-http": ">=0.222.0 <0.300.0",
@@ -545,7 +545,7 @@ test("published adapters remain optional while executable SQL and Bun host prere
     assert.notEqual(byName.get(name).peerDependenciesMeta?.[peer]?.optional, true)
   }
   // The CLI's declarations and both supported backends require their SQL
-  // drivers. Exact peers keep them on the executable's tested Effect cohort.
+  // drivers. Its exact peers name the drivers it installs for itself.
   for (const [name, adapter] of [["@smthrs/cli", "@effect/sql-sqlite-node"], ["@smthrs/cli", "@effect/sql-pg"], ["@smthrs/observability", "@effect/opentelemetry"]]) {
     assert.equal(byName.get(name).dependencies[adapter], EXPECTED_EFFECT_VERSION, name + " must install " + adapter)
     assert.equal(byName.get(name).peerDependencies?.[adapter], name === "@smthrs/cli" ? EXPECTED_EFFECT_VERSION : undefined)
@@ -570,12 +570,13 @@ test("the Effect checker takes the range in a published library's peers and the 
   const range = SUPPORTED_EFFECT_RANGE
   const library = { peerDependencies: { effect: range } }
   const off = [UNSUPPORTED_EFFECT_VERSION, "^" + UNSUPPORTED_EFFECT_VERSION, "~" + pin, "4.0.3", "4.0.4", "^4.0.0", "*"]
+  assert.equal(range, "^" + pin)
   for (const name of ["effect", "@effect/platform-node", "@effect/sql-sqlite-node", "@effect/sql-pg", "@effect/new-adapter"]) {
     const only = (records, section) =>
       records.filter((record) => record.name === name && record.source === `fixture (${section})`)
     for (const section of ["dependencies", "devDependencies", "optionalDependencies"]) {
       const records = (version) => only(effectDeclarations({ ...library, [section]: { [name]: version } }, "fixture"), section)
-      for (const version of [...off, "^" + pin]) {
+      for (const version of [...off, range]) {
         assert.equal(records(version).length, 1)
         assert.throws(() => assertEffectPins(records(version)), /Effect-family entries off the release policy/, `${section} ${name}@${version}`)
       }
@@ -583,11 +584,13 @@ test("the Effect checker takes the range in a published library's peers and the 
     }
     const peers = (version) =>
       only(effectDeclarations({ peerDependencies: { effect: range, [name]: version } }, "fixture"), "peerDependencies")
-    for (const version of [...off, "^" + pin]) {
+    // The `effect` peer is the range; a versioned adapter peer is the tested release.
+    const [accepted, refused] = name === "effect" ? [range, pin] : [pin, range]
+    for (const version of [...off, refused]) {
       assert.equal(peers(version).length, 1)
       assert.throws(() => assertEffectPins(peers(version)), /Effect-family entries off the release policy/, `peer ${name}@${version}`)
     }
-    assert.doesNotThrow(() => assertEffectPins(peers(range)), `peer ${name}@${range}`)
+    assert.doesNotThrow(() => assertEffectPins(peers(accepted)), `peer ${name}@${accepted}`)
   }
 })
 

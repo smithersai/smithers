@@ -162,6 +162,6 @@
     "vitest": "5.0.0"
   },
   "peerDependencies": {
-    "effect": "4.1.1"
+    "effect": "^4.1.1"
   }
 }

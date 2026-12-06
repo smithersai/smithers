@@ -10,7 +10,7 @@ import { delimiter, dirname, isAbsolute, join, relative, resolve } from "node:pa
 import { promisify } from "node:util"
 
 import { build as bundle } from "esbuild"
-import { satisfies, valid } from "semver"
+import { major, satisfies, valid } from "semver"
 import {
   EXPECTED_EFFECT_VERSION,
   SUPPORTED_EFFECT_RANGE,
@@ -276,6 +276,45 @@ export const latestEffectVersion = async ({ env = consumerEnv() } = {}) => {
   return version
 }
 
+/**
+ * Whether the gate must run on `latest`: it is in the supported range, or it is
+ * a release of the tested major the range leaves out. The second case is the
+ * defect #4238 recorded: an exact peer excluded `effect@4.2.0`, and the gate
+ * passed by proving the refusal. A later major is a deliberate exclusion, so a
+ * strict install refuses it and the gate proves that.
+ */
+export const latestEffectDecision = (latest, range = SUPPORTED_EFFECT_RANGE, tested = EXPECTED_EFFECT_VERSION) => {
+  if (satisfies(latest, range)) return "run"
+  return major(latest) === major(tested) ? "stale-range" : "refuse"
+}
+
+/**
+ * The quickstart as the candidate ships it: this candidate's packages, an
+ * unpinned `effect`, and `NodeRuntime` from the Node platform package, where
+ * the candidate exports it. The documented page stays pinned to the published
+ * release it was written for.
+ */
+export const candidateQuickstart = (entries, quickstart = readQuickstart()) => {
+  const version = candidateVersion(entries)
+  const published = 'import * as NodeRuntime from "@smthrs/flows/NodeRuntime"'
+  const current = 'import { NodeRuntime } from "@smthrs/platform-node"'
+  assert.ok(
+    quickstart.program.includes(current) || quickstart.program.includes(published),
+    "the quickstart imports NodeRuntime from @smthrs/platform-node or the legacy path"
+  )
+  const packages = ["@smthrs/platform-node@" + version, "@smthrs/flows@" + version, "effect"]
+  const install = "npm install " + packages.join(" ")
+  assert.ok(quickstart.commands.includes(quickstart.install))
+  return {
+    ...quickstart,
+    commands: quickstart.commands.map((command) => command === quickstart.install ? install : command),
+    install,
+    packages,
+    pnpmPackages: packages,
+    program: quickstart.program.replace(published, current)
+  }
+}
+
 /** Only walk package directories and their nested modules; symlinks are not copies. */
 export const physicalPackages = (consumer) => {
   const packages = []
@@ -324,9 +363,12 @@ export const assertConsumerTree = (consumer, profile) => {
   const installed = physicalPackages(consumer)
   const { copies, version, family: accepting } = assertSupportedEffect(consumer, profile.name)
   // A pinned profile also holds every Effect package to the tested release. A
-  // profile moved onto another release holds the application's Effect to it.
-  const family = profile.effect === undefined ? assertEffectFamilyInstalled(consumer, effect) : accepting
-  assert.equal(version, profile.effect ?? effect, profile.name + ": installed another Effect release")
+  // profile moved onto another release holds the application's Effect to it. A
+  // profile that names no Effect takes the one its package manager selects for
+  // the peer, which the supported range and the installed adapters hold.
+  const selected = profile.effect ?? (profile.dependencies.effect === undefined ? undefined : effect)
+  const family = selected === effect ? assertEffectFamilyInstalled(consumer, effect) : accepting
+  if (selected !== undefined) assert.equal(version, selected, profile.name + ": installed another Effect release")
   const names = new Set(installed.map(({ manifest }) => manifest.name))
   for (const name of profile.absent ?? []) {
     assert.equal(names.has(name), false, profile.name + ": unrelated " + name + " installed")
@@ -346,7 +388,13 @@ export const assertConsumerTree = (consumer, profile) => {
     resolutions.push({ name: manifest.name, path, effect: selected })
   }
   assert.ok(resolutions.length > 0)
-  return { count: installed.length, effectFamily: family, effectCopies: copies.map(({ path }) => path), resolutions }
+  return {
+    count: installed.length,
+    effectVersion: version,
+    effectFamily: family,
+    effectCopies: copies.map(({ path }) => path),
+    resolutions
+  }
 }
 
 /**
@@ -803,17 +851,24 @@ export const runConsumerMatrix = async (directory, entries, {
     // serves it now (#3839). Today's release is read once for both managers.
     const node = profiles.find((profile) => profile.name === "node")
     const latestEffect = node === undefined && !quickstart ? undefined : await latestEffectVersion()
-    // The exact peer excludes every later Effect patch (#4238). When the registry
-    // has moved past the supported range, the Node profile cannot install on its
-    // latest, so the gate proves a strict install refuses that release instead.
-    const latestExcluded = node !== undefined && !satisfies(latestEffect, SUPPORTED_EFFECT_RANGE)
-    if (latestExcluded) {
-      console.warn(
-        "effect@latest is " + latestEffect + ", outside the supported range " + SUPPORTED_EFFECT_RANGE +
-          "; checking that a strict install refuses it (#4238)"
-      )
+    // A release of the tested major outside the range is a stale peer (#4238),
+    // and the matrix fails on it. A later major is excluded on purpose, so the
+    // gate proves a strict install refuses it.
+    const decision = node === undefined ? undefined : latestEffectDecision(latestEffect)
+    if (decision === "stale-range") {
+      failures.push(new Error(
+        "effect@latest is " + latestEffect + ", which the supported range " + SUPPORTED_EFFECT_RANGE +
+          " excludes: every application on it fails to install these packages (#4238)"
+      ))
+      console.error(failures.at(-1).message)
     }
-    const latest = node === undefined || latestExcluded ? [] : [onEffect(node, latestEffect, "latest")]
+    const latestExcluded = node !== undefined && decision !== "run"
+    // The applications that pick their own Effect: the Node program and its
+    // adapters, and a project that installs the executable beside its Effect.
+    const latest = node === undefined || latestExcluded
+      ? []
+      : profiles.filter((profile) => profile.name === "node" || profile.name === "cli-default")
+        .map((profile) => onEffect(profile, latestEffect, "latest"))
     for (const manager of managers) {
       for (const profile of [...profiles, ...latest]) {
         try {
@@ -849,6 +904,23 @@ export const runConsumerMatrix = async (directory, entries, {
           console.error(error.message)
         }
       }
+      // The candidate's own flow on whatever Effect a bare `effect` installs
+      // today: the install #4238 reported as ERESOLVE, then a durable run.
+      if (runtime && node !== undefined && decision === "run") {
+        try {
+          results.push({
+            candidateFlow: await runQuickstartConsumer(manager, registry.url, {
+              quickstart: candidateQuickstart(entries),
+              env,
+              latestEffect
+            })
+          })
+        } catch (cause) {
+          const error = new Error(manager + " candidate flow on effect@latest: " + cause.message, { cause })
+          failures.push(error)
+          console.error(error.message)
+        }
+      }
     }
     // A profile an application also installs with Bun runs a third time.
     for (const profile of profiles.filter((profile) => profile.bunInstall === true)) {
@@ -865,6 +937,7 @@ export const runConsumerMatrix = async (directory, entries, {
         profilesPassed: results.filter((result) => result.profile !== undefined).length,
         effectLatest: latest[0]?.effect ?? null,
         effectLatestRefused: latestExcluded ? latestEffect : null,
+        candidateFlowsOnLatestEffect: results.filter((result) => result.candidateFlow !== undefined).length,
         unsupportedEffectRefusals: results.filter((result) => result.unsupported !== undefined).length,
         quickstartsPassed: results.filter((result) => result.quickstart !== undefined).length,
         quickstartEffect: [...new Set(results.flatMap((result) => result.quickstart?.effect ?? []))],

@@ -18,6 +18,8 @@ import {
   consumerCacheFlags,
   consumerCommand,
   importedPackages,
+  candidateQuickstart,
+  latestEffectDecision,
   latestEffectVersion,
   migrationProfiles,
   minimalProfiles,
@@ -185,6 +187,36 @@ test("the database profiles select each SQL driver, or none, and install under n
 test("the refused Effect is outside the supported range and the tested release is inside it", () => {
   assert.equal(satisfies(UNSUPPORTED_EFFECT_VERSION, SUPPORTED_EFFECT_RANGE), false)
   assert.equal(satisfies(EXPECTED_EFFECT_VERSION, SUPPORTED_EFFECT_RANGE), true)
+})
+
+// #4238: the range was exactly the tested release, npm's latest moved to the
+// next minor, and the matrix passed by proving that every install was refused.
+test("the matrix runs on a latest Effect of the tested major and never accepts its exclusion", () => {
+  const next = (release) => inc(EXPECTED_EFFECT_VERSION, release)
+  for (const latest of [EXPECTED_EFFECT_VERSION, next("patch"), next("minor")]) {
+    assert.equal(latestEffectDecision(latest), "run", latest)
+  }
+  // A later major is excluded on purpose; a strict install refuses it.
+  assert.equal(latestEffectDecision(next("major")), "refuse")
+  // The exact peer this repository published: the next patch and minor are stale-range failures.
+  for (const latest of [next("patch"), next("minor")]) {
+    assert.equal(latestEffectDecision(latest, EXPECTED_EFFECT_VERSION), "stale-range", latest)
+  }
+  assert.equal(latestEffectDecision(next("minor"), "~" + EXPECTED_EFFECT_VERSION), "stale-range")
+})
+
+test("the candidate flow installs this candidate beside an unpinned Effect and imports the candidate's Node runtime", () => {
+  const published = readQuickstart()
+  const candidate = candidateQuickstart([{ version: "9.8.7" }, { version: "9.8.7" }], published)
+  const packages = ["@smthrs/platform-node@9.8.7", "@smthrs/flows@9.8.7", "effect"]
+  assert.deepEqual([candidate.packages, candidate.pnpmPackages], [packages, packages])
+  assert.equal(candidate.install, "npm install " + packages.join(" "))
+  assert.deepEqual(candidate.commands.filter((command) => command.startsWith("npm install ")), [candidate.install])
+  assert.equal(candidate.commands.length, published.commands.length)
+  assert.deepEqual(importedPackages(candidate.program), ["@smthrs/flows", "@smthrs/platform-node", "effect"])
+  assert.ok(!candidate.program.includes("@smthrs/flows/NodeRuntime"))
+  assert.deepEqual([candidate.run, candidate.printed], [published.run, published.printed])
+  assert.throws(() => candidateQuickstart([{ version: "9.8.7" }], { ...published, program: "" }), /imports NodeRuntime/)
 })
 
 test("profiles selecting the native Node host require its relocated runtime and SQLite driver", () => {
@@ -442,9 +474,20 @@ test("consumer tree refuses an off-pin Effect-family dependency even with one co
     // A profile moved onto a later Effect keeps the adapter built for the
     // tested release, and fails when the tree holds some other Effect.
     assert.throws(() => assertConsumerTree(consumer, onEffect(profile, later)), /installed another Effect release/)
+    // The next minor is inside the range (#4238): the moved profile passes on
+    // it, and the pinned profile still refuses a tree off the tested release.
     install("effect", later)
-    assert.throws(() => assertConsumerTree(consumer, onEffect(profile, later)), /is outside the supported range/)
-    assert.throws(() => assertConsumerTree(consumer, profile), /is outside the supported range/)
+    assert.equal(satisfies(later, SUPPORTED_EFFECT_RANGE), true)
+    assert.equal(assertConsumerTree(consumer, onEffect(profile, later)).effectCopies.length, 1)
+    assert.throws(() => assertConsumerTree(consumer, profile), /Effect-family packages off/)
+    // A project that names no Effect takes the one its manager selected for the peer.
+    assert.equal(assertConsumerTree(consumer, { name: "unnamed-effect", dependencies: {} }).effectCopies.length, 1)
+    // The next major is outside it, whatever the profile asked for.
+    const nextMajor = inc(EXPECTED_EFFECT_VERSION, "major")
+    install("effect", nextMajor)
+    for (const asked of [profile, onEffect(profile, nextMajor), { name: "unnamed-effect", dependencies: {} }]) {
+      assert.throws(() => assertConsumerTree(consumer, asked), /is outside the supported range/)
+    }
     // An Effect below the range is refused whatever the profile asked for.
     install("effect", UNSUPPORTED_EFFECT_VERSION)
     for (const asked of [profile, onEffect(profile, UNSUPPORTED_EFFECT_VERSION)]) {
@@ -527,9 +570,11 @@ test("each manager refuses an Effect below the supported range, and the gate fai
 
 test("a profile runs on the Effect the registry tags latest, beside the adapter a library pins", { timeout: 5 * 60_000 }, async () => {
   const version = "1.0.0"
-  // The registry currently serves the exact supported cohort.
-  const later = EXPECTED_EFFECT_VERSION
-  assert.equal(satisfies("4.9.0", SUPPORTED_EFFECT_RANGE), false)
+  // The registry serves the minor after the tested release, as npm did with
+  // effect@4.2.0 when every published peer was exact (#4238). Both managers
+  // install it under strict peers: no ERESOLVE, no ERR_PNPM_PEER_DEP_ISSUES.
+  const later = inc(EXPECTED_EFFECT_VERSION, "minor")
+  assert.equal(satisfies(inc(EXPECTED_EFFECT_VERSION, "major"), SUPPORTED_EFFECT_RANGE), false)
   assert.equal(satisfies(later, SUPPORTED_EFFECT_RANGE), true)
   await withRegistries("smithers-effect-latest-", {
     later: [
@@ -564,13 +609,11 @@ test("a profile runs on the Effect the registry tags latest, beside the adapter 
   })
 })
 
-// Effect published 4.1.3 while the supported range was exactly 4.1.1 (#4238), so
-// the Node profile could not install on the registry's latest Effect and every
-// pinned 1.0.0-rc.17 candidate failed. The gate now proves that release is refused
-// cleanly, the same way it proves the old release candidate is.
+// The range ends at the tested major. A strict install refuses the next major
+// cleanly, the same way it refuses the old release candidate.
 test("a strict install refuses a later Effect the supported range excludes", { timeout: 5 * 60_000 }, async () => {
   const version = "1.0.0"
-  const later = "4.9.0"
+  const later = inc(EXPECTED_EFFECT_VERSION, "major")
   assert.equal(satisfies(later, SUPPORTED_EFFECT_RANGE), false)
   await withRegistries("smithers-later-effect-", {
     later: [
@@ -610,8 +653,8 @@ test("the published rc.16 quickstart installs its pinned runtime and every packa
   assert.equal(quickstart.printed, "the note")
   // pnpm 11 ends `pnpm add` with ERR_PNPM_IGNORED_BUILDS for esbuild's install script.
   assert.deepEqual(quickstart.approveBuilds, ["esbuild"])
-  // effect is an exact peer: a bare `effect` resolves npm's latest and npm
-  // overrides the peer with an ERESOLVE warning, so every page pins it.
+  // Every page installs the tested release by name. A bare `effect` is in the
+  // supported range too, and the candidate flow gate runs that install.
   const install = `npm install @smthrs/platform-node@next @smthrs/flows@next effect@${EXPECTED_EFFECT_VERSION}`
   const pages = new Map(flowsPages())
   for (const page of ["README.md", "docs/README.md", "docs/installation.md"]) {

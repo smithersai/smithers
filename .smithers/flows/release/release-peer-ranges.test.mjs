@@ -1,8 +1,68 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-import { satisfies } from "semver"
+import { inc, satisfies } from "semver"
+import {
+  EXPECTED_EFFECT_VERSION,
+  SUPPORTED_EFFECT_RANGE
+} from "../../../packages/repo-targets/contracts/check-single-effect-version.mjs"
+import { readWorkspaceManifests } from "./pack-release.mjs"
+import { publishedPackages } from "./published-packages.mjs"
 import { peerRangesOf } from "./release-peer-ranges.mjs"
+
+// #4238: 53 published packages declared `effect` at exactly the tested release,
+// so no application on a later Effect could install them. peerRangesOf joins
+// differing declarations into an intersection, so one stale exact pin among
+// the ranged peers changes the answer for that name.
+test("every published package declares the one supported effect peer range", () => {
+  const manifests = [...readWorkspaceManifests().values()]
+  assert.deepEqual(manifests.map((manifest) => manifest.name).sort(), [...publishedPackages].sort())
+  assert.equal(peerRangesOf(manifests).get("effect"), SUPPORTED_EFFECT_RANGE, "one range, with no exact pin to intersect it")
+  const declaring = manifests.filter((manifest) => manifest.peerDependencies?.effect !== undefined)
+  assert.equal(declaring.length, publishedPackages.length - 1, "every published package except the deprecation notice")
+  for (const manifest of declaring) {
+    assert.equal(manifest.peerDependencies.effect, SUPPORTED_EFFECT_RANGE, manifest.name)
+    assert.notEqual(manifest.peerDependencies.effect, EXPECTED_EFFECT_VERSION, manifest.name + " pins effect exactly")
+  }
+})
+
+// A versioned optional adapter peer refuses a supported application whichever
+// form it takes, so each is named in peerDependenciesMeta alone and any version
+// is selected, held to the application's Effect by the adapter's own peer.
+test("no published library gives an optional Effect adapter peer a version", () => {
+  const libraries = [...readWorkspaceManifests().values()]
+  const optional = libraries.flatMap((manifest) =>
+    Object.entries(manifest.peerDependenciesMeta ?? {})
+      .filter(([name, meta]) => name.startsWith("@effect/") && meta.optional === true)
+      .map(([name]) => [manifest, name])
+  )
+  assert.ok(optional.length >= 5, "the database, engine store, kernel and testing adapters")
+  for (const [manifest, name] of optional) {
+    assert.equal(manifest.peerDependencies?.[name], undefined, manifest.name + " " + name)
+    assert.equal(peerRangesOf([manifest]).get(name), "*", manifest.name + " " + name)
+  }
+})
+
+test("the supported Effect range admits the tested release and later releases of its major only", () => {
+  const range = peerRangesOf([...readWorkspaceManifests().values()]).get("effect")
+  const next = (release) => inc(EXPECTED_EFFECT_VERSION, release)
+  // 4.2.0 is the release npm tagged latest when the exact peer refused it.
+  for (const version of [EXPECTED_EFFECT_VERSION, next("patch"), next("minor"), "4.2.0"]) {
+    assert.equal(satisfies(version, range), true, version)
+  }
+  for (const version of ["4.0.5", "4.1.0", "4.0.0-rc.115", next("major"), next("preminor")]) {
+    assert.equal(satisfies(version, range), false, version)
+  }
+})
+
+test("one exact Effect peer among ranged ones is visible as drift", () => {
+  const ranged = { name: "@fixture/ranged", peerDependencies: { effect: SUPPORTED_EFFECT_RANGE } }
+  const pinned = { name: "@fixture/pinned", peerDependencies: { effect: EXPECTED_EFFECT_VERSION } }
+  assert.equal(peerRangesOf([ranged, ranged]).get("effect"), SUPPORTED_EFFECT_RANGE)
+  const drifted = peerRangesOf([ranged, pinned]).get("effect")
+  assert.notEqual(drifted, SUPPORTED_EFFECT_RANGE)
+  assert.equal(satisfies(inc(EXPECTED_EFFECT_VERSION, "minor"), drifted), false, "the intersection refuses the next minor")
+})
 
 test("observability's API peer excludes versions its OpenTelemetry SDK dependencies refuse", () => {
   const manifest = JSON.parse(readFileSync(new URL("../../../packages/smithers/flows/observability/package.json", import.meta.url), "utf8"))
