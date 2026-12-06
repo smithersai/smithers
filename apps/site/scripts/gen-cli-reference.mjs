@@ -36,7 +36,7 @@ export const COPY = "apps/site/public/docs/reference/cli.md"
 
 const TITLE = "CLI reference"
 const DESCRIPTION = "Install discovery and additional local commands, with usage, arguments, options and defaults from the CLI's own help."
-const INSTALL = "npm install -g smthrs@next"
+const INSTALL = "npm install -g @smthrs/cli"
 const COLUMNS = ["Type", "Default", "Required", "Description"]
 
 /** The schema keywords `typeOf` renders; any other keyword throws. */

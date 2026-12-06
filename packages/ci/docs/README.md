@@ -48,4 +48,4 @@ See [Normal mode and fast mode](concepts/modes.md).
 
 Smithers CI is one npm package, `smithers-ci`. Its parts read and write a small
 set of documents (the inventory, the plan, the run record and the replay
-report), described in the [package README](../README.md).
+report), documented in [internal contracts](internal/contracts.md).

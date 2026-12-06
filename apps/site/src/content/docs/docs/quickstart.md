@@ -68,16 +68,16 @@ You do not need an account, a config file, or a local install to explore Smither
 
 ## Step 1. Land on smithers.sh
 
-Open [smithers.sh](https://smithers.sh). Choose **Get started for free** to sign in, or jump straight to any public repository URL in Step 2.
+Open [smithers.sh](https://smithers.sh). Choose **Get started for free** to sign in with GitHub, or open an admitted public repository such as `smithersai/vibelang` in Step 2.
 
 <figure class="docs-shot">
 <img src="/images/docs/welcome-home.light.webp" alt="The smithers.sh home page with Get started for free" width="1440" height="900" loading="lazy" decoding="async" class="dark:sl-hidden" />
 <img src="/images/docs/welcome-home.dark.webp" alt="The smithers.sh home page with Get started for free" width="1440" height="900" loading="lazy" decoding="async" class="light:sl-hidden" />
 </figure>
 
-## Step 2. Swap the hostname to open any repo
+## Step 2. Swap the hostname to open a repository
 
-Smithers mirrors GitHub's URL path layout 1-to-1. Replace `github.com` with `smithers.sh` in any repository address:
+Smithers mirrors GitHub's URL path layout 1-to-1. Replace `github.com` with `smithers.sh` in a repository address:
 
 ```text
 https://github.com/smithersai/vibelang

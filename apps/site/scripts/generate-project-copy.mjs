@@ -62,7 +62,7 @@ ${description}
 
 ## Fast CI for agents (\`smithers-ci\`)
 
-Speed up existing GitHub Actions and local test loops with syscall-verified caching (\`smthrs-observe\`), Lean 4 reference specs, and zero stale passes ([ci.smithers.sh](https://ci.smithers.sh)):
+Speed up existing GitHub Actions and local test loops with syscall-verified caching (\`smthrs-observe\`, Linux 5.19+), Lean 4 reference specs, and 0 mismatches across all measured replays ([ci.smithers.sh](https://ci.smithers.sh)):
 
 \`\`\`bash
 bunx smithers-ci --commits 5
@@ -71,7 +71,7 @@ bunx smithers-ci --commits 5
 ## Open Smithers (\`smithers.sh\`)
 
 Open [the Smithers repository](https://smithers.sh/smithersai/smithers) in your browser.
-Explore files, inspect Uphill continuous metrics, review diffs and runs, fork in one click, or attach your own agent (Claude Code, Codex, Antigravity, Cursor) over BYOA MCP.
+Explore files, review diffs and runs, fork in one click, or attach your own agent (Claude Code, Codex, Antigravity, Cursor) over BYOA MCP.
 Follow the [app quickstart](https://smithers.sh/docs/quickstart/).
 
 For local execution and authoring, use the CLI and libraries described below.
@@ -81,7 +81,7 @@ ${supportSection("https://smithers.sh")}
 ## Install
 
 The libraries install from npm; start with the
-[Flows quickstart](./packages/smithers/flows/docs/quickstart.md). Install the CLI from npm
+[Flows quickstart](./packages/smithers/flows/docs/quickstart.md). Install the \`@smthrs/cli\` package from npm to get the \`smthrs\` command
 ([Installation](https://smithers.sh/docs/installation/#install-the-cli)):
 
 \`\`\`bash

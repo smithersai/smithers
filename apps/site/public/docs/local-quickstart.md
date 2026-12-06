@@ -30,17 +30,17 @@ _The local coding loop: smthrs runs the coding agent durably through SQLite and 
 - **Jujutsu (`jj`) and `jq`:** on macOS with Homebrew, run `brew install jj jq`.
 - **An active Codex login** on this Mac.
 
-## Step 1. Install `smthrs` and verify the machine
+## Step 1. Install `@smthrs/cli` and verify the machine
 
-Install the 1.0 release candidate from npm and run `doctor` before touching any code:
+Install the `@smthrs/cli` package from npm (which provides the `smthrs` binary; while 1.0 release candidates sit on `@next`, pass `@smthrs/cli@next`) and run `smthrs doctor` before touching any code:
 
 ```sh
-npm install -g smthrs@next
+npm install -g @smthrs/cli
 smthrs --version
 smthrs doctor
 ```
 
-`smthrs --version` prints `1.0.0-rc.15` or later. `smthrs doctor` checks Node, `jj`, flow discovery, and provider credentials without modifying your disk. Fix any `fail` line before moving on.
+`smthrs --version` prints your installed 1.0 version. `smthrs doctor` checks Node, `jj`, flow discovery, and provider credentials without modifying your disk. Fix any `fail` line before moving on.
 
 ## Step 2. Build a tiny sandbox project
 
@@ -87,7 +87,7 @@ unset ANTHROPIC_API_KEY OPENAI_API_KEY AI_GATEWAY_API_KEY
 A: Smithers picks your Codex subscription cleanly when `SMITHERS_OPENAI_AUTH=chatgpt` is set and no provider API keys compete in the environment. A failed subscription never silently falls back to billing an API key.
 
 **Q: Why does the flow live inside `.smithers/flows/` instead of my home directory?**
-A: Because a flow is part of your repository's engineering contract. Committing `.smithers/flows/coding/flow.ts` lets teammates and CI run the exact same typed workflow.
+A: Because a flow is part of your repository's engineering contract. Committing `.smithers/flows/coding/flow.ts` lets teammates and CI run the same typed flow.
 :::
 
 ## Step 4. Launch the coding agent

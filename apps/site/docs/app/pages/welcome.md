@@ -3,7 +3,7 @@ title: "Welcome to Smithers"
 summary: "What Smithers is, how it layers on GitHub, and where to start."
 ---
 
-Automate maintaining your codebase with Smithers. Accelerate existing CI with zero stale passes via `bunx smithers-ci` ([ci.smithers.sh](https://ci.smithers.sh)), browse public repositories and Uphill continuous metrics at [smithers.sh](https://smithers.sh), and attach your own coding agent (Claude Code, Codex, Antigravity, Cursor) over BYOA MCP.
+Automate maintaining your codebase with durable flows beside your code. Start by installing `@smthrs/cli` ([Install Smithers](https://smithers.sh/docs/installation/)) or running a local coding flow on your own subscription ([Run agents on your Mac](local-quickstart.md)). You can also measure syscall-verified CI caching on your own Git history with `bunx smithers-ci` ([ci.smithers.sh](https://ci.smithers.sh), Linux 5.19+ for `smthrs-observe`, 0 mismatches across all measured replays), browse public repositories at [smithers.sh](https://smithers.sh), or attach your coding agent (Claude Code, Codex, Antigravity, Cursor) over BYOA MCP.
 
 ![How Smithers sits beside GitHub, runs typed flows through three doors, and keeps humans as the merge boundary](diagrams/smithers-overview.svg)
 

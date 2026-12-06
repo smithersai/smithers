@@ -7,7 +7,7 @@ sidebar:
 
 ## Install the CLI
 
-The 1.0 release candidate ships on npm under `@next` (`latest` remains on 0.35.0).
+Install the `@smthrs/cli` npm package to get the `smthrs` command (while 1.0 release candidates sit on `@next`, pass `@smthrs/cli@next`).
 
 **Prerequisites:**
 - **Node.js 22.19.0 or later.** Download from [nodejs.org](https://nodejs.org/en/download) (on Apple Silicon Macs, choose macOS ARM64), open a new terminal, and verify with `node --version`.
@@ -19,16 +19,16 @@ On macOS with [Homebrew](https://brew.sh/):
 brew install jj jq
 ```
 
-Install `smthrs` globally and check the installed version:
+Install `@smthrs/cli` globally and check the `smthrs` binary version:
 
 ```bash
-npm install -g smthrs@next
+npm install -g @smthrs/cli
 smthrs --version
 ```
 
-`smthrs` installs both the `smthrs` command and its `smithers` alias, pulling `@smthrs/cli` and `@smthrs/platform-node` (including the prebuilt `smithers-jj-export` helper) automatically. Do not install both `smthrs` and `@smthrs/cli` globally; npm rejects the duplicate binary link.
+`@smthrs/cli` installs both the `smthrs` command and its `smithers` alias, along with `@smthrs/platform-node` (including the prebuilt `smithers-jj-export` helper). The unscoped `smthrs` npm package is a 0.x deprecation wrapper; do not install both `smthrs` and `@smthrs/cli` globally, because npm rejects the duplicate binary link.
 
-> **Running target commands (`WORKSPACE.ts` / `PACKAGE.ts`)?** Install the CLI locally inside that workspace so declarations and loader share one physical Effect and Smithers installation; see [Workspace target commands](#workspace-target-commands).
+> **Running target commands (`WORKSPACE.ts` / `PACKAGE.ts`)?** Install `@smthrs/cli` locally inside that workspace so declarations and loader share one physical Effect and Smithers installation; see [Workspace target commands](#workspace-target-commands).
 
 ## Verify and update
 
@@ -42,12 +42,12 @@ To check for newer releases or upgrade:
 
 ```bash
 smthrs update                  # read-only check against npm next/latest tags (prefers next)
-npm install -g smthrs@next     # install the newest release candidate
+npm install -g @smthrs/cli     # install the newest release (use @smthrs/cli@next for release candidates)
 ```
 
 ### Runtime dependencies
 
-The CLI selects `effect@4.0.5` via peer dependency and installs `@effect/sql-sqlite-node@4.0.5` for default local SQLite persistence (`@smthrs/database` itself keeps SQLite optional). For PostgreSQL, add the optional `@effect/sql-pg@4.0.5` adapter.
+The CLI declares `effect@^4.1.1` as a peer dependency (tested on `4.1.1`) and installs `@effect/sql-sqlite-node` for default local SQLite persistence (`@smthrs/database` itself keeps SQLite optional). For PostgreSQL, add the optional `@effect/sql-pg` adapter matching your `effect` version.
 
 ## Requirements
 
@@ -90,12 +90,12 @@ smthrs tui --approve ask         # prompt before consequential calls
 
 ## Workspace target commands
 
-Target commands (`smthrs targets`, `build`, `test`, `lint`, `ci`) evaluate `WORKSPACE.ts` and `PACKAGE.ts`, which must resolve the exact same physical `effect@4.0.5` and Smithers packages as the CLI (wider Effect ranges are tracked in [#4238](https://github.com/smithersai/smithers/issues/4238)). A separate global CLI fails with `declaration_dependency_mismatch` even when version numbers match.
+Target commands (`smthrs targets`, `build`, `test`, `lint`, `ci`) evaluate `WORKSPACE.ts` and `PACKAGE.ts`, which must resolve the exact same physical `effect` (`^4.1.1`, tested on `4.1.1`) and Smithers packages as the CLI. A separate global CLI fails with `declaration_dependency_mismatch` even when version numbers match.
 
 Install locally in the workspace:
 
 ```bash
-npm install --save-dev @smthrs/cli@next @smthrs/targets@next
+npm install --save-dev @smthrs/cli @smthrs/targets
 npx smthrs init hello
 npx smthrs targets
 ```

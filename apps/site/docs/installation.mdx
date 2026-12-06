@@ -5,7 +5,7 @@ description: "Install the smthrs CLI from npm today, or review the planned singl
 
 {/* generated:project-description start. Edit apps/site/src/data/project.json; do not edit. */}
 
-Smithers maintains your codebase. It turns issues into tested changes for you to review and, when enabled, keeps the project wiki current. Flows beside your code define how.
+Smithers maintains your codebase. It turns issues into tested changes for you to review. Flows beside your code define how.
 
 {/* generated:project-description end */}
 
@@ -22,13 +22,13 @@ import installPathsText from "../../../../docs/app/diagrams/install-paths.txt?ra
 
 ## Install the CLI
 
-The 1.0 release candidate ships on npm under `@next`. Require **Node.js 22.19.0 or later**, Jujutsu (`jj`), and `jq`.
+Install the `@smthrs/cli` npm package to get the `smthrs` command (while 1.0 release candidates ship on `@next`, pass `@smthrs/cli@next`). Require **Node.js 22.19.0 or later**, Jujutsu (`jj`), and `jq`.
 
 On macOS with Homebrew:
 
 ```bash
 brew install jj jq
-npm install -g smthrs@next
+npm install -g @smthrs/cli
 smthrs --version
 ```
 

@@ -137,7 +137,8 @@ const step = <const Tag extends string, F extends Schema.Struct.Fields>(tag: Tag
       payload,
       success: Schema.String,
       idempotencyKey: (input: unknown) => ({ step: tag, input: input as never }),
-      fileBoundary: { readSet: [], writeSet: [], boundaryMode: "hard" }
+      fileBoundary: { readSet: [], writeSet: [], boundaryMode: "hard" },
+      implementationVersion: "v1"
     }),
     { scope: "shared" }
   )
@@ -179,13 +180,13 @@ The refusal names the exact capability the step asked for. Grant that and nothin
 
 - **The body has to be pure, and Smithers cannot check that for you.** If a step depends on something you did not declare, its behavior can change without its key changing, and you get an old result. Declare what a step reads.
 - **It needs Node.js 22.19 or later.**
-- **It is an Effect 4 library** (effect 4.1.1 or later). A step's schema is an Effect schema and its code is an Effect.
-- **Reuse across runs is opt-in.** A step without the three declarations above runs again in every new run.
+- **It is an Effect 4 library** (`effect@^4.1.1`). A step's schema is an Effect schema and its code is an Effect.
+- **Reuse across runs is opt-in.** A step without the declarations above runs again in every new run.
 
 ## Try it
 
 ```bash
-npm i @smthrs/platform-node@next @smthrs/flows@next effect
+npm install @smthrs/platform-node @smthrs/flows effect
 ```
 
-You need Node.js 22.19 or later, and jj on your `PATH` for compensable steps. Start with the [quickstart](../quickstart.md). [Change a flow and keep the work](../guides/change-a-flow-and-keep-the-work.md) builds a flow like this one and runs the add-a-step, edit-a-step and change-the-input cases.
+Before `1.0.0` reaches `latest`, install the release candidate cohort with `@next` (`npm install @smthrs/platform-node@next @smthrs/flows@next effect@4.1.1`). You need Node.js 22.19 or later, and jj on your `PATH` for compensable steps. Start with the [quickstart](../quickstart.md). [Change a flow and keep the work](../guides/change-a-flow-and-keep-the-work.md) builds a flow like this one and runs the add-a-step, edit-a-step, failing-test, and change-the-input cases.

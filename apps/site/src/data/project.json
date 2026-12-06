@@ -1,5 +1,5 @@
 {
-  "description": "Smithers maintains your codebase. It turns issues into tested changes for you to review and, when enabled, keeps the project wiki current. Flows beside your code define how.",
+  "description": "Smithers maintains your codebase. It turns issues into tested changes for you to review. Flows beside your code define how.",
   "support": {
     "summary": "Smithers needs Node.js 22.19 or later. The release candidate is certified on Linux with Node 26.4.0."
   },
@@ -10,7 +10,7 @@
     "alt": "Build targets form a dependency graph, and an edit re-runs only the steps it makes stale while the rest comes from cache."
   },
   "install": {
-    "cli": "npm install -g smthrs@next",
+    "cli": "npm install -g @smthrs/cli",
     "getStarted": [
       "smthrs init change",
       "smthrs flow start change"

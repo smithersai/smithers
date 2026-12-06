@@ -1,6 +1,6 @@
 {
   "name": "smithers",
-  "description": "Smithers maintains your codebase. It turns issues into tested changes for you to review and, when enabled, keeps the project wiki current. Flows beside your code define how.",
+  "description": "Smithers maintains your codebase. It turns issues into tested changes for you to review. Flows beside your code define how.",
   "author": "William Cory",
   "license": "MIT",
   "private": true,

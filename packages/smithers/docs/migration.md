@@ -21,15 +21,17 @@ a 0.x project, writes a report, and changes source only when you pass
 Run the plan in the 0.x project directory. It needs no provider key:
 
 ```bash
-npx smthrs@next migrate
+npx @smthrs/migrate
 ```
 
-The plan writes `.smithers-migrate/report.md` and
-`.smithers-migrate/report.json` and changes nothing else. Add `--scan` to print
-the same inventory and write nothing.
+You can also run it through `@smthrs/cli` (`npx @smthrs/cli migrate`, or add
+`@next` before `1.0.0` reaches `latest`). The plan writes
+`.smithers-migrate/report.md` and `.smithers-migrate/report.json` and changes
+nothing else. Add `--scan` to print the same inventory and write nothing.
 
-Keep `@next`. npm's `latest` tag stays on `smthrs@0.35.0` until 1.0.0 is final,
-so `npx smthrs migrate` runs 0.x.
+Install `@smthrs/cli` (not the unscoped `smthrs` npm package) for the 1.0
+`smthrs` binary; `smthrs@0.35.0` remains on 0.x until `1.0.0` is promoted to
+`latest`.
 
 ## Read the report
 
@@ -107,8 +109,10 @@ picks the first one for you.
 that does the rewriting and set that provider's key:
 
 ```bash
-ANTHROPIC_API_KEY=<key> npx smthrs@next migrate --apply --seat anthropic:<model>
+ANTHROPIC_API_KEY=<key> npx @smthrs/migrate --apply --seat anthropic:<model>
 ```
+
+Before `1.0.0` reaches `latest`, run `npx @smthrs/migrate@next --apply --seat anthropic:<model>`.
 
 `--seat` takes an `anthropic:`, `openai:`, or `openrouter:` seat, with
 `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY`.

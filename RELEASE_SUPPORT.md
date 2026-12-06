@@ -45,20 +45,24 @@ helper requiring newer glibc symbol versions such as `GLIBC_2.39`). Browser and 
 must be claimed per capability, not inferred from the native Node tests.
 
 Effect and its adapters are one compatibility unit. This repository is built
-and tested on `effect@4.1.1`, and the published packages declare it this way:
+and tested on `effect@4.1.1`, and the published 1.0 packages declare it this
+way:
 
-- Every published library declares `effect` as a peer at exactly `4.1.1`.
-  An application must use that same version. A wider supported range is tracked
-  in [#4238](https://github.com/smithersai/smithers/issues/4238).
-- Required Effect adapters and optional adapter peers are pinned to `4.1.1`.
-  An application that selects an optional adapter installs it at that version.
-- Development dependencies, workspace overrides and both lockfiles use exactly
-  `4.1.1`. Privately bundled adapters use that cohort too.
+- Every published library declares `effect` as a `^4.1.1` peer dependency,
+  certified against `4.1.1` in CI. Applications can use any compatible
+  `^4.1.1` release as long as one physical `effect` installation serves the
+  entire workspace (see [#4238](https://github.com/smithersai/smithers/issues/4238)).
+- Required Effect adapters and optional adapter peers align with `4.1.1` (or
+  the matching version in your application's `^4.1.1` cohort).
+- Development dependencies, workspace overrides, and both lockfiles in this
+  repository pin `4.1.1`. Privately bundled adapters use that cohort too.
 - Executables and authoring libraries require the same physical Effect runtime.
-  Install the CLI and authoring packages locally alongside `effect@4.1.1`.
+  Install the CLI package (`@smthrs/cli`, providing the `smthrs` binary) and
+  authoring packages locally alongside `effect` (`^4.1.1`, tested on
+  `effect@4.1.1`).
 
-`packages/repo-targets/contracts/check-single-effect-version.mjs` checks these
-manifest, lockfile and installed-runtime declarations. Release consumer gates
+`packages/repo-targets/contracts/check-single-effect-version.mjs` checks
+manifest, lockfile, and installed-runtime consistency. Release consumer gates
 exercise the supported version and reject unsupported versions.
 
 Reinstalling the same supported `4.1.1` runtime does not re-run completed
@@ -66,14 +70,13 @@ steps. This is not an upgrade-compatibility guarantee; see
 [Reviewing changes before publication](#reviewing-changes-before-publication)
 for required migration evidence and historical identity changes.
 
-Keep an exact `effect` version in the application and commit the application's
-lockfile. Upstream adapters contain transitive version ranges; a direct Effect
-pin alone does not prevent an incompatible newer adapter from being selected. For
-reproducible fresh resolutions, constrain the entire Effect family using the
-application package manager's overrides, following this repository's
-`package.json` (npm/Bun) or `pnpm-workspace.yaml` (pnpm). Re-run the minimal
-consumer profiles whenever an adapter or lockfile changes. Overrides in this
-repository do not propagate into a customer's application.
+Keep an exact `effect` version in your committed lockfile so transitive Effect
+adapters do not skew against your application's `effect` version. For
+reproducible fresh resolutions, constrain the entire Effect family using your
+package manager's overrides, following this repository's `package.json`
+(npm/Bun) or `pnpm-workspace.yaml` (pnpm). Re-run minimal consumer profiles
+whenever an adapter or lockfile changes. Overrides in this repository do not
+propagate into a customer's application.
 
 Dual-module packages ship separate ESM and CommonJS declarations. The installed
 consumer gate checks `.mts` and `.cts` clients under TypeScript `Node16` and

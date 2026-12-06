@@ -68,16 +68,18 @@ your own durable engine behind `EngineLike`, your own script realm behind
 The QuickJS binding at `@smthrs/harness/QuickJSSandbox` is usable on its own,
 on Node, in a browser, and on Cloudflare workerd.
 
-Both packages sit under [`@smthrs/cli`](/api/cli), the `smithers` command-line
+Both packages sit under [`@smthrs/cli`](/api/cli), the `smthrs` command-line
 tool, which runs, watches, and steers agents without your writing a host at
 all.
 
 ## Get the package
 
 ```bash
-npm install @smthrs/harness@next effect
+npm install @smthrs/harness effect
 ```
 
+`@smthrs/harness` declares `effect` as a `^4.1.1` peer dependency (before
+`1.0.0` reaches `latest`, install `npm install @smthrs/harness@next effect@4.1.1`).
 [Installation](./installation.md) covers the runtimes it supports and its
 `effect` peer range.
 

@@ -5,7 +5,9 @@ description: "Run smithers-ci in a repository: what it reads, what it prints, an
 
 ## Run it
 
-Smithers CI runs on Linux and macOS. In any directory of a Git repository:
+Syscall-verified read recording (`smthrs-observe`) requires **Linux 5.19 or newer** on x86_64 or aarch64. `smithers-ci` also runs on older Linux (with `strace`) and on macOS (without kernel read recording; undeclared steps rerun on every commit).
+
+In any directory of a Git repository:
 
 ```sh
 bunx smithers-ci

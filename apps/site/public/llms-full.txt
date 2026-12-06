@@ -3,7 +3,7 @@
 # Install Smithers
 https://smithers.sh/docs/installation/
 
-Smithers maintains your codebase. It turns issues into tested changes for you to review and, when enabled, keeps the project wiki current. Flows beside your code define how.
+Smithers maintains your codebase. It turns issues into tested changes for you to review. Flows beside your code define how.
 
 ```text
 [AVAILABLE NOW] CLI from npm (1.0 release candidate):
@@ -17,13 +17,13 @@ _Install the smthrs CLI from npm today; the Homebrew Mac host ships next and fol
 
 ## Install the CLI
 
-The 1.0 release candidate ships on npm under `@next`. Require **Node.js 22.19.0 or later**, Jujutsu (`jj`), and `jq`.
+Install the `@smthrs/cli` npm package to get the `smthrs` command (while 1.0 release candidates ship on `@next`, pass `@smthrs/cli@next`). Require **Node.js 22.19.0 or later**, Jujutsu (`jj`), and `jq`.
 
 On macOS with Homebrew:
 
 ```bash
 brew install jj jq
-npm install -g smthrs@next
+npm install -g @smthrs/cli
 smthrs --version
 ```
 
@@ -92,16 +92,16 @@ Run a coding agent locally on your own subscription, inspect every changed line,
 +--------------------------------------------------+      +-------------------------------+
 ```
 
-## 1. Install `smthrs`
+## 1. Install `@smthrs/cli`
 
-Require Node.js 22.19.0 or later and Jujutsu (`jj`); see [Installation](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/installation.md) for platform instructions.
+Require Node.js 22.19.0 or later and Jujutsu (`jj`); see [Installation](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/installation.md) for platform instructions. Install the `@smthrs/cli` npm package to get the `smthrs` binary (use `@smthrs/cli@next` while 1.0 release candidates ship on `@next`):
 
 ```bash
-npm install -g smthrs@next
+npm install -g @smthrs/cli
 smthrs --version
 ```
 
-The tested prerelease prints `1.0.0-rc.15` or later.
+`smthrs --version` prints your installed 1.0 version.
 
 ## 2. Create a tiny sandbox project
 
@@ -232,7 +232,7 @@ Replace `/path/to/your/origin.git` with your repository's remote URL, and push t
 # Welcome to Smithers
 https://smithers.sh/docs/
 
-Automate maintaining your codebase with Smithers. Accelerate existing CI with zero stale passes via `bunx smithers-ci` ([ci.smithers.sh](https://ci.smithers.sh)), browse public repositories and Uphill continuous metrics at [smithers.sh](https://smithers.sh), and attach your own coding agent (Claude Code, Codex, Antigravity, Cursor) over BYOA MCP.
+Automate maintaining your codebase with durable flows beside your code. Start by installing `@smthrs/cli` ([Install Smithers](https://smithers.sh/docs/installation/)) or running a local coding flow on your own subscription ([Run agents on your Mac](https://smithers.sh/docs/local-quickstart/)). You can also measure syscall-verified CI caching on your own Git history with `bunx smithers-ci` ([ci.smithers.sh](https://ci.smithers.sh), Linux 5.19+ for `smthrs-observe`, 0 mismatches across all measured replays), browse public repositories at [smithers.sh](https://smithers.sh), or attach your coding agent (Claude Code, Codex, Antigravity, Cursor) over BYOA MCP.
 
 ```text
 +-----------------------+    reads    +------------------------------+    +---------------------+
@@ -289,13 +289,13 @@ _The five-minute tour: swap github.com for smithers.sh to read any public reposi
 
 ## Step 1. Land on smithers.sh
 
-Open [smithers.sh](https://smithers.sh). Choose **Get started for free** to sign in, or jump straight to any public repository URL in Step 2.
+Open [smithers.sh](https://smithers.sh). Choose **Get started for free** to sign in with GitHub, or open an admitted public repository such as `smithersai/vibelang` in Step 2.
 
 ![The smithers.sh home page with Get started for free](https://smithers.sh/images/docs/welcome-home.light.webp)
 
-## Step 2. Swap the hostname to open any repo
+## Step 2. Swap the hostname to open a repository
 
-Smithers mirrors GitHub's URL path layout 1-to-1. Replace `github.com` with `smithers.sh` in any repository address:
+Smithers mirrors GitHub's URL path layout 1-to-1. Replace `github.com` with `smithers.sh` in a repository address:
 
 ```text
 https://github.com/smithersai/vibelang
@@ -429,17 +429,17 @@ _The local coding loop: smthrs runs the coding agent durably through SQLite and 
 - **Jujutsu (`jj`) and `jq`:** on macOS with Homebrew, run `brew install jj jq`.
 - **An active Codex login** on this Mac.
 
-## Step 1. Install `smthrs` and verify the machine
+## Step 1. Install `@smthrs/cli` and verify the machine
 
-Install the 1.0 release candidate from npm and run `doctor` before touching any code:
+Install the `@smthrs/cli` package from npm (which provides the `smthrs` binary; while 1.0 release candidates sit on `@next`, pass `@smthrs/cli@next`) and run `smthrs doctor` before touching any code:
 
 ```sh
-npm install -g smthrs@next
+npm install -g @smthrs/cli
 smthrs --version
 smthrs doctor
 ```
 
-`smthrs --version` prints `1.0.0-rc.15` or later. `smthrs doctor` checks Node, `jj`, flow discovery, and provider credentials without modifying your disk. Fix any `fail` line before moving on.
+`smthrs --version` prints your installed 1.0 version. `smthrs doctor` checks Node, `jj`, flow discovery, and provider credentials without modifying your disk. Fix any `fail` line before moving on.
 
 ## Step 2. Build a tiny sandbox project
 
@@ -486,7 +486,7 @@ unset ANTHROPIC_API_KEY OPENAI_API_KEY AI_GATEWAY_API_KEY
 A: Smithers picks your Codex subscription cleanly when `SMITHERS_OPENAI_AUTH=chatgpt` is set and no provider API keys compete in the environment. A failed subscription never silently falls back to billing an API key.
 
 **Q: Why does the flow live inside `.smithers/flows/` instead of my home directory?**
-A: Because a flow is part of your repository's engineering contract. Committing `.smithers/flows/coding/flow.ts` lets teammates and CI run the exact same typed workflow.
+A: Because a flow is part of your repository's engineering contract. Committing `.smithers/flows/coding/flow.ts` lets teammates and CI run the same typed flow.
 :::
 
 ## Step 4. Launch the coding agent
@@ -51293,7 +51293,7 @@ Install discovery for `smthrs` 1.0.0-rc.23, plus additional local commands, as t
 Other callable library commands stay outside install discovery. Use their explicit `--help`; see the [library command reference](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/reference/cli/README.md) and [CLI API](/docs/reference/api/cli/).
 
 ```bash
-npm install -g smthrs@next
+npm install -g @smthrs/cli
 ```
 
 ## Commands

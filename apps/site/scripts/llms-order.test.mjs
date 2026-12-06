@@ -13,7 +13,7 @@ test("llms-full.txt opens with the npm install, then the coding guide", () => {
   const full = read("public/llms-full.txt")
   const [install, guide] = full.split("\n\n---\n\n")
   assert.match(install, /\n# Install Smithers\n/)
-  const npm = install.indexOf("npm install -g smthrs@next")
+  const npm = install.indexOf("npm install -g @smthrs/cli")
   assert.ok(npm > 0, "the first page installs the CLI from npm")
   const brew = install.indexOf("brew install smithersai/tap")
   assert.ok(brew === -1 || brew > npm, "the planned Homebrew host comes after the npm install")

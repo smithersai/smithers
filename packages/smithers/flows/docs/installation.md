@@ -7,14 +7,13 @@ sidebar:
 
 ## Install the package
 
-This page describes `1.0.0-rc.18`. The commands below require that candidate
-to be published on npm; an older `next` tag does not provide these runtime
-imports. If npm reports `ETARGET` for the pinned version, wait for its
-publication.
-
 ```bash
-npm install @smthrs/platform-node@next @smthrs/flows@next effect@4.1.1
+npm install @smthrs/platform-node @smthrs/flows effect
 ```
+
+Before `1.0.0` is promoted to `latest` on npm, install the release candidate
+cohort with `@next`:
+`npm install @smthrs/platform-node@next @smthrs/flows@next effect@4.1.1`.
 
 `@smthrs/flows` is the engine and imports no platform code. A program that runs
 flows also installs the host for its runtime, `@smthrs/platform-node` on Node.
@@ -23,23 +22,21 @@ npm 11 ends the install with an `install-scripts` warning naming `esbuild`.
 Leaving it unapproved is safe: npm installs esbuild's platform binary as an
 ordinary dependency, and `SandboxedFlow` bundles without the script.
 
-The `next` tag carries the 1.0 release candidates. With pnpm 11, name the
-version instead of the tag, then approve `esbuild`'s install script:
+With pnpm 11, approve `esbuild`'s install script after adding the packages:
 
 ```bash
-pnpm add @smthrs/platform-node@1.0.0-rc.23 @smthrs/flows@1.0.0-rc.23 effect@4.1.1
+pnpm add @smthrs/platform-node @smthrs/flows effect
 pnpm approve-builds esbuild
 ```
 
-pnpm 11 installs only versions at least 24 hours old (`minimumReleaseAge`), so
-`@smthrs/flows@next` resolves to the newest candidate published more than a day
-ago, which can be more than one release behind `next`. An exact version is
-installed the day it is published: pnpm records it under
-`minimumReleaseAgeExclude` in `pnpm-workspace.yaml`. pnpm 11 also ends
-the install with `ERR_PNPM_IGNORED_BUILDS` until the project allows or denies
-the install script of `esbuild`; the packages are already installed, and
-`approve-builds` records the choice in `pnpm-workspace.yaml` so later installs
-succeed.
+pnpm 11 holds versions published within 24 hours behind `minimumReleaseAge`.
+When installing the current release candidate on the day it ships, pin the
+exact version instead of `@next`:
+`pnpm add @smthrs/platform-node@1.0.0-rc.23 @smthrs/flows@1.0.0-rc.23 effect@4.1.1`
+(pnpm records it under `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`).
+pnpm 11 also exits with `ERR_PNPM_IGNORED_BUILDS` until you allow or deny
+`esbuild`'s install script; `approve-builds` records the choice in
+`pnpm-workspace.yaml`.
 
 `@smthrs/flows` installs the twenty engine packages it re-exports.
 [`@smthrs/platform-node`](../platform-node/docs/api.md) installs `@smthrs/flows`,
@@ -65,12 +62,12 @@ declares.
   that needs jj runs `jj --version` and fails with `No jj on PATH` when there
   is none. On macOS, `brew install jj`; the linked page covers Linux and
   Windows.
-- [`effect`](https://effect.website) at exactly `4.1.1`, as a peer
-  dependency. This is an Effect library throughout: a flow's payload and result
-  are Effect schemas, an action's implementation is an `Effect`, and a host is
-  a `Layer`. Install one `effect` in the consuming project, so the service
-  tags and schemas this package exports are the same classes the project
-  constructs. A project already on Effect `4.1.1` keeps its version.
+- [`effect`](https://effect.website) matching `^4.1.1`, as a peer dependency
+  (tested on `4.1.1`). This is an Effect library throughout: a flow's payload
+  and result are Effect schemas, an action's implementation is an `Effect`, and
+  a host is a `Layer`. Install one `effect` in the consuming project so the
+  service tags and schemas this package exports are the same classes your
+  project constructs.
 
 The package ships as ESM and CommonJS with TypeScript declarations.
 
@@ -143,9 +140,9 @@ usually wants the narrower dependency: depend on
 `@smthrs/flows` in the program that composes the whole engine, which is where
 one dependency saves you twenty.
 
-Install an individual package at `@next` as well, for example
-`npm install @smthrs/flow@next effect@4.1.1`. `latest` on several engine packages,
-among them `@smthrs/engine` and `@smthrs/testing`, still names a 0.x release.
+Install an individual package the same way, for example
+`npm install @smthrs/flow effect` (or with `@next` before `1.0.0` reaches
+`latest`).
 
 ## Use PostgreSQL
 
@@ -170,8 +167,11 @@ Stand a durable runtime up and run a flow on it in the
 ## Bun durable execution
 
 ```bash
-bun add @smthrs/flows@next effect@4.1.1 @smthrs/platform-bun@next
+bun add @smthrs/flows @smthrs/platform-bun effect
 ```
+
+Before `1.0.0` reaches `latest`, add `@next` to the `@smthrs/*` packages and pin
+`effect@4.1.1`.
 
 `@smthrs/platform-bun` carries its own copy of the Effect Bun and Node platform
 adapters, and the Bun database opens `bun:sqlite` itself, so a Bun program adds
