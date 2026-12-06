@@ -9,11 +9,19 @@ it(
   async () => {
     const root = mkdtempSync(join(tmpdir(), "smithers-skills-retirement-"))
     const originalCwd = process.cwd()
-    const names = ["HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"] as const
+    const names = [
+      "HOME",
+      "USERPROFILE",
+      "CLAUDE_CONFIG_DIR",
+      "CODEX_HOME",
+      "XDG_CONFIG_HOME",
+      "XDG_DATA_HOME"
+    ] as const
     const previous = Object.fromEntries(names.map((name) => [name, process.env[name]]))
     const source = fileURLToPath(new URL("../skills/smithers/SKILL.md", import.meta.url))
     try {
       process.env.HOME = join(root, "home")
+      process.env.USERPROFILE = process.env.HOME
       process.env.CLAUDE_CONFIG_DIR = join(process.env.HOME, ".claude")
       process.env.CODEX_HOME = join(process.env.HOME, ".codex")
       process.env.XDG_CONFIG_HOME = join(process.env.HOME, ".config")

@@ -235,11 +235,20 @@ const currentPolicyFiles = new Set(["alerts.json"])
 const currentDirectories = new Set([basename(Descriptor.projectFlowsDirectory), "wiki", "checks"])
 
 /**
+ * Directories that belong beside `WORKSPACE.ts` and `FACTORY.ts`.
+ * `workflows/` and `prompts/` are recognized as 1.0 state only beside
+ * `factory.json`, so a 0.x `.smithers/workflows/` or `.smithers/prompts/`
+ * directory without a projected 1.0 factory manifest still reads as legacy.
+ */
+const buildDefinitionDirectories = new Set(["plan-tree"])
+const factoryProjectionDirectories = new Set(["workflows", "prompts"])
+
+/**
  * Whether a `.smithers` directory holds only what 1.0 writes there: the
  * project's `flows/` and `wiki/`, the current build definitions, the opencode server's own
  * files, the alert policy, or any of them together. An empty directory, an unknown file, any
- * other subdirectory (0.x's `workflows/` among them) and unreadable metadata
- * all still read as 0.x state.
+ * other subdirectory (0.x's `workflows/` or `prompts/` without `factory.json` among them)
+ * and unreadable metadata all still read as 0.x state.
  */
 const onlyCurrentState = (directory: string, exists: (path: string) => boolean): boolean => {
   let entries: Array<{ readonly name: string; readonly isFile: () => boolean; readonly isDirectory: () => boolean }>
@@ -252,11 +261,16 @@ const onlyCurrentState = (directory: string, exists: (path: string) => boolean):
     entry.isFile()
       ? currentDatabaseFiles.has(entry.name) || currentPolicyFiles.has(entry.name)
       : entry.isDirectory() && currentDirectories.has(entry.name)
-  if (!entries.every((entry) => entry.isFile() || current(entry))) return false
   const rest = entries.filter((entry) => !current(entry))
   if (rest.length === 0) return entries.length > 0
   if (!exists(join(directory, "WORKSPACE.ts")) || !exists(join(directory, "FACTORY.ts"))) return false
-  return rest.every((entry) => buildDefinitionFiles.has(entry.name))
+  const hasFactory = exists(join(directory, "factory.json"))
+  return rest.every((entry) =>
+    entry.isFile()
+      ? buildDefinitionFiles.has(entry.name)
+      : entry.isDirectory() &&
+        (buildDefinitionDirectories.has(entry.name) || (hasFactory && factoryProjectionDirectories.has(entry.name)))
+  )
 }
 
 /**

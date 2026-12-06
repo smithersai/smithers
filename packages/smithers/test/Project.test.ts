@@ -280,10 +280,24 @@ describe.skipIf(
 )
 
 describe("Smithers 0.x detection", () => {
-  it.each([".smithers/checks/", ".smithers/front-door.json"])(
+  it.each([".smithers/checks/", ".smithers/front-door.json", ".smithers/plan-tree/"])(
     "recognizes current tracked %s beside the build definitions",
     (marker) => {
       const root = project(".smithers/", ".smithers/WORKSPACE.ts", ".smithers/FACTORY.ts", marker)
+      expect(Project.legacyState(root)).toEqual([])
+    }
+  )
+
+  it.each([".smithers/workflows/", ".smithers/prompts/"])(
+    "recognizes %s as 1.0 state only beside factory.json",
+    (marker) => {
+      const root = project(
+        ".smithers/",
+        ".smithers/WORKSPACE.ts",
+        ".smithers/FACTORY.ts",
+        ".smithers/factory.json",
+        marker
+      )
       expect(Project.legacyState(root)).toEqual([])
     }
   )

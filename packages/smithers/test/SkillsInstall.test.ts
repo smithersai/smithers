@@ -48,9 +48,11 @@ it("skills add installs and refreshes the packaged authoring skill from an unrel
       env: {
         PATH: process.env.PATH,
         HOME: home,
+        USERPROFILE: home,
         CLAUDE_CONFIG_DIR: join(home, ".claude"),
         CODEX_HOME: join(home, ".codex"),
-        XDG_CONFIG_HOME: join(home, ".config")
+        XDG_CONFIG_HOME: join(home, ".config"),
+        XDG_DATA_HOME: join(home, "data")
       },
       encoding: "utf8",
       timeout: 60_000

@@ -9,6 +9,9 @@ import { Cli, z } from "incur"
 import { createHash, randomBytes } from "node:crypto"
 import { createInterface } from "node:readline/promises"
 import { type McpServeOptions, normalizeOrigin, serveMcpStdioBridge } from "../cli/McpRemote.ts"
+import * as CliError from "../CliError.ts"
+
+const refused = (fault: CliError.Fault, code: string, message: string) => new CliError.Refused({ fault, code, message })
 
 interface AttachOptions {
   readonly intent: string
@@ -32,7 +35,7 @@ const redeemResponse = z.object({
 export const redeem = async (options: AttachOptions) => {
   const intent = options.intent.trim().toUpperCase()
   if (!/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/.test(intent)) {
-    throw new Error("Invalid attach intent")
+    throw refused("user", "invalid_attach_intent", "Invalid attach intent")
   }
   const origin = normalizeOrigin(options.origin)
   const request = options.fetchImpl ?? fetch
@@ -43,7 +46,9 @@ export const redeem = async (options: AttachOptions) => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body)
     })
-    if (!response.ok) throw new Error(`Attach request refused (HTTP ${response.status})`)
+    if (!response.ok) {
+      throw refused("dependency", "attach_request_refused", `Attach request refused (HTTP ${response.status})`)
+    }
     return response.json()
   }
   const verifier = randomBytes(32).toString("base64url")
@@ -55,9 +60,9 @@ export const redeem = async (options: AttachOptions) => {
       challenge
     })
   )
-  if (!claim.success) throw new Error("Invalid attach claim")
+  if (!claim.success) throw refused("dependency", "invalid_attach_claim", "Invalid attach claim")
   const code = (await options.approve(claim.data.pairing)).trim()
-  if (code === "") throw new Error("Attach approval code is required")
+  if (code === "") throw refused("user", "attach_approval_required", "Attach approval code is required")
   const result = redeemResponse.safeParse(
     await post("/api/attach/redeem", {
       claim: claim.data.claim,
@@ -65,10 +70,12 @@ export const redeem = async (options: AttachOptions) => {
       verifier
     })
   )
-  if (!result.success || result.data.grant.expiresAt <= Date.now()) throw new Error("Invalid or expired agent grant")
+  if (!result.success || result.data.grant.expiresAt <= Date.now()) {
+    throw refused("dependency", "invalid_agent_grant", "Invalid or expired agent grant")
+  }
   const endpoint = new URL(result.data.mcpPath, origin)
   if (endpoint.origin !== origin || endpoint.pathname !== result.data.mcpPath) {
-    throw new Error("Invalid agent MCP path")
+    throw refused("dependency", "invalid_agent_mcp_path", "Invalid agent MCP path")
   }
   return { token: result.data.token, endpoint }
 }

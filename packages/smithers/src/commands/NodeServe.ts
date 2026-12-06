@@ -23,6 +23,7 @@ const decodeShard = Schema.decodeUnknownSync(ShardProtocol.ShardId)
 const decodeStream = Schema.decodeUnknownSync(ShardProtocol.StreamId)
 const decodeSubmit = Schema.decodeUnknownSync(ShardProtocol.SubmitRequest)
 const bodyLimit = 1_048_576
+const refused = (fault: CliError.Fault, code: string, message: string) => new CliError.Refused({ fault, code, message })
 
 class RequestTooLarge extends Error {}
 
@@ -64,7 +65,7 @@ export const httpTransport = (origin: string, token: string): NodeHub => {
           headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
           ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) })
         })
-        if (!response.ok) throw new Error("Hub refused shard request")
+        if (!response.ok) throw refused("dependency", "hub_shard_refused", "Hub refused shard request")
         return decode(await response.json())
       },
       catch: () => new ShardProtocol.ShardError({ reason: "out_of_range", message: "Hub shard request failed" })
@@ -138,7 +139,9 @@ export type StdioEnd = "closed" | "mcp_input_too_large"
  * @since 1.0.0
  */
 export const startNode = async (options: NodeOptions) => {
-  if (options.token.length < 24) throw new Error("Node requires an agent token of at least 24 characters")
+  if (options.token.length < 24) {
+    throw refused("user", "node_token_too_short", "Node requires an agent token of at least 24 characters")
+  }
   const shard = decodeShard(options.shard)
   const stream = decodeStream(options.shard)
   const hubOrigin = options.hub === undefined ? null : normalizeOrigin(options.hub.origin)
@@ -166,12 +169,16 @@ export const startNode = async (options: NodeOptions) => {
       }
       : JSON.parse(saved.state) as Data
     if (data.shard !== shard || data.node !== options.node || data.mode !== mode) {
-      throw new Error("SQLite belongs to a different shard, node or mode")
+      throw refused("user", "node_sqlite_mismatch", "SQLite belongs to a different shard, node or mode")
     }
     const metadata = db.prepare("SELECT hub_origin FROM node_replica_metadata WHERE id = 1")
       .get() as { hub_origin: string } | undefined
     if (mode === "replica" && saved !== undefined && metadata?.hub_origin !== hubOrigin) {
-      throw new Error("SQLite replica belongs to another hub or has no recorded hub identity")
+      throw refused(
+        "user",
+        "node_replica_hub_mismatch",
+        "SQLite replica belongs to another hub or has no recorded hub identity"
+      )
     }
     if (saved === undefined) {
       db.exec("BEGIN IMMEDIATE")
@@ -321,7 +328,9 @@ export const startNode = async (options: NodeOptions) => {
         evidence: { kind: "mcp", transport: "stdio", tokenRef: options.token },
         name: "smithers-node"
       })))
-      if (opened._tag === "Failure") throw new Error("The node refused its own agent token")
+      if (opened._tag === "Failure") {
+        throw refused("bug", "node_agent_token_refused", "The node refused its own agent token")
+      }
       const server = opened.success
       const write = async (line: string) => {
         if (!io.output.write(`${line}\n`)) await once(io.output, "drain")
@@ -466,7 +475,9 @@ export const startNode = async (options: NodeOptions) => {
       server.listen(options.port ?? 0, "127.0.0.1", resolve)
     })
     const address = server.address()
-    if (address === null || typeof address === "string") throw new Error("Node failed to bind TCP")
+    if (address === null || typeof address === "string") {
+      throw refused("infra", "node_tcp_bind_failed", "Node failed to bind TCP")
+    }
     return {
       origin: `http://127.0.0.1:${address.port}`,
       /** The node's one engine. In-process CLI, SDK and GUI adapters open their doors on it beside stdio MCP. */
@@ -516,19 +527,25 @@ export const registerNode = (
       const { hub, replicationNode, ...local } = options
       let transport: NodeHub | undefined
       if (hub !== undefined) {
-        if (!hubToken) throw new Error("A hub replication token is required")
+        if (!hubToken) throw refused("user", "hub_token_required", "A hub replication token is required")
         const approved = environment["SMITHERS_HUB_ORIGIN"]
-        if (!approved) throw new Error("Hub replication requires SMITHERS_HUB_ORIGIN")
+        if (!approved) throw refused("user", "hub_origin_required", "Hub replication requires SMITHERS_HUB_ORIGIN")
         const origin = normalizeOrigin(hub)
-        if (origin !== normalizeOrigin(approved)) throw new Error("--hub must match SMITHERS_HUB_ORIGIN")
+        if (origin !== normalizeOrigin(approved)) {
+          throw refused("user", "hub_origin_mismatch", "--hub must match SMITHERS_HUB_ORIGIN")
+        }
         transport = httpTransport(origin, hubToken)
       }
       if ((replicationToken === undefined) !== (replicationNode === undefined) || replicationNode === local.node) {
-        throw new Error("Configure a dedicated node replication token and a distinct replication node ID")
+        throw refused(
+          "user",
+          "node_replication_config_invalid",
+          "Configure a dedicated node replication token and a distinct replication node ID"
+        )
       }
       const tokens = [token, replicationToken, syncToken].filter((value): value is string => value !== undefined)
       if (tokens.some((value) => value.length < 24) || new Set(tokens).size !== tokens.length) {
-        throw new Error("Local node tokens must be distinct and at least 24 characters")
+        throw refused("user", "node_tokens_invalid", "Local node tokens must be distinct and at least 24 characters")
       }
       const grants: Record<string, Principal.Grant> = {
         [token]: { kind: "mcp", subject: local.node, session: local.node, capabilities: [appendCapability] }

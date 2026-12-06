@@ -1377,19 +1377,42 @@ describe("@smthrs/cli Wave-9N Final Precision Closer", () => {
         await servePromise.catch(() => {})
         expect(serveOut).toBeDefined()
 
-        // 5. Cli.ts mcp add succeeding on temp HOME/.claude.json (line 131)
-        const desiredClaude = { command: process.execPath, args: [process.argv[1] ?? "smthrs", "--mcp"] }
-        writeFileSync(
-          join(tmp, ".claude.json"),
-          JSON.stringify({ mcpServers: { smithers: desiredClaude } }),
-          "utf8"
-        )
-        const mcpOk = await runCli(["mcp", "add", "--agent", "claude", "--json"])
-        expect(mcpOk.out).toContain("claude")
+        // 5. Cli.ts mcp add & skills add under isolated process env so Incur's
+        // global skill metadata never leaks into the real $HOME across parallel test workers.
+        const envKeys = [
+          "HOME",
+          "USERPROFILE",
+          "XDG_DATA_HOME",
+          "XDG_CONFIG_HOME",
+          "CLAUDE_CONFIG_DIR",
+          "CODEX_HOME"
+        ] as const
+        const prevEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]))
+        try {
+          process.env.HOME = tmp
+          process.env.USERPROFILE = tmp
+          process.env.XDG_DATA_HOME = join(tmp, "xdg-data")
+          process.env.XDG_CONFIG_HOME = join(tmp, "xdg-config")
+          process.env.CLAUDE_CONFIG_DIR = join(tmp, ".claude")
+          process.env.CODEX_HOME = join(tmp, ".codex")
+          const desiredClaude = { command: process.execPath, args: [process.argv[1] ?? "smthrs", "--mcp"] }
+          writeFileSync(
+            join(tmp, ".claude.json"),
+            JSON.stringify({ mcpServers: { smithers: desiredClaude } }),
+            "utf8"
+          )
+          const mcpOk = await runCli(["mcp", "add", "--agent", "claude", "--json"])
+          expect(mcpOk.out).toContain("claude")
 
-        // 6. Cli.ts skills add without --no-global (lines 746-748)
-        const skillsRes = await runCli(["skills", "add", "--json"])
-        expect(skillsRes).toBeDefined()
+          // 6. Cli.ts skills add without --no-global (lines 746-748)
+          const skillsRes = await runCli(["skills", "add", "--json"])
+          expect(skillsRes).toBeDefined()
+        } finally {
+          for (const key of envKeys) {
+            if (prevEnv[key] === undefined) delete process.env[key]
+            else process.env[key] = prevEnv[key]
+          }
+        }
 
         // 7. Cli.ts doctor with failing check -> exit 1 (line 312)
         const badDocProj = join(tmp, "bad-doc")

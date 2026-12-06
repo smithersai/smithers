@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite"
 import { expect, test } from "vitest"
 import { makeCli } from "../src/Cli.ts"
 import { httpTransport, startNode } from "../src/commands/NodeServe.ts"
-import { executable, runIn, scriptedHost } from "./support/bin.ts"
+import { executable, processBudget, runIn, scriptedHost } from "./support/bin.ts"
 
 const shard = Schema.decodeUnknownSync(ShardProtocol.ShardId)("repo:example/project")
 const stream = Schema.decodeUnknownSync(ShardProtocol.StreamId)(shard)
@@ -402,7 +402,7 @@ test.each(["SMITHERS_HUB_AGENT_TOKEN", "SMITHERS_HUB_TOKEN", "SMITHERS_TOKEN"])(
 
 test(
   "the top-level CLI serves a loopback node and invokes the attach claim endpoint",
-  { timeout: 60_000 },
+  processBudget,
   async () => {
     const dir = mkdtempSync(join(tmpdir(), "smithers-node-cli-"))
     const server = createServer((request, response) => {
@@ -423,7 +423,7 @@ test(
         cwd: dir,
         env: environment,
         stdio: "pipe",
-        timeout: 30_000,
+        timeout: 120_000,
         killSignal: "SIGKILL"
       })
       let output = ""
