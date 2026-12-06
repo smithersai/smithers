@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="Fast CI for agents. Read your existing CI, record exact file reads at the kernel boundary, and reuse steps with zero stale passes.">
+<meta name="description" content="Fast CI for agents. Read your existing CI, record exact file reads at the kernel boundary, and reuse a step only when every recorded input matches.">
 <meta property="og:title" content="Smithers CI · Fast CI for agents">
-<meta property="og:description" content="Incremental, kernel-recorded CI caching with zero stale passes. Measure speedup on your own git history before changing a single file.">
+<meta property="og:description" content="Incremental, kernel-recorded CI caching: 0 mismatches across all measured replays. Measure speedup on your own git history before changing a single file.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://ci.smithers.sh/">
 <title>Smithers CI · Fast CI for agents</title>
@@ -186,7 +186,7 @@
   .terminal__cmd code::before { content: "$ "; color: #4fd1b1; }
   .terminal__out {
     margin: 0; padding: 0.9rem 1rem 1.05rem;
-    font-family: var(--mono); font-size: 0.8rem; line-height: 1.55;
+    font-family: var(--mono); font-size: 0.78rem; line-height: 1.55;
     color: var(--code-text); overflow-x: auto; white-space: pre;
   }
   .t-dim { color: var(--code-muted); }
@@ -253,6 +253,7 @@
     color: var(--text);
   }
   .metric span { color: var(--accent); }
+  .metric--slow span { color: var(--warn); }
   .commands { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.8rem 2rem; margin: 0; }
   .commands dt code { padding: 0.25rem 0.55rem; border-radius: 6px; background: var(--code-inline-bg); white-space: nowrap; }
   .commands dd { margin: 0; color: var(--muted); }
@@ -263,7 +264,6 @@
   tr:last-child td { border-bottom: 0; }
   th { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; background: var(--surface-2); }
   .badge-ok { color: var(--ok); font-weight: 650; }
-  .badge-warn { color: var(--warn); font-weight: 650; }
 
   footer { padding: 2.25rem 0 3.25rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.9rem; }
   .footer__inner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; }
@@ -282,6 +282,7 @@
     .commands { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }
     .commands dd { margin-bottom: 0.9rem; }
     .commands dt code { white-space: normal; }
+    .terminal__out { font-size: 0.66rem; }
   }
 </style>
 </head>
@@ -304,7 +305,7 @@
   <div class="hero__art" aria-hidden="true"></div>
   <div class="wrap hero__grid">
     <div>
-      <p class="eyebrow">Fast CI for agents · Linux &amp; macOS</p>
+      <p class="eyebrow">Fast CI for agents · Linux 5.19+ kernel recorder</p>
       <h1>Smithers <span>CI</span></h1>
       <p class="tagline">Keep your existing CI. Record every file a step actually reads at the Linux kernel boundary, cache exact verdicts, and prove the speedup on your own git history before changing a single file.</p>
       <div class="actions">
@@ -313,7 +314,7 @@
         <a class="button" href="/benchmarks">Benchmarks</a>
         <a class="button" href="https://github.com/smithersai/smithers/tree/main/packages/ci">Source</a>
       </div>
-      <p class="hero__note">Changes nothing in your repository until you run <code>bunx smithers-ci apply</code>. Node.js 22.19+ and Git required.</p>
+      <p class="hero__note">Changes nothing in your repository until you run <code>bunx smithers-ci apply</code>. Node.js 22.19+ and Git required. The kernel read recorder needs Linux 5.19+. On a Mac, steps run with no jail and no recorded reads, so run the replay in Linux CI, Docker, or a Cloudflare Sandbox.</p>
     </div>
 
     <div class="terminal" aria-label="Interactive command preview">
@@ -326,17 +327,19 @@
         </div>
       </div>
       <div class="terminal__cmd"><code id="command">bunx smithers-ci</code></div>
-      <pre class="terminal__out" id="terminal-out"><span class="t-dim">smithers-ci: reading .github/workflows/tests.yml (tj/commander.js)
-smithers-ci: replaying 4 commits · smthrs-observe + bubblewrap jail</span>
+      <pre class="terminal__out" id="terminal-out"><span class="t-dim">smithers-ci: tj/commander.js, tests.yml
+smithers-ci: replaying 4 commits
+smithers-ci: smthrs-observe + bubblewrap jail</span>
 
-commit   files  baseline  normal  reused     verdict
-16f4e45      1       76s     10s  18 of 25   <span class="t-ok">same</span>
-8519088      1       75s      8s  18 of 25   <span class="t-ok">same</span>
-3431f07      1       75s      8s  18 of 25   <span class="t-ok">same</span>
-a5a7dc0      2      207s    224s   0 of 25   <span class="t-ok">same</span>
+commit   files  base  normal  reused    verdict
+16f4e45      1   76s     10s  18 of 25  <span class="t-ok">same</span>
+8519088      1   75s      8s  18 of 25  <span class="t-ok">same</span>
+3431f07      1   75s      8s  18 of 25  <span class="t-ok">same</span>
+a5a7dc0      2  207s    224s   0 of 25  <span class="t-ok">same</span>
 
-<span class="t-hi">1.74× faster</span> over 4 commits · <span class="t-ok">0 mismatches</span> · 0 stale passes
-<span class="t-dim">baseline 434s → normal 250s · nothing written to your repo</span></pre>
+<span class="t-hi">1.74× faster</span> over 4 commits · <span class="t-ok">0 mismatches</span>
+<span class="t-dim">baseline 434s → normal 250s
+nothing written to your repo</span></pre>
     </div>
   </div>
 </header>
@@ -344,8 +347,8 @@ a5a7dc0      2      207s    224s   0 of 25   <span class="t-ok">same</span>
 <div class="proof" aria-label="Verified engineering guarantees">
   <div class="wrap proof__grid">
     <div class="stat">
-      <span class="stat__val"><span>0</span> stale passes</span>
-      <span class="stat__lbl">Any mismatch fails replay with exit 1 and hides speedup</span>
+      <span class="stat__val"><span>0</span> mismatches</span>
+      <span class="stat__lbl">Across all measured replays; any mismatch exits 1 and hides the speedup</span>
     </div>
     <div class="stat">
       <span class="stat__val"><span>1.02–1.16×</span></span>
@@ -379,7 +382,7 @@ a5a7dc0      2      207s    224s   0 of 25   <span class="t-ok">same</span>
     <p class="lead">Strict cryptographic parity by default, with opt-in predictive test selection when you want an even shorter agent loop.</p>
     <div class="grid-2">
       <div class="card">
-        <span class="pill">Default · Zero stale passes</span>
+        <span class="pill">Default · Exact reuse</span>
         <h3>Normal mode</h3>
         <p>Runs every target whose recorded inputs changed and reuses a result only when every read file, directory entry, and env dependency matches. Same results as your CI.</p>
       </div>
@@ -393,13 +396,19 @@ a5a7dc0      2      207s    224s   0 of 25   <span class="t-ok">same</span>
 
   <section id="benchmarks" aria-labelledby="benchmarks-heading">
     <h2 id="benchmarks-heading">Measured on real repositories</h2>
-    <p class="lead">Every number below comes from real packed-tarball replays with zero mocked processes. When a repository reuses too little to win, Smithers CI prints that plainly too.</p>
-    <div class="grid-3">
+    <p class="lead">Every number below comes from real packed-tarball replays with zero mocked processes. When a repository reuses too little to win, Smithers CI prints that plainly too: <code>pallets/click</code> is slower. 0 mismatches across all measured replays.</p>
+    <div class="grid-2">
       <div class="card">
         <span class="pill">JavaScript · GitHub Actions</span>
         <h3>tj/commander.js</h3>
         <p class="metric"><span>1.74×</span> faster</p>
         <p>434s baseline → 250s normal across 4 commits in a 4 vCPU Cloudflare box (1.61×–1.83× on bare metal). 18 of 25 steps reused on one-file edits, 0 mismatches.</p>
+      </div>
+      <div class="card">
+        <span class="pill">Python · pytest / tox</span>
+        <h3>pallets/click</h3>
+        <p class="metric metric--slow"><span>0.84×</span> · slower</p>
+        <p>A short CI dominated by startup: reuse cannot offset the recorder's cost, so the replay reports the slowdown. 0 mismatches.</p>
       </div>
       <div class="card">
         <span class="pill">Zig · 3,350 tests</span>
@@ -433,7 +442,7 @@ a5a7dc0      2      207s    224s   0 of 25   <span class="t-ok">same</span>
 
   <section id="examples" aria-labelledby="examples-heading">
     <h2 id="examples-heading">Example repositories</h2>
-    <p class="lead">Real open-source and showcase repositories using Smithers build, Smithers CI, and coding-factory workflows.</p>
+    <p class="lead">Real open-source and showcase repositories replayed with Smithers CI or built on Smithers build and coding-factory workflows.</p>
     <div class="table-wrap">
       <table>
         <thead>
@@ -471,10 +480,10 @@ a5a7dc0      2      207s    224s   0 of 25   <span class="t-ok">same</span>
             <td class="badge-ok">Workspace</td>
           </tr>
           <tr>
-            <td><a href="https://github.com/smithersai/eliza"><code>smithersai/eliza</code></a></td>
-            <td>TypeScript / Bun</td>
-            <td>Untrusted repository pattern: strictly isolated Cloudflare Sandbox execution, zero host secrets</td>
-            <td class="badge-warn">Cloudflare Sandbox only</td>
+            <td><a href="https://github.com/pallets/click"><code>pallets/click</code></a></td>
+            <td>Python / pytest / tox</td>
+            <td>Honest slowdown: 0.84× on a short CI dominated by startup, 0 mismatches</td>
+            <td class="badge-ok">Linux · Verified</td>
           </tr>
         </tbody>
       </table>
@@ -514,15 +523,15 @@ a5a7dc0      2      207s    224s   0 of 25   <span class="t-ok">same</span>
     var views = {
       replay: {
         cmd: "bunx smithers-ci",
-        html: '<span class="t-dim">smithers-ci: reading .github/workflows/tests.yml (tj/commander.js)\nsmithers-ci: replaying 4 commits · smthrs-observe + bubblewrap jail</span>\n\ncommit   files  baseline  normal  reused     verdict\n16f4e45      1       76s     10s  18 of 25   <span class="t-ok">same</span>\n8519088      1       75s      8s  18 of 25   <span class="t-ok">same</span>\n3431f07      1       75s      8s  18 of 25   <span class="t-ok">same</span>\na5a7dc0      2      207s    224s   0 of 25   <span class="t-ok">same</span>\n\n<span class="t-hi">1.74× faster</span> over 4 commits · <span class="t-ok">0 mismatches</span> · 0 stale passes\n<span class="t-dim">baseline 434s → normal 250s · nothing written to your repo</span>'
+        html: '<span class="t-dim">smithers-ci: tj/commander.js, tests.yml\nsmithers-ci: replaying 4 commits\nsmithers-ci: smthrs-observe + bubblewrap jail</span>\n\ncommit   files  base  normal  reused    verdict\n16f4e45      1   76s     10s  18 of 25  <span class="t-ok">same</span>\n8519088      1   75s      8s  18 of 25  <span class="t-ok">same</span>\n3431f07      1   75s      8s  18 of 25  <span class="t-ok">same</span>\na5a7dc0      2  207s    224s   0 of 25  <span class="t-ok">same</span>\n\n<span class="t-hi">1.74× faster</span> over 4 commits · <span class="t-ok">0 mismatches</span>\n<span class="t-dim">baseline 434s → normal 250s\nnothing written to your repo</span>'
       },
       fast: {
         cmd: "bunx smithers-ci --mode both --commits 5",
-        html: '<span class="t-dim">smithers-ci: scoring targets with predictive selection (score 0.2, cap 0.5)</span>\n\nmode     wall    targets run  test recall  change recall  mismatches\nnormal   250s     32 of 100       100.0%         100.0%           <span class="t-ok">0</span>\nfast     158s     20 of 100        80.0%         100.0%           <span class="t-ok">0</span>\n\n<span class="t-warn">note:</span> skipped targets are always reported as skipped, never cached or marked passed.'
+        html: '<span class="t-dim">smithers-ci: predictive selection\nsmithers-ci: score 0.2, cap 0.5</span>\n\nmode    wall    targets  test recall  mismatches\nnormal  250s  32 of 100       100.0%           <span class="t-ok">0</span>\nfast    158s  20 of 100        80.0%           <span class="t-ok">0</span>\n\n<span class="t-dim">change recall 100.0% in both modes</span>\n<span class="t-warn">note:</span> a skipped target is reported as\nskipped, never cached or marked passed.'
       },
       apply: {
         cmd: "bunx smithers-ci apply",
-        html: '<span class="t-dim">smithers-ci: writing generated CI files</span>\n\n  <span class="t-ok">+</span> .github/workflows/smithers-ci.yml\n  <span class="t-ok">+</span> .smithers/WORKSPACE.smithers\n  <span class="t-ok">+</span> .smithers/.npmignore\n  <span class="t-ok">+</span> .smithers/ci/NOT-REPRODUCED.txt\n\n<span class="t-hi">Ready.</span> Commit these files to enable cached CI runs on GitHub Actions.'
+        html: '<span class="t-dim">smithers-ci: writing generated CI files</span>\n\n  <span class="t-ok">+</span> .github/workflows/smithers-ci.yml\n  <span class="t-ok">+</span> .smithers/WORKSPACE.smithers\n  <span class="t-ok">+</span> .smithers/.npmignore\n  <span class="t-ok">+</span> .smithers/ci/NOT-REPRODUCED.txt\n\n<span class="t-hi">Ready.</span> Commit these files to enable cached\nCI runs on GitHub Actions.'
       }
     };
     tabs.forEach(function (tab) {
