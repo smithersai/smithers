@@ -986,6 +986,7 @@ describe("Database Wave10 Deep Fuzzing", () => {
       )
       expect(Exit.isFailure(failBodyExit)).toBe(true)
 
+      const fakePgUrl = PG_URL ?? "postgres://fake:fake@127.0.0.1:5432/fake"
       const bigintExit = await Effect.runPromiseExit(
         Effect.scoped(
           Migrations.run([
@@ -993,7 +994,7 @@ describe("Database Wave10 Deep Fuzzing", () => {
           ]).pipe(
             Effect.provide(
               PostgresDatabase.layer({
-                url: PG_URL,
+                url: fakePgUrl,
                 driver: makeFakePgDriver({ returnBigintMigration: true }),
                 writerLockTimeout: Duration.infinity,
                 writerLockAttempts: 0
@@ -1013,7 +1014,7 @@ describe("Database Wave10 Deep Fuzzing", () => {
           ]).pipe(
             Effect.provide(
               PostgresDatabase.layer({
-                url: PG_URL,
+                url: fakePgUrl,
                 driver: makeFakePgDriver({ failRegclass: true, failSelect: true })
               })
             ),
@@ -1030,7 +1031,7 @@ describe("Database Wave10 Deep Fuzzing", () => {
           ]).pipe(
             Effect.provide(
               PostgresDatabase.layer({
-                url: PG_URL,
+                url: fakePgUrl,
                 driver: makeFakePgDriver({ failSelect: true })
               })
             ),
@@ -1048,7 +1049,7 @@ describe("Database Wave10 Deep Fuzzing", () => {
           }).pipe(
             Effect.provide(
               PostgresDatabase.layer({
-                url: PG_URL,
+                url: fakePgUrl,
                 driver: makeFakePgDriver({ lockFailure: "unknown" }),
                 writerLockTimeout: Duration.millis(5),
                 writerLockAttempts: 2
@@ -1068,7 +1069,7 @@ describe("Database Wave10 Deep Fuzzing", () => {
           }).pipe(
             Effect.provide(
               PostgresDatabase.layer({
-                url: PG_URL,
+                url: fakePgUrl,
                 driver: makeFakePgDriver({ lockFailure: "timeout" }),
                 writerLockTimeout: Duration.millis(1),
                 writerLockAttempts: 1

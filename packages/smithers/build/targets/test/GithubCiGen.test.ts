@@ -2006,6 +2006,7 @@ describe("a platform matrix", () => {
     }
     expect(at("actions/setup-go")).toBeLessThan(at("pnpm/action-setup"))
     expect(at("foundry-rs/foundry-toolchain")).toBeLessThan(at("pnpm/action-setup"))
+    expect(rendered).toContain("\"GITHUB_TOKEN\": \"${{ secrets.GITHUB_TOKEN }}\"")
     expect(at("pnpm/action-setup")).toBeLessThan(at("pnpm install --frozen-lockfile"))
   })
 

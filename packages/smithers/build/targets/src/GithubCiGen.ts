@@ -1015,7 +1015,8 @@ export const toolchainSteps = (attrs: Attrs, job: Job): ReadonlyArray<RenderedSt
     steps.push({
       name: "Install Foundry",
       uses: actions.foundryToolchain,
-      with: { version: needs.foundry.release }
+      with: { version: needs.foundry.release },
+      env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
     })
   }
   if (needs.zig !== undefined) {

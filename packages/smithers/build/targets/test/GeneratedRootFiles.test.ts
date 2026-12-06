@@ -275,6 +275,7 @@ describe("the checked-in root files match the declarations", () => {
       },
       include: [
         "PACKAGE.ts",
+        ".smithers/workflows/*.vibe",
         "apps/*/PACKAGE.ts",
         "evals/*/PACKAGE.ts",
         "packages/smithers/agent/harness/benchmarks/*/PACKAGE.ts",
