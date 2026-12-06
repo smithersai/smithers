@@ -30,7 +30,7 @@ it("refuses an unknown action or malformed repository before opening any workspa
       expect(result.output.includes(sentinel)).toBe(false)
       return result.code
     }
-    for (const args of [
+    const refusedCases: Array<string[]> = [
       ["add", "acme/demo"], ["unknown"], ["attach", "--repo"], ["attach", "--repo", "acme"],
       ["attach", "--repo", "acme/demo/extra"], ["ls", "--repo", "acme"], ["attach", "--reop", "acme/demo"],
       ["attach", "--repo", "acme/.."], ["attach", "--repo", "ac me/demo"],
@@ -40,8 +40,10 @@ it("refuses an unknown action or malformed repository before opening any workspa
       ["attach", "--sandbox=   "], ["attach", "acme/one", "--repo", "acme/two"],
       ["attach", "acme/one", "acme/two"], ["attach", "--sandbox", "id", "acme/demo"],
       ["attach", "--token", sentinel, "--bad-option"],
-    ]) {
-      expect(await run(args)).toBe(1)
+    ]
+    for (let i = 0; i < refusedCases.length; i += 4) {
+      const codes = await Promise.all(refusedCases.slice(i, i + 4).map((args) => run(args)))
+      expect(codes).toEqual(refusedCases.slice(i, i + 4).map(() => 1))
       expect(requests).toEqual([])
     }
     // The fixture rejects valid requests after recording the intended target.

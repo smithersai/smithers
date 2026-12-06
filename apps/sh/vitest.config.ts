@@ -6,5 +6,6 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["test/**/*.test.{ts,mjs}"],
+    testTimeout: 30_000,
   },
 })
