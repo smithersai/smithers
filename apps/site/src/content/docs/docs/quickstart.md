@@ -25,10 +25,10 @@ You do not need an account, a config file, or a local install to explore Smither
   </defs>
   <rect x="16" y="16" width="748" height="72" rx="10" fill="var(--sl-color-gray-6, #f0f0f0)" stroke="var(--sl-color-gray-5, #cfcfd6)" stroke-width="1.5" />
   <text x="34" y="39" font-size="10.5" font-weight="700" letter-spacing="0.08em" fill="var(--sl-color-accent, #3a756b)">THE URL TRICK</text>
-  <rect x="34" y="48" width="290" height="28" rx="6" fill="var(--sl-color-black, #fbfbfb)" stroke="var(--sl-color-gray-5, #cfcfd6)" />
-  <text x="48" y="66" font-size="12.5" font-family="var(--sl-font-mono, monospace)" fill="var(--sl-color-gray-3, #5c5b71)">https://<tspan fill="var(--sl-color-red, #ba3f3b)" font-weight="600">github.com</tspan>/smithersai/vibelang</text>
-  <line x1="334" y1="62" x2="388" y2="62" stroke="var(--sl-color-accent, #3a756b)" stroke-width="2" marker-end="url(#qs-arrow)" />
-  <text x="361" y="53" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--sl-color-accent, #3a756b)">swap</text>
+  <rect x="34" y="48" width="326" height="28" rx="6" fill="var(--sl-color-black, #fbfbfb)" stroke="var(--sl-color-gray-5, #cfcfd6)" />
+  <text x="50" y="66" font-size="12.5" font-family="var(--sl-font-mono, monospace)" fill="var(--sl-color-gray-3, #5c5b71)">https://<tspan fill="var(--sl-color-red, #ba3f3b)" font-weight="600">github.com</tspan>/smithersai/vibelang</text>
+  <line x1="366" y1="62" x2="388" y2="62" stroke="var(--sl-color-accent, #3a756b)" stroke-width="2" marker-end="url(#qs-arrow)" />
+  <text x="377" y="53" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--sl-color-accent, #3a756b)">swap</text>
   <rect x="398" y="48" width="348" height="28" rx="6" fill="var(--sl-color-accent-low, #e2efea)" stroke="var(--sl-color-accent, #3a756b)" stroke-width="1.5" />
   <text x="412" y="66" font-size="12.5" font-family="var(--sl-font-mono, monospace)" fill="var(--sl-color-white, #211f30)">https://<tspan fill="var(--sl-color-accent, #3a756b)" font-weight="700">smithers.sh</tspan>/smithersai/vibelang</text>
   <rect x="16" y="108" width="530" height="126" rx="10" fill="var(--sl-color-black, #fbfbfb)" stroke="var(--sl-color-gray-5, #cfcfd6)" stroke-width="1.5" />

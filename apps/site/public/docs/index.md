@@ -5,13 +5,13 @@
 Automate maintaining your codebase with durable flows beside your code. Start by installing `@smthrs/cli` ([Install Smithers](https://smithers.sh/docs/installation/)) or running a local coding flow on your own subscription ([Run agents on your Mac](https://smithers.sh/docs/local-quickstart/)). You can also measure syscall-verified CI caching on your own Git history with `bunx smithers-ci` ([ci.smithers.sh](https://ci.smithers.sh), Linux 5.19+ for `smthrs-observe`, 0 mismatches across all measured replays), browse public repositories at [smithers.sh](https://smithers.sh), or attach your coding agent (Claude Code, Codex, Antigravity, Cursor) over BYOA MCP.
 
 ```text
-+-----------------------+    reads    +------------------------------+    +---------------------+
-| GitHub (Truth)        | ----------> | Smithers Engine              | -> | Hosted: smithers.sh |
-| - main (append-only)  |             | .smithers/flows/<name>/      |    | Browse & sign in    |
-| - Issues & PRs        | <---------- | [Button] [/cmd] [Agent]      |    +---------------------+
-| - People merge        |   draft PR  | All run the same typed flow  | -> | Local: smthrs CLI   |
-+-----------------------+             | with durable SQLite journal  |    | Your Mac & Codex    |
-                                      +------------------------------+    +---------------------+
++-----------------------+    reads    +-------------------------------+    +-----------------------------------+
+| GitHub (Truth)        | ----------> | Smithers Engine               | -> | Hosted: smithers.sh               |
+| - main (append-only)  |             | .smithers/flows/<name>/flow.ts |    | Browse repos, sign in with GitHub |
+| - Issues & PRs        | <---------- | [Button] [/cmd] [Agent]       |    +-----------------------------------+
+| - People merge        |   draft PR  | All run the same typed flow   | -> | Local: smthrs CLI                 |
++-----------------------+             | with durable SQLite journal   |    | Runs on your Mac & subscription   |
+                                      +-------------------------------+    +-----------------------------------+
 
 HARD TRUST BOUNDARY: Agents propose diffs and receipts. People approve and merge every change.
 ```
