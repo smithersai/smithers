@@ -178,4 +178,37 @@ describe("the guide's program as printed", () => {
     expect(again.stderr).toBe("")
     expect(again.status).toBe(0)
   }, 600_000)
+
+  it("reuses prior steps after appending WriteReport, then fails red when math.test.mjs breaks", () => {
+    const initialFix = blocks("ts")[0]!
+    const appendedBlock = blocks("ts")[1]!
+    const updatedFix = initialFix.replace(
+      /const Fix = Flow\.make\("fix\/Fix", \{[\s\S]*?\n\}\)/,
+      appendedBlock.trimEnd()
+    )
+    expect(updatedFix).not.toBe(initialFix)
+    writeFileSync(join(project, "fix.ts"), updatedFix)
+
+    const appended = fix()
+    expect(appended.lines).toEqual(output(blocks("text")[4]!))
+    expect(appended.stderr).toBe("")
+    expect(appended.status).toBe(0)
+
+    // Break the real test file on disk: MakePlan stays reused, RunTests fails red, WriteReport does not run.
+    const mathPath = join(project, "workspace/math.test.mjs")
+    const originalMath = readFileSync(mathPath, "utf8")
+    writeFileSync(mathPath, originalMath.replace("assert.equal(1 + 1, 2)", "assert.equal(1 + 1, 3)"))
+    const red = fix()
+    expect(red.status).toBe(1)
+    expect(red.lines).toContain("ran       fix/RunTests")
+    expect(red.lines).not.toContain("ran       fix/MakePlan")
+    expect(red.lines).not.toContain("ran       fix/WriteReport")
+    expect(`${red.stdout}${red.stderr}`).toContain("math.test.mjs failed (exit 1)")
+
+    // Restoring math.test.mjs serves the recorded green result again (0 of 3 steps ran).
+    writeFileSync(mathPath, originalMath)
+    const restored = fix()
+    expect(restored.status).toBe(0)
+    expect(restored.lines).toContain("0 of 3 steps ran")
+  }, 600_000)
 })

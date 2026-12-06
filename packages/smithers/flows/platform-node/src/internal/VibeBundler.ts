@@ -47,7 +47,7 @@ export const missing = (cause: unknown) => ({
     build.onLoad({ filter: /\.vibe$/ }, (args) => ({
       errors: [{
         text: `${args.path} is VibeLang source, and the optional peer vibelang-unplugin could not be loaded ` +
-          `(${String(cause)}). Install it beside @smthrs/platform-node: npm install vibelang-unplugin vibelang`
+          `(${String(cause)}). Install it beside @smthrs/platform-node: npm install vibelang-unplugin@0.0.13 vibelang@0.0.13`
       }]
     }))
   }

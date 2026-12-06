@@ -26,7 +26,7 @@ describe("index.html for crawlers and link previews", () => {
 
   it("renders the landing copy inside #root before any script runs", () => {
     const root = indexHtml.slice(indexHtml.indexOf('<div id="root">'), indexHtml.indexOf("<script"))
-    for (const text of [LANDING_EYEBROW, LANDING_THESIS, HOSTED_ENVELOPE, "bunx smithers-ci --commits 5", "1 of 3 steps ran"]) {
+    for (const text of [LANDING_EYEBROW, LANDING_THESIS, HOSTED_ENVELOPE, "effect@4.1.1", "bunx smithers-ci --commits 5", "2 of 2 steps ran"]) {
       expect(root).toContain(text)
     }
     for (const href of ["/docs", "/app", CI_URL, PATTERNS_URL, FLOWS_GUIDE_URL]) expect(root).toContain(`href="${href}"`)
@@ -44,8 +44,9 @@ describe("landing page", () => {
         .expect(HtmlLocator.role("heading", { name: "Smithers" })).toExist()
         .expect(HtmlLocator.role("main")).toHaveText(containing(LANDING_EYEBROW))
         .expect(HtmlLocator.role("main")).toHaveText(containing(LANDING_THESIS))
+        .expect(quickstart).toHaveText(containing("effect@4.1.1"))
         .expect(quickstart).toHaveText(containing("node fix.ts --plan"))
-        .expect(quickstart).toHaveText(containing("1 of 3 steps ran"))
+        .expect(quickstart).toHaveText(containing("2 of 2 steps ran"))
         .expect(quickstart).toHaveText(containing("bunx smithers-ci --commits 5"))
         .expect(HtmlLocator.role("link", { name: "Change a flow and keep the work →" })).toHaveAttribute("href", FLOWS_GUIDE_URL)
         .expect(HtmlLocator.role("region", { name: "Hosted Sandbox Preview" })).toHaveText(containing(HOSTED_ENVELOPE))

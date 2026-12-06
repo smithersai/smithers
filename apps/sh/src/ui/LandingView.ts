@@ -14,8 +14,9 @@ export const LANDING_THESIS =
 /** The hosted sandbox preview's import envelope (README: 100 files, 4 MiB in total). */
 export const HOSTED_ENVELOPE = "Public GitHub repositories under 100 files and 4 MiB."
 
-const FLOWS_INSTALL = "npm install @smthrs/platform-node@next @smthrs/flows@next effect"
-const FLOWS_OUTPUT = ["ran       fix/WriteReport", "1 of 3 steps ran"]
+const FLOWS_INSTALL = "npm install @smthrs/platform-node@next @smthrs/flows@next effect@4.1.1"
+const FLOWS_OUTPUT = ["ran       fix/MakePlan", "ran       fix/RunTests", "2 of 2 steps ran"]
+const FLOWS_NOTE = "Copy fix.ts and workspace/math.test.mjs from the guide below, then append WriteReport to see 1 of 3 steps run."
 const CI_COMMAND = "bunx smithers-ci --commits 5"
 
 /** The Smithers box-drawing wordmark, matching @smthrs/ui Wordmark.tsx geometry. */
@@ -107,6 +108,7 @@ export const renderLanding = <Msg>(
             command(h, "run", "node fix.ts"),
             h.samp.class("landing-out").children(FLOWS_OUTPUT.join("\n")),
           ),
+          h.p.children(FLOWS_NOTE),
           external(h, "landing-code-link", FLOWS_GUIDE_URL, "Change a flow and keep the work →"),
         ),
         h.article.class("landing-code").attr("aria-labelledby", "qs-ci").children(

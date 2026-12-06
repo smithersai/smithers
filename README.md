@@ -23,7 +23,7 @@ bunx smithers-ci --commits 5
 
 ## Open Smithers (`smithers.sh`)
 
-Open [the Smithers repository](https://smithers.sh/smithersai/smithers) in your browser.
+Open [smithers.sh](https://smithers.sh) in your browser (public GitHub repositories under 100 files and 4 MiB).
 Explore files, review diffs and runs, fork in one click, or attach your own agent (Claude Code, Codex, Antigravity, Cursor) over BYOA MCP.
 Follow the [app quickstart](https://smithers.sh/docs/quickstart/).
 

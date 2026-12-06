@@ -41,8 +41,10 @@
           <section class="landing-quickstart" aria-label="Quickstart">
             <article class="landing-code">
               <h2>Durable flows</h2>
-              <pre><code class="landing-cmd">npm install @smthrs/platform-node@next @smthrs/flows@next effect</code><code class="landing-cmd">node fix.ts --plan</code><code class="landing-cmd">node fix.ts</code><samp class="landing-out">ran       fix/WriteReport
-1 of 3 steps ran</samp></pre>
+              <pre><code class="landing-cmd">npm install @smthrs/platform-node@next @smthrs/flows@next effect@4.1.1</code><code class="landing-cmd">node fix.ts --plan</code><code class="landing-cmd">node fix.ts</code><samp class="landing-out">ran       fix/MakePlan
+ran       fix/RunTests
+2 of 2 steps ran</samp></pre>
+              <p>Copy fix.ts and workspace/math.test.mjs from the guide below, then append WriteReport to see 1 of 3 steps run.</p>
               <a class="landing-code-link" href="https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/docs/guides/change-a-flow-and-keep-the-work.md">Change a flow and keep the work →</a>
             </article>
             <article class="landing-code">
