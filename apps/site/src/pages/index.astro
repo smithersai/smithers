@@ -3,25 +3,34 @@ import Base from "../layouts/Base.astro"
 import { WORDMARK } from "@smthrs/ui"
 import { landingCopy } from "../data/landingCopy"
 
-const runners = Object.entries(landingCopy.commands)
-const firstCommand = landingCopy.commands.npx
-const noteParts = landingCopy.runNote.split(/(`[^`]+`)/)
+const examples = [landingCopy.sdk, landingCopy.ci]
 ---
 <Base title={landingCopy.title} description={landingCopy.tagline} header={false} footer={false}>
   <div id="landing">
     <main class="landing-main">
       <pre class="landing-wordmark" aria-label="Smithers">{WORDMARK.join("\n")}</pre>
+      <p class="landing-eyebrow">{landingCopy.eyebrow}</p>
       <h1>{landingCopy.headline}</h1>
       <p class="landing-sub">{landingCopy.tagline}</p>
-      <section class="landing-run" aria-labelledby="landing-run-label">
-        <div class="landing-run-head">
-          <h2 id="landing-run-label">{landingCopy.runLabel}</h2>
-          <div class="landing-runner" role="radiogroup" aria-label={landingCopy.runnerLabel} hidden>
-            {runners.map(([runner, command], index) => <label><input type="radio" name="runner" value={runner} data-command={command} checked={index === 0} autocomplete="off" />{runner}</label>)}
+      <section class="landing-run" aria-label="Quickstarts">
+        <fieldset class="landing-examples">
+          <legend class="sr-only">Quickstart</legend>
+          <div class="landing-runner">
+            {examples.map((example, index) => (
+              <label><input type="radio" name="example" value={example.label} checked={index === 0} autocomplete="off" />{example.label}</label>
+            ))}
           </div>
-        </div>
-        <div class="landing-command"><code><span aria-hidden="true">$ </span><span id="run-command">{firstCommand}</span></code><button type="button" id="copy-install" data-command={firstCommand}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2A1.5 1.5 0 0 0 9 2H4A1.5 1.5 0 0 0 2.5 3.5v5A1.5 1.5 0 0 0 4 10h1.5"/></svg><span>Copy</span></button></div>
-        <p class="landing-note">{noteParts.map(part => part.startsWith("`") ? <code>{part.slice(1, -1)}</code> : part)}</p>
+          {examples.map((example) => (
+            <div class="landing-example">
+              <div class="landing-file">
+                <span>{example.filename}</span>
+                <button type="button" data-copy-example hidden>Copy</button>
+              </div>
+              <pre tabindex="0" aria-label={example.filename}><code>{example.code}</code></pre>
+              <p class="landing-note">{example.note} <a href={example.href}>Read the guide</a></p>
+            </div>
+          ))}
+        </fieldset>
       </section>
       <nav class="landing-actions" aria-label="Start">
         <a class="landing-button" href={landingCopy.docs.href}>{landingCopy.docs.label}</a>
@@ -31,27 +40,20 @@ const noteParts = landingCopy.runNote.split(/(`[^`]+`)/)
   </div>
 </Base>
 <script>
-  const copy = document.getElementById("copy-install")
-  const command = document.getElementById("run-command")
-  const runner = document.querySelector<HTMLElement>(".landing-runner")
-  // Progressive enhancement: without this script the page shows the npx command.
-  if (copy && command && runner) {
-    const choose = (input: HTMLInputElement) => {
-      command.textContent = input.dataset.command!
-      copy.dataset.command = input.dataset.command!
-    }
-    runner.addEventListener("change", event => choose(event.target as HTMLInputElement))
-    const checked = runner.querySelector<HTMLInputElement>("input:checked")
-    if (checked) choose(checked)
-    runner.hidden = false
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy-example]")) {
+    const code = button.closest(".landing-example")?.querySelector("code")
+    if (!navigator.clipboard || !code) continue
+    button.hidden = false
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(code.textContent ?? "")
+        button.textContent = "Copied"
+        setTimeout(() => { button.textContent = "Copy" }, 2000)
+      } catch {
+        button.textContent = "Try again"
+      }
+    })
   }
-  copy?.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(copy.dataset.command!)
-      copy.querySelector("span")!.textContent = "Copied"
-      setTimeout(() => { copy.querySelector("span")!.textContent = "Copy" }, 2000)
-    } catch { copy.querySelector("span")!.textContent = "Try again" }
-  })
 </script>
 <style is:global>
   #landing { --bg:#f7f4ee; --text:#211d18; --text-muted:#665f54; --surface:#fffefa; --border:rgb(33 29 24 / 8%); --border-strong:rgb(33 29 24 / 14%); --brand:#0f766e; --on-brand:#fffefa; min-height:100svh; color:var(--text); background:var(--bg); }
@@ -61,25 +63,24 @@ const noteParts = landingCopy.runNote.split(/(`[^`]+`)/)
   .landing-main h1 { font-size:44px; font-weight:600; letter-spacing:-.02em; line-height:1.1; margin:0 0 12px; }
   .landing-sub { font-size:19px; line-height:1.5; color:var(--text-muted); max-width:620px; margin:0 0 40px; }
   .landing-run { max-width:620px; }
-  .landing-run-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 8px; }
-  .landing-run-head h2 { font-size:14px; font-weight:500; margin:0; }
-  .landing-runner { display:flex; gap:2px; padding:2px; border:1px solid var(--border-strong); border-radius:8px; background:var(--surface); }
-  .landing-runner[hidden] { display:none; }
+  .landing-eyebrow { margin:0 0 8px; color:var(--brand); font:600 14px/1.4 var(--font-ui); }
+  .landing-examples { min-width:0; border:0; margin:0; padding:0; }
+  .landing-examples .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .landing-runner { display:inline-flex; gap:2px; padding:2px; border:1px solid var(--border-strong); border-radius:8px; background:var(--surface); }
   .landing-runner label { position:relative; padding:3px 10px; border-radius:6px; font:13px var(--font-mono); color:var(--text-muted); cursor:pointer; }
   .landing-runner input { position:absolute; inset:0; margin:0; opacity:0; cursor:pointer; }
   .landing-runner label:has(input:checked) { background:var(--bg); color:var(--text); box-shadow:inset 0 0 0 1px var(--border-strong); }
   .landing-runner label:has(input:focus-visible) { outline:2px solid var(--text); outline-offset:2px; }
-  .landing-command { display:flex; align-items:center; gap:10px; width:100%; box-sizing:border-box; min-height:44px; padding:6px 6px 6px 14px; border:1px solid var(--border-strong); border-radius:8px; background:var(--surface); }
-  .landing-command code { flex:1; min-width:0; font:14px/1.5 var(--font-mono); white-space:nowrap; overflow-x:auto; }
-  .landing-command code span[aria-hidden] { color:var(--text-muted); }
-  .landing-command button { height:32px; padding:0 12px; border:0; border-radius:6px; background:var(--brand); color:var(--on-brand); font:500 14px var(--font-ui); cursor:pointer; }
-  .landing-command button { display:flex; align-items:center; gap:6px; flex:none; border:1px solid var(--border-strong); background:var(--bg); color:var(--text); }
-  .landing-command button:hover { border-color:var(--text-muted); }
+  .landing-example { display:none; margin-top:8px; }
+  .landing-examples:has(label:first-child input:checked) .landing-example:nth-of-type(2),
+  .landing-examples:has(label:last-child input:checked) .landing-example:nth-of-type(3) { display:block; }
+  .landing-file { display:flex; align-items:center; justify-content:space-between; min-height:34px; padding:4px 12px; border:1px solid var(--border-strong); border-radius:8px 8px 0 0; font:13px var(--font-mono); }
+  .landing-file button { padding:4px 8px; border:1px solid var(--border-strong); border-radius:4px; background:var(--surface); color:inherit; cursor:pointer; }
+  .landing-example pre { box-sizing:border-box; margin:0; padding:12px; overflow:auto; max-height:24rem; border:1px solid var(--border-strong); border-top:0; border-radius:0 0 8px 8px; background:var(--surface); font:13px/1.5 var(--font-mono); }
   .landing-note { margin:8px 0 0; font-size:13px; line-height:1.5; color:var(--text-muted); }
-  .landing-note code { font-size:.95em; }
   .landing-actions { display:flex; flex-wrap:wrap; gap:8px; margin:32px 0 0; }
   .landing-button { display:flex; align-items:center; height:40px; padding:0 16px; border:1px solid var(--border-strong); border-radius:8px; background:var(--surface); color:inherit; font:500 14px var(--font-ui); text-decoration:none; }
   .landing-button:hover { border-color:var(--text-muted); }
   #landing :focus-visible { outline:2px solid currentColor; outline-offset:4px; }
-  @media(max-width:600px) { .landing-main { padding-top:40px; } .landing-main h1 { font-size:30px; } .landing-sub { font-size:17px; margin-bottom:32px; } .landing-command code { white-space:normal; font-size:13px; } }
+  @media(max-width:600px) { .landing-main { padding-top:40px; } .landing-main h1 { font-size:30px; } .landing-sub { font-size:17px; margin-bottom:32px; } }
 </style>

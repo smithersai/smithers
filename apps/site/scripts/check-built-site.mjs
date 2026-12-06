@@ -18,11 +18,12 @@ function readRedirects(root) {
     const trimmed = line.trim()
     if (!trimmed || trimmed.startsWith("#")) return []
     const [source, destination, status = "302", extra] = trimmed.split(/\s+/)
+    const destinationPath = destination?.replace(/^https:\/\/[a-z0-9.-]+(?=\/)/i, "")
     if (
       !source.startsWith("/") || source.startsWith("//") || /[:?#]/.test(source) ||
-      source.split("*").length > 2 || !destination?.startsWith("/") ||
-      destination.startsWith("//") || !["301", "302", "303", "307", "308"].includes(status) || extra ||
-      /:[A-Za-z]/.test(destination.replaceAll(":splat", "")) ||
+      source.split("*").length > 2 || !destinationPath?.startsWith("/") ||
+      destinationPath.startsWith("//") || !["301", "302", "303", "307", "308"].includes(status) || extra ||
+      /:[A-Za-z]/.test(destinationPath.replaceAll(":splat", "")) ||
       (destination.includes(":splat") && !source.includes("*"))
     ) {
       throw new Error(`_redirects:${index + 1}: unsupported redirect: ${trimmed}`)
@@ -98,20 +99,23 @@ export function checkAssetHeaders(root) {
   return failures
 }
 
-/** The static landing carries the install command and its Docs and Source buttons. */
+/** The static landing carries both quickstarts and its Docs and Source buttons. */
 export function checkLandingActions(root) {
   const landing = join(root, "index.html")
   if (!existsSync(landing)) return ["index.html: missing from the build"]
   const html = readFileSync(landing, "utf8")
-  if (!/<button\b[^>]*id="copy-install"/.test(html)) return ["index.html: missing the install command's Copy button"]
+  if (!/<button\b[^>]*data-copy-example/.test(html)) return ["index.html: missing the quickstart Copy buttons"]
   const failures = []
   for (const href of ["/docs/installation/", "https://github.com/smithersai/smithers"]) {
     if (!new RegExp(`<a class="landing-button[^"]*" href="${href.replace(/[?.]/g, "\\$&")}"`).test(html)) {
       failures.push(`index.html: missing the ${href} button`)
     }
   }
-  if (!/<span id="run-command">npx smthrs@next [^<]+<\/span>/.test(html)) {
-    failures.push("index.html: missing the npx run command")
+  if (!html.includes("implementationVersion") || !html.includes("Flow.make(")) {
+    failures.push("index.html: missing the versioned SDK example")
+  }
+  if (!html.includes("bunx smithers-ci replay")) {
+    failures.push("index.html: missing the CI replay command")
   }
   return failures
 }
@@ -223,6 +227,7 @@ export function checkBuiltSite(root, requiredReferences = []) {
       if (!rule) break
       const match = rule.pattern.exec(url.pathname)
       const destination = new URL(rule.destination.replaceAll(":splat", () => match[1] ?? ""), origin)
+      if (destination.origin !== origin) return
       // HTTP redirects without an explicit fragment inherit the original one.
       if (!rule.destination.includes("#")) destination.hash = url.hash
       url = destination

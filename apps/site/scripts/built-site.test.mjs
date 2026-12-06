@@ -194,25 +194,45 @@ test("the source public/_headers the build copies into dist already passes, so t
   assert.deepEqual(Object.keys(ASSET_HEADERS), ["cache-control"])
 })
 
-test("the landing carries the install command and its Docs and Source buttons", (t) => {
+test("the landing carries both quickstarts and its Docs and Source buttons", (t) => {
   const buttons =
-    "<nav aria-label=\"Start\"><a class=\"landing-button\" href=\"/docs/installation/\">Docs</a><a class=\"landing-button\" href=\"https://github.com/smithersai/smithers\">Source</a></nav>"
-  const run =
-    "<div class=\"landing-command\"><code><span aria-hidden=\"true\">$ </span><span id=\"run-command\">npx smthrs@next generate flow coding</span></code><button type=\"button\" id=\"copy-install\">Copy</button></div>"
-  const install = "<h1>Smithers is a codebase maintainer agent.</h1>" + run + buttons
-  assert.deepEqual(checkLandingActions(fixture(t, { "index.html": install })), [])
-  assert.deepEqual(checkLandingActions(fixture(t, { "index.html": "<h1>Empty</h1>" })), [
-    "index.html: missing the install command's Copy button"
-  ])
-  assert.deepEqual(
-    checkLandingActions(fixture(t, { "index.html": install.replace(" href=\"/docs/installation/\"", " href=\"/\"") })),
-    ["index.html: missing the /docs/installation/ button"]
-  )
-  assert.deepEqual(
-    checkLandingActions(fixture(t, { "index.html": install.replace("npx smthrs@next", "npm i -g smthrs@next") })),
-    ["index.html: missing the npx run command"]
-  )
+    '<nav aria-label="Start"><a class="landing-button" href="/docs/installation/">Docs</a><a class="landing-button" href="https://github.com/smithersai/smithers">Source</a></nav>'
+  const sdk = '<pre><code>Flow.make({ implementationVersion })</code></pre>'
+  const ci = '<pre><code>bunx smithers-ci replay --commits 10</code></pre>'
+  const copy = '<button type="button" data-copy-example>Copy</button>'
+  const landing = "<h1>Smithers 1.0</h1>" + sdk + ci + copy + buttons
+  const check = (html) => checkLandingActions(fixture(t, { "index.html": html }))
+  assert.deepEqual(check(landing), [])
+  assert.deepEqual(check(landing.replace(copy, "")), ["index.html: missing the quickstart Copy buttons"])
+  assert.deepEqual(check(landing.replace('/docs/installation/', '/')), ["index.html: missing the /docs/installation/ button"])
+  assert.deepEqual(check(landing.replace(sdk, "")), ["index.html: missing the versioned SDK example"])
+  assert.deepEqual(check(landing.replace(ci, "")), ["index.html: missing the CI replay command"])
   assert.deepEqual(checkLandingActions(fixture(t, {})), ["index.html: missing from the build"])
+})
+
+test("legacy quickstart and support matrix URLs point to their respective guides", (t) => {
+  const redirects = readFileSync(new URL("../public/_redirects", import.meta.url), "utf8")
+  const rules = redirects
+    .split("\n").filter((line) => line.trim() && !line.startsWith("#"))
+    .map((line) => line.trim().split(/\s+/))
+  for (const suffix of ["", "/"]) {
+    for (const [path, target] of [
+      ["/docs/cli-quickstart", "/docs/local-quickstart/"],
+      ["/docs/reference/support-matrix", "https://github.com/smithersai/smithers/blob/main/apps/site/docs/reference/support-matrix.md"]
+    ]) {
+      assert.deepEqual(rules.find(([source]) => source === path + suffix), [path + suffix, target, "301"])
+    }
+  }
+  assert.match(readFileSync(new URL("../docs/reference/support-matrix.md", import.meta.url), "utf8"), /## Runtimes/)
+  const root = fixture(t, {
+    "_redirects": rules.filter(([source]) => /^\/docs\/(?:cli-quickstart|reference\/support-matrix)\/?$/.test(source))
+      .map((rule) => rule.join(" ")).join("\n"),
+    "docs/local-quickstart/index.html": '<h2 id="install">Install</h2>'
+  })
+  assert.deepEqual(checkBuiltSite(root, [
+    "/docs/cli-quickstart/#install",
+    "/docs/reference/support-matrix/#runtimes"
+  ]).failures, [])
 })
 
 test("built pages reject the retired GitHub App installation URL", (t) => {

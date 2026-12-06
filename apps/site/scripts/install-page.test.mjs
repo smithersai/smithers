@@ -172,7 +172,11 @@ test("the published docs tree holds the app's pages, installation, the CLI refer
   for (const line of redirects.split("\n").filter(line => line && !line.startsWith("#"))) {
     const [source, destination] = line.split(/\s+/)
     assert.ok(!live.has(source), `redirect hides a published docs page: ${line}`)
-    if (destination.startsWith("/docs/")) assert.ok(destination === "/docs/installation/" || destination === "/docs/reference/http-api/" || destination.startsWith("/docs/reference/api/"), `redirect points at retired page: ${line}`)
+    if (destination.startsWith("/docs/")) {
+      assert.ok(live.has(destination) || destination === "/docs/installation/" ||
+        destination === "/docs/reference/http-api/" || destination.startsWith("/docs/reference/api/"),
+      `redirect points at a retired page: ${line}`)
+    }
   }
   for (const [, destination] of installation.matchAll(/\]\(([^)]+)\)/g)) {
     assert.ok(destination.startsWith("https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/"), `unexpected install guide destination: ${destination}`)
@@ -199,13 +203,6 @@ test("the public installation entry gives the current npm path before planned ho
   assert.match(cli, /https:\/\/github.com\/smithersai\/smithers\/blob\/main\/packages\/smithers\/docs\/guides\/change-code\.md/)
   assert.ok(installation.indexOf("## Install the CLI") < installation.indexOf("## Mac host (planned)"))
   assert.doesNotMatch(cli, /host start|smithersai\/tap/)
-})
-
-// The landing's install card states the same floor, so it moves with engines too.
-test("the landing's run note names the published CLI's Node floor", () => {
-  const floor = JSON.parse(read("packages/smithers/package.json")).engines.node.replace(">=", "").replace(/\.0$/, "")
-  const copy = read("apps/site/src/data/landingCopy.ts")
-  assert.ok(copy.includes(`runNote: "Needs Node.js ${floor} or later.`), "the landing run note must match the published CLI's engines")
 })
 
 test("MCP doctor help describes the smoke test instead of registration", async () => {

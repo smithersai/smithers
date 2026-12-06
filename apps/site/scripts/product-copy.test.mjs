@@ -20,3 +20,13 @@ test("issue scheduling filters use product words with a visible group label", ()
 test("an unreadable docs page points back to the available pages", () => {
   assert.match(source("src/features/docs/contract.ts"), /PAGE_UNREADABLE = "Page unavailable · choose from the list"/)
 })
+
+test("the landing states the Smithers 1.0 launch thesis", async () => {
+  const { landingCopy } = await import("../src/data/landingCopy.ts")
+  assert.equal(landingCopy.eyebrow, "Durable workflows with a build system's cache")
+  assert.equal(landingCopy.headline, "Smithers 1.0")
+  assert.equal(
+    landingCopy.tagline,
+    "Edit a coding-agent workflow and keep every completed step whose inputs didn't change. Inspect the plan before paying, resume after a crash, and prove CI speedups at the Linux syscall boundary."
+  )
+})

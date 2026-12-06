@@ -1,140 +1,76 @@
 ---
-/*
- * The hero: one editor frame showing the file-based authoring model. The
- * tree follows this repository's layout. The panes show a reduced workspace
- * declaration and example test and review targets for the engine-store package.
- * Every identifier a pane names is declared in that pane, and every
- * import it makes is used. Clicking a file swaps the pane; directories fold
- * and unfold.
- */
 import { Code } from "astro:components"
 import nightOwl from "@shikijs/themes/night-owl"
+import { fixSource } from "../data/landingCopy"
 
-// `.smithers/WORKSPACE.ts` as it stands in this repository, minus the
-// comments, the `export` keywords, the Bun toolchain and Nix environment
-// used only by the `microsandbox` sandbox, and the `repos:` map of build-CLI
-// test fixtures. One runtime, one package manager, one install, one Rust
-// toolchain, one cache.
-const workspaceSource = `import { Smithers as S } from "@smthrs/targets"
+const workspaceSource = `import { Smithers } from "@smthrs/targets"
 
-const packageJson = S.file("//package.json")
-const workspaceConfig = S.file("//pnpm-workspace.yaml")
-const runtime = S.Runtime.Node({ version: ">=26.4.0" })
-const packageManager = S.PackageManager.Pnpm({ version: "11.21.0", runtime })
-const nodeModules = S.Npm.NodeModules({
-  packageJson,
-  workspaces: workspaceConfig
-})
-
-const rust = S.Rust.Toolchain({
-  workspace: S.file("//Cargo.toml"),
-  toolchain: S.file("//rust-toolchain.toml"),
-  lockfile: S.file("//Cargo.lock")
-})
-
-export const Workspace = S.Workspace("smithers", {
-  repository: "git+https://github.com/smithersai/smithers.git",
-  cache: S.Cache({ directory: ".flows" }),
-  runtime,
-  packageManager,
-  nodeModules,
-  toolchains: [rust],
-  host: S.Host({ bins: ["git", "jj", "bun", "cargo"] }),
-  sandboxes: S.Sandboxes({ default: S.Sandbox.None() })
+export const Workspace = Smithers.Workspace("example", {
+  repository: "git+https://example.com/team/example.git",
+  cache: Smithers.Cache({ directory: ".flows" }),
+  host: Smithers.Host({ bins: ["node"] })
 })`
 
-// Example targets for `packages/smithers/flows/engine-store/PACKAGE.ts`.
-// Show the backup test and agentic review directly so readers can see
-// what each target does without first learning a package macro.
 const packageSource = `import { Smithers } from "@smthrs/targets"
 
-const disasterRecovery = Smithers.NodeTest({
-  runner: Smithers.testRunner([Smithers.file("//packages/smithers/flows/engine-store/scripts/flows-backup.test.mjs")]),
+const test = Smithers.NodeTest({
+  runner: Smithers.testRunner([Smithers.file("//test/fix.test.mjs")]),
   srcs: [
-    Smithers.glob("//packages/smithers/flows/engine-store/scripts/flows-backup*.mjs"),
-    Smithers.glob("//packages/smithers/flows/engine-store/src/**/*.ts")
+    Smithers.file("//.smithers/flows/fix/flow.ts"),
+    Smithers.file("//test/fix.test.mjs")
   ],
-  deps: [],
-  cwd: "packages/smithers/flows/engine-store"
-})
-const reviewChangedFiles = Smithers.LlmLint({
-  changes: Smithers.gitDiff({ base: "origin/main" }),
-  include: [Smithers.glob("//packages/smithers/flows/engine-store/src/**/*.ts")],
-  deps: [],
-  prompt: "Review the changed code for bugs.",
-  rubric: "Report bugs that could lose saved data. Explain how each bug occurs.",
-  engine: "codex",
-  model: "gpt-6-luna",
-  batchSize: 2,
-  failOn: "error"
+  deps: []
 })
 
-export const Package = Smithers.Package({
-  targets: { disasterRecovery, reviewChangedFiles }
-})`
+export const Package = Smithers.Package({ targets: { test } })`
 
 const panes = [
   { id: "workspace", name: ".smithers/WORKSPACE.ts", code: workspaceSource },
-  { id: "package", name: "packages/smithers/flows/engine-store/PACKAGE.ts", code: packageSource, active: true }
+  { id: "flow", name: ".smithers/flows/fix/flow.ts", code: fixSource, active: true },
+  { id: "package", name: "PACKAGE.ts", code: packageSource }
 ]
 
-const tree = [
+const tree: Array<
+  | { depth: number; name: string; kind: "dir" }
+  | { depth: number; name: string; kind: "file"; pane: string; path: string; active?: boolean }
+> = [
   { depth: 0, name: ".smithers/", kind: "dir" },
-  { depth: 1, name: "WORKSPACE.ts", kind: "file", pane: "workspace", path: ".smithers/WORKSPACE.ts" },
+  { depth: 1, name: "WORKSPACE.ts", kind: "file", pane: "workspace", path: panes[0].name },
   { depth: 1, name: "flows/", kind: "dir" },
-  { depth: 2, name: "review/", kind: "dir" },
-  { depth: 3, name: "flow.mdx", kind: "file" },
-  { depth: 0, name: "PACKAGE.ts", kind: "file" },
-  { depth: 0, name: "packages/", kind: "dir" },
-  { depth: 1, name: "engine-store/", kind: "dir" },
-  { depth: 2, name: "PACKAGE.ts", kind: "file", pane: "package", path: "packages/smithers/flows/engine-store/PACKAGE.ts", active: true },
-  { depth: 2, name: "src/", kind: "dir" },
-  { depth: 1, name: "flow/", kind: "dir" },
-  { depth: 2, name: "PACKAGE.ts", kind: "file" },
-  { depth: 0, name: ".flows/", kind: "dir", muted: true },
-  { depth: 1, name: "cache/", kind: "dir", muted: true }
+  { depth: 2, name: "fix/", kind: "dir" },
+  { depth: 3, name: "flow.ts", kind: "file", pane: "flow", path: panes[1].name, active: true },
+  { depth: 0, name: "PACKAGE.ts", kind: "file", pane: "package", path: panes[2].name }
 ]
 ---
 
 <section class="stage" aria-label="Smithers authoring model">
   <div class="frame">
-    <div class="chrome"><span></span><span></span><span></span><b data-title>smithers / packages/smithers/flows/engine-store/PACKAGE.ts</b></div>
+    <div class="chrome"><span></span><span></span><span></span><b data-title>{panes[1].name}</b></div>
     <div class="editor">
       <ul class="tree" role="presentation">
         {tree.map((entry, index) => (
           <li style={`--i:${index}; --d:${entry.depth}`}>
-            {entry.pane ? (
-              <button type="button" class:list={["node", entry.kind, { active: entry.active, muted: entry.muted }]} data-pane={entry.pane} data-path={entry.path}>
-                <i></i>{entry.name}
-              </button>
-            ) : entry.kind === "dir" ? (
-              <button type="button" class:list={["node", entry.kind, { muted: entry.muted }]} data-dir aria-expanded="true">
+            {entry.kind === "file" ? (
+              <button type="button" class:list={["node", entry.kind, { active: entry.active }]} data-pane={entry.pane} data-path={entry.path} aria-pressed={entry.active ?? false}>
                 <i></i>{entry.name}
               </button>
             ) : (
-              <span class:list={["node", entry.kind, { active: entry.active, muted: entry.muted }]}>
+              <button type="button" class:list={["node", entry.kind]} data-dir aria-expanded="true">
                 <i></i>{entry.name}
-              </span>
+              </button>
             )}
           </li>
         ))}
       </ul>
-      <div class="code">
+      <div class="code" tabindex="0" role="region" aria-label="Source code">
         {panes.map((pane) => (
           <div class:list={["pane", { current: pane.active }]} data-pane={pane.id} aria-hidden={pane.active ? "false" : "true"}>
             <Code code={pane.code} lang="ts" theme={nightOwl} />
           </div>
         ))}
-        <div class="run" tabindex="0" role="region" aria-label="Review command">
-          <span class="prompt">$</span> smithers-build review <span class="str">//packages/smithers/flows/engine-store</span> --policy-revision <span class="str">&lt;approved-commit-sha&gt;</span>
-          <span class="caret"></span>
-        </div>
       </div>
     </div>
   </div>
-  <p class="review-setup">
-    Run <code>pnpm target-index</code>, commit the review declarations and index, and have a person approve the commit. Pass its full commit SHA as <code>--policy-revision</code>. <a href="https://github.com/smithersai/smithers/blob/main/packages/smithers/build/targets/docs/guides/review-isolation.md#run-a-review">Review setup</a>.
-  </p>
 </section>
 
 <style>
@@ -145,7 +81,6 @@ const tree = [
     --ease: cubic-bezier(0.22, 0.61, 0.21, 1);
   }
   .stage :global(*) { margin-top: 0; }
-  .review-setup { margin: 0.75rem 0 0; font-size: 0.85rem; }
   .frame {
     display: block; position: relative; width: 100%;
     aspect-ratio: 16 / 10; border-radius: 16px; background: var(--surface);
@@ -159,7 +94,7 @@ const tree = [
   .chrome span:nth-child(1) { background: #ef5350; } .chrome span:nth-child(2) { background: #ecc48d; } .chrome span:nth-child(3) { background: #addb67; }
   .chrome b { margin-left: auto; margin-right: auto; font-weight: 500; }
 
-  .editor { display: grid; grid-template-columns: 200px 1fr; height: calc(100% - 34px); min-height: 0; background: #011627; color: #d6deeb; font-family: var(--font-mono); font-size: 0.8rem; }
+  .editor { display: grid; grid-template-columns: 200px minmax(0, 1fr); height: calc(100% - 34px); min-height: 0; background: #011627; color: #d6deeb; font-family: var(--font-mono); font-size: 0.8rem; }
   .tree { list-style: none; margin: 0; padding: 12px 0; border-right: 1px solid rgb(214 222 235 / 8%); overflow: hidden; }
   .tree li { padding: 0; margin: 0; }
   .node {
@@ -178,7 +113,6 @@ const tree = [
   @keyframes pop { to { opacity: 1; transform: none; } }
   .node i { width: 12px; height: 12px; border-radius: 3px; background: #82aaff; opacity: 0.85; flex: none; }
   .node.dir i { background: #9bd5c6; }
-  .node.muted { color: #6f8aa0; } .node.muted i { background: #1d3b53; }
   .node.active { background: rgb(199 146 234 / 14%); color: #fff; }
 
   .code { position: relative; overflow: auto; padding: 6px 0 0; min-height: 0; }
@@ -189,15 +123,14 @@ const tree = [
   .code :global(.line) { display: inline-block; opacity: 0; transform: translateX(6px); }
   .pane.current :global(.line) { animation: typed 240ms var(--ease) forwards; animation-delay: calc(var(--base) + var(--n, 0) * 45ms); }
   @keyframes typed { to { opacity: 1; transform: none; } }
-  .run { position: absolute; left: 0; right: 0; bottom: 0; white-space: nowrap; overflow-x: auto; padding: 12px 18px; background: linear-gradient(to top, #011627 70%, transparent); color: #d6deeb; opacity: 0; animation: typed 400ms var(--ease) forwards; animation-delay: calc(var(--base) + 1600ms); }
-  .prompt { color: #addb67; } .str { color: #ecc48d; }
-  .caret { display: inline-block; width: 8px; height: 1em; background: #9bd5c6; vertical-align: text-bottom; margin-left: 4px; animation: blink 1s steps(2) infinite; }
-  @keyframes blink { to { opacity: 0; } }
 
   @media (max-width: 720px) {
-    .editor { grid-template-columns: 1fr; }
-    .tree { display: none; }
-    .frame { aspect-ratio: 4 / 3; }
+    .editor { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .tree { border-right: 0; border-bottom: 1px solid rgb(214 222 235 / 8%); }
+    .frame { height: 32rem; aspect-ratio: auto; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .frame, .node, .pane.current :global(.line) { animation: none; opacity: 1; transform: none; }
   }
 </style>
 
@@ -218,13 +151,17 @@ const tree = [
       if (!node.dataset.pane || node.classList.contains("active")) return
       // The first load eases in slowly; swaps replay immediately.
       stage.style.setProperty("--base", "0ms")
-      for (const other of nodes) other.classList.toggle("active", other === node)
+      for (const other of nodes) {
+        if (!other.dataset.pane) continue
+        other.classList.toggle("active", other === node)
+        other.setAttribute("aria-pressed", String(other === node))
+      }
       for (const pane of panes) {
         const on = pane.dataset.pane === node.dataset.pane
         pane.classList.toggle("current", on)
         pane.setAttribute("aria-hidden", on ? "false" : "true")
       }
-      title.textContent = `smithers / ${node.dataset.path}`
+      title.textContent = node.dataset.path ?? ""
     })
   }
 

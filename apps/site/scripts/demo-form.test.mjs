@@ -178,3 +178,13 @@ test("a receipt for an in-flight submission leaves later edits on screen", async
   assert.equal(ui.thanks.hidden, true)
   assert.equal(ui.button.disabled, false)
 })
+
+test("the pitch beside the form explains the call and what to bring", () => {
+  const pitch = page.match(/<section class="pitch">([\s\S]*?)<\/section>/)?.[1]
+  assert.ok(pitch)
+  assert.match(pitch, /In 30 minutes/)
+  assert.match(pitch, /current stack and workflow/)
+  assert.match(pitch, /one candidate workflow or one repository with slow CI/)
+  assert.match(pitch, /5-day measured CI replay or a workflow pilot/)
+  assert.match(pitch, /Bring a repo link or workflow config/)
+})

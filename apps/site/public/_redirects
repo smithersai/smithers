@@ -994,8 +994,8 @@
 
 # Splat rules go last: Cloudflare counts every rule after the first splat as
 # dynamic (limit 100). scripts/check-built-site.mjs enforces this.
-/docs/cli-quickstart  /docs/installation/  301
-/docs/cli-quickstart/  /docs/installation/  301
+/docs/cli-quickstart  /docs/local-quickstart/  301
+/docs/cli-quickstart/  /docs/local-quickstart/  301
 /docs/pricing  /docs/installation/  301
 /docs/pricing/  /docs/installation/  301
 /docs/migration/compatibility  /docs/installation/  301
@@ -1188,8 +1188,8 @@
 /docs/tutorials/agent-outputs/  /docs/installation/  301
 /docs/tutorials/first-agent-flow  /docs/installation/  301
 /docs/tutorials/first-agent-flow/  /docs/installation/  301
-/docs/reference/support-matrix  /docs/installation/  301
-/docs/reference/support-matrix/  /docs/installation/  301
+/docs/reference/support-matrix  https://github.com/smithersai/smithers/blob/main/apps/site/docs/reference/support-matrix.md  301
+/docs/reference/support-matrix/  https://github.com/smithersai/smithers/blob/main/apps/site/docs/reference/support-matrix.md  301
 /docs/reference/llms-txt  /docs/installation/  301
 /docs/reference/llms-txt/  /docs/installation/  301
 /docs/reference/flow-mdx  /docs/installation/  301

@@ -2,16 +2,9 @@
 import Base from "../../layouts/Base.astro"
 import HeroStage from "../../components/HeroStage.astro"
 
-/*
- * The demo page, modeled on LangSmith's "See LangSmith in action" contact
- * page: pitch on the left, the form on the right, no logos row and no
- * support link. The form posts to the intake worker (apps/bug-worker,
- * /api/demo-requests), which stores each request in Cloudflare KV. The
- * interactive editor below is the same one as the docs overview.
- */
 const title = "Get a demo — Smithers"
 const description =
-  "See Smithers in action. Tell us about your codebase and we will walk you through a tailored demo of the agentic flow framework."
+  "Scope a Smithers workflow pilot or measured CI replay in a 30-minute technical call."
 
 // apps/bug-worker serves bug.smithers.sh; demo requests are a route on it.
 const endpoint = "https://bug.smithers.sh/api/demo-requests"
@@ -21,18 +14,14 @@ const endpoint = "https://bug.smithers.sh/api/demo-requests"
   <main class="wrap demo">
     <div class="grid">
       <section class="pitch">
-        <h1>See Smithers in action</h1>
-        <p>
-          Smithers brings authoring, execution, and oversight together: typed targets and flows that
-          live in your repo, a durable engine that replays every run from its journal, and approvals
-          on everything that reaches out — so your agents work smarter, faster, and cheaper.
-        </p>
-        <p>
-          Get in touch and we will walk you through a tailored demo on a codebase like yours: what
-          the target graph looks like, where agents plug in, and what a run costs. We will answer
-          your questions and show you the whole lifecycle, from <code>WORKSPACE.ts</code> to a
-          gated release.
-        </p>
+        <h1>Book a technical scoping call</h1>
+        <p>In 30 minutes, we’ll cover three things.</p>
+        <ol>
+          <li>Walk through your current stack and workflow.</li>
+          <li>Pick one candidate workflow or one repository with slow CI.</li>
+          <li>Decide whether to start a 5-day measured CI replay or a workflow pilot.</li>
+        </ol>
+        <p>Bring a repo link or workflow config, a recent CI run with timings if available, and what you want to improve.</p>
       </section>
 
       <form class="card" id="demo-form" action={endpoint} method="post" novalidate>
@@ -68,14 +57,11 @@ const endpoint = "https://bug.smithers.sh/api/demo-requests"
     </div>
 
     <section class="play">
-      <h2>Poke around a real workspace</h2>
+      <h2>Explore a Smithers 1.0 workspace</h2>
       <p>
-        These are files from the Smithers repository itself. A root
-        <code>WORKSPACE.ts</code> declares the toolchains every target runs on — the Node
-        runtime, pnpm, the install, the Rust toolchain — and there is a
-        <code>PACKAGE.ts</code> per package declaring its targets. The one open here takes the
-        standard targets and adds an agentic review lint built from a reusable rule. Click the
-        files to swap the pane; fold the directories.
+        A root{" "}<code>WORKSPACE.ts</code> declares shared tooling and cache settings.
+        <code>PACKAGE.ts</code> declares test targets. Open <code>flow.ts</code> to see a
+        versioned action inside a durable flow.
       </p>
       <HeroStage />
     </section>
@@ -87,8 +73,9 @@ const endpoint = "https://bug.smithers.sh/api/demo-requests"
   .grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 3.5rem; align-items: start; }
 
   .pitch h1 { font-size: clamp(1.9rem, 3.4vw, 2.7rem); letter-spacing: -0.02em; margin: 0 0 1.2rem; }
-  .pitch p { color: var(--text-muted); line-height: 1.65; margin: 0 0 1.1rem; max-width: 34rem; }
-  .pitch code, .play code { font-family: var(--font-mono); font-size: 0.88em; color: var(--brand); }
+  .pitch p, .pitch ol { color: var(--text-muted); line-height: 1.65; margin: 0 0 1.1rem; max-width: 34rem; }
+  .pitch li + li { margin-top: 0.4rem; }
+  .play code { font-family: var(--font-mono); font-size: 0.88em; color: var(--brand); }
 
   .card {
     display: flex; flex-direction: column; gap: 1.1rem;
