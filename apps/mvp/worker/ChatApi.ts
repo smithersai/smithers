@@ -21,10 +21,18 @@ export const placementOf = (region: string | undefined): { readonly placement?: 
   return { placement: { region } }
 }
 
+/**
+ * Belt-and-suspenders Cloudflare Cron Trigger schedule (docs/features/ci.md#schedules):
+ * Cloudflare invokes ChatApi every 5 minutes so `triggers/Tick` self-heals after a cold
+ * deploy or idle gap even when no `FlowExecution` alarm is pending.
+ */
+export const CRON_TICK_SCHEDULE = "*/5 * * * *"
+
 /** ChatApi's Worker settings; `worker/DevChatApi.ts` uses them with its own `main`. */
 export const props = {
   ...placementOf(globalThis.process?.env?.CHATAPI_PLACEMENT_REGION),
   main: "worker/ChatApi.ts",
+  crons: [CRON_TICK_SCHEDULE],
   // @effect/sql-pg opens its sockets with node:net, which workerd provides under nodejs_compat.
   // global_fetch_strictly_public: the global fetch always goes out to the public internet, never straight to a Worker
   // of this account; Electric's gateway, which has no public URL, is reached by service binding (infra/Electric.ts).

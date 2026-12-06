@@ -477,3 +477,40 @@ export const ticker = Flows.startEachWindow(
       Effect.logError("ci.schedule.tick").pipe(Effect.annotateLogs({ outcome: "not_started", errorCode })),
     ),
 )
+
+/** What a Cloudflare Cron Trigger hands the Worker's `scheduled` handler: bounded, non-secret metadata only. */
+export interface ScheduledTickEvent {
+  readonly cron: string
+  readonly scheduledTime: number
+}
+
+/**
+ * Returns the Worker's `scheduled` wake-up handler (docs/features/ci.md#schedules): when `repoFlows` is on and the
+ * GitHub App is configured (`triggers/Tick` is registered on `FlowExecution`), it invokes `ticker` (idempotent per
+ * minute window via `Flows.startEachWindow`) and records clean, bounded telemetry (`ci.schedule.cron_wake`). When
+ * `repoFlows` is off or the App is unconfigured, it is a clean no-op that never touches `FlowStarter`.
+ */
+export const scheduledWake = (options: {
+  readonly repoFlows: boolean
+  readonly appConfigured: boolean
+}) =>
+  Effect.map(ticker, (tick) => (event: ScheduledTickEvent): void!!Flows.FlowStarter => {
+    if (!options.repoFlows || !options.appConfigured) return Effect.void
+    return tick.pipe(
+      Effect.andThen(
+        Effect.logInfo("ci.schedule.cron_wake").pipe(
+          Effect.annotateLogs({
+            cron: event.cron,
+            scheduledTime: event.scheduledTime,
+            outcome: "triggered",
+          }),
+        ),
+      ),
+      Effect.withSpan("ci.schedule.cron_wake", {
+        attributes: {
+          "smithers.ci.cron": event.cron,
+          "smithers.ci.scheduled_time": event.scheduledTime,
+        },
+      }),
+    )
+  })

@@ -15,7 +15,7 @@ import { describe, expect, test } from "vitest"
 import * as Electric from "../infra/Electric.ts"
 import * as Secrets from "../infra/Secrets.ts"
 import * as SignIn from "../infra/SignIn.ts"
-import ChatApi from "./ChatApi.ts"
+import ChatApi, { CRON_TICK_SCHEDULE, props } from "./ChatApi.ts"
 import { DEFAULT_CHAT_MODEL } from "./ModelRoles.vibe"
 
 /** The Workers whose settings ChatApi's Worker carries: ChatApi and the Durable Objects it hosts. */
@@ -108,7 +108,7 @@ const STACK_MADE = { SESSION_SECRET: "s".repeat(64), SECRETS_KEY: "k".repeat(64)
 const made = (value: string) => Output.literal(Redacted.make(value))
 
 /**
- * The names ChatApi's Worker binds when Alchemy plans it as alchemy.run.ts declares it in production, with `settings`
+ * What ChatApi's Worker binds when Alchemy plans it as alchemy.run.ts declares it in production, with `settings`
  * as the deploying environment. Nothing reaches Cloudflare: the stack is evaluated, never diffed or applied.
  */
 const planned = (settings: Readonly<Record<string, string>>) =>
@@ -125,10 +125,13 @@ const planned = (settings: Readonly<Record<string, string>>) =>
           Effect.provideService(SignIn.Secret, SignIn.Secret.of({ value: made(STACK_MADE.SESSION_SECRET) })),
           Effect.provideService(Secrets.Secret, Secrets.Secret.of({ value: made(STACK_MADE.SECRETS_KEY) }))
         )
-        return Object.keys(worker.Props.env ?? {}).sort()
+        return {
+          env: Object.keys(worker.Props.env ?? {}).sort(),
+          crons: [...(worker.Props.crons ?? [])]
+        }
       })
     ).pipe(
-      Effect.map((stack) => stack.output as ReadonlyArray<string>),
+      Effect.map((stack) => stack.output as { readonly env: ReadonlyArray<string>; readonly crons: ReadonlyArray<string> }),
       Effect.provideService(Stage, "test"),
       Effect.provideService(
         ConfigProvider.ConfigProvider,
@@ -143,10 +146,16 @@ describe("ChatApi's bindings", () => {
     expect(Object.keys(SETTINGS).sort()).toEqual(documented())
   })
 
-  test("bind every documented setting that is set, sign-in's APP_DOMAIN and APP_ALIASES included", async () => {
-    const bound = await planned(SETTINGS)
-    expect(Object.keys(SETTINGS).filter((name) => !bound.includes(name))).toEqual([])
-    expect(bound).toEqual(expect.arrayContaining(["APP_DOMAIN", "APP_ALIASES"]))
+  test("declare the belt-and-suspenders Cloudflare Cron Trigger on ChatApi", () => {
+    expect(CRON_TICK_SCHEDULE).toBe("*/5 * * * *")
+    expect(props.crons).toEqual(["*/5 * * * *"])
+  })
+
+  test("bind every documented setting that is set, sign-in's APP_DOMAIN and APP_ALIASES included, plus its cron trigger", async () => {
+    const plan = await planned(SETTINGS)
+    expect(Object.keys(SETTINGS).filter((name) => !plan.env.includes(name))).toEqual([])
+    expect(plan.env).toEqual(expect.arrayContaining(["APP_DOMAIN", "APP_ALIASES"]))
+    expect(plan.crons).toEqual(["*/5 * * * *"])
   }, 120_000)
 
   test("are the same whether or not the plan's Config sees the values the stack makes", async () => {

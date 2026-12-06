@@ -462,6 +462,33 @@ describe("the tick once a minute", () => {
     expect(started).toEqual([{ flow: "triggers/Tick", executionId: `triggers/tick:${T0}`, payload: { from: T0, until: T0 + MINUTE } }])
     expect(count(Cron.ticks, { outcome: "not_started" })).toBe(1)
   })
+
+  test("scheduledWake invokes ticker when REPO_FLOWS and the GitHub App are configured, and is a no-op otherwise", async () => {
+    const started: Array<Started> = []
+    const recording = Flows.FlowStarter.of({
+      start: (flow, { executionId, payload }) => Effect.sync(() => void started.push({ flow: flow._tag, executionId, payload })),
+    })
+    await runtime.runPromise(Effect.gen(function* () {
+      const disabled = yield* Cron.scheduledWake({ repoFlows: false, appConfigured: true })
+      const noApp = yield* Cron.scheduledWake({ repoFlows: true, appConfigured: false })
+      const enabled = yield* Cron.scheduledWake({ repoFlows: true, appConfigured: true })
+      yield* TestClock.setTime(T0 + 5_000)
+      yield* disabled({ cron: "*/5 * * * *", scheduledTime: T0 }).pipe(Effect.provideService(Flows.FlowStarter, recording))
+      yield* noApp({ cron: "*/5 * * * *", scheduledTime: T0 }).pipe(Effect.provideService(Flows.FlowStarter, recording))
+      expect(started).toEqual([])
+      expect(messages()).toEqual([])
+      yield* enabled({ cron: "*/5 * * * *", scheduledTime: T0 }).pipe(Effect.provideService(Flows.FlowStarter, recording))
+      yield* enabled({ cron: "*/5 * * * *", scheduledTime: T0 }).pipe(Effect.provideService(Flows.FlowStarter, recording))
+    }).pipe(
+      Effect.provide(TestClock.layer()),
+      Effect.provideService(Metric.MetricRegistry, registry),
+      Effect.provideService(Logger.CurrentLoggers, new Set([Logger.make((options) => {
+        lines.push({ message: options.message })
+      })])),
+    ))
+    expect(started).toEqual([{ flow: "triggers/Tick", executionId: `triggers/tick:${T0}`, payload: { from: T0, until: T0 + MINUTE } }])
+    expect(messages()).toEqual(["ci.schedule.cron_wake", "ci.schedule.cron_wake"])
+  })
 })
 
 describe("triggers/Tick", { timeout: 60_000 }, () => {

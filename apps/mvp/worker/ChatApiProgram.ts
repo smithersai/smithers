@@ -58,6 +58,8 @@ import * as BillingApi from "./billing/BillingApi.vibe"
 import * as StripeProvider from "./billing/StripeProvider.vibe"
 import * as BugsApi from "./bugs/Api.vibe"
 import * as Chat from "./Chat.ts"
+import { CRON_TICK_SCHEDULE } from "./ChatApi.ts"
+import * as Cron from "./ci/Cron.vibe"
 import * as Dispatch from "./ci/Dispatch.vibe"
 import * as RepoFlow from "./ci/RepoFlow.vibe"
 import { stackRoute } from "../src/features/todos/contract.ts"
@@ -577,6 +579,15 @@ const configuredProgram = (options: ProgramOptions, { repoFlows, repositories, m
 
     /** Where ChatApi's routes start a remote flow (worker/Flows.vibe): its own Durable Object, named by the execution id. */
     const flowStarter = Executions.starter(executions)
+    // Belt-and-suspenders Cloudflare Cron Trigger wake-up (docs/features/ci.md#schedules): Cloudflare fires
+    // `CRON_TICK_SCHEDULE` every 5 minutes so `triggers/Tick` recovers after cold deploys or idle gaps even
+    // when no `FlowExecution` alarm is pending. Clean no-op when `REPO_FLOWS` is off or no GitHub App is configured.
+    const wakeOnCron = yield* Cron.scheduledWake({ repoFlows, appConfigured: Option.isSome(app) })
+    yield* Cloudflare.Workers.cron(CRON_TICK_SCHEDULE, (controller) =>
+      Effect.flatMap(flowStarter, (started) =>
+        wakeOnCron(controller).pipe(Effect.provideService(Flows.FlowStarter, started))
+      ).pipe(Effect.provide(logs))
+    )
     /** Where a person's answer reaches a remote run parked on it (worker/Flows.vibe `TaskAnswers`): its own object. */
     const taskAnswerer = Executions.answerer(executions)
     // An agent's questions to people (worker/Asks.ts), started on `FlowExecution` as `queue/ask`.
@@ -1049,6 +1060,7 @@ const configuredProgram = (options: ProgramOptions, { repoFlows, repositories, m
         // The gate's run artifacts (`CiArtifacts`), bound only with the gate machine.
         Cloudflare.R2.ReadWriteBucketBinding,
         Cloudflare.RateLimitBinding,
+        Cloudflare.Workers.CronEventSourceLive,
         Cloudflare.Telemetry({ persist: true }),
         AuthBroker.requestTelemetry
       )
