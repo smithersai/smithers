@@ -173,15 +173,13 @@ describe("barrel", () => {
     // `smithers-build`; it is a member nested under `packages/smithers/build`, and the
     // universe descends now, so it is named here like every other tooling
     // package. The private repo-targets package owns repository policy macros,
-    // the private agent regression suite is an evaluation tool, the private
-    // vendored LemmaScript generates Dafny and Lean proofs from annotated source,
-    // `ci` is the smithers-ci executable, `comments` is the private comment-workflow
-    // tool, `smithers/app-core` is the principal-bound core and client adapters, and
-    // `smithers/app-state` is the pure Lean-mirrored reference state machine.
+    // the private agent regression suite is an evaluation tool, `ci` is the
+    // smithers-ci executable, `smithers/app-core` is the principal-bound core
+    // and client adapters, and `smithers/app-state` is the pure Lean-mirrored
+    // reference state machine. (`comments` and `lemmascript` moved to standalone
+    // repositories.)
     expect(packageNamesForGroup("tooling").sort()).toEqual([
       "ci",
-      "comments",
-      "lemmascript",
       "repo-targets",
       "rpc",
       "smithers/agent/regression",

@@ -106,12 +106,12 @@ export const output = <E, R>(
                 break
               }
               if (newline > 128 * 1024) {
-                throw new Error("frame")
+                throw new BridgeFailure({ code: "invalid_frame" })
               }
               const value: unknown = JSON.parse(pending.slice(0, newline))
               pending = pending.slice(newline + 1)
               if (!value || typeof value !== "object") {
-                throw new Error("frame")
+                throw new BridgeFailure({ code: "invalid_frame" })
               }
               const frame = value as Record<string, unknown>
               if (frame.type === "ready" && typeof frame.exited === "boolean" && !ready) {
@@ -120,7 +120,7 @@ export const output = <E, R>(
               } else if (frame.type === "output" && ready && typeof frame.data === "string") {
                 const raw = atob(frame.data)
                 if (raw.length > 65536) {
-                  throw new Error("frame")
+                  throw new BridgeFailure({ code: "invalid_frame" })
                 }
                 frames.push({ data: Uint8Array.from(raw, (char) => char.charCodeAt(0)) })
               } else if (frame.type === "ended" && ready) {
@@ -132,11 +132,11 @@ export const output = <E, R>(
                     : "terminal_transport_failed"
                 })
               } else {
-                throw new Error("frame")
+                throw new BridgeFailure({ code: "invalid_frame" })
               }
             }
             if (pending.length > 128 * 1024) {
-              throw new Error("frame")
+              throw new BridgeFailure({ code: "invalid_frame" })
             }
             return frames
           },

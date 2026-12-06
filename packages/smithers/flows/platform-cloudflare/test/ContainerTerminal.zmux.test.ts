@@ -296,7 +296,9 @@ describe("private zmux guest transport", () => {
       const ready = "{\"type\":\"ready\",\"exited\":false}\n"
       const cases = [
         ["x".repeat(128 * 1024 + 1) + "\n", "invalid_frame"],
+        ["{not-json\n", "invalid_frame"],
         ["null\n", "invalid_frame"],
+        [ready + "{\"type\":\"output\",\"data\":\"!!!\"}\n", "invalid_frame"],
         [ready + JSON.stringify({ type: "output", data: btoa("x".repeat(65537)) }) + "\n", "invalid_frame"],
         [ready + "{\"type\":\"unknown\"}\n", "invalid_frame"],
         ["{\"type\":\"error\",\"code\":\"PRIVATE-CONTENT\"}\n", "terminal_transport_failed"],
