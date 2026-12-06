@@ -223,6 +223,7 @@ for (const p of pages) {
     }
     const [originalPath, anchor] = target.split("#")
     const path = redirectTarget(originalPath)
+    if (/^https?:\/\//.test(path)) continue
     const norm = path === "/" ? "/" : path.endsWith("/") ? path : path + "/"
     if (!routes.has(norm) && !staticRoutes.has(path) && !staticRoutes.has(norm)) {
       err(p.path, `link to nowhere: ${path}`)

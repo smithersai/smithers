@@ -177,8 +177,9 @@ test("the API index and current RC notes describe the durable Bun and browser ho
   }
 })
 
-test("current RC Effect pins match installation metadata and exact public peers", () => {
+test("current RC Effect pins match installation metadata and public peers", () => {
   const expected = JSON.parse(read("apps/site/src/data/versions.json")).effect
+  const pinned = expected.replace(/^\^/, "")
   for (const pkg of ["flow", "engine"]) {
     assert.equal(JSON.parse(read(`packages/smithers/flows/${pkg}/package.json`)).peerDependencies.effect, expected)
   }
@@ -191,7 +192,7 @@ test("current RC Effect pins match installation metadata and exact public peers"
     const docs = read(path)
     const installPin = docs.match(/Effect and its platform packages are pinned to exactly `([^`]+)`/)
     const compatibilityPin = docs.match(/and Effect `([^`]+)`/)
-    assert.equal(installPin?.[1], expected, `${path}: installation pin`)
-    assert.equal(compatibilityPin?.[1], expected, `${path}: compatibility pin`)
+    assert.equal(installPin?.[1], pinned, `${path}: installation pin`)
+    assert.equal(compatibilityPin?.[1], pinned, `${path}: compatibility pin`)
   }
 })
