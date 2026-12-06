@@ -150,10 +150,14 @@ describe("the guide's program as printed", () => {
   const require = createRequire(join(packageRoot, "package.json"))
   const installed = (name: string) => dirname(require.resolve(`${name}/package.json`))
   mkdirSync(join(project, "node_modules/@smthrs"), { recursive: true })
+  mkdirSync(join(project, "workspace"), { recursive: true })
   writeFileSync(join(project, "package.json"), JSON.stringify({ name: "fix", type: "module" }))
   symlinkSync(packageRoot.replace(/\/$/, ""), join(project, "node_modules/@smthrs/flows"))
   symlinkSync(installed("@smthrs/platform-node"), join(project, "node_modules/@smthrs/platform-node"))
   symlinkSync(installed("effect"), join(project, "node_modules/effect"))
+  const mathTest = blocks("bash")[0]!.match(/cat <<'EOF' > workspace\/math\.test\.mjs\n([\s\S]*?)\nEOF/)
+  if (!mathTest) throw new Error("Guide prerequisites block is missing workspace/math.test.mjs")
+  writeFileSync(join(project, "workspace/math.test.mjs"), `${mathTest[1]!}\n`)
   writeFileSync(join(project, "fix.ts"), blocks("ts")[0]!)
   const fix = (...args: ReadonlyArray<string>) => node(join(project, "fix.ts"), args, project, {})
 
@@ -161,18 +165,17 @@ describe("the guide's program as printed", () => {
     const plan = fix("--plan")
     expect(plan.lines).toEqual(output(blocks("text")[0]!))
     expect(plan.status).toBe(0)
-    expect(existsSync(join(project, "workspace"))).toBe(false)
+    expect(existsSync(join(project, "workspace/.flows"))).toBe(false)
   }, 300_000)
 
-  // Known broken (review-fable, section 1): the printed program declares no
-  // `implementationVersion`, so the run stops with
-  // `missing_implementation_version`, and it prints the engine's INFO records
-  // around its own four lines. When the guide's program runs as printed, this
-  // test reports that it passed: delete `.fails` then.
-  it.fails("prints the documented output for the first run and for the unchanged run", () => {
+  it("prints the documented output for the first run and for the unchanged run", () => {
     const first = fix()
     expect(first.lines).toEqual(output(blocks("text")[1]!))
+    expect(first.stderr).toBe("")
+    expect(first.status).toBe(0)
     const again = fix()
     expect(again.lines).toEqual(output(blocks("text")[2]!))
+    expect(again.stderr).toBe("")
+    expect(again.status).toBe(0)
   }, 600_000)
 })
