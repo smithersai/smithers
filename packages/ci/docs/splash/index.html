@@ -411,10 +411,10 @@ nothing written to your repo</span></pre>
         <p>A short CI dominated by startup: reuse cannot offset the recorder's cost, so the replay reports the slowdown. 0 mismatches.</p>
       </div>
       <div class="card">
-        <span class="pill">Zig · 3,350 tests</span>
+        <span class="pill">Zig · 3,180 unit tests</span>
         <h3>smithersai/needlefish</h3>
-        <p class="metric"><span>1.8s</span> warm leaf</p>
-        <p>Cold 4-core Linux suite cut from 590s → 299s; 56% of the last 600 real commits run under 30s locally; 18 to 139s on 4-core GitHub runners. <a href="https://needlefish-ci.smithers.sh">View live CI atlas →</a></p>
+        <p class="metric"><span>1.29×</span> replay · <span>1.8s</span> warm leaf</p>
+        <p>4-commit <code>just ci</code> replay cut from 128.8 min → 99.8 min (0 mismatches). Separate 4-core native Zig build-graph suite: 590s → 299s cold (1.97×), 56% of 600 commits under 30s locally. <a href="https://needlefish-ci.smithers.sh">View live CI atlas →</a></p>
       </div>
       <div class="card">
         <span class="pill">TypeScript · Smithers build</span>
@@ -435,7 +435,7 @@ nothing written to your repo</span></pre>
       </div>
       <div class="card">
         <h3>Isolated, tamper-checked execution</h3>
-        <p>Every job runs in its own bubblewrap jail with an isolated <code>$HOME</code> and non-pushable Git config. Every doubt leaves the step whole, so a gap makes CI slower, never wrong. Content-addressed store verified against 7 tampering attacks with 0 stale passes. Untrusted repositories replay strictly inside Cloudflare Sandboxes via <code>box-replay.mjs</code>.</p>
+        <p>Every job runs in its own bubblewrap jail with an isolated <code>$HOME</code> and non-pushable Git config. Every doubt leaves the step whole, falling back to running more work instead of skipping a step with unverified inputs. Content-addressed store verified against 7 tampering attacks with 0 stale passes. Untrusted repositories replay strictly inside Cloudflare Sandboxes via <code>box-replay.mjs</code>.</p>
       </div>
     </div>
   </section>
@@ -482,7 +482,7 @@ nothing written to your repo</span></pre>
           <tr>
             <td><a href="https://github.com/pallets/click"><code>pallets/click</code></a></td>
             <td>Python / pytest / tox</td>
-            <td>Honest slowdown: 0.84× on a short CI dominated by startup, 0 mismatches</td>
+            <td>Measured slowdown: 0.84× on a short CI dominated by startup, 0 mismatches</td>
             <td class="badge-ok">Linux · Verified</td>
           </tr>
         </tbody>

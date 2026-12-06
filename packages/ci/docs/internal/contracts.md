@@ -51,7 +51,7 @@ additions, and one feature added to `harmless`.
 - Not a contract: `scripts/inventory-counts.mjs` prints the CI jobs a program reproduces in each repository from
   its inventory; a change to `src/inventory` or `src/generate` lands with its before and after counts.
 
-**2026-11-21, a run's id** (`sci-eliza`). Additive.
+**2026-11-21, a run's id** (`sci-monorepo`). Additive.
 
 - **`Inventory.runIdBase`** (added): `10_000_000_000`. **`Inventory.runValues`**' `GITHUB_RUN_ID` (value changed,
   shape unchanged) is it plus the commit's first nine digits read as a number: 11 digits, as GitHub's run ids have,
@@ -313,7 +313,7 @@ changed.
   the same step failed with the same exit code and first error line in the same way's run of the commit before or
   in the first run. `--reruns <n>` sets the number (`Command.flags.reruns`, `ReplayRequest.reruns`); 0 turns it
   off. `ReplayReport.reruns` (`{ count, ms }`, optional) says how many steps ran again and how long that took,
-  which is in no other time. Measured cause: on eliza a failed step cost three runs of its 25-minute job, in each
+  which is in no other time. Measured cause: on a large monorepo a failed step cost three runs of its 25-minute job, in each
   way.
 - **No speedup beside a wrong result** (`sci-warm-start`, the second reviewer's finding). A report where normal
   mode's result differs from the baseline's at any commit has `speedup` 0 over 0 commits and prints none: it
@@ -346,7 +346,7 @@ changed.
 - **Fast mode checks its model before any work, and a model failure mid-run keeps the normal-mode report**
   (`sci-fast-preflight`).
 - **A called workflow is CI when a push or pull-request workflow calls it**, and a job whose unreplayed need gives
-  it no outputs is replayed (`sci-eliza`).
+  it no outputs is replayed (`sci-monorepo`).
 - **A variant whose needs are in another leg runs in the needed job's leg** (`sci-leftovers`).
 
 Newest first. A part built before a change adopts it before it lands again.
@@ -449,7 +449,7 @@ a generated file as one of theirs):
   only commits whose baseline passed; a report without the field covers every commit.
 - A replay where no step passes at any commit fails `unsupported` (exit 3) for generated targets too.
 
-**2026-11-18, twelfth round** (the eliza lane: a GitHub Actions step is run as a runner runs it; every change adds
+**2026-11-18, twelfth round** (the runner-parity lane: a GitHub Actions step is run as a runner runs it; every change adds
 and none removes):
 
 - `Step.runner` (optional): shell text that runs the step's `command` the way its CI's runner does. It gives the
@@ -578,7 +578,7 @@ and none removes):
 - `land.sh` now refuses a push whose lockfile no longer installs: three commits reached `main` with a broken
   `pnpm-lock.yaml` from concurrent rebases.
 
-**2026-11-17, sixth round** (found by the lead reading eliza's 15 CI jobs: one posts to the GitHub API, most read
+**2026-11-17, sixth round** (found by the lead reading a large monorepo's 15 CI jobs: one posts to the GitHub API, most read
 `$RUNNER_TEMP` or `$GITHUB_OUTPUT`, and none of that was stopping a run):
 
 - **A job that cannot be reproduced is never run.** `Inventory.isRunnable` is now: the job has a step and no
@@ -604,9 +604,9 @@ and none removes):
 - Fast mode's ledger and the evaluator's flow steps stay in memory for one run. The default command writes nothing
   outside its temporary copies.
 
-**2026-11-17, fourth round** (found by the lead running the parts together on needlefish and eliza):
+**2026-11-17, fourth round** (found by the lead running the parts together on needlefish and a large TypeScript monorepo):
 
-- **What is CI.** An inventory lists everything a repository can run; eliza's holds 1,897 jobs, among them
+- **What is CI.** An inventory lists everything a repository can run; one large monorepo holds 1,897 jobs, among them
   `db:cloud:migrate` and `ios:device:deploy`. `Inventory.ci(inventory)` is the only thing the baseline, the generator
   and the replay run or turn into targets: jobs a push, pull request or merge group triggers, or else the root `ci`
   recipe, each with what it needs. Empty means the program exits `unsupported`.

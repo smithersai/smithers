@@ -49,7 +49,7 @@ export const landingCopy = {
   title: "Smithers 1.0",
   eyebrow: "Durable flows with a build system's cache",
   headline: "Smithers 1.0",
-  tagline: "Edit a coding-agent flow and keep every completed step whose inputs and files did not change. Plan before paying, resume after a crash, and prove CI speedups at the Linux syscall boundary.",
+  tagline: "Edit a coding-agent flow and reuse eligible completed steps whose inputs and files did not change. Plan before paying, resume after a crash, and prove CI speedups at the Linux syscall boundary.",
   sdk: {
     label: "SDK quickstart",
     filename: "fix.ts",
@@ -57,6 +57,7 @@ export const landingCopy = {
 import { NodeRuntime } from "@smthrs/platform-node"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as References from "effect/References"
 import * as Schema from "effect/Schema"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -69,34 +70,43 @@ const digestOf = (file: string) =>
 
 ${fixDefinition}
 
-// Plan first: node fix.ts --plan prints 2 steps before any action runs.
-const planned = Graph.nodes(Graph.build(Fix, { issue: "#42" }))
+const input = { issue: process.env.ISSUE ?? "#42" }
+const planned = Graph.nodes(Graph.build(Fix, input))
   .flatMap((n) => (n.ast._tag === "ActionCall" ? [n.ast.action] : []))
 if (process.argv.includes("--plan")) {
   for (const step of planned) console.log(\`will run  \${step}\`)
+  console.log(\`\${planned.length} steps planned. Nothing has run.\`)
   process.exit(0)
 }
 
+let ran = 0
+const record = (step: string) => { ran++; console.log(\`ran       \${step}\`) }
+const nodeMajor = \`node@\${process.versions.node.split(".")[0]}\`
+
 const flows = Interpreter.layer(Fix).pipe(
-  Layer.provideMerge(MakePlan.toLayer(({ issue }) => Effect.succeed(\`plan for \${issue}\`), { implementationVersion: "v1" })),
+  Layer.provideMerge(MakePlan.toLayer(({ issue }) => Effect.sync(() => { record("fix/MakePlan"); return \`plan for \${issue}\` }), { implementationVersion: "v1" })),
   Layer.provideMerge(RunTests.toLayer(({ plan, testFile, reporter }) => Effect.suspend(() => {
+    record("fix/RunTests")
     const run = spawnSync(process.execPath, ["--test", \`--test-reporter=\${reporter}\`, resolve(workspaceRoot, testFile)], { encoding: "utf8" })
-    return run.status === 0 ? Effect.succeed(\`\${testFile} passed (\${reporter}): \${plan}\`) : Effect.fail(\`exit \${run.status}\`)
+    if (run.status !== 0) return Effect.fail(\`node --test \${testFile} failed (exit \${run.status}):\\n\${\`\${run.stdout}\${run.stderr}\`.trim()}\`)
+    return Effect.succeed(\`\${testFile} passed (\${reporter}): \${plan}\`)
   }), { implementationVersion: "v1" })),
   Layer.provideMerge(Action.layerImplementations),
-  Layer.provideMerge(Action.layerCacheEnvironment({ layers: ["node@26", "fix@1"], capabilities: {} }))
+  Layer.provideMerge(Action.layerCacheEnvironment({ layers: [nodeMajor, "fix@1"], capabilities: {} }))
 )
 
 const host = NodeRuntime.layerHost({ filename: \`\${workspaceRoot}/.flows/engine.db\`, workspaceRoot, owner: { hostId: "fix" } }, flows)
-console.log(await Effect.runPromise(Fix.execute({ issue: "#42" }).pipe(Effect.provide(host), Effect.scoped)))`,
-    note: "Install @smthrs/platform-node@next @smthrs/flows@next effect@4.1.1 on Node 22.19+, add workspace/math.test.mjs, then run node fix.ts --plan and node fix.ts.",
+const result = await Effect.runPromise(Fix.execute(input).pipe(Effect.provide(host), Effect.provideService(References.MinimumLogLevel, "Warning"), Effect.scoped))
+console.log(\`result    \${result}\`)
+console.log(\`\${ran} of \${planned.length} steps ran\`)`,
+    note: "First two steps of the canonical fix.ts walkthrough (Node 22.19+). Install @smthrs/platform-node@next @smthrs/flows@next effect@4.1.1, add workspace/math.test.mjs, then follow the guide to append WriteReport (1 of 3 steps ran) and verify red invalidation.",
     href: "https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/docs/guides/change-a-flow-and-keep-the-work.md"
   },
   ci: {
     label: "smithers-ci",
     filename: "Linux shell",
     code: "bunx smithers-ci replay --commits 5 --out replay.html",
-    note: "Replays recent commits in an isolated copy on Linux 5.19+ (smthrs-observe), exits 1 on mismatch, and reports slowdowns honestly.",
+    note: "Replays recent commits in an isolated copy on Linux 5.19+ (smthrs-observe), exits 1 on mismatch, and reports slowdowns plainly.",
     href: "https://github.com/smithersai/smithers/blob/main/packages/ci/docs/reference/cli.md"
   },
   docs: { label: "Docs", href: "/docs/installation/" },

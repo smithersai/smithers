@@ -10,9 +10,9 @@ Every figure on this page comes from packed-tarball runs of `smithers-ci` agains
 | Repository              | Stack                      | Environment                                  | Baseline → Normal                   | Speedup                 | Mismatches | Notes                                                                             |
 | ----------------------- | -------------------------- | -------------------------------------------- | ----------------------------------- | ----------------------- | ---------- | --------------------------------------------------------------------------------- |
 | `tj/commander.js`       | JavaScript / Jest / ESLint | 4 vCPU Cloudflare Sandbox (`smthrs-observe`) | 434 s → 250 s (4 commits)           | **1.74×**               | **0**      | 18 of 25 steps reused on one-file commits; 1.61× to 1.83× on bare metal             |
-| `smithersai/needlefish` | Zig 0.17.1 (3,350 tests)   | 4-core Linux & GitHub runners                | 590 s → 299 s cold; 1.8 s warm leaf | **1.29×** cached replay | **0**      | 56% of last 600 commits run under 30 s locally; 18 to 139 s on 4-core GitHub runners |
+| `smithersai/needlefish` | Zig 0.17.1 (3,180 unit tests) | Shared Linux (`just ci`, 4 commits)          | 128.8 min → 99.8 min (4 commits)    | **1.29×**               | **0**      | Docs commit dropped from 35.1 min to 4 s; separate 4-core native Zig build-graph benchmark: 590 s to 299 s cold (1.97×), 1.8 s warm leaf, 56% of 600 commits under 30 s locally |
 | `smithersai/vibelang`   | TypeScript / Go            | Linux x86_64 (`smthrs-observe`)              | Native Smithers build replay        | **1.3×**                | **0**      | Content-addressed workspace targets                                               |
-| `pallets/click`         | Python / pytest / tox      | Linux x86_64 (`smthrs-observe`)              | Short CI dominated by startup       | **0.84×**               | **0**      | Honestly reported as slower when reuse cannot offset startup cost                 |
+| `pallets/click`         | Python / pytest / tox      | Linux x86_64 (`smthrs-observe`)              | Short CI dominated by startup       | **0.84×**               | **0**      | Reported plainly as slower when reuse cannot offset startup cost                  |
 
 ## Recording overhead (`smthrs-observe`)
 

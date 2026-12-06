@@ -40,16 +40,19 @@ with zero mocked commands ([Benchmarks](docs/about/benchmarks.md)):
 | Repository | Stack | Environment | Baseline to Normal | Speedup | Mismatches |
 | --- | --- | --- | --- | ---: | ---: |
 | `tj/commander.js` | JavaScript / Jest / ESLint | 4 vCPU Cloudflare Sandbox (`smthrs-observe`) | 434 s to 250 s (4 commits) | **1.74x** | **0** |
-| `smithersai/needlefish` | Zig 0.17.1 (3,350 tests) | 4-core Linux & GitHub runners | Cached replay (590 s to 299 s cold; 1.8 s warm leaf) | **1.29x** | **0** |
+| `smithersai/needlefish` | Zig 0.17.1 (3,180 unit tests) | Shared Linux (`just ci`, 4 commits) | 128.8 min to 99.8 min (docs commit: 35.1 min to 4 s) | **1.29x** | **0** |
 | `smithersai/vibelang` | TypeScript / Go | Linux x86_64 (`smthrs-observe`) | Native Smithers targets | **1.3x** | **0** |
 | `pallets/click` | Python / pytest / tox | Linux x86_64 (`smthrs-observe`) | Short CI dominated by startup | **0.84x** | **0** |
 
-0 mismatches were observed across all measured replays. Soundness is backed by
-6 Lean 4 specifications (387+ theorems, 0 `sorry`), ~55,685 differential fuzz
-queries, and 7 independent ship reviews; every doubt leaves a step whole so a
-gap makes CI slower, never wrong. When a repository's CI is too short for step
-reuse to offset startup cost (as on `pallets/click`), `smithers-ci` prints the
-slowdown plainly so you know to keep your current CI.
+0 mismatches were observed across all measured replays (in a separate 4-core
+Linux native Zig build-graph benchmark on `smithersai/needlefish`, cold suite
+time fell from 590 s to 299 s, or 1.97x, with 1.8 s warm leaf runs). Soundness
+is backed by 6 Lean 4 specifications (387+ theorems, 0 `sorry`), ~55,685
+differential fuzz queries, and 7 independent ship reviews; every doubt leaves a
+step whole, falling back to running more work instead of skipping a step with
+unverified inputs. When a repository's CI is too short for step reuse to offset
+startup cost (as on `pallets/click`), `smithers-ci` prints the slowdown plainly
+so you know to keep your current CI.
 
 ## Sample output
 

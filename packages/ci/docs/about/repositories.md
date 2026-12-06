@@ -19,19 +19,19 @@ Any other CI system, such as Jenkins, CircleCI or GitLab CI, is not read.
 
 A target's dependency closure, the files it reads, comes from one strategy per
 language. TypeScript and Zig each have one; another language adds its own, with
-the same shape. A closure with an import its strategy cannot
-follow is affected by every change, so its target always runs: a gap makes
-Smithers CI slower, never wrong.
+the same shape. A closure with an import its strategy cannot follow is marked
+affected by every change, so its target falls back to running more work instead
+of skipping a step with unverified inputs.
 
 ## The repositories it is built on
 
-| Repository           | Language   | CI driven by                          |
-| -------------------- | ---------- | ------------------------------------- |
-| Smithers             | TypeScript | GitHub Actions running Smithers build |
-| VibeLang             | TypeScript | Smithers build                        |
-| `refcell/needlefish` | Zig        | A Justfile; no GitHub workflows       |
-| `tj/commander.js`    | JavaScript | GitHub Actions, Jest, ESLint          |
-| `pallets/click`      | Python     | GitHub Actions, pytest, tox           |
+| Repository              | Language   | CI driven by                          |
+| ----------------------- | ---------- | ------------------------------------- |
+| Smithers                | TypeScript | GitHub Actions running Smithers build |
+| VibeLang                | TypeScript | Smithers build                        |
+| `smithersai/needlefish` | Zig        | A Justfile; no GitHub workflows       |
+| `tj/commander.js`       | JavaScript | GitHub Actions, Jest, ESLint          |
+| `pallets/click`         | Python     | GitHub Actions, pytest, tox           |
 
 ## What it does not run
 

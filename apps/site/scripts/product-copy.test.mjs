@@ -27,6 +27,6 @@ test("the landing states the Smithers 1.0 launch thesis", async () => {
   assert.equal(landingCopy.headline, "Smithers 1.0")
   assert.equal(
     landingCopy.tagline,
-    "Edit a coding-agent flow and keep every completed step whose inputs and files did not change. Plan before paying, resume after a crash, and prove CI speedups at the Linux syscall boundary."
+    "Edit a coding-agent flow and reuse eligible completed steps whose inputs and files did not change. Plan before paying, resume after a crash, and prove CI speedups at the Linux syscall boundary."
   )
 })
