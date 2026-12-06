@@ -35,6 +35,7 @@ import * as PlatformError from "effect/PlatformError"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import { build } from "esbuild"
 import { spawnSync } from "node:child_process"
 import {
   existsSync,
@@ -50,6 +51,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { inspect } from "node:util"
 import * as Guest from "../src/internal/SandboxedFlowGuest.ts"
+import * as VibeBundler from "../src/internal/VibeBundler.ts"
 import * as NodeHost from "../src/NodeHost.ts"
 import * as SandboxedFlow from "../src/SandboxedFlow.ts"
 import { changed, patchedPaths, repository } from "./fixtures/repository.ts"
@@ -65,6 +67,9 @@ afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 const entry = new URL("./fixtures/sandboxed-child.ts", import.meta.url)
 const pure = new URL("./fixtures/sandboxed-pure.ts", import.meta.url)
+// What Node's loader reports in a project that never installed the optional peer.
+const notInstalled = (): Promise<VibeBundler.VibeBundlerModule> =>
+  Promise.reject(new Error("Cannot find package 'vibelang-unplugin'"))
 const runtimeDirectory = mkdtempSync(join(tmpdir(), "flows-guest-runtimes-"))
 afterAll(() => rmSync(runtimeDirectory, { recursive: true, force: true }))
 const guestRuntime = (name: string, body: string): string => {
@@ -278,6 +283,40 @@ describe("SandboxedFlow.execute on a scratch machine", () => {
       })
       expect(result.output).toBe("Vibe: guest")
     }), 60_000)
+
+  // In this checkout the SDK itself is VibeLang source, so a whole guest
+  // cannot be bundled without the peer; a published install ships JavaScript.
+  it("bundles TypeScript that imports no VibeLang source when vibelang-unplugin is not installed", async () => {
+    const built = await build({
+      stdin: { contents: "export const answer: number = 42\n", loader: "ts" },
+      bundle: true,
+      format: "esm",
+      write: false,
+      logLevel: "silent",
+      plugins: [VibeBundler.missing(new Error("Cannot find package 'vibelang-unplugin'"))]
+    })
+    expect(new TextDecoder().decode(built.outputFiles[0]!.contents)).toContain("answer = 42")
+  })
+
+  it.live(
+    "refuses a VibeLang entry with the install command when the peer is not installed",
+    () =>
+      Effect.gen(function*() {
+        const vibe = new URL("./fixtures/vibe-entry/flow.vibe", import.meta.url)
+        const failure = yield* failureOf(
+          SandboxedFlow.execute(vibeEntry.Answer, { value: "guest" }, {
+            provider: yield* provider,
+            session: "vibe-entry-no-bundler",
+            entry: vibe
+          }).pipe(Effect.provideService(VibeBundler.Loader, notInstalled))
+        )
+        expect(failure.code).toBe("bundle_failed")
+        expect(failure.message).toMatch(/\.vibe is VibeLang source, and the optional peer vibelang-unplugin/)
+        expect(failure.message).toContain("Cannot find package 'vibelang-unplugin'")
+        expect(failure.message).toContain("npm install vibelang-unplugin vibelang")
+      }),
+    60_000
+  )
 
   it.live("runs an entry that exports no layer", () =>
     Effect.gen(function*() {

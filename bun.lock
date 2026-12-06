@@ -2720,7 +2720,6 @@
         "esbuild": "0.28.2",
         "redis": "6.2.1",
         "undici": "8.12.4",
-        "vibelang-unplugin": "0.0.13",
         "ws": "8.22.0",
       },
       "devDependencies": {
@@ -2746,12 +2745,17 @@
         "typescript-eslint": "8.69.0",
         "vibelang": "0.0.13",
         "vibelang-runtime": "0.0.13",
+        "vibelang-unplugin": "0.0.13",
         "vibelang-vite": "0.0.13",
         "vitest": "5.0.0",
       },
       "peerDependencies": {
         "effect": "4.1.1",
+        "vibelang-unplugin": "0.0.13",
       },
+      "optionalPeers": [
+        "vibelang-unplugin",
+      ],
     },
     "packages/smithers/flows/run-store": {
       "name": "@smthrs/run-store",

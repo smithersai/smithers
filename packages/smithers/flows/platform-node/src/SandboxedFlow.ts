@@ -86,6 +86,7 @@ import { randomUUID } from "node:crypto"
 import { dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import * as Guest from "./internal/SandboxedFlowGuest.ts"
+import * as VibeBundler from "./internal/VibeBundler.ts"
 
 /**
  * Why a sandboxed execution did not produce a validated result.
@@ -437,11 +438,6 @@ interface Bundler {
 }
 
 const bundlerSpecifier = "esbuild"
-const vibeBundlerSpecifier = "vibelang-unplugin/esbuild"
-
-// Resolve project helpers through VibeLang's public compiler adapter, including
-// a TypeScript entry whose installed SDK source imports an idiomatic .vibe file.
-const loadVibeBundler = (): Promise<{ readonly default: () => unknown }> => import(vibeBundlerSpecifier)
 
 const loadBundler = (): Promise<Bundler> => import(bundlerSpecifier) as Promise<Bundler>
 
@@ -464,12 +460,22 @@ const main = (entryPath: string): string =>
   `import { run } from ${JSON.stringify(runnerPath())}\n` +
   "await run(entry, process.env)\n"
 
-const bundle = (entry: URL | string): Effect.Effect<Uint8Array, SandboxedFlowError> =>
+// Resolve project helpers through VibeLang's public compiler adapter, including
+// a TypeScript entry whose SDK source imports an idiomatic .vibe file. The
+// adapter is an optional peer: without it a bundle of TypeScript and JavaScript
+// still builds, and a .vibe module is refused with the install command.
+const bundleWith = (
+  entry: URL | string,
+  loadVibeBundler: () => Promise<VibeBundler.VibeBundlerModule>
+): Effect.Effect<Uint8Array, SandboxedFlowError> =>
   Effect.tryPromise({
     try: async () => {
       const entryPath = typeof entry === "string" ? entry : fileURLToPath(entry)
       const bundler = await loadBundler()
-      const vibelang = await loadVibeBundler()
+      const vibelang = await loadVibeBundler().then(
+        (loaded) => loaded.default(),
+        (cause: unknown) => VibeBundler.missing(cause)
+      )
       const built = await bundler.build({
         stdin: {
           contents: main(entryPath),
@@ -483,7 +489,7 @@ const bundle = (entry: URL | string): Effect.Effect<Uint8Array, SandboxedFlowErr
         target: "es2022",
         write: false,
         logLevel: "silent",
-        plugins: [vibelang.default()]
+        plugins: [vibelang]
       })
       return built.outputFiles[0]!.contents
     },
@@ -497,6 +503,9 @@ const bundle = (entry: URL | string): Effect.Effect<Uint8Array, SandboxedFlowErr
         cause
       )
   })
+
+const bundle = (entry: URL | string): Effect.Effect<Uint8Array, SandboxedFlowError> =>
+  Effect.flatMap(VibeBundler.Loader, (loadVibeBundler) => bundleWith(entry, loadVibeBundler))
 
 /**
  * The deadline in milliseconds, ten minutes when none is named. A negative
