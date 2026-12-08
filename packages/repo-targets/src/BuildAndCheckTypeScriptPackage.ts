@@ -343,6 +343,8 @@ export const BuildAndCheckTypeScriptPackage = (options: Options): PackageTargets
     srcs: [
       sources,
       testSources,
+      // A test that imports a JSON fixture makes the compiler read it (resolveJsonModule).
+      Input.glob("test/**/*.json", { allowEmpty: true }),
       tsconfig,
       Input.file("//packages/repo-targets/test-utils/test-schemas.ts"),
       Input.file("//packages/smithers/flows/database/src/TestSchemas.ts"),

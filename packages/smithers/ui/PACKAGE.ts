@@ -53,7 +53,14 @@ const testSources = [
 /** Typecheck test fixtures and component calls with the same strict options. */
 const checkTests = Smithers.Typecheck({
   // tsconfig.test.json extends tsconfig.json.
-  srcs: [...sources, ...testSources, Smithers.file("tsconfig.json")],
+  // The provenance tests import the committed provenance records.
+  srcs: [
+    ...sources,
+    ...testSources,
+    Smithers.file("tsconfig.json"),
+    Smithers.file("shadcn-provenance.json"),
+    Smithers.glob("provenance/*.json")
+  ],
   deps: reads,
   tsconfig: Smithers.file("tsconfig.test.json"),
   buildMode: false,

@@ -89,9 +89,11 @@ describe("BuildAndCheckTypeScriptPackage reads VibeLang sources by default", () 
   const standard = BuildAndCheckTypeScriptPackage({ packageManager, cwd: "packages/example" })
 
   it("keys check and test on the package's .vibe sources and tests beside its TypeScript", () => {
-    expect(attrsOf<Typecheck.Attrs>(standard.check).srcs.slice(0, 2)).toEqual([
+    expect(attrsOf<Typecheck.Attrs>(standard.check).srcs.slice(0, 3)).toEqual([
       Input.glob("src/**/*.{ts,vibe}"),
-      Input.glob("test/**/*.{ts,vibe}")
+      Input.glob("test/**/*.{ts,vibe}"),
+      // The JSON fixtures a test imports, which the compiler reads.
+      Input.glob("test/**/*.json", { allowEmpty: true })
     ])
     expect(attrsOf<Vitest.Attrs>(standard.test).tests).toEqual([Input.glob("test/**/*.test.{ts,vibe}")])
   })
@@ -717,6 +719,7 @@ describe("BuildAndCheckTypeScriptPackage option propagation", () => {
     expect(attrsOf<Typecheck.Attrs>(relocated.check).srcs).toEqual([
       Input.glob("src/**/*.{ts,vibe}"),
       Input.glob("spec/**/*.ts"),
+      Input.glob("test/**/*.json", { allowEmpty: true }),
       Input.file("tsconfig.json"),
       Input.file("//packages/repo-targets/test-utils/test-schemas.ts"),
       Input.file("//packages/smithers/flows/database/src/TestSchemas.ts"),
@@ -746,6 +749,7 @@ describe("BuildAndCheckTypeScriptPackage option propagation", () => {
     expect(attrsOf<Typecheck.Attrs>(relocated.check).srcs).toEqual([
       moved,
       Input.glob("test/**/*.{ts,vibe}"),
+      Input.glob("test/**/*.json", { allowEmpty: true }),
       Input.file("tsconfig.json"),
       Input.file("//packages/repo-targets/test-utils/test-schemas.ts"),
       Input.file("//packages/smithers/flows/database/src/TestSchemas.ts"),

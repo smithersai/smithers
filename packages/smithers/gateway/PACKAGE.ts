@@ -17,6 +17,8 @@ const cwd = "packages/smithers/gateway"
 const workspaceSources = WorkspaceSources({ cwd })
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
+  // The suite reads these package files beside its sources: docs and fixtures it holds the code to.
+  testData: ["docs/**/*.md", "README.md", "testdata/**"],
   deps: [],
   reads: [...Object.values(workspaceSources)],
   testSources: Input.glob("{test,examples}/**/*.ts"),

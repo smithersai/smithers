@@ -26,7 +26,7 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildA
   }],
   // The example projects examples 16 and 24 discover flows in read their
   // markdown descriptors off disk at run time.
-  testData: ["examples/**/*.mdx"]
+  testData: ["examples/**/*.mdx", "docs/**/*.md"]
 })
 
 const importRules = ImportRules({

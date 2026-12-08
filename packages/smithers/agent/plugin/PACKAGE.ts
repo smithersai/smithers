@@ -20,7 +20,7 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildA
     example: Input.file("examples/quickstart.vibe"),
     test: Input.file("test/quickstart.test.vibe")
   }],
-  testData: ["test/fixtures/*.mjs", "test/fixtures/*.cjs", "test/fixtures/*.json"],
+  testData: ["test/fixtures/*.mjs", "test/fixtures/*.cjs", "test/fixtures/*.json", "docs/**/*.md", "dprint.json"],
   cwd
 })
 

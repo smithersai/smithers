@@ -11,6 +11,8 @@ const cwd = "packages/smithers/flows/jj"
 const workspaceSources = WorkspaceSources({ cwd })
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
+  // The conformance suite loads the committed wasm build.
+  testData: ["wasm/**"],
   deps: [],
   reads: Object.values(workspaceSources),
   cwd,

@@ -11,6 +11,8 @@ const cwd = "packages/smithers/control"
 const workspaceSources = WorkspaceSources({ cwd })
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
+  // The suite reads these package files beside its sources: docs and fixtures it holds the code to.
+  testData: ["README.md", "docs/**/*.md"],
   examples: [{
     page: Input.file("docs/quickstart.md"),
     example: Input.file("examples/quickstart.vibe"),

@@ -25,6 +25,8 @@ const workspaceSources = WorkspaceSources({ cwd })
 const flow = flowPackage.lib
 
 const standard = BuildAndCheckTypeScriptPackage({
+  // The suite reads these package files beside its sources: docs and fixtures it holds the code to.
+  testData: ["VENDOR.md", "docs/**/*.md", "README.md"],
   deps: [flow, capabilityPackage.lib],
   reads: Object.values(workspaceSources),
   // Examples are type-checked and linted. test/examples.test.ts, test/examples/*.test.ts

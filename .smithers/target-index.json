@@ -59250,6 +59250,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/ci/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/ci/tsconfig.json"
       },
@@ -62102,6 +62107,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/effect-code-storage/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/effect-code-storage/tsconfig.json"
       },
@@ -62975,6 +62985,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/effect-electric/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/effect-electric/tsconfig.json"
       },
@@ -63728,6 +63743,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/effect-tanstack-db/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/effect-tanstack-db/tsconfig.json"
       },
@@ -64233,6 +64253,11 @@
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
+        "kind": "glob",
+        "pattern": "packages/effect-tanstack-db/test/corpus/**",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/effect-tanstack-db/vitest.config.ts"
       }
@@ -64314,6 +64339,11 @@
       {
         "kind": "glob",
         "pattern": "packages/errors/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/errors/test/**/*.json",
         "exclude": []
       },
       {
@@ -64854,6 +64884,11 @@
       {
         "kind": "glob",
         "pattern": "packages/fuzz/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/fuzz/test/**/*.json",
         "exclude": []
       },
       {
@@ -71681,6 +71716,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/chain/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/agent/chain/tsconfig.json"
       },
@@ -73271,6 +73311,21 @@
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/chain/docs/**/*.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/chain/prompts/**",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/chain/README.md",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/agent/chain/vitest.config.ts"
       }
@@ -73398,6 +73453,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/agent/evals/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/evals/test/**/*.json",
         "exclude": []
       },
       {
@@ -74360,6 +74420,21 @@
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/evals/test/fixtures/**",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/evals/README.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/evals/docs/**/*.md",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/agent/evals/vitest.config.ts"
       }
@@ -74488,6 +74563,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/agent/fs/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/fs/test/**/*.json",
         "exclude": []
       },
       {
@@ -76246,6 +76326,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/agent/harness-detect/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/harness-detect/test/**/*.json",
         "exclude": []
       },
       {
@@ -78983,6 +79068,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/harness/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/agent/harness/tsconfig.json"
       },
@@ -80142,6 +80232,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/agent/integrations/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/integrations/test/**/*.json",
         "exclude": []
       },
       {
@@ -81821,6 +81916,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/memory/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/agent/memory/tsconfig.json"
       },
@@ -82686,6 +82786,16 @@
       {
         "kind": "file",
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/memory/README.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/memory/docs/**/*.md",
+        "exclude": []
       }
     ],
     "outputs": [],
@@ -82823,6 +82933,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/agent/model-host/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/model-host/test/**/*.json",
         "exclude": []
       },
       {
@@ -85190,6 +85305,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/model/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/agent/model/tsconfig.json"
       },
@@ -86796,6 +86916,21 @@
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/model/test/fixtures/**",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/model/README.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/model/docs/**/*.md",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/agent/model/vitest.config.ts"
       }
@@ -86913,6 +87048,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/agent/plugin/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/plugin/test/**/*.json",
         "exclude": []
       },
       {
@@ -87720,6 +87860,16 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/plugin/docs/**/*.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/plugin/dprint.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/agent/plugin/vitest.config.ts"
       }
@@ -87837,6 +87987,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/agent/registry/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/registry/test/**/*.json",
         "exclude": []
       },
       {
@@ -89187,6 +89342,16 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/agent/registry/test/fixtures/**",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/registry/CHANGELOG.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/registry/eslint.config.js",
         "exclude": []
       },
       {
@@ -90920,6 +91085,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/scorers/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/agent/scorers/tsconfig.json"
       },
@@ -92251,6 +92421,21 @@
       {
         "kind": "file",
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/scorers/README.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/scorers/CHANGELOG.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/scorers/docs/**/*.md",
+        "exclude": []
       }
     ],
     "outputs": [],
@@ -92389,6 +92574,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/agent/std/{test,examples}/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/std/test/**/*.json",
         "exclude": []
       },
       {
@@ -94059,6 +94249,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/triggers/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/agent/triggers/tsconfig.json"
       },
@@ -95102,6 +95297,21 @@
       {
         "kind": "file",
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/triggers/PACKAGE.ts",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/triggers/README.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/triggers/docs/**/*.md",
+        "exclude": []
       }
     ],
     "outputs": [],
@@ -95235,6 +95445,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/agent/{test,examples}/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/test/**/*.json",
         "exclude": []
       },
       {
@@ -97016,6 +97231,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/app-core/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/app-core/test/**/*.json",
         "exclude": []
       },
       {
@@ -103514,6 +103734,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/build/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/build/tsconfig.json"
       },
@@ -104538,6 +104763,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/control/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/control/test/**/*.json",
         "exclude": []
       },
       {
@@ -105821,6 +106051,16 @@
       {
         "kind": "file",
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/control/README.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/control/docs/**/*.md",
+        "exclude": []
       }
     ],
     "outputs": [],
@@ -105954,6 +106194,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/artifacts/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/artifacts/test/**/*.json",
         "exclude": []
       },
       {
@@ -106709,6 +106954,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/canonical/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/canonical/tsconfig.json"
       },
@@ -107269,6 +107519,21 @@
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/canonical/docs/**/*.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/canonical/PACKAGE.ts",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/canonical/README.md",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/canonical/vitest.config.ts"
       }
@@ -107382,6 +107647,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/capability/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/capability/test/**/*.json",
         "exclude": []
       },
       {
@@ -108196,6 +108466,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/core/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/core/test/**/*.json",
         "exclude": []
       },
       {
@@ -109171,6 +109446,16 @@
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/core/README.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/core/docs/**/*.md",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/core/vitest.config.ts"
       }
@@ -109292,6 +109577,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/crypto/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/crypto/test/**/*.json",
         "exclude": []
       },
       {
@@ -109731,6 +110021,11 @@
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/crypto/docs/**/*.md",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/crypto/vitest.config.ts"
       }
@@ -109879,6 +110174,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/database/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/database/test/**/*.json",
         "exclude": []
       },
       {
@@ -110543,6 +110843,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/engine-store/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/engine-store/test/**/*.json",
         "exclude": []
       },
       {
@@ -112185,6 +112490,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/engine/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/engine/tsconfig.json"
       },
@@ -113133,6 +113443,21 @@
       {
         "kind": "file",
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/engine/VENDOR.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/engine/docs/**/*.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/engine/README.md",
+        "exclude": []
       },
       {
         "kind": "file",
@@ -114620,6 +114945,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/jj/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/jj/tsconfig.json"
       },
@@ -115234,6 +115564,11 @@
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/jj/wasm/**",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/jj/vitest.config.ts"
       }
@@ -115418,6 +115753,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/journal/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/journal/test/**/*.json",
         "exclude": []
       },
       {
@@ -116194,6 +116534,11 @@
       {
         "kind": "file",
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/journal/docs/**/*.md",
+        "exclude": []
       }
     ],
     "outputs": [],
@@ -116286,6 +116631,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/kernel/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/kernel/test/**/*.json",
         "exclude": []
       },
       {
@@ -116911,6 +117261,16 @@
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/kernel/docs/**/*.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/kernel/README.md",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/kernel/vitest.config.ts"
       }
@@ -117031,6 +117391,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/keys/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/keys/test/**/*.json",
         "exclude": []
       },
       {
@@ -117568,6 +117933,26 @@
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/keys/README.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/keys/CHANGELOG.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/keys/docs/**/*.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/keys/dprint.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/keys/vitest.config.ts"
       }
@@ -117679,6 +118064,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/merge-queue/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/merge-queue/test/**/*.json",
         "exclude": []
       },
       {
@@ -119297,6 +119687,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/observability/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/observability/tsconfig.json"
       },
@@ -120054,6 +120449,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/patterns/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/patterns/test/**/*.json",
         "exclude": []
       },
       {
@@ -120830,6 +121230,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/plan-store/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/plan-store/tsconfig.json"
       },
@@ -121421,6 +121826,11 @@
       {
         "kind": "file",
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/plan-store/docs/**/*.md",
+        "exclude": []
       }
     ],
     "outputs": [],
@@ -121508,6 +121918,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/plan/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/plan/test/**/*.json",
         "exclude": []
       },
       {
@@ -122139,6 +122554,21 @@
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/plan/README.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/plan/docs/**/*.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/plan/test/fixtures/**",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/plan/vitest.config.ts"
       }
@@ -122323,6 +122753,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/platform-browser/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/platform-browser/test/**/*.json",
         "exclude": []
       },
       {
@@ -123855,6 +124290,16 @@
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/platform-browser/docs/**/*.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/platform-browser/README.md",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/platform-browser/vitest.config.ts"
       }
@@ -124031,6 +124476,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/platform-bun/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/platform-bun/test/**/*.json",
         "exclude": []
       },
       {
@@ -125527,6 +125977,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/platform-cloudflare/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/platform-cloudflare/tsconfig.json"
       },
@@ -126960,6 +127415,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/platform-node/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/platform-node/test/**/*.json",
         "exclude": []
       },
       {
@@ -128485,6 +128945,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/run-store/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/run-store/tsconfig.json"
       },
@@ -129150,6 +129615,11 @@
       {
         "kind": "file",
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/run-store/docs/**/*.md",
+        "exclude": []
       }
     ],
     "outputs": [],
@@ -129292,6 +129762,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/sandbox/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/sandbox/test/**/*.json",
         "exclude": []
       },
       {
@@ -130913,6 +131388,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/secrets/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/secrets/tsconfig.json"
       },
@@ -131588,6 +132068,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/step-cache/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/step-cache/tsconfig.json"
       },
@@ -132255,6 +132740,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/sync/{test,examples}/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/sync/test/**/*.json",
         "exclude": []
       },
       {
@@ -133339,6 +133829,16 @@
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/sync/docs/**/*.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/sync/README.md",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/sync/vitest.config.ts"
       }
@@ -133455,6 +133955,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/time-travel/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/time-travel/test/**/*.json",
         "exclude": []
       },
       {
@@ -134453,6 +134958,21 @@
       {
         "kind": "file",
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/time-travel/README.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/time-travel/CHANGELOG.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/time-travel/docs/**/*.md",
+        "exclude": []
       }
     ],
     "outputs": [],
@@ -134582,6 +135102,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/{test,examples}/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/test/**/*.json",
         "exclude": []
       },
       {
@@ -136241,6 +136766,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/docs/**/*.md",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/vitest.config.ts"
       }
@@ -136383,6 +136913,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/gateway/{test,examples}/**/*.ts",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/gateway/test/**/*.json",
         "exclude": []
       },
       {
@@ -138002,6 +138537,21 @@
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/gateway/docs/**/*.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/gateway/README.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/gateway/testdata/**",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/gateway/vitest.config.ts"
       }
@@ -138144,6 +138694,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/mcp/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/mcp/test/**/*.json",
         "exclude": []
       },
       {
@@ -139684,6 +140239,16 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/mcp/docs/**/*.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/mcp/README.md",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/mcp/vitest.config.ts"
       }
@@ -139831,6 +140396,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/migrate/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/migrate/test/**/*.json",
         "exclude": []
       },
       {
@@ -141536,6 +142106,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/notifications/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/notifications/test/**/*.json",
         "exclude": []
       },
       {
@@ -144779,6 +145354,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/ui/views/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/ui/views/tsconfig.json"
       },
@@ -146227,6 +146807,15 @@
       },
       {
         "kind": "file",
+        "path": "packages/smithers/ui/shadcn-provenance.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/ui/provenance/*.json",
+        "exclude": []
+      },
+      {
+        "kind": "file",
         "path": "packages/smithers/ui/tsconfig.test.json"
       }
     ],
@@ -147284,6 +147873,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/test/**/*.json",
         "exclude": []
       },
       {
@@ -150043,6 +150637,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smthrs-deprecation/test/**/*.json",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smthrs-deprecation/tsconfig.json"
       },
@@ -152175,6 +152774,11 @@
       {
         "kind": "glob",
         "pattern": "packages/testing/{test,examples}/**/*.ts",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/testing/test/**/*.json",
         "exclude": []
       },
       {

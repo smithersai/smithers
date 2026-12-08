@@ -40,7 +40,7 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildA
   }],
   // ModuleMetadata.test.ts projects migrate's emitted module; a change to it must rerun the test.
   deps: [migratedFixture, issueSweepSources],
-  testData: ["test/fixtures/**"],
+  testData: ["test/fixtures/**", "CHANGELOG.md", "eslint.config.js"],
   // The executable-engine and authority suites start jj on throwaway repositories.
   testTools: [Smithers.Host.bin("jj")]
 })

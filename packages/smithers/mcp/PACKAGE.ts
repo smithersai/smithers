@@ -16,7 +16,7 @@ const standard = BuildAndCheckTypeScriptPackage({
   cwd,
   reads: [...Object.values(workspaceSources)],
   sources: Input.glob("{src,examples}/**/*.{ts,vibe}"),
-  testData: ["examples/**/*.mjs"]
+  testData: ["examples/**/*.mjs", "docs/**/*.md", "README.md"]
 })
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = standard
