@@ -17,7 +17,7 @@ const cwd = "packages/smithers/flows/canonical"
 const workspaceSources = WorkspaceSources({ cwd })
 const sources = Input.glob("{src,examples}/**/*.{ts,vibe}")
 
-const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
+const { bench, bunTest, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
   // The suite reads these package files beside its sources: docs and fixtures it holds the code to.
   testData: ["docs/**/*.md", "PACKAGE.ts", "README.md"],
   deps: [],
@@ -30,15 +30,6 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildA
   }],
   cwd
 })
-
-/**
- * The package's own suite, re-run under Bun.
- *
- * A package opts into the runtime-compatibility matrix by declaring this key,
- * so `//packages/...:bunTest` is the whole matrix and nothing central lists
- * which packages are in it.
- */
-const bunTest = Smithers.BunSuite({ cwd: "packages/smithers/flows/canonical", sources })
 
 /** Exercises the emitted ESM and CommonJS exports after building the library. */
 const distSmoke = Smithers.NodeTest({

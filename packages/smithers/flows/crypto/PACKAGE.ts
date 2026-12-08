@@ -6,19 +6,20 @@ import * as Input from "@smthrs/targets/Input"
 const cwd = "packages/smithers/flows/crypto"
 const workspaceSources = WorkspaceSources({ cwd })
 
-const { bench, check, circular, docs: readmeDocs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
-  // The suite reads these package files beside its sources: docs and fixtures it holds the code to.
-  testData: ["docs/**/*.md"],
-  deps: [],
-  reads: Object.values(workspaceSources),
-  sources: Input.glob("{src,examples}/**/*.{ts,vibe}"),
-  examples: [{
-    page: Input.file("docs/quickstart.md"),
-    example: Input.file("examples/quickstart.vibe"),
-    test: Input.file("test/quickstart.test.vibe")
-  }],
-  cwd
-})
+const { bench, bunTest, check, circular, docs: readmeDocs, docsFiles, fmt, lib, lint, test } =
+  BuildAndCheckTypeScriptPackage({
+    // The suite reads these package files beside its sources: docs and fixtures it holds the code to.
+    testData: ["docs/**/*.md"],
+    deps: [],
+    reads: Object.values(workspaceSources),
+    sources: Input.glob("{src,examples}/**/*.{ts,vibe}"),
+    examples: [{
+      page: Input.file("docs/quickstart.md"),
+      example: Input.file("examples/quickstart.vibe"),
+      test: Input.file("test/quickstart.test.vibe")
+    }],
+    cwd
+  })
 
 /** The API's every-public-export promise includes wildcard root exports. */
 const docs = Smithers.DocsParity({
@@ -36,15 +37,6 @@ const docs = Smithers.DocsParity({
     })
   ]
 })
-
-/**
- * The package's own suite, re-run under Bun.
- *
- * A package opts into the runtime-compatibility matrix by declaring this key,
- * so `//packages/...:bunTest` is the whole matrix and nothing central lists
- * which packages are in it.
- */
-const bunTest = Smithers.BunSuite({ cwd: "packages/smithers/flows/crypto" })
 
 /** Security review: `security` reviews the diff, `securityAudit` audits every file. */
 const securityReview = Smithers.SecurityReview({

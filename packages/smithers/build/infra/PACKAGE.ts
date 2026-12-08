@@ -73,7 +73,14 @@ const suite = Smithers.Vitest({
     Smithers.glob("//packages/smithers/build/infra/worker/test/**/*.ts"),
     Smithers.glob("//packages/smithers/build/infra/scripts/**/*.test.ts")
   ],
-  sources,
+  // vitest.config.ts loads the repository's global setup files, and test-process-environment.mjs imports
+  // vitest-root-temp.mjs.
+  sources: [
+    ...sources,
+    Smithers.file("//packages/repo-targets/test-utils/coverage-teardown.mjs"),
+    Smithers.file("//packages/repo-targets/test-utils/test-process-environment.mjs"),
+    Smithers.file("//packages/repo-targets/test-utils/vitest-root-temp.mjs")
+  ],
   deps: [cliSources, cliTestHelpers],
   config: Smithers.file("vitest.config.ts"),
   environment: "node",

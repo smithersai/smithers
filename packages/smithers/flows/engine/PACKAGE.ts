@@ -68,15 +68,6 @@ const dependencyPolicy = Smithers.DepsLint({
   cwd: "packages/smithers/flows/engine"
 })
 
-/**
- * The package's own suite, re-run under Bun.
- *
- * A package opts into the runtime-compatibility matrix by declaring this key,
- * so `//packages/...:bunTest` is the whole matrix and nothing central lists
- * which packages are in it.
- */
-const bunTest = Smithers.BunSuite({ cwd: "packages/smithers/flows/engine" })
-
 // --- reference docs pipeline ----------------------------------------------
 const engineCwd = "packages/smithers/flows/engine"
 
@@ -246,7 +237,7 @@ const securityReview = Smithers.SecurityReview({
 export const Package = Smithers.Package({
   targets: {
     bench,
-    bunTest,
+    bunTest: standard.bunTest,
     check,
     circular,
     dependencyPolicy,

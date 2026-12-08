@@ -15,7 +15,7 @@ import * as Input from "@smthrs/targets/Input"
 const cwd = "packages/smithers/flows/platform-browser"
 const workspaceSources = WorkspaceSources({ cwd })
 
-const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
+const { bench, bunTest, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
   // The suite reads these package files beside its sources: docs and fixtures it holds the code to.
   testData: ["docs/**/*.md", "README.md"],
   deps: [],
@@ -53,15 +53,6 @@ const reviewDocsAgainstCode = ReviewDocsAgainstCode({
  * @category lint
  */
 const reviewJsdocAgainstCode = ReviewJsdocAgainstCode({ cwd: "packages/smithers/flows/platform-browser" })
-
-/**
- * The package's own suite, re-run under Bun.
- *
- * A package opts into the runtime-compatibility matrix by declaring this key,
- * so `//packages/...:bunTest` is the whole matrix and nothing central lists
- * which packages are in it.
- */
-const bunTest = Smithers.BunSuite({ cwd: "packages/smithers/flows/platform-browser" })
 
 /**
  * The durable browser engine in Playwright's Chromium, over real OPFS, Web

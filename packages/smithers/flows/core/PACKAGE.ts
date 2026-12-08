@@ -16,7 +16,7 @@ import { Smithers } from "@smthrs/targets"
 const cwd = "packages/smithers/flows/core"
 const workspaceSources = WorkspaceSources({ cwd })
 
-const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
+const { bench, bunTest, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
   // The suite reads these package files beside its sources: docs and fixtures it holds the code to.
   testData: ["README.md", "docs/**/*.md"],
   deps: [],
@@ -29,8 +29,6 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildA
   }],
   cwd
 })
-
-const bunTest = Smithers.BunSuite({ cwd, sources: Smithers.glob("{src,examples}/**/*.ts") })
 
 const reviewTagsMigrationsAndKeys = ReviewTagsMigrationsAndKeys({ cwd })
 const reviewDocsAgainstCode = ReviewDocsAgainstCode({

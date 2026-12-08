@@ -101661,6 +101661,18 @@
       },
       {
         "kind": "file",
+        "path": "packages/repo-targets/test-utils/coverage-teardown.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-process-environment.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/vitest-root-temp.mjs"
+      },
+      {
+        "kind": "file",
         "path": "packages/smithers/build/infra/vitest.config.ts"
       }
     ],
@@ -106162,8 +106174,49 @@
       },
       {
         "kind": "glob",
-        "pattern": "packages/smithers/flows/artifacts/src/**/*.{ts,vibe}",
+        "pattern": "packages/smithers/flows/artifacts/{src,examples}/**/*.{ts,vibe}",
         "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/artifacts/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/artifacts/tsconfig.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/artifacts/tsconfig.test.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/coverage-teardown.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-process-environment.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-schemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/database/src/TestSchemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/vitest-root-temp.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
         "kind": "file",
@@ -106171,7 +106224,11 @@
       }
     ],
     "outputs": [],
-    "dependencies": [],
+    "dependencies": [
+      "//packages/smithers/flows/artifacts:lib",
+      "//packages/smithers/flows/artifacts:sources-packages-fuzz",
+      "//packages/smithers/flows/artifacts:sources-packages-smithers-flows-crypto"
+    ],
     "source": {
       "file": "packages/smithers/flows/artifacts/PACKAGE.ts"
     }
@@ -106923,12 +106980,71 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/canonical/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/canonical/tsconfig.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/canonical/tsconfig.test.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/coverage-teardown.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-process-environment.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-schemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/database/src/TestSchemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/vitest-root-temp.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.d.mts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/canonical/docs/**/*.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/canonical/PACKAGE.ts",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/canonical/README.md",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/canonical/vitest.config.ts"
       }
     ],
     "outputs": [],
-    "dependencies": [],
+    "dependencies": [
+      "//packages/smithers/flows/canonical:lib",
+      "//packages/smithers/flows/canonical:sources-packages-fuzz"
+    ],
     "source": {
       "file": "packages/smithers/flows/canonical/PACKAGE.ts"
     }
@@ -107615,8 +107731,49 @@
       },
       {
         "kind": "glob",
-        "pattern": "packages/smithers/flows/capability/src/**/*.{ts,vibe}",
+        "pattern": "packages/smithers/flows/capability/{src,examples}/**/*.{ts,vibe}",
         "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/capability/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/capability/tsconfig.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/capability/tsconfig.test.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/coverage-teardown.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-process-environment.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-schemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/database/src/TestSchemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/vitest-root-temp.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
         "kind": "file",
@@ -107624,7 +107781,11 @@
       }
     ],
     "outputs": [],
-    "dependencies": [],
+    "dependencies": [
+      "//packages/smithers/flows/capability:lib",
+      "//packages/smithers/flows/capability:sources-packages-fuzz",
+      "//packages/smithers/flows/capability:sources-packages-smithers-flows-canonical"
+    ],
     "source": {
       "file": "packages/smithers/flows/capability/PACKAGE.ts"
     }
@@ -108434,7 +108595,58 @@
       },
       {
         "kind": "glob",
-        "pattern": "packages/smithers/flows/core/{src,examples}/**/*.ts",
+        "pattern": "packages/smithers/flows/core/{src,examples}/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/core/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/core/tsconfig.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/core/tsconfig.test.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/coverage-teardown.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-process-environment.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-schemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/database/src/TestSchemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/vitest-root-temp.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.d.mts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/core/README.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/core/docs/**/*.md",
         "exclude": []
       },
       {
@@ -108443,7 +108655,19 @@
       }
     ],
     "outputs": [],
-    "dependencies": [],
+    "dependencies": [
+      "//packages/smithers/flows/core:lib",
+      "//packages/smithers/flows/core:sources-packages-fuzz",
+      "//packages/smithers/flows/core:sources-packages-smithers-flows-canonical",
+      "//packages/smithers/flows/core:sources-packages-smithers-flows-capability",
+      "//packages/smithers/flows/core:sources-packages-smithers-flows-crypto",
+      "//packages/smithers/flows/core:sources-packages-smithers-flows-database",
+      "//packages/smithers/flows/core:sources-packages-smithers-flows-engine",
+      "//packages/smithers/flows/core:sources-packages-smithers-flows-flow",
+      "//packages/smithers/flows/core:sources-packages-smithers-flows-journal",
+      "//packages/smithers/flows/core:sources-packages-smithers-flows-keys",
+      "//packages/smithers/flows/core:sources-packages-smithers-flows-plan"
+    ],
     "source": {
       "file": "packages/smithers/flows/core/PACKAGE.ts"
     }
@@ -109545,7 +109769,53 @@
       },
       {
         "kind": "glob",
-        "pattern": "packages/smithers/flows/crypto/src/**/*.{ts,vibe}",
+        "pattern": "packages/smithers/flows/crypto/{src,examples}/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/crypto/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/crypto/tsconfig.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/crypto/tsconfig.test.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/coverage-teardown.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-process-environment.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-schemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/database/src/TestSchemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/vitest-root-temp.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.d.mts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/crypto/docs/**/*.md",
         "exclude": []
       },
       {
@@ -109554,7 +109824,10 @@
       }
     ],
     "outputs": [],
-    "dependencies": [],
+    "dependencies": [
+      "//packages/smithers/flows/crypto:lib",
+      "//packages/smithers/flows/crypto:sources-packages-fuzz"
+    ],
     "source": {
       "file": "packages/smithers/flows/crypto/PACKAGE.ts"
     }
@@ -112455,7 +112728,63 @@
       },
       {
         "kind": "glob",
-        "pattern": "packages/smithers/flows/engine/src/**/*.{ts,vibe}",
+        "pattern": "packages/smithers/flows/engine/{src,examples}/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/engine/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/engine/tsconfig.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/engine/tsconfig.test.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/coverage-teardown.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-process-environment.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-schemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/database/src/TestSchemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/vitest-root-temp.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.d.mts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/engine/VENDOR.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/engine/docs/**/*.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/engine/README.md",
         "exclude": []
       },
       {
@@ -112464,7 +112793,20 @@
       }
     ],
     "outputs": [],
-    "dependencies": [],
+    "dependencies": [
+      "//packages/smithers/flows/capability:lib",
+      "//packages/smithers/flows/engine:lib",
+      "//packages/smithers/flows/engine:sources-packages-fuzz",
+      "//packages/smithers/flows/engine:sources-packages-smithers-flows-canonical",
+      "//packages/smithers/flows/engine:sources-packages-smithers-flows-capability",
+      "//packages/smithers/flows/engine:sources-packages-smithers-flows-crypto",
+      "//packages/smithers/flows/engine:sources-packages-smithers-flows-database",
+      "//packages/smithers/flows/engine:sources-packages-smithers-flows-flow",
+      "//packages/smithers/flows/engine:sources-packages-smithers-flows-journal",
+      "//packages/smithers/flows/engine:sources-packages-smithers-flows-keys",
+      "//packages/smithers/flows/engine:sources-packages-smithers-flows-plan",
+      "//packages/smithers/flows/flow:lib"
+    ],
     "source": {
       "file": "packages/smithers/flows/engine/PACKAGE.ts"
     }
@@ -113563,8 +113905,50 @@
       },
       {
         "kind": "glob",
-        "pattern": "packages/smithers/flows/flow/src/**/*.{ts,vibe}",
+        "pattern": "packages/smithers/flows/flow/src/**/*.ts",
         "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/flow/examples/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/flow/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/flow/tsconfig.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/flow/tsconfig.test.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-process-environment.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/vitest-root-temp.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/flow/PACKAGE.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/flow/docs/guides/build-a-body.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/flow/docs/testing.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/engine/SourceInputs.ts"
       },
       {
         "kind": "file",
@@ -113572,7 +113956,25 @@
       }
     ],
     "outputs": [],
-    "dependencies": [],
+    "dependencies": [
+      "//packages/fuzz:lib",
+      "//packages/smithers/flows/canonical:lib",
+      "//packages/smithers/flows/capability:lib",
+      "//packages/smithers/flows/crypto:lib",
+      "//packages/smithers/flows/engine:sourceInputs",
+      "//packages/smithers/flows/flow:lib",
+      "//packages/smithers/flows/flow:sources-packages-fuzz",
+      "//packages/smithers/flows/flow:sources-packages-smithers-flows-canonical",
+      "//packages/smithers/flows/flow:sources-packages-smithers-flows-capability",
+      "//packages/smithers/flows/flow:sources-packages-smithers-flows-crypto",
+      "//packages/smithers/flows/flow:sources-packages-smithers-flows-database",
+      "//packages/smithers/flows/flow:sources-packages-smithers-flows-engine",
+      "//packages/smithers/flows/flow:sources-packages-smithers-flows-journal",
+      "//packages/smithers/flows/flow:sources-packages-smithers-flows-keys",
+      "//packages/smithers/flows/flow:sources-packages-smithers-flows-plan",
+      "//packages/smithers/flows/keys:lib",
+      "//packages/smithers/flows/plan:lib"
+    ],
     "source": {
       "file": "packages/smithers/flows/flow/PACKAGE.ts"
     }
@@ -117359,7 +117761,68 @@
       },
       {
         "kind": "glob",
-        "pattern": "packages/smithers/flows/keys/{src,examples}/**/*.ts",
+        "pattern": "packages/smithers/flows/keys/{src,examples}/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/keys/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/keys/tsconfig.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/keys/tsconfig.test.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/coverage-teardown.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-process-environment.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-schemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/database/src/TestSchemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/vitest-root-temp.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.d.mts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/keys/README.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/keys/CHANGELOG.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/keys/docs/**/*.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/keys/dprint.json",
         "exclude": []
       },
       {
@@ -117368,7 +117831,12 @@
       }
     ],
     "outputs": [],
-    "dependencies": [],
+    "dependencies": [
+      "//packages/smithers/flows/keys:lib",
+      "//packages/smithers/flows/keys:sources-packages-fuzz",
+      "//packages/smithers/flows/keys:sources-packages-smithers-flows-canonical",
+      "//packages/smithers/flows/keys:sources-packages-smithers-flows-crypto"
+    ],
     "source": {
       "file": "packages/smithers/flows/keys/PACKAGE.ts"
     }
@@ -122721,7 +123189,58 @@
       },
       {
         "kind": "glob",
-        "pattern": "packages/smithers/flows/platform-browser/src/**/*.{ts,vibe}",
+        "pattern": "packages/smithers/flows/platform-browser/{src,examples}/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/platform-browser/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/platform-browser/tsconfig.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/platform-browser/tsconfig.test.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/coverage-teardown.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-process-environment.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-schemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/database/src/TestSchemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/vitest-root-temp.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.d.mts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/platform-browser/docs/**/*.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/platform-browser/README.md",
         "exclude": []
       },
       {
@@ -122730,7 +123249,42 @@
       }
     ],
     "outputs": [],
-    "dependencies": [],
+    "dependencies": [
+      "//packages/smithers/flows/platform-browser:lib",
+      "//packages/smithers/flows/platform-browser:sources-packages-fuzz",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-agent",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-agent-harness",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-agent-memory",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-agent-model",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-agent-plugin",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-agent-registry",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-agent-std",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-control",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-artifacts",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-canonical",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-capability",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-core",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-crypto",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-database",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-engine",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-engine-store",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-flow",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-jj",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-journal",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-kernel",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-keys",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-observability",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-patterns",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-plan",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-plan-store",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-run-store",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-sandbox",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-step-cache",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-sync",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-flows-time-travel",
+      "//packages/smithers/flows/platform-browser:sources-packages-smithers-notifications"
+    ],
     "source": {
       "file": "packages/smithers/flows/platform-browser/PACKAGE.ts"
     }
@@ -129730,8 +130284,49 @@
       },
       {
         "kind": "glob",
-        "pattern": "packages/smithers/flows/sandbox/src/**/*.{ts,vibe}",
+        "pattern": "packages/smithers/flows/sandbox/{src,examples}/**/*.{ts,vibe}",
         "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/sandbox/test/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/sandbox/tsconfig.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/sandbox/tsconfig.test.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/coverage-teardown.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-process-environment.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/test-schemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/database/src/TestSchemas.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/vitest-root-temp.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
         "kind": "file",
@@ -129739,7 +130334,38 @@
       }
     ],
     "outputs": [],
-    "dependencies": [],
+    "dependencies": [
+      "//packages/smithers/flows/sandbox:lib",
+      "//packages/smithers/flows/sandbox:sources-packages-fuzz",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-agent-model",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-agent-registry",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-agent-std",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-control",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-artifacts",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-canonical",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-capability",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-core",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-crypto",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-database",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-engine",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-engine-store",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-flow",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-jj",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-journal",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-kernel",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-keys",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-observability",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-plan",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-plan-store",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-platform-bun",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-platform-node",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-run-store",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-step-cache",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-sync",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-time-travel",
+      "//packages/smithers/flows/sandbox:sources-packages-smithers-notifications"
+    ],
     "source": {
       "file": "packages/smithers/flows/sandbox/PACKAGE.ts"
     }

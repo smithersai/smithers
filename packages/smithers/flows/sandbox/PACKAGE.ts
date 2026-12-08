@@ -13,7 +13,7 @@ import { Smithers } from "@smthrs/targets"
 const cwd = "packages/smithers/flows/sandbox"
 const workspaceSources = WorkspaceSources({ cwd })
 
-const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
+const { bench, bunTest, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
   deps: [],
   reads: Object.values(workspaceSources),
   sources: Smithers.glob("{src,examples}/**/*.{ts,vibe}"),
@@ -24,15 +24,6 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildA
   }],
   cwd
 })
-
-/**
- * The package's own suite, re-run under Bun.
- *
- * A package opts into the runtime-compatibility matrix by declaring this key,
- * so `//packages/...:bunTest` is the whole matrix and nothing central lists
- * which packages are in it.
- */
-const bunTest = Smithers.BunSuite({ cwd: "packages/smithers/flows/sandbox" })
 
 /**
  * Security review of the sandbox providers: guest command construction, host

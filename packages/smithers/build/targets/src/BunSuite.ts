@@ -28,6 +28,15 @@ export interface Options {
    */
   readonly sources?: Input.Glob | undefined
   /**
+   * Further files the suite reads beside its sources and its suite: the
+   * helpers and fixtures its cases import, the setup files its vitest config
+   * loads, and the tsconfigs its compiler plugin reads. They key the run and
+   * a confined run is shown them.
+   *
+   * @default []
+   */
+  readonly data?: ReadonlyArray<Input.Declared> | undefined
+  /**
    * The suite the run keys on. Defaults to the package `test` tree, its
    * `*.test.ts` and `*.test.vibe` files.
    */
@@ -74,7 +83,7 @@ export const BunSuite = (options: Options): ReturnType<typeof Vitest> =>
   Vitest({
     runtime: Runtime.Bun({ version: options.version ?? ">=1.4.0" }),
     tests: [options.tests ?? Input.glob("test/**/*.test.{ts,vibe}")],
-    sources: [options.sources ?? Input.glob("src/**/*.{ts,vibe}")],
+    sources: [options.sources ?? Input.glob("src/**/*.{ts,vibe}"), ...(options.data ?? [])],
     deps: options.deps ?? [],
     config: options.config === undefined ? Input.file("vitest.config.ts") : options.config,
     environment: options.environment ?? "node",

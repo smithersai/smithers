@@ -99,6 +99,31 @@ describe("BuildAndCheckTypeScriptPackage reads VibeLang sources by default", () 
   })
 })
 
+describe("BuildAndCheckTypeScriptPackage bunTest", () => {
+  /**
+   * Packages declared `Smithers.BunSuite({ cwd })`, which keyed only `src/`, the
+   * suite and the config: every confined attempt failed loading the setup file
+   * the package's vitest config names (`test-process-environment.mjs`).
+   */
+  it("runs the package suite under Bun, reading everything test reads", () => {
+    const targets = BuildAndCheckTypeScriptPackage({
+      packageManager,
+      cwd: "packages/example",
+      testData: ["docs/**/*.md"]
+    })
+    const bun = attrsOf<Vitest.Attrs>(targets.bunTest)
+    const node = attrsOf<Vitest.Attrs>(targets.test)
+    expect(bun.runtime).toEqual({ name: "bun", version: ">=1.4.0", executable: "bun" })
+    expect(bun.coverage).toBe(false)
+    expect(bun.sources).toEqual(node.sources)
+    expect(bun.tests).toEqual(node.tests)
+    expect(bun.config).toEqual(node.config)
+    expect(bun.deps).toEqual(node.deps)
+    expect(bun.sources).toContainEqual(Input.file("//packages/repo-targets/test-utils/test-process-environment.mjs"))
+    expect(bun.sources).toContainEqual(Input.glob("docs/**/*.md"))
+  })
+})
+
 describe("BuildAndCheckTypeScriptPackage circular guard", () => {
   /**
    * `pnpm run circular` fanned out to a per-package script the target graph did

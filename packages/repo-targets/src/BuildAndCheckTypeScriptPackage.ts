@@ -4,6 +4,7 @@
  * @since 0.1.0
  */
 
+import { BunSuite } from "@smthrs/targets/BunSuite"
 import { Suite } from "@smthrs/targets/Compose"
 import { DocsParity } from "@smthrs/targets/DocsParity"
 import { Dprint } from "@smthrs/targets/Dprint"
@@ -223,6 +224,11 @@ export interface PackageTargets {
   readonly test: ReturnType<typeof Vitest> | ReturnType<typeof NodeTest> | ReturnType<typeof Suite>
   /** The parts `test` runs, when the package declares `testParts`. */
   readonly testParts: Readonly<Record<string, ReturnType<typeof Vitest>>>
+  /**
+   * The same suite under Bun, reading what `test` reads. A package joins the
+   * runtime-compatibility matrix by exporting it as `bunTest`.
+   */
+  readonly bunTest: ReturnType<typeof BunSuite>
   /** Incremental performance benchmark target (`smthrs bench` / `smthrs affected bench`). */
   readonly bench: ReturnType<typeof VitestBench> | ReturnType<typeof NodeBench>
   readonly lint: ReturnType<typeof EsLint>
@@ -358,6 +364,22 @@ export const BuildAndCheckTypeScriptPackage = (options: Options): PackageTargets
     incremental: false,
     cwd
   })
+  // What a suite reads beside its sources: its helpers, the test tsconfig its VibeLang plugin compiles under (which
+  // extends the package's; both decide what the cases mean), the setup files the package vitest config loads, and
+  // the declared test data.
+  const suiteReads = [
+    testSources,
+    tsconfig,
+    testTsconfig,
+    Input.file("//packages/repo-targets/test-utils/effect-property.mjs"),
+    Input.file("//packages/repo-targets/test-utils/coverage-teardown.mjs"),
+    Input.file("//packages/repo-targets/test-utils/test-process-environment.mjs"),
+    Input.file("//packages/repo-targets/test-utils/test-schemas.ts"),
+    Input.file("//packages/smithers/flows/database/src/TestSchemas.ts"),
+    Input.file("//packages/repo-targets/test-utils/vitest-root-temp.mjs"),
+    Input.file("//packages/repo-targets/test-utils/effect-property.d.mts"),
+    ...(options.testData ?? []).map((pattern) => Input.glob(pattern))
+  ]
   const vitestOf = (config: Input.File | null) =>
     Vitest({
       ...(options.packageManager === undefined ? {} : { packageManager: options.packageManager }),
@@ -366,22 +388,7 @@ export const BuildAndCheckTypeScriptPackage = (options: Options): PackageTargets
       ...(options.testEnv === undefined ? {} : { env: options.testEnv }),
       ...(options.testHosts === undefined ? {} : { hosts: options.testHosts }),
       tests: [tests],
-      sources: [
-        sources,
-        testSources,
-        // The suite's VibeLang plugin compiles under the test tsconfig, which
-        // extends the package's: both decide what the suite's cases mean.
-        tsconfig,
-        testTsconfig,
-        Input.file("//packages/repo-targets/test-utils/effect-property.mjs"),
-        Input.file("//packages/repo-targets/test-utils/coverage-teardown.mjs"),
-        Input.file("//packages/repo-targets/test-utils/test-process-environment.mjs"),
-        Input.file("//packages/repo-targets/test-utils/test-schemas.ts"),
-        Input.file("//packages/smithers/flows/database/src/TestSchemas.ts"),
-        Input.file("//packages/repo-targets/test-utils/vitest-root-temp.mjs"),
-        Input.file("//packages/repo-targets/test-utils/effect-property.d.mts"),
-        ...(options.testData ?? []).map((pattern) => Input.glob(pattern))
-      ],
+      sources: [sources, ...suiteReads],
       deps: [lib, ...deps, ...reads, ...(options.testDeps ?? [])],
       config,
       environment: "node",
@@ -419,6 +426,14 @@ export const BuildAndCheckTypeScriptPackage = (options: Options): PackageTargets
       timeout: `${options.testTimeoutMs ?? 1_200_000}ms`,
       cwd
     })
+  const bunTest = BunSuite({
+    cwd,
+    sources,
+    tests,
+    config: vitestConfig,
+    deps: [lib, ...deps, ...reads, ...(options.testDeps ?? [])],
+    data: suiteReads
+  })
   const benches = options.benches ?? Input.glob("test/**/*.bench.{ts,vibe}")
   const benchConfig = options.benchConfig === undefined ? vitestConfig : options.benchConfig
   const benchCache = options.benchCache ?? true
@@ -507,5 +522,5 @@ export const BuildAndCheckTypeScriptPackage = (options: Options): PackageTargets
     sources: [sources],
     cwd
   })
-  return { lib, check, test, testParts, bench, lint, fmt, docs, circular, docsFiles }
+  return { lib, check, test, testParts, bunTest, bench, lint, fmt, docs, circular, docsFiles }
 }

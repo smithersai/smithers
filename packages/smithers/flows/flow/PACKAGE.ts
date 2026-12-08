@@ -166,7 +166,25 @@ const circular = CircularImports({ sources: [sources], cwd })
  * so `//packages/...:bunTest` is the whole matrix and nothing central lists
  * which packages are in it.
  */
-const bunTest = Smithers.BunSuite({ cwd })
+const bunTest = Smithers.BunSuite({
+  cwd,
+  sources,
+  // What `test` reads beside its sources: the helpers and examples its cases import, the tsconfigs the VibeLang
+  // plugin compiles under, the setup file vitest.config.ts loads, and the files the suite holds the code to.
+  data: [
+    examples,
+    Smithers.glob("test/**/*.{ts,vibe}"),
+    Smithers.file("tsconfig.json"),
+    Smithers.file("tsconfig.test.json"),
+    Smithers.file("//packages/repo-targets/test-utils/test-process-environment.mjs"),
+    Smithers.file("//packages/repo-targets/test-utils/vitest-root-temp.mjs"),
+    Smithers.file("PACKAGE.ts"),
+    Smithers.file("docs/guides/build-a-body.md"),
+    Smithers.file("docs/testing.md"),
+    Smithers.file("//packages/smithers/flows/engine/SourceInputs.ts")
+  ],
+  deps: [lib, plan, crypto, keys, canonical, capability, fuzz, engineSourceInputs, ...reads]
+})
 
 // --- reference docs pipeline ----------------------------------------------
 // The colocated reference page `docs/reference/flow.md` is written by an

@@ -122,6 +122,20 @@ describe("BunSuite", () => {
     expect(plannedArgv(BunSuite({ cwd: "packages/x", config: null }))).not.toContain("--config")
   })
 
+  it("keys on and shows the files the suite reads beside its sources", () => {
+    // A suite's vitest config loads setup files and its cases import helpers; a confined run that is not shown
+    // them fails before any case runs.
+    const setup = Input.file("//packages/repo-targets/test-utils/test-process-environment.mjs")
+    const attrs = attrsOf(BunSuite({
+      cwd: "packages/smithers/flows/keys",
+      data: [Input.glob("test/**/*.{ts,vibe}"), setup]
+    }))
+    expect(attrs.sources).toEqual([Input.glob("src/**/*.{ts,vibe}"), Input.glob("test/**/*.{ts,vibe}"), setup])
+    expect(Target.metadata(BunSuite({ cwd: "packages/smithers/flows/keys", data: [setup] })).inputs).toContainEqual(
+      setup
+    )
+  })
+
   it("keys on the declared suite and sources, which a central declaration could not do", () => {
     // `ci/PACKAGE.ts` had to pass `tests: []` and `sources: []`: a glob written
     // there resolved against `ci/`, not against the package the suite belongs

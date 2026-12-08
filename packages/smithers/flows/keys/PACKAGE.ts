@@ -6,7 +6,7 @@ import * as Input from "@smthrs/targets/Input"
 const cwd = "packages/smithers/flows/keys"
 const workspaceSources = WorkspaceSources({ cwd })
 
-const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
+const { bench, bunTest, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
   // The suite reads these package files beside its sources: docs and fixtures it holds the code to.
   testData: ["README.md", "CHANGELOG.md", "docs/**/*.md", "dprint.json"],
   deps: [],
@@ -18,18 +18,6 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildA
     test: Input.file("test/quickstart.test.vibe")
   }],
   cwd
-})
-
-/**
- * The package's own suite, re-run under Bun.
- *
- * A package opts into the runtime-compatibility matrix by declaring this key,
- * so `//packages/...:bunTest` is the whole matrix and nothing central lists
- * which packages are in it.
- */
-const bunTest = Smithers.BunSuite({
-  cwd: "packages/smithers/flows/keys",
-  sources: Input.glob("{src,examples}/**/*.ts")
 })
 
 /** Security review: `security` reviews the diff, `securityAudit` audits the package. */
