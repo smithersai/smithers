@@ -77,7 +77,10 @@ const thirdPartyNotices = Smithers.NodeTest({
     Smithers.file("//rust-toolchain.toml"),
     Smithers.file("//packages/smithers/flows/jj/THIRD_PARTY_NOTICES.md")
   ],
-  deps: []
+  deps: [],
+  // The check runs `cargo metadata`, which resolves the lockfile against the host's cargo registry: a host tool and
+  // host state no declaration covers. It runs every time and its result is never reused.
+  cache: false
 })
 
 /**

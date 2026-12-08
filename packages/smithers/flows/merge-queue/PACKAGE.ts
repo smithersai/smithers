@@ -10,6 +10,8 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildA
   deps: [],
   reads: Object.values(workspaceSources),
   sources: Input.glob("src/**/*.ts"),
+  // JjRepository and the fuzz suite drive a real jj repository.
+  testTools: [Smithers.Host.bin("jj")],
   cwd
 })
 

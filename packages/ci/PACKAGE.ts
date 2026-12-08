@@ -114,8 +114,9 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts
   // the host's compile caches and twice ran past 40 minutes under quiet-run on nyc-01 (2,597 s and 2,569 s in all).
   testTimeoutMs: 3_600_000,
   // test/closure/zig builds with Zig; test/replay traces runs with strace and jails them with bubblewrap; the
-  // decompose, cli and tools tests run npm; test/cache serves the cache with Bun; test/package starts bunx.
-  testTools: ["zig", "strace", "bwrap", "npm", "bun", "bunx"].map((name) => Smithers.Host.bin(name)),
+  // decompose, cli and tools tests run npm; test/cache serves the cache with Bun; test/package starts bunx; the
+  // generated workflow scripts that test/cli and test/replay run call awk.
+  testTools: ["zig", "strace", "bwrap", "npm", "bun", "bunx", "awk"].map((name) => Smithers.Host.bin(name)),
   // Zig compiles a build runner into its global cache. A confined run is shown no cache of the host's, so without one
   // of its own every test that starts `zig build` compiled it again and passed its time limit under load.
   testEnv: toolCacheEnv,

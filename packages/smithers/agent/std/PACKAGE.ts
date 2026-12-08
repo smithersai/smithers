@@ -27,6 +27,8 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildA
   // test/examples/; each example is documentation users copy, so it is not
   // held to the library lint rules.
   testSources: Smithers.glob("{test,examples}/**/*.{ts,vibe}"),
+  // The search suites run ripgrep, which the search tools start when it is on PATH.
+  testTools: [Smithers.Host.bin("rg")],
   examples: [{
     page: Smithers.file("docs/quickstart.md"),
     example: Smithers.file("examples/quickstart.vibe"),
