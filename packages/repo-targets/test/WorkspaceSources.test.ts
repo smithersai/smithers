@@ -135,6 +135,38 @@ describe("WorkspaceSources", () => {
     expect(named.filter((directory) => !existsSync(join(repoRoot, directory)))).toEqual([])
   })
 
+  /**
+   * `@smthrs/model-host`'s tests import `@smthrs/rpc/fixtures/Home`, which rpc's
+   * manifest exports from `test/fixtures/*.ts`. A group of `src/**` alone hid it,
+   * and the confined type-check failed on `Cannot find module`.
+   */
+  it("names the files a reached package exports outside src/, bin/ and dist/", () => {
+    const root = workspace({
+      own: { dependencies: { "@w/runtime": "workspace:*" } },
+      runtime: {
+        exports: {
+          ".": { types: "./src/index.ts", default: "./dist/esm/index.js" },
+          "./fixtures/*": { types: "./test/fixtures/*.ts", default: "./test/fixtures/*.ts" },
+          "./wasm": "./wasm/runtime.wasm",
+          "./missing": "./missing/gone.js",
+          "./package.json": "./package.json"
+        }
+      }
+    })
+    mkdirSync(join(root, "packages/runtime/test/fixtures"), { recursive: true })
+    writeFileSync(join(root, "packages/runtime/test/fixtures/Home.ts"), "\n")
+    mkdirSync(join(root, "packages/runtime/wasm"), { recursive: true })
+    writeFileSync(join(root, "packages/runtime/wasm/runtime.wasm"), "\n")
+    expect(sourcesOf(WorkspaceSources({ cwd: "packages/own", root })["sources-packages-runtime"]!)).toEqual([
+      { base: "", source: Input.glob("packages/runtime/src/**") },
+      { base: "", source: Input.glob("packages/runtime/bin/**") },
+      { base: "", source: Input.file("packages/runtime/package.json") },
+      { base: "", source: Input.glob("packages/runtime/{tsconfig,jsconfig,vibe.config}.json") },
+      { base: "", source: Input.glob("packages/runtime/test/fixtures/*.ts") },
+      { base: "", source: Input.file("packages/runtime/wasm/runtime.wasm") }
+    ])
+  })
+
   it("refuses a directory that is not a workspace package", () => {
     const root = workspace({ own: {} })
     expect(() => WorkspaceSources({ cwd: "packages/missing", root })).toThrow(

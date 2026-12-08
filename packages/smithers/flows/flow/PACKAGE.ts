@@ -64,7 +64,7 @@ const lib = Smithers.TsBuild({
     Smithers.file("//packages/repo-targets/contracts/check-single-effect-version.mjs")
   ],
   entries: [Smithers.file("src/index.ts")],
-  deps: [plan, crypto, keys, canonical, capability],
+  deps: [plan, crypto, keys, canonical, capability, ...reads],
   tsconfig: Smithers.file("tsconfig.json"),
   tool: { name: "program", entry: Smithers.file("scripts/build.mjs") },
   format: "dual",
@@ -75,7 +75,7 @@ const lib = Smithers.TsBuild({
 const check = Smithers.Typecheck({
   // tsconfig.test.json extends tsconfig.json.
   srcs: [sources, examples, Smithers.glob("test/**/*.{ts,vibe}"), Smithers.file("tsconfig.json")],
-  deps: [lib, plan, crypto, keys, canonical, capability, fuzz, engineSourceInputs],
+  deps: [lib, plan, crypto, keys, canonical, capability, fuzz, engineSourceInputs, ...reads],
   tsconfig: Smithers.file("tsconfig.test.json"),
   buildMode: false,
   incremental: false,
@@ -92,7 +92,7 @@ const test = Smithers.Vitest({
     Smithers.file("docs/testing.md"),
     Smithers.file("//packages/smithers/flows/engine/SourceInputs.ts")
   ],
-  deps: [lib, plan, crypto, keys, canonical, capability, fuzz, engineSourceInputs],
+  deps: [lib, plan, crypto, keys, canonical, capability, fuzz, engineSourceInputs, ...reads],
   config: Smithers.file("vitest.config.ts"),
   environment: "node",
   passWithNoTests: false,

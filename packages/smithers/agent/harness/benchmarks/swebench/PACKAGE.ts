@@ -29,7 +29,7 @@ const check = Smithers.Typecheck({
     Smithers.glob("//packages/smithers/agent/harness/benchmarks/swebench/*.ts"),
     Smithers.file("//tsconfig.base.json")
   ],
-  deps: [],
+  deps: [...Object.values(workspaceSources)],
   tsconfig: Smithers.file("tsconfig.json"),
   buildMode: false,
   incremental: false,

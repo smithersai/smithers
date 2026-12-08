@@ -9,7 +9,7 @@
  * fails below 100% line and function coverage (`bunfig.toml`), and browser
  * probes in real Chromium.
  */
-import { SdkRules } from "@smthrs/repo-targets"
+import { SdkRules, WorkspaceSources } from "@smthrs/repo-targets"
 import { Smithers } from "@smthrs/targets"
 
 const cwd = "packages/smithers/ui/repo-view"
@@ -31,6 +31,15 @@ const sources = [
 const uiSources = Smithers.Target.subtree("//packages/smithers/ui/...", "sourceFiles")
 
 /**
+ * The sources of every workspace package this one's manifest reaches, one
+ * file group each (sources, manifest and compiler configuration). The
+ * typecheck and the suites resolve those packages through the links pnpm
+ * installed, so a confined run is shown them and its key covers them.
+ */
+const workspaceSources = WorkspaceSources({ cwd })
+const reads = Object.values(workspaceSources)
+
+/**
  * Checks every source against the package tsconfig. The package publishes its
  * `src/` tree directly, so this is the only gate between a type error and a
  * consumer's build.
@@ -40,7 +49,7 @@ const uiSources = Smithers.Target.subtree("//packages/smithers/ui/...", "sourceF
  */
 const check = Smithers.Typecheck({
   srcs: sources,
-  deps: [],
+  deps: reads,
   tsconfig: Smithers.file("tsconfig.json"),
   buildMode: false,
   incremental: false,
@@ -69,7 +78,7 @@ const unitTests = Smithers.NodeTest({
     Smithers.file("README.md"),
     Smithers.file("package.json")
   ],
-  deps: [uiSources],
+  deps: [uiSources, ...reads],
   cwd
 })
 
@@ -88,7 +97,7 @@ const browserProbes = Smithers.NodeTest({
     ...sources,
     Smithers.glob("//packages/smithers/ui/repo-view/browser/**/*.tsx")
   ],
-  deps: [uiSources],
+  deps: [uiSources, ...reads],
   cwd
 })
 
@@ -167,6 +176,7 @@ export const Package = Smithers.Package({
     importRules,
     jevRules,
     unitTests,
-    ...securityReview
+    ...securityReview,
+    ...workspaceSources
   }
 })

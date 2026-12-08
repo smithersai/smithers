@@ -12,9 +12,18 @@ const examples = Smithers.glob("examples/**/*.ts")
 const testSupport = Smithers.Filegroup({ srcs: [testSupportSources], cwd })
 
 const lib = Smithers.TsBuild({
-  srcs: [sources],
+  // scripts/build.mjs runs the shared library build, as BuildAndCheckTypeScriptPackage's `lib` declares.
+  srcs: [
+    sources,
+    Smithers.file("//packages/repo-targets/scripts/build-library.mjs"),
+    Smithers.file("//packages/repo-targets/scripts/private-effect-adapters.mjs"),
+    Smithers.file("//packages/repo-targets/package.json"),
+    Smithers.file("//packages/smithers/scripts/compile-commonjs.mjs"),
+    Smithers.file("//packages/repo-targets/contracts/check-single-effect-version.mjs")
+  ],
   entries: [Smithers.file("src/index.ts")],
-  deps: [],
+  // The compiler reads the types of every workspace package the sources import.
+  deps: [...Object.values(workspaceSources)],
   tsconfig: Smithers.file("tsconfig.json"),
   tool: { name: "program", entry: Smithers.file("scripts/build.mjs") },
   format: "dual",
@@ -25,7 +34,7 @@ const lib = Smithers.TsBuild({
 const check = Smithers.Typecheck({
   // tsconfig.test.json extends tsconfig.json.
   srcs: [sources, Smithers.glob("test/**/*.ts"), testSupportSources, examples, Smithers.file("tsconfig.json")],
-  deps: [lib],
+  deps: [lib, ...Object.values(workspaceSources)],
   tsconfig: Smithers.file("tsconfig.test.json"),
   buildMode: false,
   incremental: false,
@@ -35,7 +44,7 @@ const check = Smithers.Typecheck({
 const test = Smithers.Vitest({
   tests: [tests],
   sources: [sources, examples, Smithers.file("README.md"), Smithers.glob("docs/**/*.md")],
-  deps: [lib, testSupport],
+  deps: [lib, testSupport, ...Object.values(workspaceSources)],
   config: Smithers.file("vitest.config.ts"),
   environment: "node",
   passWithNoTests: false,

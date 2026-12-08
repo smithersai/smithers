@@ -19,9 +19,17 @@
  *
  * @since 1.0.0
  */
+import { WorkspaceSources } from "@smthrs/repo-targets"
 import { Smithers } from "@smthrs/targets"
 
 const cwd = ".smithers/flows/review/seeded-bugs"
+/**
+ * The sources of every workspace package this one's manifest reaches, one
+ * file group each. Its suites and type-check load them, so a confined run is
+ * shown them and its key covers them.
+ */
+const workspaceSources = WorkspaceSources({ cwd })
+const reads = Object.values(workspaceSources)
 
 /** The suite's own sources, the corpus it reads, and the baseline it gates on. */
 const sources = [
@@ -68,7 +76,7 @@ const test = Smithers.NodeTest({
     "security-reproduction.test.ts"
   ]),
   srcs: sources,
-  deps: [],
+  deps: reads,
   cwd
 })
 
@@ -82,7 +90,7 @@ const test = Smithers.NodeTest({
 const check = Smithers.Typecheck({
   // tsconfig.json extends the root base.
   srcs: [...sources, Smithers.file("//tsconfig.base.json")],
-  deps: [],
+  deps: reads,
   tsconfig: Smithers.file("tsconfig.json"),
   buildMode: false,
   incremental: false,
@@ -178,5 +186,5 @@ const bench = Smithers.NodeBench({
 })
 
 export const Package = Smithers.Package({
-  targets: { bench, check, suite, test, ...securityReview }
+  targets: { ...workspaceSources, bench, check, suite, test, ...securityReview }
 })

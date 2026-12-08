@@ -72,10 +72,13 @@ const lib = Smithers.TsBuild({
     Smithers.file("//packages/repo-targets/scripts/private-effect-adapters.mjs"),
     Smithers.file("//packages/repo-targets/package.json"),
     Smithers.file("//packages/smithers/scripts/compile-commonjs.mjs"),
-    Smithers.file("//packages/repo-targets/contracts/check-single-effect-version.mjs")
+    Smithers.file("//packages/repo-targets/contracts/check-single-effect-version.mjs"),
+    // scripts/build.mjs imports the native recorder's build, which it runs only when asked.
+    Smithers.file("scripts/build-observe.mjs")
   ],
   entries: [Smithers.file("src/index.ts")],
-  deps: [],
+  // The compiler reads the types of every workspace package the sources import.
+  deps: [...Object.values(workspaceSources)],
   tsconfig: Smithers.file("tsconfig.json"),
   tool: { name: "program", entry: Smithers.file("scripts/build.mjs") },
   format: "dual",
@@ -105,7 +108,7 @@ const observe = Smithers.Shell.Build({
 const check = Smithers.Typecheck({
   // tsconfig.test.json extends tsconfig.json.
   srcs: [sources, javascript, examples, Smithers.glob("test/**/*.ts"), Smithers.file("tsconfig.json")],
-  deps: [lib],
+  deps: [lib, ...Object.values(workspaceSources)],
   tsconfig: Smithers.file("tsconfig.test.json"),
   buildMode: false,
   incremental: false,
@@ -131,7 +134,7 @@ const test = Smithers.Vitest({
     // Shards.test.ts checks --shard against the pairs smithers-ci tests its Shard contract with.
     Smithers.file("//packages/ci/test/fixtures/shard-labels.json")
   ],
-  deps: [lib, observe],
+  deps: [lib, observe, ...Object.values(workspaceSources)],
   config: Smithers.file("vitest.config.ts"),
   environment: "node",
   // Recorded steps record with strace here, as on a host where smthrs-observe cannot run; `testObserve` runs the
@@ -415,7 +418,7 @@ const testObserve = Smithers.Vitest({
     Smithers.file("test/ObserveSupervisor.test.ts")
   ],
   sources: [sources, javascript, helpers, fixtures, Smithers.file("TestPolicy.ts"), Smithers.file("vitest.config.ts")],
-  deps: [lib, observe],
+  deps: [lib, observe, ...Object.values(workspaceSources)],
   config: Smithers.file("vitest.observe.config.ts"),
   environment: "node",
   env: { SMTHRS_OBSERVE_WITH: "smthrs-observe" },

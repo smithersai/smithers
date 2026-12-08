@@ -35,7 +35,7 @@ const failureCodes = [
 const check = Smithers.Typecheck({
   // tsconfig.test.json extends tsconfig.json.
   srcs: [sources, Smithers.glob("test/**/*.ts"), ...failureCodes, Smithers.file("tsconfig.json")],
-  deps: [],
+  deps: Object.values(workspaceSources),
   tsconfig: Smithers.file("tsconfig.test.json"),
   buildMode: false,
   incremental: false,
@@ -59,7 +59,7 @@ const unitTests = Smithers.Vitest({
     Smithers.file("//packages/repo-targets/test-utils/coverage-teardown.mjs"),
     Smithers.file("//packages/repo-targets/test-utils/test-process-environment.mjs")
   ],
-  deps: [],
+  deps: Object.values(workspaceSources),
   config: Smithers.file("vitest.config.ts"),
   environment: "node",
   passWithNoTests: false,

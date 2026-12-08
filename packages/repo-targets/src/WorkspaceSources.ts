@@ -10,6 +10,13 @@
  * the key of each run that reads them: an edit to a reached package's source
  * reruns those runs, and an edit to any other package does not.
  *
+ * Each group also holds the files the reached package's `exports` names
+ * outside those defaults: a consumer that imports `@smthrs/rpc/fixtures/Home`
+ * loads `test/fixtures/Home.ts`, and one that imports `@smthrs/jj/wasm` loads
+ * the committed `wasm/flows_jj.wasm`, which no `src/**` pattern covers. An
+ * export under `dist/` is a build output, which the build that produces it
+ * declares, so it is left out.
+ *
  * The reach is read from the manifests when the declaration is evaluated,
  * which every command does: the package's `dependencies`,
  * `devDependencies`, `optionalDependencies` and `peerDependencies`, then the
@@ -55,6 +62,26 @@ const loadWorkspacePackages = (root: string): ReadonlyArray<Member> => {
     if (key.startsWith(`${root}\0`)) cachedSrcs.delete(key)
   }
   return members
+}
+
+/**
+ * The package-relative files a manifest's `exports` names, beside what the
+ * default `files` cover (`src/`, `bin/`, the manifest) and build outputs
+ * (`dist/`). A `*` in a target stays a glob.
+ */
+const exportedFiles = (manifest: Member["manifest"]): ReadonlyArray<string> => {
+  const targets = new Set<string>()
+  const walk = (value: unknown): void => {
+    if (typeof value === "string") {
+      if (value.startsWith("./")) targets.add(value.slice(2))
+    } else if (Array.isArray(value)) {
+      for (const item of value) walk(item)
+    } else if (typeof value === "object" && value !== null) {
+      for (const item of Object.values(value)) walk(item)
+    }
+  }
+  walk((manifest as { readonly exports?: unknown }).exports)
+  return [...targets].filter((file) => !/^(?:src|bin|dist)\//.test(file) && file !== "package.json").sort()
 }
 
 /**
@@ -137,7 +164,10 @@ export const reachedSources = (
     const cacheKey = `${root}\0${member.dir}\0${filesKey}`
     let srcs = cachedSrcs.get(cacheKey)
     if (srcs === undefined) {
-      srcs = files.filter((file) => present(member, file))
+      const exported = exportedFiles(member.manifest).filter((file) =>
+        existsSync(join(root, member.dir, /\*/.test(file) ? file.slice(0, file.lastIndexOf("/") + 1) : file))
+      )
+      srcs = [...files.filter((file) => present(member, file)), ...exported]
         .map((file) => /[*?{[]/.test(file) ? Input.glob(file) : Input.file(file))
       cachedSrcs.set(cacheKey, srcs)
     }

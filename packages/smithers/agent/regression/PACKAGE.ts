@@ -15,9 +15,17 @@
  * so a formatting gate here would permanently disagree with the program that
  * writes the artifact.
  */
+import { WorkspaceSources } from "@smthrs/repo-targets"
 import { Smithers } from "@smthrs/targets"
 
 const cwd = "packages/smithers/agent/regression"
+/**
+ * The sources of every workspace package this one's manifest reaches, one
+ * file group each. Its suites and type-check load them, so a confined run is
+ * shown them and its key covers them.
+ */
+const workspaceSources = WorkspaceSources({ cwd })
+const reads = Object.values(workspaceSources)
 
 /**
  * Bun reads `bunfig.toml` from the working directory: its `vibelang/bun`
@@ -54,7 +62,7 @@ const test = Smithers.NodeTest({
   runtime: Smithers.Runtime.Bun({ version: ">=1.4.0" }),
   runner: Smithers.entrypoint(Smithers.file("//packages/smithers/agent/regression/run.ts")),
   srcs: sources,
-  deps: [],
+  deps: reads,
   cwd
 })
 
@@ -70,7 +78,7 @@ const character = Smithers.NodeTest({
   runtime: Smithers.Runtime.Bun({ version: ">=1.4.0" }),
   runner: Smithers.entrypoint(Smithers.file("//packages/smithers/agent/regression/character/run.ts")),
   srcs: characterSources,
-  deps: [],
+  deps: reads,
   cwd
 })
 
@@ -89,7 +97,7 @@ const characterUnit = Smithers.NodeTest({
   runtime: Smithers.Runtime.Bun({ version: ">=1.4.0" }),
   runner: Smithers.testSuite(["character"]),
   srcs: [...sources, ...characterSources],
-  deps: [],
+  deps: reads,
   cwd
 })
 
@@ -102,7 +110,7 @@ const characterUnit = Smithers.NodeTest({
 const check = Smithers.Typecheck({
   // tsconfig.json extends the root base.
   srcs: [...sources, ...characterSources, Smithers.file("//tsconfig.base.json")],
-  deps: [],
+  deps: reads,
   tsconfig: Smithers.file("tsconfig.json"),
   buildMode: false,
   incremental: false,
@@ -207,5 +215,5 @@ const bench = Smithers.NodeBench({
 })
 
 export const Package = Smithers.Package({
-  targets: { bench, character, characterUnit, check, test, ...securityReview }
+  targets: { ...workspaceSources, bench, character, characterUnit, check, test, ...securityReview }
 })

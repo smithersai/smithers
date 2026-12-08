@@ -21,10 +21,18 @@
  * workspace; wiring them requires package tooling that this target does not
  * provide.
  */
-import { SdkRules } from "@smthrs/repo-targets"
+import { SdkRules, WorkspaceSources } from "@smthrs/repo-targets"
 import { Smithers } from "@smthrs/targets"
 
 const cwd = "packages/smithers/ui"
+/**
+ * The sources of every workspace package this one's manifest reaches, one
+ * file group each (sources, manifest and compiler configuration). The
+ * typecheck and the suites resolve those packages through the links pnpm
+ * installed, so a confined run is shown them and its key covers them.
+ */
+const workspaceSources = WorkspaceSources({ cwd })
+const reads = Object.values(workspaceSources)
 
 /** The component sources the suite drives. */
 const sources = [
@@ -46,7 +54,7 @@ const testSources = [
 const checkTests = Smithers.Typecheck({
   // tsconfig.test.json extends tsconfig.json.
   srcs: [...sources, ...testSources, Smithers.file("tsconfig.json")],
-  deps: [],
+  deps: reads,
   tsconfig: Smithers.file("tsconfig.test.json"),
   buildMode: false,
   incremental: false,
@@ -81,7 +89,7 @@ const cssSources = Smithers.Target.subtree("//packages/smithers/ui/ui-css/...", 
  */
 const check = Smithers.Typecheck({
   srcs: sources,
-  deps: [checkTests],
+  deps: [checkTests, ...reads],
   tsconfig: Smithers.file("tsconfig.json"),
   buildMode: false,
   incremental: false,
@@ -109,6 +117,7 @@ const unitTests = Smithers.NodeTest({
   deps: [
     viewsSources,
     cssSources,
+    ...reads,
     // The tests execute flow and engine source through their public exports.
     Smithers.Target.subtree("//packages/smithers/flows/flow/...", "lib"),
     Smithers.Target.subtree("//packages/smithers/flows/engine/...", "sourceInputs")
@@ -138,7 +147,7 @@ const browserProbes = Smithers.NodeTest({
     Smithers.file("tests/timeline-screenshots.client.tsx"),
     Smithers.file("//apps/mvp/docs/design/timeline/timeline.html")
   ],
-  deps: [viewsSources, cssSources],
+  deps: [viewsSources, cssSources, ...reads],
   cwd
 })
 
@@ -384,6 +393,7 @@ export const Package = Smithers.Package({
     jevRules,
     unitTests,
     browserProbes,
-    ...securityReview
+    ...securityReview,
+    ...workspaceSources
   }
 })
