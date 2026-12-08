@@ -197,12 +197,14 @@ lockfile, the package manager, the runtime and the declared environment:
   own; any other program on the host's `PATH` fails with
   `<name> is not declared: declare it in tools`. See
   [Programs the suite starts](../reference/targets/vitest.md#programs-the-suite-starts).
-- For `Dprint`, the bytes of each plugin its configuration pins, from dprint's
-  own cache outside the workspace. The run is shown those files and nothing else
-  of the cache, through a link where dprint looks for its cache. A plugin dprint
-  has not fetched, a configuration that extends another or is not plain JSON,
-  and a plugin that is not a remote `.wasm` pinned by its checksum each leave the
-  result unreused, with the reason.
+- For `Dprint`, the plugins its configuration pins. Smithers fetches each
+  pinned `.wasm` itself before the check, keeps it only when its sha256 matches
+  the pin, and passes the files to dprint with `--plugins`. The run is shown
+  those files read-only and opens no connection, and the key holds the pins,
+  which are the same on every host. A configuration that extends another or is
+  not plain JSON, and a plugin that is not a remote `.wasm` pinned by its
+  checksum, each leave the result unreused, with the reason. See
+  [Dprint plugins](../reference/targets/dprint.md#plugins).
 
 A tree is measured as units: its `.bin` directory, each child of a pnpm store
 (`.pnpm/<id>`), and each other entry whose name does not start with a dot. A

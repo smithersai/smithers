@@ -11,6 +11,7 @@
 import { Smithers as S } from "@smthrs/targets"
 import * as ExecSandbox from "@smthrs/targets/ExecSandbox"
 import * as Effect from "effect/Effect"
+import { createHash } from "node:crypto"
 import * as NodeFs from "node:fs"
 import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
@@ -74,8 +75,12 @@ const toolOf: Record<Rule, string> = {
   fmt: "dprint"
 }
 
-/** A dprint plugin pinned by its checksum, as a `dprint.json` names one. */
-const pinnedPlugin = `https://plugins.dprint.dev/typescript-0.93.4.wasm@${"a".repeat(64)}`
+/** The bytes of a dprint plugin, and the pin a `dprint.json` names it by: its URL and their sha256. */
+const pluginBytes = "plugin\n"
+const pluginDigest = createHash("sha256").update(pluginBytes).digest("hex")
+const pinnedPlugin = `https://plugins.invalid/typescript-0.93.4.wasm@${pluginDigest}`
+/** Where the build keeps that plugin once its bytes match the pin. */
+const keptPlugin = `.flows/dprint-plugins/${pluginDigest}.wasm`
 
 interface FixtureOptions {
   /** `off` declares `S.Sandbox.None()`; `default` declares nothing, so the platform's mechanism confines. */
@@ -90,7 +95,7 @@ interface FixtureOptions {
   readonly patchesInstalledTree?: boolean
   /** Where the tools start; the root package when `.`. */
   readonly cwd?: string
-  /** Whether `fmt` runs under a `dprint.json` that pins a plugin, fetched into a dprint cache of the fixture's own. */
+  /** Whether `fmt` runs under a `dprint.json` that pins a plugin, already kept, verified, by the build. */
   readonly plugins?: boolean
   /** Files the test target reaches through a file group, and through a group nested in it. */
   readonly grouped?: ReadonlyArray<string>
@@ -158,11 +163,8 @@ const fixture = async (options: FixtureOptions = {}) => {
     inPackage("build.sh"),
     "set -e\n/bin/mkdir -p dist/esm\n/bin/cat source.ts > dist/esm/source.js\necho 'export {}' > dist/esm/source.d.ts\n"
   )
-  const dprintCache = Path.join(base, "dprint-cache")
   if (options.plugins === true) {
-    const source = pinnedPlugin.slice(0, pinnedPlugin.lastIndexOf("@"))
-    await write(Path.join(dprintCache, "plugins", "1.json"), JSON.stringify({ source: `remote:${source}` }))
-    await write(Path.join(dprintCache, "plugins", "1.cwasm"), "compiled\n")
+    await write(keptPlugin, pluginBytes)
     await write(inPackage("dprint.json"), JSON.stringify({ plugins: [pinnedPlugin] }))
   }
   const deps = options.unstableDependency === true ? [unstable] : []
@@ -248,8 +250,7 @@ const fixture = async (options: FixtureOptions = {}) => {
   })
   const environment = {
     PATH: [tools, host, ...(mechanismDirectory === undefined ? [] : [mechanismDirectory])].join(Path.delimiter),
-    ...options.variables?.(root),
-    ...(options.plugins === true ? { DPRINT_CACHE_DIR: dprintCache } : {})
+    ...options.variables?.(root)
   }
   const label = (name: string): string => `//${packagePath}:${name}`
   const planned = (names: ReadonlyArray<string>) =>
@@ -289,8 +290,7 @@ const fixture = async (options: FixtureOptions = {}) => {
     attempts,
     label,
     index,
-    environment,
-    dprintCache
+    environment
   }
 }
 
@@ -540,31 +540,40 @@ describe("a confined run", () => {
     300_000
   )
 
-  confinedIt("keys a format check on the plugins its configuration pins, and shows the run only those", async () => {
-    const { write, run, logs, dprintCache, node } = await fixture({
+  confinedIt("loads a format check's pinned plugins from the files the build verified, with no network", async () => {
+    const { write, inPackage, run, logs, root, node } = await fixture({
       plugins: true,
-      behaviour: "/bin/cat \"$XDG_CACHE_HOME/dprint/cache/plugins/1.cwasm\" > /dev/null\n" +
-        "test ! -e \"$XDG_CACHE_HOME/dprint/cache/plugins/2.cwasm\""
+      // The check is handed each pinned plugin with --plugins, and reads it from where the build kept it.
+      behaviour: "case \" $* \" in *\" --plugins \"*) ;; *) exit 1 ;; esac\n" +
+        "for argument in \"$@\"; do case \"$argument\" in *.wasm) /bin/cat \"$argument\" > /dev/null ;; esac; done"
     })
-    // A plugin no configuration names is neither shown nor measured.
-    await write(
-      Path.join(dprintCache, "plugins", "2.json"),
-      JSON.stringify({ source: "remote:https://x.invalid/y.wasm" })
-    )
-    await write(Path.join(dprintCache, "plugins", "2.cwasm"), "other\n")
+    expect((await node("fmt")).attrs).toMatchObject({
+      plugins: [{ url: "https://plugins.invalid/typescript-0.93.4.wasm", sha256: pluginDigest }]
+    })
     expect(await run("fmt")).toEqual({ fmt: "ran" })
     expect(logs.filter((line) => line.includes("not cached"))).toEqual([])
     expect(await run("fmt")).toEqual({ fmt: "hit" })
-    await write(Path.join(dprintCache, "plugins", "2.cwasm"), "other, recompiled\n")
-    expect(await run("fmt")).toEqual({ fmt: "hit" })
-    // The named plugin's bytes are in the key.
-    await write(Path.join(dprintCache, "plugins", "1.cwasm"), "compiled again\n")
+    // A kept file whose bytes no longer hash to its pin is never loaded: the build fetches the plugin again, and a
+    // host that cannot reach its URL fails the check rather than running it on other bytes.
+    await write(keptPlugin, "tampered\n")
+    await write(inPackage("source.ts"), "export const value = 2\n")
+    expect(await run("fmt")).toEqual({ fmt: "failed" })
+    expect(logs.some((line) => line.includes("cannot fetch a dprint plugin its configuration pins"))).toBe(true)
+    expect(NodeFs.existsSync(Path.join(root, keptPlugin))).toBe(false)
+    await write(keptPlugin, pluginBytes)
     expect(await run("fmt")).toEqual({ fmt: "ran" })
-    expect(await run("fmt")).toEqual({ fmt: "hit" })
-    // A plugin dprint has not fetched leaves the check unreused, and says why.
-    await Fs.rm(Path.join(dprintCache, "plugins", "1.json"))
+    // The pins are the key, not the bytes a host compiled them to: another pin re-keys the check.
+    const pinned = (await node("fmt")).keyPreview
+    const other = createHash("sha256").update("other plugin\n").digest("hex")
+    await write(
+      inPackage("dprint.json"),
+      JSON.stringify({ plugins: [pinnedPlugin, `https://plugins.invalid/json-0.21.1.wasm@${other}`] })
+    )
+    expect((await node("fmt")).keyPreview).not.toBe(pinned)
+    // A configuration whose pins cannot be read leaves the check unreused, and says why.
+    await write(inPackage("dprint.json"), JSON.stringify({ extends: "base.json", plugins: [pinnedPlugin] }))
     expect((await node("fmt")).uncachedBecause).toBe(
-      "dprint has not fetched https://plugins.dprint.dev/typescript-0.93.4.wasm; one run of dprint on this host fetches it"
+      "the dprint configuration extends another, whose plugins no key covers"
     )
   })
 

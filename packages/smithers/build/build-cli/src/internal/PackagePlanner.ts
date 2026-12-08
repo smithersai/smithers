@@ -1689,17 +1689,22 @@ const visit = async (
   // tool identity is still keyed, and before the body runs, so the rule's own
   // argv builder is unchanged.
   const plannedMode = context.rootModes.get(label) ?? options.mode
-  const attrs = await withTargetIndex(
+  const attrs = withDprintPlugins(
     context,
     rule,
-    withFactory(
+    inputPackage(metadata, packagePath),
+    await withTargetIndex(
+      context,
       rule,
-      withPlannedMode(
+      withFactory(
         rule,
-        WorkspaceToolchain.fill(metadata.workspaceAttrs, view.attrs, context.workspaceToolchain),
-        plannedMode
-      ),
-      context.index.factory
+        withPlannedMode(
+          rule,
+          WorkspaceToolchain.fill(metadata.workspaceAttrs, view.attrs, context.workspaceToolchain),
+          plannedMode
+        ),
+        context.index.factory
+      )
     )
   )
 
@@ -2146,8 +2151,6 @@ const visit = async (
   // the tree holding it is what is measured.
   const installedTrees: Array<string> = []
   let installedProblem: string | undefined
-  // Links a tool finds its own host state through, in the run's private directories.
-  const toolLinks: Array<{ readonly path: string; readonly target: string }> = []
   if (catalogToolBody || rule === "NodeTest" || rule === "NodeBench") {
     // A catalog rule declares the directory its tool starts in. A custom
     // target that borrows a catalog name may not, and starts in its package.
@@ -2177,21 +2180,28 @@ const visit = async (
       toolchain.push({ _tag: "InstalledTree", path: directory, digest: identity.digest })
       installedTrees.push(directory)
     }
-    // A format check runs the plugins its configuration pins, which dprint
-    // keeps in its own cache outside the workspace; see DprintPlugins.
-    const config = attrMember(attrs, "config") as { readonly path?: unknown } | undefined
-    if (rule === "Dprint" && typeof config?.path === "string") {
-      const measured = DprintPlugins.measure(
-        NodePath.join(context.root, ...Input.resolvePath(inputPackage(metadata, packagePath), config.path).split("/")),
-        DprintPlugins.cacheDirectory(context.environment, process.platform, NodeOs.homedir())
-      )
-      if (typeof measured === "string") installedProblem ??= measured
-      else {
-        toolchain.push({ _tag: "DprintPlugins", digest: measured.digest })
-        // Each plugin file is named once, and what this format check reads outside the workspace so far is
-        // installed trees: none of them is a plugin file.
-        externalReads.push(...measured.files)
-        toolLinks.push({ path: DprintPlugins.privateCachePath(process.platform), target: measured.cache })
+    // A format check loads the plugins its configuration pins from files the build fetched and verified (see
+    // DprintPlugins): the run is shown each one read-only, and `withDprintPlugins` put the pins in the key.
+    if (rule === "Dprint") {
+      const plugins = (attrs as { readonly plugins?: ReadonlyArray<{ readonly sha256: string }> }).plugins
+      if (plugins === undefined) {
+        const config = attrMember(attrs, "config") as { readonly path?: unknown } | undefined
+        const reason = typeof config?.path === "string"
+          ? DprintPlugins.pins(
+            NodePath.join(
+              context.root,
+              ...Input.resolvePath(inputPackage(metadata, packagePath), config.path).split("/")
+            )
+          )
+          : undefined
+        if (typeof reason === "string") installedProblem ??= reason
+      }
+      for (const plugin of plugins ?? []) {
+        const kept = DprintPlugins.file(context.root, context.cacheDirectory, plugin.sha256)
+        const relative = Path.containedRelative(context.root, kept)
+        if (relative === undefined) {
+          if (!externalReads.includes(kept)) externalReads.push(kept)
+        } else if (!readSet.includes(posix(relative))) readSet.push(posix(relative))
       }
     }
     const manifest = Input.resolvePath(toolCwd, "package.json")
@@ -3596,9 +3606,6 @@ const visit = async (
     externalReads.push(...tools.reads.filter((read) => !externalReads.includes(read)))
     hostTools = { links: tools.links, privateLinks: tools.privateLinks }
   }
-  if (toolLinks.length > 0) {
-    hostTools = { links: hostTools?.links ?? [], privateLinks: [...(hostTools?.privateLinks ?? []), ...toolLinks] }
-  }
   const cacheReason = identityProblem ?? uncachedBecause
   const suiteLinks: Array<{ readonly path: string; readonly target: string }> = []
   // Native tools can live under the host's /tmp, which bubblewrap hides.
@@ -3981,6 +3988,25 @@ const withFactory = (rule: string, attrs: unknown, factory: PackageIndexModule.P
       ...(factory?.home === undefined ? {} : { home: factory.home })
     }
     : attrs
+
+/**
+ * A format check's `plugins` are the pins its configuration declares, read
+ * here the way the workspace toolchain fills a rule's runtime: in the attrs
+ * they are key material, the same on every host, and the rule's argv loads
+ * each from the file the build verified against its pin rather than letting
+ * dprint fetch it. A declaration that names its own `plugins` keeps them; a
+ * configuration whose pins cannot be read leaves them unset, and the plan
+ * says why the result is not reused.
+ */
+const withDprintPlugins = (context: PlanContext, rule: string, packagePath: string, attrs: unknown): unknown => {
+  if (rule !== "Dprint" || typeof attrs !== "object" || attrs === null || "plugins" in attrs) return attrs
+  const config = attrMember(attrs, "config") as { readonly path?: unknown } | undefined
+  if (typeof config?.path !== "string") return attrs
+  const plugins = DprintPlugins.pins(
+    NodePath.join(context.root, ...Input.resolvePath(packagePath, config.path).split("/"))
+  )
+  return typeof plugins === "string" ? attrs : { ...attrs, plugins }
+}
 
 /** The segment characters `Input.expandGlob` treats as pattern syntax when it finds a static prefix. */
 const globSyntax = /[*?[\]{}!()|@+]/

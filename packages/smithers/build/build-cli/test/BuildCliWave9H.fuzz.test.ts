@@ -390,15 +390,14 @@ describe("BuildCliWave9H medium module sweep", () => {
       ).toBeTruthy()
       expect(CacheLocation.absolute(dir, ".cache")).toBe(NodePath.join(dir, ".cache"))
 
-      expect(DprintPlugins.cacheDirectory({ DPRINT_CACHE_DIR: "/tmp/dp" }, "linux", "/home/u")).toBe("/tmp/dp")
-      expect(DprintPlugins.cacheDirectory({ XDG_CACHE_HOME: "/tmp/xdg" }, "linux", "/home/u")).toContain("dprint")
-      expect(DprintPlugins.cacheDirectory({}, "darwin", "/home/u")).toContain("Caches")
-      expect(DprintPlugins.cacheDirectory({}, "win32", "C:\\u")).toBeUndefined()
+      expect(DprintPlugins.file(dir, ".cache", "a".repeat(64))).toBe(
+        NodePath.join(dir, ".cache", "dprint-plugins", `${"a".repeat(64)}.wasm`)
+      )
       const dpCfg = NodePath.join(dir, "dprint.json")
       await Fs.writeFile(dpCfg, "{bad-json")
-      expect(typeof DprintPlugins.measure(dpCfg, undefined)).toBe("string")
+      expect(typeof DprintPlugins.pins(dpCfg)).toBe("string")
       await Fs.writeFile(dpCfg, JSON.stringify({ plugins: ["https://plugins.dprint.dev/ts-0.1.wasm"] }))
-      expect(typeof DprintPlugins.measure(dpCfg, NodePath.join(dir, "dp-cache"))).toBe("string")
+      expect(typeof DprintPlugins.pins(dpCfg)).toBe("string")
 
       expect((await DigestIndexFile.load(dir, ".cache")).rows.size).toBe(0)
       const idxPath = DigestIndexFile.path(dir, ".cache")

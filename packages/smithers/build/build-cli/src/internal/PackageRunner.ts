@@ -9,6 +9,7 @@ import type * as BundlerTarget from "@smthrs/targets/BundlerTarget"
 import type * as Compose from "@smthrs/targets/Compose"
 import * as CronTarget from "@smthrs/targets/CronTarget"
 import type * as Docker from "@smthrs/targets/Docker"
+import type * as Dprint from "@smthrs/targets/Dprint"
 import * as Exec from "@smthrs/targets/Exec"
 import * as ExecSandbox from "@smthrs/targets/ExecSandbox"
 import * as GeneratedFile from "@smthrs/targets/GeneratedFile"
@@ -65,6 +66,7 @@ import * as Workspace from "../Workspace.ts"
 import * as ApprovalBridge from "./ApprovalBridge.ts"
 import * as CacheEvidence from "./CacheEvidence.ts"
 import * as DigestIndexFile from "./DigestIndexFile.ts"
+import * as DprintPlugins from "./DprintPlugins.ts"
 import * as FullDisk from "./FullDisk.ts"
 import * as GoCache from "./GoCache.ts"
 import * as HeldOutput from "./HeldOutput.ts"
@@ -5938,6 +5940,20 @@ const executeWith = (
                       )
                     }
                   }
+                }
+              }
+              // A format check loads the plugins its configuration pins from files the build fetches itself and
+              // keeps only when their bytes hash to the pin, so dprint, confined or not, opens no connection.
+              const dprintPlugins = node.rule === "Dprint"
+                ? (node.attrs as { readonly plugins?: ReadonlyArray<Dprint.Plugin> }).plugins
+                : undefined
+              if (dprintPlugins !== undefined && dprintPlugins.length > 0) {
+                const fetched = yield* Effect.exit(
+                  joined((signal) => DprintPlugins.ensure({ root, cacheDirectory, plugins: dprintPlugins, signal }))
+                )
+                if (Exit.isFailure(fetched)) {
+                  const reason = Diagnostic.describe(Cause.squash(fetched.cause))
+                  return fail(`cannot fetch a dprint plugin its configuration pins: ${reason}`)
                 }
               }
               const runBody = (

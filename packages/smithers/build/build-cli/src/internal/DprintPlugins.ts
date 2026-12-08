@@ -1,96 +1,48 @@
 /**
- * The dprint plugins a format check runs, as key material and as a grant.
+ * The dprint plugins a format check loads: pinned by its configuration,
+ * fetched and verified by the build, never by dprint.
  *
- * dprint keeps the plugins a configuration names in its own cache, outside
- * the workspace: each plugin downloaded once, checked against the checksum
- * the configuration pins, and compiled to a `.cwasm` file beside a `.json`
- * file naming its source. A confined run has an empty home and no network, so
- * it is shown those files read-only, through a link where dprint looks for
- * its cache inside the run's private temporary directory, and their bytes are
- * measured into its key. Nothing else in the cache is shown or measured.
+ * A dprint configuration pins each remote plugin as `<url>@<sha256>`, the
+ * sha256 of the `.wasm` file the URL serves. Left to itself, dprint downloads
+ * a plugin the first time a check runs on a host, which a confined run, with
+ * no network, cannot do; and it compiles the file to native code that differs
+ * from host to host, so a key holding those bytes would never match another
+ * host's. So the planner reads the pins from the configuration and fills them
+ * into the check's `plugins`, and before the check runs the build fetches each
+ * pinned file itself into `<cache directory>/dprint-plugins/<sha256>.wasm`,
+ * keeping it only when its bytes hash to the pin. The check loads those files
+ * with `--plugins`, so dprint opens no connection. Its key holds the pins,
+ * which are the same on every host.
  *
- * A plugin dprint has not fetched, a configuration that extends another, a
- * configuration that is not plain JSON, and a plugin that is not a remote
- * `.wasm` pinned by checksum each leave the check's result unreused, with the
- * reason.
+ * No program but the build's own fetch reaches the network for a format
+ * check, and no plugin is kept, shown to a run or loaded unless its bytes hash
+ * to the pin the declared configuration names. A configuration that extends
+ * another, one that is not plain JSON, and a plugin that is not a remote
+ * `.wasm` pinned by its checksum each leave the check's result unreused, with
+ * the reason.
  *
  * @since 1.0.0
  */
 
+import * as Dprint from "@smthrs/targets/Dprint"
+import type * as HttpClient from "effect/http/HttpClient"
+import type * as Layer from "effect/Layer"
 import { createHash } from "node:crypto"
 import * as NodeFs from "node:fs"
 import * as NodePath from "node:path"
-
-/**
- * Where dprint keeps its cache on a host, as dprint itself resolves it, or
- * nothing on a platform no build confinement runs on.
- *
- * @category resolution
- * @since 1.0.0
- */
-export const cacheDirectory = (
-  env: Readonly<Record<string, string | undefined>>,
-  platform: NodeJS.Platform,
-  home: string
-): string | undefined => {
-  const declared = env["DPRINT_CACHE_DIR"]
-  if (declared !== undefined && declared !== "") return declared
-  if (platform === "darwin") return NodePath.join(home, "Library", "Caches", "dprint", "cache")
-  if (platform !== "linux") return undefined
-  const base = env["XDG_CACHE_HOME"]
-  return NodePath.join(base === undefined || base === "" ? NodePath.join(home, ".cache") : base, "dprint", "cache")
-}
-
-/**
- * Where dprint looks for its cache inside a confined run, relative to the
- * run's private temporary directory: the sandbox sets `XDG_CACHE_HOME` to its
- * `cache` directory on Linux and `HOME` to its `home` directory everywhere.
- *
- * @category resolution
- * @since 1.0.0
- */
-export const privateCachePath = (platform: NodeJS.Platform): string =>
-  platform === "darwin" ? "home/Library/Caches/dprint/cache" : "cache/dprint/cache"
-
-/**
- * The plugin files a check reads and the digest of their bytes.
- *
- * @category models
- * @since 1.0.0
- */
-export interface Measured {
-  /** The cache directory dprint resolves on the host. */
-  readonly cache: string
-  /** Absolute paths of the measured plugin files. */
-  readonly files: ReadonlyArray<string>
-  readonly digest: string
-}
+import * as FetchExecutor from "./rules/FetchExecutor.ts"
 
 /** A remote plugin pinned by its checksum, as `dprint.json` names one. */
-const pinned = /^https:\/\/[^@\s]+\.wasm@[0-9a-f]{64}$/
-
-/** File digests by status, so a plan of many format checks reads each plugin once. */
-const remembered = new Map<string, string>()
-
-const fileDigest = (path: string): string => {
-  const status = NodeFs.statSync(path, { bigint: true })
-  const key = `${path}\0${status.dev}\0${status.ino}\0${status.size}\0${status.mtimeNs}\0${status.ctimeNs}`
-  const known = remembered.get(key)
-  if (known !== undefined) return known
-  const digest = createHash("sha256").update(NodeFs.readFileSync(path)).digest("hex")
-  remembered.set(key, digest)
-  return digest
-}
+const pinned = /^(https:\/\/[^@\s]+\.wasm)@([0-9a-f]{64})$/
 
 /**
- * Measures the plugins the configuration at `config` names in the cache at
- * `cache`, or says why its result cannot be reused.
+ * The plugins the configuration at `config` pins, in the order it names them,
+ * or why they cannot be read from it.
  *
- * @category measurement
+ * @category planning
  * @since 1.0.0
  */
-export const measure = (config: string, cache: string | undefined): Measured | string => {
-  if (cache === undefined) return "dprint's plugin cache cannot be shown to a confined run on this platform"
+export const pins = (config: string): ReadonlyArray<Dprint.Plugin> | string => {
   let parsed: { readonly extends?: unknown; readonly plugins?: unknown }
   try {
     parsed = JSON.parse(NodeFs.readFileSync(config, "utf8"))
@@ -101,41 +53,88 @@ export const measure = (config: string, cache: string | undefined): Measured | s
     return "the dprint configuration extends another, whose plugins no key covers"
   }
   const plugins = parsed.plugins ?? []
-  if (!Array.isArray(plugins) || plugins.some((plugin) => typeof plugin !== "string" || !pinned.test(plugin))) {
-    return "a dprint plugin is not a remote .wasm pinned by its checksum"
+  if (!Array.isArray(plugins)) return "a dprint plugin is not a remote .wasm pinned by its checksum"
+  const found: Array<Dprint.Plugin> = []
+  for (const plugin of plugins) {
+    const match = typeof plugin === "string" ? pinned.exec(plugin) : null
+    if (match === null) return "a dprint plugin is not a remote .wasm pinned by its checksum"
+    found.push({ url: match[1]!, sha256: match[2]! })
   }
-  const sources = new Set(plugins.map((plugin: string) => `remote:${plugin.slice(0, plugin.lastIndexOf("@"))}`))
-  const directory = NodePath.join(cache, "plugins")
-  const files = new Map<string, Array<string>>()
-  let names: ReadonlyArray<string> = []
+  return found
+}
+
+/**
+ * The file a verified plugin is kept in: `<cache directory>/dprint-plugins/<sha256>.wasm`,
+ * resolved against the workspace root.
+ *
+ * @category resolution
+ * @since 1.0.0
+ */
+export const file = (root: string, cacheDirectory: string, sha256: string): string =>
+  NodePath.resolve(root, cacheDirectory, Dprint.pluginDirectory, `${sha256}.wasm`)
+
+/** File digests by status, so a build of many format checks hashes each plugin once. */
+const remembered = new Map<string, string>()
+
+const fileDigest = (path: string): string | undefined => {
+  let status: NodeFs.BigIntStats
   try {
-    names = NodeFs.readdirSync(directory)
+    status = NodeFs.statSync(path, { bigint: true })
   } catch {
-    // No cache yet: every plugin is missing below.
+    return undefined
   }
-  for (const name of [...names].sort()) {
-    if (!name.endsWith(".json")) continue
-    let source: unknown
-    try {
-      source = (JSON.parse(NodeFs.readFileSync(NodePath.join(directory, name), "utf8")) as { source?: unknown }).source
-    } catch {
-      continue
-    }
-    if (typeof source !== "string" || !sources.has(source)) continue
-    const compiled = NodePath.join(directory, `${name.slice(0, -".json".length)}.cwasm`)
-    files.set(source, [
-      ...(files.get(source) ?? []),
-      NodePath.join(directory, name),
-      ...(NodeFs.existsSync(compiled) ? [compiled] : [])
-    ])
-  }
-  for (const source of sources) {
-    if (!files.has(source)) {
-      return `dprint has not fetched ${source.slice("remote:".length)}; one run of dprint on this host fetches it`
-    }
-  }
-  const measured = [...files.values()].flat().sort()
-  const hash = createHash("sha256")
-  for (const file of measured) hash.update(`${NodePath.basename(file)}\0${fileDigest(file)}\n`)
-  return { cache, files: measured, digest: hash.digest("hex") }
+  if (!status.isFile()) return undefined
+  const key = `${path}\0${status.dev}\0${status.ino}\0${status.size}\0${status.mtimeNs}\0${status.ctimeNs}`
+  const known = remembered.get(key)
+  if (known !== undefined) return known
+  const digest = createHash("sha256").update(NodeFs.readFileSync(path)).digest("hex")
+  remembered.set(key, digest)
+  return digest
+}
+
+/** Fetches in flight, by kept file: concurrent checks that pin one plugin share its download. */
+const inFlight = new Map<string, Promise<void>>()
+
+/**
+ * Makes sure every plugin is kept, verified, where {@link file} names it.
+ *
+ * A kept file whose bytes hash to its pin is used as it is. Any other file
+ * there is removed, and the plugin is fetched again through the build's own
+ * HTTP client (the egress proxy the environment names, https only, bounded
+ * in size and time), written aside and renamed into place only after its
+ * sha256 matches the pin. A fetch that fails or a digest that does not match
+ * rejects with the reason and leaves no file behind.
+ *
+ * @category execution
+ * @since 1.0.0
+ */
+export const ensure = async (options: {
+  readonly root: string
+  readonly cacheDirectory: string
+  readonly plugins: ReadonlyArray<Dprint.Plugin>
+  readonly signal?: AbortSignal | undefined
+  /** Internal test seam; production fetches use the egress client for `process.env`. */
+  readonly transport?: Layer.Layer<HttpClient.HttpClient> | undefined
+}): Promise<void> => {
+  const directory = NodePath.resolve(options.root, options.cacheDirectory)
+  await Promise.all(options.plugins.map((plugin) => {
+    const kept = file(options.root, options.cacheDirectory, plugin.sha256)
+    if (fileDigest(kept) === plugin.sha256) return Promise.resolve()
+    const running = inFlight.get(kept)
+    if (running !== undefined) return running
+    const fetched = (async () => {
+      NodeFs.rmSync(kept, { force: true })
+      NodeFs.mkdirSync(NodePath.dirname(kept), { recursive: true })
+      await FetchExecutor.download({
+        root: directory,
+        url: plugin.url,
+        sha256: plugin.sha256,
+        outFile: `${Dprint.pluginDirectory}/${plugin.sha256}.wasm`,
+        signal: options.signal,
+        transport: options.transport
+      })
+    })().finally(() => inFlight.delete(kept))
+    inFlight.set(kept, fetched)
+    return fetched
+  }))
 }

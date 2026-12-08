@@ -4,6 +4,7 @@ import * as Exec from "@smthrs/targets/Exec"
 import * as ExecSandbox from "@smthrs/targets/ExecSandbox"
 import { Arbitrary, Effect, Schema } from "effect"
 import * as NodeChildProcess from "node:child_process"
+import { createHash } from "node:crypto"
 import * as NodeFs from "node:fs"
 import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
@@ -504,7 +505,6 @@ process.exit(0);
               await withTempDir("smthrs-w6a-evid-", async (base) => {
                 const root = NodePath.join(base, "ws")
                 const tools = NodePath.join(base, "tools", "bin")
-                const dprintCache = NodePath.join(base, "dprint-cache")
                 await Fs.mkdir(tools, { recursive: true })
                 await Fs.mkdir(root, { recursive: true })
 
@@ -554,16 +554,12 @@ process.exit(0);
                   "set -e\n/bin/mkdir -p dist/esm\n/bin/cat source.ts > dist/esm/source.js\necho 'export {}' > dist/esm/source.d.ts\n"
                 )
 
-                const pinnedPlugin =
-                  "https://plugins.dprint.dev/typescript-0.95.0.wasm@1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+                // A pinned plugin the build already keeps, verified, so the check needs no network.
+                const pluginBytes = `plugin-${slug}\n`
+                const pluginDigest = createHash("sha256").update(pluginBytes).digest("hex")
+                const pinnedPlugin = `https://plugins.invalid/typescript-0.95.0.wasm@${pluginDigest}`
                 if (withPlugins) {
-                  const source = pinnedPlugin.slice(0, pinnedPlugin.lastIndexOf("@"))
-                  await writeFile(
-                    base,
-                    NodePath.join(dprintCache, "plugins", "1.json"),
-                    JSON.stringify({ source: `remote:${source}` })
-                  )
-                  await writeFile(base, NodePath.join(dprintCache, "plugins", "1.cwasm"), "compiled\n")
+                  await writeFile(root, `.flows/dprint-plugins/${pluginDigest}.wasm`, pluginBytes)
                   await writeFile(root, "pkg/dprint.json", JSON.stringify({ plugins: [pinnedPlugin] }))
                 }
 
@@ -643,10 +639,7 @@ process.exit(0);
 
                 const prevPath = process.env["PATH"] ?? "/usr/bin:/bin"
                 const toolPath = `${tools}:${prevPath}`
-                const env: Record<string, string> = {
-                  PATH: toolPath,
-                  DPRINT_CACHE_DIR: dprintCache
-                }
+                const env: Record<string, string> = { PATH: toolPath }
                 process.env["PATH"] = behaviour === "path_mismatch" ? `${prevPath}:${tools}` : toolPath
                 try {
                   const opts = {
