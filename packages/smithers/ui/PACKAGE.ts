@@ -44,7 +44,8 @@ const testSources = [
 
 /** Typecheck test fixtures and component calls with the same strict options. */
 const checkTests = Smithers.Typecheck({
-  srcs: [...sources, ...testSources],
+  // tsconfig.test.json extends tsconfig.json.
+  srcs: [...sources, ...testSources, Smithers.file("tsconfig.json")],
   deps: [],
   tsconfig: Smithers.file("tsconfig.test.json"),
   buildMode: false,

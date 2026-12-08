@@ -54,7 +54,15 @@ const importRules = ImportRules({
 })
 
 const lib = Smithers.TsBuild({
-  srcs: [sources],
+  // scripts/build.mjs runs the shared library build, as BuildAndCheckTypeScriptPackage's `lib` declares.
+  srcs: [
+    sources,
+    Smithers.file("//packages/repo-targets/scripts/build-library.mjs"),
+    Smithers.file("//packages/repo-targets/scripts/private-effect-adapters.mjs"),
+    Smithers.file("//packages/repo-targets/package.json"),
+    Smithers.file("//packages/smithers/scripts/compile-commonjs.mjs"),
+    Smithers.file("//packages/repo-targets/contracts/check-single-effect-version.mjs")
+  ],
   entries: [Smithers.file("src/index.ts")],
   deps: [plan, crypto, keys, canonical, capability],
   tsconfig: Smithers.file("tsconfig.json"),
@@ -65,7 +73,8 @@ const lib = Smithers.TsBuild({
 })
 
 const check = Smithers.Typecheck({
-  srcs: [sources, examples, Smithers.glob("test/**/*.{ts,vibe}")],
+  // tsconfig.test.json extends tsconfig.json.
+  srcs: [sources, examples, Smithers.glob("test/**/*.{ts,vibe}"), Smithers.file("tsconfig.json")],
   deps: [lib, plan, crypto, keys, canonical, capability, fuzz, engineSourceInputs],
   tsconfig: Smithers.file("tsconfig.test.json"),
   buildMode: false,

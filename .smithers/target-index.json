@@ -64,6 +64,10 @@
       },
       {
         "kind": "file",
+        "path": "tsconfig.base.json"
+      },
+      {
+        "kind": "file",
         "path": ".smithers/flows/review/seeded-bugs/tsconfig.json"
       }
     ],
@@ -304,6 +308,10 @@
       },
       {
         "kind": "file",
+        "path": ".smithers/flows/tsconfig.json"
+      },
+      {
+        "kind": "file",
         "path": ".smithers/flows/review/tsconfig.json"
       }
     ],
@@ -344,6 +352,14 @@
         "kind": "glob",
         "pattern": ".smithers/flows/review/tests/**/*.ts",
         "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": ".smithers/flows/review/tsconfig.json"
+      },
+      {
+        "kind": "file",
+        "path": ".smithers/flows/tsconfig.json"
       },
       {
         "kind": "file",
@@ -57178,6 +57194,10 @@
       },
       {
         "kind": "file",
+        "path": "tsconfig.base.json"
+      },
+      {
+        "kind": "file",
         "path": "evals/authoring/tsconfig.json"
       }
     ],
@@ -63980,6 +64000,10 @@
       },
       {
         "kind": "file",
+        "path": "tsconfig.base.json"
+      },
+      {
+        "kind": "file",
         "path": "packages/repo-targets/conformance/tsconfig.conformance.json"
       }
     ],
@@ -69462,6 +69486,10 @@
       },
       {
         "kind": "file",
+        "path": "packages/rpc/tsconfig.json"
+      },
+      {
+        "kind": "file",
         "path": "packages/rpc/tsconfig.test.json"
       }
     ],
@@ -69703,6 +69731,10 @@
       {
         "kind": "file",
         "path": "eslint.jsdoc.js"
+      },
+      {
+        "kind": "file",
+        "path": "eslint.invariants.js"
       }
     ],
     "outputs": [],
@@ -75381,6 +75413,10 @@
         "kind": "glob",
         "pattern": "packages/smithers/agent/harness/benchmarks/swebench/*.ts",
         "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "tsconfig.base.json"
       },
       {
         "kind": "file",
@@ -87649,6 +87685,10 @@
       },
       {
         "kind": "file",
+        "path": "tsconfig.base.json"
+      },
+      {
+        "kind": "file",
         "path": "packages/smithers/agent/regression/tsconfig.json"
       }
     ],
@@ -94738,6 +94778,10 @@
       },
       {
         "kind": "file",
+        "path": "packages/smithers/build/build-cli/tsconfig.json"
+      },
+      {
+        "kind": "file",
         "path": "packages/smithers/build/build-cli/tsconfig.test.json"
       }
     ],
@@ -96782,6 +96826,10 @@
       {
         "kind": "file",
         "path": "eslint.jsdoc.js"
+      },
+      {
+        "kind": "file",
+        "path": "eslint.invariants.js"
       }
     ],
     "outputs": [],
@@ -98340,6 +98388,10 @@
         "kind": "glob",
         "pattern": "packages/smithers/build/targets/examples/**/*.ts",
         "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/targets/tsconfig.json"
       },
       {
         "kind": "file",
@@ -109919,6 +109971,10 @@
       },
       {
         "kind": "file",
+        "path": "packages/smithers/flows/flow/tsconfig.json"
+      },
+      {
+        "kind": "file",
         "path": "packages/smithers/flows/flow/tsconfig.test.json"
       }
     ],
@@ -110156,6 +110212,26 @@
         "kind": "glob",
         "pattern": "packages/smithers/flows/flow/src/**/*.ts",
         "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/scripts/build-library.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/scripts/private-effect-adapters.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/package.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/scripts/compile-commonjs.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/contracts/check-single-effect-version.mjs"
       },
       {
         "kind": "file",
@@ -141382,6 +141458,10 @@
       {
         "kind": "file",
         "path": "packages/smithers/ui/scripts/app-independence-rules.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/tsconfig.json"
       },
       {
         "kind": "file",

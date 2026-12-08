@@ -23,7 +23,8 @@ const lib = Smithers.TsBuild({
 })
 
 const check = Smithers.Typecheck({
-  srcs: [sources, Smithers.glob("test/**/*.ts"), testSupportSources, examples],
+  // tsconfig.test.json extends tsconfig.json.
+  srcs: [sources, Smithers.glob("test/**/*.ts"), testSupportSources, examples, Smithers.file("tsconfig.json")],
   deps: [lib],
   tsconfig: Smithers.file("tsconfig.test.json"),
   buildMode: false,

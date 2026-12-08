@@ -80,7 +80,8 @@ const test = Smithers.NodeTest({
  * @category build
  */
 const check = Smithers.Typecheck({
-  srcs: sources,
+  // tsconfig.json extends the root base.
+  srcs: [...sources, Smithers.file("//tsconfig.base.json")],
   deps: [],
   tsconfig: Smithers.file("tsconfig.json"),
   buildMode: false,

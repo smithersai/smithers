@@ -24,7 +24,11 @@ const workspaceSources = WorkspaceSources({ cwd })
  * @category build
  */
 const check = Smithers.Typecheck({
-  srcs: [Smithers.glob("//packages/smithers/agent/harness/benchmarks/swebench/*.ts")],
+  // tsconfig.json extends the root base.
+  srcs: [
+    Smithers.glob("//packages/smithers/agent/harness/benchmarks/swebench/*.ts"),
+    Smithers.file("//tsconfig.base.json")
+  ],
   deps: [],
   tsconfig: Smithers.file("tsconfig.json"),
   buildMode: false,

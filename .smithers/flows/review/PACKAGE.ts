@@ -9,7 +9,8 @@ const sources = [
 ]
 const tests = Smithers.glob("//.smithers/flows/review/tests/**/*.ts")
 const check = Smithers.Typecheck({
-  srcs: sources,
+  // tsconfig.json extends .smithers/flows/tsconfig.json.
+  srcs: [...sources, Smithers.file("//.smithers/flows/tsconfig.json")],
   deps: [],
   tsconfig: Smithers.file("tsconfig.json"),
   buildMode: false,
@@ -17,7 +18,8 @@ const check = Smithers.Typecheck({
   cwd
 })
 const checkTests = Smithers.Typecheck({
-  srcs: [...sources, tests],
+  // tsconfig.test.json extends tsconfig.json, which extends .smithers/flows/tsconfig.json.
+  srcs: [...sources, tests, Smithers.file("tsconfig.json"), Smithers.file("//.smithers/flows/tsconfig.json")],
   deps: [],
   tsconfig: Smithers.file("tsconfig.test.json"),
   buildMode: false,

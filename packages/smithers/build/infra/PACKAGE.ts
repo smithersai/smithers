@@ -98,9 +98,11 @@ const lint = Smithers.EsLint({
     Smithers.file("//packages/smithers/build/infra/alchemy.run.ts")
   ],
   deps: [],
+  // The flat config imports both shared rule sets.
   configs: [
     Smithers.file("//packages/smithers/build/infra/eslint.config.js"),
-    Smithers.file("//eslint.jsdoc.js")
+    Smithers.file("//eslint.jsdoc.js"),
+    Smithers.file("//eslint.invariants.js")
   ],
   maxWarnings: 0,
   fix: false,

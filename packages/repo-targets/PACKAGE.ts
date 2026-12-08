@@ -653,7 +653,8 @@ const conformanceSources = [Smithers.glob("//packages/repo-targets/conformance/*
 
 /** Typecheck the repository conformance suites. */
 const conformanceCheck = Smithers.Typecheck({
-  srcs: conformanceSources,
+  // The conformance tsconfig extends the root base.
+  srcs: [...conformanceSources, Smithers.file("//tsconfig.base.json")],
   tsconfig: Smithers.file("conformance/tsconfig.conformance.json"),
   cwd,
   buildMode: false,

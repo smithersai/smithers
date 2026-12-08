@@ -76,7 +76,8 @@ const validatorTest = Smithers.NodeTest({
  * @category build
  */
 const check = Smithers.Typecheck({
-  srcs: [validator, validatorTests],
+  // tsconfig.json extends the root base.
+  srcs: [validator, validatorTests, Smithers.file("//tsconfig.base.json")],
   deps: [],
   tsconfig: Smithers.file("tsconfig.json"),
   buildMode: false,

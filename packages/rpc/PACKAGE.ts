@@ -33,7 +33,8 @@ const failureCodes = [
  * @category build
  */
 const check = Smithers.Typecheck({
-  srcs: [sources, Smithers.glob("test/**/*.ts"), ...failureCodes],
+  // tsconfig.test.json extends tsconfig.json.
+  srcs: [sources, Smithers.glob("test/**/*.ts"), ...failureCodes, Smithers.file("tsconfig.json")],
   deps: [],
   tsconfig: Smithers.file("tsconfig.test.json"),
   buildMode: false,
@@ -95,7 +96,12 @@ const docs = Smithers.DocsParity({ readme: Smithers.file("README.md"), deps: [do
 
 const lint = Smithers.EsLint({
   sources: [sources],
-  configs: [Smithers.file("eslint.config.js"), Smithers.file("//eslint.jsdoc.js")],
+  // The flat config imports both shared rule sets.
+  configs: [
+    Smithers.file("eslint.config.js"),
+    Smithers.file("//eslint.jsdoc.js"),
+    Smithers.file("//eslint.invariants.js")
+  ],
   deps: [],
   maxWarnings: 0,
   fix: false,

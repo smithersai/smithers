@@ -103,7 +103,8 @@ const observe = Smithers.Shell.Build({
 })
 
 const check = Smithers.Typecheck({
-  srcs: [sources, javascript, examples, Smithers.glob("test/**/*.ts")],
+  // tsconfig.test.json extends tsconfig.json.
+  srcs: [sources, javascript, examples, Smithers.glob("test/**/*.ts"), Smithers.file("tsconfig.json")],
   deps: [lib],
   tsconfig: Smithers.file("tsconfig.test.json"),
   buildMode: false,
