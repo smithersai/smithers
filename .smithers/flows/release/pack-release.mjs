@@ -84,6 +84,7 @@ export const readWorkspaceManifests = (root = repoRoot, { includePrivate = false
  *
  * Only `@smthrs/*` edges resolving to a member of `manifests` are kept, so a
  * dependency on something outside the release set cannot order the release.
+ * npm attempts to install optionalDependencies, so those are ordered too.
  * Optional peers do not require an earlier publication; kernel's browser
  * test host uses one to keep test support out of its runtime dependency graph.
  *
@@ -97,9 +98,10 @@ export const workspaceDependencies = (manifests) => {
   return new Map([...manifests].map(([directory, manifest]) => [
     directory,
     new Set(
-      Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })
+      Object.keys({ ...manifest.dependencies, ...manifest.optionalDependencies, ...manifest.peerDependencies })
         .filter((dependency) =>
           manifest.dependencies?.[dependency] !== undefined
+          || manifest.optionalDependencies?.[dependency] !== undefined
           || manifest.peerDependenciesMeta?.[dependency]?.optional !== true
         )
         .map((dependency) => directoryOf.get(dependency))

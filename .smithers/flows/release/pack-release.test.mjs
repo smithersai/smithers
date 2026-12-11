@@ -287,6 +287,31 @@ test("pack-release order is a topological order of the workspace dependency grap
   assert.deepEqual(unordered, [])
 })
 
+test("npm installs first-party optional dependencies, so each must publish before its consumer", () => {
+  const manifests = readWorkspaceManifests()
+  const ordered = packedWorkspaces.map((directory) => manifests.get(directory).name)
+  for (const manifest of manifests.values()) {
+    for (const dependency of Object.keys(manifest.optionalDependencies ?? {})) {
+      const position = ordered.indexOf(dependency)
+      if (position !== -1) assert.ok(position < ordered.indexOf(manifest.name), manifest.name + " installs " + dependency)
+    }
+  }
+})
+
+test("an installed optional dependency orders the release even when also named as an optional peer", () => {
+  const manifests = new Map([
+    ["consumer", {
+      name: "consumer",
+      optionalDependencies: { installed: "1" },
+      peerDependencies: { installed: "*", external: "*" },
+      peerDependenciesMeta: { installed: { optional: true }, external: { optional: true } }
+    }],
+    ["installed", { name: "installed" }],
+    ["external", { name: "external" }]
+  ])
+  assert.deepEqual([...workspaceDependencies(manifests).get("consumer")], ["installed"])
+})
+
 test("release.yml publishes exactly the packed workspaces, in the packed order", () => {
   const release = workflow("release.yml")
 
