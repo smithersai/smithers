@@ -50,7 +50,7 @@ Why these three packages?
   `npm install @smthrs/platform-node @smthrs/flows effect`).
 
 > **Using pnpm 11?** Replace `npm install` with
-> `pnpm add @smthrs/platform-node@1.0.0-rc.23 @smthrs/flows@1.0.0-rc.23 effect@4.1.1`
+> `pnpm add @smthrs/platform-node@1.0.0-rc.24 @smthrs/flows@1.0.0-rc.24 effect@4.1.1`
 > (pnpm 11 holds dist-tags behind a 24-hour maturity window) and run
 > `pnpm approve-builds esbuild`. See [Installation](./installation.md).
 
