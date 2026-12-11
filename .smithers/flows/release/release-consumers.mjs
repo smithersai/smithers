@@ -291,8 +291,8 @@ export const latestEffectDecision = (latest, range = SUPPORTED_EFFECT_RANGE, tes
 /**
  * The quickstart as the candidate ships it: this candidate's packages, an
  * unpinned `effect`, and `NodeRuntime` from the Node platform package, where
- * the candidate exports it. The documented page stays pinned to the published
- * release it was written for.
+ * the candidate exports it. The verbatim guide is exercised separately on its
+ * documented Effect version.
  */
 export const candidateQuickstart = (entries, quickstart = readQuickstart()) => {
   const version = candidateVersion(entries)
@@ -628,8 +628,10 @@ export const runConsumerProfile = async (profile, manager, registryUrl, { runtim
  * line it prints. Read from the page, never restated here, so the page and the
  * gate cannot disagree.
  */
-export const readQuickstart = (root = repoRoot) => {
-  const source = readFileSync(join(root, "packages/smithers/flows/docs/quickstart.md"), "utf8")
+export const readQuickstart = (root = repoRoot) =>
+  parseQuickstart(readFileSync(join(root, "packages/smithers/flows/docs/quickstart.md"), "utf8"))
+
+const parseQuickstart = (source) => {
   const fenced = (language) =>
     [...source.matchAll(new RegExp("^```" + language + "\\n([\\s\\S]*?)^```$", "gm"))].map(([, body]) => body.trimEnd())
   const [setup, run, ...extra] = fenced("bash")
@@ -659,6 +661,31 @@ export const readQuickstart = (root = repoRoot) => {
     run: run.split(" "),
     printed: printed[0]
   }
+}
+
+/** Verify the guide in the archive before its commands run on the candidate registry. */
+export const readCandidateQuickstart = (directory, entries, root = repoRoot) => {
+  const flows = entries.find((entry) => entry.name === "@smthrs/flows")
+  assert.ok(flows, "candidate has no @smthrs/flows tarball")
+  const page = readFileSync(join(root, "packages/smithers/flows/docs/quickstart.md"))
+  const packed = execFileSync("tar", ["-xOf", join(directory, flows.filename), "package/docs/quickstart.md"])
+  assert.ok(page.equals(packed), "candidate quickstart differs from the reviewed source guide")
+  const guide = parseQuickstart(packed.toString("utf8"))
+  const version = candidateVersion(entries)
+  const channel = version.includes("-") ? "next" : "latest"
+  for (const packages of [guide.packages, guide.pnpmPackages]) {
+    const firstParty = packages.filter((spec) => specName(spec).startsWith("@smthrs/"))
+    assert.ok(firstParty.length > 0, "candidate quickstart has no first-party dependency")
+    for (const spec of firstParty) {
+      const name = specName(spec)
+      assert.ok(entries.some((entry) => entry.name === name), "candidate roster lacks " + name)
+      assert.ok(
+        spec === name + "@" + version || spec === name + "@" + channel || (channel === "latest" && spec === name),
+        "quickstart dependency cannot select the candidate: " + spec
+      )
+    }
+  }
+  return { guide, version, guideSha256: createHash("sha256").update(packed).digest("hex") }
 }
 
 /**
@@ -717,7 +744,7 @@ export const pathWithoutJj = (path = "") =>
 export const runQuickstartConsumer = async (
   manager,
   registryUrl,
-  { quickstart = readQuickstart(), env = consumerEnv(), latestEffect } = {}
+  { quickstart = readQuickstart(), env = consumerEnv(), latestEffect, expectedFirstPartyVersion } = {}
 ) => {
   assert.ok(manager === "npm" || manager === "pnpm", "Unsupported release package manager: " + manager)
   const consumer = await mkdtemp(join(tmpdir(), "smthrs-release-quickstart-" + manager + "-"))
@@ -725,7 +752,6 @@ export const runQuickstartConsumer = async (
     // Undefined uses the package manager's normal registry. A published guide
     // must not resolve its fixed version to an unshipped candidate of that name.
     if (registryUrl !== undefined) await writeFile(join(consumer, ".npmrc"), "@smthrs:registry=" + registryUrl + "\n")
-    const managerVersion = (await successful(manager, ["--version"], consumer)).output.trim()
     // The page gives pnpm its own `pnpm add` line: pnpm 11 holds a tag's newest
     // release back for 24 hours, so the line names the exact version.
     const packages = manager === "npm" ? quickstart.packages : quickstart.pnpmPackages
@@ -764,9 +790,18 @@ export const runQuickstartConsumer = async (
       await successful(manager, ["approve-builds", ...quickstart.approveBuilds], consumer)
       await successful(manager, ["install", ...flags], consumer)
     }
+    // pnpm honors packageManager after the guide has created its project.
+    const managerVersion = (await successful(manager, ["--version"], consumer)).output.trim()
     const declared = Object.keys(JSON.parse(await readFile(join(consumer, "package.json"), "utf8")).dependencies).sort()
     const named = packages.map(specName).sort()
     assert.deepEqual(declared, named, "the project declares exactly the packages on the install line")
+    const resolvedFirstParty = {}
+    for (const name of named.filter((name) => name.startsWith("@smthrs/"))) {
+      const manifest = JSON.parse(await readFile(join(consumer, "node_modules", name, "package.json"), "utf8"))
+      assert.equal(manifest.name, name)
+      if (expectedFirstPartyVersion !== undefined) assert.equal(manifest.version, expectedFirstPartyVersion, name + " resolved to another version")
+      resolvedFirstParty[name] = manifest.version
+    }
     const effectSpec = packages.find((spec) => specName(spec) === "effect")
     const pinnedEffect = valid(effectSpec?.slice("effect@".length))
     const { version: effectVersion } = assertSupportedEffect(consumer, manager + " quickstart", pinnedEffect ?? SUPPORTED_EFFECT_RANGE)
@@ -791,7 +826,7 @@ export const runQuickstartConsumer = async (
       "quickstart ok " + manager + " " + managerVersion + ": " + installed.join(" ") + "; one Effect, " + effectVersion +
         "; printed and replayed"
     )
-    return { manager, managerVersion, install: installed.join(" "), declared, effect: effectVersion, runs }
+    return { manager, managerVersion, install: installed.join(" "), declared, effect: effectVersion, runs, resolvedFirstParty }
   } finally {
     await rm(consumer, { recursive: true, force: true })
   }
@@ -838,7 +873,7 @@ export const runConsumerMatrix = async (directory, entries, {
   profiles = minimalProfiles(entries),
   managers = ["npm", "pnpm"],
   runtime = false,
-  // The published quickstart has its own fixed package/API contract (96628360).
+  // The packaged quickstart must work verbatim before these package versions exist on npm.
   quickstart = runtime,
   env = consumerEnv()
 } = {}) => {
@@ -897,9 +932,15 @@ export const runConsumerMatrix = async (directory, entries, {
       }
       if (quickstart) {
         try {
-          results.push({ quickstart: await runQuickstartConsumer(manager, undefined, { env, latestEffect }) })
+          const { guide, version, guideSha256 } = readCandidateQuickstart(directory, entries)
+          const run = await runQuickstartConsumer(manager, registry.url, {
+            quickstart: guide, env, latestEffect, expectedFirstPartyVersion: version
+          })
+          const receipt = { ...run, registry: "candidate", version, guideSha256 }
+          results.push({ quickstart: receipt })
+          console.log(JSON.stringify({ quickstart: receipt }))
         } catch (cause) {
-          const error = new Error(manager + " quickstart: " + cause.message, { cause })
+          const error = new Error(manager + " candidate quickstart: " + cause.message, { cause })
           failures.push(error)
           console.error(error.message)
         }
@@ -911,6 +952,7 @@ export const runConsumerMatrix = async (directory, entries, {
           results.push({
             candidateFlow: await runQuickstartConsumer(manager, registry.url, {
               quickstart: candidateQuickstart(entries),
+              expectedFirstPartyVersion: candidateVersion(entries),
               env,
               latestEffect
             })

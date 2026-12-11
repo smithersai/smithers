@@ -19,6 +19,7 @@ import {
   consumerCommand,
   importedPackages,
   candidateQuickstart,
+  readCandidateQuickstart,
   latestEffectDecision,
   latestEffectVersion,
   migrationProfiles,
@@ -640,6 +641,45 @@ const flowsPages = () => {
     .map((page) => [page, readFileSync(join(directory, page), "utf8")])
 }
 
+test("the staged guide must match the reviewed page and request versions the roster serves", () => {
+  const directory = mkdtempSync(join(tmpdir(), "smthrs-candidate-guide-test-"))
+  try {
+    const sourceDir = join(directory, "packages/smithers/flows/docs")
+    const packDir = join(directory, "package/docs")
+    mkdirSync(sourceDir, { recursive: true })
+    mkdirSync(packDir, { recursive: true })
+    const source = join(sourceDir, "quickstart.md")
+    const archivePage = join(packDir, "quickstart.md")
+    const filename = "candidate.tgz"
+    const pack = () => execFileSync("tar", ["-czf", join(directory, filename), "-C", directory, "package"])
+    const version = JSON.parse(readFileSync(join(repoRoot, "packages/smithers/flows/package.json"), "utf8")).version
+    const entries = [{ name: "@smthrs/flows", version, filename }, { name: "@smthrs/platform-node", version }]
+    const page = readFileSync(join(repoRoot, "packages/smithers/flows/docs/quickstart.md"), "utf8")
+    writeFileSync(source, page)
+    writeFileSync(archivePage, page)
+    pack()
+    const candidate = readCandidateQuickstart(directory, entries, directory)
+    assert.deepEqual(candidate.guide, readQuickstart())
+    assert.equal(candidate.version, version)
+    assert.match(candidate.guideSha256, /^[a-f0-9]{64}$/)
+    assert.throws(() => readCandidateQuickstart(directory, entries.slice(0, 1), directory), /candidate roster lacks/)
+    assert.throws(() => readCandidateQuickstart(directory, entries.slice(1), directory), /no @smthrs\/flows tarball/)
+    writeFileSync(source, page + "\n")
+    assert.throws(() => readCandidateQuickstart(directory, entries, directory), /differs from the reviewed/)
+    const outdated = page.replaceAll("@smthrs/flows@" + version, "@smthrs/flows@0.0.1")
+    assert.notEqual(outdated, page)
+    writeFileSync(source, outdated)
+    writeFileSync(archivePage, outdated)
+    pack()
+    assert.throws(() => readCandidateQuickstart(directory, entries, directory), /cannot select the candidate/)
+    rmSync(archivePage)
+    pack()
+    assert.throws(() => readCandidateQuickstart(directory, entries, directory), /quickstart.md/)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test("the published quickstart installs the current runtime and every package it imports", () => {
   const quickstart = readQuickstart()
   const releaseVersion = JSON.parse(readFileSync(join(repoRoot, "packages/smithers/flows/package.json"), "utf8")).version
@@ -825,6 +865,13 @@ test("the quickstart consumer passes only when the install line brings what the 
         if (expected === undefined) {
           const result = await run
           assert.deepEqual(result.declared, ["@smthrs/flows", "effect"], manager + " " + name)
+          assert.deepEqual(result.resolvedFirstParty, { "@smthrs/flows": version })
+          if (name === "declared") {
+            await assert.rejects(
+              runQuickstartConsumer(manager, registry.url, { quickstart, expectedFirstPartyVersion: "0.0.1" }),
+              /resolved to another version/
+            )
+          }
           assert.equal(result.effect, EXPECTED_EFFECT_VERSION, manager + " " + name + " installs the registry's latest Effect")
           // The matrix passes what npm calls latest. npm must install exactly
           // it; pnpm may hold a young release back, so it is held to the range.
