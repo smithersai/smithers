@@ -167,7 +167,7 @@ gh secret set SMITHERS_CACHE_READ_TOKEN
 set:
 
 ```sh
-bunx smithers-ci apply --cache https://cache.example.com
+bunx smithers-ci@1.0.0-rc.23 apply --cache https://cache.example.com
 ```
 
 The URL is `https://`, with no user name, password, query or fragment. The
@@ -224,8 +224,8 @@ step and says why.
 the `SMITHERS_CACHE_TOKEN` environment variable:
 
 ```sh
-bunx smithers-ci --cache https://cache.example.com
-bunx smithers-ci replay --cache https://cache.example.com
+bunx smithers-ci@1.0.0-rc.23 --cache https://cache.example.com
+bunx smithers-ci@1.0.0-rc.23 replay --cache https://cache.example.com
 ```
 
 ## Across machines

@@ -76,7 +76,7 @@ In the five-case experiment in [How Smithers Flows work](./packages/smithers/flo
 A fast cache that ever gives you a stale pass is worse than no cache at all. `smithers-ci` reads your existing GitHub Actions YAML, replays recent commits in an isolated copy (leaving your working tree and `.gitignore` untouched) inside bubblewrap under `smthrs-observe` (Linux 5.19+ `seccomp-unotify` covering 104 Linux 7.0 syscalls at `1.02x` to `1.16x` miss overhead), and exits `1` if cached replay ever disagrees with baseline CI ([ci.smithers.sh](https://ci.smithers.sh)):
 
 ```bash
-bunx smithers-ci --commits 5
+bunx smithers-ci@1.0.0-rc.23 --commits 5
 ```
 
 Verified packed-tarball replays ([benchmarks](./packages/ci/docs/about/benchmarks.md), 0 mismatches across all measured replays):

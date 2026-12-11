@@ -7,7 +7,7 @@ description: "Every smithers-ci command, flag and exit code."
 smithers-ci [command] [flags]
 ```
 
-Run it with `bunx smithers-ci` in any directory of a Git repository. It works on
+Run it with `bunx smithers-ci@1.0.0-rc.23` in any directory of a Git repository. It works on
 the whole repository: the root is the repository's top directory, found from
 the directory you run it in.
 A partial clone (`--filter`) and a shallow clone (`--depth`) work too: the

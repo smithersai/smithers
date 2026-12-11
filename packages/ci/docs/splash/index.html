@@ -183,6 +183,7 @@
     border-bottom: 1px solid #1b2421;
     font-family: var(--mono); font-size: 0.95rem;
   }
+  .terminal__cmd code { min-width: 0; overflow-wrap: anywhere; }
   .terminal__cmd code::before { content: "$ "; color: #4fd1b1; }
   .terminal__out {
     margin: 0; padding: 0.9rem 1rem 1.05rem;
@@ -309,12 +310,12 @@
       <h1>Smithers <span>CI</span></h1>
       <p class="tagline">A fast cache that gives a stale pass is worse than no cache at all. Keep your existing CI, record every file a step actually reads at the Linux kernel boundary, and prove the speedup on your own git history before changing a single file.</p>
       <div class="actions">
-        <button type="button" class="button button--primary" id="copy" data-command="bunx smithers-ci">Copy command</button>
+        <button type="button" class="button button--primary" id="copy" data-command="bunx smithers-ci@1.0.0-rc.23">Copy command</button>
         <a class="button" href="/docs">Read the docs</a>
         <a class="button" href="/benchmarks">Benchmarks</a>
         <a class="button" href="https://github.com/smithersai/smithers/tree/main/packages/ci">Source</a>
       </div>
-      <p class="hero__note">Changes nothing in your repository until you run <code>bunx smithers-ci apply</code>. Node.js 22.19+ and Git required. The kernel read recorder needs Linux 5.19+. On a Mac, steps run with no jail and no recorded reads, so run the replay in Linux CI, Docker, or a Cloudflare Sandbox.</p>
+      <p class="hero__note">Changes nothing in your repository until you run <code>bunx smithers-ci@1.0.0-rc.23 apply</code>. Node.js 22.19+ and Git required. The kernel read recorder needs Linux 5.19+. On a Mac, steps run with no jail and no recorded reads, so run the replay in Linux CI, Docker, or a Cloudflare Sandbox.</p>
     </div>
 
     <div class="terminal" aria-label="Interactive command preview">
@@ -326,7 +327,7 @@
           <button type="button" class="terminal__tab" role="tab" aria-selected="false" data-tab="apply">apply</button>
         </div>
       </div>
-      <div class="terminal__cmd"><code id="command">bunx smithers-ci</code></div>
+      <div class="terminal__cmd"><code id="command">bunx smithers-ci@1.0.0-rc.23</code></div>
       <pre class="terminal__out" id="terminal-out"><span class="t-dim">smithers-ci: tj/commander.js, tests.yml
 smithers-ci: replaying 4 commits
 smithers-ci: smthrs-observe + bubblewrap jail</span>
@@ -493,10 +494,10 @@ nothing written to your repo</span></pre>
   <section id="commands" aria-labelledby="commands-heading">
     <h2 id="commands-heading">Commands</h2>
     <dl class="commands">
-      <dt><code>bunx smithers-ci</code></dt><dd>Replay recent commits and print the speedup. Changes nothing in your repository.</dd>
-      <dt><code>bunx smithers-ci inventory</code></dt><dd>Print every job, step, and unsupported action parsed from your CI.</dd>
-      <dt><code>bunx smithers-ci replay --commits 5</code></dt><dd>Run the replay on the last 5 commits (add <code>--mode both</code> for fast mode).</dd>
-      <dt><code>bunx smithers-ci apply</code></dt><dd>Write <code>.smithers/WORKSPACE.smithers</code> and <code>.github/workflows/smithers-ci.yml</code> when you trust the replay.</dd>
+      <dt><code>bunx smithers-ci@1.0.0-rc.23</code></dt><dd>Replay recent commits and print the speedup. Changes nothing in your repository.</dd>
+      <dt><code>bunx smithers-ci@1.0.0-rc.23 inventory</code></dt><dd>Print every job, step, and unsupported action parsed from your CI.</dd>
+      <dt><code>bunx smithers-ci@1.0.0-rc.23 replay --commits 5</code></dt><dd>Run the replay on the last 5 commits (add <code>--mode both</code> for fast mode).</dd>
+      <dt><code>bunx smithers-ci@1.0.0-rc.23 apply</code></dt><dd>Write <code>.smithers/WORKSPACE.smithers</code> and <code>.github/workflows/smithers-ci.yml</code> when you trust the replay.</dd>
     </dl>
   </section>
 </main>
@@ -522,15 +523,15 @@ nothing written to your repo</span></pre>
     var tabs = document.querySelectorAll(".terminal__tab");
     var views = {
       replay: {
-        cmd: "bunx smithers-ci",
+        cmd: "bunx smithers-ci@1.0.0-rc.23",
         html: '<span class="t-dim">smithers-ci: tj/commander.js, tests.yml\nsmithers-ci: replaying 4 commits\nsmithers-ci: smthrs-observe + bubblewrap jail</span>\n\ncommit   files  base  normal  reused    verdict\n16f4e45      1   76s     10s  18 of 25  <span class="t-ok">same</span>\n8519088      1   75s      8s  18 of 25  <span class="t-ok">same</span>\n3431f07      1   75s      8s  18 of 25  <span class="t-ok">same</span>\na5a7dc0      2  207s    224s   0 of 25  <span class="t-ok">same</span>\n\n<span class="t-hi">1.74× faster</span> over 4 commits · <span class="t-ok">0 mismatches</span>\n<span class="t-dim">baseline 434s → normal 250s\nnothing written to your repo</span>'
       },
       fast: {
-        cmd: "bunx smithers-ci --mode both --commits 5",
+        cmd: "bunx smithers-ci@1.0.0-rc.23 --mode both --commits 5",
         html: '<span class="t-dim">smithers-ci: predictive selection\nsmithers-ci: score 0.2, cap 0.5</span>\n\nmode    wall    targets  test recall  mismatches\nnormal  250s  32 of 100       100.0%           <span class="t-ok">0</span>\nfast    158s  20 of 100        80.0%           <span class="t-ok">0</span>\n\n<span class="t-dim">change recall 100.0% in both modes</span>\n<span class="t-warn">note:</span> a skipped target is reported as\nskipped, never cached or marked passed.'
       },
       apply: {
-        cmd: "bunx smithers-ci apply",
+        cmd: "bunx smithers-ci@1.0.0-rc.23 apply",
         html: '<span class="t-dim">smithers-ci: writing generated CI files</span>\n\n  <span class="t-ok">+</span> .github/workflows/smithers-ci.yml\n  <span class="t-ok">+</span> .smithers/WORKSPACE.smithers\n  <span class="t-ok">+</span> .smithers/.npmignore\n  <span class="t-ok">+</span> .smithers/ci/NOT-REPRODUCED.txt\n\n<span class="t-hi">Ready.</span> Commit these files to enable cached\nCI runs on GitHub Actions.'
       }
     };
