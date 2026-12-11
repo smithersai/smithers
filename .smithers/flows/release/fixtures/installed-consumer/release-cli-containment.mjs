@@ -192,17 +192,20 @@ const containment = async (recovery) => {
         "---", "Perform the recorded exercise."
       ].join("\n"))
     }
-    const script = [
-      `require("node:fs").writeFileSync(${JSON.stringify(marker)}, JSON.stringify({ pid: process.pid }))`,
-      'process.on("SIGTERM", () => {})', "setInterval(() => {}, 1000)"
-    ].join("\n")
+    // A shell in a restricted system PATH can run this child even when the
+    // outer Node came from a toolchain manager. exec preserves the reported pid
+    // and the ignored TERM disposition for the ownership and cleanup assertions.
+    const script = `set -e
+trap '' TERM
+printf '{"pid":%s}\\n' "$$" > "$1"
+exec sleep 3600`
     writeFileSync(mcpConfig, JSON.stringify([{
       server: "contained", command: process.execPath,
       args: [fileURLToPath(new URL("./release-contained-mcp.mjs", import.meta.url)), recording]
     }]))
-    writeFileSync(join(recording, "cell.txt"), `await ctx.call("bash", ${JSON.stringify({
-        mode: "unhermetic", interpreter: "node", script, cwd: root, timeoutMs: 120_000
-      })}); ctx.done("finished")`)
+    writeFileSync(join(recording, "cell.txt"), `const shell = await ctx.call("bash", ${JSON.stringify({
+        mode: "unhermetic", interpreter: "sh", script, args: [marker], cwd: root, timeoutMs: 120_000
+      })}); if (shell.exitCode !== 0) throw new Error("fixture shell exited " + shell.exitCode); ctx.done("finished")`)
     const launched = invoke("up", "busy", "-d")
     assert.equal(launched.value.detached, true)
     // The detached owner is the launcher's own child running `flow execute`
@@ -235,8 +238,28 @@ const containment = async (recovery) => {
       assert.ok(found.length <= 1, `More than one process below supervisor ${supervisor} reports pid ${announced}`)
       return found[0]
     }
-    await waitFor(() => ownedMcp() !== undefined && shellChild() !== undefined,
-      "both real children under their recorded supervisors", 30_000)
+    try {
+      await waitFor(() => ownedMcp() !== undefined && shellChild() !== undefined,
+        "both real children under their recorded supervisors", 30_000)
+    } catch (cause) {
+      let details
+      try {
+        const database = new DatabaseSync(join(root, ".flows", "engine.db"), { readOnly: true })
+        try {
+          // This is the synthetic flow's private database. A nonzero exit
+          // completes the bash tool call, including a missing interpreter.
+          const exits = database.prepare(
+            "SELECT DISTINCT json_extract(outcome_json, '$.value.exitCode') AS code, " +
+            "substr(json_extract(outcome_json, '$.value.stderr'), 1, 300) AS stderr FROM flows_attempts " +
+            "WHERE json_extract(outcome_json, '$.value.exitCode') IS NOT NULL"
+          ).all()
+          details = `marker=${existsSync(marker)}, MCP=${ownedMcp() !== undefined}, shell results=${JSON.stringify(exits)}`
+        } finally { database.close() }
+      } catch (diagnostic) {
+        throw new AggregateError([cause, diagnostic], `Installed ${format} child startup and diagnostic read failed`)
+      }
+      throw new Error(`Installed ${format} child startup: ${details}`, { cause })
+    }
     const mcp = ownedMcp()
     const shell = shellChild()
     const shellOwner = shellSupervisor()

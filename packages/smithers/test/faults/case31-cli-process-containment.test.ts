@@ -193,11 +193,12 @@ const containment = async (mode: "shell" | "mcp", recovery: "automatic" | "reape
         ].join("\n")
       )
     }
-    const script = [
-      `require("node:fs").writeFileSync(${JSON.stringify(marker)}, String(process.pid))`,
-      "process.on(\"SIGTERM\", () => {})",
-      "setInterval(() => {}, 1000)"
-    ].join("\n")
+    // exec preserves the PID and ignored TERM disposition without needing
+    // the outer Node binary to be installed in the shell's system PATH.
+    const script = `set -e
+trap '' TERM
+printf '%s\\n' "$$" > "$1"
+exec sleep 3600`
     writeFileSync(
       mcpConfig,
       JSON.stringify([{
@@ -210,15 +211,16 @@ const containment = async (mode: "shell" | "mcp", recovery: "automatic" | "reape
       join(recording, "cell.txt"),
       mode === "mcp"
         ? "await ctx.call(\"wait\", { seconds: 150, reason: \"MCP containment\" }); ctx.done(\"finished\")"
-        : `await ctx.call("bash", ${
+        : `const shell = await ctx.call("bash", ${
           JSON.stringify({
             mode: "unhermetic",
-            interpreter: "node",
+            interpreter: "sh",
             script,
+            args: [marker],
             cwd: root,
             timeoutMs: 120_000
           })
-        })\nctx.done("finished")`
+        })\nif (shell.exitCode !== 0) throw new Error("fixture shell exited " + shell.exitCode)\nctx.done("finished")`
     )
     const launched = invoke("up", "busy", "-d")
     const owner = processes().find((entry) =>

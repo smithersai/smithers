@@ -70,7 +70,7 @@ const nodeTools = () => {
   return { node: process.execPath, npm: join(bin, "npm"), npx: join(bin, "npx"), ...jailTools() }
 }
 
-const bunTools = () => ({ bun: onPath("bun"), bunx: onPath("bun") })
+const bunTools = () => ({ bun: onPath("bun"), bunx: onPath("bun"), ...jailTools() })
 
 /**
  * `replays` is false where no Node exists: `smthrs` runs on Node, so the replay
