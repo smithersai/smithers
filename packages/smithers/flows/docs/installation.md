@@ -32,7 +32,7 @@ pnpm approve-builds esbuild
 pnpm 11 holds versions published within 24 hours behind `minimumReleaseAge`.
 When installing the current release candidate on the day it ships, pin the
 exact version instead of `@next`:
-`pnpm add @smthrs/platform-node@1.0.0-rc.23 @smthrs/flows@1.0.0-rc.23 effect@4.1.1`
+`pnpm add @smthrs/platform-node@1.0.0-rc.24 @smthrs/flows@1.0.0-rc.24 effect@4.1.1`
 (pnpm records it under `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`).
 pnpm 11 also exits with `ERR_PNPM_IGNORED_BUILDS` until you allow or deny
 `esbuild`'s install script; `approve-builds` records the choice in

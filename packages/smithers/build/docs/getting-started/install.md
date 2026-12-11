@@ -28,8 +28,8 @@ root. Both packages take `effect` as an exact `4.1.1` peer and are on npm under 
 ```json
 {
   "devDependencies": {
-    "@smthrs/build-cli": "1.0.0-rc.23",
-    "@smthrs/targets": "1.0.0-rc.23",
+    "@smthrs/build-cli": "1.0.0-rc.24",
+    "@smthrs/targets": "1.0.0-rc.24",
     "effect": "4.1.1"
   }
 }
