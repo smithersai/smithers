@@ -47,7 +47,7 @@ const codeOf = (markdown: string): ReadonlyArray<string> => {
 
 /** Each `smithers-ci` invocation in a line of code: its command and its flags. */
 const invocations = (line: string): ReadonlyArray<{ command: string; flags: ReadonlyArray<string> }> =>
-  [...line.matchAll(/smithers-ci((?: +[^\s|`]+)*)/g)].map((match) => {
+  [...line.matchAll(/smithers-ci(?:@\d+\.\d+\.\d+(?:-[\w.-]+)?)?((?: +[^\s|`]+)*)/g)].map((match) => {
     const words = match[1]!.trim().split(/ +/).filter((word) => word !== "")
     const command = words[0] !== undefined && !words[0].startsWith("-") && !words[0].startsWith("[") ? words[0] : ""
     const flags = words.filter((word) => word.startsWith("--")).map((word) => word.split("=")[0]!)
@@ -164,6 +164,28 @@ describe("every docs page", () => {
     expect(pages).toContain("docs/reference/cli.md")
   })
 
+  const registryCommands = /\b(?:bunx|npx) smithers-ci(?![\w-])(?:@([\w.-]+))?/g
+
+  it("uses the same published version for registry commands while latest is the bootstrap package", () => {
+    const [example] = read("docs/getting-started/quickstart.md").matchAll(registryCommands)
+    const version = example?.[1]
+    expect(version).toMatch(/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/)
+    for (const page of [...pages, "README.md", "docs/splash/index.html", "scripts/npm-readme.md"]) {
+      for (const command of read(page).matchAll(registryCommands)) {
+        expect(command[1], `${page}: ${command[0]}`).toBe(version)
+      }
+    }
+  })
+
+  it("recognizes unpinned registry commands in quoted HTML and JavaScript", () => {
+    const examples = "<button data-command=\"bunx smithers-ci\">Copy</button> { cmd: \"npx smithers-ci\", }"
+    const matches = [...examples.matchAll(registryCommands)]
+    expect(matches.map(([command, version]) => [command, version])).toEqual([
+      ["bunx smithers-ci", undefined],
+      ["npx smithers-ci", undefined]
+    ])
+  })
+
   it("uses only commands and flags contract 7 has, on commands that accept them", () => {
     const found = [...pages, "docs/splash/index.html"].map((page) => surfaceProblems(page, read(page)))
     expect(found.flatMap((result) => result.problems)).toEqual([])
@@ -179,7 +201,8 @@ describe("every docs page", () => {
       "page.md: `smithers-ci inventory` does not accept `--mode`",
       "page.md: unknown command `smithers-ci rerun`"
     ])
-    const html = "<p><code>bunx smithers-ci apply --json</code> and <code>smithers-ci --cache=URL</code></p>"
+    const html =
+      "<p><code>bunx smithers-ci@1.0.0-rc.23 apply --json</code> and <code>smithers-ci --cache=URL</code></p>"
     expect(surfaceProblems("page.html", html)).toEqual({
       problems: ["page.html: `smithers-ci apply` does not accept `--json`"],
       uses: ["apply", "--json", "", "--cache"]

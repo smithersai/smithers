@@ -5,7 +5,7 @@ When coding agents iterate on a repository, CI latency becomes the bottleneck on
 Today we are releasing **`smithers-ci`** — a zero-config tool that reads the CI you already have, records the exact files each step reads at the Linux kernel boundary, and proves the speedup on your own git history before modifying a single file in your repo.
 
 ```sh
-bunx smithers-ci
+bunx smithers-ci@1.0.0-rc.23
 ```
 
 ## Prove it on your history first
@@ -22,7 +22,7 @@ If normal mode ever disagrees with your baseline CI on even one commit, `smither
 When you trust the replay, one command writes the generated workflow:
 
 ```sh
-bunx smithers-ci apply
+bunx smithers-ci@1.0.0-rc.23 apply
 ```
 
 ## Two modes: strict parity or predictive speed
@@ -50,4 +50,4 @@ Before cutting `1.0.0-rc.19`, we ran:
 
 ## Try it today
 
-Run `bunx smithers-ci --commits 5` in any Linux or macOS Git repository, or read the full documentation at [ci.smithers.sh/docs](https://ci.smithers.sh/docs).
+Run `bunx smithers-ci@1.0.0-rc.23 --commits 5` in any Linux or macOS Git repository, or read the full documentation at [ci.smithers.sh/docs](https://ci.smithers.sh/docs).

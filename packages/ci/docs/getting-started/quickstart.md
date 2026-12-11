@@ -7,10 +7,10 @@ description: "Run smithers-ci in a repository: what it reads, what it prints, an
 
 Syscall-verified read recording (`smthrs-observe`) requires **Linux 5.19 or newer** on x86_64 or aarch64. `smithers-ci` also runs on older Linux (with `strace`) and on macOS (without kernel read recording; undeclared steps rerun on every commit).
 
-In any directory of a Git repository:
+Run the published release candidate from any directory of a Git repository:
 
 ```sh
-bunx smithers-ci
+bunx smithers-ci@1.0.0-rc.23
 ```
 
 With no command, `smithers-ci` does four things:
@@ -41,7 +41,7 @@ The baseline runs your CI's commands once per replayed commit, so the command
 takes a while. `--commits` sets how many commits to replay:
 
 ```sh
-bunx smithers-ci --commits 5
+bunx smithers-ci@1.0.0-rc.23 --commits 5
 ```
 
 A partial or shallow clone works too. In a clone made with
@@ -150,8 +150,8 @@ the time of a run that failed, its mismatches and its failed steps.
 To keep a copy or feed it to another program:
 
 ```sh
-bunx smithers-ci --out report.html
-bunx smithers-ci --json
+bunx smithers-ci@1.0.0-rc.23 --out report.html
+bunx smithers-ci@1.0.0-rc.23 --json
 ```
 
 `--out` also writes the report as an HTML file. `--json` prints the report as
@@ -178,7 +178,7 @@ run `codex login` with `SMITHERS_OPENAI_AUTH=chatgpt`. Then measure both modes
 on the same commits:
 
 ```sh
-bunx smithers-ci --mode both
+bunx smithers-ci@1.0.0-rc.23 --mode both
 ```
 
 Each commit then also gets a fast-mode entry, the total gives the fast-mode
@@ -230,7 +230,7 @@ flaky: it counts as a pass, is counted apart, and is no mismatch.
 When the report shows what you want:
 
 ```sh
-bunx smithers-ci apply
+bunx smithers-ci@1.0.0-rc.23 apply
 ```
 
 `apply` writes the CI the report was measured with:
@@ -274,14 +274,14 @@ your CI runs, and names each file and the command that fixes it:
 .smithers/WORKSPACE.smithers is out of date: run smithers-ci apply
 ```
 
-Run `bunx smithers-ci apply`, then commit the files it changed. A pull request
+Run `bunx smithers-ci@1.0.0-rc.23 apply`, then commit the files it changed. A pull request
 that adds a package fails this way until then, so a test in the new package is
 never left out of a run that passes. A generated file you edit by hand fails
 the same way: `apply` would write it back. Run the check yourself before you
 push:
 
 ```sh
-bunx smithers-ci apply --check
+bunx smithers-ci@1.0.0-rc.23 apply --check
 ```
 
 It exits `0` and prints `smithers-ci: the generated files are up to date` when
@@ -314,7 +314,7 @@ no speedup away: the speedup is measured on your files as they are. To leave
 the run out:
 
 ```bash
-bunx smithers-ci --no-apply-check
+bunx smithers-ci@1.0.0-rc.23 --no-apply-check
 ```
 
 No tool reads the cache: it is never in your checkout

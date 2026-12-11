@@ -5,7 +5,7 @@ Measure how much syscall-verified step caching speeds up your existing GitHub
 Actions, Makefile, Justfile, or `package.json` CI before changing a single file.
 
 ```sh
-bunx smithers-ci --commits 5
+bunx smithers-ci@1.0.0-rc.23 --commits 5
 ```
 
 `smithers-ci` reads your existing CI definitions, replays recent commits in an
@@ -13,7 +13,7 @@ isolated copy of your repository (once as your CI runs today, once with
 content-keyed step reuse), and prints wall time, speedup, and mismatch counts.
 If cached replay disagrees with baseline CI on even one commit, it exits `1`
 and hides the speedup. Your working tree, `.gitignore`, and workflows stay
-untouched until you run `bunx smithers-ci apply`.
+untouched until you run `bunx smithers-ci@1.0.0-rc.23 apply`.
 
 ## Platform requirements
 
@@ -27,7 +27,7 @@ untouched until you run `bunx smithers-ci apply`.
   Without kernel read recording, steps that do not declare inputs rerun on every
   commit, and the replay notes that on standard error.
 - **Node.js 22.19.0 or later** (and Bun if running via `bunx`, or use
-  `npx smithers-ci`).
+  `npx smithers-ci@1.0.0-rc.23`).
 - **Untrusted repositories:** replay untrusted code inside an isolated
   Cloudflare Sandbox instead of your local machine. See
   [A repository you do not trust](docs/about/untrusted.md).
@@ -75,7 +75,7 @@ a5a7dc0      2  pass 3m 27s   pass 3m 44s
 ```
 
 Pass `--out report.html` to save an HTML report or `--json` for structured
-output. When the numbers justify switching, run `bunx smithers-ci apply` to
+output. When the numbers justify switching, run `bunx smithers-ci@1.0.0-rc.23 apply` to
 write `.github/workflows/smithers-ci.yml` and `.smithers/WORKSPACE.smithers`.
 
 ## Documentation

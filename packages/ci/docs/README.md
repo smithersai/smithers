@@ -7,7 +7,7 @@ Smithers CI makes a repository's CI run only what a change affects. Run it in a
 repository:
 
 ```sh
-bunx smithers-ci
+bunx smithers-ci@1.0.0-rc.23
 ```
 
 It reads what your CI does today, turns each command into a
