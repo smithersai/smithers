@@ -23,8 +23,8 @@
  * that passes here is a cut whose release job reaches the pack step.
  *
  * Nothing here pushes. `--commit` records the cut and tags it locally; the tag
- * push is the irreversible half and stays an operator's own keystroke, because
- * pushing a `v*` tag is what starts the publish.
+ * push is a separate operation because pushing a `v*` tag starts publication.
+ * An authorized release agent makes that push after Fable review and the source checks.
  *
  * usage:
  *   node .smithers/flows/release/cut-release.mjs <version> [--commit] [--allow-branch]

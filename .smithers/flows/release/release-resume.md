@@ -1,4 +1,10 @@
-# Resume an archived release candidate
+# Release Smithers npm packages
+
+When Will requests a Smithers npm release (HOST-13), the release agent obtains Fable review of the source and resolves blocking findings. The agent runs the source checks, lands verified source on append-only `main` using jj, and starts the [Release workflow](../../../.github/workflows/release.yml). That workflow builds the native helpers, verifies the packed candidate in installed consumers, and publishes in dependency order. Check the final registry integrity and dist-tags against the candidate receipt. Smithers' own release does not require a separate human review.
+
+The local `release/runbook` offers an interactive cut and publish path. A person choosing that path answers its explicit confirmations. For an agent-run release, use the Release workflow. The tag-triggered Release workflow has its own source, credential, environment and integrity checks. A denied permission or failing gate stops publication and promotion. Use the verified archive procedure below to resume a partially published train.
+
+## Resume an archived release candidate
 
 Start a new `workflow_dispatch` of the existing **Release** workflow with the same `releaseTag` as the original candidate. Supply both `candidateRunId` (the completed Release run) and `candidateArtifactId` (its immutable `release-candidate-<run-id>` artifact ID). Leave `dryRun` enabled to verify the resume without publishing. Re-running the original run does not supply these new inputs and reuses its artifact name, so the workflow refuses any attempt after the first before its first gate; use a new dispatch for an archive resume. Empty archive inputs keep the normal new-candidate build, pack, and smoke path.
 

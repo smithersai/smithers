@@ -9,6 +9,17 @@ then his decision-queue answers, then the decision records in
 is out of date; fix it or report it (Will, 2026-10-20, SCOPE-9). Each rule
 below cites its ruling ID.
 
+## Releasing Smithers itself (Will, 2026-12-10)
+
+When Will requests a Smithers npm release, have Fable review the release source (HOST-13),
+resolve blocking findings and run the automated release gates. Land verified
+source on append-only `main` with jj. Start the repository's Release workflow
+and verify the packed candidate, registry integrity and consumer tags in
+dependency order. The release agent proceeds through publication without a
+separate human review. If an enforced permission or verification gate fails,
+report the failing operation and its evidence. See the
+[release procedure](.smithers/flows/release/release-resume.md).
+
 ## One core, clients and hosts (Will, 2026-11-16, vital)
 
 Read [the architecture page](docs/architecture/core-clients-hosts.md) before
@@ -114,8 +125,8 @@ UIs. Everything is ultimately a flow, running locally or remotely in a sandbox
   feature starts as a plugin, or says in its change why the core needs it.
 - First-party plugins get no private interface; if a plugin needs something,
   the public interface gains it.
-- Trust boundaries are unchanged: system flows stay non-overridable, people
-  merge, agents never approve or merge, and secrets stay opaque.
+- Plugins preserve the product trust boundaries. System flows stay non-overridable,
+  people approve and merge customer changes, agents never do, and secrets stay opaque.
 - The interface is being designed by a four-model panel; Will reviews it before
   building starts (PLUGIN-2). Docs that hardcode a feature are marked
   "superseded by: everything is a plugin (design pending)" until then.
@@ -182,7 +193,7 @@ delete the old path, never leave two implementations of one behavior (SDK-11).
 The backend is `apps/mvp`'s Effect-native Workers on Cloudflare (Will,
 2026-10-19, ARCH-1). Plue is the old stack; add no product code to it.
 
-## TODOs reach `main` through a person (Will, 2026-09-25 and 2026-10-20)
+## Customer repository TODOs reach `main` through a person (Will, 2026-09-25 and 2026-10-20)
 
 `main` is append-only; never rewrite it. Each TODO is worked on its own branch
 and reaches `main` as one squash-merged GitHub pull request (TODO-1). People
@@ -194,8 +205,8 @@ or move `main`. The stack's order lives in Postgres, written only by
 
 ## Trust boundaries (Will, 2026-10-15 and 2026-10-19)
 
-- People approve and merge; agents never do. System flows can't be overridden
-  (M-47).
+- People approve and merge customer changes in the Smithers product; agents
+  never do. System flows cannot be overridden (M-47).
 - A secret is referenced by name only. Its value never enters a sandbox and
   never appears in a card, log, trace, metric or diagnostic (ARCH-16, OBS-5).
 - GitHub is the truth for issues, pull requests and branches. Smithers has no
@@ -305,7 +316,8 @@ dogfood smithers with smithers").
 
 - Commit and push this repository's development and maintenance directly to
   append-only `main` with jj; open no pull requests for it. Product TODO
-  approval and merge rules still hold for customer repositories.
+  approval and merge rules still hold for customer repositories. The release
+  procedure above governs publication of Smithers itself (HOST-13).
 - Land finished work on `main` continuously, before Will reviews it; he still
   reviews every feature (HOST-3). Commit current changes before starting new
   ones (HOST-4).

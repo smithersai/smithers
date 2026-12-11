@@ -260,6 +260,8 @@ This rule governs every spec and design. Until the panel's design is reviewed by
 - **HOST-11** The 11 Google Cloud machines we no longer use stop now and are deleted a week later unless Will objects, and any user data on Google Cloud (a waitlist or the like) is kept. Will, 2026-10-21 21:05 (queue, option 1 of "Stop the 11 Google Cloud machines we no longer use?": "Stop all now and scale the node pool to 0; delete in a week unless I object"); the same minute in chat: "make sure we keep the data we have if there is user data like a waitlist or anything on gcloud btw".
 - **HOST-12** Keep landing and deploying: rebase, commit and push to `main`, deploy as more work merges, and fix whatever fails in production but not locally. Will, 2026-10-22 00:10: "great keep rebasing commiting pushing to main and deploying as more merges in and fix any issues that happen in prod that didn't happen locally if they come up".
 
+- **HOST-13** When Will requests a release of Smithers’ npm packages, Fable reviews the source and the automated release gates must pass. The release agent lands verified source on append-only `main` with jj and publishes through the release workflow. Customer repository approval and merge rules remain product requirements. Will, 2026-12-10.
+
 ## 12. Observability
 
 - **OBS-1** Perfect observability: every action logs, traces and counts, front end and back end, tested and documented. Will, 2026-10-19 15:14 (queued): "We have 0 observability. 0 logging. This is a production system. We need to have perfct observability and logging this should even be tested and documented as we add it."
