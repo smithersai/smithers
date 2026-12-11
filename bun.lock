@@ -1673,7 +1673,7 @@
       },
       "peerDependencies": {
         "effect": "^4.1.1",
-        "vibelang": "0.0.13",
+        "vibelang": "0.0.13 || 0.0.16",
       },
       "optionalPeers": [
         "vibelang",
@@ -2759,7 +2759,7 @@
       },
       "peerDependencies": {
         "effect": "^4.1.1",
-        "vibelang-unplugin": "0.0.13",
+        "vibelang-unplugin": "0.0.13 || 0.0.16",
       },
       "optionalPeers": [
         "vibelang-unplugin",
@@ -3422,7 +3422,7 @@
       "peerDependencies": {
         "@effect/vitest": "*",
         "effect": "^4.1.1",
-        "vibelang": "0.0.13",
+        "vibelang": "0.0.13 || 0.0.16",
         "vitest": "^5.0.0",
       },
       "optionalPeers": [

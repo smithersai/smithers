@@ -208,7 +208,7 @@
   },
   "peerDependencies": {
     "effect": "^4.1.1",
-    "vibelang-unplugin": "0.0.13"
+    "vibelang-unplugin": "0.0.13 || 0.0.16"
   },
   "peerDependenciesMeta": {
     "vibelang-unplugin": {

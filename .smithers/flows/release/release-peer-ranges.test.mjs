@@ -10,6 +10,20 @@ import { readWorkspaceManifests } from "./pack-release.mjs"
 import { publishedPackages } from "./published-packages.mjs"
 import { peerRangesOf } from "./release-peer-ranges.mjs"
 
+test("optional Vibe integrations admit both compiler releases and retain the workspace development pin", () => {
+  const manifests = [...readWorkspaceManifests().values()]
+  for (const [name, peer] of [
+    ["@smthrs/build-cli", "vibelang"],
+    ["@smthrs/testing", "vibelang"],
+    ["@smthrs/platform-node", "vibelang-unplugin"]
+  ]) {
+    const manifest = manifests.find((entry) => entry.name === name)
+    assert.equal(manifest.peerDependencies[peer], "0.0.13 || 0.0.16")
+    assert.deepEqual(manifest.peerDependenciesMeta[peer], { optional: true })
+    assert.equal(manifest.devDependencies[peer], "0.0.13")
+  }
+})
+
 // #4238: 53 published packages declared `effect` at exactly the tested release,
 // so no application on a later Effect could install them. peerRangesOf joins
 // differing declarations into an intersection, so one stale exact pin among
