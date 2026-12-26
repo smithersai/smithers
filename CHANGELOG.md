@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-514 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+515 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -451,6 +451,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- **test(jj):** separate host and browser paths for Windows fixtures ([bf8a7add7c](https://github.com/smithersai/smithers/commit/bf8a7add7c1e8d7fdc60f726f088551536d97186))
 - Explore the TEVM and Smithers factory replays on factory.smithers.sh ([4bb5d18fe2](https://github.com/smithersai/smithers/commit/4bb5d18fe2f8ff14e90c6abdf4d20c08b319a02f))
 - **test(build-cli):** exercise sparse graph selection and cache evidence boundaries ([608ca26b5d](https://github.com/smithersai/smithers/commit/608ca26b5dd7e10fd97536c2cc07dbe0ec25909d))
 - **revert(ci):** retain preflight behavior after mixed onboarding results ([4f1c328267](https://github.com/smithersai/smithers/commit/4f1c328267d05d3f6412acc604bd11116eea3195))
