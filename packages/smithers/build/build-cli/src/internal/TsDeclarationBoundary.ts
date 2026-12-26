@@ -118,10 +118,9 @@ const resolveExtendsAbs = (workspaceRoot: string, fromDirAbs: string, spec: stri
     for (const candidate of nmBase.endsWith(".json") ? [nmBase] : [nmBase, `${nmBase}.json`]) {
       if (containedRelative(workspaceRoot, candidate) !== undefined && Fs.existsSync(candidate)) return candidate
     }
-    if (containedRelative(workspaceRoot, current) === "") break
-    const parent = NodePath.dirname(current)
-    if (parent === current) break
-    current = parent
+    // Only a nonempty workspace-relative path has a parent left to search.
+    if (!containedRelative(workspaceRoot, current)) break
+    current = NodePath.dirname(current)
   }
   return undefined
 }
