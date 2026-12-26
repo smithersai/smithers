@@ -1,0 +1,79 @@
+import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
+import assert from "node:assert/strict"
+import { art, skyline } from "../mvp/scripts/factory/web/art.js"
+
+const read = (file) => readFileSync(new URL(file, import.meta.url), "utf8")
+const assets = "../mvp/scripts/factory/web/"
+const mark = "data:image/svg+xml;base64," + Buffer.from(read(assets + "mark.svg")).toString("base64")
+const releases = {
+  tevm: ["evmts", "ecd1b06e4aadfff7f4d01a57e5344c48bab51a3d", "effect"],
+  smithers: ["smithersai", "9d0ab521340dc31527f65d933c7be8acdec05ed6", "serial"]
+}
+
+export function validate(product, recording) {
+  const [owner, revision, alternate] = releases[product]
+  assert.equal(recording.schema, "smithers/explorer/1")
+  assert.equal(recording.product, product)
+  const { variants } = recording
+  assert.deepEqual(
+    variants.map((v) => v.profile),
+    ["default", alternate]
+  )
+  for (const { steps, checks, demo } of variants) {
+    if (product === "tevm") assert.deepEqual(demo, { chainId: "0x7a69", balance: "0x2a", restored: "0x0" })
+    else
+      assert.deepEqual(
+        demo.map((run) => [run.values.sum, run.hits]),
+        [
+          [63, 0],
+          [63, 4]
+        ]
+      )
+    assert(
+      checks.compile === true && checks.acceptance === true && Number.isSafeInteger(checks.unit) && checks.unit > 0
+    )
+    assert.equal(steps.length, 13)
+    assert.equal(new Set(steps.map((s) => s.id)).size, steps.length)
+    assert.equal(new Set(steps.map((s) => s.path)).size, steps.length)
+    for (const { id, key, path, sha256, text } of steps) {
+      assert.match(id, /^[a-z][a-z0-9-]+$/)
+      assert.match(key, /^key1_[a-f0-9]{64}$/)
+      assert.match(path, /^(settings\.json|(src|docs|tests)\/[a-z][a-z0-9.-]+)$/)
+      assert.equal(createHash("sha256").update(text).digest("hex"), sha256, path)
+    }
+  }
+  assert.deepEqual(
+    variants[0].steps.map((s) => s.id),
+    variants[1].steps.map((s) => s.id)
+  )
+  assert(
+    variants[0].steps.some((s, i) => s.sha256 !== variants[1].steps[i].sha256),
+    "Expected distinct outputs"
+  )
+  return { owner, revision, variants, license: read("recordings/" + product + "-LICENSE.txt") }
+}
+
+export function explorer() {
+  const recordings = Object.fromEntries(
+    Object.keys(releases).map((id) => [id, validate(id, JSON.parse(read("recordings/" + id + ".json")))])
+  )
+  const style =
+    read(assets + "style.css")
+      .replace(/@font-face\s*\{[^}]+\}/g, "")
+      .replaceAll(":root", ":host")
+      .replaceAll("body.night", ":host(.night)")
+      .replace(/^body\s*\{/m, ":host {") + read("explorer.css")
+  // Keep the reviewer API and its session state entirely outside the public build.
+  const payload = JSON.stringify({
+    recordings,
+    mark,
+    style,
+    scene: skyline().replace("/icon.svg", mark),
+    plates: [0, 1, 2, 3, 4].map(art)
+  }).replaceAll("<", "\\u003c")
+  return `<div id="projects" hidden></div><script>(() => {
+    const archive = ${payload}
+    ${read("explorer.js")}
+  })()</script>`
+}

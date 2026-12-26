@@ -28,7 +28,7 @@ test("a keyboard user can copy the brief, VibeLang example and offline replay", 
   const page = await browser.newPage({ permissions: ["clipboard-read", "clipboard-write"] })
   const requests = []
   page.on("request", (request) => requests.push(request.url()))
-  await page.goto(origin)
+  await page.goto(origin + "/#main")
   assert.equal(await page.locator('.comparison [aria-live="polite"]').count(), 1)
   assert.equal(await page.locator("button[aria-describedby]").count(), 0)
   assert.equal(
@@ -69,7 +69,7 @@ test("a keyboard user can copy the brief, VibeLang example and offline replay", 
 
 test("manual copy still works when clipboard permission is denied", async () => {
   const page = await browser.newPage({ permissions: [] })
-  await page.goto(origin)
+  await page.goto(origin + "/#main")
   await page.getByRole("button", { name: "Copy starter prompt" }).click()
   await page.getByText("Selected · copy manually").waitFor()
   assert.equal(
@@ -80,7 +80,7 @@ test("manual copy still works when clipboard permission is denied", async () => 
 
 test("the scripted starter prompt wraps with a mouse or keyboard on small screens", async () => {
   const page = await browser.newPage()
-  await page.goto(origin)
+  await page.goto(origin + "/#main")
   const summary = page.locator("#start summary.hint")
   await summary.waitFor()
   for (const width of [320, 390, 768, 1024, 1440]) {
@@ -200,7 +200,7 @@ test("the complete Factory guide opens directly and returns to the example witho
 
 test("a saved comparison and each guide chapter open directly", async () => {
   const page = await browser.newPage()
-  await page.goto(origin)
+  await page.goto(origin + "/#main")
   await page.locator("label:has(#run-language)").click()
   assert.equal(page.url(), origin + "/#run-language")
   await page.reload()
@@ -239,7 +239,7 @@ test("every saved run opens and can be changed without a script", async () => {
 
 test("the saved graph exposes actual inputs and language-specific outputs and copies the skill", async () => {
   const page = await browser.newPage({ permissions: ["clipboard-read", "clipboard-write"] })
-  await page.goto(origin)
+  await page.goto(origin + "/#main")
   await page.getByRole("button", { name: "Copy skill prompt" }).click()
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await page.locator("#prompt").textContent())
   assert.equal(await page.locator(".parallel .step").count(), 4)
@@ -265,11 +265,92 @@ test("the saved graph exposes actual inputs and language-specific outputs and co
 
 test("the opening skill button reveals and selects the prompt on clipboard denial", async () => {
   const page = await browser.newPage({ permissions: [], viewport: { width: 360, height: 740 } })
-  await page.goto(origin)
+  await page.goto(origin + "/#main")
   const button = page.getByRole("button", { name: "Copy skill prompt" })
   await button.focus()
   await button.press("Enter")
   await page.locator("#prompt:focus").waitFor({ timeout: 3000 })
   assert.equal(await page.evaluate(() => getSelection().toString()), await page.locator("#prompt").textContent())
+  await page.close()
+})
+
+test("each factory compares actual recorded bytes and exports verified workspaces", async () => {
+  const page = await browser.newPage({ permissions: ["clipboard-read", "clipboard-write"] })
+  const { readFileSync } = await import("node:fs")
+  const errors = []
+  page.on("pageerror", (error) => errors.push(error.message))
+  await page.goto(origin)
+  const app = page.locator("#projects")
+  assert.match(await app.locator("h1").innerText(), /tevm-factory/)
+  for (const id of ["tevm", "smithers"]) {
+    await app.locator('[data-focus="' + id + '"]').press("Enter")
+    const { variants } = JSON.parse(readFileSync(new URL("./recordings/" + id + ".json", import.meta.url)))
+    await app.locator("h1", { hasText: id + "-factory" }).waitFor()
+    assert.equal(await app.locator(".paths a").count(), 3)
+    await app.locator('[data-mode="1"]').click()
+    assert.equal(
+      (await app.locator(".source code").allTextContents()).join("\n"),
+      variants[0].steps.at(-1).text.replace(/\n$/, "")
+    )
+    await app.locator("#verify").click()
+    await app.getByText(/26 of 26/).waitFor()
+    await app.locator("#run-local").click()
+    await app.locator("[data-copy=commands]").click()
+    assert.match(await page.evaluate(() => navigator.clipboard.readText()), new RegExp(id + "-factory.git"))
+    await page.keyboard.press("Escape")
+    await app.locator('[data-focus="nav-files"]').click()
+    await app.locator('[data-focus="nav-files"][aria-current]').waitFor()
+    assert.equal(await app.locator(".paths a").count(), 13)
+    await app.locator(".find input").fill("contracts")
+    assert.equal(await app.locator(".paths a:visible").count(), 3)
+    await app.locator(".paths a:visible").first().click()
+    await page.waitForURL("**/#" + id + "/files/contracts-doc")
+    await page.reload()
+    await app.getByText(/Identical bytes/).waitFor()
+    await app.locator('[data-focus="nav-history"]').click()
+    await app.locator(".task").first().waitFor()
+    assert.equal(await app.locator(".task").count(), 13)
+    await app.locator('[data-focus="nav-checks"]').click()
+    for (const [i, v] of variants.entries()) {
+      const [download] = await Promise.all([page.waitForEvent("download"), app.locator(".save").nth(i).click()])
+      const tar = readFileSync(await download.path())
+      let offset = 0
+      for (const step of v.steps) {
+        assert.equal(tar.toString("utf8", offset, offset + 100).split("\0")[0], step.path)
+        const size = parseInt(tar.toString("utf8", offset + 124, offset + 135), 8)
+        assert.equal(tar.toString("utf8", offset + 512, offset + 512 + size), step.text)
+        offset += 512 + Math.ceil(size / 512) * 512
+      }
+    }
+  }
+  await app.locator('[data-focus="theme"]').click()
+  await app.locator('[data-focus="compact"]').click()
+  await page.reload()
+  assert.equal(await app.locator('[data-focus="compact"]').getAttribute("aria-expanded"), "false")
+  await app.locator('[data-focus="compact"]').click()
+  for (const width of [320, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto(origin + "/#smithers/compare/integration-test")
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+  }
+  await app.getByText("Apron walkthrough").click()
+  await page.locator("#main").waitFor()
+  await page.locator("#open-projects").click()
+  await app.locator("h1").waitFor()
+  assert.deepEqual(errors, [])
+  await page.close()
+})
+
+test("an altered final newline appears in the diff and fails verification", async () => {
+  const page = await browser.newPage()
+  const sample = JSON.parse((await import("node:fs")).readFileSync(new URL("./recordings/tevm.json", import.meta.url)))
+  const text = sample.variants[0].steps[0].text
+  const needle = JSON.stringify(text).replaceAll("<", "\\u003c")
+  const html = (await build()).replace(needle, () => JSON.stringify(text.slice(0, -1)).replaceAll("<", "\\u003c"))
+  await page.route(origin + "/", (route) => route.fulfill({ contentType: "text/html", body: html }))
+  await page.goto(origin + "/#tevm/files/contracts-doc")
+  await page.locator(".end-marker").waitFor({ timeout: 3000 })
+  await page.locator("#verify").click()
+  await page.getByText(/File mismatch in docs\/contracts/).waitFor({ timeout: 3000 })
   await page.close()
 })

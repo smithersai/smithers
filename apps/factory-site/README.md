@@ -27,11 +27,19 @@ builds an app, using the verified Swift records available today.
 
 ## Quickstart
 
-Open [Factory](https://factory.smithers.sh/) and select **Inbox order**. The saved run rewrote the inbox and the file that connects it to the app. It reused the other five files byte for byte.
+Open [TEVM](https://factory.smithers.sh/#tevm) or [Smithers](https://factory.smithers.sh/#smithers). Select an integration file and switch between its diff and the two recorded versions. **Check hashes** compares all 26 embedded outputs to the hashes in the same recording. Reproduce locally for independent verification. **Checks** offers the generated sources for either profile as a tar archive. The archives include a license and omit dependencies, build tools and local state. **Run locally** shows how to execute the pinned public example. The site never executes the generated source or exposes private reviewer operations.
+
+For the existing [Apron walkthrough](https://factory.smithers.sh/#main), select **Inbox order**. The saved run rewrote the inbox and the file that connects it to the app. It reused the other five files byte for byte.
 
 Select a step to see its direct inputs and its output. The source link points
 to the matching ApronFactory.vibe revision. The opening copy button shares
 the same skill instructions as the starter section.
+
+## Refresh the public recordings
+
+In a clean, trusted checkout of [tevm-factory](https://github.com/evmts/tevm-factory) or [smithers-factory](https://github.com/smithersai/smithers-factory), follow that repository’s README and run `node tools/explorer.mjs`. Replay once more in a fresh workspace and compare the two exports. Review all embedded text for public distribution. Copy the resulting file to `recordings/<product>.json`, include its license and update the exact revision in `explorer.mjs`. Keep both profiles from the same revision. The build rejects a broken hash or missing check. The two recordings cover working examples, with the larger architecture profiles left to their respective repositories.
+
+The explorer uses the local review app’s mark, illustrations and stylesheet in an isolated shadow root. All navigation uses URL fragments. With scripts disabled the Apron walkthrough and documentation remain available.
 
 ## Build the site
 

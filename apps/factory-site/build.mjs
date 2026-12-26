@@ -1,3 +1,4 @@
+import { explorer } from "./explorer.mjs"
 import { paperTokens } from "../../packages/smithers/ui/src/design/tokens.ts"
 import { mark, plates } from "./plates.mjs"
 import { execFileSync } from "node:child_process"
@@ -248,6 +249,7 @@ function view(h) {
       h.nav
         .attr("aria-label", "Resources")
         .children(
+          h.a.attr("href", "#projects").attr("id", "open-projects").attr("hidden", "").children("Factories"),
           h.a.class("home-only").attr("href", docs).children("Documentation"),
           h.a.class("docs-only").attr("href", "#main").children("Home"),
           h.a.attr("href", "#try").children("Run locally"),
@@ -466,7 +468,9 @@ export async function build() {
 <meta property="og:url" content="https://factory.smithers.sh/">
 <link rel="canonical" href="https://factory.smithers.sh/">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(mark.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ').replace("var(--signal)", "#ff6637"))}">
-<style>${typography()}\n${readingFont()}\n${paper}\n${css}\n${plateStyles()}</style>
+<style>${typography()}\n${readingFont()}\n${paper}\n${css}\n${plateStyles()}
+.page[hidden], #projects[hidden], #open-projects[hidden]{display:none!important}
+</style>
 </head>
 <body id="top">${body}<script>${asset("copy.js")}
 window.addEventListener("smithers:copy_fallback", () => {
@@ -489,7 +493,8 @@ window.addEventListener("hashchange", restoreRun)
 for (const radio of options) radio.addEventListener("change", () => {
   history.replaceState(null, "", "#" + radio.id)
 })
-</script></body>
+</script>
+${explorer()}</body>
 </html>\n`
 }
 
