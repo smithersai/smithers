@@ -16,7 +16,7 @@ import * as Effect from "effect/Effect"
 import { execFileSync } from "node:child_process"
 import * as fsModule from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import * as BrowserJj from "../src/browser/BrowserJj.ts"
 import { isJjError, Jj, type JjErrorCode } from "../src/Jj.ts"
@@ -120,7 +120,7 @@ describe.skipIf(!jjInstalled || wasmBytes === undefined)("Jj layer parity", () =
           const browser = yield* Effect.provide(Jj, BrowserJj.layer(browserOptions))
           for (
             const [label, jj, files, lane] of [
-              ["node", node, repository, join(repository, "..", "operation-lane-" + repository.split("/").at(-1))],
+              ["node", node, repository, join(repository, "..", "operation-lane-" + basename(repository))],
               ["wasm", browser, join(browserHost, "repo"), "/lane"]
             ] as const
           ) {

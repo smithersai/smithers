@@ -13,6 +13,7 @@ import * as NodeJj from "../src/node/NodeJj.ts"
 import * as resolveJjBinary from "../src/node/resolveJjBinary.ts"
 import * as Repository from "../src/Repository.ts"
 import { fakeFlowsJjWasm } from "./FakeFlowsJjWasm.ts"
+import { rootedSyncFs } from "./RootedSyncFs.ts"
 
 const executions = Number(process.env.EFFECT_FUZZ_EXECUTIONS ?? "80")
 const seed = Number(process.env.EFFECT_FUZZ_SEED ?? "20261124")
@@ -359,6 +360,10 @@ describe("@smthrs/jj Wave10 Deep Fuzzing", () => {
       )
 
       await withTempDir("wave10b-bjj-", async (dir) => {
+        // BrowserJj sees a POSIX mount even when the temporary directory lives on a Windows drive.
+        const fs = rootedSyncFs(dir)
+        const root = "/repo"
+        fs.mkdirSync(root)
         const okBytes = fakeFlowsJjWasm({ response: JSON.stringify({ ok: { commitId: "abcd1234" } }) })
         const okModule = await WebAssembly.compile(okBytes as BufferSource)
         let leakedJj!: typeof Jj.Service
@@ -367,41 +372,41 @@ describe("@smthrs/jj Wave10 Deep Fuzzing", () => {
             Effect.gen(function*() {
               const jj = yield* Jj
               leakedJj = jj
-              expect(yield* jj.root!(dir)).toBe(dir)
-              expect(yield* jj.root!(`${dir}/sub/../a/./b`)).toBe(dir)
+              expect(yield* jj.root!(root)).toBe(root)
+              expect(yield* jj.root!(`${root}/sub/../a/./b`)).toBe(root)
               expect(Exit.isFailure(yield* Effect.exit(jj.root!("relative/path")))).toBe(true)
               expect(Exit.isFailure(yield* Effect.exit(jj.root!("/elsewhere/outside")))).toBe(true)
               expect(Exit.isFailure(yield* Effect.exit(jj.revert!("@")))).toBe(true)
             }).pipe(
               Effect.provide(
                 BrowserJj.layerScoped({
-                  fs: fsModule,
-                  root: dir,
+                  fs,
+                  root,
                   wasm: okModule
                 })
               )
             )
           )
         )
-        const disposedExit = await Effect.runPromiseExit(leakedJj.root!(dir))
+        const disposedExit = await Effect.runPromiseExit(leakedJj.root!(root))
         expect(Exit.isFailure(disposedExit)).toBe(true)
 
         const symDir = join(dir, "sym-ws")
         fsModule.mkdirSync(symDir)
         fsModule.writeFileSync(join(symDir, "a.txt"), "hi")
         fsModule.symlinkSync("a.txt", join(symDir, "link.txt"))
-        const symJj = BrowserJj.make({ fs: fsModule, root: symDir, wasm: okModule })
+        const symJj = BrowserJj.make({ fs, root: "/sym-ws", wasm: okModule })
         expect(Exit.isFailure(await Effect.runPromiseExit(symJj.snapshot()))).toBe(true)
 
         const dotJjSymDir = join(dir, "dotjj-sym")
         fsModule.mkdirSync(dotJjSymDir)
         fsModule.symlinkSync("/tmp", join(dotJjSymDir, ".jj"))
-        const dotJjSymJj = BrowserJj.make({ fs: fsModule, root: dotJjSymDir, wasm: okModule })
+        const dotJjSymJj = BrowserJj.make({ fs, root: "/dotjj-sym", wasm: okModule })
         expect(Exit.isFailure(await Effect.runPromiseExit(dotJjSymJj.snapshot()))).toBe(true)
 
         const failWasmJj = BrowserJj.make({
-          fs: fsModule,
-          root: dir,
+          fs,
+          root,
           wasm: () => Promise.reject(new Error("wasm download failed"))
         })
         expect(Exit.isFailure(await Effect.runPromiseExit(failWasmJj.status()))).toBe(true)
@@ -410,7 +415,7 @@ describe("@smthrs/jj Wave10 Deep Fuzzing", () => {
         const zeroAllocWasm = await WebAssembly.compile(
           fakeFlowsJjWasm({ response: "{}", packedResult: { ptr: 0, len: 0 } }) as BufferSource
         )
-        const zeroJj = BrowserJj.make({ fs: fsModule, root: dir, wasm: zeroAllocWasm })
+        const zeroJj = BrowserJj.make({ fs, root, wasm: zeroAllocWasm })
         expect(Exit.isFailure(await Effect.runPromiseExit(zeroJj.status()))).toBe(true)
 
         const errBytes = fakeFlowsJjWasm({
@@ -419,8 +424,8 @@ describe("@smthrs/jj Wave10 Deep Fuzzing", () => {
         const errModule = await WebAssembly.compile(errBytes as BufferSource)
         const wsDir = join(dir, "ws-add")
         fsModule.mkdirSync(wsDir)
-        const wsJj = BrowserJj.make({ fs: fsModule, root: wsDir, wasm: errModule })
-        expect(Exit.isFailure(await Effect.runPromiseExit(wsJj.workspaceAdd("lane1", join(dir, "lane1"), "@")))).toBe(
+        const wsJj = BrowserJj.make({ fs, root: "/ws-add", wasm: errModule })
+        expect(Exit.isFailure(await Effect.runPromiseExit(wsJj.workspaceAdd("lane1", "/lane1", "@")))).toBe(
           true
         )
       })
