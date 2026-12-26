@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-512 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+514 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -264,6 +264,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### ⚡ Performance
 
+- **cli:** return migration guidance early and time shell test files ([5a62997a0d](https://github.com/smithersai/smithers/commit/5a62997a0d6dc6760f24deb8a127595eae6dc01d))
 - **ci:** distribute replay cases and isolate native fixture inputs ([8851c7b8c9](https://github.com/smithersai/smithers/commit/8851c7b8c9ae8110c95486794ec69899c52b1dcf))
 - **plan:** avoid repeated type probes on temporary key records ([fae7f08d52](https://github.com/smithersai/smithers/commit/fae7f08d52ef6cef9cacde4a38b4584683db0ee3))
 - **testing:** defer Node host setup until model recording ([3666d7b186](https://github.com/smithersai/smithers/commit/3666d7b1865ffdbc4710f127ad8d20a9682001c7))
@@ -450,6 +451,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- Explore the TEVM and Smithers factory replays on factory.smithers.sh ([4bb5d18fe2](https://github.com/smithersai/smithers/commit/4bb5d18fe2f8ff14e90c6abdf4d20c08b319a02f))
 - **test(build-cli):** exercise sparse graph selection and cache evidence boundaries ([608ca26b5d](https://github.com/smithersai/smithers/commit/608ca26b5dd7e10fd97536c2cc07dbe0ec25909d))
 - **revert(ci):** retain preflight behavior after mixed onboarding results ([4f1c328267](https://github.com/smithersai/smithers/commit/4f1c328267d05d3f6412acc604bd11116eea3195))
 - **test(release):** verify integration checkpoints in installed packages ([6ecc68ae43](https://github.com/smithersai/smithers/commit/6ecc68ae436a3356560589466e622f379d756b12))
