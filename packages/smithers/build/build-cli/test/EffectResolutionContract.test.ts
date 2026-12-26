@@ -1,11 +1,10 @@
 import { spawnSync } from "node:child_process"
-import { realpathSync } from "node:fs"
 import * as Fs from "node:fs/promises"
 import { createRequire, findPackageJSON } from "node:module"
 import * as Os from "node:os"
 import * as Path from "node:path"
 import { pathToFileURL } from "node:url"
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { installEffectResolution } from "../src/effect-resolution.js"
 import { assertDeclarationDependencies } from "../src/internal/DeclarationDependencies.ts"
 import { PackageError } from "../src/PackageError.ts"
@@ -243,19 +242,17 @@ describe("declaration dependency preflight", () => {
     await Fs.unlink(effect)
     await Fs.mkdir(effect)
     await Fs.writeFile(Path.join(effect, "package.json"), JSON.stringify({ name: "effect", version: "3.12.0" }))
-    const resolve = realpathSync.native
-    const probe = vi.spyOn(realpathSync, "native").mockImplementation((path) => {
-      if (String(path).replaceAll("\\", "/").endsWith("/@smthrs/targets/package.json")) {
-        throw Object.assign(new Error("targets package disappeared"), { code: "ENOENT" })
-      }
-      return resolve(path)
-    })
-    try {
-      expect(() => assertDeclarationDependencies([file], { bootstrap: true }))
-        .toThrowError(expect.objectContaining({ code: "declaration_dependency_mismatch", path: file }))
-    } finally {
-      probe.mockRestore()
-    }
+    // Node finds the package directory even when its manifest has disappeared.
+    // Replace the fixture link before removing anything inside the package.
+    const targets = Path.join(directory, "node_modules/@smthrs/targets")
+    await Fs.unlink(targets)
+    await Fs.mkdir(targets)
+    const manifest = Path.join(targets, "package.json")
+    await Fs.writeFile(manifest, "{}")
+    expect(findPackageJSON("@smthrs/targets", pathToFileURL(file))).toBe(manifest)
+    await Fs.unlink(manifest)
+    expect(() => assertDeclarationDependencies([file], { bootstrap: true }))
+      .toThrowError(expect.objectContaining({ code: "declaration_dependency_mismatch", path: file }))
   })
 
   it("refuses a foreign installation even when its metadata cannot be parsed", async () => {

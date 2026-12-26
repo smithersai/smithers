@@ -2,7 +2,7 @@ import * as NodeChildProcess from "node:child_process"
 import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
 import * as NodePath from "node:path"
-import { afterAll, describe, expect, it, vi } from "vitest"
+import { afterAll, describe, expect, it } from "vitest"
 import * as Cache from "../src/Cache.ts"
 import * as CacheAdmin from "../src/CacheAdmin.ts"
 import * as GoCache from "../src/internal/GoCache.ts"
@@ -328,19 +328,14 @@ const canConfine = process.platform === "darwin" ||
 
 describe("a running tool's lease", () => {
   it("distinguishes a protected process from one that has exited", () => {
-    const probe = vi.spyOn(process, "kill")
-    try {
-      const host = GoCache.leaseHost(now)
-      for (const code of ["EPERM", "ESRCH"]) {
-        probe.mockImplementationOnce(() => {
-          throw Object.assign(new Error(code), { code })
-        })
-        expect(host.alive(1234)).toBe(code === "EPERM")
-        expect(probe).toHaveBeenLastCalledWith(1234, 0)
-      }
-    } finally {
-      probe.mockRestore()
-    }
+    const host = GoCache.leaseHost(now)
+    const exited = NodeChildProcess.spawnSync(process.execPath, ["-e", ""])
+    expect(exited.status).toBe(0)
+    expect(host.alive(exited.pid)).toBe(false)
+    expect(host.alive(process.pid)).toBe(true)
+    // POSIX init remains alive even when a non-root user lacks permission
+    // to signal it. The lease probe uses signal zero, which sends no signal.
+    if (process.platform !== "win32") expect(host.alive(1)).toBe(true)
   })
 
   it("is taken by a Go rule always and by any other tool once the workspace compiles Go", async () => {

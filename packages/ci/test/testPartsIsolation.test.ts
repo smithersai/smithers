@@ -125,7 +125,20 @@ describe("//packages/ci testParts isolation and root labels", () => {
       "packages/ci/evals/customer-onboarding/sandbox.mjs",
       "packages/ci/evals/customer-onboarding/schema.ts"
     ]
+    const nativeCases = [
+      "packages/ci/test/native/ReplayEnvironment.test.ts",
+      "packages/ci/test/native/ReplayFailures.test.ts",
+      "packages/ci/test/native/WarmStart.test.ts",
+      "packages/ci/test/native/WarmTrial.test.ts"
+    ]
+    const nativeFixtures = [
+      "packages/ci/test/native/parityFixture.ts",
+      "packages/ci/test/native/replayFixture.ts",
+      "packages/ci/test/native/warmFixture.ts"
+    ]
     const sampleFiles = [
+      ...nativeCases,
+      ...nativeFixtures,
       ...onboarding,
       "packages/ci/src/index.ts",
       "packages/ci/bin/smithers-ci.mjs",
@@ -226,6 +239,7 @@ describe("//packages/ci testParts isolation and root labels", () => {
       ["packages/ci/test/replay/Reach.test.ts", "testReplay"],
       ["packages/ci/test/replay/Replay.fuzz.test.vibe", "testReplay"],
       ["packages/ci/test/native/Replay.test.ts", "testNative"],
+      ...nativeCases.map((file) => [file, "testNative"] as const),
       ["packages/ci/test/docs.test.ts", "testRest"],
       ["packages/ci/scripts/build-launcher.test.mjs", "testRest"],
       ["packages/ci/scripts/cloud-offer.test.mjs", "testRest"],
@@ -239,6 +253,13 @@ describe("//packages/ci testParts isolation and root labels", () => {
       for (const name of Object.keys(parts) as Array<keyof typeof parts>) {
         expect(testSets[name].has(file), `${name}.tests vs ${file}`).toBe(name === owner)
         expect(allInputSets[name].has(file), `${name}.inputs vs ${file}`).toBe(name === owner)
+      }
+    }
+
+    for (const fixture of nativeFixtures) {
+      for (const name of Object.keys(parts) as Array<keyof typeof parts>) {
+        expect(testSets[name].has(fixture), `${name}.tests vs ${fixture}`).toBe(false)
+        expect(allInputSets[name].has(fixture), `${name}.inputs vs ${fixture}`).toBe(name === "testNative")
       }
     }
 

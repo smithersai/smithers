@@ -99,10 +99,14 @@ const repositoryWorkflows = Smithers.Filegroup({
 
 const workspaceSources = Object.values(sources)
 
+// Only the native suites import these fixtures. Keep them in the native
+// source glob so editing a replay fixture leaves the other parts reusable.
+const nativeFixtures = "test/native/{parityFixture,replayFixture,warmFixture}.ts"
+
 // Non-test helpers shared across the four parts (test/cli/repo.ts, test/native/own.ts, test/replay/place.ts, etc.).
 // Excluding *.test.* and *.bench.* keeps each part from being invalidated by another part's test cases.
 const sharedTestHelpers = Smithers.glob("test/{cli,native,replay}/**/*.{ts,vibe}", {
-  exclude: ["test/**/*.test.{ts,vibe}", "test/**/*.bench.{ts,vibe}"]
+  exclude: ["test/**/*.test.{ts,vibe}", "test/**/*.bench.{ts,vibe}", nativeFixtures]
 })
 
 // Shared runtime entrypoints and Vitest base configuration read by every part.
@@ -231,6 +235,7 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts
             "test/apply/**/*.test.{ts,vibe}",
             "test/replay/**/*.test.{ts,vibe}",
             "test/native/**/*.test.{ts,vibe}",
+            nativeFixtures,
             "test/**/*.benchmark.test.ts"
           ]
         })

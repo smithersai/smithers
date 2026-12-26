@@ -1492,7 +1492,7 @@
         "internal/TsDeclarationConsumerDemand.d.ts": "7a34ec6f64a8326617fdf2b61b11a441eb35d8e8eba1e4c9e6cb0e7ac185753c",
         "internal/TsDeclarationEligibility.d.ts": "593d831f730e2b893ed4d83c4427fe91b3076bf1826487c3856b2b81ade6681a",
         "internal/TsDeclarationExports.d.ts": "c1b1d9fe6c4277fb6775bc070e25b42552609d978d6c59e6a31816992b3a0840",
-        "internal/TsDeclarationManifest.d.ts": "52ff69bc3f074a3fd40f4a43e412d850f29caf5e824cce2d662f36f57da108bf",
+        "internal/TsDeclarationManifest.d.ts": "d6f5d0c9c340dcdc3da3c422a8e8fba3683c42af2e52746d2b95e607429ab60b",
         "internal/TsDeclarationShadow.d.ts": "59c3d6589c77583736a4aecdf5c93d2898d90fa86150426d8ee614a245700981",
         "internal/TsDeclarationSurface.d.ts": "91bc0ce298fafc0240317ce0fbea5c9b9b6b30131d6e7e306622c64e55653bdd",
         "internal/UnrecordedGates.d.ts": "7f9cc2e52ed197addb2d8e4a626d67b8dd5b26570e0f6f13494c96819619382a",
