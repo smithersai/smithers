@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-510 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+511 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -85,6 +85,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **build:** keep declaration reuse within verified producer boundaries ([bbc92d8767](https://github.com/smithersai/smithers/commit/bbc92d876736a0b5f4899ed27052cb739e0a7a6e))
 - **ci:** count gate targets anywhere in a shared Smithers test plan ([c8b9e60952](https://github.com/smithersai/smithers/commit/c8b9e6095258cd843bef0ff9f139a71ac83a983b))
 - **ci:** mirror the shared repository test plan in the local runner ([8d90d821ee](https://github.com/smithersai/smithers/commit/8d90d821ee5a1a69780e957437a4a32dd9cc0a7b))
 - **platform-node:** keep printed code out of file denial diagnostics ([55619cdb0b](https://github.com/smithersai/smithers/commit/55619cdb0b54f6df86eac2e0e66d80aa5155677b))
