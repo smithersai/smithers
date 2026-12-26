@@ -63,6 +63,8 @@ it("schedules every default CLI file once in one bounded pool with the configure
     .map((match) => match[1]!.trim().split(/\s+/))
   // Separate runners repeat compiler coordination and strand late static groups.
   expect(commands).toHaveLength(1)
+  expect(commands[0]).toContain("--reporter=default")
+  expect(commands[0]).toContain("--reporter=github-actions")
   const actual = discover(commands[0]!)
   const standard = discover([])
   const faults = discover(["--config", "vitest.faults.config.ts"]).files

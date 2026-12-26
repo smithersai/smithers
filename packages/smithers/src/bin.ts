@@ -11,6 +11,7 @@ import { agentArguments, formattedLogArguments, legacyArguments } from "./cli/Co
 import { deferTypeScript, profileInvocation } from "./internal/Bootstrap.ts"
 import * as Failure from "./internal/Failure.ts"
 import * as NodeVersion from "./internal/NodeVersion.ts"
+import { refusal } from "./Unsupported.ts"
 import { packageVersion } from "./Version.ts"
 
 const start = async (): Promise<void> => {
@@ -29,6 +30,26 @@ const start = async (): Promise<void> => {
     process.stdout.write(`${packageVersion}\n`)
     return
   }
+  const parsed = Argv.parse(original)
+  let agentAlias = formattedLogArguments(parsed)
+  let validPresentation = true
+  try {
+    agentAlias ??= Audience.fromArguments(original).audience === "agent" ? agentArguments(parsed) : undefined
+  } catch {
+    // The selected entrypoint renders invalid presentation configuration.
+    validPresentation = false
+  }
+  const legacy = agentAlias === undefined ? legacyArguments(parsed) : undefined
+  // A plain removed command needs only the migration table. Preserve the
+  // selected entrypoint for flags (including help), protocol and alias routes.
+  if (validPresentation && legacy !== undefined && original.every((word) => !word.startsWith("-"))) {
+    const removed = refusal(parsed)
+    if (removed !== undefined) {
+      process.stderr.write(`${String(Redaction.redactDiagnostic(removed.message))}\n`)
+      process.exitCode = 1
+      return
+    }
+  }
   // The hook module itself imports registerHooks. Load it only after the
   // version check, so older Node releases get the actionable refusal too.
   const { installEffectResolution } = await import("@smthrs/build-cli/effect-resolution")
@@ -41,12 +62,6 @@ const start = async (): Promise<void> => {
     "@smthrs/patterns": import.meta.url,
     "@smthrs/registry/Prompt/jsx-runtime": import.meta.url
   }, { deferTypeScript: native })
-  const parsed = Argv.parse(original)
-  let agentAlias = formattedLogArguments(parsed)
-  try {
-    agentAlias ??= Audience.fromArguments(original).audience === "agent" ? agentArguments(parsed) : undefined
-  } catch { /* The selected entrypoint renders invalid presentation configuration. */ }
-  const legacy = agentAlias === undefined ? legacyArguments(parsed) : undefined
   if (legacy !== undefined) {
     // Decision 0017 §9: an agent never decides an approval. The legacy tree opens the project store while it builds
     // its services, before `Launch.approve` and `Launch.deny` refuse a delegate themselves, so the inherited mark

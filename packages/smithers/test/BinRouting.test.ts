@@ -5,7 +5,11 @@ import { describe, expect, it } from "vitest"
 import { cli } from "../src/Command.ts"
 import * as Unsupported from "../src/Unsupported.ts"
 import * as Verb from "../src/Verb.ts"
-import { executable, inEmptyDirectory, processBudget, refusal, run, runIn } from "./support/bin.ts"
+import { executable, inEmptyDirectory, keyless, processBudget, refusal, run, runIn } from "./support/bin.ts"
+
+// Migration messages need no execution host. The ordinary executable must
+// answer before importing a judge, even when no gateway key is configured.
+const migration = (args: ReadonlyArray<string>) => inEmptyDirectory((cwd) => keyless(cwd, args))
 
 describe("removed verbs and flags at the process boundary", processBudget, () => {
   // The complete sets are driven through the parser in `Unsupported.test.ts`;
@@ -13,7 +17,7 @@ describe("removed verbs and flags at the process boundary", processBudget, () =>
   // fact. These cases pin what only a real process can show: the status code
   // and the message on stderr.
   it("refuses a removed verb with exit 1 and a migration message", () => {
-    const result = run(["rewind", "run-1"])
+    const result = migration(["rewind", "run-1"])
 
     expect(result.status).toBe(1)
     expect(result.stderr).toContain("smthrs rewind was removed in 1.0.0-rc.0")
@@ -21,7 +25,7 @@ describe("removed verbs and flags at the process boundary", processBudget, () =>
   })
 
   it("names the sub-verb when a removed group is called with one", () => {
-    const result = run(["worktrees", "prune"])
+    const result = migration(["worktrees", "prune"])
 
     expect(result.status).toBe(1)
     expect(result.stderr).toContain("smthrs worktrees prune was removed in 1.0.0-rc.0")
@@ -41,7 +45,7 @@ describe("removed verbs and flags at the process boundary", processBudget, () =>
     // `workflows` is the 0.x did-you-mean key, so it is what a migrating
     // script says, and leaving it unregistered answered with the parser's
     // usage error (exit 2) and no migration message at all.
-    const result = run(["workflows"])
+    const result = migration(["workflows"])
 
     expect(result.status).toBe(1)
     expect(result.stderr).toContain("smthrs workflows was removed in 1.0.0-rc.0")
@@ -53,8 +57,8 @@ describe("removed verbs and flags at the process boundary", processBudget, () =>
     // two subcommands. Leaving them unregistered made the parser reject them
     // as stray positional arguments: exit 2, serve's help, and no migration
     // message, the same defect the plural `workflows` had.
-    const status = run(["gateway", "status"])
-    const stop = run(["gateway", "stop"])
+    const status = migration(["gateway", "status"])
+    const stop = migration(["gateway", "stop"])
 
     expect(status.status).toBe(1)
     expect(status.stderr).toContain("smthrs gateway status was removed in 1.0.0-rc.0")
@@ -68,7 +72,7 @@ describe("removed verbs and flags at the process boundary", processBudget, () =>
     // "Packs and scaffolding". Reusing the `workflows` entry printed the
     // plural spelling and the "use `ls`" reason, which sends an operator
     // looking for a listing when what they lost was pack tooling.
-    const result = run(["workflow", "path", "ship.tsx"])
+    const result = migration(["workflow", "path", "ship.tsx"])
 
     expect(result.status).toBe(1)
     expect(result.stderr).toContain("smthrs workflow path was removed in 1.0.0-rc.0")
@@ -78,7 +82,7 @@ describe("removed verbs and flags at the process boundary", processBudget, () =>
 
   it("keeps `workflow list` alive as the `ls` alias while removing the rest", () => {
     const listed = run(["--json", "workflow", "list"])
-    const removed = run(["workflow", "run"])
+    const removed = migration(["workflow", "run"])
 
     expect(listed.status).toBe(0)
     expect(JSON.parse(listed.stdout)).toMatchObject({ _tag: "flows" })
@@ -108,7 +112,7 @@ describe("a removed verb refuses before the control plane boots", processBudget,
     const ui = Unsupported.removedVerbs.find((verb) => verb.name === "ui")!
 
     inEmptyDirectory((cwd) => {
-      const result = runIn(cwd, ["ui"])
+      const result = keyless(cwd, ["ui"])
 
       expect(result.error).toBeUndefined()
       expect(result.status).toBe(1)
@@ -121,7 +125,7 @@ describe("a removed verb refuses before the control plane boots", processBudget,
     const gateway = Unsupported.removedVerbs.find((verb) => verb.name === "gateway")!
 
     inEmptyDirectory((cwd) => {
-      const result = runIn(cwd, ["gateway", "status"])
+      const result = keyless(cwd, ["gateway", "status"])
 
       expect(result.error).toBeUndefined()
       expect(result.status).toBe(1)

@@ -160,6 +160,24 @@ describe("bounded live subprocess output", () => {
     expect(samples).toEqual([{ key: createHash("sha256").update("tests/middle.spec.vibe").digest("hex"), ms: 4110 }])
   })
 
+  it("accepts a named Vitest project without retaining its name or individual case titles", () => {
+    const lines: Array<string> = []
+    const samples: Array<{ key: string; ms: number }> = []
+    const output = OutputStream.make({
+      maximumLines: 1,
+      lastLines: 1,
+      write: (_, line) => lines.push(line),
+      onSlowestTest: (sample) => samples.push(sample)
+    })
+    output.onStdout(Buffer.from("begin\n ✓ |cli-part.1| test/BinRouting.test.ts (2 tests) 123"))
+    output.onStdout(Buffer.from("45ms\n ✓ |cli| test/other.test.ts > private case 99999ms\n"))
+    output.onStdout(Buffer.from(" ✓ |bad/project| test/other.test.ts (1 test) 99999ms\nend\n"))
+    output.close()
+    expect(samples).toEqual([{ key: createHash("sha256").update("test/BinRouting.test.ts").digest("hex"), ms: 12345 }])
+    expect(lines.join("")).toContain("slowest omitted test files: test/BinRouting.test.ts 12345ms")
+    expect(lines.join("")).not.toMatch(/private case|cli-part|other.test/)
+  })
+
   it("never lets a timing listener interrupt progress or report a subsecond file", () => {
     const lines: Array<string> = []
     const output = OutputStream.make({

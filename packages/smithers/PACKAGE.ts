@@ -251,7 +251,9 @@ const test = Smithers.Shell.Test({
     "if [ -z \"$SMITHERS_CLI_DISABLE_COMPILE_CACHE\" ] && [ -z \"${NODE_DISABLE_COMPILE_CACHE-}\" ] && " +
     "[ -z \"${NODE_V8_COVERAGE+x}\" ]; then " +
     "node --import=vibelang/register --experimental-strip-types test/fixtures/external-peer-scenario.ts; fi && " +
-    `${vitest} --bail=1 --fileParallelism --maxWorkers=6 --coverage.enabled=true --reporter=github-actions --reporter=verbose`
+    // The default reporter emits file durations for Smithers, even when
+    // project output exceeds the live log limit. Keep GitHub annotations.
+    `${vitest} --bail=1 --fileParallelism --maxWorkers=6 --coverage.enabled=true --reporter=github-actions --reporter=default`
   ].join(" "),
   data: [
     lib,

@@ -189,6 +189,7 @@ const fixture = async (options: FixtureOptions = {}) => {
         )
       })
     }).provide(...deps, ...Object.values(groups)),
+    shellMatrix: S.Shell.Test({ shell: `/bin/sh ${cwd}/matrix.sh`, data: [S.file("matrix.sh")] }),
     matrix: S.NodeTest({ runner: S.entrypoint(S.file("matrix.sh")), srcs: sources, cwd }),
     node: S.NodeTest({ runner: S.testRunner([S.file("case.test.ts")]), srcs: sources, cwd }),
     asserted: S.NodeTest({ runner: S.testRunner([S.file("case.test.ts")]), srcs: sources, cwd, cache: true }),
@@ -742,6 +743,25 @@ describe("a confined run", () => {
     expect(row.slowestTest).toEqual({ key: createHash("sha256").update("test/timed.test.ts").digest("hex"), ms: 1500 })
     const other = (await report("check")).results.find((result) => result.label === "//pkg:check")!
     expect(other.slowestTest).toBeUndefined()
+  })
+
+  posixIt("reports project-labelled Vitest timings from a shell test even when it fails", async () => {
+    const { logs, report } = await fixture({
+      behaviour: [
+        "echo ' ✓ |startup| test/first.test.ts (1 test) 1212ms'",
+        "echo ' ❯ |cli| test/second.test.ts (2 tests | 1 failed) 2245ms' >&2",
+        "echo ' ✓ |cli| test/../invalid.test.ts (1 test) 4000ms'",
+        "echo ' ✓ |cli| test/third.test.ts > private title 6000ms'",
+        "exit 1"
+      ].join("\n")
+    })
+    const row = (await report("shellMatrix")).results.find((result) => result.label === "//pkg:shellMatrix")!
+    expect(row.status).toBe("failed")
+    expect(logs.join("\n"), row.error).toContain("test/second.test.ts")
+    expect(row.slowestTest).toEqual({
+      key: createHash("sha256").update("test/second.test.ts").digest("hex"),
+      ms: 2245
+    })
   })
 
   posixIt("records the longest Vitest file across a Node test matrix, but not the native Node runner", async () => {

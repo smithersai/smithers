@@ -1835,7 +1835,7 @@ const executeWith = (
       node: PackageNode,
       workspaceRoot: string,
       override?: ReadonlyArray<string>,
-      candidateReads: ReadonlyArray<string> = [],
+      candidateReads?: ReadonlyArray<string>,
       archive = false,
       /** Puts the resolved command under a tracer; the command, its environment and its verdict are unchanged. */
       traced?: (argv: ReadonlyArray<string>) => ReadonlyArray<string>,
@@ -1922,7 +1922,12 @@ const executeWith = (
         // to its process pipes instead of through a second reporter. It stays an observer view either way:
         // redacted, terminal-injection stripped, and line bounded.
         const repositoryChild = ambient["SMTHRS_REPO_CHILD"] === "1"
+        // A shell test can drive Vitest directly. Only time its own execution,
+        // never a candidate gate, a tracing pass or a replay of cached output.
+        const timeTest = node.rule === "Shell.Test" && candidateReads === undefined && override === undefined &&
+          node.observed === undefined
         const output = OutputStream.make({
+          onSlowestTest: timeTest ? (sample) => slowTests.set(node.label, sample) : undefined,
           write: repositoryChild
             ? (stream, text) =>
               (stream === "stdout" ?
@@ -3766,12 +3771,13 @@ const executeWith = (
       done?: string
     ): Effect.Effect<ExecOutcome, unknown> =>
       node.machine === undefined
-        ? runWithOverlays(node, (treeRoot) => spawnNode(node, treeRoot, argv, [], false, traced, heard, unjailed, done))
+        ? runWithOverlays(node, (treeRoot) =>
+          spawnNode(node, treeRoot, argv, undefined, false, traced, heard, unjailed, done))
         : Effect.flatMap(
           onMachine(node),
           (machine) => {
             ranOnMachine.add(node.label)
-            return spawnNode(node, machine!.tree, argv, [], false, traced, heard, unjailed, done)
+            return spawnNode(node, machine!.tree, argv, undefined, false, traced, heard, unjailed, done)
           }
         )
 

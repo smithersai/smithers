@@ -76,10 +76,12 @@ const knownSecrets = (
 const fileTiming = (line: string) => {
   const row = line.trim()
   if (!row.endsWith("ms")) return
+  // Named Vitest projects prefix the path with |project|. Only the file identifies a sample.
   const match =
-    /^[✓❯] +(\S{1,240}) +\(\d+ tests?(?: \| \d+ (?:failed|skipped|todo|expected fail))*\) +([1-9]\d{3,8})ms$/.exec(
-      row
-    )
+    /^[✓❯] +(?:\|[\w.-]{1,64}\| +)?(\S{1,240}) +\(\d+ tests?(?: \| \d+ (?:failed|skipped|todo|expected fail))*\) +([1-9]\d{3,8})ms$/
+      .exec(
+        row
+      )
   if (!match) return
   const path = match[1]!.replaceAll("\\", "/")
   if (path.includes("..") || !/^(?:tests?|src)\/[\w./-]+\.(?:test|spec)\.(?:[cm]?[jt]sx?|vibe)$/.test(path)) return
