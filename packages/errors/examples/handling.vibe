@@ -1,5 +1,4 @@
-import { getSmithersErrorDefinition, SmithersError } from "@smthrs/errors"
-import { readSmithersErrorCode } from "../src/ErrorShape.ts"
+import { getSmithersErrorDefinition, readSmithersErrorCode, SmithersError } from "@smthrs/errors"
 
 /**
  * Constructs a failure containing safe context and a cause without credentials.

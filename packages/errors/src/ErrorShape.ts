@@ -66,7 +66,7 @@ export const hasSmithersErrorShape = (value: unknown): value is SmithersErrorSha
  *
  * @param value - Any value to inspect.
  * @returns The checked code, or undefined when inspection fails.
- * @private
+ * @category getters
  * @since 1.0.0
  */
 export const readSmithersErrorCode = (value: unknown): SmithersErrorCode | undefined => {

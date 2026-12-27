@@ -28,9 +28,28 @@ try {
 Rethrow what you did not recognize. An error you cannot classify is not yours
 to summarize, and swallowing it hides a defect somewhere else.
 
-If the error may have crossed a module boundary, use `hasSmithersErrorShape`
-instead of `isSmithersError`. See
-[Detect an error across module copies](./detect-an-error-across-module-copies.md).
+If the error may have crossed a module boundary, dispatch on the code captured
+by `readSmithersErrorCode`. Checking `hasSmithersErrorShape(error)` and then
+reading `error.code` invokes a code getter twice. The second read can return a
+different code or throw.
+
+```ts
+import { readSmithersErrorCode } from "@smthrs/errors"
+
+const routeFailure = (error: unknown) => {
+  switch (readSmithersErrorCode(error)) {
+    case "INVALID_INPUT":
+      return handleInvalidInput(error)
+    case "INTEGRATION_ERROR":
+      return classifyProviderFailure(error)
+    default:
+      throw error
+  }
+}
+```
+
+These handlers receive `unknown` and check any additional fields they need.
+See [Detect an error across module copies](./detect-an-error-across-module-copies.md).
 
 ## Branch on the code, never on the message
 

@@ -27,6 +27,7 @@ import {
   hasSmithersErrorShape,
   isSmithersError,
   isSmithersErrorCode,
+  readSmithersErrorCode,
   SmithersError,
   type SmithersErrorCode,
   smithersErrorCodes,

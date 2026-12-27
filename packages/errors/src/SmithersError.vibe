@@ -163,4 +163,4 @@ Object.defineProperty(SmithersError.prototype, Symbol.for("nodejs.util.inspect.c
  */
 export const isSmithersError = (value: unknown): value is SmithersError => isSmithersErrorInstance(value, SmithersError)
 
-export { hasSmithersErrorShape, type SmithersErrorShape } from "./ErrorShape.ts"
+export { hasSmithersErrorShape, readSmithersErrorCode, type SmithersErrorShape } from "./ErrorShape.ts"

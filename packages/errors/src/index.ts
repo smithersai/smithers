@@ -16,6 +16,7 @@ export {
 export {
   hasSmithersErrorShape,
   isSmithersError,
+  readSmithersErrorCode,
   SmithersError,
   type SmithersErrorOptions,
   type SmithersErrorShape

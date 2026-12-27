@@ -14,6 +14,7 @@ it("directs callers to the typed reason and checks the delivery outcome before r
   expect(overview).toContain("use `error.reason` for classification")
   expect(overview).toContain("`Core.IntegrationError.isRetryable`")
   const guide = readFileSync(new URL("../docs/guides/handle-a-failure.md", import.meta.url), "utf8")
+  expect(guide).toContain("switch (readSmithersErrorCode(error))")
   const reconcile = guide.indexOf("if (error.details?.[\"outcomeUnknown\"] === true) return reconcileReceipt(error)")
   expect(reconcile).toBeGreaterThanOrEqual(0)
   expect(guide.indexOf("return retryLater(error)")).toBeGreaterThan(reconcile)
@@ -24,6 +25,8 @@ it("limits the documented cross-copy refinement to the checked integration field
   expect(guide).toContain("import { hasSmithersErrorShape, SmithersError, type SmithersErrorShape }")
   expect(guide).toContain("type IntegrationErrorShape = SmithersErrorShape & {")
   expect(guide).toContain("error is IntegrationErrorShape =>")
+  expect(guide).toContain(`Object.getOwnPropertyDescriptor(error, "code")?.value !== "INTEGRATION_ERROR"`)
+  expect(guide).not.toContain(`error.code !== "INTEGRATION_ERROR"`)
 })
 
 it("catches the tag assigned by the documented subclass", () => {

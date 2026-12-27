@@ -129,8 +129,8 @@ export const isIntegrationError = (error: unknown): error is IntegrationErrorSha
     if (
       !(error instanceof Error) ||
       (!(error instanceof IntegrationError) && error.name !== "IntegrationError") ||
-      !hasSmithersErrorShape(error) ||
-      error.code !== "INTEGRATION_ERROR"
+      Object.getOwnPropertyDescriptor(error, "code")?.value !== "INTEGRATION_ERROR" ||
+      !hasSmithersErrorShape(error)
     ) return false
     const reason = Object.getOwnPropertyDescriptor(error, "reason")
     return reason !== undefined && "value" in reason && isReason(reason.value)
@@ -151,8 +151,9 @@ Three details in that shape are load-bearing:
 - `hasSmithersErrorShape` validates the code against the documented vocabulary,
   so an error from an older copy of your module whose values have drifted falls
   through to the caller's unclassified path.
-- Reading `reason` through a property descriptor, not a plain access, avoids
-  running a getter twice.
+- The refinement requires own data properties for `code` and `reason`.
+  An accessor that changes its answer cannot support the literal code or
+  reason promised by this refinement.
 
 For the reasoning behind the two refinements, see
 [Detect an error across module copies](./detect-an-error-across-module-copies.md).
