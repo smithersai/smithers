@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-552 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+553 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -88,6 +88,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **cli:** isolate replay verification from background polls and test contention ([ab121837ad](https://github.com/smithersai/smithers/commit/ab121837adbff8082f7aabe2124056c54eb735eb))
 - **cli:** preserve the registry loader contract during source startup ([a04b2d008d](https://github.com/smithersai/smithers/commit/a04b2d008df810da44c60bbebdcc3de3d9c7869c))
 - **build:** retry unstarted service commands inside the existing deadline ([00481e6622](https://github.com/smithersai/smithers/commit/00481e6622a524bc6a257bdf461977bba1c3d457))
 - **ui:** keep editor and terminal colors in sync with the Paper theme ([02523f60df](https://github.com/smithersai/smithers/commit/02523f60df1ce076e1fa8e3415df7215124b7d89))
