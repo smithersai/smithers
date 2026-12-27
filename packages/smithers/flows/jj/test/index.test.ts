@@ -77,7 +77,9 @@ describe("BrowserJj", () => {
       ]
 
       for (const [method, effect, command] of calls) {
-        expect(yield* (Effect.flip(effect))).toMatchObject({
+        const failure = yield* (Effect.flip(effect))
+        expect(Index.isJjError(failure)).toBe(true)
+        expect(failure).toMatchObject({
           code: "not_installed",
           module: "BrowserJj",
           method,

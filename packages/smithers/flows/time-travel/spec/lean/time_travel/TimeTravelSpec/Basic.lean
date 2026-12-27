@@ -71,6 +71,15 @@ def lookup {α : Type} (key : String) : List (String × α) → Option α
   | [] => none
   | (k, v) :: rest => if k = key then some v else lookup key rest
 
+theorem lookup_cons_eq {α : Type} (key : String) (value : α) (rest : List (String × α)) :
+    lookup key ((key, value) :: rest) = some value := by
+  simp [lookup]
+
+theorem lookup_cons_ne {α : Type} (key head : String) (value : α) (rest : List (String × α))
+    (different : head ≠ key) :
+    lookup key ((head, value) :: rest) = lookup key rest := by
+  simp [lookup, different]
+
 /-- A run's journal: its live records, in store order. -/
 def State.journal (s : State) (run : String) : List Record :=
   s.records.filter (fun r => decide (r.run = run))

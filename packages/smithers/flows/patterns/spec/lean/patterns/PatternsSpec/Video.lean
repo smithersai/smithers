@@ -30,4 +30,18 @@ theorem span_overlap {t a u b : Nat} :
   · intro h
     exact ⟨max t u, by omega, by omega⟩
 
+theorem span_containment {t a u b : Nat} :
+    (∀ f, span t a f → span u b f) ↔ a = 0 ∨ (u ≤ t ∧ t+a ≤ u+b) := by
+  unfold span
+  constructor
+  · intro h
+    by_cases ha : a = 0
+    · exact Or.inl ha
+    · have hstart := h t (by omega)
+      have hend := h (t+a-1) (by omega)
+      exact Or.inr ⟨by omega, by omega⟩
+  · rintro (ha | ⟨hstart, hend⟩) f hf
+    · omega
+    · omega
+
 end PatternsSpec.Video
