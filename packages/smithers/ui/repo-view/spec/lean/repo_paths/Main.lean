@@ -56,6 +56,8 @@ def respond (line : String) : Json :=
     | .ok result => Json.mkObj [("ok", result)]
     | .error message => Json.mkObj [("error", Json.str message)]
 
+#guard (match (respond "{").getObjVal? "error" with | .ok (.str _) => true | _ => false)
+
 partial def serve (input output : IO.FS.Stream) : IO Unit := do
   let line ← input.getLine
   if line.isEmpty then return
