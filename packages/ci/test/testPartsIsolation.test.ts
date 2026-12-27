@@ -132,6 +132,7 @@ describe("//packages/ci testParts isolation and root labels", () => {
       "packages/ci/test/native/WarmTrial.test.ts"
     ]
     const nativeFixtures = [
+      "packages/ci/test/native/buildCliFixture.ts",
       "packages/ci/test/native/parityFixture.ts",
       "packages/ci/test/native/replayFixture.ts",
       "packages/ci/test/native/warmFixture.ts"

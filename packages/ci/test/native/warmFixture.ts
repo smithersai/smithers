@@ -1,20 +1,16 @@
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { execFile } from "node:child_process"
 import { rmSync } from "node:fs"
-import { join } from "node:path"
-import { fileURLToPath } from "node:url"
-import { promisify } from "node:util"
-import { afterAll, beforeAll } from "vitest"
+import { afterAll } from "vitest"
 import type { Failure, ReplayParts, ReplayRequest } from "../../src/contract/Parts.vibe"
 import type { ReplayReport } from "../../src/contract/ReplayReport.vibe"
 import { read } from "../../src/inventory/index.vibe"
 import { type Host, own } from "../../src/native/index.vibe"
 import { Options, Progress } from "../../src/replay/index.vibe"
 import { unconfined } from "../replay/place.ts"
-import { ownFiles as filesFor } from "./own.ts"
-import { git, temporary } from "./repo.ts"
+import { buildCliFixture } from "./buildCliFixture.ts"
+import { git } from "./repo.ts"
 import { rows, scoreKeeping } from "./support.vibe"
 
 // Each suite owns a freshly built CLI and a separate set of repositories,
@@ -27,15 +23,7 @@ export const warmFixture = () => {
   }
   afterAll(() => made.forEach((root) => rmSync(root, { recursive: true, force: true })))
 
-  // Parity exercises the source launcher. Here every install uses the same
-  // freshly built CLI, while each replay still owns its homes and target caches.
-  const stage = keep(temporary("warm-cli"))
-  const smthrs = join(stage, "cli/bin/smithers.mjs")
-  const ownFiles = () => filesFor(smthrs)
-  beforeAll(async () => {
-    const script = fileURLToPath(new URL("./stageBuildCli.mjs", import.meta.url))
-    await promisify(execFile)(process.execPath, [script, stage])
-  }, 120_000)
+  const { ownFiles, smthrs } = buildCliFixture()
 
   const parts: ReplayParts<Host> = {
     read,

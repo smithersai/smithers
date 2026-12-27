@@ -6,10 +6,14 @@ import { own } from "../../src/native/index.vibe"
 import { noPushUrl } from "../../src/replay/Environment.ts"
 import { cannotRecord } from "../../src/replay/Reads.vibe"
 import { unconfined } from "../replay/place.ts"
-import { fakeSmthrs, installScript, makeOwnWith, packageWithUncached, smthrs } from "./own.ts"
+import { buildCliFixture } from "./buildCliFixture.ts"
+import { fakeSmthrs as wrap, installScript, makeOwnWith, packageWithUncached } from "./own.ts"
 import { failureOf, partsFor, replayFixture, request } from "./replayFixture.ts"
 import { commit, git, temporary } from "./repo.ts"
 import { scoreKeeping } from "./support.vibe"
+
+const { smthrs } = buildCliFixture()
+const fakeSmthrs = (body: string) => wrap(body, smthrs)
 
 // The temporary repository uses a test CLI outside the disposable checkout.
 // Its calls must remain visible to the test in the host temporary directory.

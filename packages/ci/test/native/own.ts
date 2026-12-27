@@ -181,13 +181,13 @@ export const makeOwnWith = (command: string, files: Readonly<Record<string, stri
 
 /**
  * A script that stands where `smthrs` does. `body` is shell: `$real` is this
- * checkout's `smthrs`, and `$results` the file `--results-file` names.
+ * checkout's `smthrs` by default, and `$results` the file `--results-file` names.
  */
-export const fakeSmthrs = (body: string): string => {
+export const fakeSmthrs = (body: string, launcher = smthrs): string => {
   const command = join(temporary("smthrs"), "smthrs")
   const header = [
     "#!/bin/sh",
-    `real=${smthrs}`,
+    `real=${launcher}`,
     `results=$(echo "$*" | sed -n 's/.*--results-file \\([^ ]*\\).*/\\1/p')`
   ]
   writeFileSync(command, [...header, body, ""].join("\n"))

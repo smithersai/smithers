@@ -101,7 +101,7 @@ const workspaceSources = Object.values(sources)
 
 // Only the native suites import these fixtures. Keep them in the native
 // source glob so editing a replay fixture leaves the other parts reusable.
-const nativeFixtures = "test/native/{parityFixture,replayFixture,warmFixture}.ts"
+const nativeFixtures = "test/native/{buildCliFixture,parityFixture,replayFixture,warmFixture}.ts"
 
 // Non-test helpers shared across the four parts (test/cli/repo.ts, test/native/own.ts, test/replay/place.ts, etc.).
 // Excluding *.test.* and *.bench.* keeps each part from being invalidated by another part's test cases.

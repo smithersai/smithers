@@ -11,11 +11,13 @@ import { ReplayReport } from "../../src/contract/ReplayReport.vibe"
 import { unavailable } from "../../src/select/Failure.vibe"
 import { score } from "../../src/select/index.vibe"
 import { modelFailingAfter, rowsOfEachCommit } from "../replay/TestParts.vibe"
-import { installScript, ownFiles, smthrs } from "./own.ts"
+import { buildCliFixture } from "./buildCliFixture.ts"
+import { installScript } from "./own.ts"
 import { linkedOwn, parityFixture, type Parts, partsFor, refused } from "./parityFixture.ts"
 import { commit, git, repository } from "./repo.ts"
 
-const { keep, replay, said } = parityFixture()
+const { ownFiles, smthrs } = buildCliFixture()
+const { keep, replay, said } = parityFixture(smthrs)
 const fastSettings = { scoreCutoff: 0.5, countCutoff: 0 }
 
 /** Three commits, each changing what one target reads. */

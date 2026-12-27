@@ -413,7 +413,8 @@ export function compareWorkspaceKeys(
   if (!sample || !workspaceResults(expected, baseline)?.complete) return undefined
   const earlier = new Map<string, Map<string, boolean>>()
   const bucket = () => ({ rows: 0, ms: 0, atLeastBudget: 0 })
-  const execution = budgetMs === undefined ? undefined :
+  const execution = budgetMs === undefined ?
+    undefined :
     { budgetMs, total: bucket(), changed: bucket(), sameKeyPasses: bucket() }
   const add = (group: ReturnType<typeof bucket>, ms: number, limit: number) => {
     group.rows++

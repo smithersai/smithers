@@ -66317,7 +66317,7 @@
         "exclude": [
           "packages/ci/test/**/*.test.{ts,vibe}",
           "packages/ci/test/**/*.bench.{ts,vibe}",
-          "packages/ci/test/native/{parityFixture,replayFixture,warmFixture}.ts"
+          "packages/ci/test/native/{buildCliFixture,parityFixture,replayFixture,warmFixture}.ts"
         ]
       },
       {
@@ -66500,7 +66500,7 @@
         "exclude": [
           "packages/ci/test/**/*.test.{ts,vibe}",
           "packages/ci/test/**/*.bench.{ts,vibe}",
-          "packages/ci/test/native/{parityFixture,replayFixture,warmFixture}.ts"
+          "packages/ci/test/native/{buildCliFixture,parityFixture,replayFixture,warmFixture}.ts"
         ]
       },
       {
@@ -66681,7 +66681,7 @@
         "exclude": [
           "packages/ci/test/**/*.test.{ts,vibe}",
           "packages/ci/test/**/*.bench.{ts,vibe}",
-          "packages/ci/test/native/{parityFixture,replayFixture,warmFixture}.ts"
+          "packages/ci/test/native/{buildCliFixture,parityFixture,replayFixture,warmFixture}.ts"
         ]
       },
       {
@@ -66898,7 +66898,7 @@
           "packages/ci/test/apply/**/*.test.{ts,vibe}",
           "packages/ci/test/replay/**/*.test.{ts,vibe}",
           "packages/ci/test/native/**/*.test.{ts,vibe}",
-          "packages/ci/test/native/{parityFixture,replayFixture,warmFixture}.ts",
+          "packages/ci/test/native/{buildCliFixture,parityFixture,replayFixture,warmFixture}.ts",
           "packages/ci/test/**/*.benchmark.test.ts"
         ]
       },

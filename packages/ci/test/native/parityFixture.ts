@@ -47,7 +47,11 @@ export const allPass = { hit: 0, ran: 3, failed: 0, skipped: 0 }
 
 // Vitest can run these suites in parallel. Keep temporary repositories
 // and progress local to each suite even when a worker is reused.
-export const parityFixture = () => {
+export const parityFixture = (staged?: string) => {
+  // Native replay runs each commit's own command. The jail uses this list
+  // to keep its tools visible. The staged bundle still links dependencies
+  // from the source checkout, which may sit inside a masked home directory.
+  const tools = staged === undefined ? [smthrs] as const : [staged, smthrs] as const
   const made: Array<string> = []
   const keep = (root: string): string => {
     made.push(root)
@@ -62,7 +66,7 @@ export const parityFixture = () => {
 
   const hostWith = (machine: Machine) =>
     Layer.mergeAll(
-      Layer.succeed(Options, { smthrs: [smthrs], reruns: 1, prepare: () => Effect.void, ...machine }),
+      Layer.succeed(Options, { smthrs: tools, reruns: 1, prepare: () => Effect.void, ...machine }),
       Layer.succeed(Progress, { say: (line) => Effect.sync(() => void said.push(line)) })
     )
 
