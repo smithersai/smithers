@@ -6,9 +6,9 @@ description: "The unscoped smthrs package on npm. At 1.0 it publishes a migratio
 `smthrs` is the npm name that Smithers 0.x published as one umbrella package:
 the JSX authoring API, the renderer, and fourteen `@smthrs/*` packages behind
 a single dependency. Smithers 1.0 removed that architecture. The name keeps
-its place on the registry, and what it publishes at `1.0.0-rc.0` is a
-migration notice rather than code. The module declares no exports. An
-import that reaches it throws:
+its place on the registry. The 1.0 package runs the CLI and carries a
+migration notice. The module declares no exports. An import that reaches
+the module throws the following error.
 
 ```text
 smthrs 1.0 is a migration notice, not a runtime.
@@ -39,9 +39,8 @@ same statement, one step earlier, with the missing-export error instead.
 
 `npm install smthrs` does not reach the notice. `smthrs@0.35.0` holds the
 `latest` dist-tag until Smithers 1.0.0 is final, so an unattended install
-still gets 0.x. Release candidates publish under `next`, which makes
-`smthrs@next` and `smthrs@1.0.0-rc.0` the two specifiers that reach this
-package.
+still gets 0.x. Release candidates publish under `next`, so use
+`smthrs@next` or an exact 1.0 release candidate version.
 
 ## Upgrade a 0.x project
 
@@ -54,10 +53,11 @@ npx smthrs@next migrate
 
 With no flags, `smthrs migrate` plans only. It writes
 `.smithers-migrate/report.json` and `.smithers-migrate/report.md` and changes
-nothing else. Read the report, then convert the source:
+nothing else. Read the report, then replace `provider:model` with your chosen
+seat and apply the plan using the same CLI.
 
 ```bash
-smthrs migrate --apply --seat provider:model
+npx smthrs@next migrate --apply --seat provider:model
 ```
 
 Leave `smthrs` in `package.json` while you do. An apply run migrates the
@@ -66,7 +66,7 @@ beside the old ones, and the final unit removes the 0.x dependency, the JSX
 settings, and the old CLI scripts once nothing depends on them.
 
 If the project's `.tsx` sources still have to compile while you work,
-reinstall `smthrs@0.35.0` first. Version 1.0.0-rc.0 publishes no
+reinstall `smthrs@0.35.0` first. Version 1.0 publishes no
 `jsx-runtime`, so nothing that resolves through `jsxImportSource: "smthrs"`
 resolves at all.
 
@@ -86,32 +86,32 @@ Smithers 1.0 has no umbrella package. The runtime is a set of `@smthrs/*`
 packages, each with its own documentation site. Two of them are the entry
 points a project starts from:
 
-- [`@smthrs/cli`](/api/cli) publishes the `smthrs` executable, with `smithers`
+- [`@smthrs/cli`](https://smithers.sh/docs/reference/api/cli/) publishes the `smthrs` executable, with `smithers`
   as an alias of the same binary. It owns `smthrs migrate`.
-- [`@smthrs/flows`](/api/flows) is the curated aggregate: the authoring
+- [`@smthrs/flows`](https://smithers.sh/docs/reference/api/flows/) is the curated aggregate: the authoring
   primitives, the durable engine, and the stores behind one dependency.
 
 Underneath those sit the packages you import by name once you know which part
 you need:
 
-- [`@smthrs/flow`](/api/flow): flows, actions, durable waits, and retry
+- [`@smthrs/flow`](https://smithers.sh/docs/reference/api/flow/): flows, actions, durable waits, and retry
   policy, the authoring model that replaced `Workflow` and `Task`.
-- [`@smthrs/plan`](/api/plan): the keyed action graph that replaced
+- [`@smthrs/plan`](https://smithers.sh/docs/reference/api/plan/): the keyed action graph that replaced
   `Sequence`, `Parallel`, and `Branch`.
-- [`@smthrs/engine`](/api/engine): the runtime that executes a flow, in place
+- [`@smthrs/engine`](https://smithers.sh/docs/reference/api/engine/): the runtime that executes a flow, in place
   of the React reconciler and `SmithersRenderer`.
-- [`@smthrs/agent`](/api/agent): the agent loop, and `AgentAction` for a
+- [`@smthrs/agent`](https://smithers.sh/docs/reference/api/agent/): the agent loop, and `AgentAction` for a
   model-backed step.
-- [`@smthrs/patterns`](/api/smithers-patterns): review loops and bounded recursion, in
+- [`@smthrs/patterns`](https://smithers.sh/docs/reference/api/patterns/): review loops and bounded recursion, in
   place of the `Loop`, `Ralph`, and `ReviewLoop` components.
-- [`@smthrs/control`](/api/control): approvals and steering on the control
+- [`@smthrs/control`](https://smithers.sh/docs/reference/api/control/): approvals and steering on the control
   plane.
-- [`@smthrs/journal`](/api/journal) and [`@smthrs/run-store`](/api/run-store):
+- [`@smthrs/journal`](https://smithers.sh/docs/reference/api/journal/) and [`@smthrs/run-store`](https://smithers.sh/docs/reference/api/run-store/):
   run history and run state, in place of the 0.x output accessors.
-- [`@smthrs/database`](/api/database): the SQL contract behind those stores.
-- [`@smthrs/registry`](/api/registry): flow descriptor discovery, in place of
+- [`@smthrs/database`](https://smithers.sh/docs/reference/api/database/): the SQL contract behind those stores.
+- [`@smthrs/registry`](https://smithers.sh/docs/reference/api/registry/): flow descriptor discovery, in place of
   the JSX workflow loaders.
-- [`@smthrs/migrate`](/api/migrate): the library behind `smthrs migrate`.
+- [`@smthrs/migrate`](https://smithers.sh/docs/reference/api/migrate/): the library behind `smthrs migrate`.
 
 ## Read next
 
@@ -123,5 +123,5 @@ you need:
 - [Troubleshooting](./troubleshooting.md) covers the failures that never print
   the notice: the missing-export error on a static named import, and the
   subpath error most 0.x projects hit first.
-- The [1.0 migration guide](/migration/1.0) is the full procedure and the
+- The [1.0 migration guide](https://smithers.sh/migration/1.0) is the full procedure and the
   complete removal list.

@@ -86,16 +86,18 @@ describe("the published manifest", () => {
   })
 })
 
+/** File targets can appear under nested import, require and types conditions. */
+const exportTargets = (value: unknown): ReadonlyArray<string> => {
+  if (typeof value === "string") return [value.replace(/^\.\//, "")]
+  if (value === null || typeof value !== "object") return []
+  return Object.values(value).flatMap(exportTargets)
+}
+
 /**
  * Every file `publishConfig.exports` resolves to, plus the `type: commonjs`
  * marker that makes the CJS entry loadable, relative to the package root.
  */
-const publishedEntries = [
-  "dist/esm/index.js",
-  "dist/esm/index.d.ts",
-  "dist/cjs/index.js",
-  "dist/cjs/package.json"
-] as const
+const publishedEntries = [...exportTargets(manifest.publishConfig?.exports), "dist/cjs/package.json"]
 
 const missingEntries = (): ReadonlyArray<string> =>
   publishedEntries.filter((entry) => !existsSync(fileURLToPath(url(`../${entry}`))))
@@ -172,6 +174,12 @@ const declaredExports = (declaration: string): ReadonlyArray<string> => {
 
 describe("the built entries a consumer actually loads", () => {
   it("ships every file publishConfig.exports resolves to", () => {
+    expect(publishedEntries).toEqual(expect.arrayContaining([
+      "dist/esm/index.js",
+      "dist/esm/index.d.ts",
+      "dist/cjs/index.js",
+      "dist/cjs/index.d.ts"
+    ]))
     expect(missingEntries()).toEqual([])
   })
 
@@ -201,10 +209,10 @@ describe("the built entries a consumer actually loads", () => {
     expect(JSON.parse(marker)).toEqual({ type: "commonjs" })
   })
 
-  it("declares no importable type surface, because no import can ever resolve one", () => {
+  it.each(["esm", "cjs"])("declares no importable type surface in %s", (format) => {
     // A declared export type-checks and then throws at run time, which is the
     // type-versus-runtime drift the umbrella used to be guarded against.
-    const types = readFileSync(url("../dist/esm/index.d.ts"), "utf8")
+    const types = readFileSync(url(`../dist/${format}/index.d.ts`), "utf8")
 
     expect(declaredExports(types)).toEqual([])
   })
