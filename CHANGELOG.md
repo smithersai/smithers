@@ -5,6 +5,10 @@ The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the mov
 
 ## Unreleased
 
+Diff scorers now count quoted filenames with tab-separated timestamps.
+Text checks recognize patterns containing curly quotes, count quoted
+questions and distinguish inline code from unfinished backtick fences.
+
 Re-enabling a scheduled trigger now skips ticks from the pause even when
 another trigger holds back the scheduler. The durable scheduler rounds
 fractional poll intervals up to whole milliseconds and allows extra time

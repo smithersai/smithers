@@ -247,7 +247,9 @@ interface DiffCounts {
 // Git quotes non-ASCII paths with UTF-8 octal bytes. Decode those without
 // conflating separate spellings of the same touched path.
 const path = (header: string): string => {
-  const raw = header.startsWith("\"") ? header : header.split("\t")[0]!
+  // Git separates a label from its optional timestamp with a literal tab.
+  // For a quoted path, strip that suffix only after the closing quote.
+  const raw = header.startsWith("\"") ? header.replace(/"\t.*$/u, "\"") : header.split("\t", 1)[0]!
   if (!raw.startsWith("\"")) return raw
   const bytes: Array<number> = []
   for (let index = 1; index < raw.length - 1; index++) {
