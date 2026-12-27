@@ -107,4 +107,8 @@ theorem empty_newline_flush (p : Pending) (units : Nat) :
     (some 0, some ((append p units).getD 0))
   rw [split_invariant, Nat.add_zero]
 
+theorem zero_length_without_newline (n : Nat) (within : n ≤ limit) :
+    step (some n) 0 false = (some n, none) := by
+  simp [step, append, within]
+
 end Mcp

@@ -30,4 +30,10 @@ describe("package barrel", () => {
       expect(namespace).not.toBeUndefined()
     }
   })
+
+  it("does not export internal helpers from the package root", () => {
+    for (const name of ["Member", "Failure", "Payload", "Approval"]) {
+      expect(Patterns).not.toHaveProperty(name)
+    }
+  })
 })
