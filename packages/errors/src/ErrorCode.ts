@@ -58,8 +58,8 @@ for (const definition of Object.values(smithersErrorDefinitions)) Object.freeze(
 /**
  * A code carried by a `SmithersError`. The union is derived from the keys of
  * `smithersErrorDefinitions`, so the set is closed; a consumer that needs a
- * new code adds a row to `smithersErrorDefinitions` and regenerates the
- * reference page in the same edit.
+ * new code adds a row to `smithersErrorDefinitions` and updates the reference
+ * page by hand in the same edit.
  *
  * @category models
  * @since 1.0.0

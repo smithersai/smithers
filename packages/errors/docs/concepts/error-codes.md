@@ -44,9 +44,8 @@ so an error carrying a code this build has never heard of is refused rather
 than narrowed. See
 [Detect an error across module copies](../guides/detect-an-error-across-module-copies.md).
 
-The cost is that adding a code is a deliberate edit in two files, not a string
-literal typed at a throw site. That is the intended friction:
-[Add an error code](../guides/add-an-error-code.md) is the procedure.
+When you [add an error code](../guides/add-an-error-code.md), update the
+definitions table, tests, examples and documentation together.
 
 ## Why two and not one hundred and eighty
 
