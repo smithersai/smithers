@@ -2300,7 +2300,8 @@ const visit = async (
   // the tree holding it is what is measured.
   const installedTrees: Array<string> = []
   let installedProblem: string | undefined
-  if (catalogToolBody || rule === "NodeTest" || rule === "NodeBench") {
+  const nodeProgram = rule === "NodeTest" || rule === "NodeBench"
+  if (catalogToolBody || nodeProgram) {
     // A catalog rule declares the directory its tool starts in. A custom
     // target that borrows a catalog name may not, and starts in its package.
     const declaredCwd = attrMember(attrs, "cwd")
@@ -3711,7 +3712,7 @@ const visit = async (
   // reuses no result as it is planned here.
   const uncachedBecause = evidenceDecision !== undefined && !CacheEvidence.isEvidence(evidenceDecision)
     ? evidenceDecision.reason
-    : !cacheable && (catalogToolBody || rule === "NodeTest" || rule === "NodeBench")
+    : !cacheable && (catalogToolBody || nodeProgram)
     ? `${rule} results are not reused`
     : undefined
 
@@ -3736,9 +3737,12 @@ const visit = async (
   const executable: Array<unknown> = []
   let identityProblem: string | undefined
   const executableCommands = argv === undefined ? [] : [argv[0]!, ...spawnedTools]
+  // Node programs inherit the native helper even though they have no native
+  // argv here. Fingerprint the binary before admitting it to a confined run.
+  const helper = spawnEnvironment["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"]
+  const keyedExecution = argv !== undefined || catalogToolBody || (nodeProgram && !!helper)
+  if (keyedExecution && helper) executableCommands.push(helper)
   if (argv !== undefined || catalogToolBody) {
-    const helper = spawnEnvironment["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"]
-    if (helper) executableCommands.push(helper)
     for (const name of ["SDKROOT", "DEVELOPER_DIR"]) {
       const path = spawnEnvironment[name]
       if (!path) continue
@@ -3827,7 +3831,7 @@ const visit = async (
         if (!NodePath.isAbsolute(path)) continue
         // A name that is a link is placed as that link, and each link it
         // leads through, so the name resolves to the file the key holds.
-        if (suite && field === "source" && path !== identity["path"]) {
+        if ((suite || nodeProgram) && field === "source" && path !== identity["path"]) {
           for (const link of linkChain(path)) {
             if (!suiteLinks.some((placed) => placed.path === link.path)) suiteLinks.push(link)
           }
@@ -3837,7 +3841,7 @@ const visit = async (
         // Admit that one installed package, never its sibling packages or the
         // containing node_modules tree. Use the final segment for pnpm stores.
         const installedPackage = /^(.*[\\/]node_modules[\\/](?:@[^\\/]+[\\/])?[^\\/]+)[\\/]/.exec(path)?.[1]
-        if (suite && installedPackage === undefined && searched.has(NodePath.dirname(path))) {
+        if (nodeProgram || (suite && installedPackage === undefined && searched.has(NodePath.dirname(path)))) {
           if (!externalReads.includes(path)) externalReads.push(path)
           continue
         }
@@ -3910,7 +3914,7 @@ const visit = async (
       declared: declaredInputs,
       dependencies: dependencyRows,
       toolchain,
-      execution: argv === undefined && !catalogToolBody ? null : { environmentDigest, executable },
+      execution: keyedExecution ? { environmentDigest, executable } : null,
       overlays: overlays.map(({ digest, path, source }) => ({ digest, path, source })),
       ...(graphResolveNode === undefined ? {} : { bundlerGraph: graphKeySentinel }),
       submodules: lane?.kind === "submodules"

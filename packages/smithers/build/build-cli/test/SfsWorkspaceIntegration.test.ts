@@ -24,6 +24,7 @@ import { executeEffect, ExecutionServices, executionServicesLive } from "../src/
 import * as SfsObserved from "../src/internal/SfsObserved.ts"
 import { plan } from "../src/PackageExec.ts"
 import { PackageIndex } from "../src/PackageIndex.ts"
+import { machineDirectory } from "./helpers/MachineDirectory.ts"
 
 const resolveSfsBin = (): string | undefined => {
   const fromEnv = process.env["SMTHRS_SFS_BIN"] ?? process.env["SFS_BIN"]
@@ -531,7 +532,7 @@ describe("PackageRunner Local CI SMTHRS_SFS integration", () => {
     async () => {
       const base = await mkTempDir("smthrs-sfs-runner-")
       const root = Path.join(base, "ws")
-      const machinesDir = Path.join(base, "machines")
+      const machinesDir = await machineDirectory(temporary)
       const fuseViewDir = Path.join(base, "fuse-view")
       await Fs.mkdir(root, { recursive: true })
       await Fs.mkdir(fuseViewDir, { recursive: true })

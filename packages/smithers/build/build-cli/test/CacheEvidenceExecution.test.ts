@@ -458,6 +458,33 @@ describe("a plan", () => {
 })
 
 describe("a confined run", () => {
+  confinedIt("reuses a Node entrypoint with only its selected native helper visible", async () => {
+    const { attempts, root, run, write } = await fixture({
+      behaviour: [
+        "set -eu",
+        `helper="$SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"`,
+        `test ! -e "$helper.sibling"`,
+        `"$helper"`
+      ].join("\n")
+    })
+    const helper = Path.join(Path.dirname(root), "native", "smithers-jj-export")
+    const previous = process.env["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"]
+    try {
+      await write(helper, "#!/bin/sh\nexit 0\n", 0o755)
+      await write(helper + ".sibling", "outside the declared inputs")
+      process.env["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"] = helper
+      expect(await run("matrix")).toEqual({ matrix: "ran" })
+      expect(await run("matrix")).toEqual({ matrix: "hit" })
+      await write(helper, "#!/bin/sh\ntrue\n", 0o755)
+      expect(await run("matrix")).toEqual({ matrix: "ran" })
+      expect(await run("matrix")).toEqual({ matrix: "hit" })
+      expect(await attempts()).toEqual([])
+    } finally {
+      if (previous === undefined) delete process.env["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"]
+      else process.env["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"] = previous
+    }
+  })
+
   confinedIt.each(rules)(
     "stores %s once it ran confined, and answers until something it reads changes",
     async (name) => {

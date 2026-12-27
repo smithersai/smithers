@@ -223,9 +223,12 @@ describe("approval bridge", () => {
     try {
       // A question far larger than one read leaves bytes unread when the parent drops it.
       const large = { ...request, label: "x".repeat(4 * 1024 * 1024) }
-      await expect(ApprovalBridge.client(`token@${path}`)!.granted(large)).rejects.toMatchObject({
-        code: "ECONNRESET"
-      })
+      // Darwin can report the disconnect on the outstanding write before
+      // the read sees a reset. Both must reject the pending approval.
+      const verdict = ApprovalBridge.client(`token@${path}`)!.granted(large)
+      await expect(verdict).rejects.toMatchObject(
+        process.platform === "darwin" ? { code: "EPIPE", syscall: "write" } : { code: "ECONNRESET" }
+      )
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()))
       await Fs.rm(directory, { recursive: true, force: true })

@@ -13,6 +13,7 @@ import * as PackageDiscovery from "../src/PackageDiscovery.ts"
 import { isPackageError } from "../src/PackageError.ts"
 import { PackageIndex } from "../src/PackageIndex.ts"
 import * as PackageLoader from "../src/PackageLoader.ts"
+import { machineDirectory } from "./helpers/MachineDirectory.ts"
 import { serve } from "./helpers/ServeCli.ts"
 import { write } from "./helpers/WriteFile.ts"
 
@@ -102,7 +103,7 @@ describe("--workspace-file", () => {
 
   it("runs a target on a machine whose copy holds nothing of the declaration", async () => {
     const root = await repository()
-    const machines = await temporary("smthrs-workspace-file-machines-")
+    const machines = await machineDirectory(temporaryDirectories)
     // The step fails when its checkout holds anything git does not track, or the declaration.
     const clean =
       "git rev-parse --git-dir > /dev/null && test -z \"$(git status --porcelain --ignored)\" && test ! -e .smithers && sh test.sh"
