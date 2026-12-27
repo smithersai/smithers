@@ -30,19 +30,30 @@ describe("readSetup", () => {
     for (const ref of ["main", "v4", "v6", "v7"]) {
       expect(readSetup(`actions/setup-go@${ref}`, pin, read)?.problem).toContain("go-version-file")
     }
-    for (const text of [
-      undefined, "go 1.23", "go 1.20.0", "go 1.02.3", "go 1.23.4rc1", "go 1.23.4\ngo 1.23.5",
-      "go 1.23.4\ntoolchain go1.24.0", "toolchain default\ngo 1.23.4", "go 1.23.4; echo x"
-    ]) {
+    for (
+      const text of [
+        undefined,
+        "go 1.23",
+        "go 1.20.0",
+        "go 1.02.3",
+        "go 1.23.4rc1",
+        "go 1.23.4\ngo 1.23.5",
+        "go 1.23.4\ntoolchain go1.24.0",
+        "toolchain default\ngo 1.23.4",
+        "go 1.23.4; echo x"
+      ]
+    ) {
       expect(readSetup(uses, pin, () => text)?.problem).toContain("go-version-file")
     }
-    for (const input of [
-      { "go-version-file": "sub/go.mod" },
-      { "go-version-file": "../go.mod" },
-      { ...pin, "GO-VERSION-FILE": "go.mod" },
-      { ...pin, cache: false },
-      { ...pin, "check-latest": true }
-    ]) {
+    for (
+      const input of [
+        { "go-version-file": "sub/go.mod" },
+        { "go-version-file": "../go.mod" },
+        { ...pin, "GO-VERSION-FILE": "go.mod" },
+        { ...pin, cache: false },
+        { ...pin, "check-latest": true }
+      ]
+    ) {
       expect(readSetup(uses, input, () => "go 1.27.3")?.problem).toContain("go-version-file")
     }
   })
