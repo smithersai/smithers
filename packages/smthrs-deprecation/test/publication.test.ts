@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join, matchesGlob } from "node:path"
 import { fileURLToPath } from "node:url"
 import * as ts from "typescript"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -13,6 +13,7 @@ const manifest = JSON.parse(readFileSync(url("../package.json"), "utf8")) as {
   readonly bin?: unknown
   readonly version?: string
   readonly dependencies?: unknown
+  readonly files: ReadonlyArray<string>
   readonly engines?: { readonly node?: string }
   readonly exports?: unknown
   readonly sideEffects?: unknown
@@ -73,6 +74,7 @@ describe("the published manifest", () => {
     // row must not claim a plain global install overwrites it.
     expect(binRow).not.toMatch(/replaces any other package/)
     expect(binRow).toMatch(/EEXIST/)
+    expect(binRow).toContain(`\`npm install -g --force smthrs@${manifest.publishConfig?.tag}\``)
     expect(rows.find((row) => dependencies.every((name) => row.includes(`\`${name}\``)) && row.includes("exact")))
       .toBeDefined()
     expect(page).not.toMatch(/No `bin`|No dependencies|ships no `bin`/)
@@ -109,13 +111,10 @@ const builtCjs = fileURLToPath(url("../dist/cjs/index.js"))
 // `//packages/smthrs-deprecation:lib` as a dependency
 // (`packages/repo-targets/src/BuildAndCheckTypeScriptPackage.ts`), so a build-graph run always
 // arrives here with a complete `dist/` and nothing else writes to that
-// directory while the suite runs. The two runners that reach vitest directly do
-// not: a fresh checkout running `pnpm test` has no `dist/` at all, and
-// `pnpm check` runs `tsc -b`, which emits `dist/esm` and never the CJS entry.
-// Skipping on either would drop the only assertions about what npm actually
-// publishes, and a partial build would report a module-resolution error rather
-// than a missing notice, so build what is missing instead of deciding not to
-// look.
+// directory while the suite runs. The package test and coverage scripts also
+// rebuild before running Vitest, so an earlier build cannot hide source changes.
+// Keep the missing-entry fallback for direct Vitest invocations on a clean or
+// partially built checkout.
 beforeAll(() => {
   if (missingEntries().length === 0) return
   const build = spawnSync(process.execPath, [fileURLToPath(url("../scripts/build.mjs"))], {
@@ -301,11 +300,10 @@ describe("the reader the empty type surface assertion is made of", () => {
 })
 
 /**
- * A 0.x project's `node_modules/smthrs`, laid out the way npm lays out the
- * published package: `publishConfig.exports` over `dist/`. The fixtures import
- * the bare specifier, so what they print is what a project sees, specifier
- * included. The `dist` link may dangle until the build hook above runs; Node
- * resolves it when a fixture loads.
+ * Model the published export map in a consumer's `node_modules/smthrs`.
+ * Copy the required entries after checking the package's files patterns.
+ * This fixture exercises bare specifiers without requiring symlink privileges.
+ * It does not verify the release packer's manifest transformation.
  */
 const consumerRoot = mkdtempSync(join(tmpdir(), "smthrs-consumer-"))
 
@@ -316,7 +314,14 @@ beforeAll(() => {
     join(installed, "package.json"),
     JSON.stringify({ name: "smthrs", type: "module", exports: manifest.publishConfig?.exports })
   )
-  symlinkSync(fileURLToPath(url("../dist")), join(installed, "dist"))
+  for (const entry of publishedEntries) {
+    if (!manifest.files.some((pattern) => matchesGlob(entry, pattern))) {
+      throw new Error(`package.json files omits ${entry}`)
+    }
+    const target = join(installed, entry)
+    mkdirSync(dirname(target), { recursive: true })
+    copyFileSync(url(`../${entry}`), target)
+  }
 })
 
 afterAll(() => {

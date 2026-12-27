@@ -35,10 +35,22 @@ describe("what the published docs say about installing 1.0", () => {
     "../docs/replacements.md",
     "../docs/troubleshooting.md"
   ]
-  const tag = (JSON.parse(read("../package.json")) as { publishConfig: { tag: string } }).publishConfig.tag
+  const manifest = JSON.parse(read("../package.json")) as {
+    bin: Record<string, string>
+    publishConfig: { tag: string }
+  }
+  const tag = manifest.publishConfig.tag
+
+  it("documents both commands retained by the unscoped package", () => {
+    for (const page of ["../README.md", "../docs/replacements.md"]) {
+      const row = read(page).split("\n").find((line) => line.startsWith("| The CLI implementation"))
+      const commands = row?.split("`smthrs` still ships both ")[1]
+      for (const name of Object.keys(manifest.bin)) expect(commands, page).toContain(`\`${name}\``)
+    }
+  })
 
   it("documents Node, Bun and native executables as TUI alternatives", () => {
-    const introduction = read("../README.md").split("\n\n").find((paragraph) =>
+    const introduction = read("../README.md").split(/\r?\n\r?\n/).find((paragraph) =>
       paragraph.includes(`npx smthrs@${tag} tui`)
     )
 
@@ -67,13 +79,18 @@ describe("what the published docs say about installing 1.0", () => {
     }
   })
 
-  it("installs the CLI and the migration from the tag the package publishes under", () => {
+  it.each(["\n", "\r\n"])("documents the published notice and commands with %j line endings", (eol) => {
     expect(tag).toBe("next")
+    const plan = `npx smthrs@${tag} migrate`
+    const install = `npm install @smthrs/flows@${tag} @smthrs/cli@${tag}`
+    expect(notice).toContain(plan)
+    expect(notice).toContain(install)
     for (const page of ["../README.md", "../docs/README.md"]) {
-      const text = read(page)
-      expect(text.split("\n"), page).toContain(`npx smthrs@${tag} migrate`)
-      expect(text, page).toContain(`npx smthrs@${tag} migrate --apply --seat provider:model`)
-      expect(text, page).toContain(`npm install @smthrs/flows@${tag} @smthrs/cli@${tag}`)
+      const text = read(page).replace(/\r?\n/g, eol)
+      expect(fences(text)[0], page).toBe(notice)
+      expect(text.split(/\r?\n/), page).toContain(plan)
+      expect(text, page).toContain(`${plan} --apply --seat provider:model`)
+      expect(text, page).toContain(install)
     }
   })
 })

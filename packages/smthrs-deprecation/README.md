@@ -13,8 +13,8 @@ import that reaches it throws:
 
 ```text
 smthrs 1.0 is a migration notice, not a runtime.
-Smithers 1.0 ships as @smthrs/* packages. Install @smthrs/flows (authoring and engine)
-and @smthrs/cli (the `smthrs` command), then run `smthrs migrate` in a 0.x project.
+Smithers 1.0 ships as @smthrs/* packages. Plan a 0.x upgrade with `npx smthrs@next migrate`.
+For a new project, run `npm install @smthrs/flows@next @smthrs/cli@next`.
 Migration guide: https://smithers.sh/migration/1.0
 ```
 
@@ -117,7 +117,7 @@ the concept to rewrite against.
 | Output accessors and workflow context hooks                                 | Journal projections and the run store (`@smthrs/journal`, `@smthrs/run-store`).                                                                      |
 | `mdx-plugin`, JSX workflow loaders and templates                            | Flow descriptor discovery (`@smthrs/registry`).                                                                                                      |
 | Backend selection and direct database helpers                               | `@smthrs/database` and `@smthrs/engine-store`. The host selects SQLite or PostgreSQL.                                                                |
-| The `smithers` binary published by `smthrs`                                 | `@smthrs/cli`, which owns both the `smthrs` and `smithers` spellings of one executable. `smthrs` still ships `smthrs`, which runs that CLI.          |
+| The CLI implementation in `smthrs` 0.x                                      | `@smthrs/cli` implements the CLI. `smthrs` still ships both `smthrs` and `smithers`. A global install links both commands onto `PATH`.               |
 
 Smithers 1.0 does not migrate unfinished 0.x runs. Finish,
 archive, or discard them before upgrading.

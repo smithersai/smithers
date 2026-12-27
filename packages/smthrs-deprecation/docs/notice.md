@@ -7,8 +7,8 @@ description: "The notice smthrs@1.0 throws, its import behavior, and which npm t
 
 ```text
 smthrs 1.0 is a migration notice, not a runtime.
-Smithers 1.0 ships as @smthrs/* packages. Install @smthrs/flows (authoring and engine)
-and @smthrs/cli (the `smthrs` command), then run `smthrs migrate` in a 0.x project.
+Smithers 1.0 ships as @smthrs/* packages. Plan a 0.x upgrade with `npx smthrs@next migrate`.
+For a new project, run `npm install @smthrs/flows@next @smthrs/cli@next`.
 Migration guide: https://smithers.sh/migration/1.0
 ```
 
@@ -19,14 +19,14 @@ Those four lines are the whole package.
 **"a migration notice, not a runtime."** Nothing here runs a flow. The module
 body throws and returns nothing to the importer.
 
-**"Install @smthrs/flows and @smthrs/cli."** `@smthrs/flows` is the aggregate
-that replaces the facade's runtime half: the authoring primitives, the durable
-engine, and the stores. `@smthrs/cli` replaces its command half and publishes
-the `smthrs` executable, with `smithers` as an alias of the same binary.
+**"Plan a 0.x upgrade with `npx smthrs@next migrate`."** Run the command from
+the project directory to [plan the migration](./README.md#upgrade-a-0x-project)
+without a global CLI installation. Only `--apply` rewrites the source.
 
-**"then run `smthrs migrate` in a 0.x project."** The upgrade is a source
-migration. [Plan the migration](./README.md#upgrade-a-0x-project) with
-`npx smthrs@next migrate`. Only `--apply` rewrites the source.
+**"For a new project, run `npm install @smthrs/flows@next @smthrs/cli@next`."**
+`@smthrs/flows` provides the authoring primitives, durable engine, and stores.
+`@smthrs/cli` publishes the `smthrs` executable, with `smithers` as an alias
+of the same binary.
 
 **"Migration guide."** The procedure and the complete removal list live on
 [smithers.sh](https://smithers.sh/migration/1.0). This site covers the package; that guide covers
@@ -54,7 +54,7 @@ person rather than to a log nobody sees.
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `sideEffects: true`               | A bundler told this module is side-effect free may drop the import, and dropping the import drops the notice.                                                                                                                                          |
 | `exports` is `.` and nothing else | Every 0.x subpath fails to resolve instead of resolving to something new. See [Troubleshooting](./troubleshooting.md).                                                                                                                                 |
-| `bin` is `smthrs` and `smithers`  | Both names run `@smthrs/cli`'s own executable, so `npx smthrs@next <verb>` works. A global install links both names onto `PATH`. If another package already owns a global `smithers`, npm refuses with `EEXIST`; `npm install -g --force` replaces it. |
+| `bin` is `smthrs` and `smithers`  | Both names run `@smthrs/cli`, so `npx smthrs@next <verb>` works. A global install links both names onto `PATH`. When another package owns `smithers`, npm reports `EEXIST`. Run `npm install -g --force smthrs@next` only if you intend to replace it. |
 | One dependency, exact-pinned      | `@smthrs/cli` at this package's own version, never a range, so an install cannot pull a later or squatted CLI. Installing the notice installs the CLI and its dependencies.                                                                            |
 | Both entry points throw           | `dist/esm/index.js` throws on `import`, and `dist/cjs/index.js` throws on `require`.                                                                                                                                                                   |
 | `engines.node` is `>=22.19.0`     | Matches the [Node version Smithers 1.0 requires](https://github.com/smithersai/smithers/blob/main/RELEASE_SUPPORT.md#runtime-and-dependency-support). Lowering it would let the notice install where the packages it names cannot run.                 |
