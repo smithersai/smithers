@@ -181,6 +181,7 @@ const { bench, check, circular, docs: readmeDocs, docsFiles, fmt, lib, lint } = 
     Smithers.file("scripts/build-bundle.mjs"),
     Smithers.file("scripts/tui-native-editor.mjs")
   ],
+  testData: ["test/formal/run-history/check.mjs", "test/formal/run-history/check.d.mts"],
   tests: Smithers.glob("test/**/*.test.ts", { exclude: ["test/faults/**"] }),
   // Runnable examples are linted and type-checked with the sources.
   // eslint.config.js loads one lean tsconfig.lint.json program over src + examples

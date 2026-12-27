@@ -514,6 +514,10 @@ const verifyLean = Smithers.Shell.Build({
     Smithers.file("//.smithers/flows/evidence/state/lean-toolchain"),
     ...await workspaceFiles([".smithers/flows/evidence/state/*.{lean,mjs,ts}"]),
     Smithers.Filegroup({
+      cwd: "packages/smithers",
+      srcs: [Smithers.file("package.json"), Smithers.glob("src/**/*.ts"), Smithers.glob("test/formal/run-history/**")]
+    }),
+    Smithers.Filegroup({
       cwd: "packages/smithers/agent/scorers",
       srcs: [
         Smithers.file("package.json"),
