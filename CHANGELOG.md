@@ -72,10 +72,12 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-602 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+611 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
+- **uphill:** report product benchmarks and compare offline runs ([c4f1f8f421](https://github.com/smithersai/smithers/commit/c4f1f8f421b5470bd28a71d2dce3bbd9ad82a59a))
+- **ci:** preserve PHP, BEAM and Nix setup on matching runner legs ([a92a7e103a](https://github.com/smithersai/smithers/commit/a92a7e103a9b6cf5ce9599628f271e7327f88d87))
 - **sh:** connect public owner profiles, factory recordings and terminal forks ([de151ea734](https://github.com/smithersai/smithers/commit/de151ea7340e1446102b797871b74c8d71239a3d))
 - **factory:** turn feedback into verified rules across browser, CLI and MCP ([33b938c321](https://github.com/smithersai/smithers/commit/33b938c321149673677b24ef9438d6d13e5d3aed))
 - **state:** distinguish runner isolation limits from cache retries ([9393948ee5](https://github.com/smithersai/smithers/commit/9393948ee55025035d909f53ec0237a8e22a12dc))
@@ -322,6 +324,8 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### ⚡ Performance
 
+- **ci:** share Smithers planning across per-commit lint gates ([e26e1d4cbc](https://github.com/smithersai/smithers/commit/e26e1d4cbcde9825ae68fdb640750a5cc21bfb88))
+- **ci:** stage a compact Linux runner from a pinned npm installation ([9ef9f7438d](https://github.com/smithersai/smithers/commit/9ef9f7438da81e1049c02539e060e49736154ff6))
 - **build:** reuse initial Git history for isolated machine tests ([cb048e73c0](https://github.com/smithersai/smithers/commit/cb048e73c004f883e5ade5b3e89ceee8b5c6bfe2))
 - **ci:** reuse sandbox Git fixtures and verify dependency evidence ([8ad6437528](https://github.com/smithersai/smithers/commit/8ad64375284f10c049bb25ed8b469c4d99e5bca2))
 - **build:** retry confinement when a failing test changes ([c74c5e022a](https://github.com/smithersai/smithers/commit/c74c5e022a75384576a240480ce08a8f18212fff))
@@ -527,6 +531,11 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- **artifacts:** sync verified read-only blobs during deduplicated writes ([92998006a8](https://github.com/smithersai/smithers/commit/92998006a872d5134723f6ce61a4dcfaeb0f58bc))
+- **design:** unify Smithers navigation, agent setup and reading surfaces ([9cd1aa50d3](https://github.com/smithersai/smithers/commit/9cd1aa50d3d1e130643c1cf2a638c30000175301))
+- 🐛 plan-store: diagnose append conflicts and check trigger rejection reasons ([7e64710169](https://github.com/smithersai/smithers/commit/7e64710169484882a26162924cbc1c36aa98541a))
+- **observability:** preserve OTLP precision and count timed-out requests without mixing trace IDs ([df3e7f0b0f](https://github.com/smithersai/smithers/commit/df3e7f0b0f2c6022c952e016aa6c1dd6d88c9bdf))
+- **fuzz:** keep simulation time monotonic and preserve replayable failures ([744915e732](https://github.com/smithersai/smithers/commit/744915e7327023d2b37bca6d771e7ae487f7fd38))
 - **test(build):** cover workflow discovery failures and Go list cache inputs ([a307ef37b4](https://github.com/smithersai/smithers/commit/a307ef37b492763dd8f92475c39c6142815bbd60))
 - **style(ci):** format the setup-go version file cases ([3d52af4bc4](https://github.com/smithersai/smithers/commit/3d52af4bc4876358d04fce25c5f9e786ee58fd56))
 - **design:** preview steps in context, keep agent notes clear and compare Factory changes ([9d9be39e47](https://github.com/smithersai/smithers/commit/9d9be39e474e117e3d928b139dc25d91fd3a8394))
