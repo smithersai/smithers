@@ -5,6 +5,11 @@ The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the mov
 
 ## Unreleased
 
+Smithers CI now checks the host runtime in a disposable copy before it
+plans generated targets. Existing callers can omit the optional preparation
+callback. The agent client also documents how to avoid blocking the reply
+reader when sending requests from an ACP update handler.
+
 Observed builds now check the previous contents of a file opened for writing
 with `O_CREAT` when the command can keep existing bytes. A stale cache hit
 could hide a failing size check or skip an append. Smithers discards older
