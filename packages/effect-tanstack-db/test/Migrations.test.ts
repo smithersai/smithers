@@ -709,6 +709,30 @@ describe("apply", () => {
     expect(await readLocal(path, store)).toEqual([{ ...v1("ok", 3), label: "ok" }])
   })
 
+  test.each(["CREATE TABLE", "PRAGMA", "ALTER TABLE"])(
+    "archive %s failures name the archive and original cause",
+    async (operation) => {
+      const path = databaseFile()
+      const store = notesAt(id("notes"), 1)
+      await writeLocal(path, store, [v1("a", 1)])
+      const database = sqlite(path)
+      try {
+        await database.execute(`CREATE TABLE device_kept (collection_id TEXT, key TEXT, version INTEGER,
+        value TEXT, reason TEXT, kept_at INTEGER, PRIMARY KEY (collection_id, key, version))`)
+        const sql = Migrations.promiseSql(database)
+        const cause = new Error("disk full")
+        const failure = await Effect.runPromise(Effect.flip(Migrations.apply(Migrations.registry({ stores: [store] }), {
+          execute: (statement, params) =>
+            statement.startsWith(operation) ? Effect.fail(cause) : sql.execute(statement, params)
+        })))
+        expect(failure.collection).toBe("device_kept")
+        expect(failure.cause).toBe(cause)
+      } finally {
+        database.close()
+      }
+    }
+  )
+
   test("another connection can finish the archive upgrade before the migration takes its lock", async () => {
     const path = databaseFile()
     const collection = id("notes")
@@ -901,6 +925,40 @@ describe("apply", () => {
     )
     expect(counted).toBe(1)
     expect(timed).toBe(1)
+  })
+
+  test.each(["negative", "retired"])("counts %s rows only after a successful commit", async (reason) => {
+    const path = databaseFile()
+    const collection = id("notes")
+    await writeLocal(path, notesAt(collection, 1), [v1("a", -1), v1("b", -2)])
+    const registry = reason === "negative"
+      ? Migrations.registry({ stores: [notesAt(collection, 2)] })
+      : Migrations.registry({
+        stores: [],
+        retired: [Migrations.retired({ id: collection, kind: "local", version: 1 })]
+      })
+    const database = sqlite(path)
+    try {
+      const sql = Migrations.promiseSql(database)
+      const failing: Migrations.Sql = {
+        execute: (statement, params) =>
+          statement === "COMMIT" ? Effect.fail(new Error("disk full")) : sql.execute(statement, params)
+      }
+      const count = Metric.value(Metric.withAttributes(Migrations.rowsKept, { store: collection, reason }))
+      const result = await Effect.runPromise(
+        Effect.gen(function*() {
+          const failure = yield* Effect.flip(Migrations.apply(registry, failing))
+          expect(failure.collection).toBe(collection)
+          const before = (yield* count).count
+          yield* Migrations.apply(registry, sql)
+          return [before, (yield* count).count]
+        }).pipe(Effect.provide(ownMetrics()))
+      )
+      expect(result).toEqual([0, 2])
+      expect(await keptRows(path)).toHaveLength(2)
+    } finally {
+      database.close()
+    }
   })
 
   test("a statement that fails mid-migration rolls the collection back, and the next run brings it forward", async () => {

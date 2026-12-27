@@ -144,7 +144,7 @@ export interface Journal<A extends object, K extends Key> extends Collection<A, 
 /**
  * A collection of the rows `source` projects, checked by `schema`, cleaned up
  * and unsubscribed from `source` when the scope closes. A source whose stream
- * dies before its first batch fails `preload` with `LoadFailed`.
+ * ends or dies before its first batch fails `preload` with `LoadFailed`.
  *
  * @category constructors
  * @since 0.4.0
@@ -233,6 +233,8 @@ export const make = <A extends object, K extends Key>(options: {
       await new Promise<void>((resume, reject) => void wait(on.accepted, answer.value, resume, reject))
     }
 
+    // An idle collection can have cursor waiters even though no sync cleanup was registered.
+    yield* Effect.addFinalizer(() => Effect.sync(() => stop(current, "closed")))
     const collection = yield* makeCollection<A, K>(options.schema, {
       id: options.id,
       getKey: options.getKey,
@@ -268,7 +270,10 @@ export const make = <A extends object, K extends Key>(options: {
               })).pipe(
                 Effect.andThen(Effect.sync(() => stopWrites(on, "ended"))),
                 Effect.andThen(Effect.promise(installed.drain)),
-                Effect.andThen(Effect.sync(() => finish(on.applied, "ended"))),
+                Effect.andThen(Effect.sync(() => {
+                  finish(on.applied, "ended")
+                  if (on.applied.through === undefined) markError(on.applied.stopped)
+                })),
                 Effect.catchDefect((defect) => Effect.sync(() => fail(defect))),
                 Effect.onInterrupt(() => Effect.sync(() => stop(on, "closed"))),
                 Effect.ensuring(Effect.suspend(() => Fiber.interruptAll(on.submits)))

@@ -97,6 +97,10 @@ without `up-to-date` until the next batch. A read of the sync metadata inside a
 transaction hands the core what the transaction holds so far, so the read sees
 its own writes.
 
+If the database opens with a `lock`, give `Collection.make` a stable `id` that
+all programs use for this collection. A missing or blank id causes an immediate
+defect before the election begins.
+
 With `Persistence`'s `lock`, one program of those sharing the database stores
 what the collection's source syncs: the one holding lock
 `persisted-sync:<id>`, which a program waits for and never steals. Every other

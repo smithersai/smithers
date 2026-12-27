@@ -4,6 +4,14 @@
 
 ### Fixed
 
+- Closing a journal before its first subscription releases pending cursor
+  waits. A source that ends without a snapshot now fails preload.
+- Persisted sync with an open database and a lock rejects missing or blank
+  collection ids before writer election. Supply the same stable id in every
+  program that shares the collection.
+- Archive setup errors now identify `device_kept` and preserve the SQL cause.
+  Rolled-back migrations and retirements no longer inflate `device_rows_kept`.
+
 - Outbox claims check durable parking and completion. Late retries retain
   migrated payloads and newer schedules. Independent admissions can proceed
   while another row is being retried.

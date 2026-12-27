@@ -73,7 +73,9 @@ version, stored value and why: `decode`, `invalid`, `key`, `defect`,
 `unreadable`, `newer`, `unknown`, `retired`, or a migration's own reason.
 Every occurrence has its own identity, including repeated retirements of the
 same key and version. Preparation copies older archives into this format in
-one transaction. Migration checks that the encoded row still decodes with
+one transaction. If preparation fails, `MigrationFailed.collection` names
+`device_kept` and `cause` holds the original SQL error.
+Migration checks that the encoded row still decodes with
 the declared key. An unsupported value or a throwing key function leaves the
 original bytes in the archive unless the collection declares `discard`.
 Each local collection's transaction first reads its version again, so running
@@ -156,8 +158,9 @@ Each collection's outcome is a log line `device.migrate` (Info; Debug when
 `current`; Warn whenever rows were set aside or dropped, including reset and retirement, since they no
 longer show) with `collection`, `store`, `outcome`, `from`, `to`, `migrated`,
 `kept` and `dropped`, and a count of `device_migrations` by `store` and
-`outcome`. Each row set aside counts in `device_rows_kept` by `store` and
-`reason`; the whole run is a span `device.migrate` and a `device_migrate_ms`
+`outcome`. After each collection commits, `device_rows_kept` counts rows set
+aside or discarded by `store` and `reason`. A rollback leaves the counter
+unchanged. The whole run is a span `device.migrate` and a `device_migrate_ms`
 sample. The outbox's pass counts `outbox_carried`. None carries a row's
 content.
 

@@ -71,14 +71,14 @@ const program = async (
   return {
     lines,
     collection: (
-      collection: string,
+      collection: string | undefined,
       options: { readonly scope?: Scope.Scope; readonly throws?: boolean; readonly cleanup?: () => void } = {}
     ) =>
       run(
         Collection.make(
           Note,
           {
-            id: collection,
+            ...(collection === undefined ? {} : { id: collection }),
             getKey: (row: Note) => row.id,
             sync: {
               sync: () => {
@@ -117,6 +117,12 @@ const roles = (on: Device, collection: string, role: string) =>
   ).count
 
 describe("Persistence.reportRoles", () => {
+  test.each([undefined, "  "])("a persisted sync with a lock rejects an unusable id (%s)", async (id) => {
+    const app = await program(device())
+    await expect(app.collection(id)).rejects.toThrow("requires a nonempty id")
+    expect(await app.report()).toEqual({ writers: 0, watchers: 0 })
+  })
+
   test("an interrupted lock request ends the election without reporting a source failure", async () => {
     const interrupted = await program(device(), { lock: { ...silent, tryHold: () => Effect.interrupt } })
     const notes = await interrupted.collection(id("notes"))

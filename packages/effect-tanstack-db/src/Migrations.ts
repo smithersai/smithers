@@ -680,6 +680,10 @@ const transaction = <A>(sql: Sql, collection: string, body: Effect.Effect<A, unk
     (_, exit) => Exit.isFailure(exit) ? Effect.ignore(sql.execute("ROLLBACK")) : Effect.void
   ).pipe(Effect.mapError((cause) => new MigrationFailed({ collection, cause })))
 
+// A rollback cannot undo a counter update. Count by reason once the transaction commits.
+const countKept = (store: string, reason: string, count: number) =>
+  Metric.update(Metric.withAttributes(rowsKept, { store, reason }), count)
+
 /**
  * Brings a local collection forward in one transaction: migrates each row to
  * this build's version, sets aside each one that can't be, and records the
@@ -698,7 +702,10 @@ const bringLocal = (sql: Sql, store: Local<any, any>, stored: StoredCollection) 
         [id]
       )) as ReadonlyArray<{ readonly schema_version: number }>
       const from = now!.schema_version
-      if (from === store.schemaVersion) return report({ ...stored, schema_version: from }, store, "current")
+      const counts = new Map<string, number>()
+      if (from === store.schemaVersion) {
+        return { outcome: report({ ...stored, schema_version: from }, store, "current"), counts }
+      }
       const table = quote(stored.table_name)
       const rows = (yield* sql.execute(`SELECT key, value, row_version FROM ${table}`)) as ReadonlyArray<
         StoredRow & { readonly row_version: number }
@@ -737,7 +744,7 @@ const bringLocal = (sql: Sql, store: Local<any, any>, stored: StoredCollection) 
             [id, row.key, from, row.value, forward.reason, at]
           )
         }
-        yield* Metric.update(Metric.withAttributes(rowsKept, { store: store.id, reason: forward.reason }), 1)
+        counts.set(forward.reason, (counts.get(forward.reason) ?? 0) + 1)
         // The persistence notices a key leaving its expected set; remove it there first.
         yield* sql.execute("DELETE FROM collection_expected_keys WHERE collection_id = ? AND key = ?", [id, row.key])
         yield* sql.execute(`DELETE FROM ${table} WHERE key = ?`, [row.key])
@@ -753,12 +760,18 @@ const bringLocal = (sql: Sql, store: Local<any, any>, stored: StoredCollection) 
         store.schemaVersion,
         id
       ])
-      return report({ ...stored, schema_version: from }, store, known ? "migrated" : "reset", {
+      const outcome = report({ ...stored, schema_version: from }, store, known ? "migrated" : "reset", {
         migrated,
         kept: keptRows,
         dropped
       })
+      return { outcome, counts }
     })
+  ).pipe(
+    Effect.tap(({ counts }) =>
+      Effect.forEach(counts, ([reason, count]) => countKept(store.id, reason, count), { discard: true })
+    ),
+    Effect.map(({ outcome }) => outcome)
   )
 
 /** Sets aside every row of a retired local collection, and empties it. */
@@ -776,13 +789,12 @@ const retire = (sql: Sql, store: Retired, stored: StoredCollection) =>
           `INSERT INTO ${KEPT_TABLE} (collection_id, key, version, value, reason, kept_at) VALUES (?, ?, ?, ?, ?, ?)`,
           [id, row.key, stored.schema_version, row.value, "retired", at]
         )
-        yield* Metric.update(Metric.withAttributes(rowsKept, { store: store.id, reason: "retired" }), 1)
         yield* sql.execute("DELETE FROM collection_expected_keys WHERE collection_id = ? AND key = ?", [id, row.key])
         yield* sql.execute(`DELETE FROM ${table} WHERE key = ?`, [row.key])
       }
       return report(stored, store, "retired", { migrated: 0, kept: rows.length, dropped: 0 })
     })
-  )
+  ).pipe(Effect.tap(({ kept }) => kept > 0 ? countKept(store.id, "retired", kept) : Effect.void))
 
 const bring = (sql: Sql, registry: Registry, stored: StoredCollection) => {
   const store = declarationOf(registry, stored.collection_id)
@@ -824,14 +836,15 @@ const createArchive = `CREATE TABLE IF NOT EXISTS ${KEPT_TABLE} (
 
 const prepareArchive = (sql: Sql) =>
   Effect.gen(function*() {
-    yield* sql.execute(createArchive)
+    const fail = (cause: unknown) => new MigrationFailed({ collection: KEPT_TABLE, cause })
+    yield* sql.execute(createArchive).pipe(Effect.mapError(fail))
     const legacy = () =>
       sql.execute(`PRAGMA table_info(${KEPT_TABLE})`).pipe(
         Effect.map((rows) =>
           (rows as ReadonlyArray<{ name: string; pk: number }>).some(({ name, pk }) => name === "key" && pk > 0)
         )
       )
-    if (!(yield* legacy())) return
+    if (!(yield* legacy().pipe(Effect.mapError(fail)))) return
     yield* transaction(
       sql,
       KEPT_TABLE,
@@ -872,7 +885,7 @@ export const apply = (registry: Registry, sql: Sql): Effect.Effect<Report, Migra
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'collection_registry'"
     ).pipe(Effect.mapError(fail))
     if (tables.length === 0) return { epoch: registry.epoch, collections: [] }
-    yield* prepareArchive(sql).pipe(Effect.mapError(fail))
+    yield* prepareArchive(sql)
     const stored = (yield* sql.execute(
       "SELECT collection_id, table_name, schema_version FROM collection_registry ORDER BY collection_id"
     ).pipe(Effect.mapError(fail))) as ReadonlyArray<StoredCollection>
