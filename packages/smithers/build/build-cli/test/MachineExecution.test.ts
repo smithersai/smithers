@@ -825,6 +825,35 @@ describe("an observed target on a machine", () => {
     expect(calls).toBe(NodeFs.existsSync("/usr/bin/cmp") ? 1 : 2)
   })
 
+  tracedIt("checks and unpacks an answered temporary file when the other scratch files are gone", async () => {
+    const { root, run, write, logs } = await fixture(() => {
+      const copy = on("job", "echo a > \"$TMPDIR/note\" && : > \"$TMPDIR/old\" && rm \"$TMPDIR/old\"")
+      return { copy, test: on("job", "grep -q a \"$TMPDIR/note\" && grep -q b b.txt", [copy]) }
+    })
+    expect(await run(["test"])).toEqual({ copy: "ran", test: "ran" })
+    await write("b.txt", "b, changed\n")
+    let calls = 0
+    const services: ExecutionServices = {
+      ...executionServicesLive,
+      exec: (options, payload) => {
+        if (payload.argv.some((arg) => Path.basename(arg) === "tar")) calls++
+        return executionServicesLive.exec(options, payload)
+      }
+    }
+    expect(await run(["test"], services), logs.join("\n")).toEqual({ copy: "hit", test: "ran" })
+    expect(calls).toBe(NodeFs.existsSync("/usr/bin/cmp") ? 1 : 2)
+    // A different hint must never authorize the extraction, even on the same machine.
+    const kept = Path.join(root, ".flows/kept")
+    const file = (await Fs.readdir(kept)).find((name) => name.endsWith(".json"))!
+    const meta = Path.join(kept, file)
+    const saved = JSON.parse(await Fs.readFile(meta, "utf8"))
+    await Fs.writeFile(meta, JSON.stringify({ ...saved, touched: [Machine.anchor + "/tmp/wrong"] }))
+    calls = 0
+    await write("b.txt", "b, changed again\n")
+    expect(await run(["test"], services), logs.join("\n")).toEqual({ copy: "hit", test: "ran" })
+    expect(calls).toBe(2)
+  })
+
   tracedIt("finds what an answered step of its machine left, put back in the machine's tree", async () => {
     const { logs, made, root, run, write } = await fixture(() => {
       const install = on("job", "mkdir -p deps && cp a.txt deps/a")

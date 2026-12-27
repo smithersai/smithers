@@ -4334,7 +4334,25 @@ const executeWith = (
             const files = data.machine !== true && gone.length === 0 && data.touched.length <= 128
               ? data.touched.map((name) => keptPath(real, found(name)))
               : []
+            // Runner steps frequently leave a single event file under the job's temporary
+            // directory. Predict its name only if all removed scratch files are already absent.
+            // Neither this metadata nor the prediction authorizes any other archive entry.
+            const remaining = data.machine === true && machine !== undefined &&
+                data.touched.length <= 128 && gone.length <= 128
+              ? data.touched.filter((path) => !gone.includes(path))
+              : []
+            const only = remaining.length === 1 ? remaining[0] : undefined
+            const single = only !== undefined && only.length <= 4096 && Machine.own(only) &&
+                /^[a-zA-Z0-9_./-]+$/.test(only) && !only.split("/").includes(".") &&
+                gone.every((path) =>
+                  Machine.own(path) && !path.split("/").includes(".") &&
+                  !only.startsWith(path + "/") && !path.startsWith(only + "/") &&
+                  NodeFs.lstatSync(found(path), { throwIfNoEntry: false }) === undefined
+                )
+              ? only.slice(Machine.anchor.length + 1) + "\n"
+              : ""
             return {
+              single,
               made: new Set(data.made.map((name) => found(fromKept(real, name)))),
               touched: new Set(data.touched.map((name) => found(fromKept(real, name)))),
               machine: data.machine === true,
@@ -4360,12 +4378,17 @@ const executeWith = (
           "{ [ ! -e \"$2.machine.tar\" ] || \"$1\" -tf \"$2.machine.tar\" > \"$2.machine.names\"; } && " +
           "if [ -n \"$4\" ] && [ -x /usr/bin/cmp ] && printf '%s' \"$4\" | /usr/bin/cmp -s - \"$2.names\"; then " +
           "\"$1\" -C \"$3\" -xpPf \"$2.tar\" --delay-directory-restore && printf '\\000' >> \"$2.names\"; " +
+          "elif [ -n \"$5\" ] && [ ! -s \"$2.names\" ] && [ -e \"$2.machine.tar\" ] && " +
+          "[ -x /usr/bin/cmp ] && printf '%s' \"$5\" | /usr/bin/cmp -s - \"$2.machine.names\"; then " +
+          "\"$1\" -C \"$6\" -xpf \"$2.machine.tar\" --delay-directory-restore && printf '\\000' >> \"$2.names\"; " +
           "else printf '\\n' >> \"$2.names\"; fi",
           "sh",
           tar,
           stem,
           real,
-          expected
+          expected,
+          paths.single,
+          paths.single === "" ? "" : machine!.directory
         ])
         const wrote = yield* joined(async () => {
           try {
@@ -4375,7 +4398,7 @@ const executeWith = (
             const listing = await Fs.readFile(`${stem}.names`, "utf8")
             // The shell appends a NUL on extraction and a blank line otherwise, so no listing alone can
             // stand for a successful extraction. Reject any other NUL below just as in any other name.
-            const restored = expected !== "" && listing === expected + "\0"
+            const restored = (expected !== "" || paths.single !== "") && listing === expected + "\0"
             const names = namesIn(restored ? expected : listing)
             // The files of the machine's home and temporary directory, named from the machine. They are there
             // when the run left any, and only a machine has them.
@@ -4383,6 +4406,10 @@ const executeWith = (
               ? []
               : namesIn(await Fs.readFile(`${stem}.machine.names`, "utf8")).map((name) => `${Machine.anchor}/${name}`)
             if (ofMachine.length > 0 && machine === undefined) return undefined
+            if (
+              restored && paths.single !== "" &&
+              (ofMachine.length !== 1 || ofMachine[0] + "\n" !== Machine.anchor + "/" + paths.single)
+            ) return undefined
             // Nothing is put back outside the workspace, the temporary directory and the machine's own two,
             // whatever an archive holds.
             if (
