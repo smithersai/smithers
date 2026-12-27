@@ -245,6 +245,40 @@ runs:
       })
     })
 
+  it.effect("reads a root Go module only on a fresh checkout and refuses a linked module", () =>
+    effect {
+      const fs = try FileSystem.FileSystem
+      const path = try Path.Path
+      const setup = { uses: "actions/setup-go@v5", with: { "go-version-file": "go.mod" } }
+      const job = (...before: Array<Record<string, string>>) => ({
+        "runs-on": "ubuntu-latest",
+        steps: [...before, setup, { run: "go test ./..." }]
+      })
+      const checkout = { uses: "actions/checkout@v4" }
+      const root = try repository({
+        "go.mod": "module example.org/test\n\ngo 1.27.3\n",
+        ".github/workflows/ci.yml": JSON.stringify({
+          on: "push",
+          jobs: {
+            fresh: job(checkout),
+            changed: job(checkout, { run: "go mod edit -go=1.26.0" }),
+            absent: job()
+          }
+        })
+      })
+      const inventory = try read(root)
+      try fs.rename(path.join(root, "go.mod"), path.join(root, "other.mod"))
+      try fs.symlink("other.mod", path.join(root, "go.mod"))
+      const linked = try read(root)
+      try Effect.try(() => {
+        expect(inventory.toolchains.filter((tool) => tool.job === "ci.yml:fresh")).toMatchObject([
+          { name: "go", version: "1.27.3", action: setup.uses }
+        ])
+        expect(ci(inventory).jobs.map((job) => job.id)).toEqual(["ci.yml:fresh"])
+        expect(ci(linked).jobs).toEqual([])
+      })
+    })
+
   it.effect("resolves a Deno pin only on a fresh checkout", () =>
     effect {
       const setup = {

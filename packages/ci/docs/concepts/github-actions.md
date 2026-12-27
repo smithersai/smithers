@@ -315,6 +315,13 @@ the software and set its variable, then run again.
 | A local workflow, `./.github/workflows/x.yml`, called by a job               | Its jobs, with its `inputs`. The calling job waits for all of them. A matrix of calls is not read, and its job is left out.                                            |
 | Any other action, `actions/download-artifact` included                       | Nothing: the job is left out.                                                                                                                                          |
 
+For `actions/setup-go` v5, Smithers CI can read
+`go-version-file: go.mod` after checkout and before any command runs.
+Use a regular file at the repository root with one exact Go release from 1.21 onward, such as
+`go 1.27.3`. The only other supported input for this form is `cache: true`.
+If the file names a toolchain or gives only a minor version, keep the original
+job or specify an exact `go-version` in the workflow.
+
 The [Markdown lint problem matcher](https://github.com/xt0rted/markdownlint-problem-matcher/blob/1a5fabfb577370cfdf5af944d418e4be3ea06f27/action.yml)
 registers annotations on GitHub. For that exact revision, replay runs the
 install and lint commands and reports the missing matcher in `stepsLeftOut`.

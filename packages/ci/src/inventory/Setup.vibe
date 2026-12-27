@@ -600,6 +600,20 @@ export const readSetup = (
       return { tools, problem: "requires an exact checked-out Node pin (node-version-file)" }
     }
   }
+  // setup-go v5 reads the go directive after checkout. Later releases also
+  // set GOTOOLCHAIN. Leave those and files with a toolchain override out.
+  if (/^actions\/setup-go@v5(?:\.\d+){0,2}$/.test(unwrapped) &&
+    (given["go-version-file"] === "go.mod" || given["go-version-file"] === "./go.mod") &&
+    isRecord(inputs) &&
+    keys.length === Object.keys(inputs).length &&
+    keys.every((key) => key === "go-version-file" || (key === "cache" && isOn(given["cache"])))) {
+    const lines = read?.("go.mod")?.split(/\r?\n/) ?? []
+    const directives = lines.filter((line) => /^\s*(?:go|toolchain)(?:\s|$)/.test(line))
+    const version = directives.length === 1 ? /^go (1\.\d+\.\d+)[ \t]*$/.exec(directives[0]!)?.[1] : undefined
+    if (version !== undefined && numericVersion.test(version) && Number(version.split(".")[1]) >= 21) {
+      return { tools: [{ name: "go", version }] }
+    }
+  }
   // setup-deno v2 (and pinned SHAs) read the deno line from .tool-versions and default to no cache.
   // Require a single exact release and no conflicting options or case aliases.
   if (/^denoland\/setup-deno@(?:v2(?:\.\d+){0,2}|[0-9a-f]{40})$/i.test(unwrapped) &&

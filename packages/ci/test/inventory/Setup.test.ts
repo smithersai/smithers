@@ -17,6 +17,36 @@ describe("readSetup", () => {
     expect(readSetup("PNPM/action-setup@v4", { RUN_INSTALL: true })?.command).toBe("pnpm install")
   })
 
+  it("reads one exact Go release from a fresh root module without toolchain overrides", () => {
+    const uses = "actions/setup-go@v5"
+    const pin = { "go-version-file": "go.mod" }
+    const read = (path: string) => path === "go.mod" ? "module example.org/test\r\n\r\ngo 1.27.3\r\n" : undefined
+    const expected = { tools: [{ name: "go", version: "1.27.3" }] }
+    expect(readSetup(uses, pin, read)).toEqual(expected)
+    expect(readSetup(uses, pin, () => "go 1.27.3\nrequire (\n\tgo.uber.org/zap v1.27.0\n)")).toEqual(expected)
+    expect(readSetup("actions/setup-go@v5.2.0", { ...pin, cache: true }, read)).toEqual(expected)
+    expect(readSetup("actions/setup-go@v5", { "go-version-file": "./go.mod" }, read)).toEqual(expected)
+    expect(readSetup(uses, pin)?.problem).toContain("go-version-file")
+    for (const ref of ["main", "v4", "v6", "v7"]) {
+      expect(readSetup(`actions/setup-go@${ref}`, pin, read)?.problem).toContain("go-version-file")
+    }
+    for (const text of [
+      undefined, "go 1.23", "go 1.20.0", "go 1.02.3", "go 1.23.4rc1", "go 1.23.4\ngo 1.23.5",
+      "go 1.23.4\ntoolchain go1.24.0", "toolchain default\ngo 1.23.4", "go 1.23.4; echo x"
+    ]) {
+      expect(readSetup(uses, pin, () => text)?.problem).toContain("go-version-file")
+    }
+    for (const input of [
+      { "go-version-file": "sub/go.mod" },
+      { "go-version-file": "../go.mod" },
+      { ...pin, "GO-VERSION-FILE": "go.mod" },
+      { ...pin, cache: false },
+      { ...pin, "check-latest": true }
+    ]) {
+      expect(readSetup(uses, input, () => "go 1.27.3")?.problem).toContain("go-version-file")
+    }
+  })
+
   it("accepts one exact Deno release from a pinned setup and a root tool file", () => {
     const uses = "denoland/setup-deno@667a34cdef165d8d2b2e98dde39547c9daac7282"
     const inputs = { "deno-version-file": ".tool-versions" }
