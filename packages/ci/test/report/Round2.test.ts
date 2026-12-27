@@ -227,9 +227,23 @@ describe("paired timing summaries", () => {
     const measured = { ...first, fast: { ...fast!, wallMs: 50 } }
     const saved = { ...report, commits: [measured], fastWallMs: 9876 }
     const missing = { ...saved, commits: [measured, first] }
+    const failed = { ...first.baseline, ok: false }
+    const second = { ...first, fast: { ...fast!, wallMs: 70 } }
+    const complete = {
+      ...saved,
+      commits: [measured, second, { ...first, baseline: failed, normal: failed }],
+      speedupCommits: 2,
+      fastWallMs: 120
+    }
     for (const render of [text, html]) {
       expect(render(saved)).toContain("4.0×")
       expect(render(missing)).not.toMatch(/4\.0×|9\.9s/)
+      for (const interruption of [{ stopped: "low disk" }, { flaky: 1 }]) {
+        const partial = render({ ...missing, ...interruption })
+        expect(partial).toContain("50ms")
+        expect(partial).not.toMatch(/×|9\.9s/)
+        expect(render({ ...complete, ...interruption })).toContain("120ms")
+      }
       expect(render({ ...missing, jobs: { replayed: 1, total: 2 } })).not.toMatch(/×|9\.9s/)
     }
   })

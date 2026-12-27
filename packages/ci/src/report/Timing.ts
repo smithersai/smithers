@@ -62,7 +62,7 @@ export const timingOf = (report: ReplayReport) => {
     { name: "baseline", ms: baseline, ratio: undefined },
     { name: "normal", ms: normal, ratio: speed }
   ]
-  if (report.fastWallMs !== undefined && (pairs === undefined || pairs.every((pair) => pair.fast !== undefined))) {
+  if (report.fastWallMs !== undefined && report.commits.every((pair) => !pair.baseline.ok || pair.fast !== undefined)) {
     const fast = pairs?.reduce((sum, pair) => sum + pair.fast!.wallMs, 0) ?? report.fastWallMs
     modes.push({ name: "fast", ms: fast, ratio: compare(fast) })
   }
