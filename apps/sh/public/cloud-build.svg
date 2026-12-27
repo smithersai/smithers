@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 214" fill="none" stroke="#202137" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="sky" x2=".1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#e4edff"/></linearGradient>
+    <g id="box">
+      <path d="M0 0v31l32 17V17Z" fill="#a7a3ff"/>
+      <path d="M32 17v31l32-17V0Z" fill="#7669e8"/>
+      <path d="m0 0 32-17L64 0 32 17Z" fill="#dad6ff"/>
+      <path d="m12 16 8 4m25 4 8-4"/>
+    </g>
+    <g id="spark"><path d="M0-10Q0 0 9 0 0 0 0 10 0 0-9 0 0 0 0-10Z" fill="#ffdc3d"/></g>
+  </defs>
+  <g stroke="none" fill="#938aed" opacity=".22">
+    <ellipse cx="201" cy="192" rx="124" ry="10"/><ellipse cx="58" cy="172" rx="42" ry="7"/><ellipse cx="355" cy="168" rx="41" ry="7"/>
+  </g>
+  <path d="M58 110V77q0-9 9-9h97m94 5h101q8 0 8 8v31M86 144h62m116 0h62" stroke="#8881d6" stroke-dasharray="5 7"/>
+  <circle cx="58" cy="77" r="5" fill="#ffdc3d"/><circle cx="367" cy="89" r="5" fill="#9aeaca"/>
+  <path d="M142 105c-47 0-48-64 2-62 18-50 95-45 103 7 51-18 72 55 20 55Z" fill="#b1b3ff" transform="translate(0 7)"/>
+  <path d="M142 105c-47 0-48-64 2-62 18-50 95-45 103 7 51-18 72 55 20 55Z" fill="url(#sky)"/>
+  <path d="M149 42q10-18 29-20" stroke="#fff" stroke-width="5"/>
+  <g transform="translate(144,113)">
+    <path d="M0 20v21l63 33 63-33V20" fill="#ffb53b"/>
+    <path d="m0 20 63-33 63 33-63 33Z" fill="#ffde48"/><path d="M63 53v21"/>
+    <path d="m13 36 19 10m-19-3 19 10"/>
+    <circle cx="110" cy="37" r="3.7" fill="#87e6b3"/>
+    <path d="M7-1v14l56 30 56-30V-1" fill="#9993f9"/>
+    <path d="m7-1 56-30 56 30-56 30Z" fill="#d7d2ff"/><path d="M63 29v14"/>
+    <path d="M33-2 48 6h27l16-8-12-7H62L50-15l13-7 19 10" stroke="#503aab" stroke-width="4"/>
+  </g>
+  <path d="M207 70V39m-13 12 13-13 13 13" stroke="#5847bb" stroke-width="5"/>
+  <use href="#box" x="25" y="116"/><use href="#box" x="323" y="111"/>
+  <circle cx="376" cy="104" r="17" fill="#83e3bb"/><path d="m368 104 6 6 10-12" stroke-width="3.5"/>
+  <use href="#spark" x="85" y="32"/><use href="#spark" x="314" y="44"/><use href="#spark" x="297" y="169"/>
+</svg>

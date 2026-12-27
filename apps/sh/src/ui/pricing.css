@@ -246,3 +246,24 @@ body.pricing {
   .pricing .total dd { font-size: 28px; }
   .pricing summary { font-size: 16px; }
 }
+
+/* The invitation page shares the illustrated work surface with Agents. */
+.pricing.waitlist header { padding-bottom: clamp(32px, 4vw, 60px); position: relative }
+.waitlist header::after {
+  content: ""; position: absolute; right: var(--gutter); bottom: 10%;
+  background: url("/cloud-build.svg") center / contain no-repeat;
+  width: min(34vw, 420px); height: 64%; pointer-events: none;
+}
+.pricing.waitlist header :is(h1,p) { max-width: min(56vw, 670px); text-wrap: balance }
+.pricing.waitlist h1 { margin: clamp(40px, 4vw, 56px) 0 14px; font-size: clamp(32px, 4vw, 52px) }
+.pricing.waitlist header p { color: var(--muted) }
+.pricing.waitlist main { padding-block: clamp(24px, 4vw, 56px) }
+.waitlist .rate { grid-row: span 3; border-radius: 14px }
+.waitlist .rate h2 { font-weight: 650; font-size: clamp(23px, 2vw, 30px); margin-bottom: 12px }
+.waitlist .rate a { font-weight: 600; border-radius: 8px }
+@media (max-width: 800px) {
+  .waitlist header::after { display: none }
+  .pricing.waitlist header :is(h1,p) { max-width: 60ch }
+  .pricing.waitlist h1 { margin-top: 26px; font-size: clamp(26px, 7.6vw, 40px) }
+  .waitlist .rate { grid-row: auto }
+}

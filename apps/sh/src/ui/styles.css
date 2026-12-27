@@ -289,14 +289,14 @@ html:has(.landing, .sh-gate, .cloud) #root {
 
 /* A phone has no room for the wordmark and the site links side by side: the links take their own row. */
 @media (max-width: 520px) {
-  .landing-id { justify-content: space-between; }
+  .landing-id { gap: 12px; }
   .landing-header { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .landing-wordmark { max-width: 232px; }
-  .landing-tagline { grid-row: auto; }
+  .landing-tagline { grid-row: auto; font-size: 14px; }
   .landing-top {
     justify-content: space-between;
-    margin: 8px -10px 0;
-    padding-top: 8px;
+    margin: 2px -10px 0;
+    padding-top: 4px;
     border-top: 1px solid var(--landing-border);
     font-size: 15px;
   }

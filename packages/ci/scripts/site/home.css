@@ -309,9 +309,11 @@
   .mechanism .lead { font-size: 15px }
   .summary .metric { font-size: min(9vw, 40px) }
 }
-@media(max-width:388px) {
-  .local-actions { display: grid; grid-template-columns: max-content }
-  .home .prompt { justify-content: center }
+@media (max-width: 560px) {
+  .home .local-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 360px; margin-inline: auto; gap: 8px }
+  .local-actions .prompt { grid-column: 1 / -1; justify-content: center }
+  .local-actions .prompt button:not([hidden]) { width: 100%; justify-content: center }
+  .home .local-actions .preview-link { justify-content: center; padding-inline: 4px }
 }
 .summary .sample-size { font-size: 13px; color: var(--muted); margin-top: var(--space-2) }
 @media (max-width: 374px) {

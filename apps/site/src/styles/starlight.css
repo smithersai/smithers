@@ -299,3 +299,21 @@ img.hero-anim {
 	color: var(--sm-ink);
 	font-weight: 600;
 }
+
+/* Keep command flags distinct in prose and offer a full target in the drawer. */
+.sl-markdown-content code { font-variant-ligatures: none; }
+.sidebar-content a:focus-visible, .right-sidebar a:focus-visible {
+	outline: 2px solid var(--sm-focus);
+	outline-offset: -2px;
+}
+@media (max-width: 49.99rem), (pointer: coarse) {
+	.sidebar-content :is(a, summary) {
+		display: flex;
+		align-items: center;
+		min-height: var(--sm-target);
+	}
+	.sl-markdown-content .expressive-code .frame .copy button {
+		min-width: var(--sm-target);
+		min-height: var(--sm-target);
+	}
+}

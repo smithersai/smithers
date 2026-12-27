@@ -34,3 +34,37 @@ test("Bazel follows the OS and Starlight follows the reader", async t => {
     assert.notEqual(docs[1], colors[1])
   }
 })
+
+test("chapter links and copy actions work for each example, even without clipboard permission", async t => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ offline: true, viewport: { width: 320, height: 640 } })
+  await page.setContent(read("./site/index.html"))
+  const chapters = page.getByRole("navigation", { name: "On this page" }).getByRole("link")
+  assert.equal(await chapters.count(), 4)
+  for (const link of await chapters.all()) {
+    assert.equal(await link.evaluate(a => document.querySelector(a.hash)?.tagName), "H2")
+  }
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    configurable: true, value: { writeText(text) { window.copied = text } }
+  }))
+  const examples = page.locator("figure.code")
+  assert.equal(await examples.count(), 3)
+  for (const example of await examples.all()) {
+    const button = example.getByRole("button", { name: /^Copy / })
+    const pre = example.locator("pre")
+    const text = await pre.textContent()
+    await button.click()
+    assert.match(await example.getByRole("status").textContent(), /^Copied /)
+    const copied = await page.evaluate(() => window.copied)
+    assert.equal(copied, await pre.getAttribute("id") === "cli-code"
+      ? text.split("\n").filter(line => line.trim() && !line.trim().startsWith("#")).join("\n")
+      : text)
+  }
+  await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("Denied")) })
+  const first = examples.first()
+  await first.getByRole("button").click()
+  await first.getByRole("button", { name: /^Selected / }).waitFor()
+  assert.match(await first.getByRole("status").textContent(), /^Selected /)
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), await first.locator("pre").textContent())
+})

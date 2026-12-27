@@ -1,0 +1,38 @@
+import { expect, test } from "@playwright/test"
+
+test("a package match opens its ancestors and clearing restores the reader’s place", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto("/open-source")
+  const search = page.getByRole("searchbox")
+  const packages = page.locator('summary[aria-label="Packages in smithers"]')
+  const link = page.getByRole("link", { name: /^@smthrs\/engine-store on npm/ })
+  await expect(link).toBeHidden()
+  await search.fill("  ENGINE-STORE ")
+  await expect(link).toBeVisible()
+  await expect(page.getByRole("status")).toHaveText("1 match")
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await search.press("Escape")
+  await expect(link).toBeHidden()
+  await search.fill("Build and resume durable workflows")
+  await expect(page.getByRole("status")).toHaveText("1 match")
+  await packages.click()
+  await expect(page.getByRole("link", { name: /^@smthrs\/errors on npm/ })).toBeVisible()
+  await search.fill("")
+  await packages.click()
+  await search.fill("does-not-exist-12345")
+  await expect(page.getByRole("status")).toContainText("No matches")
+  await expect(page.locator("main > table")).toBeHidden()
+  await page.getByRole("button", { name: "Clear" }).click()
+  await expect(search).toBeFocused()
+  await expect(packages.locator("..")).toHaveAttribute("open", "")
+})
+
+test.describe("static directory", () => {
+  test.use({ javaScriptEnabled: false })
+  test("projects still expand without a search control", async ({ page }) => {
+    await page.goto("/open-source")
+    await expect(page.getByRole("searchbox")).toBeHidden()
+    await page.locator('summary[aria-label="Packages in smithers"]').click()
+    await expect(page.getByRole("link", { name: /^@smthrs\/errors on npm/ })).toBeVisible()
+  })
+})
