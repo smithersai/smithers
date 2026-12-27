@@ -253,6 +253,29 @@ function summary(run, distribution, milestone = null) {
     usabilityFailures: run.usabilityFailures
   }
 }
+// The size ranking loses sequence. Only compare first changes when every
+// weighted sample agrees on milestone order. Returning to an earlier phase
+// would mix its later turns into the score for the first occurrence.
+function firstDifference(runs, distribution, differences) {
+  let order
+  for (const run of runs) {
+    for (const sample of run.samples) {
+      if (!distribution[sample.mode]) continue
+      const steps = sample.turns.map((t) => t.milestone).filter((m, i, list) => m !== list[i - 1])
+      if (new Set(steps).size !== steps.length) return { status: "unaligned" }
+      if (order && (order.length !== steps.length || order.some((m, i) => m !== steps[i]))) return { status: "unaligned" }
+      order = steps
+    }
+  }
+  if (!order) return { status: "unmeasured" }
+  const scores = new Map(differences.map((d) => [d.milestone, d.delta]))
+  for (const milestone of order) {
+    const delta = scores.get(milestone)
+    if (delta == null) return { status: "unmeasured", milestone }
+    if (delta !== 0) return { status: "changed", milestone }
+  }
+  return { status: "equal" }
+}
 function comparison(s, selection) {
   const a = find(s, selection.left).run,
     b = find(s, selection.right).run
@@ -283,6 +306,7 @@ function comparison(s, selection) {
     left: summary(a, selection.distribution),
     right: summary(b, selection.distribution),
     differences,
+    firstDifference: firstDifference([a, b], selection.distribution, differences),
     turns:
       selection.milestone === null
         ? null

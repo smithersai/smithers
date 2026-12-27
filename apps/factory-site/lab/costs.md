@@ -4,10 +4,17 @@
 
 1. Save the workload, exclusions, optimization-time budget, scoring rule, estimated charge, cold/warm percentages and proposed setting (`target`, or `null` for measurement only). Review the method and approve it **before execution**. Inspect state to obtain its SHA256, approval ID and base.
 2. Execute that method using your runner. Export its measurements in the format below. Import and inspect the source receipts, cache fallback causes, preparation, turns and UI artifact references. A maintainer reviews passing evidence.
-3. Compare two passing runs. Tasks, method and revision must match. Guidance comparisons additionally require fixed model, environment and ordered tools, with unseen tasks. Cost comparisons can vary these controls and report which ones changed. Only guidance and observed outcomes should vary for a guidance evaluation. Differences are sorted by absolute score difference; select a milestone to inspect its turns. First-attempt outcomes and usability failures stay visible beside token and charge totals.
+3. Compare two passing runs. Tasks, method and revision must match. Guidance comparisons additionally require fixed model, environment and ordered tools, with unseen tasks. Cost comparisons can vary these controls and report which ones changed. Only guidance and observed outcomes should vary for a guidance evaluation. Use **inspect the first change** to see the earliest milestone whose weighted charge or turn time changed. The full list still ranks differences by size. First-attempt outcomes and usability failures stay visible beside token and charge totals.
 4. Request promotion review from a completed real issue. Simulated steps, missing mixed evidence, exceeded optimization budgets and unpriced charge scores block this request. Every exit from Factory and remaining dependency is included in the review result. Core verification and final human approval remain required.
 
 The optional approval gate starts **off**. Enable it to block other approval paths without a matching measured proposal. Any method edit clears approval and proposal binding, even if the version label stays the same. Reapproval creates a new execution authorization; old imports cannot authorize it. A new accepted base requires fresh approval and execution. Changing only the comparison's hypothetical mix recomputes results without changing the approved method.
+
+The first change compares milestone totals in recorded order. Every sample
+with weight in the selected cold and warm mix must agree on that order.
+Consecutive turns in one milestone count together. Revisiting a milestone
+after another, conflicting orders or a missing earlier score can make the
+first change unknowable. Mixed samples stay separate. A difference tells
+you where to inspect the turns. It does not establish what caused the change.
 
 ## CLI
 

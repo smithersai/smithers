@@ -594,3 +594,48 @@ test("method target is binding and supports the full product integer range", asy
   )
   assert.equal(p.proposal.value, 2147483647)
 })
+
+test("shows the first changed milestone even when a later change costs more", async () => {
+  const base = await setup()
+  const first = measured(base)
+  const second = measured(base, "second")
+  for (const sample of second.samples) {
+    sample.turns[0].chargeUsd += 0.01
+    sample.turns[1].chargeUsd += 1
+  }
+  const answer = await compare(await imported(await imported(base, first), second))
+  assert.equal(answer.result.differences[0].milestone, "test")
+  assert.deepEqual(answer.result.firstDifference, { status: "changed", milestone: "implement" })
+  const html = render(answer.state, ctx)
+  assert.match(html, /First change in estimated charge/)
+  assert.match(html, /implement · inspect the first change/)
+})
+
+test("does not guess a first change across missing prices or conflicting milestone orders", async () => {
+  const base = await setup()
+  const current = await imported(base)
+  const second = measured(base, "second")
+  const read = async (mix) => (await compare(await imported(current, second), mix)).result.firstDifference
+  assert.deepEqual(await read(), { status: "equal" })
+  second.samples[0].turns[0].chargeUsd = null
+  second.samples[1].turns[1].chargeUsd = 2
+  assert.deepEqual(await read(), { status: "unmeasured", milestone: "implement" })
+  second.samples[0].turns.reverse()
+  assert.deepEqual(await read(), { status: "unaligned" })
+  assert.deepEqual(await read({ cold: 0, warm: 100 }), { status: "changed", milestone: "test" })
+  second.samples[1].turns.push(copy(second.samples[1].turns[0]))
+  assert.deepEqual(await read({ cold: 0, warm: 100 }), { status: "unaligned" })
+})
+
+test("time comparisons group adjacent turns and ignore mixed-only activity", async () => {
+  const saved = await apply({}, { op: "method", data: { ...method, scoring: "elapsedMs" } }, ctx)
+  const base = (await apply(saved.state, { op: "approve" }, ctx)).state
+  const fresh = measured(base, "second")
+  fresh.samples[2].turns.reverse()
+  const turns = fresh.samples[1].turns
+  turns.unshift({ ...turns[0], elapsedMs: 0, chargeUsd: null })
+  turns[2].elapsedMs += 3
+  const result = await compare(await imported(await imported(base), fresh))
+  assert.deepEqual(result.result.firstDifference, { status: "changed", milestone: "test" })
+  assert.match(render(result.state, ctx), /First change in estimated turn time/)
+})

@@ -314,6 +314,14 @@ export function render(state, ctx) {
         )
         .join("") + "</tbody></table>"
     compare += "<p>" + esc(result.note) + "</p>"
+    const first = result.firstDifference
+    const measure = result.scoreMetric === "chargeUsd" ? "estimated charge" : "estimated turn time"
+    if (first.status === "changed") {
+      compare += "<p>First change in " + measure + "</p>"
+      compare += form("turns", hidden("milestone", first.milestone), first.milestone + " · inspect the first change", true)
+    } else if (first.status === "equal") compare += "<p>Every milestone has the same " + measure + ".</p>"
+    else if (first.status === "unaligned") compare += "<p>Milestones repeat or differ in order. Compare them individually.</p>"
+    else compare += "<p>Missing measurements prevent identifying the first change.</p>"
     for (const d of result.differences)
       compare += form(
         "turns",
