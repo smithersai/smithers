@@ -845,7 +845,7 @@ const instructions = /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/
 const binary = /\.(?:png|jpe?g|gif|ico|webp|svg|pdf|zip|gz|tgz|wasm|woff2?|ttf|otf|db|sqlite|lockb|mp4|mov|bin)$/i
 
 /**
- * `files`, then the files of `dirs`, other than `exclude`, as unjudged
+ * Eligible `files`, then eligible files in `dirs`, as unjudged
  * candidates; the files past {@link maxFilesPerDir} or {@link maxFiles} are
  * `dropped` unread, as `budget` rows.
  */
@@ -857,24 +857,22 @@ const leaves = (
   exclude: ReadonlySet<string>
 ) =>
   Effect.gen(function*() {
-    const paths: Array<string> = [...files]
+    const eligible = (file: string) => !exclude.has(file) && !binary.test(file) && !instructions.test(file)
+    const paths = files.filter(eligible)
     const past: Array<string> = []
     for (const dir of new Set(dirs)) {
-      const all = tree.get(dir)?.files ?? []
+      const all = (tree.get(dir)?.files ?? []).filter(eligible)
       paths.push(...all.slice(0, maxFilesPerDir))
       past.push(...all.slice(maxFilesPerDir))
     }
-    const eligible = (file: string) => !exclude.has(file) && !binary.test(file) && !instructions.test(file)
-    const unique = [...new Set(paths)].filter(eligible)
+    const unique = [...new Set(paths)]
     const asked = new Set(unique.slice(0, maxFiles))
     const heads = yield* Effect.forEach(
       [...asked],
       (path) => Effect.map(Repo.head(root, path, headBytes), (head) => ({ path, head })),
       { concurrency: 16 }
     )
-    const dropped = [...new Set([...unique.slice(maxFiles), ...past])].filter((file) =>
-      eligible(file) && !asked.has(file)
-    )
+    const dropped = [...new Set([...unique.slice(maxFiles), ...past])].filter((file) => !asked.has(file))
     return {
       candidates: heads.flatMap(({ head, path }) =>
         head === undefined ? [] : [candidateOf("file", path, head, 0, "jev")]
