@@ -5,6 +5,7 @@ import { Effect, Schema } from "effect"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
+export const Products = Html.customElement({ tag: "smithers-products" })
 export const asset = name => readFileSync(join(import.meta.dirname, name), "utf8").trim()
 export const typography = () => "/* " + asset("fonts/OFL.txt") + " */\n" +
   ["Geist", "GeistMono"].map(family => {

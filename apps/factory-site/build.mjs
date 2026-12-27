@@ -1,4 +1,3 @@
-import { Html } from "@effect/ui/html"
 import { explorer } from "./explorer.mjs"
 import { paperTokens } from "../../packages/smithers/ui/src/design/tokens.ts"
 import { mark, plates } from "./plates.mjs"
@@ -6,7 +5,7 @@ import { execFileSync } from "node:child_process"
 import { parsePage, siteBody } from "../site/scripts/sync-app-docs.mjs"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { asset, renderView, typography } from "../../packages/ci/scripts/site/shell.mjs"
+import { Products, asset, renderView, typography } from "../../packages/ci/scripts/site/shell.mjs"
 
 const repo = "https://github.com/smithersai/smithers"
 const docs = "#docs"
@@ -234,8 +233,6 @@ function snippet(h, name, id, text) {
       h.pre.children(h.code.attr("id", id).attr("translate", "no").children(text))
     )
 }
-
-const Products = Html.customElement({ tag: "smithers-products" })
 
 function view(h) {
   return h.div.class("page").children(

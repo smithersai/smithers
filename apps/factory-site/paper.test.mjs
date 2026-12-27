@@ -7,6 +7,7 @@ test("Factory ships Paper, Newsreader and all four Apron comparisons offline", a
   const html = await build()
   const paper = readFileSync(new URL("../../packages/smithers/ui/design/paper.css", import.meta.url), "utf8")
   assert.match(html, /<html [^>]*class="sm-paper"/)
+  assert.match(html, /<smithers-products current="factory"><\/smithers-products>/)
   assert.equal(html.split(paper).length, 2)
   assert.match(html, /@font-face\{font-family:Newsreader/)
   assert.doesNotMatch(html, /<link[^>]*rel="stylesheet"|@import|<script[^>]+src=/)
