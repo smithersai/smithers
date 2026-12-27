@@ -1116,6 +1116,34 @@ const upToDate = (cache: string | undefined, allowDocker: boolean, installed: bo
   ])
 }
 
+// Managed Linux images may supply both tools together. Authenticate the exact bytes passed to tar,
+// then check the release before starting a launcher. Split jobs keep their own installation paths.
+const provisionRunner = [
+  "if [[ \"${RUNNER_OS:-}\" == Linux && \"${RUNNER_ARCH:-}\" == X64 &&",
+  "      ( -n \"${SMITHERS_CI_RUNNER_ARCHIVE:-}\" || -n \"${SMITHERS_CI_RUNNER_SHA256:-}\" ) ]]; then",
+  "  node --input-type=commonjs -e '",
+  "    const { readFileSync } = require(\"node:fs\")",
+  "    const archive = process.env.SMITHERS_CI_RUNNER_ARCHIVE",
+  "    const digest = process.env.SMITHERS_CI_RUNNER_SHA256",
+  "    if (!archive?.startsWith(\"/\") || !digest) throw Error(\"Set the absolute runner archive path and SHA-256\")",
+  "    const bytes = readFileSync(archive)",
+  "    if (require(\"node:crypto\").createHash(\"sha256\").update(bytes).digest(\"hex\") !== digest) {",
+  "      throw Error(\"Smithers runner archive checksum mismatch\")",
+  "    }",
+  "    const directory = process.argv[1]",
+  "    require(\"node:child_process\").execFileSync(\"/usr/bin/tar\", [\"-xzf\", \"-\", \"-C\", directory], {",
+  "      input: bytes, env: { PATH: \"/usr/bin:/bin\" }",
+  "    })",
+  "    for (const name of [\"@smthrs/cli\", \"@smthrs/build-cli\", \"smithers-ci\"]) {",
+  "      const file = directory + \"/node_modules/\" + name + \"/package.json\"",
+  "      const pkg = JSON.parse(readFileSync(file, \"utf8\"))",
+  "      if (pkg.name !== name || pkg.version !== process.argv[2]) throw Error(\"Wrong runner release for \" + name)",
+  "    }",
+  `  ' "$directory" "${release}"`,
+  "  exit $?",
+  "fi"
+]
+
 // Install outside the checkout before the repository selects its own Node.
 // Running the launcher with the saved interpreter leaves PATH (and therefore
 // the Node used by project scripts) exactly as the project's setup left it.
@@ -1131,6 +1159,7 @@ const installCli = (withCheck: boolean): Yaml.Item =>
         "directory=\"$RUNNER_TEMP/smithers-cli\"",
         "mkdir \"$directory\"",
         "ln -s \"$(node -p process.execPath)\" \"$directory/node\"",
+        ...(withCheck ? provisionRunner : []),
         "npm install --prefix \"$directory\" --ignore-scripts \\",
         `  --no-audit --no-fund @smthrs/cli@${release}${withCheck ? ` smithers-ci@${release}` : ""}`
       ])

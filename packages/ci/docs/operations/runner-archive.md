@@ -7,9 +7,9 @@ the standard Node bundles and the native Linux recorder. Use the full install
 for custom declarations, other subcommands, optional integrations and hosts
 that disable the bundles.
 
-The generated workflow continues to use npm by default. This procedure is
-for operators who build their own trusted runner images or provision a
-separate tool directory for each job.
+The workflow uses npm by default. A managed image can supply an archive on
+Linux x64 when the job installs both packages together. Separate planning
+and publishing jobs keep their usual installation steps.
 
 ## Prepare the image
 
@@ -39,34 +39,31 @@ The restored input must pass again. The packer prints the versions, file
 count, compressed size and SHA-256 digest. It refuses to overwrite an
 existing archive. Delete the temporary install after validation.
 
-## Provision a job
+## Configure the runner
 
-Keep the archive and its expected SHA-256 in trusted release storage. Pin the
-digest in the image configuration independently of the archive. Give each
-job a fresh directory. Never reuse an executable directory written by an
-earlier job.
+Use a trusted, read-only location for the archive. Configure both environment
+variables in the runner image before starting the runner service.
 
-Use this step in an external job that runs the same commands as the
-generated workflow. Leave the workflow file untouched. Replace only the CLI
-installation step. Keep the runner's Node setup before this step and the
-existing generated file check, project tool setup, sandbox, cache and CI
-steps after it.
+- Set `SMITHERS_CI_RUNNER_ARCHIVE` to the absolute path of the archive,
+  such as `/opt/smithers/runner.tar.gz`.
+- Set `SMITHERS_CI_RUNNER_SHA256` to the lowercase SHA-256 digest from the
+  trusted packaging step.
 
-```sh
-set -eu
-: "${RUNNER_TEMP:?}" "${RUNNER_SHA256:?}"
-case "$RUNNER_SHA256" in *[!0-9a-f]*) exit 1 ;; esac
-test "${#RUNNER_SHA256}" -eq 64
-directory="$RUNNER_TEMP/smithers-cli"
-mkdir "$directory"
-cd /opt/smithers
-printf '%s  runner.tar.gz\n' "$RUNNER_SHA256" | sha256sum --check -
-tar -xzf runner.tar.gz -C "$directory"
-ln -s "$(node -p process.execPath)" "$directory/node"
-```
+Pin the digest independently of the archive. Never obtain either variable
+from the checkout or a cache that jobs can write. Use a separate image per
+release and keep the runner's temporary directory private to each job.
+The image needs GNU tar at `/usr/bin/tar` and gzip on the system path.
 
-Validate the actual workload on both installations, including a cold run, a repeat,
-a failing change and restored artifacts. Reject the image if any required
-module, native recorder, target or output differs. Rebuild the archive and
-repeat validation whenever the pin changes. To roll back, restore the
-original install step with its exact package versions.
+Run `smithers-ci apply` with the matching release to regenerate the workflow.
+Look for `SMITHERS_CI_RUNNER_ARCHIVE` in the generated setup step. Older
+workflows without this check still install from npm. The new step verifies
+the digest before unpacking those same bytes, then checks all three package
+versions before running the tools. Incomplete settings, corrupt archives and
+version mismatches stop the job. The generated file check and project Node
+setup run as usual.
+
+Validate the actual workload on both installations, including a cold run,
+a repeat, a failing change and restored artifacts. Reject the image if any
+required module, native recorder, target or output differs. Repeat validation
+whenever the pin changes. To return to npm, unset both variables in the
+runner configuration and start a fresh job.

@@ -1,7 +1,8 @@
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { spawnSync } from "node:child_process"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -71,6 +72,69 @@ describe("the workflow apply writes", () => {
     expect(check).toContain("/.bin/smithers-ci apply --check")
     expect(run).toContain("/.bin/smthrs ci ")
   })
+
+  it.skipIf(process.platform !== "linux" || process.arch !== "x64")(
+    "checks the exact runner archive before extraction and enforces each pin before launch",
+    () => {
+      const root = mkdtempSync(join(tmpdir(), "smithers-ci-image-"))
+      made.push(root)
+      const [setup] = commands()
+      const modules = join(root, "node_modules")
+      const archive = join(root, "runner image.tar.gz")
+      const prepare = (wrong?: string) => {
+        for (const name of ["@smthrs/cli", "@smthrs/build-cli", "smithers-ci"]) {
+          const directory = join(modules, name)
+          mkdirSync(directory, { recursive: true })
+          const version = name === wrong ? "0.0.1" : manifest.version
+          writeFileSync(join(directory, "package.json"), JSON.stringify({ name, version }))
+        }
+        const packed = spawnSync("tar", ["-czf", archive, "-C", root, "node_modules"])
+        expect(packed.status).toBe(0)
+        return createHash("sha256").update(readFileSync(archive)).digest("hex")
+      }
+      const provision = (path: string, digest: string) => {
+        const runner = mkdtempSync(join(root, "runner temp "))
+        const result = spawnSync("bash", ["-ec", setup!], {
+          cwd: root,
+          encoding: "utf8",
+          env: {
+            HOME: root,
+            PATH: process.env["PATH"],
+            RUNNER_TEMP: runner,
+            RUNNER_OS: "Linux",
+            RUNNER_ARCH: "X64",
+            SMITHERS_CI_RUNNER_ARCHIVE: path,
+            SMITHERS_CI_RUNNER_SHA256: digest,
+            npm_config_offline: "true"
+          }
+        })
+        return { ...result, installed: join(runner, "smithers-cli", "node_modules") }
+      }
+      const digest = prepare()
+      const result = provision(archive, digest)
+      expect(result.status, result.stderr).toBe(0)
+      expect(readFileSync(join(result.installed, "smithers-ci/package.json"), "utf8")).toBe(
+        readFileSync(join(modules, "smithers-ci/package.json"), "utf8")
+      )
+      const invalid = [
+        [archive, ""],
+        ["", digest],
+        ["runner image.tar.gz", digest],
+        [archive, "0".repeat(64)]
+      ] as const
+      for (const [path, sha] of invalid) {
+        const refused = provision(path, sha)
+        expect(refused.status).toBe(1)
+        expect(refused.stderr).toMatch(/absolute runner archive path|checksum mismatch/)
+        expect(existsSync(refused.installed)).toBe(false)
+      }
+      for (const name of ["@smthrs/cli", "@smthrs/build-cli", "smithers-ci"]) {
+        const mismatch = provision(archive, prepare(name))
+        expect(mismatch.status).toBe(1)
+        expect(mismatch.stderr).toContain("Wrong runner release for " + name)
+      }
+    }
+  )
 
   it("runs both launchers in a pnpm-only checkout without asking npm to manage the checkout", () => {
     const root = mkdtempSync(join(tmpdir(), "smithers-ci-pnpm-"))
