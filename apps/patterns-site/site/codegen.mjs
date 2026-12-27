@@ -176,7 +176,14 @@ export function instructionTemplate(flow) {
   }
 }
 
-function generate(flow, literal) {
+// Locate a declaration during generation. Names, user comments and repeated
+// instructions are not unique anchors, and a comment can span several lines.
+export function actionSource(flow, step) {
+  const { source, line } = generate(flow, (_, text) => JSON.stringify(text), step)
+  return line ? { source, line } : null
+}
+
+function generate(flow, literal, selected) {
   const error = problem(flow)
   if (error) throw new Error(error)
 
@@ -248,17 +255,21 @@ function generate(flow, literal) {
   ]
 
   // Emit Action.make declarations
+  let line
   for (const [step, meta] of stepMeta.entries()) {
     const hint = formatHint(step)
     const promptDoc = [step.text.trim(), step.kind === "eval" ? `Score 0–100 with evidence. Pass at ${step.threshold}.` : hint].filter(Boolean).join(" ").replaceAll("*/", "* /")
-    const declare = (doc, payload, success) => lines.push(
-      `/** ${doc} */`,
-      `export const ${meta.id} = Action.make(${JSON.stringify(meta.actionTag)}, {`,
-      `  payload: ${payload},`,
-      `  success: ${success}${guarded.has(step) ? ",\n  error: Schema.String" : ""}`,
-      `})`,
-      ``
-    )
+    const declare = (doc, payload, success) => {
+      lines.push(`/** ${doc} */`)
+      if (step === selected) line = lines.join("\n").split("\n").length + 1
+      lines.push(
+        `export const ${meta.id} = Action.make(${JSON.stringify(meta.actionTag)}, {`,
+        `  payload: ${payload},`,
+        `  success: ${success}${guarded.has(step) ? ",\n  error: Schema.String" : ""}`,
+        `})`,
+        ``
+      )
+    }
     if (!hasAction(step)) continue
     if (step.kind === "branch") {
       declare(`Condition: ${promptDoc}`, `{ state: FlowState, options: Schema.Array(Schema.String) }`,
@@ -471,5 +482,5 @@ function generate(flow, literal) {
   lines.push(`export default ${flowIdent}`)
   lines.push(``)
 
-  return { source: lines.join("\n"), body }
+  return { source: lines.join("\n"), body, line }
 }

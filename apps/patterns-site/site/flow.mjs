@@ -1,4 +1,4 @@
-import { types, formats, lanes, isTrigger, block, isFork, hasPaths } from "./blocks.mjs"
+import { inputToken as token, types, formats, lanes, isTrigger, block, isFork, hasPaths } from "./blocks.mjs"
 import { parseCondition, scored } from "./conditions.mjs"
 import { controlCaption, controlInstruction, controlProblem, invalidControl, isControl, modelHint } from "./controls.mjs"
 import { dependencyNotes } from "./dependencies.mjs"
@@ -175,7 +175,6 @@ export function sources(flow, target) {
   return find(flow.steps, [flow.trigger]) ?? []
 }
 
-const token = /{{([a-zA-Z0-9_-]+)}}/g
 export const outputKey = step => isTrigger(step.kind) ? "input" : step.key
 
 export function resolve(text, values) {

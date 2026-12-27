@@ -1,12 +1,14 @@
 // Follows a live run on the canvas, or scrubs a recorded one. A recorded run
 // is read-only: moving through it never calls a step.
+import { actionSource } from "./codegen.mjs"
+import { hasAction } from "./codegen-controls.mjs"
 import { walk } from "./flow.mjs"
 import { recordsFor } from "./history-store.mjs"
 import { esc, icon } from "./icons.mjs"
 import { liveDefinition } from "./live.mjs"
 import { count, duration, row, swap } from "./modes.mjs"
 import { stepIds } from "./run-records.mjs"
-import { passesOf, rerunPlan, revisionOf, stateAt, totals, traceOf } from "./run-trace.mjs"
+import { matchesRecording, passesOf, recordedInputs, rerunPlan, stateAt, totals, traceOf } from "./run-trace.mjs"
 
 const words = { running: "Running", writing: "Writing", waiting: "Waiting", decision: "Decided", done: "Done", failed: "Failed", stopped: "Stopped", paused: "Paused" }
 const cap = text => text ? text[0].toUpperCase() + text.slice(1) : ""
@@ -233,13 +235,24 @@ export function mountDebug({ ctx, debug, timeline, panel, showPanel, closePanel,
 
   // ---- Panel
 
+  const roles = { state: "State", reference: "Named output", join: "Path result" }
+  function renderInputs(links, nodes, states) {
+    if (!links?.length) return ""
+    return `<div class="planned-inputs"><h3>Planned inputs</h3>
+      ${links.map(({ from, role }) => `<button data-key="input-${from}" data-input-step="${from}">
+        <span>${esc(nodes[from].name)}</span>
+        <small>${from === 0 ? "Trigger" : roles[role]} · ${words[states[from]?.status] ?? "No event yet"}</small>
+      </button>`).join("")}</div>`
+  }
+
   function renderPanel(run) {
     const { flow, nodes, ids } = plain(), states = run && stateAt(run, position)
     const here = ids.find(item => item.id === focus), index = run ? run.ids.findIndex(item => item.id === focus) : -1
     const steerable = !liveDefinition(flow) && here && here.index > 0
-    const other = run?.revision && run.revision !== revisionOf(flow)
+    const other = run?.revision && !matchesRecording(run, flow)
     let step = ""
     if (here || index >= 0) {
+      const links = run?.family === family() && !liveDefinition(flow) ? recordedInputs(run, flow, index) : null
       const state = states?.[index], used = run?.usage.filter(item => item.index === index) ?? []
       const events = run?.events.slice(0, position).filter(item => item.index === index) ?? []
       const last = events.findLast(item => ["done", "failed", "writing"].includes(item.status)), routed = events.findLast(item => item.status === "decision")
@@ -256,7 +269,9 @@ export function mountDebug({ ctx, debug, timeline, panel, showPanel, closePanel,
         ${routed ? row("Path", routed.text) : ""}
         ${call?.given ? `<details><summary>Input</summary><pre tabindex="0">${esc(call.given)}</pre></details>` : ""}
         ${last?.text ? `<pre tabindex="0" aria-label="Output">${esc(last.text)}</pre>` : last && run.saved ? '<p class="muted">Output not kept</p>' : ""}
+        ${renderInputs(links, nodes, states)}
         <div class="panel-actions">
+          ${links && hasAction(nodes[index]) ? '<button class="btn" data-key="source" data-do="source">View in flow.ts</button>' : ""}
           ${steerable ? `<button class="btn" data-key="break" data-do="break" aria-pressed="${broken}">${broken ? "Remove breakpoint" : "Set breakpoint"}</button>` : ""}
           ${pinned ? '<button class="btn" data-key="pin" data-do="unpin">Unpin output</button>'
             : steerable && !live(run) && call?.value !== undefined && call.phase !== "test" ? '<button class="btn" data-key="pin" data-do="pin">Pin output</button>' : ""}
@@ -284,6 +299,21 @@ export function mountDebug({ ctx, debug, timeline, panel, showPanel, closePanel,
     if (jump && !live(trace())) { pause(); return seek(Number(jump.dataset.event)) }
     const task = event.target.closest("[data-do]")?.dataset.do
     const run = trace(), index = run?.ids.findIndex(item => item.id === focus)
+    const input = event.target.closest("[data-input-step]")
+    if (input || task === "source") {
+      const { flow, nodes } = plain()
+      const links = run?.family === family() && !liveDefinition(flow) ? recordedInputs(run, flow, index) : null
+      if (!links) return render()
+      pause()
+      if (input) {
+        const from = Number(input.dataset.inputStep)
+        if (links.some(link => link.from === from)) inspect(run.ids[from].id, false)
+      } else {
+        const location = actionSource(flow, nodes[index])
+        if (location) { closePanel(); ctx.revealSource(location) }
+      }
+      return
+    }
     if (task === "break") debug.toggle(family(), focus)
     if (task === "pin") debug.pin(run, index)
     if (task === "unpin") debug.unpin(family(), focus)

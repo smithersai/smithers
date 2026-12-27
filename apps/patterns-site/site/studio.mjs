@@ -762,6 +762,11 @@ function runFlow({ version, ...options } = {}) {
 }
 const modes = mountModes({
   canvas, studio, world, notify, fit, paint, select, versionName,
+  revealSource(location) {
+    if (!sourcePanel.hidden || $("#playback[open]")) return
+    showCode(true)
+    codeView.reveal(location)
+  },
   run: runFlow, view: () => view, flow: () => flow, plain: resolved, context: () => variants.context,
   original: step => children.original(step),
   versions: () => variants.summary(flow).items.flatMap(({ id, name }) => {

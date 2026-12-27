@@ -125,9 +125,16 @@ export function createDebug({ now = Date.now } = {}) {
       trace.unusedPins.add(index)
     }
 
+    function planned(steps, inputs) {
+      // Subsets and separately compiled children have their own numbering.
+      if (steps.length === nodes.length - 1 && steps.every((step, i) => step === nodes[i + 1])) {
+        trace.plannedInputs = inputs
+      }
+    }
+
     return {
       trace, event,
-      wrap: (execute, emit) => (steps, initial, action, ...rest) => execute(steps, initial, async (step, phase, state, parts, active, ...more) => {
+      wrap: (execute, emit) => (steps, initial, action, signal, values, services) => execute(steps, initial, async (step, phase, state, parts, active, ...more) => {
         const index = nodes.indexOf(step)
         if (index < 0) return action(step, phase, state, parts, active, ...more)
         if (phase === "run") await hold(index, active)
@@ -153,7 +160,7 @@ export function createDebug({ now = Date.now } = {}) {
         const result = await action(step, phase, state, parts, active, ...more)
         if (canReuse && result) keep(result)
         return result
-      }, ...rest),
+      }, signal, values, services, planned),
       // The API step announces itself, then sends its request synchronously, so
       // parallel requests stay with their own step.
       fetch: base => async (...args) => {
@@ -181,6 +188,7 @@ export function createDebug({ now = Date.now } = {}) {
         }
         // The definition lets Compare show what changed after the draft moves on.
         return { revision: trace.revision, flow: trace.flow, usage: trace.usage, scores: [...scores.values()],
+          ...(trace.plannedInputs && { plannedInputs: trace.plannedInputs }),
           timeline: trace.events.slice(0, maxTimeline).map(item => [item.index, item.status, item.ms]) }
       }
     }
@@ -225,10 +233,29 @@ export function createDebug({ now = Date.now } = {}) {
 export function traceOf(raw) {
   return { runId: raw.runId, family: raw.flowId, mode: raw.mode, saved: true, status: raw.status, startedAt: raw.startedAt,
     endedAt: raw.endedAt, revision: raw.revision, flow: raw.flow, ids: raw.steps, usage: raw.usage ?? [], calls: [], held: [],
+    plannedInputs: raw.plannedInputs,
     events: (raw.timeline ?? []).map(([index, status, ms], i) => {
       const step = raw.steps[index], last = !raw.timeline.slice(i + 1).some(item => item[0] === index)
       return { seq: i + 1, index, status, ms, text: last && terminal.has(status) ? (step?.error ?? step?.output)?.text ?? "" : "" }
     }) }
+}
+
+// A recorded plan belongs to the exact flow that produced it. Revision
+// alone cannot distinguish moving a step between lanes of the same parent.
+export function matchesRecording(trace, flow) {
+  return trace.revision === revisionOf(flow) && JSON.stringify(trace.flow) === JSON.stringify(flow)
+}
+
+export function recordedInputs(trace, flow, index) {
+  const plan = trace?.plannedInputs
+  if (!Array.isArray(plan) || index <= 0 || !Array.isArray(plan[index]) || !matchesRecording(trace, flow)) return null
+  const ids = stepIds(flow)
+  if (plan.length !== ids.length || trace.ids.length !== ids.length ||
+    ids.some(({ id, definition }, i) => id !== trace.ids[i]?.id || definition !== trace.ids[i]?.definition)) return null
+  const links = plan[index]
+  if (links.length > ids.length || !links.every(link => Number.isInteger(link?.from) && link.from >= 0 &&
+    link.from < ids.length && link.from !== index && ["state", "reference", "join"].includes(link.role))) return null
+  return links
 }
 
 // Every step as it stood after `position` events.

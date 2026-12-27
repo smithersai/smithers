@@ -20,6 +20,21 @@ Select **Save as eval** on a completed workflow run or a completed step run that
 
 Open **Evals** to check saved evaluations across recorded runs and variants with matching trigger inputs while keeping the workflow idle. Each run row shows its verdict or reused source, run mode, **Original** baseline tag, **Step edited** tag when applicable, and comparison details such as **Different trigger input**, **Result not kept**, **Step missing**, or **Step unfinished**. Select any run button to open that run directly, or select **Remove eval** to delete an evaluation.
 
+## Follow inputs in Debug
+
+Open a recorded run in **Debug** and select a step. **Planned inputs** shows
+the state passed into that step, earlier outputs named in its instructions,
+and the path results feeding a parallel join. Each status reflects the
+timeline position. Select an input to inspect its producer at the same
+point in the run. Selecting a step this way does not run it again.
+
+Use **View in flow.ts** to highlight the generated action declaration.
+Return to the canvas with **Escape**. The links require the original draft
+and a run that recorded its plan. Installed programs, older recordings
+without this evidence and actions from another revision have no links.
+Some control blocks build inputs dynamically or have no action declaration.
+The plan omits these connections. It does not infer them from event order.
+
 ## Code Mode and Editing Generated Plans
 
 Open the **More** menu to download `flow.ts` or select **Switch to code mode** to inspect `flow.ts` with syntax highlighting, clickable line markers, line wrapping, **Copy**, and **Download**. The status header labels installed programs as **Implementation** and generated plans as **Generated plan · Bind actions before running**.

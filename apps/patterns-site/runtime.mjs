@@ -1,6 +1,6 @@
 // The browser host compiles the same outline as skill export to a Smithers
 // plan. The engine owns dependencies, execution, fan-out and branch selection.
-import { isFork } from "./site/blocks.mjs"
+import { inputToken, isFork } from "./site/blocks.mjs"
 import { controlPlan, controlSize } from "./site/control-plan.mjs"
 import { isControl } from "./site/controls.mjs"
 import { FlowEngine } from "@smthrs/engine"
@@ -24,18 +24,38 @@ export function plan(steps, input, initialValues = {}) {
   let position = 0
   const bind = (source, body) => Node.bindPlanned(source, Node.capture({ ...scope, position: ++position }, body))
   const order = []
+  // The same action IDs used by Run.call below. The trigger supplies state
+  // zero. Keep only indices and roles, never prompt text or input values.
+  const inputs = [[]]
   let size = 0
-  function visit(list, times = 1) {
+  function visit(list, times, previous, keys) {
     for (const step of list) {
       const control = isControl(step.kind) ? controlSize(step) : undefined
       const count = control?.times ?? (step.kind === "repeat" ? Number(step.limit) : 1)
       size += times * (control?.own ?? (step.lists.length ? 2 + (step.kind === "repeat" ? count : 0) : 1))
       if (size > 512) throw new Error("This run expands to more than 512 actions. Reduce the repeat limits or run a smaller section.")
-      order.push(step)
-      for (const child of step.lists) visit(child, times * count)
+      const id = order.push(step)
+      // A bind receives the preceding result in its own sequence. A fork
+      // starts all paths with the same state and joins their final results.
+      const links = previous === null ? [] : [{ from: previous, role: "state" }]
+      inputs.push(links)
+      const named = new Set()
+      for (const [, key] of (step.text ?? "").matchAll(inputToken)) {
+        if (keys.has(key)) named.add(keys.get(key))
+      }
+      for (const from of named) if (from !== previous) links.push({ from, role: "reference" })
+      for (const child of step.lists) {
+        // Custom controls construct their own entry state (e.g. a map item).
+        // Record only the connections we can identify without running them.
+        const tail = visit(child, times * count, control ? null : id, new Map(keys))
+        if (!control && isFork(step.kind) && child.length) links.push({ from: tail, role: "join" })
+      }
+      if (step.key) keys.set(step.key, id)
+      previous = id
     }
+    return previous
   }
-  visit(steps)
+  visit(steps, 1, 0, new Map(["input", ...Object.keys(initialValues)].map(key => [key, 0])))
   function call(step, state, phase = "run", parts = {}) {
     return Run.call({ id: order.indexOf(step) + 1, phase, state, parts })
   }
@@ -79,12 +99,13 @@ export function plan(steps, input, initialValues = {}) {
     return result
   }
   const body = sequence(steps, Node.succeed(JSON.stringify({ value: input, values: { ...initialValues, input } })))
-  return { body, steps: order }
+  return { body, steps: order, inputs }
 }
 
-export async function execute(steps, input, action, signal, initialValues = {}, services = Layer.empty) {
+export async function execute(steps, input, action, signal, initialValues = {}, services = Layer.empty, planned) {
   signal.throwIfAborted()
   const compiled = plan(steps, input, initialValues)
+  planned?.(compiled.steps, compiled.inputs)
   const program = Flow.make("patterns/Play", {
     payload: { id: Schema.String }, success: Schema.String, error: Schema.String,
     idempotencyKey: ({ id }) => id,
