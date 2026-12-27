@@ -816,7 +816,11 @@ describe("raw", () => {
     const path = `${rawRoute("octocat", "Spoon-Knife", headSha, "big.txt")}?download=1`
     const failed = await repoHarness(runtime, { scripted: h.scripted, codeStorage: {
       ...h.scripted.client,
-      streamFile: () => Effect.succeed({ blobSha: undefined, stream: Stream.fail(h.scripted.error("readFile", "internal_error", 500)) }),
+      streamFile: () => Effect.succeed({
+        blobSha: undefined,
+        stream: Stream.fail(h.scripted.error("readFile", "internal_error", 500)),
+        release: Effect.void,
+      }),
     } })
     const response = await failed.fetch(path)
     expect(response.status).toBe(200)

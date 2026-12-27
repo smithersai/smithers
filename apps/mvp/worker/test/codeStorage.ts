@@ -110,8 +110,9 @@ export const scripted = (options: { readonly syncPolls?: number; readonly pageSi
     new CodeStorage.CodeStorageError({ operation, code, status, ...extra })
 
   const client: CodeStorage.Client = {
+    // In-memory bytes have no unopened response body to cancel.
     streamFile: (repo, options) => Effect.map(client.readFile(repo, { ...options, maxBytes: Number.MAX_SAFE_INTEGER }),
-      (file) => ({ stream: Stream.make(file.bytes), blobSha: file.blobSha })),
+      (file) => ({ stream: Stream.make(file.bytes), release: Effect.void, blobSha: file.blobSha })),
     // The mirror's git remote, with a credential that names the repository; nothing is sent.
     gitRemote: (repo) =>
       Effect.sync(() => {

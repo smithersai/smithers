@@ -752,6 +752,17 @@ describe("AnthropicMessages streaming", () => {
     expect(() => count("12")).toThrow()
   })
 
+  it("preserves absent, unreported and numeric input counts when re-encoding stream usage", () => {
+    const event = AnthropicMessages.protocol.stream.event
+    const decode = Schema.decodeUnknownSync(event)
+    const encode = Schema.encodeSync(event)
+    for (const usage of [{}, { input_tokens: null }, { input_tokens: 0 }, { input_tokens: 12 }]) {
+      const wire = { type: "message_delta", usage: { ...usage, output_tokens: 5 } }
+      const decoded = decode(JSON.stringify(wire))
+      expect(JSON.parse(encode(decoded))).toStrictEqual(wire)
+    }
+  })
+
   it("keeps the initial input count when the final delta reports null", () => {
     const events = replay([
       JSON.stringify({ type: "message_start", message: { usage: { input_tokens: 10 } } }),
