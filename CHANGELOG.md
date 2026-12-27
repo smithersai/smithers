@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-515 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+516 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -264,6 +264,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### ⚡ Performance
 
+- **ci:** include the box launcher script in isolated replay tests ([722ba90b37](https://github.com/smithersai/smithers/commit/722ba90b37824cf10f520c61f05dfe31c0c385eb))
 - **cli:** return migration guidance early and time shell test files ([5a62997a0d](https://github.com/smithersai/smithers/commit/5a62997a0d6dc6760f24deb8a127595eae6dc01d))
 - **ci:** distribute replay cases and isolate native fixture inputs ([8851c7b8c9](https://github.com/smithersai/smithers/commit/8851c7b8c9ae8110c95486794ec69899c52b1dcf))
 - **plan:** avoid repeated type probes on temporary key records ([fae7f08d52](https://github.com/smithersai/smithers/commit/fae7f08d52ef6cef9cacde4a38b4584683db0ee3))
