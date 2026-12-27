@@ -275,6 +275,69 @@ describe("OtlpRelay", () => {
     expect(second).toEqual({ level: "Info", message: "", annotations: { "otlp.signal": "logs" } })
   })
 
+  it("keeps large decimal integers exact in attributes, metric values and counts", async () => {
+    const { lines, post } = relay()
+    const values = ["9007199254740991", "9007199254740993", "-9007199254740993"]
+    const response = await post(
+      "/v1/metrics",
+      JSON.stringify({
+        resourceMetrics: [{
+          scopeMetrics: [{
+            metrics: [
+              {
+                name: "readings",
+                gauge: {
+                  dataPoints: values.map((asInt) => ({
+                    asInt,
+                    attributes: [{ key: "reading", value: { intValue: asInt } }]
+                  }))
+                }
+              },
+              { name: "samples", histogram: { dataPoints: [{ count: "18446744073709551615" }] } }
+            ]
+          }]
+        }]
+      })
+    )
+    expect(response.status).toBe(200)
+    const expected = [Number.MAX_SAFE_INTEGER, "9007199254740993", "-9007199254740993"]
+    expect(lines.slice(0, 3).map(({ annotations }) => annotations.reading)).toEqual(expected)
+    expect(lines.slice(0, 3).map(({ annotations }) => annotations["otlp.value"])).toEqual(expected)
+    expect(lines[3]?.annotations["otlp.count"]).toBe("18446744073709551615")
+  })
+
+  it("requires both timestamps for a duration and preserves nanosecond differences", async () => {
+    const { lines, post } = relay()
+    const startTimeUnixNano = "1700000000000000000"
+    const endTimeUnixNano = "1700000000000000001"
+    const response = await post(
+      "/v1/traces",
+      JSON.stringify({
+        resourceSpans: [{
+          scopeSpans: [{
+            spans: [
+              { name: "none" },
+              { name: "fractional", startTimeUnixNano: 1.5, endTimeUnixNano },
+              { name: "started", startTimeUnixNano },
+              { name: "ended", endTimeUnixNano },
+              { name: "epoch", startTimeUnixNano: 0, endTimeUnixNano: "0" },
+              { name: "brief", startTimeUnixNano, endTimeUnixNano }
+            ]
+          }]
+        }]
+      })
+    )
+    expect(response.status).toBe(200)
+    expect(lines.map(({ annotations }) => annotations["otlp.duration_ms"])).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      0,
+      0.000001
+    ])
+  })
+
   it("logs a span without status at Info", async () => {
     const { lines, post } = relay()
     await post(

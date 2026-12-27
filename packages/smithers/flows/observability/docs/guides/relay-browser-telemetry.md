@@ -70,6 +70,11 @@ errored span logs at `Error`, other spans and metric points at `Info`.
 | `otlp.value`                                | sum and gauge points                      |
 | `otlp.count`, `otlp.sum`                    | histogram and summary points              |
 
+The relay calculates `otlp.duration_ms` only when both timestamps are present
+as integers. Send nanosecond timestamps and other large integers as decimal
+strings to preserve precision. Attribute integers, metric values and counts
+outside JavaScript's safe integer range then remain strings in the log.
+
 Join browser and server lines on `trace_id`, or on any attribute both sides
 annotate, such as a request or answer id.
 

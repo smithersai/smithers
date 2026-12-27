@@ -96,7 +96,7 @@ export type Signal = "logs" | "traces" | "metrics"
 interface AnyValue {
   readonly stringValue?: string
   readonly boolValue?: boolean
-  readonly intValue?: number
+  readonly intValue?: number | string
   readonly doubleValue?: number
   readonly bytesValue?: string
   readonly arrayValue?: { readonly values: ReadonlyArray<AnyValue> }
@@ -122,7 +122,11 @@ interface KeyValueEncoded {
 
 const list = <S extends Schema.Top>(item: S) =>
   Schema.Array(item).pipe(Schema.withDecodingDefaultKey(Effect.succeed([])))
-const Int64 = Schema.Union([Schema.Number, Schema.NumberFromString])
+// Preserve decimal int64 and uint64 strings that would be rounded by NumberFromString.
+const WideInteger = Schema.String.check(
+  Schema.makeFilter((value: string) => /^-?\d{1,20}$/.test(value) && !Number.isSafeInteger(Number(value)))
+)
+const Int64 = Schema.Union([Schema.Number, WideInteger, Schema.NumberFromString])
 
 const AnyValue: Schema.Codec<AnyValue, AnyValueEncoded> = Schema.Struct({
   stringValue: Schema.optionalKey(Schema.String),
@@ -155,8 +159,8 @@ const Span = Schema.Struct({
   traceId: Id,
   spanId: Id,
   parentSpanId: Id,
-  startTimeUnixNano: Int64.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
-  endTimeUnixNano: Int64.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+  startTimeUnixNano: Schema.optionalKey(Int64),
+  endTimeUnixNano: Schema.optionalKey(Int64),
   attributes: Attributes,
   status: Schema.optionalKey(
     Schema.Struct({ code: Schema.optionalKey(Schema.Int), message: Schema.optionalKey(Schema.String) })
@@ -299,6 +303,15 @@ const logDrafts = (request: typeof LogsRequest.Type): Array<Draft> =>
     )
   )
 
+const nanos = (value: typeof Int64.Type | undefined) =>
+  value === undefined || (typeof value === "number" && !Number.isInteger(value)) ? undefined : BigInt(value)
+
+const durationMillis = (span: typeof Span.Type): number | undefined => {
+  const start = nanos(span.startTimeUnixNano)
+  const end = nanos(span.endTimeUnixNano)
+  return start === undefined || end === undefined ? undefined : Number(end - start) / 1e6
+}
+
 const spanDrafts = (request: typeof TracesRequest.Type): Array<Draft> =>
   request.resourceSpans.flatMap(({ resource, scopeSpans }) =>
     scopeSpans.flatMap((scope) =>
@@ -309,7 +322,7 @@ const spanDrafts = (request: typeof TracesRequest.Type): Array<Draft> =>
           trace_id: span.traceId,
           span_id: span.spanId,
           "otlp.parent_span_id": span.parentSpanId,
-          "otlp.duration_ms": (span.endTimeUnixNano - span.startTimeUnixNano) / 1e6,
+          "otlp.duration_ms": durationMillis(span),
           "otlp.status_message": span.status?.message
         })
       )
@@ -442,7 +455,9 @@ const answer = (status: number): HttpServerResponse.HttpServerResponse =>
  * record's attributes flattened with dotted keys, and as they apply
  * `otlp.severity`, `trace_id`, `span_id`, `otlp.parent_span_id`,
  * `otlp.duration_ms`, `otlp.status_message`, `otlp.metric_type`, `otlp.unit`,
- * `otlp.value`, `otlp.count` and `otlp.sum`. A metric point whose value or sum
+ * `otlp.value`, `otlp.count` and `otlp.sum`. Duration requires both integer
+ * timestamps. Decimal strings outside the safe integer range stay strings
+ * in attributes, metric values and counts. A metric point whose value or sum
  * is not a finite number (OTLP/JSON writes it as `"NaN"`, `"Infinity"` or
  * `"-Infinity"`; an exporter that leaves it to JSON writes `null`) is relayed
  * without that field. A key `Redaction.isSensitiveKey`

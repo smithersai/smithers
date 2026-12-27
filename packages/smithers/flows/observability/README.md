@@ -30,9 +30,9 @@ for the host subpath you import:
 
 ```sh
 # @smthrs/observability/NodeOtel
-pnpm add @opentelemetry/exporter-logs-otlp-http@0.222.0 @opentelemetry/exporter-metrics-otlp-http@0.222.0 @opentelemetry/exporter-trace-otlp-http@0.222.0 @opentelemetry/sdk-trace-base@2.11.0 @opentelemetry/sdk-trace-node@2.11.0
+pnpm add @opentelemetry/exporter-logs-otlp-http@0.222.0 @opentelemetry/exporter-metrics-otlp-http@0.222.0 @opentelemetry/exporter-trace-otlp-http@0.222.0 @opentelemetry/sdk-trace-base@2.12.0 @opentelemetry/sdk-trace-node@2.12.0
 # @smthrs/observability/BrowserOtel
-pnpm add @opentelemetry/sdk-trace-base@2.11.0 @opentelemetry/sdk-trace-web@2.11.0
+pnpm add @opentelemetry/sdk-trace-base@2.12.0 @opentelemetry/sdk-trace-web@2.12.0
 ```
 
 ## Use

@@ -50,7 +50,8 @@ export interface Options {
 
 /**
  * A failed request's status class: `4xx`, `5xx`, or `network` when no answer
- * came (the request failed on the network, or was answered with status 0).
+ * came (a transport error, a timeout or status 0). An explicit cancellation
+ * does not count as a failure.
  *
  * @category models
  * @since 1.0.0-rc.17
@@ -106,7 +107,7 @@ const urlOf = (input: RequestInfo | URL): URL =>
   new URL(typeof input === "object" && "url" in input ? input.url : String(input), base())
 
 const signalOf = (input: RequestInfo | URL, init: RequestInit | undefined): AbortSignal | null | undefined =>
-  init?.signal ?? (typeof input === "object" && "signal" in input ? input.signal : undefined)
+  init?.signal !== undefined ? init.signal : typeof input === "object" && "signal" in input ? input.signal : undefined
 
 type RecordResult = (record: Effect.Effect<void>) => void | Promise<void>
 
@@ -160,7 +161,10 @@ const instrument = (options: Options) => {
       try {
         response = await send(input, init)
       } catch (error) {
-        if (signalOf(input, init)?.aborted !== true) await record(outcome(key, route, method, 0, "network"))
+        const signal = signalOf(input, init)
+        if (!signal?.aborted || (signal.reason instanceof DOMException && signal.reason.name === "TimeoutError")) {
+          await record(outcome(key, route, method, 0, "network"))
+        }
         throw error
       }
       await record(outcome(key, route, method, response.status, statusClass(response)))
