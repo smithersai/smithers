@@ -192,6 +192,10 @@ processes:
   temporary path for its Node shim on every run. A package that installs its
   own package manager can also see that program here instead of the one on
   the machine.
+- A workspace pnpm launcher can prepend the same directories to `NODE_PATH`
+  on each invocation. Running a link directly removes one copy per enclosing
+  script. The directories still appear in the same search order, followed by
+  the original `NODE_PATH`.
 - Some Bun versions record the outer script and its working directory in
   `BUN_INTERNAL_SCRIPTS_OF_COMMANDS`. Running a link directly omits the outer
   script's entry.

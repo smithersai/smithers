@@ -163,8 +163,10 @@ const runLinks = (links: ReadonlyArray<Script.Link>, cwd: string, dumps: string,
 // A nested link normally loses two enclosing shells when extracted. On Linux
 // with Bun 1.4.1, the last command in the inner chain retains only one level.
 // The first command still has both levels. Never ignore an arbitrary change.
+const enclosingScripts = (name: string): number => name === "types-a" || name === "types-b" ? 2 : 1
+
 const expectedDepth = (manager: Script.Manager, name: string, delta: number, platform = process.platform): boolean =>
-  delta === (name === "types-a" || name === "types-b" ? 2 : 1) ||
+  delta === enclosingScripts(name) ||
   (platform === "linux" && manager === "bun" && name === "types-b" && delta === 1)
 
 it("recognizes a single enclosing shell only for Bun's last nested link on Linux", () => {
@@ -179,16 +181,48 @@ it("recognizes a single enclosing shell only for Bun's last nested link on Linux
   }
 })
 
+// A workspace pnpm shim prepends the same module directories on every launch.
+// Require exactly one extra copy per enclosing script, preserving the entire
+// inherited value, even when it already contains some of those directories.
+const repeatedPnpmRoots = (name: string, whole: unknown, split: unknown, inherited: string | undefined): boolean => {
+  if (typeof whole !== "string" || typeof split !== "string") return false
+  const suffix = inherited ? ":" + inherited : ""
+  if (!split.endsWith(suffix)) return false
+  const roots = split.slice(0, split.length - suffix.length)
+  if (!roots.split(":").every((entry) => entry.startsWith("/"))) return false
+  return whole === (roots + ":").repeat(enclosingScripts(name)) + split
+}
+
+it("accepts only exact pnpm launcher repetitions before the inherited NODE_PATH", () => {
+  const roots = "/pnpm:/modules"
+  const inherited = "/modules:/project"
+  const split = roots + ":" + inherited
+  const nested = roots + ":" + split
+  expect(repeatedPnpmRoots("lint", nested, split, inherited)).toBe(true)
+  expect(repeatedPnpmRoots("types-a", roots + ":" + nested, split, inherited)).toBe(true)
+  expect(repeatedPnpmRoots("prelint", roots + ":" + roots, roots, undefined)).toBe(true)
+  expect(repeatedPnpmRoots("types-b", nested, split, inherited)).toBe(false)
+  expect(repeatedPnpmRoots("lint", nested, split, "/project")).toBe(false)
+  expect(repeatedPnpmRoots("lint", nested, split, "/changed")).toBe(false)
+  for (const prefix of ["/modules:/pnpm", "/pnpm", "/extra:" + roots, roots + ":" + roots]) {
+    expect(repeatedPnpmRoots("lint", prefix + ":" + split, split, inherited)).toBe(false)
+  }
+  for (const invalid of ["", "relative", "/pnpm:", undefined]) {
+    expect(repeatedPnpmRoots("lint", [invalid, invalid].join(":"), invalid, undefined)).toBe(false)
+  }
+})
+
 /**
  * What differs between a script's environment inside the whole and in its
  * own step, as `name: whole | split`.
  *
- * The comparison accounts for three differences:
+ * The comparison accounts for four differences:
  *
  * - Yarn puts its global directory before npm's `node-gyp` shims in a first
  *   run and after them in a run inside a script. Only `node-gyp` could be
  *   found in both, so for Yarn the directories are compared and their order
  *   is not.
+ * - A pnpm shim can repeat its NODE_PATH prefix once per enclosing script.
  * - Bash counts the enclosing scripts in SHLVL, including when it runs
  *   as /bin/sh on macOS. A split removes one or two enclosing scripts.
  * - Bun can record the outer script in BUN_INTERNAL_SCRIPTS_OF_COMMANDS.
@@ -210,6 +244,11 @@ const differences = (
   // Where each run wrote is the test's own variable.
   const own = ["DUMP", ...besides]
   if (expectedDepth(manager.name, name, Number(one["SHLVL"]) - Number(other["SHLVL"]))) own.push("SHLVL")
+  if (
+    manager.name === "pnpm" && repeatedPnpmRoots(name, one["NODE_PATH"], other["NODE_PATH"], process.env["NODE_PATH"])
+  ) {
+    own.push("NODE_PATH")
+  }
   const chain = "BUN_INTERNAL_SCRIPTS_OF_COMMANDS"
   if (manager.name === "bun" && typeof one[chain] === "string") {
     const cwd = String(one["PWD"])
