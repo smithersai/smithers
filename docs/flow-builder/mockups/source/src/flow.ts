@@ -402,6 +402,18 @@ export const EDGES = MORNING_TRIAGE_EDGES
 export const indexNodes = (spec: FlowSpec): Readonly<Record<string, FlowNodeSpec>> =>
   Object.fromEntries(spec.nodes.map((node) => [node.id, node]))
 
+export const inputTarget = (nodes: Readonly<Record<string, FlowNodeSpec>>, from?: string): string | undefined => {
+  // Library node ids can contain dots, e.g. check.lint.
+  let id = from
+  while (id) {
+    if (Object.hasOwn(nodes, id)) return id
+    const dot = id.lastIndexOf(".")
+    if (dot < 0) break
+    id = id.slice(0, dot)
+  }
+  return undefined
+}
+
 export const NODE_BY_ID: Readonly<Record<string, FlowNodeSpec>> = indexNodes(MORNING_TRIAGE)
 
 /** The set an edit to `checks` re-keys: itself and everything downstream of it. */

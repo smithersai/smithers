@@ -11,7 +11,7 @@ import {
   type JevDetail,
   type NodeEvidence
 } from "../detail.ts"
-import { formatDuration, type FlowNodeSpec, type NodeState } from "../flow.ts"
+import { formatDuration, inputTarget, type FlowNodeSpec, type NodeState } from "../flow.ts"
 import { AST_PATH, FLOW_SOURCE, TRIGGER_SOURCE } from "../source.ts"
 import { CodeView } from "./CodeView.tsx"
 import { IconMaximize, IconMinimize, IconX, KIND_ICON } from "./Icons.tsx"
@@ -61,6 +61,10 @@ const Rows = ({ rows }: { rows: readonly (readonly [string, string])[] }) => (
   </dl>
 )
 
+const historyLabel = [...new Set(TRIGGER.history)]
+  .map((status) => `${TRIGGER.history.filter((item) => item === status).length} ${status}`)
+  .join(", ")
+
 const ScheduleTab = () => (
   <>
     <section className="dblock">
@@ -81,8 +85,8 @@ const ScheduleTab = () => (
       </table>
     </section>
     <section className="dblock">
-      <h3>Last 14</h3>
-      <div className="strip" role="img" aria-label="12 completed, 2 failed, 1 cancelled">
+      <h3>Last {TRIGGER.history.length}</h3>
+      <div className="strip" role="img" aria-label={historyLabel}>
         {TRIGGER.history.map((status, index) => <span key={index} data-status={status} title={status} />)}
       </div>
     </section>
@@ -211,6 +215,7 @@ const QuestionsTab = ({ jev }: { jev: JevDetail }) => (
 
 interface DrawerProps {
   readonly spec: FlowNodeSpec | null
+  readonly nodesById: Readonly<Record<string, FlowNodeSpec>>
   readonly state: NodeState | undefined
   readonly rekeyed: boolean
   readonly settledMs: number | undefined
@@ -220,7 +225,7 @@ interface DrawerProps {
   readonly onSelect: (id: string) => void
 }
 
-export const Drawer = ({ spec, state, rekeyed, settledMs, scripted, evidence, onClose, onSelect }: DrawerProps) => {
+export const Drawer = ({ spec, nodesById, state, rekeyed, settledMs, scripted, evidence, onClose, onSelect }: DrawerProps) => {
   const [picked, setPicked] = useState<Tab | null>(null)
   const [max, setMax] = useState(false)
   if (!spec || !state) return null
@@ -298,18 +303,23 @@ export const Drawer = ({ spec, state, rekeyed, settledMs, scripted, evidence, on
         {tab === "input" ? (
           <section className="dblock">
             <ul className="ports">
-              {spec.payload.map((field) => (
-                <li key={field.name}>
-                  <span className="port-badge" data-ref={field.from ? "Ref" : "Literal"}>{field.from ? "Ref" : "Literal"}</span>
-                  <span className="port-name">{field.name}</span>
-                  <span className="port-type">{field.type}</span>
-                  {field.from ? (
-                    <button type="button" className="port-ref" onClick={() => onSelect(field.from!.split(".")[0])}>← {field.from}</button>
-                  ) : (
-                    <span className="port-literal">{field.literal}</span>
-                  )}
-                </li>
-              ))}
+              {spec.payload.map((field) => {
+                const target = inputTarget(nodesById, field.from)
+                return (
+                  <li key={field.name}>
+                    <span className="port-badge" data-ref={field.from ? "Ref" : "Literal"}>{field.from ? "Ref" : "Literal"}</span>
+                    <span className="port-name">{field.name}</span>
+                    <span className="port-type">{field.type}</span>
+                    {target ? (
+                      <button type="button" className="port-ref" onClick={() => onSelect(target)}>← {field.from}</button>
+                    ) : field.from ? (
+                      <span className="port-ref">← {field.from}</span>
+                    ) : (
+                      <span className="port-literal">{field.literal}</span>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
             {spec.effects ? (<><h3>Effects</h3><p className="inspector-effects">{spec.effects}</p></>) : null}
           </section>

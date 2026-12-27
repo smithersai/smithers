@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { indexNodes, MORNING_TRIAGE, REKEYED, type NodeState } from "./flow.ts"
 import { LIBRARY, type LibraryFlow } from "./library.ts"
+import { advancePlayback, demoAt, togglePlayback } from "./playback.ts"
 import { ACT_META, ACT_STARTS, FRAMES, type Act, type Frame } from "./script.ts"
 import { Canvas } from "./components/Canvas.tsx"
 import { Chat } from "./components/Chat.tsx"
@@ -54,15 +55,13 @@ const settledFrame = (flow: LibraryFlow): Frame => ({
 })
 
 export const App = () => {
-  const [index, setIndex] = useState(0)
-  const [playing, setPlaying] = useState(true)
+  const [{ flowId, index, playing, pick }, setPlayback] = useState(() => demoAt(0))
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1)
-  // Undefined follows the script; null is an explicit dismissal.
-  const [pick, setPick] = useState<string | null | undefined>(undefined)
   const [dark, setDark] = useState(true)
-  const [flowId, setFlowId] = useState<string>(MORNING_TRIAGE.id)
   const [menu, setMenu] = useState(false)
-  const timer = useRef<number | undefined>(undefined)
+  const setPick = useCallback((pick: string | null) => {
+    setPlayback((current) => ({ ...current, pick }))
+  }, [])
 
   const library = LIBRARY.find((flow) => flow.id === flowId)
   const spec = library ?? MORNING_TRIAGE
@@ -78,25 +77,12 @@ export const App = () => {
 
   useEffect(() => {
     if (!playing || last || !scripted) return
-    timer.current = window.setTimeout(() => setIndex((value) => value + 1), frame.ms / speed)
-    return () => window.clearTimeout(timer.current)
+    const timer = window.setTimeout(() => setPlayback(advancePlayback), frame.ms / speed)
+    return () => window.clearTimeout(timer)
   }, [playing, index, frame.ms, speed, last, scripted])
 
-  useEffect(() => {
-    if (last) setPlaying(false)
-  }, [last])
-
   const jump = useCallback((act: Act) => {
-    setFlowId(MORNING_TRIAGE.id)
-    setPick(undefined)
-    setIndex(ACT_STARTS[act])
-    setPlaying(true)
-  }, [])
-
-  const restart = useCallback(() => {
-    setPick(undefined)
-    setIndex(0)
-    setPlaying(true)
+    setPlayback(demoAt(ACT_STARTS[act]))
   }, [])
 
   useEffect(() => {
@@ -107,12 +93,12 @@ export const App = () => {
       )) return
       if (event.key === " ") {
         event.preventDefault()
-        setPlaying((value) => !value)
+        setPlayback(togglePlayback)
       }
       if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
         event.preventDefault()
-        setPick(undefined)
-        setIndex((value) => Math.max(0, Math.min(FRAMES.length - 1, value + (event.key === "ArrowRight" ? 1 : -1))))
+        const step = event.key === "ArrowRight" ? 1 : -1
+        setPlayback((current) => demoAt(current.index + step, current.playing))
       }
       if (event.key === "1" || event.key === "2" || event.key === "3") jump(Number(event.key) as Act)
     }
@@ -209,7 +195,10 @@ export const App = () => {
                           role="option"
                           aria-selected={flow.id === flowId}
                           data-active={flow.id === flowId ? "true" : undefined}
-                          onClick={() => { setFlowId(flow.id); setMenu(false); setPick(undefined); if (flow.id !== MORNING_TRIAGE.id) setPlaying(false) }}
+                          onClick={() => {
+                            setPlayback({ flowId: flow.id, index, playing: flow.id === MORNING_TRIAGE.id && playing })
+                            setMenu(false)
+                          }}
                         >
                           <strong>{flow.summary}</strong>
                           <code>{flow.pattern ? `${flow.pattern}.make` : "flows/morning-triage/flow.ts"}</code>
@@ -230,7 +219,8 @@ export const App = () => {
               scripted={scripted}
               evidence={selected ? frame.evidence[selected] : undefined}
               onClose={() => setPick(null)}
-              onSelect={(id) => { if (nodesById[id]) setPick(id) }}
+              nodesById={nodesById}
+              onSelect={setPick}
             />
           </section>
         </div>
@@ -239,12 +229,12 @@ export const App = () => {
           <button
             type="button"
             className="icon-btn icon-btn-solid"
-            onClick={() => (last ? restart() : setPlaying((value) => !value))}
+            onClick={() => setPlayback(togglePlayback)}
             aria-label={last ? "Restart" : playing ? "Pause" : "Play"}
           >
             {last ? <IconRestart /> : playing ? <IconPause /> : <IconPlay />}
           </button>
-          <button type="button" className="icon-btn" onClick={restart} aria-label="Restart">
+          <button type="button" className="icon-btn" onClick={() => jump(1)} aria-label="Restart">
             <IconRestart />
           </button>
 
@@ -254,11 +244,7 @@ export const App = () => {
               min={0}
               max={FRAMES.length - 1}
               value={index}
-              onChange={(event) => {
-                setPlaying(false)
-                setPick(undefined)
-                setIndex(Number(event.target.value))
-              }}
+              onChange={(event) => setPlayback(demoAt(Number(event.target.value), false))}
               aria-label="Scrub the demo"
               style={{ ["--fill" as string]: `${elapsedShare * 100}%` }}
             />
