@@ -41,6 +41,9 @@
 
 ### Changed
 
+- Smithers CI schedules migration tests as file units and checks coverage
+  across their merged reports. A failed confined attempt retries its unit.
+
 - **Breaking:** `import "@smthrs/migrate"` no longer loads `node:sqlite` or
   `node:path`, so the root entry resolves in a browser and a Worker. SQLite is
   reached through the new `SqliteStore` service (`@smthrs/migrate/SqliteStore`),

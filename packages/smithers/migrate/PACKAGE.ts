@@ -41,6 +41,11 @@ const formatterCache = Smithers.Shell.Build({
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
   buildExtraDirs: ["vendor"],
+  // A failed confined attempt used to replay every migration journey.
+  // Smithers merges the unit reports before enforcing the suite thresholds.
+  // The legacy projects' own tests remain scanner data, as in vitest.config.ts.
+  testUnits: "file",
+  tests: Input.glob("test/**/*.{test,spec}.{ts,vibe}", { exclude: ["test/fixtures/**"] }),
   // Scanners copy entire legacy projects, including hidden workflow trees.
   // Docs and the facade generator are exercised directly by the suite.
   testTools: [Smithers.Host.bin("git"), Smithers.Host.bin("jj")],

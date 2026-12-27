@@ -822,6 +822,30 @@ describe("run", () => {
     expect(record.results[0]).toMatchObject({ status: "failed", error: "\nthe run wrote no blob" })
   })
 
+  it("expands the declared formatter cache in unit processes without changing the declaration", async () => {
+    const workspace = await fixture()
+    const units = await TestUnits.discover({ index: await workspace.index(), target })
+    const env = { ...units.attrs.env, DPRINT_CACHE_DIR: "{smthrs:cache-directory}/tmp/tools/dprint" }
+    const sibling = NodePath.dirname(workspace.log)
+    for (const cacheDirectory of [".flows", "../" + NodePath.basename(sibling)]) {
+      const observed: Array<string | undefined> = []
+      const run = await TestUnits.run({
+        root: workspace.root,
+        units: { ...units, attrs: { ...units.attrs, env } },
+        selected: [units.units[0]!],
+        cacheDirectory,
+        jobs: 1,
+        spawn: (options) => {
+          observed.push(options.environment?.["DPRINT_CACHE_DIR"])
+          return ContainedProcess.run(options)
+        }
+      })
+      expect(run.ok, JSON.stringify(run.results)).toBe(true)
+      expect(observed).toEqual([NodePath.resolve(workspace.root, cacheDirectory) + "/tmp/tools/dprint"])
+    }
+    expect(env.DPRINT_CACHE_DIR).toBe("{smthrs:cache-directory}/tmp/tools/dprint")
+  })
+
   it("bounds the output a failed unit carries", async () => {
     const workspace = await fixture()
     const index = await workspace.index()

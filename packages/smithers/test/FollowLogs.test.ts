@@ -105,7 +105,15 @@ it("drains completed run logs and exits even when the cursor is past the termina
     await new Promise((resolve) => setTimeout(resolve, 500))
     expect(settled).toBe(false)
     const cancelled = await cli("runs", "cancel", activeId)
-    expect(cancelled.code, cancelled.stdout + cancelled.stderr).toBe(0)
+    // The live host can settle before the cancellation request returns.
+    const receipt = JSON.parse(cancelled.stdout)
+    if (receipt._tag === "Terminal") {
+      expect(receipt).toMatchObject({ runId: activeId, status: "cancelled" })
+      expect(cancelled.code, cancelled.stdout + cancelled.stderr).toBe(130)
+    } else {
+      expect(receipt._tag).toBe("Accepted")
+      expect(cancelled.code, cancelled.stdout + cancelled.stderr).toBe(0)
+    }
     const drained = await live
     expect(drained.code, drained.stdout + drained.stderr).toBe(0)
     expect(drained.stdout, drained.stdout + drained.stderr).toContain("control.run.cancelled")

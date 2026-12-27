@@ -437,6 +437,7 @@ gate_tools() {
     bug-worker) echo 'js' ;;
     project-copy) echo 'js' ;;
     maintainer-site) echo 'js jj' ;;
+    research) echo 'js' ;;
     site) echo 'js' ;;
     docs) echo 'js' ;;
     review-eval) echo 'js' ;;
@@ -645,6 +646,9 @@ run_gate() {
       ;;
     maintainer-site)
       pnpm exec smthrs ci '//apps/maintainer-site/...' --known-red '.github/ci-known-red.json' --verbose
+      ;;
+    research)
+      pnpm exec smthrs ci '//apps/research/...' --known-red '.github/ci-known-red.json' --verbose
       ;;
     site)
       pnpm exec smthrs ci '//apps/site/...' --known-red '.github/ci-known-red.json' --verbose

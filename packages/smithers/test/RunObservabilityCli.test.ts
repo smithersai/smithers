@@ -292,7 +292,15 @@ describe("runs show and runs logs on a live parent run", { timeout: 180_000 }, (
 
       mark("cancel parent")
       const cancelled = await command(root, ["runs", "cancel", runId]).finished
-      expect(cancelled.code, cancelled.stdout + cancelled.stderr).toBe(0)
+      // The live host can settle before the cancellation request returns.
+      const receipt = JSON.parse(cancelled.stdout)
+      if (receipt._tag === "Terminal") {
+        expect(receipt).toMatchObject({ runId, status: "cancelled" })
+        expect(cancelled.code, cancelled.stdout + cancelled.stderr).toBe(130)
+      } else {
+        expect(receipt._tag).toBe("Accepted")
+        expect(cancelled.code, cancelled.stdout + cancelled.stderr).toBe(0)
+      }
       mark("await cancelled row")
       await until(20_000, () => controlRun(root)?.status === "cancelled" ? true : undefined)
       mark("await launcher close")

@@ -9,6 +9,7 @@ import { fork, spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
 import {
   existsSync,
+  globSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -99,6 +100,50 @@ test("build CLI stops at the first failure without disabling coverage or changin
   assert.deepEqual(args("testObserve"), [
     "vitest", "run", "--config", "vitest.observe.config.ts", "--environment", "node", "--coverage.enabled=false"
   ])
+})
+
+test("migration units cover every suite file and keep legacy tests as scanner inputs", async () => {
+  const cwd = "packages/smithers/migrate"
+  const index = await packageIndex()
+  const suite = Target.metadata(index.targets().find(({ label }) => label === `//${cwd}:test`).target)
+  assert.equal(suite.attrs.units, "file")
+  assert.equal(suite.attrs.coverage, true)
+  assert.equal(suite.attrs.passWithNoTests, false)
+  assert.equal(suite.attrs.config.path, "vitest.config.ts")
+  const actual = (await Promise.all(suite.attrs.tests.map(input => Input.expandGlob(root, cwd, input)))).flat()
+  // Discover files separately from the declared test glob. A new suite outside
+  // test/ must not run in Vitest and silently disappear from the CI target.
+  const expected = globSync("**/*.{test,spec}.{js,jsx,ts,tsx,cjs,mjs,cts,mts,vibe}", {
+    cwd: join(root, cwd),
+    exclude: ["**/node_modules/**", "**/dist/**", "test/fixtures/**"]
+  }).map(path => posix.join(cwd, path.split(sep).join("/")))
+  assert.ok(expected.includes(cwd + "/test/flow/MigrateFlow.scripted.test.ts"))
+  assert.deepEqual(actual.sort(), expected.sort())
+  const fixtures = suite.attrs.sources.find(input => input.pattern === "test/fixtures/**")
+  assert.ok(fixtures)
+  const inputs = await Input.expandGlob(root, cwd, fixtures)
+  assert.ok(inputs.includes(cwd + "/test/fixtures/jsx-single/tests/simple-workflow.test.ts"))
+
+  // A file declaration alone can still fall back to a single Vitest process
+  // when the config reads an unknown path. Windows uses native dispatch.
+  if (process.platform === "win32") return
+  const label = `//${cwd}:test`
+  const plan = await PackageExec.plan({
+    index,
+    verb: "test",
+    patterns: [label],
+    cacheDirectory: index.workspace.cache.directory
+  })
+  const merge = plan.nodes.get(label).keyMaterial.body.vitestUnit
+  assert.equal(merge?.kind, "merge", "CI must merge coverage from separate migration units")
+  assert.ok(merge.units.length > 1)
+  const scheduled = merge.units.flatMap(key => {
+    const unit = plan.nodes.get(key).keyMaterial.body.vitestUnit
+    assert.equal(unit.kind, "coverage-unit")
+    assert.equal(unit.parent, label)
+    return [unit.unitFile, ...unit.additionalFiles]
+  })
+  assert.deepEqual(scheduled.sort(), expected)
 })
 
 test("Build CLI file units include the nested fixture and share the observer suite’s setup inputs", async () => {

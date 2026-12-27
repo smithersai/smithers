@@ -468,6 +468,7 @@ const repositorySteps = [
   { name: "Bug worker", verb: Smithers.Verb.Ci, pattern: "//apps/bug-worker/..." },
   // The maintainer site's suites; the revision suite reads jj history.
   { name: "Maintainer site", verb: Smithers.Verb.Ci, pattern: "//apps/maintainer-site/..." },
+  { name: "Research app", verb: Smithers.Verb.Ci, pattern: "//apps/research/..." },
   { name: "Project copy drift", verb: Smithers.Verb.Lint, pattern: "//:projectCopy" },
   // smithers.sh: the landing page and the Starlight docs. `astro check`
   // and `astro build` over apps/site/src/content/docs.

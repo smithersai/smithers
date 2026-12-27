@@ -1605,10 +1605,15 @@ const evidenceBindings = Smithers.NodeTest({
   runner: Smithers.testRunner([
     Smithers.file("//.smithers/flows/evidence/check-bindings.test.mjs"),
     Smithers.file("//.smithers/flows/evidence/state/state.test.mjs"),
-    Smithers.file("//.smithers/flows/evidence/state/cli.test.mjs")
+    Smithers.file("//.smithers/flows/evidence/state/cli.test.mjs"),
+    Smithers.file("//.smithers/flows/evidence/state/history-regression.test.mjs"),
+    Smithers.file("//.smithers/flows/evidence/state/history-retry.test.mjs"),
+    Smithers.file("//.smithers/flows/evidence/state/history-workflow.test.mjs")
   ]),
   srcs: [
     Smithers.glob("//.smithers/flows/evidence/state/*.{mjs,ts}"),
+    Smithers.file("//apps/site/scripts/public-install.mjs"),
+    Smithers.file("//apps/ci-site/ops/cloud-health.mjs"),
     Smithers.glob("//.smithers/flows/evidence/*.mjs"),
     Smithers.file("//.smithers/flows/evidence/check-commands.json")
   ]

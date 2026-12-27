@@ -369,7 +369,7 @@ test("the inventory keeps the gates the review found missing", () => {
   // candidate with far less evidence than a tag-driven one. These are the
   // gates that review named, so the fix cannot regress quietly.
   for (const target of [
-    "//apps/tui:e2eTests", "//.smithers/flows/review/...", "//apps/bug-worker/...", "//apps/maintainer-site/...",
+    "//apps/tui:e2eTests", "//.smithers/flows/review/...", "//apps/bug-worker/...", "//apps/maintainer-site/...", "//apps/research/...",
     "//:projectCopy", "//packages/smithers/agent/regression:test", "//packages/smithers/agent/regression:check", "//evals/authoring:test",
     "//evals/authoring:check", "//packages/smithers/agent/harness/benchmarks/swebench:offline", "//packages/smithers/agent/harness/benchmarks/swebench:check", "//.smithers/flows/review/seeded-bugs/...",
     "//.smithers/flows/review/seeded-bugs:check", "//:ci", "//:factoryProjection",
@@ -700,7 +700,7 @@ test("only a complete main push on the source commit proves shared work", () => 
   const queued = report({ status: "queued", conclusion: null }, [])
   assert.equal(queued.passed, false)
   assert.equal(summary(queued).split("\n").length, 1)
-  assert.match(summary(queued), /Push CI pending .*0\/67 checks passed/)
+  assert.match(summary(queued), /Push CI pending .*0\/68 checks passed/)
   assert.equal(report({ status: "in_progress", conclusion: null }).passed, false)
   assert.equal(report({ conclusion: "failure" }).passed, false)
   assert.equal(report({}, jobs.slice(0, -1)).passed, false)

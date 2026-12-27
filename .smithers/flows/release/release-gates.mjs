@@ -131,6 +131,7 @@ export const releaseGates = [
   { name: "Review flow", verb: "ci", target: "//.smithers/flows/review/..." },
   { name: "Bug worker", verb: "ci", target: "//apps/bug-worker/..." },
   { name: "Maintainer site", verb: "ci", target: "//apps/maintainer-site/..." },
+  { name: "Research app", verb: "ci", target: "//apps/research/..." },
   { name: "Project copy drift", verb: "lint", target: "//:projectCopy" },
   { name: "Site", verb: "ci", target: "//apps/site/..." },
   { name: "Review eval suite (offline, baseline-gated)", verb: "test", target: "//.smithers/flows/review/seeded-bugs/..." },
