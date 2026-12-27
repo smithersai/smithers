@@ -70,10 +70,11 @@ eviction a compare-and-swap, so a head recorded between this read and the
 delete is never dropped either. The refused head's ledger row stays, so a
 replay of the event that recorded it still reads its own bytes.
 
-`CombinedCacheStore` does this itself. When a bounded lookup refuses the local
-head and the shared tier answers with an entry inside the bound, the
-composition evicts the expired local head under its fence and writes the shared
-entry back in its place, so the next lookup is local.
+`CombinedCacheStore` does this when the local tier supports `importHead`.
+When the shared tier answers with a fresh entry, the composition evicts the
+expired local head under its fence and writes the shared entry in its place.
+The next lookup is local. A tier without `importHead` serves the shared result
+and keeps the old local head available for callers with a longer bound.
 
 ## Reclaim what nothing will read
 

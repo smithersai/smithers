@@ -24,8 +24,9 @@ local `recordedBy` ledger row exists but `maxAgeMs` refuses it, the lookup
 returns a miss without consulting the shared tier. An absent exact record
 still permits fallback.
 
-A local head that `maxAgeMs` refuses is refreshed rather than kept. When the
-shared tier answers with an entry inside the bound, the composition evicts the
+A local tier without `importHead` keeps a head that `maxAgeMs` refuses, so a
+caller with a longer bound can still use it. When the local tier supports
+`importHead` and a shared entry meets the bound, the composition evicts the
 expired local head under its own provenance fence and then writes the shared
 entry back, so the next bounded lookup is local. Without that, the write-back
 would lose to the expired head on every lookup, and each loss with a different
