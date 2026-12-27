@@ -86,11 +86,12 @@ body[data-workspace=debug] #canvas { --agent-clear: calc(var(--timeline, 110px) 
 #agent-card li button { display: flex; gap: 8px; width: 100%; padding: 6px; justify-content: start; align-items: baseline; white-space: normal; text-align: left; font-size: 13px }
 #agent-card li > span { padding: 6px; font-size: 13px }
 #agent-card li p, #agent-card li details { padding: 0 6px 6px 32px; font-size: 12.5px; line-height: 1.45 }
-#agent-card li p span { color: var(--muted) }
+#agent-card li p > span:first-child { display: block; color: var(--muted); font-weight: 550; margin-bottom: 3px }
 #agent-card summary { color: var(--agent); cursor: pointer }
 #agent-card del, #agent-card ins { white-space: pre-wrap }
 #agent-card del { color: var(--agent-gone) }
 #agent-card ins { color: var(--agent); text-decoration: none }
+#agent-card del + ins::before { content: "→"; display: inline-block; padding: 0 5px 0 2px; color: var(--muted) }
 #agent-card .foot { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0 }
 #agent-card .foot .btn { height: 34px }
 #agent-card p { font-size: 13px }

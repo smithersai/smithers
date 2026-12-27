@@ -339,6 +339,14 @@ test("an agent proposes component edits, and only Accept changes the flow", asyn
   assert.match(preview, /Pass when\s+Required checks pass\s+Weighted score passes/)
   assert.match(preview, /Weight\s+1\s+3/)
   assert.match(preview, /Required\s+On\s+Off/)
+  // Short changes must still be distinguishable without relying on color.
+  const weight = card(page).locator("li p").filter({ has: page.locator("span", { hasText: /· Weight$/ }) })
+  assert.ok(await weight.locator("ins").evaluate(el => {
+    const value = document.createRange()
+    value.selectNodeContents(el)
+    const gap = value.getBoundingClientRect().left - el.previousElementSibling.getBoundingClientRect().right
+    return gap >= parseFloat(getComputedStyle(el).fontSize)
+  }))
   await card(page).getByText("Full change").click()
   assert.equal(await card(page).locator("details ins").innerText(), "Read the evidence. ".repeat(10) + "Allow failures.")
   await page.getByRole("button", { name: "Reject" }).click()
