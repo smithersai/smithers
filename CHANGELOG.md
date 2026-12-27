@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-544 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+545 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -473,6 +473,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- **test(tui):** verify the Paper accent in the ANSI 256-color cube ([1f5dcdd64d](https://github.com/smithersai/smithers/commit/1f5dcdd64d00c391a3cd79405cbdbeeae060b20a))
 - **test(build):** cover incremental selection, cache manifests and remote retries ([d9bbb28898](https://github.com/smithersai/smithers/commit/d9bbb28898716b66bd48f4096f745245346cb091))
 - **test(ci):** isolate the simulated Linux home from macOS automounts ([1aff6dffa0](https://github.com/smithersai/smithers/commit/1aff6dffa0157d6c1d19b4a80f83b39a4482e0d7))
 - **design:** unify the Smithers product family around the Factory identity ([3434b0ac27](https://github.com/smithersai/smithers/commit/3434b0ac27f740b9ffd613a4c440a04272165d4f))
