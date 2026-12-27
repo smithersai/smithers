@@ -153,9 +153,20 @@ export function hostedJobs(input: HostedInput): ReadonlyArray<HostedJob> {
  * @since 1.0.0
  */
 export function hostedWorkflow(input: HostedInput): string {
-  const entries = hostedJobs(input).map(({ name, steps }) =>
-    `    "${name}": CiJob.make("${name}", { steps: ${JSON.stringify(steps)} }).call(target)`
+  const jobs = hostedJobs(input)
+  // Keep the install command inside the plan's content identity. Each child
+  // still runs its own install against the exact revision supplied by the host.
+  const shared = !input.workspace && jobs.length > 1
+  const entries = jobs.map(({ name, steps }) =>
+    shared
+      ? `      "${name}": check("${name}", ${JSON.stringify(steps[1]!.run)})`
+      : `      "${name}": CiJob.make("${name}", { steps: ${JSON.stringify(steps)} }).call(target)`
   )
+  const helper = shared
+    ? `    const check = (name: string, run: string) =>
+      CiJob.make(name, { steps: [${JSON.stringify(jobs[0]!.steps[0])}, { name: "check", run }] }).call(target)
+`
+    : ""
   return `import { Flow } from "@smthrs/flow"
 import { Node } from "@smthrs/plan"
 import { CiJob } from "@smthrs/sandbox"
@@ -167,9 +178,11 @@ export default Flow.make("ci", {
   modelInvocable: false,
   payload: { run: Schema.String, repo: Schema.String, sha: Schema.String, ref: Schema.String },
   success: Schema.Record(Schema.String, CiJob.Result),
-  body: (target) => Node.all({
+  body: (target) => {
+${helper}    return Node.all({
 ${entries.join(",\n")}
-  })
+    })
+  }
 })
 `
 }
