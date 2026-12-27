@@ -120,7 +120,12 @@ const importRules = ImportRules({
 
 const tuiSources = Smithers.Filegroup({
   cwd: "apps/tui",
-  srcs: [Smithers.glob("src/**/*.ts"), Smithers.glob("src/**/*.tsx")]
+  srcs: [
+    Smithers.file("package.json"),
+    Smithers.file("tsconfig.json"),
+    Smithers.glob("src/**/*.ts"),
+    Smithers.glob("src/**/*.tsx")
+  ]
 })
 
 // Bin runs the help generator in check mode, including its stale-page checks.
@@ -151,6 +156,12 @@ const runtimeSources = Smithers.Filegroup({
 })
 
 const workspaceSources = WorkspaceSources({ cwd: "packages/smithers" })
+
+// The bundled TUI imports workspace modules that the CLI does not, including
+// @smthrs/rpc and @smthrs/ui. Reuse shared inputs and omit the CLI itself.
+const tuiDependencies = Object.entries(WorkspaceSources({ cwd: "apps/tui" }))
+  .filter(([key]) => key !== "sources-packages-smithers" && !(key in workspaceSources))
+  .map(([, sources]) => sources)
 
 const { bench, check, circular, docs: readmeDocs, docsFiles, fmt, lib, lint } = BuildAndCheckTypeScriptPackage({
   reads: [runtimeSources, ...Object.values(workspaceSources)],
@@ -183,7 +194,7 @@ const { bench, check, circular, docs: readmeDocs, docsFiles, fmt, lib, lint } = 
   ],
   lintEnv: { NODE_OPTIONS: "--max-old-space-size=4096" },
   sources: Smithers.glob("{src,examples}/**/*.ts")
-}).provide(tuiSources)
+}).provide(tuiSources, ...tuiDependencies)
 
 /** Registered operator commands must remain in the package reference. */
 const docs = Smithers.DocsParity({

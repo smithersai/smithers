@@ -158885,6 +158885,14 @@
     "cacheable": true,
     "inputs": [
       {
+        "kind": "file",
+        "path": "apps/tui/package.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/tui/tsconfig.json"
+      },
+      {
         "kind": "glob",
         "pattern": "apps/tui/src/**/*.ts",
         "exclude": []

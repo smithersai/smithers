@@ -47,7 +47,7 @@
  * Run it alone with `node scripts/build-bundle.mjs`.
  */
 import { build, transform } from "esbuild"
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { builtinModules } from "node:module"
 import { dirname, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -704,7 +704,14 @@ const emitBundle = async ({ entrySource, packages, modules, outdir, logLevel, la
     if (chain === undefined) throw new Error(`No dependency chain from @smthrs/cli reaches ${key}`)
     return chain
   }
-  rmSync(outdir, { recursive: true, force: true })
+  // The sandbox mounts each declared output directory. Clear stale files
+  // without removing the mount, and never follow a stale output symlink.
+  const previous = lstatSync(outdir, { throwIfNoEntry: false })
+  if (previous?.isDirectory()) {
+    for (const name of readdirSync(outdir)) rmSync(join(outdir, name), { recursive: true, force: true })
+  } else if (previous) {
+    rmSync(outdir, { force: true })
+  }
   mkdirSync(outdir, { recursive: true })
   for (const file of result.outputFiles) {
     const used = new Set()

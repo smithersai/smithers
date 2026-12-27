@@ -4,7 +4,18 @@
  */
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  mkdirSync,
+  mkdtempSync,
+  opendirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from "node:fs"
 import { build } from "esbuild"
 import { builtinModules, createRequire, registerHooks } from "node:module"
 import { tmpdir } from "node:os"
@@ -515,9 +526,24 @@ test("the lightweight build bundle is smaller, deterministic, and omits the unif
   const firstOutdir = mkdtempSync(join(tmpdir(), "smthrs-bundle-build-a-"))
   const secondOutdir = mkdtempSync(join(tmpdir(), "smthrs-bundle-build-b-"))
   try {
+    for (const directory of [fullOutdir, firstOutdir]) {
+      mkdirSync(join(directory, "stale"))
+      writeFileSync(join(directory, "stale", "chunk.js"), "stale")
+    }
+    // Linux mounts these outputs separately. Hold each inode open so a
+    // remove-and-recreate cannot accidentally reuse its number.
+    const roots = process.platform === "linux" ? [fullOutdir, firstOutdir] : []
+    const handles = roots.map((root) => opendirSync(root))
+    const inodes = () => roots.map((root) => statSync(root, { bigint: true }).ino)
+    const before = inodes()
     const built = await buildBundle({ outdir: fullOutdir, buildOutdir: firstOutdir, logLevel: "silent" })
+      .finally(() => {
+        for (const handle of handles) handle.closeSync()
+      })
+    assert.deepEqual(inodes(), before)
     assert.ok(built.build !== undefined)
     const second = await buildFastBundle({ outdir: secondOutdir, logLevel: "silent" })
+    assert.deepEqual(readdirSync(fullOutdir), ["bin.js"])
     assert.deepEqual(readdirSync(firstOutdir), ["bin.js"])
     assert.deepEqual(readdirSync(secondOutdir), ["bin.js"])
 
