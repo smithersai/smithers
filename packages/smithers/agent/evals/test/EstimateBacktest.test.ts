@@ -154,6 +154,34 @@ describe("EstimateBacktest", () => {
     predict
   })
 
+  it.each([
+    { request: { callback() {} }, path: "cases[0].input.request.callback" },
+    { request: new (class RequestData {})(), path: "cases[0].input.request" }
+  ])("validates $path before cloning replay inputs", async ({ request, path }) => {
+    const input = { ...makeInput("bad", "openai"), request }
+    const result = await Effect.runPromise(
+      Effect.result(run([input], [], [variantFor(() => Effect.die("unexpected"))]))
+    )
+    expect(result).toMatchObject({ _tag: "Failure", failure: { code: "invalid_suite", path } })
+  })
+
+  it("counts non-finite actuals as missing and scores only measured outcomes", async () => {
+    const inputs = ["small", "nan", "infinite"].map((id) => makeInput(id, "openai"))
+    const turns = [1, Number.NaN, Number.POSITIVE_INFINITY]
+    const outcomes = inputs.map(({ key }, i) => ({ key, status: "completed" as const, actuals: { turns: turns[i]! } }))
+    const report = await Effect.runPromise(run(inputs, outcomes, [variantFor(() => Effect.succeed(2))]))
+    expect(report.variants[0]).toMatchObject({
+      eligible: 1,
+      missing: 2,
+      coverage: 1,
+      mae: 1,
+      tp: 0,
+      fp: 0,
+      tn: 1,
+      fn: 0
+    })
+  })
+
   const singlePrediction = (predict: VariantSettings["predict"]) => {
     const input = makeInput("failure", "openai")
     return run([input], [{ key: input.key, status: "completed", actuals: { turns: 1 } }], [variantFor(predict)])

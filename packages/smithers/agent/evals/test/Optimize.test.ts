@@ -165,6 +165,21 @@ describe("Optimize", () => {
     expect(error).toMatchObject({ code: "no_scores", message: "Iteration 1 produced no scored observations" })
   })
 
+  it("does not reward a candidate whose executor failed on part of the suite", async () => {
+    const options = await optionsFor()
+    const result = await Effect.runPromise(Effect.result(Optimize.run({
+      ...options,
+      targetScore: 0.95,
+      evaluatePrompt: () =>
+        CaseExecutor.make((item) =>
+          item.name === "full"
+            ? Effect.succeed({ output: 1, stepKey: item.name, latencyMs: 0, target })
+            : Effect.die("execution failed")
+        )
+    })))
+    expect(result).toMatchObject({ _tag: "Failure", failure: { code: "executor", path: "cases['half']" } })
+  })
+
   it("propagates runner validation errors", async () => {
     const options = await optionsFor()
     const error = await Effect.runPromise(Effect.flip(Optimize.run({ ...options, at: "invalid" })))

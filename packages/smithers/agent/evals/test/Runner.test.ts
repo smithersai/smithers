@@ -51,6 +51,59 @@ const failureOf = (effect: Effect.Effect<unknown, EvalError, never>): Promise<Ev
   Effect.runPromise(Effect.flip(effect))
 
 describe("Runner", () => {
+  it("isolates unprintable executor failures and preserves the original causes", async () => {
+    const suite = await suiteOf("failure-details", [], [
+      { name: "bare", input: 1 },
+      { name: "throwing", input: 2 },
+      { name: "ok", input: 3 }
+    ])
+    const bare: unknown = Object.create(null)
+    const throwing = {
+      toString() {
+        throw new Error("cannot format")
+      }
+    }
+    const executor = executorFor((item) =>
+      item.name === "ok"
+        ? Effect.succeed({ output: item.input, stepKey: item.name, latencyMs: 0, target })
+        : Effect.die(item.name === "bare" ? bare : throwing)
+    )
+    const result = await Effect.runPromise(Runner.run(suite, runOptions).pipe(Effect.provide(executor)))
+    for (const [index, cause] of [bare, throwing].entries()) {
+      const row = result.cases[index]!
+      expect(row.error).toMatchObject({ code: "executor", path: `cases['${row.case}']` })
+      expect(row.error?.message).toContain("unprintable")
+      expect(row.error?.cause).toBe(cause)
+    }
+    expect(result.cases[2]?.execution?.output).toBe(3)
+  })
+
+  it.each(["score", "kind"])("handles an unprintable scorer %s as inconclusive", async (field) => {
+    const suite = await suiteOf("bad-value", [binding])
+    const value: unknown = Object.create(null)
+    const scorer: Runner.ScoreBatchRunner = {
+      runBatch: (jobs) =>
+        Effect.succeed(jobs.map((job) => ({
+          ...job.observation,
+          at: job.at,
+          kind: "score" as const,
+          score: 1,
+          [field]: value
+        })))
+    }
+    const run = await Effect.runPromise(Runner.run(suite, { ...runOptions, scorer }).pipe(Effect.provide(succeeding)))
+    expect(run.observations[0]).toMatchObject({ kind: "inconclusive", reason: expect.stringContaining("unprintable") })
+  })
+
+  it.each([undefined, null, { length: 1 }])("rejects a non-array order-only batch (%j)", async (result) => {
+    const suite = await suiteOf("batch-shape", [binding])
+    const scorer: Runner.ScoreBatchRunner = {
+      runBatch: () => Effect.succeed(result as unknown as ReadonlyArray<Runner.ScoreObservation>)
+    }
+    const error = await failureOf(Runner.run(suite, { ...runOptions, scorer }).pipe(Effect.provide(succeeding)))
+    expect(error).toMatchObject({ code: "scorer_protocol", path: "runBatch" })
+  })
+
   it("fails the evaluation when a correlated runner reports a lost durable write", async () => {
     const suite = await suiteOf("store-failure", [binding])
     const scorer: Runner.ScoreBatchRunner = {
