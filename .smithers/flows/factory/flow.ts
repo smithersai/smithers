@@ -3,7 +3,7 @@ import { Node } from "@smthrs/plan"
 import { Effect, Schema } from "effect"
 import { generate, type Packet } from "./recipe.ts"
 
-const implementationVersion = "factory/generate-1"
+const implementationVersion = "factory/generate-2"
 const payload = { packet: Schema.String }
 const Produce = Action.make("factory/Produce", {
   payload,

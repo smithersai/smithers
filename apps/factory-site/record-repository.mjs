@@ -5,13 +5,14 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve, posix } from "node:path"
 import { pathToFileURL } from "node:url"
-import { references, generate } from "../../.smithers/flows/factory/recipe.ts"
 
 const [, , host, checkout, base] = process.argv
 assert(host && checkout && /^[a-f0-9]{40}$/.test(base), "Expected HOST CHECKOUT FULL_COMMIT")
 const load = (name) => import(pathToFileURL(resolve(host, "apps/mvp/scripts/factory", name + ".mjs")))
 const { service } = await load("service")
 const { prepare, stackPath } = await load("repository")
+// Use the same parser and generator as the trusted host, even without an installed workspace.
+const { dependencies, generate } = await import(pathToFileURL(resolve(host, ".smithers/flows/factory/recipe.ts")))
 const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim()
 assert.match(
   git(checkout, "remote", "get-url", "origin"),
@@ -22,17 +23,17 @@ git(checkout, "merge-base", "--is-ancestor", base, "origin/main")
 // Publish only the literal edges consumed by the collectors. No full sources,
 // review data, local paths or mutable worktree files enter the recording.
 function reduce(change, files) {
-  return Object.fromEntries(
-    Object.entries(files).map(([path, source]) => {
-      if (change.spec === "collect citations")
-        return [
-          path,
-          Array.from(source.matchAll(/\x60((?:[\w.-]+\/)+[\w.-]+\.[a-z]{2,4})\x60/g), (m) => m[0]).join("\n")
-        ]
-      const paths = references(path, source).filter((p) => Object.hasOwn(files, p))
-      return [path, paths.map((p) => 'import "./' + posix.relative(posix.dirname(path), p) + '"').join("\n")]
-    })
-  )
+  const reduced = Object.create(null)
+  if (change.spec === "collect citations") {
+    for (const [path, source] of Object.entries(files))
+      reduced[path] = Array.from(source.matchAll(/\x60((?:[\w.-]+\/)+[\w.-]+\.[a-z]{2,4})\x60/g), (m) => m[0]).join("\n")
+  } else {
+    for (const { source, inputs } of dependencies(change, (path) => files[path], (path) => Object.hasOwn(files, path))) {
+      for (const path of inputs) reduced[path] ??= ""
+      reduced[source] = inputs.map((path) => 'import "./' + posix.relative(posix.dirname(source), path) + '"').join("\n")
+    }
+  }
+  return reduced
 }
 
 async function capture(app) {

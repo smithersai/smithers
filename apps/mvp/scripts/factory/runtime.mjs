@@ -1,10 +1,16 @@
 import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
 import { join } from "node:path"
 import { Effect, Layer, References } from "effect"
 import { digest } from "./repository.mjs"
 
-const source = ["recipe.ts", "flow.ts"].map((file) =>
+const source = ["recipe.ts", "references.ts", "flow.ts"].map((file) =>
   readFileSync(new URL("../../../../.smithers/flows/factory/" + file, import.meta.url))
+)
+// Resolve from the recipe so workspace and standalone hosts fingerprint the parser they actually use.
+const recipe = createRequire(new URL("../../../../.smithers/flows/factory/references.ts", import.meta.url))
+const parsers = ["@babel/parser", "@typescript-eslint/scope-manager"].map((name) =>
+  readFileSync(recipe.resolve(name + "/package.json"))
 )
 const libraries = ["flow", "flows", "plan", "platform-node", "targets", "build-cli", "app-core"]
 const versions = libraries.map((name) =>
@@ -13,6 +19,7 @@ const versions = libraries.map((name) =>
 export const implementation = digest(
   Buffer.concat([
     ...source,
+    ...parsers,
     ...versions,
     readFileSync(new URL("./repository.mjs", import.meta.url)),
     readFileSync(import.meta.filename)
