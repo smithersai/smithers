@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { decodeFrameMessage, linksIn } from "../src/protocol";
+import { decodeFrameMessage, linksIn, maxUrlLength } from "../src/protocol";
 
 const message = (method: string, params: unknown) => ({ jsonrpc: "2.0", method, params });
 
@@ -47,6 +47,16 @@ test("links retain balanced URL parentheses and strip surrounding punctuation", 
     ["https://example.com/a).", "https://example.com/a"],
   ] as const) {
     expect(linksIn(text)).toEqual([{ start: text.indexOf("https:"), url }]);
+  }
+});
+
+test("links accept the configured URL length limit and reject one code unit more", () => {
+  for (const protocol of ["http", "https"]) {
+    const prefix = `${protocol}://example.test/`;
+    const url = prefix + "a".repeat(maxUrlLength - prefix.length);
+    expect(url.length).toBe(maxUrlLength);
+    expect(linksIn(url)).toEqual([{ start: 0, url }]);
+    expect(linksIn(url + "a")).toEqual([]);
   }
 });
 

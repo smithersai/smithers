@@ -6,13 +6,20 @@
  * every subpath keeps working. The release smoke caught exactly that.
  */
 import { describe, expect, it } from "vitest"
+import * as Diagnostics from "../src/Diagnostics.ts"
 import * as Mcp from "../src/index.ts"
 import * as McpClient from "../src/McpClient.ts"
+import * as McpError from "../src/McpError.ts"
 import * as McpFlows from "../src/McpFlows.ts"
 
 describe("@smthrs/mcp", () => {
   it("re-exports every public module as a namespace", () => {
     expect(Object.keys(Mcp).sort()).toEqual(["Diagnostics", "McpClient", "McpError", "McpFlows"])
+  })
+
+  it("preserves Diagnostics and McpError module identity", () => {
+    expect(Mcp.Diagnostics).toBe(Diagnostics)
+    expect(Mcp.McpError).toBe(McpError)
   })
 
   it("exposes the flow-binding projection the CLI composes", () => {

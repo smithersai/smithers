@@ -83,6 +83,59 @@ describe("Pins reducer (ADR 0170 person-private shard)", () => {
     expect(decidePin(emptyPins, cmd)._tag).toBe("Accepted")
   })
 
+  it("isolates LWW timestamps per conversation and preserves other entries", () => {
+    const first: PinCommand = {
+      _tag: "SetPin",
+      conversationId: C1,
+      personId: "person-1",
+      messageId: M1,
+      changedAt: "2026-11-27T10:00:05.000Z",
+      atMs: 5000
+    }
+    const second: PinCommand = {
+      _tag: "SetPin",
+      conversationId: C2,
+      personId: "person-1",
+      messageId: M2,
+      changedAt: "2026-11-27T10:00:01.000Z",
+      atMs: 1000
+    }
+    const initial = apply(emptyPins, first, 7, "person-1").state
+    const result = apply(initial, second, 8, "person-1")
+
+    expect(result.decision).toEqual({
+      _tag: "Accepted",
+      events: [
+        {
+          _tag: "PinSet",
+          conversationId: C2,
+          personId: "person-1",
+          messageId: M2,
+          changedAt: "2026-11-27T10:00:01.000Z",
+          atMs: 1000
+        }
+      ]
+    })
+    expect(result.state.entries).toEqual([
+      {
+        conversationId: C1,
+        personId: "person-1",
+        messageId: M1,
+        changedAt: "2026-11-27T10:00:05.000Z",
+        atMs: 5000,
+        hubSeq: 7
+      },
+      {
+        conversationId: C2,
+        personId: "person-1",
+        messageId: M2,
+        changedAt: "2026-11-27T10:00:01.000Z",
+        atMs: 1000,
+        hubSeq: 8
+      }
+    ])
+  })
+
   it("keeps canonical ordering and identical canonicalHash regardless of insertion order", () => {
     const cmd1: PinCommand = {
       _tag: "SetPin",

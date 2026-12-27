@@ -27,6 +27,26 @@ def optionalNat (json : Json) (name : String) : Decode (Option Nat) :=
   | .ok value => do pure (some (← value.getNat?))
   | .error _ => pure none
 
+example : (match optionalNat (Json.mkObj []) "value" with
+    | .ok none => true
+    | _ => false) = true := by decide
+
+example : (match optionalNat (Json.mkObj [("value", Json.null)]) "value" with
+    | .ok none => true
+    | _ => false) = true := by decide
+
+example : (match optionalNat (Json.mkObj [("value", toJson (7 : Nat))]) "value" with
+    | .ok (some value) => value == 7
+    | _ => false) = true := by decide
+
+example : (match optionalNat (Json.mkObj [("value", Json.str "7")]) "value" with
+    | .error _ => true
+    | .ok _ => false) = true := by decide
+
+example : (match optionalNat (Json.mkObj [("value", toJson (-1 : Int))]) "value" with
+    | .error _ => true
+    | .ok _ => false) = true := by decide
+
 def text (json : Json) : Decode Text := do (← json.getArr?).toList.mapM Json.getNat?
 
 def call (json : Json) : Decode Op := do
