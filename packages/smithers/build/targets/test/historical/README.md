@@ -27,3 +27,13 @@ These cases need Git on PATH. All generated workspaces use temporary directories
 Discovery.lean models the final matching rule and ancestor exclusion. Its inputs represent rule decisions, so Git supplies an independent check of pattern semantics. For both walks the proof checks the recorded listing counts in batches, including the initial and final states. Timings include a gate and carry no throughput guarantee. Matcher counts use the installed Minimatch implementation.
 
 Timeouts.lean concerns integer milliseconds and admission bounds. Generated examples compare the arithmetic with observed payloads and rejection at the edges. These checks stop at the execution plan. Actual process scheduling and termination are outside their scope.
+
+## Commands run from nested directories
+
+| Change | Scope |
+| --- | --- |
+| fef3186a73578979a22f691c448d0e4d3b1feb0c | ESLint must select both the rooted and local sources while retaining the original key inputs. |
+| 4b2a0eb97109f17e2827e8054d1106b007897231 | Check the workspace-rooted ESLint config separately from the sources. Biome and dprint have separate lowering paths outside this check. |
+| 2967d057b55a30bb38762ac89224ac15ae597020 | A Shell.Test declaration for a Bash script selects Bash and preserves arguments, including the empty string. |
+
+The CLI probes run the installed ESLint with the planned arguments and verify the exact file list, then introduce one violation. The POSIX probe substitutes the local file for the plan's script token and executes the selected interpreter. These probes do not run the entire build executor. Generated cases use directory components without dot segments. Commands.lean proves cancellation of parent steps and suffix selection on strings. The proof assumes normalized paths and does not model filesystem aliases or ESLint glob expansion.

@@ -18,10 +18,21 @@ run([
     "input-links",
     "exclusive",
     "walk",
-    "timeouts"
+    "timeouts",
+    "command-execution"
   ]
     .map(path)
 ])
-for (const name of ["performance", "prove", "prove-upload", "prove-graph", "prove-discovery", "prove-timeouts"]) {
+for (
+  const name of [
+    "performance",
+    "prove",
+    "prove-upload",
+    "prove-graph",
+    "prove-discovery",
+    "prove-timeouts",
+    "prove-commands"
+  ]
+) {
   run([path(name)])
 }
