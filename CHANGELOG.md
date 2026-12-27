@@ -63,7 +63,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-562 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+563 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -93,6 +93,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **agent:** handle nullable ACP replies and allow jobs to update their own inputs ([fe4c9d12e1](https://github.com/smithersai/smithers/commit/fe4c9d12e15013b690d30677287efbed501e8a5b))
 - **smthrs:** align migration commands and verify all published notice entries ([85492a33a9](https://github.com/smithersai/smithers/commit/85492a33a9c54cbf0a8064a4d254c012467b56d4))
 - **ci:** plan against current generated files and report actionable CLI errors ([7865cd4b06](https://github.com/smithersai/smithers/commit/7865cd4b06629a72f1256ea61ebf5f48cbfd1a8a))
 - **engine-store:** wait for the actual grandchild before checking teardown ([2e0ca74e62](https://github.com/smithersai/smithers/commit/2e0ca74e62ec04acb6f7c90722f4be672810aa55))
