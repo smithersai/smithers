@@ -26,8 +26,22 @@ producing execution.
 For a local module flow, inspect `smthrs runs show <run-id> --json` and
 `smthrs runs logs <run-id>`. Check any external writes against their destination.
 A missing completion record can mean a write succeeded just before the host
-stopped. Reconcile that outcome before retrying. Retrying from a completed
-parallel action can run its siblings again.
+stopped. Look for the exact operation ID at the destination.
+
+- `recovery.reason = local-worker-exited` means the recorded process is gone.
+  The journal can still say `running`. Only a local observation can establish
+  that the recorded process exited. A missing warning cannot prove liveness.
+- `recovery.reason = outcome-unknown` means the engine stopped an irreversible
+  action without a key. Check `failure.action` and the destination. A failed
+  run can have a successful write. Starting over can duplicate it.
+- If the destination confirms success, keep the result. If the result is
+  uncertain, leave the write stopped. Resume a recoverable run only when the
+  missing action is safe to repeat. A key must actually prevent duplicates at
+  the destination or allow the action to find its earlier result.
+
+`runs retry` starts a new run. Smithers refuses it across a recorded unresolved
+irreversible write, even from an earlier step. Never use an earlier step to
+work around an interruption.
 
 Run `smthrs plan <flow> --data '<same input JSON>' --json` and compare its
 `executionDigest` with the one on the recorded run. Discovery can detect an

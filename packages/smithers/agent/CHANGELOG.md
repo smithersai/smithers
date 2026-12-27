@@ -49,6 +49,9 @@
 
 ### Fixed
 
+- Refuse a new retry after the engine stopped an irreversible action without
+  a key, including retries from an earlier step.
+
 - `runs retry` refuses a run with an interrupted action whose outcome is
   unknown. Selecting a completed sibling by name or node ID could repeat its
   writes. Runs with all action outcomes recorded still support `--from`.

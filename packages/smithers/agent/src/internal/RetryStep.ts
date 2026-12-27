@@ -7,6 +7,7 @@
 
 import type * as ControlExecutor from "@smthrs/control/ControlExecutor"
 import type * as RunInspection from "@smthrs/engine-store/RunInspection"
+import { writeRecovery } from "@smthrs/engine-store/RunState"
 
 const isInterrupted = (candidate: RunInspection.Step): boolean =>
   candidate.kind === "ActionCall" && candidate.status === "running" && candidate.settledAtMs === null
@@ -69,6 +70,12 @@ export const selectForExecution = (
   inspection: RunInspection.Inspection,
   step: string | undefined
 ): ControlExecutor.RetryStep => {
+  // Once resume refuses an unkeyed write the step can look settled. A new
+  // run would give it a fresh identity, bypassing that refusal.
+  const recovery = writeRecovery(inspection.run.failure?.tag)
+  if (recovery !== undefined) {
+    return { _tag: "Refused", reason: `run ${runId} cannot retry. ${recovery.message} ${recovery.next}` }
+  }
   const selected = select(runId, inspection, step)
   if (selected._tag === "Refused") return selected
   // The retry seed keeps only attempts finished before the selected step.

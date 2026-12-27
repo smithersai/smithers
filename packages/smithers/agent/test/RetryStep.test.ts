@@ -50,6 +50,31 @@ const ran = inspection([
   step("root.never", "app/Never", "skipped", { ran: false })
 ])
 
+it("never retries across an irreversible write whose receipt was lost, even after the run failed", () => {
+  const failed = {
+    ...ran,
+    run: {
+      ...ran.run,
+      failure: {
+        tag: "@smthrs/flow/IrreversibleRetryRequiresIdempotencyKey",
+        message: "[object]",
+        action: "app/Work",
+        attempts: 1,
+        retryable: false
+      }
+    }
+  }
+  for (const from of [undefined, "app/Load", "root.work"]) {
+    expect(RetryStep.selectForExecution("run-1", failed, from)).toMatchObject({
+      _tag: "Refused",
+      reason: expect.stringContaining("Check the destination")
+    })
+  }
+  const other = { ...failed.run.failure, tag: "app/Failure", message: failed.run.failure.tag }
+  expect(RetryStep.selectForExecution("run-1", { ...ran, run: { ...ran.run, failure: other } }, undefined))
+    .toEqual({ _tag: "Step", nodeId: "root.work" })
+})
+
 describe("RetryStep.select", () => {
   it("starts from the last action step that failed when no step is named", () => {
     expect(RetryStep.select("run-1", ran, undefined)).toEqual({ _tag: "Step", nodeId: "root.work" })

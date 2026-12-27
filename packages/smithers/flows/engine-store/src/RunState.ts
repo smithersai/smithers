@@ -67,6 +67,22 @@ export const Failure = Schema.Struct({
  */
 export type Failure = typeof Failure.Type
 
+const unknownWrite = {
+  reason: "outcome-unknown",
+  message: "This action may have completed. Smithers stopped because it has no idempotency key.",
+  next: "Check the destination for the original write before starting another run."
+} as const
+
+/**
+ * A retry refusal can be terminal in the journal while the external outcome
+ * remains unknown. Classify only the durable tag, including older records
+ * whose message was just "[object]". Never infer it from user error text.
+ * @category getters
+ * @since 1.0.0
+ */
+export const writeRecovery = (tag: string | undefined): typeof unknownWrite | undefined =>
+  tag === "@smthrs/flow/IrreversibleRetryRequiresIdempotencyKey" ? unknownWrite : undefined
+
 /**
  * Origin of one cause reason, retained separately from the primary diagnostic.
  * @category schemas

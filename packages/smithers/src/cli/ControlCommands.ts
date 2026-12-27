@@ -6,6 +6,7 @@
 import { approvalRevision } from "@smthrs/build-cli/Cli"
 import { Control, ControlFacts, type ControlSchema, Monitor } from "@smthrs/control"
 import * as DurableWriter from "@smthrs/database/DurableWriter"
+import { writeRecovery } from "@smthrs/engine-store/RunState"
 import * as RunDevTools from "@smthrs/gateway/RunDevTools"
 import * as RunTrace from "@smthrs/gateway/RunTrace"
 import * as Journal from "@smthrs/journal/Journal"
@@ -377,7 +378,11 @@ export const createRunsCli = (runtime: Bridge.Runtime = {}) =>
                   cursor: c.options.cursor
                 })
                 const listed = yield* (yield* Control.Control).list(listing)
-                const labelled = yield* RunListing.label(listed, yield* Clock.currentTimeMillis)
+                const labelled = yield* RunListing.label(
+                  listed,
+                  yield* Clock.currentTimeMillis,
+                  !Bridge.isRemote(c.options, runtime)
+                )
                 return labelled._tag !== "runs" ? labelled : {
                   ...labelled,
                   items: labelled.items.map((run) =>
@@ -459,8 +464,16 @@ export const createRunsCli = (runtime: Bridge.Runtime = {}) =>
                   run.executionView?.current.executionId ?? run.runId
                 )
                 const events = history.events
+                const interruption = yield* RunListing.interruption(
+                  run,
+                  yield* Clock.currentTimeMillis,
+                  !Bridge.isRemote(c.options, runtime)
+                )
                 if (history.history !== undefined) {
+                  const failure = run.status === "failed" ? history.terminalFailure : undefined
+                  const recovery = interruption ?? writeRecovery(failure?.tag)
                   return {
+                    ...(recovery === undefined ? {} : { recovery, failure }),
                     ...run,
                     diagnosis: {
                       status: run.status,
@@ -508,7 +521,14 @@ export const createRunsCli = (runtime: Bridge.Runtime = {}) =>
                   }
                   batches.push({ source: page.source, revision: page.revision, snapshots: page.items })
                 }
-                return RunActivity.show(run, events, undefined, batches)
+                const shown = RunActivity.show(run, events, undefined, batches)
+                const recovery = interruption ?? writeRecovery(shown.failure?.tag)
+                if (recovery === undefined) return shown
+                return {
+                  recovery,
+                  ...shown,
+                  ...(interruption === undefined ? {} : { health: { health: "unknown", attention: "unhealthy" } })
+                }
               }),
               c.options,
               runtime
@@ -523,6 +543,7 @@ export const createRunsCli = (runtime: Bridge.Runtime = {}) =>
             return {
               human: [
                 `${clean(value.runId)} · ${clean(value.flowId)} · ${clean(value.status)}`,
+                ...(value.recovery === undefined ? [] : [value.recovery.message, value.recovery.next]),
                 h.currentNode === undefined ? "Current node: unavailable" : `Current node: ${clean(h.currentNode)}`,
                 ...(h.round === undefined ? [] : [`Round: ${h.round}`]),
                 ...(h.lastError === undefined ? [] : [`Last error: ${clean(RunHistory.errorText(h.lastError))}`]),

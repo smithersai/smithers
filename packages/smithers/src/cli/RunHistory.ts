@@ -9,6 +9,7 @@ import * as CliError from "../CliError.ts"
 import { shellQuote } from "../Forensics.ts"
 import * as BoundedEvents from "../internal/BoundedEvents.ts"
 import { terminalSafeJson } from "../internal/Failure.ts"
+import { failureOf } from "./RunActivity.ts"
 
 /** One omitted JSON value, measured including its JSON quotes and escapes.
  * @since 1.0.0
@@ -135,6 +136,7 @@ export interface Omission {
 export interface History {
   readonly events: ReadonlyArray<ControlSchema.ControlEvent>
   readonly history?: Omission
+  readonly terminalFailure?: NonNullable<ReturnType<typeof failureOf>>
 }
 
 /** Read the stream once, retaining a bounded recent window and bounded field receipts.
@@ -170,6 +172,7 @@ export const read = <E, R>(
     const generations = new Map<string, number>()
     let round: number | undefined
     let lastError: unknown
+    let terminalFailure: ReturnType<typeof failureOf>
     const invalidateExecution = (executionId: string | undefined, rewound = false) => {
       // A child rewind can archive descendants. Without an ancestry graph,
       // no retained current-action evidence is safe across that boundary.
@@ -181,6 +184,7 @@ export const read = <E, R>(
         currentNodeExecution = undefined
       }
       if (rewound) {
+        if (executionId === runId) terminalFailure = undefined
         terminal = false
         lastRecordedNode = undefined
         round = undefined
@@ -268,6 +272,11 @@ export const read = <E, R>(
           keepLargest(largestFields, { path: child, bytes: jsonBytes(value) })
         }
         if (native && admitted) {
+          // Keep the root diagnostic even if its event leaves the bounded
+          // window. Do not replay a large history just to explain a stop.
+          if (payload?.executionId === runId && payload.eventType === "flows.engine.run-decision") {
+            terminalFailure = failureOf([event], runId) ?? terminalFailure
+          }
           const body = object(payload?.payload)
           const executionId = payload?.executionId
           const nodeId = body?.nodeId
@@ -309,6 +318,7 @@ export const read = <E, R>(
         }
         if (related && ["control.run.resume", "control.run.resumed"].includes(event.kind)) {
           terminal = false
+          terminalFailure = undefined
           // Scheduling copied after the old terminal event is still stale.
           // A new lifecycle needs fresh evidence; retain generation fences.
           invalidateExecution(undefined)
@@ -363,6 +373,7 @@ export const read = <E, R>(
         Effect.map(() => ({
           events: queue.slice(head).map((entry) => entry!.event),
           ...(truncatedCount === 0 && omittedEvents === 0 ? {} : {
+            ...(terminalFailure === undefined ? {} : { terminalFailure }),
             history: {
               events,
               bytes,

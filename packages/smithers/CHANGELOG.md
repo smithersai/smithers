@@ -107,6 +107,10 @@
 
 ### Fixed
 
+- Local `runs list` and `runs show` flag an exited worker while preserving the
+  recorded status. When an irreversible write has no receipt, `runs resume`
+  and `runs show` direct the operator to check the destination.
+
 - `smthrs plan --json` renders discovery warnings as plain data and omits their private causes.
 
 - Control journal projection refreshes membership each pass, then pages only runs whose committed journal head or rewind generation moved. Late records and children on completed runs remain visible; adapters without bulk reads retain per-run reads.
