@@ -78,10 +78,14 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-611 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+622 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
+- **flows:** trace planned inputs to recorded steps and generated source ([def0ae303a](https://github.com/smithersai/smithers/commit/def0ae303a66278a9f20a6925b354945e32da70f))
+- **factory:** show where costs first differ between passing runs ([f3eae4bb81](https://github.com/smithersai/smithers/commit/f3eae4bb81cefbe45ef611b5a8bd43f0ccdbac3d))
+- **std:** add bounded recovery hints to failed shell commands ([ca55ab0c87](https://github.com/smithersai/smithers/commit/ca55ab0c872608e1ae8386b3fdc2c89f742c7c9c))
+- **factory:** turn feedback into replayable rules and reviewed workspace changes ([c3d4d9691a](https://github.com/smithersai/smithers/commit/c3d4d9691acd81408de12c288de020e2a45243f9))
 - **uphill:** report product benchmarks and compare offline runs ([c4f1f8f421](https://github.com/smithersai/smithers/commit/c4f1f8f421b5470bd28a71d2dce3bbd9ad82a59a))
 - **ci:** preserve PHP, BEAM and Nix setup on matching runner legs ([a92a7e103a](https://github.com/smithersai/smithers/commit/a92a7e103a9b6cf5ce9599628f271e7327f88d87))
 - **sh:** connect public owner profiles, factory recordings and terminal forks ([de151ea734](https://github.com/smithersai/smithers/commit/de151ea7340e1446102b797871b74c8d71239a3d))
@@ -112,6 +116,11 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **step-cache:** retain local heads when replacement imports are unavailable ([ffb46c7ac7](https://github.com/smithersai/smithers/commit/ffb46c7ac75e763314d7a81cfe3d692b788d15d7))
+- **factory:** protect observable worker limits and track generated entry points ([82408f5091](https://github.com/smithersai/smithers/commit/82408f5091400a94c8d0722cf9264125c59c63f7))
+- **agent:** prevent retrying a run with unresolved action outcomes ([85330b4a0a](https://github.com/smithersai/smithers/commit/85330b4a0a402942377d8aa164a1a6541f097b9e))
+- **app-core:** track query changes and isolate GUI subscribers ([81a8d8bce1](https://github.com/smithersai/smithers/commit/81a8d8bce17efe493456cc83139fff5ddfbae815))
+- **ci:** expose unscheduled matrix steps and omit unreachable target labels ([6333f9a8f1](https://github.com/smithersai/smithers/commit/6333f9a8f1086016ca7f4e3e8c312c8b88b6a262))
 - **ci:** declare canonical graph test inputs and reconcile internal cache types ([46bd90aafc](https://github.com/smithersai/smithers/commit/46bd90aafc4b06797cc7baa8b69f3d6966200f34))
 - **site:** keep inline code wrapping and appearance in one rule ([2e4e118526](https://github.com/smithersai/smithers/commit/2e4e11852640a2f7eafe19a24636c008c01e5e42))
 - **ci:** read exact Go releases from a fresh root go.mod for setup-go v5 ([f22ef77719](https://github.com/smithersai/smithers/commit/f22ef77719f3a2fdfcd87e2ff1811bbe2e766432))
@@ -330,6 +339,8 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### ⚡ Performance
 
+- **ci:** stage and batch npm dry runs for published docs ([0f9fde4e8b](https://github.com/smithersai/smithers/commit/0f9fde4e8b45cc2149c4cb59cf571ceb62ec05bd))
+- **ci:** use verified runner archives in generated Linux jobs ([7f04bc45b5](https://github.com/smithersai/smithers/commit/7f04bc45b5ebb06a35e75c38249987bc052a53bc))
 - **ci:** share Smithers planning across per-commit lint gates ([e26e1d4cbc](https://github.com/smithersai/smithers/commit/e26e1d4cbcde9825ae68fdb640750a5cc21bfb88))
 - **ci:** stage a compact Linux runner from a pinned npm installation ([9ef9f7438d](https://github.com/smithersai/smithers/commit/9ef9f7438da81e1049c02539e060e49736154ff6))
 - **build:** reuse initial Git history for isolated machine tests ([cb048e73c0](https://github.com/smithersai/smithers/commit/cb048e73c004f883e5ade5b3e89ceee8b5c6bfe2))
