@@ -1239,6 +1239,7 @@ test("the published documentation gate resolves through the public CLI with matc
     "--import=vibelang/register",
     "--test",
     "docs-sync/package-docs-redirect.test.mjs",
+    "docs-sync/pack-reports.test.mjs",
     "docs-sync/flow.test.ts"
   ])
   assert.equal(node.attrs.cache, false)

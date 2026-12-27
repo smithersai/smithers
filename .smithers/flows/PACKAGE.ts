@@ -609,6 +609,7 @@ const packageDocInputs = libraryPackages().flatMap(({ dir }) => {
 const packageDocs = Smithers.NodeTest({
   runner: Smithers.testRunner([
     Smithers.file("//.smithers/flows/docs-sync/package-docs-redirect.test.mjs"),
+    Smithers.file("//.smithers/flows/docs-sync/pack-reports.test.mjs"),
     Smithers.file("//.smithers/flows/docs-sync/flow.test.ts")
   ]),
   timeout: "30m",
@@ -618,6 +619,7 @@ const packageDocs = Smithers.NodeTest({
     Smithers.file("//.smithers/flows/docs-sync/package-docs.mjs"),
     Smithers.file("//.smithers/flows/docs-sync/package-docs.d.mts"),
     Smithers.file("//.smithers/flows/docs-sync/package-docs.test.mjs"),
+    Smithers.file("//.smithers/flows/docs-sync/pack-reports.mjs"),
     Smithers.file("//packages/repo-targets/scripts/workspace-packages.mjs"),
     Smithers.file("//pnpm-workspace.yaml"),
     Smithers.file("//apps/site/docs-redirect/src/docsRedirectMap.ts"),
