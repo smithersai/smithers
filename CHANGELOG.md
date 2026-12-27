@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-556 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+558 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -88,6 +88,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **build:** key native helpers in Node runs and repair macOS test fixtures ([287899b591](https://github.com/smithersai/smithers/commit/287899b591aa243db02284cc3e84e7eed6e6daef))
 - **ci:** recover temporary migration guard failures and expand shard diagnostics ([74eade6388](https://github.com/smithersai/smithers/commit/74eade6388cb41194a0a46d655190c5e12650e7e))
 - **effect-tanstack-db:** settle idle journal waits and count committed migrations ([b5601b5c0b](https://github.com/smithersai/smithers/commit/b5601b5c0b19fe38df239f073cef50a4617497bc))
 - **cli:** isolate replay verification from background polls and test contention ([ab121837ad](https://github.com/smithersai/smithers/commit/ab121837adbff8082f7aabe2124056c54eb735eb))
@@ -482,6 +483,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- Respect RPC tool byte budgets and distinguish unknown lifetime charges from zero ([e25cdaea0a](https://github.com/smithersai/smithers/commit/e25cdaea0a7852b74a60847ea183b0184a587019))
 - **test(build):** verify deferred deadlines and incomplete remote restores ([65270ea739](https://github.com/smithersai/smithers/commit/65270ea739d85e75e781c028df90ab53f3713935))
 - **test(ci):** verify pnpm module search order through nested script launches ([b4491c4ed1](https://github.com/smithersai/smithers/commit/b4491c4ed19ced3e673bfe7693251d308412f796))
 - **test(tui):** verify the Paper accent in the ANSI 256-color cube ([1f5dcdd64d](https://github.com/smithersai/smithers/commit/1f5dcdd64d00c391a3cd79405cbdbeeae060b20a))
