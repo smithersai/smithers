@@ -220,6 +220,19 @@ export const publicationManifest = (manifest) => {
     dependencies.devDependencies = { ...dependencies.devDependencies, [runtime]: dependencies.dependencies[runtime] }
     delete dependencies.dependencies[runtime]
   }
+  // Only the terminal UI loads OpenTUI. Its native Node runtime needs 26.4,
+  // while the CLI and smithers-ci also run on 22.19 and 24. The React adapter
+  // depends on core, so leaving either required breaks engine-strict installs.
+  // Keep both mandatory for source builds and optional only in the archive.
+  if (manifest.name === "@smthrs/cli") {
+    for (const name of ["@opentui/core", "@opentui/react"]) {
+      const version = dependencies.dependencies?.[name]
+      if (version === undefined) continue
+      dependencies.optionalDependencies ??= {}
+      dependencies.optionalDependencies[name] = version
+      delete dependencies.dependencies[name]
+    }
+  }
   return {
     ...manifest,
     ...dependencies,

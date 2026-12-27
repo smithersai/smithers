@@ -111,6 +111,11 @@
   recorded status. When an irreversible write has no receipt, `runs resume`
   and `runs show` direct the operator to check the destination.
 
+- Strict npm installs of the CLI and Smithers CI on Node 24 can skip
+  OpenTUI. The Node-based terminal UI needs Node 26.4 or later with
+  optional dependencies installed. On Node 22, strict npm still rejects
+  the required `zembed` dependency, which declares Node 23.6 or later.
+
 - `smthrs plan --json` renders discovery warnings as plain data and omits their private causes.
 
 - Control journal projection refreshes membership each pass, then pages only runs whose committed journal head or rewind generation moved. Late records and children on completed runs remain visible; adapters without bulk reads retain per-run reads.
