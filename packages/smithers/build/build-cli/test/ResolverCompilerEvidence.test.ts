@@ -451,6 +451,52 @@ describe("deep TypeScript compiler-backed analysis", () => {
     expect(virtualOutcome.result.unresolved).toEqual([{ file: "src/virtual-user.ts", specifier: "virtual:routes" }])
   })
 
+  it("distinguishes a package's type import and runtime import without treating declarations as workspace files", async () => {
+    await write("package.json", JSON.stringify({ name: "consumer", type: "module" }))
+    await write(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: { module: "NodeNext", strict: true, types: [] },
+        include: ["src/**/*"]
+      })
+    )
+    await write(
+      "node_modules/@example/units/package.json",
+      JSON.stringify({
+        name: "@example/units",
+        type: "module",
+        types: "./index.d.ts",
+        main: "./index.js"
+      })
+    )
+    await write(
+      "node_modules/@example/units/index.d.ts",
+      "export type Unit = number\nexport declare const meter: Unit\n"
+    )
+    await write("node_modules/@example/units/index.js", "export const meter = 1\n")
+    await write("src/types.ts", `export type { Unit } from "@example/units"\n`)
+    await write("src/values.ts", `export { meter } from "@example/units"\n`)
+
+    const { evidence, result } = await closureOf(["src/types.ts", "src/values.ts"], { compiler: true })
+    expect(result.unresolved).toEqual([])
+    expect(result.packages).toEqual(["@example/units"])
+    expect(result.files.map((file) => file.path)).toEqual(["src/types.ts", "src/values.ts"])
+    expect(evidence?.diagnostics).toEqual([])
+    const resolved = evidence?.resolvedSpecifiers.filter((item) => item.specifier === "@example/units")
+    const common = {
+      specifier: "@example/units",
+      packageName: "@example/units",
+      source: "typescript-compiler",
+      verifiedClosed: true,
+      status: "package",
+      targets: []
+    }
+    expect(resolved).toEqual([
+      { ...common, from: "src/types.ts", typeOnly: true },
+      { ...common, from: "src/values.ts", typeOnly: false }
+    ])
+  })
+
   it("records compiler type diagnostics and fails closed on resolution diagnostics", async () => {
     await write("package.json", JSON.stringify({ name: "diag-fx", type: "module" }))
     await write(

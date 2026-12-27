@@ -34,6 +34,19 @@ export const Workspace = S.Workspace("discovery", {
 `
 
 describe("PackageDiscovery.discover boundaries", () => {
+  it("finds the owning workspace before a new package exists and stops at a nested repository", async () => {
+    const root = await temporaryWorkspace()
+    const repo = NodePath.join(root, "nested")
+    const next = NodePath.join(repo, "packages", "planned")
+    expect(await PackageDiscovery.findWorkspaceRoot(next)).toBe(root)
+
+    // Worktrees have a .git file. A parent's workspace must not take ownership of this path.
+    await write(root, "nested/.git", "gitdir: ../.git/worktrees/nested\n")
+    expect(await PackageDiscovery.findWorkspaceRoot(next)).toBeUndefined()
+    await write(root, "nested/.smithers/WORKSPACE.ts", "export const Workspace = 2\n")
+    expect(await PackageDiscovery.findWorkspaceRoot(next)).toBe(repo)
+  })
+
   it("finds the nearest workspace from a descendant and prefers its .smithers declaration", async () => {
     const root = await temporaryWorkspace()
     await write(root, ".smithers/WORKSPACE.ts", "export const Workspace = 2\n")

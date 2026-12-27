@@ -604,6 +604,18 @@ export const Package = S.Package({ targets: { test } })
       "test/glob.test.ts": ["glob"]
     })
 
+    // A copy has the same evidence but no in-memory reverse index. Both paths
+    // must select the same readers for multiple additions and an excluded edit.
+    const restored = { ...units }
+    const additions = ["pkg/src/pages/a.ts", "pkg/src/pages/b.ts", "pkg/src/pages/skip.ts"]
+    for (const snapshot of [units, restored]) {
+      expect(selectedByFile(index, snapshot, additions)).toEqual({
+        "test/broken.test.ts": ["diagnostic"],
+        "test/glob.test.ts": ["glob", "glob"],
+        "test/skip.test.ts": ["closure"]
+      })
+    }
+
     // Negative control: clean.ts edit selects ONLY clean.test.ts (+ diagnostic unit), NOT aug/global/glob/etc.
     expect(selectedByFile(index, units, ["pkg/src/clean.ts"])).toEqual({
       "test/broken.test.ts": ["diagnostic"],

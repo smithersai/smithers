@@ -180,6 +180,9 @@ describe("ObservedManifest capture, storage and untrusted CAS validation", () =>
     expect(anchored?.kept?.manifest).toEqual(ref)
     expect(anchored?.kept?.archive).toBe(archiveA)
 
+    const empty = ObservedManifest.empty(archiveB)
+    expect(empty).toEqual({ archive: archiveB, entries: new Map(), gone: [], omitted: [] })
+
     // Deletion-only manifest (0 entries, non-empty gone) also round-trips cleanly.
     const deletionOnly = ObservedManifest.capture({
       archive: archiveB,
@@ -226,6 +229,18 @@ describe("ObservedManifest capture, storage and untrusted CAS validation", () =>
       measure: ObservedReads.measure,
       allowPath
     }
+    expect(ObservedManifest.capture({ ...base, keep: ["dist/missing.js"] })).toBeUndefined()
+    // If an output disappears during measurement, the digest alone cannot certify it.
+    await writeFileAt(root, "dist/transient.js", "temporary")
+    expect(ObservedManifest.capture({
+      ...base,
+      keep: ["dist/transient.js"],
+      measure: (file) => {
+        const state = ObservedReads.measure(file)
+        NodeFs.unlinkSync(file)
+        return state
+      }
+    })).toBeUndefined()
     expect(ObservedManifest.capture({ ...base, archive: "not-hex" })).toBeUndefined()
     expect(ObservedManifest.capture({ ...base, keep: ["dist/x.js", "dist/x.js"] })).toBeUndefined()
     expect(ObservedManifest.capture({ ...base, keep: [".git/hooks/pre-commit"] })).toBeUndefined()
@@ -235,6 +250,10 @@ describe("ObservedManifest capture, storage and untrusted CAS validation", () =>
     expect(ObservedManifest.capture({ ...base, keep: ["dist/x.js"], gone: ["dist"] })).toBeUndefined()
     expect(ObservedManifest.capture({ ...base, gone: ["stale.txt", "stale.txt"] })).toBeUndefined()
     expect(ObservedManifest.capture({ ...base, gone: ["../outside"] })).toBeUndefined()
+    // Enforce the ceiling on distinct omitted outputs, after deduplication.
+    const omissions = Array.from({ length: ObservedManifest.maximumEntries + 1 }, (_, index) => `/output/${index}`)
+    expect(ObservedManifest.capture({ ...base, omitted: omissions })).toBeUndefined()
+    expect(ObservedManifest.capture({ ...base, omitted: ["/dist", "/dist"] })?.draft.omitted).toEqual(["/dist"])
     expect(ObservedManifest.capture({ ...base, omitted: ["relative/path"] })).toBeUndefined()
     expect(ObservedManifest.capture({ ...base, omitted: ["/a/../b"] })).toBeUndefined()
     for (const badState of ["-", "?", "*", "f:*", "!EACCES", "o:4096", "l:", "l:bad\0link"]) {
@@ -268,6 +287,9 @@ describe("ObservedManifest capture, storage and untrusted CAS validation", () =>
     const ref = await ObservedManifest.write(cas, captured.draft)
     const file = Path.join(cas, ref.digest)
     const original = await Fs.readFile(file)
+
+    expect(await ObservedManifest.read(cas, { ...ref, entries: -1 }, expected)).toBeUndefined()
+    expect(await ObservedManifest.read(cas, ref, { ...expected, archive: "invalid" })).toBeUndefined()
 
     // Invalid Reference shapes fail isReference and ObservedReads.asRecord.
     for (
@@ -327,6 +349,10 @@ describe("ObservedManifest capture, storage and untrusted CAS validation", () =>
       })
     const validFile = `f:${digestOf("x")}`
     const badPayloads: ReadonlyArray<readonly [string, number]> = [
+      ["null\n", 0],
+      [`${head({ omitted: "invalid" })}\n`, 1],
+      [`${head()}\n[42,"d"]\n`, 1],
+      [`${head()}\n["dist",false]\n`, 1],
       ["", 0],
       [`${head()}\nnot-json\n`, 1],
       [`${head({ format: "smthrs-observed-manifest/99" })}\n${JSON.stringify(["dist", "d"])}\n`, 1],
@@ -359,6 +385,31 @@ describe("ObservedManifest capture, storage and untrusted CAS validation", () =>
     for (const [text, count] of badPayloads) {
       const badRef = await writeRawManifest(cas, text, count)
       expect(await ObservedManifest.read(cas, badRef, expected), text).toBeUndefined()
+    }
+
+    // Split a multibyte character across gunzip chunks. The following entry
+    // must survive either final-line convention without inheriting fragments.
+    const prefix = head({ entries: 2 }) + "\n"
+    const padding = " ".repeat(Zlib.constants.Z_DEFAULT_CHUNK - Buffer.byteLength(prefix) - 3)
+    const split = padding + JSON.stringify(["é", validFile])
+    const last = JSON.stringify(["雪", "d"])
+    for (const end of ["", "\n"]) {
+      const payload = prefix + split + "\n" + last + end
+      const splitRef = await writeRawManifest(cas, payload, 2)
+      const limits = { bytes: Buffer.byteLength(payload), line: Buffer.byteLength(split) }
+      const manifest = await ObservedManifest.read(cas, splitRef, expected, limits)
+      expect(manifest?.entries).toEqual(new Map([["é", validFile], ["雪", "d"]]))
+      expect(await ObservedManifest.read(cas, splitRef, expected, { ...limits, line: limits.line - 1 }))
+        .toBeUndefined()
+    }
+
+    const invalidSplit = await writeRawManifest(cas, prefix + padding + "[\"é\",false]\n" + last, 2)
+    expect(await ObservedManifest.read(cas, invalidSplit, expected)).toBeUndefined()
+
+    // Invalid records must be rejected both across chunks and at EOF.
+    for (const end of ["", "\n"]) {
+      const bad = await writeRawManifest(cas, prefix + split + "\n" + split + end, 2)
+      expect(await ObservedManifest.read(cas, bad, expected)).toBeUndefined()
     }
 
     // Decompression bomb and line limits fail closed before buffering whole payload.
