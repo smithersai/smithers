@@ -554,11 +554,11 @@ when all observed successful executions have consistent diagnostics for each
 key. `changed` counts labels with differences in each group. Counts may
 overlap. A partial report covers only the shards received.
 
-| Group | Direct inputs compared |
-| --- | --- |
-| `root` | Workspace root dependency tree |
-| `packages` | Other installed dependency trees |
-| `tools` | Toolchain executables |
+| Group      | Direct inputs compared                                           |
+| ---------- | ---------------------------------------------------------------- |
+| `root`     | Workspace root dependency tree                                   |
+| `packages` | Other installed dependency trees                                 |
+| `tools`    | Toolchain executables                                            |
 | `commands` | Executables identified for the command, including native helpers |
 
 Local `smthrs ci --shard` writes `inputDigests` on eligible `ran` rows in

@@ -70042,6 +70042,11 @@
       },
       {
         "kind": "glob",
+        "pattern": "packages/errors/docs/guides/add-an-error-code.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
         "pattern": "packages/errors/docs/installation.md",
         "exclude": []
       },
