@@ -8,7 +8,8 @@ import { createMemoryCli } from "../src/operator/Memory.ts"
 
 const roots: Array<string> = []
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
+  // A late entry in .flows can race the final rmdir. Retry only fixture removal.
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true, maxRetries: 5 })))
 })
 const fixture = async () => {
   const root = await mkdtemp(join(tmpdir(), "smthrs-memory-refusals-"))
