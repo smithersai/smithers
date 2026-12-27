@@ -741,6 +741,52 @@ describe("AnthropicMessages streaming", () => {
     ])
   })
 
+  it("keeps the initial input count when the final delta reports null", () => {
+    const events = replay([
+      JSON.stringify({ type: "message_start", message: { usage: { input_tokens: 10 } } }),
+      JSON.stringify({
+        type: "message_delta",
+        delta: { stop_reason: "end_turn" },
+        usage: { input_tokens: null, output_tokens: 5 }
+      }),
+      JSON.stringify({ type: "message_stop" })
+    ])
+    expect(ModelEvent.settledMessage(events)).toMatchObject({
+      message: { stopReason: "stop" },
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 }
+    })
+  })
+
+  it("distinguishes missing input from explicit zero and independent cache counters", () => {
+    expect(replay([
+      JSON.stringify({ type: "message_start", message: { usage: { input_tokens: null } } }),
+      JSON.stringify({ type: "message_delta", usage: { output_tokens: 2, input_tokens: null } }),
+      JSON.stringify({ type: "message_delta", usage: { cache_read_input_tokens: 3, input_tokens: 9 } }),
+      JSON.stringify({ type: "message_delta", usage: { input_tokens: 0 } })
+    ])).toEqual([
+      { type: "usage" },
+      { type: "usage", outputTokens: 2, totalTokens: 2 },
+      { type: "usage", inputTokens: 12, cachedInputTokens: 3, outputTokens: 2, totalTokens: 14 },
+      { type: "usage", inputTokens: 3, cachedInputTokens: 3, outputTokens: 2, totalTokens: 5 }
+    ])
+  })
+
+  it("retains the served tier when the first usage arrives in a delta", () => {
+    expect(replay([
+      JSON.stringify({ type: "message_start", message: { id: "late" } }),
+      JSON.stringify({
+        type: "message_delta",
+        usage: { input_tokens: null, output_tokens: 2, service_tier: "priority" }
+      }),
+      JSON.stringify({ type: "message_delta", usage: { input_tokens: 4, service_tier: null } }),
+      JSON.stringify({ type: "message_stop" })
+    ])).toEqual([
+      { type: "usage", outputTokens: 2, totalTokens: 2 },
+      { type: "usage", inputTokens: 4, outputTokens: 2, totalTokens: 6 },
+      { type: "settle", responseId: "late", stopReason: "unknown", servedTier: "priority" }
+    ])
+  })
+
   it("keeps partial usage reports and their totals independent", () => {
     expect(replay([
       "{\"type\":\"message_start\",\"message\":{\"usage\":{}}}",
@@ -829,6 +875,63 @@ describe("AnthropicMessages streaming", () => {
     expect(events.filter((event) => event.type === "tool-call-end")).toEqual([
       { type: "tool-call-end", id: "toolu_same", arguments: "{\"city\":\"Rome\"}" }
     ])
+  })
+
+  const partialCall = [
+    JSON.stringify({
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "tool_use", id: "call", name: "lookup" }
+    }),
+    JSON.stringify({
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "input_json_delta", partial_json: "{\"a\":" }
+    })
+  ]
+  const blockStop = JSON.stringify({ type: "content_block_stop", index: 0 })
+  const messageStop = JSON.stringify({ type: "message_stop" })
+
+  it.each([true, false])("ends an incomplete call once on halt with block stop %s", (stopped) => {
+    const events = replay(stopped ? [...partialCall, blockStop] : partialCall, true)
+    expect(events.filter((event) => event.type === "tool-call-end")).toEqual([
+      { type: "tool-call-end", id: "call", arguments: "{\"a\":" }
+    ])
+    expect(events.some((event) => event.type === "settle")).toBe(false)
+    const { message } = ModelEvent.settledMessage(events)
+    expect(message).toMatchObject({
+      stopReason: "aborted",
+      content: [{ type: "tool-call", id: "call", name: "lookup", arguments: "{\"a\":" }]
+    })
+    const continuation = ModelRequest.make({
+      ...streamRequest,
+      messages: [
+        message,
+        Message.tool(ToolResultPart.make({ toolCallId: "call", content: "" })),
+        Message.user("Continue")
+      ]
+    })
+    expect(withoutBreakpoints(body(continuation).messages)).toEqual([
+      { role: "user", content: [{ type: "text", text: "Continue" }] }
+    ])
+  })
+
+  it("keeps stopped calls closed to late fragments while waiting for the stop reason", () => {
+    const records = [
+      ...partialCall,
+      blockStop,
+      JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: "1}" } })
+    ]
+    const events = replay([
+      ...records,
+      JSON.stringify({ type: "message_delta", delta: { stop_reason: "max_tokens" } }),
+      messageStop
+    ], true)
+    expect(events.filter((event) => event.type === "tool-call-end")).toEqual([
+      { type: "tool-call-end", id: "call", arguments: "{\"a\":" }
+    ])
+    expect(events.at(-1)).toMatchObject({ type: "settle", stopReason: "length" })
+    expect(replayError([...records, messageStop])).toMatchObject({ code: "invalid_provider_output" })
   })
 
   it("maps stream error events to ModelError", () => {
@@ -1370,6 +1473,17 @@ describe("AnthropicMessages body lowering", () => {
     )
   })
 
+  it.each([undefined, null, { error_code: null }])("keeps the provider error with details %j", (details) => {
+    const message = "prompt is too long: 250000 tokens > 200000 maximum"
+    const error = { type: "invalid_request_error", message, details }
+    expect(AnthropicMessages.protocol.classifyError(400, JSON.stringify({ error }))).toMatchObject({
+      code: "context_overflow",
+      httpStatus: 400,
+      providerCode: error.type,
+      message
+    })
+  })
+
   it("classifies an oversized prompt as context_overflow, not as a bad request", () => {
     // Anthropic's own shape: a 400 typed `invalid_request_error` whose message
     // is the only thing that says the request did not fit.
@@ -1497,6 +1611,47 @@ describe("AnthropicMessages generation budget and effort", () => {
 })
 
 describe("AnthropicMessages empty content", () => {
+  it("keeps redacted thinking and the paired tool result when their text is empty", () => {
+    const wire = body(ModelRequest.make({
+      ...streamRequest,
+      messages: [
+        Message.user("Check"),
+        Message.assistant([
+          ThinkingPart.make({ text: "", signature: "redacted:opaque" }),
+          ToolCallPart.make({ id: "lookup", name: "weather", arguments: "{}" })
+        ], { stopReason: "tool-calls" }),
+        Message.tool(ToolResultPart.make({ toolCallId: "lookup", content: "" }))
+      ]
+    }))
+    expect(withoutBreakpoints(wire.messages.slice(1))).toEqual([
+      {
+        role: "assistant",
+        content: [
+          { type: "redacted_thinking", data: "opaque" },
+          { type: "tool_use", id: "lookup", name: "weather", input: {} }
+        ]
+      },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "lookup", content: "" }] }
+    ])
+  })
+
+  it("preserves activated references without adding an empty text block", () => {
+    const request = activatedRequest("claude-sonnet-4-5")
+    const result = ToolResultPart.make({ toolCallId: "toolu_loader", content: "", addedToolNames: ["weather"] })
+    const wire = body(ModelRequest.make({
+      ...request,
+      messages: [...request.messages.slice(0, 2), Message.tool(result)]
+    }))
+    expect(withoutBreakpoints(wire.messages[2])).toEqual({
+      role: "user",
+      content: [{
+        type: "tool_result",
+        tool_use_id: "toolu_loader",
+        content: [{ type: "tool_reference", tool_name: "weather" }]
+      }]
+    })
+  })
+
   it("drops empty text blocks and omits messages whose lowered content is empty", () => {
     const requestBody = body(ModelRequest.make({
       modelId: "claude-sonnet-4-5",
@@ -1527,6 +1682,18 @@ describe("AnthropicMessages empty content", () => {
 
 describe("AnthropicMessages prompt caching", () => {
   const ephemeral = { type: "ephemeral" }
+
+  it("selects the prompt breakpoint after dropping empty system parts", () => {
+    const request = activatedRequest("claude-sonnet-4-5")
+    const empty = SystemPart.make({ text: "" })
+    const content = SystemPart.make({ text: "Keep the prefix" })
+    const mixed = body(ModelRequest.make({ ...request, system: [empty, content, empty] }))
+    expect(mixed.system).toEqual([{ type: "text", text: content.text, cache_control: ephemeral }])
+    const noSystem = body(ModelRequest.make({ ...request, system: [empty] }))
+    expect(noSystem.system).toBeUndefined()
+    expect(noSystem.tools?.[0]?.cache_control).toEqual(ephemeral)
+    expect(noSystem.tools?.[1]?.cache_control).toBeUndefined()
+  })
 
   /** Every `cache_control` marker in a body, as a JSON path. */
   const breakpoints = (value: unknown, path = ""): ReadonlyArray<string> => {

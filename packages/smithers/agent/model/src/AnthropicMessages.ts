@@ -18,7 +18,8 @@ import {
   type ModelRequest,
   type ReasoningEffort,
   type StopReason,
-  type ToolDefinition
+  type ToolDefinition,
+  type ToolResultPart
 } from "./ModelRequest.ts"
 import { jsonEvent, make as makeProtocol, type Protocol } from "./Protocol.ts"
 import * as ToolStream from "./ToolStream.ts"
@@ -162,7 +163,7 @@ export type Body = typeof Body.Type
 // =============================================================================
 
 const AnthropicUsage = Schema.Struct({
-  input_tokens: Schema.optional(Schema.Number),
+  input_tokens: Schema.optional(Schema.NullOr(Schema.Number)),
   output_tokens: Schema.optional(Schema.Number),
   cache_creation_input_tokens: Schema.optional(Schema.NullOr(Schema.Number)),
   cache_read_input_tokens: Schema.optional(Schema.NullOr(Schema.Number)),
@@ -222,7 +223,9 @@ const ErrorBody = Schema.Struct({
     Schema.Struct({
       type: Schema.optional(Schema.String),
       message: Schema.optional(Schema.String),
-      details: Schema.optional(Schema.Struct({ error_code: Schema.optional(Schema.String) }))
+      details: Schema.optional(
+        Schema.NullOr(Schema.Struct({ error_code: Schema.optional(Schema.NullOr(Schema.String)) }))
+      )
     })
   )
 })
@@ -357,14 +360,14 @@ const lowerUser = (message: Extract<Message, { readonly role: "user" }>): WireMe
 }
 
 const lowerToolResults = (
-  message: Extract<Message, { readonly role: "tool" }>,
+  content: ReadonlyArray<ToolResultPart>,
   deferredNames: ReadonlyMap<string, string>,
   loadedNames: Set<string>
 ): WireMessage => {
   // Activation metadata and untrusted tool output share the tool_result
   // boundary; output must never become sibling user text.
   const results: Array<UserWireBlock> = []
-  for (const part of message.content) {
+  for (const part of content) {
     const references: Array<typeof ToolReferenceBlock.Type> = []
     for (const name of part.addedToolNames) {
       const normalized = name.trim().toLowerCase()
@@ -376,7 +379,11 @@ const lowerToolResults = (
     results.push({
       type: "tool_result",
       tool_use_id: part.toolCallId,
-      content: references.length === 0 ? part.content : [...references, { type: "text", text: part.content }]
+      content: references.length === 0
+        ? part.content
+        : part.content === ""
+        ? references
+        : [...references, { type: "text", text: part.content }]
     })
   }
   return { role: "user", content: results }
@@ -408,7 +415,7 @@ const lowerMessages = (
         continue
       }
       const content = message.content.filter((part) => !dropped.has(part.toolCallId))
-      if (content.length > 0) messages.push(lowerToolResults({ ...message, content }, deferred, loaded))
+      if (content.length > 0) messages.push(lowerToolResults(content, deferred, loaded))
     }
     if (boundary >= request.messages.length) stable = messages.length
     return { messages, stable }
@@ -555,7 +562,7 @@ const buildBody = (
     // Two of Anthropic's four breakpoints: the static prefix, and the last
     // message the next request repeats. See "Prompt caching" in docs/api.md.
     const { system, tools } = withPrefixBreakpoint(
-      request.system.map((part) => ({ type: "text" as const, text: part.text })),
+      request.system.filter((part) => part.text !== "").map((part) => ({ type: "text" as const, text: part.text })),
       [
         ...resolution.immediate.map((tool) => lowerTool(tool, false)),
         ...resolution.deferred.map((tool) => lowerTool(tool, true))
@@ -648,7 +655,7 @@ const mapStopReason = (reason: string | null | undefined): StopReason => {
 const totalTokens = (inputTokens: number | undefined, outputTokens: number | undefined): number | undefined =>
   inputTokens === undefined && outputTokens === undefined ? undefined : (inputTokens ?? 0) + (outputTokens ?? 0)
 
-// Each update supplies cumulative counters independently. Null cache counts
+// Each update supplies cumulative counters independently. Null counts
 // carry no information, while an explicit zero replaces the previous count.
 const mergeUsage = (
   left: AnthropicUsage | undefined,
@@ -665,11 +672,12 @@ const mergeUsage = (
 }
 
 const mapUsage = (usage: AnthropicUsage): Usage => {
+  const freshInputTokens = usage.input_tokens ?? undefined
   const cachedInputTokens = usage.cache_read_input_tokens ?? undefined
   const cacheWriteTokens = usage.cache_creation_input_tokens ?? undefined
-  const hasInput = usage.input_tokens !== undefined || cachedInputTokens !== undefined || cacheWriteTokens !== undefined
+  const hasInput = freshInputTokens !== undefined || cachedInputTokens !== undefined || cacheWriteTokens !== undefined
   const inputTokens = hasInput
-    ? (usage.input_tokens ?? 0) + (cachedInputTokens ?? 0) + (cacheWriteTokens ?? 0)
+    ? (freshInputTokens ?? 0) + (cachedInputTokens ?? 0) + (cacheWriteTokens ?? 0)
     : undefined
   const outputTokens = usage.output_tokens
   const total = totalTokens(inputTokens, outputTokens)
@@ -862,6 +870,9 @@ const onContentBlockDelta = (state: State, event: AnthropicEvent): StepResult =>
   return { state, events: [] }
 }
 
+const toolCallEnd = (call: ToolStream.Completed) =>
+  ModelEvent.ToolCallEnd({ type: "tool-call-end", id: call.callId, arguments: call.arguments })
+
 const onContentBlockStop = (
   state: State,
   event: AnthropicEvent
@@ -911,13 +922,7 @@ const onContentBlockStop = (
   if (ended instanceof ModelError) return Result.succeed({ state: { ...state, blocks }, events: [] })
   return Result.succeed({
     state: { ...state, blocks, tools: ended.state },
-    events: [
-      ModelEvent.ToolCallEnd({
-        type: "tool-call-end",
-        id: block.id,
-        arguments: ended.completed.arguments
-      })
-    ]
+    events: [toolCallEnd(ended.completed)]
   })
 }
 
@@ -947,9 +952,7 @@ const closeOpenCalls = (state: State): Result.Result<StepResult, ModelError> => 
     const flushed = ToolStream.flushAborted(state.tools)
     return Result.succeed({
       state: { ...state, tools: flushed.state },
-      events: flushed.completed.map((call) =>
-        ModelEvent.ToolCallEnd({ type: "tool-call-end", id: call.callId, arguments: call.arguments })
-      )
+      events: flushed.completed.map(toolCallEnd)
     })
   }
   let tools = state.tools
@@ -958,9 +961,7 @@ const closeOpenCalls = (state: State): Result.Result<StepResult, ModelError> => 
     const ended = ToolStream.end(tools, call.callId)
     if (ended instanceof ModelError) return Result.fail(ended)
     tools = ended.state
-    events.push(
-      ModelEvent.ToolCallEnd({ type: "tool-call-end", id: call.callId, arguments: ended.completed.arguments })
-    )
+    events.push(toolCallEnd(ended.completed))
   }
   return Result.succeed({ state: { ...state, tools }, events })
 }
@@ -1064,15 +1065,13 @@ const finalize = (state: State): ReadonlyArray<ModelEvent> => {
     }
     const tool = tools.get(block.id)
     if (tool !== undefined) {
-      events.push(
-        ModelEvent.ToolCallEnd({
-          type: "tool-call-end",
-          id: block.id,
-          arguments: tool.arguments
-        })
-      )
+      tools.delete(block.id)
+      events.push(toolCallEnd(tool))
     }
   }
+  // A stopped block no longer accepts deltas, but a partial call stays open
+  // until the stop reason arrives. A halt may come first.
+  for (const call of tools.values()) events.push(toolCallEnd(call))
   return events
 }
 
