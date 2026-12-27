@@ -16,7 +16,7 @@ it("accepts only a bare preview or the reviewed online variant", async () => {
     expect(await compare(["--unknown"])).toBe(2)
     expect(await compare(["--whatsabi", "--extra"])).toBe(2)
     expect(output.mock.calls).toEqual([[comparisonWorkflow(false)], [comparisonWorkflow(true)]])
-    const usage = "Usage: smithers-ci compare [--whatsabi]"
+    const usage = "Usage: smithers-ci compare [--whatsabi | --evidence WORKFLOW RESULTS]"
     expect(errors.mock.calls).toEqual([[usage], [usage]])
   } finally {
     output.mockRestore()

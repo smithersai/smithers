@@ -19,7 +19,7 @@ const commands = [
   [["report"], "report list"],
   [["stop"], "stop ID"],
   [["resume"], "resume ID"],
-  [["compare"], "compare [--whatsabi]"],
+  [["compare"], "compare [--whatsabi | --evidence WORKFLOW RESULTS]"],
   [["check"], "check [--base"],
   [["predict"], "predict <train"],
   [["worktree"], "worktree create"],

@@ -4,6 +4,8 @@
  * @since 1.0.0
  */
 
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
+import { compareEvidence } from "./Evidence.ts"
 import { bubblewrapScript, workflowRelease } from "../generate/Render.ts"
 
 const header = `name: Smithers comparison
@@ -251,13 +253,31 @@ export const comparisonWorkflow = (online: boolean): string => {
 ` + report(online) + (online ? onlineResults : localResults) + end(online)
 }
 
+effect function evidenceFiles(workflow: string, file: string) {
+  const fs = try FileSystem.FileSystem
+  const source = try fs.readFileString(workflow)
+  const text = try fs.readFileString(file)
+  const data = try Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(text)
+  return try Effect.try(() => compareEvidence(source, data))
+}
+
 /** Print a proposed workflow to stdout without changing the checkout.
  * @category commands
  * @since 1.0.0
  */
 export const compare = (args: ReadonlyArray<string>) => runPromise(effect {
+  if (args.length === 3 && args[0] === "--evidence") {
+    provide NodeFileSystem.layer {
+      const report = evidenceFiles(args[1]!, args[2]!) catch () => ({
+        matched: false,
+        problems: ["Cannot read workflow or evidence JSON"]
+      })
+      try Console.log(try Effect.orDie(Effect.try(() => JSON.stringify(report))))
+      return report.matched ? 0 : 1
+    }
+  }
   if (args.length > 1 || (args.length === 1 && args[0] !== "--whatsabi")) {
-    try Console.error("Usage: smithers-ci compare [--whatsabi]")
+    try Console.error("Usage: smithers-ci compare [--whatsabi | --evidence WORKFLOW RESULTS]")
     return 2
   }
   try Console.log(comparisonWorkflow(args.length === 1))

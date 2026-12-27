@@ -118,3 +118,33 @@ Local and self-hosted CI are free. Smithers Cloud is an invite-only private alph
 | [Command reference](docs/reference/cli.md)                  | CLI commands, flags, environment variables, and exit codes.            |
 | [Benchmarks](docs/about/benchmarks.md)                      | Measured repository replays and recording overhead.                    |
 | [Untrusted repositories](docs/about/untrusted.md)           | Replaying untrusted code inside a Cloudflare Sandbox.                  |
+
+## Compare existing Actions checks offline
+
+Keep GitHub Actions required. From a source checkout, run
+`node packages/ci/bin/smithers-ci.mjs compare --evidence .github/workflows/ci.yml runs.json`.
+This reads two local files and writes JSON to stdout. It never runs the workflow, uploads artifacts, posts comments,
+or changes a check. The bare `compare` and `compare --whatsabi` commands still preview workflow YAML.
+
+Record one original workflow on one full commit per file. Use a clean checkout for each run, disable checkout
+credential persistence, and collect results outside the untrusted job. Supply your own trusted receipts. This
+command checks their consistency. It cannot authenticate them or infer job results from an aggregate run time.
+
+- In the top-level JSON object, set `revision` to the full lowercase commit ID, `event` to `push` or
+  `pull_request`, and `expectedFailure` to null for a passing build. For a negative control, set it to the SHA-256
+  of a unique, stable assertion failure, without timing or runner paths.
+- Include `baseline` (original Actions checks), `cold` (empty cache) and `warm` (same revision, retained cache).
+  Each has its own `revision`, `event`, and `workflow` (SHA-256 of the original UTF-8 workflow file). Include
+  `persistedCredentials: false`, `excludedSteps: []`, integer `wallMs` including setup, `setupMs`, and
+  `firstFailureMs` measured from the same start, or null on success. List any omitted steps in `excludedSteps`.
+- Within each run, `jobs` is an array. Each item has the YAML job ID in `job`, the original typed axis values
+  in `matrix` (e.g. `{"node":22}` or `{}`), and `status` of `ran`, `reused` or `excluded`. Include
+  `failure` (null on success or the observed assertion digest), `output` (digest of stable outputs, including test
+  identities and results), and `artifacts` (digest of the sorted manifest of artifact names and content hashes,
+  even for an empty list). Use lowercase hexadecimal SHA-256 digests throughout. Only successful warm jobs may be reused.
+
+Exit 0 means all recorded outcomes match the expectation, including a deliberately failing control. It does not
+authorize replacing a required check. Exit 1 blocks the comparison on missing, duplicate, excluded, mismatched
+or unsupported evidence. Branch and path filters, conditional jobs and reusable workflows need separate review.
+Exit 2 indicates a usage error. Only matching passing runs show cold and warm deltas in milliseconds.
+Positive values mean the original checks finished sooner.
