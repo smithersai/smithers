@@ -72,7 +72,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-590 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+591 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -102,6 +102,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **build:** preserve replacement locks after failed cobuild writes ([3ef4eae1f3](https://github.com/smithersai/smithers/commit/3ef4eae1f349e63f0d28b10117a7e953a9dcdb99))
 - **build:** reuse nonexclusive creates in pristine machine homes ([48b5d6267f](https://github.com/smithersai/smithers/commit/48b5d6267fd3aabd734410b1f632224a63820668))
 - **scorers:** handle quoted diff labels and Markdown text boundaries ([ec7740b0f5](https://github.com/smithersai/smithers/commit/ec7740b0f509574835c121719fd53dacb355351c))
 - **triggers:** skip paused ticks and account for long start deadlines ([8412d7dcae](https://github.com/smithersai/smithers/commit/8412d7dcaedd3df43d4bbc3321487fa86d52876e))
