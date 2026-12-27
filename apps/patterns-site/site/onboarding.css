@@ -19,6 +19,13 @@ dialog.welcome[open] { display: grid; grid-template-columns: 1fr 1fr; width: 942
 .agent-choices .btn:hover .ico:last-child { color: var(--accent) }
 .skill-install summary { cursor: pointer; color: var(--accent); font-weight: 550; font-size: 13px; padding: 5px 0 }
 .agent-mark { object-fit: contain }
+@media (prefers-color-scheme: dark) {
+  .agent-mark[src$="cursor.svg"] { filter: invert(1) }
+}
+.discovery .agent-choices .btn > :first-child { width: 24px; flex: none }
+.discovery .agent-choices .btn:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+}
 .discovery button[data-action=guide] { white-space: normal; text-align: left; padding: 6px 0 }
 .connect small { display: block; color: var(--muted); font-size: 12px; font-weight: 420 }
 .discovery small { margin-top: 12px }

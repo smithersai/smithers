@@ -65,7 +65,9 @@ function landing(h, promptText) {
         h.p.class("lead").children(lead),
         h.div.class("manual-start").children(
           h.a.attr("href", "/docs/getting-started/quickstart#run-it").children("Linux with bubblewrap · Git · Node.js 22.19+ · Inspect CI first"),
-          h.code.children(previewCommand)
+          // Keep the package and version together without changing the copied command.
+          h.code.children(...previewCommand.split(" ").flatMap((word, i) =>
+            i === 0 ? [h.span.children(word)] : [" ", h.span.children(word)]))
         ),
         h.div.class("dock").attr("id", "benchmark").children(
           promptActions(h, promptText)

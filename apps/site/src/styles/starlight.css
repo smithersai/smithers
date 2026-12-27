@@ -67,6 +67,7 @@
 	--sl-color-black: var(--sm-paper);
 	--sl-color-accent-low: color-mix(in srgb, var(--sm-brand) 18%, var(--sm-paper));
 	--sl-color-accent: var(--sm-brand);
+	--sl-color-text-accent: var(--sm-brand);
 	--sl-color-accent-high: var(--sm-ink);
 	--sl-color-bg-nav: var(--sm-surface);
 	--sl-color-bg-sidebar: var(--sm-surface);
@@ -87,6 +88,17 @@
 }
 
 :focus-visible { outline-color: var(--sm-focus); }
+.sl-markdown-content a:not(.sl-link-button) {
+	text-underline-offset: 0.18em;
+	text-decoration-thickness: 1px;
+}
+.sl-markdown-content a:not(.sl-link-button):is(:hover, :focus-visible) {
+	text-decoration-thickness: 2px;
+}
+.sl-markdown-content :not(pre) > code {
+	border-radius: 4px;
+	box-shadow: inset 0 0 0 1px var(--sm-line);
+}
 .sl-markdown-content :is(h2, h3), h1#_top {
 	letter-spacing: -0.025em;
 	text-wrap: balance;

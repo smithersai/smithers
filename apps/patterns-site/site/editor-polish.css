@@ -2,6 +2,11 @@
 
 /* Header. The brand gives up its spare width so the Connect label fits on laptops. */
 #top #name:hover:not(:focus) { background: var(--paper) }
+@media (min-width: 1101px) and (max-width: 1279px) {
+  #top .brand { flex: 0 0 auto }
+  #top .connect-label, #top [data-action=play] span { display: inline }
+  #top .history { margin: 0 }
+}
 @media (min-width: 1280px) and (max-width: 1399px) {
   #top .connect-label { display: inline }
   #top .brand { flex-basis: 232px }

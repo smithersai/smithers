@@ -66,7 +66,7 @@ export const renderLanding = <Msg>(h: Html.H<Msg>) =>
       ),
     ),
     h.main.class("landing-grid").children(
-      h.a.class("landing-ci").attr("href", CI_URL).attr("aria-label", "Smithers CI · Featured").children(
+      h.a.class("landing-ci").attr("href", CI_URL).children(
         h.span.class("landing-label").children("Featured"),
         h.h2.children("Smithers CI"),
         h.p.children(CI_DESCRIPTION),
@@ -75,7 +75,7 @@ export const renderLanding = <Msg>(h: Html.H<Msg>) =>
       renderRepoPrompt(h),
       h.h2.class("landing-section").children("Smithers ecosystem"),
       PROJECTS.map(({ id, name, href, description, icon }) =>
-        h.a.key(id).class("landing-project").attr("href", href).attr("target", "_self").attr("aria-label", name).children(
+        h.a.key(id).class("landing-project").attr("href", href).attr("target", "_self").children(
           h.svg.class(`project-icon icon-${id}`).attr("aria-hidden", "true").attr("viewBox", "0 0 24 24")
             .children(h.path.attr("d", icon)),
           h.h3.children(name),

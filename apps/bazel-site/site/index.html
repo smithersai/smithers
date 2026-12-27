@@ -389,11 +389,28 @@
       color: var(--sm-muted);
       text-decoration: none;
     }
-    .nav a:hover { color: var(--sm-ink); }
+    .nav a:is(:hover, :focus-visible) {
+      color: var(--sm-brand);
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
+    @media (pointer: coarse), (max-width: 620px) {
+      .nav a { display: inline-flex; align-items: center; min-height: var(--sm-target); }
+      .top { gap: 6px; padding-block: 16px 6px; }
+    }
 
     /* Typography */
     header {
-      padding: 44px 0 12px;
+      padding: 44px 0 0;
+    }
+    header::before {
+      content: "";
+      display: block;
+      width: 40px;
+      height: 5px;
+      margin-bottom: 18px;
+      background: var(--sm-signal);
+      border-radius: 3px;
     }
     h1 {
       margin: 0 0 16px;
@@ -591,7 +608,7 @@
       .top { flex-direction: column; align-items: start; }
       .nav { gap: 8px 14px; }
       .page { width: calc(100% - 32px); }
-      header { padding: 28px 0 8px; }
+      header { padding: 28px 0 0; }
       h2 { margin-top: 34px; }
       .table-wrap thead { display: none; }
       .table-wrap tbody tr {
@@ -647,7 +664,10 @@
     <header>
       <h1>Smithers for Bazel engineers</h1>
       <p class="lead">
-        Smithers uses the same build graph locally and in CI. Declare targets in <code>PACKAGE.ts</code> and the toolchain in <code>.smithers/WORKSPACE.ts</code>. Smithers turns each target into a durable Effect flow so it can reuse previous results when the inputs match.
+        Use one build graph locally and in CI. Each target runs as a durable Effect flow and reuses its previous result when the inputs match.
+      </p>
+      <p>
+        Declare targets in <code>PACKAGE.ts</code> and the toolchain in <code>.smithers/WORKSPACE.ts</code>.
       </p>
     </header>
 

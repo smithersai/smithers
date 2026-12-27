@@ -106,6 +106,10 @@ test("More works from the keyboard, follows a resize and dismisses", async t => 
   await page.keyboard.press("Enter")
   for (const [width, height] of [[1366, 768], [568, 320], [320, 568], [844, 390]]) {
     await page.setViewportSize({ width, height })
+    // The matchMedia change can arrive a frame after the menu fits the canvas.
+    await page.locator("#advanced .agent-point-item").waitFor({
+      state: commandsAt(width, height).includes("Point at blocks") ? "visible" : "detached"
+    })
     await page.waitForFunction(() => {
       const menu = document.querySelector("#advanced").getBoundingClientRect()
       const canvas = document.querySelector("#canvas").getBoundingClientRect()

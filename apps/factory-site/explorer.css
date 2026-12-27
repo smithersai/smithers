@@ -743,22 +743,6 @@ dialog::backdrop {
   margin-top: 16px;
   justify-content: center;
 }
-.stage-strip a {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  font-weight: 550;
-  width: 17%;
-  letter-spacing: -0.025em;
-}
-.stage-strip a:is(:hover, :focus-visible) .art {
-  transform: translateY(-3px) scale(1.12);
-}
-.stage-strip a span {
-  background: var(--board);
-}
 .source-row > a span {
   overflow: hidden;
   white-space: nowrap;

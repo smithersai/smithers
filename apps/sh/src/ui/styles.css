@@ -112,7 +112,7 @@ html:has(.landing, .sh-gate, .cloud) #root {
   transition: color .15s ease, background-color .15s ease;
 }
 
-.landing-top a:hover {
+.landing-top a:is(:hover, :focus-visible) {
   color: var(--landing-brand-hover);
   background: var(--landing-brand-bg);
 }
@@ -222,6 +222,7 @@ html:has(.landing, .sh-gate, .cloud) #root {
 
 .landing-project:not(:has(.project-icon)) { grid-template-columns: 1fr; }
 .landing-project:is(:hover, :focus-visible) { border-color: var(--landing-brand); box-shadow: var(--landing-shadow); transform: translateY(-1px); }
+.landing-project:is(:hover, :focus-visible) h3,
 .landing-project:is(:hover, :focus-visible)::after { color: var(--landing-brand); }
 .landing-project::after {
   position: absolute;
@@ -291,12 +292,13 @@ html:has(.landing, .sh-gate, .cloud) #root {
   .landing-wordmark { max-width: 232px; }
   .landing-tagline { grid-row: auto; }
   .landing-top {
+    justify-content: space-between;
     margin: 8px -10px 0;
     padding-top: 8px;
     border-top: 1px solid var(--landing-border);
     font-size: 15px;
   }
-  .landing-top a { padding: 10px; }
+  .landing-top a { display: grid; place-items: center; min-height: var(--sm-target); padding: 0 10px; }
 }
 
 .repo-prompt-static { grid-column: 1 / -1; }

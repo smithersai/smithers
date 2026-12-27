@@ -331,7 +331,13 @@ test("each factory compares actual recorded bytes and exports verified workspace
       }
     }
   }
-  await app.locator('[data-focus="theme"]').click()
+  const theme = app.locator('[data-focus="theme"]')
+  await page.emulateMedia({ colorScheme: "dark" })
+  await app.locator('[data-focus="theme"][aria-pressed=true]').waitFor()
+  await theme.click()
+  await page.emulateMedia({ colorScheme: "light" })
+  await page.emulateMedia({ colorScheme: "dark" })
+  assert.equal(await theme.getAttribute("aria-pressed"), "false")
   await app.locator('[data-focus="compact"]').click()
   await page.reload()
   assert.equal(await app.locator('[data-focus="compact"]').getAttribute("aria-expanded"), "false")
@@ -388,6 +394,10 @@ test("both direct project URLs and legacy links start on the pinned repository t
     for (const width of [320, 390, 768, 1024, 1360]) {
       await page.setViewportSize({ width, height: 850 })
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+      await page.evaluate(() => document.fonts.ready)
+      assert.ok(await app.locator(".stage-strip a span").evaluateAll(labels =>
+        labels.every((label, i) => i === 0 || label.getBoundingClientRect().left > labels[i - 1].getBoundingClientRect().right)
+      ), "Factory stage names stay separate at " + width)
     }
     await app.locator(".clone summary").click()
     assert.match(await app.locator(".clone input").inputValue(), new RegExp(id + "-factory.git"))

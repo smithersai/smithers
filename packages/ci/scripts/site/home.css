@@ -289,6 +289,8 @@
 
 @media(max-width:560px) {
   .pitch { padding: 32px 10px 0 }
+  .manual-start code { text-wrap: balance }
+  .manual-start code span { display: inline-block; max-width: 100% }
   .hero h1 { font-size: min(14.8vw,70px); margin-bottom: 18px }
   .hero h1 em, .hero h1 span { display: block; padding-right: 0 }
   .pitch .lead { font-size: 16px; max-width: 34ch }

@@ -57,11 +57,28 @@ const esc = (s) =>
   String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
 const get = (selector) => root.querySelector(selector)
 let folded = false
-let dark = matchMedia("(prefers-color-scheme:dark)").matches
+const systemTheme = matchMedia("(prefers-color-scheme: dark)")
+let followSystem = true
+let dark = systemTheme.matches
 try {
   folded = localStorage.factoryCompact === "true"
-  dark = localStorage.factoryNight === undefined ? dark : localStorage.factoryNight === "true"
+  followSystem = localStorage.factoryNight === undefined
+  if (!followSystem) dark = localStorage.factoryNight === "true"
 } catch {}
+
+// Preserve the current dialog, selection and scroll position when the OS changes.
+function setDark(value) {
+  dark = value
+  host.classList.toggle("night", dark)
+  const toggle = get('[data-focus="theme"]')
+  if (toggle) {
+    toggle.setAttribute("aria-pressed", String(dark))
+    toggle.innerHTML = icon(dark ? "sun" : "moon")
+  }
+}
+systemTheme.addEventListener("change", event => {
+  if (followSystem) setDark(event.matches)
+})
 const encoder = new TextEncoder()
 async function verify(steps) {
   for (const step of steps) {
@@ -257,11 +274,11 @@ function render() {
   <p>The last line prints the new comparison file. The larger repository profiles still require authors.</p></div></dialog>`
   if (focus) get('[data-focus="' + focus + '"]')?.focus({ preventScroll: true })
   get('[data-focus="theme"]').onclick = () => {
-    dark = !dark
+    followSystem = false
+    setDark(!dark)
     try {
       localStorage.factoryNight = dark
     } catch {}
-    show()
   }
   bindRepository()
   const compact = get('[data-focus="compact"]')

@@ -86,13 +86,34 @@ test("a no-match query can be cleared together with filters and preserves the dr
 
 test("laptops keep the agent command in view with a long workflow name", async t => {
   const page = await editor(t, 1280, 720)
+  for (const width of [1101, 1181, 1251, 1279, 1280]) {
+    await page.setViewportSize({ width, height: 720 })
+    await checkHeader(page)
+  }
+})
+
+async function checkHeader(page) {
   await page.fill("#name", "Check the release candidate and compare previous launches with the team")
   await page.keyboard.press("Tab")
   assert.equal(await page.locator("#top [data-action=connect]").innerText(), "Connect agent")
   for (const selector of ["#new-flow", "#play-options", "#top [data-action=connect]", "#top [data-action=export]"]) {
     assert.ok(await reachable(page.locator(selector)), selector)
   }
+  assert.equal(await page.locator("#top [data-action=play]").innerText(), "Play")
   assert.equal(await page.locator("#top").evaluate(el => el.scrollWidth - el.clientWidth), 0)
+}
+
+test("starter previews use the canvas colors and fit a phone in both themes", async t => {
+  for (const scheme of ["light", "dark"]) {
+    const page = await editor(t, 320, 640, scheme)
+    await patterns(page)
+    const steps = page.locator(".starter-steps")
+    assert.equal(await steps.count(), 3)
+    assert.ok(await steps.evaluateAll(rows => rows.every(row => {
+      const colors = Array.from(row.querySelectorAll(".glyph"), el => getComputedStyle(el).backgroundColor)
+      return row.scrollWidth <= row.clientWidth && new Set(colors).size >= 3 && !colors.includes("rgba(0, 0, 0, 0)")
+    })))
+  }
 })
 
 test("block search stays accessible after scrolling the library on a phone", async t => {

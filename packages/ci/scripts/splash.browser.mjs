@@ -134,7 +134,7 @@ test("Effect UI renders the public docs, matching copy and reachable local links
     assert.match(doc, /TypeScript/i)
     assert.doesNotMatch(doc, /(?:works with|keep using) any CI/i)
   }
-  assert.ok(page.includes("<code>npx --yes " + manual + " inventory</code>"))
+  assert.ok(page.replaceAll(/<\/?span>/g, "").includes("<code>npx --yes " + manual + " inventory</code>"))
   for (const html of [page, launch]) {
     assert.ok(html.includes('property="og:image" content="https://ci.smithers.sh/blog/media/schedule.png"'))
     assert.match(html, /property="og:image:alt" content="Vite job order simulation/)
@@ -324,7 +324,7 @@ test("Smithers CI landing page works with a keyboard, denied clipboard access an
   const headings = [...pages.get(guide.slice(1) + ".html").matchAll(/<h3 id="([^"]+)">([^<]+)<\/h3>/g)]
   assert.equal(tools.length, 25)
   assert.equal(await page.locator(".agent-chip").count(), 8)
-  assert.equal(await page.locator(".planned-logo").count(), 6)
+  assert.equal(await page.getByRole("group", { name: "Planned ecosystems" }).getByRole("img").count(), 6)
   assert.deepEqual(tools.sort(), headings.filter(([, id]) => !["claude-code", "codex"].includes(id)).map(([, id, name]) => [guide + "#" + id, name, true]).sort())
   assert.equal(await page.locator("#nix, [href$='#nix']").count(), 0)
   const sections = page.locator(".mechanism")

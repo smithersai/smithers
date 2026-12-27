@@ -469,8 +469,21 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--paper); 
 .guide-head [data-action=my-flows] { height: 30px; margin: 0 0 0 auto; padding-inline: 10px; gap: 6px; font-size: 12.5px; color: var(--ink); white-space: nowrap }
 #my-flows { width: min(100%, 540px); margin: auto; padding: 8px 24px 28px }
 #my-flows .variant-panel { border-top: 0 }
-.starter-steps { display: flex; align-items: center; justify-content: center; gap: 10px; height: 72px; color: var(--accent); background: var(--paper); border-bottom: 1px solid var(--line) }
-.starter-steps .ico:nth-child(even) { color: var(--wire) }
+.starter-steps {
+  display: flex; align-items: center; justify-content: center; gap: clamp(2px, 1.4%, 8px); height: 76px;
+  background: radial-gradient(var(--dots) 1px, transparent 1px) center/16px 16px var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.starter-steps > .ico { color: var(--wire) }
+.starter-steps .glyph { width: 32px; height: 32px; border-radius: 8px; box-shadow: var(--shadow) }
+@media (prefers-reduced-motion: no-preference) {
+  .starter-steps .glyph { transition: transform 160ms ease-out }
+  .starter:is(:hover, :focus-within) .glyph { transform: translateY(-2px) }
+  .starter-steps > :nth-child(3) .glyph { transition-delay: 35ms }
+  .starter-steps > :nth-child(5) .glyph { transition-delay: 70ms }
+  .starter-steps > :nth-child(7) .glyph { transition-delay: 105ms }
+  .starter-steps > :nth-child(9) .glyph { transition-delay: 140ms }
+}
 #guide .empty { display: none; padding: 64px 20px; color: var(--muted); font-size: 13.5px; text-align: center }
 #total { color: var(--muted); font-variant-numeric: tabular-nums }
 .paths { display: grid; gap: 8px }
