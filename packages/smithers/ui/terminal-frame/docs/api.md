@@ -44,8 +44,8 @@ writes: the frame runtime is its only script, pinned by hash, and
 `connect-src 'none'` leaves the frame no network. `style-src 'unsafe-inline'`
 stays, because xterm.js injects `<style>` elements and writes 24-bit colors
 as `style` attributes. The frame mounts only while it is within 200 px of the
-screen, with a new nonce and document each time. Changing `runtime` also
-creates a fresh nonce and reconnects the stream.
+screen, with a new nonce and document each time. Changing `runtime` or moving the frame in a way that replaces its
+window also creates a fresh nonce and reconnects the stream.
 
 The frame asks with `terminal/initialize` and its nonce. The page answers
 only its own frame's `contentWindow`, only with this mount's nonce and only
@@ -63,7 +63,8 @@ once, and transfers a `MessagePort`; everything after uses the port.
 | `terminal/link` | frame to page | `{ url }`, an `http:` or `https:` URL of at most 2048 characters |
 
 `stream` runs each time the frame connects; its teardown runs when the frame
-unmounts, leaves the screen or changes `runtime`. `output` transfers a `Uint8Array` that spans
+unmounts, leaves the screen, changes `runtime` or loads a replacement window.
+`output` transfers a `Uint8Array` that spans
 its whole buffer, so the caller must not reuse it; anything else is copied,
 and a string is sent as UTF-8. `colors` is the terminal palette for `theme`
 from the document's `data-palette`.
@@ -74,7 +75,8 @@ move focus into and out of a read-only terminal. In a writable terminal,
 `Ctrl+Shift+M` toggles “Tab moves focus”; while enabled, `Tab` and
 `Shift+Tab` move focus instead of reaching the shell. Toggle it again to
 restore shell tab completion. ⌘K and Ctrl+K reach `onKey` and never the
-shell; `Esc` stays in the shell. Set `screenReaderMode` to `true` to expose
+shell. `Esc` reaches the shell unless it dismisses a pending link confirmation.
+Set `screenReaderMode` to `true` to expose
 xterm's accessible output rows and live region; it defaults to `false` and
 can change while connected.
 
@@ -83,7 +85,9 @@ text in a strip at the bottom of the frame. If an OSC 8 link's visible text
 is a web URL whose host differs from the destination's, clicking it focuses
 that strip without opening anything. Click the destination in the strip
 (or press `Enter` while it is focused) to confirm; the second click of a
-double-click confirms nothing. Ordinary links still open on the first click.
+double-click confirms nothing. To dismiss the strip without opening the link,
+press `Esc` or return focus to the terminal. Ordinary links still open on
+the first click.
 
 A link is posted only for a person's click, and the page acts on it only
 while it has the person's activation: `onLink`, or by default

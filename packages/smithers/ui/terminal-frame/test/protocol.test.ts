@@ -57,3 +57,9 @@ test("repeated links report their UTF-16 offsets", () => {
     { start: 3 + url.length + 4, url },
   ]);
 });
+
+test("strips long mixed suffixes without removing balanced URL delimiters", () => {
+  const url = "https://example.test/a_(b)/[c]/{d}";
+  const suffix = ".)]}".repeat(2_500);
+  expect(linksIn("see " + url + suffix)).toEqual([{ start: 4, url }]);
+});
