@@ -8,8 +8,8 @@
 
 ### Fixed
 
-- `Planned` now types array and tuple lengths as placeholders. TypeScript
-  rejects arithmetic and numeric comparisons on those lengths at plan time.
+- `Planned` arrays retain their readonly array types so existing action payloads
+  type-check. Array length still records a reference at plan time.
 - `PlanDiff.diff` compares referenced inputs by upstream key, kind and path.
   A dependency rename that preserves its key no longer appears as an input
   change alongside a downstream edit. Plan keys and persisted data are unchanged.

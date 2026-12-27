@@ -1025,10 +1025,10 @@ The `TypeId` symbol is interned, so a value that crossed a module boundary is st
 ```ts
 type Planned<T> =
   & { readonly [TypeId]: Identity<T> }
-  & ([T] extends [object] ? { readonly [K in keyof T as K]: Planned<T[K]> } : unknown)
+  & ([T] extends [object] ? { readonly [K in keyof T]: Planned<T[K]> } : unknown)
 ```
 
-A step result that has not been produced yet. The mapped half keeps field access typed, so `result.files` is a `Planned` of the field. If the field is an array, `result.files.length` is a `Planned<number>`. Compute on the array only inside `Node.map` or a runtime branch predicate.
+A step result that has not been produced yet. The mapped half keeps field access typed, so `result.files` is a `Planned` of the field. TypeScript retains the array surface, but `result.files.length` records a path at plan time. Compute on the array only inside `Node.map` or a runtime branch predicate.
 
 ### Planned.Reference and Planned.Identity
 
