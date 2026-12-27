@@ -70,7 +70,7 @@ treated as no cause, so the instance gets no own `cause` property and
 `util.inspect` prints no `[cause]` line:
 
 ```ts
-import { SmithersError } from "@smthrs/errors"
+import { hasSmithersErrorShape, SmithersError, type SmithersErrorShape } from "@smthrs/errors"
 
 class IntegrationError extends SmithersError {
   declare readonly _tag: "IntegrationError"
@@ -119,7 +119,12 @@ is forgeable. Export a refinement that checks both, plus every field your
 conversions later read:
 
 ```ts
-export const isIntegrationError = (error: unknown): error is IntegrationError => {
+type IntegrationErrorShape = SmithersErrorShape & {
+  readonly code: "INTEGRATION_ERROR"
+  readonly reason: Reason
+}
+
+export const isIntegrationError = (error: unknown): error is IntegrationErrorShape => {
   try {
     if (
       !(error instanceof Error) ||
@@ -134,6 +139,10 @@ export const isIntegrationError = (error: unknown): error is IntegrationError =>
   }
 }
 ```
+
+A matching foreign error can lack `_tag` and `toJSON()`. The refinement
+therefore promises only the checked shape. Use `error instanceof IntegrationError`
+when you need the local class.
 
 Three details in that shape are load-bearing:
 

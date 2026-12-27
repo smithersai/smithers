@@ -452,6 +452,21 @@ describe("error refinements", () => {
     }))).toBe(false)
   })
 
+  it("leaves lazy details unread until the required fields match", () => {
+    let reads = 0
+    const error = Object.defineProperty(new Error("f"), "details", {
+      get() {
+        reads++
+        return {}
+      }
+    })
+    expect(hasSmithersErrorShape(error)).toBe(false)
+    expect(reads).toBe(0)
+    Object.assign(error, { code: "INVALID_INPUT", summary: "f", docsUrl: ERROR_REFERENCE_URL })
+    expect(hasSmithersErrorShape(error)).toBe(true)
+    expect(reads).toBe(1)
+  })
+
   it("rejects structurally invalid details", () => {
     for (const details of ["x", null, 7, [1]]) {
       const error = Object.assign(new Error("f"), {

@@ -8,3 +8,27 @@ it.each(["examples/quickstart.vibe", "test/quickstart.test.vibe"])(
     expect(guide).toContain(`(../../${file})`)
   }
 )
+
+it("directs callers to the typed reason and checks the delivery outcome before retrying", () => {
+  const overview = readFileSync(new URL("../docs/README.md", import.meta.url), "utf8")
+  expect(overview).toContain("use `error.reason` for classification")
+  expect(overview).toContain("`Core.IntegrationError.isRetryable`")
+  const guide = readFileSync(new URL("../docs/guides/handle-a-failure.md", import.meta.url), "utf8")
+  const reconcile = guide.indexOf("if (error.details?.[\"outcomeUnknown\"] === true) return reconcileReceipt(error)")
+  expect(reconcile).toBeGreaterThanOrEqual(0)
+  expect(guide.indexOf("return retryLater(error)")).toBeGreaterThan(reconcile)
+})
+
+it("limits the documented cross-copy refinement to the checked integration fields", () => {
+  const guide = readFileSync(new URL("../docs/guides/raise-an-error.md", import.meta.url), "utf8")
+  expect(guide).toContain("import { hasSmithersErrorShape, SmithersError, type SmithersErrorShape }")
+  expect(guide).toContain("type IntegrationErrorShape = SmithersErrorShape & {")
+  expect(guide).toContain("error is IntegrationErrorShape =>")
+})
+
+it("catches the tag assigned by the documented subclass", () => {
+  const guide = readFileSync(new URL("../docs/concepts/error-shape.md", import.meta.url), "utf8")
+  const tag = guide.match(/this\._tag = "([^"]+)"/)?.[1]
+  expect(tag).toBeDefined()
+  expect(guide).toContain(`Effect.catchTag("${tag}",`)
+})

@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- Error classification now checks required fields before reading optional
+  details. The handling example reads the error code once, and the retry
+  guide reconciles uncertain deliveries before repeating a write.
+
 - `hasSmithersErrorShape` now narrows to `SmithersErrorShape`. Foreign errors
   can lack `_tag` and `toJSON()`, and their optional `details` can be any
   non-array object. Use `isSmithersError` for the local class API.

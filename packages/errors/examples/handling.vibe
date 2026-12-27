@@ -1,4 +1,5 @@
-import { getSmithersErrorDefinition, hasSmithersErrorShape, SmithersError } from "@smthrs/errors"
+import { getSmithersErrorDefinition, SmithersError } from "@smthrs/errors"
+import { readSmithersErrorCode } from "../src/ErrorShape.ts"
 
 /**
  * Constructs a failure containing safe context and a cause without credentials.
@@ -22,7 +23,7 @@ export const makeFailure = (): SmithersError =>
  * @since 1.0.0
  */
 export const describeFailure = (failure: unknown): string | undefined =>
-  hasSmithersErrorShape(failure) ? getSmithersErrorDefinition(failure.code)?.when : undefined
+  getSmithersErrorDefinition(readSmithersErrorCode(failure))?.when
 
 /**
  * Fails with the failure {@link makeFailure} constructs.

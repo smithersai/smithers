@@ -67,11 +67,17 @@ For `INTEGRATION_ERROR`, use the refinement and the helpers that
 import { Core } from "@smthrs/integrations"
 
 if (Core.IntegrationError.isIntegrationError(error)) {
+  if (error.details?.["outcomeUnknown"] === true) return reconcileReceipt(error)
   if (Core.IntegrationError.isRetryable(error)) return retryLater(error)
   if (error.reason === "permission-denied") return forbidden(error.summary)
   if (error.reason === "invalid-signature") return Core.IntegrationError.toUnauthorized(error)
 }
 ```
+
+Here `reconcileReceipt` checks the durable receipt for the original send.
+When the delivery outcome is unknown, the provider may already have applied
+it. Confirm that the write was not applied before repeating it, even when
+`isRetryable` returns true.
 
 `isIntegrationError` accepts an instance that crossed a module-instance
 boundary and refuses one whose `reason` this build cannot encode, which
