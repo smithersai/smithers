@@ -55071,7 +55071,7 @@
     "kinds": [
       "build"
     ],
-    "summary": "Check the CI, billing, gifts and session proofs with pinned Lean.",
+    "summary": "Check the CI, scorer, billing, gifts and session proofs with pinned Lean.",
     "cacheable": false,
     "inputs": [
       {
@@ -58458,6 +58458,10 @@
       },
       {
         "kind": "file",
+        "path": "apps/research/package.json"
+      },
+      {
+        "kind": "file",
         "path": "apps/sh/package.json"
       },
       {
@@ -58941,6 +58945,10 @@
       {
         "kind": "file",
         "path": "apps/mvp/package.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/research/package.json"
       },
       {
         "kind": "file",
@@ -60667,6 +60675,10 @@
       {
         "kind": "file",
         "path": "apps/mvp/package.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/research/package.json"
       },
       {
         "kind": "file",
