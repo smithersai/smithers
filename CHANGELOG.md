@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-531 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+532 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -86,6 +86,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **ci:** keep test dependencies from every Vite environment ([ef18562791](https://github.com/smithersai/smithers/commit/ef185627911313e86b55997b22038293362ee499))
 - **ci:** detect new peer releases even when discovery rounds are pruned ([8265977e89](https://github.com/smithersai/smithers/commit/8265977e89e9372aed1834a5f235599b1a287d4e))
 - **ci:** interrupt timed out module replays and report the stalled phase ([8bac6392d1](https://github.com/smithersai/smithers/commit/8bac6392d1ebc9fbf7254887af1f073dd7b0ad7f))
 - **cli:** retry transient memory fixture removal errors ([87d140ef2c](https://github.com/smithersai/smithers/commit/87d140ef2c53af3edccc61b2dc03f0934cca615d))
