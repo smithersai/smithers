@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { pages } from './workflow-cases.mjs'
 
 const cli = fileURLToPath(new URL('./cli.mjs', import.meta.url))
 const request = (id, method, params) => JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'
@@ -286,4 +287,40 @@ test('MCP reconciles a clock rollback and different revisions across shared topi
   assert.match(result.content[0].text, /Publish — unknown .*1\/2 checks passed/)
   assert.doesNotMatch(result.content[0].text, /main receipt|verified \(2\/2/)
   await close()
+})
+
+test('one MCP overview distinguishes advisory failures, required failures and cancelled work', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'state-attempts-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const kinds = ['release', 'budget', 'ran', 'idle']
+  for (const kind of kinds) {
+    const data = pages(kind)
+    for (const [page, body] of Object.entries(data)) {
+      writeFileSync(join(dir, kind + '-' + page + '.json'), JSON.stringify(body))
+    }
+  }
+  const config = join(dir, 'attempts.mjs')
+  writeFileSync(config, `
+    import { readFile } from 'node:fs/promises'
+    import { createReader } from ${JSON.stringify(new URL('./State.ts', import.meta.url).href)}
+    import { clock, workflow } from ${JSON.stringify(new URL('./workflow-cases.mjs', import.meta.url).href)}
+    const kinds = ${JSON.stringify(kinds)}
+    export default () => createReader({
+      now: clock,
+      sources: kinds.map(kind => workflow(kind, async url => {
+        const page = url.includes('/workflows/') ? 'runs' : 'jobs'
+        return new Response(await readFile(new URL(kind + '-' + page + '.json', import.meta.url)))
+      })),
+      topics: Object.fromEntries(kinds.map(kind => [kind, { label: kind, required: [kind] }])),
+      overviews: { ship: { label: 'Ship', topics: kinds } }
+    })
+  `)
+  const [, { result }] = replies(initialize + ready + call(2, { topic: 'ship' }), '--config', config)
+  const { decisions, evidence } = result.structuredContent
+  assert.deepEqual(decisions.map(d => d.verdict), ['unknown', 'blocked', 'unknown', 'blocked'])
+  assert.deepEqual(evidence.map(row => row.status), ['partial', 'fail', 'pending', 'fail'])
+  assert.match(evidence[0].references[0].url, /runs\/42\/job\/2$/)
+  assert.match(evidence[1].detail, /Required job failed/)
+  assert.match(result.content[0].text, /First job after 1 min/)
+  assert.match(result.content[0].text, /Cancelled job · job0 · no runner recorded/)
 })

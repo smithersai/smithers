@@ -1,3 +1,4 @@
+import './workflow-tests.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { decisionAt, rowAt } from './decision-cases.mjs'

@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
 import { compareWorkspaceKeys, replayResults, workspaceResults } from './WorkspaceResults.ts'
+import { clock, pages, workflow } from './workflow-cases.mjs'
 import { createReader } from './State.ts'
 import { githubPushHistory, githubWorkflow, htmlPage, npmCommand, recorded, tlsExpiry } from './Sources.ts'
 
@@ -285,12 +286,43 @@ for (const scenario of cases) {
     times.cold.push(await run('cold'))
     times.warm.push(await run('warm'))
   }
+  record(scenario.name, times)
+}
+
+function record(scenario, times) {
   for (const [phase, ms] of Object.entries(times)) {
     const p95 = ms.toSorted((a, b) => a - b)[Math.ceil(ms.length * 0.95) - 1]
     results.push({
-      scenario: scenario.name, phase, p95, withinBudget: p95 <= budgetMs[phase], ms
+      scenario, phase, p95, withinBudget: p95 <= budgetMs[phase], ms
     })
   }
+}
+
+// At the job page limit each cold call may read one run and one job
+// page. The warm call must reuse the receipt even on a non-passing decision.
+for (const kind of ['release', 'budget', 'ran', 'idle']) {
+  const times = { cold: [], warm: [] }
+  const data = pages(kind, kind === 'release' ? { jobs: [...Array(49).fill('success'), 'failure'] } : {})
+  for (let i = 0; i < samples; i++) {
+    let requests = 0
+    const source = workflow(kind, async url => {
+      requests++
+      return Response.json(url.includes('/workflows/') ? data.runs : data.jobs)
+    })
+    const reader = createReader({
+      now: clock, sources: [source], topics: { ship: { label: 'Ship', required: [kind] } }
+    })
+    for (const phase of ['cold', 'warm']) {
+      const start = performance.now()
+      const answer = await reader.call({ topic: 'ship' })
+      times[phase].push(performance.now() - start)
+      assert.equal(requests, 2, kind)
+      const [row] = answer.structuredContent.evidence
+      assert.equal(row.status, { release: 'partial', budget: 'fail', ran: 'pending', idle: 'fail' }[kind])
+      if (kind === 'release') assert.ok(row.references[0].url.endsWith('/job/50'))
+    }
+  }
+  record('workflow ' + kind, times)
 }
 console.log(JSON.stringify({
   node: process.version, platform: process.platform, arch: process.arch, samples, budgetMs, results
