@@ -5,6 +5,7 @@
  * failure that is not already a catalog error is reported as one, and a stale
  * home pane that cannot be removed is a typed write failure.
  */
+import { entrySizeLimit } from "@smthrs/registry/Discovery"
 import { Smithers as S } from "@smthrs/targets"
 import * as Factory from "@smthrs/targets/Factory"
 import * as Effect from "effect/Effect"
@@ -149,6 +150,42 @@ describe("discoverWorkflows", () => {
       expect(result.failure.message).toMatch(/^the workflow workflows\/gate\.vibe could not be read: .*description/)
     }
   })
+
+  it("reads a workflow at the discovery limit and refuses one extra byte", async () => {
+    const source = moduleFlow("gate")
+    await write("workflows/gate.ts", source.padEnd(entrySizeLimit, " "))
+    const included = await run(discoverWorkflows(root, "workflows"))
+    expect(included).toMatchObject({ _tag: "Success", success: [{ id: "gate" }] })
+    await Fs.appendFile(NodePath.join(root, "workflows", "gate.ts"), " ")
+    const refused = await run(discoverWorkflows(root, "workflows"))
+    expect(refused).toMatchObject({
+      _tag: "Failure",
+      failure: { message: `the workflow workflows/gate.ts exceeds the ${entrySizeLimit}-byte discovery input ceiling` }
+    })
+  })
+
+  it.skipIf(process.platform === "win32")("names a dangling workflow when metadata lookup fails", async () => {
+    await Fs.mkdir(NodePath.join(root, "workflows"))
+    await Fs.symlink("absent", NodePath.join(root, "workflows", "gate.vibe"))
+    const result = await run(discoverWorkflows(root, "workflows"))
+    expect(result._tag).toBe("Failure")
+    if (result._tag === "Failure") {
+      expect(result.failure.message).toMatch(/^the workflow workflows\/gate\.vibe could not be read: .+/)
+    }
+  })
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "names a regular workflow whose contents cannot be read",
+    async () => {
+      await write("workflows/gate.ts", moduleFlow("gate"))
+      await Fs.chmod(NodePath.join(root, "workflows", "gate.ts"), 0o000)
+      const result = await run(discoverWorkflows(root, "workflows"))
+      expect(result._tag).toBe("Failure")
+      if (result._tag === "Failure") {
+        expect(result.failure.message).toMatch(/^the workflow workflows\/gate\.ts could not be read: .+/)
+      }
+    }
+  )
 
   it("refuses a workflow entry that is not a regular file", async () => {
     await Fs.mkdir(NodePath.join(root, "workflows", "gate.vibe"), { recursive: true })
