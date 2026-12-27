@@ -63,7 +63,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-576 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+581 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -93,6 +93,9 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **code-storage:** release unopened file streams and record lookup outcomes ([00d1cd2044](https://github.com/smithersai/smithers/commit/00d1cd2044191683850c0478af8ce0b5c87e2de8))
+- **app-state:** validate JSON inputs and expose the Pins subpath ([9bbcc32e26](https://github.com/smithersai/smithers/commit/9bbcc32e260933f2ea87cdf28603e275fda2c5d1))
+- **affected:** honor worker timeouts and trace workspace and documentation inputs ([1fa8e88564](https://github.com/smithersai/smithers/commit/1fa8e885647ff09f253ed7fe9eb70f17849420a6))
 - **ci:** preserve consumer types and bound CLI starter contention ([06422a8814](https://github.com/smithersai/smithers/commit/06422a8814d2ca24a8e23eb1b596624b5bbf30a5))
 - **model:** preserve nullable usage and close interrupted tool calls exactly once ([44fc9579e7](https://github.com/smithersai/smithers/commit/44fc9579e75bf7385f49a09ea8d3e7aceeb954f4))
 - **mcp:** frame named events and keep transient reply failures local to their call ([79ff4e7c90](https://github.com/smithersai/smithers/commit/79ff4e7c90587bbef77d6507ce01190508e3a2a2))
@@ -299,6 +302,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### ⚡ Performance
 
+- **build:** reuse initial Git history for isolated machine tests ([cb048e73c0](https://github.com/smithersai/smithers/commit/cb048e73c004f883e5ade5b3e89ceee8b5c6bfe2))
 - **ci:** reuse sandbox Git fixtures and verify dependency evidence ([8ad6437528](https://github.com/smithersai/smithers/commit/8ad64375284f10c049bb25ed8b469c4d99e5bca2))
 - **build:** retry confinement when a failing test changes ([c74c5e022a](https://github.com/smithersai/smithers/commit/c74c5e022a75384576a240480ce08a8f18212fff))
 - **ci:** balance split workspace tests using measured file durations ([c128eb0a2a](https://github.com/smithersai/smithers/commit/c128eb0a2a68a8a4666c6eb0445c5ecabdac324c))
@@ -471,6 +475,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📝 Documentation
 
+- **site:** refresh generated API pages for seven packages ([6f97d988ee](https://github.com/smithersai/smithers/commit/6f97d988eef94aeb6a23fcaea1d9ddbb4d61a084))
 - **ui:** describe ProductMark and its accessible label ([857b4163b1](https://github.com/smithersai/smithers/commit/857b4163b1e81d124d90f22760580bb74ee7a5d7))
 - **errors:** keep maintenance notes outside the public declaration ([7e6d9629eb](https://github.com/smithersai/smithers/commit/7e6d9629ebcdf0a5bf6b9b99147c2032c926e5bf))
 - **errors:** cover the quickstart in the error code checklist ([c5fdc1547c](https://github.com/smithersai/smithers/commit/c5fdc1547cfa6a8eeb85b345c29ed5458cb1edea))
