@@ -2,9 +2,9 @@
 // so a generation change also replaces Node's module cache and Vite's graph.
 import { fork } from "node:child_process"
 import { createServer, connect } from "node:net"
-import { existsSync, readFileSync, unlinkSync } from "node:fs"
+import { existsSync, unlinkSync } from "node:fs"
 import { once } from "node:events"
-import { digest, fingerprint, profile } from "./inputs.mjs"
+import { digest, fingerprint, workerTimeout } from "./inputs.mjs"
 
 const socket = process.argv[2]
 let child, generation, idle
@@ -18,10 +18,7 @@ async function reset() {
   child = undefined
 }
 async function check() {
-  const { timeoutMs = 120_000 } = JSON.parse(readFileSync(profile, "utf8"))
-  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) {
-    throw Error("Expected a positive timeoutMs up to 2147483647 in " + profile)
-  }
+  const timeoutMs = workerTimeout()
   // A changed lock invalidates the graph but cannot update an existing install.
   const installed = "node_modules/.pnpm/lock.yaml"
   if (existsSync("pnpm-lock.yaml") && (!existsSync(installed) || digest(installed) !== digest("pnpm-lock.yaml"))) {
