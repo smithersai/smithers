@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-555 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+556 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -282,6 +282,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### ⚡ Performance
 
+- **engine-store:** skip unrelated path globs and clarify workflow status filters ([2b162b86e9](https://github.com/smithersai/smithers/commit/2b162b86e9c19add79a2c8cb0d685c7787c6ffea))
 - **cli:** scope legacy command compilation to the source checkout ([4b34004bf7](https://github.com/smithersai/smithers/commit/4b34004bf71f63166afde649e0b9837ffe853fd9))
 - **ci:** remember failed optional attempts for script checks ([44de4a35b6](https://github.com/smithersai/smithers/commit/44de4a35b6b5eb00a29a0151dd4a45ab54ecbc5d))
 - **release:** overlap independent consumer checks when resources allow ([b85a456ad8](https://github.com/smithersai/smithers/commit/b85a456ad876c01067b843c5397ce04a65c84e27))
