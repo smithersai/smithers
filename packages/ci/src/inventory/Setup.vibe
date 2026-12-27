@@ -148,6 +148,10 @@ const readLanguageSetup = (uses: string, inputs: unknown): Setup | undefined => 
       })
     } else tools.push({ name: tool, version: text })
   }
+  // A matrix version is checked again with its actual value before generation.
+  const release = args.get("otp-version")
+  const build = args.get("elixir-version")?.split("-otp-")[1]
+  if (release && !axis.test(release) && build !== undefined && build !== release.split(".")[0]) return reject
   return args.size === tools.length ? { tools } : reject
 }
 

@@ -750,30 +750,40 @@ const renderSetup = (
 // A caller can supply a plan directly, without going through the inventory reader.
 const validSetupPlan = (plan: StepPlan): boolean => {
   const groups = plan.legs.length > 0 ? plan.legs : [{ id: "1", toolchains: plan.toolchains }]
-  return groups.every(({ id, toolchains }) =>
-    toolchains.every((tool) => {
+  const ids = new Set<string>()
+  return groups.every(({ id, toolchains }) => {
+    if (ids.has(id)) return false
+    ids.add(id)
+    const names = new Set<string>()
+    return toolchains.every((tool) => {
+      if (names.has(tool.name)) return false
+      names.add(tool.name)
       if ((tool.phpComposer || tool.phpCoverageNone) && (tool.name !== "php" || tool.action === undefined)) return false
       if (tool.action === undefined) return true
       if (!/^[1-9]\d*$/.test(id)) return false
       const name = tool.action.split("@")[0]?.toLowerCase()
-      if (tool.version?.includes("${{")) return false
       if (tool.name === "nix") {
-        return name === "cachix/install-nix-action" && readSetup(tool.action, undefined)?.problem === undefined
+        return name === "cachix/install-nix-action" && tool.version === undefined &&
+          readSetup(tool.action, undefined)?.tools.length === 1
       }
+      if (!tool.version || tool.version.includes("${{")) return false
       if (tool.name === "php") {
         return name === "shivammathur/setup-php" &&
-          readSetup(tool.action, { "php-version": tool.version })?.problem === undefined
+          readSetup(tool.action, { "php-version": tool.version })?.tools.length === 1
       }
-      if (name !== "erlef/setup-beam" || (tool.name !== "beam" && tool.name !== "elixir")) return false
-      const pair = toolchains.filter((other) => other.action === tool.action)
-      const otp = pair.find((other) => other.name === "beam")?.version
-      const elixir = pair.find((other) => other.name === "elixir")?.version
-      return readSetup(tool.action, {
-        "otp-version": otp,
-        ...(elixir === undefined ? {} : { "elixir-version": elixir })
-      })?.problem === undefined
+      if (name !== "erlef/setup-beam") return false
+      if (tool.name === "elixir") {
+        return toolchains.some((other) => other.name === "beam" && other.action === tool.action)
+      }
+      if (tool.name !== "beam") return false
+      const elixir = toolchains.find((other) => other.name === "elixir" && other.action === tool.action)
+      const setup = readSetup(tool.action, {
+        "otp-version": tool.version,
+        ...(elixir === undefined ? {} : { "elixir-version": elixir.version })
+      })
+      return setup !== undefined && setup.problem === undefined
     })
-  )
+  })
 }
 
 // Keep the original pin and paired runtime inputs on just the matrix leg that needs them.

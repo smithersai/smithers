@@ -926,7 +926,7 @@ describe("the /tmp of a job in the workflow", () => {
       job(id, [step(`${id}:1`, "npm ci"), step(`${id}:2`, command)], { runsOn: "ubuntu-latest" })
     const generated = generate(inventory([
       mac("lint", "npm run lint"),
-      mac("test", "npm test", { needs: ["lint"] }),
+      mac("test", "npm test"),
       linux("linux-lint", "npm run lint"),
       linux("linux-test", "npm test")
     ]))
@@ -948,12 +948,12 @@ describe("the /tmp of a job in the workflow", () => {
       "//:linux-test-1",
       "//:linux-test-2"
     ])
-    // A job that needs another on macOS does not pull that job's targets onto its own runner, and the notes say so.
-    const source = content(generated, packagePath)
-    expect(declaration(source, "test-1")).toContain("data: []")
-    expect(content(generated, notesPath)).toContain(
-      "test: runs with job test, so it does not wait for lint, which runs with job lint."
-    )
+    expect(
+      failureOf(inventory([
+        mac("lint", "npm run lint"),
+        mac("test", "npm test", { needs: ["lint"] })
+      ])).message
+    ).toContain("test needs every variant of lint")
     // A matrix variant is a job of its own.
     const variants = generate(inventory([
       mac("unit", "npm test", { matrix: [{ node: "18" }, { node: "20" }] })
@@ -1795,20 +1795,23 @@ describe("matrix and systems", () => {
     expect(cached.with.key).toBe("smithers-ci-${{ join(matrix.os, '-') }}-${{ matrix.leg }}-${{ github.sha }}")
   })
 
-  it("waits only for needed work on the same system", () => {
+  it("refuses to discard any prerequisite on another system", () => {
     const build = job("build", [step("build:1", "b")], {
       runsOn: "${{ matrix.os }}",
       matrix: [{ os: "ubuntu-latest" }, { os: "macos-latest" }]
     })
-    const source = targetsOf(inventory([
-      build,
-      job("linux", [step("linux:1", "l")], { needs: ["build"], runsOn: "ubuntu-latest" }),
-      job("any", [step("any:1", "x")], { needs: ["build"] })
+    for (const extra of [{ runsOn: "ubuntu-latest" }, {}]) {
+      const test = job("test", [step("test:1", "l")], { needs: ["build"], ...extra })
+      expect(failureOf(inventory([build, test])).message).toContain("test needs every variant of build")
+    }
+  })
+
+  it("refuses a prerequisite with a command the runner cannot generate", () => {
+    const error = failureOf(inventory([
+      job("a", [step("a:1", "true"), step("a:2", "echo ${{ secrets.DEPLOY_KEY }}")]),
+      job("b", [step("b:1", "true")], { needs: ["a"] })
     ]))
-    const variable = /"build-1--ubuntu-latest": (step\d+)/.exec(source)?.[1]
-    expect(declaration(source, "linux-1")).toContain(`data: [repository, ${variable}]`)
-    expect(declaration(source, "any-1")).toContain("data: [repository]")
-    expect(source).toContain("// any: runs on every system, so it does not wait for build.")
+    expect(error.message).toContain("b needs every variant of a")
   })
 
   it("passes a need through a job with nothing to run", () => {
@@ -2289,48 +2292,13 @@ jobs:
     expect(content(generated, packagePath)).not.toContain("# Runs under")
   })
 
-  it("does not make a step wait for a job that runs under other versions, and says so", () => {
-    const generated = generate(inventory([lint, { ...test, needs: ["ci.yml:lint"] }], {
-      toolchains: [matrixNode, pinned("ci.yml:lint", "22")]
-    }))
-    const targets = content(generated, packagePath)
-    // No target depends on another: each `data` holds only the repository.
-    expect(targets.match(/data: \[repository\]/g)).toHaveLength(3)
-    expect(content(generated, notesPath)).toContain(
-      "- ci.yml:test: runs with node 18, so it does not wait for ci.yml:lint, which runs with node 22. " +
-        "The workflow still fails when either fails.\n"
-    )
-    expect(content(generated, legsPath).split("\n").slice(1, -1)).toEqual([
-      "1 //:ci.yml-test-1--18",
-      "2 //:ci.yml-test-1--20",
-      "3 //:ci.yml-lint-1"
-    ])
-  })
-
-  it("makes a step wait for the variant of a needed job that runs under its versions", () => {
-    const build = {
-      ...test,
-      id: "ci.yml:build",
-      name: "build",
-      steps: [step("ci.yml:build:1", "node build.js")]
+  it("requires all upstream versions, even if one row matches", () => {
+    for (const pin of ["18", "22"]) {
+      const error = failureOf(inventory([test, { ...lint, needs: ["ci.yml:test"] }], {
+        toolchains: [matrixNode, pinned("ci.yml:lint", pin)]
+      }))
+      expect(error.message).toContain("ci.yml:lint needs every variant of ci.yml:test")
     }
-    const generated = generate(inventory([build, { ...test, needs: ["ci.yml:build"] }], {
-      toolchains: [matrixNode, { ...matrixNode, job: "ci.yml:build" }]
-    }))
-    const targets = content(generated, packagePath)
-    const dataOf = (title: string): string => {
-      const start = targets.indexOf(`// ${title}`)
-      return /data: \[(.*)\]/.exec(targets.slice(start))?.[1] ?? ""
-    }
-    const variable = (label: string): string => new RegExp(`"${label}": (step\\d+)`).exec(targets)?.[1] as string
-    const tests = [...targets.matchAll(/\/\/ ci\.yml:test \/ ci\.yml:test:1\nconst (step\d+)[\s\S]*?data: \[(.*)\]/g)]
-      .map((match) => [match[1], match[2]])
-    expect(dataOf("ci.yml:test / ci.yml:test:1")).toContain("repository")
-    expect(tests).toEqual([
-      [variable("ci.yml-test-1--18"), `repository, ${variable("ci.yml-build-1--18")}`],
-      [variable("ci.yml-test-1--20"), `repository, ${variable("ci.yml-build-1--20")}`]
-    ])
-    expect(content(generated, notesPath)).toBe("")
   })
 
   it("runs a step whose job names no version under the repository's, or else the first a job names", () => {

@@ -128,17 +128,21 @@ export const chooseToolchains = (inventory: Ci): Choice => {
         ...(toolchain.name === "zig" && disabled ? { disableZigCache: true } : {})
       }
     })
-  const toolsOf = (job: Job, variant: Variant): ReadonlyArray<Toolchain> =>
-    [...repository.map((tool) => {
+  const toolsOf = (job: Job, variant: Variant): ReadonlyArray<Toolchain> => {
+    // A job's explicit setup replaces its repository default on this leg only.
+    const local = [...scoped].filter((tool) => tool.job === job.id)
+    const defaults = repository.filter((tool) => !local.some((other) => other.name === tool.name))
+    return [...defaults.map((tool) => {
       const named = filledFor(job, tool.name, variant)
       return named === undefined ? tool : {
         ...tool,
         source: named.source,
         version: filledOf(named, variant) as string
       }
-    }), ...[...scoped].filter((tool) => tool.job === job.id).map((tool) =>
+    }), ...local.map((tool) =>
       tool.version === undefined ? tool : { ...tool, version: expand(tool.version, variant) }
     )]
+  }
 
   const notes: Array<string> = []
   if (disabled && zig.some((tool) => !tool.disableZigCache)) {

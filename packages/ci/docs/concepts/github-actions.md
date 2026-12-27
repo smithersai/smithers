@@ -336,7 +336,10 @@ in place of the release tag.
 
 A version can come from a single matrix variable. Use one unconditional
 setup per tool before commands run. Extra inputs, such as PHP extensions
-or Nix configuration, and step environment overrides leave the job out.
+or Nix configuration, leave the job out. These setup actions also require
+a workflow and job without environment overrides, and a job and setup
+step without explicit timeouts. Set variables on the commands that need
+them when the setup action itself does not use them.
 Local replay still needs the tools on your machine.
 
 The [Markdown lint problem matcher](https://github.com/xt0rted/markdownlint-problem-matcher/blob/1a5fabfb577370cfdf5af944d418e4be3ea06f27/action.yml)

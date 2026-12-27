@@ -227,3 +227,83 @@ describe("setup selections across jobs", () => {
     ).toEqual([])
   })
 })
+
+describe("runner setup boundaries", () => {
+  it("keeps a dependency on the same runner and refuses to drop it across legs", () => {
+    const build = job([php])
+    const dependent = (steps: ReadonlyArray<unknown>) => ({ ...job(steps), needs: ["build"] })
+    const same = planSteps(select({ build, test: dependent([php]) }))
+    assert(same._tag === "Success")
+    expect(same.success.targets[1]?.dependencies).toContain(same.success.targets[0]?.label)
+    for (const steps of [[], [{ ...php, uses: "shivammathur/setup-php@v2.1" }], [nix]]) {
+      const split = planSteps(select({ build, test: dependent(steps) }))
+      assert(split._tag === "Failure")
+      expect(split.failure.code).toBe("unsupported")
+      expect(split.failure.message).toContain("ci.yml:test needs every variant of ci.yml:build")
+    }
+  })
+
+  it("rejects inherited setup settings and timeouts but keeps command-local settings", () => {
+    const parsed = readWorkflow(
+      ".github/workflows/ci.yml",
+      JSON.stringify({
+        on: "push",
+        env: { PHP_INI_SCAN_DIR: "/tmp/config" },
+        jobs: { test: job([php]) }
+      }),
+      { applied: true }
+    )
+    expect(ci(assemble("o/r", "a".repeat(40), [parsed])).jobs).toEqual([])
+    expect(
+      select({
+        nixEnv: { ...job([nix]), env: { NIX_CONFIG: "sandbox = true" } },
+        secret: { ...job([php]), env: { TEST: "${{ secrets.TEST }}" } },
+        beamLimit: { ...job([beam]), "timeout-minutes": 10 },
+        phpLimit: job([{ ...php, "timeout-minutes": 5 }])
+      }).jobs
+    ).toEqual([])
+    expect(select({ test: job([php, { run: "echo ok", env: { TEST: "1" } }]) }).jobs).toHaveLength(1)
+  })
+
+  it("overrides the repository default only for the job with explicit setup", () => {
+    const inventory = select({ test: job([php]), plain: job([]) })
+    const toolchains = [...inventory.toolchains, { name: "php", source: ".tool-versions", version: "8.2" }]
+    const plan = planSteps({ ...inventory, toolchains })
+    assert(plan._tag === "Success")
+    const versions = plan.success.legs.map((leg) =>
+      leg.toolchains.filter((t) => t.name === "php").map((t) => t.version)
+    )
+    expect(versions.sort()).toEqual([["8.2"], ["8.3"]])
+  })
+
+  it("rejects invalid direct plans before rendering setup", () => {
+    const inventory = imported([beam])
+    const plan = planSteps(inventory)
+    assert(plan._tag === "Success")
+    const tools = plan.success.toolchains
+    const otp = tools.find((tool) => tool.name === "beam")!
+    const elixir = tools.find((tool) => tool.name === "elixir")!
+    const { version: _unused, ...missing } = elixir
+    for (
+      const toolchains of [
+        [otp, { ...elixir, version: "1.17-otp-26" }],
+        [otp, missing],
+        [otp, { ...otp, version: "bad" }],
+        [otp, elixir, elixir],
+        [{ name: "php", source: ".tool-versions", version: "8.2" }, {
+          ...otp,
+          name: "php",
+          version: "8.3",
+          action: php.uses
+        }],
+        [otp, { name: "beam", source: ".tool-versions", version: "26" }],
+        [elixir],
+        [otp, { ...elixir, action: "erlef/setup-beam@v1.2" }],
+        [{ ...otp, name: "nix", action: nix.uses }]
+      ]
+    ) {
+      const result = renderFiles(inventory, { ...plan.success, toolchains }, {}, () => plan)
+      expect(result._tag).toBe("Failure")
+    }
+  })
+})
