@@ -788,10 +788,22 @@ staging cleanup failure logs a warning and preserves the publication result.
 
 The store is also the last place an id is still text, so `FlowStore.validateId` runs before any path is built from it: `../escape` is refused as a bad id rather than caught as a surprising write. The rules and the skeleton are the host's too — `PromoteFlows.Options` replaces both for a host whose flows are laid out differently.
 
+## ACP updates and replies
+
+`Acp.make` delivers updates in order. If an `onUpdate` handler sends a request
+such as `client.steer`, fork it with `Effect.forkChild` and wait for its result
+outside the handler. The client reads the reply only after the handler returns.
+
+Null `_meta` at initialization and null `models` when opening a session carry
+no steering or model information. A malformed reply with a matching numeric
+ID and no method fails that request with a `protocol` error.
+
 ## Test-first file factories
 
 Start with [the VibeLang factory starter](https://github.com/smithersai/smithers/blob/main/.agents/skills/smithers-factory/assets/starter.vibe).
 Use `AgentFiles.pipeline` to bind shared source and disjoint output paths.
+A job may read and update the same file. A feature can read output from
+its upstream jobs, but cannot depend on a sibling feature's output.
 The host provides sandboxed compiler checks, independent acceptance and
 model budgets. `GenerationEvidence` binds each result to the actual inputs
 and retains the original generation when a repair changes the outputs.
