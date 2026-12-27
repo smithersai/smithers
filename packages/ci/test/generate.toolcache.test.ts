@@ -1,8 +1,26 @@
 import * as Effect from "effect/Effect"
+import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
+import { parse } from "yaml"
 import type { Ci, Inventory as InventoryDocument, Job, Step } from "../src/contract/Inventory.vibe"
+import { ci } from "../src/contract/Inventory.vibe"
 import { files } from "../src/generate/index.vibe"
 import { packagePath, stateDirectory, workflowPath } from "../src/generate/Render.ts"
+import { assemble } from "../src/inventory/Draft.vibe"
+import { readWorkflow } from "../src/inventory/GithubActions.vibe"
 
 const step = (id: string, command: string, extra: Partial<Step> = {}): Step => ({
   id,
@@ -58,7 +76,82 @@ describe("what the generated workflow carries from one run to the next", () => {
   ]
 
   it("is Smithers build's own: its records, what each step left, and its compiled code", () => {
-    expect(carried(generated([job("a", [step("a:1", "npm test")])], workflowPath))).toEqual(own)
+    const plain = generated([job("a", [step("a:1", "npm test")])], workflowPath)
+    expect(carried(plain)).toEqual(own)
+    expect(plain).not.toContain("actions-cache")
+    const literal = generated([job("a", [step("a:1", "echo {smthrs:cache-directory}")])], workflowPath)
+    expect(literal).not.toContain("actions-cache")
+  })
+
+  it("carries the store of a cache the workflow explicitly restores and saves", () => {
+    const workflow = readWorkflow(
+      ".github/workflows/ci.yml",
+      `name: CI
+on: push
+jobs:
+  example:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .proof
+          key: tool-v1
+      - run: npm test
+`
+    )
+    const inventory = ci(assemble("example/real", "0000000000000000000000000000000000000006", [workflow]))
+    const output = Effect.runSync(files(inventory))
+    const file = (path: string) => output.find((entry) => entry.path === path)?.content ?? ""
+    expect(file(packagePath)).toContain("SMITHERS_CI_CACHE_STORE")
+    const generatedWorkflow = file(workflowPath)
+    expect(carried(generatedWorkflow)).toEqual(own)
+    const { jobs } = parse(generatedWorkflow)
+    const steps = Object.values<
+      { steps: Array<{ id?: string; uses?: string; run?: string; with?: { path: string } }> }
+    >(
+      jobs
+    ).flatMap((job) => job.steps)
+    const restore = steps.findIndex((entry) => entry.id === "restore_store")
+    const execution = steps.findIndex((entry) => entry.run?.includes("--cache-dir"))
+    const stage = steps.findIndex((entry) => entry.id === "stage_store")
+    expect(restore).toBeGreaterThanOrEqual(0)
+    expect(restore).toBeLessThan(execution)
+    expect(execution).toBeLessThan(stage)
+    expect(steps[restore]?.uses).toMatch(/^actions\/cache\/restore@[a-f0-9]{40}$/)
+    expect(steps[stage + 1]?.uses).toMatch(/^actions\/cache\/save@[a-f0-9]{40}$/)
+    for (const i of [restore, stage + 1]) expect(steps[i]?.with?.path).toBe(`${stateDirectory}/actions-cache`)
+
+    const temp = mkdtempSync(join(tmpdir(), "workflow-store-"))
+    try {
+      const digest = (key: string) => createHash("sha256").update(key).digest("hex")
+      const group = join(temp, "smithers-ci", "actions-cache", digest("paths"))
+      const output = join(temp, "output")
+      const run = (restored = "") => {
+        writeFileSync(output, "")
+        const result = spawnSync("bash", ["-e", "-c", steps[stage]!.run!], {
+          env: { PATH: process.env.PATH, RUNNER_TEMP: temp, GITHUB_OUTPUT: output, RESTORED: restored }
+        })
+        expect([result.status, result.stderr.toString()]).toEqual([0, ""])
+        return readFileSync(output, "utf8").trim()
+      }
+      expect(run()).toBe("")
+      for (const key of ["1", "2", "3"]) {
+        const entry = join(group, digest(key))
+        mkdirSync(entry, { recursive: true })
+        writeFileSync(join(entry, "key"), key)
+        writeFileSync(join(entry, "work.tar"), "saved")
+        utimesSync(entry, Number(key), Number(key))
+      }
+      const saved = run()
+      expect(saved).toMatch(/^digest=[a-f0-9]{64}$/)
+      expect(readdirSync(group).sort()).toEqual([digest("2"), digest("3")].sort())
+      expect(run("prior-" + saved.slice("digest=".length))).toBe("")
+      symlinkSync(output, join(group, digest("3"), "home.tar"))
+      expect(run()).toBe("")
+    } finally {
+      rmSync(temp, { recursive: true, force: true })
+    }
   })
 
   it("holds no cache of a tool a step starts, whatever the step runs", () => {

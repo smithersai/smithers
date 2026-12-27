@@ -11,6 +11,7 @@ import type { Failure, GeneratedFile, GenerateOptions } from "../contract/Parts.
 import { reasonsSentence } from "../contract/Reasons.vibe"
 import { path as targetMapPath, type TargetMap } from "../contract/TargetMap.vibe"
 import { readSetup } from "../inventory/Setup.vibe"
+import { actionStore } from "./ActionStore.ts"
 import { keepValue, keepVariable, keptNotes, type KeptRun, keptRuns, keptSteps } from "./Kept.vibe"
 import { lazySteps } from "./LazyArchives.ts"
 import { portablePlan } from "./PortablePlan.ts"
@@ -1122,24 +1123,34 @@ const upToDate = (cache: string | undefined, allowDocker: boolean, installed: bo
 // then check the release before starting a launcher. Split jobs keep their own installation paths.
 const provisionRunner = [
   "if [[ \"${RUNNER_OS:-}\" == Linux && \"${RUNNER_ARCH:-}\" == X64 &&",
-  "      ( -n \"${SMITHERS_CI_RUNNER_ARCHIVE:-}\" || -n \"${SMITHERS_CI_RUNNER_SHA256:-}\" ) ]]; then",
+  "      ( -n \"${SMITHERS_CI_RUNNER_ARCHIVE:-}\" ||",
+  "        -n \"${SMITHERS_CI_RUNNER_SHA256:-}\" ) ]]; then",
   "  node --input-type=commonjs -e '",
   "    const { readFileSync } = require(\"node:fs\")",
+  "    const { createHash } = require(\"node:crypto\")",
+  "    const { execFileSync } = require(\"node:child_process\")",
   "    const archive = process.env.SMITHERS_CI_RUNNER_ARCHIVE",
   "    const digest = process.env.SMITHERS_CI_RUNNER_SHA256",
-  "    if (!archive?.startsWith(\"/\") || !digest) throw Error(\"Set the absolute runner archive path and SHA-256\")",
+  "    if (!archive?.startsWith(\"/\") || !digest) {",
+  "      throw Error(\"Set the absolute runner archive path and SHA-256\")",
+  "    }",
   "    const bytes = readFileSync(archive)",
-  "    if (require(\"node:crypto\").createHash(\"sha256\").update(bytes).digest(\"hex\") !== digest) {",
+  "    if (createHash(\"sha256\").update(bytes).digest(\"hex\") !== digest) {",
   "      throw Error(\"Smithers runner archive checksum mismatch\")",
   "    }",
   "    const directory = process.argv[1]",
-  "    require(\"node:child_process\").execFileSync(\"/usr/bin/tar\", [\"-xzf\", \"-\", \"-C\", directory], {",
+  "    const args = [\"-xzf\", \"-\", \"-C\", directory]",
+  "    execFileSync(\"/usr/bin/tar\", args, {",
   "      input: bytes, env: { PATH: \"/usr/bin:/bin\" }",
   "    })",
-  "    for (const name of [\"@smthrs/cli\", \"@smthrs/build-cli\", \"smithers-ci\"]) {",
-  "      const file = directory + \"/node_modules/\" + name + \"/package.json\"",
+  "    const names = [\"@smthrs/cli\", \"@smthrs/build-cli\", \"smithers-ci\"]",
+  "    for (const name of names) {",
+  "      const dir = directory + \"/node_modules/\" + name",
+  "      const file = dir + \"/package.json\"",
   "      const pkg = JSON.parse(readFileSync(file, \"utf8\"))",
-  "      if (pkg.name !== name || pkg.version !== process.argv[2]) throw Error(\"Wrong runner release for \" + name)",
+  "      if (pkg.name !== name || pkg.version !== process.argv[2]) {",
+  "        throw Error(\"Wrong runner release for \" + name)",
+  "      }",
   "    }",
   `  ' "$directory" "${release}"`,
   "  exit $?",
@@ -1305,9 +1316,8 @@ const renderWorkflow = (
   const selection = apart
     ? `$(sed -n 's/^\${{ matrix.leg }} //p' ${legsPath})`
     : `'//...'`
-  // What the workflow carries from one run to the next is Smithers build's own: its records, what each step left
-  // for the steps after it, and its compiled code. No tool of a step keeps a cache there. A tool's cache is in the
-  // step's own job, where the tool puts it, and is gone with the job, as on the runner of the original CI.
+  // These paths hold only build records, outputs and compiled code. Explicit cache
+  // steps have their own bounded transfer so a new key does not evict build records.
   const lazy = plan.targets.some((target) => target.env["SMITHERS_CI_LAZY_ARCHIVES"] === "true")
   const kept = [
     `${stateDirectory}/cache`,
@@ -1397,6 +1407,19 @@ const renderWorkflow = (
     cache,
     schedule
   )
+  // A cache step has both the runner's store and the cache script. A tool merely
+  // choosing a cache directory, or a literal cache token in a command, has neither.
+  const stores = plan.targets.filter((target) =>
+    target.keeps && target.script.includes("export SMITHERS_CI_CACHE_STORE=") &&
+    target.script.includes("__store=$SMITHERS_CI_CACHE_STORE")
+  )
+  const store = actionStore(
+    pinned(cacheAction, refs),
+    cacheKey,
+    actionsCacheCondition(cache),
+    projectNode ? "\"$RUNNER_TEMP/smithers-cli/node\"" : "node",
+    stores.length
+  )
   const execution = lazy
     ? lazySteps(
       pinned(cacheAction, refs),
@@ -1473,10 +1496,12 @@ const renderWorkflow = (
                       Yaml.entry("run", `echo ${JSON.stringify(noSharedCache)}`)
                     ])
                   ]),
+                  ...store.before,
                   ...execution,
                   ...(preflight === undefined ? [] : [preflight.save]),
                   // Each step that sends a job's results out, as the repository wrote it, after the job's own steps.
-                  ...results.flatMap((run, order) => keptSteps(run.step, run.place, run.index, order))
+                  ...results.flatMap((run, order) => keptSteps(run.step, run.place, run.index, order)),
+                  ...store.after
                 ])
               )
             ])
