@@ -361,6 +361,12 @@ a less loaded host, then run it again. A `command failed (exit -1)` that says
 the machine was too busy to confirm the process started is different: the
 process may have run, so it is not retried.
 
+Service commands, including `docker create`, retry the supervisor handshake
+once if the process owner reports `startup_timeout` before activation.
+Both attempts share the command's original deadline. An
+`activation_timeout` means the command might already have run, so the
+supervisor does not repeat it. Check the runner's load before retrying the job.
+
 ## A run will not stop
 
 The first `SIGINT` or `SIGTERM` aborts every running target, reverts write

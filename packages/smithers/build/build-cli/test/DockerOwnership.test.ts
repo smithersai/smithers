@@ -1,5 +1,5 @@
 import * as ScopedProcess from "@smthrs/platform-node/ScopedProcess"
-import { Cause, Clock, Deferred, Effect, Exit, Fiber, Scope, Sink, Stream } from "effect"
+import { Cause, Clock, Deferred, Effect, Exit, Fiber, PlatformError, Scope, Sink, Stream } from "effect"
 import { ExitCode, makeHandle, ProcessId } from "effect/process/ChildProcessSpawner"
 import { describe, expect, it } from "vitest"
 import * as DockerExec from "../src/DockerExec.ts"
@@ -206,6 +206,42 @@ const holdConsumer = (handle: ServiceSupervisor.ServiceHandle) =>
   })
 
 describe("Docker invocation ownership", () => {
+  it.each(
+    [
+      ["startup_timeout", 1, 2, true],
+      ["startup_timeout", 2, 2, false],
+      ["activation_timeout", 1, 1, false],
+      ["supervisor_timeout", 1, 1, false]
+    ] as const
+  )("bounds Docker create retries for %s after %i failures", async (code, failures, expected, succeeds) => {
+    const host = dockerHost()
+    const spec = await specFor("busy-create", "/workspace")
+    let attempts = 0
+    const result = await Effect.runPromiseExit(
+      Effect.scoped(Effect.gen(function*() {
+        const supervisor = yield* ServiceSupervisor.make
+        yield* supervisor.acquire(spec)
+      })).pipe(Effect.provideService(ProcessSpawner, {
+        spawn: (options) => {
+          if (options.args?.[0] === "create" && ++attempts <= failures) {
+            return Effect.fail(PlatformError.systemError({
+              _tag: "TimedOut",
+              module: "ChildProcess",
+              method: "spawn",
+              cause: Object.assign(new Error("missed deadline"), { code })
+            }))
+          }
+          return host.spawn(options)
+        }
+      }))
+    )
+    expect(attempts).toBe(expected)
+    expect(Exit.isSuccess(result)).toBe(succeeds)
+    expect(host.commands.filter((args) => args[0] === "create")).toHaveLength(succeeds ? 1 : 0)
+    expect(host.commands.filter((args) => args[0] === "start")).toHaveLength(succeeds ? 1 : 0)
+    expect(host.containers.size).toBe(0)
+  })
+
   it("charges Docker activation to readiness without starting the same container twice", async () => {
     const host = dockerHost()
     const spec = await specFor("slow-start", "/workspace")
