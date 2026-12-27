@@ -8,7 +8,7 @@ export const deployment = Effect.gen(function*() {
   return {
     name: yield* physicalName("FACTORY_SITE_WORKER_NAME", "smithers-factory-site"),
     routes: zone
-      ? ["/", "/tevm", "/smithers", "/tevm/", "/smithers/"].map((path) => ({
+      ? ["/", "/tevm", "/smithers", "/tevm/", "/smithers/", "/sw.js"].map((path) => ({
         pattern: `factory.${zone}${path}`,
         zoneName: zone
       }))

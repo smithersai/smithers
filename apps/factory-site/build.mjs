@@ -504,6 +504,7 @@ ${explorer(project)}
 if (import.meta.main) {
   const dir = join(import.meta.dirname, "dist")
   mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, "sw.js"), readFileSync(join(import.meta.dirname, "sw.js")))
   const tevm = await build()
   writeFileSync(join(dir, "index.html"), tevm)
   writeFileSync(join(dir, "tevm.html"), tevm)

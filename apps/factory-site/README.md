@@ -72,9 +72,13 @@ Factory build renders it with Bun at build time and embeds the diagram inline.
 ## Routing
 
 The app owns the domain and its dashboard. This separate static Worker receives
-only the exact paths `/`, `/tevm`, `/smithers`, `/tevm/` and `/smithers/` on `factory.<zone>`. Share the clean URLs without query strings. Leave `FACTORY_SITE_ZONE` unset to plan
+only the exact paths `/`, `/tevm`, `/smithers`, `/tevm/`, `/smithers/` and `/sw.js` on `factory.<zone>`. Share the clean URLs without query strings. Leave `FACTORY_SITE_ZONE` unset to plan
 without a route. Set it to the parent zone to serve the page. Never use a wildcard
 or claim the custom domain. The Worker has no workers.dev endpoint.
+
+The dashboard registers a service worker scoped to the whole origin. On this shared hostname, `/index.html` redirects to the Factory home page. The dashboard’s usual single-page navigation fallback could therefore serve an old Factory homepage even at a new repository URL. This host serves a small replacement worker at the original script URL. It passes requests through to the network, leaves existing storage intact and refreshes open Factory pages on activation. The dashboard on this alias requires a network connection. Other origins keep their own workers.
+
+The replacement does not navigate dashboard tabs. A running dashboard can handle a controller change itself. If a tab already shows the cached homepage under a dashboard URL, reload after the service worker updates. If a redirect lost the original path, open the direct project link. Confirm that `/sw.js` returns JavaScript and `Cache-Control: public, max-age=0, must-revalidate` after deployment.
 
 Use an authenticated Alchemy profile and the same shared state and stage for every
 rollout. Review any pre-existing Worker and its routes before adopting it. Only

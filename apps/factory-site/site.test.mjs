@@ -425,3 +425,51 @@ test("the guide stays available if the repository UI cannot initialize", async (
   assert.ok(await page.locator(".opening h1").isVisible())
   await page.close()
 })
+
+test("a returning dashboard visitor escapes the old cached home page on both project URLs", async () => {
+  const { readFileSync } = await import("node:fs")
+  let worker = `
+    self.addEventListener("activate", event => event.waitUntil(self.clients.claim()))
+    self.addEventListener("fetch", event => {
+      if (event.request.mode === "navigate") event.respondWith(new Response("<title>Old homepage</title>", {
+        headers: { "Content-Type": "text/html" }
+      }))
+    })`
+  const pages = new Map([
+    ["/tevm", await build()],
+    ["/smithers", await build("smithers")]
+  ])
+  const alias = createServer((req, res) => {
+    res.setHeader("Cache-Control", "no-store")
+    res.setHeader("Content-Type", req.url === "/sw.js" ? "text/javascript" : "text/html")
+    res.end(req.url === "/sw.js" ? worker : (pages.get(req.url) ?? "<title>Dashboard</title>"))
+  })
+  await new Promise((resolve) => alias.listen(0, "127.0.0.1", resolve))
+  const base = "http://127.0.0.1:" + alias.address().port
+  const context = await browser.newContext()
+  try {
+    const dashboard = await context.newPage()
+    await dashboard.goto(base + "/dashboard")
+    await dashboard.evaluate(async () => {
+      await navigator.serviceWorker.register("/sw.js")
+      await navigator.serviceWorker.ready
+      document.title = "Keep dashboard open"
+    })
+    const page = await context.newPage()
+    await page.goto(base + "/smithers")
+    assert.equal(await page.title(), "Old homepage")
+    worker = readFileSync(new URL("./sw.js", import.meta.url), "utf8")
+    await dashboard.evaluate(async () => {
+      await (await navigator.serviceWorker.ready).update()
+    })
+    await page.locator("#projects h1", { hasText: "smithers-factory" }).waitFor({ timeout: 6000 })
+    await page.goto(base + "/tevm")
+    await page.locator("#projects h1", { hasText: "tevm-factory" }).waitFor({ timeout: 4000 })
+    assert.equal(await dashboard.title(), "Keep dashboard open")
+    await page.goto(base + "/dashboard")
+    assert.equal(await page.title(), "Dashboard")
+  } finally {
+    await context.close()
+    alias.close()
+  }
+})
