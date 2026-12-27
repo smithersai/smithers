@@ -886,7 +886,14 @@ Resolution is syntactic and deliberately narrow. A tag counts only when its
 identifier comes from an old import or from destructuring a `createSmithers`
 factory, including a local wrapper, which `Inventory.factoryNames` finds by
 looking for functions whose body calls `createSmithers`, because the old
-examples all wrap it.
+examples all wrap it. The scan follows renamed factory imports, local export
+lists and relative barrels. A direct file takes precedence over a directory
+index. A factory imported from a foreign authoring API supplies no bindings.
+
+A prompt reading `ctx.input.topic` needs a top-level `topic` in the input
+schema. A nested field with the same name cannot supply its type. A later
+`extend` or `merge` can replace that field. If a dynamic override prevents
+resolution, the scanner leaves the payload unresolved.
 
 A group also records what its own steps declare: `childConstructs`,
 `childPayloads`, `childOutputs`, and `childAgents`: because that is what a
@@ -1070,7 +1077,7 @@ The orchestrator executes verification after the agent answers.
 | `ReportedEntry`   | `interface`                                                                                                                                  | What the rewrite claims it reported, cross-checked against the tree. |
 | `marker`          | `"TODO(migrate-smithers-v1)"`                                                                                                                | The marker an unsafe construct leaves behind.                        |
 
-`Checks.run(root, unit, changedFiles, checkpointFiles, reported?)` is the
+`Checks.run(root, unit, changedFiles, checkpointFiles, reported?, decisions?)` is the
 enforcement half of the migration contract. The prompt asks; these checks
 decide, and a failed check fails the round exactly as a failed test does:
 
@@ -1080,12 +1087,12 @@ decide, and a failed check fails the round exactly as a failed test does:
 | no JSX pragma remains                                         | `@jsxImportSource` with no runtime to point at                                                                                                            |
 | no react import under the flows directory                     | React inside a flow                                                                                                                                       |
 | no escape hatch introduced                                    | an `as any`, `as unknown as`, `@ts-ignore`, or `@ts-expect-error` this unit added                                                                         |
-| no scheduler loop under the flows directory                   | `setInterval` or `while (true)` polling; the engine owns scheduling                                                                                       |
+| no scheduler loop under the flows directory                   | `setInterval`, `for (;;)`, or a `while`, `do...while`, or `for` loop with a literal `true` or `1` condition                                               |
 | no direct database access under the flows directory           | `new Database(`, `bun:sqlite`, `node:sqlite`                                                                                                              |
 | every flow module declares a description                      | a `flow.ts` whose default export is not a `Flow.make` call carrying a `description` string literal                                                        |
 | every flow module's descriptor describes the flow it declares | a default export without a nonempty literal tag, payload schema or field object, or callable body; a body that does not reach the flow declared beside it |
-| every TODO marker is reported                                 | a `TODO(migrate-smithers-v1)` with no `unresolved` or `unsupported` entry                                                                                 |
-| every seat comes from the source or from a decision           | a seat naming a model that appears as a string literal in neither the unit's old source nor a recorded decision                                           |
+| every TODO marker is reported                                 | a `TODO(migrate-smithers-v1)` in a line, block, JSX or HTML comment with no corresponding `unresolved` or `unsupported` entry                             |
+| every seat comes from the source or from a decision           | a seat without a quoted model in the old source or a complete seat ID in a recorded decision                                                              |
 | run state is byte-identical                                   | any change, addition, or removal under a 0.x database, log, or state directory                                                                            |
 
 Every one of these is parsed rather than matched where a match would be a lie.

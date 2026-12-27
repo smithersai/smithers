@@ -136,7 +136,8 @@ The chain trampoline: bootstrap, links, gates, and prefix replay.
     resumed run whose envelope differs fails with `replay_divergence`. NOT a
     policy input: the `Authorize` seam receives only the call's name,
     capabilities, and slot. Journaled verbatim and never redacted, so keep
-    secrets out of it.
+    secrets out of it. An envelope that cannot be encoded as canonical JSON
+    fails with `invalid_journal` before the first event is written.
   - `prefix?: string`: the stable fixed prefix handed to the author seat.
   - `maxLinks?: number`: link budget, default `defaultMaxLinks`.
   - `maxCallsPerLink?: number`: per-link call budget, default
@@ -146,11 +147,12 @@ The chain trampoline: bootstrap, links, gates, and prefix replay.
     to `maxLinks` times `maxCallsPerLink`, the most this run could spend
     alone, so spawning sub-chains never buys more calls. A live call past it
     is rejected as a `fuel` observation and the chain that made it parks
-    with `quota`. A resumed run starts from the settled calls its journal
-    already holds for the tree. A sub-chain ignores the option. Every budget
-    must be a non-negative integer; a `NaN`, negative, fractional, or
-    infinite budget fails the run with `invalid_journal` before it writes
-    anything.
+    with `quota`. Resume counts each admitted call slot recorded in the tree
+    once, including failed calls and rejected author output. Script failures
+    and calls refused by a budget cost nothing. A sub-chain ignores the
+    option. Every budget must be a non-negative integer. A `NaN`, negative,
+    fractional, or infinite budget fails the run with `invalid_journal`
+    before it writes anything.
   - `context?: ReadonlyArray<string>`: caller-supplied context lines
     appended after the goal in harness-driven author calls.
   - `chain?: string`: the journal scope this run owns (default `""`, the
@@ -482,10 +484,9 @@ provider failure never reaches the chain.
 - `requestFor(config): (input: Author.Input) => ModelRequest.ModelRequest`:
   the pure mapping from an author input to the wire-neutral request. It is
   the mapping `make` itself calls, so you can build a request from an input
-  and inspect exactly what the model will see. Degenerate inputs
-  collapse to wire-valid shapes: an empty prefix emits no system part at
-  all, and an empty context becomes one placeholder line, because providers
-  reject empty system blocks and empty user content outright. The request
+  and inspect exactly what the model will see. An empty prefix emits no
+  system part. Empty context lines are skipped. If no lines remain, the
+  user message contains one placeholder line. The request
   declares no tools and `toolChoice: "none"`.
 - `defaultStepName = "chain/author/model"`: the step name used when
   `Config.stepName` is unset.
