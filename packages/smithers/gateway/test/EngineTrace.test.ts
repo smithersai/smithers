@@ -478,6 +478,98 @@ describe("recorded engine evidence in the run trace", () => {
     const cycle = [decision(1, "a", undefined, undefined, "b"), decision(2, "b", undefined, undefined, "a")]
     expect(traceFromJournal(run, cycle).root.children).toHaveLength(2)
   })
+
+  describe.each(["attempt", "state"] as const)("%s lineage", (kind) => {
+    const observation = (sequence: number, predecessor: boolean) => {
+      const base = {
+        version: 2,
+        executionId: "child",
+        lineage: predecessor
+          ? {
+            kind: "continuation",
+            runId: "child",
+            rootRunId: "previous",
+            lineageId: "previous",
+            round: 1,
+            parentRunId: "previous"
+          }
+          : lineage("child")
+      }
+      return kind === "attempt"
+        ? wrap(sequence, "child", "flows.engine.v2.attempt-lifecycle", {
+          ...base,
+          stepKeyDigest: "step",
+          attempt: 0,
+          lifecycle: { state: "running", startedAtMs: 10 }
+        })
+        : wrap(sequence, "child", "flows.engine.v2.state-event", {
+          ...base,
+          event: { _tag: "Execution", lifecycle: { state: "running", waits: [] } }
+        })
+    }
+
+    test.each([false, true])("preserves a recorded parent in either order, predecessor %s", (predecessor) => {
+      const spawned = (sequence: number) => decision(sequence, "child", "running", undefined, "native")
+      for (
+        const tail of [
+          [spawned(3), observation(4, predecessor)],
+          [observation(3, predecessor), spawned(4)]
+        ]
+      ) {
+        const records = [decision(1, "native"), decision(2, "previous"), ...tail]
+        const child = engineExecutionEvidence(records).find((row) => row.executionId === "child")
+        expect(child).toMatchObject({ coherent: true, parentKnown: true, parentExecutionId: "native" })
+        const roots = engineTraceFromJournal(records)
+        expect(roots).toHaveLength(2)
+        expect(roots[0]?.children.map((span) => span.id)).toEqual([child?.spanId])
+        expect(roots[1]?.children).toHaveLength(0)
+      }
+    })
+
+    test("uses lineage in a partial trace but preserves an explicitly recorded root", () => {
+      const previous = decision(1, "previous")
+      const event = observation(3, true)
+      expect(engineTraceFromJournal([previous, event])).toHaveLength(1)
+      const records = [previous, decision(2, "child"), event]
+      expect(engineExecutionEvidence(records)[1]).toMatchObject({
+        coherent: true,
+        parentKnown: true,
+        parentExecutionId: undefined
+      })
+      expect(engineTraceFromJournal(records)).toHaveLength(2)
+    })
+  })
+
+  test.each(
+    [
+      ["created", undefined, "pending"],
+      ["transitioned", "pending", "pending"],
+      ["resumed", "running", "running"],
+      ["transitioned", "suspended", "waiting"],
+      ["interrupt-released", undefined, "waiting"]
+    ] as const
+  )("clears the previous end on %s with status %s until the next completion", (choice, status, expected) => {
+    const cancelled = wrap(2, "native", "flows.engine.interrupted", {
+      outcome: "cancelled",
+      interruptedAtMs: 102,
+      owner: "driver"
+    })
+    const reopened = wrap(3, "native", EventTypes.runDecision, {
+      decision: choice,
+      ...(status === undefined ? {} : { status }),
+      state: { version: 1, flowName: "coding/ImplementPlan", payload: {} }
+    })
+    const records = [decision(1, "native"), cancelled, reopened]
+    expect(engineTraceFromJournal(records.slice(0, 2))[0]).toMatchObject({ status: "cancelled", endedAt: 102 })
+    const active = engineTraceFromJournal(records)[0]
+    expect(active?.status).toBe(expected)
+    expect(active?.endedAt).toBeUndefined()
+    expect(engineTraceFromJournal([...records, decision(4, "native", "completed", "done")])[0]).toMatchObject({
+      status: "completed",
+      endedAt: 104,
+      detail: { output: "done" }
+    })
+  })
 })
 
 export { decision, wrap }
@@ -629,11 +721,13 @@ describe("native evidence boundaries", () => {
         waits: [{ _tag: "Deferred", waitId: "wait" }]
       }]
     ) {
-      expect(engineExecutionEvidence([...records, state(3, lifecycle)])[0]).toMatchObject({
+      const reopened = [...records, state(3, lifecycle)]
+      expect(engineExecutionEvidence(reopened)[0]).toMatchObject({
         result: undefined,
         failure: undefined,
         status: lifecycle.state === "running" ? "running" : "waiting"
       })
+      expect(engineTraceFromJournal(reopened)[0]?.endedAt).toBeUndefined()
     }
     const clock = wrap(3, "native", "flows.engine.v2.state-event", {
       version: 2,

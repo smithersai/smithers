@@ -84,7 +84,7 @@ const detail = (row: JournalRecord, envelope: Envelope): SpanDetail => ({
 interface Execution {
   readonly envelope: Envelope
   readonly span: TraceBuilder
-  parentId?: string | undefined
+  lineageParentId?: string | undefined
   parentExecutionId?: string | undefined
   parentKnown?: boolean | undefined
   flowName?: string | undefined
@@ -168,6 +168,11 @@ export const engineProjectionPending = (records: ReadonlyArray<JournalRecord> = 
   return [...states.values()].some((state) => state.pending)
 }
 
+const reopen = (span: TraceBuilder, status: "pending" | "running" | "waiting") => {
+  span.status = status
+  delete span.endedAt
+}
+
 /**
  * Generations never share attempt identity. Native timestamps describe native
  * work; the outer control sequence still determines the historical UI cursor.
@@ -243,7 +248,6 @@ const foldEngineJournal = (records: ReadonlyArray<JournalRecord>) => {
       if (execution.parentKnown && execution.parentExecutionId !== parentId) execution.coherent = false
       execution.parentKnown = true
       execution.parentExecutionId = parentId
-      execution.parentId = parentId
     }
     const result = (value: unknown) => {
       if (Number.isSafeInteger(row.sequence) && row.sequence! >= 0) {
@@ -398,9 +402,7 @@ const foldEngineJournal = (records: ReadonlyArray<JournalRecord>) => {
         continue
       }
       const { lifecycle, lineage, stepKeyDigest, attempt: number } = recorded.value
-      // Lineage may describe a trampoline predecessor, not a spawned parent.
-      // Product ancestry comes only from RunState.parentExecutionId below.
-      execution.parentId = lineage.parentRunId ?? undefined
+      execution.lineageParentId = lineage.parentRunId ?? undefined
       const current = attempt(stepKeyDigest, number)
       current.startedAt = lifecycle.startedAtMs
       current.status = lifecycle.state === "succeeded"
@@ -427,7 +429,7 @@ const foldEngineJournal = (records: ReadonlyArray<JournalRecord>) => {
         generic()
         continue
       }
-      execution.parentId = recorded.value.lineage.parentRunId ?? undefined
+      execution.lineageParentId = recorded.value.lineage.parentRunId ?? undefined
       const registerWait = (waitId: string, kind: "sleep" | "signal") => {
         const waits = execution.waits ??= new Map()
         const id = identity(key, waitId)
@@ -471,7 +473,7 @@ const foldEngineJournal = (records: ReadonlyArray<JournalRecord>) => {
         }
         if (lifecycle.result._tag === "Success") result(lifecycle.result.value)
         else failure(lifecycle.result.reason, lifecycle.result.detail)
-      } else execution.span.status = lifecycle.state === "suspended" ? "waiting" : "running"
+      } else reopen(execution.span, lifecycle.state === "suspended" ? "waiting" : "running")
       continue
     }
     if (envelope.eventType === "flows.engine.interrupted") {
@@ -519,12 +521,12 @@ const foldEngineJournal = (records: ReadonlyArray<JournalRecord>) => {
         sequence: execution.span.detail.sequence,
         input: state.payload
       }
-      if (decision.value.decision === "created") execution.span.status = "pending"
+      if (decision.value.decision === "created") reopen(execution.span, "pending")
       // RunDriver commits this decision with suspended even when its payload
       // omits status/result (a released host scope can retain no suspension).
-      else if (decision.value.decision === "interrupt-released") execution.span.status = "waiting"
+      else if (decision.value.decision === "interrupt-released") reopen(execution.span, "waiting")
       else if (status === "running" || status === "pending" || status === "suspended") {
-        execution.span.status = status === "suspended" ? "waiting" : status
+        reopen(execution.span, status === "suspended" ? "waiting" : status)
       } else if (status !== undefined) {
         const decodedResult = decodeResult(state.result)
         if (
@@ -566,9 +568,15 @@ const foldEngineJournal = (records: ReadonlyArray<JournalRecord>) => {
     generations.push(current)
     byExecution.set(current.envelope.executionId, generations)
   }
+  // Lineage may name a trampoline predecessor. Use it only to display partial
+  // traces. A RunState records the actual parent, including an explicit root.
+  const parentsOf = (child: Execution) => {
+    const id = child.parentKnown ? child.parentExecutionId : child.lineageParentId
+    return id === undefined ? [] : byExecution.get(id) ?? []
+  }
   const roots: Array<TraceBuilder> = []
   for (const current of executions.values()) {
-    const parents = current.parentId === undefined ? [] : byExecution.get(current.parentId) ?? []
+    const parents = parentsOf(current)
     // Build only a forest. Malformed cycles remain separate evidence rows.
     const ancestors = new Set<string>([current.envelope.executionId])
     let parent = parents.length === 1 ? parents[0] : undefined
@@ -579,7 +587,7 @@ const foldEngineJournal = (records: ReadonlyArray<JournalRecord>) => {
         break
       }
       ancestors.add(cursor.envelope.executionId)
-      const next = cursor.parentId === undefined ? [] : byExecution.get(cursor.parentId) ?? []
+      const next = parentsOf(cursor)
       cursor = next.length === 1 ? next[0] : undefined
     }
     if (parent === undefined) roots.push(current.span)
