@@ -7,6 +7,7 @@ import { App, AppCommandsLayer } from "./App.ts"
 import { tryLoadGhosttySurfaceFactory } from "./GhosttySurface.ts"
 import { AppRoute } from "./routes.ts"
 import { registerTerminalSurfaceFactory } from "./TerminalMount.ts"
+import "../../../../packages/smithers/ui/design/product-menu.js"
 import "./styles.css"
 
 const root = document.getElementById("root")

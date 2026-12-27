@@ -6,14 +6,6 @@
   <title>Open Source · Smithers Docs</title>
   <meta name="description" content="Explore Smithers libraries, packages and repositories, including npm downloads and GitHub stars.">
   <style>
-    :root { color-scheme: light dark; --line: light-dark(#dbdee5,#383844); --muted: light-dark(#53586a,#bcc2cf); --link: light-dark(#176557,#8edcc9); }
-    body { font: 1rem/1.5 system-ui,sans-serif; max-width: 940px; padding: 1.5rem clamp(.75rem,4vw,3rem) 4rem; margin: auto; background: light-dark(#fbfbfb,#12141b); color: light-dark(#302f40,#eff2fa); }
-    nav { display: flex; gap: 1rem; }
-    h1 { font-size: clamp(2rem,6vw,3.2rem); letter-spacing: -.045em; margin: 2rem 0 0; }
-    p { max-width: 72ch; }
-    a,summary { color: var(--link); text-underline-offset: .18em; }
-    summary { cursor: pointer; padding: .4rem 0; width: fit-content; }
-    :focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
     table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 2rem; }
     th,td { padding: .9rem .45rem; text-align: right; vertical-align: top; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
     th:first-child { text-align: left; width: 62%; }
@@ -33,9 +25,16 @@
       thead,small { font-size: .8rem; }
     }
   </style>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/src/ui/public.css">
+  <script type="module" src="../../packages/smithers/ui/design/product-menu.js"></script>
 </head>
-<body>
-  <nav aria-label="Breadcrumb"><a href="/">Smithers</a> / <a href="/docs/">Documentation</a></nav>
+<body class="open-source">
+  <header>
+    <a href="/" class="product-name"><img alt="" width="34" height="34" src="/icon.svg">Smithers</a>
+    <smithers-products current="source"></smithers-products>
+    <a class="manual" href="/docs/">Documentation</a>
+  </header>
   <main><h1>Open Source</h1>{{directory}}</main>
 </body>
 </html>

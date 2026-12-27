@@ -32,7 +32,10 @@ export function syncPaper(check = false) {
   const styles = "../site/src/styles/starlight.css"
   const html = replace(read(page), '<style id="smithers-paper">', "</style>", paper.trim())
   for (const [path, output] of [
-    [page, replace(html, "<!-- wordmark -->", "<!-- /wordmark -->", mark)],
+    [page, replace(
+      replace(html, "<!-- wordmark -->", "<!-- /wordmark -->", mark),
+      '<script id="products">', "</script>", read("../../packages/smithers/ui/design/product-menu.js").trim()
+    )],
     [styles, replace(read(styles), "/* Paper tokens from apps/bazel-site/sync-paper.mjs */", "/* End Paper tokens */", docs)]
   ]) {
     if (output === read(path)) continue

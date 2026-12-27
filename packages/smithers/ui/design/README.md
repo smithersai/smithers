@@ -116,3 +116,14 @@ node --test packages/smithers/ui/design/identity.test.mjs
 Keep the standalone fallbacks in `ui-css/src/tokens.ts` in sync. The CSS contract
 tests compare them against the light theme. The styleguide has a generated palette
 in its own package so installed copies can rebuild without this workspace.
+
+## Product navigation
+
+Include `<smithers-products current="ci"></smithers-products>` beside the
+wordmark and load `design/product-menu.js` once. The native popover shares
+the page's Paper theme. Use a current key from the product list. Keep the
+existing navigation available to browsers without popovers or scripting.
+
+After editing the menu, regenerate the two embedded copies with
+`node apps/bazel-site/sync-paper.mjs` and `node packages/ci/scripts/site/build.mjs`.
+The Vite and Starlight builds include it directly.

@@ -79,7 +79,8 @@ html:has(.landing, .sh-gate, .cloud) #root {
   margin-bottom: 24px;
 }
 
-.landing-title { min-width: 0; }
+.landing-id { display: flex; align-items: center; gap: 16px; }
+.landing-title { min-width: 0; display: flex; }
 .landing-wordmark {
   display: inline-flex;
   align-items: center;
@@ -287,7 +288,8 @@ html:has(.landing, .sh-gate, .cloud) #root {
 }
 
 /* A phone has no room for the wordmark and the site links side by side: the links take their own row. */
-@media (max-width: 480px) {
+@media (max-width: 520px) {
+  .landing-id { justify-content: space-between; }
   .landing-header { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .landing-wordmark { max-width: 232px; }
   .landing-tagline { grid-row: auto; }

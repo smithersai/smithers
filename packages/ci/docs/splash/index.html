@@ -29,6 +29,8 @@
   --paper: #ffffff; --surface: #ffffff; --wash: #f8f9fc;
   --ink: #181929; --muted: #595f72; --line: #dcdfe8;
   --rule: #777e95; --focus: #5243d8; --green: #067551;
+  --sm-ran: #335993; --sm-run: #6146ca; --sm-success: #067551;
+  --sm-warning: #815100; --sm-ink: #181929;
   --signal: #ffdc3d; --on-signal: #242032; --accent: #4438bc; --grid-dot: #dcddec;
   --bad: #b12842; --warning: #815100; --run: #6146ca; --ran: #335993;
   --lead: color-mix(in srgb, var(--ink) 70%, var(--muted));
@@ -40,6 +42,8 @@
   --paper: #141521; --surface: #1b1c2b; --wash: #191a2b;
   --ink: #f5f4ff; --muted: #b4b6cb; --line: #3c3e55;
   --rule: #898eab; --focus: #b1bcff; --green: #68deb0;
+  --sm-ran: #a2caff; --sm-run: #c3aeff; --sm-success: #68deb0;
+  --sm-warning: #ffda72; --sm-ink: #f5f4ff;
   --signal: #ffdc3d; --on-signal: #242032; --accent: #bdb3ff; --grid-dot: #34354d;
   --bad: #ff90a0; --warning: #ffda72; --run: #c3aeff; --ran: #a2caff;
   }
@@ -100,6 +104,10 @@ code { font: .88em var(--mono); overflow-wrap: anywhere }
 @media (max-width: 600px) {
   nav { gap: 14px }
   table, th { font-size: 13px }
+}
+header > smithers-products { margin: 0 auto 0 16px }
+@media (max-width: 420px) {
+  header > smithers-products { margin-left: 10px }
 }
 /* Native controls keep their keyboard, validation and no-script behavior. */
 .action:not([hidden]) {
@@ -593,6 +601,26 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 @media (prefers-reduced-motion: reduce) {
   .home *, .home *::before, .home *::after { transition: none !important; animation: none !important; }
 }
+.manual-start .inventory { display: flex; align-items: center; max-width: 100%; border-radius: 8px;
+  background: var(--surface); border: 1px solid var(--line); padding-right: 3px }
+.manual-start .inventory code { border: none; min-width: 0; text-align: left }
+.manual-start .inventory button {
+  border: 0; border-radius: 6px; padding: 0; background: var(--wash); color: var(--muted);
+  width: 36px; min-height: 36px; justify-content: center; flex: none; cursor: pointer
+}
+.manual-start .inventory button:hover { background: color-mix(in srgb,var(--accent) 10%,var(--surface)); color: var(--accent) }
+.manual-start .inventory button[data-done] { color: var(--green) }
+.manual-start [role=status] {
+  position: fixed; z-index: 10; bottom: max(20px,env(safe-area-inset-bottom)); inset-inline: 14px;
+  width: fit-content; max-width: calc(100% - 28px); margin-inline: auto; pointer-events: none;
+  background: var(--ink); color: var(--paper); font-size: 14px; border-radius: 8px; text-wrap: balance
+}
+.manual-start [role=status]:not(:empty) { padding: 10px 15px }
+@media (max-width: 520px) {
+  .manual-start .inventory { padding-right: 0 }
+  .manual-start .inventory button { min-height: 44px; width: 44px }
+  .manual-start .inventory code { padding-inline: 9px; font-size: 12px }
+}
 .aff-pulses, .cls-arrow-pulse, .erl-ping, .byoa-pulses, .byoa-out-1, .byoa-out-2 { opacity: 0 }
 @media (prefers-reduced-motion: no-preference) {
   .aff-pulses { opacity: 1 }
@@ -654,7 +682,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
   <path fill="#ffe55a" d="M4 13q0-3 5-5L24 2q3-1 6 .2L44 8l-9 5-8-3-14 6 25 8q6 2 6 7v2q-1-1-6-1L10 23Q4 21 4 16Z"/>
   <path d="M4 13q1 3 9 3m22 15q7 2 9 2" fill="none"/>
   <path fill="none" stroke="#fff6ad" stroke-width="1.65" stroke-linecap="round" d="m10.5 10.5 14.3-5.8q2-.9 4.3 0l7 2.8"/>
-</svg><b>CI</b></a><nav aria-label="Resources"><a href="/contact">Contact</a><a href="https://github.com/smithersai/smithers/tree/main/packages/ci">GitHub ↗</a></nav></header><main class="hero" id="main"><div class="intro"><div class="pitch"><h1><em>Fail fast</em> <span>Reuse work</span></h1><p class="lead">Optimize your TypeScript build graph and measure how much work CI can reuse.</p><div class="manual-start"><a href="/docs/getting-started/quickstart#run-it">Linux with bubblewrap · Git · Node.js 22.19+ · Inspect CI first</a><code><span>npx</span> <span>--yes</span> <span>smithers-ci@1.0.0-rc.29</span> <span>inventory</span></code></div><div class="dock" id="benchmark"><div class="local-actions"><div class="prompt"><button class="action primary" type="button" data-copy-target="prompt-benchmark" hidden><span class="agents" aria-hidden="true"><img alt src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNTYiIGhlaWdodD0iMTYxIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCIgdmlld0JveD0iMCAwIDI1NiAxNjEiPjx0aXRsZT5DbGF1ZGUgQ29kZTwvdGl0bGU+PHBhdGggZmlsbD0iI2Q5Nzc1NyIgZD0iTTIyMy45NzkgNjMuNzlIMjU2djMzLjA4N2gtMzJ2MzIuMjk5aC0xNS44NjF2MzEuMTU3SDE5MnYtMzEuMTU3aC0xNS44NjF2MzEuMTU3SDE2MHYtMzEuMTU3SDk2djMxLjE1N0g3OS44NzJ2LTMxLjE1N0g2NHYzMS4xNTdINDcuODYxdi0zMS4xNTdIMzJ2LTMyLjMxSDBWNjMuOGgzMlYuMzMzaDE5MS45Nzl6TTY0IDYzLjc5aDE1Ljg3MlYzMy40Mkg2NHptMTEyLjEwNyAwSDE5MlYzMy40MmgtMTUuODkzeiIvPjwvc3ZnPg=="><img alt src="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgaGVpZ2h0PSIxZW0iIHN0eWxlPSJmbGV4Om5vbmU7bGluZS1oZWlnaHQ6MSIgdmlld0JveD0iMCAwIDI0IDI0IiB3aWR0aD0iMWVtIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjx0aXRsZT5PcGVuQUk8L3RpdGxlPjxwYXRoIGQ9Ik05LjIwNSA4LjY1OHYtMi4yNmMwLS4xOS4wNzItLjMzMy4yMzgtLjQyOGw0LjU0My0yLjYxNmMuNjE5LS4zNTcgMS4zNTYtLjUyMyAyLjExNy0uNTIzIDIuODU0IDAgNC42NjIgMi4yMTIgNC42NjIgNC41NjYgMCAuMTY3IDAgLjM1Ny0uMDI0LjU0N2wtNC43MS0yLjc1OWEuNzk3Ljc5NyAwIDAwLS44NTYgMGwtNS45NyAzLjQ3M3ptMTAuNjA5IDguOFYxMi4wNmMwLS4zMzMtLjE0My0uNTctLjQyOS0uNzM3bC01Ljk3LTMuNDczIDEuOTUtMS4xMThhLjQzMy40MzMgMCAwMS40NzYgMGw0LjU0MyAyLjYxN2MxLjMwOS43NiAyLjE4OSAyLjM3OCAyLjE4OSAzLjk0OCAwIDEuODA4LTEuMDcgMy40NzMtMi43NiA0LjE2M3pNNy44MDIgMTIuNzAzbC0xLjk1LTEuMTQyYy0uMTY3LS4wOTUtLjIzOS0uMjM4LS4yMzktLjQyOFY1Ljg5OWMwLTIuNTQ1IDEuOTUtNC40NzIgNC41OTEtNC40NzIgMSAwIDEuOTI3LjMzMyAyLjcxMi45MjhMOC4yMyA1LjA2N2MtLjI4NS4xNjYtLjQyOC40MDQtLjQyOC43Mzd2Ni44OTh6TTEyIDE1LjEyOGwtMi43OTUtMS41N3YtMy4zM0wxMiA4LjY1OGwyLjc5NSAxLjU3djMuMzNMMTIgMTUuMTI4em0xLjc5NiA3LjIzYy0xIDAtMS45MjctLjMzMi0yLjcxMi0uOTI3bDQuNjg2LTIuNzEyYy4yODUtLjE2Ni40MjgtLjQwNC40MjgtLjczN3YtNi44OThsMS45NzQgMS4xNDJjLjE2Ny4wOTUuMjM4LjIzOC4yMzguNDI4djUuMjMzYzAgMi41NDUtMS45NzQgNC40NzItNC42MTQgNC40NzJ6bS01LjYzNy01LjMwM2wtNC41NDQtMi42MTdjLTEuMzA4LS43NjEtMi4xODgtMi4zNzgtMi4xODgtMy45NDhBNC40ODIgNC40ODIgMCAwMTQuMjEgNi4zMjd2NS40MjNjMCAuMzMzLjE0My41NzEuNDI4LjczOGw1Ljk0NyAzLjQ0OS0xLjk1IDEuMTE4YS40MzIuNDMyIDAgMDEtLjQ3NiAwem0tLjI2MiAzLjljLTIuNjg4IDAtNC42NjItMi4wMjEtNC42NjItNC41MTkgMC0uMTkuMDI0LS4zOC4wNDctLjU3bDQuNjg2IDIuNzFjLjI4Ni4xNjcuNTcxLjE2Ny44NTYgMGw1Ljk3LTMuNDQ4djIuMjZjMCAuMTktLjA3LjMzMy0uMjM3LjQyOGwtNC41NDMgMi42MTZjLS42MTkuMzU3LTEuMzU2LjUyMy0yLjExNy41MjN6bTUuODk5IDIuODNhNS45NDcgNS45NDcgMCAwMDUuODI3LTQuNzU2QzIyLjI4NyAxOC4zMzkgMjQgMTUuODQgMjQgMTMuMjk2YzAtMS42NjUtLjcxMy0zLjI4Mi0xLjk5OC00LjQ0OC4xMTktLjUuMTktLjk5OS4xOS0xLjQ5OCAwLTMuNDAxLTIuNzU5LTUuOTQ3LTUuOTQ2LTUuOTQ3LS42NDIgMC0xLjI2LjA5NS0xLjg4LjMxQTUuOTYyIDUuOTYyIDAgMDAxMC4yMDUgMGE1Ljk0NyA1Ljk0NyAwIDAwLTUuODI3IDQuNzU3QzEuNzEzIDUuNDQ3IDAgNy45NDUgMCAxMC40OWMwIDEuNjY2LjcxMyAzLjI4MyAxLjk5OCA0LjQ0OC0uMTE5LjUtLjE5IDEtLjE5IDEuNDk5IDAgMy40MDEgMi43NTkgNS45NDYgNS45NDYgNS45NDYuNjQyIDAgMS4yNi0uMDk1IDEuODgtLjMwOWE1Ljk2IDUuOTYgMCAwMDQuMTYyIDEuNzEzeiI+PC9wYXRoPjwvc3ZnPg=="><img alt src="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgaGVpZ2h0PSIxZW0iIHN0eWxlPSJmbGV4Om5vbmU7bGluZS1oZWlnaHQ6MSIgdmlld0JveD0iMCAwIDI0IDI0IiB3aWR0aD0iMWVtIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjx0aXRsZT5QaTwvdGl0bGU+PHBhdGggY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNMSAxaDE2LjV2MTFIMTJ2NS41SDYuNVYyM0gxVjF6bTUuNSA1LjVWMTJIMTJWNi41SDYuNXoiPjwvcGF0aD48cGF0aCBkPSJNMTcuNSAxMkgyM3YxMWgtNS41VjEyeiI+PC9wYXRoPjwvc3ZnPg=="><img alt src="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgaGVpZ2h0PSIxZW0iIHN0eWxlPSJmbGV4Om5vbmU7bGluZS1oZWlnaHQ6MSIgdmlld0JveD0iMCAwIDI0IDI0IiB3aWR0aD0iMWVtIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjx0aXRsZT5vcGVuY29kZTwvdGl0bGU+PHBhdGggZD0iTTE2IDZIOHYxMmg4VjZ6bTQgMTZINFYyaDE2djIweiI+PC9wYXRoPjwvc3ZnPg=="></span><span aria-live="polite">Copy Prompt</span></button><details><summary class="action" aria-label="Preview prompt">Preview prompt</summary><p id="prompt-benchmark"># Onboard me onto Smithers CI
+</svg><b>CI</b></a><smithers-products current="ci"></smithers-products><nav aria-label="Resources"><a href="/contact">Contact</a><a href="https://github.com/smithersai/smithers/tree/main/packages/ci">GitHub ↗</a></nav></header><main class="hero" id="main"><div class="intro"><div class="pitch"><h1><em>Fail fast</em> <span>Reuse work</span></h1><p class="lead">Optimize your TypeScript build graph and measure how much work CI can reuse.</p><div class="manual-start"><a href="/docs/getting-started/quickstart#run-it">Linux with bubblewrap · Git · Node.js 22.19+ · Inspect CI first</a><code><span>npx</span> <span>--yes</span> <span>smithers-ci@1.0.0-rc.29</span> <span>inventory</span></code></div><div class="dock" id="benchmark"><div class="local-actions"><div class="prompt"><button class="action primary" type="button" data-copy-target="prompt-benchmark" hidden><span class="agents" aria-hidden="true"><img alt src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNTYiIGhlaWdodD0iMTYxIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCIgdmlld0JveD0iMCAwIDI1NiAxNjEiPjx0aXRsZT5DbGF1ZGUgQ29kZTwvdGl0bGU+PHBhdGggZmlsbD0iI2Q5Nzc1NyIgZD0iTTIyMy45NzkgNjMuNzlIMjU2djMzLjA4N2gtMzJ2MzIuMjk5aC0xNS44NjF2MzEuMTU3SDE5MnYtMzEuMTU3aC0xNS44NjF2MzEuMTU3SDE2MHYtMzEuMTU3SDk2djMxLjE1N0g3OS44NzJ2LTMxLjE1N0g2NHYzMS4xNTdINDcuODYxdi0zMS4xNTdIMzJ2LTMyLjMxSDBWNjMuOGgzMlYuMzMzaDE5MS45Nzl6TTY0IDYzLjc5aDE1Ljg3MlYzMy40Mkg2NHptMTEyLjEwNyAwSDE5MlYzMy40MmgtMTUuODkzeiIvPjwvc3ZnPg=="><img alt src="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgaGVpZ2h0PSIxZW0iIHN0eWxlPSJmbGV4Om5vbmU7bGluZS1oZWlnaHQ6MSIgdmlld0JveD0iMCAwIDI0IDI0IiB3aWR0aD0iMWVtIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjx0aXRsZT5PcGVuQUk8L3RpdGxlPjxwYXRoIGQ9Ik05LjIwNSA4LjY1OHYtMi4yNmMwLS4xOS4wNzItLjMzMy4yMzgtLjQyOGw0LjU0My0yLjYxNmMuNjE5LS4zNTcgMS4zNTYtLjUyMyAyLjExNy0uNTIzIDIuODU0IDAgNC42NjIgMi4yMTIgNC42NjIgNC41NjYgMCAuMTY3IDAgLjM1Ny0uMDI0LjU0N2wtNC43MS0yLjc1OWEuNzk3Ljc5NyAwIDAwLS44NTYgMGwtNS45NyAzLjQ3M3ptMTAuNjA5IDguOFYxMi4wNmMwLS4zMzMtLjE0My0uNTctLjQyOS0uNzM3bC01Ljk3LTMuNDczIDEuOTUtMS4xMThhLjQzMy40MzMgMCAwMS40NzYgMGw0LjU0MyAyLjYxN2MxLjMwOS43NiAyLjE4OSAyLjM3OCAyLjE4OSAzLjk0OCAwIDEuODA4LTEuMDcgMy40NzMtMi43NiA0LjE2M3pNNy44MDIgMTIuNzAzbC0xLjk1LTEuMTQyYy0uMTY3LS4wOTUtLjIzOS0uMjM4LS4yMzktLjQyOFY1Ljg5OWMwLTIuNTQ1IDEuOTUtNC40NzIgNC41OTEtNC40NzIgMSAwIDEuOTI3LjMzMyAyLjcxMi45MjhMOC4yMyA1LjA2N2MtLjI4NS4xNjYtLjQyOC40MDQtLjQyOC43Mzd2Ni44OTh6TTEyIDE1LjEyOGwtMi43OTUtMS41N3YtMy4zM0wxMiA4LjY1OGwyLjc5NSAxLjU3djMuMzNMMTIgMTUuMTI4em0xLjc5NiA3LjIzYy0xIDAtMS45MjctLjMzMi0yLjcxMi0uOTI3bDQuNjg2LTIuNzEyYy4yODUtLjE2Ni40MjgtLjQwNC40MjgtLjczN3YtNi44OThsMS45NzQgMS4xNDJjLjE2Ny4wOTUuMjM4LjIzOC4yMzguNDI4djUuMjMzYzAgMi41NDUtMS45NzQgNC40NzItNC42MTQgNC40NzJ6bS01LjYzNy01LjMwM2wtNC41NDQtMi42MTdjLTEuMzA4LS43NjEtMi4xODgtMi4zNzgtMi4xODgtMy45NDhBNC40ODIgNC40ODIgMCAwMTQuMjEgNi4zMjd2NS40MjNjMCAuMzMzLjE0My41NzEuNDI4LjczOGw1Ljk0NyAzLjQ0OS0xLjk1IDEuMTE4YS40MzIuNDMyIDAgMDEtLjQ3NiAwem0tLjI2MiAzLjljLTIuNjg4IDAtNC42NjItMi4wMjEtNC42NjItNC41MTkgMC0uMTkuMDI0LS4zOC4wNDctLjU3bDQuNjg2IDIuNzFjLjI4Ni4xNjcuNTcxLjE2Ny44NTYgMGw1Ljk3LTMuNDQ4djIuMjZjMCAuMTktLjA3LjMzMy0uMjM3LjQyOGwtNC41NDMgMi42MTZjLS42MTkuMzU3LTEuMzU2LjUyMy0yLjExNy41MjN6bTUuODk5IDIuODNhNS45NDcgNS45NDcgMCAwMDUuODI3LTQuNzU2QzIyLjI4NyAxOC4zMzkgMjQgMTUuODQgMjQgMTMuMjk2YzAtMS42NjUtLjcxMy0zLjI4Mi0xLjk5OC00LjQ0OC4xMTktLjUuMTktLjk5OS4xOS0xLjQ5OCAwLTMuNDAxLTIuNzU5LTUuOTQ3LTUuOTQ2LTUuOTQ3LS42NDIgMC0xLjI2LjA5NS0xLjg4LjMxQTUuOTYyIDUuOTYyIDAgMDAxMC4yMDUgMGE1Ljk0NyA1Ljk0NyAwIDAwLTUuODI3IDQuNzU3QzEuNzEzIDUuNDQ3IDAgNy45NDUgMCAxMC40OWMwIDEuNjY2LjcxMyAzLjI4MyAxLjk5OCA0LjQ0OC0uMTE5LjUtLjE5IDEtLjE5IDEuNDk5IDAgMy40MDEgMi43NTkgNS45NDYgNS45NDYgNS45NDYuNjQyIDAgMS4yNi0uMDk1IDEuODgtLjMwOWE1Ljk2IDUuOTYgMCAwMDQuMTYyIDEuNzEzeiI+PC9wYXRoPjwvc3ZnPg=="><img alt src="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgaGVpZ2h0PSIxZW0iIHN0eWxlPSJmbGV4Om5vbmU7bGluZS1oZWlnaHQ6MSIgdmlld0JveD0iMCAwIDI0IDI0IiB3aWR0aD0iMWVtIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjx0aXRsZT5QaTwvdGl0bGU+PHBhdGggY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNMSAxaDE2LjV2MTFIMTJ2NS41SDYuNVYyM0gxVjF6bTUuNSA1LjVWMTJIMTJWNi41SDYuNXoiPjwvcGF0aD48cGF0aCBkPSJNMTcuNSAxMkgyM3YxMWgtNS41VjEyeiI+PC9wYXRoPjwvc3ZnPg=="><img alt src="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgaGVpZ2h0PSIxZW0iIHN0eWxlPSJmbGV4Om5vbmU7bGluZS1oZWlnaHQ6MSIgdmlld0JveD0iMCAwIDI0IDI0IiB3aWR0aD0iMWVtIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjx0aXRsZT5vcGVuY29kZTwvdGl0bGU+PHBhdGggZD0iTTE2IDZIOHYxMmg4VjZ6bTQgMTZINFYyaDE2djIweiI+PC9wYXRoPjwvc3ZnPg=="></span><span aria-live="polite">Copy Prompt</span></button><details><summary class="action" aria-label="Preview prompt">Preview prompt</summary><p id="prompt-benchmark"># Onboard me onto Smithers CI
 
 Optimize this repository’s build graph, prove which work Smithers can safely reuse, then benchmark it against the original CI. Report onboarding time. Give me a tested installation diff and explain any remaining gaps.
 
@@ -770,6 +798,7 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
 - [Run affected checks after an edit](https://ci.smithers.sh/docs/getting-started/affected): Run affected checks with pnpm or declare Bun targets in .smithers/PACKAGE.ts.
 - [Connect your coding agent](https://ci.smithers.sh/docs/getting-started/agents): Connect Claude Code, Codex, Cursor, OpenCode, Pi, Gemini CLI, Copilot, or Windsurf to Smithers CI via MCP server or agent skill.
 - [Optimize and verify your CI build graph](https://ci.smithers.sh/docs/getting-started/quickstart): Compare your current CI with caching, check that the results agree and decide whether to change your workflow.
+- [Stage a Linux runner for generated jobs](https://ci.smithers.sh/docs/operations/runner-archive): Stage a Linux runner for generated jobs
 - [How we measured Predictive CI](https://ci.smithers.sh/docs/predictive-benchmark): See how soon failures surfaced and what happened to runs that passed their early checks.
 - [Predictive CI](https://ci.smithers.sh/docs/predictive-ci): Run likely failures first. Learn what progress means while the remaining checks run.
 - [Command reference](https://ci.smithers.sh/docs/reference/cli): Find commands, flags, exit codes and environment variables for Smithers CI.
@@ -1191,6 +1220,7 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
 - [Run affected checks after an edit](https://ci.smithers.sh/docs/getting-started/affected): Run affected checks with pnpm or declare Bun targets in .smithers/PACKAGE.ts.
 - [Connect your coding agent](https://ci.smithers.sh/docs/getting-started/agents): Connect Claude Code, Codex, Cursor, OpenCode, Pi, Gemini CLI, Copilot, or Windsurf to Smithers CI via MCP server or agent skill.
 - [Optimize and verify your CI build graph](https://ci.smithers.sh/docs/getting-started/quickstart): Compare your current CI with caching, check that the results agree and decide whether to change your workflow.
+- [Stage a Linux runner for generated jobs](https://ci.smithers.sh/docs/operations/runner-archive): Stage a Linux runner for generated jobs
 - [How we measured Predictive CI](https://ci.smithers.sh/docs/predictive-benchmark): See how soon failures surfaced and what happened to runs that passed their early checks.
 - [Predictive CI](https://ci.smithers.sh/docs/predictive-ci): Run likely failures first. Learn what progress means while the remaining checks run.
 - [Command reference](https://ci.smithers.sh/docs/reference/cli): Find commands, flags, exit codes and environment variables for Smithers CI.
@@ -1319,6 +1349,113 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
   </g>
 </svg></div></section></main><footer class="home-footer"><a href="/blog/launch">Launch</a><a href="#top">Back to top ↑</a></footer></div><!--]/SmithersCI-->
 <script>
+// Same control in the Effect shell, Starlight and the self-contained sites.
+// The list is static. No session data, storage or network requests on open.
+;(() => {
+  if (!globalThis.customElements || !HTMLElement.prototype.showPopover || customElements.get("smithers-products")) return
+  const products = [
+    ["home", "Smithers", "Product overview", "https://smithers.sh/", "M3 10l9-7 9 7v10H3zM9 20v-7h6v7", "ink"],
+    ["flows", "Flows", "Build a workflow", "https://flows.smithers.sh/", "M3 9h6v6H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 12h3V6h3m-3 6v6h3", "ran"],
+    ["factory", "Factory", "Explore a build", "https://factory.smithers.sh/", "M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5", "warning"],
+    ["ci", "CI", "Run affected checks", "https://ci.smithers.sh/", "M3 12l6 6L21 6M3 5h6M3 21h18", "success"],
+    ["agents", "Agents", "Configure an agent", "https://smithers.sh/agents", "M12 3v4M5 7h14v13H5zM2 11v5m20-5v5M9 12v2m6-2v2", "run"],
+    ["bazel", "Bazel", "Map build concepts", "https://bazel.smithers.sh/", "M12 2l10 6v9l-10 5-10-5V8zM2 8l10 5 10-5M12 13v9", "ran"],
+    ["cloud", "Cloud", "Hosting options", "https://smithers.sh/pricing", "M7 18h11a4 4 0 0 0 0-8 7 7 0 0 0-13-1 4.6 4.6 0 0 0 2 9z", "success"],
+    ["vibe", "VibeLang", "Try the playground", "https://vibelang.sh/play", "M2 12h3l3-8 4 16 4-16 3 8h3", "run"],
+    ["docs", "Docs", "Guides and reference", "https://smithers.sh/docs/", "M12 6Q6 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14", "brand"],
+    ["source", "Open Source", "Browse packages", "https://smithers.sh/open-source", "M8 6l-6 6 6 6m8-12 6 6-6 6M14 3l-4 18", "ink"]
+  ]
+  const icon = path => `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${path}"/></svg>`
+  class ProductMenu extends HTMLElement {
+    connectedCallback() {
+      if (this.shadowRoot) return
+      const root = this.attachShadow({ mode: "open" })
+      const current = this.getAttribute("current")
+      const inShell = ["home", "agents", "cloud", "source"].includes(current)
+      const destination = href => inShell && href.startsWith("https://smithers.sh/") && !href.startsWith("https://smithers.sh/docs/")
+        ? new URL(href).pathname : href
+      root.innerHTML = `<style>
+        :host { display: inline-flex; vertical-align: middle; flex: none;
+          --fg: var(--sm-ink,var(--ink)); --sub: var(--sm-muted,var(--muted));
+          --bg: var(--sm-surface,var(--surface)); --edge: var(--sm-line,var(--line));
+          --active: var(--sm-brand,var(--accent)); --highlight: var(--sm-signal,var(--signal)); }
+        * { box-sizing: border-box }
+        button, nav { color: var(--fg); font: 550 14px/1.3 var(--sm-sans,var(--sans,system-ui)); letter-spacing: -.01em }
+        button { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 0 10px;
+          min-height: 36px; border: 1px solid var(--edge); border-radius: 8px; background: var(--bg); cursor: pointer }
+        button svg { width: 16px; color: var(--sub) }
+        button:is(:hover,:has(+ :popover-open)), a:hover { background: color-mix(in srgb, var(--active) 7%,var(--bg)) }
+        :focus-visible { outline: 2px solid var(--active); outline-offset: 2px }
+        nav { position: fixed; inset: auto; margin: 0; width: min(368px,100vw - 24px); padding: 8px;
+          color: var(--fg); background: var(--bg); border: 1px solid var(--edge); border-radius: 14px;
+          box-shadow: 0 4px 12px #1716270d,0 16px 48px #17162729; overscroll-behavior: contain; overflow: auto }
+        nav:popover-open { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px }
+        a { display: grid; align-content: start; grid-template-columns: 26px 1fr; align-items: center;
+          text-decoration: none; color: inherit; gap: 7px; padding: 11px 10px; border-radius: 9px; font-weight: 650 }
+        a:focus-visible { outline-offset: -2px }
+        i { background: color-mix(in srgb,currentColor 10%,var(--bg)); display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px }
+        small { grid-column: 1/-1; color: var(--sub); font-size: 12px; font-weight: 450 }
+        a[aria-current] { background: color-mix(in srgb,var(--highlight) 16%,var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--highlight) 78%,var(--edge)) }
+        @media(max-width: 900px) { button { width: 40px; height: 40px } button span { display: none } button svg { width: 18px } }
+        @media(pointer:coarse) { button { min-width: 44px; min-height: 44px } }
+        @media(max-width: 360px) { a { gap: 5px; padding: 9px 6px; font-size: 13px } }
+        @media(prefers-reduced-motion:no-preference) {
+          nav:popover-open { animation: enter .14s ease-out }
+          @keyframes enter { from { opacity: .45; translate: 0 -4px } }
+        }
+        @media print { :host { display: none } }
+      </style>
+      <button type="button" aria-label="Smithers products" title="Smithers products" popovertarget="products">
+        ${icon("M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z")}<span>Products</span>
+      </button><nav id="products" aria-label="Smithers products" popover>
+        ${products.map(([id, title, note, href, path, color]) =>
+          `<a href="${destination(href)}" target="_self" ${id === current ? 'aria-current="true"' : ""}>
+            <i style="color:var(--sm-${color},var(--active))">${icon(path)}</i>${title}<small>${note}</small></a>`
+        ).join("")}
+      </nav>`
+      const button = root.querySelector("button")
+      const panel = root.querySelector("nav")
+      const place = () => {
+        const { left, bottom } = button.getBoundingClientRect()
+        // beforetoggle runs while the popover is still display:none.
+        const width = Math.min(368, document.documentElement.clientWidth - 24)
+        panel.style.width = width + "px"
+        const edge = document.documentElement.clientWidth - width - 12
+        panel.style.left = Math.max(12, Math.min(left, edge)) + "px"
+        const top = Math.max(12, Math.min(bottom + 8, innerHeight - 156))
+        panel.style.top = top + "px"
+        panel.style.maxHeight = `calc(100dvh - ${top + 12}px)`
+      }
+      panel.addEventListener("beforetoggle", event => {
+        if (event.newState === "open") place()
+      })
+      panel.addEventListener("toggle", () => {
+        this.cleanup?.()
+        if (!panel.matches(":popover-open")) return
+        const close = () => panel.hidePopover()
+        window.addEventListener("resize", place)
+        window.addEventListener("scroll", close)
+        this.cleanup = () => {
+          window.removeEventListener("resize", place)
+          window.removeEventListener("scroll", close)
+        }
+      })
+      root.addEventListener("keydown", event => {
+        if (event.key !== "Escape" || !panel.matches(":popover-open")) return
+        event.preventDefault()
+        event.stopPropagation()
+        panel.hidePopover()
+        button.focus({ preventScroll: true })
+      })
+      root.addEventListener("focusout", event => {
+        if (event.relatedTarget && !root.contains(event.relatedTarget) && panel.matches(":popover-open")) panel.hidePopover()
+      })
+    }
+    disconnectedCallback() { this.cleanup?.() }
+  }
+  customElements.define("smithers-products", ProductMenu)
+})()
+
 if (location.hash === "#contact") location.replace("/contact")
 document.addEventListener("click",e=>{const a=e.target.closest('a[href="#cloud"],a[href="#top"]');if(!a)return;const t=document.querySelector(a.getAttribute("href"));if(!t)return;e.preventDefault();const y=a.getAttribute("href")==="#top"?0:Math.max(0,t.getBoundingClientRect().top+scrollY-24);if(matchMedia("(prefers-reduced-motion:reduce)").matches){scrollTo(0,y);return}const s=scrollY,d=y-s,t0=performance.now(),dur=220;const f=now=>{const p=Math.min(1,(now-t0)/dur),k=1-Math.pow(1-p,3);scrollTo(0,s+d*k);if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)})
 for (const panel of document.querySelectorAll(".package-example")) {
@@ -1471,6 +1608,51 @@ for (const circuit of document.querySelectorAll(".circuit")) {
     })
   })
 }
+// Leave the command selectable even without the Clipboard API.
+;(() => {
+  const command = document.querySelector(".manual-start code")
+  if (!command || !navigator.clipboard?.writeText) return
+  const box = document.createElement("div")
+  box.className = "inventory"
+  const button = document.createElement("button")
+  button.type = "button"
+  button.setAttribute("aria-label", "Copy inventory command")
+  const status = document.createElement("span")
+  status.setAttribute("role", "status")
+  const glyph = path => `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${path}"/></svg>`
+  const copy = glyph("M8 8h12v12H8zM4 16V4h12")
+  button.innerHTML = copy
+  button.title = "Copy inventory command"
+  command.replaceWith(box)
+  box.append(command, button)
+  box.after(status)
+  let reset
+  const restore = () => {
+    delete button.dataset.done
+    button.innerHTML = copy
+    button.title = "Copy inventory command"
+    status.textContent = ""
+  }
+  button.onclick = async () => {
+    if (button.hasAttribute("aria-busy")) return
+    button.setAttribute("aria-busy", "true")
+    clearTimeout(reset)
+    restore()
+    try {
+      await navigator.clipboard.writeText(command.textContent)
+      button.dataset.done = ""
+      button.title = "Command copied"
+      button.innerHTML = glyph("M4 12l5 5 11-11")
+      status.textContent = "Command copied"
+    } catch {
+      window.getSelection()?.selectAllChildren(command)
+      status.textContent = "Command selected. Use your device’s Copy action."
+    } finally {
+      button.removeAttribute("aria-busy")
+    }
+    reset = setTimeout(restore, 2400)
+  }
+})()
 for (const button of document.querySelectorAll(".prompt button")) {
   const prompt = document.getElementById(button.getAttribute("data-copy-target"))
   const status = button.querySelector("[aria-live]")

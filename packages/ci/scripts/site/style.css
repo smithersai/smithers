@@ -46,3 +46,7 @@ code { font: .88em var(--mono); overflow-wrap: anywhere }
   nav { gap: 14px }
   table, th { font-size: 13px }
 }
+header > smithers-products { margin: 0 auto 0 16px }
+@media (max-width: 420px) {
+  header > smithers-products { margin-left: 10px }
+}

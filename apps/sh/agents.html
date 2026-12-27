@@ -6,31 +6,21 @@
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; object-src 'none'; form-action 'self'">
   <title>Smithers Agents</title>
-  <style>
-    :root { color-scheme: light dark; --accent: light-dark(#226354,#9bdbc8); --line: light-dark(#bbc9c4,#49625c); }
-    body { margin: auto; padding: 2rem 1rem; max-width: 42rem; background: light-dark(#f7f4ee,#0d1514); color: light-dark(#1c2624,#e3ebe8); font: 1rem/1.5 system-ui,sans-serif; }
-    h1 { font-size: clamp(2rem,7vw,3.2rem); line-height: 1.1; letter-spacing: -.04em; }
-    h2 { font-size: 1.25rem; }
-    p { overflow-wrap: anywhere; }
-    a { color: var(--accent); }
-    label,summary { display: block; font-weight: 600; margin-top: 1rem; }
-    summary { display: list-item; cursor: pointer; color: var(--accent); }
-    select,input,textarea,button,.action { box-sizing: border-box; padding: .75rem; font: inherit; border: 1px solid var(--line); border-radius: .55rem; margin-top: .4rem; }
-    input,textarea,select { display: block; width: 100%; background: light-dark(white,#131f1d); color: inherit; font-weight: 400; }
-    button,.action { display: inline-block; color: inherit; background: transparent; cursor: pointer; }
-    .primary,.action { background: var(--accent); color: light-dark(white,#0d1514); text-decoration: none; font-weight: 600; }
-    :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-    button:disabled { opacity: .55; cursor: default; }
-    [hidden] { display: none !important; }
-    #answer { white-space: pre-wrap; padding: 1rem; background: light-dark(white,#131f1d); }
-    #status { color: var(--accent); }
-  </style>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/src/ui/public.css">
+  <script type="module" src="../../packages/smithers/ui/design/product-menu.js"></script>
 </head>
-<body>
-  <nav><a href="/">Smithers</a> / Agents</nav>
+<body class="agents">
+  <header>
+    <a href="/" class="product-name"><img alt="" width="34" height="34" src="/icon.svg">Smithers</a>
+    <smithers-products current="agents"></smithers-products>
+    <a class="manual" href="/docs/">Docs</a>
+  </header>
   <main>
-    <h1>Smithers Agents</h1>
-    <p>Give an agent a task using your connected model. It can reason over text you provide in an isolated session. It has no access to files or external tools.</p>
+    <div class="agent-intro">
+      <h1>Smithers Agents</h1>
+      <p>Give an agent a task using your connected model. It can reason over text you provide in an isolated session. It has no access to files or external tools.</p>
+    </div>
     <p id="status" role="status">Checking your account…</p>
     <a class="action" id="login" href="/auth/github?returnTo=%2Fagents" hidden>Sign in with GitHub</a>
     <form id="setup" autocomplete="off" hidden>

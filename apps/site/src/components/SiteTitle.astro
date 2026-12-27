@@ -1,0 +1,16 @@
+---
+import products from "../../../../packages/smithers/ui/design/product-menu.js?url&no-inline"
+import SiteTitle from "@astrojs/starlight/components/SiteTitle.astro"
+---
+<div class="docs-brand">
+  <SiteTitle />
+  <smithers-products current="docs"></smithers-products>
+</div>
+<script is:inline type="module" src={products}></script>
+<style>
+  .docs-brand { display: flex; align-items: center; gap: 12px; }
+  @media (max-width: 360px) {
+    .docs-brand { gap: 6px; }
+    .docs-brand :global(.site-title) { font-size: 1rem; gap: 6px; }
+  }
+</style>

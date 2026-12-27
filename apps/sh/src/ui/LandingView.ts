@@ -1,6 +1,8 @@
 import { renderRepoPrompt } from "./RepoPrompt.ts"
 import { cloudSalesEnabled } from "../protocol/CloudAccess.ts"
-import type { Html } from "@effect/ui/html"
+import { Html } from "@effect/ui/html"
+
+const Products = Html.customElement({ tag: "smithers-products" })
 
 const SOURCE_URL = "https://github.com/smithersai/smithers"
 export const CI_URL = "https://ci.smithers.sh/"
@@ -57,7 +59,10 @@ export const renderWordmark = <Msg>(h: Html.H<Msg>) =>
 export const renderLanding = <Msg>(h: Html.H<Msg>) =>
   h.div.class("landing").children(
     h.header.class("landing-header").children(
-      h.h1.class("landing-title").attr("aria-label", "Smithers").children(renderWordmark(h)),
+      h.div.class("landing-id").children(
+        h.h1.class("landing-title").attr("aria-label", "Smithers").children(renderWordmark(h)),
+        Products(h).attr("current", "home"),
+      ),
       h.p.class("landing-tagline").children(LANDING_TAGLINE),
       h.nav.class("landing-top").attr("aria-label", "Site").children(
         h.a.attr("href", "/pricing").attr("target", "_self").children(cloudSalesEnabled(import.meta.env.SH_CLOUD_SALES) ? "Pricing" : "Waitlist"),

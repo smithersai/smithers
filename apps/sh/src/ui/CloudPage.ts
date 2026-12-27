@@ -39,7 +39,18 @@ export async function mountCloud(root: HTMLElement, sales = cloudSalesEnabled(im
     node(part, "h2", name)
     return part
   }
-  link(main, "← Smithers", "/", "cloud-back")
+  const header = node(main, "header", "")
+  const brand = node(header, "a", "Smithers")
+  brand.href = "/"
+  brand.className = "cloud-back"
+  const symbol = document.createElement("img")
+  symbol.src = "/icon.svg"
+  symbol.alt = ""
+  symbol.width = symbol.height = 34
+  brand.prepend(symbol)
+  const menu = document.createElement("smithers-products")
+  menu.setAttribute("current", "cloud")
+  header.append(menu)
   node(main, "h1", giftPage ? "Team CI gift" : "Smithers Cloud")
   let terms: HTMLParagraphElement | undefined
   const plan = section(sales ? "Cloud fork" : "Private waitlist")

@@ -323,3 +323,23 @@
 @media (prefers-reduced-motion: reduce) {
   .home *, .home *::before, .home *::after { transition: none !important; animation: none !important; }
 }
+.manual-start .inventory { display: flex; align-items: center; max-width: 100%; border-radius: 8px;
+  background: var(--surface); border: 1px solid var(--line); padding-right: 3px }
+.manual-start .inventory code { border: none; min-width: 0; text-align: left }
+.manual-start .inventory button {
+  border: 0; border-radius: 6px; padding: 0; background: var(--wash); color: var(--muted);
+  width: 36px; min-height: 36px; justify-content: center; flex: none; cursor: pointer
+}
+.manual-start .inventory button:hover { background: color-mix(in srgb,var(--accent) 10%,var(--surface)); color: var(--accent) }
+.manual-start .inventory button[data-done] { color: var(--green) }
+.manual-start [role=status] {
+  position: fixed; z-index: 10; bottom: max(20px,env(safe-area-inset-bottom)); inset-inline: 14px;
+  width: fit-content; max-width: calc(100% - 28px); margin-inline: auto; pointer-events: none;
+  background: var(--ink); color: var(--paper); font-size: 14px; border-radius: 8px; text-wrap: balance
+}
+.manual-start [role=status]:not(:empty) { padding: 10px 15px }
+@media (max-width: 520px) {
+  .manual-start .inventory { padding-right: 0 }
+  .manual-start .inventory button { min-height: 44px; width: 44px }
+  .manual-start .inventory code { padding-inline: 9px; font-size: 12px }
+}

@@ -1,0 +1,90 @@
+@import "../../../../packages/smithers/ui/design/type.css";
+@import "../../../../packages/smithers/ui/design/identity.css";
+
+:root { color-scheme: light dark }
+* { box-sizing: border-box }
+body {
+  --line: var(--sm-line);
+  --muted: var(--sm-muted);
+  --link: var(--sm-brand);
+  margin: auto;
+  padding: 0 clamp(16px, 4vw, 40px) 72px;
+  max-width: 1040px;
+  color: var(--sm-ink);
+  background: var(--sm-paper);
+  font: 16px/1.58 var(--sm-sans);
+  letter-spacing: -.012em;
+}
+header { display: flex; align-items: center; gap: 16px; padding: 18px 0; border-bottom: 1px solid var(--line) }
+.product-name { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; font: 720 21px/1 var(--sm-sans); letter-spacing: -.045em }
+.manual { display: flex; align-items: center; color: inherit; margin-left: auto; min-height: 44px; font-size: 14px; text-decoration: none; font-weight: 550 }
+.manual:hover, summary:hover { text-decoration: underline }
+h1 { margin: 36px 0 12px; font-size: clamp(32px, 5vw, 48px); font-weight: 700; line-height: 1.08; letter-spacing: -.05em }
+h2 { font-size: 21px; letter-spacing: -.035em; margin: 0 }
+p { overflow-wrap: anywhere; max-width: 70ch }
+a, summary { color: var(--link); text-underline-offset: 3px }
+summary { cursor: pointer; padding: 10px 0; width: fit-content; font-weight: 550 }
+:focus-visible { outline: 2px solid var(--sm-focus); outline-offset: 3px }
+[hidden] { display: none !important }
+.open-source .note { background: var(--sm-wash); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; max-width: none }
+.open-source thead { background: var(--sm-wash); color: var(--muted) }
+.open-source tbody > tr:not(.nested):hover { background: var(--sm-wash) }
+.open-source .nested > td { padding: 0 12px 12px; background: var(--sm-wash); border-left-color: var(--sm-signal) }
+.open-source summary { min-height: 44px }
+.open-source td strong { color: var(--sm-success) }
+
+.agents { max-width: 880px }
+.agents main { margin: clamp(20px, 4vw, 48px) 0 }
+.agent-intro {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 32px 40% 32px 32px;
+  background: url("/agent-desk.svg") right 16px center / 34% auto no-repeat,
+    linear-gradient(90deg, var(--sm-wash) 46%, transparent),
+    radial-gradient(var(--sm-gridDot) 1px, transparent 1.2px) center / 16px 16px var(--sm-wash);
+}
+.agent-intro h1 { margin: 0 0 12px; font-size: clamp(30px, 4vw, 40px) }
+.agent-intro p { margin: 0; color: var(--muted); font-size: 15px }
+#status { margin: 20px 0; overflow-wrap: anywhere; font-size: 15px; font-weight: 550 }
+.agents main:has(#login:not([hidden])) { text-align: center }
+.agents .agent-intro { text-align: left }
+.agents :is(form, section) {
+  padding: clamp(16px, 3vw, 28px);
+  border: 1px solid var(--line);
+  background: var(--sm-surface);
+  margin-block: 20px;
+  border-radius: 14px;
+  box-shadow: 0 4px 18px #17162708;
+}
+.agents :is(form, section) p { color: var(--muted); font-size: 14px }
+.agents #identity { margin: 0 }
+.agents label { display: block; font-size: 14px; font-weight: 600; margin-top: 16px }
+.agents :is(select,input,textarea,button,.action) {
+  font: 450 16px/1.45 var(--sm-sans);
+  padding: 10px 12px;
+  color: inherit;
+  background-color: var(--sm-surface);
+  border-radius: 8px;
+  border: 1px solid var(--sm-rule);
+  min-height: 44px;
+}
+.agents :is(input,textarea,select) { display: block; width: 100%; margin-top: 7px }
+.agents textarea { resize: vertical }
+.agents :is(button,.action) { display: inline-flex; align-items: center; justify-content: center; padding-inline: 18px; cursor: pointer; font-size: 14px; font-weight: 600; text-decoration: none }
+.agents :is(button,.action):hover { background-color: var(--sm-wash) }
+.agents :is(.primary,.action,#connect,#send) { background: var(--sm-signal); color: var(--sm-onSignal); border-color: color-mix(in srgb, var(--sm-signal) 80%, var(--sm-onSignal)); box-shadow: 0 2px 3px #18192912 }
+.agents :is(.primary,.action,#connect,#send):hover { background: color-mix(in srgb, var(--sm-signal) 94%, var(--sm-onSignal)) }
+.agents :is(#connect,#save,#remove) { margin-top: 16px }
+.agents #remove { color: var(--sm-danger); border-color: var(--line) }
+.agents button:disabled { opacity: .55; cursor: default }
+#settings[open] { padding: 12px 16px 16px; border-radius: 10px; background: var(--sm-wash); margin-top: 16px }
+.agents #answer { white-space: pre-wrap; padding: 16px; border-radius: 10px; color: var(--sm-ink); background: var(--sm-wash); font-size: 16px }
+@media (max-width: 640px) {
+  .agent-intro { padding: 140px 20px 24px; background-position: center 12px, center, center; background-size: 205px auto, auto, 16px 16px; background-image: url("/agent-desk.svg"), linear-gradient(0deg, var(--sm-wash) 54%, transparent), radial-gradient(var(--sm-gridDot) 1px, transparent 1.2px) }
+  .agents main:has(:is(form,section):not([hidden])) .agent-intro { padding-top: 20px; background: var(--sm-wash) }
+  header { gap: 10px; padding: 10px 0 }
+  .product-name { font-size: 19px; gap: 6px }
+  .manual { font-size: 13px }
+  .open-source :is(td,th) { font-size: 13px }
+  .agents :is(button,.action) { width: 100% }
+}

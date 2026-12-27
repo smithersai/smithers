@@ -45,6 +45,7 @@ export default defineConfig({
     appDocsAssets(),
     starlight({
       title: "Smithers",
+      components: { SiteTitle: "./src/components/SiteTitle.astro" },
       disable404Route: true,
       description: project.description,
       logo: { src: "./public/favicon.svg", alt: "Smithers" },

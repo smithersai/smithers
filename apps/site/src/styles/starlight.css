@@ -222,3 +222,42 @@ img.hero-anim {
   color: var(--sm-ink);
   box-shadow: inset 3px 0 var(--sm-signal);
 }
+
+/* Keep commands legible at phone widths and leave copy actions in reach. */
+.sl-markdown-content .expressive-code .frame {
+	border: 1px solid var(--sm-line);
+	border-radius: var(--sm-card);
+	overflow: clip;
+}
+.sl-markdown-content .expressive-code .frame :is(pre, figcaption) {
+	border: none;
+	box-shadow: none;
+}
+.sl-markdown-content .expressive-code .frame .copy button {
+	opacity: 1;
+}
+.sl-markdown-content .expressive-code .frame .copy button:focus-visible {
+	outline: 2px solid var(--sm-focus);
+	outline-offset: 1px;
+}
+@media (max-width: 740px) {
+	.sl-markdown-content .expressive-code .ec-line .code {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+	.sl-markdown-content .expressive-code pre > code {
+		width: 100%;
+	}
+}
+.sidebar-content a, .right-sidebar a {
+	border-radius: var(--sm-control);
+}
+.sidebar-content a:not([aria-current="page"]):hover, .right-sidebar a:hover {
+	background: var(--sm-wash);
+	color: var(--sm-brand);
+}
+.right-sidebar a[aria-current="true"] {
+	box-shadow: inset 3px 0 var(--sm-signal);
+	color: var(--sm-ink);
+	font-weight: 600;
+}
