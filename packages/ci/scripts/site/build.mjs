@@ -141,6 +141,7 @@ ${generated}
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(asset("symbol.svg"))}">
 <meta name="color-scheme" content="light dark">${form ? '\n<meta name="robots" content="noindex">' : ""}
 <meta name="description" content="${escape(description)}">
 <meta property="og:title" content="Smithers CI · ${escape(title)}">

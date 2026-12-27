@@ -26,7 +26,9 @@ export async function renderView(name, view) {
 
 export function illustrations(html, earlyPercent) {
   return html.replace(/{{(mark|copy|classifier|affected|early|circuit|fail-fast|agents|cloud-arch|ci-as-code|agent-run|cloud-reuse)}}/g, (_, name) =>
-    asset(name + ".svg").replaceAll("{{elapsed}}", String(earlyPercent)))
+    name === "mark"
+      ? asset("symbol.svg").replace("<svg ", '<svg class="product-symbol" aria-hidden="true" ')
+      : asset(name + ".svg").replaceAll("{{elapsed}}", String(earlyPercent)))
 }
 
 // Load only the layers a surface uses. The playground combines the same

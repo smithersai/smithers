@@ -37,19 +37,18 @@
   border-radius: 10px; background: var(--tint, var(--paper));
 }
 #inspector :is(.component-heading strong, .checks-editor > strong, .bindings > strong) { font-weight: 610 }
-#inspector .danger:hover { background: color-mix(in srgb, #b0483e 12%, transparent) }
+#inspector .danger:hover { background: color-mix(in srgb, var(--sm-danger) 12%, transparent) }
 
 /* Quiet controls answer the pointer and the keyboard the same way everywhere. */
 @media (hover: hover) {
   :is(#library, #inspector) .btn:not(:disabled, .primary):hover,
   #canvas :is(.tools > .btn, .tools > .menu-anchor > .btn, .setup-live):hover,
-  #top .split > .btn:hover,
   #library .lookup input:hover,
   #inspector :is(input, textarea, select):not(:disabled, [aria-invalid=true]):hover {
     border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
   }
 }
-:is(#library, #inspector) :is(a, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px }
+:is(#library, #inspector) :is(a, summary):focus-visible { outline: 2px solid var(--sm-focus); outline-offset: 2px; border-radius: 4px }
 #canvas .zoom button:focus-visible, #top #modes button:focus-visible { outline-offset: -2px }
 
 /* Touch. The header keeps its height: taller buttons use the space between its rows. */
@@ -70,6 +69,7 @@
 }
 @media (max-width: 359px) {
   #top .history button { min-width: 26px }
+  #top .brand span { display: none }
 }
 @media (pointer: coarse) and (min-width: 951px) {
   #top #modes { height: 44px }
@@ -109,9 +109,6 @@
   }
 }
 
-@media (prefers-color-scheme: dark) {
-  #top > .btn.primary { border-color: #3f8a6d }
-}
 @media (prefers-reduced-motion: no-preference) {
   #library .tile, #library .tile svg:last-child, #top button, #canvas :is(.tools, .zoom) button,
   :is(#library, #inspector) :is(.btn, input, textarea, select) {

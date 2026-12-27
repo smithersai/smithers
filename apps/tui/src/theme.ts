@@ -16,9 +16,9 @@ export const mix = (a: string, percent: number, b: string): string => {
   }`
 }
 
-const page = "#0d1514"
-const surface = "#131b1a"
-const brand = "#45c4b2"
+const page = "#141521"
+const surface = "#1b1c2b"
+const brand = "#bdb3ff"
 
 /**
  * The colors the terminal shows: `none` under NO_COLOR (bold, dim and reverse
@@ -40,21 +40,21 @@ export const color = {
   /** `--surface`: panels, the composer, dialogs. */
   surface,
   /** `--surface-2`: menus, hovered and nested elements. */
-  element: "#1a2422",
+  element: "#24263a",
   /** A selected or focused row's fill; the brand fill, drawn as reverse video, under NO_COLOR. */
-  selected: "#1a2422",
+  selected: "#24263a",
   /** `--surface-3`. */
-  raised: "#202b29",
+  raised: "#2d2e43",
   /** `--border-solid`. */
-  border: "#293532",
-  text: "#ece7db",
-  muted: "#a8a193",
-  faint: "#969083",
+  border: "#3c3e55",
+  text: "#f5f4ff",
+  muted: "#b4b6cb",
+  faint: "#a4a7c2",
   brand,
-  success: "#7fbfb3",
-  warning: "#f0c169",
-  danger: "#d97757",
-  info: "#82a8b8",
+  success: "#68deb0",
+  warning: "#ffda72",
+  danger: "#ff90a0",
+  info: "#a2caff",
   /** The person acts now: a question, a spend cap, a take-over. Never a theme color. */
   needs: "#c792ea",
   /** `--bubble-outgoing` (dark): the user's messages. */
@@ -121,14 +121,14 @@ const plain = (buffer: OptimizedBuffer): void => {
 /** In 16 colors the palette keeps its hues and text stays brighter than muted; other colors take the nearest slot. */
 const sixteen: ReadonlyArray<readonly [string, number]> = [
   // Semantic Paper colors keep their readable terminal counterparts on ANSI16.
-  ["#0d1514", 0],
-  ["#131b1a", 0],
-  ["#1a2422", 0],
-  ["#202b29", 0],
-  ["#ece7db", 15],
-  ["#a8a193", 7],
-  ["#969083", 8],
-  ["#45c4b2", 14],
+  ["#141521", 0],
+  ["#1b1c2b", 0],
+  ["#24263a", 0],
+  ["#2d2e43", 0],
+  ["#f5f4ff", 15],
+  ["#b4b6cb", 7],
+  ["#a4a7c2", 8],
+  ["#bdb3ff", 14],
   ["#d6deeb", 15],
   ["#8badc1", 7],
   ["#748fa5", 8],

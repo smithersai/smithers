@@ -4,6 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20viewBox%3D%22-1%20-1%2050%2050%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22%23ffda31%22%20stroke%3D%22%23171627%22%20stroke-width%3D%222.9%22%20stroke-linejoin%3D%22round%22%3E%0A%20%20%3Ctitle%3ESmithers%3C%2Ftitle%3E%0A%20%20%3Cpath%20fill%3D%22%23fa873c%22%20d%3D%22M4%2013%2023%2022%2035%2015l9%204v-9L27%203ZM4%2030l14-7%2026%209-22%2013-18-7Z%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M4%2030%2021%2037%2035%2031%2010%2023Q4%2021%204%2016v-3Q4%2010%209%208L24%202q3-1%206%20.2L44%208l-9%205-8-3-14%206%2025%208q6%202%206%207v2q0%203.5-5%205.5L24%2045q-3%201.5-6%200L4%2039Z%22%2F%3E%0A%20%20%3Cpath%20fill%3D%22%23ffe55a%22%20d%3D%22M4%2013q0-3%205-5L24%202q3-1%206%20.2L44%208l-9%205-8-3-14%206%2025%208q6%202%206%207v2q-1-1-6-1L10%2023Q4%2021%204%2016Z%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M4%2013q1%203%209%203m22%2015q7%202%209%202%22%20fill%3D%22none%22%2F%3E%0A%20%20%3Cpath%20fill%3D%22none%22%20stroke%3D%22%23fff6ad%22%20stroke-width%3D%221.65%22%20stroke-linecap%3D%22round%22%20d%3D%22m10.5%2010.5%2014.3-5.8q2-.9%204.3%200l7%202.8%22%2F%3E%0A%3C%2Fsvg%3E">
 <meta name="color-scheme" content="light dark">
 <meta name="description" content="Optimize your TypeScript build graph and measure how much work CI can reuse.">
 <meta property="og:title" content="Smithers CI · Fail fast. Reuse work.">
@@ -25,27 +26,29 @@
   --r-1: 6px; --r-2: var(--space-2); --r-3: 10px; --r-full: 999px;
   --target: 44px;
 
-  --paper: #f7f4ee; --surface: #fffefa; --wash: #f0efe7;
-  --ink: #211d18; --muted: #665f54; --line: #dedfd8;
-  --rule: #89877d; --focus: #1565cf; --green: #007454;
-  --bad: #bc3036; --warning: #9f481c; --run: #6140cb; --ran: #34597d;
+  --paper: #ffffff; --surface: #ffffff; --wash: #f8f9fc;
+  --ink: #181929; --muted: #595f72; --line: #dcdfe8;
+  --rule: #777e95; --focus: #5243d8; --green: #067551;
+  --signal: #ffdc3d; --on-signal: #242032; --accent: #4438bc; --grid-dot: #dcddec;
+  --bad: #b12842; --warning: #815100; --run: #6146ca; --ran: #335993;
   --lead: color-mix(in srgb, var(--ink) 70%, var(--muted));
   --fill: var(--green); --soft: color-mix(in srgb, var(--green) 8%, var(--surface));
-  --shadow: color-mix(in srgb, #0d1514 12%, transparent);
+  --shadow: color-mix(in srgb, #141521 12%, transparent);
 }
 @media (prefers-color-scheme: dark) {
   :where(.home, .guide, .ci, .response, .lab) {
-  --paper: #0d1514; --surface: #15201e; --wash: #1e2b28;
-  --ink: #ece7db; --muted: #b5b2a7; --line: #354440;
-  --rule: #82968f; --focus: #75baff; --green: #4cdeb0;
-  --bad: #ff8585; --warning: #ffb185; --run: #b099ff; --ran: #a3c5e8;
+  --paper: #141521; --surface: #1b1c2b; --wash: #191a2b;
+  --ink: #f5f4ff; --muted: #b4b6cb; --line: #3c3e55;
+  --rule: #898eab; --focus: #b1bcff; --green: #68deb0;
+  --signal: #ffdc3d; --on-signal: #242032; --accent: #bdb3ff; --grid-dot: #34354d;
+  --bad: #ff90a0; --warning: #ffda72; --run: #c3aeff; --ran: #a2caff;
   }
 }
 .guide {
-  --panel: #15201e; --on-panel: #ece7db;
-  --panel-action: #f0efe7; --panel-ink: #211d18;
+  --panel: #1b1c2b; --on-panel: #f5f4ff;
+  --panel-action: #f8f9fc; --panel-ink: #181929;
 }
-.guide .panel-action:focus-visible { outline-color: #75baff }
+.guide .panel-action:focus-visible { outline-color: #b1bcff }
 :where(.home, .guide, .ci, .response, .lab) :focus-visible {
   outline: 3px solid var(--focus); outline-offset: var(--space-1)
 }
@@ -55,30 +58,36 @@ body {
   margin: 0 auto;
   background: var(--paper);
   color: var(--ink);
-  font: 17px/1.5 var(--sans);
+  font: 16px/1.55 var(--sans);
+  letter-spacing: -.012em;
+  -webkit-font-smoothing: antialiased;
 }
-a, summary { color: var(--green); text-underline-offset: 4px }
+a, summary { color: var(--accent); text-underline-offset: 4px }
 header, nav, footer, .logo, button:not([hidden], .action) {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
-header { padding: 32px 0; border-bottom: 1px solid var(--line) }
-.logo { gap: 12px; text-decoration: none; font: 600 19px var(--mono) }
-.logo svg { display: block; width: 135px; fill: currentColor }
-.logo b { border-left: 1px solid var(--line); padding-left: 12px }
-nav { gap: 24px; font-size: 15px }
+header { padding: 14px 0; min-height: 64px; border-bottom: 1px solid var(--line) }
+/* One lockup everywhere: the Factory symbol, then the product name. */
+.logo { gap: 9px; text-decoration: none; color: var(--ink) }
+.logo b { font: 700 20px/1 var(--sans); letter-spacing: -.045em }
+.logo .product-symbol { display: block; width: 34px; height: 34px; flex: none; fill: #ffda31 }
+@media (prefers-color-scheme: dark) {
+  .logo .product-symbol { filter: drop-shadow(0 0 1px #fff9) }
+}
+nav { gap: 24px; font-size: 14px; font-weight: 500 }
 nav a { text-decoration: none }
 nav a:hover { text-decoration: underline }
-h1, h2 { font-weight: 600; margin: 0; text-wrap: balance }
-h1 { font-size: clamp(40px, 6vw, 65px); line-height: 1.05; letter-spacing: -.045em; margin-bottom: 20px }
-h2 { font-size: 25px; line-height: 1.2; letter-spacing: -.025em; margin-bottom: 12px }
+h1, h2 { font-weight: 660; margin: 0; text-wrap: balance }
+h1 { font-size: clamp(34px, 5vw, 54px); line-height: 1.08; letter-spacing: -.045em; margin-bottom: 20px }
+h2 { font-size: 24px; line-height: 1.2; letter-spacing: -.03em; margin-bottom: 12px }
 p { margin: 0; max-width: 680px }
-.lead { font-size: clamp(19px, 2vw, 23px); line-height: 1.4; letter-spacing: -.015em; color: var(--lead) }
+.lead { font-size: clamp(18px, 1.8vw, 21px); line-height: 1.45; letter-spacing: -.015em; color: var(--lead) }
 .prompt p { margin-top: 0; user-select: all; overflow-wrap: anywhere }
 .small, footer { font-size: 14px; color: var(--muted) }
 .small, details p { margin-top: 12px }
-table { border-collapse: collapse; margin-top: 16px; width: 100%; font-size: 16px; font-variant-numeric: tabular-nums }
+table { border-collapse: collapse; margin-top: 16px; width: 100%; font-size: 15px; font-variant-numeric: tabular-nums }
 th, td { padding: 10px 0; text-align: right; border-bottom: 1px solid var(--line) }
 th { font-size: 14px; font-weight: 500; color: var(--muted) }
 tbody th { font-size: inherit; color: inherit }
@@ -89,37 +98,25 @@ details { margin-top: 12px }
 summary { cursor: pointer; padding: 8px 0 }
 code { font: .88em var(--mono); overflow-wrap: anywhere }
 @media (max-width: 600px) {
-  header { padding: 22px 0 }
-  .logo { font-size: 16px; gap: 8px }
-  .logo svg { width: 95px }
-  .logo b { padding-left: 8px }
-  nav { gap: 12px; font-size: 14px }
+  nav { gap: 14px }
   table, th { font-size: 13px }
-}
-@media (max-width: 475px) {
-  header { flex-direction: column; gap: 16px }
-  header nav { width: 100% }
-}
-@media (max-width: 510px) {
-  header nav { gap: 14px; font-size: 14px }
-  header .logo svg { width: 92px }
-  header .logo { gap: 6px }
-  header .logo b { padding-left: 6px }
-}
-@media (max-width: 374px) {
-  header nav { gap: 10px; font-size: 13px }
-  header .logo svg { width: 79px }
 }
 /* Native controls keep their keyboard, validation and no-script behavior. */
 .action:not([hidden]) {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
   padding: 0 var(--space-5); min-height: var(--target); border-radius: var(--r-1);
   border: 1px solid var(--rule); background: var(--surface); color: var(--ink);
-  font: 540 14px/1.4 var(--sans); text-decoration: none; cursor: pointer
+  font: 560 14px/1.4 var(--sans); text-decoration: none; cursor: pointer;
+  box-shadow: 0 1px 2px var(--shadow)
 }
 .action:hover { background: var(--wash); border-color: var(--muted) }
-.action.primary { background: var(--ink); color: var(--paper); border-color: var(--ink) }
-.action.primary:hover { background: color-mix(in srgb,var(--ink) 86%,var(--paper)) }
+/* Yellow marks the one main action in a context. */
+.action.primary {
+  background: var(--signal); color: var(--on-signal); font-weight: 640;
+  border-color: color-mix(in srgb, var(--on-signal) 24%, transparent);
+  box-shadow: inset 0 1px #ffffff80, 0 1px 2px var(--shadow)
+}
+.action.primary:hover { background: color-mix(in srgb, var(--signal) 82%, #ffb800) }
 .action:disabled { cursor: progress; opacity: .75 }
 .field {
   display: block; margin-top: var(--space-2); width: 100%; min-height: var(--target); padding: 11px 14px;
@@ -243,55 +240,41 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 .home :is(section, main, .dock) { scroll-margin-top: 32px }
 .home .skip { position: absolute; left: 12px; top: -100px; padding: 12px; z-index: 4; background: var(--paper) }
 .home .skip:focus-visible { top: 12px }
-.home header, .home footer { padding: 12px 32px; border-color: var(--line); min-height: 72px }
+.home header, .home footer { padding: 10px 0; border-color: var(--line); min-height: 64px }
 .home header:has(+ .hero) { border-bottom: 0 }
-.home .logo { gap: 13px; min-height: var(--target) }
-.home .logo svg { width: 122px }
-.home .logo b { font: 550 16px/1.15 var(--sans); letter-spacing: -.055em; padding-left: 13px; border-color: var(--rule) }
-.home nav { gap: 30px; color: var(--lead); font-size: 14px; font-weight: 480 }
+.home .logo { min-height: var(--target) }
+.home nav { gap: 24px; color: var(--lead); font-size: 14px; font-weight: 500 }
 .home nav a, .home footer a { display: inline-flex; align-items: center; min-height: var(--target) }
 .home nav a:hover, .home footer a:hover { color: var(--ink) }
-.home nav a:last-child { color: var(--ink); font-weight: 550 }
+.home nav a:last-child { color: var(--ink); font-weight: 560 }
 .home footer { font-size: 14px; color: var(--muted); padding-block: 24px }
 .home footer.home-footer { justify-content: center; gap: var(--space-5) }
 .home footer.home-footer a { font-weight: 500; color: var(--muted) }
 .home footer.home-footer a:hover { color: var(--ink) }
-.home .invite a { color: var(--green); text-decoration: underline; font-weight: 550 }
+.home .invite a { color: var(--accent); text-decoration: underline; font-weight: 550 }
 @media(max-width:960px) {
   .home { width: calc(100% - 48px) }
   .home nav { gap: 20px }
 }
 @media(max-width:760px) {
   .home { width: calc(100% - 32px) }
-  .home header, .home footer { padding-inline: 10px }
-  .home nav { gap: 16px; font-size: 13px }
-  .home .logo svg { width: 100px }
-  .home .logo { gap: 8px }
-  .home .logo b { padding-left: 8px; font-size: 13px }
+  .home nav { gap: 18px }
 }
 @media(max-width:650px) {
   .home footer { flex-wrap: wrap; gap: 8px; font-size: 12px }
 }
 @media(max-width:560px) {
   .home { width: calc(100% - 24px); --gutter: 18px }
-  .home header { flex-direction: row; flex-wrap: wrap; gap: 8px; padding: 8px 4px; min-height: 62px }
-  .home nav { width: auto; gap: 13px; font-size: 12px }
-  .home .logo svg { width: 88px }
+  .home header { padding: 6px 4px; min-height: 58px }
+  .home nav { gap: 16px; font-size: 13px }
 }
-@media(max-width:388px) {
-  .home .logo svg { width: 70px }
-  .home nav { gap: 9px; font-size: 11px }
-}
-.pitch { padding: clamp(64px, 8.2vh, 108px) 28px 0; text-align: center }
-.hero h1 { margin: 0 auto 24px; font-size: clamp(54px, 7.65vw, 100px); font-weight: 625; line-height: 1.04; letter-spacing: -.056em; word-spacing: .035em }
+.pitch { padding: clamp(44px, 6.4vh, 80px) 28px 0; text-align: center }
+.hero h1 { margin: 0 auto 22px; font-size: clamp(50px, 6.7vw, 86px); font-weight: 700; line-height: 1.08; letter-spacing: -.056em; word-spacing: .035em }
 .hero h1 em, .hero h1 span { display: inline-block; white-space: nowrap }
 .hero h1 em { font-style: italic; padding-right: .16em }
-.hero h1 span { color: var(--green) }
-@supports (background-clip: text) {
-  .hero h1 span {
-    background: linear-gradient(112deg,var(--green) 6%,color-mix(in srgb,var(--green) 68%,#00cfab) 56%,var(--green) 100%);
-    background-clip: text; color: transparent; padding-right: .06em
-  }
+/* The hand-drawn underline is the Factory headline's. */
+.hero h1 span {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 14' preserveAspectRatio='none'%3E%3Cpath d='M2 9Q72 0 198 4Q92 5 24 13Q12 14 2 9Z' fill='%23ffc821'/%3E%3C/svg%3E") 0 100% / 100% .17em no-repeat
 }
 .home .lead { font-size: 18px; line-height: 1.6; color: var(--lead); text-wrap: pretty }
 .pitch .lead { margin: auto; max-width: 31em; text-wrap: balance }
@@ -305,14 +288,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 .home .prompt details { margin: 0 }
 .home .prompt summary::-webkit-details-marker { display: none }
 .home .prompt summary, .home .prompt button:not([hidden]), .home .preview-link {
-  font-weight: 520; border-radius: var(--r-1);
-  height: var(--target); white-space: nowrap;
-  box-shadow: 0 1px 3px #0001, 0 1px 2px -1px #0002
+  height: var(--target); white-space: nowrap
 }
 .home .prompt button:not([hidden]) { gap: 14px; min-width: 232px }
 .agents { display: inline-flex; gap: 4px; align-items: center }
-.agents img { width: 20px; height: 20px; object-fit: contain; filter: brightness(0) invert(1) }
-@media (prefers-color-scheme: dark) { .agents img { filter: brightness(0) } }
+.agents img { width: 20px; height: 20px; object-fit: contain; filter: brightness(0) }
 .agents img:nth-child(3) { width: 16px }
 .agents img:last-child { width: 18px }
 .manual .agents { display: none }
@@ -341,12 +321,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
   grid-template-columns: auto auto; justify-content: space-between; padding-inline: 8%; align-items: center; min-height: clamp(272px,25vw,310px) }
 .wires { position: absolute; inset: 0; z-index: -1 }
 .wires svg { display: block; width: 100%; height: 100% }
+@media (min-width:761px) {
+  .circuit { background: var(--wash); border: 1px solid var(--line); border-radius: var(--r-3) }
+}
 .vertical { display: none }
 .wave, .processor { transform-box: fill-box; transform-origin: center }
-.pulse { stroke-linecap: round; stroke-dasharray: 19 105; stroke-width: 4; filter: drop-shadow(0 0 4px currentColor) }
+.pulse { stroke-linecap: round; stroke-dasharray: 19 105; stroke-width: 4 }
 .vertical .pulse { stroke-width: 7 }
 .edits, .decisions { display: grid; justify-self: center; font: 14px/1.2 var(--mono);
-  box-shadow: 0 8px 24px #10182809; padding: 0 12px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-3) }
+  box-shadow: 0 1px 2px var(--shadow); padding: 0 12px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-3) }
 .edits > p, .decisions > p { font: 580 14px/1.25 var(--sans); color: var(--ink); margin: 0; padding: 16px 10px 12px }
 .edits { width: 226px }
 .edits label { display: grid }
@@ -354,8 +337,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 .edits span { pointer-events: none; display: flex; gap: 10px }
 .edits span::before { content: ""; width: 11px; height: 11px; border: 1px solid var(--muted); border-radius: 50% }
 .edits label:hover span { background: var(--wash) }
-.edits :checked + span { background: var(--soft); color: var(--green) }
-.edits :checked + span::before { background: var(--green); border-color: var(--green); box-shadow: inset 0 0 0 2px var(--soft) }
+/* Violet follows the edit. Green stays reserved for reused results. */
+.edits :checked + span { background: color-mix(in srgb, var(--accent) 9%, var(--surface)); color: var(--accent); font-weight: 600 }
+.edits :checked + span::before { background: var(--accent); border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--surface) }
 .decisions { width: 290px }
 .plan .reason { position: absolute; max-width: none; top: calc(100% + 12px); left: 0; width: 100%; text-align: center;
   color: var(--muted); font: 420 14px/1.5 var(--sans); letter-spacing: -.01em; text-wrap: balance }
@@ -373,7 +357,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 .plan .reuse span::before { content: "✓"; margin-right: 4px }
 .circuit:has([value="cart.ts"]:checked) .cart-wire,
 .circuit:has([value="profile.ts"]:checked) .profile-wire,
-.circuit:has([value="tsconfig.json"]:checked) .config-wire,
+.circuit:has([value="tsconfig.json"]:checked) .config-wire { stroke: var(--accent) }
 .circuit:has([value="cart.ts"]:checked) .third-wire,
 .circuit:has([value="profile.ts"]:checked) .third-wire { stroke: var(--fill) }
 .circuit:has([value="profile.ts"]:checked) .second-wire { stroke: var(--fill) }
@@ -436,10 +420,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 .cloud-header { max-width: 48ch }
 .cloud-eyebrow {
   margin: 0 0 10px; font: 550 12px/1.2 var(--mono); letter-spacing: .04em;
-  text-transform: uppercase; color: var(--green)
+  text-transform: uppercase; color: var(--accent)
 }
 .cloud-header .lead { margin-top: 12px; font-size: 16px }
-.home .cloud-docs-link { color: var(--green); font-weight: 540; text-underline-offset: 4px; white-space: nowrap }
+.home .cloud-docs-link { color: var(--accent); font-weight: 580; text-underline-offset: 4px; white-space: nowrap }
 .home .cloud-docs-link:hover { text-decoration: underline }
 .summary p { color: var(--lead); font-size: 15px; text-wrap: pretty }
 .summary strong { display: block; font-size: 18px; font-weight: 550; margin-bottom: 8px }
@@ -460,7 +444,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 .agent-chip img { width: 16px; height: 16px; object-fit: contain }
 .byoa .agent-logos + a {
   display: inline-flex; align-items: center; min-height: var(--target); margin-top: 10px;
-  font-size: 14px; font-weight: 540; color: var(--green); text-underline-offset: 5px
+  font-size: 14px; font-weight: 580; color: var(--accent); text-underline-offset: 5px
 }
 .byoa .agent-logos + a:hover { text-decoration: underline }
 @media (prefers-color-scheme: dark) {
@@ -478,21 +462,21 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 .package-example label { grid-row: 1; text-align: center }
 .package-example label span { display: block; padding: 0 9px; line-height: 44px }
 .package-example button:hover, .package-example label:hover { color: var(--ink) }
-.package-example :checked + span { color: var(--green); box-shadow: inset 0 -2px }
+.package-example :checked + span { color: var(--accent); box-shadow: inset 0 -2px }
 .package-example pre { grid-area: 2 / 1 / 3 / -1; visibility: hidden; margin: 0; padding: 20px; color: var(--ink); align-self: stretch; border-top: 1px solid var(--line) }
 .package-example label:has(:checked) + pre { visibility: visible }
 @media (prefers-reduced-motion: no-preference) {
   .package-example label:has(:checked) + pre { animation: reveal-plan .3s ease-out }
 }
 .package-example code { display: block; white-space: pre-wrap; font: clamp(13px, 1.27vw, 14px)/1.65 var(--mono); letter-spacing: -.025em }
-.package-example code span { color: var(--green); font-weight: 550 }
+.package-example code span { color: var(--accent); font-weight: 550 }
 .ecosystem {
   grid-column: 1 / -1; border-top: 1px solid var(--line);
   padding: clamp(32px, 3.5vw, 48px) var(--gutter); text-align: center
 }
 .hero .ecosystem h2 {
   margin: 0 0 18px; text-align: center; text-wrap: balance;
-  font-size: clamp(18px, 2vw, 24px); font-weight: 540; line-height: 1.25; letter-spacing: -.03em
+  font-size: clamp(18px, 1.8vw, 22px); font-weight: 640; line-height: 1.25; letter-spacing: -.03em
 }
 .ecosystem-grid {
   display: grid; grid-template-columns: repeat(13, minmax(0,64px)); justify-content: center;
@@ -502,7 +486,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 .ecosystem img { width: 28px; height: 28px; object-fit: contain }
 .ecosystem strong { text-align: center; font: 700 14px/1 var(--mono); letter-spacing: -.06em }
 .ecosystem [href$="#sort-package-json"] strong { font: 650 11px/1 var(--sans); letter-spacing: -.075em; max-width: min(100%, 4em); overflow-wrap: anywhere }
-.ecosystem a:is(:hover, :focus-visible) { color: var(--green); background: var(--soft) }
+.ecosystem a:is(:hover, :focus-visible) { color: var(--accent); background: var(--wash) }
 .ecosystem-planned {
   margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line);
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 18px
@@ -524,10 +508,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
   .ecosystem img { width: 24px; height: 24px }
   .ecosystem strong { font-size: 12px }
 }
-.hero h2 { font-weight: 490; font-size: clamp(26px,2.6vw,36px); letter-spacing: -.037em; line-height: 1.13; margin: 0 }
+.hero h2 { font-weight: 660; font-size: clamp(24px,2.3vw,31px); letter-spacing: -.042em; line-height: 1.15; margin: 0 }
 .mechanism .lead { margin-top: 12px; font-size: 16px; max-width: 46ch }
 .mechanism .lead code { font-family: var(--mono); white-space: nowrap }
-.mechanism .lead + a, .summary a { display: inline-flex; align-items: center; min-height: var(--target); margin-top: 4px; font-size: 14px; font-weight: 540; color: var(--green); text-underline-offset: 5px }
+.mechanism .lead + a, .summary a { display: inline-flex; align-items: center; min-height: var(--target); margin-top: 4px; font-size: 14px; font-weight: 580; color: var(--accent); text-underline-offset: 5px }
 .mechanism .lead + a:hover, .summary a:hover { text-decoration: underline }
 .diagram { display: block; width: 100%; max-width: 520px; margin-inline: auto; font-weight: 540 }
 .diagram svg { display: block; width: 100%; overflow: visible }
@@ -566,7 +550,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
   .edits label:last-of-type span { border-radius: 0 var(--r-1) var(--r-1) 0 }
   .edits label:has(:checked) { z-index: 1 }
   .edits label:focus-within { z-index: 2 }
-  .edits :checked + span { box-shadow: inset 0 0 0 1px var(--green) }
+  .edits :checked + span { box-shadow: inset 0 0 0 1px var(--accent) }
   .edits span::before { display: none }
   .decisions { width: min(350px,100%); padding: 12px }
   .home .prompt p { width: min(380px,86vw) }
@@ -596,9 +580,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 @media(max-width:388px) {
   .local-actions { display: grid; grid-template-columns: max-content }
   .home .prompt { justify-content: center }
-}
-@media(forced-colors: active) {
-  .hero h1 span { color: CanvasText }
 }
 .summary .sample-size { font-size: 13px; color: var(--muted); margin-top: var(--space-2) }
 @media (max-width: 374px) {
@@ -664,7 +645,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 </style>
 </head>
 <body id="top" class="home">
-<!--[/SmithersCI--><div><a class="skip" href="#main">Skip to content</a><header><a class="logo" href="/" aria-label="Smithers CI home"><svg viewBox="0 0 630 108" aria-hidden="true"><path d="M0 0h10v18H0zM10 0h10v18H10zM20 0h10v18H20zM30 0h10v18H30zM40 0h10v18H40zM50 0h10v18H50zM60 0h10v18H60zM70 5h9v13H77V7H70zM70 11h4v7H72v-5H70zM80 0h10v18H80zM90 0h10v18H90zM100 0h10v18H100zM110 5h9v13H117V7H110zM110 11h4v7H112v-5H110zM150 0h10v18H150zM160 0h10v18H160zM170 0h10v18H170zM180 5h9v13H187V7H180zM180 11h4v7H182v-5H180zM190 0h10v18H190zM200 0h10v18H200zM210 5h9v13H217V7H210zM210 11h4v7H212v-5H210zM220 0h10v18H220zM230 0h10v18H230zM240 0h10v18H240zM250 0h10v18H250zM260 0h10v18H260zM270 0h10v18H270zM280 0h10v18H280zM290 0h10v18H290zM300 5h9v13H307V7H300zM300 11h4v7H302v-5H300zM310 0h10v18H310zM320 0h10v18H320zM330 5h9v13H337V7H330zM330 11h4v7H332v-5H330zM360 0h10v18H360zM370 0h10v18H370zM380 5h9v13H387V7H380zM380 11h4v7H382v-5H380zM390 0h10v18H390zM400 0h10v18H400zM410 0h10v18H410zM420 0h10v18H420zM430 0h10v18H430zM440 0h10v18H440zM450 0h10v18H450zM460 5h9v13H467V7H460zM460 11h4v7H462v-5H460zM470 0h10v18H470zM480 0h10v18H480zM490 0h10v18H490zM500 0h10v18H500zM510 0h10v18H510zM520 0h10v18H520zM530 5h9v13H537V7H530zM530 11h4v7H532v-5H530zM550 0h10v18H550zM560 0h10v18H560zM570 0h10v18H570zM580 0h10v18H580zM590 0h10v18H590zM600 0h10v18H600zM610 0h10v18H610zM620 5h9v13H627V7H620zM620 11h4v7H622v-5H620zM0 18h10v18H0zM10 18h10v18H10zM22 23h8v2H24v11H22zM27 29h3v2H29v5H27zM30 23h10v2H30zM30 29h10v2H30zM40 23h10v2H40zM40 29h10v2H40zM50 23h10v2H50zM50 29h10v2H50zM60 23h10v2H60zM60 29h10v2H60zM77 18h2v13H70v-2h7zM72 18h2v7H70V23h2zM80 18h10v18H80zM90 18h10v18H90zM100 18h10v18H100zM110 18h10v18H110zM120 23h9v13H127V25H120zM120 29h4v7H122v-5H120zM140 18h10v18H140zM150 18h10v18H150zM160 18h10v18H160zM170 18h10v18H170zM182 18h2v18H182zM187 18h2v18H187zM190 18h10v18H190zM200 18h10v18H200zM212 18h2v18H212zM217 18h2v18H217zM222 18h2v11h6v2H222zM227 18h2v5h1v2H227zM230 23h10v2H230zM230 29h10v2H230zM240 23h10v2H240zM240 29h10v2H240zM250 18h10v18H250zM260 18h10v18H260zM272 23h8v2H274v11H272zM277 29h3v2H279v5H277zM280 23h10v2H280zM280 29h10v2H280zM290 23h10v2H290zM290 29h10v2H290zM307 18h2v13H300v-2h7zM302 18h2v7H300V23h2zM310 18h10v18H310zM320 18h10v18H320zM332 18h2v18H332zM337 18h2v18H337zM360 18h10v18H360zM370 18h10v18H370zM382 18h2v18H382zM387 18h2v18H387zM390 18h10v18H390zM400 18h10v18H400zM412 23h8v2H414v11H412zM417 29h3v2H419v5H417zM420 23h10v2H420zM420 29h10v2H420zM430 23h10v2H430zM430 29h10v2H430zM440 23h10v2H440zM440 29h10v2H440zM450 23h10v2H450zM450 29h10v2H450zM467 18h2v13H460v-2h7zM462 18h2v7H460V23h2zM470 18h10v18H470zM480 18h10v18H480zM492 23h8v2H494v11H492zM497 29h3v2H499v5H497zM500 23h10v2H500zM500 29h10v2H500zM510 23h10v2H510zM510 29h10v2H510zM520 18h10v18H520zM530 18h10v18H530zM540 23h9v13H547V25H540zM540 29h4v7H542v-5H540zM550 18h10v18H550zM560 18h10v18H560zM572 23h8v2H574v11H572zM577 29h3v2H579v5H577zM580 23h10v2H580zM580 29h10v2H580zM590 23h10v2H590zM590 29h10v2H590zM600 23h10v2H600zM600 29h10v2H600zM610 23h10v2H610zM610 29h10v2H610zM627 18h2v13H620v-2h7zM622 18h2v7H620V23h2zM0 36h10v18H0zM10 36h10v18H10zM20 36h10v18H20zM30 36h10v18H30zM40 36h10v18H40zM50 36h10v18H50zM60 36h10v18H60zM70 41h9v13H77V43H70zM70 47h4v7H72v-5H70zM80 36h10v18H80zM90 36h10v18H90zM102 41h8v2H104v11H102zM107 47h3v2H109v5H107zM110 36h10v18H110zM120 36h10v18H120zM130 36h10v18H130zM140 36h10v18H140zM152 41h8v2H154v11H152zM157 47h3v2H159v5H157zM160 36h10v18H160zM170 36h10v18H170zM182 36h2v18H182zM187 36h2v18H187zM190 36h10v18H190zM200 36h10v18H200zM212 36h2v18H212zM217 36h2v18H217zM250 36h10v18H250zM260 36h10v18H260zM272 36h2v18H272zM277 36h2v18H277zM310 36h10v18H310zM320 36h10v18H320zM330 36h10v18H330zM340 36h10v18H340zM350 36h10v18H350zM360 36h10v18H360zM370 36h10v18H370zM382 36h2v18H382zM387 36h2v18H387zM390 36h10v18H390zM400 36h10v18H400zM410 36h10v18H410zM420 36h10v18H420zM430 36h10v18H430zM440 41h9v13H447V43H440zM440 47h4v7H442v-5H440zM470 36h10v18H470zM480 36h10v18H480zM490 36h10v18H490zM500 36h10v18H500zM510 36h10v18H510zM520 36h10v18H520zM532 41h8v2H534v11H532zM537 47h3v2H539v5H537zM547 36h2v13H540v-2h7zM542 36h2v7H540V41h2zM550 36h10v18H550zM560 36h10v18H560zM570 36h10v18H570zM580 36h10v18H580zM590 36h10v18H590zM600 36h10v18H600zM610 36h10v18H610zM620 41h9v13H627V43H620zM620 47h4v7H622v-5H620zM2 54h2v11h6v2H2zM7 54h2v5h1v2H7zM10 59h10v2H10zM10 65h10v2H10zM20 59h10v2H20zM20 65h10v2H20zM30 59h10v2H30zM30 65h10v2H30zM40 59h10v2H40zM40 65h10v2H40zM50 54h10v18H50zM60 54h10v18H60zM72 54h2v18H72zM77 54h2v18H77zM80 54h10v18H80zM90 54h10v18H90zM102 54h2v18H102zM107 54h2v18H107zM112 54h2v11h6v2H112zM117 54h2v5h1v2H117zM120 54h10v18H120zM130 54h10v18H130zM142 59h8v2H144v11H142zM147 65h3v2H149v5H147zM157 54h2v13H150v-2h7zM152 54h2v7H150V59h2zM160 54h10v18H160zM170 54h10v18H170zM182 54h2v18H182zM187 54h2v18H187zM190 54h10v18H190zM200 54h10v18H200zM212 54h2v18H212zM217 54h2v18H217zM250 54h10v18H250zM260 54h10v18H260zM272 54h2v18H272zM277 54h2v18H277zM310 54h10v18H310zM320 54h10v18H320zM332 59h8v2H334v11H332zM337 65h3v2H339v5H337zM340 59h10v2H340zM340 65h10v2H340zM350 59h10v2H350zM350 65h10v2H350zM360 54h10v18H360zM370 54h10v18H370zM382 54h2v18H382zM387 54h2v18H387zM390 54h10v18H390zM400 54h10v18H400zM412 59h8v2H414v11H412zM417 65h3v2H419v5H417zM420 59h10v2H420zM420 65h10v2H420zM430 59h10v2H430zM430 65h10v2H430zM447 54h2v13H440v-2h7zM442 54h2v7H440V59h2zM470 54h10v18H470zM480 54h10v18H480zM492 59h8v2H494v11H492zM497 65h3v2H499v5H497zM500 59h10v2H500zM500 65h10v2H500zM510 59h10v2H510zM510 65h10v2H510zM520 54h10v18H520zM530 54h10v18H530zM540 59h9v13H547V61H540zM540 65h4v7H542v-5H540zM552 54h2v11h6v2H552zM557 54h2v5h1v2H557zM560 59h10v2H560zM560 65h10v2H560zM570 59h10v2H570zM570 65h10v2H570zM580 59h10v2H580zM580 65h10v2H580zM590 59h10v2H590zM590 65h10v2H590zM600 54h10v18H600zM610 54h10v18H610zM622 54h2v18H622zM627 54h2v18H627zM0 72h10v18H0zM10 72h10v18H10zM20 72h10v18H20zM30 72h10v18H30zM40 72h10v18H40zM50 72h10v18H50zM60 72h10v18H60zM72 72h2v18H72zM77 72h2v18H77zM80 72h10v18H80zM90 72h10v18H90zM102 72h2v18H102zM107 72h2v18H107zM122 72h2v11h6v2H122zM127 72h2v5h1v2H127zM130 77h10v2H130zM130 83h10v2H130zM147 72h2v13H140v-2h7zM142 72h2v7H140V77h2zM160 72h10v18H160zM170 72h10v18H170zM182 72h2v18H182zM187 72h2v18H187zM190 72h10v18H190zM200 72h10v18H200zM212 72h2v18H212zM217 72h2v18H217zM250 72h10v18H250zM260 72h10v18H260zM272 72h2v18H272zM277 72h2v18H277zM310 72h10v18H310zM320 72h10v18H320zM332 72h2v18H332zM337 72h2v18H337zM360 72h10v18H360zM370 72h10v18H370zM382 72h2v18H382zM387 72h2v18H387zM390 72h10v18H390zM400 72h10v18H400zM410 72h10v18H410zM420 72h10v18H420zM430 72h10v18H430zM440 72h10v18H440zM450 72h10v18H450zM460 77h9v13H467V79H460zM460 83h4v7H462v-5H460zM470 72h10v18H470zM480 72h10v18H480zM492 72h2v18H492zM497 72h2v18H497zM520 72h10v18H520zM530 72h10v18H530zM542 72h2v18H542zM547 72h2v18H547zM550 72h10v18H550zM560 72h10v18H560zM570 72h10v18H570zM580 72h10v18H580zM590 72h10v18H590zM600 72h10v18H600zM610 72h10v18H610zM622 72h2v18H622zM627 72h2v18H627zM2 90h2v11h6v2H2zM7 90h2v5h1v2H7zM10 95h10v2H10zM10 101h10v2H10zM20 95h10v2H20zM20 101h10v2H20zM30 95h10v2H30zM30 101h10v2H30zM40 95h10v2H40zM40 101h10v2H40zM50 95h10v2H50zM50 101h10v2H50zM60 95h10v2H60zM60 101h10v2H60zM77 90h2v13H70v-2h7zM72 90h2v7H70V95h2zM82 90h2v11h6v2H82zM87 90h2v5h1v2H87zM90 95h10v2H90zM90 101h10v2H90zM107 90h2v13H100v-2h7zM102 90h2v7H100V95h2zM162 90h2v11h6v2H162zM167 90h2v5h1v2H167zM170 95h10v2H170zM170 101h10v2H170zM187 90h2v13H180v-2h7zM182 90h2v7H180V95h2zM192 90h2v11h6v2H192zM197 90h2v5h1v2H197zM200 95h10v2H200zM200 101h10v2H200zM217 90h2v13H210v-2h7zM212 90h2v7H210V95h2zM252 90h2v11h6v2H252zM257 90h2v5h1v2H257zM260 95h10v2H260zM260 101h10v2H260zM277 90h2v13H270v-2h7zM272 90h2v7H270V95h2zM312 90h2v11h6v2H312zM317 90h2v5h1v2H317zM320 95h10v2H320zM320 101h10v2H320zM337 90h2v13H330v-2h7zM332 90h2v7H330V95h2zM362 90h2v11h6v2H362zM367 90h2v5h1v2H367zM370 95h10v2H370zM370 101h10v2H370zM387 90h2v13H380v-2h7zM382 90h2v7H380V95h2zM392 90h2v11h6v2H392zM397 90h2v5h1v2H397zM400 95h10v2H400zM400 101h10v2H400zM410 95h10v2H410zM410 101h10v2H410zM420 95h10v2H420zM420 101h10v2H420zM430 95h10v2H430zM430 101h10v2H430zM440 95h10v2H440zM440 101h10v2H440zM450 95h10v2H450zM450 101h10v2H450zM467 90h2v13H460v-2h7zM462 90h2v7H460V95h2zM472 90h2v11h6v2H472zM477 90h2v5h1v2H477zM480 95h10v2H480zM480 101h10v2H480zM497 90h2v13H490v-2h7zM492 90h2v7H490V95h2zM522 90h2v11h6v2H522zM527 90h2v5h1v2H527zM530 95h10v2H530zM530 101h10v2H530zM547 90h2v13H540v-2h7zM542 90h2v7H540V95h2zM552 90h2v11h6v2H552zM557 90h2v5h1v2H557zM560 95h10v2H560zM560 101h10v2H560zM570 95h10v2H570zM570 101h10v2H570zM580 95h10v2H580zM580 101h10v2H580zM590 95h10v2H590zM590 101h10v2H590zM600 95h10v2H600zM600 101h10v2H600zM610 95h10v2H610zM610 101h10v2H610zM627 90h2v13H620v-2h7zM622 90h2v7H620V95h2z"/></svg><b>CI</b></a><nav aria-label="Resources"><a href="/contact">Contact</a><a href="https://github.com/smithersai/smithers/tree/main/packages/ci">GitHub ↗</a></nav></header><main class="hero" id="main"><div class="intro"><div class="pitch"><h1><em>Fail fast</em> <span>Reuse work</span></h1><p class="lead">Optimize your TypeScript build graph and measure how much work CI can reuse.</p><div class="manual-start"><a href="/docs/getting-started/quickstart#run-it">Linux with bubblewrap · Git · Node.js 22.19+ · Inspect CI first</a><code>npx --yes smithers-ci@1.0.0-rc.29 inventory</code></div><div class="dock" id="benchmark"><div class="local-actions"><div class="prompt"><button class="action primary" type="button" data-copy-target="prompt-benchmark" hidden><span class="agents" aria-hidden="true"><img alt src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNTYiIGhlaWdodD0iMTYxIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCIgdmlld0JveD0iMCAwIDI1NiAxNjEiPjx0aXRsZT5DbGF1ZGUgQ29kZTwvdGl0bGU+PHBhdGggZmlsbD0iI2Q5Nzc1NyIgZD0iTTIyMy45NzkgNjMuNzlIMjU2djMzLjA4N2gtMzJ2MzIuMjk5aC0xNS44NjF2MzEuMTU3SDE5MnYtMzEuMTU3aC0xNS44NjF2MzEuMTU3SDE2MHYtMzEuMTU3SDk2djMxLjE1N0g3OS44NzJ2LTMxLjE1N0g2NHYzMS4xNTdINDcuODYxdi0zMS4xNTdIMzJ2LTMyLjMxSDBWNjMuOGgzMlYuMzMzaDE5MS45Nzl6TTY0IDYzLjc5aDE1Ljg3MlYzMy40Mkg2NHptMTEyLjEwNyAwSDE5MlYzMy40MmgtMTUuODkzeiIvPjwvc3ZnPg=="><img alt src="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgaGVpZ2h0PSIxZW0iIHN0eWxlPSJmbGV4Om5vbmU7bGluZS1oZWlnaHQ6MSIgdmlld0JveD0iMCAwIDI0IDI0IiB3aWR0aD0iMWVtIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjx0aXRsZT5PcGVuQUk8L3RpdGxlPjxwYXRoIGQ9Ik05LjIwNSA4LjY1OHYtMi4yNmMwLS4xOS4wNzItLjMzMy4yMzgtLjQyOGw0LjU0My0yLjYxNmMuNjE5LS4zNTcgMS4zNTYtLjUyMyAyLjExNy0uNTIzIDIuODU0IDAgNC42NjIgMi4yMTIgNC42NjIgNC41NjYgMCAuMTY3IDAgLjM1Ny0uMDI0LjU0N2wtNC43MS0yLjc1OWEuNzk3Ljc5NyAwIDAwLS44NTYgMGwtNS45NyAzLjQ3M3ptMTAuNjA5IDguOFYxMi4wNmMwLS4zMzMtLjE0My0uNTctLjQyOS0uNzM3bC01Ljk3LTMuNDczIDEuOTUtMS4xMThhLjQzMy40MzMgMCAwMS40NzYgMGw0LjU0MyAyLjYxN2MxLjMwOS43NiAyLjE4OSAyLjM3OCAyLjE4OSAzLjk0OCAwIDEuODA4LTEuMDcgMy40NzMtMi43NiA0LjE2M3pNNy44MDIgMTIuNzAzbC0xLjk1LTEuMTQyYy0uMTY3LS4wOTUtLjIzOS0uMjM4LS4yMzktLjQyOFY1Ljg5OWMwLTIuNTQ1IDEuOTUtNC40NzIgNC41OTEtNC40NzIgMSAwIDEuOTI3LjMzMyAyLjcxMi45MjhMOC4yMyA1LjA2N2MtLjI4NS4xNjYtLjQyOC40MDQtLjQyOC43Mzd2Ni44OTh6TTEyIDE1LjEyOGwtMi43OTUtMS41N3YtMy4zM0wxMiA4LjY1OGwyLjc5NSAxLjU3djMuMzNMMTIgMTUuMTI4em0xLjc5NiA3LjIzYy0xIDAtMS45MjctLjMzMi0yLjcxMi0uOTI3bDQuNjg2LTIuNzEyYy4yODUtLjE2Ni40MjgtLjQwNC40MjgtLjczN3YtNi44OThsMS45NzQgMS4xNDJjLjE2Ny4wOTUuMjM4LjIzOC4yMzguNDI4djUuMjMzYzAgMi41NDUtMS45NzQgNC40NzItNC42MTQgNC40NzJ6bS01LjYzNy01LjMwM2wtNC41NDQtMi42MTdjLTEuMzA4LS43NjEtMi4xODgtMi4zNzgtMi4xODgtMy45NDhBNC40ODIgNC40ODIgMCAwMTQuMjEgNi4zMjd2NS40MjNjMCAuMzMzLjE0My41NzEuNDI4LjczOGw1Ljk0NyAzLjQ0OS0xLjk1IDEuMTE4YS40MzIuNDMyIDAgMDEtLjQ3NiAwem0tLjI2MiAzLjljLTIuNjg4IDAtNC42NjItMi4wMjEtNC42NjItNC41MTkgMC0uMTkuMDI0LS4zOC4wNDctLjU3bDQuNjg2IDIuNzFjLjI4Ni4xNjcuNTcxLjE2Ny44NTYgMGw1Ljk3LTMuNDQ4djIuMjZjMCAuMTktLjA3LjMzMy0uMjM3LjQyOGwtNC41NDMgMi42MTZjLS42MTkuMzU3LTEuMzU2LjUyMy0yLjExNy41MjN6bTUuODk5IDIuODNhNS45NDcgNS45NDcgMCAwMDUuODI3LTQuNzU2QzIyLjI4NyAxOC4zMzkgMjQgMTUuODQgMjQgMTMuMjk2YzAtMS42NjUtLjcxMy0zLjI4Mi0xLjk5OC00LjQ0OC4xMTktLjUuMTktLjk5OS4xOS0xLjQ5OCAwLTMuNDAxLTIuNzU5LTUuOTQ3LTUuOTQ2LTUuOTQ3LS42NDIgMC0xLjI2LjA5NS0xLjg4LjMxQTUuOTYyIDUuOTYyIDAgMDAxMC4yMDUgMGE1Ljk0NyA1Ljk0NyAwIDAwLTUuODI3IDQuNzU3QzEuNzEzIDUuNDQ3IDAgNy45NDUgMCAxMC40OWMwIDEuNjY2LjcxMyAzLjI4MyAxLjk5OCA0LjQ0OC0uMTE5LjUtLjE5IDEtLjE5IDEuNDk5IDAgMy40MDEgMi43NTkgNS45NDYgNS45NDYgNS45NDYuNjQyIDAgMS4yNi0uMDk1IDEuODgtLjMwOWE1Ljk2IDUuOTYgMCAwMDQuMTYyIDEuNzEzeiI+PC9wYXRoPjwvc3ZnPg=="><img alt src="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgaGVpZ2h0PSIxZW0iIHN0eWxlPSJmbGV4Om5vbmU7bGluZS1oZWlnaHQ6MSIgdmlld0JveD0iMCAwIDI0IDI0IiB3aWR0aD0iMWVtIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjx0aXRsZT5QaTwvdGl0bGU+PHBhdGggY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNMSAxaDE2LjV2MTFIMTJ2NS41SDYuNVYyM0gxVjF6bTUuNSA1LjVWMTJIMTJWNi41SDYuNXoiPjwvcGF0aD48cGF0aCBkPSJNMTcuNSAxMkgyM3YxMWgtNS41VjEyeiI+PC9wYXRoPjwvc3ZnPg=="><img alt src="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgaGVpZ2h0PSIxZW0iIHN0eWxlPSJmbGV4Om5vbmU7bGluZS1oZWlnaHQ6MSIgdmlld0JveD0iMCAwIDI0IDI0IiB3aWR0aD0iMWVtIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjx0aXRsZT5vcGVuY29kZTwvdGl0bGU+PHBhdGggZD0iTTE2IDZIOHYxMmg4VjZ6bTQgMTZINFYyaDE2djIweiI+PC9wYXRoPjwvc3ZnPg=="></span><span aria-live="polite">Copy Prompt</span></button><details><summary class="action" aria-label="Preview prompt">Preview prompt</summary><p id="prompt-benchmark"># Onboard me onto Smithers CI
+<!--[/SmithersCI--><div><a class="skip" href="#main">Skip to content</a><header><a class="logo" href="/" aria-label="Smithers CI home"><svg class="product-symbol" aria-hidden="true" viewBox="-1 -1 50 50" xmlns="http://www.w3.org/2000/svg" fill="#ffda31" stroke="#171627" stroke-width="2.9" stroke-linejoin="round">
+  <title>Smithers</title>
+  <path fill="#fa873c" d="M4 13 23 22 35 15l9 4v-9L27 3ZM4 30l14-7 26 9-22 13-18-7Z"/>
+  <path d="M4 30 21 37 35 31 10 23Q4 21 4 16v-3Q4 10 9 8L24 2q3-1 6 .2L44 8l-9 5-8-3-14 6 25 8q6 2 6 7v2q0 3.5-5 5.5L24 45q-3 1.5-6 0L4 39Z"/>
+  <path fill="#ffe55a" d="M4 13q0-3 5-5L24 2q3-1 6 .2L44 8l-9 5-8-3-14 6 25 8q6 2 6 7v2q-1-1-6-1L10 23Q4 21 4 16Z"/>
+  <path d="M4 13q1 3 9 3m22 15q7 2 9 2" fill="none"/>
+  <path fill="none" stroke="#fff6ad" stroke-width="1.65" stroke-linecap="round" d="m10.5 10.5 14.3-5.8q2-.9 4.3 0l7 2.8"/>
+</svg><b>CI</b></a><nav aria-label="Resources"><a href="/contact">Contact</a><a href="https://github.com/smithersai/smithers/tree/main/packages/ci">GitHub ↗</a></nav></header><main class="hero" id="main"><div class="intro"><div class="pitch"><h1><em>Fail fast</em> <span>Reuse work</span></h1><p class="lead">Optimize your TypeScript build graph and measure how much work CI can reuse.</p><div class="manual-start"><a href="/docs/getting-started/quickstart#run-it">Linux with bubblewrap · Git · Node.js 22.19+ · Inspect CI first</a><code>npx --yes smithers-ci@1.0.0-rc.29 inventory</code></div><div class="dock" id="benchmark"><div class="local-actions"><div class="prompt"><button class="action primary" type="button" data-copy-target="prompt-benchmark" hidden><span class="agents" aria-hidden="true"><img alt src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNTYiIGhlaWdodD0iMTYxIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCIgdmlld0JveD0iMCAwIDI1NiAxNjEiPjx0aXRsZT5DbGF1ZGUgQ29kZTwvdGl0bGU+PHBhdGggZmlsbD0iI2Q5Nzc1NyIgZD0iTTIyMy45NzkgNjMuNzlIMjU2djMzLjA4N2gtMzJ2MzIuMjk5aC0xNS44NjF2MzEuMTU3SDE5MnYtMzEuMTU3aC0xNS44NjF2MzEuMTU3SDE2MHYtMzEuMTU3SDk2djMxLjE1N0g3OS44NzJ2LTMxLjE1N0g2NHYzMS4xNTdINDcuODYxdi0zMS4xNTdIMzJ2LTMyLjMxSDBWNjMuOGgzMlYuMzMzaDE5MS45Nzl6TTY0IDYzLjc5aDE1Ljg3MlYzMy40Mkg2NHptMTEyLjEwNyAwSDE5MlYzMy40MmgtMTUuODkzeiIvPjwvc3ZnPg=="><img alt src="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgaGVpZ2h0PSIxZW0iIHN0eWxlPSJmbGV4Om5vbmU7bGluZS1oZWlnaHQ6MSIgdmlld0JveD0iMCAwIDI0IDI0IiB3aWR0aD0iMWVtIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjx0aXRsZT5PcGVuQUk8L3RpdGxlPjxwYXRoIGQ9Ik05LjIwNSA4LjY1OHYtMi4yNmMwLS4xOS4wNzItLjMzMy4yMzgtLjQyOGw0LjU0My0yLjYxNmMuNjE5LS4zNTcgMS4zNTYtLjUyMyAyLjExNy0uNTIzIDIuODU0IDAgNC42NjIgMi4yMTIgNC42NjIgNC41NjYgMCAuMTY3IDAgLjM1Ny0uMDI0LjU0N2wtNC43MS0yLjc1OWEuNzk3Ljc5NyAwIDAwLS44NTYgMGwtNS45NyAzLjQ3M3ptMTAuNjA5IDguOFYxMi4wNmMwLS4zMzMtLjE0My0uNTctLjQyOS0uNzM3bC01Ljk3LTMuNDczIDEuOTUtMS4xMThhLjQzMy40MzMgMCAwMS40NzYgMGw0LjU0MyAyLjYxN2MxLjMwOS43NiAyLjE4OSAyLjM3OCAyLjE4OSAzLjk0OCAwIDEuODA4LTEuMDcgMy40NzMtMi43NiA0LjE2M3pNNy44MDIgMTIuNzAzbC0xLjk1LTEuMTQyYy0uMTY3LS4wOTUtLjIzOS0uMjM4LS4yMzktLjQyOFY1Ljg5OWMwLTIuNTQ1IDEuOTUtNC40NzIgNC41OTEtNC40NzIgMSAwIDEuOTI3LjMzMyAyLjcxMi45MjhMOC4yMyA1LjA2N2MtLjI4NS4xNjYtLjQyOC40MDQtLjQyOC43Mzd2Ni44OTh6TTEyIDE1LjEyOGwtMi43OTUtMS41N3YtMy4zM0wxMiA4LjY1OGwyLjc5NSAxLjU3djMuMzNMMTIgMTUuMTI4em0xLjc5NiA3LjIzYy0xIDAtMS45MjctLjMzMi0yLjcxMi0uOTI3bDQuNjg2LTIuNzEyYy4yODUtLjE2Ni40MjgtLjQwNC40MjgtLjczN3YtNi44OThsMS45NzQgMS4xNDJjLjE2Ny4wOTUuMjM4LjIzOC4yMzguNDI4djUuMjMzYzAgMi41NDUtMS45NzQgNC40NzItNC42MTQgNC40NzJ6bS01LjYzNy01LjMwM2wtNC41NDQtMi42MTdjLTEuMzA4LS43NjEtMi4xODgtMi4zNzgtMi4xODgtMy45NDhBNC40ODIgNC40ODIgMCAwMTQuMjEgNi4zMjd2NS40MjNjMCAuMzMzLjE0My41NzEuNDI4LjczOGw1Ljk0NyAzLjQ0OS0xLjk1IDEuMTE4YS40MzIuNDMyIDAgMDEtLjQ3NiAwem0tLjI2MiAzLjljLTIuNjg4IDAtNC42NjItMi4wMjEtNC42NjItNC41MTkgMC0uMTkuMDI0LS4zOC4wNDctLjU3bDQuNjg2IDIuNzFjLjI4Ni4xNjcuNTcxLjE2Ny44NTYgMGw1Ljk3LTMuNDQ4djIuMjZjMCAuMTktLjA3LjMzMy0uMjM3LjQyOGwtNC41NDMgMi42MTZjLS42MTkuMzU3LTEuMzU2LjUyMy0yLjExNy41MjN6bTUuODk5IDIuODNhNS45NDcgNS45NDcgMCAwMDUuODI3LTQuNzU2QzIyLjI4NyAxOC4zMzkgMjQgMTUuODQgMjQgMTMuMjk2YzAtMS42NjUtLjcxMy0zLjI4Mi0xLjk5OC00LjQ0OC4xMTktLjUuMTktLjk5OS4xOS0xLjQ5OCAwLTMuNDAxLTIuNzU5LTUuOTQ3LTUuOTQ2LTUuOTQ3LS42NDIgMC0xLjI2LjA5NS0xLjg4LjMxQTUuOTYyIDUuOTYyIDAgMDAxMC4yMDUgMGE1Ljk0NyA1Ljk0NyAwIDAwLTUuODI3IDQuNzU3QzEuNzEzIDUuNDQ3IDAgNy45NDUgMCAxMC40OWMwIDEuNjY2LjcxMyAzLjI4MyAxLjk5OCA0LjQ0OC0uMTE5LjUtLjE5IDEtLjE5IDEuNDk5IDAgMy40MDEgMi43NTkgNS45NDYgNS45NDYgNS45NDYuNjQyIDAgMS4yNi0uMDk1IDEuODgtLjMwOWE1Ljk2IDUuOTYgMCAwMDQuMTYyIDEuNzEzeiI+PC9wYXRoPjwvc3ZnPg=="><img alt src="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgaGVpZ2h0PSIxZW0iIHN0eWxlPSJmbGV4Om5vbmU7bGluZS1oZWlnaHQ6MSIgdmlld0JveD0iMCAwIDI0IDI0IiB3aWR0aD0iMWVtIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjx0aXRsZT5QaTwvdGl0bGU+PHBhdGggY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNMSAxaDE2LjV2MTFIMTJ2NS41SDYuNVYyM0gxVjF6bTUuNSA1LjVWMTJIMTJWNi41SDYuNXoiPjwvcGF0aD48cGF0aCBkPSJNMTcuNSAxMkgyM3YxMWgtNS41VjEyeiI+PC9wYXRoPjwvc3ZnPg=="><img alt src="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgaGVpZ2h0PSIxZW0iIHN0eWxlPSJmbGV4Om5vbmU7bGluZS1oZWlnaHQ6MSIgdmlld0JveD0iMCAwIDI0IDI0IiB3aWR0aD0iMWVtIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjx0aXRsZT5vcGVuY29kZTwvdGl0bGU+PHBhdGggZD0iTTE2IDZIOHYxMmg4VjZ6bTQgMTZINFYyaDE2djIweiI+PC9wYXRoPjwvc3ZnPg=="></span><span aria-live="polite">Copy Prompt</span></button><details><summary class="action" aria-label="Preview prompt">Preview prompt</summary><p id="prompt-benchmark"># Onboard me onto Smithers CI
 
 Optimize this repository’s build graph, prove which work Smithers can safely reuse, then benchmark it against the original CI. Report onboarding time. Give me a tested installation diff and explain any remaining gaps.
 
@@ -788,48 +776,30 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
 - [Local and Cloud access](https://ci.smithers.sh/pricing): Run Smithers CI for free on your own machines or join the private waitlist for Smithers Cloud.
 </p></details></div><a class="preview-link action" href="/docs/getting-started/quickstart">Quickstart</a><a class="preview-link action" href="#cloud">Smithers Cloud</a></div></div></div></div><div class="demo" id="demo"><div class="circuit" role="group" aria-label="Example of affected checks"><div class="wires" aria-hidden="true"><svg viewBox="0 0 1200 310" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" fill="none" aria-hidden="true">
   <defs>
-    <linearGradient id="lid" x2=".85" y2="1">
-      <stop stop-color="#505155"/><stop offset=".46" stop-color="#212225"/><stop offset="1" stop-color="#090a0d"/>
-    </linearGradient>
-    <linearGradient id="edge">
-      <stop stop-color="#44464a"/><stop offset=".055" stop-color="#27282c"/>
-      <stop offset=".47" stop-color="#151619"/><stop offset=".5" stop-color="#292b2e"/>
-      <stop offset=".54" stop-color="#101113"/><stop offset=".95" stop-color="#050607"/><stop offset="1" stop-color="#26272b"/>
-    </linearGradient>
-    <linearGradient id="light">
-      <stop stop-color="#008e70"/><stop offset=".15" stop-color="#38ffd1"/><stop offset=".48" stop-color="#2cffac"/>
-      <stop offset=".5" stop-color="#b1ffe0"/><stop offset=".7" stop-color="#00de89"/><stop offset="1" stop-color="#00ac6c"/>
-    </linearGradient>
+    <!-- Hard stops give each plate the two flat sides of the Factory drawings. -->
+    <linearGradient id="plate-cream"><stop offset=".5" stop-color="#e1dfd1"/><stop offset=".5" stop-color="#c5c6b9"/></linearGradient>
+    <linearGradient id="plate-signal"><stop offset=".5" stop-color="#ffd735"/><stop offset=".5" stop-color="#f4a638"/></linearGradient>
+    <linearGradient id="plate-violet"><stop offset=".5" stop-color="#aaa0ef"/><stop offset=".5" stop-color="#8273c7"/></linearGradient>
     <linearGradient id="wire">
-      <stop stop-color="var(--rule)" stop-opacity=".2"/><stop offset=".62" stop-color="var(--rule)"/><stop offset="1" stop-color="var(--rule)"/>
+      <stop stop-color="var(--rule)" stop-opacity=".1"/><stop offset=".62" stop-color="var(--rule)" stop-opacity=".7"/><stop offset="1" stop-color="var(--rule)"/>
     </linearGradient>
-    <filter id="bloom" x="-60%" y="-80%" width="220%" height="260%"><feGaussianBlur stdDeviation="12"/></filter>
-    <filter id="depth" x="-60%" y="-70%" width="220%" height="260%">
-      <feDropShadow dy="9" stdDeviation="10" flood-color="#0a2020" flood-opacity=".22"/>
-    </filter>
     <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
-      <circle cx="8" cy="8" r=".85" fill="var(--rule)"/>
+      <circle cx="8" cy="8" r="1" fill="var(--grid-dot)"/>
     </pattern>
-    <radialGradient id="falloff"><stop offset=".32" stop-color="white"/><stop offset="1"/></radialGradient>
-    <mask id="fade"><rect width="1200" height="310" fill="url(#falloff)"/></mask>
     <path id="tile" d="M477 138Q463 130 477 122L586 59Q600 51 614 59L723 122Q737 130 723 138L614 201Q600 209 586 201Z"/>
     <path id="slab" d="M470 130V146Q470 151 477 155L586 218Q600 226 614 218L723 155Q730 151 730 146V130Z"/>
     <g id="channels" stroke="url(#wire)" stroke-width="1.15">
       <path d="M0 47H306Q319 47 329 53L447 121Q457 127 472 127H531"/>
       <path d="M0 86H258Q272 86 283 92L362 138Q373 144 387 144H528"/>
-      <path d="M0 126H189Q203 126 214 132L253 155Q264 161 278 161H519"/>
-      <path d="M0 178H489" stroke="var(--rule)"/>
       <path d="M0 218H243Q258 218 268 212L287 201Q298 195 311 195H521"/>
       <path d="M0 251H309Q323 251 334 245L381 218Q392 212 406 212H488Q501 212 511 206L541 189"/>
-      <path d="M0 286H353Q367 286 378 280L423 254Q434 248 448 248H470Q485 248 495 242L550 210"/>
-      <path d="M0 14H358Q372 14 383 20L514 96" stroke-dasharray="2 4"/>
     </g>
   </defs>
-  <rect width="1200" height="310" fill="url(#dots)" mask="url(#fade)" opacity=".46"/>
+  <rect width="1200" height="310" fill="url(#dots)"/>
   <g class="routes">
     <use href="#channels"/><use href="#channels" transform="translate(1200) scale(-1 1)"/>
   </g>
-  <g class="routes" stroke="var(--line)" stroke-width="1.6">
+  <g class="routes" stroke="var(--rule)" stroke-width="2">
     <path class="input-wire cart-wire" d="M265 125H390Q405 125 417 132L462 158Q474 165 490 165H540"/>
     <path class="input-wire profile-wire" d="M265 171H540"/>
     <path class="input-wire config-wire" d="M265 217H390Q405 217 417 210L462 184Q474 177 490 177H540"/>
@@ -837,26 +807,26 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
     <path class="output-wire second-wire" d="M660 171H935"/>
     <path class="output-wire third-wire" d="M660 177H710Q726 177 738 184L783 210Q795 217 810 217H935"/>
   </g>
-  <g class="vertical" stroke="var(--line)" stroke-width="3">
+  <g class="vertical" stroke="var(--rule)" stroke-width="3">
     <path class="input-wire cart-wire" d="M360 0V22Q360 38 378 42L600 101"/>
     <path class="input-wire profile-wire" d="M600 0V101"/>
     <path class="input-wire config-wire" d="M840 0V22Q840 38 822 42L600 101"/>
     <path class="output-wire" d="M600 210V310" stroke="var(--fill)"/>
   </g>
-  <use class="wave" href="#tile" stroke="var(--fill)" stroke-width="2" opacity="0"/>
-  <g filter="url(#depth)">
-    <use href="#slab" y="36" fill="url(#edge)"/><use href="#tile" y="36" fill="#273238" stroke="#4b5358"/>
-    <use href="#slab" y="24" fill="url(#light)"/>
-    <use href="#tile" y="24" fill="#00ffa3"/>
-    <use href="#tile" y="29" fill="#19ffbc" opacity=".6" filter="url(#bloom)"/>
+  <use class="wave" href="#tile" stroke="var(--accent)" stroke-width="2" opacity="0"/>
+  <path d="M452 182 600 97 748 182 600 267Z" fill="#282540" opacity=".09"/>
+  <g stroke="#282540" stroke-width="2" stroke-linejoin="round">
+    <use href="#slab" y="38" fill="url(#plate-violet)"/><use href="#tile" y="38" fill="#e1dffe"/>
+    <path d="M484 183l13 7.5m7 4 7 4" stroke-linecap="round"/>
+    <use href="#slab" y="19" fill="url(#plate-signal)"/><use href="#tile" y="19" fill="#fff194"/>
   </g>
-  <g class="processor">
-    <use href="#slab" y="15" fill="url(#edge)"/><use href="#tile" y="15" fill="#121316" stroke="#61676b"/>
-    <use href="#slab" fill="url(#edge)"/><use href="#tile" fill="url(#lid)" stroke="#68696e" stroke-width="1.2"/>
-    <use href="#tile" transform="translate(600 130) scale(.93) translate(-600 -130)" stroke="#ffffff" opacity=".13"/>
-    <g transform="matrix(.87 .502 -.87 .502 600 130)" fill="white">
-      <path d="M-32-42H43V-23H-25V-10H32V0H43V32H32V42H-43V23H25V10H-32V0H-43V-32H-32Z"/>
-      <path d="M48-19H-20M48-14H-18M-48 14H20M-48 19H18" stroke="white" stroke-width="1.5" opacity=".65"/>
+  <g class="processor" stroke="#282540" stroke-width="2" stroke-linejoin="round">
+    <use href="#slab" fill="url(#plate-cream)"/><use href="#tile" fill="#fffef4"/>
+    <use href="#tile" transform="translate(600 130) scale(.86) translate(-600 -130)" stroke="#c5c6b9" stroke-width="1.4"/>
+    <g transform="translate(560 89) scale(1.66)" fill="#ffda31" stroke="#171627" stroke-width="2.6">
+      <path fill="#fa873c" d="M4 13 23 22 35 15l9 4v-9L27 3ZM4 30l14-7 26 9-22 13-18-7Z"/>
+      <path d="M4 30 21 37 35 31 10 23Q4 21 4 16v-3Q4 10 9 8L24 2q3-1 6 .2L44 8l-9 5-8-3-14 6 25 8q6 2 6 7v2q0 3.5-5 5.5L24 45q-3 1.5-6 0L4 39Z"/>
+      <path fill="#ffe55a" d="M4 13q0-3 5-5L24 2q3-1 6 .2L44 8l-9 5-8-3-14 6 25 8q6 2 6 7v2q-1-1-6-1L10 23Q4 21 4 16Z"/>
     </g>
   </g>
 </svg></div><div class="edits" role="radiogroup" aria-labelledby="edit-heading"><p id="edit-heading">Choose a file to change</p><label class="option"><input type="radio" name="edit" value="cart.ts" checked><span>cart.ts</span></label><label class="option"><input type="radio" name="edit" value="profile.ts"><span>profile.ts</span></label><label class="option"><input type="radio" name="edit" value="tsconfig.json"><span>tsconfig.json</span></label></div><div class="decisions" role="region" aria-labelledby="plan-heading" aria-live="polite" aria-atomic="true"><p id="plan-heading">What runs and why</p><div class="plan" data-edit="cart.ts"><div class="run"><code>cart.test.ts</code><span>Run first</span><small>Tests cart.ts</small></div><div class="run"><code>checkout.test.ts</code><span>Run</span><small>Imports cart.ts</small></div><div class="reuse"><code>profile.test.ts</code><span>Reused</span><small>Inputs match a previous pass</small></div></div><div class="plan" data-edit="profile.ts"><div class="run"><code>profile.test.ts</code><span>Run</span><small>Tests profile.ts</small></div><div class="reuse"><code>cart.test.ts</code><span>Reused</span><small>Inputs match a previous pass</small></div><div class="reuse"><code>checkout.test.ts</code><span>Reused</span><small>Inputs match a previous pass</small></div><p class="reason">Only the profile suite depends on profile.ts.</p></div><div class="plan" data-edit="tsconfig.json"><div class="run"><code>cart.test.ts</code><span>Run</span><small>Uses tsconfig.json</small></div><div class="run"><code>checkout.test.ts</code><span>Run</span><small>Uses tsconfig.json</small></div><div class="run"><code>profile.test.ts</code><span>Run</span><small>Uses tsconfig.json</small></div><p class="reason">All three suites depend on this configuration, so all three run.</p></div></div></div></div><section class="summary" id="results" aria-labelledby="results-heading"><div><h2 id="results-heading">Time to first failure</h2><p class="metric"><span>21.6%</span> sooner</p><p>Average wait · Job order simulation</p><p class="sample-size">18 repositories · 565 changes simulated · 90 changes with new failures</p><a href="/docs/about/benchmarks#fail-fast">Explore the benchmark →</a></div><div class="diagram summary-diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 236" role="img" aria-labelledby="fail-fast-title" class="fail-fast-anim">
@@ -924,12 +894,12 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
     <path d="M112 36h61m-6-6 6 6-6 6M135 36q9 0 9 9v30q0 9 9 9h20m-6-6 6 6-6 6"/>
     <circle cx="131" cy="36" r="2" fill="var(--ink)"/>
   </g>
-  <g fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round" class="aff-pulses">
+  <g fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" class="aff-pulses">
     <path class="aff-flow-1" d="M112 36h61"/>
     <path class="aff-flow-2" d="M135 36q9 0 9 9v30q0 9 9 9h20"/>
   </g>
   <rect class="aff-src" x="4" y="14" width="108" height="44" rx="6" fill="var(--surface)" stroke="var(--rule)"/>
-  <path d="M16 33h10m-5-5v10m0 5h9" fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round"/>
+  <path d="M16 33h10m-5-5v10m0 5h9" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>
   <path d="M190 60h222M190 106h222" stroke="var(--line)"/>
   <g class="aff-run-1"><path d="M355 29v14l11-7z" fill="var(--ink)"/></g>
   <g class="aff-run-2"><path d="M355 77v14l11-7z" fill="var(--ink)"/></g>
@@ -956,13 +926,13 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
     <path d="M76 70h13m-6.5-6.5v13" stroke="var(--green)"/>
     <path d="M76 93h13" stroke="var(--bad)"/>
     <path d="M137 84h48m-7-7 7 7-7 7" stroke="var(--rule)"/>
-    <path class="cls-arrow-pulse" d="M137 84h48" stroke="var(--green)"/>
+    <path class="cls-arrow-pulse" d="M137 84h48" stroke="var(--accent)"/>
   </g>
-  <rect class="cls-top-bg" x="202" y="14" width="214" height="44" rx="6" fill="var(--soft)"/>
+  <rect class="cls-top-bg" x="202" y="14" width="214" height="44" rx="6" fill="var(--signal)"/>
   <path d="M214 106h190" stroke="var(--line)"/>
   <g font-size="18" fill="var(--ink)">
     <text x="70" y="151" text-anchor="middle">Past PRs</text>
-    <g class="cls-check-1" fill="var(--green)"><text x="219" y="42">1</text><text x="252" y="42">Cart tests</text></g>
+    <g class="cls-check-1" fill="var(--on-signal)" font-weight="640"><text x="219" y="42">1</text><text x="252" y="42">Cart tests</text></g>
     <g class="cls-check-2"><text x="219" y="90" fill="var(--muted)">2</text><text x="252" y="90">Checkout tests</text></g>
     <g class="cls-check-3"><text x="219" y="138" fill="var(--muted)">3</text><text x="252" y="138">Lint</text></g>
   </g>
@@ -996,13 +966,13 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
     <path d="M144 138h28q12 0 12-12v-10q0-12 12-12h16"/>
     <path d="M144 184h28q12 0 12-12v-56q0-12 12-12h16"/>
   </g>
-  <g fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round" class="byoa-pulses">
+  <g fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" class="byoa-pulses">
     <path class="byoa-flow-1" d="M144 46h28q12 0 12 12v34q0 12 12 12h16"/>
     <path class="byoa-flow-2" d="M144 92h28q12 0 12 12h28"/>
     <path class="byoa-flow-3" d="M144 138h28q12 0 12-12v-10q0-12 12-12h16"/>
     <path class="byoa-flow-4" d="M144 184h28q12 0 12-12v-56q0-12 12-12h16"/>
   </g>
-  <g fill="none" stroke="var(--green)" stroke-width="1.8" stroke-linecap="round">
+  <g fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round">
     <path d="M336 90h38"/>
     <path d="M336 138h38"/>
     <path d="M368 85l6 5-6 5"/>
@@ -1013,7 +983,7 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
   <g font-family="Geist, Arial, sans-serif" font-size="12.5" font-weight="540" fill="var(--ink)">
     <g class="byoa-a1" transform="translate(20 28)">
       <rect width="124" height="36" rx="8" fill="var(--paper)" stroke="var(--line)"/>
-      <circle cx="18" cy="18" r="5" fill="var(--green)"/>
+      <circle cx="18" cy="18" r="5" fill="var(--accent)"/>
       <text x="32" y="22">Claude Code</text>
     </g>
     <g class="byoa-a2" transform="translate(20 74)">
@@ -1023,7 +993,7 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
     </g>
     <g class="byoa-a3" transform="translate(20 120)">
       <rect width="124" height="36" rx="8" fill="var(--paper)" stroke="var(--line)"/>
-      <circle cx="18" cy="18" r="5" fill="var(--green)" opacity=".75"/>
+      <circle cx="18" cy="18" r="5" fill="var(--signal)" stroke="var(--on-signal)"/>
       <text x="32" y="22">Cursor / Pi</text>
     </g>
     <g class="byoa-a4" transform="translate(20 166)">
@@ -1033,8 +1003,8 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
     </g>
   </g>
   <g class="byoa-mcp" transform="translate(212 62)">
-    <rect width="124" height="48" rx="10" fill="var(--soft)" stroke="var(--green)" stroke-width="1.5"/>
-    <text x="62" y="22" text-anchor="middle" font-family="var(--mono)" font-size="12" font-weight="600" fill="var(--green)">MCP Server</text>
+    <rect width="124" height="48" rx="10" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+    <text x="62" y="22" text-anchor="middle" font-family="var(--mono)" font-size="12" font-weight="600" fill="var(--accent)">MCP Server</text>
     <text x="62" y="38" text-anchor="middle" font-family="Geist, Arial, sans-serif" font-size="11" fill="var(--lead)">Tools &amp; status</text>
   </g>
   <g class="byoa-skill" transform="translate(212 118)">
@@ -1460,7 +1430,7 @@ for (const circuit of document.querySelectorAll(".circuit")) {
     play(event.target.nextElementSibling, {
       transform: ["scale(.96)", compact.matches ? "scaleY(1.04)" : "scale(1.025)", "scale(1)"]
     }, 250)
-    signal(input, "var(--fill)", 0)
+    signal(input, "var(--accent)", 0)
     play(
       circuit.querySelector(".processor"),
       {

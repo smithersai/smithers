@@ -12,21 +12,12 @@ spacing or hierarchy. Keep the Smithers identity unless the user asks to change 
 
 ## Use the original artwork
 
-The files in `.agents/skills/smithers-design/assets/` link to the maintained sources in this checkout.
-If the checkout lacks symlinks, use [the CI mark](../../../packages/ci/scripts/site/mark.svg)
-and the [site icons](../../../apps/site/public/) directly.
-
-- For a full name, use the six-line [Smithers wordmark](../../../packages/smithers/ui/src/wordmark/Wordmark.tsx).
-  React views import `Wordmark` from `@smthrs/ui`. For text, use `WORDMARK.join("\n")` in a
-  monospace `pre` with whitespace preserved. Keep all six lines together.
-- For static HTML, inline [wordmark.svg](assets/wordmark.svg) with its original viewBox,
-  `fill: currentColor` and proportional height. The SVG is decorative. Name the enclosing
-  link or heading once. See the CI header in [build.mjs](../../../packages/ci/scripts/site/build.mjs)
-  for the divider and product suffix.
-- For a small square, use the [theme-aware favicon](assets/favicon.svg) or
-  [PNG icon](assets/icon.png). Keep the block S and its line details. Avoid substituting
-  a typeset name, stock letter icon or a new geometric logo.
-- Use the product asset path in shipped code. The skill directory is for authoring.
+Use the [layered Factory S](../../../apps/mvp/scripts/factory/web/mark.svg) beside one product name.
+React views can import `ProductMark` from `@smthrs/ui`. Supply a label and the path to the
+local mark if the defaults differ. Keep the six-line `WORDMARK` for monospaced output.
+Use [Paper roles and the asset sync](../../../packages/smithers/ui/design/README.md) for
+standalone sites. Reserve yellow for one focal action or selection. Keep semantic colors
+for workflow blocks and run states. Respect the chosen theme and reduced motion.
 
 ## Match the surface
 
@@ -34,7 +25,7 @@ and the [site icons](../../../apps/site/public/) directly.
 | --- | --- |
 | Smithers CI | [Homepage CSS](../../../packages/ci/scripts/site/home.css) and [demo](../../../packages/ci/scripts/site/circuit.svg). Geist for text, Geist Mono for files and code. Hairline grid, neutral ground, italic speed cue and green for reuse. Keep selected inputs and their paths legible in both schemes. Reuse the [font loader](../../../packages/ci/scripts/site/shell.mjs) with its [license](../../../packages/ci/scripts/site/fonts/OFL.txt). |
 | CI documentation | [Shared styles](../../../packages/ci/scripts/site/style.css) and [guide](../../../packages/ci/scripts/site/guide.css). Keep the reading column and existing chart keys. Use the linked diagrams and benchmark details to explain claims. |
-| smithers.sh | [Landing page](../../../apps/site/src/pages/index.astro) pairs the wordmark with Paper colors. Its local overrides sit above the [site defaults](../../../apps/site/src/styles/site.css). Reuse the UI and mono font variables. |
+| smithers.sh | [Homepage](../../../apps/sh/src/ui/LandingView.ts) and [docs](../../../apps/site/src/styles/starlight.css) share the mark and Paper colors. Reuse the UI and mono font variables. |
 | Product UI | Use existing `@smthrs/ui` components, [semantic tokens](../../../packages/smithers/ui/ui-css/src/tokens.ts) and [shared geometry](../../../packages/smithers/ui/ui-styleguide/src/themeTokens.ts). The spacing scale steps by 4px. Controls start at 6px corners and cards at 10px. Follow the surrounding component. |
 | Smithers Factory | Keep the [stacked sheets and punched cards](../../../apps/factory-site/plates.mjs) with the [Factory palette and Newsreader](../../../apps/factory-site/factory.css). These belong to Factory. |
 

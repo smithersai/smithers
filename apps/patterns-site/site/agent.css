@@ -1,10 +1,10 @@
 /* Agent guidance never consumes the person's selection ring or the run badge. */
-:root { --agent: light-dark(#0b7a5c, #4fd0a4); --agent-paper: light-dark(#fffefa, #17211c); --agent-gone: light-dark(#a83f35, #ff9d8f) }
+:root { --agent: light-dark(#08756a, #5ad8c4); --agent-paper: light-dark(#fff, #141521); --agent-gone: var(--sm-danger) }
 #agent-activity:not([hidden]) {
   display: flex; align-items: center; gap: 6px; position: absolute; z-index: 4;
   bottom: 62px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px);
   width: max-content; padding: 5px 6px 5px 12px; border-radius: 12px;
-  background: #183c40; color: #fff; font-size: 13px; cursor: default;
+  background: #252640; color: #fff; box-shadow: var(--lift); font-size: 13px; cursor: default;
 }
 /* Stay clear of the selection bar and the debug timeline. */
 #canvas:has(> #component-selection:not([hidden])) { --agent-clear: 64px }
@@ -12,9 +12,9 @@ body[data-workspace=debug] #canvas { --agent-clear: calc(var(--timeline, 110px) 
 #canvas #agent-activity { bottom: calc(62px + var(--agent-clear, 0px)) }
 #canvas #agent-jump[data-side=down] { bottom: calc(108px + var(--agent-clear, 0px)) }
 #agent-activity span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; margin-right: 4px }
-#agent-activity button { flex: none; background: #e5fff5; color: #104239; border-radius: 8px; padding: 6px 9px }
-#agent-activity [data-follow] { background: transparent; color: #d7f3e8; box-shadow: inset 0 0 0 1px #ffffff45 }
-#agent-activity [data-follow][aria-pressed=true] { background: #2f8a6c; color: #fff; box-shadow: none }
+#agent-activity button { flex: none; background: #f5f4ff; color: #181929; border-radius: var(--sm-control); padding: 6px 9px }
+#agent-activity [data-follow] { background: transparent; color: #e6e4ff; box-shadow: inset 0 0 0 1px #ffffff45 }
+#agent-activity [data-follow][aria-pressed=true] { background: #08756a; color: #fff; box-shadow: none }
 
 #agent-layer { position: absolute; inset: 0 auto auto 0; pointer-events: none; z-index: 2; --agent-size: 1 }
 #agent-layer > * { position: absolute }
@@ -26,24 +26,24 @@ body[data-workspace=debug] #canvas { --agent-clear: calc(var(--timeline, 110px) 
 .agent-pointer svg { position: absolute; right: 0; bottom: 0; fill: var(--agent); stroke: var(--agent-paper); stroke-width: 1.3; stroke-linejoin: round; overflow: visible }
 .agent-pointer b {
   position: absolute; left: 0; bottom: 14px; padding: 0 7px; border-radius: 6px;
-  background: var(--agent); color: light-dark(#fff, #0c1f18); font: 600 12px/20px Geist, system-ui;
+  background: var(--agent); color: light-dark(#fff, #0c1f18); font: 600 12px/20px var(--sm-sans);
 }
 .agent-badge {
   display: inline-flex; align-items: center; gap: 4px; padding: 0 7px 0 2px; border-radius: 10px; white-space: nowrap;
-  background: var(--agent-paper); color: var(--agent); border: 1.5px solid currentColor; font: 600 11.5px/18px Geist, system-ui;
+  background: var(--agent-paper); color: var(--agent); border: 1.5px solid currentColor; font: 600 11.5px/18px var(--sm-sans);
   scale: var(--agent-size); translate: -100% -100%; transform-origin: 100% 100%;
 }
 .agent-badge.gap { translate: 0 0; transform-origin: 0 0 }
 .agent-badge.removed { color: var(--agent-gone) }
 .agent-badge b, .agent-ghost b, #agent-card li b {
-  min-width: 16px; padding: 0 4px; border-radius: 8px; text-align: center; background: var(--agent); color: var(--agent-paper); font: 650 11px/16px Geist, system-ui;
+  min-width: 16px; padding: 0 4px; border-radius: 8px; text-align: center; background: var(--agent); color: var(--agent-paper); font: 650 11px/16px var(--sm-sans);
 }
 .agent-badge.removed b, #agent-card li b.removed { background: var(--agent-gone) }
 .agent-badge i { font-style: normal }
 .far .agent-badge span { display: none }
 .agent-ghost {
   display: flex; align-items: center; gap: 7px; max-width: 250px; height: 38px; padding: 0 12px 0 8px; translate: -50% -50%;
-  border: 1.8px dashed var(--agent); border-radius: 11px; background: var(--agent-paper); color: var(--agent); font: 600 13px/1 Geist, system-ui; white-space: nowrap;
+  border: 1.8px dashed var(--agent); border-radius: 11px; background: var(--agent-paper); color: var(--agent); font: 600 13px/1 var(--sm-sans); white-space: nowrap;
 }
 .agent-ghost span { overflow: hidden; text-overflow: ellipsis; line-height: 1.4 }
 .agent-ghost svg { flex: none }
@@ -75,7 +75,7 @@ body[data-workspace=debug] #canvas { --agent-clear: calc(var(--timeline, 110px) 
 #agent-card:not([hidden]) {
   position: absolute; z-index: 5; left: 21px; bottom: 108px; width: 300px; max-width: calc(100% - 24px); max-height: calc(100% - 180px); overflow: auto;
   display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
-  box-shadow: 0 8px 26px #0002; cursor: default; touch-action: pan-y; overflow-wrap: anywhere;
+  box-shadow: var(--lift); cursor: default; touch-action: pan-y; overflow-wrap: anywhere;
 }
 #agent-card[data-corner~=top]:not([hidden]) { top: var(--card-top); bottom: auto }
 #agent-card[data-corner~=right]:not([hidden]) { left: auto; right: 21px }

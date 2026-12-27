@@ -22,8 +22,8 @@ describe("the font block", () => {
     expect(serializeThemeVariant(base, { fonts: false })).not.toContain("--font-sans");
     const withFonts = serializeThemeVariant(base, { fonts: true });
     expect(withFonts).toContain("font-family:var(--font-sans)");
-    expect(withFonts).toContain("--font-sans:Inter,");
-    expect(withFonts).toContain("--font-mono:ui-monospace,");
+    expect(withFonts).toContain("--font-sans:Geist,");
+    expect(withFonts).toContain("--font-mono:GeistMono,");
   });
 
   test("does not key off colorScheme, which every palette's light variant shares", () => {

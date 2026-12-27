@@ -8,7 +8,7 @@ import license from "../../../../packages/ci/scripts/site/fonts/OFL.txt?url"
 import { CiRun, type CiResult } from "../protocol/CiRun.ts"
 import { adjacent, duration, layout, previousWork, selectedResult } from "./CiLayout.ts"
 import { fileRows, inputsFor, InputIndex, readIndex, type RunFiles } from "./CiFiles.ts"
-import { renderWordmark } from "./LandingView.ts"
+import symbol from "../../../../packages/ci/scripts/site/symbol.svg"
 import "./ci.css"
 
 const Problem = Schema.Literals(["signin", "forbidden", "empty", "offline"])
@@ -263,7 +263,9 @@ function view(h: H, model: Model, example: boolean, preset?: RunFiles) {
   const status = run?.status === "passed" ? "hit" : run?.status === "interrupted" ? "skipped" : run?.status
   return h.main.class("ci", vertical && "ci-vertical").children(
     h.header.children(
-      h.a.class("ci-logo").attr("href", "/").attr("aria-label", "Smithers CI").children(renderWordmark(h), h.b("CI")),
+      h.a.class("ci-logo").attr("href", "/").attr("aria-label", "Smithers CI").children(
+        h.img.attr("src", symbol).attr("width", "34").attr("height", "34").attr("alt", ""), h.b("CI"),
+      ),
       example ? h.span.class("ci-example").children("Example") : null,
       problem === "offline" ? h.span.class("ci-offline").attr("role", "status").children("Reconnecting…") : null,
       run && status ? h.div.class("ci-total").children(

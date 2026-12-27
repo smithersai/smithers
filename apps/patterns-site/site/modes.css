@@ -4,7 +4,7 @@
 #top #modes button { padding: 0 9px; gap: 6px; font-size: 12.5px; border-radius: 6px; white-space: nowrap }
 /* Code, a component and an open run each cover the canvas the switch controls. */
 body:is(.component-scope, :has(#source:not([hidden])), :has(#playback[open])) #modes { visibility: hidden }
-.neutral { --tone: #69716c; --tint: var(--surface); --stroke: #a9b0a8; --text: var(--ink) }
+.neutral { --tone: var(--muted); --tint: var(--surface); --stroke: var(--wire); --text: var(--ink) }
 
 body[data-workspace]:not([data-workspace=build]) :is(#library, #inspector, .slot, .port, .tools > *, #component-bar, .setup-live) { display: none !important }
 #mode-panel:not(:has(section, p)) { display: none }
@@ -36,7 +36,7 @@ body[data-workspace=debug]:has(#playback[open]) #mode-panel { display: none }
 .events small { color: var(--muted); font-weight: 450; font-variant-numeric: tabular-nums }
 .events [aria-current] { border-left-color: var(--accent); background: var(--paper) }
 .events [data-later] { opacity: .5 }
-.bad { color: #a43b31 }
+.bad { color: var(--sm-danger) }
 
 /* Debug */
 #timeline { position: absolute; left: 21px; right: 21px; bottom: 20px; padding: 10px 14px; display: grid; gap: 8px; cursor: default; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow) }
@@ -55,16 +55,16 @@ body[data-workspace=debug]:has(#playback[open]) #mode-panel { display: none }
 .breakpoint { position: absolute; width: 24px; height: 24px; transform: translate(-50%, -50%); border-radius: 50%; min-width: 0; min-height: 0; z-index: 1 }
 #debug-layer .breakpoint { min-width: 24px; min-height: 24px; background: none }
 .breakpoint::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); border: 1.5px solid var(--wire) }
-.breakpoint:hover::before { border-color: #a43b31 }
-.breakpoint[aria-pressed=true]::before { background: #c4453a; border-color: #a43b31 }
-.pinned { position: absolute; transform: translate(-100%, -50%); background: #414896; color: white; font-size: 11px; padding: 1px 7px; border-radius: 5px; pointer-events: none }
+.breakpoint:hover::before { border-color: var(--sm-danger) }
+.breakpoint[aria-pressed=true]::before { background: var(--sm-danger); border-color: var(--sm-danger) }
+.pinned { position: absolute; transform: translate(-100%, -50%); background: #4438bc; color: white; font-size: 11px; padding: 1px 7px; border-radius: 5px; pointer-events: none }
 body[data-workspace=debug] .node { cursor: pointer }
 body[data-workspace=debug] .node[data-inactive] { opacity: .38 }
 body[data-workspace=debug] .node[data-inactive]::after { content: "Not taken"; position: absolute; right: 10px; top: -13px; font-size: 12px; background: var(--ink); color: var(--surface); padding: 2px 8px; border-radius: 5px }
 body[data-workspace=debug] .node[data-focus] { outline: 2px solid var(--ink); outline-offset: 4px }
 body[data-workspace=debug] .node[data-current] { outline: 3px solid var(--accent); outline-offset: 4px }
-body[data-workspace=debug] .node[data-status=paused] { outline: 3px solid #c4453a; outline-offset: 4px }
-body[data-workspace=debug] .node[data-status=paused]::after { background: #a43b31 }
+body[data-workspace=debug] .node[data-status=paused] { outline: 3px solid var(--sm-danger); outline-offset: 4px }
+body[data-workspace=debug] .node[data-status=paused]::after { background: var(--fail) }
 .rerun-preview { display: grid; gap: 5px; padding: 11px 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 9px }
 
 /* Compare and Cache */
@@ -86,10 +86,10 @@ body[data-workspace=debug] .node[data-status=paused]::after { background: #a43b3
 .mode-card th label { display: grid; gap: 4px }
 .mode-card :is(th, td) small { color: var(--muted); display: inline-block; margin-left: 6px }
 .cases td button:not(.btn) { text-decoration: underline; text-underline-offset: 3px; min-height: 28px; padding: 0 4px; margin-left: -4px }
-.cases .regressed td:last-child { color: #a43b31; font-weight: 600 }
-.cases .improved td:last-child { color: var(--accent); font-weight: 600 }
+.cases .regressed td:last-child { color: var(--sm-danger); font-weight: 600 }
+.cases .improved td:last-child { color: var(--sm-success); font-weight: 600 }
 .diff :is(del, ins) { text-decoration: none; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 6px 9px; border-radius: 6px; color: var(--ink) }
-.diff del { background: #ffeaef } .diff ins { background: #ddf4e8 }
+.diff del { background: light-dark(#ffecf1, #41243a) } .diff ins { background: light-dark(#e3f8ed, #17392f) }
 .diff del::before { content: "− " } .diff ins::before { content: "+ " }
 .diff b { font-size: 12px; font-weight: 550; color: var(--muted) }
 .diff small { color: var(--muted) }
@@ -108,12 +108,12 @@ body[data-workspace=debug] .node[data-status=paused]::after { background: #a43b3
 .cache-graph > div { position: relative }
 .cache-graph svg { position: absolute; inset: 0; fill: none; stroke: var(--wire); stroke-width: 1.6; overflow: visible }
 .cache-graph path.dim { opacity: .25 }
-.cache-graph path.lit { stroke: #ab7410; stroke-width: 2.4 }
+.cache-graph path.lit { stroke: var(--sm-warning); stroke-width: 2.4 }
 .cache-node { position: absolute; width: 236px; height: 58px; display: grid; grid-template-columns: 100%; justify-items: start; align-content: center; gap: 1px; padding: 0 12px; text-align: left; background: var(--tint); color: var(--text); border: 1.6px solid var(--stroke); border-radius: 10px }
 .cache-node:not(:disabled):hover { background: var(--tint); border-color: var(--tone) }
 .cache-node .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 580 }
 .cache-node small { font-size: 11.5px; font-weight: 480 }
-.cache-node em { position: absolute; right: 9px; top: -9px; font: 550 11px/17px Geist, sans-serif; padding: 0 6px; border-radius: 5px; background: #795208; color: white }
+.cache-node em { position: absolute; right: 9px; top: -9px; font: 550 11px/17px var(--sm-sans); padding: 0 6px; border-radius: 5px; background: var(--wait); color: white }
 .cache-node[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: 2px }
 .cache-node[data-dim] { opacity: .42 }
 .cache-node.read, .counts .read { border-style: dashed }
@@ -140,7 +140,7 @@ body[data-workspace=debug] .node[data-status=paused]::after { background: #a43b3
 }
 @media (max-width: 1180px) {
   #top .brand { flex: 0 0 auto }
-  #top .brand span, #top [data-action=play] span { display: none }
+  #top [data-action=play] span { display: none }
 }
 /* Two rows: actions, then the flow name beside the switch. */
 @media (max-width: 950px) {
@@ -162,7 +162,7 @@ body[data-workspace=debug] .node[data-status=paused]::after { background: #a43b3
 @media (max-width: 1100px) { #mode-panel { flex-basis: 286px; padding-inline: 16px } }
 @media (max-width: 850px) {
   #mode-panel { display: none }
-  #mode-panel.open { display: block; position: absolute; inset: auto 0 0; max-height: 72%; border: 0; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px #0b241826 }
+  #mode-panel.open { display: block; position: absolute; inset: auto 0 0; max-height: 72%; border: 0; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px #25244826 }
   .narrow-close { display: inline-flex; min-width: 44px !important; min-height: 44px !important }
   .breakpoint::after { content: ""; position: absolute; inset: -10px }
 }
@@ -188,10 +188,4 @@ body[data-workspace=debug] .node[data-status=paused]::after { background: #a43b3
   #timeline { grid-template-columns: auto minmax(90px, 1fr) }
   #timeline .timeline-row:last-child { display: none }
   body[data-workspace=debug] .zoom { display: none }
-}
-@media (prefers-color-scheme: dark) {
-  .bad, .cases .regressed td:last-child { color: #f29a90 }
-  .diff del { background: #4d2733 } .diff ins { background: #1c4335 }
-  .neutral { --tone: #a5ada7; --stroke: #69736c }
-  .cache-graph path.lit { stroke: #e4c56b }
 }

@@ -10,8 +10,8 @@ describe("agentic response CSS", () => {
   });
 
   test("styles code through the house code tokens and pins wrapping anatomy", () => {
-    expect(agenticResponseCss).toContain("background:var(--code-bg, #efeae0)");
-    expect(agenticResponseCss).toContain("color:var(--code-text, #211d18)");
+    expect(agenticResponseCss).toContain("background:var(--code-bg, #f1f2f8)");
+    expect(agenticResponseCss).toContain("color:var(--code-text, #181929)");
     expect(agenticResponseCss).toContain(
       ".sui-codeblock[data-wrap='true'] .sui-codeblock-body code { min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; }",
     );
@@ -23,11 +23,11 @@ describe("agentic response CSS", () => {
 
   test("resolves response and code colors through the dark theme token surface", () => {
     const darkBlock = workflowUiThemeCss.match(/:root\[data-theme='dark'\] \{ ([^}]*) \}/)?.[1] ?? "";
-    expect(darkBlock).toContain("--text-muted:#a8a193");
-    expect(darkBlock).toContain("--code-bg:#101917");
-    expect(darkBlock).toContain("--code-text:#ece7db");
-    expect(agenticResponseCss).toContain("background:var(--text-muted, #665f54)");
-    expect(agenticResponseCss).toContain("background:var(--code-bg, #efeae0)");
-    expect(agenticResponseCss).toContain("color:var(--code-text, #211d18)");
+    expect(darkBlock).toContain("--text-muted:#b4b6cb");
+    expect(darkBlock).toContain("--code-bg:#10111d");
+    expect(darkBlock).toContain("--code-text:#f5f4ff");
+    expect(agenticResponseCss).toContain("background:var(--text-muted, #595f72)");
+    expect(agenticResponseCss).toContain("background:var(--code-bg, #f1f2f8)");
+    expect(agenticResponseCss).toContain("color:var(--code-text, #181929)");
   });
 });

@@ -1,6 +1,7 @@
-import { caption } from "./flow.mjs"
+import { caption, types } from "./flow.mjs"
 import { esc, icon } from "./icons.mjs"
 import { connectPrompt } from "./mcp-bridge.mjs"
+import { vignette } from "./vignette.mjs"
 
 const copy = {
   headline: "Build a flow",
@@ -75,9 +76,10 @@ export function connectPanel(state, { client, copy: progress = null, sample = nu
 }
 
 const samplePanel = flow => `<section class="sample-flow">
+    ${vignette}
     <h3>${icon("flow")}${esc(flow.name)}</h3>
     <ol>${[flow.trigger, ...flow.steps].map(step =>
-      `<li>${icon(step.kind, 22)}<div>${esc(step.name)}<small>${esc(caption(step))}</small></div></li>`
+      `<li class="${types[step.kind]?.color ?? "green"}"><span class="glyph">${icon(step.kind, 20)}</span><div>${esc(step.name)}<small>${esc(caption(step))}</small></div></li>`
     ).join("")}</ol>
     <button class="btn" data-action="close">${copy.sample}${icon("arrow")}</button>
   </section>`

@@ -6,7 +6,7 @@
 .cache-graph .evidence-layer svg { inset: auto 0 0 auto; fill: var(--agent); stroke: var(--agent-paper); stroke-width: 1.3 }
 .evidence-layer p {
   width: max-content; max-width: 224px; margin: 0; padding: 7px 10px; border-radius: 9px; overflow-wrap: anywhere;
-  border: 1.5px solid var(--agent); background: var(--agent-paper); color: var(--ink); font: 520 12.5px/1.4 Geist, system-ui;
+  border: 1.5px solid var(--agent); background: var(--agent-paper); color: var(--ink); font: 520 12.5px/1.4 var(--sm-sans);
 }
 .evidence-layer i { scroll-margin: 12px 12px 110px }
 /* Room to scroll the explanation clear of the agent bar. */

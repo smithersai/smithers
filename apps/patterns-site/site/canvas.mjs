@@ -63,7 +63,7 @@ export function draw(flow, selected, compact = false, creator = false) {
       return { id }
     }
     const position = pieces.length
-    const render = shape => `<button class="node ${types[kind].color}${compact ? " small" : ""}${isControl(kind) || kind === "approve" ? " shape-" + kind : ""}" data-${creator ? "cfw-node-id" : "node"}="${id}" style="left:${x-w/2}px;top:${y}px;width:${w}px${tall === height ? "" : `;height:${tall}px`}"
+    const render = shape => `<button class="node ${types[kind].color}${kind === "output" ? " output" : ""}${compact ? " small" : ""}${isControl(kind) || kind === "approve" ? " shape-" + kind : ""}" data-${creator ? "cfw-node-id" : "node"}="${id}" style="left:${x-w/2}px;top:${y}px;width:${w}px${tall === height ? "" : `;height:${tall}px`}"
       aria-pressed="${step === selected}" aria-label="Edit ${esc(name)}" title="${esc(name)}">
       ${shape}<span class="glyph">${icon(kind, 23)}</span>
       <span class="lines"><b>${esc(name || types[kind].label)}</b><small>${kind === "tool" && step.role === "Subflow" ? "Subflow" : esc(kind === "branch" && condition(step) || caption(step))}</small>

@@ -5,7 +5,7 @@ import { paperTokens } from "../../packages/smithers/ui/src/design/tokens.ts"
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8")
 const paper = read("../../packages/smithers/ui/design/paper.css")
-const mark = read("../../packages/ci/scripts/site/mark.svg").trim()
+const mark = read("site/favicon.svg").trim().replace("<svg ", '<svg aria-hidden="true" ') + "<b>Smithers</b>"
 const declarations = tokens => Object.entries(tokens)
   .map(([key, value]) => `\t--sm-${key}: ${value};`).join("\n")
 

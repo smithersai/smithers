@@ -6,8 +6,7 @@
   overflow-wrap: anywhere;
 }
 .sm-paper.sm-grid, .sm-paper .sm-grid {
-  background-image: linear-gradient(var(--sm-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--sm-line) 1px, transparent 1px);
+  background-image: radial-gradient(circle, var(--sm-gridDot) 1px, transparent 1.2px);
   background-size: var(--sm-grid) var(--sm-grid);
 }
 .sm-paper :where(code, kbd, pre) { font-family: var(--sm-mono) }
@@ -39,7 +38,7 @@
   font-weight: 540; gap: 8px; text-decoration: none;
 }
 .sm-paper .sui-button-solid, .sm-paper .sui-button-destructive {
-  background: var(--sm-brand); border-color: transparent; color: var(--sm-onBrand);
+  background: var(--sm-ink); border-color: transparent; color: var(--sm-paper);
 }
 .sm-paper .sui-button-destructive { background: var(--sm-danger) }
 .sm-paper .sui-button-default {

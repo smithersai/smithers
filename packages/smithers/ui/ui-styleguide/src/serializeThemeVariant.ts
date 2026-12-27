@@ -7,8 +7,8 @@ import type { ThemeVariantTokens } from "./ThemeVariantTokens.ts";
  */
 const FONT_DECLARATIONS = [
   "font-family:var(--font-sans)",
-  "--font-sans:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif",
-  "--font-mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace",
+  "--font-sans:Geist,Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif",
+  "--font-mono:GeistMono,ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace",
 ];
 
 /** Emission order of the per-variant custom properties. */

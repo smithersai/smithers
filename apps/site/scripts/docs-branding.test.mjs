@@ -25,7 +25,7 @@ test("Starlight uses the shared Paper tokens in each theme", () => {
     assert.deepEqual(body.trim().split(/;\s*/).filter(Boolean),
       Object.entries(expected).map(([role, value]) => `--sm-${role}: ${value}`), mode)
 
-    assert.equal(tokens.paper, paper[mode].bg)
+    assert.equal(mode === "light" ? tokens.wash : tokens.paper, paper[mode].bg)
     assert.equal(tokens.ink, paper[mode].text)
     assert.equal(tokens.brand, paper[mode].brand)
   }

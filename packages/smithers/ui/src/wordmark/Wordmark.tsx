@@ -15,6 +15,17 @@ export const WORDMARK: readonly string[] = [
 
 export type WordmarkProps = { className?: string };
 
+/** A compact product signature. The text supplies the accessible name. */
+export function ProductMark({ className, label = "Smithers", src = "/icon.svg" }: WordmarkProps & { label?: string; src?: string }) {
+  useInjectUiCss();
+  return (
+    <span className={cn("sui-product-mark", className)}>
+      <img src={src} alt="" width="32" height="32" />
+      {label}
+    </span>
+  );
+}
+
 // Box-drawing cells as geometry: browser minimum font preferences cannot enlarge the decorative mark.
 const ink: Readonly<Record<string, string>> = {
   "█": "M0 0h10v18H0z",

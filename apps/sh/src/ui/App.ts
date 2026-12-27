@@ -17,7 +17,7 @@ import {
 import { RepositorySourceStatus } from "../protocol/RepositorySource.ts"
 import { hostingRepositorySlug } from "../protocol/Repository.ts"
 import { ADMISSION_REASON, GATE_CLASS, renderGateHeader, renderGateLocal } from "./GateView.ts"
-import { LANDING_TITLE, renderLanding } from "./LandingView.ts"
+import { LANDING_TITLE, renderLanding, renderWordmark } from "./LandingView.ts"
 import { AppRoute, isRepositoryRoute, isRepositorySandboxRoute, repositoryRoute } from "./routes.ts"
 import { TerminalMount, TerminalMountEvent } from "./TerminalMount.ts"
 
@@ -864,7 +864,7 @@ export const App = Html.component({
 
     if (model.route._tag === "Host") {
       return h.main.class(GATE_CLASS).children(
-        h.a.class("sh-gate-brand").attr("href", "/").attr("target", "_self").children("Smithers"),
+        h.a.class("sh-gate-brand").attr("href", "/").attr("target", "_self").attr("aria-label", "Smithers").children(renderWordmark(h)),
         h.p.class("sh-gate-eyebrow").children("Hosted Sandbox Preview"),
         h.h1("Host a repo"),
         h.form.class("sh-host-form")

@@ -1,5 +1,5 @@
 import type { Html } from "@effect/ui/html"
-import { CI_URL, FLOWS_GUIDE_URL, HOSTED_ENVELOPE } from "./LandingView.ts"
+import { CI_URL, FLOWS_GUIDE_URL, HOSTED_ENVELOPE, renderWordmark } from "./LandingView.ts"
 
 export const ADMISSION_REASON =
   `The hosted sandbox preview opens repositories a hosting operator has added. ${HOSTED_ENVELOPE}`
@@ -10,7 +10,7 @@ export const GATE_CLASS = "sh-auth-gate sh-gate"
 
 /** What the screen is and why it stops here. The caller places its one action after these. */
 export const renderGateHeader = <Msg>(h: Html.H<Msg>, title: string, reason: string) => [
-  h.a.class("sh-gate-brand").attr("href", "/").attr("target", "_self").children("Smithers"),
+  h.a.class("sh-gate-brand").attr("href", "/").attr("target", "_self").attr("aria-label", "Smithers").children(renderWordmark(h)),
   h.p.class("sh-gate-eyebrow").children("Hosted Sandbox Preview"),
   h.h1(title),
   h.p.class("sh-gate-reason").children(reason),

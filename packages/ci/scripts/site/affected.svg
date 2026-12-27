@@ -4,12 +4,12 @@
     <path d="M112 36h61m-6-6 6 6-6 6M135 36q9 0 9 9v30q0 9 9 9h20m-6-6 6 6-6 6"/>
     <circle cx="131" cy="36" r="2" fill="var(--ink)"/>
   </g>
-  <g fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round" class="aff-pulses">
+  <g fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" class="aff-pulses">
     <path class="aff-flow-1" d="M112 36h61"/>
     <path class="aff-flow-2" d="M135 36q9 0 9 9v30q0 9 9 9h20"/>
   </g>
   <rect class="aff-src" x="4" y="14" width="108" height="44" rx="6" fill="var(--surface)" stroke="var(--rule)"/>
-  <path d="M16 33h10m-5-5v10m0 5h9" fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round"/>
+  <path d="M16 33h10m-5-5v10m0 5h9" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>
   <path d="M190 60h222M190 106h222" stroke="var(--line)"/>
   <g class="aff-run-1"><path d="M355 29v14l11-7z" fill="var(--ink)"/></g>
   <g class="aff-run-2"><path d="M355 77v14l11-7z" fill="var(--ink)"/></g>

@@ -11,13 +11,13 @@
     <path d="M76 70h13m-6.5-6.5v13" stroke="var(--green)"/>
     <path d="M76 93h13" stroke="var(--bad)"/>
     <path d="M137 84h48m-7-7 7 7-7 7" stroke="var(--rule)"/>
-    <path class="cls-arrow-pulse" d="M137 84h48" stroke="var(--green)"/>
+    <path class="cls-arrow-pulse" d="M137 84h48" stroke="var(--accent)"/>
   </g>
-  <rect class="cls-top-bg" x="202" y="14" width="214" height="44" rx="6" fill="var(--soft)"/>
+  <rect class="cls-top-bg" x="202" y="14" width="214" height="44" rx="6" fill="var(--signal)"/>
   <path d="M214 106h190" stroke="var(--line)"/>
   <g font-size="18" fill="var(--ink)">
     <text x="70" y="151" text-anchor="middle">Past PRs</text>
-    <g class="cls-check-1" fill="var(--green)"><text x="219" y="42">1</text><text x="252" y="42">Cart tests</text></g>
+    <g class="cls-check-1" fill="var(--on-signal)" font-weight="640"><text x="219" y="42">1</text><text x="252" y="42">Cart tests</text></g>
     <g class="cls-check-2"><text x="219" y="90" fill="var(--muted)">2</text><text x="252" y="90">Checkout tests</text></g>
     <g class="cls-check-3"><text x="219" y="138" fill="var(--muted)">3</text><text x="252" y="138">Lint</text></g>
   </g>

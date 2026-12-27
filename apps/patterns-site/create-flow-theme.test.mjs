@@ -99,15 +99,10 @@ for (const scheme of ["light", "dark"]) {
       await toolbarAction(page, "create-flow")
       await page.locator("#create-flow .cfw-graph-node").first().waitFor()
       await assertTheme(page, scheme, "describe")
-      if (scheme === "light") {
-        assert.equal(await background(page, "body"), paper)
-        assert.equal(await background(page, ".cfw-board"), paper)
-      } else {
-        assert.equal(await background(page, "body"), "rgb(22, 29, 25)")
-        assert.equal(await background(page, ".cfw-board"), "rgb(21, 28, 24)")
-        assert.equal(await background(page, ".cfw-sidebar"), "rgb(28, 35, 31)")
-        assert.equal(await background(page, ".cfw-orange"), "rgb(62, 45, 32)")
-      }
+      assert.equal(await background(page, "body"), paper)
+      assert.equal(await background(page, ".cfw-board"), paper)
+      assert.equal(await background(page, ".cfw-sidebar"), await background(page, "#top"))
+      assert.equal(await background(page, ".cfw-orange"), scheme === "dark" ? "rgb(59, 39, 41)" : "rgb(255, 240, 227)")
     })
   }
 

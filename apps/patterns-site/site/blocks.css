@@ -10,7 +10,7 @@
 #world :is(.shape-timeout, .shape-approve) { padding-right: 46px }
 .shape-timeout > .ico, .shape-approve > .ico, .shape-race > .ico { display: none }
 .shape-quorum .lines { padding-bottom: 6px }
-.exception-wire { stroke: #ce5b1e; stroke-width: 2; stroke-dasharray: 6 5 }
+.exception-wire { stroke: light-dark(#cf4f14, #ff9f67); stroke-width: 2; stroke-dasharray: 6 5 }
 
 /* Where paths meet, each control closes in its own way. */
 .fork-join[class*=closes-] { gap: 9px }
@@ -36,7 +36,7 @@ button.check-row:not(:disabled):hover { background: var(--surface); border-color
 .check-row span { overflow: hidden; text-overflow: ellipsis }
 .check-row.more { justify-content: center; border-style: dashed; cursor: pointer }
 .check-row.drop, .node.refuse, .check-row.refuse { outline: 2px solid var(--accent); outline-offset: 2px }
-.node.refuse, .check-row.refuse { outline-color: #b0483e; cursor: not-allowed }
+.node.refuse, .check-row.refuse { outline-color: var(--sm-danger); cursor: not-allowed }
 .trend { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--text); font-size: 15px; font-variant-numeric: tabular-nums }
 .trend + .ico { display: none }
 .trend svg { fill: none; stroke: var(--tone); stroke-width: 1.8; stroke-linejoin: round; overflow: visible }
@@ -85,7 +85,7 @@ button.pin:not(:disabled):is(:hover, :focus-visible) { background: none }
 .checks-editor summary { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 98px 0 11px; cursor: pointer; list-style: none }
 .checks-editor summary::-webkit-details-marker { display: none }
 .checks-editor summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px }
-.checks-editor summary svg { flex: none; color: #ad3969 }
+.checks-editor summary svg { flex: none; color: light-dark(#bd305b, #ffb7cc) }
 .checks-editor summary span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .checks-editor details label { padding: 7px 11px 0 }
 .checks-editor textarea { min-height: 60px }
@@ -114,12 +114,10 @@ body:has(#playback[open]) .pin { display: none }
   .pin::after { inset: -12px }
 }
 @media (prefers-color-scheme: dark) {
-  .exception-wire { stroke: #f0965f }
   .shape-line, .trend svg { stroke: var(--text) }
   .shape-line.faint { stroke: var(--stroke) }
   .shape-fill { fill: var(--text) }
-  #world .pin, .checks-editor summary svg { color: var(--text) }
-  .node.refuse, .check-row.refuse { outline-color: #f29a90 }
+  #world .pin { color: var(--text) }
 }
 @media (prefers-reduced-motion: no-preference) {
   .pin svg { transition: transform .14s ease }

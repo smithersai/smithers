@@ -93,9 +93,9 @@ describe("ui styleguide", () => {
     // the font block off that field emitted it in all eight `:root` rules. The
     // palette rules are (0,2,0), which beat a consumer's own bare `:root`
     // overrides on the host application's own root.
-    expect(workflowUiThemeCss.match(/--font-sans:Inter/g)).toHaveLength(1);
+    expect(workflowUiThemeCss.match(/--font-sans:Geist/g)).toHaveLength(1);
     expect(workflowUiThemeCss.match(/font-family:var\(--font-sans\)/g)).toHaveLength(1);
-    expect(workflowUiThemeCss.match(/--font-mono:ui-monospace/g)).toHaveLength(1);
+    expect(workflowUiThemeCss.match(/--font-mono:GeistMono/g)).toHaveLength(1);
 
   });
 

@@ -1,4 +1,4 @@
-import { PageHeader, TIMELINE_ROOM, Wordmark } from "@smthrs/ui"
+import { PageHeader, TIMELINE_ROOM, ProductMark } from "@smthrs/ui"
 import { useLiveQuery } from "@tanstack/react-db"
 import type { CSSProperties } from "react"
 import { useChat } from "../../AppContext"
@@ -41,7 +41,7 @@ export function AppShell() {
         back={
           <>
             <Link to="/app" className="app-shell-brand" aria-label="Smithers">
-              <Wordmark />
+              <ProductMark />
             </Link>
             {/* What the agent is doing, and whether it needs you (decision 0015): its own live region. */}
             <span className="app-shell-agent" role="status" aria-label="Smithers" aria-live="polite">

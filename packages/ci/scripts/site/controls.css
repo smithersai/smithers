@@ -3,11 +3,17 @@
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
   padding: 0 var(--space-5); min-height: var(--target); border-radius: var(--r-1);
   border: 1px solid var(--rule); background: var(--surface); color: var(--ink);
-  font: 540 14px/1.4 var(--sans); text-decoration: none; cursor: pointer
+  font: 560 14px/1.4 var(--sans); text-decoration: none; cursor: pointer;
+  box-shadow: 0 1px 2px var(--shadow)
 }
 .action:hover { background: var(--wash); border-color: var(--muted) }
-.action.primary { background: var(--ink); color: var(--paper); border-color: var(--ink) }
-.action.primary:hover { background: color-mix(in srgb,var(--ink) 86%,var(--paper)) }
+/* Yellow marks the one main action in a context. */
+.action.primary {
+  background: var(--signal); color: var(--on-signal); font-weight: 640;
+  border-color: color-mix(in srgb, var(--on-signal) 24%, transparent);
+  box-shadow: inset 0 1px #ffffff80, 0 1px 2px var(--shadow)
+}
+.action.primary:hover { background: color-mix(in srgb, var(--signal) 82%, #ffb800) }
 .action:disabled { cursor: progress; opacity: .75 }
 .field {
   display: block; margin-top: var(--space-2); width: 100%; min-height: var(--target); padding: 11px 14px;

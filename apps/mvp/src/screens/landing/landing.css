@@ -33,7 +33,7 @@
 
 .landing-header { max-width: 100%; }
 .landing-title { margin: 0; min-width: 0; max-width: 100%; }
-.landing-title .sui-wordmark { width: min(100%, 38rem); }
+.landing-title .sui-product-mark { font-size: clamp(2rem, 12vw, 5rem); }
 
 .landing-body { display: flex; flex-direction: column; align-items: center; width: 100%; }
 
