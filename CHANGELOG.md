@@ -58,10 +58,11 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-517 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+518 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
+- **state:** measure execution time and deadline misses behind matching CI keys ([8668236a22](https://github.com/smithersai/smithers/commit/8668236a2271d611f4d8bb1d078e34ee01c1cad9))
 - **ci:** identify the storage case behind a discarded attempt and verify receipt compatibility ([d3a0a46a50](https://github.com/smithersai/smithers/commit/d3a0a46a50ba9ba40105913d07f00674578365ff))
 - **state:** show independent failed steps behind one job link ([c8f97e190c](https://github.com/smithersai/smithers/commit/c8f97e190cd89d715a50e008fa0b17764846fa49))
 - **ci:** report the slowest Vitest file separately from batch time ([f96d211d7c](https://github.com/smithersai/smithers/commit/f96d211d7c11e444e859e9092e049b7d6c2d25d7))
