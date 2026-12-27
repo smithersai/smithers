@@ -33488,9 +33488,20 @@ never fails the application effect and never surfaces as an unhandled
 rejection. Closing the layer's scope performs the final flush, bounded by
 `shutdownTimeout`.
 
-The exporter acts on a response's status and `retry-after` header only. It
-never reads the response body: each exchange ends when the status arrives, so
-a collector that never finishes its answer cannot stall a signal.
+The exporter reads successful `application/json` replies within the same
+ten-second request deadline and four-request limit. It stops at 8 KiB.
+Other responses end at the headers, preserving status and `retry-after`.
+
+| Sender counter                               | What it counts by `signal`                           | Ambient warning code           |
+| -------------------------------------------- | ---------------------------------------------------- | ------------------------------ |
+| `flows_observability_otlp_rejected`          | Records reported by `partialSuccess`                 | `otlp_export_rejected`         |
+| `flows_observability_otlp_invalid_responses` | Malformed, oversized, failed or stalled JSON replies | `otlp_export_invalid_response` |
+
+The first counter uses `rejectedLogRecords`, `rejectedSpans` or
+`rejectedDataPoints` for the request's signal. Both counters are separate from
+discarded batches. Each warning is limited to once per minute per signal per
+transport and omits the collector's message. Both outcomes advance to the
+next part without replaying records the collector may have accepted.
 
 The shape of what a collector receives is in
 [Export to an OTLP collector](https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/observability/docs/guides/export-to-a-collector.md#what-the-collector-receives).
@@ -35972,10 +35983,10 @@ The `TypeId` symbol is interned, so a value that crossed a module boundary is st
 ```ts
 type Planned<T> =
   & { readonly [TypeId]: Identity<T> }
-  & ([T] extends [object] ? { readonly [K in keyof T]: Planned<T[K]> } : unknown)
+  & ([T] extends [object] ? { readonly [K in keyof T as K]: Planned<T[K]> } : unknown)
 ```
 
-A step result that has not been produced yet. The mapped half keeps field access typed, so `result.files` is a `Planned` of the field.
+A step result that has not been produced yet. The mapped half keeps field access typed, so `result.files` is a `Planned` of the field. If the field is an array, `result.files.length` is a `Planned<number>`. Compute on the array only inside `Node.map` or a runtime branch predicate.
 
 ### Planned.Reference and Planned.Identity
 
@@ -36462,7 +36473,7 @@ interface Rekeyed {
 }
 ```
 
-A node whose key moved, with the field labels that moved it. `changed` is empty only when none of the compared fields moved.
+A node whose key moved, with the field labels that moved it. References compare the upstream key, input kind and projection path. Renaming a dependency with the same key leaves that input unchanged. `changed` is empty only when none of the compared fields moved.
 
 ### PlanDiff.diff
 

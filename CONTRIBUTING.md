@@ -39,7 +39,8 @@ Standalone Node children that run the source build CLI also pass `--import` with
 `import.meta.resolve("vibelang/register")`. A parent's `--import` flag does not carry
 through `spawn` or `spawnSync`, and fixtures run outside the repository's cwd.
 
-Before landing on `main`, run every gate:
+Before landing on `main`, install the [example verification prerequisites](.smithers/flows/example-verify/README.md#prerequisites)
+for the terminal, UI and API fixtures, then run every gate below.
 
 ```sh
 pnpm run check
@@ -47,7 +48,7 @@ pnpm test
 pnpm run lint
 pnpm run circular
 pnpm run browser
-pnpm run test:examples
+pnpm exec smthrs flow start example-verify --data '{}' --wait
 pnpm --filter @smithers/site run check:docs
 pnpm docs:check
 ```
