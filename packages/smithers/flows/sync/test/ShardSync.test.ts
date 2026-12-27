@@ -86,6 +86,33 @@ describe("ShardProtocol", () => {
       expect(Exit.isFailure(yield* Effect.exit(ShardProtocol.decodePullQuery(badVersion)))).toBe(true)
     }))
 
+  it("preserves the v2 command bytes for JSON payloads, including escaped UTF-16", () => {
+    // Frozen v2 reference. Object.fromEntries would re-sort integer-like keys numerically.
+    const original = (value: Schema.Json): string => {
+      if (Array.isArray(value)) return `[${value.map(original).join(",")}]`
+      if (value === null || typeof value !== "object") return JSON.stringify(value)
+      const object = value as { readonly [key: string]: Schema.Json }
+      return `{${
+        Object.keys(object).sort().map((key) => `${JSON.stringify(key)}:${original(object[key]!)}`).join(",")
+      }}`
+    }
+    const check = (payload: unknown) => {
+      const decoded = Schema.decodeUnknownSync(ShardProtocol.Command)({ key: ["n", "1"], stream, payload })
+      const content = { stream: decoded.stream, payload: decoded.payload }
+      expect(ShardProtocol.canonicalJson(content)).toBe(original(content))
+    }
+    check({ b: [1, { d: null, c: "x" }], a: true })
+    check({ "2": -0, "10": [1e-7, 1e21], "\ud800": "\udfff", emoji: "🐈", escapes: "\n\t\u0000" })
+    fc.assert(fc.property(fc.jsonValue(), check), { numRuns: 1_000, seed: 321 })
+  })
+
+  it("keeps non-JSON numbers and array holes outside the v2 command boundary", () => {
+    const decode = Schema.decodeUnknownExit(ShardProtocol.Command)
+    for (const payload of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, new Array(2)]) {
+      expect(Exit.isFailure(decode(command("n", "1", payload)))).toBe(true)
+    }
+  })
+
   it.effect("binds a key to content, whatever the key order", () =>
     Effect.gen(function*() {
       expect(ShardProtocol.canonicalJson({ b: [1, { d: null, c: "x" }], a: true })).toBe(

@@ -6761,6 +6761,9 @@ importers:
 
   packages/smithers/flows/sync:
     dependencies:
+      '@smthrs/canonical':
+        specifier: 1.0.0-rc.30
+        version: link:../canonical
       '@smthrs/flow':
         specifier: 1.0.0-rc.30
         version: link:../flow
