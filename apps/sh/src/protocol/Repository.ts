@@ -9,6 +9,8 @@ const RESERVED_TOP_LEVEL = new Set([
   "favicon.ico",
 ])
 
+export const isPublicOwner = (owner: string) => /^[a-z0-9](?:-?[a-z0-9]){0,38}$/i.test(owner) && owner.length <= 39
+
 export const isRepositoryOwnerRoute = (owner: string): boolean => !RESERVED_TOP_LEVEL.has(owner.toLowerCase())
 
 export const canonicalSlug = (org: unknown, repo: unknown): string | undefined => {

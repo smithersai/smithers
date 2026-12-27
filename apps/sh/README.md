@@ -121,6 +121,16 @@ Creating a changeset captures the committed file tree on its fork. A maintainer�
 
 The durable capture, land and finalize steps use `@smthrs/flow`, `@smthrs/plan` and the Node or Cloudflare host from the [library catalog](../../docs/libraries.md). Publishing to GitHub requires a separate explicit action. The terminal’s merge control publishes to CitC.
 
+## Owners, factories and terminals
+
+Open `/<owner>` for a public GitHub profile. Reserved handles such as `docs` use `/app/owners/docs`. The browser uses the catalog’s anonymous GitHub client to read the owner and 30 recently updated public repositories at a time. It rejects private, internal, unrelated and unsafe repository names. Public projects link to GitHub. Sign-in does not grant the profile access to private work. GitHub rate limits and missing profiles have separate retry states.
+
+Open `/<owner>/<repo>` for **Code**, **Factory** and **Terminal**. The same links stay in the terminal sidebar. For Smithers and TEVM both the source and its `-factory` repository open the public recording. The revision comes from the recorded generator tree. These example outputs have no target commit. When a workspace has an imported source commit, the terminal links to it separately. **Run dashboard** opens the source repository’s feed. Other repositories open their own dashboard directly.
+
+**Contribute from a fork** offers GitHub and local CLI paths without requesting hosting. Review the code, run checks on your own runner and attach the revision and results to your pull request. A preview fork uses the account’s sandbox allowance. **Cloud access** respects the deployment waitlist. Existing Cloud sessions keep their own usage and credit controls.
+
+Run `pnpm --filter @smthrs/sh e2e --grep "same recording|real public owner"` to exercise the public links, narrow viewport and pagination with live GitHub reads.
+
 ## Repository hosting requests
 
 Visitors and signed-in people can open **Host a repo** at `/host`. Enter `owner/repo` or a GitHub repository URL and choose **Continue** to see the repository's existing hosting state. An unapproved repository offers **Request to add repo**. An approved repository awaiting installation offers **Add repo** to its hosting operator. A GitHub owner whose name is also a reserved site path, such as `docs`, opens under `/app/repos/docs/<repo>`.

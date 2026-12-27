@@ -798,3 +798,69 @@ html:has(.landing, .sh-gate, .cloud) #root {
 }
 
 /* The static landing page in index.html shows the name as text before the app draws the wordmark. */
+
+/* Repository navigation is shared by the preview, source importer and terminal. */
+.sh-repo-nav {
+  width: min(100%, 44rem);
+  display: grid;
+  gap: .85rem;
+  margin: .25rem 0 1rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.sh-repo-nav a, .sh-profile a { text-decoration: none; }
+.sh-repo-nav a:hover, .sh-profile a:hover { text-decoration: underline; }
+.sh-repo-path, .sh-repo-nav nav, .sh-recording, .sh-profile-meta, .sh-profile nav, .sh-published div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .4rem .7rem;
+}
+.sh-repo-nav .sh-repo-path { font: 600 1.2rem var(--font-mono); }
+.sh-repo-nav nav {
+  border-bottom: 1px solid var(--landing-border);
+  gap: 1rem;
+  font-weight: 600;
+}
+.sh-repo-nav nav a { padding: .45rem .25rem; }
+.sh-repo-nav [aria-current] { border-bottom: 3px solid currentColor; color: inherit; }
+.sh-recording {
+  font-size: .88rem;
+  padding: .85rem;
+  color: var(--landing-muted);
+  border: 1px solid var(--landing-border);
+  border-radius: .6rem;
+  background: var(--landing-surface);
+}
+.sh-recording strong { color: var(--landing-fg); }
+.sh-recording a:nth-of-type(2) { font-family: var(--font-mono); }
+.sh-repo-nav details { line-height: 1.55; font-size: .92rem; }
+.sh-repo-nav details p { margin: .5rem 0; max-width: none; font-size: inherit; }
+.sh-repo-nav summary { cursor: pointer; font-weight: 600; }
+.sh-repo-nav pre { padding: .65rem; background: var(--landing-brand-bg); white-space: pre-wrap; font-size: .85em; }
+.sh-sidebar .sh-repo-nav { gap: .4rem; margin: 0; font-size: 12px; }
+.sh-sidebar .sh-repo-nav a { color: var(--blue); }
+.sh-sidebar .sh-repo-nav nav { gap: 6px; border-color: var(--border); }
+.sh-sidebar .sh-repo-nav [aria-current] { color: var(--accent); }
+.sh-sidebar .sh-repo-nav :is(details, .sh-repo-path, .sh-recording) { font-size: inherit; }
+.sh-sidebar .sh-recording { background: var(--bg); color: var(--muted); border-color: var(--border); padding: .45rem; }
+.sh-sidebar .sh-recording strong { color: var(--fg); }
+
+.sh-profile { text-align: left; overflow-wrap: anywhere; }
+.sh-profile header, .sh-profile-body { width: min(100%, 64rem); margin: 0 auto; }
+.sh-profile header { padding-bottom: 1rem; border-bottom: 1px solid var(--landing-border); }
+.sh-profile-body { display: grid; grid-template-columns: 24% minmax(0, 1fr); gap: 6%; padding: 2rem 0; }
+.sh-profile aside { display: flex; flex-direction: column; gap: .6rem; align-items: flex-start; }
+.sh-profile img { border-radius: 50%; background: var(--landing-surface); }
+.sh-profile h1 { font-family: var(--font-ui); font-size: 1.5rem; }
+.sh-profile h2 { font-size: 1rem; margin-bottom: 1rem; }
+.sh-profile h3 { font-size: 1.15rem; }
+.sh-profile article { display: grid; gap: .5rem; padding: 1.15rem 0; border-top: 1px solid var(--landing-border); }
+.sh-profile-meta, .sh-published span { font: .8rem var(--font-mono); color: var(--landing-muted); }
+.sh-profile-meta, .sh-published div { gap: .5rem 1rem; }
+.sh-published { background: var(--landing-surface); border-radius: .75rem; border: 1px solid var(--landing-border); padding: 1rem; margin-bottom: 2rem; }
+@media (max-width: 680px) {
+  .sh-profile-body { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+  .sh-profile img { width: 72px; height: 72px; }
+  .sh-profile h1 { font-size: 1.2rem; }
+}

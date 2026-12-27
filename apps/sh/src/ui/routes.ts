@@ -1,6 +1,7 @@
+import { hasProfilePath } from "../protocol/RepositoryViews.ts"
 import { Route } from "@effect/ui"
 import { Schema } from "effect"
-import { canonicalSlug, isRepositoryOwnerRoute } from "../protocol/Repository.ts"
+import { canonicalSlug, isPublicOwner, isRepositoryOwnerRoute } from "../protocol/Repository.ts"
 
 /**
  * Valid GitHub org/owner segment — explicitly excludes server-handled top-level prefixes
@@ -23,6 +24,10 @@ export const AppRoute = Route.union({
   Landing: Route.make("/"),
   Host: Route.make("/host"),
   App: Route.make("/app"),
+  Owner: Route.make("/:owner", { params: { owner: Schema.String.check(Schema.makeFilter(hasProfilePath)) } }),
+  ReservedProfile: Route.make("/app/owners/:owner", {
+    params: { owner: Schema.String.check(Schema.makeFilter(owner => isPublicOwner(owner) && !hasProfilePath(owner))) },
+  }),
   AppSandbox: Route.make("/app/:sandboxId", { params: { sandboxId: Schema.String } }),
   ReservedRepo: Route.make("/app/repos/:org/:repo", { params: { org: ReservedOwner, repo: Schema.String } }),
   ReservedRepoSandbox: Route.make("/app/repos/:org/:repo/:sandboxId", {
@@ -44,6 +49,9 @@ export const AppRoute = Route.union({
 })
 
 export type AppRoute = typeof AppRoute.Type
+
+export const isProfileRoute = (route: AppRoute): route is Extract<AppRoute, { _tag: "Owner" | "ReservedProfile" }> =>
+  route._tag === "Owner" || route._tag === "ReservedProfile"
 
 export const isRepositorySandboxRoute = (route: AppRoute): route is Extract<AppRoute, { _tag: "RepoSandbox" | "ReservedRepoSandbox" }> =>
   route._tag === "RepoSandbox" || route._tag === "ReservedRepoSandbox"
