@@ -7316,6 +7316,10 @@
       },
       {
         "kind": "file",
+        "path": "packages/ci/docs/operations/runner-archive.md"
+      },
+      {
+        "kind": "file",
         "path": "packages/ci/docs/predictive-benchmark.md"
       },
       {

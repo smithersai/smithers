@@ -1619,7 +1619,8 @@ for (const circuit of document.querySelectorAll(".circuit")) {
   button.setAttribute("aria-label", "Copy inventory command")
   const status = document.createElement("span")
   status.setAttribute("role", "status")
-  const glyph = path => `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${path}"/></svg>`
+  const glyph = (path) =>
+    `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${path}"/></svg>`
   const copy = glyph("M8 8h12v12H8zM4 16V4h12")
   button.innerHTML = copy
   button.title = "Copy inventory command"

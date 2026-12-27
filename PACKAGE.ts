@@ -632,17 +632,21 @@ const driftJob = {
   // as CI. It builds and installs as the runner user (decision 0127).
   toolchain: Smithers.CiToolchain.Needs({ runtimes: [node, bun], cargoBinaries: nativeFilesystem }),
   steps: [
-    { name: "Formatting", verb: Smithers.Verb.Lint, pattern: "//...:fmt" },
-    { name: "Target index drift", verb: Smithers.Verb.Lint, pattern: "//:targetIndex" },
-    // factory.json drift used to surface only in the Release gates (#3770).
-    { name: "Factory projection drift", verb: Smithers.Verb.Lint, pattern: "//:factoryProjection" },
-    { name: "Documentation drift", verb: Smithers.Verb.Lint, pattern: "//:docsDrift" },
+    // Share discovery within each lint group. Smithers still schedules exclusive
+    // targets alone and reports independent failures without --fail-fast.
+    {
+      name: "Formatting, index, factory and docs",
+      verb: Smithers.Verb.Lint,
+      pattern: "//...:fmt",
+      additionalPatterns: ["//:targetIndex", "//:factoryProjection", "//:docsDrift"]
+    },
     { name: "Declaration baseline", verb: Smithers.Verb.Build, pattern: "//.smithers/flows:apiBaseline" },
-    { name: "Conflict markers", verb: Smithers.Verb.Lint, pattern: "//packages/repo-targets:conflictMarkers" },
-    { name: "Tracked file hygiene", verb: Smithers.Verb.Lint, pattern: "//packages/repo-targets:trackedHygiene" },
-    { name: "Generated drift workflow", verb: Smithers.Verb.Lint, pattern: "//:driftCi" },
-    { name: "Generated platform CI workflow", verb: Smithers.Verb.Lint, pattern: "//:platformCi" },
-    { name: "Generated CI workflow", verb: Smithers.Verb.Lint, pattern: "//:ci" }
+    {
+      name: "File hygiene and workflow drift",
+      verb: Smithers.Verb.Lint,
+      pattern: "//packages/repo-targets:conflictMarkers",
+      additionalPatterns: ["//packages/repo-targets:trackedHygiene", "//:driftCi", "//:platformCi", "//:ci"]
+    }
   ]
 } as const
 

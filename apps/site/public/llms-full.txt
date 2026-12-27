@@ -9780,6 +9780,9 @@ unique temp path in the destination fanout directory, are synced when required,
 and are renamed into place. Every deduplicated `put` verifies the existing blob
 and rewrites an unreadable or mismatched address atomically, then freshens the
 blob's modification time so a retention sweep reads it as recently referenced.
+When the host denies write access to a verified blob, the store retries the
+open in read-only mode and syncs that handle. With required durability, a failed payload sync still
+returns `unavailable`.
 
 `findMissing` deduplicates and validates the full input before filesystem
 probes, then checks at most 16 addresses concurrently. Missing digests retain
@@ -10144,8 +10147,8 @@ ships in this package.
 Drops also log a warning naming the operation and error code, at most once a
 minute per operation.
 
-`RemoteArtifacts` is deliberately uninstrumented and the counters carry no tier
-attribute, so read them as local artifact store traffic. A combined read the
+`RemoteArtifacts` is deliberately uninstrumented. The `puts` and `gets`
+counters measure local artifact store traffic. A combined read the
 shared tier serves increments no get; the write-back that materializes it
 increments a put indistinguishable from a producer publishing new bytes.
 Missing and corrupt reads are counted nowhere: they are error evidence, not
@@ -21478,7 +21481,7 @@ input and must not mutate its input.
 | `Options`       | `{ seed?, duration?, executions?, plateau?, size?, maxShrinks?, maxFindings?, feedback?, execution?, replay? }` | The first of `duration`, `executions` and `plateau` stops the run. `executions: 0` only replays saved failures. `size` defaults to 100, `maxShrinks` to 1000, `maxFindings` to 1, `feedback` to `[Fuzz.spans]`. `replay` replays one finding and ignores every other option except `execution`. |
 | `Target`        | interface `{ id, revision }`                                                                                    | A property and the identity a corpus stores it under. Built by `target`.                                                                                                                                                                                                                        |
 | `TargetOptions` | `{ id: string; revision: string; codec?: Codec<A> }`                                                            | `id` names the corpus. Change `revision` when the Arbitrary changes; saved tapes of another revision stop replaying. Saved values survive every revision.                                                                                                                                       |
-| `Codec`         | `{ id: string; encode: (value: A) => string; decode: (text: string) => A }`                                     | Saves a failure as a value. A decode error or another codec id is a `Codec` `FuzzError`; an encode error falls back to a tape and sets `Finding.codecError`.                                                                                                                                    |
+| `Codec`         | `{ id: string; encode: (value: A) => string; decode: (text: string) => A }`                                     | Saves a failure as a value. A decode error or another codec id is a `Codec` `FuzzError`; a thrown error or non-string result from encoding falls back to a tape and sets `Finding.codecError`.                                                                                                  |
 | `Replay`        | `string`                                                                                                        | An opaque token holding a finding's generator tape, schedule tape, shrink path and signature. Tied to its generator.                                                                                                                                                                            |
 
 ### `Fuzz`: reports and findings
@@ -21497,7 +21500,7 @@ input and must not mutate its input.
 | `Outcome`        | `Failure<E> \| { _tag: "Passed" } \| { _tag: "Limited" }`                                     | One evaluation's result. `Limited` means a simulated execution reached its step limit.                                                                                                                                    |
 | `Died`           | `{ _tag: "Died"; defect: unknown }`                                                           | The property died, or failed with an empty cause (signature `Died:EmptyCause`).                                                                                                                                           |
 | `Deadlock`       | `{ _tag: "Deadlock" }`                                                                        | A simulated execution ran out of runnable work while the property was still running.                                                                                                                                      |
-| `Stats`          | `{ seed, executions, discards, corpus, features, regressions, stale, stoppedBy }`             | `features` counts distinct features per feedback source. `stoppedBy` is `"Duration"`, `"Executions"`, `"Plateau"`, `"Findings"` or `"Replay"`.                                                                            |
+| `Stats`          | `{ seed, executions, discards, corpus, features, regressions, stale, stoppedBy }`             | `features` counts distinct (feature, hit bucket) pairs per source. `stoppedBy` is `"Duration"`, `"Executions"`, `"Plateau"`, `"Findings"` or `"Replay"`.                                                                  |
 | `FuzzError`      | class `new ({ reason, message, cause? })`, `_tag: "FuzzError"`                                | A failure of the fuzzing machinery, not the property. `reason` is `Configuration`, `Corpus`, `Generation`, `Feedback`, `Execution` or `Codec`.                                                                            |
 
 ### `Fuzz`: feedback
@@ -21527,7 +21530,7 @@ input and must not mutate its input.
 | Export      | Signature                                           | Behavior                                                                                                                                                                                                                                                                                                                 |
 | ----------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `execution` | `(options?: Options) => Fuzz.Execution`             | Runs each evaluation in a closed world: one priority/FIFO scheduler, preemption points read from the schedule tape, and a virtual clock. Pass it as `Fuzz.Options.execution` to find races, lost updates, deadlocks and timeout ties. Real I/O, native timers, `Date.now`, `Math.random` and outside promises escape it. |
-| `Options`   | `{ maxSteps?: number; maxOpsBeforeYield?: number }` | `maxSteps`, default 100,000, bounds dispatched tasks and timer wakes per evaluation; cleanup gets another `maxSteps`. `maxOpsBeforeYield`, default 2048, is the slice length for schedule word 0.                                                                                                                        |
+| `Options`   | `{ maxSteps?: number; maxOpsBeforeYield?: number }` | `maxSteps`, default 100,000, bounds dispatched tasks and timer wakes per evaluation; cleanup gets another `maxSteps`. `maxOpsBeforeYield`, default 2048, is the slice length for schedule word 0. Both must be safe integers with minimums of 0 and 3 respectively.                                                      |
 
 ---
 
@@ -33512,7 +33515,10 @@ message is the body, span name or metric name; the level follows
 `service.name`, the record's attributes flattened with dotted keys, and as they
 apply `otlp.severity`, `trace_id`, `span_id`, `otlp.parent_span_id`,
 `otlp.duration_ms`, `otlp.status_message`, `otlp.metric_type`, `otlp.unit`,
-`otlp.value`, `otlp.count` and `otlp.sum`. A metric point whose value or sum is
+`otlp.value`, `otlp.count` and `otlp.sum`. Duration requires both integer
+timestamps. For attributes, metric values and counts, the relay keeps decimal
+strings outside JavaScript's safe integer range as strings. Send large integers
+as strings to avoid rounding during JSON parsing. A metric point whose value or sum is
 not a finite number (OTLP/JSON writes it as `"NaN"`, `"Infinity"` or
 `"-Infinity"`; an exporter that leaves it to JSON writes `null`) is relayed
 without that field. A key `Redaction.isSensitiveKey`
@@ -33815,8 +33821,9 @@ const formatStructured: Logger.Logger<unknown, {
 Effect's structured record of a log line, with the current span's `trace_id`
 and `span_id` among its annotations when the line is logged inside a span.
 They are the names `OtlpRelay` gives a relayed record's ids, so a service's own
-lines and the browser records it relays join on the trace. An annotation the
-caller set under either name wins. Outside a span, the record is Effect's own.
+lines and the browser records it relays join on the trace. When the caller
+sets either id, the formatter adds neither id from the current span.
+Outside a span, the record is Effect's own.
 
 ### Logger.layerNoop
 
@@ -33957,7 +33964,8 @@ the request. Both layers belong above the exporter so it uses the underlying tra
 
 - A response with status 400 or above failed, and so did a request that got no
   answer (`network`): rejected, or answered with status 0 that isn't an opaque
-  redirect. A request its caller aborted did not fail.
+  redirect. A signal that times out with a `TimeoutError` counts as a network
+  failure. Deliberate cancellation does not count.
 - Recording never changes what the caller gets. When a logger or metric sink
   fails, the response, or the request's own rejection, is returned as it was.
 - Each failure adds one to `failures`, with `retried: "true"` when the same
@@ -36536,6 +36544,10 @@ Compiling a plan without persisting one needs none of those services.
 `record` is first-writer-wins: re-recording the stored generation 0 is not an error, even after appends grew the plan, and a different plan under the same id is a `Conflict` carrying the stored digest rather than a silent overwrite. It accepts generation 0 only, whose `baseDigest` equals its `digest` and every one of whose nodes is at generation 0. `get` returns the verified immutable plan with nodes in recorded order. Admission and reads recompute keys, approval digests, topology, effect ordering and generation relationships. A forged incoming plan fails with `invalid_plan` before writes; corrupt stored content fails with `decode_failed`, including on duplicate admission. Envelope and nodes are read in one SQL statement to avoid mixed generations during concurrent appends. Dependencies come from each verified node's `dependsOn`; `flows_plan_edges` is a derived, unverified index that `get` never reads, so a forged edge row cannot change the returned graph.
 
 `append` advances the plan row with a compare-and-swap on the previous generation, the flow, the approved base digest, and the approval digest of the append's already-verified prefix, and it refuses an append that adds no nodes. Matching the prefix digest proves the recorded prefix is the caller's without re-reading the stored rows. The refusal matters because of the append-only triggers: without it the node rows would land while the plan-row update matched nothing or skipped a generation, leaving rows whose dependencies are missing and that nothing is allowed to delete. The whole append is one transaction, so the refusal takes the rows back with it. New ordinals continue the recorded prefix, whose length the matched digest proves equal to the caller's prefix.
+
+When the stored generation is current, an append refusal identifies a different
+flow, base or sequence of existing nodes. A missing plan or a generation
+mismatch has a separate message. Both outcomes use `constraint`.
 
 Every failure is a `PlanStoreError` whose `code` is one of `invalid_plan`, `constraint`, `decode_failed`, or `persistence_failed`.
 
