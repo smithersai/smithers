@@ -53,7 +53,9 @@ export const Entry = Schema.Struct({
 export type Entry = typeof Entry.Type
 
 /**
- * Every step the generator turned into a target. `maxJobs` is the most of
+ * Every step with a target selected on a compatible workflow runner. A
+ * declaration alone (for example, a Windows target when the workflow has
+ * no Windows runner) makes no entry. `maxJobs` is the most of
  * these targets that may run at once; a caller never exceeds it. The
  * generator writes 1 when two targets that are not ordered could write the
  * same files, and leaves it out when none could.
@@ -113,7 +115,7 @@ const indexed = (map: TargetMap): Index => {
 
 /**
  * The labels of every target that runs a step: one, or several when the
- * step was split. Empty when the generator made none for it.
+ * step was split. Empty when none is scheduled for it.
  *
  * @category accessors
  * @since 0.1.0

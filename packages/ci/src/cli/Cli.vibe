@@ -12,6 +12,7 @@
 import { CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from "effect/cli"
 import { WorkflowEvents } from "../apply/Events.vibe"
 import { type Change, check } from "../apply/index.vibe"
+import { Unscheduled, unscheduled } from "../apply/Unscheduled.vibe"
 import * as Surface from "../contract/Command.vibe"
 import {
   allowingDocker,
@@ -142,6 +143,7 @@ const ApplyPreview = Schema.Struct({
   inventory: Inventory,
   targetMap: TargetMap,
   notReplayed: Schema.Array(NotReplayed),
+  unscheduled: Schema.Array(Unscheduled),
   changes: Schema.Array(Schema.Struct({
     path: Schema.NonEmptyString,
     change: Schema.Literals(["missing", "differs", "unused"])
@@ -770,6 +772,7 @@ function commandOf<R>(root: string, directory: string, parts: Parts<R>, status: 
         inventory: withStaticExclusions(inventory),
         targetMap,
         notReplayed: notReplayed(inventory),
+        unscheduled: unscheduled(inventory, targetMap),
         changes: checked.changes,
         inventoryMs: Math.max(0, scanned - start),
         planMs: Math.max(0, planned - scanned)

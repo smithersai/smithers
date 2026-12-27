@@ -902,8 +902,9 @@ export const planSteps = (
       const host = hostOf(runsOn)
       // The runner the targets are held to, when the system alone does not pick it.
       const held = runsOn !== undefined && exact.has(runsOn) ? runsOn : undefined
-      if (host === "win32") notes.add(`${job.id}: runs only on Windows, which generated targets do not support.`)
-      else if (runsOn !== undefined) runners.add(runsOn)
+      if (host === "win32") {
+        notes.add(`${aloneOf(job, variant)}: no Windows runner is scheduled. Keep this check in the original workflow.`)
+      } else if (runsOn !== undefined) runners.add(runsOn)
       const variantTools = choice.toolsOf(job, variant)
       // A GitHub job starts on a runner of its own, so its targets run on a machine of their own.
       // A job with a step that sends its results out runs on a machine, whose checkout the build keeps for that step.

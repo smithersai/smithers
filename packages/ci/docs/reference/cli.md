@@ -68,9 +68,24 @@ Run `smithers-ci apply --check --json` in a source build that lists
 listed files would change. Exit 0 means the generated files already match.
 `apply --json` without `--check` exits 2 to prevent accidental writes.
 
-The result includes the final `inventory`, `notReplayed` jobs, file `changes`
-and `targetMap.targets`. Group entries by job, variant and original step.
-Distinct labels within one group show how the generator split it. A repeated
+The result includes the final `inventory`, file `changes` and three ways to
+check what the generated workflow covers.
+
+- `notReplayed` lists jobs excluded before generation and the reasons.
+- `unscheduled` lists each remaining job and matrix variant with missing
+  steps. It gives the original step IDs in `steps` and the runner when known.
+  For example, a Linux and Windows matrix can generate a Linux check while
+  its Windows variant still needs the original workflow. This list can be
+  nonempty even on exit 0.
+- `targetMap.targets` contains labels selected on compatible runners. A
+  Windows target declared in the workspace has no entry when no Windows
+  runner is scheduled.
+
+Keep the original checks for omitted jobs, variants and steps. Scheduling
+alone cannot establish identical behavior or a successful run.
+
+Group target entries by job, variant and original step. Distinct labels
+within one group show how the generator split it. A repeated
 label across groups identifies shared work. A label alone says nothing about
 cache hits. `inventoryMs` measures reading CI and `planMs` measures splitting,
 generating, checking paths and validating the build plan, including replans.

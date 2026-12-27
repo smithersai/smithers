@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { parse as parseYaml } from "yaml"
+import { unscheduled } from "../src/apply/Unscheduled.vibe"
 import type { Ci, Inventory as InventoryDocument, Job, Step } from "../src/contract/Inventory.vibe"
 import {
   ci,
@@ -43,10 +44,12 @@ import {
   notesPath,
   packagePath,
   packIgnorePath,
+  renderFiles,
   stateDirectory,
   workflowPath,
   workspacePath
 } from "../src/generate/Render.ts"
+import { planSteps } from "../src/generate/Steps.vibe"
 import { readToolFile } from "../src/inventory/Toolchains.vibe"
 import { isTrustedGeneratedDeclaration } from "../src/replay/CoordinatorTrust.ts"
 import { compiledCode as replayed } from "../src/replay/index.vibe"
@@ -1717,7 +1720,32 @@ describe("matrix and systems", () => {
     expect(declaration(source, "a-1--macos-latest")).toContain(`hosts: ["darwin"]`)
     expect(declaration(source, "a-1--windows-latest")).toContain(`hosts: ["win32"]`)
     expect(source.match(/"a-1--ubuntu-latest":/g)).toHaveLength(1)
-    expect(source).toContain("// a: runs only on Windows")
+    expect(source).toContain("// job a (os windows-latest): no Windows runner is scheduled")
+    expect(source).not.toContain("runs only on Windows")
+  })
+
+  it("rejects a label selected only on an incompatible leg", () => {
+    const document = inventory([job("a", [step("a:1", "make")], {
+      runsOn: "${{ matrix.os }}",
+      matrix: [{ os: "ubuntu-latest" }, { os: "macos-latest" }]
+    })])
+    const plan = planSteps(ci(document))
+    if (plan._tag !== "Success") throw new Error(plan.failure.message)
+    const labels = plan.success.targets.map((target) => target.label)
+    const legs = [{ id: "1", runner: "ubuntu-latest", toolchains: [], name: "linux", labels }]
+    const output = renderFiles(document, { ...plan.success, legs }, {}, () => plan)
+    if (output._tag !== "Success") throw new Error(output.failure.message)
+    const map = Schema.decodeUnknownSync(Schema.fromJsonString(TargetMap))(content(output.success, targetMapPath))
+    expect(map.targets.map((entry) => entry.variant)).toEqual([{ os: "ubuntu-latest" }])
+    expect(unscheduled(document, map)).toEqual([
+      { job: "a", variant: { os: "macos-latest" }, runner: "macos-latest", steps: ["a:1"] }
+    ])
+  })
+
+  it("names an omitted step even if its job and another step have labels", () => {
+    const document = inventory([job("a", [step("a:1", "build"), step("a:2", "check")])])
+    const map: TargetMap = { version: 1, targets: [{ label: "//:a-1", job: "a", step: "a:1", variant: {} }] }
+    expect(unscheduled(document, map)).toEqual([{ job: "a", variant: {}, steps: ["a:2"] }])
   })
 
   it.each(["ubuntu-latest", "macos-latest"])("shares one install without a project Node on %s", (runsOn) => {
@@ -2332,6 +2360,12 @@ describe("tool versions", () => {
         "version-node": 20
       },
       { os: "ubuntu-latest", leg: 3, tools: "node 18", "version-node": 18 }
+    ])
+    const map = Schema.decodeUnknownSync(Schema.fromJsonString(TargetMap))(content(generated, targetMapPath))
+    expect(map.targets.map((entry) => entry.label).sort()).toEqual([
+      "//:ci.yml-any-1",
+      "//:ci.yml-test-1--18--ubuntu-latest",
+      "//:ci.yml-test-1--20--macos-latest"
     ])
     expect(content(generated, legsPath).split("\n").slice(1, -1)).toEqual([
       "1 //:ci.yml-any-1",

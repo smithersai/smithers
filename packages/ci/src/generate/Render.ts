@@ -1488,6 +1488,26 @@ const renderWorkflow = (
   )
 }
 
+// A workspace can declare targets that the generated workflow never runs.
+// The compact workflow selects every target for each runner's host. A workflow
+// with explicit legs also restricts each runner to the labels of that leg.
+const scheduledTargets = (plan: StepPlan): ReadonlyArray<StepTarget> => {
+  if (plan.legs.length === 0) {
+    const hosts = new Set(plan.runners.map(hostOf))
+    return plan.targets.filter((target) => target.host === undefined || hosts.has(target.host))
+  }
+  const restrictions = new Map(plan.targets.map((target) => [target.label, target.host]))
+  const selected = new Set<string>()
+  for (const leg of plan.legs) {
+    const host = hostOf(leg.runner)
+    for (const label of leg.labels) {
+      const required = restrictions.get(label)
+      if (required === undefined || required === host) selected.add(label)
+    }
+  }
+  return plan.targets.filter((target) => selected.has(target.label))
+}
+
 /**
  * The target map (contract 11): the label a run record reports for each
  * step. A step that shares its target with an equal step of another job has
@@ -1496,7 +1516,7 @@ const renderWorkflow = (
  */
 const renderTargetMap = (plan: StepPlan, schedule: SchedulePlan): string => {
   const ranks = rankIndexOf(schedule)
-  const orderedTargets = orderByRank(plan.targets, (target) => target.label, ranks)
+  const orderedTargets = orderByRank(scheduledTargets(plan), (target) => target.label, ranks)
   const map: TargetMap = {
     version: 1,
     targets: orderedTargets.flatMap((target) =>
