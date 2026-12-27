@@ -72,7 +72,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-595 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+599 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -104,6 +104,8 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **site:** keep inline code wrapping and appearance in one rule ([2e4e118526](https://github.com/smithersai/smithers/commit/2e4e11852640a2f7eafe19a24636c008c01e5e42))
+- **ci:** read exact Go releases from a fresh root go.mod for setup-go v5 ([f22ef77719](https://github.com/smithersai/smithers/commit/f22ef77719f3a2fdfcd87e2ff1811bbe2e766432))
 - **build:** identify failed Vitest files in project-labelled shell suites ([c35b2d55da](https://github.com/smithersai/smithers/commit/c35b2d55da609c3ab977cd7e7d5ccf3d94e1e49a))
 - **ci:** synchronize Lean evidence inputs in the target index ([a88d3afebe](https://github.com/smithersai/smithers/commit/a88d3afebed1728a2a5bb7c5750930320beae66d))
 - **build:** preserve replacement locks after failed cobuild writes ([3ef4eae1f3](https://github.com/smithersai/smithers/commit/3ef4eae1f349e63f0d28b10117a7e953a9dcdb99))
@@ -524,6 +526,8 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- **design:** preview steps in context, keep agent notes clear and compare Factory changes ([9d9be39e47](https://github.com/smithersai/smithers/commit/9d9be39e474e117e3d928b139dc25d91fd3a8394))
+- **test(sh):** compare large Worker responses byte for byte ([90526b7eb9](https://github.com/smithersai/smithers/commit/90526b7eb92e9eb4e2e3f44e0d34937a32df8bf5))
 - **test(site):** verify the copyable CI command before and after a release refresh ([66c43f0cd0](https://github.com/smithersai/smithers/commit/66c43f0cd0f075f4edc0c566a00ba076232c8035))
 - **test(evidence):** verify job attempts, cancellations and required failures with Lean and MCP ([6eb4db6bc9](https://github.com/smithersai/smithers/commit/6eb4db6bc9f0ca6011846e23a348ae5b4bd61c76))
 - **design:** polish Flows, Factory and the Smithers sites across themes and screen sizes ([234500c734](https://github.com/smithersai/smithers/commit/234500c7344fd0986419d3a90d6a689f50e7174e))
