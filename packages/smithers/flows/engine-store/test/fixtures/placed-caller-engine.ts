@@ -10,6 +10,7 @@
 import { Hosts } from "@smthrs/engine"
 import { Action, FlowRuntime, Interpreter } from "@smthrs/flow"
 import { Jj } from "@smthrs/kernel"
+import * as HostLiveness from "@smthrs/platform-node/HostLiveness"
 import { Cause, Effect, Exit, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { RpcClient, RpcSerialization } from "effect/rpc"
@@ -56,10 +57,10 @@ const jj = Layer.succeed(
 
 const program = Effect.scoped(Effect.gen(function*() {
   const engine = yield* EngineStore.make({
-    owner: { hostId: `placed-caller-${process.pid}` },
+    // Keep this host stable across restarts. The probe verifies the previous process is gone.
+    owner: { hostId: "placed-caller" },
     journalSource: "placed-caller",
-    // Every earlier caller process is gone, so its claims are reclaimable.
-    isAlive: () => Effect.succeed(false)
+    isAlive: HostLiveness.sameHostPidProbe
   })
   const context = yield* Layer.build(
     Interpreter.layer(PlacedParent).pipe(

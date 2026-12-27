@@ -10,6 +10,7 @@
  */
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import { Interpreter } from "@smthrs/flow"
+import { Journal, JournalEvent } from "@smthrs/journal"
 import { Effect } from "effect"
 import * as SqlClient from "effect/sql/SqlClient"
 import type { ChildProcessWithoutNullStreams } from "node:child_process"
@@ -123,6 +124,18 @@ const runs = (filename: string, field: "state_json" | "run_id", value: string, l
     }).pipe(Effect.provide(TestStores.databaseAt(filename)))
   )
 
+/** Read the actual takeover decision after the replacement process has exited. */
+const callerDecisions = (filename: string, id: string) =>
+  Effect.runPromise(
+    Effect.gen(function*() {
+      const journal = yield* Journal.Journal
+      const page = yield* journal.entries({ runId: JournalEvent.RunId.make(id), limit: 1000 })
+      return page.entries.filter((entry) => entry.eventType === "flows.engine.run-decision").map((entry) =>
+        entry.payload
+      )
+    }).pipe(Effect.provide(TestStores.layerAt(filename)), Effect.provide(NodeCrypto.layer))
+  )
+
 /** The serving engine's runs of the placed child that wrote `name`. */
 const servedRuns = (name: string) => runs(servingFile, "state_json", `%"name":"${name}"%`, true)
 
@@ -187,6 +200,9 @@ describe("cross-host recovery drill", () => {
     const second = call(callerFile, "caller-dies", name, 1_500)
     expect(await settled(second)).toEqual({ event: "result", value: "parent saw written" })
     await second.exited
+    expect(await callerDecisions(callerFile, "caller-dies")).toContainEqual(
+      expect.objectContaining({ decision: "stolen-and-activated", evidence: "same-host-pid-dead" })
+    )
 
     // The restarted caller read the recorded result: the body never ran again.
     expect(runningEvents(name)).toBe(entered)
@@ -233,6 +249,9 @@ describe("cross-host recovery drill", () => {
     const second = call(callerFile, "both-die", name, 3_000)
     expect(await settled(second)).toEqual({ event: "result", value: "parent saw written" })
     await second.exited
+    expect(await callerDecisions(callerFile, "both-die")).toContainEqual(
+      expect.objectContaining({ decision: "stolen-and-activated", evidence: "same-host-pid-dead" })
+    )
 
     expect(readFileSync(join(root, name), "utf8")).toBe("written")
     // One run under the id the parent derived, recovered, never a second one.
