@@ -82,10 +82,11 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-677 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+692 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
+- **factory:** replay real Smithers CI rules and export verifiable builds ([7d5c5b52a1](https://github.com/smithersai/smithers/commit/7d5c5b52a1f423637947d85a92c9cb9593322197))
 - **research:** grow and synthesize research trees on Cloudflare cron ([7de31edadc](https://github.com/smithersai/smithers/commit/7de31edadcd4f299bd7a2e7c016b600057d71465))
 - **ci:** compare recorded Actions jobs and artifacts against cold and warm runs ([d3c3c45348](https://github.com/smithersai/smithers/commit/d3c3c4534838c3ccbe64571aa4c19cc6d304a6c7))
 - **flows:** trace planned inputs to recorded steps and generated source ([def0ae303a](https://github.com/smithersai/smithers/commit/def0ae303a66278a9f20a6925b354945e32da70f))
@@ -122,6 +123,11 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **build-cli:** distinguish socket cleanup from a missing input ([982e5cc53f](https://github.com/smithersai/smithers/commit/982e5cc53f206234b5ecb003701f2c8807ed88d6))
+- **plan:** restore array compatibility for action payloads and build targets ([9ce10e71f2](https://github.com/smithersai/smithers/commit/9ce10e71f26e415b6801dbb7e55e57c0bf99e44c))
+- **jj:** recognize existing index locks and clarify optional operations ([5394e4cfb2](https://github.com/smithersai/smithers/commit/5394e4cfb2441d6b1fa76248bd7f93287f788711))
+- **agent:** count eligible context files before applying directory limits ([3820cf1d7b](https://github.com/smithersai/smithers/commit/3820cf1d7bf6c20f945eee78183ad69f3713ec32))
+- **uphill:** declare the dashboard type dependencies at the workspace root ([ba4249c455](https://github.com/smithersai/smithers/commit/ba4249c4552fb47273c7e1d22ccbc30f38bbc6c6))
 - **ci-site:** recognize the inventory command rendered as separate words ([7b9a237a8c](https://github.com/smithersai/smithers/commit/7b9a237a8c5cf25b66abc4656e5cc703fbb18c75))
 - **ci:** report the checkout credential setting generated for Actions ([cf40955bab](https://github.com/smithersai/smithers/commit/cf40955babd4b703707b3b77dcc549f830f73b62))
 - **ci:** bound migration retries and restore required suite coverage ([bbce352b95](https://github.com/smithersai/smithers/commit/bbce352b950ba36e08fe98996902e7ce61a5b9da))
@@ -552,6 +558,8 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📝 Documentation
 
+- use the example verification flow and refresh generated API references ([ab7522c5be](https://github.com/smithersai/smithers/commit/ab7522c5be238e56566a4f6a515e57cc3c2d4ec9))
+- **run-store:** cover every run counter and explain progress clock corrections ([1896bab5c0](https://github.com/smithersai/smithers/commit/1896bab5c037241cbf6331a1db9912877d2c0981))
 - **ci:** record reviewed prerequisite documentation in the declaration baseline ([757dfeb5c9](https://github.com/smithersai/smithers/commit/757dfeb5c9bdc1d3dbf795a080e7183f9c26a62d))
 - **step-cache:** import Effect in the API example and regenerate the reference ([e87ba4096b](https://github.com/smithersai/smithers/commit/e87ba4096b720c3a8437ce3030f0d3f57811b861))
 - **evals:** synchronize the generated full-text site reference ([e87c48832e](https://github.com/smithersai/smithers/commit/e87c48832e618cc1186ca31e8a8fbcb296a3aa27))
@@ -589,6 +597,13 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- Keep the docs title, product menu and Search usable at enlarged text sizes ([91dc3abbf9](https://github.com/smithersai/smithers/commit/91dc3abbf9550735c96a260d88fd3286753538ee))
+- **test(observability):** align the declaration baseline with the OTLP exporter ([dd209745a9](https://github.com/smithersai/smithers/commit/dd209745a9e3eb7b97779d1badbe518212a1a5c6))
+- **test(targets):** verify ignore precedence, walk budgets and plan timeouts against Lean ([14d98d058d](https://github.com/smithersai/smithers/commit/14d98d058d86f833e032f15ff7c4335aafd115a0))
+- **test(fuzz):** replay interleaved tape reads, clones and copied cursors ([a8e8e84717](https://github.com/smithersai/smithers/commit/a8e8e847170894238a3f8c1bc0524ddd915a4210))
+- **test:** strengthen observability coverage and Lean parser checks ([f69ce9ba13](https://github.com/smithersai/smithers/commit/f69ce9ba1375a9bb2b80f92daa1c278efcf32fba))
+- **test:** check flow scopes, CLI errors, harness detection and artifact leases ([0b22bfc246](https://github.com/smithersai/smithers/commit/0b22bfc2463d2ae9f4d2949b1e5db78305adb0ad))
+- **test:** verify cron formatting and agent standard library behavior ([08d9a95bc5](https://github.com/smithersai/smithers/commit/08d9a95bc5797ebdf0f0a0663596e02f8b0144ed))
 - **test:** cover package edge cases, errors and platform behavior ([91267ddeb2](https://github.com/smithersai/smithers/commit/91267ddeb2e7c45f84803cb45071a0f577087813))
 - Close workflow and VibeLang lint gaps and reject empty checks and malformed cache entries ([c8401ad2dd](https://github.com/smithersai/smithers/commit/c8401ad2dd3ee485371d3a06906dbc65290b3512))
 - **style(uphill):** match the flow formatter for benchmark receipts ([66d00faf1b](https://github.com/smithersai/smithers/commit/66d00faf1bd7aa02e6fa14d28d808d1aa5c71f82))
