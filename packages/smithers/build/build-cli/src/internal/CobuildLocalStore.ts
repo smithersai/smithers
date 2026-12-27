@@ -72,7 +72,27 @@ const decodeLocalRecord = (value: unknown): LocalRecord | undefined => {
   return { v: 1, status, owner, expiresAtMs, updatedAtMs }
 }
 
-const readLocalRecord = async (path: string): Promise<LocalRecord | undefined> => {
+const ignoreFailure = (): undefined => undefined
+
+/** Recheck the same file and timestamp before removing a possibly abandoned claim. */
+const stillOwned = async (path: string, expected: NodeFs.BigIntStats): Promise<boolean> => {
+  const current = await Fs.lstat(path, { bigint: true }).catch(ignoreFailure)
+  return current?.ino === expected.ino && current.dev === expected.dev && current.mtimeNs === expected.mtimeNs
+}
+
+const unlinkIfOwned = async (path: string, expected: NodeFs.BigIntStats): Promise<void> => {
+  if (await stillOwned(path, expected)) await Fs.unlink(path).catch(ignoreFailure)
+}
+
+/** A delayed close must not clean up a successor's claim by name alone. */
+const unlinkClaim = async (path: string, handle: Fs.FileHandle): Promise<void> => {
+  const claim = await handle.stat({ bigint: true }).catch(ignoreFailure)
+  if (claim !== undefined) await unlinkIfOwned(path, claim)
+}
+
+type OpenFile = (path: string, flags: string | number) => Promise<Fs.FileHandle>
+
+const readLocalRecord = async (open: OpenFile, path: string): Promise<LocalRecord | undefined> => {
   let stats: NodeFs.BigIntStats
   try {
     stats = await Fs.lstat(path, { bigint: true })
@@ -82,7 +102,7 @@ const readLocalRecord = async (path: string): Promise<LocalRecord | undefined> =
   if (!stats.isFile() || stats.nlink !== 1n || stats.size > BigInt(maximumLocalRecordBytes)) return undefined
   let handle: Fs.FileHandle
   try {
-    handle = await Fs.open(
+    handle = await open(
       path,
       NodeFs.constants.O_RDONLY | optionalOpenFlag("O_NOFOLLOW") | optionalOpenFlag("O_NONBLOCK")
     )
@@ -107,11 +127,11 @@ const readLocalRecord = async (path: string): Promise<LocalRecord | undefined> =
   } catch {
     return undefined
   } finally {
-    await handle.close().catch(() => undefined)
+    await handle.close().catch(ignoreFailure)
   }
 }
 
-const writeLocalRecord = async (path: string, record: LocalRecord): Promise<void> => {
+const writeLocalRecord = async (open: OpenFile, path: string, record: LocalRecord): Promise<void> => {
   const directory = NodePath.dirname(path)
   const base = NodePath.basename(path)
   const payload = JSON.stringify(record)
@@ -119,24 +139,21 @@ const writeLocalRecord = async (path: string, record: LocalRecord): Promise<void
   let handle: Fs.FileHandle | undefined
   let renamed = false
   try {
-    handle = await Fs.open(temp, "wx")
+    handle = await open(temp, "wx")
     await handle.writeFile(payload, "utf8")
     await handle.close()
     handle = undefined
     await Fs.rename(temp, path)
     renamed = true
   } finally {
-    if (handle !== undefined) await handle.close().catch(() => undefined)
-    if (!renamed) await Fs.rm(temp, { force: true }).catch(() => undefined)
+    if (handle !== undefined) await handle.close().catch(ignoreFailure)
+    if (!renamed) await Fs.rm(temp, { force: true }).catch(ignoreFailure)
   }
 }
 
 const sleepMs = (ms: number, signal?: AbortSignal | undefined): Promise<void> =>
   new Promise((resolve) => {
-    if (signal?.aborted) {
-      resolve()
-      return
-    }
+    // The mutex checks cancellation synchronously before entering the wait.
     const onAbort = (): void => {
       clearTimeout(timer)
       resolve()
@@ -149,6 +166,7 @@ const sleepMs = (ms: number, signal?: AbortSignal | undefined): Promise<void> =>
   })
 
 const reclaimStaleLock = async (
+  open: OpenFile,
   lockPath: string,
   stats: NodeFs.BigIntStats,
   staleLockMs: number
@@ -156,23 +174,20 @@ const reclaimStaleLock = async (
   // Only one contender may reclaim this inode. A second contender acting on
   // the same stale stat must never unlink the first one's fresh lock.
   const guard = `${lockPath}.${stats.ino}.reclaim`
-  const claimed = await Fs.open(guard, "wx").catch(() => undefined)
+  const claimed = await open(guard, "wx").catch(ignoreFailure)
   if (claimed !== undefined) {
     try {
-      const current = await Fs.lstat(lockPath, { bigint: true }).catch(() => undefined)
-      if (current?.ino === stats.ino && current.mtimeNs === stats.mtimeNs) {
-        await Fs.unlink(lockPath).catch(() => undefined)
-      }
+      await unlinkIfOwned(lockPath, stats)
     } finally {
-      await claimed.close().catch(() => undefined)
-      await Fs.unlink(guard).catch(() => undefined)
+      await unlinkClaim(guard, claimed)
+      await claimed.close().catch(ignoreFailure)
     }
     return true
   }
   // If a prior reclaimer died while holding `guard`, recover it once `guard`
   // itself is older than `staleLockMs`, serialized by `guard`'s inode so two
   // contenders cannot race to unlink each other's fresh guard.
-  const guardStats = await Fs.lstat(guard, { bigint: true }).catch(() => undefined)
+  const guardStats = await Fs.lstat(guard, { bigint: true }).catch(ignoreFailure)
   if (
     guardStats === undefined || !guardStats.isFile() ||
     Date.now() - Number(guardStats.mtimeMs) <= staleLockMs
@@ -180,44 +195,35 @@ const reclaimStaleLock = async (
     return false
   }
   const recovery = `${guard}.${guardStats.ino}.reclaim`
-  const recoveryClaim = await Fs.open(recovery, "wx").catch(() => undefined)
+  const recoveryClaim = await open(recovery, "wx").catch(ignoreFailure)
   if (recoveryClaim !== undefined) {
     try {
-      const currentGuard = await Fs.lstat(guard, { bigint: true }).catch(() => undefined)
-      if (currentGuard?.ino === guardStats.ino && currentGuard.mtimeNs === guardStats.mtimeNs) {
+      if (await stillOwned(guard, guardStats)) {
         // Unlink the stale lock before the dead guard so no contender can grab
         // `guard` and race on `lockPath` in between.
-        const currentLock = await Fs.lstat(lockPath, { bigint: true }).catch(() => undefined)
-        if (currentLock?.ino === stats.ino && currentLock.mtimeNs === stats.mtimeNs) {
-          await Fs.unlink(lockPath).catch(() => undefined)
-        }
-        await Fs.unlink(guard).catch(() => undefined)
+        await unlinkIfOwned(lockPath, stats)
+        await unlinkIfOwned(guard, guardStats)
       }
     } finally {
-      await recoveryClaim.close().catch(() => undefined)
-      await Fs.unlink(recovery).catch(() => undefined)
+      await unlinkClaim(recovery, recoveryClaim)
+      await recoveryClaim.close().catch(ignoreFailure)
     }
     return true
   }
   // Last resort: a second crash abandoned `recovery` too; remove it once stale
   // so the next attempt can reclaim cleanly.
-  const recoveryStats = await Fs.lstat(recovery, { bigint: true }).catch(() => undefined)
+  const recoveryStats = await Fs.lstat(recovery, { bigint: true }).catch(ignoreFailure)
   if (
     recoveryStats !== undefined && recoveryStats.isFile() &&
     Date.now() - Number(recoveryStats.mtimeMs) > staleLockMs
   ) {
-    const currentRecovery = await Fs.lstat(recovery, { bigint: true }).catch(() => undefined)
-    if (
-      currentRecovery?.ino === recoveryStats.ino &&
-      currentRecovery.mtimeNs === recoveryStats.mtimeNs
-    ) {
-      await Fs.unlink(recovery).catch(() => undefined)
-    }
+    await unlinkIfOwned(recovery, recoveryStats)
   }
   return false
 }
 
 const withFileMutex = async <A>(
+  open: OpenFile,
   lockPath: string,
   staleLockMs: number,
   body: () => Promise<A>,
@@ -226,29 +232,30 @@ const withFileMutex = async <A>(
   onAbort?: () => A
 ): Promise<A> => {
   const deadline = Date.now() + maximumMutexWaitMs
-  let acquired = false
-  let ownedLock: NodeFs.BigIntStats | undefined
-  for (let attempt = 0; !acquired; attempt += 1) {
+  let ownedLock: NodeFs.BigIntStats
+  for (let attempt = 0;; attempt += 1) {
     if (signal?.aborted && onAbort !== undefined) return onAbort()
     try {
-      const handle = await Fs.open(lockPath, "wx")
+      const handle = await open(lockPath, "wx")
       try {
         await handle.writeFile(JSON.stringify({ pid: process.pid, at: Date.now() }), "utf8")
         ownedLock = await handle.stat({ bigint: true })
       } catch (writeError) {
-        await handle.close().catch(() => undefined)
-        await Fs.unlink(lockPath).catch(() => undefined)
+        // A stalled writer can lose its lock to a reclaimer. If identity cannot
+        // be established, leave the path for stale-lock recovery.
+        await unlinkClaim(lockPath, handle)
         throw writeError
+      } finally {
+        await handle.close().catch(ignoreFailure)
       }
-      await handle.close().catch(() => undefined)
-      acquired = true
+      break
     } catch (cause) {
       if (errorCode(cause) !== "EEXIST") throw cause
-      const stats = await Fs.lstat(lockPath, { bigint: true }).catch(() => undefined)
+      const stats = await Fs.lstat(lockPath, { bigint: true }).catch(ignoreFailure)
       if (
         stats !== undefined && stats.isFile() &&
         Date.now() - Number(stats.mtimeMs) > staleLockMs &&
-        await reclaimStaleLock(lockPath, stats, staleLockMs)
+        await reclaimStaleLock(open, lockPath, stats, staleLockMs)
       ) {
         continue
       }
@@ -267,14 +274,7 @@ const withFileMutex = async <A>(
   try {
     return await body()
   } finally {
-    if (ownedLock !== undefined) {
-      const current = await Fs.lstat(lockPath, { bigint: true }).catch(() => undefined)
-      if (current?.ino === ownedLock.ino && current.mtimeNs === ownedLock.mtimeNs) {
-        await Fs.unlink(lockPath).catch(() => undefined)
-      }
-    } else {
-      await Fs.unlink(lockPath).catch(() => undefined)
-    }
+    await unlinkIfOwned(lockPath, ownedLock)
   }
 }
 
@@ -291,6 +291,8 @@ export interface LocalStoreOptions {
   readonly terminalTtlMs?: number | undefined
   readonly busyRetryMs?: number | undefined
   readonly staleLockMs?: number | undefined
+  /** File acquisition scoped to this store. */
+  readonly open?: OpenFile | undefined
   readonly now?: (() => number) | undefined
 }
 
@@ -316,6 +318,7 @@ export const openLocalStore = async (options: LocalStoreOptions): Promise<Cobuil
   const terminalTtlMs = options.terminalTtlMs ?? defaultTerminalTtlMs
   const busyRetryMs = options.busyRetryMs ?? defaultBusyRetryMs
   const staleLockMs = options.staleLockMs ?? defaultStaleLockMs
+  const open = options.open ?? Fs.open
   const now = options.now ?? (() => Date.now())
 
   const pathsFor = async (cobuildId: string): Promise<{ readonly record: string; readonly lock: string }> => {
@@ -351,7 +354,7 @@ export const openLocalStore = async (options: LocalStoreOptions): Promise<Cobuil
         // foreign leases, and expired same-owner retries can answer lock-free
         // without contending on `.lock`.
         if (op === "acquire") {
-          const observed = await readLocalRecord(paths.record)
+          const observed = await readLocalRecord(open, paths.record)
           if (observed !== undefined) {
             const currentTime = now()
             if (observed.expiresAtMs <= currentTime) {
@@ -367,11 +370,12 @@ export const openLocalStore = async (options: LocalStoreOptions): Promise<Cobuil
           }
         }
         return await withFileMutex<StoreResult>(
+          open,
           paths.lock,
           staleLockMs,
           async (): Promise<StoreResult> => {
             const currentTime = now()
-            const existing = await readLocalRecord(paths.record)
+            const existing = await readLocalRecord(open, paths.record)
             switch (op) {
               case "acquire": {
                 if (existing !== undefined) {
@@ -386,7 +390,7 @@ export const openLocalStore = async (options: LocalStoreOptions): Promise<Cobuil
                     }
                   }
                 }
-                await writeLocalRecord(paths.record, {
+                await writeLocalRecord(open, paths.record, {
                   v: 1,
                   status: "active",
                   owner,
@@ -402,7 +406,7 @@ export const openLocalStore = async (options: LocalStoreOptions): Promise<Cobuil
                 ) {
                   return { ok: true, state: "lost", retryAfterMs: 0 }
                 }
-                await writeLocalRecord(paths.record, {
+                await writeLocalRecord(open, paths.record, {
                   v: 1,
                   status: "active",
                   owner,
@@ -424,7 +428,7 @@ export const openLocalStore = async (options: LocalStoreOptions): Promise<Cobuil
                 ) {
                   return { ok: true, state: "lost", retryAfterMs: 0 }
                 }
-                await writeLocalRecord(paths.record, {
+                await writeLocalRecord(open, paths.record, {
                   v: 1,
                   status: "finished",
                   owner,
@@ -446,7 +450,7 @@ export const openLocalStore = async (options: LocalStoreOptions): Promise<Cobuil
                 ) {
                   return { ok: true, state: "lost", retryAfterMs: 0 }
                 }
-                await writeLocalRecord(paths.record, {
+                await writeLocalRecord(open, paths.record, {
                   v: 1,
                   status: "failed",
                   owner,
@@ -469,8 +473,8 @@ export const openLocalStore = async (options: LocalStoreOptions): Promise<Cobuil
       if (!isCobuildId(cobuildId) || !isOwnerNonce(owner)) return
       try {
         const paths = await pathsFor(cobuildId)
-        await withFileMutex(paths.lock, staleLockMs, async () => {
-          const existing = await readLocalRecord(paths.record)
+        await withFileMutex(open, paths.lock, staleLockMs, async () => {
+          const existing = await readLocalRecord(open, paths.record)
           if (existing !== undefined && existing.status === "active" && existing.owner === owner) {
             await Fs.rm(paths.record, { force: true })
           }

@@ -459,3 +459,163 @@ describe("CobuildLocalStore refusal and failure propagation", () => {
     })
   })
 })
+
+describe("CobuildLocalStore interrupted writes", () => {
+  it.each([false, true])("cleans up only its own failed lock (replaced=%s)", async (replace) => {
+    const { lock, shard, store } = await openFixture({
+      open: async (path, flags) => {
+        const handle = await Fs.open(path, flags)
+        if (path === lock) {
+          handle.writeFile = async () => {
+            if (replace) {
+              await Fs.rename(lock, lock + ".old")
+              await Fs.writeFile(lock, "successor")
+            }
+            throw new Error("lock write failed")
+          }
+        }
+        return handle
+      }
+    })
+    expect(await store.send(id, "acquire", owner)).toEqual({
+      ok: false,
+      kind: "unavailable",
+      reason: expect.stringContaining("lock write failed")
+    })
+    if (replace) expect(await Fs.readFile(lock, "utf8")).toBe("successor")
+    else expect(await entries(shard)).toEqual([])
+  })
+})
+
+describe("CobuildLocalStore file boundaries", () => {
+  it("uses a sibling cache selected by the host", async () => {
+    const root = await makeTempDir()
+    const workspaceRoot = Path.join(root, "workspace")
+    await Fs.mkdir(workspaceRoot)
+    const store = await openLocalStore({ workspaceRoot, cacheDirectory: "../shared" })
+    expect(await store.send(id, "acquire", owner)).toEqual(owned)
+    expect(await entries(workspaceRoot)).toEqual([])
+    expect(await entries(Path.join(root, "shared", "cobuild", id.slice(0, 2)))).toEqual([recordName])
+  })
+
+  it.each(["missing", "replaced", "truncated"])("rejects a record %s during inspection", async (fault) => {
+    let touched = false
+    const { record, store } = await openFixture({
+      open: async (path, flags) => {
+        if (path !== record) return Fs.open(path, flags)
+        touched = true
+        if (fault === "missing") await Fs.unlink(path)
+        if (fault === "replaced") {
+          await Fs.rename(path, path + ".old")
+          await Fs.writeFile(path, liveText)
+        }
+        const handle = await Fs.open(path, flags)
+        if (fault === "truncated") {
+          const before = await handle.stat({ bigint: true })
+          await Fs.truncate(path)
+          // Preserve the size seen before truncation so the next read observes EOF.
+          return Object.assign(handle, { stat: async () => before })
+        }
+        return handle
+      }
+    })
+    await Fs.writeFile(record, liveText)
+    expect(await store.send(id, "renew", owner)).toEqual(lost)
+    expect(touched).toBe(true)
+  })
+
+  it("leaves the lock for recovery if a write and its identity check both fail", async () => {
+    const { lock, store } = await openFixture({
+      open: async (path, flags) => {
+        const handle = await Fs.open(path, flags)
+        handle.writeFile = async () => {
+          throw new Error("lock write failed")
+        }
+        handle.stat = async () => {
+          throw new Error("lock stat failed")
+        }
+        return handle
+      }
+    })
+    expect(await store.send(id, "acquire", owner)).toMatchObject({
+      ok: false,
+      kind: "unavailable",
+      reason: expect.stringContaining("lock write failed")
+    })
+    expect((await Fs.stat(lock)).isFile()).toBe(true)
+  })
+
+  it("removes an incomplete temporary record after a failed write", async () => {
+    const { shard, store } = await openFixture({
+      open: async (path, flags) => {
+        const handle = await Fs.open(path, flags)
+        if (path.endsWith(".tmp")) {
+          handle.writeFile = async () => {
+            throw new Error("full disk")
+          }
+        }
+        return handle
+      }
+    })
+    expect(await store.send(id, "acquire", owner)).toMatchObject({
+      ok: false,
+      kind: "unavailable",
+      reason: expect.stringContaining("full disk")
+    })
+    expect(await entries(shard)).toEqual([])
+  })
+
+  it("returns an abort when a renewal is cancelled during lock acquisition", async () => {
+    const controller = new AbortController()
+    const { lock, store } = await openFixture({
+      open: async (path, flags) => {
+        if (path === lock) controller.abort()
+        return Fs.open(path, flags)
+      }
+    })
+    await Fs.writeFile(lock, "another worker")
+    expect(await store.send(id, "renew", owner, controller.signal)).toEqual(aborted)
+    expect(await Fs.readFile(lock, "utf8")).toBe("another worker")
+  })
+})
+
+it("leaves both lock and guard alone when a live reclaimer replaces the abandoned guard", async () => {
+  let guard = ""
+  let recovery = ""
+  const { lock, store } = await openFixture({
+    open: async (path, flags) => {
+      const handle = await Fs.open(path, flags)
+      if (path === recovery) {
+        await Fs.rename(guard, guard + ".old")
+        await Fs.writeFile(guard, "live")
+      }
+      return handle
+    }
+  })
+  const abandoned = await abandonReclaim(lock)
+  guard = abandoned.guard
+  recovery = abandoned.recovery
+  await Fs.unlink(recovery)
+  expect(await store.send(id, "acquire", owner)).toEqual(busy(25))
+  expect(await Fs.readFile(guard, "utf8")).toBe("live")
+  expect(await Fs.readFile(lock, "utf8")).toBe("crashed")
+})
+
+it("never removes a successor's recovery file during cleanup", async () => {
+  let guard = ""
+  const { lock, store } = await openFixture({
+    open: async (path, flags) => {
+      const handle = await Fs.open(path, flags)
+      if (path === guard) {
+        await Fs.rename(path, path + ".old")
+        await Fs.writeFile(path, "successor")
+      }
+      return handle
+    }
+  })
+  await Fs.writeFile(lock, "stale")
+  await makeStale(lock)
+  guard = `${lock}.${(await Fs.lstat(lock, { bigint: true })).ino}.reclaim`
+  expect(await store.send(id, "acquire", owner)).toEqual(owned)
+  expect(await Fs.readFile(guard, "utf8")).toBe("successor")
+})
