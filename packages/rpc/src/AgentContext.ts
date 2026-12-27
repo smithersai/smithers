@@ -457,8 +457,12 @@ export const renderAgentRuntimeContext = (context: AgentRuntimeContext): string 
     lines.push(
       billing.state === "unavailable" || billing.state === "unknown" || billing.totalUsd === null
         ? `- Balance: the billing service did not answer (${line(billing.state)}) — say so rather than naming a figure.`
+        : billing.lifetimeChargedUsd === null
+        ? `- Balance: $${
+          line(billing.totalUsd)
+        } left. Lifetime spend across ${billing.chargeCount} turn(s) is unknown. Report only the stated balance.`
         : `- Balance: $${line(billing.totalUsd)} left; $${
-          line(billing.lifetimeChargedUsd ?? "0")
+          line(billing.lifetimeChargedUsd)
         } spent across ${billing.chargeCount} turn(s). This IS the number — never state a different one.`
     )
   }

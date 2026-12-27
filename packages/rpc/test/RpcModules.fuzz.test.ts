@@ -122,6 +122,7 @@ describe("@smthrs/rpc stack, agent context, commands, tool result, roles, worksp
             const big = Array.from({ length: lines }, (_, i) => `${i}:${safeChunk}`).join("\n")
             const bounded = AgentToolResult.boundToolResult(big, maxBytes, maxLines)
             if (bounded.totalBytes !== AgentToolResult.utf8Bytes(big)) return false
+            if (AgentToolResult.utf8Bytes(bounded.modelOutput) > maxBytes) return false
             if (bounded.truncated && !bounded.modelOutput.includes("Tool result truncated")) return false
             if (!bounded.truncated && bounded.modelOutput !== big) return false
 
