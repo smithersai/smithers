@@ -5,6 +5,16 @@ describe("optional SQL relation failures", () => {
   const missing = missingTable("flows_run_parents")
 
   it.each([
+    ["no such table: flows_run_children", "no such table: flows_run_parents"],
+    ["relation \"flows_run_children\" does not exist", "relation \"flows_run_parents\" does not exist"],
+    ["Table 'database.flows_run_children' doesn't exist", "Table 'database.flows_run_parents' doesn't exist"]
+  ])("honors the configured relation in %s", (message, originalMessage) => {
+    const missingChildren = missingTable("flows_run_children")
+    expect(missingChildren(new Error(message))).toBe(true)
+    expect(missingChildren(new Error(originalMessage))).toBe(false)
+  })
+
+  it.each([
     "no such table: flows_run_parents",
     "relation \"flows_run_parents\" does not exist",
     "Table 'database.flows_run_parents' doesn't exist"

@@ -39,6 +39,10 @@ describe("TriggerError", () => {
     const error = fromSchemaError("invalid_trigger", "Nested declaration is invalid", failure)
     expect(error.path).toBe("outer.inner")
     expect(error.message).toContain("at outer.inner")
+    expect(typeof error.cause).toBe("string")
+    expect(error.cause).not.toContain("\n")
+    expect(error.cause).not.toContain("\r")
+    expect(error.message).toBe(`Nested declaration is invalid at outer.inner: ${error.cause}`)
   })
 
   // Serializing a whole `SchemaError` costs roughly five kilobytes of schema

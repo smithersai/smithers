@@ -86,6 +86,13 @@ describe("ViewCsp.frameDocument", () => {
     expect(html).toContain(`${ViewCsp.nonceAttribute}="&quot;&gt;&lt;script&gt;&amp;"`)
   })
 
+  it("rejects NUL at the start, middle and end of the runtime and accepts NUL-free input", () => {
+    for (const runtime of ["\0abc", "a\0bc", "abc\0"]) {
+      expect(() => document(runtime)).toThrow(TypeError)
+    }
+    expect(() => document("abc")).not.toThrow()
+  })
+
   it("is sandboxed to scripts alone", () => {
     expect(ViewCsp.sandbox).toBe("allow-scripts")
   })
