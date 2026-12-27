@@ -72,4 +72,32 @@ def scope (identity : Identity) : Text :=
   kindText identity.kind ++ 47 :: (decimal identity.name.length ++ 58 :: (identity.name
     ++ (idempotencyText identity.idempotency ++ siteText identity.site)))
 
+/-- Dropping the framing prefix recovers the name, regardless of its contents or idempotency. -/
+theorem scope_name_recovery (identity : Identity) :
+    ((scope identity).drop
+      ((kindText identity.kind).length + 1 + (decimal identity.name.length).length + 1)).take
+      identity.name.length = identity.name := by
+  have trim (xs ys : Text) (n : Nat) :
+      (xs ++ ys).drop (xs.length + n) = ys.drop n := by
+    induction xs with
+    | nil => simp only [List.length_nil, Nat.zero_add, List.nil_append]
+    | cons unit xs ih =>
+      change (unit :: (xs ++ ys)).drop (Nat.succ xs.length + n) = ys.drop n
+      rw [Nat.succ_add]
+      exact ih
+  have takeName (name suffix : Text) :
+      (name ++ suffix).take name.length = name := by
+    induction name with
+    | nil => rfl
+    | cons unit name ih =>
+      exact congrArg (List.cons unit) ih
+  unfold scope
+  rw [Nat.add_assoc, Nat.add_assoc, trim]
+  rw [Nat.one_add]
+  change ((decimal identity.name.length ++
+      58 :: (identity.name ++ (idempotencyText identity.idempotency ++ siteText identity.site))).drop
+      ((decimal identity.name.length).length + 1)).take identity.name.length = identity.name
+  rw [trim]
+  exact takeName identity.name (idempotencyText identity.idempotency ++ siteText identity.site)
+
 end FlowSpec
