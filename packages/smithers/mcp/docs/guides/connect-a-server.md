@@ -78,8 +78,18 @@ message, and closing the scope ends the session with a `DELETE`. A server that
 answers `404` for an established session has ended it: the call fails with
 `connection_closed` and is not replayed, so reconnect to continue. This client
 does not open the optional server-initiated `GET` stream or resume a broken
-event stream. On an event stream, comments and events with empty data, such as
-the event a resumable stream opens with, are skipped.
+event stream.
+
+The client reads JSON-RPC from untyped events and explicit `message` events.
+It skips comments, empty events and other named events such as heartbeats.
+Each blank line resets the event type. `maxFrameBytes` counts UTF-8 bytes
+in the joined data, including a newline between data fields. The `data:`
+prefix and its optional space count only toward `maxEventStreamBytes`.
+
+If the server sends a JSON-RPC ping during a call and the reply POST
+gets HTTP 503, that call fails. A later call can still proceed. The client
+does not replay the failed call. Malformed messages and invalid reply
+acceptances still end the session.
 
 ## Name the server
 

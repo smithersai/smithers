@@ -247,9 +247,14 @@ private stderr diagnostic through a trusted host observer.
 
 **Code.** `protocol_error`.
 
-**What happened.** One inbound line exceeded `maxFrameBytes` (1 MiB by default).
-The limit is inclusive and counts UTF-8 bytes, excluding the newline and an
-optional preceding carriage return. Chunk boundaries do not affect the limit.
+**What happened.** One inbound frame exceeded `maxFrameBytes` (1 MiB by default).
+The limit is inclusive and counts UTF-8 bytes. Chunk boundaries do not affect
+the limit. Over HTTP it covers the JSON body or the joined data fields of
+one event, including the newlines between them. An event's `data:` prefixes
+and their optional spaces are excluded. Each comment or metadata line must
+also fit the limit.
+
+For stdio the newline and an optional preceding carriage return are excluded.
 The stdout reader retains one bounded partial frame plus at most one pending
 carriage return, so this also fires when a server writes too much output
 without a newline. Each byte is scanned once and each frame is decoded once.
