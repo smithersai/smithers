@@ -36,7 +36,9 @@
  * both incompatible-peer refusals passed. The 600 s default cannot cover
  * this work even after removing duplicate containment CLI startups. The
  * releaseSmoke NodeTest therefore declares a 30m bound, retaining every
- * profile and uncached execution. Subsequent runs emit the same phase logs.
+ * profile and uncached execution. For parallel runs, use the
+ * outer installed consumer checks phase for wall time. Its nested project
+ * and consumer durations can overlap.
  *
  * usage: node .smithers/flows/release/smoke-release.mjs <pack-directory>
  */
@@ -65,7 +67,7 @@ import { verifyPackagedNativeHelpers } from "./release-native-helpers.mjs"
 import { assertNodeSupport } from "./release-node-support.mjs"
 import { assertSmokeNpmSupport } from "./release-npm-support.mjs"
 import { peerRangesOf, smokeVibePeers } from "./release-peer-ranges.mjs"
-import { captureProcess, consumerEnv, probePackageImports } from "./release-process.mjs"
+import { captureProcess, consumerEnv, probePackageImports, runSmokeProjects } from "./release-process.mjs"
 import { releaseRegistry } from "./release-registry.mjs"
 import { repoRoot } from "../../../packages/repo-targets/scripts/workspace-packages.mjs"
 
@@ -297,6 +299,43 @@ try {
     }
   }
 
+  const nativePackage = join(smokeRoot, "node_modules/@smthrs/platform-node")
+  // The script gate packs before native helpers are downloaded. Final release
+  // packing supplies them, and a partial helper bundle must still fail here.
+  const hasPackagedNativeHelpers = await verifyPackagedNativeHelpers(
+    nativePackage,
+    Boolean(process.env.SMITHERS_NATIVE_HELPERS_DIR)
+  )
+  const cliEnv = consumerEnv()
+  // Final packs must discover their own helper. The earlier script gate still
+  // runs every CLI operation using the explicitly configured source helper.
+  if (hasPackagedNativeHelpers) delete cliEnv.SMITHERS_WORKSPACE_JJ_EXPORT_BINARY
+
+  // All writes to the main project's node_modules have finished. Its MCP
+  // installs have private empty stores. The other consumers share download
+  // caches, so keep their installs serial per package manager.
+  await phase("installed consumer checks", () => runSmokeProjects(
+    () => phase("installed project", () => checkInstalledProject(cliEnv)),
+    () => phase("isolated consumers", () => checkIsolatedConsumers(cliEnv))
+  ))
+  if (hasPackagedNativeHelpers) {
+    await phase("success receipt", () => recordSmokeSuccess(absolutePackDirectory, candidate))
+  } else {
+    console.log("Pre-helper rehearsal passed; no publishable smoke receipt written.")
+  }
+  console.log(
+    `\nrelease smoke holds: ${packManifest.length} tarballs install, import, and typecheck` +
+      ` on node ${process.versions.node}.`
+  )
+} finally {
+  await phase("cleanup", async () => {
+    await registry?.close()
+    await rm(smokeRoot, { recursive: true, force: true })
+  })
+}
+
+async function checkInstalledProject(cliEnv) {
+  const failures = []
   // The same recorded transport and stubborn stdio server used by the source
   // fault tests, relocated beside the installed fixture so imports resolve
   // exclusively from this external consumer's dependencies.
@@ -354,32 +393,11 @@ try {
     if (!result.ok || !result.output.includes(version)) throw new Error(`${binary} --version failed: ${result.output}`)
   }
   const cli = join(smokeRoot, "node_modules/.bin/smthrs")
-  const nativePackage = join(smokeRoot, "node_modules/@smthrs/platform-node")
-  // The script gate packs before native helpers are downloaded. Final release
-  // packing supplies them, and a partial helper bundle must still fail here.
-  const hasPackagedNativeHelpers = await verifyPackagedNativeHelpers(
-    nativePackage,
-    Boolean(process.env.SMITHERS_NATIVE_HELPERS_DIR)
-  )
-  const cliEnv = consumerEnv()
-  // Final packs must discover their own helper. The earlier script gate still
-  // runs every CLI operation using the explicitly configured source helper.
-  if (hasPackagedNativeHelpers) delete cliEnv.SMITHERS_WORKSPACE_JJ_EXPORT_BINARY
   for (const args of [["init", "release-smoke", "--json"], ["targets", "--json"], ["flow", "list", "--json"]]) {
     const result = await runQuietly(cli, args, smokeRoot, { env: cliEnv })
     if (!result.ok) throw new Error(`Installed CLI ${args.join(" ")} failed: ${result.output}`)
   }
   console.log("CLI smoke ok: packaged binaries, workspace initialization, target loading, and flow discovery")
-
-  // The project above holds both owners of `smthrs` and `smithers`. Install each
-  // command package alone so a missing alias stops the candidate before upload.
-  await phase("isolated npm commands", async () => {
-    for (const name of ["smithers-ci", "@smthrs/cli", "smthrs"]) {
-      const entry = packManifest.find((packed) => packed.name === name)
-      if (entry === undefined) throw new Error(`the candidate has no ${name} tarball`)
-      await runBinConsumer(entry, absolutePackDirectory, registry.url, { env: cliEnv })
-    }
-  })
 
   await phase("installed CLI MCP handshake", async () => {
     const cliVersion = packManifest.find((entry) => entry.name === "@smthrs/cli").version
@@ -486,6 +504,19 @@ try {
       "smoke.cts"
     ], smokeRoot)
   }
+}
+
+async function checkIsolatedConsumers(cliEnv) {
+  // The main project holds both owners of `smthrs` and `smithers`. Install each
+  // command package alone so a missing alias stops the candidate before upload.
+  await phase("isolated npm commands", async () => {
+    for (const name of ["smithers-ci", "@smthrs/cli", "smthrs"]) {
+      const entry = packManifest.find((packed) => packed.name === name)
+      if (entry === undefined) throw new Error(`the candidate has no ${name} tarball`)
+      await runBinConsumer(entry, absolutePackDirectory, registry.url, { env: cliEnv })
+    }
+  })
+
   // All-peers imports alone can conceal an unrelated adapter forced into a
   // library's default install. Certify independent profiles on both managers
   // against these same candidate bytes before issuing the success receipt.
@@ -500,18 +531,4 @@ try {
       runtime: true,
       env: cliEnv
     }))
-  if (hasPackagedNativeHelpers) {
-    await phase("success receipt", () => recordSmokeSuccess(absolutePackDirectory, candidate))
-  } else {
-    console.log("Pre-helper rehearsal passed; no publishable smoke receipt written.")
-  }
-  console.log(
-    `\nrelease smoke holds: ${packManifest.length} tarballs install, import, and typecheck` +
-      ` on node ${process.versions.node}.`
-  )
-} finally {
-  await phase("cleanup", async () => {
-    await registry?.close()
-    await rm(smokeRoot, { recursive: true, force: true })
-  })
 }

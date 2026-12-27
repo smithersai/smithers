@@ -6,7 +6,7 @@ import { alive, descendantsOf, exited, processStates, processTable, selfReported
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { captureProcess, consumerEnv, mapReleasePackages, probePackageImports, redactCredentials, superviseProcess } from "./release-process.mjs"
+import { captureProcess, consumerEnv, mapReleasePackages, probePackageImports, redactCredentials, runSmokeProjects, superviseProcess } from "./release-process.mjs"
 
 /**
  * A deadline a spawned Node must outlast to start, read its input and write.
@@ -16,6 +16,84 @@ import { captureProcess, consumerEnv, mapReleasePackages, probePackageImports, r
 const startupMs = 5000
 
 const node = (source, options) => captureProcess(process.execPath, ["--eval", source], process.cwd(), options)
+
+test("the installed project and isolated consumers overlap only with room for both manager pairs", async () => {
+  const minimum = 6 * 2 ** 30
+  for (const [slots, free, parallel] of [
+    [1, minimum, false],
+    [2, minimum, false],
+    [3, minimum, false],
+    [4, 0, false],
+    [4, minimum - 1, false],
+    [4, minimum, true]
+  ]) {
+    const first = Promise.withResolvers()
+    const second = Promise.withResolvers()
+    const events = []
+    const run = runSmokeProjects(
+      async () => {
+        events.push("installed")
+        await first.promise
+      },
+      async () => {
+        events.push("isolated")
+        await second.promise
+      },
+      slots,
+      free
+    ).then(() => events.push("receipt"))
+    assert.deepEqual(events, parallel ? ["installed", "isolated"] : ["installed"])
+    first.resolve()
+    await new Promise((done) => setImmediate(done))
+    assert.deepEqual(events, ["installed", "isolated"])
+    second.resolve()
+    await run
+    assert.deepEqual(events, ["installed", "isolated", "receipt"])
+  }
+})
+
+test("either project failure stops the receipt and waits for the other project before cleanup", async () => {
+  for (const index of [0, 1]) {
+    const gate = Promise.withResolvers()
+    const failure = new Error("project " + index)
+    const events = []
+    const checks = [
+      () => { throw failure },
+      async () => {
+        await gate.promise
+        events.push("drained")
+      }
+    ]
+    if (index === 1) checks.reverse()
+    const run = runSmokeProjects(checks[0], checks[1], 4, Infinity)
+      .then(() => events.push("receipt"))
+      .finally(() => events.push("cleanup"))
+    const rejected = assert.rejects(run, (error) => error === failure)
+    await new Promise((done) => setImmediate(done))
+    assert.deepEqual(events, [])
+    gate.resolve()
+    await rejected
+    assert.deepEqual(events, ["drained", "cleanup"])
+  }
+})
+
+test("parallel failures preserve both causes in project order", async () => {
+  const installed = new Error("installed")
+  const isolated = new Error("isolated")
+  await assert.rejects(runSmokeProjects(
+    async () => {
+      await new Promise((done) => setImmediate(done))
+      throw installed
+    },
+    () => { throw isolated },
+    4,
+    Infinity
+  ), (error) => {
+    assert.ok(error instanceof AggregateError)
+    assert.deepEqual(error.errors, [installed, isolated])
+    return true
+  })
+})
 
 test("package results stay in manifest order when a later package finishes first", async () => {
   const { promise, resolve } = Promise.withResolvers()
