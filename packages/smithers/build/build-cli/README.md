@@ -100,6 +100,12 @@ Each stream shows up to five distinct file labels and uncovered line ranges
 from redacted rows, such as `check.ts:499`. An ellipsis means the reporter
 clipped the label or line range. Use the captured output for the full table.
 
+A failed Vitest, shell test or Node test entrypoint can report a
+`failedTestKey`. It is the SHA-256 digest of the first recognized failing
+test path in the final attempt's redacted output. Resolve it against
+package-relative paths at the tested commit. The digest excludes the
+project label and case title. A slow file can be a different file.
+
 For a truncated Vitest failure, look for `first omitted test frame` and
 `failed test files in omitted output`. For each failing file already listed on
 that stream, the observer shows its first matching location, such as

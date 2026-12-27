@@ -1052,6 +1052,23 @@ const executeWith = (
     /** Label → why its run found that its green result could not be stored. */
     const unstoredReasons = new Map<string, string>()
     const discardedTests = new Map<string, Pick<Executor.TargetReport, "discardedTestKey" | "discardedCase">>()
+    const shellFailures = new Map<string, string>()
+    // Inspect only complete, redacted observer lines. A discarded attempt
+    // cannot identify a file on the final attempt's behalf.
+    const testWriter = (
+      write: (stream: "stdout" | "stderr", text: string) => void,
+      record: (key: string) => void
+    ) => {
+      let recorded = false
+      return (stream: "stdout" | "stderr", text: string) => {
+        write(stream, text)
+        if (recorded || !/^(?:FAIL |❯ |… failed test files)/.test(text.trimStart())) return
+        const key = FailedTestFiles.attemptDetails([[stream, text]]).key
+        if (key === undefined) return
+        recorded = true
+        record(key)
+      }
+    }
     const slowTests = new Map<string, { readonly key: string; readonly ms: number }>()
     /** Label → what a stored result's run read that is no longer the same, where that is why the target ran again. */
     const unreusedReasons = new Map<string, string>()
@@ -1934,18 +1951,26 @@ const executeWith = (
         // to its process pipes instead of through a second reporter. It stays an observer view either way:
         // redacted, terminal-injection stripped, and line bounded.
         const repositoryChild = ambient["SMTHRS_REPO_CHILD"] === "1"
-        // A shell test can drive Vitest directly. Only time its own execution,
+        // A shell test can drive Vitest directly. Observe only its own execution,
         // never a candidate gate, a tracing pass or a replay of cached output.
-        const timeTest = node.rule === "Shell.Test" && candidateReads === undefined && override === undefined &&
+        const shellTest = node.rule === "Shell.Test" && candidateReads === undefined && override === undefined &&
           node.observed === undefined
+        const write = (stream: "stdout" | "stderr", text: string) => {
+          if (!repositoryChild) return reporter.toolOutput(node.label, stream, text)
+          const pipe = stream === "stdout"
+            ? options.stdout ?? Reporter.terminalOf(process.stdout)
+            : options.stderr ?? Reporter.terminalOf(process.stderr)
+          pipe.write(text)
+        }
+        if (shellTest) shellFailures.delete(node.label)
+        let failure: string | undefined
         const output = OutputStream.make({
-          onSlowestTest: timeTest ? (sample) => slowTests.set(node.label, sample) : undefined,
-          write: repositoryChild
-            ? (stream, text) =>
-              (stream === "stdout" ?
-                options.stdout ?? Reporter.terminalOf(process.stdout) :
-                options.stderr ?? Reporter.terminalOf(process.stderr)).write(text)
-            : (stream, text) => reporter.toolOutput(node.label, stream, text),
+          onSlowestTest: shellTest ? (sample) => slowTests.set(node.label, sample) : undefined,
+          write: shellTest
+            ? testWriter(write, (key) => {
+              failure = key
+            })
+            : write,
           environment: { ...ambient, ...resolved.env },
           sensitiveNames: credentialNames
         })
@@ -2065,6 +2090,7 @@ const executeWith = (
           }
           return { ok: true, result: exit.value }
         }
+        if (failure !== undefined) shellFailures.set(node.label, failure)
         // Exec.run fails only with ExecError; render whatever the cause carries.
         const value: unknown = Cause.squash(exit.cause)
         if (
@@ -7317,12 +7343,11 @@ const executeWith = (
                   (node.rule === "NodeTest" && (node.attrs as NodeTest.Attrs).runner.name === "entrypoint")
                 const output = OutputStream.make({
                   onSlowestTest: observeTimings ? (sample) => slowTests.set(node.label, sample) : undefined,
-                  write: node.rule !== "Vitest" ? write : (stream, text) => {
-                    write(stream, text)
-                    if (failedTestKey === undefined && /^(?:FAIL |❯ |… failed test files)/.test(text.trimStart())) {
-                      failedTestKey = FailedTestFiles.attemptDetails([[stream, text]]).key
-                    }
-                  },
+                  write: observeTimings
+                    ? testWriter(write, (key) => {
+                      failedTestKey = key
+                    })
+                    : write,
                   environment: { ...(options.environment ?? process.env), ...node.env },
                   sensitiveNames: credentialNames
                 })
@@ -7731,6 +7756,9 @@ const executeWith = (
         // its row.
         const notStored = outcome.status === "ran" ? unstoredReasons.get(label) : undefined
         const slowestTest = slowTests.get(label)
+        const failedTestKey = outcome.status === "failed"
+          ? outcome.failedTestKey ?? shellFailures.get(label)
+          : undefined
         const discarded = notStored === failedConfined ? discardedTests.get(label) : undefined
         const reason = outcome.status === "ran"
           ? notStored ?? (refreshedNodes.get(label) ?? node).uncachedBecause
@@ -7745,9 +7773,7 @@ const executeWith = (
           ...(outcome.error === undefined ? {} : { error: outcome.error }),
           ...(outcome.blockedBy === undefined ? {} : { blockedBy: outcome.blockedBy }),
           ...(notStored === undefined ? {} : { notStored }),
-          ...(outcome.status === "failed" && outcome.failedTestKey !== undefined
-            ? { failedTestKey: outcome.failedTestKey }
-            : {}),
+          ...(failedTestKey !== undefined ? { failedTestKey } : {}),
           ...discarded,
           ...(slowestTest === undefined ? {} : { slowestTest }),
           ...(rightsLost.has(label) ? { rights: rightsLost.get(label) } : {}),

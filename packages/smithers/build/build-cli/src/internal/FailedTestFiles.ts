@@ -52,7 +52,7 @@ export const make = () => {
         return
       }
     }
-    const match = /^(FAIL|❯) +(\S+)(?=\s)/.exec(row)
+    const match = /^(FAIL|❯) +(?:\|[\w.-]{1,64}\| +)?(\S+)(?=\s)/.exec(row)
     if (!match) return
     if (match[1] === "❯" && !/^ +\(\d+ tests? \| [1-9]\d* failed\b/.test(row.slice(match[0].length))) return
     addPath(match[2]!)

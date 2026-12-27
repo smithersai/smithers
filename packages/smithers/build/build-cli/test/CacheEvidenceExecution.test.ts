@@ -785,10 +785,45 @@ describe("a confined run", () => {
     const row = (await report("shellMatrix")).results.find((result) => result.label === "//pkg:shellMatrix")!
     expect(row.status).toBe("failed")
     expect(logs.join("\n"), row.error).toContain("test/second.test.ts")
+    expect(row.failedTestKey).toBe(createHash("sha256").update("test/second.test.ts").digest("hex"))
     expect(row.slowestTest).toEqual({
       key: createHash("sha256").update("test/second.test.ts").digest("hex"),
       ms: 2245
     })
+  })
+
+  posixIt("uses the first failing file, independently of the slowest shell test", async () => {
+    const { report } = await fixture({
+      behaviour: [
+        "echo ' ✓ |cli| test/slow.test.ts (1 test) 4000ms'",
+        "echo ' FAIL  |cli| test/NativeCancellationCli.test.ts > private case' >&2",
+        "echo ' FAIL  |other| test/other.test.ts > another case' >&2",
+        "exit 1"
+      ].join("\n")
+    })
+    const row = (await report("shellMatrix")).results.find((result) => result.label === "//pkg:shellMatrix")!
+    expect(row.status).toBe("failed")
+    expect(row.failedTestKey).toBe(createHash("sha256").update("test/NativeCancellationCli.test.ts").digest("hex"))
+    expect(row.slowestTest?.key).toBe(createHash("sha256").update("test/slow.test.ts").digest("hex"))
+  })
+
+  posixIt("does not attribute a printed failure to a successful shell command", async () => {
+    const { report } = await fixture({ behaviour: "echo ' FAIL  |cli| test/example.test.ts > printed example'" })
+    const row = (await report("shellMatrix")).results.find((result) => result.label === "//pkg:shellMatrix")!
+    expect(row.status).toBe("ran")
+    expect(row.failedTestKey).toBeUndefined()
+  })
+
+  posixIt("attributes a failed file only to the Vitest entrypoint in a Node test matrix", async () => {
+    const { report } = await fixture({
+      behaviour: "echo ' FAIL  |cli| test/entry.test.ts > private case' >&2\nexit 1"
+    })
+    const matrix = (await report("matrix")).results.find((result) => result.label === "//pkg:matrix")!
+    expect(matrix.status).toBe("failed")
+    expect(matrix.failedTestKey).toBe(createHash("sha256").update("test/entry.test.ts").digest("hex"))
+    const native = (await report("node")).results.find((result) => result.label === "//pkg:node")!
+    expect(native.status).toBe("failed")
+    expect(native.failedTestKey).toBeUndefined()
   })
 
   posixIt("records the longest Vitest file across a Node test matrix, but not the native Node runner", async () => {

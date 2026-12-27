@@ -677,3 +677,21 @@ it("keeps chunks after the shared output bound for the close, and ignores chunks
     "after limit\n"
   ])
 })
+
+it("accepts a bounded Vitest project tag without including it or test details in failure receipts", () => {
+  const file = "test/NativeCancellationCli.test.ts"
+  const details = FailedTestFiles.attemptDetails([
+    ["stderr", " FAIL  |../private| test/invalid.test.ts > secret"],
+    ["stderr", " FAIL  |" + "n".repeat(65) + "| test/long.test.ts > secret"],
+    ["stderr", " FAIL  |cli| test/../invalid.test.ts > secret"],
+    ["stderr", " ❯ |cli| test/passing.test.ts (2 tests) 2222ms"],
+    ["stderr", " FAIL  |cli| " + file + " > private title"],
+    ["stderr", " ❯ " + file + ":105:86"],
+    ["stdout", " ❯ |node.2-x| tests/second.spec.ts (2 tests | 1 failed) 2000ms"]
+  ])
+  expect(details).toEqual({
+    summary: file + ", tests/second.spec.ts",
+    frame: file + ":105:86",
+    key: createHash("sha256").update(file).digest("hex")
+  })
+})
