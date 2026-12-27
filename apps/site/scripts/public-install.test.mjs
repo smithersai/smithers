@@ -113,8 +113,14 @@ test("public install commands match and the next refresh preserves historical ev
     const copies = path.endsWith(".html") ? 2 : 1
     checkPreview(original, current, copies, path)
     checkPreview(changed.get(path), next, copies, path)
-    const command = pin => `<code>npx --yes smithers-ci@${pin} inventory</code>`
-    if (path.endsWith(".html")) assert.ok(original.includes(command(current)))
+    if (path.endsWith(".html")) {
+      // The mobile layout groups arguments in spans. Check the exact copyable
+      // text, including the spaces between arguments, on both release pins.
+      for (const [html, pin] of [[original, current], [changed.get(path), next]]) {
+        const command = html.match(/<div class="manual-start">.*?<code>(.*?)<\/code>/s)?.[1]
+        assert.equal(command?.replaceAll(/<\/?span>/g, ""), `npx --yes smithers-ci@${pin} inventory`, path)
+      }
+    }
     // The prompt copies and the homepage command hold the only literal versions.
     const pins = original.match(/smithers-ci@v?\d[\w.-]*/g)
     assert.deepEqual(pins, Array(path.endsWith(".html") ? copies + 1 : copies).fill("smithers-ci@" + current), path)
