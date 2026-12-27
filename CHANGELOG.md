@@ -72,10 +72,12 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-591 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+595 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
+- **sh:** connect public owner profiles, factory recordings and terminal forks ([de151ea734](https://github.com/smithersai/smithers/commit/de151ea7340e1446102b797871b74c8d71239a3d))
+- **factory:** turn feedback into verified rules across browser, CLI and MCP ([33b938c321](https://github.com/smithersai/smithers/commit/33b938c321149673677b24ef9438d6d13e5d3aed))
 - **state:** distinguish runner isolation limits from cache retries ([9393948ee5](https://github.com/smithersai/smithers/commit/9393948ee55025035d909f53ec0237a8e22a12dc))
 - **ci:** compare installed inputs across shards with different keys ([6eb6698858](https://github.com/smithersai/smithers/commit/6eb6698858a764cc676d6d90c576831b57ed86d5))
 - **state:** measure execution time and deadline misses behind matching CI keys ([8668236a22](https://github.com/smithersai/smithers/commit/8668236a2271d611f4d8bb1d078e34ee01c1cad9))
@@ -102,6 +104,8 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **build:** identify failed Vitest files in project-labelled shell suites ([c35b2d55da](https://github.com/smithersai/smithers/commit/c35b2d55da609c3ab977cd7e7d5ccf3d94e1e49a))
+- **ci:** synchronize Lean evidence inputs in the target index ([a88d3afebe](https://github.com/smithersai/smithers/commit/a88d3afebed1728a2a5bb7c5750930320beae66d))
 - **build:** preserve replacement locks after failed cobuild writes ([3ef4eae1f3](https://github.com/smithersai/smithers/commit/3ef4eae1f349e63f0d28b10117a7e953a9dcdb99))
 - **build:** reuse nonexclusive creates in pristine machine homes ([48b5d6267f](https://github.com/smithersai/smithers/commit/48b5d6267fd3aabd734410b1f632224a63820668))
 - **scorers:** handle quoted diff labels and Markdown text boundaries ([ec7740b0f5](https://github.com/smithersai/smithers/commit/ec7740b0f509574835c121719fd53dacb355351c))
