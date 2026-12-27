@@ -63,7 +63,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-572 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+576 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -299,6 +299,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### ⚡ Performance
 
+- **ci:** reuse sandbox Git fixtures and verify dependency evidence ([8ad6437528](https://github.com/smithersai/smithers/commit/8ad64375284f10c049bb25ed8b469c4d99e5bca2))
 - **build:** retry confinement when a failing test changes ([c74c5e022a](https://github.com/smithersai/smithers/commit/c74c5e022a75384576a240480ce08a8f18212fff))
 - **ci:** balance split workspace tests using measured file durations ([c128eb0a2a](https://github.com/smithersai/smithers/commit/c128eb0a2a68a8a4666c6eb0445c5ecabdac324c))
 - **engine-store:** skip unrelated path globs and clarify workflow status filters ([2b162b86e9](https://github.com/smithersai/smithers/commit/2b162b86e9c19add79a2c8cb0d685c7787c6ffea))
@@ -501,6 +502,9 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- Parse single array options, underscored names and referenced boolean flags ([327066cb59](https://github.com/smithersai/smithers/commit/327066cb592a052db12ee44edef6b3f6febf3386))
+- Keep recall ranking stable across pages and skip unrepresentable rows ([419e784fb9](https://github.com/smithersai/smithers/commit/419e784fb977b0a3b62e025126b46f7187a6ee56))
+- Preserve admitted call budgets and parked interruptions across chain replay ([99cf4a392c](https://github.com/smithersai/smithers/commit/99cf4a392c84c4faa364721f8fd6172b1494e2bf))
 - Honor OpenAPI references, query styles and selected operation inputs ([e878c34e85](https://github.com/smithersai/smithers/commit/e878c34e8573a1ef556dae6593ef4748251b72a0))
 - Respect RPC tool byte budgets and distinguish unknown lifetime charges from zero ([e25cdaea0a](https://github.com/smithersai/smithers/commit/e25cdaea0a7852b74a60847ea183b0184a587019))
 - **test(build):** verify deferred deadlines and incomplete remote restores ([65270ea739](https://github.com/smithersai/smithers/commit/65270ea739d85e75e781c028df90ab53f3713935))
