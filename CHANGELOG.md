@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-558 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+559 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -88,6 +88,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **engine-store:** wait for the actual grandchild before checking teardown ([2e0ca74e62](https://github.com/smithersai/smithers/commit/2e0ca74e62ec04acb6f7c90722f4be672810aa55))
 - **build:** key native helpers in Node runs and repair macOS test fixtures ([287899b591](https://github.com/smithersai/smithers/commit/287899b591aa243db02284cc3e84e7eed6e6daef))
 - **ci:** recover temporary migration guard failures and expand shard diagnostics ([74eade6388](https://github.com/smithersai/smithers/commit/74eade6388cb41194a0a46d655190c5e12650e7e))
 - **effect-tanstack-db:** settle idle journal waits and count committed migrations ([b5601b5c0b](https://github.com/smithersai/smithers/commit/b5601b5c0b19fe38df239f073cef50a4617497bc))
