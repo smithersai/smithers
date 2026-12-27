@@ -579,6 +579,93 @@ describe("deep TypeScript compiler-backed analysis", () => {
     }
   })
 
+  it("follows declaration-only paths, external type packages and CommonJS imports in the compiler graph", async () => {
+    await write(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: {
+          module: "NodeNext",
+          target: "ES2022",
+          types: [],
+          allowJs: true,
+          checkJs: true
+        },
+        include: ["src/**/*", "index.ts"]
+      })
+    )
+    await write("node_modules/@types/fixture/index.d.ts", "declare const externalCount: number\n")
+    await write("src/globals.d.ts", "declare const localCount: number\n")
+    await write("src/legacy.cts", "const count = 42; export = count\n")
+    await write("src/record.ts", "export interface Entry { count: number }\n")
+    await write(
+      "src/reader.js",
+      [
+        "/** @import { Entry } from \"./record.js\" */",
+        "/** @type {Entry} */",
+        "exports.item = { count: 1 }"
+      ].join("\n")
+    )
+    await write(
+      "src/use.cts",
+      [
+        "/// <reference path=\"./globals.d.ts\" />",
+        "/// <reference types=\"fixture\" />",
+        "import count = require(\"./legacy.cjs\")",
+        "export type Item = import(\"./record.js\").Entry",
+        "export const total = count + localCount + externalCount"
+      ].join("\n")
+    )
+    await write("index.ts", "/// <reference path=\"./src/globals\" />\nexport const count = localCount\n")
+    const config = await Resolver.loadResolverConfig({ workspaceRoot: root, tsconfig: "tsconfig.json" })
+    const evidence = await Resolver.collectTypeScriptEvidence({
+      workspaceRoot: root,
+      tsconfig: "tsconfig.json",
+      entries: ["index.ts", "src/use.cts", "src/reader.js"],
+      configDigest: config.configDigest
+    })
+    expect(evidence.diagnostics).toEqual([])
+    expect(evidence.edges).toEqual(expect.arrayContaining([
+      expect.objectContaining({ from: "index.ts", to: "src/globals.d.ts", kind: "compiler-triple-slash" }),
+      expect.objectContaining({ from: "src/use.cts", to: "src/globals.d.ts", kind: "compiler-triple-slash" }),
+      expect.objectContaining({ from: "src/use.cts", to: "@types/fixture", status: "package" }),
+      expect.objectContaining({ from: "src/use.cts", to: "src/legacy.cts", kind: "compiler-module" }),
+      expect.objectContaining({ from: "src/use.cts", to: "src/record.ts", kind: "compiler-jsdoc" }),
+      expect.objectContaining({ from: "src/reader.js", to: "src/record.ts" })
+    ]))
+    expect(evidence.resolvedSpecifiers).toContainEqual(expect.objectContaining({
+      from: "src/use.cts",
+      specifier: "fixture",
+      packageName: "@types/fixture",
+      typeOnly: true
+    }))
+  })
+
+  it("keeps unresolved type and library references open even alongside valid directives", async () => {
+    await write(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: { module: "NodeNext", target: "ES2022", types: [] },
+        include: ["src/**/*"]
+      })
+    )
+    await write(
+      "src/broken.ts",
+      [
+        "/// <reference lib=\"es2022\" />",
+        "/// <reference lib=\"unknown-library\" />",
+        "/// <reference path=\"./missing.d.ts\" />",
+        "/// <reference types=\"missing-types\" />",
+        "export const broken = ;"
+      ].join("\n")
+    )
+    const { evidence, result } = await closureOf(["src/broken.ts"], { tsconfig: "tsconfig.json", compiler: true })
+    expect(evidence?.diagnostics).toEqual(expect.arrayContaining(
+      [2688, 2726, 6053, 1109].map((code) => expect.objectContaining({ code, resolutionRelated: true }))
+    ))
+    expect(evidence?.resolvedSpecifiers.map((item) => item.specifier)).toEqual(["es2022"])
+    expect(result.unresolved.length).toBeGreaterThan(0)
+  })
+
   it("handles inline type imports, compiler triple-slash types/lib, escaping/missing evidence edges, and faulty compiler sessions", async () => {
     await write("package.json", JSON.stringify({ name: "edge-fx", type: "module" }))
     await write(

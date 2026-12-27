@@ -1445,19 +1445,6 @@ const resolutionDiagnosticCodes = new Set<number>([
   6053 // File not found
 ])
 
-const diagnosticCategoryName = (category: DiagnosticCategory): DiagnosticFact["category"] => {
-  switch (category) {
-    case DiagnosticCategory.Error:
-      return "error"
-    case DiagnosticCategory.Warning:
-      return "warning"
-    case DiagnosticCategory.Suggestion:
-      return "suggestion"
-    default:
-      return "message"
-  }
-}
-
 const isResolutionDiagnostic = (code: number, fromSyntaxOrConfig: boolean): boolean =>
   fromSyntaxOrConfig || (code >= 1000 && code < 2000) || resolutionDiagnosticCodes.has(code)
 
@@ -1690,7 +1677,7 @@ export const collectTypeScriptEvidence = async (
       diagnostics.push({
         file,
         code: diag.code,
-        category: diagnosticCategoryName(diag.category),
+        category: "error",
         message: diag.text,
         resolutionRelated: isResolutionDiagnostic(diag.code, fromSyntaxOrConfig)
       })

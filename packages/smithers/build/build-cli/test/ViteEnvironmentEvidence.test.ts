@@ -111,6 +111,46 @@ describe("Vite environment evidence", () => {
     expect(evidence.virtualModules).toMatchObject([{ from, id: "virtual:unknown", verifiedClosed: false }])
   })
 
+  it("distinguishes backed virtual imports and scoped aliases from unverified or outside inputs", async () => {
+    const outside = await Fs.mkdtemp(Path.join(Os.tmpdir(), "smthrs-direct-"))
+    try {
+      await write(outside, "other.ts", "export const other = 1\n")
+      const external = Path.join(outside, "other.ts")
+      const from = "src/main.ts"
+      const source = {
+        file: Path.join(root, from),
+        importedModules: [
+          { file: Path.join(root, "src/browser.ts") },
+          { file: external },
+          { id: "?virtual" },
+          { id: "node_modules/.pnpm" },
+          { id: "node_modules/@incomplete" }
+        ]
+      }
+      const evidence = fromViteModuleGraph({ idToModuleMap: new Map([["entry", source]]) }, {
+        workspaceRoot: root,
+        verifiedVirtualModules: new Map([["runtime", { verifiedClosed: true, backingFiles: ["src/watch.ts"] }]]),
+        resolvedImports: [
+          { from, specifier: "data", resolvedId: "node_modules/@team/data/index.js?raw" },
+          { from, specifier: "runtime", resolvedId: "\0runtime" },
+          { from, specifier: "outside", resolvedId: external }
+        ]
+      })
+      expect(evidence.resolvedSpecifiers).toEqual([
+        expect.objectContaining({ from, specifier: "data", status: "package", packageName: "@team/data" }),
+        expect.objectContaining({ from, specifier: "runtime", status: "resolved-file", targets: ["src/watch.ts"] })
+      ])
+      expect(evidence.edges).toContainEqual(
+        expect.objectContaining({ from, kind: "vite-transform", to: "src/browser.ts" })
+      )
+      expect(evidence.unprovenDynamic.map((item) => item.specifier).sort()).toEqual([external, "outside"].sort())
+      expect(evidence.virtualModules.filter((item) => !item.verifiedClosed).map((item) => item.id).sort())
+        .toEqual(["?virtual", "node_modules/.pnpm", "node_modules/@incomplete"])
+    } finally {
+      await Fs.rm(outside, { recursive: true, force: true })
+    }
+  })
+
   it("tracks files, builtins and scoped packages through both direct and transform imports", () => {
     const packages = ["node_modules/@team/data/index.js", "node_modules/other/index.js"]
     const direct = { id: "node:path" }
