@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "forms": {
+    "suite": {
+      "fields": {
+        "name": "id"
+      },
+      "key": "name",
+      "emit": "    const test_$name = b.step(\"test-$name\", \"Run the $name tests\");\n    test_$name.dependOn(&b.addRunArtifact($name).step);\n"
+    },
+    "include": {
+      "fields": {
+        "suite": "ref:suite"
+      },
+      "key": "suite",
+      "emit": "    test_step.dependOn(test_$suite);\n"
+    }
+  },
+  "regions": [
+    {
+      "form": "suite",
+      "file": "packages/ci/test/fixtures/closure-zig/project/build.zig",
+      "start": 15,
+      "lines": 2,
+      "source": "vibelang-zig/alpha.vzig"
+    },
+    {
+      "form": "suite",
+      "file": "packages/ci/test/fixtures/closure-zig/project/build.zig",
+      "start": 24,
+      "lines": 2,
+      "source": "vibelang-zig/beta.vzig"
+    },
+    {
+      "form": "suite",
+      "file": "packages/ci/test/fixtures/closure-zig/project/build.zig",
+      "start": 37,
+      "lines": 2,
+      "source": "vibelang-zig/gamma.vzig"
+    },
+    {
+      "form": "include",
+      "file": "packages/ci/test/fixtures/closure-zig/project/build.zig",
+      "start": 41,
+      "lines": 3,
+      "source": "vibelang-zig/include.vzig"
+    }
+  ]
+}
