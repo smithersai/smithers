@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-537 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+541 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -87,6 +87,9 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **ci:** pin the workspace pnpm launcher to stabilize cross-runner cache keys ([7aef60f7b9](https://github.com/smithersai/smithers/commit/7aef60f7b9021373fc11ca093179f07936480dd8))
+- **repo-targets:** recognize host globals in object bindings ([4996e65c20](https://github.com/smithersai/smithers/commit/4996e65c20a84bcb5f7c2f0066a2242dc30bed09))
+- **site:** embed the Factory sign and prevent injected scripts on terminal screens ([7a4d3076b8](https://github.com/smithersai/smithers/commit/7a4d3076b8cdb39b52fa59c74f2a23108978059b))
 - **ci:** restore formatting, synchronize error guide inputs and test Git hook directories ([38499d77bc](https://github.com/smithersai/smithers/commit/38499d77bc315d6f5fda88b52020bd2013ff54e8))
 - **ci:** keep test dependencies from every Vite environment ([ef18562791](https://github.com/smithersai/smithers/commit/ef185627911313e86b55997b22038293362ee499))
 - **ci:** detect new peer releases even when discovery rounds are pruned ([8265977e89](https://github.com/smithersai/smithers/commit/8265977e89e9372aed1834a5f235599b1a287d4e))
@@ -439,6 +442,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📝 Documentation
 
+- **errors:** keep maintenance notes outside the public declaration ([7e6d9629eb](https://github.com/smithersai/smithers/commit/7e6d9629ebcdf0a5bf6b9b99147c2032c926e5bf))
 - **errors:** cover the quickstart in the error code checklist ([c5fdc1547c](https://github.com/smithersai/smithers/commit/c5fdc1547cfa6a8eeb85b345c29ed5458cb1edea))
 - **build:** keep record decoding details local to the reader ([fbb20a2751](https://github.com/smithersai/smithers/commit/fbb20a27512e63f59868f7f65f2f8ebbbea1d72a))
 - distinguish Lean proof audits from fixture integrity checks ([a17be19e38](https://github.com/smithersai/smithers/commit/a17be19e381c817661e83628161f96641ac535e2))
