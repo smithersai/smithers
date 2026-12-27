@@ -185,6 +185,10 @@ test("Build CLI confined units can read nested packages, reference models and te
     "packages/repo-targets/scripts/build-library.mjs",
     "packages/repo-targets/scripts/private-effect-adapters.mjs",
     "packages/testing/src/ProcessTable.ts",
+    ...["Main.lean", "ObservedReadsSpec.lean", "ObservedReadsSpec/Record.lean", "ObservedReadsSpec/Observe.lean",
+      "ObservedReadsSpec/Soundness.lean", "ObservedReadsSpec/Sha256.lean", "ObservedReadsSpec/Text.lean",
+      "ObservedReadsSpec/Trace.lean", "ObservedReadsSpec/Vfs.lean", "lake-manifest.json", "lakefile.toml", "lean-toolchain"]
+      .map((name) => `${cwd}/spec/lean/observed_reads/${name}`),
     ...["check.mjs", "Main.lean", "OperationGroup.lean", "RemoteCircuit.lean", "lakefile.toml", "lean-toolchain"]
       .map((name) => `${cwd}/spec/lean/remote_cache/${name}`)
   ]

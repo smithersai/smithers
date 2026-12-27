@@ -585,6 +585,32 @@ describe("a local hit whose blobs cannot be restored", () => {
     return { root, entry }
   }
 
+  it("cancels a manifest fallback without returning a partial hit or disabling the next restore", async () => {
+    const { entry, root } = await localHit("local")
+    const { cache, warnings } = await open(root, { telemetry: { enabled: true } })
+    const controller = new AbortController()
+    const blob = Buffer.from("local bytes")
+    const digest = digestOf(blob)
+    // The missing blob forces a second lookup for a newer manifest. Cancel
+    // only after the service receives that lookup, before it can answer.
+    intercept = ({ path }) => {
+      if (path === "/ac/local") controller.abort("no longer needed")
+      return undefined
+    }
+    expect(await cache.get("local", { signal: controller.signal })).toBeNull()
+    expect(requested()).toEqual([`GET /cas/${digest}`, "GET /ac/local"])
+    expect(cache.telemetry?.().counts.cancelledLookups).toBe(1)
+    await expect(Fs.stat(casPath(root, digest))).rejects.toMatchObject({ code: "ENOENT" })
+
+    intercept = () => undefined
+    remoteEntry(entry, [blob])
+    exchanges = []
+    expect(await cache.get("local")).toEqual(entry)
+    expect(requested()).toEqual([`GET /cas/${digest}`])
+    expect(await Fs.readFile(casPath(root, digest))).toEqual(blob)
+    expect(warnings).toEqual([])
+  })
+
   it("returns the local result when the remote has no entry", async () => {
     const { entry, root } = await localHit("local")
     const { cache, warnings } = await open(root)

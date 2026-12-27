@@ -14,8 +14,9 @@ namespace ObservedReadsSpec
 
 open Lean (Json)
 
-/-- The format tag of a stored set of records. -/
-def format : String := "smthrs-observed-reads/9"
+/-- Format 10 requires prior-state evidence for nonexclusive, nontruncating creates.
+    A format 9 record may omit a read through an already-open descriptor. -/
+def format : String := "smthrs-observed-reads/10"
 
 /-- Records kept for one declaration. -/
 def maximumRecords : Nat := 4

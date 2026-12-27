@@ -984,12 +984,15 @@ describe("measuring a file system", () => {
   })
 
   // The specification's file system is held against the host's: the same trees, made on disk.
+  // Some volumes return a decomposed é from readdir. Give both trees
+  // the same names before deriving link targets, queries and owned paths.
+  let diskAccent = "é"
   const realName = A.map(
     A.array(pick(["a", "b", "é", "猫", "😀", " ", "\"", "\\", "'", "\n", "-", ".", "..", "$"]), {
       minLength: 1,
       maxLength: 3
     }),
-    (parts) => `zq${parts.join("")}`
+    (parts) => `zq${parts.join("").replaceAll("é", diskAccent)}`
   )
   const realSteps = A.array(step(realName, anyText), { maxLength: 10 })
   let scratch = ""
@@ -1003,6 +1006,9 @@ describe("measuring a file system", () => {
   beforeAll(() => {
     if (!oracleReady) return
     scratch = NodeFs.realpathSync(NodeFs.mkdtempSync(join(tmpdir(), "lean-diff-")))
+    NodeFs.writeFileSync(join(scratch, "é"), "")
+    diskAccent = NodeFs.readdirSync(scratch)[0]!
+    expect(diskAccent.normalize("NFC")).toBe("é")
     NodeFs.mkdirSync(join(scratch, "probe", "inner"), { recursive: true })
     NodeFs.writeFileSync(join(scratch, "probe", "file"), "")
     countsLinks = NodeFs.lstatSync(join(scratch, "probe")).nlink === 3
@@ -1048,6 +1054,18 @@ describe("measuring a file system", () => {
       made
     )
   }
+  check("matches a directory listing when its only entry is an owned accented link", async () => {
+    // Seed 9302, case 112, shrank to an absolute link under zq..
+    const base = join(scratch, "accent")
+    const link = `zq${diskAccent}`
+    const fs = onDisk(base, { d: { "zq..": { d: { [link]: { l: "/zq.." } } } } })
+    const path = join(base, "zq..")
+    expect(NodeFs.readdirSync(path)).toEqual([link])
+    for (const own of [[], [link]]) {
+      expect(await oracle.ask({ op: "listing", fs, path, own })).toBe(Reads.listing(path, own))
+    }
+  })
+
   let made = 0
 
   check(

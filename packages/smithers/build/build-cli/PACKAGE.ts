@@ -247,7 +247,13 @@ const test = Smithers.Vitest({
     Smithers.file("scripts/build-observe.mjs"),
     Smithers.file("scripts/fetch-zig.mjs"),
     Smithers.file("//packages/testing/src/ProcessTable.ts"),
-    // The Lean differential test runs check.mjs and checks a digest of these files.
+    // The observed-reads oracle must rebuild when its model or toolchain changes.
+    Smithers.glob("spec/lean/observed_reads/*.lean"),
+    Smithers.glob("spec/lean/observed_reads/ObservedReadsSpec/*.lean"),
+    Smithers.file("spec/lean/observed_reads/lake-manifest.json"),
+    Smithers.file("spec/lean/observed_reads/lakefile.toml"),
+    Smithers.file("spec/lean/observed_reads/lean-toolchain"),
+    // The remote-cache differential test runs check.mjs and checks a digest of these files.
     Smithers.glob("spec/lean/remote_cache/*.lean"),
     Smithers.file("spec/lean/remote_cache/check.mjs"),
     Smithers.file("spec/lean/remote_cache/lakefile.toml"),

@@ -225,6 +225,45 @@ describe("unit labels", () => {
 })
 
 describe("discover", () => {
+  it("invalidates every test for shared compiler errors and clears them after a fix", async () => {
+    const workspace = await fixture()
+    const index = await workspace.index()
+    const config: Facts.DiagnosticFact = {
+      file: "pkg/vitest.config.ts",
+      category: "error",
+      code: 2322,
+      message: "invalid configuration type",
+      resolutionRelated: false
+    }
+    const project = { ...config, file: null, code: 5053, message: "incompatible compiler options" }
+    const plan = (diagnostics: ReadonlyArray<Facts.DiagnosticFact>) =>
+      TestUnits.discover({
+        index,
+        target,
+        evidence: Facts.buildModuleEvidence({ ...Facts.emptyEvidence(), diagnostics })
+      })
+    const clean = await plan([])
+    const keys = (units: TestUnits.Units) => units.units.map((unit) => unit.key)
+    const selected = (units: TestUnits.Units) =>
+      TestUnits.select(units, TestUnits.changeOf(index, units, ["pkg/src/c.ts"], { cacheDirectory: ".flows" }))
+    expect(selected(clean).map(({ unit }) => unit.file)).toEqual(["pkg/test/c.test.ts"])
+    for (const diagnostics of [[config], [project], [config, project]]) {
+      const broken = await plan(diagnostics)
+      const selection = selected(broken)
+      expect(selection.map(({ unit }) => unit.file)).toEqual(clean.units.map((unit) => unit.file))
+      for (const [i, { unit, reasons }] of selection.entries()) {
+        expect(unit.key).not.toBe(clean.units[i]!.key)
+        expect(unit.diagnostics).toEqual(diagnostics)
+        expect(reasons.filter((reason) => reason.kind === "diagnostic")).toEqual(
+          diagnostics.map(({ file, code, message }) => ({ kind: "diagnostic", file, code, message }))
+        )
+      }
+    }
+    const repaired = await plan([])
+    expect(keys(repaired)).toEqual(keys(clean))
+    expect(selected(repaired).map(({ unit }) => unit.file)).toEqual(["pkg/test/c.test.ts"])
+  })
+
   it("limits a Vite dependency change to the test that reaches its importer", async () => {
     const workspace = await fixture()
     const index = await workspace.index()

@@ -512,7 +512,7 @@ const verifyLean = Smithers.Shell.Build({
     Smithers.file(".github/scripts/ci/verify-lean.sh"),
     Smithers.file("//.smithers/flows/package.json"),
     Smithers.file("//.smithers/flows/evidence/state/lean-toolchain"),
-    Smithers.glob("//.smithers/flows/evidence/state/*.{lean,mjs,ts}"),
+    ...await workspaceFiles([".smithers/flows/evidence/state/*.{lean,mjs,ts}"]),
     Smithers.file("//apps/ci-site/ops/cloud-health.mjs"),
     Smithers.file("//apps/site/scripts/public-install.mjs"),
     Smithers.file("package.json"),
