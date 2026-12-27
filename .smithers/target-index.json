@@ -159963,6 +159963,14 @@
       },
       {
         "kind": "file",
+        "path": "packages/smithers/test/formal/run-history/check.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/test/formal/run-history/check.d.mts"
+      },
+      {
+        "kind": "file",
         "path": "packages/smithers/test/support/configuration-race.mjs"
       },
       {
