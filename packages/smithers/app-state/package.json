@@ -23,6 +23,7 @@
     "./Canonical": "./src/Canonical.ts",
     "./Chat": "./src/Chat.ts",
     "./Decision": "./src/Decision.ts",
+    "./Pins": "./src/Pins.ts",
     "./PlanTree": "./src/PlanTree.ts",
     "./SyncReducer": "./src/SyncReducer.ts"
   },
