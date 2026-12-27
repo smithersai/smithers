@@ -24,6 +24,11 @@ geometry scale.
 | `pre`                           | No margin, `overflow: auto`, capped at the container width.                    |
 | `code`, `.mono`                 | `--font-mono`.                                                                 |
 
+Workflow links use `--brand`. The rule
+`:where(p,li,dd,blockquote) :where(a[href])` underlines prose links at rest
+so color alone never has to identify them. The selector has zero specificity,
+so component classes can override it. Other links underline on hover.
+
 `standaloneThemeCss()` covers a different set, for documents that are prose
 rather than an app shell: `body`, `h1` through `h3`, `a` in `--brand`, inline
 `code` on `--surface-2`, `pre` on `--code-bg`, `table` with `--border` rules,
@@ -62,8 +67,8 @@ when hover and press coincide. Selected `.run-row.active` and
 ## Inputs
 
 `.input`, `.textarea`, `.prompt`, `textarea.prompt`, `select`, and
-`input[type='text' | 'search' | 'number']` all take a `--line` border, `--r-1`
-corners, `--panel` fill, and `--text`. Single-line controls get
+`input[type='text' | 'search' | 'number']` all take a `--control-border` border,
+`--r-1` corners, `--panel` fill, and `--text`. Single-line controls get
 `min-height: var(--ctl-h)`; textareas get 88px minimum height, vertical resize,
 and 1.45 line height. Placeholders use `--text-placeholder`.
 

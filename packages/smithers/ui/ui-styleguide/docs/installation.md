@@ -87,17 +87,11 @@ to include in a browser bundle and safe to import during server-side rendering.
 
 ## Cost
 
-Importing the barrel builds the sheets as module-level strings:
-`workflowUiThemeCss` (33 KB), `workflowUiLayoutCss` (2 KB), their join as
-`workflowUiStyles` (35 KB), and the sheet behind `standaloneThemeCss()` (26 KB).
-All of them come from the same frozen registry snapshot, taken once at module
-evaluation, so repeat calls cost nothing and the two theme surfaces cannot
-disagree about a selected theme.
-
-A host that ships only one palette can cut that. See
-[Pin a palette](./guides/pin-a-palette.md).
+The barrel builds stylesheet strings once at module evaluation. All sheets
+use the same frozen Paper registry. Passing `palettes: ["paper"]` to
+`themeCss()` validates the key and produces the same
+[Paper stylesheet](./guides/pin-a-palette.md).
 
 ## Next step
 
-Build a themed page with a working palette and mode switcher in the
-[Quickstart](./quickstart.md).
+[Embed Paper and select a mode](./quickstart.md).

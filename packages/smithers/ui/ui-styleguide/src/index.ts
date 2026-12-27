@@ -52,11 +52,10 @@ export const workflowUiPrimitiveCss = [
   "h3 { color:var(--text); font-size:var(--fs-3); font-weight:650; line-height:var(--lh-tight); }",
   "p { color:var(--muted); line-height:1.45; }",
   "code,.mono { font-family:var(--font-mono); }",
-  // Links read as the brand, not the user agent's blue and underline. `:where`
-  // keeps the rule at zero specificity, so any component or prose sheet that
-  // styles its own links wins without a fight. Hover underlines; the keyboard
-  // ring matches the controls' focus color.
+  // Inline links need a cue beyond color. Zero specificity lets component
+  // styles win when a paragraph or list contains a button or navigation.
   ":where(a) { color:var(--brand); text-decoration:none; text-underline-offset:2px; }",
+  ":where(p,li,dd,blockquote) :where(a[href]) { text-decoration:underline; }",
   ":where(a):hover { text-decoration:underline; }",
   ":where(a):focus-visible { outline:2px solid var(--ring-border); outline-offset:2px; border-radius:2px; }",
   ".muted,.meta { color:var(--muted); }",
@@ -89,7 +88,7 @@ export const workflowUiPrimitiveCss = [
   ".button.danger,.danger { border-color:var(--danger-border); color:var(--danger); }",
   ".button.danger:hover,.danger:hover { background:var(--danger-soft); }",
   ".button.danger:active:not(:disabled),.danger:active:not(:disabled) { background:var(--danger-soft); border-color:var(--danger-border-strong); box-shadow:inset 0 1px 2px rgb(var(--shadow-rgb) / 0.20); }",
-  ".input,.textarea,.prompt,textarea.prompt,input[type='text'],input[type='search'],input[type='number'],select { min-width:0; border:1px solid var(--line); border-radius:var(--r-1); background:var(--panel); color:var(--text); outline:none; }",
+  ".input,.textarea,.prompt,textarea.prompt,input[type='text'],input[type='search'],input[type='number'],select { min-width:0; border:1px solid var(--control-border); border-radius:var(--r-1); background:var(--panel); color:var(--text); outline:none; }",
   ".input,.prompt,input[type='text'],input[type='search'],input[type='number'],select { min-height:var(--ctl-h); padding:0 10px; }",
   ".textarea,textarea.prompt,textarea.input,textarea { padding:10px var(--sp-3); min-height:88px; resize:vertical; line-height:1.45; }",
   ".input::placeholder,.textarea::placeholder,.prompt::placeholder,textarea::placeholder,input::placeholder { color:var(--text-placeholder); }",

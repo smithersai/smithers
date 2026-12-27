@@ -21,14 +21,15 @@ export is missing from it, so nothing below can fall behind the code.
 | `workflowUiLayoutCss`  | `string`                                      | The `.workflow-*` shell and dashboard grid classes.                        |
 | `workflowUiStyles`     | `string`                                      | The theme and layout sheets joined with a newline, for one-tag embedding. |
 | `standaloneThemeCss()` | `() => string`                                | A complete theme for HTML rendered outside a Smithers UI shell.           |
-| `themeCss(options?)`   | `(options?: PaletteThemeCssOptions) => string` | The token rules alone, optionally for a subset of palettes. Paper light/dark. |
+| `themeCss(options?)`   | `(options?: PaletteThemeCssOptions) => string` | Paper token rules with optional palette key validation. |
 | `reducedMotionCss`     | `string`                                      | The document-wide reduced-motion guard, already composed into both sheets above. |
 
 The sheet includes only Paper light/dark. See [Paper stylesheet](./guides/pin-a-palette.md).
 
-The base element rules style bare links as the brand color with no underline,
-underlined on hover, with a brand focus ring. They match through `:where(a)`, at
-zero specificity, so a component or prose sheet that styles its own links wins.
+Workflow links use the brand color and a visible focus ring. Links with an
+`href` inside `p`, `li`, `dd` or `blockquote` are underlined at rest. Other
+links gain an underline on hover. The resting styles use `:where()` for zero
+specificity, so components can override them.
 
 ### `themeCss(options?)`
 
@@ -36,10 +37,13 @@ zero specificity, so a component or prose sheet that styles its own links wins.
 function themeCss(options?: PaletteThemeCssOptions): string
 ```
 
-Emits three Paper rules: light, system dark, and explicit dark, joined by
-newlines. The base rule also carries shared tokens and fonts.
+The base `:root` rule supplies Paper light, shared tokens and fonts.
+Inside `@media (prefers-color-scheme: dark)`, `:root:not([data-theme='light'])`
+supplies Paper dark. The final `:root[data-theme='dark']` rule forces dark
+even on a light system. Set `data-theme` on `<html>` to override the system.
 
-Repeated or reordered valid keys produce the same Paper sheet.
+`options.palettes` validates keys. Omitting it, passing an empty list or
+repeating `"paper"` produces the same CSS. The sheet ignores `data-palette`.
 See [Theming](./theming.md).
 
 **Throws** `RangeError` when `options.palettes` names a key the registry does
@@ -64,7 +68,7 @@ answer differently for one selected theme.
 | ------------------- | -------------------------------------------------- | ------------------------------------------------------- |
 | `themeRegistry`     | `DeepReadonly<Record<ThemeKey, SmithersTheme>>`     | The Paper light/dark variants, in emission order.                  |
 | `DEFAULT_THEME_KEY` | `"paper"`                                       | The palette the base `:root` rule carries.              |
-| `findTheme(key)`    | `(key: string) => DeepReadonly<SmithersTheme> \| undefined` | Registry lookup for an unvalidated `data-palette` value. |
+| `findTheme(key)`    | `(key: string) => DeepReadonly<SmithersTheme> \| undefined` | Look up an unvalidated registry key. |
 
 `themeRegistry` is **deeply frozen at construction** and typed to match. That is
 load bearing: `workflowUiThemeCss` snapshots it at module evaluation while widget
@@ -88,9 +92,9 @@ Turns one theme variant into the joined declaration string a rule body needs:
 a fixed order.
 
 - `options.fonts` defaults to `false`. Setting it adds the theme-invariant font
-  block. Exactly one rule in a stylesheet should set it, because palette rules
-  are `:root[data-palette='<key>']` at specificity (0,2,0) and restating fonts
-  there out-ranks a consumer's own bare `:root` overrides.
+  block. The sheet sets it only on the base `:root` rule so host font
+  overrides keep working in dark mode. Serializing a custom host variant
+  does not register a palette. See [Override a token](./guides/override-a-token.md).
 - Input is trusted but checked. Every token is read as an own data property, so
   a getter or a proxy cannot return one value to the check and another to the
   output, and each must be a non-empty string of at most 160 characters that
@@ -138,12 +142,9 @@ alpha on its inputs, requires a finite `amount` in `[0, 1]`, and rounds the
 result to `#rrggbb`.
 
 `mixChannels` returns the same mix as **unrounded** channels. Use it with
-`contrastRatioOf` when auditing a `color-mix` recipe: browsers evaluate
-`color-mix` in floating point, and rounding can change the verdict. The 12
-percent `one` dark `--success` tint that shipped before `SOFT_TINT_AMOUNT` was
-lowered scored 4.5033 with rounded channels but 4.4781 with rendered channels.
-The current 10 percent recipe scores 4.6329 rounded and 4.6469 rendered, so it
-clears AA. See [Audit a color pair](./guides/audit-a-color-pair.md).
+`contrastRatioOf` when auditing a `color-mix` recipe. Browsers evaluate
+`color-mix` in floating point, and rounding can change the verdict.
+See [Audit a color pair](./guides/audit-a-color-pair.md).
 
 ## Recipe constants
 
@@ -162,7 +163,7 @@ recipe and the measurement that justifies it cannot drift apart.
 | `SmithersTheme`               | `{ key, label, light, dark, syntax: { shikiDark, shikiLight }, terminal: { dark, light } }`.   |
 | `ThemeVariantTokens`          | The 30 per-variant declarations: `colorScheme` plus 29 colors. See the token reference.        |
 | `TerminalPalette`             | The 19 xterm.js `ITheme` fields the terminal adapter sets, as a plain record.                  |
-| `ThemeSyntaxId`               | The closed union of the 14 Shiki bundled-theme ids the shipped suite uses.                     |
+| `ThemeSyntaxId`               | The supported Shiki theme IDs. Paper uses Night Owl light and dark.                     |
 | `ThemeKey`                    | The registered Paper key.                                                    |
 | `DeepReadonly<T>`             | `T` with every nested property readonly, matching the registry's deep freeze.                  |
 | `Rgb`                         | `readonly [number, number, number]`: parsed 0-255 srgb channels.                                |
