@@ -215,6 +215,7 @@
     "check": "vibelang -b tsconfig.json && vibelang -p tsconfig.test.json --noEmit",
     "circular": "node ../../../repo-targets/scripts/circular.mjs",
     "test": "vitest",
+    "verify:lean": "node test/formal/verify-history.mjs",
     "coverage": "node ../../flows/database/scripts/test-matrix.mjs",
     "test:matrix": "node ../../flows/database/scripts/test-matrix.mjs"
   },

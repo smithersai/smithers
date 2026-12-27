@@ -503,7 +503,7 @@ const repositorySteps = [
 
 // The proof runner must never reuse the output of a different compiler.
 const verifyLean = Smithers.Shell.Build({
-  summary: "Check the CI, billing, gifts and session proofs with pinned Lean.",
+  summary: "Check the CI, scorer, billing, gifts and session proofs with pinned Lean.",
   shell: "bash .github/scripts/ci/verify-lean.sh",
   cache: false,
   sandbox: "none",
@@ -513,6 +513,20 @@ const verifyLean = Smithers.Shell.Build({
     Smithers.file("//.smithers/flows/package.json"),
     Smithers.file("//.smithers/flows/evidence/state/lean-toolchain"),
     ...await workspaceFiles([".smithers/flows/evidence/state/*.{lean,mjs,ts}"]),
+    Smithers.Filegroup({
+      cwd: "packages/smithers/agent/scorers",
+      srcs: [
+        Smithers.file("package.json"),
+        Smithers.glob("src/**/*.ts"),
+        Smithers.file("test/HistoryProofBridge.test.ts"),
+        Smithers.file("test/formal/History.lean"),
+        Smithers.file("test/formal/verify-history.mjs")
+      ]
+    }),
+    Smithers.Filegroup({
+      cwd: "packages/smithers/flows/database",
+      srcs: [Smithers.file("package.json"), Smithers.glob("src/**/*.ts")]
+    }),
     Smithers.file("//apps/ci-site/ops/cloud-health.mjs"),
     Smithers.file("//apps/site/scripts/public-install.mjs"),
     Smithers.file("package.json"),
