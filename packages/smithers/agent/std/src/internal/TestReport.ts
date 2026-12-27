@@ -31,6 +31,32 @@ export interface Report {
   readonly failed: ReadonlyArray<string>
   readonly reportedFailed: number | undefined
   readonly parsed: boolean
+  /** Kept inside the comparison. The agent receives counts and affected ids only. */
+  readonly identities?: Identities
+}
+
+interface Identities {
+  readonly runner: "pytest" | "unittest" | "tap"
+  readonly passed: ReadonlySet<string>
+  readonly ambiguous: ReadonlySet<string>
+}
+
+// A duplicate in either run can make a deleted failure look like its passing
+// namesake. Count all outcomes, including skipped tests, when checking uniqueness.
+const identities = (
+  runner: Identities["runner"],
+  passed: ReadonlyArray<string>,
+  others: ReadonlyArray<string>,
+  tally: number,
+  groups: ReadonlyArray<string> = []
+): Identities => {
+  const seen = new Set<string>()
+  const ambiguous = new Set(groups)
+  for (const id of [...passed, ...others]) {
+    if (seen.has(id)) ambiguous.add(id)
+    seen.add(id)
+  }
+  return { runner, passed: new Set(passed.length === tally ? passed : []), ambiguous }
 }
 
 const unique = (ids: ReadonlyArray<string>): ReadonlyArray<string> => [...new Set(ids)]
@@ -63,9 +89,24 @@ const pytest = (text: string): Report | undefined => {
   const summaryRule = [...text.matchAll(/^=+[ \t]*short test summary info[ \t]*=+[ \t]*$/gm)].at(-1)
   const summaryText = summaryRule === undefined ? text : text.slice(summaryRule.index)
   const summaryFailed = collect(summaryText, /^(?:FAILED|ERROR)[ \t]+(.+?)(?:[ \t]+-[ \t]+.*)?$/gm)
-  const outcomes = [...text.matchAll(/^(.+?)[ \t]+(PASSED|FAILED|ERROR)(?:[ \t]+.*)?$/gm)]
+  // Captured stdout in a failure or pass section can itself contain lines
+  // resembling verbose test outcomes. Only inspect the runner's progress.
+  const details = /^=+[ \t]+(?:FAILURES|ERRORS|PASSES|warnings summary|short test summary info)[ \t]+=+/m.exec(text)
+  const progress = text.slice(0, details?.index)
+  const status = /^(.*\S)[ \t]+(PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS|RERUN)(?:[ \t]+.*)?$/gm
+  const outcomes = [...progress.matchAll(status)]
   const verboseFailed = outcomes.flatMap((match) => match[2] === "FAILED" || match[2] === "ERROR" ? [match[1]!] : [])
-  const verbosePassed = unique(outcomes.flatMap((match) => match[2] === "PASSED" ? [match[1]!] : [])).length
+  const verbosePassed = outcomes.flatMap((match) => match[2] === "PASSED" ? [match[1]!] : [])
+  // -rA can repeat the same outcomes in the short summary. Do not count a
+  // second rendering as another test, or accept contradictory pass lists.
+  const summaryPassed = collect(summaryRule === undefined ? progress : summaryText, /^PASSED[ \t]+(.+)$/gm)
+  const passedIds = verbosePassed.length === 0 ? summaryPassed : verbosePassed
+  const named = new Set(passedIds)
+  const agrees = summaryPassed.length === 0 ||
+    (summaryPassed.length === passedIds.length && summaryPassed.every((id) => named.has(id)))
+  const otherIds = outcomes.flatMap((match) =>
+    match[2] === "PASSED" || match[2] === "FAILED" || match[2] === "ERROR" ? [] : [match[1]!]
+  )
   const failed = unique([...summaryFailed, ...verboseFailed])
   // Only a terminal pytest summary can certify completion. Earlier diagnostic
   // lines (including test stdout) are not runner tallies.
@@ -79,12 +120,16 @@ const pytest = (text: string): Report | undefined => {
   const reportedFailed = hasTally ? (failures ?? 0) + (errors ?? 0) : undefined
   if (!hasTally && outcomes.length === 0 && summaryFailed.length === 0) return undefined
   return {
-    passed: tally ?? verbosePassed,
+    passed: tally ?? unique(verbosePassed).length,
     failed,
     reportedFailed,
+    identities: identities("pytest", agrees ? passedIds : [], [...failed, ...otherIds], tally ?? 0),
     parsed: hasTally && failed.length === reportedFailed
   }
 }
+
+const unittestId = (method: string, owner: string): string =>
+  owner.endsWith("." + method) ? owner : owner + "." + method
 
 /**
  * unittest, whose failures name a method and a class in the opposite order to
@@ -94,9 +139,7 @@ const unittest = (text: string): Report | undefined => {
   const ran = count(text, /^Ran (\d+) tests?\b/m)
   const outcomes = [...text.matchAll(/^(?:FAIL|ERROR|UNEXPECTED SUCCESS):[ \t]+(\S+)[ \t]+\(([^)\s]+)\)/gm)]
   if (ran === undefined && outcomes.length === 0) return undefined
-  const failed = unique(
-    outcomes.map((match) => match[2]!.endsWith(`.${match[1]}`) ? match[2]! : `${match[2]}.${match[1]}`)
-  )
+  const failed = unique(outcomes.map((match) => unittestId(match[1]!, match[2]!)))
   const summary = /^(OK|FAILED)(?: \(([^)]*)\))?[ \t]*$/m.exec(text)
   const counts = new Map<string, number>()
   let known = summary !== null
@@ -113,10 +156,19 @@ const unittest = (text: string): Report | undefined => {
   const passed = ran === undefined || reportedFailed === undefined
     ? 0
     : Math.max(0, ran - reportedFailed - skipped - expectedFailures)
+  const passedIds: Array<string> = []
+  const otherIds = [...failed]
+  const verbose = /^(\S+) \(([^)\s]+)\) \.\.\. (ok|skipped(?: .*)?|expected failure)$/gm
+  const progress = text.slice(0, /^={5,}$/m.exec(text)?.index)
+  for (const match of progress.matchAll(verbose)) {
+    const ids = match[3] === "ok" ? passedIds : otherIds
+    ids.push(unittestId(match[1]!, match[2]!))
+  }
   return {
     passed,
     failed,
     reportedFailed,
+    identities: identities("unittest", passedIds, otherIds, passed),
     parsed: ran !== undefined && reportedFailed !== undefined && failed.length === reportedFailed &&
       (summary?.[1] === "OK" ? reportedFailed === 0 : reportedFailed > 0) &&
       passed + failed.length + skipped + expectedFailures === ran
@@ -127,25 +179,40 @@ const unittest = (text: string): Report | undefined => {
  * TAP, which several ecosystems emit and which names each test on its own line.
  */
 const tap = (text: string): Report | undefined => {
+  // TAP prints a nested plan and its test points before the parent outcome.
+  // The top-level description cannot prove which child passed on another run.
+  let previous = 0
+  const groups: Array<string> = []
   const outcomes = [...text.matchAll(/^(not ok|ok)\b[ \t]*\d*[ \t]*-?[ \t]*(.*)$/gm)].map((match) => {
-    const directive = /[ \t]*#[ \t]*(SKIP|TODO)\b.*$/i.exec(match[2]!)
+    const directive = /(?:^|[ \t])#[ \t]*(SKIP|TODO|EXPECTED FAILURE)\b.*$/i.exec(match[2]!)
+    const id = match[2]!.slice(0, directive?.index).trim()
+    if (/^[ \t]+(?:1\.\.\d+|(?:not )?ok\b)/m.test(text.slice(previous, match.index))) groups.push(id)
+    previous = match.index + match[0].length
     return {
       ok: match[1] === "ok",
-      id: match[2]!.slice(0, directive?.index).trim(),
+      id,
       directive: directive === null ? undefined : directive[1]!.toUpperCase()
     }
   })
   const failures = outcomes.filter((outcome) => !outcome.ok && outcome.directive === undefined)
   const failed = unique(failures.flatMap((outcome) => outcome.id === "" ? [] : [outcome.id]))
   const passed = outcomes.filter((outcome) => outcome.ok && outcome.directive !== "SKIP").length
-  const planned = count(text, /^1\.\.(\d+)\b/m)
-  if (outcomes.length === 0 && planned === undefined) return undefined
+  const passedIds: Array<string> = []
+  const otherIds: Array<string> = []
+  for (const outcome of outcomes) {
+    const ids = outcome.ok && outcome.directive === undefined ? passedIds : otherIds
+    ids.push(outcome.id)
+  }
+  const plans = collect(text, /^1\.\.(\d+)\b/gm)
+  if (outcomes.length === 0 && plans.length === 0) return undefined
   const reportedFailed = failures.length
   return {
     passed,
     failed,
     reportedFailed,
-    parsed: planned !== undefined && outcomes.length === planned && failed.length === reportedFailed
+    identities: identities("tap", passedIds, otherIds, passedIds.length, groups),
+    parsed: plans.length === 1 && outcomes.length === Number(plans[0]) &&
+      failed.length === reportedFailed && !/^Bail out!/im.test(text)
   }
 }
 
@@ -181,8 +248,8 @@ export const parse = (text: string): Report => {
  * Runners report on one stream: pytest and TAP on stdout, unittest on stderr.
  * Joining the streams first would put stray text from the other stream after
  * the report, where it hides pytest's terminal tally. A stream that holds a
- * complete report on its own is that report. When neither or both do, the
- * joined text is read, which keeps partial outcomes and refuses mixed runners.
+ * complete report on its own is that report. When neither does, read the
+ * joined text. Two complete reports leave the outcome ambiguous.
  *
  * @category parsing
  * @since 1.0.0
@@ -191,7 +258,8 @@ export const read = (streams: { readonly stdout: string; readonly stderr: string
   if (streams.stderr === "") return parse(streams.stdout)
   if (streams.stdout === "") return parse(streams.stderr)
   const complete = [parse(streams.stdout), parse(streams.stderr)].filter((report) => report.parsed)
-  return complete.length === 1 ? complete[0]! : parse(`${streams.stdout}\n${streams.stderr}`)
+  if (complete.length > 1) return { passed: 0, failed: [], reportedFailed: undefined, parsed: false }
+  return complete[0] ?? parse(`${streams.stdout}\n${streams.stderr}`)
 }
 
 /**
@@ -214,6 +282,12 @@ export const attribute = (
   return {
     introduced: current.failed.filter((id) => !before.has(id)),
     preexisting: current.failed.filter((id) => before.has(id)),
-    fixed: base.failed.filter((id) => !now.has(id))
+    fixed: base.failed.filter((id) =>
+      current.identities?.passed.has(id) &&
+      base.identities?.runner === current.identities.runner &&
+      !base.identities.ambiguous.has(id) &&
+      !current.identities.ambiguous.has(id) &&
+      !now.has(id)
+    )
   }
 }

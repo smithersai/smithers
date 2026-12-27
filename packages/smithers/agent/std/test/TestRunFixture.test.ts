@@ -10,8 +10,7 @@
  * shipped this flow with no composition binding it and measured zero `test`
  * calls across 45 runs, which is what an untried path costs.
  *
- * The runner here is a shell script in the repository, so nothing but `git` and
- * `bash` is assumed.
+ * These repositories use a shell script and Node's built-in test runner.
  */
 import { NodeServices } from "@effect/platform-node"
 import { ChildProcessSpawner } from "@smthrs/kernel/ChildProcessSpawner"
@@ -204,6 +203,40 @@ describe("TestRun over a real repository", () => {
 
     expect(output.base?.ref).toBe("HEAD")
     expect(output.fixed).toEqual(["tests/test_a.py::test_a"])
+  }, 60_000)
+
+  it("confirms only the matching TAP pass across two real checkouts", async () => {
+    const root = repository()
+    const primary = join(root, "primary.test.mjs")
+    const header = "import test from 'node:test'\n"
+    writeFileSync(join(root, "neighbor.test.mjs"), header + "test('duplicate', () => {})\n")
+    const failed = ["fixed", "skipped", "future", "deleted", "renamed", "duplicate", "still broken"]
+    const failures = failed.map((name) => "test('" + name + "', () => { throw Error('broken') })")
+    writeFileSync(primary, header + failures.join("\n"))
+    git(root, ["add", "-A"])
+    git(root, ["commit", "-qm", "failing tests"])
+    writeFileSync(
+      primary,
+      header + [
+        "test('fixed', () => {})",
+        "test.skip('skipped', () => {})",
+        "test.todo('future', () => {})",
+        "test('new name', () => {})",
+        "test('still broken', () => { throw Error('broken') })"
+      ].join("\n")
+    )
+
+    const output = await run({ against: "base" }, {
+      command: "node --test --test-reporter=tap primary.test.mjs neighbor.test.mjs",
+      cwd: root,
+      root
+    })
+    expect(output.base?.failed).toEqual(failed)
+    expect(output.fixed).toEqual(["fixed"])
+    expect(output.preexisting).toEqual(["still broken"])
+    expect(output.introduced).toEqual([])
+    expect(output).not.toHaveProperty("identities")
+    expect(output.base).not.toHaveProperty("identities")
   }, 60_000)
 
   it("uses a fresh baseline without deleting a standing worktree", async () => {

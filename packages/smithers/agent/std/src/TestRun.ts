@@ -7,8 +7,8 @@
  * and a list of names, not twenty kilobytes of stdout for a model to re-read.
  *
  * Second, `against: "base"`: the same selection also runs against the pristine
- * base commit in a scratch checkout, and the two failure sets are differenced
- * here. That is the whole of attribution, in one call. Without it, agents pay
+ * base commit in a scratch checkout. A fix requires a matching named pass.
+ * That is the whole of attribution, in one call. Without it, agents pay
  * for it in frames — sphinx-8721 spent fourteen frames because a pre-existing
  * failure was never baselined, sympy-13878 spent $0.90 on the same mistake, and
  * django-24970 spent three frames. The rule the harness teaches ("before
@@ -123,11 +123,11 @@ export const Outcome = Schema.Struct({
     description: "The logical invocation that ran, without container transport arguments"
   }),
   exitCode: Schema.Number,
-  passed: Schema.Number.annotate({ description: "Tests reported passing; 0 when parsed is false" }),
+  passed: Schema.Number.annotate({ description: "Tests reported passing, possibly incomplete when parsed is false" }),
   failed: Schema.Array(Schema.String).annotate({ description: "Ids of the tests reported failing or erroring" }),
   parsed: Schema.Boolean.annotate({
     description:
-      "Whether the runner's complete report could be read; when false, tail is all there is. Base attribution is omitted unless both reports are complete"
+      "Whether the complete report could be read. Base attribution is omitted unless both reports are complete"
   }),
   tail: Schema.String.annotate({ description: "The end of the runner's combined output" }),
   // `<field>Truncated` beside `<field>` is the wire convention
@@ -160,7 +160,7 @@ export const Output = Schema.Struct({
     description: "Failing on both trees: not yours, and not worth investigating"
   }),
   fixed: Schema.optional(Schema.Array(Schema.String)).annotate({
-    description: "Failing on the base tree and passing here"
+    description: "Failing on the base tree and explicitly passing here under the same unambiguous test id"
   })
 })
 
@@ -360,7 +360,11 @@ const execute = (
       ? result.stderr
       : `${result.stdout}\n${result.stderr}`
     const tail = truncateBytes(combined, MAX_SHELL_OUTPUT_BYTES, { keep: "tail" })
-    const report = TestReport.read(result)
+    const capturedDroppedBytes = result.stdoutDroppedBytes + result.stderrDroppedBytes
+    const reading = TestReport.read(result)
+    // A lost section can hide a second test with the same name. Display-only
+    // tail truncation leaves the original capture intact.
+    const report = capturedDroppedBytes > 0 ? { ...reading, parsed: false } : reading
     // Judged on the text this call returns rather than the text it captured,
     // so the attribution is made from the output the reader can see. A judge
     // that does not answer fails the call: see `Probe.unjudged`.
@@ -369,7 +373,6 @@ const execute = (
       exitCode: result.exitCode,
       output: tail.text
     }).pipe(Effect.mapError(Probe.unjudged))
-    const capturedDroppedBytes = result.stdoutDroppedBytes + result.stderrDroppedBytes
     return {
       outcome: {
         command: quoted,
