@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { decisionAt, rowAt } from './decision-cases.mjs'
 import { createReader } from './State.ts'
 import { compareWorkspaceKeys, replayResults, workspaceResults } from './WorkspaceResults.ts'
 import { documentJson, endpoint, githubPushHistory, githubWorkflow, htmlPage, npmCommand, npmManifest, npmRollout, recorded, tlsExpiry } from './Sources.ts'
@@ -2922,5 +2923,46 @@ test('a clean replay head preserves earlier failures, omissions and disputes', (
     Object.assign(report.commits[0], prior)
     Object.assign(report, totals)
     assert.deepEqual(replayResults(expected, report), { ...headOnly, ...outcome }, name)
+  }
+})
+
+test('a future reference cannot qualify a matching check or block release on an old failure', async () => {
+  for (const status of ['fail', 'pass']) {
+    const decision = await decisionAt([
+      { ...pass(1001), status, subject: 'build' }, { ...pass(1000), subject: 'build' }
+    ], 1000, 100)
+    assert.equal(decision.verdict, 'unknown')
+    assert.deepEqual(decision.progress, { passed: 0, total: 2, excluded: ['ci'] })
+  }
+})
+
+test('only the reference counts when versions differ at the last fresh millisecond', async () => {
+  const decision = await decisionAt([
+    { ...pass(901), subject: '1.0.0' }, { ...pass(901), subject: '1.0.0-rc.1' }
+  ], 1000, 100)
+  assert.match(decision.headline, /unknown .*1\/2 checks passed/)
+  assert.deepEqual(decision.progress, { passed: 1, total: 2, excluded: ['ci'] })
+  assert.deepEqual(decision.conflicts, [['main', 'ci']])
+})
+
+test('seeded final decisions require a fresh reference, exact identity and fresh passes', async () => {
+  let seed = 0x28425d20
+  const choose = n => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return Math.floor(seed * n / 2 ** 32)
+  }
+  for (let i = 0; i < 512; i++) {
+    const at = epoch + choose(86_400_000)
+    const ttl = 1 + choose(60_000)
+    const ages = [-1, 0, ttl - 1, ttl, ttl + 1, choose(ttl)]
+    const rows = ['main', 'ci'].map(() => rowAt(at - ages[choose(ages.length)], choose(4), choose(3)))
+    const fresh = row => row.at <= at && at < row.at + ttl
+    const valid = row => fresh(row) && row.status === 'pass' && row.subject !== undefined
+    const eligible = rows.filter(row => valid(rows[0]) && valid(row) && row.subject === rows[0].subject)
+    const blocked = rows.some(row => fresh(row) && row.status === 'fail')
+    const decision = await decisionAt(rows, at, ttl)
+    const context = JSON.stringify({ i, at, ttl, rows })
+    assert.equal(decision.progress.passed, eligible.length, context)
+    assert.equal(decision.verdict, blocked ? 'blocked' : eligible.length === 2 ? 'verified' : 'unknown', context)
   }
 })

@@ -28,14 +28,14 @@ const cases = [
   { name: 'matching', verdict: 'verified', status: 'pass' },
   { name: 'overview', verdict: 'blocked', status: 'fail', size: 40 },
   { name: 'wide', verdict: 'verified', status: 'pass', size: 32 },
-  { name: 'different revision', verdict: 'unknown', status: 'pass', conflict: true },
+  { name: 'different revision', size: 32, verdict: 'unknown', status: 'pass', conflict: true },
   { name: 'failure links', verdict: 'unknown', status: 'pending' },
   { name: 'certificate due', verdict: 'blocked', status: 'fail' },
   { name: 'older homepage', verdict: 'blocked', status: 'fail', conflict: true },
   { name: 'missing CLI alias', verdict: 'blocked', status: 'fail' },
   { name: 'failed check', verdict: 'blocked', status: 'fail' },
   { name: 'pending check', verdict: 'unknown', status: 'pending' },
-  { name: 'expired', verdict: 'unknown', status: 'stale', retry: true },
+  { name: 'expired', size: 32, verdict: 'unknown', status: 'stale', retry: true },
   { name: 'missing', verdict: 'unknown', status: 'unavailable', retry: true, conflict: true },
   { name: 'deadline', verdict: 'unknown', status: 'timeout', retry: true, conflict: true }
 ]
@@ -205,10 +205,11 @@ function trial(scenario) {
   // its own 32-source limit. Shared reads must still happen only once.
   const release = ids.slice(0, 32)
   const preview = ids.slice(Math.max(1, ids.length - 32))
+  const counted = scenario.name === 'expired' || scenario.name === 'different revision'
   const reader = createReader({
     sources, now: () => at, timeoutMs: 10,
     topics: {
-      release: { label: 'Release', required: release, match: pushes || scenario.name === 'certificate due' ? undefined : [release] },
+      release: { label: 'Release', required: release, countMatched: counted, match: pushes || scenario.name === 'certificate due' ? undefined : [release] },
       preview: { label: 'Preview', required: preview }
     },
     overviews: { overview: { label: 'What can ship?', topics: ['preview', 'release'] } }
@@ -225,6 +226,11 @@ function trial(scenario) {
       assert.equal(answer.structuredContent.verdict, undefined)
     }
     const { verdict, conflicts } = decisions?.[1] ?? answer.structuredContent
+    if (counted) {
+      assert.deepEqual(answer.structuredContent.progress, {
+        passed: scenario.name === 'expired' ? 0 : 1, total: ids.length, excluded: ids.slice(1)
+      }, context)
+    }
     assert.equal(verdict, scenario.verdict, context)
     assert.ok(headline.includes(scenario.verdict), context)
     assert.deepEqual(conflicts, scenario.conflict ? [ids] : [], context)

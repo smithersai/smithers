@@ -245,3 +245,45 @@ test('a trusted host failure cannot disclose local diagnostics or tear down the 
   assert.deepEqual(result[1].error, { code: -32603, message: 'State query failed' })
   assert.deepEqual(result[2].result, {})
 })
+
+test('MCP reconciles a clock rollback and different revisions across shared topics', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'state-rollback-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const config = join(dir, 'verify.mjs')
+  writeFileSync(config, `
+    import { createReader } from ${JSON.stringify(new URL('./State.ts', import.meta.url).href)}
+    export default () => {
+      let clock = 1001
+      const topic = (label, id) => ({ label, required: [id, 'ci'], match: [[id, 'ci']], countMatched: true })
+      return createReader({
+        now: () => clock,
+        sources: ['main', 'ci', 'tag'].map(id => ({
+          id, label: id, owner: 'ops', url: 'https://example.org/' + id, ttlMs: 100,
+          read: async () => {
+            if (id === 'tag') clock = 1000
+            return { at: id === 'main' ? 1001 : 1000, subject: id === 'tag' ? 'old' : 'new',
+              status: 'pass', detail: id + ' receipt' }
+          }
+        })),
+        topics: { release: topic('Release', 'main'), publish: topic('Publish', 'tag') },
+        overviews: { ship: { label: 'Ship', topics: ['release', 'publish'] } }
+      })
+    }
+  `)
+  const { exchange, close } = session(t, '--config', config)
+  await exchange(initialize, 1)
+  const warm = await exchange(ready + call(2, { topic: 'release' }), 2)
+  assert.equal(warm.structuredContent.verdict, 'verified')
+  const result = await exchange(call(3, { topic: 'ship' }), 3)
+  const { decisions, evidence, asOf } = result.structuredContent
+  assert.deepEqual(evidence.map(row => row.status), ['invalid', 'pass', 'pass'])
+  assert.deepEqual(decisions.map(d => d.verdict), ['unknown', 'unknown'])
+  assert.deepEqual(decisions.map(d => d.progress), [
+    { passed: 0, total: 2, excluded: ['ci'] }, { passed: 1, total: 2, excluded: ['ci'] }
+  ])
+  assert.equal(asOf, new Date(1000).toISOString())
+  assert.match(result.content[0].text, /Release — unknown .*0\/2 checks passed/)
+  assert.match(result.content[0].text, /Publish — unknown .*1\/2 checks passed/)
+  assert.doesNotMatch(result.content[0].text, /main receipt|verified \(2\/2/)
+  await close()
+})
