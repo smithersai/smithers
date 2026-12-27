@@ -256,9 +256,19 @@ describe("what the review found", () => {
     })
   })
 
-  it("accepts explicit checkout defaults and reports an unreadable setting by name", () => {
-    expect(checkoutNotes({ "FETCH-DEPTH": 1, "fetch-tags": false, "persist-credentials": "TRUE" })).toEqual([])
+  it("matches explicit checkout settings and reports an unreadable setting by name", () => {
+    expect(checkoutNotes({ "FETCH-DEPTH": 1, "fetch-tags": false, "persist-credentials": "FALSE" })).toEqual([])
     expect(checkoutNotes({ "fetch-depth": [] })).toEqual(["fetch-depth is left at 1 by the generated checkout"])
+  })
+
+  it("only flags explicit requests that differ from the generated credential setting", () => {
+    expect(checkoutNotes(undefined)).toEqual([])
+    expect(checkoutNotes({ "persist-credentials": false })).toEqual([])
+    for (const value of [true, " TRUE ", "${{ inputs.persist }}"]) {
+      expect(checkoutNotes({ "PERSIST-CREDENTIALS": value })).toEqual([
+        "persist-credentials is set to false by the generated checkout"
+      ])
+    }
   })
 
   // "actions/checkout: sparse-checkout, filter": the workspace then holds part of the repository.

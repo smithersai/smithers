@@ -213,7 +213,7 @@ describe("a kept step the generated workflow cannot write for a variant", () => 
 })
 
 describe("the notes of the generated files", () => {
-  it("records each checkout setting the shared runner leaves at its default", () => {
+  it.each([true, false])("matches checkout notes to the generated workflow for persist-credentials %s", (persist) => {
     const parsed = readWorkflow(
       ".github/workflows/ci.yml",
       [
@@ -223,20 +223,18 @@ describe("the notes of the generated files", () => {
         "    runs-on: ubuntu-latest",
         "    steps:",
         "      - uses: actions/checkout@v4",
-        "        with: { fetch-depth: 0, fetch-tags: true, persist-credentials: false }",
+        `        with: { fetch-depth: 0, fetch-tags: true, persist-credentials: ${persist} }`,
         "      - run: echo ok"
       ].join("\n")
     )
-    const notes = content(inventory(parsed.jobs), notesPath)
-    for (
-      const setting of [
-        "fetch-depth is left at 1",
-        "fetch-tags is left at false",
-        "persist-credentials is left at true"
-      ]
-    ) {
+    const document = inventory(parsed.jobs)
+    expect(stepsOf(content(document, workflowPath))[0]).toMatchObject({ with: { "persist-credentials": false } })
+    const notes = content(document, notesPath)
+    for (const setting of ["fetch-depth is left at 1", "fetch-tags is left at false"]) {
       expect(notes).toContain("build step 1: " + setting + " by the generated checkout")
     }
+    if (persist) expect(notes).toContain("build step 1: persist-credentials is set to false by the generated checkout")
+    else expect(notes).not.toContain("persist-credentials")
   })
 
   it("name each job the inventory leaves out, with why", () => {
