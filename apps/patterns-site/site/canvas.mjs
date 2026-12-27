@@ -1,6 +1,6 @@
 import { caption, lanes, types, walk } from "./flow.mjs"
 import { face } from "./component-frame.mjs"
-import { conditionLabel, parseCondition, scored } from "./conditions.mjs"
+import { conditionLabel, parseCondition, publishesScore } from "./conditions.mjs"
 import { closing, isControl } from "./controls.mjs"
 import { esc, icon } from "./icons.mjs"
 import { blockHeight as height, bodyHeight, exceptional, frame, framed, outline, suiteRows } from "./shapes.mjs"
@@ -73,7 +73,7 @@ export function draw(flow, selected, compact = false, creator = false) {
     </button>`
     pieces.push(framed(step) ? "" : render(list === null ? triggerShape(width) : outline(step, width, tall)))
     if (kind === "suite") pieces.push(suiteRows(step, id, x - w / 2, y, w, creator))
-    if (!creator && scored(step)) for (const [pin, type, mark, dy] of [["verdict", "Pass or fail", "M6 1l5 5-5 5-5-5z", 18], ["score", "Number", "M2 2h8v8H2z", 64]]) {
+    if (!creator && publishesScore(step)) for (const [pin, type, mark, dy] of [["verdict", "Pass or fail", "M6 1l5 5-5 5-5-5z", 18], ["score", "Number", "M2 2h8v8H2z", 64]]) {
       pieces.push(`<button class="pin rose" draggable="true" data-pin="${pin}" data-pin-node="${id}" style="left:${x+w/2}px;top:${y+dy}px"
         title="${pin === "score" ? "Score" : "Verdict"} · ${type}. Choose where it goes." aria-label="${esc(name)} ${pin}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="${mark}"/></svg></button>`)
     }

@@ -7,6 +7,10 @@
   #top .connect-label, #top [data-action=play] span { display: inline }
   #top .history { margin: 0 }
 }
+@media (min-width: 951px) and (max-width: 1180px) {
+  #top .brand span { display: none }
+  #top .connect-label { display: none }
+}
 @media (min-width: 1280px) and (max-width: 1399px) {
   #top .connect-label { display: inline }
   #top .brand { flex-basis: 232px }
@@ -72,8 +76,15 @@
 @media (max-width: 640px), (pointer: coarse) and (max-width: 950px) {
   body #top { padding-top: 5px; row-gap: 3px }
 }
+@media (max-width: 440px) {
+  /* Keep file actions together and avoid wrapping Export into the name row. */
+  #top .filename { flex-basis: calc(100% - 80px) }
+  #top .history { order: 5; margin: 0 }
+  #top [data-action=share] span { display: none }
+  body { --header: 98px }
+  body:not(.component-scope, :has(#source:not([hidden])), :has(#playback[open])) { --header: 148px }
+}
 @media (max-width: 359px) {
-  #top .history button { min-width: 26px }
   #top .brand span { display: none }
 }
 @media (pointer: coarse) and (min-width: 951px) {

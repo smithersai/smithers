@@ -1116,6 +1116,7 @@ document.addEventListener("focusout", ({target: el}) => {
 })
 
 document.addEventListener("keydown", event => {
+  if (event.target.localName === "smithers-products" && event.target.shadowRoot?.querySelector(":popover-open")) return
   if (createFlow?.isActive() && !$("dialog[open]")) {
     if (event.key === "Escape") createFlow.close()
     return

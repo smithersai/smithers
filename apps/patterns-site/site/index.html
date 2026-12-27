@@ -13,11 +13,12 @@
   <link rel="stylesheet" href="./create-flow.css">
   <link rel="stylesheet" href="./picker.css">
   <link rel="stylesheet" href="./editor-polish.css">
+  <script type="module" src="./product-menu.mjs"></script>
   <script type="module" src="./studio.mjs"></script>
 </head>
 <body>
   <header id="top">
-    <div class="brand"><a href="https://smithers.sh" aria-label="Smithers"><img src="./favicon.svg" width="34" height="34" alt=""></a><span>Flows</span></div>
+    <div class="brand"><a href="https://smithers.sh" aria-label="Smithers"><img src="./favicon.svg" width="34" height="34" alt=""></a><span>Flows</span><smithers-products current="flows"></smithers-products></div>
     <div class="filename">
       <input id="name" aria-label="Flow name" maxlength="80" autocomplete="off">
       <button data-action="rename" title="Rename flow" data-icon="pen"></button>

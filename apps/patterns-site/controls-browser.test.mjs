@@ -5,7 +5,7 @@ import { after, before, test } from "node:test"
 import { host } from "./controls-host.mjs"
 import { block, libraryBlock } from "./site/blocks.mjs"
 import { controlTypes } from "./site/controls.mjs"
-import { readDraft } from "./site/flow.mjs"
+import { readDraft, wrapInRepeat } from "./site/flow.mjs"
 
 let app
 before(async () => { app = await host() })
@@ -138,6 +138,18 @@ test("a pin offers only compatible targets by keyboard and becomes an editable t
   assert.equal(await page.locator("#inspector [data-field=text]").isVisible(), false)
   await page.locator('#inspector [data-condition="source"]').selectOption("")
   assert.ok(await page.locator("#inspector [data-field=text]").isVisible())
+})
+
+test("both pins on a Repeat frame can connect to the following branch", async t => {
+  const flow = evaluated()
+  wrapInRepeat(block("repeat", "Review"), flow.steps, 1)
+  const page = await open(t, flow)
+  for (const pin of ["score", "verdict"]) {
+    const button = page.getByRole("button", { name: "Review " + pin, exact: true })
+    await button.click({ timeout: 5000 })
+    await page.locator("#popup [data-target]").filter({ hasText: "Ship?" }).click()
+    assert.ok((await draft(page)).steps[2].text.includes(" " + pin + " is "))
+  }
 })
 
 test("a dragged pin connects to a decision and refuses other blocks", async t => {

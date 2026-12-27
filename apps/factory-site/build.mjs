@@ -1,3 +1,4 @@
+import { Html } from "@effect/ui/html"
 import { explorer } from "./explorer.mjs"
 import { paperTokens } from "../../packages/smithers/ui/src/design/tokens.ts"
 import { mark, plates } from "./plates.mjs"
@@ -234,6 +235,8 @@ function snippet(h, name, id, text) {
     )
 }
 
+const Products = Html.customElement({ tag: "smithers-products" })
+
 function view(h) {
   return h.div.class("page").children(
     h.a.class("skip home-only").attr("href", "#main").children("Skip to content"),
@@ -244,6 +247,7 @@ function view(h) {
         .attr("href", "#main")
         .attr("aria-label", "Smithers Factory home")
         .children("{{mark}}", h.span.attr("translate", "no").children("Smithers Factory")),
+      Products(h).attr("current", "factory"),
       h.nav
         .attr("aria-label", "Resources")
         .children(
@@ -453,6 +457,7 @@ export async function build(project = "tevm") {
     .replace("{{mark}}", mark)
     .replace("{{plates}}", () => plates(files))
     .replaceAll("{{copy}}", asset("copy.svg"))
+  const productMenu = readFileSync(join(import.meta.dirname, "../../packages/smithers/ui/design/product-menu.js"), "utf8")
   const paper = readFileSync(join(import.meta.dirname, "../../packages/smithers/ui/design/paper.css"), "utf8")
   const css = readFileSync(join(import.meta.dirname, "factory.css"), "utf8")
   return `<!doctype html>
@@ -474,7 +479,7 @@ body.loading .page {display:none!important}
 .page[hidden], #projects[hidden], #open-projects[hidden]{display:none!important}
 </style>
 </head>
-<body id="top"><script>document.body.classList.add("loading")</script>${body}<script>${asset("copy.js")}
+<body id="top"><script>document.body.classList.add("loading")</script>${body}<script>${productMenu}</script><script>${asset("copy.js")}
 window.addEventListener("smithers:copy_fallback", () => {
   if (document.activeElement?.closest(".opening")) {
     const text = document.getElementById("prompt")

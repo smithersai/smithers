@@ -240,6 +240,7 @@ function render() {
   root.innerHTML = `<style>${style}</style>
   <header class="repohead"><div class="mast">
     <a href="https://smithers.sh" class="word"><img src="${logo}" alt="Smithers" width="36" height="36">Factory</a>
+    <smithers-products current="factory"></smithers-products>
     <div class="chooser" aria-label="Factories">${Object.entries(products)
       .map(
         ([key, p]) =>

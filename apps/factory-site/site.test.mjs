@@ -483,3 +483,27 @@ test("a returning dashboard visitor escapes the old cached home page on both pro
     alias.close()
   }
 })
+
+test("the explorer and guide share a keyboard accessible product menu", async t => {
+  const page = await browser.newPage({ hasTouch: true, colorScheme: "dark" })
+  t.after(() => page.close())
+  for (const path of ["/smithers", "/#main"]) {
+    await page.goto(origin + path)
+    const menu = page.locator("smithers-products:visible")
+    const button = menu.getByRole("button", { name: "Smithers products" })
+    for (const width of [320, 390, 640, 768, 1366]) {
+      await page.setViewportSize({ width, height: 720 })
+      await button.click()
+      const current = menu.locator("[aria-current]")
+      assert.equal(await current.getAttribute("href"), "https://factory.smithers.sh/")
+      const panel = await menu.locator("nav").boundingBox()
+      assert.ok(panel.x >= 0 && panel.x + panel.width <= width)
+      await page.keyboard.press("Tab")
+      await page.keyboard.press("Escape")
+      assert.ok(await button.evaluate(el => el.matches(":focus")))
+      assert.ok(await menu.locator("nav").isHidden())
+      assert.ok(await menu.evaluate(el => [...el.parentNode.querySelectorAll("a")].filter(a => a.offsetWidth)
+        .every(a => a.getBoundingClientRect().right <= innerWidth && a.offsetHeight <= 44)))
+    }
+  }
+})

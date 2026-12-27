@@ -1,5 +1,5 @@
 import { inputToken as token, types, formats, lanes, isTrigger, block, isFork, hasPaths } from "./blocks.mjs"
-import { parseCondition, scored } from "./conditions.mjs"
+import { parseCondition, publishesScore } from "./conditions.mjs"
 import { controlCaption, controlInstruction, controlProblem, invalidControl, isControl, modelHint } from "./controls.mjs"
 import { dependencyNotes } from "./dependencies.mjs"
 export { types, formats, lanes, isTrigger, block, isFork, hasPaths }
@@ -289,7 +289,7 @@ export function diagnose(flow) {
     const condition = ["branch", "repeat"].includes(step.kind) && parseCondition(step.text)
     if (condition) {
       const source = conditionSources(flow, step).find(item => item.key === condition.key)
-      if (source && !scored(source)) return { message: `${source.name} has no score. Connect an Eval or Eval suite to ${step.name}.`, step, field: "text" }
+      if (source && !publishesScore(source)) return { message: `${source.name} has no score. Connect an Eval or Eval suite to ${step.name}.`, step, field: "text" }
       if (step.kind === "branch" && step.lists.length !== 2) return { message: `${step.name} needs two paths to use a verdict or score.`, step, field: "text" }
     }
     if (step.role !== undefined && !word(step.role)) {

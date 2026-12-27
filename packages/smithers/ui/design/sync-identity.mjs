@@ -32,6 +32,7 @@ function output(path, value) {
 
 output("packages/smithers/ui/design/identity.css", css)
 output("apps/patterns-site/site/identity.css", css)
+output("apps/patterns-site/site/product-menu.mjs", read("packages/smithers/ui/design/product-menu.js"))
 for (const path of [
   "apps/site/public/favicon.svg", "apps/bazel-site/site/favicon.svg", "apps/patterns-site/site/favicon.svg",
   "apps/mvp/public/icon.svg", "apps/sh/public/icon.svg", "packages/ci/scripts/site/symbol.svg"

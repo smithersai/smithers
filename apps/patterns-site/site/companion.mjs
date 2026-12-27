@@ -148,12 +148,28 @@ export function companion(canvas, sync, host) {
 
   function proposalCard() {
     const { diff } = proposal.plan, stale = proposal.base !== text()
-    const short = s => s.length > 120 ? s.slice(0, 119) + "…" : s
+    // Center the preview on the first edit and keep both complete values available.
+    function fieldChange({ label, before, after }) {
+      const values = (a, b) => `<del>${esc(a || "empty")}</del> <ins>${esc(b || "empty")}</ins>`
+      const title = `<span>${esc(label)}</span>`
+      if (Math.max(before.length, after.length) <= 140) return `<p>${title} ${values(before, after)}</p>`
+      let start = 0, end = 0
+      const shared = Math.min(before.length, after.length)
+      while (start < shared && before[start] === after[start]) start++
+      while (end < shared - start && before.at(-end - 1) === after.at(-end - 1)) end++
+      const left = Math.max(0, start - 32)
+      const excerpt = s => {
+        const right = Math.min(left + 140, s.length - Math.max(0, end - 32))
+        return (left ? "…" : "") + s.slice(left, right) + (right < s.length ? "…" : "")
+      }
+      return `<p>${title} ${values(excerpt(before), excerpt(after))}</p>
+        <details><summary>Full change</summary>${values(before, after)}</details>`
+    }
     const rename = diff.renamed ? `<li><span>Rename flow to ${esc(diff.renamed)}</span></li>` : ""
     return {
       key: proposal.id, label: "Agent proposes · " + proposal.summary,
       html: `<ol>${diff.changes.map(c => `<li><button type="button" data-proposal="show" data-i="${c.number - 1}"><b class="${c.type}">${c.number}</b><span>${esc(changeText({ ...c, fields: [] }, plans))}</span></button>${
-        c.fields.map(f => `<p><span>${esc(f.label)}</span> <del>${esc(short(f.before) || "empty")}</del> <ins>${esc(short(f.after) || "empty")}</ins></p>`).join("")}</li>`).join("")}${rename}</ol>
+        c.fields.map(fieldChange).join("")}</li>`).join("")}${rename}</ol>
         ${stale ? '<p role="alert">The flow changed since this proposal.</p>' : ""}
         <div class="foot"><button type="button" class="btn primary" data-proposal="accept"${stale ? " disabled" : ""}>Accept</button><button type="button" class="btn" data-proposal="revise">Revise</button><button type="button" class="btn" data-proposal="reject">Reject</button></div>`
     }

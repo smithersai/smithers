@@ -124,6 +124,7 @@ wordmark and load `design/product-menu.js` once. The native popover shares
 the page's Paper theme. Use a current key from the product list. Keep the
 existing navigation available to browsers without popovers or scripting.
 
-After editing the menu, regenerate the two embedded copies with
-`node apps/bazel-site/sync-paper.mjs` and `node packages/ci/scripts/site/build.mjs`.
-The Vite and Starlight builds include it directly.
+After editing the menu, run `node packages/smithers/ui/design/sync-identity.mjs`
+for Flows, `node apps/bazel-site/sync-paper.mjs` for Bazel and
+`node packages/ci/scripts/site/build.mjs` for CI. The Factory, Vite and
+Starlight builds include it directly.

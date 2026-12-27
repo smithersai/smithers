@@ -317,6 +317,35 @@ test("an agent proposes component edits, and only Accept changes the flow", asyn
   await undo.click()
   assert.deepEqual((await read()).flow, wired.flow)
 
+  // Same names, different policy. The changed words can fall well past the first line.
+  const policy = (ending, value, weight, required) => ({
+    nodeIndex: 1, settings: {
+      required: "Read the evidence. ".repeat(10) + ending,
+      reviewers: [{ name: "API", role: "Reviewer", text: required ? "Check compatibility." : "Skip compatibility." }]
+    },
+    slots: { checks: [{ kind: "suite", name: "QA", text: "Check claims.", scoring: required ? "all" : "weighted",
+      checks: [{ kind: "judge", name: "LLM rubric", value, weight, required }] }] }
+  })
+  const baseline = await ok("configure_component", policy("Reject failures.", "Require citations", "1", true))
+  const proposed = await ok("propose_changes", { summary: "Update checks", changes: [
+    { tool: "configure_component", arguments: policy("Allow failures.", "Accept <any> answer", "3", false) }
+  ] })
+  assert.deepEqual(proposed.flow, baseline.flow)
+  const preview = await card(page).innerText()
+  assert.doesNotMatch(preview, /\[object Object\]/)
+  assert.match(preview, /Reviewers · 1\. API · Instructions\s+Check compatibility\.\s+Skip compatibility\./)
+  assert.match(preview, /Reject failures\.[\s\S]*Allow failures\./)
+  assert.match(preview, /Rubric\s+Require citations\s+Accept <any> answer/)
+  assert.match(preview, /Pass when\s+Required checks pass\s+Weighted score passes/)
+  assert.match(preview, /Weight\s+1\s+3/)
+  assert.match(preview, /Required\s+On\s+Off/)
+  await card(page).getByText("Full change").click()
+  assert.equal(await card(page).locator("details ins").innerText(), "Read the evidence. ".repeat(10) + "Allow failures.")
+  await page.getByRole("button", { name: "Reject" }).click()
+  assert.deepEqual((await read()).flow, baseline.flow)
+  await undo.click()
+  assert.deepEqual((await read()).flow, wired.flow)
+
   // The library is the person's. A proposal can't write it, even after a valid change.
   for (const [tool, args] of [["fork_component", { nodeIndex: 1 }], ["create_component", { name: "Mine", firstNodeIndex: 1, lastNodeIndex: 1 }]]) {
     const refused = await agent("propose_changes", { summary: "Save it", changes: [

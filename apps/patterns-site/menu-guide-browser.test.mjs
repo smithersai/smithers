@@ -386,3 +386,22 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 568], [568, 320]])
     await page.locator("#playback[open]").waitFor()
   })
 }
+
+test("the product menu keeps keyboard focus even above a phone inspector", async t => {
+  for (const [width, height] of [[1280, 800], [844, 390], [320, 568]]) {
+    const page = await open(t, width, height)
+    const menu = page.locator("smithers-products")
+    const button = menu.getByRole("button", { name: "Smithers products" })
+    await button.press("Enter")
+    const links = menu.getByRole("link")
+    assert.equal(await menu.locator("[aria-current]").getAttribute("href"), "https://flows.smithers.sh/")
+    assert.equal(await menu.locator('a[href="https://factory.smithers.sh/"]').count(), 1)
+    for (const link of await links.all()) {
+      await page.keyboard.press("Tab")
+      assert.ok(await link.evaluate(el => el.matches(":focus")))
+    }
+    await page.keyboard.press("Escape")
+    assert.ok(await button.evaluate(el => el.matches(":focus")))
+    assert.ok(await menu.locator("nav").isHidden())
+  }
+})

@@ -54,8 +54,15 @@ a:hover {
   margin: auto;
   padding: 14px 32px;
 }
+.mast smithers-products {
+  --sm-ink: var(--ink);
+  --sm-surface: var(--paper);
+  --sm-muted: var(--soft);
+  --sm-line: var(--line);
+  --sm-brand: var(--link);
+}
 .mast {
-  gap: 24px;
+  gap: 16px;
 }
 .word {
   font-size: 20px;
@@ -524,6 +531,7 @@ dialog::backdrop {
     display: none;
   }
   .chooser a {
+    white-space: nowrap;
     font-size: 12px;
     padding: 5px 8px;
   }
@@ -808,6 +816,11 @@ dialog::backdrop {
 }
 .matches a:hover {
   background: var(--side);
+}
+@media (max-width: 375px) {
+  .mast .chooser .ico {
+    display: none;
+  }
 }
 @media (max-width: 740px) {
   .sheet .identity {

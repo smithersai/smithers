@@ -8,7 +8,8 @@ import { formatCondition, meets, parseCondition } from "./site/conditions.mjs"
 import { controlTypes } from "./site/controls.mjs"
 import { readItems } from "./site/control-run.mjs"
 import { libraryBlock } from "./site/blocks.mjs"
-import { block, exportSkill, problem, readDraft, types } from "./site/flow.mjs"
+import { stepType } from "./site/components.mjs"
+import { wrapInRepeat, block, exportSkill, problem, readDraft, types } from "./site/flow.mjs"
 import { importSkill } from "./site/import-skill.mjs"
 import { play } from "./site/run.mjs"
 import { applyAddBlock, applyConnectOutput, applyManageLanes, applyUpdateBlock, listBlockTypes, serializeNodes } from "./site/workflow-ops.mjs"
@@ -306,4 +307,34 @@ test("agents configure controls, checks and typed pins through the shared operat
   const listed = Object.fromEntries(listBlockTypes().map(item => [item.kind, item]))
   assert.equal(Object.keys(listed).length, Object.keys(types).length)
   assert.equal(listed.suite.checkKinds.exact.label, "Exact match")
+})
+
+test("Repeat forwards only its final scored result to verdict and score connections", async () => {
+  for (const kind of ["eval", "suite"]) {
+    for (const pin of ["verdict is pass", "score is at least 80"]) {
+      const gate = block(kind, "Judge", { key: "gate" })
+      const branch = block("branch", "Ready?", { text: `{{gate}} ${pin}`, lists: [[agent("ship")], [agent("fix")]] })
+      const flow = flowOf(gate, branch)
+      assert.equal(problem(flow), undefined)
+      const loop = block("repeat", "Review", { limit: "2" })
+      wrapInRepeat(loop, flow.steps, 0)
+      assert.equal(problem(flow), undefined)
+      assert.equal(stepType(loop), "Verdict")
+      for (const score of [95, 20]) {
+        const scores = [100 - score, score]
+        const result = await run(flow, async ({ step }) => {
+          if (step.name === "Judge") return scores.shift() + "\nevidence"
+          return step.kind === "repeat" ? "1" : step.name
+        })
+        assert.deepEqual(scores, [])
+        assert.equal(result.value, score === 95 ? "ship" : "fix")
+      }
+      wrapInRepeat(block("repeat"), flow.steps, 0)
+      assert.equal(problem(flow), undefined)
+      loop.lists[0].push(agent("Plain text"))
+      assert.match(problem(flow), /has no score/)
+      loop.lists[0].length = 0
+      assert.notEqual(stepType(loop), "Verdict")
+    }
+  }
 })
