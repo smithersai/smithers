@@ -396,7 +396,10 @@ cannot identify an artifact built from a different checkout.
 
 Set `activity` to `"queued"` or `"in_progress"` to inspect the newest run in
 that state. The summary reports when more runs match. Keep these views separate
-from release gates. An empty queue passes the queue check without a revision.
+from release gates. An empty result passes the filter check without a revision.
+GitHub tracks workflow and job status separately. A queued workflow can
+have jobs running already. A running workflow can have jobs waiting for
+runners. Check both filters and the job counts before retrying a run.
 
 When multiple runs can overlap, set `activityLimit` alongside `activity`.
 The default is one. A limit of five inspects up to five matching attempts in

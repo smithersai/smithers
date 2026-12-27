@@ -795,7 +795,10 @@ export function githubWorkflow(
     const history = activity === "completed"
     if (activity && page.total_count === 0 && !page.workflow_runs.length) {
       if (history) return { at, status: "partial", detail: "No completed runs reported" }
-      return { at, status: "pass", detail: activity === "queued" ? "No queued runs reported" : "No runs in progress" }
+      const detail = activity === "queued"
+        ? "No queued runs reported. Running workflows can still have queued jobs."
+        : "No runs marked in progress. Queued workflows can already have running jobs."
+      return { at, status: "pass", detail }
     }
     if (activity && !positive(page.total_count)) return
     const expected = activity ? Math.min(activityLimit, Number(page.total_count)) : 1

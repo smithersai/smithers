@@ -946,8 +946,14 @@ test('workflow selection is fixed by the host and an empty queue has no release 
   const { reader, calls } = actions(null, null, { ...workflowSpec, activity: 'in_progress' })
   const [empty] = (await answer(reader)).evidence
   assert.equal(empty.subject, undefined)
-  assert.match(empty.detail, /No runs in progress/)
+  assert.equal(empty.detail, 'No runs marked in progress. Queued workflows can already have running jobs.')
   assert.ok(calls[0].endsWith('&status=in_progress'))
+  const queued = actions(null, null, { ...workflowSpec, activity: 'queued' })
+  const [none] = (await answer(queued.reader)).evidence
+  assert.equal(none.detail, 'No queued runs reported. Running workflows can still have queued jobs.')
+  assert.equal(none.subject, undefined)
+  assert.equal(none.status, 'pass')
+  assert.ok(queued.calls[0].endsWith('&status=queued'))
 })
 
 test('an advisory failure on the open attempt is superseded by the final workflow outcome', async () => {
