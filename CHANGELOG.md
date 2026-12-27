@@ -5,6 +5,10 @@ The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the mov
 
 ## Unreleased
 
+[Replay Smithers’ own CI input rules](https://factory.smithers.sh/smithers#smithers/repository/cold)
+in Factory. Inspect the twelve inputs lost by a simpler rule, trace a path
+to its tests and download the recipe to reproduce the result on Git.
+
 Smithers Factory now previews portable suggestions, records decisions and
 runs saved behavior checks against both built-in profile pairs. Browser,
 CLI and MCP clients share [workspace tools](apps/factory-site/workspace.md)

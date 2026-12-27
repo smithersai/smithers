@@ -140,9 +140,11 @@ function diff(before, after) {
   }
   return { body, adds, dels }
 }
+paths.repository = paths.repo
 paths.discovery = paths.search
 paths.workshop = paths.branch
 const tabs = {
+  repository: "Smithers repo",
   discovery: "Workflows",
   workshop: "Changes",
   issues: "Issues",
@@ -180,7 +182,7 @@ function render() {
     if (anchor) anchor.scrollIntoView()
     return
   }
-  const view = Object.hasOwn(tabs, section) ? section : "code"
+  const view = Object.hasOwn(tabs, section) && (section !== "repository" || id === "smithers") ? section : "code"
   const { owner, revision, variants, license } = recordings[id]
   const product = products[id]
   const [base, alt] = variants
@@ -251,6 +253,7 @@ function render() {
     <button class="tiny" data-focus="theme" aria-label="Dark mode" aria-pressed="${dark}">${icon(dark ? "sun" : "moon")}</button></div>
   </div><nav aria-label="Factory views">${Object.entries({
     code: tabs.code,
+    ...(id === "smithers" ? { repository: tabs.repository } : {}),
     issues: tabs.issues,
     pulls: "Pull requests ↗",
     workshop: tabs.workshop,
@@ -267,10 +270,12 @@ function render() {
     )
     .join("")}</nav></header>
   <main class="sheet">
+  ${view === "repository" ? repoLesson(step) : `
     <div class="identity"><h1>${icon("repo")}<a href="https://smithers.sh/${owner}">${owner}</a><span>/</span><a href="${route("code")}">${id}-factory</a></h1>
     <a href="${pin}" class="rev" title="View the recorded revision on GitHub">Recorded · ${revision.slice(0, 8)} ↗</a>
     <div class="edition-actions">${view === "workshop" ? "" : `<a class="primary" href="${route("workshop")}">${icon("branch")}Edit &amp; rebuild</a>`}
     <button class="run-local" id="run-local">${icon("terminal")}Run locally</button></div></div>
+    ${id === "smithers" && (view === "code" || view === "history") ? repoInvitation() : ""}
     ${
       view === "workshop" || view === "issues"
         ? workshopView()
@@ -287,6 +292,7 @@ function render() {
 `
     }
     ${proofPanel(id)}<div class="credits"><span>Recorded examples · Each profile replayed ${count} steps from saved outputs. <a href="${url}/blob/${revision}/README.md">Scope ↗</a></span><a href="#main">Apron walkthrough</a><a href="#docs">Documentation</a><a href="https://factory.smithers.sh/smithersai/vibelang/-/factory">VibeLang dashboard ↗</a></div>
+  `}
   </main>
   <dialog id="local" aria-labelledby="local-title"><div class="bar"><b id="local-title">Rebuild ${product.name} locally</b><button class="outline" id="dismiss">Close</button></div>
   <div class="pad"><p>Use Node 24 and Bun 1.4.5 in a new folder. Review the repository first. These commands build both examples and run their checks locally, with no model calls.</p>
@@ -308,6 +314,7 @@ function render() {
       0,
       selectedTab.offsetLeft - selectedTab.parentElement.clientWidth + selectedTab.offsetWidth + 18
     )
+  if (view === "repository") return void bindLesson()
   if (view === "workshop" || view === "issues") bindWorkshop(id, step, view)
   bindFreshness(id)
   const compact = get('[data-focus="compact"]')

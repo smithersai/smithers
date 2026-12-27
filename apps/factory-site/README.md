@@ -15,6 +15,7 @@
   <a href="https://factory.smithers.sh/">Factory</a> ·
   <a href="../site/docs/app/pages/factory.md">Guide</a> ·
   <a href="https://github.com/smithersai/apron-client-factory">Apron Relay</a> ·
+  <a href="repository-replay.md">Smithers repo</a> ·
   <a href="workspace.md">Workspace tools</a> ·
   <a href="#routing">Routing</a>
 </p>

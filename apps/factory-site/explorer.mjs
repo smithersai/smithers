@@ -1,3 +1,4 @@
+import { replayScript, validateRepository } from "./repository-build.mjs"
 import { bundle } from "./workshop-build.mjs"
 import { discover } from "./discovery.mjs"
 import { createHash } from "node:crypto"
@@ -102,9 +103,12 @@ export async function explorer(defaultProject) {
     read("explorer.css") +
     read("discovery.css") +
     read("workshop.css") +
-    read("workspace.css")
+    read("workspace.css") +
+    read("repository-lesson.css")
   // Keep the reviewer API and its session state entirely outside the public build.
   const payload = JSON.stringify({
+    repository: await validateRepository(JSON.parse(read("recordings/smithers-repository.json"))),
+    repositoryLicense: read("../../LICENSE"),
     refresh,
     core: Buffer.from(await bundle(recordings)).toString("base64"),
     cli: read("workshop-node.mjs"),
@@ -123,6 +127,8 @@ export async function explorer(defaultProject) {
     ${read("voice.js")}
     ${read("workspace.js")}
     ${read("workshop.js")}
+    ${replayScript()}
+    ${read("repository-lesson.js")}
     ${read("repository.js")}
     ${read("explorer.js")}
   })()</script>`

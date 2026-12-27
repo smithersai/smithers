@@ -5,6 +5,27 @@
 Consider an isolated test that fails because some files are missing. You could save the list of missing files. When the test changes, that list will need another edit. Instead, keep the rule that explains the list. Follow each import, then follow the imports in those helpers. An agent can apply the same rule to the next change. Independent checks catch a rule that is too narrow or too broad.
 
 
+## Try a recorded Smithers build
+
+Open [Smithers repo](https://factory.smithers.sh/smithers#smithers/repository/cold).
+Pick a file under **Which test runs if this file changes?** The map covers
+four test targets at the linked commit. Each rule links back to its
+declaration and the original fix where available.
+
+**Run unchanged** shows the second host run. All five outputs came from
+the Flow cache and CI ran again. **Try direct imports** loses twelve files
+that helpers read. **Follow helper imports** restores them. **Index by test
+instead** changes one output and leaves four reusable. Select a rule on
+the left to inspect its revision, output and input hash.
+
+**Output .tar** contains the five files, stack, receipt and instructions.
+**Recipe** works on the failed run too. Use **Run locally** in a new
+directory to repeat the check in a Git checkout and open the reviewer.
+The downloaded stack starts a new journal at revision one. The receipt
+preserves the revision numbers and cache observations from the original
+host. A fresh run will have different timings and may have different cache
+hits. The browser doesn't contact a reviewer or write to Git.
+
 ## Turn feedback into repeatable checks
 
 Open **Issues → Suggest behavior** to try a setting and share an example. A maintainer can review it in **Changes → Workspace tools**, promote it to a proposal and protect the accepted behavior during future rewrites. [Workspace tools](../../../factory-site/workspace.md) covers local storage, evidence, the CLI and the MCP adapter. The browser keeps a personal workspace. The local runner shares SQLite state across authorized clients.
