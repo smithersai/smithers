@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-532 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+533 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -465,6 +465,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- **test(sandbox):** cover the hour deadline with late wakes and full inline polling ([f9167d793e](https://github.com/smithersai/smithers/commit/f9167d793e7cce8ed23b0da5aadf4d98e442815a))
 - **test(build):** cover cooperative build stores and session recovery ([9da2f5da07](https://github.com/smithersai/smithers/commit/9da2f5da07fe54f70e1f995e34529930ef04216b))
 - Stop the dashboard service worker from masking Factory repository pages ([6a3a0d3477](https://github.com/smithersai/smithers/commit/6a3a0d3477fed3f57f7a39575d6cf4ea95a775df))
 - Open TEVM and Smithers on the repository Code view with dedicated Factory routes ([6f7b39dfa5](https://github.com/smithersai/smithers/commit/6f7b39dfa546895780d6db7b56e7da9f4617ce4e))
