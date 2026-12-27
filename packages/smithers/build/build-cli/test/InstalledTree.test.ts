@@ -6,11 +6,13 @@
  * parameter; nothing is replaced at module scope.
  */
 import { execFileSync } from "node:child_process"
+import { once } from "node:events"
 import * as NodeFs from "node:fs"
 import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
 import * as Path from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import type { Worker } from "node:worker_threads"
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import * as InstalledTree from "../src/internal/InstalledTree.ts"
 
 const temporary: Array<string> = []
@@ -338,8 +340,16 @@ describe("remembered units on disk", () => {
 })
 
 describe("difference", () => {
-  /** Long enough that a write after it carries a later status change than every entry before it. */
-  const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 25))
+  // Wait for the filesystem's status clock outside the measured tree.
+  // HFS+ can report the same ctime for every write in a whole second.
+  const tick = async (root: string, before: InstalledTree.Identity): Promise<void> => {
+    const latest = [...before.byUnit.values()].reduce((max, row) => row.latest > max ? row.latest : max, 0n)
+    const probe = Path.join(Path.dirname(root), "clock")
+    await vi.waitFor(async () => {
+      await Fs.writeFile(probe, "tick")
+      expect((await Fs.stat(probe, { bigint: true })).ctimeNs).toBeGreaterThan(latest)
+    }, { interval: 20, timeout: 3000 })
+  }
   const inRunner = ".pnpm/runner@1.0.0/node_modules/runner"
 
   it("answers nothing for two measurements of one tree", async () => {
@@ -352,7 +362,7 @@ describe("difference", () => {
   it("names the unit and the file a tool wrote beside its own program", async () => {
     const root = await tree()
     const before = InstalledTree.identify(root)
-    await tick()
+    await tick(root, before)
     await write(root, `${inRunner}/native`, "binary\n", 0o755)
     const change = InstalledTree.difference(root, before, InstalledTree.identify(root))
     expect(change).toEqual({
@@ -370,13 +380,13 @@ describe("difference", () => {
   it("names a rewritten file, and the directory a file was removed from", async () => {
     const root = await tree()
     const before = InstalledTree.identify(root)
-    await tick()
+    await tick(root, before)
     await write(root, `${inRunner}/bin/run.js`, "console.log(2)\n", 0o755)
     expect(InstalledTree.difference(root, before, InstalledTree.identify(root))?.paths).toEqual([
       "node_modules/runner/bin/run.js"
     ])
     const rewritten = InstalledTree.identify(root)
-    await tick()
+    await tick(root, rewritten)
     await Fs.rm(Path.join(root, inRunner, "bin/run.js"))
     expect(InstalledTree.difference(root, rewritten, InstalledTree.identify(root))?.paths).toEqual([
       "node_modules/runner/bin"
@@ -386,7 +396,7 @@ describe("difference", () => {
   it("names a unit that is itself the entry written", async () => {
     const root = await tree()
     const before = InstalledTree.identify(root)
-    await tick()
+    await tick(root, before)
     await Fs.rm(Path.join(root, "runner"))
     await Fs.symlink("@scope/plain", Path.join(root, "runner"))
     const change = InstalledTree.difference(root, before, InstalledTree.identify(root))
@@ -413,7 +423,7 @@ describe("difference", () => {
   it("names the first paths written in a unit and counts the rest", async () => {
     const root = await tree()
     const before = InstalledTree.identify(root)
-    await tick()
+    await tick(root, before)
     for (const name of ["a", "b", "c", "d", "e"]) await write(root, `${inRunner}/${name}.js`, name)
     await write(root, "@scope/plain/index.js", "export const changed = true\n")
     const change = InstalledTree.difference(root, before, InstalledTree.identify(root))
@@ -458,6 +468,124 @@ describe("difference", () => {
 })
 
 describe("identifyAsync", () => {
+  const threads: Array<Worker> = []
+  const track = (worker: Worker): void => {
+    if (worker.threadName === "smthrs-tree") threads.push(worker)
+  }
+  beforeAll(() => {
+    process.on("worker", track)
+  })
+  afterAll(() => {
+    process.off("worker", track)
+  })
+
+  const wideTree = async (): Promise<string> => {
+    const root = await tree()
+    for (let i = 0; i < 4; i++) await write(root, `package-${i}/index.js`, "export {}")
+    return root
+  }
+
+  it("uses the synchronous reader for a small tree and honors a supplied clock even on wide trees", async () => {
+    const small = await tree()
+    expect(await InstalledTree.identifyAsync(small)).toEqual(InstalledTree.identify(small))
+    const root = await wideTree()
+    const memory = InstalledTree.empty()
+    const expected = InstalledTree.identify(root)
+    expect(expected.units).toBe(9)
+    expect(await InstalledTree.identifyAsync(root, memory, settled)).toEqual(expected)
+    expect(memory.rows.size).toBe(expected.units)
+  })
+
+  it("remeasures a worker hit when the remembered row disappears during a scan", async () => {
+    const root = await wideTree()
+    const memory = InstalledTree.empty()
+    const expected = InstalledTree.identify(root, memory, settled)
+    const pending = InstalledTree.identifyAsync(root, memory)
+    // Tasks have their fingerprints, but no worker reply can run until we yield.
+    memory.rows.clear()
+    expect(await pending).toEqual(expected)
+  })
+
+  it("replaces an idle worker and rejects outstanding scans if its replacement exits", async () => {
+    const root = await wideTree()
+    const expected = InstalledTree.identify(root)
+    expect(await InstalledTree.identifyAsync(root)).toEqual(expected)
+    const idle = threads.at(-1)!
+    await idle.terminate()
+
+    const count = threads.length
+    const next = InstalledTree.identifyAsync(root)
+    await vi.waitFor(() => expect(threads).toHaveLength(count + 1), { timeout: 3000 })
+    expect(await next).toEqual(expected)
+
+    // Both dispatches run before the replacement's exit event.
+    const stopped = threads.at(-1)!.terminate()
+    const scans = [InstalledTree.identifyAsync(root), InstalledTree.identifyAsync(root)]
+    await Promise.all(scans.map((scan) => expect(scan).rejects.toMatchObject({ _tag: "InstalledTreeWorkerError" })))
+    await stopped
+    expect(await InstalledTree.identifyAsync(root)).toEqual(expected)
+  })
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "preserves a worker read error and can scan the tree after permissions are restored",
+    async () => {
+      const root = await wideTree()
+      const file = Path.join(root, "package-0/index.js")
+      await Fs.chmod(file, 0)
+      try {
+        await expect(InstalledTree.identifyAsync(root)).rejects.toMatchObject({
+          _tag: "InstalledTreeIoError",
+          code: "EACCES"
+        })
+      } finally {
+        await Fs.chmod(file, 0o644)
+      }
+      expect(await InstalledTree.identifyAsync(root)).toEqual(InstalledTree.identify(root))
+    }
+  )
+
+  it("ignores a reply with no waiter while another scan is in progress", async () => {
+    const root = await wideTree()
+    const expected = await InstalledTree.identifyAsync(root)
+    const worker = threads.at(-1)!
+    const reply = once(worker, "message")
+    // An empty request outside the pool's positive sequence replies first.
+    worker.postMessage({ id: -1, directory: root, tasks: [] })
+    const scan = InstalledTree.identifyAsync(root)
+    expect(await reply).toEqual([{ id: -1, results: [] }])
+    expect(await scan).toEqual(expected)
+  })
+
+  it("remembers settled worker results and reuses them without dirtying the cache", async () => {
+    // These declared inputs normally settled during setup. A fresh checkout
+    // can still be inside the worker's two-second timestamp safety window.
+    const root = Path.join(import.meta.dirname, "helpers")
+    const expected = InstalledTree.identify(root)
+    expect(expected.units).toBeGreaterThan(8)
+    const memory = InstalledTree.empty()
+    await vi.waitUntil(async () => {
+      expect(await InstalledTree.identifyAsync(root, memory)).toEqual(expected)
+      return memory.rows.size === expected.units
+    }, { interval: 250, timeout: 6000 })
+    expect(memory.changed).toBe(true)
+    memory.changed = false
+    expect(await InstalledTree.identifyAsync(root, memory)).toEqual(expected)
+    expect(memory.changed).toBe(false)
+  })
+
+  it("forgets a remembered unit after a worker sees an unsettled rewrite", async () => {
+    const root = await wideTree()
+    const memory = InstalledTree.empty()
+    InstalledTree.identify(root, memory, settled)
+    const file = Path.join(root, "package-0/index.js")
+    await Fs.writeFile(file, "export const updated = true")
+    const future = new Date(Date.now() + 60_000)
+    await Fs.utimes(file, future, future)
+    expect(await InstalledTree.identifyAsync(root, memory)).toEqual(InstalledTree.identify(root))
+    expect(memory.rows.has(Path.dirname(file))).toBe(false)
+    expect(memory.rows.size).toBe(8)
+  })
+
   it("matches synchronous identify byte-for-byte across worker threads on cold, warm, and mutated trees", async () => {
     const root = await tree()
     for (let i = 0; i < 12; i++) {

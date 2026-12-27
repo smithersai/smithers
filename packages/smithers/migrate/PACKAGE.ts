@@ -29,17 +29,34 @@ const uiSources = {
   })
 }
 
+// The facade generator formats its output in a child process. Prepare the
+// checksum-pinned plugins before the suite starts with an empty home.
+const formatterEnv = { DPRINT_CACHE_DIR: "{smthrs:cache-directory}/tmp/tools/dprint" }
+const formatterCache = Smithers.Shell.Build({
+  shell: "cd packages/smithers/migrate && node_modules/.bin/dprint output-file-paths > /dev/null",
+  env: formatterEnv,
+  cache: false,
+  sandbox: "none"
+})
+
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
   buildExtraDirs: ["vendor"],
+  // A failed confined attempt used to replay every migration journey.
+  // Smithers merges the unit reports before enforcing the suite thresholds.
+  // The legacy projects' own tests remain scanner data, as in vitest.config.ts.
+  testUnits: "file",
+  tests: Input.glob("test/**/*.{test,spec}.{ts,vibe}", { exclude: ["test/fixtures/**"] }),
   // Scanners copy entire legacy projects, including hidden workflow trees.
   // Docs and the facade generator are exercised directly by the suite.
   testTools: [Smithers.Host.bin("git"), Smithers.Host.bin("jj")],
-  testDeps: Object.values(uiSources),
+  testDeps: [...Object.values(uiSources), formatterCache],
+  testEnv: formatterEnv,
   testData: [
     "package.json",
     "README.md",
     "docs/**/*.md",
     "scripts/generate-facade-exports.mjs",
+    "dprint.json",
     "test/fixtures/**",
     Smithers.file("//packages/smithers/ui/package.json"),
     Smithers.file("//packages/smithers/ui/src/status.ts"),

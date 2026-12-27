@@ -86,7 +86,8 @@ export const layerPrettyDev = (options?: Options): Layer.Layer<never> =>
  * the current span's `trace_id` and `span_id` among its annotations when the
  * line is logged inside a span. They are the names `OtlpRelay` gives a relayed
  * record's ids, so a service's own lines and the browser records it relays
- * join on the trace. An annotation the caller set under either name wins.
+ * join on the trace. If the caller supplies either id, the current span
+ * contributes neither, so an id pair cannot mix two sources.
  *
  * @category loggers
  * @since 1.0.0
@@ -94,7 +95,11 @@ export const layerPrettyDev = (options?: Options): Layer.Layer<never> =>
 export const formatStructured = Logger.make((options) => {
   const record = Logger.formatStructured.log(options)
   const span = Context.getOrUndefined(options.fiber.context, Tracer.ParentSpan)
-  if (span === undefined) return record
+  if (
+    span === undefined || Object.hasOwn(record.annotations, "trace_id") || Object.hasOwn(record.annotations, "span_id")
+  ) {
+    return record
+  }
   return { ...record, annotations: { trace_id: span.traceId, span_id: span.spanId, ...record.annotations } }
 })
 

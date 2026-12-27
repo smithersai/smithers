@@ -255,6 +255,12 @@ export const Toolchain = Schema.Struct({
   version: Schema.optionalKey(Schema.String),
   job: Schema.optionalKey(Schema.NonEmptyString),
   action: Schema.optionalKey(Schema.NonEmptyString),
+  /** A setup-php step explicitly requested Composer. */
+  phpComposer: Schema.optionalKey(Schema.Literal(true)),
+  /** A setup-php step explicitly disabled coverage extensions. */
+  phpCoverageNone: Schema.optionalKey(Schema.Literal(true)),
+  /** A job explicitly turned off the compiler cache in mlugg/setup-zig. */
+  disableZigCache: Schema.optionalKey(Schema.Literal(true)),
   /** A verified matrix setup guard. Skip this request only when the named version axis is empty. */
   whenNonEmpty: Schema.optionalKey(Schema.NonEmptyString)
 })

@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- A repeated `put` can sync a read-only payload without rewriting the blob.
+  Required durability still reports a failed sync as `unavailable`.
+- Added `@effect/platform-node` to the Node.js example install commands.
 - `ImmutableCache.put` answers `too_large`, not `stored`, when the memory
   backend declines an entry whose body, URL, headers and overhead exceed
   `maxTotalBytes`. `WebCache.put` may answer `"too_large"` to report that.

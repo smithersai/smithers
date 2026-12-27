@@ -119,7 +119,7 @@ shares. Its root entry point pulls in no process spawner or HTTP client.
 
 Within that engine, `@smthrs/jj` is where the snapshots come from.
 [`@smthrs/time-travel`](/api/time-travel) forks a run by adding a workspace and
-rewinds it by restoring a recorded change id, and
+can rewind its working copy to the recorded snapshot, and
 [`@smthrs/kernel`](/api/kernel) decorates this same service tag so every
 operation asks for a capability grant such as `jj:snapshot` before it runs.
 `@smthrs/flows` is in turn the library behind the `smithers` command line tool,

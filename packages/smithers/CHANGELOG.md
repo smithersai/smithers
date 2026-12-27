@@ -107,6 +107,8 @@
 
 ### Fixed
 
+- `smthrs plan --json` renders discovery warnings as plain data and omits their private causes.
+
 - Control journal projection refreshes membership each pass, then pages only runs whose committed journal head or rewind generation moved. Late records and children on completed runs remain visible; adapters without bulk reads retain per-run reads.
 
 - A `claude-code:` seat reports how many of a turn's output tokens Claude spent
@@ -255,6 +257,9 @@
 
 ### Changed
 
+- Local `change` and `bookmark` commands avoid loading the build and flow
+  command registry on ordinary invocations. Help, schemas, verbose
+  diagnostics and protocol servers keep the complete registry.
 - The host deletes expired memory facts on a durable poll instead of a forked
   loop. The executor starts, or joins, one `smithers/memory/TtlGc` lineage on
   its flow engine: a pass at start and one every ten minutes, with the wait on

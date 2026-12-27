@@ -74,6 +74,13 @@ test(
       await intro.click()
       assert.ok(await page.locator(".myth-intro p").isVisible())
       assert.equal(await page.locator(".stage-strip button").count(), 5)
+      await page.evaluate(() => document.fonts.ready)
+      for (const width of [390, 1024, 1280]) {
+        await page.setViewportSize({ width, height: 800 })
+        assert.ok(await page.locator(".stage-strip button span").evaluateAll(labels =>
+          labels.every((label, i) => i === 0 || label.getBoundingClientRect().left > labels[i - 1].getBoundingClientRect().right)
+        ), "stage names stay separate at " + width)
+      }
       await page.locator(".stage-strip button").nth(3).click()
       assert.equal(await page.locator(".dh h2").textContent(), "Verify")
       await close()

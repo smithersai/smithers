@@ -30,12 +30,10 @@ export default defineConfig({
       name: "cloud-offer",
       transformIndexHtml(html, context) {
         if (!context.filename.endsWith("/pricing.html")) return html
-        const mark = readFileSync(resolve(import.meta.dirname, "../../packages/ci/scripts/site/mark.svg"), "utf8")
-        if (!sales) return html.replace("{{mark}}", () => mark).replace("{{waitlist}}", cloudWaitlist)
+        if (!sales) return html.replace("{{waitlist}}", cloudWaitlist)
         const [short, long] = sessionMinutes
         const { vcpu, memoryMib, diskMb } = CLOUD_FORK_INSTANCE
         const values: Record<string, string | number> = {
-          mark,
           minute: money(cloudForkChargeMicroUsd(60)),
           machine: `${vcpu} vCPUs · ${memoryMib / 1024} GiB RAM · ${diskMb / 1000} GB disk`,
           packs: new Intl.ListFormat("en", { type: "disjunction" }).format(COMPUTE_PACKS.map(pack => pack.label)),

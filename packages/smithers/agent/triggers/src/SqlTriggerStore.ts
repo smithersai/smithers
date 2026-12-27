@@ -54,6 +54,7 @@ interface Row {
   readonly revision: number
   readonly last_fired_at_ms: number | null
   readonly registered_at_ms: number | null
+  readonly resumed_at_ms: number | null
   readonly active_run_id: string | null
   readonly pending_at_ms: number | null
 }
@@ -102,7 +103,8 @@ const StoredDeclaration = Schema.Struct({
   ...Trigger.Trigger.fields,
   revision: Schema.Int,
   lastFiredAt: Schema.optional(Schema.Number),
-  registeredAt: Schema.optional(Schema.Number)
+  registeredAt: Schema.optional(Schema.Number),
+  resumedAt: Schema.optional(Schema.Number)
 })
 const decodeDeclaration = Schema.decodeUnknownSync(StoredDeclaration)
 
@@ -119,7 +121,8 @@ const declaration = (row: Row): Registered =>
     enabled: row.enabled === 1,
     revision: row.revision,
     ...(row.last_fired_at_ms === null ? {} : { lastFiredAt: row.last_fired_at_ms }),
-    ...(row.registered_at_ms === null ? {} : { registeredAt: row.registered_at_ms })
+    ...(row.registered_at_ms === null ? {} : { registeredAt: row.registered_at_ms }),
+    ...(row.resumed_at_ms === null ? {} : { resumedAt: row.resumed_at_ms })
   })
 
 // The offending id belongs in the message: a store failure that only says a
@@ -340,7 +343,9 @@ export const make: Effect.Effect<
               ON CONFLICT (trigger_id) DO UPDATE SET flow_id = excluded.flow_id, input_json = excluded.input_json, cron = excluded.cron,
                 timezone = excluded.timezone, overlap = excluded.overlap, catch_up = excluded.catch_up, max_catch_up = excluded.max_catch_up,
                 enabled = excluded.enabled, revision = flows_triggers.revision + 1,
-                registered_at_ms = COALESCE(flows_triggers.registered_at_ms, excluded.registered_at_ms)
+                registered_at_ms = COALESCE(flows_triggers.registered_at_ms, excluded.registered_at_ms),
+                resumed_at_ms = CASE WHEN flows_triggers.enabled = 0 AND excluded.enabled = 1
+                  THEN excluded.registered_at_ms ELSE flows_triggers.resumed_at_ms END
             `.pipe(
               Effect.flatMap(() => get(snapshot.id)),
               Effect.flatMap((registered) =>

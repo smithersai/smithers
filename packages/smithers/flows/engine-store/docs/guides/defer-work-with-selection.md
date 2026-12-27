@@ -103,7 +103,13 @@ means `validFromMs <= pinnedAtMs`. A scope glob must match the whole path:
 `**` matches any run of characters including `/`, `*` matches a run within one
 segment, `?` matches one non-`/` character, and every other character is
 literal. A scope carries at most `Selection.maxScopeWildcards` (8) `*` or `**`
-tokens. Matching runs in time linear in the path and never backtracks. A matching edge supplies the likelihood, a
+tokens. Literal scopes use exact equality. For a scope like `lib/**`, the
+prefix includes the slash, so `lib/` and `lib/a/b.ts` match while `lib` and
+`library/a.ts` do not. Other globs reject paths outside their literal prefix
+before matching wildcards. For a fixed scope, matching runs in time linear
+in the path and never backtracks.
+
+A matching edge supplies the likelihood, a
 sink can defer only when a live edge names it, and a `Candidate.stats` failure
 ratio raises the likelihood so flaky sinks stay inline. Stats alone never defer.
 

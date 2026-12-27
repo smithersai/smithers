@@ -145,6 +145,12 @@ for (const code of smithersErrorCodes) {
 `getSmithersErrorDefinition` answers `undefined` for anything outside the two
 codes, including inherited property names such as `toString`.
 
+The catalog describes how the built-in integrations use each code. For
+`INVALID_INPUT`, `when` describes invalid signal names. A custom adapter
+can use the same code for another argument, as `requireChunkLength` does
+for `maxLength`. Use `error.summary` to explain the specific failure and
+`error.details` to identify the argument.
+
 ## The same walkthrough in VibeLang
 
 In [VibeLang](https://github.com/smithersai/vibelang) the helper is an `effect`

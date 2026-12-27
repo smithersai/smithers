@@ -60,7 +60,9 @@ test("dangling: a deleted workflow in the PACKAGE.ts actionlint list is named wi
 
 test("dangling: every listed workflow present passes", () => {
   const files = ["PACKAGE.ts", ".github/workflows/ci.yml", ".github/workflows/release.yml"]
-  const read = () => packageTs([".github/workflows/ci.yml", ".github/workflows/release.yml"])
+  const read = (path) => path === "PACKAGE.ts"
+    ? packageTs(files.slice(1))
+    : `uses: docker://rhysd/actionlint@sha256:abc\nwith:\n  args: "${files.slice(1).join(" ")}"`
   assert.deepEqual(danglingFindings(files, read), [])
 })
 
@@ -107,6 +109,31 @@ test("dangling: a generated workflow whose actionlint args name a deleted file i
 test("dangling: extractors read both quoting styles and ignore non-path fields", () => {
   assert.deepEqual(packageReferences(`paths: { "*": ["./*"] }\nworkflows: ['a.yml']`).map((r) => r.path), ["a.yml"])
   assert.deepEqual(actionlintArguments("uses: x/actionlint@1\nwith:\n  args: a.yml b.yaml c.txt\n").map((r) => r.path), ["a.yml", "b.yaml"])
+})
+
+test("workflow coverage: both CI and release must lint new workflows, including .yaml", () => {
+  const ci = ".github/workflows/ci.yml"
+  const release = ".github/workflows/release.yml"
+  const added = ".github/workflows/new.yaml"
+  const files = ["PACKAGE.ts", ci, release, added, ".github/workflows/nested/fixture.yml"]
+  const workflow = (paths) => `uses: docker://rhysd/actionlint@sha256:abc\nwith:\n  args: "${paths.join(" ")}"`
+  const tree = {
+    "PACKAGE.ts": packageTs([ci, release]),
+    [ci]: workflow([ci, release]),
+    [release]: workflow([ci, release]),
+    [added]: "name: added"
+  }
+  const read = (path) => tree[path]
+  const missing = danglingFindings(files, read)
+  assert.deepEqual(missing.map((finding) => finding.path), ["PACKAGE.ts", ci, release])
+  for (const finding of missing) assert.match(finding.message, /new\.yaml/)
+  const all = [ci, release, added]
+  tree["PACKAGE.ts"] = packageTs(all)
+  tree[ci] = workflow(all)
+  tree[release] = workflow(all)
+  assert.deepEqual(danglingFindings(files, read), [])
+  tree[ci] = "name: no lint step"
+  assert.deepEqual(danglingFindings(files, read).map((finding) => finding.path), [ci, ci, ci])
 })
 
 // ---- forbidden tracked files

@@ -25,9 +25,9 @@ export const deliveredEventType = "flows.alerts.delivered"
 /**
  * The journal event type one failed delivery attempt is recorded under.
  *
- * One entry is written per alert per failure code, never one per tick: a
- * webhook that stays down for an hour leaves one record, not a hundred and
- * twenty that every later tick has to read past.
+ * Repeated plain failures share one entry per page and failure code. A final
+ * refusal has a separate entry. Each positive retry delay gets a fresh entry
+ * so the next process can honor the latest deadline.
  *
  * @category constants
  * @since 0.1.0

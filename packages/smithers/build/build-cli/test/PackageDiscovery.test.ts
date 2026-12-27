@@ -34,6 +34,19 @@ export const Workspace = S.Workspace("discovery", {
 `
 
 describe("PackageDiscovery.discover boundaries", () => {
+  it("finds the owning workspace before a new package exists and stops at a nested repository", async () => {
+    const root = await temporaryWorkspace()
+    const repo = NodePath.join(root, "nested")
+    const next = NodePath.join(repo, "packages", "planned")
+    expect(await PackageDiscovery.findWorkspaceRoot(next)).toBe(root)
+
+    // Worktrees have a .git file. A parent's workspace must not take ownership of this path.
+    await write(root, "nested/.git", "gitdir: ../.git/worktrees/nested\n")
+    expect(await PackageDiscovery.findWorkspaceRoot(next)).toBeUndefined()
+    await write(root, "nested/.smithers/WORKSPACE.ts", "export const Workspace = 2\n")
+    expect(await PackageDiscovery.findWorkspaceRoot(next)).toBe(repo)
+  })
+
   it("finds the nearest workspace from a descendant and prefers its .smithers declaration", async () => {
     const root = await temporaryWorkspace()
     await write(root, ".smithers/WORKSPACE.ts", "export const Workspace = 2\n")
@@ -294,6 +307,59 @@ describe("PackageDiscovery.discover boundaries", () => {
       code: "nested_workspace_undeclared",
       path: marker
     })
+  })
+
+  it("bounds concurrent listings across parents and inventories every package", async () => {
+    const root = await temporaryWorkspace()
+    const packages = ["PACKAGE.ts"]
+    for (let n = 0; n < 96; n += 1) {
+      const file = `group${n % 8}/leaf${n}/PACKAGE.ts`
+      packages.push(file)
+      await write(root, file, "export const Package = 1\n")
+    }
+    let active = 0
+    let peak = 0
+    const io: SafeFs.Io = {
+      ...SafeFs.defaultIo,
+      readdir: async (path, limit) => {
+        peak = Math.max(peak, ++active)
+        try {
+          return await SafeFs.defaultIo.readdir(path, limit)
+        } finally {
+          active -= 1
+        }
+      }
+    }
+    const discovery = await PackageDiscovery.discover(root, { io })
+    expect(discovery.packageFiles).toEqual(packages.sort())
+    expect(active).toBe(0)
+    expect(peak).toBeGreaterThan(0)
+    expect(peak).toBeLessThanOrEqual(32)
+  })
+
+  it("drains started listings and stops admitting directories after a read failure", async () => {
+    const root = await temporaryWorkspace()
+    for (let n = 0; n < 70; n += 1) await Fs.mkdir(NodePath.join(root, `d${n}`))
+    const canonical = await Fs.realpath(root)
+    const failure = new Error("listing interrupted")
+    let started = 0
+    let finished = 0
+    const io: SafeFs.Io = {
+      ...SafeFs.defaultIo,
+      readdir: async (path, limit) => {
+        if (path === canonical) return SafeFs.defaultIo.readdir(path, limit)
+        started += 1
+        try {
+          if (started <= 2) throw failure
+          return await SafeFs.defaultIo.readdir(path, limit)
+        } finally {
+          finished += 1
+        }
+      }
+    }
+    await expect(PackageDiscovery.discover(root, { io })).rejects.toBe(failure)
+    expect(started).toBe(32)
+    expect(finished).toBe(started)
   })
 
   /**

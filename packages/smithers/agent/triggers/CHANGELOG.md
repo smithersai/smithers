@@ -114,6 +114,11 @@
 
 ### Fixed
 
+- Scheduler ticks skip paused boundaries even when a different trigger holds
+  the shared watermark back. Migration `0007_resumed_at` records the latest
+  resume separately from registration and fire history.
+- Durable polls round fractional milliseconds up. The default freshness
+  window now includes the extra waiting time of longer launch deadlines.
 - A tick given `since` starts a never-fired trigger from its registration when
   that is later. A trigger registered after a `since` that a failing trigger or
   an outage had held back launched `catchUp: "all"` runs for boundaries before

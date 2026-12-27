@@ -603,8 +603,8 @@ reads an entry only where an earlier request wrote one. The lowering spends
 two of the four breakpoints a request allows, both with the default
 five-minute TTL:
 
-- The last system block, which also covers the tools rendered before it.
-  Without a system prompt, the last immediately loaded tool.
+- The last nonempty system block, which also covers the tools rendered before it.
+  If every system part is empty, the marker goes on the last immediately loaded tool.
 - The last block that can carry one (not a thinking block) in the last of the
   first `cacheBoundary` messages, or the last message when `cacheBoundary` is
   unset. Messages the lowering drops are counted before they are dropped.
@@ -644,6 +644,21 @@ to `"length"`; `tool_use` to
 `terminal` predicate, so the route stops pulling there. Classification recognizes
 Anthropic's HTTP 400 "credit balance is too low" wording as
 `quota_exceeded`, and `overloaded` and 529 as `rate_limited` so the agent can park durably.
+
+The adapter omits empty system text before selecting the cache marker.
+An empty tool result that activates a deferred tool carries its references
+without an empty text block.
+
+A null `input_tokens` value decodes to `undefined` and leaves the previous
+count intact. If no count has arrived, input stays unknown until the stream
+supplies an input or cache count. An explicit zero replaces the earlier value.
+Null error details leave the provider's error type and message available
+for classification.
+
+If the stream ends after a block stop but before `message_stop`, the
+adapter emits one `tool-call-end` for each unfinished call with the
+argument text received so far. A normal completion still requires a
+valid JSON object.
 
 ## `OpenAIResponses`
 

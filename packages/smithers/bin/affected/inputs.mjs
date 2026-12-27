@@ -39,11 +39,24 @@ export function fingerprint(includeContents = false) {
   return JSON.stringify([store, [...tree(configs)], includeContents ? [...tree(paths)] : paths])
 }
 
+function configuration() {
+  const document = JSON.parse(readFileSync(profile, "utf8"))
+  return profile === "package.json" ? document.smithers : document
+}
+
+// The server needs the same profile as the worker, before loading the graph.
+export function workerTimeout() {
+  const { timeoutMs = 120_000 } = configuration() ?? {}
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) {
+    throw Error("Expected a positive timeoutMs up to 2147483647 in " + profile)
+  }
+  return timeoutMs
+}
+
 // A target reference uses the same checked-in plan as the flake. Never fall
 // back to running every test if a graph or a target is stale.
 export function settings() {
-  const document = JSON.parse(readFileSync(profile, "utf8"))
-  const options = profile === "package.json" ? document.smithers : document
+  const options = configuration()
   if (options.vitest === undefined) return options
   const stale = (reason) => Error(reason + ". Run nix run .#export or smithers nix export")
   if (!existsSync(graph)) throw stale("Missing " + graph)

@@ -327,6 +327,17 @@ const canConfine = process.platform === "darwin" ||
   (process.platform === "linux" && NodeChildProcess.spawnSync("sh", ["-c", "command -v bwrap"]).status === 0)
 
 describe("a running tool's lease", () => {
+  it("distinguishes a protected process from one that has exited", () => {
+    const host = GoCache.leaseHost(now)
+    const exited = NodeChildProcess.spawnSync(process.execPath, ["-e", ""])
+    expect(exited.status).toBe(0)
+    expect(host.alive(exited.pid)).toBe(false)
+    expect(host.alive(process.pid)).toBe(true)
+    // POSIX init remains alive even when a non-root user lacks permission
+    // to signal it. The lease probe uses signal zero, which sends no signal.
+    if (process.platform !== "win32") expect(host.alive(1)).toBe(true)
+  })
+
   it("is taken by a Go rule always and by any other tool once the workspace compiles Go", async () => {
     const root = await temporary()
     expect(await GoCache.leased("Go.Test", root, ".flows")).toBe(true)

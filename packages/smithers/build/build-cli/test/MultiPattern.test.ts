@@ -8,6 +8,7 @@ import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
 import * as NodePath from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { openPackageIndex } from "../src/Cli.ts"
 import { serve } from "./helpers/ServeCli.ts"
 import { write } from "./helpers/WriteFile.ts"
 
@@ -47,7 +48,19 @@ export const Package = S.Package({ targets: {
     "packages/x/PACKAGE.ts",
     `import { Smithers as S } from "@smthrs/targets"
 export const Package = S.Package({ targets: {
+  onlyRun: S.Shell.Run({ shell: "true" }),
   named: S.Suite({ tests: [S.FaultSuite({ cwd: "packages/x", config: null })] })
+} })
+`
+  )
+  await write(root, "inputs/yarn.lock", "lock")
+  await write(root, "inputs/examples/yarn.lock", "fixture")
+  await write(
+    root,
+    "inputs/PACKAGE.ts",
+    `import { Smithers as S } from "@smthrs/targets"
+export const Package = S.Package({ targets: {
+  locks: S.Shell.Test({ shell: "true", data: [S.file("yarn.lock"), S.glob("examples/*")] })
 } })
 `
   )
@@ -87,6 +100,92 @@ describe("multiple patterns", () => {
     ])
   })
 
+  it("keeps the apply check quiet only after ci planned every pattern", async () => {
+    const options = { environment: { ...process.env, SMITHERS_CI_PLAN_CHECK: "1" } }
+    const args = ["ci", "//packages/a:unit", "//packages/c:fmt", "--plan", "--format", "json"]
+    const checked = await serve(root, args, options)
+    expect(checked.exitCode, checked.logs).toBe(0)
+    expect(checked.output.trim()).toBe("")
+
+    const invalid = [...args, "//packages/b:missing"]
+    const refused = await serve(root, invalid, options)
+    expect(refused.exitCode).toBe(1)
+    expect(refused).toEqual(await serve(root, invalid))
+    expect(refused.output + refused.logs).toContain("missing")
+
+    const testPlan = await serve(root, ["test", "//packages/a:unit", "--plan", "--json"], options)
+    expect(testPlan.exitCode, testPlan.logs).toBe(0)
+    expect(JSON.parse(testPlan.output).roots).toEqual(["//packages/a:unit"])
+    const executed = await serve(root, ["ci", "//packages/a:unit", "--json"], options)
+    expect(executed.exitCode, executed.logs).toBe(0)
+    expect(JSON.parse(executed.output).ok).toBe(true)
+  })
+
+  it("keeps explicit lockfiles distinct from fixture glob matches for native installs", async () => {
+    const options = { environment: { ...process.env, SMITHERS_CI_RECEIPT: "replay-inputs" } }
+    const args = ["ci", "//inputs:locks", "--plan", "--json"]
+    const compact = await serve(root, args, options)
+    expect(compact.exitCode, compact.logs).toBe(0)
+    const plan = JSON.parse(compact.output)
+    expect(plan.targets).toHaveLength(1)
+    expect(Object.keys(plan.targets[0])).toEqual(["declaredInputs"])
+    expect(plan.targets[0].declaredInputs).toEqual(expect.arrayContaining([
+      { declaration: { _tag: "File" }, files: [{ path: "inputs/yarn.lock" }] },
+      { declaration: { _tag: "Glob" }, files: [{ path: "inputs/examples/yarn.lock" }] }
+    ]))
+    const test = ["test", ...args.slice(1)]
+    expect(await serve(root, test, options)).toEqual(await serve(root, test))
+  })
+
+  it.each(["ci", "test", "lint"])("preserves the roots and action keys of %s for native selection", async (verb) => {
+    const options = { environment: { ...process.env, SMITHERS_CI_RECEIPT: "replay-actions" } }
+    const args = [verb, "//packages/a/...", "//packages/c/...", "--plan", "--json"]
+    const ordinary = await serve(root, args)
+    const compact = await serve(root, args, options)
+    expect(ordinary.exitCode, ordinary.logs).toBe(0)
+    expect(compact.exitCode, compact.logs).toBe(0)
+    const full = JSON.parse(ordinary.output)
+    expect(full.targets.length).toBeGreaterThan(0)
+    expect(JSON.parse(compact.output)).toEqual({
+      roots: full.roots,
+      targets: full.targets.map((item: Record<string, unknown>) =>
+        "key" in item ? { label: item.label, key: item.key } : { label: item.label, keyPreview: item.keyPreview }
+      )
+    })
+    const invalid = [...args, "//packages/b:missing"]
+    const refused = await serve(root, invalid, options)
+    expect(refused.exitCode).toBe(1)
+    expect(refused).toEqual(await serve(root, invalid))
+  })
+
+  it("returns only the score inputs for an explicit replay plan, preserving keys, order and errors", async () => {
+    const options = { environment: { ...process.env, SMITHERS_CI_RECEIPT: "replay-plan" } }
+    const args = ["ci", "//packages/a/...", "//packages/c/...", "--plan", "--json"]
+    const ordinary = await serve(root, args)
+    const compact = await serve(root, args, options)
+    expect(ordinary.exitCode, ordinary.logs).toBe(0)
+    expect(compact.exitCode, compact.logs).toBe(0)
+    const full = JSON.parse(ordinary.output)
+    expect(full.targets).toHaveLength(4)
+    expect(full.targets[0].keyMaterial).toBeDefined()
+    expect(JSON.parse(compact.output)).toEqual({
+      verb: full.verb,
+      pattern: full.pattern,
+      roots: full.roots,
+      targets: full.targets.map((target: Record<string, unknown>) => ({
+        label: target.label,
+        target: target.target,
+        keyPreview: target.keyPreview,
+        cacheable: target.cacheable,
+        dependencies: target.dependencies
+      }))
+    })
+    const invalid = [...args, "//packages/b:missing"]
+    const refused = await serve(root, invalid, options)
+    expect(refused.exitCode).toBe(1)
+    expect(refused).toEqual(await serve(root, invalid))
+  })
+
   it("plans ci over the union of every pattern", async () => {
     const { exitCode, output } = await serve(root, [
       "ci",
@@ -103,6 +202,36 @@ describe("multiple patterns", () => {
       "//packages/c:fmt",
       "//packages/c:unit"
     ])
+  })
+
+  it("selects mixed CI roots once per verb even when later names do not support it", async () => {
+    const planIndex = await openPackageIndex({ workspace: root })
+    const resolve = planIndex.resolve.bind(planIndex)
+    const patterns = ["//packages/a:fmt", "//packages/b:unit", "//packages/c:unit"]
+    let selections = 0
+    planIndex.resolve = (pattern) => {
+      if (pattern === patterns[0]) selections++
+      return resolve(pattern)
+    }
+    const args = ["ci", ...patterns, "//packages/a:fmt", "--plan", "--json"]
+    const { exitCode, output, logs } = await serve(root, args, { planIndex })
+    expect(exitCode, output + logs).toBe(0)
+    const plan = JSON.parse(output) as { readonly roots: ReadonlyArray<string> }
+    expect(plan.roots).toEqual(patterns)
+    expect(selections).toBe(4)
+  })
+
+  it("keeps the first refusal for a selector that no CI verb supports", async () => {
+    const args = ["ci", "//packages/b:unit", "//packages/x:onlyRun", "//packages/c:fmt", "--plan"]
+    const { exitCode, output, logs } = await serve(root, args)
+    expect(exitCode).toBe(1)
+    expect(output + logs).toContain("target selected by //packages/x:onlyRun does not support the lint verb")
+  })
+
+  it("does not hide an unknown target after an incompatible selector", async () => {
+    const { exitCode, output, logs } = await serve(root, ["ci", "//packages/a:unit", "//packages/b:missing", "--plan"])
+    expect(exitCode).toBe(1)
+    expect(output + logs).toContain("//packages/b:missing")
   })
 
   it("runs a target two patterns select once", async () => {

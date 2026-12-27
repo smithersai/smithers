@@ -1,0 +1,218 @@
+{
+  "schema": "smithers/explorer/1",
+  "product": "tevm",
+  "variants": [
+    {
+      "profile": "default",
+      "checks": {
+        "compile": true,
+        "acceptance": true,
+        "unit": 4
+      },
+      "demo": {
+        "chainId": "0x7a69",
+        "balance": "0x2a",
+        "restored": "0x0"
+      },
+      "steps": [
+        {
+          "id": "contracts-doc",
+          "path": "docs/contracts.md",
+          "key": "key1_2a15f040b9306068ea66e756817dbd42b3f76c799d3344b81a2df5ba94dafab1",
+          "sha256": "db51674a12e87724b86be5b6dbb97e642b438f3034995d38b3eef41137bf14aa",
+          "text": "# Contracts\n\nExport address(string) returning lowercase 20-byte address, quantity(hex) returning BigInt from a canonical 0x quantity up to 256 bits, and hex(bigint). Invalid params throw code -32602.\n\n[Reference](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/common)\n"
+        },
+        {
+          "id": "contracts-test",
+          "path": "tests/contracts.test.mjs",
+          "key": "key1_52c306de59c077ba6147340990f4650216eee28688aa884583dac83ecaf157e1",
+          "sha256": "15f664f20e1b0576297be6ec8c852708cd5b1ac661c6e40a2825d354efa94de6",
+          "text": "import test from \"node:test\"\nimport assert from \"node:assert/strict\"\nimport {address,quantity,hex} from \"../src/contracts.mjs\"\ntest(\"wire values\",()=>{\n const a=\"0x\"+\"AA\".repeat(20)\n assert.equal(address(a),a.toLowerCase())\n for(const bad of [\"0X1\",\"0x00\",\"0x\",\"0x-1\",\"0x1\"+\"0\".repeat(64)])assert.throws(()=>quantity(bad),{code:-32602})\n for(const v of [0n,17n,(1n<<256n)-1n])assert.equal(quantity(hex(v)),v)\n})\n"
+        },
+        {
+          "id": "contracts",
+          "path": "src/contracts.mjs",
+          "key": "key1_005896ba39ded62faed9f08f2c126e392bb2d1982601ed5ea72e75de3dd78557",
+          "sha256": "584af69ab49a83f3fc4e9c05c343e652ee6405375a804eda4def289659035b1e",
+          "text": "export const invalid=()=>{throw Object.assign(new Error(\"Invalid params\"),{code:-32602})}\nexport function address(v){if(typeof v!==\"string\"||!/^0x[0-9a-fA-F]{40}$/.test(v))invalid();return v.toLowerCase()}\nexport function quantity(v){if(typeof v!==\"string\"||!/^0x(?:0|[1-9a-fA-F][0-9a-fA-F]{0,63})$/.test(v))invalid();return BigInt(v)}\nexport function hex(n){if(typeof n!==\"bigint\"||n<0n||n>=1n<<256n)invalid();return \"0x\"+n.toString(16)}\n"
+        },
+        {
+          "id": "rules",
+          "path": "settings.json",
+          "key": "key1_9301379342c9b859b6aaa9cbc4494c2ef6227325bdfc53bcd347fb2349fb5044",
+          "sha256": "d77ec549e25a67dee176c7741e69ab140b95c402b65eff2546518cb64f1bf482",
+          "text": "{\n  \"chainId\": 31337\n}\n"
+        },
+        {
+          "id": "state-doc",
+          "path": "docs/state.md",
+          "key": "key1_33c3271380cda4e77a8fa0d514c07565f60149422e200d1bc505915ebdc5df4c",
+          "sha256": "e1021a67c6138f38bc69e7972ed1d44e6ec6835c1debda3d79f99858165da3ad",
+          "text": "# State\n\nExport state() with get(address) default 0n, set(address,bigint), mine(), height(), snapshot() returning BigInt and revert(id) returning boolean. Reverting drops that snapshot and later ones.\n\n[Reference](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/node)\n"
+        },
+        {
+          "id": "state-test",
+          "path": "tests/state.test.mjs",
+          "key": "key1_2ed2e2e8da8673e59055b4ed1886f7a65898fcfb1c69d7b6b72bcf712e28346c",
+          "sha256": "6cfb450c38a3056ab9ba2ea6dd02dda3963a1a604a2c0a61f2103d2c9e67599b",
+          "text": "import test from \"node:test\"\nimport assert from \"node:assert/strict\"\nimport {state} from \"../src/state.mjs\"\ntest(\"snapshots consume descendants\",()=>{\n const a=state(),b=state()\n a.set(\"x\",4n);const id=a.snapshot()\n a.mine();a.set(\"x\",7n);const next=a.snapshot()\n assert.equal(a.revert(999n),false)\n assert(a.revert(id));assert(!a.revert(id));assert(!a.revert(next))\n assert.equal(a.height(),0n);assert.equal(a.get(\"x\"),4n);assert.equal(b.get(\"x\"),0n)\n})\n"
+        },
+        {
+          "id": "state",
+          "path": "src/state.mjs",
+          "key": "key1_fdb616524b9c37681dbf2bc330ac97f7202ac1a8878452c734778e04783d6434",
+          "sha256": "9a60ea0b7856d142161859b5027426e7868dc94cdd045a765486d262b61d7803",
+          "text": "export function state(){\n let balances=new Map(),height=0n,next=1n\n const snapshots=new Map()\n return {\n get:key=>balances.get(key)??0n,set(key,value){balances.set(key,value)},\n height:()=>height,mine(){height++},\n snapshot(){const id=next++;snapshots.set(id,{height,balances:new Map(balances)});return id},\n revert(id){const prior=snapshots.get(id);if(!prior)return false\n balances=prior.balances;height=prior.height\n for(const key of snapshots.keys())if(key>=id)snapshots.delete(key)\n return true}\n }\n}\n"
+        },
+        {
+          "id": "rpc-doc",
+          "path": "docs/rpc.md",
+          "key": "key1_cb899a307c803fc1a02e87c55bd9a47da2d7aef39fe04f363969ef56c9fe6e74",
+          "sha256": "15825ccddae7a5166258e8f2740e950165f122032734def0d02d83f7ec9a3449",
+          "text": "# Rpc\n\nExport dispatch(db,chainId,{method,params=[]}) with eth_chainId, eth_blockNumber, eth_getBalance at latest, anvil_setBalance, evm_mine, evm_snapshot and evm_revert. Unknown method -32601 and invalid input -32602.\n\n[Reference](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/jsonrpc)\n"
+        },
+        {
+          "id": "rpc-test",
+          "path": "tests/rpc.test.mjs",
+          "key": "key1_3d1846fe62e348d9b6a294e3082bab5b8d0c62d0f1451947c458bb882bff5f56",
+          "sha256": "ed7d1e22eb56cc4460374c9ba5763fc39a106ab384ad7ff269cfe911439c4b12",
+          "text": "import test from \"node:test\"\nimport assert from \"node:assert/strict\"\nimport {dispatch} from \"../src/rpc.mjs\"\nimport {state} from \"../src/state.mjs\"\ntest(\"RPC rejects unsupported reads and non-canonical writes\",()=>{\n const db=state(),call=(method,...params)=>dispatch(db,17,{method,params}),address=\"0x\"+\"ff\".repeat(20)\n assert.equal(call(\"eth_chainId\"),\"0x11\")\n assert.equal(call(\"eth_getBalance\",address,\"latest\"),\"0x0\")\n assert.throws(()=>call(\"eth_getBalance\",address,\"0x5\"),{code:-32602})\n assert.throws(()=>call(\"anvil_setBalance\",address,\"0x01\"),{code:-32602})\n assert.throws(()=>call(\"eth_invalid\"),{code:-32601})\n const id=call(\"evm_snapshot\");call(\"anvil_setBalance\",address,\"0x20\")\n assert.equal(call(\"eth_getBalance\",address),\"0x20\")\n assert(call(\"evm_revert\",id));assert.equal(call(\"eth_getBalance\",address),\"0x0\")\n})\n"
+        },
+        {
+          "id": "rpc",
+          "path": "src/rpc.mjs",
+          "key": "key1_459ad6d0b646e04962596feacc37f0a6d6e738bbd02d1af21da688e26071dd9c",
+          "sha256": "b8fb0387d1dc36f968b948aa6b8acc7f6a87955c6259db301468bc8a5f64b2e7",
+          "text": "import {hex,quantity,address,invalid} from \"./contracts.mjs\"\nexport function dispatch(db,chainId,request){\n const {method,params=[]}=request??{}\n if(!Array.isArray(params)||typeof method!==\"string\")invalid()\n const count=n=>{if(params.length!==n)invalid()}\n switch(method){\n case \"eth_chainId\":count(0);return hex(BigInt(chainId))\n case \"eth_blockNumber\":count(0);return hex(db.height())\n case \"eth_getBalance\":\n if(params.length!==1&&!(params.length===2&&params[1]===\"latest\"))invalid()\n return hex(db.get(address(params[0])))\n case \"anvil_setBalance\":count(2);db.set(address(params[0]),quantity(params[1]));return true\n case \"evm_mine\":count(0);db.mine();return \"0x0\"\n case \"evm_snapshot\":count(0);return hex(db.snapshot())\n case \"evm_revert\":count(1);return db.revert(quantity(params[0]))\n default:throw Object.assign(new Error(\"Method not found\"),{code:-32601})\n }\n}\n"
+        },
+        {
+          "id": "integration-doc",
+          "path": "docs/integration.md",
+          "key": "key1_de67e97cd7d89d297de9d4ff1c8f6797d7bcf17244195155b0026394ec75811b",
+          "sha256": "d94c2243574314e61258da049514562fe43873f9011a0b6d8b6e08fb2e25c7b3",
+          "text": "# Integration\n\nExport createMemoryClient() returning an isolated {request: async(payload)=>result} implementing local EIP-1193 requests.\n\n[Reference](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/memory-client)\n"
+        },
+        {
+          "id": "integration-test",
+          "path": "tests/integration.test.mjs",
+          "key": "key1_4784e2f7a185f9f97209e3d6f69d7ac734dfeb61c474e3852ee29fd4b3e4c632",
+          "sha256": "3caeded94ff7c58ed52ae0208cde700f65516e30ccc06c472debae726d02b031",
+          "text": "import test from \"node:test\"\nimport assert from \"node:assert/strict\"\nimport {createMemoryClient} from \"../src/index.mjs\"\ntest(\"client isolation\",async()=>{\n const a=createMemoryClient(),b=createMemoryClient()\n const account=\"0x\"+\"a\".repeat(40), read={method:\"eth_getBalance\",params:[account]}\n await a.request({method:\"anvil_setBalance\",params:[account,\"0x3\"]})\n assert.equal(await a.request(read),\"0x3\");assert.equal(await b.request(read),\"0x0\")\n await assert.rejects(a.request({method:\"mine\"}),{code:-32601})\n})\n"
+        },
+        {
+          "id": "integration",
+          "path": "src/index.mjs",
+          "key": "key1_945c382252ade58dead504531442414e455f47e02b8c25bd07634c9500ce350f",
+          "sha256": "5826ee30ae8fb3e823a9bc989deb332d10532b8e77e566b2f4f108f7c0f41879",
+          "text": "import settings from \"../settings.json\" with {type:\"json\"}\nimport {state} from \"./state.mjs\"\nimport {dispatch} from \"./rpc.mjs\"\nexport function createMemoryClient(){\n const db=state()\n return {request:async payload=>dispatch(db,settings.chainId,payload)}\n}\n"
+        }
+      ]
+    },
+    {
+      "profile": "effect",
+      "checks": {
+        "compile": true,
+        "acceptance": true,
+        "unit": 5
+      },
+      "demo": {
+        "chainId": "0x7a69",
+        "balance": "0x2a",
+        "restored": "0x0"
+      },
+      "steps": [
+        {
+          "id": "contracts-doc",
+          "path": "docs/contracts.md",
+          "key": "key1_2a15f040b9306068ea66e756817dbd42b3f76c799d3344b81a2df5ba94dafab1",
+          "sha256": "db51674a12e87724b86be5b6dbb97e642b438f3034995d38b3eef41137bf14aa",
+          "text": "# Contracts\n\nExport address(string) returning lowercase 20-byte address, quantity(hex) returning BigInt from a canonical 0x quantity up to 256 bits, and hex(bigint). Invalid params throw code -32602.\n\n[Reference](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/common)\n"
+        },
+        {
+          "id": "contracts-test",
+          "path": "tests/contracts.test.mjs",
+          "key": "key1_52c306de59c077ba6147340990f4650216eee28688aa884583dac83ecaf157e1",
+          "sha256": "15f664f20e1b0576297be6ec8c852708cd5b1ac661c6e40a2825d354efa94de6",
+          "text": "import test from \"node:test\"\nimport assert from \"node:assert/strict\"\nimport {address,quantity,hex} from \"../src/contracts.mjs\"\ntest(\"wire values\",()=>{\n const a=\"0x\"+\"AA\".repeat(20)\n assert.equal(address(a),a.toLowerCase())\n for(const bad of [\"0X1\",\"0x00\",\"0x\",\"0x-1\",\"0x1\"+\"0\".repeat(64)])assert.throws(()=>quantity(bad),{code:-32602})\n for(const v of [0n,17n,(1n<<256n)-1n])assert.equal(quantity(hex(v)),v)\n})\n"
+        },
+        {
+          "id": "contracts",
+          "path": "src/contracts.mjs",
+          "key": "key1_005896ba39ded62faed9f08f2c126e392bb2d1982601ed5ea72e75de3dd78557",
+          "sha256": "584af69ab49a83f3fc4e9c05c343e652ee6405375a804eda4def289659035b1e",
+          "text": "export const invalid=()=>{throw Object.assign(new Error(\"Invalid params\"),{code:-32602})}\nexport function address(v){if(typeof v!==\"string\"||!/^0x[0-9a-fA-F]{40}$/.test(v))invalid();return v.toLowerCase()}\nexport function quantity(v){if(typeof v!==\"string\"||!/^0x(?:0|[1-9a-fA-F][0-9a-fA-F]{0,63})$/.test(v))invalid();return BigInt(v)}\nexport function hex(n){if(typeof n!==\"bigint\"||n<0n||n>=1n<<256n)invalid();return \"0x\"+n.toString(16)}\n"
+        },
+        {
+          "id": "rules",
+          "path": "settings.json",
+          "key": "key1_9301379342c9b859b6aaa9cbc4494c2ef6227325bdfc53bcd347fb2349fb5044",
+          "sha256": "d77ec549e25a67dee176c7741e69ab140b95c402b65eff2546518cb64f1bf482",
+          "text": "{\n  \"chainId\": 31337\n}\n"
+        },
+        {
+          "id": "state-doc",
+          "path": "docs/state.md",
+          "key": "key1_33c3271380cda4e77a8fa0d514c07565f60149422e200d1bc505915ebdc5df4c",
+          "sha256": "e1021a67c6138f38bc69e7972ed1d44e6ec6835c1debda3d79f99858165da3ad",
+          "text": "# State\n\nExport state() with get(address) default 0n, set(address,bigint), mine(), height(), snapshot() returning BigInt and revert(id) returning boolean. Reverting drops that snapshot and later ones.\n\n[Reference](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/node)\n"
+        },
+        {
+          "id": "state-test",
+          "path": "tests/state.test.mjs",
+          "key": "key1_2ed2e2e8da8673e59055b4ed1886f7a65898fcfb1c69d7b6b72bcf712e28346c",
+          "sha256": "6cfb450c38a3056ab9ba2ea6dd02dda3963a1a604a2c0a61f2103d2c9e67599b",
+          "text": "import test from \"node:test\"\nimport assert from \"node:assert/strict\"\nimport {state} from \"../src/state.mjs\"\ntest(\"snapshots consume descendants\",()=>{\n const a=state(),b=state()\n a.set(\"x\",4n);const id=a.snapshot()\n a.mine();a.set(\"x\",7n);const next=a.snapshot()\n assert.equal(a.revert(999n),false)\n assert(a.revert(id));assert(!a.revert(id));assert(!a.revert(next))\n assert.equal(a.height(),0n);assert.equal(a.get(\"x\"),4n);assert.equal(b.get(\"x\"),0n)\n})\n"
+        },
+        {
+          "id": "state",
+          "path": "src/state.mjs",
+          "key": "key1_fdb616524b9c37681dbf2bc330ac97f7202ac1a8878452c734778e04783d6434",
+          "sha256": "9a60ea0b7856d142161859b5027426e7868dc94cdd045a765486d262b61d7803",
+          "text": "export function state(){\n let balances=new Map(),height=0n,next=1n\n const snapshots=new Map()\n return {\n get:key=>balances.get(key)??0n,set(key,value){balances.set(key,value)},\n height:()=>height,mine(){height++},\n snapshot(){const id=next++;snapshots.set(id,{height,balances:new Map(balances)});return id},\n revert(id){const prior=snapshots.get(id);if(!prior)return false\n balances=prior.balances;height=prior.height\n for(const key of snapshots.keys())if(key>=id)snapshots.delete(key)\n return true}\n }\n}\n"
+        },
+        {
+          "id": "rpc-doc",
+          "path": "docs/rpc.md",
+          "key": "key1_cb899a307c803fc1a02e87c55bd9a47da2d7aef39fe04f363969ef56c9fe6e74",
+          "sha256": "15825ccddae7a5166258e8f2740e950165f122032734def0d02d83f7ec9a3449",
+          "text": "# Rpc\n\nExport dispatch(db,chainId,{method,params=[]}) with eth_chainId, eth_blockNumber, eth_getBalance at latest, anvil_setBalance, evm_mine, evm_snapshot and evm_revert. Unknown method -32601 and invalid input -32602.\n\n[Reference](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/jsonrpc)\n"
+        },
+        {
+          "id": "rpc-test",
+          "path": "tests/rpc.test.mjs",
+          "key": "key1_3d1846fe62e348d9b6a294e3082bab5b8d0c62d0f1451947c458bb882bff5f56",
+          "sha256": "ed7d1e22eb56cc4460374c9ba5763fc39a106ab384ad7ff269cfe911439c4b12",
+          "text": "import test from \"node:test\"\nimport assert from \"node:assert/strict\"\nimport {dispatch} from \"../src/rpc.mjs\"\nimport {state} from \"../src/state.mjs\"\ntest(\"RPC rejects unsupported reads and non-canonical writes\",()=>{\n const db=state(),call=(method,...params)=>dispatch(db,17,{method,params}),address=\"0x\"+\"ff\".repeat(20)\n assert.equal(call(\"eth_chainId\"),\"0x11\")\n assert.equal(call(\"eth_getBalance\",address,\"latest\"),\"0x0\")\n assert.throws(()=>call(\"eth_getBalance\",address,\"0x5\"),{code:-32602})\n assert.throws(()=>call(\"anvil_setBalance\",address,\"0x01\"),{code:-32602})\n assert.throws(()=>call(\"eth_invalid\"),{code:-32601})\n const id=call(\"evm_snapshot\");call(\"anvil_setBalance\",address,\"0x20\")\n assert.equal(call(\"eth_getBalance\",address),\"0x20\")\n assert(call(\"evm_revert\",id));assert.equal(call(\"eth_getBalance\",address),\"0x0\")\n})\n"
+        },
+        {
+          "id": "rpc",
+          "path": "src/rpc.mjs",
+          "key": "key1_459ad6d0b646e04962596feacc37f0a6d6e738bbd02d1af21da688e26071dd9c",
+          "sha256": "b8fb0387d1dc36f968b948aa6b8acc7f6a87955c6259db301468bc8a5f64b2e7",
+          "text": "import {hex,quantity,address,invalid} from \"./contracts.mjs\"\nexport function dispatch(db,chainId,request){\n const {method,params=[]}=request??{}\n if(!Array.isArray(params)||typeof method!==\"string\")invalid()\n const count=n=>{if(params.length!==n)invalid()}\n switch(method){\n case \"eth_chainId\":count(0);return hex(BigInt(chainId))\n case \"eth_blockNumber\":count(0);return hex(db.height())\n case \"eth_getBalance\":\n if(params.length!==1&&!(params.length===2&&params[1]===\"latest\"))invalid()\n return hex(db.get(address(params[0])))\n case \"anvil_setBalance\":count(2);db.set(address(params[0]),quantity(params[1]));return true\n case \"evm_mine\":count(0);db.mine();return \"0x0\"\n case \"evm_snapshot\":count(0);return hex(db.snapshot())\n case \"evm_revert\":count(1);return db.revert(quantity(params[0]))\n default:throw Object.assign(new Error(\"Method not found\"),{code:-32601})\n }\n}\n"
+        },
+        {
+          "id": "integration-doc",
+          "path": "docs/integration.md",
+          "key": "key1_75ec33667edd737b19126d1352209c5dfdef9122d5eef555655b9a616de265ec",
+          "sha256": "4d07aaccf524d46e895a81e9529c6fd081e04de0620e92b4f333cbdd0e5c87bc",
+          "text": "# Integration\n\nExport createMemoryClient() returning an isolated {request: async(payload)=>result} implementing local EIP-1193 requests.\n\n[Reference](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/memory-client)\n\nUse a VibeLang entry compiled to src/index.js. Define an actual Effect 4 Context.Service and Layer for the injected node, and export createMemoryClient() plus a requestEffect(payload) using the service. Verify injectability and errors. Reference https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/services\n"
+        },
+        {
+          "id": "integration-test",
+          "path": "tests/integration.test.mjs",
+          "key": "key1_b497814086b36d8f21bdfd3125a434d2e55b95e11d29ac19826539e2a98bd8c7",
+          "sha256": "9b3f384e147b9d21414335adab4e6435cacbd1dd1f31baa92f2f6a7785d7be9e",
+          "text": "import test from \"node:test\"\nimport assert from \"node:assert/strict\"\nimport {createMemoryClient} from \"../src/index.js\"\ntest(\"client isolation\",async()=>{\n const a=createMemoryClient(),b=createMemoryClient()\n const account=\"0x\"+\"a\".repeat(40), read={method:\"eth_getBalance\",params:[account]}\n await a.request({method:\"anvil_setBalance\",params:[account,\"0x3\"]})\n assert.equal(await a.request(read),\"0x3\");assert.equal(await b.request(read),\"0x0\")\n await assert.rejects(a.request({method:\"mine\"}),{code:-32601})\n})\nimport {Effect} from \"effect\"\nimport {NodeService,requestEffect} from \"../src/index.js\"\ntest(\"caller supplies the Effect service\",async()=>{\n assert.equal(await Effect.runPromise(requestEffect({method:\"eth_chainId\"}).pipe(Effect.provideService(NodeService,()=> \"0x88\"))),\"0x88\")\n})\n"
+        },
+        {
+          "id": "integration",
+          "path": "src/index.vibe",
+          "key": "key1_f7ce5f0801576190f90e8173893d7cf929f85d0df360bdfa414130dc0a0ee843",
+          "sha256": "c8f91cf5c22a4a04d2e978f0407ca759d9f6fe20aabcb17ae191ed0e8d7d07bb",
+          "text": "import {Context,Effect,Layer} from \"effect\"\nimport settings from \"../settings.json\" with {type:\"json\"}\nimport {state} from \"./state.mjs\"\nimport {dispatch} from \"./rpc.mjs\"\ntype Request={method:string,params?:unknown[]}\nexport class NodeService extends Context.Service<NodeService,(payload:Request)=>unknown>()(\"Tevm/Node\") {}\nexport const requestEffect=(payload:Request)=>Effect.flatMap(NodeService,send=>Effect.try({try:()=>send(payload),catch:e=>e}))\nexport function createMemoryClient(){\n const db=state()\n const node=Layer.succeed(NodeService,payload=>dispatch(db,settings.chainId,payload))\n return {request:async (payload:Request)=>{\n   const result=await Effect.runPromise(requestEffect(payload).pipe(Effect.provide(node),Effect.result))\n   if(result._tag===\"Failure\")throw result.failure\n   return result.success\n }}\n}\n"
+        }
+      ]
+    }
+  ]
+}

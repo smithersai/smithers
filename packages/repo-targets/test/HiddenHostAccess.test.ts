@@ -178,6 +178,35 @@ describe("hiddenHostAccess", () => {
     ])
   })
 
+  it("reports host properties read through destructuring in governed modules", () => {
+    const bundle = [
+      "// packages/lib/src/a.ts",
+      "const { process, Bun: runtime } = globalThis; process.cwd(); runtime.version;",
+      "function read({ 'Deno': deno } = globalThis) { return deno.cwd() }",
+      "const { ['process']: child } = globalThis;",
+      "// node_modules/dep/index.js",
+      "const { Bun } = globalThis;"
+    ].join("\n")
+    expect(findings(bundle, workspace)).toEqual([
+      "2 ambient-global packages/lib/src/a.ts process",
+      "2 ambient-global packages/lib/src/a.ts Bun: runtime",
+      "3 ambient-global packages/lib/src/a.ts 'Deno': deno",
+      "4 ambient-global packages/lib/src/a.ts ['process']: child"
+    ])
+  })
+
+  it("distinguishes destructured host properties from local bindings and unrelated keys", () => {
+    const bundle = [
+      "// packages/lib/src/a.ts",
+      "const { crypto: process, [key]: Bun, ...Deno } = globalThis;",
+      "const [runtime] = globalThis;",
+      "function read({ process: local }) { return local.pid }",
+      "function shadow(globalThis) { const { Bun: local } = globalThis; return local.version }",
+      "const { nested: { process: child } } = globalThis;"
+    ].join("\n")
+    expect(findings(bundle, workspace)).toEqual([])
+  })
+
   it("passes a governed module's own bindings and properties that share those names", () => {
     const bundle = [
       "// packages/lib/src/a.ts",

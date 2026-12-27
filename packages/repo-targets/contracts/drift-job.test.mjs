@@ -28,6 +28,18 @@ const gateCommands = [
   "pnpm exec smthrs lint '//:ci' --known-red '.github/ci-known-red.json' --verbose",
 ]
 
+// Keep one ordered gate list for the Cloud mirror and the GitHub batches.
+// Compare exact shell commands so extra flags or trailing commands fail closed.
+const lintGroup = (commands) => {
+  const targets = commands.map((command) => {
+    const match = command.match(/^pnpm exec smthrs lint ('[^']+') --known-red '\.github\/ci-known-red\.json' --verbose$/)
+    assert.ok(match, command)
+    return match[1]
+  })
+  return `pnpm exec smthrs lint ${targets.join(' ')} --known-red '.github/ci-known-red.json' --verbose`
+}
+const gateInvocations = [lintGroup(gateCommands.slice(0, 4)), gateCommands[4], lintGroup(gateCommands.slice(5))]
+
 const assertNativeSetup = (steps, ciSteps) => {
   const helpers = steps.filter((step) => step.name === 'Install native smithers-jj-export')
   assert.equal(helpers.length, 1, 'drift must install the native filesystem helper exactly once')
@@ -40,7 +52,7 @@ const assertNativeSetup = (steps, ciSteps) => {
   assert.equal(helper.if, undefined, 'a failed dependency install must prevent helper setup success')
   const installIndex = steps.findIndex((step) => step.run === 'pnpm install --frozen-lockfile --ignore-scripts')
   const helperIndex = steps.indexOf(helper)
-  const gateIndex = steps.findIndex((step) => gateCommands.includes(step.run))
+  const gateIndex = steps.findIndex((step) => gateInvocations.includes(step.run))
   assert.ok(installIndex >= 0 && installIndex < helperIndex && helperIndex < gateIndex, 'install dependencies and helper before any gate')
   return helper
 }
@@ -110,7 +122,7 @@ test('drift job runs every gate itself, unprivileged, with a per-SHA verdict', a
   assert.deepEqual(actions, ['actions/checkout', 'pnpm/action-setup', 'actions/setup-node', 'oven-sh/setup-bun', 'Swatinem/rust-cache'])
   for (const step of steps.filter((step) => step.uses)) assert.match(step.uses, /@[0-9a-f]{40}$/)
   const gateSteps = steps.filter((step) => step.run?.includes('pnpm exec smthrs '))
-  assert.deepEqual(gateSteps.map((step) => step.run), gateCommands, 'drift runs exactly the allowed gate argv in order')
+  assert.deepEqual(gateSteps.map((step) => step.run), gateInvocations, 'drift runs exactly the allowed gate argv in order')
   for (const gate of gateSteps) assert.equal(gate.if, "${{ !cancelled() && steps.setup.conclusion == 'success' }}")
   assert.equal(steps.filter((step) => step.id === 'setup').length, 1, 'drift has one install/setup sentinel')
   const setup = steps.find((step) => step.id === 'setup')
@@ -132,7 +144,7 @@ test('drift job runs every gate itself, unprivileged, with a per-SHA verdict', a
     "pnpm install --frozen-lockfile --ignore-scripts",
     "npm install --global 'npm@11.16.0' --ignore-scripts --no-audit --no-fund\ntest \"$(npm --version)\" = '11.16.0'\n",
   ]
-  assert.deepEqual(steps.filter((step) => step.run && !gateCommands.includes(step.run)).map((step) => step.run), [
+  assert.deepEqual(steps.filter((step) => step.run && !gateInvocations.includes(step.run)).map((step) => step.run), [
     setupCommands[1], setupCommands[0], helper.run,
   ], 'every shell command is an allowed setup command or drift gate')
 })

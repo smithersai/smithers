@@ -1812,7 +1812,9 @@ kbd {
   flex: 1;
   opacity: 0.62;
 }
-.stage-strip button {
+.stage-strip :is(a, button) {
+  display: flex;
+  align-items: center;
   width: 17%;
   border-radius: 5px;
   flex-direction: column;
@@ -1821,7 +1823,8 @@ kbd {
   font-weight: 550;
   letter-spacing: -0.025em;
 }
-.stage-strip button span {
+.stage-strip :is(a, button) span {
+  white-space: nowrap;
   background: var(--board);
 }
 .stage-strip i {
@@ -1832,8 +1835,15 @@ kbd {
   max-width: 52px;
   transition: transform 0.18s;
 }
-.stage-strip button:is(:hover, :focus-visible) .art {
-  transform: translateY(-3px) scale(1.14);
+.stage-strip :is(a, button):is(:hover, :focus-visible) span {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stage-strip :is(a, button):is(:hover, :focus-visible) .art {
+    transform: translateY(-3px) scale(1.12);
+  }
 }
 
 .repo-info .runbutton {

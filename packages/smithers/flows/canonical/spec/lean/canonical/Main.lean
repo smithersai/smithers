@@ -31,6 +31,12 @@ def optionalNat (json : Json) (name : String) : Decode (Option Nat) :=
   | .ok value => do pure (some (← value.getNat?))
   | .error _ => pure none
 
+example : optionalNat (Json.mkObj []) "maximum" = .ok none := by rfl
+
+example : optionalNat (Json.mkObj [("maximum", Json.null)]) "maximum" = .ok none := by rfl
+
+example : optionalNat (Json.mkObj [("maximum", toJson (7 : Nat))]) "maximum" = .ok (some 7) := by rfl
+
 def number (json : Json) : Decode Number := do
   match ← json.getStr? with
   | "-0" => pure .negZero

@@ -24,6 +24,7 @@ import { executeEffect, ExecutionServices, executionServicesLive } from "../src/
 import * as SfsObserved from "../src/internal/SfsObserved.ts"
 import { plan } from "../src/PackageExec.ts"
 import { PackageIndex } from "../src/PackageIndex.ts"
+import { machineDirectory } from "./helpers/MachineDirectory.ts"
 
 const resolveSfsBin = (): string | undefined => {
   const fromEnv = process.env["SMTHRS_SFS_BIN"] ?? process.env["SFS_BIN"]
@@ -192,6 +193,40 @@ describe("SFS workspace mode, view IDs, and non-authoritative shadow comparison"
     expect(matched.missedInsideMount).toEqual([])
     expect(matched.shadowOnly).toEqual(["extra.probe"])
     expect(matched.matchesInsideMount).toBe(true)
+
+    // A directory can appear in several record sections with different spellings.
+    const aliases = SfsObserved.compareShadowEvidence({
+      reads: [["././src/index.ts", "f:abc"]],
+      lists: [[".", "d:root", []]],
+      links: [["src//", 2, []]],
+      given: [["src\\index.ts", "f:abc", 0]],
+      stats: [["./src/", 0o755, -1]]
+    }, {
+      ...completeJournal,
+      events: completeJournal.events.map((event, i) => ({
+        ...event,
+        path: ["/", "/./src/", "/src/index.ts", "src\\index.ts"][i]!
+      }))
+    })
+    expect(aliases).toMatchObject({
+      authoritative: false,
+      kernelInsideMountCount: 3,
+      shadowPathCount: 3,
+      missedInsideMount: [],
+      shadowOnly: [],
+      matchesInsideMount: true
+    })
+
+    // The diagnostic caps the preview, while the evidence retains every missed path.
+    const names = Array.from({ length: 10 }, (_, i) => `input-${i}`)
+    const many = SfsObserved.compareShadowEvidence({
+      reads: names.map((name) => [name, "f:abc"]),
+      lists: []
+    }, completeJournal)
+    expect(many.missedInsideMount).toEqual(names)
+    expect(SfsObserved.formatComparisonLine("//:test", many)).toContain(
+      "[input-0, input-1, input-2, input-3, input-4, input-5, input-6, input-7 (+2 more)]"
+    )
 
     // Missing an inside-mount read must be reported explicitly.
     const partialJournal: SfsWorkspace.ShadowJournal = {
@@ -497,7 +532,7 @@ describe("PackageRunner Local CI SMTHRS_SFS integration", () => {
     async () => {
       const base = await mkTempDir("smthrs-sfs-runner-")
       const root = Path.join(base, "ws")
-      const machinesDir = Path.join(base, "machines")
+      const machinesDir = await machineDirectory(temporary)
       const fuseViewDir = Path.join(base, "fuse-view")
       await Fs.mkdir(root, { recursive: true })
       await Fs.mkdir(fuseViewDir, { recursive: true })

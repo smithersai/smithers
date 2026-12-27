@@ -63,6 +63,11 @@ adjacent `apply.lock` JSON file records its pid, start time, and report
 directory for diagnostics. A missing or incomplete JSON record still refuses
 a contender while the transaction is held.
 
+If SQLite cannot open the guard file, the Node host retries the open up to
+three times, 25 ms apart. It never retries a busy transaction. If the open
+still fails, check access to `.smithers-migrate/` and leave the guard file in
+place.
+
 **What to change.** Wait for the other run to finish. Process exit releases
 the operating-system lock, including a crash before the JSON record was
 written. A later apply can acquire it and records any abandoned owner's

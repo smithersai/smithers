@@ -1,7 +1,7 @@
 // One validated writer for block settings. The inspector, inline controls and
 // connected agents all change a block through these functions.
 import { checkProblem, checkTypes, makeCheck, MAX_CHECKS } from "./checks.mjs"
-import { decides, formatCondition, scored } from "./conditions.mjs"
+import { decides, formatCondition, publishesScore } from "./conditions.mjs"
 import { controlProblem, controlTypes, efforts, settingKeys, settingsFor, takesModel } from "./controls.mjs"
 
 const line = (value, label, max) => {
@@ -80,7 +80,7 @@ export function applySettings(step, args) {
 // A verdict or score pin becomes the typed condition of a decision.
 export function pinText(source, target, key, { pin, op, value }) {
   if (!["verdict", "score"].includes(pin)) throw new Error("pin must be verdict or score.")
-  if (!scored(source)) throw new Error(`"${source.name}" has no ${pin} pin. Use an Eval or Eval suite.`)
+  if (!publishesScore(source)) throw new Error(`"${source.name}" has no ${pin} pin. Use an Eval or Eval suite.`)
   if (!decides(target)) throw new Error(target.kind === "branch"
     ? `"${target.name}" needs exactly two paths to use a ${pin}.` : `A ${pin} connects to If / else or Repeat.`)
   return formatCondition({ key, pin, op, value })
@@ -91,7 +91,7 @@ export const serializeSettings = step => ({
   ...(step.checks ? { checks: step.checks } : {}),
   ...(step.model ? { model: step.model } : {}),
   ...(step.effort ? { effort: step.effort } : {}),
-  ...(scored(step) ? { outputPins: ["result", "verdict", "score"] } : {})
+  ...(publishesScore(step) ? { outputPins: ["result", "verdict", "score"] } : {})
 })
 
 export const describeSettings = kind => ({

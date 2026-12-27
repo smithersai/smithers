@@ -57,8 +57,12 @@ export const checkCommands = (tree: Tree): ReadonlyArray<CheckCommand> => {
       ["build", ["build"]]
     ] as const
   ) {
-    const name = names.find((candidate) => typeof declared[candidate] === "string")
-    if (name !== undefined && !/no test specified/.test(String(declared[name]))) {
+    // A blank script must not shadow a real alias or a Makefile target.
+    const name = names.find((candidate) => {
+      const script = declared[candidate]
+      return typeof script === "string" && script.trim() !== "" && !/no test specified/.test(script)
+    })
+    if (name !== undefined) {
       add(kind, [pm, "run", name], "package.json")
     }
   }

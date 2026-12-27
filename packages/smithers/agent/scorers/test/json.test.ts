@@ -42,6 +42,13 @@ describe("lossyPath", () => {
 })
 
 describe("lossyPath", () => {
+  it("reports 4294967295 as a non-index array property under the supplied root", () => {
+    const meta: Array<number> = []
+    Object.defineProperty(meta, "4294967295", { value: 1, enumerable: true })
+
+    expect(Json.lossyPath(meta, "meta")).toBe("meta.4294967295 is a non-index array property")
+  })
+
   it("reports a cycle after visiting a shared object twice", () => {
     const shared = { score: 1 }
     const circular: Array<unknown> = []

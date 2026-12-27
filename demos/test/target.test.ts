@@ -45,3 +45,9 @@ it("preserves prebuilt file inputs by reference", () => {
   const fileInput = resolveFeatureInput("packages/ci/bin/smithers-ci.mjs")
   assert.strictEqual(resolveFeatureInput(fileInput), fileInput)
 })
+
+it("resolves bare, ./-prefixed, and //-prefixed paths to equivalent file inputs", () => {
+  const fileInput = resolveFeatureInput("packages/ci/bin/smithers-ci.mjs")
+  assert.deepEqual(resolveFeatureInput("./packages/ci/bin/smithers-ci.mjs"), fileInput)
+  assert.deepEqual(resolveFeatureInput("//packages/ci/bin/smithers-ci.mjs"), fileInput)
+})

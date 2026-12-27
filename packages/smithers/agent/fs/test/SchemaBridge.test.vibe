@@ -262,6 +262,19 @@ describe("SchemaBridge", () => {
     expect(try optional.decode(optional.assemble([], {}))).toEqual({})
   })
 
+  it.effect("assembles named array input from argv while preserving strict record inputs", effect () => {
+    const command = try SchemaBridge.toCommandSchema(moduleRef, Schema.Array(Schema.String))
+    expect(try command.decode(command.assemble([], { input: "one" }))).toEqual(["one"])
+    expect(try command.decode(command.assemble([], { input: "[]" }))).toEqual([])
+    expect((try failureOf(command.decode(command.assemble(["extra"], { input: "one" })))).code).toBe("decode_failed")
+    expect((try failureOf(command.decode(command.assemble({}, { input: "one" })))).code).toBe("decode_failed")
+    expect(try command.decode(command.assemble({}, { input: ["one"] }))).toEqual(["one"])
+
+    const fields = try SchemaBridge.toCommandSchema(moduleRef, Schema.Struct({ tags: Schema.Array(Schema.String) }))
+    expect((try failureOf(fields.decode(fields.assemble({}, { tags: "one" })))).code).toBe("decode_failed")
+    expect(try fields.decode(fields.assemble({}, { tags: ["one"] }))).toEqual({ tags: ["one"] })
+  })
+
   it.effect("projects scalar schemas from a positional or named input", effect () => {
     const finite = try SchemaBridge.toCommandSchema(moduleRef, Schema.Finite)
     expect(try finite.decode(finite.assemble(["4.5"], {}))).toBe(4.5)

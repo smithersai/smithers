@@ -3,8 +3,10 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpEffect from "effect/http/HttpEffect"
+import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import * as Metric from "effect/Metric"
+import * as OtlpExporter from "effect/observability/OtlpExporter"
 import * as References from "effect/References"
 import { Metric as FlowsMetric, Otlp, OtlpRelay } from "../src/index.ts"
 
@@ -61,6 +63,43 @@ const endless = (onPull: () => void) =>
   })
 
 describe("OtlpRelay", () => {
+  it.effect("counts the relay's rejected log records, spans and data points in the sender's own registry", () =>
+    Effect.gen(function*() {
+      const { handle, lines, count } = relay({ allow: { records: ["kept"], fields: ["otlp.signal"] } })
+      const posts: Array<string> = []
+      const warnings: Array<unknown> = []
+      const logger = Logger.make(({ logLevel, fiber }) => {
+        if (logLevel === "Warn") warnings.push(fiber.getRef(References.CurrentLogAnnotations))
+      })
+      yield* Effect.gen(function*() {
+        yield* Effect.logInfo("kept")
+        yield* Effect.logInfo("private record")
+        yield* Effect.void.pipe(Effect.withSpan("private span"))
+        yield* Metric.update(Metric.counter("private_metric"), 10)
+        yield* (yield* OtlpExporter.Flusher).flush
+        for (const signal of ["logs", "traces", "metrics"]) {
+          const rejected = Metric.withAttributes(Metric.counter("flows_observability_otlp_rejected"), { signal })
+          const n = count(FlowsMetric.relayDroppedRecords, { signal, reason: "not_allowed" })
+          expect(n).toBeGreaterThan(0)
+          expect((yield* Metric.value(rejected)).count).toBe(n)
+          expect(warnings).toContainEqual({ code: "otlp_export_rejected", signal, rejected: n, total: n })
+        }
+        expect((yield* Metric.value(Metric.counter("flows_observability_otlp_dropped"))).count).toBe(0)
+        expect(posts.sort()).toEqual(["/v1/logs", "/v1/metrics", "/v1/traces"])
+        expect(lines.map((line) => line.message)).toEqual(["kept"])
+      }).pipe(
+        Effect.provide(
+          Otlp.layerFetch({ baseUrl: "http://relay.test" }).pipe(Layer.provideMerge(OtlpExporter.layerFlusher))
+        ),
+        Effect.provideService(FetchHttpClient.Fetch, (input, init) => {
+          posts.push(new URL(String(input)).pathname)
+          return handle(new Request(input, init))
+        }),
+        Effect.provideService(Metric.MetricRegistry, new Map()),
+        Effect.provide(Logger.layer([logger]))
+      )
+    }))
+
   it.effect("relays exporter log records with severity, trace context and flattened attributes", () =>
     Effect.gen(function*() {
       const { lines, handle, count } = relay()
@@ -273,6 +312,69 @@ describe("OtlpRelay", () => {
       "otlp.signal": "logs"
     })
     expect(second).toEqual({ level: "Info", message: "", annotations: { "otlp.signal": "logs" } })
+  })
+
+  it("keeps large decimal integers exact in attributes, metric values and counts", async () => {
+    const { lines, post } = relay()
+    const values = ["9007199254740991", "9007199254740993", "-9007199254740993"]
+    const response = await post(
+      "/v1/metrics",
+      JSON.stringify({
+        resourceMetrics: [{
+          scopeMetrics: [{
+            metrics: [
+              {
+                name: "readings",
+                gauge: {
+                  dataPoints: values.map((asInt) => ({
+                    asInt,
+                    attributes: [{ key: "reading", value: { intValue: asInt } }]
+                  }))
+                }
+              },
+              { name: "samples", histogram: { dataPoints: [{ count: "18446744073709551615" }] } }
+            ]
+          }]
+        }]
+      })
+    )
+    expect(response.status).toBe(200)
+    const expected = [Number.MAX_SAFE_INTEGER, "9007199254740993", "-9007199254740993"]
+    expect(lines.slice(0, 3).map(({ annotations }) => annotations.reading)).toEqual(expected)
+    expect(lines.slice(0, 3).map(({ annotations }) => annotations["otlp.value"])).toEqual(expected)
+    expect(lines[3]?.annotations["otlp.count"]).toBe("18446744073709551615")
+  })
+
+  it("requires both timestamps for a duration and preserves nanosecond differences", async () => {
+    const { lines, post } = relay()
+    const startTimeUnixNano = "1700000000000000000"
+    const endTimeUnixNano = "1700000000000000001"
+    const response = await post(
+      "/v1/traces",
+      JSON.stringify({
+        resourceSpans: [{
+          scopeSpans: [{
+            spans: [
+              { name: "none" },
+              { name: "fractional", startTimeUnixNano: 1.5, endTimeUnixNano },
+              { name: "started", startTimeUnixNano },
+              { name: "ended", endTimeUnixNano },
+              { name: "epoch", startTimeUnixNano: 0, endTimeUnixNano: "0" },
+              { name: "brief", startTimeUnixNano, endTimeUnixNano }
+            ]
+          }]
+        }]
+      })
+    )
+    expect(response.status).toBe(200)
+    expect(lines.map(({ annotations }) => annotations["otlp.duration_ms"])).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      0,
+      0.000001
+    ])
   })
 
   it("logs a span without status at Info", async () => {

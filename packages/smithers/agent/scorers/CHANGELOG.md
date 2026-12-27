@@ -8,6 +8,14 @@ are history, not the release that carries it.
 
 ## [Unreleased]
 
+### Fixed
+
+- `diffSize` and `touchedFiles` now handle quoted filenames followed by a
+  tab or timestamp in unified diffs.
+- `Checks.includes` and `Checks.excludes` recognize patterns that name
+  curly quotes. `Checks.questions` counts quoted questions and
+  `Checks.truncated` distinguishes inline code from backtick fences.
+
 ## [1.0.0-rc.30] - 2026-12-25
 
 ### Changed

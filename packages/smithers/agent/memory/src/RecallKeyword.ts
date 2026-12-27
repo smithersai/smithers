@@ -5,14 +5,15 @@
  * normalized query terms occurring in its key and text, breaks ties by newest
  * update, then applies the shared Smithers-compatible byte cap. There is no
  * recency window: an old match ranks the same as a new one. Each bank is read
- * in pages of {@link pageSize} rows per kind, and only the rows the cap can
- * still select are kept between pages.
+ * in pages of {@link pageSize} rows per kind. Between pages, keep the
+ * selected prefix and one overflow row to preserve the rank boundary.
  *
  * @since 0.1.0
  */
 
 import * as Effect from "effect/Effect"
 import type * as Layer from "effect/Layer"
+import { fitsAlone } from "./internal/Ranking.ts"
 import { resolveBanks } from "./internal/ResolveNamespace.ts"
 import type * as MemoryError from "./MemoryError.ts"
 import * as MemoryStore from "./MemoryStore.ts"
@@ -62,12 +63,17 @@ const matches = (row: Row, groups: ReadonlyArray<Recall.TagGroup> | undefined): 
 const authoritative = (row: Row, groups: ReadonlyArray<Recall.TagGroup> | undefined): boolean =>
   matches(row, groups) && (row.status === undefined || row.status === "accepted")
 
-// The cap selects a greedy prefix of the ranked rows, and adding rows only
-// pushes a row further down, so a row past the selected prefix of any subset
-// is never selected from the whole bank.
+// Once impossible rows are removed, the cap selects a ranked prefix.
+// Keep one more row so an overflow with no room for text still stops a
+// shorter, lower-ranked match from another page, kind or bank.
 const retained = (rows: Array<Recall.Result>, maxTokens: number | undefined): Array<Recall.Result> => {
   rows.sort(Recall.compareResults)
-  return rows.slice(0, Recall.capRecallResults(rows, maxTokens).length)
+  const selected = Recall.capRecallResults(rows, maxTokens)
+  const next = rows[selected.length]
+  // Later merges can only reduce the available space. One code point
+  // preserves the stopping condition without retaining an entire document.
+  if (next !== undefined) selected.push({ ...next, text: String.fromCodePoint(next.text.codePointAt(0)!) })
+  return selected
 }
 
 /**
@@ -100,7 +106,9 @@ export const recall = (
           })
           for (const row of page) {
             const score = authoritative(row, input.tagGroups) && row.text !== "" ? scoreRow(terms, row) : 0
-            if (score > 0) kept.push({ bank, key: row.key, text: row.text, score, updatedAtMs: row.updatedAtMs })
+            if (score === 0) continue
+            const result = { bank, key: row.key, text: row.text, score, updatedAtMs: row.updatedAtMs }
+            if (fitsAlone(result, input.maxTokens ?? Recall.DEFAULT_MAX_TOKENS)) kept.push(result)
           }
           kept = retained(kept, input.maxTokens)
           after = page.at(-1)

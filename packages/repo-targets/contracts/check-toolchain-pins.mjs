@@ -3,7 +3,7 @@
  *
  * `.smithers/WORKSPACE.ts` declares the Node and Bun runtimes and the pnpm
  * version once. Other files spell the same facts in their own syntax:
- * package.json (`engines`, `packageManager`), flake.nix (the pinned pnpm
+ * package.json (`engines`, `packageManager`, `devDependencies.pnpm`), flake.nix (the pinned pnpm
  * tarball and the Node major), `.node-version` (the exact Node every
  * environment runs), and the generated CI workflows (the releases the runners
  * install). This gate reports every disagreement with the declaration.
@@ -64,6 +64,12 @@ export const findings = ({ workspace, packageJson, flake, ci, nodeVersion }) => 
   const expectedManager = `pnpm@${packageManager.version}`
   if (manifest.packageManager !== expectedManager) {
     out.push(`package.json packageManager is ${JSON.stringify(manifest.packageManager)}; WORKSPACE.ts declares ${expectedManager}`)
+  }
+  // A runner bootstrap can embed its random install directory in the pnpm
+  // launcher. Workspace commands need a local, lockfile-backed executable.
+  const localManager = manifest.devDependencies?.pnpm
+  if (localManager !== packageManager.version) {
+    out.push(`package.json devDependencies.pnpm is ${JSON.stringify(localManager)}; WORKSPACE.ts declares ${expectedManager}`)
   }
   if (manifest.engines?.node !== runtime.version) {
     out.push(`package.json engines.node is ${JSON.stringify(manifest.engines?.node)}; WORKSPACE.ts declares ${runtime.version}`)

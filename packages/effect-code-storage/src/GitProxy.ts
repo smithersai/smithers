@@ -46,11 +46,12 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Metric from "effect/Metric"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
+import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 import * as GitRemote from "./GitRemote.ts"
 import { readAtMost } from "./internal/bounded.ts"
 import { isRedirect, withoutRedirects } from "./internal/redirects.ts"
-import { execute, openStream } from "./internal/response.ts"
+import { execute, openStream, ownBody } from "./internal/response.ts"
 import { negotiation, packet, validBranch } from "./internal/scopedGit.ts"
 
 /**
@@ -94,6 +95,12 @@ export interface Observation {
  */
 export interface UploadPackOptions {
   /**
+   * Optional lifetime for a host that may discard the returned response.
+   * Closing it before the body starts cancels the exchange and records `broken`.
+   * Keep it open until the server starts streaming or drops the response.
+   */
+  readonly responseScope?: Scope.Scope | undefined
+  /**
    * Invoked once the proxy decides the response status (immediately for proxy
    * refusals/errors or as soon as upstream headers arrive, before returning the
    * response to the guest). Observer failures are ignored.
@@ -107,8 +114,8 @@ export interface UploadPackOptions {
  * `refused`) and `outcome` (`ok`, `refused`, the upstream's status class
  * such as `4xx`, `transport` when it didn't answer, `redirect` when it
  * answered with a redirect, `unsupported_format` for a scoped SHA-256 tip,
- * or `broken` when its answer broke off), once the answer's
- * body has ended.
+ * the remote error code for a failed branch lookup, or `broken` when the
+ * answer broke off or was discarded), once the answer's body has ended.
  *
  * @category observability
  * @since 0.2.0
@@ -214,9 +221,11 @@ export const uploadPack = (
         yield* done("refused", 403)
         return HttpServerResponse.empty({ status: 403 })
       }
-      const tip = yield* GitRemote.ref(upstream, branch).pipe(Effect.option)
+      const tip = yield* GitRemote.ref(upstream, branch).pipe(
+        Effect.tapError((error) => done(error.code, 502)),
+        Effect.option
+      )
       if (tip._tag === "None") {
-        yield* done("transport", 502)
         return HttpServerResponse.empty({ status: 502 })
       }
       // The scoped v0 advertisement and v2 lookup use Git's default object format (SHA-1).
@@ -302,5 +311,14 @@ export const uploadPack = (
         record(Exit.isSuccess(exit) ? outcome : "broken", answer.status).pipe(Effect.provideContext(context))
       )
     )
-    return HttpServerResponse.stream(body, { status: answer.status, headers })
+    if (options?.responseScope === undefined) {
+      return HttpServerResponse.stream(body, { status: answer.status, headers })
+    }
+    const owned = ownBody(
+      body,
+      answer.release.pipe(Effect.andThen(record("broken", answer.status).pipe(Effect.provideContext(context)))),
+      () => new Error("Proxy response body already claimed")
+    )
+    yield* Scope.addFinalizer(options.responseScope, owned.release)
+    return HttpServerResponse.stream(owned.stream, { status: answer.status, headers })
   }).pipe(Effect.withSpan("GitProxy.uploadPack", { kind: "server" }))

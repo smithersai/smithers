@@ -18,12 +18,11 @@ import * as Metric from "effect/Metric"
  * carries an `outcome` attribute, so this bare handle aggregates nothing and
  * always reads zero.
  *
- * These are one host's durable-tier counts. `RemoteCacheStore` updates no
- * counters, so a lookup that `CombinedCacheStore` serves from the shared tier
- * registers one `miss` for the local tier that did not hold it, plus the
- * write-back's {@link put} outcome. A two-tier deployment's hit rate is
- * therefore the rate at which this machine already held the entry, not the
- * rate at which a result was reused.
+ * Each SQL read counts, including the local rechecks that
+ * `CombinedCacheStore` performs for age bounds, provenance and concurrent
+ * writes. A shared hit can therefore register both a local `miss` and a
+ * local `hit`. A write-back also records its {@link put} outcome.
+ * `RemoteCacheStore` updates no counters.
  *
  * @category metrics
  * @since 0.1.0

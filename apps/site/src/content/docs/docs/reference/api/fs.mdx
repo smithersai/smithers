@@ -89,9 +89,10 @@ and returns the encoded string output. Incur also encodes its output.
 
 `call` snapshots input admitted by the bounded JSON boundary before any
 module-loading await. These snapshots and admitted JSON results are frozen.
-Other decoded values, including `Date` instances, retain their native types
-and are passed by reference; callers must avoid mutating them during an
-invocation. They remain subject to the loaded schema's decoded validation.
+Valid plain `Date` instances are copied and retain their native type. They
+remain subject to the loaded schema's decoded validation. Command strings
+and Incur require a JSON-compatible decoded input or `undefined`. For an
+input that decodes to a native `Date`, use `call` with the decoded value.
 A name that does not match exactly, extra path segments included, fails with
 `unknown_command`. Invalid decoded input or output fails with `decode_failed`;
 transport output encoding failures from `execute` use `encode_failed`.

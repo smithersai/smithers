@@ -1316,6 +1316,14 @@ describe("TsDeclarationExports and TsDeclarationShadow invariants", () => {
     expect(evaluation.shadowAuthorizesHit).toBe(false)
   })
 
+  it("treats an attached JSDoc subpath import as a single broad dependency", () => {
+    const file = "src/consumer.js"
+    const text = "/** @import { Token } from \"@acme/base/tokens\" */\nexport const value = 1"
+    const demand = TsDeclarationConsumerDemand.extractConsumerImportDemand([{ path: file, text }], "@acme/base")
+    expect(demand.importsBySubpath).toEqual({})
+    expect(demand.hazards).toEqual([{ kind: "consumer-jsdoc-import", file, specifier: "@acme/base/tokens" }])
+  })
+
   it("extracts consumer named imports and flags every unsafe consumer import pattern", () => {
     expect(TsDeclarationConsumerDemand.extractConsumerImportDemand([], "@acme/base")).toEqual({
       packageName: "@acme/base",

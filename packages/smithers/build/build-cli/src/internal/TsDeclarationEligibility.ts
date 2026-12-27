@@ -183,7 +183,7 @@ const inspectCandidateProducer = (
   if (!tsconfigVerdict.ok) return { ok: false, reason: tsconfigVerdict.reason }
   const manifestRel = `${producerPackageDir}/package.json`
   const manifest = inspectProducerManifest(workspaceRoot, producerPackageDir, outDirs, manifestRel)
-  if (!manifest.ok) return { ok: false, reason: manifest.reason! }
+  if (!manifest.ok) return { ok: false, reason: manifest.reason }
 
   const declDepSet = new Set(node.declarationDepLabels ?? [])
   const transitiveLabels = new Set<string>([node.label])

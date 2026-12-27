@@ -32,7 +32,13 @@ describe("safe persisted-step diagnostics", () => {
         expect(error).toMatchObject({ stepTag: "declared-step", objectId: "object", codeVersion: "commit" })
         expect(logs).toHaveLength(1)
         expect(logs[0]).toMatchObject({
-          fields: { stepTag: "declared-step", boundary, objectId: "object", codeVersion: "commit" }
+          fields: {
+            stepTag: "declared-step",
+            boundary,
+            objectId: "object",
+            codeVersion: "commit",
+            action: "declared-step"
+          }
         })
       })
   )

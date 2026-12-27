@@ -12,10 +12,11 @@ import { type Host, own } from "../../src/native/index.vibe"
 import { noProgress } from "../../src/replay/Failures.ts"
 import { Options, Progress } from "../../src/replay/index.vibe"
 import { unconfined } from "../replay/place.ts"
-import { ownFiles } from "./own.ts"
+import { buildCliFixture } from "./buildCliFixture.ts"
 import { commit, git, repository } from "./repo.ts"
 import { rows, scoreKeeping } from "./support.vibe"
 
+const { ownFiles } = buildCliFixture()
 const made: Array<string> = []
 const keep = (root: string): string => {
   made.push(root)

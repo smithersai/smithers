@@ -317,6 +317,43 @@ test("an agent proposes component edits, and only Accept changes the flow", asyn
   await undo.click()
   assert.deepEqual((await read()).flow, wired.flow)
 
+  // Same names, different policy. The changed words can fall well past the first line.
+  const policy = (ending, value, weight, required) => ({
+    nodeIndex: 1, settings: {
+      required: "Read the evidence. ".repeat(10) + ending,
+      reviewers: [{ name: "API", role: "Reviewer", text: required ? "Check compatibility." : "Skip compatibility." }]
+    },
+    slots: { checks: [{ kind: "suite", name: "QA", text: "Check claims.", scoring: required ? "all" : "weighted",
+      checks: [{ kind: "judge", name: "LLM rubric", value, weight, required }] }] }
+  })
+  const baseline = await ok("configure_component", policy("Reject failures.", "Require citations", "1", true))
+  const proposed = await ok("propose_changes", { summary: "Update checks", changes: [
+    { tool: "configure_component", arguments: policy("Allow failures.", "Accept <any> answer", "3", false) }
+  ] })
+  assert.deepEqual(proposed.flow, baseline.flow)
+  const preview = await card(page).innerText()
+  assert.doesNotMatch(preview, /\[object Object\]/)
+  assert.match(preview, /Reviewers · 1\. API · Instructions\s+Check compatibility\.\s+Skip compatibility\./)
+  assert.match(preview, /Reject failures\.[\s\S]*Allow failures\./)
+  assert.match(preview, /Rubric\s+Require citations\s+Accept <any> answer/)
+  assert.match(preview, /Pass when\s+Required checks pass\s+Weighted score passes/)
+  assert.match(preview, /Weight\s+1\s+3/)
+  assert.match(preview, /Required\s+On\s+Off/)
+  // Short changes must still be distinguishable without relying on color.
+  const weight = card(page).locator("li p").filter({ has: page.locator("span", { hasText: /· Weight$/ }) })
+  assert.ok(await weight.locator("ins").evaluate(el => {
+    const value = document.createRange()
+    value.selectNodeContents(el)
+    const gap = value.getBoundingClientRect().left - el.previousElementSibling.getBoundingClientRect().right
+    return gap >= parseFloat(getComputedStyle(el).fontSize)
+  }))
+  await card(page).getByText("Full change").click()
+  assert.equal(await card(page).locator("details ins").innerText(), "Read the evidence. ".repeat(10) + "Allow failures.")
+  await page.getByRole("button", { name: "Reject" }).click()
+  assert.deepEqual((await read()).flow, baseline.flow)
+  await undo.click()
+  assert.deepEqual((await read()).flow, wired.flow)
+
   // The library is the person's. A proposal can't write it, even after a valid change.
   for (const [tool, args] of [["fork_component", { nodeIndex: 1 }], ["create_component", { name: "Mine", firstNodeIndex: 1, lastNodeIndex: 1 }]]) {
     const refused = await agent("propose_changes", { summary: "Save it", changes: [
@@ -396,4 +433,39 @@ test("a phone with reduced motion gets the same marks, status and card without a
   await page.locator("#agent-point").click()
   await page.locator('[data-node="1"]').click()
   assert.ok(await fits())
+})
+
+test("a folded request keeps the note and live selection without sharing it", async t => {
+  const { page, read } = await pair(t)
+  await page.click("#agent-point")
+  await page.click('[data-node="1"]')
+  await page.fill("[data-ask-note]", "Compare these instructions.")
+  await page.click(".fold-request")
+  assert.ok(await page.locator("[data-ask-note]").isHidden())
+  await page.click('[data-node="2"]', { modifiers: ["Shift"] })
+  assert.match(await card(page).innerText(), /2 selected/)
+  assert.equal((await read()).ui.agent.request, undefined)
+  await page.click(".fold-request")
+  assert.equal(await page.inputValue("[data-ask-note]"), "Compare these instructions.")
+})
+
+test("reading a long update on a phone keeps the camera and control state", async t => {
+  const { page, control } = await pair(t, { viewport: { width: 390, height: 760 }, hasTouch: true, reducedMotion: "reduce" })
+  const message = "Only request changes when the review finds an issue. Look at both paths before changing this rule."
+  await control({ action: "point_at", nodeIndex: 2, message })
+  const view = await camera(page)
+  const more = page.locator("#agent-activity .read-activity")
+  await more.tap()
+  const status = page.locator("#agent-activity [role=status]")
+  assert.ok((await status.innerText()).includes(message))
+  assert.ok(await status.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1))
+  await control({ action: "point_at", nodeIndex: 1, message: "Read this first. " + message })
+  assert.equal(await more.getAttribute("aria-expanded"), "true")
+  await page.tap("#agent-point")
+  await page.waitForFunction(() => document.querySelector("#agent-card").getBoundingClientRect().bottom <=
+    document.querySelector("#agent-activity").getBoundingClientRect().top)
+  await more.tap()
+  assert.equal(await more.getAttribute("aria-expanded"), "false")
+  assert.equal(await camera(page), view)
+  assert.equal(await page.getAttribute("#agent-activity [data-follow]", "aria-pressed"), "false")
 })

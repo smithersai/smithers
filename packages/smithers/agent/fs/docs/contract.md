@@ -167,6 +167,13 @@ option takes the next token as its value when one follows. A first token that
 begins with `-` is an option, never a command name, and is not split on
 slashes.
 
+Agent command options preserve underscores in names such as `--issue_number`.
+A referenced boolean follows the same bare-flag rule as an inline boolean.
+For array options, `--tags one` supplies one element and
+`--tags one --tags two` supplies two. A single value can also specify the
+whole array as JSON, such as `--tags '["one"]'` or `--tags '[]'`.
+If the schema accepts the scalar directly, that interpretation takes priority.
+
 Quoted empty argument values are preserved. Route resolution snapshots the
 full argv under command-token bounds. Route-name restrictions apply while
 selecting a route prefix; unconsumed arguments retain their original text

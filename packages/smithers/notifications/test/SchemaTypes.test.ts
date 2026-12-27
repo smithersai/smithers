@@ -50,6 +50,19 @@ describe("schema exports name their decoded type", () => {
   })
 })
 
+describe("notification delivery literals", () => {
+  it("accepts steer delivery and rejects queue delivery for HumanSteer", () => {
+    expect(Schema.decodeUnknownSync(Notification.HumanSteer)(humanSteer)).toEqual(humanSteer)
+    expect(() => Schema.decodeUnknownSync(Notification.HumanSteer)({ ...humanSteer, delivery: "queue" })).toThrow()
+  })
+
+  it("accepts queue delivery and rejects steer delivery for HumanFollowup", () => {
+    expect(Schema.decodeUnknownSync(Notification.HumanFollowup)(humanFollowup)).toEqual(humanFollowup)
+    expect(() => Schema.decodeUnknownSync(Notification.HumanFollowup)({ ...humanFollowup, delivery: "steer" }))
+      .toThrow()
+  })
+})
+
 describe("Notification.humanSteer", () => {
   it("builds a person's steer to a run's own lineage, with attribution only when given", () => {
     const payload = { kind: "Message", body: "Use tabs" }

@@ -1,6 +1,6 @@
 /** Rebuild the real archived designs and preserve their last good page when an input is absent. */
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -34,6 +34,27 @@ for (const [design, argv, inputs] of [
     }
     assert.deepEqual(readdirSync(cwd).sort(), [...inputs, "index.html"].sort());
   });
+
+  if (design === "desktop") {
+    test(`${design} inserts CSS replacement tokens literally`, (t) => {
+      const { cwd } = fixture(t);
+      const css = "/* $$ $& $` $' */\n";
+      const template = readFileSync(join(cwd, "template.html"), "utf8");
+      const placeholder = "/*__LIVE_APP_CSS__*/";
+      const offset = template.indexOf(placeholder);
+      assert.notEqual(offset, -1, "template must contain the CSS placeholder");
+      const expected = Buffer.from(
+        template.slice(0, offset) + css + template.slice(offset + placeholder.length),
+      );
+      writeFileSync(join(cwd, "../refs/live-app.css"), css);
+      const result = spawnSync(argv[0], argv.slice(1), { cwd, encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(
+        readFileSync(join(cwd, "index.html")).equals(expected),
+        "page bytes must match literal CSS insertion at the first placeholder",
+      );
+    });
+  }
 
   for (const missing of ["../refs/live-app.css", ...inputs.slice(1)]) {
     test(`${design} preserves index.html when ${missing} is missing`, (t) => {

@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react"
+import { useLayoutEffect, useMemo, useRef } from "react"
 
 /**
  * A small TypeScript highlighter. The product renders code through
@@ -87,15 +87,16 @@ export const CodeView = ({ text, highlight, startLine = 1, maxHeight }: CodeView
     return text.replace(/\n$/, "").split("\n").map((line) => tokenizeLine(line, state))
   }, [text])
 
-  const scroller = useRef<HTMLDivElement>(null)
-  const anchor = (element: HTMLDivElement | null) => {
+  const anchor = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const element = anchor.current
     const parent = element?.parentElement
     if (!element || !parent) return
     parent.scrollTop = Math.max(0, element.offsetTop - 54)
-  }
+  }, [text, startLine, highlight?.[0]])
 
   return (
-    <div className="code" ref={scroller} style={maxHeight ? { maxHeight } : undefined}>
+    <div className="code" style={maxHeight ? { maxHeight } : undefined}>
       {lines.map((tokens, index) => {
         const lineNumber = index + startLine
         const lit = highlight !== undefined && lineNumber >= highlight[0] && lineNumber <= highlight[1]

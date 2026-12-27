@@ -75,6 +75,19 @@ const remember = (
   })
 
 describe("RecallSemantic", () => {
+  it("keeps a useful match when higher scoring keys cannot fit in the answer", async () => {
+    const result = await withMemory(Effect.gen(function*() {
+      const vectors = yield* sqlVectors
+      yield* remember(vectors, "empty", "")
+      for (const key of ["a", "b", "c"]) yield* remember(vectors, key.repeat(300), "text")
+      yield* remember(vectors, "short", "text", {}, { vector: [1, 1] })
+      return yield* Semantic.recall({ banks: ["bank"], query: "q", budget: "low", maxTokens: 256 }, {
+        vectorStore: vectors
+      })
+    }))
+    expect(result.map((row) => row.key)).toEqual(["short"])
+  })
+
   it("ranks by cosine and recency decay", async () => {
     // The older row is the closer match, so only the decay ranks the newer one first.
     const result = await withMemory(Effect.gen(function*() {

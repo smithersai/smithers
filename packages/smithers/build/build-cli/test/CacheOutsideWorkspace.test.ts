@@ -14,6 +14,7 @@ import { afterAll, describe, expect, it } from "vitest"
 import { makeCli, normalizeArgv, type RuntimeConfig } from "../src/Cli.ts"
 import * as Machine from "../src/internal/Machine.ts"
 import type * as Reporter from "../src/Reporter.ts"
+import { machineDirectory } from "./helpers/MachineDirectory.ts"
 import { write } from "./helpers/WriteFile.ts"
 
 const temporaries: Array<string> = []
@@ -235,7 +236,7 @@ describe("--cache-dir outside the workspace", () => {
         JSON.stringify(`${state}/tools`)
       }', machine: "m", sandbox: "none", data: [S.file("src/a.txt")], env: { STATE: "{smthrs:cache-directory}/tools" } })`
     })
-    const machines = await temporary("smthrs-outside-machines-")
+    const machines = await machineDirectory(temporaries)
     const ran = await json(root, ["test", "//:onMachine", "--cache-dir", state], {
       [Machine.holdingVariable]: machines
     })

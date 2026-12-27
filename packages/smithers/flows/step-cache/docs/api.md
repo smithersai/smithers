@@ -14,6 +14,7 @@ For the model behind the two tables, see
 ```ts
 import * as CacheStore from "@smthrs/step-cache/CacheStore"
 import * as TestCacheStore from "@smthrs/step-cache/test/TestCacheStore"
+import * as Effect from "effect/Effect"
 const cached = Effect.gen(function*() {
   const cache = yield* CacheStore.CacheStore
   yield* cache.put({
@@ -485,6 +486,7 @@ const lookups: Metric.Counter<number>
 Counter over cache lookups, dimensioned by `outcome`, named
 `flows_step_cache_lookups`. Every update carries the attribute, so this bare
 handle aggregates nothing and always reads zero. Read `hit` and `miss`.
+Each SQL read counts, including local rechecks during a combined lookup.
 
 ### hit
 
@@ -578,7 +580,9 @@ const make: (options: Options) => CacheStore.Service
 ```
 
 Composes the two tiers. `get` reads local, then remote, and writes a remote hit
-back locally. A refused remote read is a miss. `put` records locally and, in
+back locally when the local tier supports `importHead`. Without it, a bounded
+read leaves an expired local head available to callers with a longer bound.
+A refused remote read is a miss. `put` records locally and, in
 `"inline"` mode, publishes; a refused publication preserves the local outcome.
 The shared tier is an accelerator and cannot fail either operation. `evict`
 and `sweepExpired` are local only.

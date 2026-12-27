@@ -1,25 +1,15 @@
-@font-face {
-  font-family: Geist;
-  src: url("../../../../packages/ci/scripts/site/fonts/Geist.woff2") format("woff2");
-  font-weight: 100 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: GeistMono;
-  src: url("../../../../packages/ci/scripts/site/fonts/GeistMono.woff2") format("woff2");
-  font-weight: 100 900;
-  font-display: swap;
-}
+@import "../../../../packages/smithers/ui/design/identity.css";
+@import "../../../../packages/smithers/ui/design/type.css";
 
 body:has(.ci) { margin: 0 }
 :root:has(.ci) { color-scheme: light dark }
 :root[data-theme="light"]:has(.ci) { color-scheme: light }
 :root[data-theme="dark"]:has(.ci) { color-scheme: dark }
 .ci {
-  --board: light-dark(#f7f8fa, #111317);
-  --grid: light-dark(#dae0e5, #292d34);
-  --neutral: light-dark(#77818e, #818b9b);
-  --card: light-dark(#fff, #1a1d23);
+  --board: var(--sm-wash);
+  --grid: var(--sm-gridDot);
+  --neutral: var(--sm-rule);
+  --card: var(--sm-surface);
   background: var(--paper);
   color: var(--ink);
   font: 460 15px/1.4 var(--sans);
@@ -31,7 +21,7 @@ body:has(.ci) { margin: 0 }
 .ci *, .ci *::before, .ci *::after { box-sizing: border-box }
 .ci :where(h1, h2, p, button) { margin: 0; padding: 0 }
 .ci button { font: inherit; color: inherit; letter-spacing: inherit; cursor: pointer; touch-action: manipulation }
-.ci :focus-visible { outline: 3px solid var(--run); outline-offset: 4px }
+.ci :focus-visible { outline: 3px solid var(--sm-focus); outline-offset: 4px }
 .ci a:focus-visible { border-radius: 4px }
 .ci-stage:focus-visible { outline-offset: -3px }
 .ci code { font: 470 14px var(--mono); color: var(--muted) }
@@ -50,9 +40,8 @@ body:has(.ci) { margin: 0 }
   gap: 8px;
 }
 .ci header { min-height: 76px; gap: 20px; border-bottom: 1px solid var(--line) }
-.ci-logo { text-decoration: none; gap: 14px }
-.ci-logo svg { width: 122px; height: auto; fill: currentColor }
-.ci-logo b { font-weight: 600; font-size: 18px; line-height: 1; letter-spacing: -.04em; padding-left: 14px; border-left: 1px solid var(--neutral) }
+.ci-logo { text-decoration: none; gap: 9px }
+.ci-logo b { font-weight: 600; font-size: 18px; line-height: 1; letter-spacing: -.04em; padding-left: 0 }
 .ci-example { color: var(--muted); font-size: 13px; padding: 2px 7px; border: 1px solid var(--line); border-radius: var(--r-1) }
 .ci-offline { color: var(--bad) }
 .ci-total { margin-left: auto; gap: 24px }
@@ -145,7 +134,7 @@ body:has(.ci) { margin: 0 }
   box-shadow: 0 0 0 1px var(--tone), 0 4px var(--tone), 0 0 0 7px color-mix(in srgb, var(--tone) 10%, transparent), 0 9px 18px var(--shadow);
 }
 .ci-check:is(:hover, :focus-visible) { border-color: var(--tone); background: color-mix(in srgb, var(--tone) 11%, var(--card)); transform: translateY(-1px) }
-.ci-check:focus-visible, .ci-inspector button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; z-index: 1 }
+.ci-check:focus-visible, .ci-inspector button:focus-visible { outline: 2px solid var(--sm-focus); outline-offset: 3px; z-index: 1 }
 .ci-name { grid-column: 1/-1; font: 590 17px/1.35 var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.04em }
 .ci-state { font-weight: 550; font-size: 14px; gap: 6px }
 .ci-time { font: 450 13px/20px var(--mono); color: var(--muted); white-space: nowrap }
@@ -189,7 +178,7 @@ body:has(.ci) { margin: 0 }
   .ci { padding-inline: 12px }
   .ci header { min-height: 60px; gap: 8px; flex-wrap: wrap; padding-block: 12px }
   .ci-logo { gap: 8px }
-  .ci-logo svg { width: 84px }
+  .ci-logo img { width: 30px; height: 30px }
   .ci-logo b { font-size: 14px; padding-left: 8px }
   .ci-example { font-size: 11px; padding: 2px 4px }
   .ci-total { gap: 10px; font-size: 13px }

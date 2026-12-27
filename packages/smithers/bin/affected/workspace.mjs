@@ -102,10 +102,20 @@ function manifests(files, legacy) {
   if (!legacy && files.has("pnpm-workspace.yaml")) {
     let inside = false
     for (const line of readFileSync("pnpm-workspace.yaml", "utf8").split(/\r?\n/)) {
-      const item = inside && /^\s+-\s+(['"]?)(.+?)\1\s*(?:#.*)?$/.exec(line)
-      if (item) globs.push(item[2].replace(/^\.\//, "").replace(/\/$/, ""))
-      else if (/^[^\s#]/.test(line)) inside = /^packages:\s*(?:#.*)?$/.test(line)
+      if (/^\s*(?:#.*)?$/.test(line)) continue
+      // Only simple block sequences are understood. Flow lists, aliases and
+      // other YAML forms must not make a local dependency look external.
+      const key = /^(['"]?)packages\1\s*:(.*)$/.exec(line)
+      if (key) {
+        if (!/^\s*(?:#.*)?$/.test(key[2])) return undefined
+        inside = true
+      } else if (inside && /^[\s-]/.test(line)) {
+        const item = /^\s*-\s+(?:'([^']+)'|"([^"\\]+)"|([\w./@-][^\s#]*))(?:\s+#.*)?\s*$/.exec(line)
+        if (!item) return undefined
+        globs.push((item[1] ?? item[2] ?? item[3]).replace(/^\.\//, "").replace(/\/$/, ""))
+      } else if (/^\S/.test(line)) inside = false
     }
+    if (!globs.length) return undefined
   }
   if (!globs.length) return found.filter(f => /^packages\/(?:[^/]+\/){1,2}package\.json$/.test(f))
   const match = sign => globs.filter(g => g.startsWith("!") === sign).map(g => matcher(sign ? g.slice(1) : g))
@@ -159,12 +169,19 @@ function resolver(files, root, legacy) {
 
 export function affectedFiles(files, tests, changed, root, base, shared = []) {
   const symbols = root === "packages/effect" && Boolean(base)
+  const documents = new Set(changed.filter(f =>
+    !source.test(f) && !f.endsWith("/package.json") &&
+    /^(\.changeset\/|docs\/|ai-docs\/)|(^|\/)(README|CONTRIBUTING)\.md$/.test(f)))
   const relevant = changed.filter(f => {
-    if (/^(\.changeset\/|docs\/|ai-docs\/)|(^|\/)(README|CONTRIBUTING)\.md$/.test(f)) return false
+    if (documents.has(f)) return false
     // Migration prose and performance fixtures live outside both Vitest projects.
     return !symbols || !/^(?:migration\/.*\.(?:md|yaml)$|packages\/effect\/(?:runtimeperf|typetest)\/)/.test(f)
   })
-  if (!relevant.length) return { selected: [], code: "unchanged", reason: "No changes to test inputs" }
+  const unchanged = { selected: [], code: "unchanged", reason: "No changes to test inputs" }
+  if (!relevant.length && !documents.size) return unchanged
+  // Keep deleted prose visible to imports and globs. These non-source leaves
+  // are never opened. The caller's tracked file set remains unchanged.
+  if (documents.size) files = new Set([...files, ...documents])
   const all = (code, file, extra) => ({
     selected: tests, code, reason: "Every test runs because " + fallbacks[code](file, extra?.root) + ".",
     inputs: extra?.inputs ?? [{ file, code }]
@@ -188,8 +205,11 @@ export function affectedFiles(files, tests, changed, root, base, shared = []) {
   if (wide.length) return all(wide[0].code, wide[0].file, { inputs: wide })
   const missing = shared.find(f => !files.has(f))
   if (missing) return all("missing-setup", missing)
-  const cache = cachedSyntax(symbols)
-  if (symbols) {
+  // Declaration selection cannot trace non-code inputs. Use the file graph
+  // for mixed changes too, so neither kind of input is lost.
+  const declarations = symbols && !documents.size
+  const cache = cachedSyntax(declarations)
+  if (declarations) {
     const existing = new Set(paths(["ls-tree", "-r", "-z", "--name-only", base, "--", root + "/src"]))
     const loadBase = f => {
       if (!existing.has(f)) return
@@ -247,7 +267,7 @@ export function affectedFiles(files, tests, changed, root, base, shared = []) {
         else link(key, dep, imported)
       }
       // A test module with an untraced read already runs on every change.
-      if (!everyTest && always.has(key)) continue
+      if (!everyTest && always.has(key) && !documents.size) continue
       for (const pattern of globs) {
         const deps = expand(file, pattern)
         if (!deps) unresolved(key, "globs " + pattern + ", which uses unsupported syntax")
@@ -275,6 +295,8 @@ export function affectedFiles(files, tests, changed, root, base, shared = []) {
   walk(shared, true)
   walk(tests, false)
   const parsed = cache.save()
+  for (const file of documents) if (reverse.has(file)) relevant.push(file)
+  if (!relevant.length) return unchanged
   const reach = starts => {
     const out = new Set(starts)
     for (const key of out) for (const user of reverse.get(key) ?? []) out.add(user)

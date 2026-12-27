@@ -5,6 +5,7 @@
 // is asserted against the parsed CodeView model (`patchToCodeViewItems`) while
 // the live mount proves the widget renders and pierre's own file header (with
 // its per-file counts) is live in both layouts.
+import { themeRegistry } from "@smthrs/ui";
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { act, type ReactElement } from "react";
@@ -62,11 +63,12 @@ describe("theme + layout mapping", () => {
 
   test("maps Pierre chrome and semantic diff colors onto house tokens", () => {
     const rule = repoViewCss.match(/\.sui-pierre-diff \{[^}]+\}/)?.[0] ?? "";
+    const { light } = themeRegistry["paper"];
     for (const token of [
-      "var(--surface, #fffefa)",
-      "var(--text, #211d18)",
-      "var(--success, #0b5b57)",
-      "var(--danger, #a4442a)",
+      `var(--surface, ${light.surface})`,
+      `var(--text, ${light.text})`,
+      `var(--success, ${light.success})`,
+      `var(--danger, ${light.danger})`,
       "var(--success-soft,",
       "var(--danger-soft,",
     ]) {

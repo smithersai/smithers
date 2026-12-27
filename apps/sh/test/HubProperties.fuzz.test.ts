@@ -313,7 +313,10 @@ property("a path with no file behind it is the application shell, a plain 404 fo
   const response = await handleSiteRequest(new Request("https://sh.test" + path), site)
   assert.equal(response.status, kind === "asset" ? 404 : 200, path)
   assert.equal(await response.text(), kind === "asset" ? "Not found" : shell, path)
-  assert.equal(response.headers.get("cache-control"), kind === "page" ? "public, max-age=0, must-revalidate" : kind === "repository" ? "no-store" : null, path)
+  const policy = path.startsWith("/app/") && path.split("/").length === 3
+    ? "public, max-age=0, must-revalidate, no-transform"
+    : "public, max-age=0, must-revalidate"
+  assert.equal(response.headers.get("cache-control"), kind === "page" ? policy : kind === "repository" ? "no-store" : null, path)
   assert.equal(response.headers.get("vary"), kind === "repository" ? "Accept, Sec-Fetch-Dest" : null, path)
   assert.equal(response.headers.get("content-security-policy"), kind === "asset" ? null : "frame-ancestors 'none'", path)
 })

@@ -96,8 +96,8 @@ export const checkoutProblems = (
   return problems
 }
 
-// The inputs of actions/checkout@v4 when the generated workflow does not set them.
-const checkoutDefaults = { "fetch-depth": "1", "fetch-tags": "false", "persist-credentials": "true" }
+// The shared checkout leaves history settings at their defaults and explicitly disables credential persistence.
+const generatedCheckout = { "fetch-depth": "1", "fetch-tags": "false", "persist-credentials": "false" }
 
 /**
  * Checkout inputs the shared checkout of the generated workflow leaves at
@@ -109,10 +109,11 @@ const checkoutDefaults = { "fetch-depth": "1", "fetch-tags": "false", "persist-c
 export const checkoutNotes = (inputs: unknown): ReadonlyArray<string> => {
   const normalized = actionInputs(inputs)
   const notes: Array<string> = []
-  for (const [name, fallback] of Object.entries(checkoutDefaults)) {
+  for (const [name, setting] of Object.entries(generatedCheckout)) {
     const input = normalized[name]
-    if (input !== undefined && asScalar(input)?.trim().toLowerCase() !== fallback) {
-      notes.push(`${name} is left at ${fallback} by the generated checkout`)
+    if (input !== undefined && asScalar(input)?.trim().toLowerCase() !== setting) {
+      const verb = name === "persist-credentials" ? "set to" : "left at"
+      notes.push(`${name} is ${verb} ${setting} by the generated checkout`)
     }
   }
   return notes

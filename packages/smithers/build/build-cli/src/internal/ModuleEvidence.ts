@@ -50,7 +50,7 @@ export const typescriptAdapterVersion = "smthrs-ts-compiler-evidence/1"
  * @since 1.0.0
  * @private
  */
-export const viteAdapterVersion = "smthrs-vite-module-graph-evidence/1"
+export const viteAdapterVersion = "smthrs-vite-module-graph-evidence/2"
 
 /**
  * Provenance of one evidence collection pass.
@@ -892,7 +892,8 @@ const collectViteGraphs = (input: ViteServerLike | ViteModuleGraphLike): Readonl
   if (input.environments !== undefined) {
     for (const env of Object.values(input.environments)) add(env.moduleGraph)
   }
-  return graphs
+  // A server with no active graph can still supply explicit imports and watch files.
+  return graphs.length === 0 ? [{ idToModuleMap: new Map() }] : graphs
 }
 
 const normalizeViteAliases = (
@@ -1011,11 +1012,11 @@ export const fromViteModuleGraph = (
   ]
   const normalizedAliases = normalizeViteAliases(canonicalRoot, viteRoot, allAliases)
 
-  const nodesById = new Map<string, ViteModuleNodeLike>()
-  const nodesByUrl = new Map<string, ViteModuleNodeLike>()
-  for (const graph of graphs) {
-    for (const [id, node] of graph.idToModuleMap) {
-      if (!nodesById.has(id)) nodesById.set(id, node)
+  // Module IDs and URLs belong to an environment. Indexing all environments
+  // together would let a browser transform hide the SSR imports, or vice versa.
+  const indexes = graphs.map((graph) => {
+    const nodesByUrl = new Map<string, ViteModuleNodeLike>()
+    for (const node of graph.idToModuleMap.values()) {
       if (node.url !== undefined && !nodesByUrl.has(node.url)) nodesByUrl.set(node.url, node)
     }
     if (graph.urlToModuleMap !== undefined) {
@@ -1023,8 +1024,54 @@ export const fromViteModuleGraph = (
         if (!nodesByUrl.has(url)) nodesByUrl.set(url, node)
       }
     }
+    const resolvedImports: Array<NonNullable<ViteEvidenceOptions["resolvedImports"]>[number]> = []
+    return { nodesById: graph.idToModuleMap, nodesByUrl, resolvedImports }
+  })
+
+  // Resolve a supplied import in each matching environment. Use its raw ID
+  // exactly once if no graph knows it, never as an extra unresolved import.
+  for (const entry of options.resolvedImports ?? []) {
+    let matched = false
+    for (const { nodesById, nodesByUrl, resolvedImports } of indexes) {
+      if (nodesById.has(entry.resolvedId) || nodesByUrl.has(entry.resolvedId)) {
+        resolvedImports.push(entry)
+        matched = true
+      }
+    }
+    if (!matched) indexes[0]!.resolvedImports.push(entry)
   }
 
+  const source: EvidenceSource = {
+    kind: "vite-module-graph",
+    adapterVersion: viteAdapterVersion,
+    root: viteRootRel === undefined ? "." : posix(viteRootRel),
+    ...(options.viteVersion === undefined ? {} : { viteVersion: options.viteVersion }),
+    ...(options.configDigest === undefined ? {} : { configDigest: options.configDigest })
+  }
+  return mergeEvidence(
+    indexes.map(({ nodesById, nodesByUrl, resolvedImports }, i) =>
+      evidenceForEnvironment({ canonicalRoot, viteRoot, source, normalizedAliases, nodesById, nodesByUrl }, {
+        verifiedVirtualModules: options.verifiedVirtualModules,
+        watchFiles: i === 0 ? options.watchFiles : undefined,
+        resolvedImports
+      })
+    )
+  )
+}
+
+const evidenceForEnvironment = (
+  { canonicalRoot, nodesById, nodesByUrl, normalizedAliases, source, viteRoot }: {
+    readonly canonicalRoot: string
+    readonly viteRoot: string
+    readonly source: EvidenceSource
+    readonly normalizedAliases: ReadonlyArray<NormalizedViteAlias>
+    readonly nodesById: ReadonlyMap<string, ViteModuleNodeLike>
+    readonly nodesByUrl: ReadonlyMap<string, ViteModuleNodeLike>
+  },
+  options: Pick<ViteEvidenceOptions, "watchFiles" | "verifiedVirtualModules"> & {
+    readonly resolvedImports: NonNullable<ViteEvidenceOptions["resolvedImports"]>
+  }
+): ModuleEvidence => {
   const lookupVerifiedVirtual = (rawId: string): VerifiedVirtualModule | undefined => {
     if (options.verifiedVirtualModules === undefined) return undefined
     for (const key of normalizeVirtualLookupKeys(rawId)) {
@@ -1300,7 +1347,7 @@ export const fromViteModuleGraph = (
     }
   }
 
-  for (const entry of options.resolvedImports ?? []) {
+  for (const entry of options.resolvedImports) {
     const fromAbs = NodePath.isAbsolute(entry.from) ? entry.from : NodePath.join(canonicalRoot, entry.from)
     const fromRel = resolveConfinedWorkspaceFileSync(canonicalRoot, fromAbs)
     if (fromRel === undefined) continue
@@ -1371,13 +1418,7 @@ export const fromViteModuleGraph = (
   }
 
   return buildModuleEvidence({
-    sources: [{
-      kind: "vite-module-graph",
-      adapterVersion: viteAdapterVersion,
-      root: viteRootRel === undefined ? "." : posix(viteRootRel),
-      ...(options.viteVersion === undefined ? {} : { viteVersion: options.viteVersion }),
-      ...(options.configDigest === undefined ? {} : { configDigest: options.configDigest })
-    }],
+    sources: [source],
     edges,
     resolvedSpecifiers,
     virtualModules,
@@ -1403,19 +1444,6 @@ const resolutionDiagnosticCodes = new Set<number>([
   2835, // Relative import paths need explicit file extensions (did you mean)
   6053 // File not found
 ])
-
-const diagnosticCategoryName = (category: DiagnosticCategory): DiagnosticFact["category"] => {
-  switch (category) {
-    case DiagnosticCategory.Error:
-      return "error"
-    case DiagnosticCategory.Warning:
-      return "warning"
-    case DiagnosticCategory.Suggestion:
-      return "suggestion"
-    default:
-      return "message"
-  }
-}
 
 const isResolutionDiagnostic = (code: number, fromSyntaxOrConfig: boolean): boolean =>
   fromSyntaxOrConfig || (code >= 1000 && code < 2000) || resolutionDiagnosticCodes.has(code)
@@ -1649,7 +1677,7 @@ export const collectTypeScriptEvidence = async (
       diagnostics.push({
         file,
         code: diag.code,
-        category: diagnosticCategoryName(diag.category),
+        category: "error",
         message: diag.text,
         resolutionRelated: isResolutionDiagnostic(diag.code, fromSyntaxOrConfig)
       })

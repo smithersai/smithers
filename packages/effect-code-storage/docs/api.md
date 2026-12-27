@@ -35,6 +35,7 @@ interface Client {
   readonly readFile: (repo: string, options: ReadFileOptions) => Effect.Effect<FileContents, CodeStorageError>
   readonly streamFile: (repo: string, options: Omit<ReadFileOptions, "maxBytes">) => Effect.Effect<{
     readonly stream: Stream.Stream<Uint8Array, CodeStorageError>
+    readonly release: Effect.Effect<void>
     readonly blobSha: string | undefined
   }, CodeStorageError>
   readonly listCommits: (repo: string, options?: ListCommitsOptions) => Effect.Effect<CommitsPage, CodeStorageError>
@@ -64,11 +65,14 @@ interface Client {
 - `listFiles` lists one page of the tree. `nextCursor` is set when there is
   another page.
 - `readFile` reads one file's bytes, up to `maxBytes`.
-- `streamFile` returns `{ stream, blobSha }` without buffering or a preview cap.
+- `streamFile` returns `{ stream, blobSha, release }` without buffering or a preview cap.
   Its Effect stream consumes chunks on demand, counts consumed bytes and fails
   with `CodeStorageError` code `transport` if the body breaks off. The consumer
   owns its byte budget and cancellation. Stopping the stream cancels the body.
   A declared length mismatch at EOF fails with `invalid_response`.
+  Run `release` to discard an unopened body. It does nothing after the first
+  release or once consumption starts. Starting a released or previously
+  consumed stream fails with `transport`.
   See [stream an original file](guides/stream-file.md).
 - `listCommits` lists one page of commits, newest first.
 - `listBranches` lists one page of branches, each with its head commit.
@@ -305,9 +309,9 @@ For `streamFile`, `readFile/ok` means the stream has been opened.
 const fileTransfers: Metric.Counter<number>
 ```
 
-When consumption of a file stream ends, `code_storage_file_transfers` counts
+When a file stream ends or is released, `code_storage_file_transfers` counts
 its `outcome` as `ok` on completion, `transport` on body failure,
-`invalid_response` on a length mismatch or `cancelled` on early stop.
+`invalid_response` on a length mismatch or `cancelled` on early stop or release.
 This count and streamed byte counts use the registry that opened
 the file, even when another context reads it.
 
@@ -441,6 +445,7 @@ interface Observation {
 }
 
 interface UploadPackOptions {
+  readonly responseScope?: Scope.Scope | undefined
   readonly onResponse?: ((observation: Observation) => void) | undefined
 }
 
@@ -466,6 +471,11 @@ const uploadPack: (
 - **Redirects:** it never follows one, which would carry the credential to an
   origin the host never chose. An upstream that answers 3xx is a bodyless 502
   to the guest.
+- A host that might drop a response before streaming
+  can supply `options.responseScope`. Closing that scope before the body
+  starts cancels the upstream response and records `broken`. Keep this scope
+  open until the server starts the body or discards it. Once streaming
+  begins, the consumer owns cancellation.
 - **Observations:** when `options.onResponse` is passed, `uploadPack` reports a
   bounded `{ service, source, outcome, status }` receipt immediately before
   returning response headers (for proxy refusals/errors or upstream responses),
@@ -490,8 +500,10 @@ const requests: Metric.Counter<number>
 `git_proxy_requests`: one count per request, by `service` (`info-refs`,
 `upload-pack` or `refused`) and `outcome` (`ok`, `refused`, the upstream's
 status class such as `4xx`, `transport`, `unsupported_format` for a scoped SHA-256 tip,
-`redirect` for a redirect it refused to follow, or `broken` for an answer that broke off), counted once the answer's
-body has ended. The count and the log line run with the request's services,
+`redirect` for a redirect it refused to follow, or `broken` for an interrupted
+or discarded answer). A scoped branch lookup failure records its
+`GitRemoteError` code, such as `ref_not_found` or `unavailable`, while the
+guest still receives HTTP 502. The count and the log line run with the request's services,
 whichever services the server streams the body with. Each request is also one span,
 `GitProxy.uploadPack`, annotated with `git.proxy.service` and
 `http.response.status_code` before the headers are returned. The span ends at

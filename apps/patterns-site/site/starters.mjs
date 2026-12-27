@@ -1,4 +1,4 @@
-import { templates } from "./flow.mjs"
+import { templates, types } from "./flow.mjs"
 import { esc, icon } from "./icons.mjs"
 
 const descriptions = {
@@ -20,7 +20,9 @@ export function starterSection() {
     <div class="grid">${starters.map(({ id, name, description, make }) => {
       const { trigger, steps } = make()
       return `<article class="card starter" data-starter="${id}" data-kind="starter" data-search="${esc((name + " " + description).toLowerCase())}">
-        <div class="starter-steps" aria-hidden="true">${[trigger, ...steps].map(step => icon(step.kind, 20)).join(icon("arrow", 14))}</div>
+        <div class="starter-steps" aria-hidden="true">${[trigger, ...steps].map(step =>
+          `<span class="${types[step.kind].color}"><span class="glyph">${icon(step.kind, 18)}</span></span>`
+        ).join(icon("arrow", 14))}</div>
         <div class="card-body"><h3>${esc(name)}</h3><p>${esc(description)}</p><div class="badges"></div>
           <div class="pattern-actions"><button class="btn primary" data-pattern="open">Open flow</button><button class="btn" data-pattern="insert">+ Insert steps</button></div>
         </div>

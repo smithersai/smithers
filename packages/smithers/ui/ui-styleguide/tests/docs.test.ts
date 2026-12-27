@@ -49,6 +49,19 @@ describe("consumer theming guides", () => {
     expect(guide).toContain("read-only");
   });
 
+  test("Paper guides match the root selectors emitted by themeCss", () => {
+    const selectors = barrel.themeCss().match(/:root[^{}\s]*(?=\s*\{)/g);
+    const overrides = read("docs/guides/override-a-token.md");
+    const table = [...overrides.matchAll(/^\| `(:root[^`]*)`/gm)].map((row) => row[1]!);
+    expect(table).toEqual(selectors);
+    expect(overrides.replace(/\s+/g, " ")).toContain("does not register a palette");
+    for (const guide of [apiDoc, overrides, read("docs/troubleshooting.md")]) {
+      expect(guide).toContain("`<html>`");
+      for (const selector of table) expect(guide).toContain(selector);
+      expect(guide).not.toContain("[data-palette");
+    }
+  });
+
   test("embedding documents defaults before optional attribute overrides", () => {
     const guide = read("docs/guides/embed-a-stylesheet.md").replace(/\s+/g, " ");
     expect(guide).not.toContain("The sheet themes nothing until");

@@ -9,7 +9,7 @@
  */
 import { Journal, JournalEvent } from "@smthrs/journal"
 import * as TestJournal from "@smthrs/journal/test/TestJournal"
-import { Effect, Layer } from "effect"
+import { Effect, Fiber, Layer } from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import * as Alerts from "../src/Alerts.ts"
@@ -225,6 +225,54 @@ describe("a record written before ids carried the opening", () => {
     expect(sink.sent).toEqual([])
   })
 
+  it("resolves the same short id to each opening, including after a restart", async () => {
+    const sink = keeping()
+    const observed = await run(
+      sink.layer,
+      Effect.gen(function*() {
+        yield* report("failing")
+        expect(yield* acknowledge(legacyId(0), "will")).toBe(true)
+        yield* report("ok")
+        yield* report("failing")
+        expect(yield* acknowledge(legacyId(0), "ana")).toBe(true)
+        expect(yield* acknowledge(deployId(0, 3), "sam")).toBe(true)
+        return yield* Effect.all({ tick, standing }).pipe(Effect.provide(runtime(sink.layer)))
+      })
+    )
+
+    expect(states(observed.standing)).toEqual([[deployId(0, 3), "acknowledged", "ana"]])
+    expect(observed.tick.suppressed.map(Alerts.alertId)).toEqual([deployId(0, 3)])
+    expect(sink.sent).toEqual([])
+  })
+
+  it("preserves an older acknowledgement when the full id is used later", async () => {
+    const sink = keeping()
+    const observed = await run(
+      sink.layer,
+      Effect.gen(function*() {
+        yield* report("failing")
+        yield* recorded(Alerts.acknowledgedEventType, legacyId(0), "acknowledged", { by: "will" })
+        expect(yield* acknowledge(deployId(0, 0), "ana")).toBe(true)
+        return yield* Effect.provide(standing, runtime(sink.layer))
+      })
+    )
+    expect(states(observed)).toEqual([[deployId(0, 0), "acknowledged", "will"]])
+  })
+
+  it("keeps the earliest acknowledgement when replaying both historical id formats", async () => {
+    const sink = keeping()
+    const listed = await run(
+      sink.layer,
+      Effect.gen(function*() {
+        yield* report("failing")
+        yield* recorded(Alerts.acknowledgedEventType, legacyId(0), "acknowledged", { by: "will" })
+        yield* recorded(Alerts.acknowledgedEventType, deployId(0, 0), "acknowledged", { by: "ana" })
+        return yield* standing
+      })
+    )
+    expect(states(listed)).toEqual([[deployId(0, 0), "acknowledged", "will"]])
+  })
+
   it("lets a person acknowledge by the id an old page printed", async () => {
     const sink = keeping()
     const observed = await run(
@@ -341,6 +389,94 @@ describe("a page the sink will not take", () => {
     ])
   })
 
+  it("honors a second wait for the same page across a restart", async () => {
+    const sink = refusing(() => new Alerts.AlertError({ message: "later", status: 429, retryAfterMillis: 60_000 }))
+    const records = await run(
+      sink.layer,
+      Effect.gen(function*() {
+        yield* report("failing")
+        yield* tick
+        yield* TestClock.adjust("1 minute")
+        yield* tick
+        yield* TestClock.adjust("1 second")
+        yield* tick
+        yield* Effect.provide(tick, runtime(sink.layer))
+        expect(sink.asked).toHaveLength(2)
+        const records = yield* failures
+        yield* TestClock.adjust("59 seconds")
+        yield* tick
+        return records
+      })
+    )
+
+    expect(sink.asked).toHaveLength(3)
+    expect(records).toMatchObject([{ retryAtMs: 60_000 }, { retryAtMs: 120_000 }])
+  })
+
+  it("renews a wait that an older runtime wrote at source sequence zero", async () => {
+    const sink = refusing(() => new Alerts.AlertError({ message: "later", retryAfterMillis: 10_000 }))
+    await run(
+      sink.layer,
+      Effect.gen(function*() {
+        yield* report("failing")
+        yield* recorded(Alerts.failedEventType, deployId(0, 0), "failed/sink_rejected/wait", {
+          code: "sink_rejected",
+          retryAtMs: 60_000
+        })
+        yield* tick
+        expect(sink.asked).toHaveLength(0)
+        yield* TestClock.adjust("1 minute")
+        yield* tick
+        yield* Effect.provide(tick, runtime(sink.layer))
+        expect(sink.asked).toHaveLength(1)
+        expect(yield* failures).toMatchObject([{ retryAtMs: 60_000 }, { retryAtMs: 70_000 }])
+      })
+    )
+  })
+
+  it("starts the wait when the sink answers, even after a slow delivery", async () => {
+    let attempts = 0
+    const sink = Layer.succeed(Alerts.Sink)({
+      deliver: () =>
+        Effect.gen(function*() {
+          if (++attempts === 1) yield* Effect.sleep("8 seconds")
+          return yield* new Alerts.AlertError({ message: "later", retryAfterMillis: 5_000 })
+        })
+    })
+    await run(
+      sink,
+      Effect.gen(function*() {
+        yield* report("failing")
+        const sending = yield* Effect.forkChild(tick, { startImmediately: true })
+        yield* TestClock.adjust("8 seconds")
+        yield* Fiber.join(sending)
+        yield* tick
+        expect(attempts).toBe(1)
+        expect(yield* failures).toMatchObject([{ retryAtMs: 13_000 }])
+        yield* TestClock.adjust("5 seconds")
+        yield* tick
+        expect(attempts).toBe(2)
+      })
+    )
+  })
+
+  it("treats a zero wait like a plain failure and keeps one record", async () => {
+    const sink = refusing(() => new Alerts.AlertError({ message: "now", retryAfterMillis: 0 }))
+    const records = await run(
+      sink.layer,
+      Effect.gen(function*() {
+        yield* report("failing")
+        yield* tick
+        yield* TestClock.adjust("1 second")
+        yield* tick
+        return yield* failures
+      })
+    )
+    expect(sink.asked).toHaveLength(2)
+    expect(records).toHaveLength(1)
+    expect(records[0]).not.toHaveProperty("retryAtMs")
+  })
+
   it("holds nothing on a failure record another producer journals, or one that names no instant", async () => {
     const sink = keeping()
     const observed = await run(
@@ -431,6 +567,17 @@ describe("an operation given something the journal cannot store", () => {
       expect(observed.written).toEqual([Alerts.probeEventType("deploy")])
     }
   )
+
+  it("checks the expanded source when a short id just fits the journal", async () => {
+    const extra = JournalEvent.maxIdentifierLength - `/notifications/alerts/${legacyId(0)}/acknowledged`.length
+    const longRun = runId + "r".repeat(extra)
+    const id = Alerts.alertId({ coalescingKey: Alerts.coalescingKey(longRun, "deploy"), since: 0 })
+    const program = Effect.gen(function*() {
+      yield* Alerts.report({ runId: longRun, probe: "deploy", state: "failing" })
+      return yield* (yield* alerts).acknowledge(longRun, id, "will")
+    })
+    expect(await refusal(program)).toEqual(invalid("alertId"))
+  })
 
   it("keeps who acknowledged to 200 units without ending on half a character", async () => {
     const taken = (by: string) =>

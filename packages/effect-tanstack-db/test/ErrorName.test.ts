@@ -22,6 +22,12 @@ describe("errorName", () => {
     expect(errorName(null)).toBe("object")
   })
 
+  test("accepts serialized names of 128 characters and rejects 129 characters", () => {
+    const name = "A".repeat(128)
+    expect(errorName({ name })).toBe(name)
+    expect(errorName({ name: `${name}A` })).toBe("object")
+  })
+
   test("names a wrapper it is told to unwrap by what it wraps, however deep", () => {
     expect(errorName(new Wrapper({ cause: new Wrapper({ cause: new RangeError("x") }) }), ["Wrapper"])).toBe(
       "RangeError"

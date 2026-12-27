@@ -317,6 +317,13 @@ export const layerNoop: Layer.Layer<Selection> = Layer.sync(Selection, makeNoop)
  * count and never backtracks, even for a scope stored before the wildcard cap.
  */
 const compileScope = (scope: string, cost?: ScopeMatchingCost): (path: string) => boolean => {
+  const wildcard = scope.search(/[?*]/)
+  if (wildcard === -1) return (path) => path === scope
+  const prefix = scope.slice(0, wildcard)
+  // A trailing /** accepts every suffix, including the empty string.
+  // Keep the slash in the prefix so lib/** matches neither lib nor library/.
+  if (prefix.endsWith("/") && scope.slice(wildcard) === "**") return (path) => path.startsWith(prefix)
+
   const tokens = scope.split("**").flatMap((segment, index) => [
     ...(index === 0 ? [] : ["**"]),
     ...segment
@@ -329,9 +336,11 @@ const compileScope = (scope: string, cost?: ScopeMatchingCost): (path: string) =
     return states
   }
   return (path) => {
+    if (!path.startsWith(prefix)) return false
     let states = close(new Uint8Array(tokens.length + 1).fill(1, 0, 1))
+    let next: Uint8Array = new Uint8Array(tokens.length + 1)
     for (const char of path) {
-      const next = new Uint8Array(tokens.length + 1)
+      next.fill(0)
       let live = false
       for (let index = 0; index < tokens.length; index++) {
         if (cost !== undefined) cost.steps++
@@ -348,7 +357,9 @@ const compileScope = (scope: string, cost?: ScopeMatchingCost): (path: string) =
         }
       }
       if (!live) return false
+      const previous = states
       states = close(next)
+      next = previous
     }
     return states[tokens.length] === 1
   }

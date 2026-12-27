@@ -9,7 +9,8 @@
  */
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
-import { replayResults, workspaceResults } from './WorkspaceResults.ts'
+import { compareWorkspaceKeys, replayResults, workspaceResults } from './WorkspaceResults.ts'
+import { clock, pages, workflow } from './workflow-cases.mjs'
 import { createReader } from './State.ts'
 import { githubPushHistory, githubWorkflow, htmlPage, npmCommand, recorded, tlsExpiry } from './Sources.ts'
 
@@ -18,6 +19,8 @@ const ttlMs = 60_000
 const samples = 40
 const budgetMs = { cold: 60_000, warm: 30_000 }
 const cases = [
+  { name: 'key matches by time', verdict: 'verified', status: 'pass' },
+  { name: 'storage retry case', verdict: 'verified', status: 'pass' },
   { name: 'grouped retry attribution', verdict: 'verified', status: 'pass' },
   { name: 'matching failures in replay', verdict: 'blocked', status: 'fail' },
   { name: 'cancelled pushes without jobs', verdict: 'blocked', status: 'fail' },
@@ -26,14 +29,14 @@ const cases = [
   { name: 'matching', verdict: 'verified', status: 'pass' },
   { name: 'overview', verdict: 'blocked', status: 'fail', size: 40 },
   { name: 'wide', verdict: 'verified', status: 'pass', size: 32 },
-  { name: 'different revision', verdict: 'unknown', status: 'pass', conflict: true },
+  { name: 'different revision', size: 32, verdict: 'unknown', status: 'pass', conflict: true },
   { name: 'failure links', verdict: 'unknown', status: 'pending' },
   { name: 'certificate due', verdict: 'blocked', status: 'fail' },
   { name: 'older homepage', verdict: 'blocked', status: 'fail', conflict: true },
   { name: 'missing CLI alias', verdict: 'blocked', status: 'fail' },
   { name: 'failed check', verdict: 'blocked', status: 'fail' },
   { name: 'pending check', verdict: 'unknown', status: 'pending' },
-  { name: 'expired', verdict: 'unknown', status: 'stale', retry: true },
+  { name: 'expired', size: 32, verdict: 'unknown', status: 'stale', retry: true },
   { name: 'missing', verdict: 'unknown', status: 'unavailable', retry: true, conflict: true },
   { name: 'deadline', verdict: 'unknown', status: 'timeout', retry: true, conflict: true }
 ]
@@ -48,6 +51,38 @@ function trial(scenario) {
     const good = { at, status: 'pass', detail: id, subject: scenario.name === 'missing CLI alias' ? '1.0.0' : 'revision-a' }
     if (i > 0) return good
     switch (scenario.name) {
+      case 'key matches by time': {
+        const run = key => [{ index: 0, report: {
+          version: 1, ok: true, shard: { index: 0, count: 1 },
+          counts: { ran: 2, failed: 0, hit: 0, skipped: 0 },
+          results: [
+            { label: 'short', key: 'a'.repeat(64), status: 'ran', durationMs: 1000 },
+            { label: 'long', key: key.repeat(64), status: 'ran', durationMs: 300000 }
+          ]
+        } }]
+        const work = compareWorkspaceKeys(1, run('b'), run('c'), { budgetMs: 300000 })?.execution
+        if (!work) return undefined
+        return { ...good, detail: work.sameKeyPasses.ms + ' of ' + work.total.ms + 'ms matched · ' +
+          work.changed.atLeastBudget + ' slow execution with a changed key' }
+      }
+      case 'storage retry case': {
+        const key = 'c'.repeat(64)
+        const reason = 'it passed, but failed when confined to its declared inputs'
+        const report = {
+          version: 1, ok: true, shard: { index: 0, count: 1 },
+          counts: { ran: 1, failed: 0, hit: 0, skipped: 0 }, notStored: [{ reason, count: 1 }],
+          results: [{
+            label: '//pkg:test', status: 'ran', durationMs: 700000, notStored: reason, discardedTestKey: key,
+            discardedCase: { backend: 'postgres', index: 5, total: 8, reason: 'timeout', ms: 842 }, parts: { ms: { failedConfinement: 1400 } }
+          }]
+        }
+        const summary = workspaceResults(1, [{ index: 0, report }], new Map(), {
+          testFiles: new Map([['pkg', new Map([[key, 'test/Storage.test.ts']])]]), budgetMs: 300000
+        })
+        const retry = summary?.slowRetry
+        if (!retry) return undefined
+        return { ...good, detail: retry.file + ' · ' + retry.matrix + ' · ' + retry.ms + 'ms of ' + retry.targetMs + 'ms' }
+      }
       case 'grouped retry attribution': {
         const parent = '//pkg:test'
         const key = 'a'.repeat(64)
@@ -57,16 +92,19 @@ function trial(scenario) {
           counts: { ran: 1, failed: 0, hit: 0, skipped: 0 }, notStored: [{ reason, count: 1 }],
           results: [{
             label: parent + '#test/First.test.ts', status: 'ran', durationMs: 6000,
+            slowestTest: { key: 'b'.repeat(64), ms: 1500 },
             notStored: reason, discardedTestKey: key, parts: { ms: { failedConfinement: 4100 } }
           }]
         }
         const summary = workspaceResults(1, [{ index: 0, report }], new Map(), {
-          testFiles: new Map([['pkg', new Map([[key, 'test/Failed.test.ts']])]]),
-          testGroups: new Set([parent])
+          testFiles: new Map([['pkg', new Map([[key, 'test/Failed.test.ts'], ['b'.repeat(64), 'test/Slow.test.ts']])]]),
+          testGroups: new Set([parent]), budgetMs: 6000
         })
+        assert.deepEqual(summary?.slowTests, [{ file: 'pkg/test/Slow.test.ts', shard: 0, ms: 1500 }])
         const group = summary?.discardedGroups[0]
-        if (!group) return undefined
-        return { ...good, detail: group.file + ' · discarded group ' + group.ms + 'ms' }
+        const budget = summary?.budget
+        if (!group || !budget) return undefined
+        return { ...good, detail: group.file + ' · discarded group ' + group.ms + 'ms · timed isolation ' + budget.isolation.timed + '/' + budget.ran }
       }
       case 'matching failures in replay': {
         const history = Array.from({ length: 11 }, (_, n) => n.toString(16).repeat(40))
@@ -140,7 +178,10 @@ function trial(scenario) {
       if (!url.includes('/workflows/')) {
         const job = { run_id: 1, run_attempt: 1, head_sha: revision }
         const jobs = observeStep ? [
-          { ...job, id: 2, name: 'Test', status: 'completed', conclusion: 'failure', steps: [] },
+          { ...job, id: 2, name: 'Test', status: 'completed', conclusion: 'failure', steps: [
+            { name: 'Build', status: 'completed', conclusion: 'failure' },
+            { name: 'Verify', status: 'completed', conclusion: 'failure' }
+          ] },
           { ...job, id: 3, name: 'Linux', status: 'in_progress', started_at: '2025-12-31T23:56:00Z',
             steps: [{ name: 'Install', status: 'in_progress', started_at: '2025-12-31T23:57:00Z' }] }
         ] : []
@@ -153,7 +194,7 @@ function trial(scenario) {
         created_at: new Date(at - 300_000).toISOString().replace('.000Z', 'Z')
       }] })
     }, { repository: 'example/team', file: 'ci.yml', branch: 'main', event: 'push',
-      ...(observeStep ? { jobs: ['Linux', 'Test'], steps: ['Install'], runningSteps: true }
+      ...(observeStep ? { jobs: ['Linux', 'Test'], steps: ['Install', 'Build', 'Verify'], runningSteps: true }
         : { requiredJobs: ['Build'], budgetSeconds: 300 }) }, () => at)
     sources[1] = recorded({ id: ids[1], label: 'Main', owner: 'release', url: 'https://example.org/main', ttlMs },
       async () => {
@@ -165,10 +206,11 @@ function trial(scenario) {
   // its own 32-source limit. Shared reads must still happen only once.
   const release = ids.slice(0, 32)
   const preview = ids.slice(Math.max(1, ids.length - 32))
+  const counted = scenario.name === 'expired' || scenario.name === 'different revision'
   const reader = createReader({
     sources, now: () => at, timeoutMs: 10,
     topics: {
-      release: { label: 'Release', required: release, match: pushes || scenario.name === 'certificate due' ? undefined : [release] },
+      release: { label: 'Release', required: release, countMatched: counted, match: pushes || scenario.name === 'certificate due' ? undefined : [release] },
       preview: { label: 'Preview', required: preview }
     },
     overviews: { overview: { label: 'What can ship?', topics: ['preview', 'release'] } }
@@ -185,6 +227,11 @@ function trial(scenario) {
       assert.equal(answer.structuredContent.verdict, undefined)
     }
     const { verdict, conflicts } = decisions?.[1] ?? answer.structuredContent
+    if (counted) {
+      assert.deepEqual(answer.structuredContent.progress, {
+        passed: scenario.name === 'expired' ? 0 : 1, total: ids.length, excluded: ids.slice(1)
+      }, context)
+    }
     assert.equal(verdict, scenario.verdict, context)
     assert.ok(headline.includes(scenario.verdict), context)
     assert.deepEqual(conflicts, scenario.conflict ? [ids] : [], context)
@@ -197,11 +244,20 @@ function trial(scenario) {
       assert.equal(evidence[0].references.length, 10)
     }
     if (observeStep) {
+      assert.match(evidence[0].detail, /1 failed, 1 open.*Build failed · Verify failed · https:.*job\/2/)
+      assert.equal(evidence[0].references.filter(ref => ref.url.endsWith('/job/2')).length, 1)
+      assert.equal(evidence[0].references[2].label, 'Workflow age · 5 min')
       assert.equal(evidence[0].references[1].label, 'Running job · Linux · 4 min · Install · 3 min')
       assert.ok(evidence[0].references[1].url.endsWith('/job/3'))
     }
+    if (scenario.name === 'key matches by time') {
+      assert.equal(evidence[0].detail, '1000 of 301000ms matched · 1 slow execution with a changed key')
+    }
+    if (scenario.name === 'storage retry case') {
+      assert.equal(evidence[0].detail, 'pkg/test/Storage.test.ts · postgres case 5 of 8 (timeout, 842ms) · 1400ms of 700000ms')
+    }
     if (scenario.name === 'grouped retry attribution') {
-      assert.equal(evidence[0].detail, 'pkg/test/Failed.test.ts · discarded group 4100ms')
+      assert.equal(evidence[0].detail, 'pkg/test/Failed.test.ts · discarded group 4100ms · timed isolation 1/1')
       assert.doesNotMatch(JSON.stringify(answer), /First[.]test|a{64}/)
     }
     if (scenario.name === 'five minute queue') assert.match(evidence[0].detail, /Target missed.*age 300s.*No jobs reported/)
@@ -230,12 +286,43 @@ for (const scenario of cases) {
     times.cold.push(await run('cold'))
     times.warm.push(await run('warm'))
   }
+  record(scenario.name, times)
+}
+
+function record(scenario, times) {
   for (const [phase, ms] of Object.entries(times)) {
     const p95 = ms.toSorted((a, b) => a - b)[Math.ceil(ms.length * 0.95) - 1]
     results.push({
-      scenario: scenario.name, phase, p95, withinBudget: p95 <= budgetMs[phase], ms
+      scenario, phase, p95, withinBudget: p95 <= budgetMs[phase], ms
     })
   }
+}
+
+// At the job page limit each cold call may read one run and one job
+// page. The warm call must reuse the receipt even on a non-passing decision.
+for (const kind of ['release', 'budget', 'ran', 'idle']) {
+  const times = { cold: [], warm: [] }
+  const data = pages(kind, kind === 'release' ? { jobs: [...Array(49).fill('success'), 'failure'] } : {})
+  for (let i = 0; i < samples; i++) {
+    let requests = 0
+    const source = workflow(kind, async url => {
+      requests++
+      return Response.json(url.includes('/workflows/') ? data.runs : data.jobs)
+    })
+    const reader = createReader({
+      now: clock, sources: [source], topics: { ship: { label: 'Ship', required: [kind] } }
+    })
+    for (const phase of ['cold', 'warm']) {
+      const start = performance.now()
+      const answer = await reader.call({ topic: 'ship' })
+      times[phase].push(performance.now() - start)
+      assert.equal(requests, 2, kind)
+      const [row] = answer.structuredContent.evidence
+      assert.equal(row.status, { release: 'partial', budget: 'fail', ran: 'pending', idle: 'fail' }[kind])
+      if (kind === 'release') assert.ok(row.references[0].url.endsWith('/job/50'))
+    }
+  }
+  record('workflow ' + kind, times)
 }
 console.log(JSON.stringify({
   node: process.version, platform: process.platform, arch: process.arch, samples, budgetMs, results

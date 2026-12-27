@@ -21,7 +21,9 @@ export const packageLanePatterns: ReadonlyArray<string> = packagePatterns.filter
   pattern.endsWith(":*") ||
   inventory.some((target) => target.label === pattern && target.kinds.some((kind) => kind === "test")))
 
-const measured = Object.entries(timings.durationMs)
+// Only the workspace graph schedules individual test files. A package job
+// already pays for them through the aggregate test target.
+const measured = Object.entries(timings.durationMs).filter(([label]) => !label.includes("#test/"))
 const tests = new Set(inventory.filter((target) => target.kinds.some((kind) => kind === "test") && !target.exclusive)
   .map((target) => target.label))
 // A package's measured cost: every target (builds and private prerequisites

@@ -165,14 +165,17 @@ disables that exporter for 60 seconds and logs a `Debug` record saying so.
 Spans and records produced inside that window are dropped, and delivery resumes
 afterwards.
 
-The exporter reads a response's status and `retry-after` header and nothing
-else. Each exchange ends when the status arrives, so a collector that accepts a
-batch and never finishes its answer does not hold up the next one.
+A collector can also return HTTP 200 with OTLP `partialSuccess`. Check
+`flows_observability_otlp_rejected` by `signal` for the number of rejected
+records. If a JSON reply cannot be read within 8 KiB and the original
+ten-second deadline, `flows_observability_otlp_invalid_responses` advances
+instead. Neither outcome retries a successful HTTP request.
+See [delivery behavior](../api.md#delivery-behavior) for warning codes.
 
 Two consequences worth planning for:
 
-- A dead collector is invisible at `Info`. Run at `Debug` while you are
-  bringing an exporter up, or watch the collector side.
+- Keep an ambient logger at `Warn` to see loss even during an outage. Run at
+  `Debug` to see when the exporter temporarily disables itself.
 - A configuration mistake and a collector outage look the same after
   acquisition. That is why the endpoint is decoded before any exporter exists;
   see [Troubleshooting](../troubleshooting.md) when nothing arrives.

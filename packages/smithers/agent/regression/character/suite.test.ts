@@ -85,6 +85,21 @@ describe("suite path containment", () => {
     expect(suite.voice.jargon).toEqual(["jargon"])
   }))
 
+  test("loads literal forbidden strings and regex patterns with their flags", () => withSuite((dir, raw) => {
+    raw.voice.forbid = ["a.b", { pattern: "^hello$", flags: "i" }]
+    writeFileSync(join(dir, "suite.yaml"), stringify(raw))
+    const forbid = Suite.load(dir).voice.forbid
+    expect(forbid).toHaveLength(2)
+    expect(forbid[0]).toBe("a.b")
+    const pattern = forbid[1]
+    expect(pattern).toBeInstanceOf(RegExp)
+    if (!(pattern instanceof RegExp)) throw new Error("Expected a compiled forbidden pattern")
+    expect(pattern.source).toBe("^hello$")
+    expect(pattern.flags).toBe("i")
+    expect(pattern.test("HELLO")).toBe(true)
+    expect(pattern.test("hello there")).toBe(false)
+  }))
+
   test("a missing contained calibration file stays optional", () => withSuite((dir, raw) => {
     raw.calibration = "./missing.yaml"
     writeFileSync(join(dir, "suite.yaml"), stringify(raw))

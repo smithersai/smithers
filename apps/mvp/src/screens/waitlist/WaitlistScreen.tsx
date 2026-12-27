@@ -1,4 +1,4 @@
-import { PageBody, PageHeader, Wordmark } from "@smthrs/ui"
+import { PageBody, PageHeader, ProductMark } from "@smthrs/ui"
 import { useLiveQuery } from "@tanstack/react-db"
 import { Link } from "@tanstack/react-router"
 import { WaitlistPrompt } from "../../features/waitlist/WaitlistPrompt"
@@ -12,7 +12,7 @@ export function WaitlistScreen() {
       <PageHeader
         back={
           <Link to="/" aria-label="Smithers">
-            <Wordmark />
+            <ProductMark />
           </Link>
         }
         nav={

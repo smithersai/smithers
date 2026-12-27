@@ -52,7 +52,8 @@ export interface Target<in out A, out E = never, out R = never> {
  *
  * `id` names the wire format. A saved value with another codec id is a `FuzzError` with reason `"Codec"`, never a
  * silently skipped fixture. `encode` and `decode` are synchronous and may throw. A decode error is a `"Codec"`
- * error; an encode error falls back to a generator tape and appears in {@link Finding.codecError}.
+ * error. If encoding throws or returns a non-string, the finding falls back to a generator tape and records the
+ * problem in {@link Finding.codecError}.
  *
  * @stability unstable
  * @category models
@@ -288,9 +289,10 @@ export interface FlakyFinding<out A, out E> extends Finding<A, E> {
  *
  * **Details**
  *
- * `features` counts distinct features per feedback source. Only `structural` and `causes` mean the search explored
- * generator choices and outcome shapes, not code coverage. `regressions` counts saved failures replayed and `stale`
- * counts saved tapes skipped because their revision differs or they no longer regenerate, including replay tokens.
+ * `features` counts distinct (feature, hit bucket) pairs per feedback source. Seeing only `structural` and
+ * `causes` means the search explored generator choices and outcome shapes. `regressions` counts saved failures
+ * replayed and `stale` counts saved tapes skipped because their revision differs or they no longer regenerate,
+ * including replay tokens.
  *
  * @stability unstable
  * @category models

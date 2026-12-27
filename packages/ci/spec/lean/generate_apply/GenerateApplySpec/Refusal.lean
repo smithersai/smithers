@@ -55,21 +55,31 @@ def stripAnsi (text : Str) : Str := stripFrom 0 text
 /-- `s.startsWith(p)`, with what follows the prefix. -/
 def afterPrefix (s p : Str) : Option Str := if p.isPrefixOf s then some (s.drop p.length) else none
 
-/--
-`nodeWarning`: `/^\(node:\d+\)\s+\w*Warning:|^\(Use `node --trace-warnings /` on a trimmed line. `Warning` ends the
-run of word characters before the colon, because a colon is no word character.
--/
+/-- Skip an optional bracketed Node warning code followed by whitespace, such as "[DEP0040] ". -/
+def afterWarningCode (text : Str) : Str :=
+  match afterPrefix text (lit "[") with
+  | none => text
+  | some rest =>
+    match rest.dropWhile isWord with
+    | 93 :: following =>
+      if !(rest.takeWhile isWord).isEmpty && !(following.takeWhile isSpace).isEmpty then
+        following.dropWhile isSpace
+      else text
+    | _ => text
+
+/-- Node runtime warnings and their trace hints on a trimmed line. -/
 def isNodeWarning (line : Str) : Bool :=
   startsWith line (lit "(Use `node --trace-warnings ") ||
+  startsWith line (lit "(Use `node --trace-deprecation ") ||
     match afterPrefix line (lit "(node:") with
     | none => false
     | some rest =>
       match rest.dropWhile isDigit with
       | 41 :: afterParen =>
-        let afterSpaces := afterParen.dropWhile isSpace
+        let warning := afterWarningCode (afterParen.dropWhile isSpace)
         !(rest.takeWhile isDigit).isEmpty && !(afterParen.takeWhile isSpace).isEmpty &&
-          endsWith (afterSpaces.takeWhile isWord) (lit "Warning") &&
-          (afterSpaces.dropWhile isWord).head? == some 58
+          endsWith (warning.takeWhile isWord) (lit "Warning") &&
+          (warning.dropWhile isWord).head? == some 58
       | _ => false
 
 /-- `[a-z0-9+.-]` in either case: a character of a URL's scheme. -/

@@ -1,5 +1,5 @@
 /**
- * Pure scoring helpers for semantic recall.
+ * Pure helpers for ranking recall results.
  *
  * @since 0.1.0
  */
@@ -29,3 +29,15 @@ export const cosine = (left: ArrayLike<number>, right: ArrayLike<number>): numbe
  */
 export const recency = (updatedAtMs: number, nowMs: number, halfLifeMs: number): number =>
   2 ** (-Math.max(0, nowMs - updatedAtMs) / halfLifeMs)
+
+const encoder = new TextEncoder()
+
+/** Whether an otherwise empty answer could hold this row with one whole code point.
+ * @since 1.0.0
+ * @private
+ */
+export const fitsAlone = (row: { readonly text: string }, budget: number): boolean => {
+  const first = row.text.codePointAt(0)
+  return first !== undefined &&
+    encoder.encode(JSON.stringify([{ ...row, text: String.fromCodePoint(first) }])).byteLength <= budget
+}

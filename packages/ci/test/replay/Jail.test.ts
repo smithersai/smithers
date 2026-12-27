@@ -1373,22 +1373,27 @@ describe("the jail", () => {
       homes: toolsOn(process.env["PATH"], bare, process.env).homes
     })
     // A machine whose bubblewrap starts, whatever machine the test runs on.
+    // macOS can automount /home. Keep both the simulated siblings and the
+    // Corepack lookup under the test's control, even when the host is offline.
+    const home = directory("probe-home")
     const starts = {
       ...facts,
+      entries: (path: string) => path === "/home" ? ["sibling"] : [],
       executable: (name: string) => `/usr/bin/${name}`,
-      home: "/home/person",
+      home,
       uid: 1234
     }
     const runtime = [process.env["XDG_RUNTIME_DIR"]].filter((path): path is string => path?.startsWith("/") === true)
     const jail = {
       bwrap: "/usr/bin/bwrap",
-      home: "/home/person",
+      home,
       hidden: [...new Set(["/run/user/1234", ...runtime, ...elsewhere(starts)])],
       daemons: daemonSockets(1234, process.env),
       tmp: tmpdir(),
       caches: [join(tmpdir(), "tsx-1234"), join(tmpdir(), "vibelang-cache-1234")],
       tools: toolsOn(process.env["PATH"], starts, process.env)
     }
+    expect(jail.hidden).toContain("/home/sibling")
     // Its kernel keeps what a perl starts from the abstract sockets outside it, or it does not.
     const asked: Array<string> = []
     const kernel = (answer: boolean) => (perl: string) => {

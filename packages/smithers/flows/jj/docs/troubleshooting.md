@@ -51,9 +51,13 @@ If the method is anything else, the composition provided
 both cases the `command` field names the jj command the CLI adapter would have
 run.
 
-**What to change.** For `revert`, either use `restore` to rewind to a recorded
-change id, or run the operation on a host with the jj command line. For the
-rest, if the page should be able to run jj, provide
+**What to change.** To undo one change while keeping later edits, use
+`revert` on a host with the jj command line. Only use `restore` if you intend
+to replace the working tree with a snapshot. It overwrites uncommitted edits
+and can remove files created since the snapshot. Back up your work first and
+use the snapshot's `commitId`.
+
+For other methods, if the page should be able to run jj, provide
 `BrowserJj.layer({ fs, wasm })` with a compiled module and a synchronous
 filesystem. See [Run jj in a browser tab](./guides/run-jj-in-a-browser.md). If
 the host genuinely cannot, this is the intended answer and callers should treat
@@ -103,14 +107,6 @@ templates for the engine's commands.
 
 **What to change.** Read the named file. If you wrote it, run any jj command in
 the checkout yourself to import it, then retry. Otherwise delete it.
-
-### "jj snapshot: ... are not a commit id, change id, and operation id"
-
-**What happened.** jj printed something other than ids for `snapshot`'s
-templates. A `template-aliases` entry in jj's config for this repository
-redefines `commit_id` or `change_id`.
-
-**What to change.** Run `jj config path --repo` and remove the alias.
 
 ### A revision that does not resolve
 
@@ -175,6 +171,19 @@ effect when the layer is next built. See
 
 `unknown` is everything jj reported that the vocabulary does not classify. Read
 the message: it carries jj's own text.
+
+### Unexpected snapshot output
+
+- `jj snapshot: ... is not an operation id`
+- `jj snapshot: ... is not a commit id and change id`
+
+**What happened.** The CLI layer reads the operation id from `jj op log`,
+then reads the commit and change ids at that operation with `jj log`. One
+of those commands printed unexpected output.
+
+**What to change.** Check the template aliases in the repository's jj
+configuration. Inspect `id` for the first message and `commit_id` and
+`change_id` for the second.
 
 ### "There is no jj repo in ..."
 

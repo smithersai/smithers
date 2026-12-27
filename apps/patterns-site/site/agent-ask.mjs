@@ -163,6 +163,7 @@ export function agentAsk(canvas, host, changed) {
     start,
     stop,
     active: () => on,
+    selectionCount: () => targets.length,
     revise(id, steps) { stop(); start(steps); revising = id; changed() },
     asked: () => (on ? targets : request && !request.read ? request.targets : []).map(t => resolve(t).step).filter(Boolean),
     state: () => request ? details() : null,

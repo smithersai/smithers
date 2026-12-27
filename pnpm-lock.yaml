@@ -134,9 +134,18 @@ importers:
       '@smthrs/ui':
         specifier: workspace:*
         version: link:packages/smithers/ui
+      '@types/bun':
+        specifier: 1.4.5
+        version: 1.4.5
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: 19.3.0
+        version: 19.3.0(@types/react@19.3.4)
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -173,6 +182,9 @@ importers:
       playwright:
         specifier: 1.66.0
         version: 1.66.0
+      pnpm:
+        specifier: 11.25.0
+        version: 11.25.0
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -809,6 +821,52 @@ importers:
       wrangler:
         specifier: 4.175.0
         version: 4.175.0(@types/node@26.6.12)(vitest@5.0.0)
+
+  apps/research:
+    dependencies:
+      '@smthrs/agent':
+        specifier: workspace:*
+        version: link:../../packages/smithers/agent
+      '@smthrs/flow':
+        specifier: workspace:*
+        version: link:../../packages/smithers/flows/flow
+      '@smthrs/model':
+        specifier: workspace:*
+        version: link:../../packages/smithers/agent/model
+      '@smthrs/plan':
+        specifier: workspace:*
+        version: link:../../packages/smithers/flows/plan
+      '@smthrs/platform-cloudflare':
+        specifier: workspace:*
+        version: link:../../packages/smithers/flows/platform-cloudflare
+      effect:
+        specifier: 4.1.1
+        version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
+    devDependencies:
+      '@alchemy.run/cloudflare':
+        specifier: 2.0.0-beta.85
+        version: 2.0.0-beta.85(patch_hash=324e0dfcb3b289b272ea642aec3af06e066af55cccea4dd5f343d6c3dd3db31c)(3dbcdc91eecb3af4133b8b7ff0ce94cb)
+      '@cloudflare/workers-types':
+        specifier: 5.20261210.1
+        version: 5.20261210.1
+      '@types/node':
+        specifier: 26.6.12
+        version: 26.6.12
+      alchemy:
+        specifier: 2.0.0-beta.85
+        version: 2.0.0-beta.85(patch_hash=32cafa1a4611a2e5a676c64a67de43d30408f883b68ab8efd9e9551d42df13b7)(3ec0c775969701cc40ce34bbf63e584a)
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+      miniflare:
+        specifier: 5.20261210.1
+        version: 5.20261210.1(@types/node@26.6.12)
+      vibelang:
+        specifier: 0.0.13
+        version: 0.0.13(patch_hash=063543212995a1e1304f4f8e232075fa10afb7e16ce23964b38550d9acc13f41)(@babel/core@7.29.20(supports-color@10.2.2))(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c))(typescript@5.9.3)
+      vibelang-unplugin:
+        specifier: 0.0.13
+        version: 0.0.13(@rsbuild/core@2.3.10(core-js@3.40.0))(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.64.10)(vibelang@0.0.13(patch_hash=063543212995a1e1304f4f8e232075fa10afb7e16ce23964b38550d9acc13f41)(@babel/core@7.29.20(supports-color@10.2.2))(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c))(typescript@5.9.3))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))
 
   apps/sh:
     dependencies:
@@ -5337,6 +5395,9 @@ importers:
       '@smthrs/database':
         specifier: workspace:*
         version: link:../database
+      '@smthrs/flow':
+        specifier: workspace:*
+        version: link:../flow
       '@smthrs/fuzz':
         specifier: workspace:*
         version: link:../../../fuzz
@@ -17917,6 +17978,11 @@ packages:
   pngjs@6.0.0:
     resolution: {integrity: sha512-TRzzuFRRmEoSW/p1KVAmiOgPco2Irlah+bGFCeNfJXxxYGwSw7YwAOAcd7X28K/m5bjBWKsC29KyoMfHbypayg==}
     engines: {node: '>=12.13.0'}
+
+  pnpm@11.25.0:
+    resolution: {integrity: sha512-XN6SW08HX3Jetx+64YpC/+eEUkeJ8ZthxzHLhyHsKKruFg4BqNWvT+2ypCzb8wDv4j2zVrDUoXtNY+EfirfJVg==}
+    engines: {node: '>=22.13'}
+    hasBin: true
 
   pnpm-workspace-yaml@1.9.1:
     resolution: {integrity: sha512-Xj/T2X6DNAWbtk/9UQ0/TJRswltiHZevmcMjqoL7WrpJi67lu3qaslU4+I+zJ8wtwqmuvAE0KkB8rbv2ZdogBg==}
@@ -32036,6 +32102,8 @@ snapshots:
       pngjs: 6.0.0
 
   pngjs@6.0.0: {}
+
+  pnpm@11.25.0: {}
 
   pnpm-workspace-yaml@1.9.1:
     dependencies:

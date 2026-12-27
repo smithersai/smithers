@@ -129,21 +129,21 @@ export const layerStepUnsealed: Layer.Layer<Step, never, Model.Model> = Layer.ef
  * data; this mapping preserves that boundary in the system part.
  *
  * Degenerate inputs collapse to wire-valid shapes: an empty prefix emits
- * no system part at all, and an empty context (reachable from any script
- * via a garbage author payload) becomes one placeholder line — providers
- * reject empty system blocks and empty user content outright.
+ * no system part at all. Empty context lines are skipped. If none
+ * remain, the user message contains one placeholder line.
  *
  * @category constructors
  * @since 0.1.0
  * @slop
  */
-export const requestFor = (config: Config) => (input: Author.Input): ModelRequest.ModelRequest =>
-  ModelRequest.ModelRequest.make({
+export const requestFor = (config: Config) => (input: Author.Input): ModelRequest.ModelRequest => {
+  const context = input.context.filter((line) => line !== "")
+  return ModelRequest.ModelRequest.make({
     modelId: config.modelId,
     system: input.prefix === "" ? [] : [ModelRequest.SystemPart.make({ text: input.prefix })],
     messages: [
       ModelRequest.Message.user(
-        (input.context.length === 0 ? ["(no context was provided)"] : input.context)
+        (context.length === 0 ? ["(no context was provided)"] : context)
           .map((text) => ModelRequest.TextPart.make({ text }))
       )
     ],
@@ -151,6 +151,7 @@ export const requestFor = (config: Config) => (input: Author.Input): ModelReques
     toolChoice: "none",
     params: config.params ?? ModelRequest.GenerationParams.make()
   })
+}
 
 const unavailable = (message: string, cause: string): Author.AuthorError =>
   new Author.AuthorError({ cause, code: "author_unavailable", message })

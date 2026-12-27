@@ -163,7 +163,7 @@ export const run = (
       name: "launch",
       cases: inputs.map((x, i) => ({
         name: String(i),
-        input: structuredClone({ context: x.context, request: x.request, strategies: x.strategies, version: x.version })
+        input: { context: x.context, request: x.request, strategies: x.strategies, version: x.version }
       })),
       concurrency: 1
     })
@@ -252,7 +252,7 @@ export const run = (
         }
 
         const actual = outcome.actuals[variant.unit]
-        if (actual === undefined || actual === null) {
+        if (actual === undefined || !Number.isFinite(actual)) {
           missing++
           continue
         }

@@ -83,7 +83,7 @@ fine: the descriptors come from the target.
 Spread a registry variant to build a partial override and you cannot hit this:
 
 ```ts
-const variant = { ...themeRegistry["paper"].light, brand: "#ff3366" }
+const variant = { ...themeRegistry["paper"].light, brand: "#a01548" }
 ```
 
 ### `TypeError: theme token --bg is not a color, RGB channel triple, or shadow recipe`
@@ -122,50 +122,36 @@ It also reads the pinned Night Owl syntax and ANSI inputs. See
 
 ## Failures with no error
 
-### My token override works until a palette is selected
+### My token override stops working in dark mode
 
-You wrote `:root { --brand: #ff3366 }`. That is specificity (0,1,0). It beats
-the sheet's base rule, which is also (0,1,0) and earlier, so it looks correct.
-It loses to `:root[data-palette='<key>']` at (0,2,0) and to
-`:root[data-palette='<key>'][data-theme='dark']` at (0,3,0).
+A later `:root` override has specificity (0,1,0). Both dark rules have
+specificity (0,2,0). Look for `:root:not([data-theme='light'])` inside
+`@media (prefers-color-scheme: dark)` and `:root[data-theme='dark']` for
+explicit dark mode.
 
-Use `:root:root:root { ... }`, placed after the sheet. See
-[Override a token](./guides/override-a-token.md).
+Use `:root:root { --brand: var(--info) }` after the sheet to win in either mode.
+See [Override a token](./guides/override-a-token.md).
 
 ### My font override is ignored
 
-Same arithmetic, from the other side. If you are writing `:root { --font-sans:
-... }` and it is being beaten, check whether something upstream is declaring the
-font block in a palette rule. The house sheet declares it exactly once, in the
-base `:root` rule, precisely so a bare `:root` override can win, and the
-package's test suite counts the occurrences to keep it that way.
+Only the base `:root` rule sets fonts. If a later `:root` font override loses,
+check whether the host also serializes fonts into a dark rule.
 
 ### Nothing themes at all
 
-Check three things, in order:
-
-1. The sheet is in the document. Look for a `<style>` element carrying
-   `:root { color-scheme:light;`.
-2. `data-palette` is on `<html>`, not on `<body>`. Every selector is rooted at
-   `:root`.
-3. The value is a registered key. An unregistered one is not an error; it
-   matches no rule, so the default palette stands. `findTheme(value)` returns
-   `undefined` for it.
+1. Look for a `<style>` element containing `:root { color-scheme:light;`.
+   Paper works without attributes.
+2. Inspect `data-theme` on `<html>`. Use `data-theme="light"` or
+   `data-theme="dark"` there to force a mode. Setting it on `<body>` has no
+   effect. Remove it to follow the system.
+3. Check the computed `--bg` and `--text` on the root. The sheet ignores
+   `data-palette`. A custom host must supply its own CSS rules.
+   [Theming](./theming.md) explains mode selection.
 
 ### Colors change when the page loads a second stylesheet
 
-Two copies of the theme in one document is 70 KB of duplicate rules, and the
-later copy wins every tie with the earlier one. In React, render
-`<SmithersUiStyles/>` exactly once near the root; it cannot dedupe across
-separate React or server-rendered trees.
-
-### Dark mode reverts to the default palette
-
-This is what happens when palette rules are emitted before the default
-palette's dark rules. Both are (0,2,0), so source order alone decides.
-`themeCss` and `standaloneThemeCss()` get this right; if you are assembling
-rules by hand, emit the three default rules first and every palette's three
-after. See [Theming](./theming.md).
+The later copy wins ties with earlier overrides. In React, render
+`<SmithersUiStyles/>` once near the root and pass overrides through `extra`.
 
 ### Text is hard to read after a token override
 

@@ -50,6 +50,19 @@ test("only an unanswered reader is truncated at the final permitted byte", async
   }
 })
 
+test("a packet budget ending mid-payload withholds the incomplete packet", async () => {
+  const seen: Array<Uint8Array | null> = []
+  const stream = Stream.make(new TextEncoder().encode("0008abcd")).pipe(
+    Stream.concat(Stream.fail("extra pull"))
+  )
+  const result = await Effect.runPromise(readPackets(stream, 6, (payload) => {
+    seen.push(payload)
+    return true
+  }))
+  expect(seen).toEqual([])
+  expect(result).toEqual({ truncated: true, invalid: false })
+})
+
 test("a cap inside a later chunk keeps the prefix and stops pulling", async () => {
   const stream = Stream.make(new Uint8Array([1, 2]), new Uint8Array([3, 4])).pipe(
     Stream.concat(Stream.fail("extra pull"))

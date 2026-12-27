@@ -8,7 +8,7 @@
   .guide-find { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 180px }
   #filter-toggle, #show-results { display: none }
   #filter-count {
-    min-width: 18px; padding: 0 5px; border-radius: 9px; background: #175e47; color: white;
+    min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--primary); color: var(--on-primary);
     font-size: 11px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums;
   }
   .facets { gap: 6px 14px }
@@ -47,7 +47,7 @@
   .number { margin-left: auto; opacity: .85 }
   .ready {
     display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none;
-    color: var(--accent); font-size: 12px; font-weight: 600; white-space: nowrap;
+    color: var(--sm-success); font-size: 12px; font-weight: 600; white-space: nowrap;
   }
   .ready::before {
     content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor;
@@ -62,8 +62,8 @@
   [data-pattern=link] { height: 36px; color: var(--muted) }
   [data-pattern=link]:hover { color: var(--accent) }
   &.insert-only [data-pattern=insert] {
-    color: white; background: #175e47; border-color: #12563f;
-    &:hover { background: #124e3c }
+    color: var(--on-primary); background: var(--primary); border-color: var(--primary);
+    &:hover { background: var(--primary-hover) }
   }
 
   .empty { justify-items: center; gap: 14px; padding: 72px 20px }

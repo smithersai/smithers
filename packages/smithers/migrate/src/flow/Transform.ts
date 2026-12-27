@@ -41,6 +41,7 @@ import type * as Scan from "../Scan.ts"
 import type * as Units from "../Units.ts"
 import * as Checkpoint from "./Checkpoint.ts"
 import * as Contract from "./Contract.ts"
+import * as Survey from "./internal/Survey.ts"
 import * as Options from "./Options.ts"
 
 /**
@@ -233,13 +234,6 @@ const hintRows = (
 ]
 
 /**
- * The files SQLite keeps beside a database: the rollback journal, the
- * shared-memory index, and the write-ahead log. WAL frames hold whole database
- * pages, so each one is as private as the database it belongs to.
- */
-const sqliteSidecars = ["-journal", "-shm", "-wal"] as const
-
-/**
  * Every path that holds 0.x run state, which no unit may read, write, move,
  * or resume.
  *
@@ -254,15 +248,7 @@ const sqliteSidecars = ["-journal", "-shm", "-wal"] as const
  * @category combinators
  * @since 1.0.0-rc.0
  */
-export const runStatePaths = (result: Scan.ScanResult): ReadonlyArray<string> =>
-  [
-    ...result.runState.databases.flatMap((database) => [
-      database.path,
-      ...sqliteSidecars.map((suffix) => `${database.path}${suffix}`)
-    ]),
-    ...result.runState.stateDirs.map((entry) => entry.path),
-    ...result.runState.gatewayState
-  ].sort()
+export const runStatePaths = Survey.runStatePaths
 
 /**
  * Builds the plan-time outline of one unit.

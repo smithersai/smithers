@@ -1,7 +1,9 @@
 /** The Node SQLite engine against real SQLite files: inspection, and competing writer locks. */
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import * as Fiber from "effect/Fiber"
+import { TestClock } from "effect/testing"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
@@ -106,6 +108,37 @@ describe("SqliteStoreNode.read", () => {
 })
 
 describe("SqliteStoreNode.lock", () => {
+  it.effect("reopens a temporarily inaccessible guard but never waits for another writer", () =>
+    Effect.gen(function*() {
+      const directory = join(scratch(), "state")
+      const file = join(directory, "apply.lock.sqlite")
+      const { lock } = yield* store
+      // A missing parent produces a real SQLITE_CANTOPEN on every platform.
+      const opening = yield* Effect.forkChild(lock(file), { startImmediately: true })
+      yield* TestClock.adjust(1)
+      expect(opening.pollUnsafe()).toBeUndefined()
+      mkdirSync(directory)
+      yield* TestClock.adjust(100)
+      const held = yield* Fiber.join(opening)
+      const contender = yield* Effect.flip(lock(file))
+      expect(contender.reason).toBe("busy")
+      yield* held.release
+      yield* (yield* lock(file)).release
+    }))
+
+  it.effect("reports a persistent open failure within the bounded guard startup period", () =>
+    Effect.gen(function*() {
+      const file = join(scratch(), "missing", "apply.lock.sqlite")
+      const { lock } = yield* store
+      const opening = yield* Effect.forkChild(Effect.flip(lock(file)), { startImmediately: true })
+      yield* TestClock.adjust(100)
+      expect(opening.pollUnsafe()).toBeDefined()
+      const refusal = yield* Fiber.join(opening)
+      expect(refusal.reason).toBe("failed")
+      expect(refusal.cause).toMatchObject({ errcode: 14 })
+      expect(existsSync(file)).toBe(false)
+    }))
+
   it.effect("gives the writer lock to one connection and refuses every competitor as busy", () =>
     Effect.gen(function*() {
       const file = join(scratch(), "apply.lock.sqlite")

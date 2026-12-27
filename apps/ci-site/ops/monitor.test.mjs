@@ -274,10 +274,13 @@ test("only fresh bug-worker receipts appear, without private report text or hist
   assert.deepEqual([...emails.keys()], ["ci/" + fresh])
 })
 
-test("the built homepage probes the executable from the actual inventory command, ignoring sentence punctuation", async (t) => {
+test("the built homepage probes the executable from the displayed inventory command", async (t) => {
   const { readFileSync } = await import("node:fs")
   const page = readFileSync(new URL("../../../packages/ci/docs/splash/index.html", import.meta.url), "utf8")
-  const pin = page.match(/smithers-ci@(\S+) inventory/)[1]
+  const displayed = page.match(/<div class="manual-start">.*?<code>(.*?)<\/code>/s)?.[1]
+  assert.ok(displayed)
+  assert.equal(displayed.replaceAll(/<\/?span>/g, ""), previewCommand)
+  const pin = previewVersion
   const { tick, stream } = fixture(t)
   const lookups = []
   const request = async (url) => {
@@ -305,8 +308,16 @@ test("the built homepage probes the executable from the actual inventory command
 test("a passing heartbeat must verify the advertised command and each registry identity", async (t) => {
   const version = previewCommand.match(/smithers-ci@(\S+)/)[1]
   const manifest = { name: "smithers-ci", version, bin: { "smithers-ci": "bin/ci" } }
+  const wrapped = "<code><span>" + previewCommand.split(" ").join("</span> <span>") + "</span></code>"
   for (const [label, change, advertised, pinned, latest] of [
     ["matching manifest", {}, previewCommand, 1, 1],
+    ["plain code", {}, "<code>" + previewCommand + "</code>", 1, 1],
+    ["wrapped command", {}, wrapped, 1, 1],
+    ["wrong wrapped pin", {}, wrapped.replace(version, "0.1.0"), 0, 1],
+    ["missing separator", {}, wrapped.replace("</span> <span>", "</span><span>"), 0, 1],
+    ["different subcommand", {}, wrapped.replace("inventory", "apply"), 0, 1],
+    ["metadata alone", {}, "<meta content=\"" + previewCommand + "\">", 0, 1],
+    ["command only outside code", {}, "<code>other</code>" + previewCommand, 0, 1],
     ["different package", { name: "other" }, previewCommand, 0, 0],
     ["single command shorthand", { bin: "bin/ci" }, previewCommand, 1, 1],
     ["another valid release", { version: "0.1.0" }, previewCommand, 0, 1],

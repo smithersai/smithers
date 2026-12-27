@@ -9,6 +9,7 @@ import { fork, spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
 import {
   existsSync,
+  globSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -101,6 +102,50 @@ test("build CLI stops at the first failure without disabling coverage or changin
   ])
 })
 
+test("migration units cover every suite file and keep legacy tests as scanner inputs", async () => {
+  const cwd = "packages/smithers/migrate"
+  const index = await packageIndex()
+  const suite = Target.metadata(index.targets().find(({ label }) => label === `//${cwd}:test`).target)
+  assert.equal(suite.attrs.units, "file")
+  assert.equal(suite.attrs.coverage, true)
+  assert.equal(suite.attrs.passWithNoTests, false)
+  assert.equal(suite.attrs.config.path, "vitest.config.ts")
+  const actual = (await Promise.all(suite.attrs.tests.map(input => Input.expandGlob(root, cwd, input)))).flat()
+  // Discover files separately from the declared test glob. A new suite outside
+  // test/ must not run in Vitest and silently disappear from the CI target.
+  const expected = globSync("**/*.{test,spec}.{js,jsx,ts,tsx,cjs,mjs,cts,mts,vibe}", {
+    cwd: join(root, cwd),
+    exclude: ["**/node_modules/**", "**/dist/**", "test/fixtures/**"]
+  }).map(path => posix.join(cwd, path.split(sep).join("/")))
+  assert.ok(expected.includes(cwd + "/test/flow/MigrateFlow.scripted.test.ts"))
+  assert.deepEqual(actual.sort(), expected.sort())
+  const fixtures = suite.attrs.sources.find(input => input.pattern === "test/fixtures/**")
+  assert.ok(fixtures)
+  const inputs = await Input.expandGlob(root, cwd, fixtures)
+  assert.ok(inputs.includes(cwd + "/test/fixtures/jsx-single/tests/simple-workflow.test.ts"))
+
+  // A file declaration alone can still fall back to a single Vitest process
+  // when the config reads an unknown path. Windows uses native dispatch.
+  if (process.platform === "win32") return
+  const label = `//${cwd}:test`
+  const plan = await PackageExec.plan({
+    index,
+    verb: "test",
+    patterns: [label],
+    cacheDirectory: index.workspace.cache.directory
+  })
+  const merge = plan.nodes.get(label).keyMaterial.body.vitestUnit
+  assert.equal(merge?.kind, "merge", "CI must merge coverage from separate migration units")
+  assert.ok(merge.units.length > 1)
+  const scheduled = merge.units.flatMap(key => {
+    const unit = plan.nodes.get(key).keyMaterial.body.vitestUnit
+    assert.equal(unit.kind, "coverage-unit")
+    assert.equal(unit.parent, label)
+    return [unit.unitFile, ...unit.additionalFiles]
+  })
+  assert.deepEqual(scheduled.sort(), expected)
+})
+
 test("Build CLI file units include the nested fixture and share the observer suite’s setup inputs", async () => {
   const index = await packageIndex()
   const targets = new Map(index.targets().map(({ label, target }) => [label, target]))
@@ -181,7 +226,14 @@ test("Build CLI confined units can read nested packages, reference models and te
     "packages/smithers/src/internal/NodeVersion.ts",
     "packages/smithers/src/internal/Failure.ts",
     "packages/smithers/src/Version.ts",
+    "packages/smithers/scripts/compile-commonjs.mjs",
+    "packages/repo-targets/scripts/build-library.mjs",
+    "packages/repo-targets/scripts/private-effect-adapters.mjs",
     "packages/testing/src/ProcessTable.ts",
+    ...["Main.lean", "ObservedReadsSpec.lean", "ObservedReadsSpec/Record.lean", "ObservedReadsSpec/Observe.lean",
+      "ObservedReadsSpec/Soundness.lean", "ObservedReadsSpec/Sha256.lean", "ObservedReadsSpec/Text.lean",
+      "ObservedReadsSpec/Trace.lean", "ObservedReadsSpec/Vfs.lean", "lake-manifest.json", "lakefile.toml", "lean-toolchain"]
+      .map((name) => `${cwd}/spec/lean/observed_reads/${name}`),
     ...["check.mjs", "Main.lean", "OperationGroup.lean", "RemoteCircuit.lean", "lakefile.toml", "lean-toolchain"]
       .map((name) => `${cwd}/spec/lean/remote_cache/${name}`)
   ]
@@ -385,6 +437,24 @@ for (const label of browserProbes.keys()) {
   })
 }
 
+test("TUI checks and both Bun suites track the workspace sources used by typed lint", async () => {
+  const index = await packageIndex()
+  const targets = new Map(index.targets().map(({ label, target }) => [label, target]))
+  const terminal = (name) => Target.metadata(targets.get(`//apps/tui:${name}`))
+  const linked = terminal("lint").dependencies.filter((dep) => Target.metadata(dep).target === "Filegroup")
+  const roots = linked.map((dep) => Target.metadata(dep).attrs.cwd)
+  // Direct, transitive and test-only imports all affect the program.
+  for (const cwd of ["packages/smithers", "packages/smithers/ui", "packages/smithers/flows/crypto", "packages/fuzz"]) {
+    assert.ok(roots.includes(cwd), cwd)
+  }
+  for (const name of ["check", "unitTests", "e2eTests"]) {
+    const suite = terminal(name)
+    for (const dep of linked) {
+      assert.ok(suite.dependencies.includes(dep), `${name} must read ${Target.metadata(dep).attrs.cwd}`)
+    }
+  }
+})
+
 test("TUI unit tests declare their workspace fixtures and keep reuse conditional on confinement", async () => {
   const index = await packageIndex()
   const targets = new Map(index.targets().map(({ label, target }) => [label, target]))
@@ -393,6 +463,8 @@ test("TUI unit tests declare their workspace fixtures and keep reuse conditional
   for (const path of [
     "//package.json",
     "//bun.lock",
+    "//apps/tui/dprint.json",
+    "//apps/tui/coverage-roster.json",
     "//apps/tui/package.json",
     "//packages/smithers/scripts/tui-native-helper.mjs",
     "//packages/smithers/test/fixtures/module-layer/flows/fixture/flow.ts",
@@ -479,7 +551,8 @@ test("confined suites declare the fixtures, manifests and documentation their ca
       "//packages/repo-targets/src/BuildAndCheckTypeScriptPackage.ts"
     ],
     ["smithers/flows/run-store:test", "test/fixtures/artifact-esm.mjs", "test/fixtures/artifact-cjs.cjs"],
-    ["smithers/agent/registry:test", "docs/api.md"],
+    ["smithers/agent/registry:test", "docs/api.md", "eslint.config.js", "//eslint.invariants.js", "//eslint.jsdoc.js"],
+    ["smithers/flows/kernel:test", "//packages/smithers/flows/flow/src/Fault.ts"],
     [
       "smithers/agent/std:test", "test/fixtures/webfetch/article.html", "test/fixtures/websearch/exa-success.json",
       "//packages/smithers/flows/test/SpawnSpecifiers.ts"
@@ -1215,6 +1288,7 @@ test("the published documentation gate resolves through the public CLI with matc
     "--import=vibelang/register",
     "--test",
     "docs-sync/package-docs-redirect.test.mjs",
+    "docs-sync/pack-reports.test.mjs",
     "docs-sync/flow.test.ts"
   ])
   assert.equal(node.attrs.cache, false)

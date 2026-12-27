@@ -183,6 +183,47 @@ export const Package=S.Package({targets:{command:S.Api.Compat({baseline:${baseli
     }
   )
 
+  it.each([
+    ["NodeTest", "S.NodeTest({runner:S.testRunner([S.file(\"//t.mjs\")]),srcs:[]})"],
+    ["NodeBench", "S.NodeBench({entry:S.file(\"//t.mjs\"),srcs:[S.file(\"//t.mjs\")]})"]
+  ])("keys and admits the selected helper file without exposing its directory to %s", async (_, rule) => {
+    const { options } = await fixture(
+      `export const Package=S.Package({targets:{command:${rule}}})`,
+      { "t.mjs": "" }
+    )
+    const directory = await Fs.realpath(await Fs.mkdtemp(Path.join(Os.tmpdir(), "smthrs-native-")))
+    roots.push(directory)
+    const helper = Path.join(directory, "smithers-jj-export.exe")
+    const previous = process.env["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"]
+    const plan = async () => (await PackageExec.plan(options)).nodes.get("//:command")!
+    try {
+      await Fs.writeFile(helper, "first", { mode: 0o755 })
+      process.env["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"] = helper
+      const first = await plan()
+      expect(first.refusal).toBeUndefined()
+      expect(first.externalReads).toContain(helper)
+      expect(first.externalReads).not.toContain(directory)
+      await Fs.writeFile(helper, "other")
+      expect((await plan()).keyPreview).not.toBe(first.keyPreview)
+      if (process.platform !== "win32") {
+        const alias = Path.join(directory, "current")
+        await Fs.symlink(helper, alias)
+        process.env["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"] = alias
+        const linked = await plan()
+        expect(linked.hostTools?.links).toContainEqual({ path: alias, target: helper })
+        expect(linked.externalReads).toContain(helper)
+        expect(linked.externalReads).not.toContain(directory)
+      }
+      await Fs.unlink(helper)
+      const missing = await plan()
+      expect(missing.cacheable).toBe(false)
+      expect(missing.uncachedBecause).toContain("cannot identify executable")
+    } finally {
+      if (previous === undefined) delete process.env["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"]
+      else process.env["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"] = previous
+    }
+  })
+
   it("says why a test that asserts its reads is not reused over a registry baseline", async () => {
     const { options } = await fixture(
       `const published=S.Npm.Published({manifest:S.file("//package.json")})

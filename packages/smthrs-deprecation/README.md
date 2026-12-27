@@ -4,7 +4,7 @@ Release candidate scope, host requirements and compatibility review are defined 
 
 **Documentation:** https://github.com/smithersai/smithers/tree/main/packages/smthrs-deprecation/docs
 
-`npx smthrs <verb>` runs the Smithers CLI (`@smthrs/cli`). `npx smthrs tui`
+`npx smthrs@next <verb>` runs the Smithers CLI (`@smthrs/cli`). `npx smthrs@next tui`
 opens the terminal coding agent. It supports Node 26.4 or later, [Bun](https://bun.sh),
 or an installed native TUI executable.
 
@@ -37,8 +37,12 @@ npx smthrs@next migrate
 
 `smthrs migrate` with no flags plans only. It writes
 `.smithers-migrate/report.json` and `.smithers-migrate/report.md` and changes
-nothing else. Read the report, then convert the source with
-`smthrs migrate --apply --seat provider:model`.
+nothing else. Read the report, then replace `provider:model` with your chosen
+seat and apply the plan using the same CLI.
+
+```sh
+npx smthrs@next migrate --apply --seat provider:model
+```
 
 Leave `smthrs` in `package.json` while you do. An apply run migrates the
 project one unit at a time: the first unit adds the `@smthrs/*` packages
@@ -77,8 +81,7 @@ SyntaxError: The requested module 'smthrs' does not provide an export named 'Wor
 Only an import that reaches evaluation prints the notice: a bare
 `import "smthrs"`, a namespace import, a dynamic `import()`, or a `require`.
 Read the SyntaxError as the notice: Smithers 1.0 ships as `@smthrs/*` packages,
-so depend on `@smthrs/flows` and `@smthrs/cli`, then run
-`smthrs migrate` to rewrite the import.
+so [plan and apply the migration](#upgrading-a-0x-project) to rewrite the import.
 
 ## `ERR_PACKAGE_PATH_NOT_EXPORTED` instead of the notice
 
@@ -95,9 +98,8 @@ first, because `jsxImportSource: "smthrs"` makes every `.tsx` file resolve one
 of them before anything imports the bare name. `smthrs/ui`, `smthrs/gateway-react`,
 and the rest of the 0.x subpaths fail the same way. The failure means what the
 notice means: 1.0 publishes no JSX runtime and no umbrella subpaths, so there is
-nothing behind those specifiers to import. The fix is the same too: migrate, and
-let `smthrs migrate` rewrite the imports and drop the `jsxImportSource` setting
-for you.
+nothing behind those specifiers to import. [Apply the migration](#upgrading-a-0x-project)
+to rewrite the imports and remove the `jsxImportSource` setting.
 
 ## What this package used to export, and what replaces it
 
@@ -114,10 +116,10 @@ the concept to rewrite against.
 | `Approval`, `HumanTask`, `Wait`, `Signal` components                        | `DurableDeferred`, `HumanTask`, `WaitFor`, and `Sleep` (`@smthrs/flow`), with approvals and steering on the control plane (`@smthrs/control`).       |
 | Output accessors and workflow context hooks                                 | Journal projections and the run store (`@smthrs/journal`, `@smthrs/run-store`).                                                                      |
 | `mdx-plugin`, JSX workflow loaders and templates                            | Flow descriptor discovery (`@smthrs/registry`).                                                                                                      |
-| Backend selection and direct database helpers                               | `@smthrs/database` and `@smthrs/engine-store`. SQLite is the only backend supported at 1.0.0-rc.0.                                                   |
+| Backend selection and direct database helpers                               | `@smthrs/database` and `@smthrs/engine-store`. The host selects SQLite or PostgreSQL.                                                                |
 | The `smithers` binary published by `smthrs`                                 | `@smthrs/cli`, which owns both the `smthrs` and `smithers` spellings of one executable. `smthrs` still ships `smthrs`, which runs that CLI.          |
 
-Smithers 1.0.0-rc.0 does not migrate live or in-flight 0.x runs. Finish,
+Smithers 1.0 does not migrate unfinished 0.x runs. Finish,
 archive, or discard them before upgrading.
 
 `smthrs@0.35.0` stays on the `latest` dist-tag until Smithers 1.0.0 is final.

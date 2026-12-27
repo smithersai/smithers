@@ -16,7 +16,7 @@ import { copyFixture } from "./fixtures/helpers.ts"
 const workspace = fileURLToPath(new URL("../../../../", import.meta.url))
 const tsc = join(dirname(createRequire(import.meta.url).resolve("typescript-7/package.json")), "bin", "tsc")
 // Use the UI package's declared React dependencies through normal resolution.
-const uiRequire = createRequire(join(workspace, "apps", "app", "package.json"))
+const uiRequire = createRequire(join(workspace, "packages", "smithers", "ui", "package.json"))
 const reactTypes = dirname(uiRequire.resolve("@types/react/package.json"))
 const react = dirname(uiRequire.resolve("react/package.json"))
 const app = "import * as React from 'react'\nexport const App = () => <div>Retained React UI</div>\n"

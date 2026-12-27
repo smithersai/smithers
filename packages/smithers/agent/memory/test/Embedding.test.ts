@@ -115,6 +115,19 @@ describe("Embedding", () => {
     expect(Embedding.inProcessModel).toBe("flows-embedding/in-process-v1")
   })
 
+  it.each(["ml", "on", "ba", "badc"])("keeps a unit vector when signed buckets cancel for %s", (text) => {
+    const vector = Embedding.inProcessVector(text)
+    expect(Math.hypot(...vector)).toBeCloseTo(1)
+    expect(Embedding.inProcessVector(text.toUpperCase())).toEqual(vector)
+  })
+
+  it("preserves the signed v1 buckets when they do not cancel", () => {
+    const expected = new Array<number>(64).fill(0)
+    expected[51] = 1 / Math.sqrt(2)
+    expected[25] = -1 / Math.sqrt(2)
+    expect(Embedding.inProcessVector("ab")).toEqual(expected)
+  })
+
   it("provides the in-process implementation as a layer", async () => {
     const embedded = await Effect.runPromise(
       embeddingService.pipe(

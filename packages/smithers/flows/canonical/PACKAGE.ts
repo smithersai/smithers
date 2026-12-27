@@ -15,11 +15,27 @@ import * as Input from "@smthrs/targets/Input"
 
 const cwd = "packages/smithers/flows/canonical"
 const workspaceSources = WorkspaceSources({ cwd })
+// Only the package graph test imports the build definitions in a fresh Node process.
+const graphSources = {
+  "sources-packages-repo-targets": Smithers.Filegroup({ cwd: "packages/repo-targets", srcs: [Input.glob("src/**")] }),
+  ...Object.fromEntries(
+    Object.entries(WorkspaceSources({ cwd: "packages/repo-targets" })).filter(([name]) =>
+      name !== "sources-packages-smithers-flows-canonical" && !Object.hasOwn(workspaceSources, name)
+    )
+  )
+}
 const sources = Input.glob("{src,examples}/**/*.{ts,vibe}")
 
 const { bench, bunTest, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
-  // The suite reads these package files beside its sources: docs and fixtures it holds the code to.
-  testData: ["docs/**/*.md", "PACKAGE.ts", "README.md"],
+  testDeps: Object.values(graphSources),
+  testData: [
+    "docs/**/*.md",
+    "PACKAGE.ts",
+    "README.md",
+    Smithers.file("//.smithers/WORKSPACE.ts"),
+    Smithers.pnpmWorkspace("//pnpm-workspace.yaml"),
+    Smithers.file("//packages/repo-targets/scripts/workspace-packages.mjs")
+  ],
   reads: Object.values(workspaceSources),
   sources,
   examples: [{
@@ -179,6 +195,7 @@ export const Package = Smithers.Package({
     reviewJsdocAgainstCode,
     test,
     ...securityReview,
+    ...graphSources,
     ...workspaceSources
   }
 })

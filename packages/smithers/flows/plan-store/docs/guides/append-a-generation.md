@@ -86,21 +86,29 @@ re-reading an ever-growing history.
 
 If the UPDATE matches nothing, append checks the stored envelope. For an
 existing plan it calls `get` to distinguish corruption (reported as
-`decode_failed`) from a legitimate mismatch. A missing plan, skipped or
-moved generation, flow mismatch, or base digest mismatch fails with
-`constraint`:
+`decode_failed`) from a legitimate mismatch. A missing plan or an unexpected
+generation fails with `constraint`:
 
 ```text
 plan review-4821 was never recorded, or generation 3 was skipped or moved under the append
 ```
 
-A divergent running prefix digest also fails with `constraint`:
+When the generation is current, `constraint` identifies the first mismatch
+in the flow, the generation-zero base or the running prefix:
+
+```text
+plan review-4821 diverges from the append's flow
+plan review-4821 diverges from the append's base
+```
+
+A different running prefix produces this message:
 
 ```text
 plan review-4821 recorded plan's nodes diverge from the plan this append was grown from
 ```
 
-Recompile from the stored plan and append again after a divergent branch.
+Confirm the plan id and flow before retrying. To grow the stored plan,
+read it with `get` and call `Plan.append` on that value.
 The whole append is one transaction: a failed swap cannot leave new node
 rows behind under the append-only triggers. An append with no new nodes is
 refused as `invalid_plan`.

@@ -597,12 +597,20 @@ describe("runtime context branch contracts", () => {
     }
   )
 
-  test("states the balance figure and spending default, and omits absent billing", () => {
+  test("reports a known balance without inventing a lifetime spend", () => {
+    const context = AgentRuntimeContextSchema.parse(contextFixture({
+      billing: { state: "available", totalUsd: "5.19", lifetimeChargedUsd: null, chargeCount: 4 }
+    }))
+    const rendered = renderAgentRuntimeContext(context)
+    expect(rendered).toContain("- Balance: $5.19 left. Lifetime spend across 4 turn(s) is unknown.")
+    expect(rendered).not.toContain("$0 spent")
+  })
+
+  test("states known balance and spending figures including zero, and omits absent billing", () => {
     for (
       const [totalUsd, lifetimeChargedUsd, expected] of [
         ["519", "4", "$519 left; $4"],
-        ["0", "0", "$0 left; $0"],
-        ["519", null, "$519 left; $0"]
+        ["0", "0", "$0 left; $0"]
       ] as const
     ) {
       expect(

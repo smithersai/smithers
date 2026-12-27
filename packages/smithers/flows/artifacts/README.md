@@ -22,7 +22,7 @@ run in Node.js, in Bun, in a browser tab, and inside a sandbox.
 ## Install
 
 ```bash
-npm install @smthrs/artifacts@next effect
+npm install @smthrs/artifacts@next @effect/platform-node effect
 ```
 
 `@effect/platform-node` supplies the Node.js implementations of the services

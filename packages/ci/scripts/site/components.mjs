@@ -125,8 +125,8 @@ export function ecosystem(h) {
     ),
     h.div.class("ecosystem-planned").children(
       h.p.children("Further optimization planned for:"),
-      h.div.class("planned-logos").attr("aria-label", "Planned ecosystems").children(
-        ...planned.map(([name, file]) => h.span.class("planned-logo").attr("title", name).attr("aria-label", name).children(
+      h.div.class("planned-logos").attr("role", "group").attr("aria-label", "Planned ecosystems").children(
+        ...planned.map(([name, file]) => h.span.class("planned-logo").attr("role", "img").attr("title", name).attr("aria-label", name).children(
           toolIcon(h, file)
         ))
       )

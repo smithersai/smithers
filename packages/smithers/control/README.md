@@ -44,6 +44,7 @@ signature, is on the [API reference](https://github.com/smithersai/smithers/blob
 | `ControlRuntime`                                    | The persistence port, plus `layerMemory`.                                                                       |
 | `SqlControlRuntime`                                 | The durable persistence adapter over a SQL database and the fenced run store.                                   |
 | `ControlExecutor`                                   | The execution port: launch, cancel, signal, resume, and the park settlement a cancel needs.                     |
+| `ApprovalAuthority`                                 | The host policy that determines who may approve or deny a request.                                              |
 | `DispatchReader`                                    | The trigger read port: registered triggers and the fire ledger `list` pages; `layerNone` refuses.               |
 | `ControlRpcs`, `ControlServer`, `ControlClient`     | The RPC contract, the HTTP and WebSocket mount, and the client projected back into `Control`.                   |
 | `ScopedToken`                                       | Scoped, expiring tokens minted under a bearer credential and verified with it.                                  |
@@ -123,17 +124,25 @@ cookie, token, and credential headers stay outside durable identity. Reusing a
 key with different declared semantics returns `Conflict`, while rotating an
 excluded credential header remains the same delivery.
 
-| Verb                       | Receipts                                             | Typed failures                                                                                                                                             |
-| -------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `plan`                     | returns a `PlanCard`, not a receipt                  | `FlowNotFound`, `InvalidInput`, `PersistenceError`, `Unavailable`                                                                                          |
-| `run` (`Plan`)             | `Accepted`, `AlreadyApplied`, `Conflict`, `Parked`   | `PlanNotFound`, `PlanDenied`, `PlanDigestMismatch`, `EnvelopeMismatch`, `ClaimLost`, `InvalidInput`, `LaunchFailed`, `PersistenceError`, `Unavailable`     |
-| `run` (`Resume`), `resume` | `Accepted`, `AlreadyApplied`, `Conflict`, `Terminal` | `RunNotFound`, `ClaimLost`, `CodeDrift`, `InvalidInput`, `PersistenceError`, `Unavailable`                                                                 |
-| `approve`, `deny`          | `Accepted`, `AlreadyApplied`, `Conflict`, `Terminal` | `PlanDigestMismatch`, `EnvelopeMismatch`, `AlreadyResolved`, `PlanNotFound`, `RunNotFound`, `CodeDrift`, `InvalidInput`, `PersistenceError`, `Unavailable` |
-| `steer`                    | `Accepted`, `AlreadyApplied`, `Conflict`, `Terminal` | `RunNotFound`, `InvalidInput`, `PersistenceError`, `Unavailable`                                                                                           |
-| `signal`                   | `Accepted`, `AlreadyApplied`, `Conflict`, `Terminal` | `RunNotFound`, `NoMatchingWait`, `InvalidInput`, `PersistenceError`, `Unavailable`                                                                         |
-| `cancel`                   | `Accepted`, `Conflict`, `Terminal`                   | `RunNotFound`, `ClaimLost`, `InvalidInput`, `PersistenceError`, `Unavailable`                                                                              |
-| `pause`                    | `Accepted`, `AlreadyApplied`, `Conflict`, `Terminal` | `RunNotFound`, `ClaimLost`, `InvalidInput`, `PersistenceError`, `Unavailable`                                                                              |
-| `list`, `watch`            | a page or a stream                                   | every member of `ControlError`                                                                                                                             |
+Verification runs independently for each delivery. After verification,
+a coordinator processes one delivery at a time for each channel and
+idempotency key. Other keys can proceed while a delivery waits.
+
+Every verb can also fail with `TransportError` or `Unauthorized`. The
+client refuses a local `principal` or `reader` before sending an RPC,
+including when the caller asks to pause a run.
+
+| Verb                       | Receipts                                             | Typed failures                                                                                                                                                             |
+| -------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plan`                     | returns a `PlanCard`, not a receipt                  | `FlowNotFound`, `InvalidInput`, `PersistenceError`, `Unavailable`                                                                                                          |
+| `run` (`Plan`)             | `Accepted`, `AlreadyApplied`, `Conflict`, `Parked`   | `PlanNotFound`, `PlanDenied`, `PlanDigestMismatch`, `EnvelopeMismatch`, `ClaimLost`, `InvalidInput`, `LaunchFailed`, `PersistenceError`, `Unavailable`                     |
+| `run` (`Resume`), `resume` | `Accepted`, `AlreadyApplied`, `Conflict`, `Terminal` | `RunNotFound`, `ClaimLost`, `CodeDrift`, `InvalidInput`, `PersistenceError`, `Unavailable`                                                                                 |
+| `approve`, `deny`          | `Accepted`, `AlreadyApplied`, `Conflict`, `Terminal` | `PlanDigestMismatch`, `EnvelopeMismatch`, `AlreadyResolved`, `PlanNotFound`, `RunNotFound`, `CodeDrift`, `InvalidInput`, `Unauthorized`, `PersistenceError`, `Unavailable` |
+| `steer`                    | `Accepted`, `AlreadyApplied`, `Conflict`, `Terminal` | `RunNotFound`, `InvalidInput`, `NotificationError`, `PersistenceError`, `Unavailable`                                                                                      |
+| `signal`                   | `Accepted`, `AlreadyApplied`, `Conflict`, `Terminal` | `RunNotFound`, `NoMatchingWait`, `InvalidInput`, `PersistenceError`, `Unavailable`                                                                                         |
+| `cancel`                   | `Accepted`, `Conflict`, `Terminal`                   | `RunNotFound`, `ClaimLost`, `InvalidInput`, `PersistenceError`, `Unavailable`                                                                                              |
+| `pause`                    | `Accepted`, `AlreadyApplied`, `Conflict`, `Terminal` | `RunNotFound`, `ClaimLost`, `InvalidInput`, `PersistenceError`, `Unavailable`                                                                                              |
+| `list`, `watch`            | a page or a stream                                   | every member of `ControlError`                                                                                                                                             |
 
 `ControlError.ControlErrorSchema` is the single membership list for the union,
 including `CredentialConflict`, and `ControlClient.isControlError` is derived

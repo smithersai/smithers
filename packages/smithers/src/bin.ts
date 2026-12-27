@@ -8,9 +8,10 @@ import * as Audience from "@smthrs/build-cli/Audience"
 import * as Redaction from "@smthrs/journal/Redaction"
 import * as Argv from "./cli/Argv.ts"
 import { agentArguments, formattedLogArguments, legacyArguments } from "./cli/Compatibility.ts"
-import { deferTypeScript, profileInvocation } from "./internal/Bootstrap.ts"
+import { deferTypeScript, profileInvocation, withRegistryProject } from "./internal/Bootstrap.ts"
 import * as Failure from "./internal/Failure.ts"
 import * as NodeVersion from "./internal/NodeVersion.ts"
+import { refusal } from "./Unsupported.ts"
 import { packageVersion } from "./Version.ts"
 
 const start = async (): Promise<void> => {
@@ -29,6 +30,26 @@ const start = async (): Promise<void> => {
     process.stdout.write(`${packageVersion}\n`)
     return
   }
+  const parsed = Argv.parse(original)
+  let agentAlias = formattedLogArguments(parsed)
+  let validPresentation = true
+  try {
+    agentAlias ??= Audience.fromArguments(original).audience === "agent" ? agentArguments(parsed) : undefined
+  } catch {
+    // The selected entrypoint renders invalid presentation configuration.
+    validPresentation = false
+  }
+  const legacy = agentAlias === undefined ? legacyArguments(parsed) : undefined
+  // A plain removed command needs only the migration table. Preserve the
+  // selected entrypoint for flags (including help), protocol and alias routes.
+  if (validPresentation && legacy !== undefined && original.every((word) => !word.startsWith("-"))) {
+    const removed = refusal(parsed)
+    if (removed !== undefined) {
+      process.stderr.write(`${String(Redaction.redactDiagnostic(removed.message))}\n`)
+      process.exitCode = 1
+      return
+    }
+  }
   // The hook module itself imports registerHooks. Load it only after the
   // version check, so older Node releases get the actionable refusal too.
   const { installEffectResolution } = await import("@smthrs/build-cli/effect-resolution")
@@ -41,12 +62,6 @@ const start = async (): Promise<void> => {
     "@smthrs/patterns": import.meta.url,
     "@smthrs/registry/Prompt/jsx-runtime": import.meta.url
   }, { deferTypeScript: native })
-  const parsed = Argv.parse(original)
-  let agentAlias = formattedLogArguments(parsed)
-  try {
-    agentAlias ??= Audience.fromArguments(original).audience === "agent" ? agentArguments(parsed) : undefined
-  } catch { /* The selected entrypoint renders invalid presentation configuration. */ }
-  const legacy = agentAlias === undefined ? legacyArguments(parsed) : undefined
   if (legacy !== undefined) {
     // Decision 0017 §9: an agent never decides an approval. The legacy tree opens the project store while it builds
     // its services, before `Launch.approve` and `Launch.deny` refuse a delegate themselves, so the inherited mark
@@ -61,6 +76,16 @@ const start = async (): Promise<void> => {
     }
     installEffectResolution()
     process.argv.splice(2, process.argv.length - 2, ...legacy)
+    // LegacyBin starts execution as an import side effect. Warm only its
+    // registry and restore project discovery before that entry runs.
+    const initialProject = process.env["VIBELANG_PROJECT"]
+    await withRegistryProject(
+      async () => {
+        if (process.env["VIBELANG_PROJECT"] !== initialProject) await import("./Command.ts")
+      },
+      process.env,
+      process.argv[1]
+    )
     await import("./cli/LegacyBin.ts")
   } else {
     const { main } = await import("./cli/Entry.ts")

@@ -61,8 +61,7 @@ document.head.append(
 )
 ```
 
-Do this once. Two copies in one document is 70 KB of duplicate rules, and the
-second copy silently wins every tie with the first.
+Embed the sheet once. A second copy can override your custom rules.
 
 ## In React
 
@@ -89,14 +88,14 @@ once, near the root. A host whose page already inlines the theme leaves
 ## Stamp the selection
 
 With no attributes, the sheet applies Paper light by default and switches
-to Paper dark when `prefers-color-scheme: dark` matches. Use `data-theme` for optional overrides:
+to Paper dark when `prefers-color-scheme: dark` matches. Use `data-theme` on `<html>` for
+optional overrides.
 
 ```ts
 document.documentElement.dataset.theme = "dark"        // or "light", or absent
 ```
 
-Leave `data-theme` absent to follow `prefers-color-scheme`, which is the usual
-choice. Legacy unregistered palette values leave Paper active.
+Remove `data-theme` to follow `prefers-color-scheme` again.
 
 ## Next
 

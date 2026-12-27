@@ -23,6 +23,17 @@ describe("registry errors", () => {
     })
   })
 
+  it("defaults the registry module and omits the separator for an empty description", () => {
+    const error = Errors.registryError({
+      code: "not_found",
+      method: "get",
+      description: ""
+    })
+
+    expect(error.module).toBe("Registry")
+    expect(error.message).toBe("not_found: Registry.get")
+  })
+
   it("retains a structured path without changing the formatted message", () => {
     const discoveryPath = "/project/flows"
     const registryPath = "/project/packs/review/pack.json"

@@ -121,11 +121,10 @@ acknowledgement as about the opening the condition had when the record was
 written, so an upgrade neither pages again about an alert already delivered nor
 forgets who acknowledged it.
 
-`acknowledge` takes that shorter form of the id too, for the opening the
-condition has now. It is the form a channel message and `smthrs alerts` show a
-person. An acknowledgement typed from a page about an earlier opening that
-shared this one's millisecond therefore takes this one; `Standing.alertId`
-names one opening and nothing else.
+`acknowledge` accepts the shorter id shown in channel messages and by
+`smthrs alerts`. It records the current opening's full id. If a condition
+clears and reopens in the same millisecond, the same short id now names
+the new opening. Use `Standing.alertId` to name one specific opening.
 
 ## Acknowledged, or paged again
 
@@ -165,9 +164,9 @@ retried on the next tick. A sink that fails with `retryable: false` has said
 another attempt would be refused the same way, as a revoked key is: that page
 is recorded as refused for good and no later tick sends it, though every tick
 still lists it in `failed`. A sink that fails with `retryAfterMillis` is left
-alone until the wait has passed. Both are journaled, so a restart keeps them. A
-repeat of the page and a re-opened condition are pages of their own, and each is
-tried once. After fixing a credential, the next repeat or the next opening is
+alone until the wait has passed. Each wait starts when the sink responds.
+The journal keeps both kinds of refusal across restarts. A repeat of the
+page and a re-opened condition are pages of their own, and each is tried once. After fixing a credential, the next repeat or the next opening is
 what pages.
 
 A refusal from the queue does not stop the page. A run that holds its capacity
@@ -176,10 +175,10 @@ sink is called on the same tick and the alert is in `refused` and in
 `delivered` or `failed`. Once the page is delivered the alert is not admitted
 again, so the run's own inbox does not hold it.
 
-Both non-delivery outcomes journal `flows.alerts.failed`, one record per alert
-per failure code, never one per tick. A webhook that stays down for an hour
-leaves one row rather than a hundred and twenty every later tick has to read
-past.
+Both non-delivery outcomes journal `flows.alerts.failed`. Repeated failures
+without a positive delay share one record per page and failure code. A
+permanent refusal gets a separate record. Each positive delay gets its own
+record so the next tick can honor a renewed wait.
 
 ## The alerter never reads its own records
 

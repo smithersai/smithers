@@ -68,9 +68,24 @@ Run `smithers-ci apply --check --json` in a source build that lists
 listed files would change. Exit 0 means the generated files already match.
 `apply --json` without `--check` exits 2 to prevent accidental writes.
 
-The result includes the final `inventory`, `notReplayed` jobs, file `changes`
-and `targetMap.targets`. Group entries by job, variant and original step.
-Distinct labels within one group show how the generator split it. A repeated
+The result includes the final `inventory`, file `changes` and three ways to
+check what the generated workflow covers.
+
+- `notReplayed` lists jobs excluded before generation and the reasons.
+- `unscheduled` lists each remaining job and matrix variant with missing
+  steps. It gives the original step IDs in `steps` and the runner when known.
+  For example, a Linux and Windows matrix can generate a Linux check while
+  its Windows variant still needs the original workflow. This list can be
+  nonempty even on exit 0.
+- `targetMap.targets` contains labels selected on compatible runners. A
+  Windows target declared in the workspace has no entry when no Windows
+  runner is scheduled.
+
+Keep the original checks for omitted jobs, variants and steps. Scheduling
+alone cannot establish identical behavior or a successful run.
+
+Group target entries by job, variant and original step. Distinct labels
+within one group show how the generator split it. A repeated
 label across groups identifies shared work. A label alone says nothing about
 cache hits. `inventoryMs` measures reading CI and `planMs` measures splitting,
 generating, checking paths and validating the build plan, including replans.
@@ -97,12 +112,21 @@ refuses, and names the path, when:
 smithers-ci: inventory: .smithers/WORKSPACE.smithers was not written by smithers-ci, so apply leaves it alone: run this repository's Smithers build with smthrs ci, or remove .smithers/WORKSPACE.smithers to have apply write its files
 ```
 
-`apply` plans the generated files in a copy of the latest commit. A successful
-command can still omit jobs. When Smithers build refuses a job, it also drops
+`apply` plans the generated files in a copy of the latest commit. It checks
+the working tree for edits first. If you removed a workflow from a generated
+path, its committed version does not block regeneration. Planning targets
+requires Node.js 22.19 or newer, including when you start the CLI with Bun.
+
+A successful command can still omit jobs. When Smithers build refuses a job, it also drops
 the jobs that depend on it from the generated workflow. Review
 `.smithers/ci/NOT-REPRODUCED.txt` for reasons such as `build-refused`.
 Keep your existing checks required until you have compared coverage and results.
-`apply --check` plans the same way.
+`apply --check` plans the same way. Its suggested command keeps any
+`--cache` and `--allow-docker` options you supplied. Each invocation has
+its own temporary home and result cache. When Node runs the Smithers CLI directly, the launcher
+can reuse compiled JavaScript from its private temporary directory. Set
+`NODE_DISABLE_COMPILE_CACHE=1` to turn this off. Every invocation still
+checks the latest commit and plans the generated targets.
 
 `apply` writes those files and nothing else. It adds no line to your
 `.gitignore`: the cache is never in your checkout (see
@@ -585,8 +609,10 @@ committed, standard error says first that they are not replayed. When this
 machine cannot record what a step reads, standard error says so once, with the
 reason.
 
-`--out` is read from the directory you run the command in. When the file is
-inside the repository, it is the one file the command writes there, and the
+`--out` is read from the directory you run the command in. Give it a file
+name such as `reports/ci.html`. An existing directory stops the command
+before the model check or replay. When the file is inside the repository,
+it is the one file the command writes there, and the
 report's last line names it; otherwise that line says the run wrote nothing to
 the repository. The last line also says what the replay ran: targets generated
 from the newest commit, or the repository's

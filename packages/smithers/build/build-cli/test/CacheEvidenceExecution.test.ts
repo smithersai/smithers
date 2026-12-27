@@ -144,6 +144,7 @@ const fixture = async (options: FixtureOptions = {}) => {
   await write(inPackage("config.json"), "{}\n")
   await write(inPackage("data.txt"), "data\n")
   await write(inPackage("README.md"), "unrelated\n")
+  await write(inPackage("matrix.sh"), `${options.behaviour ?? ""}\n`)
   await write(inPackage("case.test.ts"), `${verdict}${options.behaviour ?? ""}\n`)
   for (const tool of ["vitest", "vibelang", "eslint", "dprint"]) {
     await write(inPackage(`node_modules/.bin/${tool}`), "#!/bin/sh\nset -e\n. ./case.test.ts\n", 0o755)
@@ -188,6 +189,8 @@ const fixture = async (options: FixtureOptions = {}) => {
         )
       })
     }).provide(...deps, ...Object.values(groups)),
+    shellMatrix: S.Shell.Test({ shell: `/bin/sh ${cwd}/matrix.sh`, data: [S.file("matrix.sh")] }),
+    matrix: S.NodeTest({ runner: S.entrypoint(S.file("matrix.sh")), srcs: sources, cwd }),
     node: S.NodeTest({ runner: S.testRunner([S.file("case.test.ts")]), srcs: sources, cwd }),
     asserted: S.NodeTest({ runner: S.testRunner([S.file("case.test.ts")]), srcs: sources, cwd, cache: true }),
     check: S.Typecheck({
@@ -455,6 +458,33 @@ describe("a plan", () => {
 })
 
 describe("a confined run", () => {
+  confinedIt("reuses a Node entrypoint with only its selected native helper visible", async () => {
+    const { attempts, root, run, write } = await fixture({
+      behaviour: [
+        "set -eu",
+        `helper="$SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"`,
+        `test ! -e "$helper.sibling"`,
+        `"$helper"`
+      ].join("\n")
+    })
+    const helper = Path.join(Path.dirname(root), "native", "smithers-jj-export")
+    const previous = process.env["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"]
+    try {
+      await write(helper, "#!/bin/sh\nexit 0\n", 0o755)
+      await write(helper + ".sibling", "outside the declared inputs")
+      process.env["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"] = helper
+      expect(await run("matrix")).toEqual({ matrix: "ran" })
+      expect(await run("matrix")).toEqual({ matrix: "hit" })
+      await write(helper, "#!/bin/sh\ntrue\n", 0o755)
+      expect(await run("matrix")).toEqual({ matrix: "ran" })
+      expect(await run("matrix")).toEqual({ matrix: "hit" })
+      expect(await attempts()).toEqual([])
+    } finally {
+      if (previous === undefined) delete process.env["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"]
+      else process.env["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"] = previous
+    }
+  })
+
   confinedIt.each(rules)(
     "stores %s once it ran confined, and answers until something it reads changes",
     async (name) => {
@@ -734,26 +764,142 @@ describe("a confined run", () => {
     expect(failed.logs.filter((line) => line.includes("run-output"))).toEqual(["//pkg:test: run-output"])
   })
 
+  posixIt("attributes the slowest test to Vitest but not a typecheck", async () => {
+    const { report } = await fixture({ behaviour: "echo ' ✓ test/timed.test.ts (1 test) 1500ms'" })
+    const row = (await report("test")).results.find((result) => result.label === "//pkg:test")!
+    expect(row.slowestTest).toEqual({ key: createHash("sha256").update("test/timed.test.ts").digest("hex"), ms: 1500 })
+    const other = (await report("check")).results.find((result) => result.label === "//pkg:check")!
+    expect(other.slowestTest).toBeUndefined()
+  })
+
+  posixIt("reports project-labelled Vitest timings from a shell test even when it fails", async () => {
+    const { logs, report } = await fixture({
+      behaviour: [
+        "echo ' ✓ |startup| test/first.test.ts (1 test) 1212ms'",
+        "echo ' ❯ |cli| test/second.test.ts (2 tests | 1 failed) 2245ms' >&2",
+        "echo ' ✓ |cli| test/../invalid.test.ts (1 test) 4000ms'",
+        "echo ' ✓ |cli| test/third.test.ts > private title 6000ms'",
+        "exit 1"
+      ].join("\n")
+    })
+    const row = (await report("shellMatrix")).results.find((result) => result.label === "//pkg:shellMatrix")!
+    expect(row.status).toBe("failed")
+    expect(logs.join("\n"), row.error).toContain("test/second.test.ts")
+    expect(row.failedTestKey).toBe(createHash("sha256").update("test/second.test.ts").digest("hex"))
+    expect(row.slowestTest).toEqual({
+      key: createHash("sha256").update("test/second.test.ts").digest("hex"),
+      ms: 2245
+    })
+  })
+
+  posixIt("uses the first failing file, independently of the slowest shell test", async () => {
+    const { report } = await fixture({
+      behaviour: [
+        "echo ' ✓ |cli| test/slow.test.ts (1 test) 4000ms'",
+        "echo ' FAIL  |cli| test/NativeCancellationCli.test.ts > private case' >&2",
+        "echo ' FAIL  |other| test/other.test.ts > another case' >&2",
+        "exit 1"
+      ].join("\n")
+    })
+    const row = (await report("shellMatrix")).results.find((result) => result.label === "//pkg:shellMatrix")!
+    expect(row.status).toBe("failed")
+    expect(row.failedTestKey).toBe(createHash("sha256").update("test/NativeCancellationCli.test.ts").digest("hex"))
+    expect(row.slowestTest?.key).toBe(createHash("sha256").update("test/slow.test.ts").digest("hex"))
+  })
+
+  posixIt("does not attribute a printed failure to a successful shell command", async () => {
+    const { report } = await fixture({ behaviour: "echo ' FAIL  |cli| test/example.test.ts > printed example'" })
+    const row = (await report("shellMatrix")).results.find((result) => result.label === "//pkg:shellMatrix")!
+    expect(row.status).toBe("ran")
+    expect(row.failedTestKey).toBeUndefined()
+  })
+
+  posixIt("attributes a failed file only to the Vitest entrypoint in a Node test matrix", async () => {
+    const { report } = await fixture({
+      behaviour: "echo ' FAIL  |cli| test/entry.test.ts > private case' >&2\nexit 1"
+    })
+    const matrix = (await report("matrix")).results.find((result) => result.label === "//pkg:matrix")!
+    expect(matrix.status).toBe("failed")
+    expect(matrix.failedTestKey).toBe(createHash("sha256").update("test/entry.test.ts").digest("hex"))
+    const native = (await report("node")).results.find((result) => result.label === "//pkg:node")!
+    expect(native.status).toBe("failed")
+    expect(native.failedTestKey).toBeUndefined()
+  })
+
+  posixIt("records the longest Vitest file across a Node test matrix, but not the native Node runner", async () => {
+    const { report } = await fixture({
+      behaviour: [
+        "echo ' ✓ test/first.test.ts (1 test) 1010ms'",
+        "echo ' ✓ test/second.test.ts (2 tests) 2010ms' >&2",
+        "echo ' ✓ test/../outside.test.ts (1 test) 4010ms'"
+      ].join("\n")
+    })
+    const matrix = (await report("matrix")).results.find((result) => result.label === "//pkg:matrix")!
+    expect(matrix.status).toBe("ran")
+    expect(matrix.slowestTest).toEqual({
+      key: createHash("sha256").update("test/second.test.ts").digest("hex"),
+      ms: 2010
+    })
+    const native = (await report("node")).results.find((result) => result.label === "//pkg:node")!
+    expect(native.status).toBe("ran")
+    expect(native.slowestTest).toBeUndefined()
+  })
+
   confinedIt("attributes a final Vitest failure to the verdict run alone", async () => {
     const { report } = await fixture({
       behaviour: "if /bin/cat data.txt > /dev/null; then " +
         "echo ' FAIL test/verdict.test.ts > private title' >&2; " +
-        "else echo ' FAIL test/discarded.test.ts > other title'; fi; exit 1"
+        "else echo ' ❯ test/discarded.test.ts (1 test | 1 failed) 5000ms'; " +
+        "echo ' FAIL test/discarded.test.ts > other title'; fi; exit 1"
     })
     const result = (await report("test")).results.find((row) => row.label === "//pkg:test")!
     expect(result.status).toBe("failed")
     expect(result.failedTestKey).toBe(createHash("sha256").update("test/verdict.test.ts").digest("hex"))
     expect(result.discardedTestKey).toBeUndefined()
+    expect(result.slowestTest).toBeUndefined()
     const quiet = await fixture({ behaviour: "echo ' FAIL ../outside.test.ts > not a test'; exit 1" })
     const other = (await quiet.report("test")).results.find((row) => row.label === "//pkg:test")!
     expect(other.status).toBe("failed")
     expect(other.failedTestKey).toBeUndefined()
   })
 
+  confinedIt("retries a corrected failing test before the day's backoff expires", async () => {
+    const file = "test/input.test.ts"
+    const { attempts, inPackage, run, write } = await fixture({
+      data: [file],
+      behaviour: [
+        "case \" $* \" in *\" --bail=1 \"*)",
+        "  if ! /bin/grep -q fixed test/input.test.ts; then",
+        "    echo ' FAIL test/input.test.ts > check'; exit 1",
+        "  fi ;;",
+        "esac"
+      ].join("\n")
+    })
+    await write(inPackage(file), "broken\n")
+    expect(await run("test")).toEqual({ test: "ran" })
+    const [first] = await attempts()
+    expect(first).toMatchObject({ denied: [] })
+    // An unrelated edit still runs the complete fallback once, without retrying confinement.
+    await write(inPackage("source.ts"), "export const value = 2\n")
+    expect(await run("test")).toEqual({ test: "ran" })
+    expect(await attempts()).toEqual([first])
+    // A second failed attempt renews the backoff. Only a passing confined run can be reused.
+    await write(inPackage(file), "still broken\n")
+    expect(await run("test")).toEqual({ test: "ran" })
+    const [second] = await attempts()
+    expect(second).not.toEqual(first)
+    expect(await run("test")).toEqual({ test: "ran" })
+    expect(await attempts()).toEqual([second])
+    await write(inPackage(file), "fixed\n")
+    expect(await run("test")).toEqual({ test: "ran" })
+    expect(await run("test")).toEqual({ test: "hit" })
+  })
+
   confinedIt("keeps the failing test path when only the fallback succeeds", async () => {
     const { report, logs } = await fixture({
       behaviour: "if ! /bin/cat data.txt > /dev/null; then " +
-        "echo ' FAIL test/input.test.ts > private title'; echo ' ❯ test/input.test.ts:19:5'; exit 1; fi"
+        "echo ' FAIL test/input.test.ts > private title'; echo ' ❯ test/input.test.ts:19:5'; " +
+        "echo 'Storage matrix failed (postgres) — test/input.test.ts · file 1 case 5 of 8 (timeout, 231ms)'; exit 1; fi"
     })
     const first = (await report("test")).results.find((row) => row.label === "//pkg:test")!
     expect(first.status).toBe("ran")
@@ -761,6 +907,8 @@ describe("a confined run", () => {
     expect(first.discardedTestKey).toBe(createHash("sha256").update("test/input.test.ts").digest("hex"))
     expect(logs.join("\n")).toContain("failed test files in discarded attempt: test/input.test.ts")
     expect(logs.join("\n")).toContain("first discarded test frame: test/input.test.ts:19:5")
+    expect(first.discardedCase).toEqual({ backend: "postgres", index: 5, total: 8, reason: "timeout", ms: 231 })
+    expect(logs.join("\n")).toContain("postgres case 5 of 8 (timeout, 231ms)")
     expect(JSON.stringify(first)).not.toContain("test/input.test.ts:19:5")
     expect(logs.join("\n")).not.toContain("private title")
     const before = logs.length

@@ -312,7 +312,12 @@ scheduled to abort by 7.5 seconds under the default eight-second deadline.
 An earlier caller cancellation still takes priority. Failed jobs appear
 immediately. The run stays pending until GitHub reports its outcome
 because a job may be advisory. Only a completed successful run can pass. The summary
-links to the first failed job. If a step has failed while its job is still
+links to the first failed job. If several checks failed in that job, the
+summary lists additional completed failures by configured name as space
+allows. Each job counts once under its first recognized failure, even if
+it ran more checks after that failure. Open the link for the full list.
+
+If a step has failed while its job is still
 running, the summary shows the failure ahead of active steps and links to that
 job when no job has failed yet. When both kinds fail, the first open failure gets
 its own link if space permits. The job stays in the open count. Only configured
@@ -391,7 +396,10 @@ cannot identify an artifact built from a different checkout.
 
 Set `activity` to `"queued"` or `"in_progress"` to inspect the newest run in
 that state. The summary reports when more runs match. Keep these views separate
-from release gates. An empty queue passes the queue check without a revision.
+from release gates. An empty result passes the filter check without a revision.
+GitHub tracks workflow and job status separately. A queued workflow can
+have jobs running already. A running workflow can have jobs waiting for
+runners. Check both filters and the job counts before retrying a run.
 
 When multiple runs can overlap, set `activityLimit` alongside `activity`.
 The default is one. A limit of five inspects up to five matching attempts in
@@ -543,6 +551,38 @@ host's display map can appear. Keep provider logs and raw records out of
 the MCP response. Use `causes` for the aggregate counts, since a policy
 can prevent storage without adding a reason to the individual result.
 
+A runner that cannot isolate a target from undeclared files can still run
+the check successfully. Its result cannot be reused. Look for
+`host isolation unavailable` in `causes` and `detail`. A separate
+`confinement` entry means the target actually failed under isolation.
+When the counts agree with the individual rows, `timeDetail` shows the
+share of summed execution time spent on the affected targets. Parallel
+executions overlap. The share does not predict wall time saved. For
+example, 34 source hits and five uncached checks can still leave 100%
+of execution time on those five checks.
+
+When the same target runs on multiple shards with different keys, inspect
+`summary.inputChanges`. Its `compared` count includes each such label once
+when all observed successful executions have consistent diagnostics for each
+key. `changed` counts labels with differences in each group. Counts may
+overlap. A partial report covers only the shards received.
+
+| Group      | Direct inputs compared                                           |
+| ---------- | ---------------------------------------------------------------- |
+| `root`     | Workspace root dependency tree                                   |
+| `packages` | Other installed dependency trees                                 |
+| `tools`    | Toolchain executables                                            |
+| `commands` | Executables identified for the command, including native helpers |
+
+Local `smthrs ci --shard` writes `inputDigests` on eligible `ran` rows in
+`--results-file`. Each value fingerprints a sorted list of content digests,
+including duplicates. The extension contains no paths, command arguments or
+environment values. It is absent for unmatched plan keys and targets without
+recognized files. Missing or conflicting observations exclude that label.
+If nothing qualifies, the reader omits `inputChanges`. Equal groups can still
+have different paths, interpreters, configuration or other inputs. Use these
+counts to investigate differences. They cannot authorize reuse.
+
 To check whether the same inputs appeared on an earlier run, call
 `compareWorkspaceKeys(expected, current, baseline)` with two independently
 verified shard sets for the same workspace. Keep the revision and attempt
@@ -554,8 +594,25 @@ seen only with other keys, and `added` counts labels absent from the baseline.
 Even a matching row might have failed or never reached a shared cache.
 Use `workspaceResults` for actual hits.
 
+To see how much work those matches represent, pass a strict deadline to
+`compareWorkspaceKeys(expected, current, baseline, { budgetMs: 300_000 })`.
+Its optional `execution` field gives `rows`, summed `ms` and `atLeastBudget`
+for each of three groups.
+
+- `total` includes current executions that passed or failed. It excludes hits and skips.
+- `changed` includes executions whose label appeared before with only different keys.
+- `sameKeyPasses` includes current passes with a prior pass or hit for the
+  same label and key. Every earlier copy must have succeeded. Any individual
+  storage refusal on either side excludes the match.
+
+For example, one second of repeated work alongside a five-minute execution
+with a changed key gives one match out of two rows, but only one second out
+of 301. Aggregate storage policies may still exclude those rows. Durations
+can overlap, so this comparison cannot predict wall time saved.
+
 To find what would miss a strict five-minute goal even if all failing checks
-were fixed, pass `{ budgetMs: 300_000 }` as the fourth argument. `budget.ran`
+were fixed, pass `{ budgetMs: 300_000 }` as the fourth argument to
+`workspaceResults`. `budget.ran`
 counts successful executions at or above the limit, `budget.failed` counts
 failed ones and `budget.shards` counts distinct affected shards. For a passing
 example, link `budget.longestPassing.shard` to its receipt when present.
@@ -563,6 +620,21 @@ Use a positive integer in milliseconds. Equality misses a strict deadline.
 Hits and skips are excluded. Multiple executions can overlap and the same
 target can run on several shards. Zero observed misses cannot certify the
 whole workflow, which also includes queueing, setup and other jobs.
+
+To see where a shared cache alone would leave slow work, compare
+`budget.ran` with the sum of three counts in `budget.isolation`. Each
+counts successful executions at or above the limit with a cache refusal
+recorded on that row.
+
+- `timed` counts rows with a measured failed attempt under input isolation.
+- `prior` counts rows that explicitly cite an earlier failure.
+- `untimed` counts isolation refusals without a timer or an explicit date.
+  These can include remembered failures on older runners.
+
+For example, if 15 of 16 rows report isolation failures, investigate their
+declared inputs before estimating the benefit of shared caching. The
+remaining row might also be ineligible. Aggregate counts cannot tell you
+which targets they describe.
 
 Use `preparation` to answer how long Smithers took before executing targets.
 It identifies the received shard with the longest combined startup and
@@ -574,7 +646,10 @@ report lacks either phase, the combined measurement is unavailable.
 
 Use `failedShards` for a complete list of failing shards in the available
 receipts. Each entry has a zero-based `shard`, a failure `count` and up to
-four of its longest `examples`. Link to each failing shard, and show the
+four of its longest `examples` by default. Pass `failureExamplesPerShard`
+(an integer from 1 to 16) to `workspaceResults` for a different limit.
+Only caller-approved labels appear by name. Other labels display as
+`target`. Link to each failing shard, and show the
 number omitted when space runs out. The existing `failures` field still
 ranks the four longest failures across the entire attempt.
 
@@ -596,13 +671,30 @@ const summary = workspaceResults(2, shards, names, {
 })
 ```
 
+Read `slowTests` for up to four distinct files ranked by the time Vitest
+reported for each file on the final attempt. Each entry has a verified
+`file`, a zero-based `shard` and a duration in `ms`. A target contributes
+at most one file. Durations can overlap. Missing samples, a missing tree
+or older receipts leave this list empty. Use `slowest` for the whole target.
+
 Read `failedTests` for a failed verdict. Each entry has a verified `file`,
 a zero-based `shard` and the total target time in `ms`. This time can include
 other files and retries. The runner emits only a `failedTestKey` fingerprint
 from the final Vitest attempt. Older results can lack that fingerprint.
 
 When a retry passes, read `discardedTests` for regular targets and
-`discardedGroups` for batches.
+`discardedGroups` for batches. With a budget, `slowRetry` identifies the
+longest over-budget regular target with a verified retry file. Compare
+`targetMs` for the whole target with `ms` for its discarded attempt.
+A short failure can force a long rerun. The optional `matrix` field gives
+the database and one-based case position from the storage test report.
+When available, it also shows the category (`assertion`, `timeout` or
+`failure`) and elapsed time for that case alone. For example, in
+`postgres case 5 of 8 (timeout, 842ms)`, 842ms is already part of the
+discarded attempt. A generic failure leaves the cause open. Test titles,
+messages and stack traces stay out of the receipt. Older receipts can
+identify the file without a case number or diagnostic.
+
 A suffix like `#test/First.test.ts` names the batch. The failing file might
 be different. Each group example includes the verified repository-relative
 `file`, zero-based `shard` and `ms` spent on the discarded group as a whole.

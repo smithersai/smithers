@@ -8,6 +8,7 @@
 import { Smithers as S } from "@smthrs/targets"
 import * as ExecSandbox from "@smthrs/targets/ExecSandbox"
 import * as Effect from "effect/Effect"
+import { execFileSync } from "node:child_process"
 import * as NodeFs from "node:fs"
 import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
@@ -97,6 +98,11 @@ describe("TsDeclarationManifest and TsDeclarationBoundary invariants", () => {
       }
       readonly dependencies: ReadonlyArray<{ readonly label: string; readonly key: string }>
     }
+    for (const dependencies of [undefined, [null, { key: sentinel }]]) {
+      const incomplete = { ...template, inputs: { dependencies } }
+      expect(keyMaterialWithDeclarationDeps(incomplete, { "//packages/base:lib": "dts-unit:abc123" }).inputs)
+        .toMatchObject({ dependencies })
+    }
     expect(inputs.attrs.note).toBe(sentinel)
     expect(inputs.attrs.declarationDeps).toEqual([{ _tag: "Target", key: "dts-unit:abc123" }])
     expect(inputs.attrs.nested.key).toBe(sentinel)
@@ -104,6 +110,32 @@ describe("TsDeclarationManifest and TsDeclarationBoundary invariants", () => {
       { label: "//packages/base:lib", key: "dts-unit:abc123" },
       { label: "//packages/other:lib", key: "runtime-key" }
     ])
+  })
+
+  it("distinguishes declaration key inputs that JSON drops or coerces", () => {
+    const values = [undefined, null, true, false, 0, -0, 1, "1", 1n, [1], { value: 1 }]
+    const digests = values.map((value) => TsDeclarationManifest.hashInjective({ value }))
+    expect(new Set(digests).size).toBe(values.length)
+    expect(digests).not.toContain(TsDeclarationManifest.hashInjective({}))
+  })
+
+  it("resolves workspace-root type mappings without assuming a package subdirectory", async () => {
+    const root = await makeTempDir("smithers-decl-root-")
+    const inspect = () => TsDeclarationManifest.inspectProducerManifest(root, "", ["dist"], "package.json")
+    expect(inspect()).toMatchObject({ ok: true, digest: "none" })
+    await writeFile(root, "index.mts", "export {}")
+    expect(inspect()).toMatchObject({ ok: false, reason: "source-root-index:index.mts" })
+    await writeFile(
+      root,
+      "package.json",
+      JSON.stringify({
+        typesVersions: { "*": { "*": ["dist/*"] } },
+        module: "./runtime.mjs"
+      })
+    )
+    expect(inspect()).toMatchObject({ ok: true, presentPath: "package.json" })
+    expect(TsDeclarationManifest.isWithinDir("./dist/index.d.ts", ".")).toBe(true)
+    expect(TsDeclarationManifest.stripWildcardTail("/*.d.ts")).toBe(".")
   })
 
   it("enforces complete manifest hashing, conditional exports ordering, and #imports confinement", async () => {
@@ -251,6 +283,10 @@ describe("TsDeclarationManifest and TsDeclarationBoundary invariants", () => {
     await Fs.mkdir(Path.join(root, config), { recursive: true })
     expect(inspect()).toEqual({ ok: false, reason: "producer-tsconfig-unreadable" })
     await Fs.rmdir(Path.join(root, config))
+    const outside = await makeTempDir("smithers-external-config-")
+    await writeFile(outside, "base.json", "{}")
+    await Fs.symlink(outside, Path.join(root, "lib/shared"), "junction")
+    await reject({ extends: "./shared/base" }, "unreadable")
     await reject([], "unreadable")
     await reject({ extends: ["./base", false] }, "invalid-extends")
     await reject({ extends: "./tsconfig.json" }, "extends-cycle")
@@ -320,6 +356,8 @@ describe("TsDeclarationManifest and TsDeclarationBoundary invariants", () => {
     await reject({ typesVersions: { "*": { "*": ["src/*.ts"] } } }, "source-first-manifest:src/*.ts")
     await reject({ typesVersions: { "*": ["legacy/*"] } }, "manifest-typesVersions-outside-declarations:legacy/*")
     await reject({ typesVersions: { "*": { "*": ["*"] } } }, "manifest-typesVersions-outside-declarations:*")
+    await writeFile(root, manifest, JSON.stringify({ typesVersions: { "*": null } }))
+    expect(inspect()).toMatchObject({ ok: true, presentPath: manifest })
     await reject({ typesVersions: true }, "manifest-invalid-typesVersions")
     const nested = (depth: number): unknown => depth === 0 ? "./dist/index.d.ts" : [nested(depth - 1)]
     await writeFile(root, manifest, JSON.stringify({ typesVersions: nested(8), exports: nested(12) }))
@@ -338,6 +376,82 @@ describe("TsDeclarationManifest and TsDeclarationBoundary invariants", () => {
     )
     expect(inspect()).toMatchObject({ ok: true, presentPath: manifest })
   })
+
+  posixIt("rejects links and named pipes both as output roots and inside an otherwise complete unit", async () => {
+    const root = await makeTempDir("smithers-decl-entries-")
+    const digest = (out: string) =>
+      TsDeclarationSurface.digestClosedDeclarationUnit({
+        workspaceRoot: root,
+        label: "//lib:build",
+        packageDir: "lib",
+        outDirs: [out],
+        mode: "dts-only"
+      })
+    const dir = "lib/dist"
+    await writeFile(root, `${dir}/out.d.ts`, "export {}")
+    expect(digest(dir).closed).toBe(true)
+    expect(digest("././.").reason).toBe("empty-output-directory")
+    const alias = `${dir}/alias.d.ts`
+    await Fs.symlink("out.d.ts", Path.join(root, alias))
+    for (const out of [alias, dir]) {
+      expect(digest(out)).toMatchObject({ closed: false, reason: `symlink-in-output:${alias}`, boundaryFiles: [] })
+    }
+    await Fs.unlink(Path.join(root, alias))
+    const pipe = `${dir}/pipe`
+    execFileSync("mkfifo", [Path.join(root, pipe)])
+    for (const out of [pipe, dir]) {
+      expect(digest(out)).toMatchObject({ closed: false, reason: `non-regular-output:${pipe}`, boundaryFiles: [] })
+    }
+  })
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "withdraws declaration reuse when producer inputs become unreadable after settlement",
+    async () => {
+      const root = await makeTempDir("smithers-decl-permissions-")
+      const config = "lib/tsconfig.json"
+      const dir = "lib/dist"
+      const declaration = `${dir}/out.d.ts`
+      await writeFile(root, config, JSON.stringify({ compilerOptions: { declaration: true } }))
+      await writeFile(root, declaration, "export {}")
+      const digest = () =>
+        TsDeclarationSurface.digestClosedDeclarationUnit({
+          workspaceRoot: root,
+          label: "//lib:build",
+          packageDir: "lib",
+          outDirs: [dir],
+          producerTsconfigRel: config,
+          mode: "dts-only"
+        })
+      const unit = digest()
+      expect(unit.closed).toBe(true)
+      const measure = () => TsDeclarationSurface.measureBoundaryFiles(root, unit)
+      const original = measure()
+      expect(original.ok).toBe(true)
+      for (
+        const [path, mode, reason] of [
+          [config, 0o000, "producer-tsconfig-unreadable"],
+          [dir, 0o000, `unreadable-output-dir:${dir}`],
+          // Read permission alone permits listing entries but prevents looking them up.
+          [dir, 0o400, `unreadable-output:${declaration}`],
+          [declaration, 0o000, `unreadable-declaration:${declaration}`]
+        ] as const
+      ) {
+        const file = Path.join(root, path)
+        const previous = (await Fs.stat(file)).mode
+        await Fs.chmod(file, mode)
+        try {
+          expect(digest()).toMatchObject({ closed: false, reason, boundaryFiles: [] })
+          if (path === declaration) {
+            expect(measure()).toEqual({ ok: false, reason: `unreadable-boundary-file:${declaration}` })
+          }
+        } finally {
+          await Fs.chmod(file, previous)
+        }
+      }
+      expect(measure()).toEqual(original)
+      expect(digest()).toEqual(unit)
+    }
+  )
 
   it("requires declaration siblings for JavaScript output and propagates an unclosed upstream", async () => {
     const root = await makeTempDir("smithers-decl-siblings-")
@@ -379,6 +493,11 @@ describe("TsDeclarationManifest and TsDeclarationBoundary invariants", () => {
       closed: false,
       reason: "unclosed-upstream-declaration://lib:build:missing-declaration-for-js:lib/dist/out.mjs"
     })
+    const upstream = { label: options.label, unit: { ...missing, reason: undefined } }
+    expect(digest({ ...app, upstreamDependencies: [upstream] }).reason)
+      .toBe("unclosed-upstream-declaration://lib:build:unknown")
+    const internal = { label: "//app:prepare", isolatedInternalOnly: true }
+    expect(digest({ ...app, upstreamDependencies: [internal] })).toEqual(digest(app))
     const recovered = digest({ ...app, upstreamDependencies: [{ label: options.label, unit: closed }] })
     expect(recovered.closed).toBe(true)
     expect(recovered.boundaryFiles).toEqual(["app/dist/index.d.ts", ...closed.boundaryFiles])
@@ -436,8 +555,6 @@ describe("TsDeclarationManifest and TsDeclarationBoundary invariants", () => {
         workspaceRoot: root,
         consumerTsconfigRel: baseTsconfig,
         consumerExposedPaths: ["packages/app/src/index.ts", baseTsconfig],
-        consumerExposedDirs: [],
-        consumerExposedLinks: [],
         runtimeDepLabels: new Set(),
         unit,
         ...overrides
@@ -451,6 +568,7 @@ describe("TsDeclarationManifest and TsDeclarationBoundary invariants", () => {
         include: ["src"]
       })
     )
+    expect(verify({ consumerExposedDirs: [], consumerExposedLinks: [] })).toEqual({ ok: true })
     expect(verify()).toEqual({ ok: true })
 
     expect(verify({ unit: { ...unit, closed: false } })).toEqual({ ok: false, reason: "producer-unit-not-closed" })

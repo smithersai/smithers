@@ -1,6 +1,6 @@
 ---
 title: "Version control as a capability"
-description: "Why jj is a service behind a layer rather than a spawn: the nine operations of the Jj contract, the optional members, feature detection by error code, and the capability grants the kernel checks."
+description: "Why jj is a service behind a layer rather than a spawn: the nine operations of the Jj contract, the optional members, how to handle unsupported operations, and the capability grants the kernel checks."
 sidebar:
   order: 1
 ---
@@ -49,25 +49,20 @@ implementation canonicalizes a path against the workspace root before it asks
 for a grant, and resolving a path is itself a filesystem operation that can
 fail.
 
-## Three members are optional, and none of them is absent
+## Optional operations
 
-`root`, `revert`, and `opRestore` are optional on the type, so a hand-written
-test double may leave them out. Every layer this package ships defines them anyway, and answers
-in the error channel where the backend cannot perform them.
+A custom `Jj` implementation can omit `root`, `revert`, or `opRestore`. The
+kernel decorator preserves missing methods. Check that the method is defined
+before invoking it.
 
-That makes property presence useless as a probe. `"revert" in jj` is true for
-`makeNoop`, for `BrowserJj.make`, and for `BrowserJj.layerUnsupported` alike.
+Every layer this package ships defines all three methods. For example,
+`"revert" in jj` is true for `makeNoop`, `BrowserJj.make`, and
+`BrowserJj.layerUnsupported`, even though each returns `not_installed`
+when asked to revert.
 
-**Feature detection is by error code, never by property absence.** A caller that
-needs to know calls the method and reads the code it gets back:
-`not_installed` means this host cannot do it. An absent capability is a
-capability with an answer.
-
-The one place absence still travels is the kernel decorator, which forwards a
-missing `root`, `revert`, or `opRestore` as missing rather than replacing it with a guarded
-method that fails on call. Turning "this host has no revert" into "your revert
-was refused" would be a different answer to a caller deciding what it can
-offer.
+Use the host's configuration to decide whether to offer undo. Run `revert`
+only when the user asks to undo a change, then handle `not_installed` if
+the operation is unavailable. See [Handle a requested revert](../guides/testing.md#handle-a-requested-revert).
 
 ## Why restore and revert both exist
 

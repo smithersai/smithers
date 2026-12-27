@@ -211,6 +211,10 @@ const test = Smithers.Vitest({
     helpers,
     fixtures,
     ...nestedFixtures,
+    // Cli.ts imports its own manifest when the local registry fixtures start.
+    Smithers.file("package.json"),
+    // Vitest reads these expectations by convention, outside the import graph.
+    Smithers.file("test/__snapshots__/FetchRuleEquivalence.test.ts.snap"),
     // GuidePackageExamples runs code from the parent build package’s documentation.
     Smithers.file("//packages/smithers/build/docs/concepts/labels.md"),
     Smithers.file("//packages/smithers/build/docs/concepts/inputs.md"),
@@ -235,11 +239,21 @@ const test = Smithers.Vitest({
     Smithers.file("//packages/smithers/src/internal/NodeVersion.ts"),
     Smithers.file("//packages/smithers/src/internal/Failure.ts"),
     Smithers.file("//packages/smithers/src/Version.ts"),
+    // EffectResolutionRuntime invokes the release compiler and both of its local imports.
+    Smithers.file("//packages/smithers/scripts/compile-commonjs.mjs"),
+    Smithers.file("//packages/repo-targets/scripts/build-library.mjs"),
+    Smithers.file("//packages/repo-targets/scripts/private-effect-adapters.mjs"),
     // RecordedCalls and BuildObserve import the builder. FetchZig also runs the downloader.
     Smithers.file("scripts/build-observe.mjs"),
     Smithers.file("scripts/fetch-zig.mjs"),
     Smithers.file("//packages/testing/src/ProcessTable.ts"),
-    // The Lean differential test runs check.mjs and checks a digest of these files.
+    // The observed-reads oracle must rebuild when its model or toolchain changes.
+    Smithers.glob("spec/lean/observed_reads/*.lean"),
+    Smithers.glob("spec/lean/observed_reads/ObservedReadsSpec/*.lean"),
+    Smithers.file("spec/lean/observed_reads/lake-manifest.json"),
+    Smithers.file("spec/lean/observed_reads/lakefile.toml"),
+    Smithers.file("spec/lean/observed_reads/lean-toolchain"),
+    // The remote-cache differential test runs check.mjs and checks a digest of these files.
     Smithers.glob("spec/lean/remote_cache/*.lean"),
     Smithers.file("spec/lean/remote_cache/check.mjs"),
     Smithers.file("spec/lean/remote_cache/lakefile.toml"),

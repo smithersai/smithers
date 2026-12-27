@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- On Linux systems where `/bin` points to `/usr/bin`, a verification command
+  can keep both directories on `PATH` without Bubblewrap trying to mount a
+  second directory over the runtime link.
+
 - Under WSL, `ProcessSandbox.toolchain` no longer lists the `PATH` directories
   on a Windows drive (`/mnt/c/Windows/System32` and the rest of the Windows
   `PATH` WSL appends). Listing them took about 150 seconds a run, for programs

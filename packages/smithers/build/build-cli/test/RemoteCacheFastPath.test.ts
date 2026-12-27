@@ -703,6 +703,34 @@ describe("per-caller outputsPresent verified workspace fast path", () => {
 })
 
 describe("adaptive restore-vs-rerun cost, bounded waits, and persisted economics", () => {
+  it("retries a recovered endpoint across new keys before any local execution sample", async () => {
+    const root = await workspace()
+    const boundary = await Fs.realpath(root)
+    const cacheBase = NodePath.join(boundary, ".flows")
+    await Fs.mkdir(cacheBase)
+    const costs = await openEconomicsStore({
+      boundary,
+      cacheBase,
+      endpointKey: endpointIdentifier(endpoint),
+      policy: defaultAdaptiveRestoreOptions
+    })
+    costs.recordMetadataLatency(8_000)
+    costs.recordMetadataLatency(8_000)
+    await costs.flush()
+
+    const { cache } = await open(root, { adaptiveRestore: { probeEverySkips: 2 }, telemetry: true })
+    const hints = { target: "Build", label: "//pkg:compile", expectedExecutionMs: 4_000 }
+    const recovered = buildResult("third", [], hints.target, hints.label)
+    remoteEntry(recovered)
+    expect(await cache.get("first", hints)).toBeNull()
+    expect(await cache.get("second", hints)).toBeNull()
+    expect(await cache.get("other", { ...hints, label: "//pkg:lint" })).toBeNull()
+    expect(exchanges).toEqual([])
+    expect(await cache.get("third", hints)).toEqual(recovered)
+    expect(exchanges.map((request) => request.path)).toEqual(["/ac/third"])
+    expect(cache.telemetry?.().counts).toMatchObject({ adaptiveSkips: 3, remoteHits: 1 })
+  })
+
   it("keeps a local-only lookup off the wire even when the same key exists remotely", async () => {
     const entry = buildResult("on-server", [])
     remoteEntry(entry)
@@ -1784,6 +1812,31 @@ describe("bounded admission and economics bookkeeping", () => {
       missingRequested.open()
       watcher.close()
     }
+  })
+
+  it("counts an incomplete remote result as one miss and recognizes recovery on the same key", async () => {
+    const root = await workspace()
+    const blob = Buffer.from("restored output")
+    const digest = digestOf(blob)
+    const entry = buildResult("recovered", [digest])
+    remoteEntry(entry)
+    const events: Array<CacheTelemetryEvent> = []
+    const { cache, warnings } = await open(root, {
+      telemetry: { enabled: true, onEvent: (event) => events.push(event) }
+    })
+    expect(await cache.get(entry.key)).toBeNull()
+    expect(cache.telemetry?.().counts).toMatchObject({ misses: 1, remoteHits: 0, localHits: 0 })
+    expect(events.filter((event) => event.kind === "miss")).toMatchObject([
+      { key: entry.key, label: entry.label, target: entry.target, durationMs: expect.any(Number) }
+    ])
+
+    remoteEntry(entry, [blob])
+    expect(await cache.get(entry.key)).toEqual(entry)
+    expect(await Fs.readFile(casPath(root, digest))).toEqual(blob)
+    expect(await cache.get(entry.key, { localOnly: true })).toEqual(entry)
+    expect(cache.telemetry?.().counts).toMatchObject({ misses: 1, remoteHits: 1, localHits: 1 })
+    expect(count("GET", `/cas/${digest}`)).toBe(2)
+    expect(warnings).toEqual([])
   })
 
   it("fast-fails a restore on a missing blob without stalling on or aborting another caller's shared blob", async () => {

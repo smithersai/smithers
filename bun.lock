@@ -45,6 +45,7 @@
         "lucide-react": "1.94.0",
         "mermaid": "^13.0.0",
         "playwright": "1.66.0",
+        "pnpm": "11.25.0",
         "react": "19.3.1",
         "react-dom": "19.3.1",
         "semver": "7.8.6",
@@ -2298,6 +2299,7 @@
         "@effect/vitest": "4.1.1",
         "@eslint/js": "9.39.5",
         "@smthrs/database": "workspace:*",
+        "@smthrs/flow": "workspace:*",
         "@smthrs/fuzz": "workspace:*",
         "@types/node": "26.6.12",
         "@vitest/coverage-v8": "5.0.0",
@@ -7180,6 +7182,8 @@
     "png-to-ico": ["png-to-ico@2.1.8", "", { "dependencies": { "@types/node": "17.0.45", "minimist": "1.2.8", "pngjs": "6.0.0" }, "bin": { "png-to-ico": "bin/cli.js" } }, "sha512-Nf+IIn/cZ/DIZVdGveJp86NG5uNib1ZXMiDd/8x32HCTeKSvgpyg6D/6tUBn1QO/zybzoMK0/mc3QRgAyXdv9w=="],
 
     "pngjs": ["pngjs@6.0.0", "", {}, "sha512-TRzzuFRRmEoSW/p1KVAmiOgPco2Irlah+bGFCeNfJXxxYGwSw7YwAOAcd7X28K/m5bjBWKsC29KyoMfHbypayg=="],
+
+    "pnpm": ["pnpm@11.25.0", "", { "bin": { "pn": "bin/pnpm.mjs", "pnx": "bin/pnpx.mjs", "pnpm": "bin/pnpm.mjs", "pnpx": "bin/pnpx.mjs" } }, "sha512-XN6SW08HX3Jetx+64YpC/+eEUkeJ8ZthxzHLhyHsKKruFg4BqNWvT+2ypCzb8wDv4j2zVrDUoXtNY+EfirfJVg=="],
 
     "pnpm-workspace-yaml": ["pnpm-workspace-yaml@1.9.1", "", { "dependencies": { "yaml": "2.9.0" } }, "sha512-Xj/T2X6DNAWbtk/9UQ0/TJRswltiHZevmcMjqoL7WrpJi67lu3qaslU4+I+zJ8wtwqmuvAE0KkB8rbv2ZdogBg=="],
 

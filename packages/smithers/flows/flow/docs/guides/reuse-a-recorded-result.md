@@ -21,6 +21,28 @@ producing execution.
    `boundaryMode: "hard"`.
 3. **A complete environment.** The composition's `Action.CacheEnvironment`.
 
+## Check an interrupted CLI run before reusing work
+
+For a local module flow, inspect `smthrs runs show <run-id> --json` and
+`smthrs runs logs <run-id>`. Check any external writes against their destination.
+A missing completion record can mean a write succeeded just before the host
+stopped. Reconcile that outcome before retrying. Retrying from a completed
+parallel action can run its siblings again.
+
+Run `smthrs plan <flow> --data '<same input JSON>' --json` and compare its
+`executionDigest` with the one on the recorded run. Discovery can detect an
+edit to an imported local helper even when `implementationVersion` is unchanged.
+A missing digest proves nothing. Review changed code and bump the affected
+action version before starting a new execution. This check cannot detect an
+undeclared input or replace the file boundary.
+
+For a crashed host with a resumable run and a confirmed missing write,
+`smthrs runs resume <run-id>` continues the recorded execution. It can finish
+with its original helper even after a fresh plan sees the edit. Check the final
+status and external results. A cancelled run is terminal. If any outcome is
+unknown, avoid starting a replacement run until you know how to prevent
+duplicate effects.
+
 ## Declare how long the result stays good
 
 `Action.withCache` returns a copy of the action annotated with a `CachePolicy`.

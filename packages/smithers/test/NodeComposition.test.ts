@@ -877,12 +877,21 @@ describe("NodeControl.layer", () => {
       // The store alone runs no pass: the expired row is hidden, not deleted.
       expect(facts()).toEqual(["expired", "kept"])
 
+      // Registry construction is synchronous. Checking only the run table
+      // can miss a discovery fiber interrupted as soon as the scope closes.
+      let healthStarted = false
+      const health = {
+        get checkers() {
+          healthStarted = true
+          return []
+        }
+      }
       await Effect.runPromise(
         Effect.gen(function*() {
           yield* ControlService.Control
           while (facts().length !== 1) yield* Effect.sleep(50)
         }).pipe(
-          Effect.provide(NodeControl.layer({ root: project, evaluator: ScriptedJudge.layer })),
+          Effect.provide(NodeControl.layer({ root: project, health, evaluator: ScriptedJudge.layer })),
           Effect.scoped,
           Effect.orDie
         )
@@ -897,6 +906,9 @@ describe("NodeControl.layer", () => {
         ).map((row) => row.run_id)
       expect(lineage()).toEqual([MemoryTtlGc.executionId])
 
+      expect(healthStarted).toBe(true)
+      healthStarted = false
+
       // A replay-only engine executes nothing: `smthrs runs verify` builds
       // one over a copy, and a pass there would die as a step that would
       // execute.
@@ -908,6 +920,7 @@ describe("NodeControl.layer", () => {
           }).pipe(
             Effect.provide(NodeControl.layer({
               root: replayed,
+              health,
               evaluator: ScriptedJudge.layer,
               replayOnly: ReplayOnly.layer(() => Effect.void)
             })),
@@ -919,6 +932,13 @@ describe("NodeControl.layer", () => {
           rows<{ readonly run_id: string }>(
             NodeControl.executionDatabasePath(replayed),
             "SELECT run_id FROM flows_runs WHERE json_extract(state_json, '$.flowName') = 'smithers/memory/TtlGc'"
+          )
+        ).toEqual([])
+        expect(healthStarted).toBe(false)
+        expect(
+          rows<{ readonly run_id: string }>(
+            NodeControl.executionDatabasePath(replayed),
+            "SELECT run_id FROM flows_runs WHERE json_extract(state_json, '$.flowName') LIKE 'smithers/health/Discovery/%'"
           )
         ).toEqual([])
       } finally {

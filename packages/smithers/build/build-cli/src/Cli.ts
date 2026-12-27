@@ -39,6 +39,7 @@ import * as ApprovalBridge from "./internal/ApprovalBridge.ts"
 import { CacheCredentials } from "./internal/CacheCredentials.ts"
 import * as CacheLocation from "./internal/CacheLocation.ts"
 import * as DigestIndexFile from "./internal/DigestIndexFile.ts"
+import * as FailedTestFiles from "./internal/FailedTestFiles.ts"
 import * as GoCache from "./internal/GoCache.ts"
 import * as InstalledTree from "./internal/InstalledTree.ts"
 import type { TreeInputReads } from "./internal/PackageOptions.ts"
@@ -48,6 +49,7 @@ import * as PeerCache from "./internal/PeerCache.ts"
 import * as RemoteCi from "./internal/RemoteCi.ts"
 import { withRunView } from "./internal/RunView.ts"
 import * as SavedReport from "./internal/SavedReport.ts"
+import { shardInputs } from "./internal/ShardInputs.ts"
 import * as Shards from "./internal/Shards.ts"
 import { requireRecorded } from "./internal/UnrecordedGates.ts"
 import * as KnownRed from "./KnownRed.ts"
@@ -1155,7 +1157,7 @@ export const runCi = async (
     const cacheDirectory = cacheDirectoryOf(index, flags, config)
     const remoteCache = await remoteCacheAccess(index, config, flags.cache)
     const packagePlans: Array<{ readonly kind: (typeof ciKinds)[number]; readonly plan: PackageExec.PackagePlan }> = []
-    const refusals: Array<Planner.UnsupportedVerbError> = []
+    const selectors = [...new Set(patterns)]
     const accepted = new Set<string>()
     // The four verb plans read the same tree: each glob is walked, each file
     // digested, and each installed dependency tree measured once for all of
@@ -1167,56 +1169,44 @@ export const runCi = async (
     const walks = Input.makeWalkCache()
     try {
       for (const kind of ciKinds) {
-        let remaining = [...patterns]
-        while (remaining.length > 0) {
-          try {
-            packagePlans.push({
-              kind,
-              // Plan-time host services (the Nix closure) come from the invocation's layer.
-              plan: await Effect.runPromise(
-                PackagePlanner.planEffect({
-                  index,
-                  cacheDirectory,
-                  ...(remoteCache === undefined ? {} : { remoteCache }),
-                  verb: kind,
-                  patterns: remaining,
-                  plan: flags.plan,
-                  includeExclusive: flags.includeExclusive,
-                  skipOtherHosts: flags.skipOtherHosts,
-                  planHost: flags.plan ? config.planHost : undefined,
-                  lifecycle: flags.lifecycle,
-                  jobs: flags.jobs,
-                  readCache: flags.cache,
-                  signal: config.signal,
-                  reporter,
-                  ...terminalsOf(config),
-                  environment: config.environment,
-                  approvals: config.approvals,
-                  // CI never spawns an agent: the docs-verb page writers stay out.
-                  unattended: true,
-                  digests,
-                  treeInputs,
-                  walks,
-                  installedTrees: sharedInstalledTrees,
-                  installedMemory
-                }).pipe(Effect.provide(config.services ?? Layer.empty))
-              )
-            })
-            for (const pattern of remaining) accepted.add(pattern)
-            break
-          } catch (cause) {
-            if (
-              !(cause instanceof Planner.UnsupportedVerbError) || cause.verb !== kind ||
-              !remaining.includes(cause.pattern)
-            ) {
-              throw cause
-            }
-            // One incompatible exact selector must not discard this kind's
-            // compatible roots. Keep planning their union so overlaps run once.
-            refusals.push(cause)
-            remaining = remaining.filter((pattern) => pattern !== cause.pattern)
-          }
-        }
+        if (selectors.length === 0) break
+        // A selector may participate in only one verb. Keep the other roots in
+        // this pass instead of re-planning the prefix after each refusal.
+        const compatible = new Set(selectors)
+        const plan = await Effect.runPromise(
+          PackagePlanner.planEffect({
+            index,
+            cacheDirectory,
+            ...(remoteCache === undefined ? {} : { remoteCache }),
+            verb: kind,
+            patterns: selectors,
+            onUnsupported: (pattern) => {
+              compatible.delete(pattern)
+            },
+            plan: flags.plan,
+            includeExclusive: flags.includeExclusive,
+            skipOtherHosts: flags.skipOtherHosts,
+            planHost: flags.plan ? config.planHost : undefined,
+            lifecycle: flags.lifecycle,
+            jobs: flags.jobs,
+            readCache: flags.cache,
+            signal: config.signal,
+            reporter,
+            ...terminalsOf(config),
+            environment: config.environment,
+            approvals: config.approvals,
+            // CI never spawns an agent: the docs-verb page writers stay out.
+            unattended: true,
+            digests,
+            treeInputs,
+            walks,
+            installedTrees: sharedInstalledTrees,
+            installedMemory
+          }).pipe(Effect.provide(config.services ?? Layer.empty))
+        )
+        if (compatible.size === 0) continue
+        packagePlans.push({ kind, plan })
+        for (const pattern of compatible) accepted.add(pattern)
       }
     } finally {
       await DigestIndexFile.save(index.root, cacheDirectory, digests, reporter.note)
@@ -1227,8 +1217,8 @@ export const runCi = async (
     }
     const unsupported = patterns.find((pattern) => !accepted.has(pattern))
     if (unsupported !== undefined) {
-      // Only a recorded unsupported-verb refusal removes an input from every plan.
-      throw refusals.find((refusal) => refusal.pattern === unsupported)!
+      // Every verb refused this pattern. Report the first refusal in the original order.
+      throw new Planner.UnsupportedVerbError(unsupported, ciKinds[0])
     }
     const whole = Executor.mergePlans(packagePlans.map(({ kind, plan }) => ({
       verb: kind,
@@ -1280,7 +1270,8 @@ export const runCi = async (
       ).then((summary) => recordShard(summary, shard)),
       environmentOf(config)["SMITHERS_CI_RECEIPT"] === "plan"
         ? { targets: merged.targets, roots: merged.roots, pattern }
-        : undefined
+        : undefined,
+      shard !== undefined && "resultsFile" in flags && flags.resultsFile !== undefined ? nodes : undefined
     )
   }
 }
@@ -1423,16 +1414,28 @@ interface ExecutionContext {
 }
 
 /** Retain each execution's context, without serializing it. */
-const executions = new WeakMap<Executor.Summary, ExecutionContext>()
+interface LocalExecution extends ExecutionContext {
+  readonly shardTargets?: ReadonlyMap<string, Planner.PlannedTarget>
+}
+
+const executions = new WeakMap<Executor.Summary, LocalExecution>()
 
 const rememberExecution = async <A extends Executor.Summary | PackageExec.PlanReport>(
   index: PackageIndex.PackageIndex,
   knownRed: KnownRedList,
   pending: Promise<A>,
-  plan?: ExecutionContext["plan"]
+  plan?: ExecutionContext["plan"],
+  shardTargets?: LocalExecution["shardTargets"]
 ): Promise<A> => {
   const outcome = await pending
-  if (isSummary(outcome)) executions.set(outcome, { index, knownRed, ...(plan === undefined ? {} : { plan }) })
+  if (isSummary(outcome)) {
+    executions.set(outcome, {
+      index,
+      knownRed,
+      ...(plan === undefined ? {} : { plan }),
+      ...(shardTargets === undefined ? {} : { shardTargets })
+    })
+  }
   return outcome
 }
 
@@ -1457,7 +1460,7 @@ const failureMessage = (summary: Executor.Summary): string =>
  * renderer already told a person what failed, in which case only the exit
  * code remains to record. A green summary is the envelope's data, unless the
  * same renderer already drew it, in which case standard output stays empty.
- * An inert plan is always data.
+ * An inert plan is data unless apply asks only for its status.
  */
 const settle = <A extends Outcome>(
   context: Presentation & { readonly options: ReceiptOptions; readonly error: ErrorResult; readonly ok: SuccessResult },
@@ -1512,6 +1515,38 @@ const writeReceipt = (file: FileHandle, source: string, config: RuntimeConfig): 
     )
   )
 
+/** Native install planning needs the declaration kind to distinguish explicit lockfiles from glob matches. */
+const replayInputs = (plan: CiPlan) => ({
+  targets: plan.targets.map(({ declaredInputs }) => ({
+    declaredInputs: declaredInputs.map(({ declaration, files }) => ({
+      declaration: { _tag: declaration._tag },
+      files: files.map(({ path }) => ({ path }))
+    }))
+  }))
+})
+
+/** Compare each verb's actions with the merged plan, retaining the key supplied by that planner. */
+const replayActions = (plan: Planner.Plan | CiPlan | PackageExec.PlanReport) => ({
+  roots: plan.roots,
+  targets: plan.targets.map((item) =>
+    "key" in item ? { label: item.label, key: item.key } : { label: item.label, keyPreview: item.keyPreview }
+  )
+})
+
+/** Replay compares these fields, whether the plan came with a run or a separate planning request. */
+const replayPlan = (plan: Pick<CiPlan, "pattern" | "roots" | "targets">) => ({
+  verb: "ci",
+  pattern: plan.pattern,
+  roots: plan.roots,
+  targets: plan.targets.map(({ label, target, keyPreview, cacheable, dependencies }) => ({
+    label,
+    target,
+    keyPreview,
+    cacheable,
+    dependencies
+  }))
+})
+
 /** Project results without raw child output or executable target attributes.
  * @category execution
  * @since 1.0.0
@@ -1540,6 +1575,8 @@ export const receiptOf = (
       notStored,
       failedTestKey,
       discardedTestKey,
+      discardedCase,
+      slowestTest,
       notReused,
       parts,
       rights,
@@ -1556,6 +1593,10 @@ export const receiptOf = (
     ...(notStored === undefined ? {} : { notStored }),
     ...(status === "failed" && failedTestKey !== undefined ? { failedTestKey } : {}),
     ...(discardedTestKey === undefined ? {} : { discardedTestKey }),
+    ...(discardedTestKey !== undefined && discardedCase !== undefined && status === "ran"
+      ? { discardedCase: FailedTestFiles.portableCase(discardedCase) }
+      : {}),
+    ...(slowestTest === undefined ? {} : { slowestTest: { key: slowestTest.key, ms: slowestTest.ms } }),
     ...(notReused === undefined ? {} : { notReused }),
     ...(parts === undefined ? {} : { parts: timing(parts) }),
     ...(rights === undefined ? {} : { rights }),
@@ -1573,18 +1614,7 @@ export const receiptOf = (
       }),
     ...(peerCache === undefined ? {} : { peerCache }),
     ...(includeSelection && selected !== undefined ? { selected } : {}),
-    plan: plan === undefined ? undefined : {
-      verb: "ci",
-      pattern: plan.pattern,
-      roots: plan.roots,
-      targets: plan.targets.map(({ label, target, keyPreview, cacheable, dependencies }) => ({
-        label,
-        target,
-        keyPreview,
-        cacheable,
-        dependencies
-      }))
-    },
+    plan: plan === undefined ? undefined : replayPlan(plan),
     results,
     version: 1,
     ...(shard === undefined ? {} : { shard })
@@ -1595,11 +1625,21 @@ const writeResults = async (
   file: FileHandle,
   summary: Executor.Summary,
   config: RuntimeConfig,
-  execution: ExecutionContext
+  execution: LocalExecution
 ): Promise<string | undefined> => {
   try {
     const receipt = receiptOf(summary, execution, environmentOf(config)["SMITHERS_CI_RECEIPT"] === "selection")
-    await writeReceipt(file, JSON.stringify(receipt) + "\n", config)
+    // Attach diagnostic extensions only to the local shard's results file.
+    const { shardTargets } = execution
+    const document = shardTargets === undefined ? receipt : {
+      ...receipt,
+      results: receipt.results.map((row) => {
+        if (row.status !== "ran") return row
+        const inputDigests = shardInputs(shardTargets.get(row.label), row.key)
+        return inputDigests === undefined ? row : { ...row, inputDigests }
+      })
+    }
+    await writeReceipt(file, JSON.stringify(document) + "\n", config)
     return undefined
   } catch (cause) {
     return `results file: ${Diagnostic.describe(cause)}`
@@ -1726,7 +1766,20 @@ const executeWithResults = async <A extends Outcome>(
   } finally {
     reporter.close()
   }
-  if (!isSummary(outcome)) return settle(context, config, outcome)
+  if (!isSummary(outcome)) {
+    if (options.plan) {
+      const environment = environmentOf(config)
+      const receipt = environment["SMITHERS_CI_RECEIPT"]
+      if ("edges" in outcome && outcome.verb === "ci") {
+        // Apply needs only the exit status. Failures still take the error path above.
+        if (environment["SMITHERS_CI_PLAN_CHECK"] === "1") return undefined
+        if (receipt === "replay-plan") return context.ok(replayPlan(outcome))
+        if (receipt === "replay-inputs") return context.ok(replayInputs(outcome))
+      }
+      if (receipt === "replay-actions") return context.ok(replayActions(outcome))
+    }
+    return settle(context, config, outcome)
+  }
   const judged = judgeExecution(outcome, options.knownRed)
   const lines = "knownRed" in judged ? KnownRed.describe((judged as KnownRed.JudgedSummary).knownRed) : []
   if (lines.length > 0) terminalsOf(config).stderr.write(`${lines.join("\n")}\n`)

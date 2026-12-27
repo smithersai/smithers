@@ -44,7 +44,10 @@
 .cloud a:hover { color: var(--landing-brand-hover); text-decoration-thickness: 2px; }
 .cloud section > a { margin-top: .6rem; }
 .cloud :is(a, button, input):focus-visible { outline: 2px solid var(--landing-brand); outline-offset: 3px; }
-.cloud a.cloud-back { color: var(--landing-muted); text-decoration: none; }
+.cloud header { display: flex; align-items: center; gap: 16px; }
+.cloud a.cloud-back { display: flex; align-items: center; gap: 10px; font: 720 21px/1 var(--sm-sans); letter-spacing: -.045em; margin: 0; color: inherit; text-decoration: none; }
+.cloud section:first-of-type a.cloud-action { background: var(--sm-signal); color: var(--sm-onSignal); }
+.cloud section:first-of-type a.cloud-action:hover { background: color-mix(in srgb, var(--sm-signal) 94%, var(--sm-onSignal)); color: var(--sm-onSignal); }
 .cloud a.cloud-back:hover { color: var(--landing-brand); }
 .cloud-auth {
   display: flex;

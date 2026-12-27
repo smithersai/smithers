@@ -5,11 +5,16 @@ import { fileURLToPath } from "node:url"
 import vibelang from "vibelang-vite"
 import { defineConfig } from "vitest/config"
 
+const packageRoot = dirname(fileURLToPath(new URL("./vitest.config.ts", import.meta.url)))
+
 export default defineConfig({
-  // Resolve the shared setup files from this package even when invoked from the workspace root.
-  root: dirname(fileURLToPath(new URL("./vitest.config.ts", import.meta.url))),
+  root: packageRoot,
   plugins: [vibelang({ project: "tsconfig.test.json" })],
   test: {
+    // Smithers starts one process per test file. Reuse only transformed
+    // modules in this checkout, keeping the per-file coverage blobs separate.
+    fsModuleCache: process.env["CI"] === "true",
+    fsModuleCachePath: join(packageRoot, "node_modules", ".cache", "vitest-transforms"),
     globalSetup: [
       "../../../repo-targets/test-utils/coverage-teardown.mjs",
       "../../../repo-targets/test-utils/test-process-environment.mjs"

@@ -142,7 +142,10 @@ export interface FromSpecOptions {
   readonly include?: ReadonlyArray<string> | undefined
   /** Drops these operationIds. Every name must exist in the document. */
   readonly exclude?: ReadonlyArray<string> | undefined
-  /** Headers sent on every call, such as `authorization` holding a secret placeholder. */
+  /**
+   * Headers sent on every call, such as `authorization` holding a secret placeholder.
+   * Matching header parameters are optional in the operation input.
+   */
   readonly headers?: Readonly<Record<string, string>> | undefined
   /** The most operations the selection may hold. Defaults to {@link DEFAULT_MAX_OPERATIONS}. */
   readonly maxOperations?: number | undefined
@@ -260,7 +263,8 @@ interface Parameter {
   readonly in: "path" | "query" | "header"
   readonly required: boolean
   readonly schema: Schema.Top
-  readonly array: boolean
+  /** Delimiter between encoded query items. Absent when the key repeats. */
+  readonly separator: string | undefined
 }
 
 interface Operation {
@@ -325,18 +329,32 @@ const parameter = (spec: Json, raw: unknown, where: string): Effect.Effect<Param
     if (location === "header" && !HEADER_NAME.test(name)) {
       return yield* fail("invalid_spec", `${where} has an invalid header name.`)
     }
-    const schema = isObject(node.schema) ? node.schema : {}
+    const schema = isObject(node.schema) ? yield* resolveRef(spec, node.schema, `${where} (${name}) schema`) : {}
     const array = schema.type === "array"
     if (array && location !== "query") {
       return yield* fail("invalid_spec", `${where} (${name}) is an array; only query parameters may be.`)
     }
-    const scalar = scalarSchema(array && isObject(schema.items) ? schema.items : array ? {} : schema)
+    let separator: string | undefined
+    if (array) {
+      const { style = "form", explode = style === "form" } = node
+      if (typeof explode !== "boolean" || (style !== "form" && explode)) {
+        return yield* fail("invalid_spec", `${where} (${name}) has an unsupported explode setting.`)
+      }
+      if (style === "form") separator = explode ? undefined : ","
+      else if (style === "spaceDelimited") separator = "%20"
+      else if (style === "pipeDelimited") separator = "%7C"
+      else return yield* fail("invalid_spec", `${where} (${name}) has an unsupported query array style.`)
+    }
+    const items = array && isObject(schema.items)
+      ? yield* resolveRef(spec, schema.items, `${where} (${name}) items`)
+      : {}
+    const scalar = scalarSchema(array ? items : schema)
     return {
       name,
       in: location,
       required: location === "path" || node.required === true,
       schema: array ? Schema.Array(scalar) : scalar,
-      array
+      separator
     }
   })
 
@@ -423,6 +441,9 @@ const encodeSegment = (name: string, value: Scalar): Effect.Effect<string, OpenA
     : Effect.succeed(encodeURIComponent(text))
 }
 
+// Encode one name or value like URLSearchParams, keeping array delimiters separate.
+const encodeQuery = (value: Scalar): string => new URLSearchParams([["", String(value)]]).toString().slice(1)
+
 const checkPathTemplate = (path: string): boolean =>
   path.startsWith("/") && !/[?#\\\0]/.test(path) &&
   path.split("/").every((segment) => segment !== "." && segment !== "..") &&
@@ -476,19 +497,21 @@ const collect = (spec: Json): Effect.Effect<ReadonlyArray<Operation>, OpenApiErr
     if (!isObject(spec.paths)) return yield* fail("invalid_spec", "The document has no paths object.")
     const operations: Array<Operation> = []
     const seen = new Set<string>()
-    for (const [path, item] of Object.entries(spec.paths)) {
+    for (const [path, raw] of Object.entries(spec.paths)) {
+      if (path.startsWith("x-")) continue
       if (!checkPathTemplate(path)) {
         return yield* fail("invalid_spec", `Path ${JSON.stringify(path)} is not a safe template.`)
       }
-      if (!isObject(item)) {
+      if (!isObject(raw)) {
         return yield* fail("invalid_spec", `Path ${path} is not an object.`)
       }
+      const item = "$ref" in raw ? { ...(yield* resolveRef(spec, raw, `Path ${path}`)), ...raw } : raw
       for (const method of methods) {
         const node = item[method]
         if (node === undefined) continue
         if (!isObject(node)) return yield* fail("invalid_spec", `${method.toUpperCase()} ${path} is not an object.`)
         const operationId = node.operationId === undefined ? derivedId(method, path) : node.operationId
-        if (typeof operationId !== "string" || !IDENTIFIER.test(operationId)) {
+        if (typeof operationId !== "string") {
           return yield* fail("invalid_spec", `${method.toUpperCase()} ${path} has an invalid operationId.`)
         }
         if (seen.has(operationId)) return yield* fail("invalid_spec", `operationId ${operationId} is not unique.`)
@@ -574,7 +597,10 @@ const operationFlow = (
   namespace: string | undefined
 ): OperationFlow => {
   const { operationId, method, path } = operation
-  const inputSchema = inputSchemaOf(declared, body)
+  const inputs = declared.map((p) =>
+    p.in === "header" && Object.hasOwn(bound.headers, p.name.toLowerCase()) ? { ...p, required: false } : p
+  )
+  const inputSchema = inputSchemaOf(inputs, body)
   const decode = Schema.decodeUnknownResult(inputSchema, {
     onExcessProperty: "error"
   })
@@ -595,14 +621,18 @@ const operationFlow = (
         last = match.index + match[0].length
       }
       rendered += path.slice(last)
-      const query = new URLSearchParams()
+      const query: Array<string> = []
       for (const p of declared) {
         if (p.in !== "query") continue
         const value = input.query?.[p.name]
         if (value === undefined) continue
-        for (const each of Array.isArray(value) ? value : [value]) query.append(p.name, String(each))
+        const values = typeof value === "object" ? value : [value]
+        if (values.length === 0) continue
+        const key = encodeQuery(p.name)
+        const delimiter = p.separator ?? `&${key}=`
+        query.push(`${key}=${values.map(encodeQuery).join(delimiter)}`)
       }
-      const search = query.size === 0 ? "" : `?${query.toString()}`
+      const search = query.length === 0 ? "" : `?${query.join("&")}`
       // The template is checked and every segment encoded, so the URL stays on the base origin and path.
       return new URL(`${bound.base.origin}${basePath}${rendered}${search}`).href
     })
@@ -698,7 +728,13 @@ const operationFlow = (
  * `invalid_base_url` for a refused `baseUrl`, `invalid_input` for a refused
  * option, and `limit_exceeded` when the selection holds more than
  * `maxOperations`. Only selected operations are deep-validated, so `exclude`
- * drops an operation this module cannot run.
+ * drops an operation this module cannot run. Discovery resolves one-hop
+ * local path item references before selection. Parameter schemas and
+ * array items may also reference local components.
+ *
+ * Query arrays repeat the key by default. With `explode: false`, `form`
+ * uses comma-separated values. `spaceDelimited` and `pipeDelimited` use
+ * one delimited value and do not support `explode: true`.
  *
  * @example
  * ```ts
@@ -744,6 +780,12 @@ export const fromSpec = (
     const bound: Bound = { base, headers, maxResponseBytes, timeout: Duration.millis(timeoutMillis) }
     const flows: Array<OperationFlow> = []
     for (const operation of selected) {
+      if (!IDENTIFIER.test(operation.operationId)) {
+        return yield* fail(
+          "invalid_spec",
+          `${operation.method.toUpperCase()} ${operation.path} has an invalid operationId.`
+        )
+      }
       flows.push(operationFlow(
         operation,
         yield* parameters(spec, operation),

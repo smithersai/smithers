@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { availableParallelism, loadavg, tmpdir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { performance } from "node:perf_hooks"
@@ -164,7 +164,7 @@ export function resources() {
   let descriptors = null
   try { descriptors = readdirSync(process.platform === "linux" ? "/proc/self/fd" : "/dev/fd").length } catch {}
   const handles = process._getActiveHandles()
-  return { ...process.memoryUsage(), descriptors, handles: handles.length,
+  return { ...process.memoryUsage(), load1: loadavg()[0], cpuSlots: availableParallelism(), descriptors, handles: handles.length,
     sockets: handles.filter((handle) => handle.constructor?.name === "Socket").length }
 }
 

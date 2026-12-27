@@ -57,13 +57,13 @@ describe("landing page", () => {
           .expect(HtmlLocator.role("button", { name: "Copy Prompt" })).toExist()
           .expect(HtmlLocator.role("heading", { name: "Smithers" })).toExist()
           .expect(HtmlLocator.role("main")).toHaveText(containing(CI_DESCRIPTION))
-          .expect(HtmlLocator.role("link", { name: "Smithers CI · Featured" })).toHaveAttribute("href", CI_URL)
+          .expect(HtmlLocator.role("link", { name: `Featured Smithers CI ${CI_DESCRIPTION} Explore Smithers CI` })).toHaveAttribute("href", CI_URL)
           .expect(HtmlLocator.role("link", { name: "Docs" })).toHaveAttribute("href", "/docs")
           .expect(HtmlLocator.role("link", { name: "Open a sandbox" })).toBeAbsent()
           .expect(HtmlLocator.role("link", { name: "Sign in with GitHub" })).toBeAbsent()
           .expectNone()
-        for (const { name, href } of PROJECTS) {
-          scene.expect(HtmlLocator.role("link", { name })).toHaveAttribute("href", href)
+        for (const { name, href, description } of PROJECTS) {
+          scene.expect(HtmlLocator.role("link", { name: name + " " + description })).toHaveAttribute("href", href)
         }
       }).pipe(Effect.scoped, Effect.runSync)
     })

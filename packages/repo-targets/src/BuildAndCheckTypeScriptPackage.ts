@@ -97,10 +97,9 @@ export interface Options {
   readonly reads?: ReadonlyArray<Target.AnyTarget> | undefined
   readonly cwd: string
   /**
-   * The package's TypeScript and VibeLang sources. It feeds every target that
-   * reads them: `lib`, `check`, `test`, `lint`, and `circular`. It does
-   * not name the published entry point, which is `entry`, so a package that
-   * relocates its sources overrides both.
+   * The package's TypeScript and VibeLang sources feed `lib`, `check`, `test`,
+   * `bunTest`, `bench`, `lint`, and `circular`. A package that relocates its
+   * sources also sets `entry` to its new published entry point.
    *
    * @default src/**\/*.{ts,vibe}
    */
@@ -118,17 +117,17 @@ export interface Options {
    * The glob Vitest collects cases from. It narrows the suite `test` runs.
    * Narrowing it to a subset of the test tree, which is how a package holds a
    * tier such as fault injection out of its default suite, must not narrow
-   * what `check` typechecks, what `fmt` keys on, or the helpers `test` is
-   * keyed on, so those read `testSources` instead.
+   * what `check` typechecks or the helpers `test` is keyed on. Both read
+   * `testSources`. The dprint config selects files for `fmt` independently.
    *
    * @default test/**\/*.test.{ts,vibe}
    */
   readonly tests?: Input.Glob | undefined
   /**
    * Every TypeScript and VibeLang file in the package's test tree, including
-   * helpers and fixtures no suite collects. It feeds `check`, and it
-   * keys `test`, so an edit to a helper a case imports re-runs the suite. A
-   * package that keeps its tests outside `test/` overrides it beside `tests`.
+   * helpers and fixtures no suite collects. It feeds `check` and contributes
+   * to the cache keys for `test`, `bunTest`, `bench`, and `lint`. A package
+   * that keeps its tests outside `test/` overrides it beside `tests`.
    *
    * @default test/**\/*.{ts,vibe}
    */
@@ -147,13 +146,15 @@ export interface Options {
    */
   readonly testTimeoutMs?: number | undefined
   /**
-   * The programs the Node and Bun suites start by name outside the package,
+   * The programs Vitest and `bunTest` start by name outside the package,
    * such as `Host.bin("zig")`. Each is keyed by the bytes it runs, and a
-   * confined run is shown only these beside the system's own.
+   * confined run is shown only these beside the system's own. A custom
+   * `testProgram` does not receive this list.
    */
   readonly testTools?: ReadonlyArray<Reference.HostBin> | undefined
   /**
-   * Variables the suite runs with, keyed by their values. A value may name
+   * Variables for Vitest and custom `testProgram` runs, keyed by their values.
+   * `bunTest` uses its own environment. A value may name
    * `{smthrs:cache-directory}`, the build's cache directory, which a confined
    * run may write: a tool's own content-addressed cache kept there between
    * runs, as `ZIG_GLOBAL_CACHE_DIR`.
@@ -174,7 +175,7 @@ export interface Options {
    * `"file"`). Omitted, Vitest keeps its `"target"` default.
    */
   readonly testUnits?: "target" | "file" | undefined
-  /** The hosts the suite runs on (`Vitest`'s `hosts`); absent, every host. */
+  /** Hosts for Vitest and custom `testProgram` runs. Defaults to all hosts and leaves `bunTest` unchanged. */
   readonly testHosts?: readonly [Host, ...Array<Host>] | undefined
   /** Targets only the suite waits for, such as one that fills a tool's cache before the suite starts. */
   readonly testDeps?: ReadonlyArray<Target.AnyTarget> | undefined

@@ -475,7 +475,7 @@ const replayIn = <R>(
       if (known !== undefined) return known
       const plan = ["ci", ...patterns, "--plan", "--format", "json", "--workspace", copy]
       const [command, ...args] = held(place, [copy], [smthrs, ...plan])
-      const environment = buildEnvironment(place, "plan")
+      const environment = { ...buildEnvironment(place, "plan"), SMITHERS_CI_RECEIPT: "replay-inputs" }
       const planned = try planOutput(command, args, copy, environment, stepLimit, stall)
       const inputs = Schema.decodeUnknownEffect(Schema.fromJsonString(PlannedInputs))(planned) catch effect () => {
         throw failure("command-failed", `smthrs ci --plan printed no plan: ${reasonOf({ stdout: planned, stderr: "" })}`)
@@ -537,7 +537,8 @@ const replayIn = <R>(
         const [program, ...args] = held(places.trial, [inspectionCopy], [
           planner, ...command, "--plan", "--format", "json", "--workspace", inspectionCopy
         ])
-        const output = try planOutput(program, args, inspectionCopy, buildEnvironment(places.trial, "plan"), stepLimit, stall)
+        const environment = { ...buildEnvironment(places.trial, "plan"), SMITHERS_CI_RECEIPT: "replay-actions" }
+        const output = try planOutput(program, args, inspectionCopy, environment, stepLimit, stall)
         return Schema.decodeUnknownEffect(Schema.fromJsonString(SelectionPlan))(output) catch effect () => {
           throw failure("command-failed", "the repository's smthrs printed no target selection plan")
         }
@@ -546,7 +547,13 @@ const replayIn = <R>(
       const roots = new Set<string>()
       const actions = new Set<string>()
       const actionOf = (target: typeof SelectionPlan.Type.targets[number]) => JSON.stringify([target.label, "key" in target ? target.key : target.keyPreview])
+      // Matrix jobs can expand to the same planner arguments. Share only within
+      // this checkout and always verify the combined replay independently.
+      const seen = new Set<string>()
       for (const command of commands) {
+        const key = JSON.stringify(command)
+        if (seen.has(key)) continue
+        seen.add(key)
         const plan = try selection(command)
         for (const label of plan.roots) roots.add(label)
         for (const target of plan.targets) actions.add(actionOf(target))
@@ -668,7 +675,8 @@ const replayIn = <R>(
     ) {
       const plan = ["ci", ...patterns, "--plan", "--format", "json", "--workspace", copy]
       const [command, ...args] = held(place, [copy], [smthrs, ...plan])
-      const environment = { ...buildEnvironment(place, "plan"), ...cacheEnv }
+      // Only the score comparison consumes PrintedPlan. Install and selection request their own fields.
+      const environment = { ...buildEnvironment(place, "plan"), ...cacheEnv, SMITHERS_CI_RECEIPT: "replay-plan" }
       const planned = try planOutput(command, args, copy, environment, stepLimit, stall)
       const printed = Schema.decodeUnknownEffect(Schema.fromJsonString(PrintedPlan))(planned) catch effect () => {
         throw failure("command-failed", `smthrs ci --plan printed no plan: ${reasonOf({ stdout: planned, stderr: "" })}`)

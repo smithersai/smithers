@@ -4,7 +4,7 @@
 .menu {
   position: absolute; top: calc(100% + 5px); left: 0; z-index: 22; width: max-content; max-width: calc(100vw - 16px);
   padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
-  box-shadow: 0 10px 28px #1c2a221f, 0 2px 5px #1c2a2212; white-space: nowrap; cursor: default;
+  box-shadow: var(--lift); white-space: nowrap; cursor: default;
 }
 .menu:not([hidden]) { display: grid; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; animation: menu-in .12s ease-out }
 :is(#top, .tools) .menu .btn {
@@ -19,8 +19,8 @@
 #new-flow i svg { width: 13px; height: 13px }
 .menu-anchor > [aria-expanded=true] { background: var(--paper) }
 
-.split > .btn:first-child { border-radius: 8px 0 0 8px }
-#top #play-options { width: 28px; margin-left: -1px; padding: 0; border-radius: 0 8px 8px 0; color: var(--accent) }
+.split > .btn:first-child { border-radius: var(--sm-control) 0 0 var(--sm-control) }
+#top #play-options { width: 28px; margin-left: -1px; padding: 0; border-radius: 0 var(--sm-control) var(--sm-control) 0 }
 #play-options svg { width: 14px; height: 14px }
 .split > .btn:focus-visible { position: relative; z-index: 1 }
 .component-scope .split { display: none }

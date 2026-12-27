@@ -385,6 +385,36 @@ describe("canonical JSON and bounded admission agree with the Lean specification
     })
   })
 
+  differential("checks every residual member boundary and object preflight refusal", async () => {
+    const limits = { maxBytes: 4096, maxDepth: 4, maxMembers: 64, maxNodes: 128, maxKeyBytes: 256, maxStringBytes: 256 }
+    for (let width = 1; width <= 64; width++) {
+      const key = width % 2 === 0 ? "k.0" : "k[0]"
+      const row = { [key]: Array.from({ length: width }, () => null) }
+      for (const delta of [-1, 0, 1]) {
+        const bounds = { ...limits, maxMembers: width + 1 + delta }
+        const result = BoundedJson.admitStrict(row, bounds, { boundedText: false })
+        const actual = result.ok ? { accepted: true } : { complaint: result.complaint, path: units(result.path) }
+        expect(result.ok).toBe(delta >= 0)
+        expect(actual).toEqual(
+          await oracle.ask("admitStrict", { value: wire(row), limits: bounds, boundedText: false })
+        )
+      }
+      const record = Object.fromEntries(Array.from({ length: width }, (_, i) => [String(i), 0]))
+      for (const bound of [{ maxMembers: width - 1 }, { maxBytes: 5 * width }, { maxNodes: width }]) {
+        const bounds = { ...limits, ...bound }
+        const result = BoundedJson.admit(record, bounds)
+        expect(result.ok).toBe(false)
+        expect(admitted(result)).toEqual(
+          await oracle.ask("admitJson", {
+            value: wire(record),
+            limits: { ...bounds, maxTotalMembers: null },
+            preflight: true
+          })
+        )
+      }
+    }
+  })
+
   differential("admitStrict accepts and refuses as the specification does, with either key diagnostic", async () => {
     await agrees(Arbitrary.all([value, strictLimits, bit]), 4, async ([input, bounds, boundedText]) => {
       const result = BoundedJson.admitStrict(input, bounds, { boundedText })

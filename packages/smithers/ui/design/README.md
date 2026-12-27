@@ -86,3 +86,45 @@ consumer build plugin. Check with `pnpm design:check`,
 The CI playground has examples at `#paper`, `#buttons`, `#badges` and
 `#paper-tokens`. Run `node --test packages/ci/scripts/playground.browser.mjs`
 from the repository root.
+
+## Factory identity
+
+Use the layered S with a single product name. React hosts can render
+`<ProductMark label="Flows" src="/favicon.svg" />`. The icon is decorative.
+The defaults are Smithers and `/icon.svg`. Keep `Wordmark` for the six-line text artwork.
+
+Pair `signal` with `onSignal` for the primary action. Use `brand` for links and
+selected text, `focus` for keyboard focus and `gridDot` on `wash` for the canvas.
+Reserve status colors for outcomes. Keep the same meaning when the theme changes.
+`identity.css` exposes the variables alone to standalone pages. Load `type.css`
+from a workspace build for the local Geist fonts.
+
+After changing the Factory symbol or Paper roles, run these from the repository root.
+
+```sh
+node packages/smithers/ui/design/sync-identity.mjs
+node packages/smithers/ui/design/build.mjs
+node packages/smithers/ui/ui-styleguide/scripts/generate-theme-registry.ts
+node apps/bazel-site/sync-paper.mjs
+node apps/mvp/scripts/render-icons.mjs
+sh apps/mvp/scripts/render-social-card.sh
+node apps/site/scripts/render-og.mjs
+node packages/ci/scripts/site/build.mjs
+node --test packages/smithers/ui/design/identity.test.mjs
+```
+
+Keep the standalone fallbacks in `ui-css/src/tokens.ts` in sync. The CSS contract
+tests compare them against the light theme. The styleguide has a generated palette
+in its own package so installed copies can rebuild without this workspace.
+
+## Product navigation
+
+Include `<smithers-products current="ci"></smithers-products>` beside the
+wordmark and load `design/product-menu.js` once. The native popover shares
+the page's Paper theme. Use a current key from the product list. Keep the
+existing navigation available to browsers without popovers or scripting.
+
+After editing the menu, run `node packages/smithers/ui/design/sync-identity.mjs`
+for Flows, `node apps/bazel-site/sync-paper.mjs` for Bazel and
+`node packages/ci/scripts/site/build.mjs` for CI. The Factory, Vite and
+Starlight builds include it directly.

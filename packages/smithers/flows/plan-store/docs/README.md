@@ -40,6 +40,12 @@ migration paths, and browser support.
 
 ## Record a plan
 
+For the Node.js example, install its direct dependencies and SQLite driver:
+
+```bash
+npm install @smthrs/database@next @smthrs/plan@next @effect/platform-node @effect/sql-sqlite-node
+```
+
 ```ts
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as TestDatabase from "@smthrs/database/test/TestDatabase"

@@ -303,6 +303,25 @@ describe("observed approval seeding", () => {
     ...overrides
   } as Facts.Approval)
 
+  it.each(["observed", "journaled", "decision first"])(
+    "keeps the first decision for the matching digest (%s)",
+    (source) => {
+      const stale = event("control.approval.denied", {
+        factVersion: 1,
+        tokenId: "gate",
+        approvalTarget: { ...target("gate"), envelope, digest: "stale" }
+      })
+      const decisions = [stale, decision("gate"), decision("gate", "denied")]
+      const events = source === "observed" ?
+        decisions :
+        source === "journaled"
+        ? [request("gate"), ...decisions]
+        : [...decisions, request("gate")]
+      const observed = source === "observed" ? [observedRow("gate")] : []
+      expect(Facts.fold(events, run, observed).approvals[0]?.status).toBe("approved")
+    }
+  )
+
   it.each([false, true])("journal requests override stale observations (decision first: %s)", (decisionFirst) => {
     const stale = observedRow("gate", {
       title: "stale",

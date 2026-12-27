@@ -335,8 +335,8 @@ dogfood smithers with smithers").
   stack whose deployment-specific values arrive as an Effect Layer; private
   operations, credentials and marketing stay out, and public builds never
   depend on private files or services.
-- Heavy work runs on the Latitude servers, where any agent, Claude or Codex,
-  may run (HOST-6, HOST-7).
+- Confirm the authorized build host before starting heavy work. Keep memory-intensive
+  jobs off the MacBook Air and follow the current machine rules for the project.
 
 ## Working with Will (Will, 2026-10-19)
 

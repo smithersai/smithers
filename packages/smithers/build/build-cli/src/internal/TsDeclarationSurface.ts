@@ -345,7 +345,7 @@ export const digestClosedDeclarationUnit = (options: {
   if (dtsFiles.length === 0) return failClosed("no-declarations-emitted")
 
   const manifest = inspectProducerManifest(options.workspaceRoot, normPkgDir, normOutDirs, options.manifestRel)
-  if (!manifest.ok) return failClosed(manifest.reason ?? "invalid-manifest", [], dtsFiles)
+  if (!manifest.ok) return failClosed(manifest.reason, [], dtsFiles)
   if (manifest.presentPath !== undefined) boundaryFilesSet.add(manifest.presentPath)
 
   const upstreamDigests: Array<{ readonly label: string; readonly digest: string }> = []

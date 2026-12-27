@@ -47,7 +47,7 @@ import * as Stream from "effect/Stream"
 import type * as GitRemote from "./GitRemote.ts"
 import { isReadLimit, readAtMost } from "./internal/bounded.ts"
 import { isRedirect, withoutRedirects } from "./internal/redirects.ts"
-import { execute, openStream } from "./internal/response.ts"
+import { execute, fileDownload, openStream } from "./internal/response.ts"
 import * as Token from "./internal/token.ts"
 
 /**
@@ -526,9 +526,14 @@ export interface Client {
   readonly pullUpstream: (repo: string) => Effect.Effect<void, CodeStorageError>
   readonly listFiles: (repo: string, options?: ListFilesOptions) => Effect.Effect<FilesPage, CodeStorageError>
   readonly readFile: (repo: string, options: ReadFileOptions) => Effect.Effect<FileContents, CodeStorageError>
-  /** Stream original bytes without buffering a preview. The consumer owns cancellation and its byte budget. */
+  /**
+   * Stream original bytes without buffering a preview. Consume once or run
+   * `release` if the bytes are unnecessary. The consumer controls its byte budget.
+   */
   readonly streamFile: (repo: string, options: Omit<ReadFileOptions, "maxBytes">) => Effect.Effect<{
     readonly stream: Stream.Stream<Uint8Array, CodeStorageError>
+    /** Cancel an unopened body. Repeated calls and calls after consumption starts are harmless. */
+    readonly release: Effect.Effect<void>
     readonly blobSha: string | undefined
   }, CodeStorageError>
   readonly listCommits: (repo: string, options?: ListCommitsOptions) => Effect.Effect<CommitsPage, CodeStorageError>
@@ -582,9 +587,9 @@ export const bytesRead: Metric.Counter<number> = Metric.counter("code_storage_by
 })
 
 /**
- * One count per consumed file stream, by outcome (`ok` at EOF, `transport`
+ * One count per consumed or released file stream, by outcome (`ok` at EOF, `transport`
  * for a broken body, `invalid_response` for a length mismatch, `cancelled`
- * when the consumer stops early).
+ * when the consumer stops early or releases an unopened body).
  *
  * @category observability
  * @since 0.2.0
@@ -1067,39 +1072,13 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
           Effect.gen(function*() {
             const context = yield* Effect.context<never>()
             const response = yield* openStream(fileResponse(repo, options))
-            const declared = fileSize(response.headers)
-            const bytes = Metric.withAttributes(bytesRead, { operation: "readFile" })
-            return {
-              blobSha: response.headers["x-blob-sha"],
-              stream: Stream.suspend(() => {
-                // A downstream take can succeed without reaching EOF. Only the end marker proves completion.
-                let outcome = "cancelled"
-                let received = 0
-                return response.stream.pipe(
-                  Stream.tap((chunk) => {
-                    received += chunk.length
-                    return Metric.update(bytes, chunk.length).pipe(Effect.provideContext(context))
-                  }),
-                  Stream.mapError(() => {
-                    outcome = "transport"
-                    return new CodeStorageError({ operation: "readFile", code: "transport", status: response.status })
-                  }),
-                  Stream.concat(Stream.suspend(() => {
-                    if (declared !== undefined && received !== declared) {
-                      outcome = "invalid_response"
-                      return Stream.fail(invalidFile(response.status))
-                    }
-                    outcome = "ok"
-                    return Stream.empty
-                  })),
-                  Stream.onExit(() =>
-                    Metric.update(Metric.withAttributes(fileTransfers, { outcome }), 1).pipe(
-                      Effect.provideContext(context)
-                    )
-                  )
-                )
-              })
-            }
+            return fileDownload(response, {
+              context,
+              declared: fileSize(response.headers),
+              bytesRead,
+              transfers: fileTransfers,
+              error: (code) => new CodeStorageError({ operation: "readFile", code, status: response.status })
+            })
           })
         ),
 

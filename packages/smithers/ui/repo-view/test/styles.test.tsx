@@ -45,6 +45,19 @@ describe("RepoViewStyles", () => {
     expect(sheets()).toHaveLength(1);
   });
 
+  test("static markup hosted in head remains the sole sheet when a view mounts", async () => {
+    document.head.insertAdjacentHTML("beforeend", renderToStaticMarkup(<RepoViewStyles />));
+    const hosted = sheets()[0]!;
+    expect(hosted).toBeDefined();
+
+    await mount(<PierreDiffView patch="" />);
+
+    expect(sheets()).toHaveLength(1);
+    expect(sheets()[0]).toBe(hosted);
+    expect(hosted.textContent).toBe(repoViewCss);
+    expect(document.head.contains(hosted)).toBe(true);
+  });
+
   test("without it, two views inject the sheet once", async () => {
     await mount(
       <>

@@ -1,7 +1,7 @@
 import { PinControl } from "../../pins/PinControl"
 import { PinnedMessage } from "../../pins/PinnedMessage"
 import { TimelineContribution } from "../../timeline/TimelineContribution"
-import { Badge, Button, ChatMessage, ChatTranscript, CopyButton, MessageResponse, RelativeTime, Wordmark } from "@smthrs/ui"
+import { Badge, Button, ChatMessage, ChatTranscript, CopyButton, MessageResponse, RelativeTime, ProductMark } from "@smthrs/ui"
 import { useLiveQuery } from "@tanstack/react-db"
 import type { RailTodo } from "../../timeline/view"
 import { todoPath } from "../../todos/contract"
@@ -29,7 +29,7 @@ import { timeOf } from "../view"
 const JUMP_WAIT_MS = 5_000
 const JUMP_SETTLE_FRAMES = 3
 
-export function Conversation({ empty = <Wordmark />, notices, readOnly = false, timelineTodos = [], timelineRepo }: { readonly empty?: ReactNode; readonly notices?: ReactNode; readonly readOnly?: boolean; readonly timelineTodos?: readonly RailTodo[]; readonly timelineRepo?: { readonly owner: string; readonly name: string } } = {}) {
+export function Conversation({ empty = <ProductMark />, notices, readOnly = false, timelineTodos = [], timelineRepo }: { readonly empty?: ReactNode; readonly notices?: ReactNode; readonly readOnly?: boolean; readonly timelineTodos?: readonly RailTodo[]; readonly timelineRepo?: { readonly owner: string; readonly name: string } } = {}) {
   const navigate = useNavigate()
   // The rail spans the whole conversation and the transcript only its window: an entry above it widens the window first.
   const jump = (id: string) => {

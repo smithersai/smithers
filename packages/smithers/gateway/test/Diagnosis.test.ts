@@ -239,6 +239,18 @@ describe("Diagnosis.digest", () => {
     expect(Diagnosis.usd(value)).toBe(text)
   })
 
+  it.each(
+    [
+      [0.00004, "<$0.0001"],
+      [0.00005, "$0.0001"],
+      [0.0001, "$0.0001"],
+      [1, "$1.00"]
+    ] as const
+  )("makes a positive cost of %s visible on the card", (costUsd, expected) => {
+    const value = Diagnosis.digest([event("control.agent.model-settled", { costUsd })])
+    expect(Diagnosis.render({ runId: "run-1" }, value).split("\n")).toContain(`Cost      ${expected}`)
+  })
+
   it("keeps a failure's recorded cause and a park's question", () => {
     const digest = Diagnosis.digest([
       event("control.approval.requested", { question: "Ship it?" }),
@@ -345,6 +357,14 @@ describe("Diagnosis.verdict", () => {
     expect(Diagnosis.verdict(facts({ status: "waiting-approval" }))).toBe(
       "waiting-approval — a permission gate is pending"
     )
+  })
+
+  it.each(["\n", "\r\n", "\r"])("keeps a multiline approval on one verdict line across %j", (newline) => {
+    const value = facts({ status: "waiting-approval", parkedQuestion: `Ship?${newline}Region: east` })
+    expect(Diagnosis.verdict(value)).toBe("waiting-approval — asks: Ship?")
+    const lines = Diagnosis.render({ runId: "run-1" }, value).split(/\r\n|\r|\n/)
+    expect(lines[0]).toBe("Verdict   waiting-approval — asks: Ship?")
+    expect(lines).toHaveLength(4)
   })
 
   it("surfaces the run that worked and never edited", () => {

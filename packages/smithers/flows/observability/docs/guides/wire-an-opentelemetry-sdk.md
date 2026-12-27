@@ -192,8 +192,9 @@ attribute of yours with one of those three names replaces the SDK's value.
 `Otlp.layer` and `Otlp.layerFetch` share a limit of four active HTTP requests
 across logs, traces, and metrics within each layer acquisition. Each request has
 a ten-second timeout that interrupts the transport and aborts a stalled fetch.
-A request ends when the collector's status arrives: the response body is not
-read, so a collector that never finishes its answer holds no slot.
+The default Effect exporter inspects successful JSON responses for
+[partial success](../api.md#delivery-behavior) within that deadline and an
+8 KiB limit. It closes other responses as soon as it receives the headers.
 `shutdownTimeout` separately bounds the final scope flush.
 
 Logs and traces flush at 1,000 records or the export interval. The transport has

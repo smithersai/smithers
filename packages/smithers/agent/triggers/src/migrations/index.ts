@@ -8,6 +8,7 @@ import { schedulerHeartbeat } from "./0003_heartbeat.ts"
 import { fireRunIndex } from "./0004_fire_run_index.ts"
 import { registeredAt } from "./0005_registered_at.ts"
 import { fireNewestIndex } from "./0006_fire_newest_index.ts"
+import { resumedAt } from "./0007_resumed_at.ts"
 
 /**
  * The migration record {@link run} applies, keyed by migration file name.
@@ -24,7 +25,8 @@ export const migrations = {
   "0003_heartbeat": schedulerHeartbeat,
   "0004_fire_run_index": fireRunIndex,
   "0005_registered_at": registeredAt,
-  "0006_fire_newest_index": fireNewestIndex
+  "0006_fire_newest_index": fireNewestIndex,
+  "0007_resumed_at": resumedAt
 }
 
 /**

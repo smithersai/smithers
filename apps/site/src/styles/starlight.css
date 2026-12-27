@@ -8,48 +8,54 @@
 	--sm-card: 10px;
 	--sm-target: 44px;
 	--sm-grid: 24px;
-	--sm-paper: #0d1514;
-	--sm-surface: #15201e;
-	--sm-wash: #1e2b28;
-	--sm-ink: #ece7db;
-	--sm-muted: #b5b2a7;
-	--sm-line: #354440;
-	--sm-rule: #82968f;
-	--sm-brand: #45c4b2;
-	--sm-onBrand: #0d1514;
-	--sm-focus: #75baff;
-	--sm-success: #4cdeb0;
-	--sm-warning: #ffb185;
-	--sm-danger: #ff8585;
-	--sm-run: #b099ff;
-	--sm-ran: #a3c5e8;
+	--sm-paper: #141521;
+	--sm-surface: #1b1c2b;
+	--sm-wash: #191a2b;
+	--sm-ink: #f5f4ff;
+	--sm-muted: #b4b6cb;
+	--sm-line: #3c3e55;
+	--sm-rule: #898eab;
+	--sm-brand: #bdb3ff;
+	--sm-onBrand: #181929;
+	--sm-focus: #b1bcff;
+	--sm-success: #68deb0;
+	--sm-warning: #ffda72;
+	--sm-danger: #ff90a0;
+	--sm-run: #c3aeff;
+	--sm-ran: #a2caff;
+	--sm-signal: #ffdc3d;
+	--sm-onSignal: #242032;
+	--sm-gridDot: #34354d;
 }
 
 :root[data-theme="light"],
 [data-theme="light"] ::backdrop {
-	--sm-paper: #f7f4ee;
-	--sm-surface: #fffefa;
-	--sm-wash: #f0efe7;
-	--sm-ink: #211d18;
-	--sm-muted: #665f54;
-	--sm-line: #dedfd8;
-	--sm-rule: #89877d;
-	--sm-brand: #0f766e;
-	--sm-onBrand: #fffefa;
-	--sm-focus: #1565cf;
-	--sm-success: #007454;
-	--sm-warning: #9f481c;
-	--sm-danger: #bc3036;
-	--sm-run: #6140cb;
-	--sm-ran: #34597d;
+	--sm-paper: #ffffff;
+	--sm-surface: #ffffff;
+	--sm-wash: #f8f9fc;
+	--sm-ink: #181929;
+	--sm-muted: #595f72;
+	--sm-line: #dcdfe8;
+	--sm-rule: #777e95;
+	--sm-brand: #4438bc;
+	--sm-onBrand: #ffffff;
+	--sm-focus: #5243d8;
+	--sm-success: #067551;
+	--sm-warning: #815100;
+	--sm-danger: #b12842;
+	--sm-run: #6146ca;
+	--sm-ran: #335993;
+	--sm-signal: #ffdc3d;
+	--sm-onSignal: #242032;
+	--sm-gridDot: #dcddec;
 }
 /* End Paper tokens */
 
 /* Starlight defaults to dark. Its explicit light selection wins even on dark devices. */
 :root,
 ::backdrop {
-	--sl-font: "Inter", var(--sm-sans);
-	--sl-font-mono: "IBM Plex Mono", var(--sm-mono);
+	--sl-font: var(--sm-sans);
+	--sl-font-mono: var(--sm-mono);
 	--sl-color-white: var(--sm-ink);
 	--sl-color-gray-1: var(--sm-ink);
 	--sl-color-gray-2: var(--sm-ink);
@@ -61,6 +67,7 @@
 	--sl-color-black: var(--sm-paper);
 	--sl-color-accent-low: color-mix(in srgb, var(--sm-brand) 18%, var(--sm-paper));
 	--sl-color-accent: var(--sm-brand);
+	--sl-color-text-accent: var(--sm-brand);
 	--sl-color-accent-high: var(--sm-ink);
 	--sl-color-bg-nav: var(--sm-surface);
 	--sl-color-bg-sidebar: var(--sm-surface);
@@ -75,12 +82,19 @@
 :root[data-theme="light"],
 [data-theme="light"] ::backdrop {
 	--sl-color-bg-sidebar: var(--sm-paper);
-	--sl-color-accent-low: #e2efea;
-	--sl-color-accent-high: #0b5b57;
-	--sl-color-bg-inline-code: rgb(33 29 24 / 6%);
+	--sl-color-accent-low: color-mix(in srgb, var(--sm-brand) 10%, var(--sm-surface));
+	--sl-color-accent-high: var(--sm-brand);
+	--sl-color-bg-inline-code: var(--sm-wash);
 }
 
 :focus-visible { outline-color: var(--sm-focus); }
+.sl-markdown-content a:not(.sl-link-button) {
+	text-underline-offset: 0.18em;
+	text-decoration-thickness: 1px;
+}
+.sl-markdown-content a:not(.sl-link-button):is(:hover, :focus-visible) {
+	text-decoration-thickness: 2px;
+}
 .sl-markdown-content :is(h2, h3), h1#_top {
 	letter-spacing: -0.025em;
 	text-wrap: balance;
@@ -88,8 +102,8 @@
 
 /* The site title reads as a wordmark rather than as body copy. */
 .site-title span {
-	font-weight: 600;
-	letter-spacing: -0.01em;
+	font-weight: 710;
+	letter-spacing: -0.045em;
 }
 
 /* Preserve the indentation used by examples. */
@@ -160,6 +174,8 @@ img.hero-anim {
   vertical-align: bottom;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--sm-line);
 }
 
 /* A command heading can exceed a phone column before its anchor is laid out. */
@@ -197,4 +213,51 @@ img.hero-anim {
 	font-size: var(--sl-text-sm);
 	color: var(--sl-color-gray-3);
 	line-height: 1.45;
+}
+
+.site-title { gap: .6rem; color: var(--sm-ink); }
+.site-title img { width: 34px; height: 34px; }
+.sidebar-content a[aria-current="page"] {
+  background: color-mix(in srgb, var(--sm-brand) 14%, var(--sm-surface));
+  color: var(--sm-ink);
+  box-shadow: inset 3px 0 var(--sm-signal);
+}
+
+/* Keep commands legible at phone widths and leave copy actions in reach. */
+.sl-markdown-content .expressive-code .frame {
+	border: 1px solid var(--sm-line);
+	border-radius: var(--sm-card);
+	overflow: clip;
+}
+.sl-markdown-content .expressive-code .frame :is(pre, figcaption) {
+	border: none;
+	box-shadow: none;
+}
+.sl-markdown-content .expressive-code .frame .copy button {
+	opacity: 1;
+}
+.sl-markdown-content .expressive-code .frame .copy button:focus-visible {
+	outline: 2px solid var(--sm-focus);
+	outline-offset: 1px;
+}
+@media (max-width: 740px) {
+	.sl-markdown-content .expressive-code .ec-line .code {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+	.sl-markdown-content .expressive-code pre > code {
+		width: 100%;
+	}
+}
+.sidebar-content a, .right-sidebar a {
+	border-radius: var(--sm-control);
+}
+.sidebar-content a:not([aria-current="page"]):hover, .right-sidebar a:hover {
+	background: var(--sm-wash);
+	color: var(--sm-brand);
+}
+.right-sidebar a[aria-current="true"] {
+	box-shadow: inset 3px 0 var(--sm-signal);
+	color: var(--sm-ink);
+	font-weight: 600;
 }

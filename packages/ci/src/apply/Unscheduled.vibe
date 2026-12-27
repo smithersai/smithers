@@ -1,0 +1,46 @@
+/**
+ * Compare the final workflow schedule with the original, unsplit steps.
+ *
+ * @since 1.0.0
+ */
+
+import * as Schema from "effect/Schema"
+import { ci, type Inventory, runnerOf } from "../contract/Inventory.vibe"
+import { labelsOf, type TargetMap } from "../contract/TargetMap.vibe"
+import { variantsOf } from "../generate/Expressions.vibe"
+
+/**
+ * Steps of a job variant that have no target in the generated workflow.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export const Unscheduled = Schema.Struct({
+  job: Schema.NonEmptyString,
+  variant: Schema.Record(Schema.String, Schema.String),
+  runner: Schema.optionalKey(Schema.String),
+  steps: Schema.Array(Schema.NonEmptyString)
+})
+
+/**
+ * Jobs excluded before generation are already listed by `notReplayed`.
+ * Check each retained variant separately, even when another variant has
+ * labels under the same job and step IDs.
+ *
+ * @category accessors
+ * @since 1.0.0
+ */
+export const unscheduled = (inventory: Inventory, map: TargetMap): ReadonlyArray<typeof Unscheduled.Type> =>
+  ci(inventory).jobs.flatMap((job) =>
+    variantsOf(job).flatMap((variant) => {
+      const steps = job.steps.filter((step) => labelsOf(map, job.id, step.id, variant).length === 0)
+      if (steps.length === 0) return []
+      const runner = runnerOf(job, variant)
+      return [{
+        job: job.id,
+        variant,
+        ...(runner === undefined ? {} : { runner }),
+        steps: steps.map((step) => step.id)
+      }]
+    })
+  )

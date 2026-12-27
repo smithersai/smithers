@@ -82,7 +82,13 @@ export const compute = (
     // this process started after it: starting from the process instead lost a
     // never-fired trigger's first boundary to every restart across it. Only a
     // row stored before registration was recorded starts from here.
-    const since = observed ?? trigger.lastFiredAt ?? trigger.registeredAt
+    // A paused trigger owes no catch-up for its disabled interval. A failing
+    // sibling may have held the shared tick watermark before the pause, and
+    // a process can miss the whole pause between two polls.
+    const cursor = observed ?? trigger.lastFiredAt ?? trigger.registeredAt
+    const since = trigger.resumedAt === undefined
+      ? cursor
+      : Math.max(trigger.resumedAt, cursor ?? trigger.resumedAt)
     if (since === undefined || current <= since) {
       return { occurrences: [], watermark: Math.max(current, observed ?? current) }
     }

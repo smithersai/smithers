@@ -10,6 +10,8 @@ import { commitQuestion, hostOf, type Inventory, stepTimeoutHours, type Toolchai
 import type { Failure, GeneratedFile, GenerateOptions } from "../contract/Parts.vibe"
 import { reasonsSentence } from "../contract/Reasons.vibe"
 import { path as targetMapPath, type TargetMap } from "../contract/TargetMap.vibe"
+import { readSetup } from "../inventory/Setup.vibe"
+import { actionStore } from "./ActionStore.ts"
 import { keepValue, keepVariable, keptNotes, type KeptRun, keptRuns, keptSteps } from "./Kept.vibe"
 import { lazySteps } from "./LazyArchives.ts"
 import { portablePlan } from "./PortablePlan.ts"
@@ -328,8 +330,6 @@ const observation = (target: StepTarget): string =>
       }`
   } }`
 
-const splitScriptLines = (script: string): ReadonlyArray<string> => script.match(/[^\n]*\n|[^\n]+/g) ?? [""]
-
 interface DeduplicatedScripts {
   readonly declarations: ReadonlyArray<string>
   readonly expressions: ReadonlyArray<string>
@@ -348,37 +348,66 @@ const deduplicateScripts = (scripts: ReadonlyArray<string>): DeduplicatedScripts
   const minNetSavings = 160
   const lineToId = new Map<string, number>()
   const idToLine: Array<string> = []
-  const idSerializedBytes: Array<number> = []
+  // Predict the next line by the preceding line ID plus one. Slot zero predicts the first line.
+  const followers: Array<number | undefined> = []
+  const encoder = new TextEncoder()
   const tokens: Array<number> = []
   const targetOffsets: Array<number> = []
   const targetLengths: Array<number> = []
 
   for (let targetIndex = 0; targetIndex < scripts.length; targetIndex += 1) {
-    const lines = splitScriptLines(scripts[targetIndex]!)
-    targetOffsets.push(tokens.length)
-    targetLengths.push(lines.length)
-    for (const line of lines) {
-      let id = lineToId.get(line)
-      if (id === undefined) {
-        id = idToLine.length
-        lineToId.set(line, id)
-        idToLine.push(line)
-        // Serialized byte length contributed inside a JSON double-quoted string.
-        idSerializedBytes.push(new TextEncoder().encode(JSON.stringify(line)).length - 2)
+    const script = scripts[targetIndex]!
+    const offset = tokens.length
+    let previous = 0
+    let start = 0
+    do {
+      // A predicted line ending in a newline can only match a whole line. A hit
+      // avoids scanning for the delimiter and hashing the same string again.
+      let id = followers[previous]
+      const guess = id === undefined ? "" : idToLine[id]!
+      if (id === undefined || !guess.endsWith("\n") || !script.startsWith(guess, start)) {
+        const feed = script.indexOf("\n", start)
+        const line = feed === -1 ? script.slice(start) : script.slice(start, feed + 1)
+        id = lineToId.get(line)
+        if (id === undefined) {
+          id = idToLine.length
+          lineToId.set(line, id)
+          idToLine.push(line)
+        }
+        followers[previous] = id
       }
       tokens.push(id)
-    }
+      previous = id + 1
+      start += idToLine[id]!.length
+    } while (start < script.length)
+    targetOffsets.push(offset)
+    targetLengths.push(tokens.length - offset)
     // Unique negative sentinel separates targets so extracted blocks never cross target boundaries.
     tokens.push(-(targetIndex + 1))
   }
 
-  const seedMap = new Map<string, Array<number>>()
+  // Only measure lines in candidate blocks. Exclude the two JSON string delimiters.
+  const serializedBytes = new Float64Array(idToLine.length).fill(-1)
+  const bytesOf = (id: number): number => {
+    if (serializedBytes[id] === -1) {
+      serializedBytes[id] = encoder.encode(JSON.stringify(idToLine[id]!)).length - 2
+    }
+    return serializedBytes[id]!
+  }
+
+  // Encode three consecutive lines as digits in base width. Fall back to text when
+  // a larger alphabet could round two different triples to the same number.
+  const width = idToLine.length
+  const numeric = Number.isSafeInteger(width ** 3)
+  const keyOf = (a: number, b: number, c: number): number | string =>
+    numeric ? (a * width + b) * width + c : `${a},${b},${c}`
+  const seedMap = new Map<number | string, Array<number>>()
   for (let i = 0; i + 2 < tokens.length; i += 1) {
     const a = tokens[i]!
     const b = tokens[i + 1]!
     const c = tokens[i + 2]!
     if (a < 0 || b < 0 || c < 0) continue
-    const key = `${a},${b},${c}`
+    const key = keyOf(a, b, c)
     const list = seedMap.get(key)
     if (list === undefined) seedMap.set(key, [i])
     else list.push(i)
@@ -388,18 +417,6 @@ const deduplicateScripts = (scripts: ReadonlyArray<string>): DeduplicatedScripts
   const blockAt = new Map<number, { readonly id: number; readonly length: number }>()
   const blocks: Array<string> = []
 
-  const nonOverlapping = (positions: ReadonlyArray<number>, length: number): ReadonlyArray<number> => {
-    const kept: Array<number> = []
-    let lastEnd = -1
-    for (const pos of positions) {
-      if (pos >= lastEnd) {
-        kept.push(pos)
-        lastEnd = pos + length
-      }
-    }
-    return kept
-  }
-
   // Pass 1: extract maximal repeated contiguous multi-line blocks (>= 3 lines).
   for (let i = 0; i + 2 < tokens.length; i += 1) {
     if (used[i] === 1) continue
@@ -407,41 +424,50 @@ const deduplicateScripts = (scripts: ReadonlyArray<string>): DeduplicatedScripts
     const b = tokens[i + 1]!
     const c = tokens[i + 2]!
     if (a < 0 || b < 0 || c < 0) continue
-    const seedPositions = seedMap.get(`${a},${b},${c}`)
+    const seedPositions = seedMap.get(keyOf(a, b, c))
     if (seedPositions === undefined || seedPositions.length < 2) continue
-    let active = seedPositions.filter((pos) => used[pos] === 0 && used[pos + 1] === 0 && used[pos + 2] === 0)
+    const active = seedPositions.filter((pos) => used[pos] === 0 && used[pos + 1] === 0 && used[pos + 2] === 0)
     if (active.length < 2) continue
 
-    let blockBytes = idSerializedBytes[a]! + idSerializedBytes[b]! + idSerializedBytes[c]!
+    let blockBytes = bytesOf(a) + bytesOf(b) + bytesOf(c)
     let len = 3
     let bestLen = 0
-    let bestOccs: ReadonlyArray<number> = []
     let bestSavings = 0
+    let bestPositions: Array<number> = []
+    let positions: Array<number> = []
+    const digits = String(blocks.length).length
+    const defOverhead = 16 + digits
+    const refOverhead = 7 + digits
 
     while (active.length >= 2) {
-      if (blockBytes >= minBlockBytes) {
-        const occs = nonOverlapping(active, len)
-        if (occs.length >= 2) {
-          const defOverhead = 16 + String(blocks.length).length
-          const refOverhead = 7 + String(blocks.length).length
-          const savings = (occs.length - 1) * blockBytes - defOverhead - occs.length * refOverhead
-          if (savings >= minNetSavings && savings > bestSavings) {
-            bestSavings = savings
-            bestLen = len
-            bestOccs = occs
-          }
+      const nextIndex = i + len
+      const nextToken = tokens[nextIndex]!
+      const extend = nextToken >= 0 && used[nextIndex] === 0
+      // Score disjoint occurrences at this length while compacting the candidates
+      // for the next length. Even overlapping matches may survive an extension.
+      let remaining = 0
+      let lastEnd = -1
+      positions.length = 0
+      for (const pos of active) {
+        if (pos >= lastEnd) {
+          positions.push(pos)
+          lastEnd = pos + len
+        }
+        if (extend && used[pos + len] === 0 && tokens[pos + len] === nextToken) active[remaining++] = pos
+      }
+      if (blockBytes >= minBlockBytes && positions.length >= 2) {
+        const savings = (positions.length - 1) * blockBytes - defOverhead - positions.length * refOverhead
+        if (savings >= minNetSavings && savings > bestSavings) {
+          bestSavings = savings
+          bestLen = len
+          const previousBest = bestPositions
+          bestPositions = positions
+          positions = previousBest
         }
       }
-      const nextIndex = i + len
-      const nextToken = tokens[nextIndex]
-      if (nextToken === undefined || nextToken < 0 || used[nextIndex] === 1) break
-      const nextActive: Array<number> = []
-      for (const pos of active) {
-        const end = pos + len
-        if (used[end] === 0 && tokens[end] === nextToken) nextActive.push(pos)
-      }
-      active = nextActive
-      blockBytes += idSerializedBytes[nextToken]!
+      if (remaining < 2) break
+      active.length = remaining
+      blockBytes += bytesOf(nextToken)
       len += 1
     }
 
@@ -450,7 +476,7 @@ const deduplicateScripts = (scripts: ReadonlyArray<string>): DeduplicatedScripts
       let content = ""
       for (let k = 0; k < bestLen; k += 1) content += idToLine[tokens[i + k]!]!
       blocks.push(content)
-      for (const pos of bestOccs) {
+      for (const pos of bestPositions) {
         blockAt.set(pos, { id: blockId, length: bestLen })
         for (let k = 0; k < bestLen; k += 1) used[pos + k] = 1
       }
@@ -463,14 +489,15 @@ const deduplicateScripts = (scripts: ReadonlyArray<string>): DeduplicatedScripts
   for (let i = 0; i < tokens.length; i += 1) {
     if (used[i] === 1) continue
     const token = tokens[i]!
-    if (token < 0 || idSerializedBytes[token]! < minBlockBytes) continue
+    if (token < 0) continue
     const list = singleMap.get(token)
     if (list === undefined) singleMap.set(token, [i])
     else list.push(i)
   }
   for (const [token, positions] of singleMap) {
     if (positions.length < 2) continue
-    const lineBytes = idSerializedBytes[token]!
+    const lineBytes = bytesOf(token)
+    if (lineBytes < minBlockBytes) continue
     const defOverhead = 16 + String(blocks.length).length
     const refOverhead = 7 + String(blocks.length).length
     const savings = (positions.length - 1) * lineBytes - defOverhead - positions.length * refOverhead
@@ -569,7 +596,10 @@ const renderTarget = (
   ].join("\n")
 }
 
-// The workspace and every target, in the one file Smithers build reads.
+const scriptsOf = (plan: StepPlan): ReadonlyArray<string> => plan.targets.map((target) => target.script)
+
+// The workspace and every target, in the one file Smithers build reads. `deduped` is `deduplicateScripts` of the
+// plan's own scripts.
 const renderDeclaration = (
   inventory: Inventory,
   plan: StepPlan,
@@ -577,7 +607,8 @@ const renderDeclaration = (
   passed: ReadonlyArray<string>,
   schedule: SchedulePlan,
   durations: ReadonlyMap<string, number> | undefined,
-  minWrapMs: number
+  minWrapMs: number,
+  deduped: DeduplicatedScripts
 ): string => {
   const shared = plan.targets.length > sharedInputsAbove
   const variables = new Map(plan.targets.map((target, index) => [target.label, `step${index}`]))
@@ -587,7 +618,6 @@ const renderDeclaration = (
     (entry) => entry.label,
     ranks
   )
-  const deduped = deduplicateScripts(plan.targets.map((target) => target.script))
   return [
     comment(generated),
     ...(plan.notes.length === 0 ? [] : [comment(`Not reproduced from the original CI: see ${notesPath}`)]),
@@ -706,13 +736,73 @@ const renderSetup = (
   const version = varying.has(toolchain.name)
     ? `\${{ matrix.${versionKey(toolchain.name)} }}`
     : toolchain.version
+  const inputs = [
+    ...(version === undefined ? [] : [Yaml.entry(action.input, githubText(version))]),
+    ...(toolchain.name === "zig" && toolchain.disableZigCache ? [Yaml.entry("use-cache", false)] : [])
+  ]
   return step([
     Yaml.entry("uses", pinned(action.uses, refs)),
-    ...(version === undefined
-      ? []
-      : [Yaml.entry("with", Yaml.mapping([Yaml.entry(action.input, githubText(version))]))])
+    ...(inputs.length === 0 ? [] : [Yaml.entry("with", Yaml.mapping(inputs))])
   ])
 }
+
+// Only a known action and its fully expanded inputs may become an executable workflow step.
+// A caller can supply a plan directly, without going through the inventory reader.
+const validSetupPlan = (plan: StepPlan): boolean => {
+  const groups = plan.legs.length > 0 ? plan.legs : [{ id: "1", toolchains: plan.toolchains }]
+  const ids = new Set<string>()
+  return groups.every(({ id, toolchains }) => {
+    if (ids.has(id)) return false
+    ids.add(id)
+    const names = new Set<string>()
+    return toolchains.every((tool) => {
+      if (names.has(tool.name)) return false
+      names.add(tool.name)
+      if ((tool.phpComposer || tool.phpCoverageNone) && (tool.name !== "php" || tool.action === undefined)) return false
+      if (tool.action === undefined) return true
+      if (!/^[1-9]\d*$/.test(id)) return false
+      const name = tool.action.split("@")[0]?.toLowerCase()
+      if (tool.name === "nix") {
+        return name === "cachix/install-nix-action" && tool.version === undefined &&
+          readSetup(tool.action, undefined)?.tools.length === 1
+      }
+      if (!tool.version || tool.version.includes("${{")) return false
+      if (tool.name === "php") {
+        return name === "shivammathur/setup-php" &&
+          readSetup(tool.action, { "php-version": tool.version })?.tools.length === 1
+      }
+      if (name !== "erlef/setup-beam") return false
+      if (tool.name === "elixir") {
+        return toolchains.some((other) => other.name === "beam" && other.action === tool.action)
+      }
+      if (tool.name !== "beam") return false
+      const elixir = toolchains.find((other) => other.name === "elixir" && other.action === tool.action)
+      const setup = readSetup(tool.action, {
+        "otp-version": tool.version,
+        ...(elixir === undefined ? {} : { "elixir-version": elixir.version })
+      })
+      return setup !== undefined && setup.problem === undefined
+    })
+  })
+}
+
+// Keep the original pin and paired runtime inputs on just the matrix leg that needs them.
+const languageSteps = (tools: ReadonlyArray<Toolchain>, leg?: string): Array<Yaml.Item> =>
+  tools.flatMap((tool) => {
+    if (tool.action === undefined || tool.name === "elixir") return []
+    const elixir = tools.find((other) => other.name === "elixir" && other.action === tool.action)
+    const inputs = tool.name === "nix" ? [] : [
+      Yaml.entry(tool.name === "php" ? "php-version" : "otp-version", githubText(tool.version as string)),
+      ...(tool.phpComposer ? [Yaml.entry("tools", "composer")] : []),
+      ...(tool.phpCoverageNone ? [Yaml.entry("coverage", "none")] : []),
+      ...(elixir?.version === undefined ? [] : [Yaml.entry("elixir-version", githubText(elixir.version))])
+    ]
+    return [step([
+      ...(leg === undefined ? [] : [Yaml.entry("if", `matrix.leg == ${leg}`)]),
+      Yaml.entry("uses", tool.action),
+      ...(inputs.length === 0 ? [] : [Yaml.entry("with", Yaml.mapping(inputs))])
+    ])]
+  })
 
 // The tools with a known setup action whose version differs between machines.
 const varyingTools = (legs: ReadonlyArray<Leg>): ReadonlySet<string> => {
@@ -1023,37 +1113,85 @@ const shellWord = (value: string): string => `'${value.replaceAll("'", "'\\''")}
 // directory so pnpm-only checkouts can launch both tools. The command still runs in the checkout.
 const npx = "npx --yes --prefix \"${{ runner.temp }}\""
 
-// The first step after Node: it fails, naming each file and the command to run, when the files in the commit are not
+// Before selecting the project tools, fail with the names of stale files when the files in the commit are not
 // what `apply` writes for it, as when a pull request adds a package or a test file the generated files do not list.
 // `apply` is given the cache it was given, and `--allow-docker` when it was, so it compares like with like.
-const upToDate = (cache: string | undefined, allowDocker: boolean): Yaml.Item =>
-  step([
+const upToDate = (cache: string | undefined, allowDocker: boolean, installed: boolean): Yaml.Item => {
+  const checker = installed
+    ? "node \"$RUNNER_TEMP\"/smithers-cli/node_modules/.bin/smithers-ci"
+    : `${npx} --package=smithers-ci@${release} smithers-ci`
+  return step([
     Yaml.entry("name", "Generated files are up to date"),
+    ...(installed ? [Yaml.entry("shell", "bash")] : []),
     Yaml.entry(
       "run",
-      `${npx} --package=smithers-ci@${release} smithers-ci apply --check${
-        cache === undefined ? "" : ` --cache ${shellWord(cache)}`
-      }${allowDocker ? " --allow-docker" : ""}`
+      `${checker} apply --check${cache === undefined ? "" : ` --cache ${shellWord(cache)}`}${
+        allowDocker ? " --allow-docker" : ""
+      }`
     )
   ])
+}
+
+// Managed Linux images may supply both tools together. Authenticate the exact bytes passed to tar,
+// then check the release before starting a launcher. Split jobs keep their own installation paths.
+const provisionRunner = [
+  "if [[ \"${RUNNER_OS:-}\" == Linux && \"${RUNNER_ARCH:-}\" == X64 &&",
+  "      ( -n \"${SMITHERS_CI_RUNNER_ARCHIVE:-}\" ||",
+  "        -n \"${SMITHERS_CI_RUNNER_SHA256:-}\" ) ]]; then",
+  "  node --input-type=commonjs -e '",
+  "    const { readFileSync } = require(\"node:fs\")",
+  "    const { createHash } = require(\"node:crypto\")",
+  "    const { execFileSync } = require(\"node:child_process\")",
+  "    const archive = process.env.SMITHERS_CI_RUNNER_ARCHIVE",
+  "    const digest = process.env.SMITHERS_CI_RUNNER_SHA256",
+  "    if (!archive?.startsWith(\"/\") || !digest) {",
+  "      throw Error(\"Set the absolute runner archive path and SHA-256\")",
+  "    }",
+  "    const bytes = readFileSync(archive)",
+  "    if (createHash(\"sha256\").update(bytes).digest(\"hex\") !== digest) {",
+  "      throw Error(\"Smithers runner archive checksum mismatch\")",
+  "    }",
+  "    const directory = process.argv[1]",
+  "    const args = [\"-xzf\", \"-\", \"-C\", directory]",
+  "    const PATH = \"/usr/bin:/bin\"",
+  "    execFileSync(\"/usr/bin/tar\", args, {",
+  "      input: bytes, env: { PATH }",
+  "    })",
+  "    const names = [\"@smthrs/cli\", \"@smthrs/build-cli\", \"smithers-ci\"]",
+  "    for (const name of names) {",
+  "      const dir = directory + \"/node_modules/\" + name",
+  "      const file = dir + \"/package.json\"",
+  "      const pkg = JSON.parse(readFileSync(file, \"utf8\"))",
+  "      if (pkg.name !== name || pkg.version !== process.argv[2]) {",
+  "        throw Error(\"Wrong runner release for \" + name)",
+  "      }",
+  "    }",
+  `  ' "$directory" "${release}"`,
+  "  exit $?",
+  "fi"
+]
 
 // Install outside the checkout before the repository selects its own Node.
 // Running the launcher with the saved interpreter leaves PATH (and therefore
 // the Node used by project scripts) exactly as the project's setup left it.
-const installCli = step([
-  Yaml.entry("name", "Keep the CLI on its own Node"),
-  Yaml.entry("shell", "bash"),
-  Yaml.entry(
-    "run",
-    script([
-      "directory=\"$RUNNER_TEMP/smithers-cli\"",
-      "mkdir \"$directory\"",
-      "ln -s \"$(node -p process.execPath)\" \"$directory/node\"",
-      "npm install --prefix \"$directory\" --ignore-scripts \\",
-      `  --no-audit --no-fund @smthrs/cli@${release}`
-    ])
-  )
-])
+// When this job also checks generated files, install both pins in one tree.
+// A portable planner or publisher runs in a separate job and cannot share it.
+const installCli = (withCheck: boolean): Yaml.Item =>
+  step([
+    Yaml.entry("name", "Keep the CLI on its own Node"),
+    Yaml.entry("shell", "bash"),
+    Yaml.entry(
+      "run",
+      script([
+        "directory=\"$RUNNER_TEMP/smithers-cli\"",
+        "mkdir \"$directory\"",
+        "ln -s \"$(node -p process.execPath)\" \"$directory/node\"",
+        ...(withCheck ? provisionRunner : []),
+        "npm install --prefix \"$directory\" --ignore-scripts \\",
+        `  --no-audit --no-fund @smthrs/cli@${release}${withCheck ? ` smithers-ci@${release}` : ""}`
+      ])
+    )
+  ])
 
 // The steps, with a comment that stands alone moved onto the step after it.
 const steps = (pieces: ReadonlyArray<Yaml.Item | string>): Yaml.Sequence => {
@@ -1192,9 +1330,8 @@ const renderWorkflow = (
   const selection = apart
     ? `$(sed -n 's/^\${{ matrix.leg }} //p' ${legsPath})`
     : `'//...'`
-  // What the workflow carries from one run to the next is Smithers build's own: its records, what each step left
-  // for the steps after it, and its compiled code. No tool of a step keeps a cache there. A tool's cache is in the
-  // step's own job, where the tool puts it, and is gone with the job, as on the runner of the original CI.
+  // These paths hold only build records, outputs and compiled code. Explicit cache
+  // steps have their own bounded transfer so a new key does not evict build records.
   const lazy = plan.targets.some((target) => target.env["SMITHERS_CI_LAZY_ARCHIVES"] === "true")
   const kept = [
     `${stateDirectory}/cache`,
@@ -1216,8 +1353,7 @@ const renderWorkflow = (
     step([
       Yaml.entry("uses", pinned(setupNode, refs)),
       Yaml.entry("with", Yaml.mapping([Yaml.entry("node-version", 26)]))
-    ]),
-    upToDate(cache, allowDocker)
+    ])
   ]
   const runner = (name: string) => name.includes(",") ? name.split(",") : name
   const rows = apart
@@ -1232,12 +1368,20 @@ const renderWorkflow = (
       )
     }))
     : plan.runners.map((name) => ({ os: runner(name) }))
+  const plannerSetup = [...setup, upToDate(cache, allowDocker, false)]
   const preflight = portable && results.length === 0
-    ? portablePlan(plan, rows, setup, pinned(cacheAction, refs), workspacePath)
+    ? portablePlan(plan, rows, plannerSetup, pinned(cacheAction, refs), workspacePath)
     : undefined
   const projectNode = plan.toolchains.some((toolchain) => toolchain.name === "node")
+  // A job that checks and executes can share the install even without a project Node.
+  // The local launchers need POSIX symlinks. Leave unknown hosts and split jobs on npx.
+  const posix = plan.runners.every((runner) => {
+    const host = hostOf(runner)
+    return host === "linux" || host === "darwin"
+  })
+  const localCli = projectNode || (preflight === undefined && posix)
   const installed = "\"$RUNNER_TEMP/smithers-cli/node\" \"$RUNNER_TEMP\"/smithers-cli/node_modules/.bin/smthrs"
-  const cli = projectNode
+  const cli = localCli
     ? installed
     : `${npx} --package=@smthrs/cli@${release} smthrs`
   const command = `${cli} ci ${selection}${
@@ -1257,20 +1401,38 @@ const renderWorkflow = (
     Yaml.entry("SMITHERS_COBUILD_CONTEXT", ""),
     Yaml.entry("SMITHERS_COBUILD_DOMAIN", "")
   ])
-  const tools = plan.toolchains.map((toolchain) => renderSetup(toolchain, varying, refs))
+  const tools = [
+    ...plan.toolchains.filter((tool) => tool.action === undefined).map((tool) => renderSetup(tool, varying, refs)),
+    ...(apart
+      ? plan.legs.flatMap((leg) => languageSteps(leg.toolchains, leg.id))
+      : languageSteps(plan.toolchains))
+  ]
   const publishers = publishingJobs(
     plan,
     confined,
     varying,
     [
-      ...setup.slice(0, 2),
-      installCli,
+      ...setup,
+      installCli(false),
       ...tools,
       ...sandboxSetup
     ],
     installed,
     cache,
     schedule
+  )
+  // A cache step has both the runner's store and the cache script. A tool merely
+  // choosing a cache directory, or a literal cache token in a command, has neither.
+  const stores = plan.targets.filter((target) =>
+    target.keeps && target.script.includes("export SMITHERS_CI_CACHE_STORE=") &&
+    target.script.includes("__store=$SMITHERS_CI_CACHE_STORE")
+  )
+  const store = actionStore(
+    pinned(cacheAction, refs),
+    cacheKey,
+    actionsCacheCondition(cache),
+    projectNode ? "\"$RUNNER_TEMP/smithers-cli/node\"" : "node",
+    stores.length
   )
   const execution = lazy
     ? lazySteps(
@@ -1312,8 +1474,9 @@ const renderWorkflow = (
               Yaml.entry(
                 "steps",
                 steps([
-                  ...(preflight === undefined ? setup : setup.slice(0, 2)),
-                  ...(projectNode ? [installCli] : []),
+                  ...setup,
+                  ...(localCli ? [installCli(preflight === undefined)] : []),
+                  ...(preflight === undefined ? [upToDate(cache, allowDocker, localCli)] : []),
                   ...tools,
                   // The read sandbox's step installs what keeps the token from a step, and what gives a job its own
                   // `/tmp`, too. So does the step for a job's own `/tmp`: bubblewrap is set up once, by one step.
@@ -1347,10 +1510,12 @@ const renderWorkflow = (
                       Yaml.entry("run", `echo ${JSON.stringify(noSharedCache)}`)
                     ])
                   ]),
+                  ...store.before,
                   ...execution,
                   ...(preflight === undefined ? [] : [preflight.save]),
                   // Each step that sends a job's results out, as the repository wrote it, after the job's own steps.
-                  ...results.flatMap((run, order) => keptSteps(run.step, run.place, run.index, order))
+                  ...results.flatMap((run, order) => keptSteps(run.step, run.place, run.index, order)),
+                  ...store.after
                 ])
               )
             ])
@@ -1364,6 +1529,26 @@ const renderWorkflow = (
   )
 }
 
+// A workspace can declare targets that the generated workflow never runs.
+// The compact workflow selects every target for each runner's host. A workflow
+// with explicit legs also restricts each runner to the labels of that leg.
+const scheduledTargets = (plan: StepPlan): ReadonlyArray<StepTarget> => {
+  if (plan.legs.length === 0) {
+    const hosts = new Set(plan.runners.map(hostOf))
+    return plan.targets.filter((target) => target.host === undefined || hosts.has(target.host))
+  }
+  const restrictions = new Map(plan.targets.map((target) => [target.label, target.host]))
+  const selected = new Set<string>()
+  for (const leg of plan.legs) {
+    const host = hostOf(leg.runner)
+    for (const label of leg.labels) {
+      const required = restrictions.get(label)
+      if (required === undefined || required === host) selected.add(label)
+    }
+  }
+  return plan.targets.filter((target) => selected.has(target.label))
+}
+
 /**
  * The target map (contract 11): the label a run record reports for each
  * step. A step that shares its target with an equal step of another job has
@@ -1372,7 +1557,7 @@ const renderWorkflow = (
  */
 const renderTargetMap = (plan: StepPlan, schedule: SchedulePlan): string => {
   const ranks = rankIndexOf(schedule)
-  const orderedTargets = orderByRank(plan.targets, (target) => target.label, ranks)
+  const orderedTargets = orderByRank(scheduledTargets(plan), (target) => target.label, ranks)
   const map: TargetMap = {
     version: 1,
     targets: orderedTargets.flatMap((target) =>
@@ -1435,17 +1620,47 @@ export const renderFiles = (
   options: RenderOptions | undefined,
   wide: () => Result.Result<StepPlan, Failure>
 ): Result.Result<ReadonlyArray<GeneratedFile>, Failure> => {
-  const fits = (content: string): boolean => new TextEncoder().encode(content).length <= maximumPackageBytes
+  const unsafeSetup: Failure = { code: "unsupported", message: "Invalid runner setup in the plan.", part: "generate" }
+  if (!validSetupPlan(plan)) return Result.fail(unsafeSetup)
+  // UTF-8 takes one to three bytes for each UTF-16 unit, so most lengths decide without encoding the text.
+  const fits = (content: string): boolean =>
+    content.length <= maximumPackageBytes &&
+    (content.length * 3 <= maximumPackageBytes || new TextEncoder().encode(content).length <= maximumPackageBytes)
   const passed = options?.inheritEnv ?? []
   const minWrapMs = resolveMinWrapMs(options?.minWrapMs)
   const narrowedDurations = resolveDurations(plan, options?.durations)
   const narrowedSchedule = analyzeSchedule(plan, true, narrowedDurations)
-  const narrowed = renderDeclaration(inventory, plan, true, passed, narrowedSchedule, narrowedDurations, minWrapMs)
+  const scripts = scriptsOf(plan)
+  const deduped = deduplicateScripts(scripts)
+  const narrowed = renderDeclaration(
+    inventory,
+    plan,
+    true,
+    passed,
+    narrowedSchedule,
+    narrowedDurations,
+    minWrapMs,
+    deduped
+  )
   if (fits(narrowed)) return Result.succeed(filesOfPlan(inventory, plan, options, narrowed, true, narrowedSchedule))
   return Result.flatMap(wide(), (widened) => {
+    if (!validSetupPlan(widened)) return Result.fail(unsafeSetup)
     const widenedDurations = resolveDurations(widened, options?.durations)
     const widenedSchedule = analyzeSchedule(widened, false, widenedDurations)
-    const targets = renderDeclaration(inventory, widened, false, passed, widenedSchedule, widenedDurations, minWrapMs)
+    // Widening often changes only the input declarations. Reuse the result only for identical scripts in order.
+    const widenedScripts = scriptsOf(widened)
+    const same = widenedScripts.length === scripts.length &&
+      widenedScripts.every((script, index) => script === scripts[index])
+    const targets = renderDeclaration(
+      inventory,
+      widened,
+      false,
+      passed,
+      widenedSchedule,
+      widenedDurations,
+      minWrapMs,
+      same ? deduped : deduplicateScripts(widenedScripts)
+    )
     if (fits(targets)) return Result.succeed(filesOfPlan(inventory, widened, options, targets, false, widenedSchedule))
     return Result.fail({
       code: "unsupported",

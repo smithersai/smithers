@@ -29,5 +29,12 @@ export function meets(condition, values) {
 export const conditionLabel = ({ pin, op, value }, name) => pin === "verdict"
   ? name + (value === "pass" ? " passes" : " fails") : `${name} score ${op === "below" ? "<" : "≥"} ${value}`
 
-export const scored =step => step.kind === "eval" || step.kind === "suite"
+export const scored = step => step.kind === "eval" || step.kind === "suite"
+
+// Repeat returns the last block's value on its final pass. Only the evaluator
+// itself owns a threshold and score history.
+export function publishesScore(step) {
+  while (step?.kind === "repeat") step = step.lists?.[0]?.at(-1)
+  return !!step && scored(step)
+}
 export const decides = step => step.kind === "repeat" || (step.kind === "branch" && step.lists.length === 2)

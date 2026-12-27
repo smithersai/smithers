@@ -5,46 +5,34 @@ sidebar:
   order: 2
 ---
 
-Every color, radius, and size in the sheet resolves through a custom property,
-so overriding one property re-skins everything that reads it. The only hard part
-is winning the cascade.
+## Which rule wins?
 
-## The specificity you have to beat
+The sheet emits three rules for Paper. In HTML, `:root` matches `<html>`.
+Set `data-theme="light"` or `data-theme="dark"` there to force a mode.
+Remove the attribute to follow the system preference.
 
-The emitted sheet declares tokens in six selector shapes. Their specificities:
+| Selector                         | Specificity | When it applies                                      |
+| -------------------------------- | ----------- | ---------------------------------------------------- |
+| `:root`                          | (0,1,0)     | Always supplies Paper light, fonts and shared tokens. |
+| `:root:not([data-theme='light'])` | (0,2,0)     | The system prefers dark and light is not forced.      |
+| `:root[data-theme='dark']`        | (0,2,0)     | The host forces dark.                                |
 
-| Selector                                              | Specificity | When it applies                          |
-| ----------------------------------------------------- | ----------- | ---------------------------------------- |
-| `:root`                                                | (0,1,0)     | Always. Carries the default palette light. |
-| `:root:not([data-theme='light'])`                      | (0,2,0)     | Inside the dark media query.              |
-| `:root[data-theme='dark']`                             | (0,2,0)     | Explicit dark stamp.                      |
-| `:root[data-palette='<key>']`                          | (0,2,0)     | A selected palette, light.                |
-| `:root[data-palette='<key>']:not([data-theme='light'])` | (0,3,0)     | A selected palette, dark media query.     |
-| `:root[data-palette='<key>'][data-theme='dark']`       | (0,3,0)     | A selected palette, explicit dark.        |
+A later `:root` rule can replace the base `--brand` value. Both dark rules
+have higher specificity, so the brand reverts when either matches.
 
-**(0,3,0) is the ceiling.** An override that reaches (0,3,0) and sits after the
-sheet in source order wins in every one of the 16 combinations.
+## Use the same value in both modes
 
-This is why a bare `:root { --brand: #ff3366 }` is the classic failure. It is
-(0,1,0). It appears to work, because in the default palette in light mode the
-only competing rule is also (0,1,0) and yours is later. Then a user picks a
-palette, or the sun goes down, and the brand color reverts with no error
-anywhere.
-
-## Recipe: out-specify the sheet
-
-The general answer, correct for every palette and every mode:
+Repeat `:root` to match the dark rules' specificity of (0,2,0). Place the
+override after the sheet so it wins the tie.
 
 ```css
-:root:root:root {
-  --brand: #ff3366;
+:root:root {
+  --brand: var(--info);
   --r-2: 4px;
 }
 ```
 
-Every `:root` matches the same element, so the rule still applies everywhere,
-and three of them put it at (0,3,0): tied with the sheet's most specific rules
-and later than all of them. Emit it after the house sheet:
+In React, pass the override string through `extra`.
 
 ```tsx
 import { SmithersUiStyles } from "@smthrs/ui"
@@ -52,13 +40,9 @@ import { SmithersUiStyles } from "@smthrs/ui"
 <SmithersUiStyles withTheme extra={brandOverrides} />
 ```
 
-`extra` is appended after the theme, which is the position this needs.
+## Map host tokens to Paper
 
-## Recipe: re-declare per axis
-
-A host that never stamps `data-palette` can name the shapes it actually uses.
-This bridges a host application's brand onto the house names, abbreviated here
-to six declarations:
+If the host already defines its own colors, reference them directly.
 
 ```ts
 export const houseBridgeCss = `:root, :root[data-theme='light'], :root[data-theme='dark'] {
@@ -80,18 +64,13 @@ export const houseBridgeCss = `:root, :root[data-theme='light'], :root[data-them
 `
 ```
 
-Every value is a `var()` reference, so no color is spelled here and the bridge
-cannot drift from the brand.
+Place the bridge after the sheet. The media query covers system dark when
+`data-theme` is absent. [Audit the resulting colors](./audit-a-color-pair.md)
+in both modes.
 
-Place the bridge after the house sheet. The dark media rule reaches (0,2,0)
-even when `data-theme` is absent, so the bridge covers the default palette in
-both modes. Custom token sets remain available through `serializeThemeVariant`; audit your
-own foreground/background pairs.
+## Override the seed color
 
-## Override the seed, not the derivation
-
-The 15 tint and border tokens are `color-mix` expressions over the semantic
-colors, not literals:
+The sheet derives tints and borders from semantic colors with `color-mix`.
 
 ```css
 --brand-soft: color-mix(in srgb, var(--brand) 10%, var(--surface));
@@ -99,54 +78,41 @@ colors, not literals:
 --ring: color-mix(in srgb, var(--brand) 22%, transparent);
 ```
 
-`var()` resolves lazily, so overriding `--brand` alone re-derives all six
-brand-dependent tokens plus the focus ring. Write one declaration, not seven.
-The same holds for `--success`, `--danger`, `--warning`, and `--info`.
+Changing `--brand` on the root also updates the brand tints, borders and
+focus ring. Check the contrast of brand text on `--brand-soft` after a change.
 
-Two consequences worth knowing:
+## Supply custom host variants
 
-- **A tint percentage is audited; a color is not.** If you replace `--brand`
-  with a color of your own, the 10 percent recipe still applies but the ratio it
-  produces is yours to check. See
-  [Audit a color pair](./audit-a-color-pair.md).
-- **Do not hand roll a tint.** Never string-concatenate an alpha suffix onto a
-  token, and never write your own `color-mix` percentage for a fill that carries
-  text. Use the `*-soft` and `*-border` tokens.
-
-## Recipe: register a whole palette
-
-To add a palette rather than patch one, build the rule from your own
-`ThemeVariantTokens` and give it an unused `data-palette` key:
+To replace both Paper variants in your application, append your own rules
+after `workflowUiStyles`. The host controls these rules. Serializing a variant
+does not register a palette or change what `findTheme` returns.
 
 ```ts
 import { serializeThemeVariant, themeRegistry, workflowUiStyles } from "@smthrs/ui-styleguide"
 import type { ThemeVariantTokens } from "@smthrs/ui-styleguide"
 
-const light: ThemeVariantTokens = { ...themeRegistry["paper"].light, brand: "#ff3366" }
+const light: ThemeVariantTokens = { ...themeRegistry["paper"].light, brand: "#a01548" }
 const dark: ThemeVariantTokens = { ...themeRegistry["paper"].dark, brand: "#ff85a1" }
 
 const houseTheme = [
   workflowUiStyles,
-  `:root[data-palette='house'] { ${serializeThemeVariant(light)}; }`,
-  `@media (prefers-color-scheme: dark) { :root[data-palette='house']:not([data-theme='light']) { ${
+  `:root { ${serializeThemeVariant(light)}; }`,
+  `@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { ${
     serializeThemeVariant(dark)
   }; } }`,
-  `:root[data-palette='house'][data-theme='dark'] { ${serializeThemeVariant(dark)}; }`
+  `:root[data-theme='dark'] { ${serializeThemeVariant(dark)}; }`
 ].join("\n")
 ```
 
-Three rules, in that order, matching the shapes the emitter produces. Leave
-`fonts` off: only the base `:root` rule should declare the font block, because a
-palette rule that restates it out-ranks a consumer's own bare `:root` font
-declarations.
+The rules match the built-in selectors in the same order. Leave `fonts` off
+so a host's `:root` font override still wins in dark mode.
 
 `serializeThemeVariant` validates every token as it goes. A missing key, a
 non-string, a value over 160 characters, or one that is not a hex or numeric
 `rgb()`/`rgba()` color, RGB channel triple, or shadow recipe throws a
 `TypeError` naming the property, because the result is interpolated into a
-stylesheet verbatim. Accessor properties are rejected too:
-the function reads own data properties, so a getter cannot return one value to
-the check and another to the output.
+stylesheet verbatim. The function rejects accessors and reads own data properties,
+so a getter cannot return one value to the check and another to the output.
 
 ## What you cannot override this way
 
@@ -158,7 +124,6 @@ the bridge reads, not the shadcn name.
 
 ## Related
 
-- [Theming](../theming.md): the two axes and the cascade in full.
-- [Token reference](../reference/tokens.md): what each name means.
-- [Embed a stylesheet](./embed-a-stylesheet.md): getting your override after the
-  sheet.
+- [Theming](../theming.md)
+- [Token reference](../reference/tokens.md)
+- [Embed a stylesheet](./embed-a-stylesheet.md)

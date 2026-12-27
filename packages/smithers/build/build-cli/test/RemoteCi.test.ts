@@ -233,6 +233,19 @@ describe("run", () => {
     return { outcome, lines, acquired: () => acquired }
   }
 
+  it("reports setup failure for all assigned roots and releases the worker without retry", async () => {
+    const workdir = await temporary()
+    const ran = runWith({
+      remote: { ...remote(["true"], workdir), setup: ["exit 7"] },
+      parts: [{ machine: 1, roots: ["//:a", "//:b"] }]
+    })
+    expect(await ran.outcome).toEqual([
+      RemoteCi.failedRoots(["//:a", "//:b"], "setup `exit 7` exited 7 on machine 1")
+    ])
+    expect(ran.acquired()).toBe(1)
+    expect(await Fs.readdir(workdir)).toEqual([])
+  })
+
   it("runs no part that has no roots", async () => {
     const workdir = await temporary()
     const ran = runWith({ remote: remote(["true"], workdir), parts: [{ machine: 1, roots: [] }] })
@@ -603,6 +616,19 @@ describe("dynamic work sharing", () => {
       expect(meta.exclusiveRoots).toEqual(new Set(["//:app", "//:ex"]))
     })
 
+    it("counts a shared prerequisite once in a partial graph", () => {
+      const meta = RemoteCi.rootMetadata({
+        roots: ["//:app"],
+        targets: [
+          { label: "//:app", dependencies: ["//:left", "//:right"], attrs: {} },
+          { label: "//:left", dependencies: ["//:shared"], attrs: {} },
+          { label: "//:right", dependencies: ["//:shared"], attrs: { exclusive: true } }
+        ]
+      })
+      expect(meta.estimates.get("//:app")).toBe(4)
+      expect(meta.exclusiveRoots).toEqual(new Set(["//:app"]))
+    })
+
     it("tapers dynamic batch size to saturate per-worker jobs while leaving waves for stealing", () => {
       expect(RemoteCi.batchSize(6, 2, undefined)).toBe(1)
       expect(RemoteCi.batchSize(6, 2, 1)).toBe(1)
@@ -655,6 +681,23 @@ describe("dynamic work sharing", () => {
         exclusive: ["//:ex"]
       })
     })
+  })
+
+  it("returns a typed configuration error before opening any worker", async () => {
+    const pool = makeFakePool()
+    const error = await Effect.runPromise(Effect.flip(RemoteCi.runDynamic({
+      remote: commandRemote(1),
+      runId: "invalid",
+      tree: emptyTree,
+      roots: ["//:a"],
+      workers: 0,
+      flags: [],
+      output: () => undefined,
+      provider: pool.provider
+    })))
+    expect(error).toBeInstanceOf(RemoteCi.InvalidWorkers)
+    expect(error.message).toContain("--workers")
+    expect(pool.stats.acquires.size).toBe(0)
   })
 
   it("acquires no workers when there are no roots", async () => {
@@ -1038,6 +1081,73 @@ describe("dynamic work sharing", () => {
     expect(lost.rows).toEqual([
       RemoteCi.failedRoots(["//:a"], "machine 1 was lost: `ci` exited 3 and wrote no results file")
     ])
+  })
+
+  it("rejects a successful exit with a truncated report or a missing root, even after retry", async () => {
+    for (const fault of ["truncated", "incomplete"]) {
+      const output: Array<string> = []
+      const pool = makeFakePool({
+        onCi: () =>
+          Effect.succeed({
+            exitCode: 0,
+            stdout: "wrote report\n",
+            ...(fault === "truncated" ? { rawResults: "{\"results\":[" } : { rows: [row("//:other", "ran", 1)] })
+          })
+      })
+      const result = await Effect.runPromise(
+        RemoteCi.runDynamic({
+          remote: commandRemote(1),
+          runId: fault,
+          tree: emptyTree,
+          roots: ["//:required"],
+          workers: 1,
+          jobs: 1,
+          flags: [],
+          output: (line) => output.push(line),
+          provider: pool.provider
+        })
+      )
+      const reason = fault === "truncated" ? "is not readable" : "does not report //:required"
+      expect(result.rows).toEqual([
+        RemoteCi.failedRoots(["//:required"], "machine 1 was lost: `ci` exited 0 and its results file " + reason)
+      ])
+      expect(output.filter((line) => line.includes("machine 1: wrote report"))).toHaveLength(2)
+      expect(pool.stats.ciCalls).toHaveLength(2)
+      expect(pool.stats.closes.get(1)).toBe(2)
+      expect(pool.stats.activeSessions).toBe(0)
+    }
+  })
+
+  it("reports every root once if the replacement worker cannot unpack or set up the tree", async () => {
+    for (const fault of ["unpack", "setup"]) {
+      let attempts = 0
+      const pool = makeFakePool({
+        onTar: () => Effect.sync(() => ++attempts === 2 && fault === "unpack" ? 2 : 0),
+        onSetup: () => Effect.succeed(attempts === 2 ? 4 : 0),
+        onCi: () => Effect.succeed({ omitResultsFile: true })
+      })
+      const result = await Effect.runPromise(
+        RemoteCi.runDynamic({
+          remote: commandRemote(1, ["install-deps"]),
+          runId: fault,
+          tree: emptyTree,
+          roots: ["//:a", "//:b"],
+          workers: 1,
+          jobs: 1,
+          flags: [],
+          output: () => undefined,
+          provider: pool.provider
+        })
+      )
+      const reason = fault === "unpack"
+        ? "machine 1 was lost: the tree could not be unpacked (tar exited 2)"
+        : "setup `install-deps` exited 4 on machine 1"
+      expect(result.rows.flat()).toEqual(RemoteCi.failedRoots(["//:a", "//:b"], reason))
+      expect(pool.stats.ciCalls).toHaveLength(1)
+      expect(pool.stats.acquires.get(1)).toBe(2)
+      expect(pool.stats.closes.get(1)).toBe(2)
+      expect(pool.stats.activeSessions).toBe(0)
+    }
   })
 
   it("propagates a worker defect instead of waiting forever for a retired worker", async () => {

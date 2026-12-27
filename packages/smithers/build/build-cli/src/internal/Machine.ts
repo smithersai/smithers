@@ -664,10 +664,14 @@ export const fresh = async (
   const listed = await git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
   const files = new Set<string>()
   const directories = new Set<string>()
+  // ls-files emits root-relative paths in Git's slash-separated form. Normalize
+  // the common prefix once on POSIX, including the trailing separator.
+  const prefix = NodePath.join(root, "./")
   for (const name of listed.split("\0")) {
     if (name === "" || under(name, cacheDirectory)) continue
     // A tracked file the working tree no longer holds is in no copy of it.
-    const stats = NodeFs.lstatSync(NodePath.join(root, name), { throwIfNoEntry: false })
+    const path = process.platform === "win32" ? NodePath.join(root, name) : prefix + name
+    const stats = NodeFs.lstatSync(path, { throwIfNoEntry: false })
     if (stats === undefined) continue
     // A submodule is a directory git names as one entry: a fresh checkout holds it empty.
     if (stats.isDirectory()) directories.add(name)
@@ -749,7 +753,6 @@ export const unmade = (
 ): { readonly measured: (path: string) => string; readonly io: ObservedReads.Io } => {
   setViewCache(start)
   const { cacheDirectory, held, kept, root } = start
-  const links = start.links ?? []
   const inWorkspace = (name: string): boolean =>
     held === undefined || name === "" || held.files.has(name) || held.directories.has(name) ||
     under(name, cacheDirectory) || under(name, ".git")
@@ -770,9 +773,13 @@ export const unmade = (
   }
   const template = start.homeTemplate
   // A link never replaces what the template holds.
-  const placed = links.filter((link) => template === undefined || !there(NodePath.join(template, link.path)))
+  // Snapshot template collisions now. With no template a workspace-only hit never needs the toolchain.
+  let placed = template === undefined
+    ? undefined
+    : (start.links ?? []).filter((link) => !there(NodePath.join(template, link.path)))
   /** A path of a machine's home, from the home. */
   const inHome = (name: string): Found => {
+    placed ??= [...(start.links ?? [])]
     const link = placed.find((each) => under(name, each.path))
     if (link !== undefined) {
       return name === link.path ? { link: link.target } : { at: link.target + name.slice(link.path.length) }
@@ -801,6 +808,21 @@ export const unmade = (
   }
   const missing = (path: string): MachinePathMissing =>
     new MachinePathMissing({ message: `ENOENT: no such file or directory, lstat '${path}'`, code: "ENOENT" })
+  const possibleDirectories = (path: string): ReadonlyArray<string> => {
+    // In the Git workspace the projected children are a subset of the real ones.
+    // Skip regular files but still check visibility and lstat for directory candidates.
+    // An undecodable name might refer to a different entry after conversion to a string.
+    if (io === ObservedReads.defaultIo) {
+      try {
+        return NodeFs.readdirSync(path, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory() || entry.name.includes("\uFFFD"))
+          .map((entry) => entry.name)
+      } catch {
+        // An entry of unknown type can disappear while readdir looks it up.
+      }
+    }
+    return io.readdir(path)
+  }
   return {
     measured: (path) => {
       const found = find(path)
@@ -826,10 +848,14 @@ export const unmade = (
             isSymbolicLink: () => true
           })
         }
+        // make creates the checkout root with mkdir, as stageFresh does for Git directories.
+        // Their modes follow the same defaults as the newly prepared parent, even when the
+        // source has other permissions. A plain recursive copy preserves nested directory modes.
+        const created = "at" in found && stats.isDirectory() &&
+          (found.at === root || (under(path, root) && held?.directories.has(path.slice(root.length + 1))))
+        const mode = created ? io.lstat(kept).mode : stats.mode
         if ("names" in found || ("at" in found && under(path, root) && held !== undefined && stats.isDirectory())) {
-          const entries = "names" in found
-            ? found.names
-            : io.readdir(found.at).filter((name) => find(`${path}/${name}`) !== undefined)
+          const entries = "names" in found ? found.names : possibleDirectories(found.at)
           let subdirs = 0
           for (const name of entries) {
             const child = find(`${path}/${name}`)
@@ -843,9 +869,12 @@ export const unmade = (
               }
             }
           }
-          return Object.assign(Object.create(Object.getPrototypeOf(stats)), stats, { nlink: 2 + subdirs })
+          return Object.assign(Object.create(Object.getPrototypeOf(stats)), stats, {
+            mode,
+            nlink: 2 + subdirs
+          })
         }
-        return stats
+        return created ? Object.assign(Object.create(Object.getPrototypeOf(stats)), stats, { mode }) : stats
       },
       readdir: (path) => {
         const found = find(path)
@@ -971,13 +1000,22 @@ const copies = 64
 
 const inBatches = async <A>(items: ReadonlyArray<A>, each: (item: A) => Promise<void>): Promise<void> => {
   for (let start = 0; start < items.length; start += copies) {
-    await Promise.all(items.slice(start, start + copies).map(each))
+    const batch = items.slice(start, start + copies).map(each)
+    try {
+      await Promise.all(batch)
+    } catch (cause) {
+      // Let every operation finish before cleanup can discard a partially staged tree.
+      await Promise.allSettled(batch)
+      throw cause
+    }
   }
 }
 
 /** Copies one file or link. A file system that can share a file's blocks does, so the copy costs no space. */
 const copy = async (from: string, to: string): Promise<void> => {
-  const stats = await Fs.lstat(from)
+  // Probe each entry as we enqueue its copy. At most one batch of these short checks runs before
+  // yielding, and the copies themselves stay on the worker pool. A link can change since fresh().
+  const stats = NodeFs.lstatSync(from)
   if (stats.isSymbolicLink()) await Fs.symlink(await Fs.readlink(from), to)
   else await Fs.copyFile(from, to, NodeFs.constants.COPYFILE_FICLONE)
 }
@@ -1114,14 +1152,18 @@ const repository = async (root: string, tree: string, git: Git): Promise<void> =
  */
 export const stageFresh = async (root: string, tree: string, held: Fresh): Promise<void> => {
   await Fs.mkdir(tree, { recursive: true })
-  // Parents come before what they hold.
-  for (const directory of [...held.directories].sort()) {
-    await Fs.mkdir(NodePath.join(tree, ...directory.split("/")))
+  // Git can list children before parents. Finish each depth before starting the next, without
+  // making independent sibling directories wait on one another.
+  const levels: Array<Array<string>> = []
+  for (const directory of held.directories) {
+    const depth = directory.split("/").length - 1
+    const level = levels[depth] ??= []
+    level.push(directory)
   }
-  await inBatches(
-    [...held.files],
-    (name) => copy(NodePath.join(root, ...name.split("/")), NodePath.join(tree, ...name.split("/")))
-  )
+  for (const level of levels) {
+    if (level !== undefined) await inBatches(level, (name) => Fs.mkdir(NodePath.join(tree, name)))
+  }
+  await inBatches([...held.files], (name) => copy(NodePath.join(root, name), NodePath.join(tree, name)))
 }
 
 /**

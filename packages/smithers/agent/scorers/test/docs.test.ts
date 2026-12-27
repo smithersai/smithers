@@ -50,8 +50,12 @@ const tabled = (): ReadonlyArray<string> =>
   [...read("../docs/api.md").matchAll(/^\| `([A-Za-z]+\.[A-Za-z0-9_$]+)` *\| /gmu)].map(([, name]) => name!)
 
 /** The namespace column of a page's "exports these namespaces" table, in row order. */
-const listed = (path: string): ReadonlyArray<string> =>
-  [...read(path).matchAll(/^\| `(\w+)` *\| /gmu)].map(([, name]) => name!)
+const listed = (path: string): ReadonlyArray<string> => {
+  const table = read(path).split(/\r?\n\r?\n/u).find((block) => block.startsWith("| Namespace"))
+  expect(table, path).toContain("`latency`")
+  expect(table, path).toContain("`schemaAdherence`")
+  return [...(table ?? "").matchAll(/^\| `(\w+)` *\| /gmu)].map(([, name]) => name!)
+}
 
 describe("documentation", () => {
   it("documents awaited batches and explicit retention through the store", () => {

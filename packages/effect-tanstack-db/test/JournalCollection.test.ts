@@ -89,6 +89,18 @@ const run = <A, E>(program: Effect.Effect<A, E, Scope.Scope>) => Effect.runPromi
 const texts = (rows: ReadonlyArray<Note>) => rows.map(({ id, text }) => `${id}:${text}`).sort()
 
 describe("JournalCollection", () => {
+  test("the first write starts the projection without a preload or subscriber", async () => {
+    const local = projection()
+    await run(Effect.gen(function*() {
+      const collection = yield* notes(local)
+      const transaction = yield* collection.insert(note("a", 1))
+      yield* transaction.persisted.pipe(Effect.timeout(2_000))
+      yield* collection.reached(1).pipe(Effect.timeout(2_000))
+      expect(texts(yield* collection.toArray)).toEqual(["a:a"])
+    }))
+    expect(local.subscribers.size).toBe(0)
+  })
+
   test("hydrates from the projection's rows and is ready", async () => {
     const local = projection([note("a", 1), note("b", 2)])
     const [rows, status] = await run(Effect.gen(function*() {
@@ -443,7 +455,29 @@ describe("JournalCollection", () => {
         source: { batches, submit }
       })
 
-    test("H1: closing the scope interrupts an in-flight submit and rolls its write back", async () => {
+    test("closing an idle collection releases cursor waiters without starting the source", async () => {
+      const local = projection()
+      await Effect.runPromise(Effect.gen(function*() {
+        const scope = yield* Scope.make()
+        const collection = yield* Scope.provide(notes(local), scope)
+        const waiting = yield* Effect.forkChild(Effect.flip(collection.initialSync), { startImmediately: true })
+        expect(local.subscribers.size).toBe(0)
+        yield* Scope.close(scope, Exit.void)
+        expect((yield* Fiber.join(waiting).pipe(Effect.timeout(2_000))).reason).toBe("closed")
+        expect((yield* Effect.flip(collection.reached(1))).reason).toBe("closed")
+      }))
+    })
+
+    test("an empty source ends both preload and the initial cursor wait", async () => {
+      await run(Effect.gen(function*() {
+        const collection = yield* journal(Stream.empty, () => Effect.never)
+        const failed = yield* Effect.flip(collection.preload).pipe(Effect.timeout(2_000))
+        expect(failed._tag).toBe("LoadFailed")
+        expect((yield* Effect.flip(collection.initialSync)).reason).toBe("ended")
+      }))
+    })
+
+    test.each([true, false])("scope close interrupts an in-flight submit (preload %s)", async (preload) => {
       const result = await Effect.runPromise(Effect.gen(function*() {
         const started = yield* Deferred.make<void>()
         let interrupted = false
@@ -457,7 +491,7 @@ describe("JournalCollection", () => {
             )),
           scope
         )
-        yield* collection.preload
+        if (preload) yield* collection.preload
         const written = yield* collection.insert(note("b", 2))
         yield* Deferred.await(started)
         yield* Scope.close(scope, Exit.void)

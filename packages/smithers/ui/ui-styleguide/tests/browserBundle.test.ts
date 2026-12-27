@@ -47,7 +47,7 @@ describe("the browser bundle", () => {
     // The palette selectors are assembled at runtime, so the bundle carries the
     // pieces: the media query, the registry keys, and the font block.
     expect(result.stdout).toContain("prefers-color-scheme: dark");
-    expect(result.stdout).toContain("--font-mono:ui-monospace");
+    expect(result.stdout).toContain("--font-mono:GeistMono");
     expect(result.stdout).toContain("night-owl");
   }, 120_000);
 

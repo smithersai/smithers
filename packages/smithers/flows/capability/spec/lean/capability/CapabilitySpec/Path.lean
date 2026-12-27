@@ -32,6 +32,35 @@ def joinWith (separator : Nat) : List Text → Text
   | [piece] => piece
   | piece :: pieces => piece ++ separator :: joinWith separator pieces
 
+theorem splitOn_ne_nil (separator : Nat) (text : Text) : splitOn separator text ≠ [] := by
+  cases text with
+  | nil => simp [splitOn]
+  | cons unit rest =>
+    by_cases h : unit = separator
+    · simp [splitOn, h]
+    · cases hs : splitOn separator rest <;> simp [splitOn, h, hs]
+
+theorem joinWith_splitOn (separator : Nat) (text : Text) :
+    joinWith separator (splitOn separator text) = text := by
+  induction text with
+  | nil => rfl
+  | cons unit rest ih =>
+    by_cases h : unit = separator
+    · subst unit
+      simp only [splitOn, if_pos rfl]
+      cases hs : splitOn separator rest with
+      | nil => exact False.elim ((splitOn_ne_nil separator rest) hs)
+      | cons piece pieces =>
+        rw [hs] at ih
+        change separator :: joinWith separator (piece :: pieces) = separator :: rest
+        exact congrArg (List.cons separator) ih
+    · simp only [splitOn, if_neg h]
+      cases hs : splitOn separator rest with
+      | nil => exact False.elim ((splitOn_ne_nil separator rest) hs)
+      | cons piece pieces =>
+        rw [hs] at ih
+        cases pieces <;> exact congrArg (List.cons unit) ih
+
 /-- `hasDotSegment`: a filesystem resource other than the root with a `.`, `..` or empty segment. -/
 def hasDotSegment (action : Selector) (resource : Text) : Bool :=
   action.selectsFilesystem && resource ≠ [slash] &&

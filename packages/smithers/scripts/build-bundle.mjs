@@ -47,10 +47,11 @@
  * Run it alone with `node scripts/build-bundle.mjs`.
  */
 import { build, transform } from "esbuild"
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { builtinModules } from "node:module"
 import { dirname, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
+import { brotliCompressSync, constants } from "node:zlib"
 import vibelang from "vibelang-unplugin/esbuild"
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
@@ -252,11 +253,43 @@ export const locating = (plugin) => ({
     })
 })
 
+const viewer = /\/effect\/dist\/http-api\/internal\/httpApi(?:Scalar|Swagger)\.js$/
+
+// Effect exposes its API viewers to declarations. Keep their embedded JS
+// and CSS in the fingerprinted bundle, but avoid parsing megabytes of text
+// on every build. Each string expands only when its module initializes.
+export const packViewer = async (source) => {
+  const { default: ts } = await import("typescript")
+  const file = ts.createSourceFile("viewer.js", source, ts.ScriptTarget.Latest)
+  if (file.parseDiagnostics.length > 0 || file.statements.length === 0) return source
+  const rows = []
+  for (const statement of file.statements) {
+    if (
+      !ts.isVariableStatement(statement) ||
+      !statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) ||
+      !(statement.declarationList.flags & ts.NodeFlags.Const) ||
+      statement.declarationList.declarations.length !== 1
+    ) return source
+    const { name, initializer } = statement.declarationList.declarations[0]
+    if (!ts.isIdentifier(name) || (name.text !== "javascript" && name.text !== "css")) return source
+    if (!initializer || !ts.isStringLiteral(initializer) || !initializer.text.isWellFormed()) return source
+    rows.push(initializer)
+  }
+  // Work backwards so each source range stays valid. Preserve all comments.
+  let packed = source
+  for (const row of rows.reverse()) {
+    const data = brotliCompressSync(row.text, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }).toString("base64")
+    const expression = `unpackViewer(Buffer.from("${data}", "base64")).toString("utf8")`
+    packed = packed.slice(0, row.getStart(file)) + expression + packed.slice(row.end)
+  }
+  return `import { brotliDecompressSync as unpackViewer } from "node:zlib"\n${packed}`
+}
+
 /**
  * Keeps the listed packages outside and gives every inlined module its
  * published address.
  */
-const overlay = (externals) => ({
+const overlay = (externals, compact) => ({
   name: "smthrs-overlay",
   setup(context) {
     context.onResolve({ filter: /^[^./#]/ }, ({ path, importer, namespace }) => {
@@ -276,12 +309,14 @@ const overlay = (externals) => ({
         ? { path, external: true }
         : { path: `smthrs-from:${keyOf(from)}!${path}`, external: true }
     })
-    context.onLoad({ filter: /\.(?:[cm]?js|tsx?|mts|jsx)$/, namespace: "file" }, ({ path }) => {
-      const source = readFileSync(path, "utf8")
-      const refusal = inliningRefusal(source, path)
-      return refusal === undefined
-        ? located(source, path, loaders[/\.[^.]+$/.exec(path)[0]])
-        : { errors: [{ text: refusal }] }
+    context.onLoad({ filter: /\.(?:[cm]?js|tsx?|mts|jsx)$/, namespace: "file" }, async ({ path }) => {
+      const text = readFileSync(path, "utf8")
+      const refusal = inliningRefusal(text, path)
+      if (refusal !== undefined) return { errors: [{ text: refusal }] }
+      const source = compact && viewer.test(posix(path)) ? await packViewer(text) : text
+      const rewritten = await located(source, path, loaders[/\.[^.]+$/.exec(path)[0]])
+      if (rewritten !== undefined || source === text) return rewritten
+      return { contents: source, loader: "js", resolveDir: dirname(path) }
     })
   }
 })
@@ -635,6 +670,10 @@ const fatalWarnings = new Set(["require-resolve-not-external", "unsupported-requ
 const defaultFullOutdir = resolve(packageRoot, "dist/bundle")
 const defaultBuildOutdir = resolve(packageRoot, "dist/bundle-build")
 
+// Every build invocation reads and fingerprints the executor, including cache hits.
+// Keep identifier names for diagnostics and break long lines for error excerpts.
+export const buildPrinting = { minifyWhitespace: true, lineLimit: 240 }
+
 const emitBundle = async ({ entrySource, packages, modules, outdir, logLevel, label }) => {
   const { owners, owned } = ownedSpecifiers(packages, modules)
   const result = await build({
@@ -646,12 +685,17 @@ const emitBundle = async ({ entrySource, packages, modules, outdir, logLevel, la
     platform: "node",
     target: "node22",
     ...nodeResolution,
+    ...(entrySource === buildEntrySource ? buildPrinting : {}),
     banner: { js: banner },
     metafile: true,
     write: false,
     logLevel,
     logOverride: Object.fromEntries([...fatalWarnings].map((id) => [id, "error"])),
-    plugins: [entryModules(owned, entrySource), locating(vibelang({ root: packageRoot })), overlay(new Set(externalPackages))]
+    plugins: [
+      entryModules(owned, entrySource),
+      locating(vibelang({ root: packageRoot })),
+      overlay(new Set(externalPackages), entrySource === buildEntrySource)
+    ]
   })
   if (result.errors.length > 0) throw new Error(`The ${label} bundle failed to build`)
   const chains = dependencyChains(result.metafile, packageRoot, owners)
@@ -660,12 +704,19 @@ const emitBundle = async ({ entrySource, packages, modules, outdir, logLevel, la
     if (chain === undefined) throw new Error(`No dependency chain from @smthrs/cli reaches ${key}`)
     return chain
   }
-  rmSync(outdir, { recursive: true, force: true })
+  // The sandbox mounts each declared output directory. Clear stale files
+  // without removing the mount, and never follow a stale output symlink.
+  const previous = lstatSync(outdir, { throwIfNoEntry: false })
+  if (previous?.isDirectory()) {
+    for (const name of readdirSync(outdir)) rmSync(join(outdir, name), { recursive: true, force: true })
+  } else if (previous) {
+    rmSync(outdir, { force: true })
+  }
   mkdirSync(outdir, { recursive: true })
   for (const file of result.outputFiles) {
     const used = new Set()
     const text = file.text
-      .replace(/__smthrsOriginMeta\(("(?:[^"\\]|\\.)*"),\s*/g, (call, key) => {
+      .replace(/__smthrsOriginMeta\s*\(\s*("(?:[^"\\]|\\.)*")\s*,\s*/g, (call, key) => {
         used.add(JSON.parse(key))
         return call
       })

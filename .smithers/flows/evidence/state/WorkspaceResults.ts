@@ -7,7 +7,42 @@ export interface WorkspaceShard {
 
 const object = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x)
 const duration = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 604_800_000
+// Successful executions with a common label but distinct keys can reveal
+// differences between workers. Only compare labels with complete evidence.
+// An identical key paired with conflicting diagnostics invalidates that label.
+const categories = ["root", "packages", "tools", "commands"] as const
+type Digests = Record<typeof categories[number], string>
+type Observations = Map<string, Map<string, Digests> | null>
+const validDigests = (value: unknown): value is Digests =>
+  object(value) && categories.every((field) => typeof value[field] === "string" && /^[a-f0-9]{64}$/.test(value[field]))
+
+function observe(inputs: Observations, label: string, key: string, value: unknown) {
+  const current = inputs.get(label)
+  if (current === null) return
+  const previous = current?.get(key)
+  if (!validDigests(value) || (previous && categories.some((field) => previous[field] !== value[field]))) {
+    inputs.set(label, null)
+  } else if (current) current.set(key, value)
+  else inputs.set(label, new Map([[key, value]]))
+}
+
+function compareInputs(inputs: Observations) {
+  const changed = { root: 0, packages: 0, tools: 0, commands: 0 }
+  let compared = 0
+  for (const byKey of inputs.values()) {
+    if (!byKey || byKey.size < 2) continue
+    compared++
+    const snapshots = [...byKey.values()]
+    for (const field of categories) {
+      if (snapshots.some((s) => s[field] !== snapshots[0]![field])) changed[field]++
+    }
+  }
+  return compared ? { compared, changed } : undefined
+}
+
+const hostIsolation = "host isolation unavailable"
 const reasons = new Map([
+  ["this host cannot confine a run to its declared inputs", hostIsolation],
   ["it passed, but failed when confined to its declared inputs", "confinement"],
   ["it passed, but failed when confined to its declared inputs, on an earlier run", "prior confinement"],
   ["an installed tree changed after it was planned", "install changed"],
@@ -23,6 +58,8 @@ const reasons = new Map([
  * time separately and count rows including source groups, never a test pass rate.
  * Failures and confinement retries each include up to four longest examples
  * with host-approved names and zero-based shard indices for evidence links.
+ * slowTests ranks the longest reported file per final Vitest attempt, up
+ * to four distinct files. Missing or implausible samples give no attribution.
  * testFiles can identify a failure in the final run or a measured discarded attempt.
  * The host supplies a map per package directory at this revision, keyed by
  * SHA-256 of the package-relative test path. Never echo a path from a receipt.
@@ -31,19 +68,23 @@ const reasons = new Map([
  * by the time spent in their discarded group, separately from direct tests.
  * An optional strict budget counts executions taking at least budgetMs.
  * Successful and failed executions are separate. Queueing is outside this measure.
- * failedShards also keeps counts and four examples per failing shard so that
+ * failedShards also keeps counts and bounded examples per failing shard (default four) so that
  * a long failure on one runner cannot hide an entire failing shard.
  */
 export function workspaceResults(
   expected: number,
   shards: ReadonlyArray<WorkspaceShard>,
   labels: ReadonlyMap<string, string> = new Map(),
-  { budgetMs, testFiles, testGroups }: {
+  { budgetMs, failureExamplesPerShard = 4, testFiles, testGroups }: {
     readonly budgetMs?: number
+    readonly failureExamplesPerShard?: number
     readonly testGroups?: ReadonlySet<string>
     readonly testFiles?: ReadonlyMap<string, ReadonlyMap<string, string>>
   } = {}
 ) {
+  if (!Number.isInteger(failureExamplesPerShard) || failureExamplesPerShard < 1 || failureExamplesPerShard > 16) {
+    return undefined
+  }
   if (budgetMs !== undefined && (!Number.isSafeInteger(budgetMs) || budgetMs <= 0)) return undefined
   if (!Number.isInteger(expected) || expected < 1 || expected > 64 || !shards.length || shards.length > expected) {
     return undefined
@@ -57,14 +98,18 @@ export function workspaceResults(
   const overBudget = new Set<number>()
   let slowPassed = 0
   let slowFailed = 0
+  const isolation = { timed: 0, prior: 0, untimed: 0 }
   let longestPassing: Sample | undefined
   const confinement: Array<Sample> = []
   const failures: Array<Sample> = []
   const failedShards: Array<{ shard: number; count: number; examples: Array<Sample> }> = []
   const failedAttempts: Array<Sample> = []
-  const discardedTests: Array<Sample & { file: string }> = []
+  type Retry = Sample & { file: string; matrix?: string }
+  const discardedTests: Array<Retry> = []
+  let slowRetry: Retry & { targetMs: number } | undefined
   type Group = { file: string; ms: number; shard: number }
   const failedTests: Array<Group> = []
+  const slowTests: Array<Group> = []
   const discardedGroups: Array<Group> = []
   const orderGroups = (a: Group, b: Group) =>
     b.ms - a.ms || a.shard - b.shard || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)
@@ -84,23 +129,26 @@ export function workspaceResults(
     if (!testFiles || typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key)) return
     const separator = label.indexOf("#")
     const parent = separator < 0 ? label : label.slice(0, separator)
-    if (separator >= 0 && (!testGroups?.has(parent) ||
-      !/^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(?:test|spec)\.(?:[cm]?[jt]sx?|vibe)$/.test(label.slice(separator + 1))
-    )) return
+    if (
+      separator >= 0 && (!testGroups?.has(parent) ||
+        !/^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(?:test|spec)\.(?:[cm]?[jt]sx?|vibe)$/.test(label.slice(separator + 1)))
+    ) return
     const pkg = /^\/\/([\w./-]*):[\w.-]+$/.exec(parent)?.[1]
     if (pkg === undefined || pkg.includes("..") || pkg.startsWith("/")) return
     const file = testFiles.get(pkg)?.get(key)
-    if (!file || file.length > 180 || file.includes("..") ||
-      !/^(?:tests?|src)\/[\w./-]+\.(?:test|spec)\.(?:[cm]?[jt]sx?|vibe)$/.test(file)) return
+    if (
+      !file || file.length > 180 || file.includes("..") ||
+      !/^(?:tests?|src)\/[\w./-]+\.(?:test|spec)\.(?:[cm]?[jt]sx?|vibe)$/.test(file)
+    ) return
     return pkg ? pkg + "/" + file : file
   }
   const compare = (a: Sample, b: Sample) =>
     b.ms - a.ms || a.shard - b.shard || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
   // Bound the examples during ingestion. Totals still include every row.
-  const rank = <T extends Sample>(examples: Array<T>, sample: T) => {
+  const rank = <T extends Sample>(examples: Array<T>, sample: T, limit = 4) => {
     examples.push(sample)
     examples.sort(compare)
-    if (examples.length > 4) examples.pop()
+    if (examples.length > limit) examples.pop()
   }
   // Durations overlap. Neither the first run of a group nor the successful
   // part of a retry is avoidable time. Never present these shares as savings.
@@ -110,7 +158,10 @@ export function workspaceResults(
   let measured = 0
   let confined = 0
   let retriesComplete = true
+  let hostIsolationMs = 0
+  let hostIsolationComplete = true
   let keysComplete = true
+  const inputs: Observations = new Map()
   const seen = new Set<number>()
   const totals = { hit: 0, ran: 0, failed: 0, skipped: 0 }
   const unstored = new Map<string, number>()
@@ -131,6 +182,8 @@ export function workspaceResults(
     const examples: Array<Sample> = []
     const local = new Set<string>()
     let retries = 0
+    let priorFailures = 0
+    let hostRows = 0
     for (const row of report.results) {
       if (!object(row) || typeof row.label !== "string" || !row.label || row.label.length > 1024) return undefined
       if (local.has(row.label)) return undefined
@@ -140,10 +193,12 @@ export function workspaceResults(
       const reason = typeof row.notStored === "string" ? reasons.get(row.notStored) : undefined
       const timing = object(row.parts) && object(row.parts.ms) ? row.parts.ms.failedConfinement : undefined
       if (timing !== undefined && (status !== "ran" || reason !== "confinement")) return undefined
+      if (reason === hostIsolation && status !== "ran") return undefined
       counts[status]++
       totals[status]++
       if (status !== "ran" && status !== "failed") continue
       if (!duration(row.durationMs)) return undefined
+      if (status === "ran" && reason === "prior confinement") priorFailures++
       // Compare the original milliseconds. A run just below the limit
       // can round to the same display time as one that missed it.
       if (budgetMs !== undefined && row.durationMs >= budgetMs) {
@@ -151,18 +206,39 @@ export function workspaceResults(
         if (status === "failed") slowFailed++
         else {
           slowPassed++
+          // Only per-row evidence links a storage refusal to a slow pass.
+          // Older receipts can use the same reason for a remembered failure.
+          if (reason === "prior confinement") isolation.prior++
+          if (reason === "confinement") {
+            if (timing === undefined) isolation.untimed++
+            else isolation.timed++
+          }
           const sample = { name: displayName(row.label), ms: row.durationMs, shard: index }
           if (!longestPassing || compare(sample, longestPassing) < 0) longestPassing = sample
         }
       }
+      // File times are rounded to milliseconds. A discarded attempt cannot
+      // contribute time to a file measured during the final attempt.
+      const sample = row.slowestTest
+      if (
+        object(sample) && duration(sample.ms) && Number.isInteger(sample.ms) && sample.ms >= 1000 &&
+        sample.ms <= row.durationMs - (duration(timing) ? timing : 0) + 1
+      ) {
+        const file = resolveTest(row.label, sample.key)
+        if (file) rankGroup(slowTests, { file, shard: index, ms: sample.ms })
+      }
       executedMs += row.durationMs
+      if (reason === hostIsolation) {
+        hostRows++
+        hostIsolationMs += row.durationMs
+      }
       if (!slowest || row.durationMs > slowest.ms || (row.durationMs === slowest.ms && index < slowest.shard)) {
         slowest = { shard: index, ms: row.durationMs, name: displayName(row.label) }
       }
       if (status === "failed") {
         const failure = { name: displayName(row.label), ms: row.durationMs, shard: index }
         rank(failures, failure)
-        rank(examples, failure)
+        rank(examples, failure, failureExamplesPerShard)
         const file = resolveTest(row.label, row.failedTestKey)
         if (file) rankGroup(failedTests, { file, shard: index, ms: row.durationMs })
       }
@@ -181,7 +257,32 @@ export function workspaceResults(
           const file = resolveTest(row.label, row.discardedTestKey)
           if (file) {
             if (row.label.includes("#")) rankGroup(discardedGroups, { file, shard: index, ms })
-            else rank(discardedTests, { ...sample, file })
+            else {
+              const retry: Retry = { ...sample, file }
+              const item = row.discardedCase
+              if (
+                object(item) && (item.backend === "sqlite" || item.backend === "postgres") &&
+                typeof item.index === "number" && Number.isInteger(item.index) && item.index > 0 &&
+                typeof item.total === "number" && Number.isInteger(item.total) &&
+                item.index <= item.total && item.total <= 999999
+              ) {
+                retry.matrix = item.backend + " case " + item.index + " of " + item.total
+                if (item.reason === "assertion" || item.reason === "timeout" || item.reason === "failure") {
+                  // A rounded case timer can differ by half a millisecond from the outer timer.
+                  const timed = typeof item.ms === "number" && Number.isInteger(item.ms) &&
+                    item.ms >= 0 && item.ms < 86_400_000 && item.ms <= Math.round(ms)
+                  retry.matrix += " (" + item.reason + (timed ? ", " + item.ms + "ms" : "") + ")"
+                }
+              }
+              rank(discardedTests, retry)
+              // A short discarded attempt can prevent reuse of a long passing
+              // target. Rank by total time separately from the discarded time.
+              if (
+                budgetMs !== undefined && row.durationMs >= budgetMs &&
+                (!slowRetry || row.durationMs > slowRetry.targetMs ||
+                  (row.durationMs === slowRetry.targetMs && compare(retry, slowRetry) < 0))
+              ) slowRetry = { ...retry, targetMs: row.durationMs }
+            }
           }
         }
         confined++
@@ -197,6 +298,7 @@ export function workspaceResults(
           executions.clear()
           continue
         }
+        observe(inputs, row.label, row.key, row.inputDigests)
         const id = row.key + row.label
         const group = executions.get(id)
         if (group) {
@@ -233,6 +335,8 @@ export function workspaceResults(
       if (!Array.isArray(report.notStored) || report.notStored.length > 256) return undefined
       let total = 0
       let reportedRetries = 0
+      let reportedPrior = 0
+      let reportedHostRows = 0
       const distinct = new Set<string>()
       for (const item of report.notStored) {
         if (
@@ -244,10 +348,18 @@ export function workspaceResults(
         distinct.add(item.reason)
         const reason = reasons.get(item.reason) ?? "other"
         if (reason === "confinement") reportedRetries = item.count
+        if (reason === "prior confinement") reportedPrior = item.count
+        if (reason === hostIsolation) reportedHostRows = item.count
         unstored.set(reason, (unstored.get(reason) ?? 0) + item.count)
       }
-      if (retries > reportedRetries) return undefined
+      if (retries > reportedRetries || priorFailures > reportedPrior) return undefined
       if (retries < reportedRetries) retriesComplete = false
+      if (hostRows > reportedHostRows) return undefined
+      if (hostRows < reportedHostRows) hostIsolationComplete = false
+    } else {
+      // A legacy report without policy counts cannot establish a time share.
+      if (hostRows) unstored.set(hostIsolation, (unstored.get(hostIsolation) ?? 0) + hostRows)
+      if (counts.ran > hostRows) hostIsolationComplete = false
     }
   }
   let groups = 0
@@ -296,6 +408,9 @@ export function workspaceResults(
   const shares = executedMs > 0 ?
     [
       ...(repeated?.groups ? ["repeated groups " + share(repeated.totalMs)] : []),
+      ...(hostIsolationComplete && hostIsolationMs > 0 ?
+        [hostIsolation + " " + share(hostIsolationMs) + " (" + elapsed(hostIsolationMs) + ")"] :
+        []),
       ...(retriesComplete && confined ? ["confinement rows " + share(retryMs)] : []),
       ...(retriesComplete && measured > 0 && measured === confined ?
         ["discarded attempts " + share(failedMs) + " (" + elapsed(failedMs) + ")"] :
@@ -311,6 +426,7 @@ export function workspaceResults(
         seconds(longestSetup.planMs) + " planning"
     } :
     undefined
+  const inputChanges = repeated && compareInputs(inputs)
   const timeDetail = shares.length ? "Summed target time · " + shares.join(", ") : undefined
   return {
     ...totals,
@@ -318,17 +434,20 @@ export function workspaceResults(
     detail,
     timeDetail,
     ...(budgetMs === undefined ? {} : {
-      budget: { budgetMs, shards: overBudget.size, ran: slowPassed, failed: slowFailed, longestPassing }
+      budget: { budgetMs, shards: overBudget.size, ran: slowPassed, failed: slowFailed, isolation, longestPassing }
     }),
     preparation,
     complete: seen.size === expected,
     slowest,
     causes,
     repeated,
+    ...(inputChanges ? { inputChanges } : {}),
     confinement,
     failedAttempts,
     failedTests,
+    slowTests,
     discardedTests,
+    ...(slowRetry ? { slowRetry } : {}),
     discardedGroups,
     failedShards: failedShards.sort((a, b) => a.shard - b.shard),
     failures
@@ -340,15 +459,30 @@ export function workspaceResults(
  * run on multiple shards with different keys. Match any prior key for that
  * label, independent of placement. Matching says nothing about storage or
  * eligibility. Only the receipt's hit count proves reuse.
+ *
+ * With a strict budget, weigh the matches by current execution time. Only
+ * compare passes where neither side reports a per-row storage refusal and
+ * every earlier copy of that key passed. Aggregate policy exclusions cannot
+ * identify a row. Overlapping durations are neither wall time nor savings.
  */
 export function compareWorkspaceKeys(
   expected: number,
   current: ReadonlyArray<WorkspaceShard>,
-  baseline: ReadonlyArray<WorkspaceShard>
+  baseline: ReadonlyArray<WorkspaceShard>,
+  { budgetMs }: { readonly budgetMs?: number } = {}
 ) {
-  const sample = workspaceResults(expected, current)
+  const sample = workspaceResults(expected, current, new Map(), { budgetMs })
   if (!sample || !workspaceResults(expected, baseline)?.complete) return undefined
-  const earlier = new Map<string, Set<string>>()
+  const earlier = new Map<string, Map<string, boolean>>()
+  const bucket = () => ({ rows: 0, ms: 0, atLeastBudget: 0 })
+  const execution = budgetMs === undefined ?
+    undefined :
+    { budgetMs, total: bucket(), changed: bucket(), sameKeyPasses: bucket() }
+  const add = (group: ReturnType<typeof bucket>, ms: number, limit: number) => {
+    group.rows++
+    group.ms += ms
+    if (ms >= limit) group.atLeastBudget++
+  }
   let matched = 0
   let changed = 0
   let added = 0
@@ -364,16 +498,25 @@ export function compareWorkspaceKeys(
           return undefined
         }
         const keys = earlier.get(row.label)
+        const pass = (row.status === "ran" || row.status === "hit") && row.notStored === undefined
         if (prior) {
-          if (keys) keys.add(row.key)
-          else earlier.set(row.label, new Set([row.key]))
-        } else if (!keys) added++
-        else if (keys.has(row.key)) matched++
+          if (keys) keys.set(row.key, pass && keys.get(row.key) !== false)
+          else earlier.set(row.label, new Map([[row.key, pass]]))
+          continue
+        }
+        const previous = keys?.get(row.key)
+        if (!keys) added++
+        else if (previous !== undefined) matched++
         else changed++
+        if (!execution || (row.status !== "ran" && row.status !== "failed")) continue
+        if (!duration(row.durationMs)) return undefined
+        add(execution.total, row.durationMs, execution.budgetMs)
+        if (keys && previous === undefined) add(execution.changed, row.durationMs, execution.budgetMs)
+        if (pass && previous) add(execution.sameKeyPasses, row.durationMs, execution.budgetMs)
       }
     }
   }
-  return { rows: sample.rows, complete: sample.complete, matched, changed, added }
+  return { rows: sample.rows, complete: sample.complete, matched, changed, added, ...(execution ? { execution } : {}) }
 }
 
 const oneJob = (v: unknown) => object(v) && v.total === 1 && v.replayed === 1

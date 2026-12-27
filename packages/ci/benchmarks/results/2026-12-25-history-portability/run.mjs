@@ -8,7 +8,7 @@ import * as Layer from "effect/Layer"
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
-import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { appendFileSync, copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { availableParallelism } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -44,7 +44,7 @@ const firstNewFailureMs = (order, jobs, red) => {
   return first
 }
 
-async function replay(entry, directory) {
+async function replay(entry, directory, checkpoint) {
   const runs = readPinnedRuns(fileURLToPath(new URL(entry.archivedRunsFile, benchmarks)), entry)
   const { observations } = normalizeArchivedGhRuns(runs, {
     requireCompleteRoster: true,
@@ -139,6 +139,7 @@ async function replay(entry, directory) {
         )
       })
     })
+    if (checkpoint) appendFileSync(checkpoint, JSON.stringify(changes.at(-1)) + "\n")
   }
   return {
     repo: entry.repo,
@@ -153,6 +154,10 @@ async function replay(entry, directory) {
   }
 }
 
+// The offline dashboard keeps per-change evidence but has no use for the
+// trained stores. Limit their lifetime to one repo and bound peak scratch space.
+// WORKERS above still controls the simulated CI schedule in both modes.
+const compact = process.env.SMITHERS_REPLAY_COMPACT === "1"
 const [out, only] = process.argv.slice(2)
 assert.ok(out, "Name a new output directory.")
 const corpus = readFileSync(manifest, "utf8")
@@ -161,23 +166,36 @@ const slug = (repo) => repo.replace("/", "__")
 if (only !== undefined) {
   const directory = join(out, slug(only))
   mkdirSync(directory)
-  writeFileSync(
-    join(directory, "result.json"),
-    JSON.stringify(await replay(pins.find((p) => p.repo === only), directory))
-  )
+  const stores = compact ? join(directory, "stores") : directory
+  try {
+    const checkpoint = compact ? join(directory, "changes.jsonl") : undefined
+    const result = await replay(pins.find((p) => p.repo === only), stores, checkpoint)
+    writeFileSync(join(directory, "result.json"), JSON.stringify(result))
+  } finally {
+    if (compact) rmSync(stores, { recursive: true, force: true })
+  }
 } else {
   mkdirSync(out)
   // Largest first, one process per repository, one per core.
   const queue = [...pins].sort((a, b) => b.runIds.length - a.runIds.length).map((pin) => pin.repo)
-  await Promise.all(Array.from({ length: Math.min(availableParallelism(), queue.length) }, async () => {
+  const concurrency = Math.min(availableParallelism(), compact ? 4 : queue.length)
+  // Stop assigning work after a failure. Wait for active writers before the
+  // caller collects partial results and removes the scratch directory.
+  const outcomes = await Promise.allSettled(Array.from({ length: concurrency }, async () => {
     for (let repo = queue.shift(); repo !== undefined; repo = queue.shift()) {
       const child = spawn(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), out, repo], {
         stdio: "inherit"
       })
-      const code = await new Promise((resolve) => child.on("close", resolve))
+      const code = await new Promise((resolve) => {
+        child.once("error", () => resolve(null))
+        child.once("close", resolve)
+      })
+      if (code !== 0) queue.length = 0
       assert.equal(code, 0, `${repo} failed`)
     }
   }))
+  const failure = outcomes.find(outcome => outcome.status === "rejected")
+  if (failure) throw failure.reason
   const results = pins.map((pin) => JSON.parse(readFileSync(join(out, slug(pin.repo), "result.json"), "utf8")))
   const report = {
     corpusSha256: createHash("sha256").update(corpus).digest("hex"),

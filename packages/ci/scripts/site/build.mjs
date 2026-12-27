@@ -3,7 +3,7 @@ import { playground } from "./playground.mjs"
 import { bringYourOwnAgent, cloudSection, copyPrompt, ecosystem, editExample, packageExample, promptActions, slugify } from "./components.mjs"
 import { submit } from "./controls.mjs"
 import { Markdown, MarkdownParser } from "@effect/ui/html"
-import { asset, renderView, siteStyles, illustrations } from "./shell.mjs"
+import { Products, asset, renderView, siteStyles, illustrations } from "./shell.mjs"
 import { copyFileSync, globSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname, join, posix } from "node:path"
 import { inquiry, invitation } from "./inquiry.mjs"
@@ -65,7 +65,9 @@ function landing(h, promptText) {
         h.p.class("lead").children(lead),
         h.div.class("manual-start").children(
           h.a.attr("href", "/docs/getting-started/quickstart#run-it").children("Linux with bubblewrap · Git · Node.js 22.19+ · Inspect CI first"),
-          h.code.children(previewCommand)
+          // Keep the package and version together without changing the copied command.
+          h.code.children(...previewCommand.split(" ").flatMap((word, i) =>
+            i === 0 ? [h.span.children(word)] : [" ", h.span.children(word)]))
         ),
         h.div.class("dock").attr("id", "benchmark").children(
           promptActions(h, promptText)
@@ -106,6 +108,7 @@ async function render(title, description, path, content) {
       branded ? h.a.class("skip").attr("href", "#main").children("Skip to content") : "",
       h.header.children(
         h.a.class("logo").attr("href", "/").attr("aria-label", "Smithers CI home").children("{{mark}}", h.b.children("CI")),
+        Products(h).attr("current", "ci"),
         h.nav.attr("aria-label", "Resources").children(
           path === "/" ? h.a.attr("href", "/contact").children("Contact") : h.a.attr("href", "/docs").children("Docs"),
           h.a.attr("href", repo + "/tree/main/packages/ci").children("GitHub ↗")
@@ -124,12 +127,13 @@ async function render(title, description, path, content) {
       )
     ))
   const body = illustrations(html, earlyPercent)
-  const scripts = []
+  const scripts = [read("../smithers/ui/design/product-menu.js")]
   if (path === "/") scripts.push(
     'if (location.hash === "#contact") location.replace("/contact")',
     `document.addEventListener("click",e=>{const a=e.target.closest('a[href="#cloud"],a[href="#top"]');if(!a)return;const t=document.querySelector(a.getAttribute("href"));if(!t)return;e.preventDefault();const y=a.getAttribute("href")==="#top"?0:Math.max(0,t.getBoundingClientRect().top+scrollY-24);if(matchMedia("(prefers-reduced-motion:reduce)").matches){scrollTo(0,y);return}const s=scrollY,d=y-s,t0=performance.now(),dur=220;const f=now=>{const p=Math.min(1,(now-t0)/dur),k=1-Math.pow(1-p,3);scrollTo(0,s+d*k);if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)})`,
     asset("examples.js"),
-    asset("circuit.js")
+    asset("circuit.js"),
+    asset("inventory-copy.js")
   )
   if (body.includes('class="prompt"')) scripts.push(asset("copy.js"))
   if (!branded) scripts.push(asset("report.js"))
@@ -141,6 +145,7 @@ ${generated}
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(asset("symbol.svg"))}">
 <meta name="color-scheme" content="light dark">${form ? '\n<meta name="robots" content="noindex">' : ""}
 <meta name="description" content="${escape(description)}">
 <meta property="og:title" content="Smithers CI · ${escape(title)}">

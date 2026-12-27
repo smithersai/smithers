@@ -158,4 +158,62 @@ export default Flow.make("retry", {
     expect(result.json).toMatchObject({ _tag: "Accepted", status: "completed" })
     expect((await calls()).slice(6)).toEqual(["work", "finish a", "finish b"])
   }, 600_000)
+
+  it("refuses to replay completed writes when a parallel action was interrupted (#5474)", async () => {
+    const directory = join(root, ".smithers", "flows", "parallel")
+    const log = join(root, "parallel.log")
+    const release = join(root, "release")
+    await mkdir(directory, { recursive: true })
+    await writeFile(log, "")
+    await writeFile(
+      join(directory, "flow.ts"),
+      `
+import { Action, Flow } from "@smthrs/flow"
+import { Node } from "@smthrs/plan"
+import { Effect, Layer, Schema } from "effect"
+import { appendFileSync, existsSync } from "node:fs"
+const step = (name: string) =>
+  Action.make(name, { payload: {}, success: Schema.String, tier: "sealed", implementationVersion: "1" })
+const first = step("First")
+const second = step("Second")
+const blocked = step("Blocked")
+const handler = (name: string) => Effect.gen(function*() {
+  appendFileSync(${JSON.stringify(log)}, name + "\\n")
+  if (name === "Blocked" && !existsSync(${JSON.stringify(release)})) return yield* Effect.never
+  return name
+})
+const version = { implementationVersion: "1" }
+export const layer = Layer.mergeAll(
+  first.toLayer(() => handler("First"), version),
+  second.toLayer(() => handler("Second"), version),
+  blocked.toLayer(() => handler("Blocked"), version)
+)
+export default Flow.make("parallel", {
+  description: "Two writes and an interrupted action", capabilities: ["fs:write:**"],
+  effects: { reads: [], writes: ["parallel.log"], mode: "expected", onConflict: "serialize", tier: "sealed" },
+  payload: {}, success: Schema.Unknown,
+  body: Node.capture({ v: 1 }, () => Node.all({ a: first.call({}), b: second.call({}), c: blocked.call({}) }))
+})
+`
+    )
+    const started = await command(["up", "parallel", "-d", "--data", "{}"])
+    expect(started.code, started.stdout + started.stderr).toBe(0)
+    const runId: string = started.json.runId
+    const writes = async () => (await readFile(log, "utf8")).trim().split("\n").sort()
+    const once = ["Blocked", "First", "Second"]
+    try {
+      await expect.poll(writes, { interval: 100, timeout: 60_000 }).toEqual(once)
+    } finally {
+      const stopped = await command(["cancel", runId])
+      expect(stopped.code, stopped.stdout + stopped.stderr).toBe(0)
+    }
+    expect((await command(["runs", "show", runId])).json.status).toBe("cancelled")
+    // A buggy retry would now finish and append all three writes again.
+    await writeFile(release, "")
+    const result = await command(["runs", "retry", runId, "--from", "First", "--wait"])
+    expect(await writes()).toEqual(once)
+    expect(result.code).not.toBe(0)
+    expect(result.json, result.stderr).toMatchObject({ code: "InvalidInput" })
+    expect(result.json.message).toContain("scheduled Blocked")
+  }, 600_000)
 })

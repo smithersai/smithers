@@ -1,0 +1,18 @@
+{
+  "schema": "smithers/refresh-review/1",
+  "product": "smithers",
+  "previous": "9d0ab521340dc31527f65d933c7be8acdec05ed6",
+  "revision": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+  "verifiedAt": "2026-12-27T18:43:45.783Z",
+  "changedPaths": 94,
+  "compared": 26,
+  "recordingSha256": "be034bfa70c4ddd7f0158feba498338721e3ad8287602ab83ff12a3333d2e156",
+  "manifestSha256": "7d693c8872b2e499cb8872d015f22ba4aee367a0e1ec77dcc28f33a049b67cac",
+  "compare": "https://github.com/smithersai/smithers-factory/compare/9d0ab521340dc31527f65d933c7be8acdec05ed6...4443f3955721701f7db07ac9ab3947ca38e80f2c",
+  "previousProof": {
+    "recording": "https://github.com/smithersai/smithers/blob/6eb4db6bc9f0ca6011846e23a348ae5b4bd61c76/apps/factory-site/recordings/smithers.json",
+    "tree": "https://github.com/smithersai/smithers/blob/6eb4db6bc9f0ca6011846e23a348ae5b4bd61c76/apps/factory-site/recordings/smithers-tree.json",
+    "license": "https://github.com/smithersai/smithers/blob/6eb4db6bc9f0ca6011846e23a348ae5b4bd61c76/apps/factory-site/recordings/smithers-LICENSE.txt"
+  },
+  "decision": "ready for maintainer review"
+}

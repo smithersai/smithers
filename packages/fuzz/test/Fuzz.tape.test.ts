@@ -190,6 +190,7 @@ describe("Fuzz tape", () => {
       "# Died:RangeError",
       ""
     ].join("\n")
+    assert.deepStrictEqual(Format.decodeEntry(v1.replaceAll("\n", "\r\n")), Format.decodeEntry(v1))
     assert.deepStrictEqual(Format.decodeEntry(v1), {
       kind: "failure",
       revision: "1",

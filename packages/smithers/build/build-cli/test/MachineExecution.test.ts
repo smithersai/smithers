@@ -15,7 +15,7 @@ import * as NodeFs from "node:fs"
 import * as Fs from "node:fs/promises"
 import * as Net from "node:net"
 import * as Path from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterAll, afterEach, describe, expect, it } from "vitest"
 import * as Machine from "../src/internal/Machine.ts"
 import * as ObservedReads from "../src/internal/ObservedReads.ts"
 import { executeEffect, ExecutionServices, executionServicesLive } from "../src/internal/PackageRunner.ts"
@@ -74,6 +74,35 @@ const tracedMakeIt = it.skipIf("reason" in tracing || !NodeFs.existsSync("/usr/b
 /** The directory that bubblewrap is in, for a build that is to find it on `PATH`. */
 const mounts: ReadonlyArray<string> = "bwrap" in mount ? [Path.dirname(mount.bwrap)] : []
 
+const writer = (root: string) => async (name: string, text: string): Promise<void> => {
+  const file = Path.isAbsolute(name) ? name : Path.join(root, name)
+  await Fs.mkdir(Path.dirname(file), { recursive: true })
+  await Fs.writeFile(file, text)
+}
+
+// Start Git only once for the identical initial commit. Each fixture gets its
+// own files, index, refs and object store. No build writes into the template.
+let checkout: Promise<string> | undefined
+let template: string | undefined
+afterAll(async () => {
+  if (template !== undefined) await Machine.remove(template)
+})
+
+const initialCheckout = async () => {
+  const root = await Fs.realpath(await Fs.mkdtemp(Path.join("/var/tmp", "smithers-machine-initial-")))
+  template = root
+  const write = writer(root)
+  git(root, "init", "--quiet", "--initial-branch=main")
+  await write(".gitignore", ".flows\nnode_modules\n")
+  await write("shared.txt", "ok\n")
+  await write("a.txt", "a\n")
+  await write("b.txt", "b\n")
+  await write("docs/readme.md", "nothing reads this\n")
+  git(root, "add", "-A")
+  git(root, "commit", "--quiet", "-m", "one")
+  return root
+}
+
 const fixture = async (
   targets: (base: string) => Targets,
   host?: { readonly home: string; readonly kept: string | undefined },
@@ -84,20 +113,9 @@ const fixture = async (
   const base = await Fs.realpath(await Fs.mkdtemp(Path.join("/var/tmp", "smithers-machine-run-")))
   temporary.push(base)
   const root = Path.join(base, "ws")
-  const write = async (name: string, text: string): Promise<void> => {
-    const file = Path.isAbsolute(name) ? name : Path.join(root, name)
-    await Fs.mkdir(Path.dirname(file), { recursive: true })
-    await Fs.writeFile(file, text)
-  }
-  await Fs.mkdir(root)
-  git(root, "init", "--quiet", "--initial-branch=main")
-  await write(".gitignore", ".flows\nnode_modules\n")
-  await write("shared.txt", "ok\n")
-  await write("a.txt", "a\n")
-  await write("b.txt", "b\n")
-  await write("docs/readme.md", "nothing reads this\n")
-  git(root, "add", "-A")
-  git(root, "commit", "--quiet", "-m", "one")
+  checkout ??= initialCheckout()
+  await Fs.cp(await checkout, root, { recursive: true, verbatimSymlinks: true })
+  const write = writer(root)
   const index = PackageIndex.make({
     root,
     workspace: S.Workspace("machines", {
@@ -170,6 +188,18 @@ const fixture = async (
 }
 
 describe("targets on two machines", () => {
+  posixIt("keeps a fixture's staged changes and untracked files out of the next checkout", async () => {
+    const first = await fixture(() => ({}))
+    await first.write("shared.txt", "first")
+    await first.write("own.txt", "untracked")
+    git(first.root, "add", "shared.txt")
+    const second = await fixture(() => ({}))
+    expect(git(first.root, "diff", "--cached", "--name-only")).toBe("shared.txt")
+    expect(git(second.root, "status", "--porcelain")).toBe("")
+    expect(await Fs.readFile(Path.join(second.root, "shared.txt"), "utf8")).toBe("ok\n")
+    expect(git(second.root, "rev-parse", "HEAD")).toBe(git(first.root, "rev-parse", "HEAD"))
+  })
+
   posixIt("never see what the other wrote, in the tree, the home or the temporary directory", async () => {
     // The second ship review's blockers 2 and 4: on a CI system each of these jobs passes on a runner of its own.
     const { made, root, run, write } = await fixture(() => ({
@@ -534,6 +564,29 @@ describe("the targets of one machine", () => {
     expect(git(root, "log", "--format=%s")).toBe("one")
   })
 
+  tracedIt("reuses a nonexclusive create only while the machine home template proves absence", async () => {
+    const { base, environment, run, write } = await fixture(() => ({
+      check: on(
+        "job",
+        `python3 -S -c '
+import os
+fd = os.open(os.path.join(os.environ["HOME"], "entry"), os.O_RDWR | os.O_CREAT, 0o600)
+assert os.fstat(fd).st_size == 0
+os.write(fd, b"cached")
+os.close(fd)
+'`
+      )
+    }))
+    const template = Path.join(base, "template")
+    await Fs.mkdir(template)
+    environment[Machine.homeVariable] = template
+    expect(await run(["check"])).toEqual({ check: "ran" })
+    expect(await run(["check"])).toEqual({ check: "hit" })
+    // Even the exact bytes written last time are a different starting state.
+    await write(Path.join(template, "entry"), "cached")
+    expect(await run(["check"])).toEqual({ check: "failed" })
+  })
+
   posixIt("start their home from the directory the variable names", async () => {
     const { base, environment, run, write } = await fixture(() => ({
       home: on("home", "grep -q hooks ~/.gitconfig && test ! -e ~/.other")
@@ -656,6 +709,62 @@ describe("what a step on a machine leaves, where no target of this build waits f
 })
 
 describe("an observed target on a machine", () => {
+  tracedIt("scans the toolchain for a machine or a home observation but skips a workspace-only hit", async () => {
+    const tools = await Fs.realpath(await Fs.mkdtemp(Path.join("/var/tmp", "smithers-tools-")))
+    temporary.push(tools)
+    const { run, write } = await fixture(
+      () => ({
+        files: on("job", "grep -q a a.txt"),
+        home: on("job", "test ! -e ~/.absent")
+      }),
+      undefined,
+      [tools]
+    )
+    const host = executionServicesLive.sandboxHost()
+    let scans = 0
+    let broken = false
+    const services: ExecutionServices = {
+      ...executionServicesLive,
+      sandboxHost: () => ({
+        ...host,
+        entries: (directory) => {
+          if (directory === tools) {
+            if (broken) throw new Error("cannot scan the tools")
+            scans += 1
+          }
+          return host.entries?.(directory)
+        }
+      })
+    }
+    const check = async (label: string, status: string, expected: number): Promise<void> => {
+      scans = 0
+      expect(await run([label], services)).toEqual({ [label]: status })
+      expect(scans).toBe(expected)
+    }
+    await check("files", "ran", 1)
+    await check("files", "hit", 0)
+    await write("a.txt", "a, changed\n")
+    await check("files", "ran", 1)
+    await check("home", "ran", 1)
+    await check("home", "hit", 1)
+    broken = true
+    await expect(run(["home"], services)).rejects.toThrow("cannot scan the tools")
+    await check("files", "hit", 0)
+  })
+
+  tracedIt("answers directory reads without copying a checkout whose source permissions differ", async () => {
+    const { logs, made, root, run } = await fixture(() => ({
+      reads: on("job", "stat . docs > /dev/null && grep -q a a.txt")
+    }))
+    expect(await run(["reads"])).toEqual({ reads: "ran" })
+    const changed = ((await Fs.stat(root)).mode & 0o777) === 0o700 ? 0o755 : 0o700
+    await Fs.chmod(root, changed)
+    await Fs.chmod(Path.join(root, "docs"), changed)
+    logs.length = 0
+    expect(await run(["reads"])).toEqual({ reads: "hit" })
+    expect(made()).toEqual([])
+  })
+
   tracedIt("is answered from the cache with no machine made, while what it read is unchanged", async () => {
     const { logs, made, run, write } = await fixture(() => ({
       reads: on("reads", "grep -q a a.txt && test ! -e ~/.seen && touch ~/.seen && : > \"$TMPDIR/scratch\"")
@@ -695,6 +804,55 @@ describe("an observed target on a machine", () => {
       expect(logs).toContain("//:build  runs again: a.txt changed")
     }
   )
+
+  tracedIt("checks and unpacks an answered workspace file together on the job machine", async () => {
+    const { root, run, write } = await fixture(() => {
+      const copy = on("job", "cp a.txt artifact")
+      return { copy, test: on("job", "grep -q a artifact && grep -q b b.txt", [copy]) }
+    })
+    expect(await run(["test"])).toEqual({ copy: "ran", test: "ran" })
+    await write("b.txt", "b, changed\n")
+    let calls = 0
+    const services: ExecutionServices = {
+      ...executionServicesLive,
+      exec: (options, payload) => {
+        if (payload.argv.some((arg) => Path.basename(arg) === "tar")) calls++
+        return executionServicesLive.exec(options, payload)
+      }
+    }
+    expect(await run(["test"], services)).toEqual({ copy: "hit", test: "ran" })
+    expect(NodeFs.existsSync(Path.join(root, "artifact"))).toBe(false)
+    expect(calls).toBe(NodeFs.existsSync("/usr/bin/cmp") ? 1 : 2)
+  })
+
+  tracedIt("checks and unpacks an answered temporary file when the other scratch files are gone", async () => {
+    const { root, run, write, logs } = await fixture(() => {
+      const copy = on("job", "echo a > \"$TMPDIR/note\" && : > \"$TMPDIR/old\" && rm \"$TMPDIR/old\"")
+      return { copy, test: on("job", "grep -q a \"$TMPDIR/note\" && grep -q b b.txt", [copy]) }
+    })
+    expect(await run(["test"])).toEqual({ copy: "ran", test: "ran" })
+    await write("b.txt", "b, changed\n")
+    let calls = 0
+    const services: ExecutionServices = {
+      ...executionServicesLive,
+      exec: (options, payload) => {
+        if (payload.argv.some((arg) => Path.basename(arg) === "tar")) calls++
+        return executionServicesLive.exec(options, payload)
+      }
+    }
+    expect(await run(["test"], services), logs.join("\n")).toEqual({ copy: "hit", test: "ran" })
+    expect(calls).toBe(NodeFs.existsSync("/usr/bin/cmp") ? 1 : 2)
+    // A different hint must never authorize the extraction, even on the same machine.
+    const kept = Path.join(root, ".flows/kept")
+    const file = (await Fs.readdir(kept)).find((name) => name.endsWith(".json"))!
+    const meta = Path.join(kept, file)
+    const saved = JSON.parse(await Fs.readFile(meta, "utf8"))
+    await Fs.writeFile(meta, JSON.stringify({ ...saved, touched: [Machine.anchor + "/tmp/wrong"] }))
+    calls = 0
+    await write("b.txt", "b, changed again\n")
+    expect(await run(["test"], services), logs.join("\n")).toEqual({ copy: "hit", test: "ran" })
+    expect(calls).toBe(2)
+  })
 
   tracedIt("finds what an answered step of its machine left, put back in the machine's tree", async () => {
     const { logs, made, root, run, write } = await fixture(() => {
@@ -1107,7 +1265,10 @@ describe("a step's CPU time", () => {
       async () => {
         const fake = kept ? undefined : await fakeBubblewrap("namespace")
         // Burns CPU, not wall time, so a loaded machine gives the same count.
-        const burn = `${process.execPath} -e 'while (process.cpuUsage().user < 2e6) {}'`
+        // Sample between batches of user work. Polling getrusage in a tight
+        // loop spends most of the fixture in the kernel, outside the measure.
+        const burn = `${process.execPath} -e 'const batch = Array(4096).fill(1); ` +
+          `while (process.cpuUsage().user < 2e6) JSON.stringify(batch)'`
         const { cpus, run } = await fixture(
           () => ({ busy: on("one", `sh -c "sh -c \\"${burn}\\""`) }),
           undefined,
@@ -1194,17 +1355,27 @@ describe("a program a step leaves running, where its job cannot keep it", () => 
   }
 })
 
+/**
+ * The shell waits for a byte from the listening callback on a private pipe.
+ * A bind error closes the pipe without a byte, so the step fails. Keep the
+ * server's standard streams detached as they are in a background job.
+ */
+const startServer = (server: string, port: number, session = false): string => {
+  const ready = "() => { const fs = require(\"fs\"); fs.writeSync(3, \"1\"); fs.closeSync(3) }"
+  const script = `${server}.listen(${port}, "127.0.0.1", ${ready})`
+  const command = `"${process.execPath}" -e '${script}' 3>&1 </dev/null >/dev/null 2>&1`
+  return `test "$(${session ? `setsid -f ${command}` : `${command} &`})" = 1`
+}
+
 describe("the end of a job whose step left programs running", () => {
   keptIt("leaves none of them when the build returns: the port a server held is free at once", async () => {
     const port = await freePort()
     // A server that holds a gigabyte: a process ends its memory before its sockets, so ending it takes a moment.
-    const server = `const b = Buffer.alloc(1 << 30, 1); require("net").createServer().listen(${port}, "127.0.0.1")`
+    const server = `const b = Buffer.alloc(1 << 30, 1); require("net").createServer()`
     const rounds = [1, 2, 3]
     const { run } = await fixture(() =>
       Object.fromEntries(
-        rounds.map((
-          round
-        ) => [`start${round}`, on("one", `${process.execPath} -e '${server}' > /dev/null 2>&1 & sleep 3 # ${round}`)])
+        rounds.map((round) => [`start${round}`, on("one", `${startServer(server, port)} # ${round}`)])
       )
     )
     for (const round of rounds) {
@@ -1230,16 +1401,13 @@ describe("a program a step leaves, where nothing keeps or reaps its job's progra
       async () => {
         const port = await freePort()
         const fake = await fakeBubblewrap("namespace")
-        const server = `require("net").createServer((s) => s.end("ok")).listen(${port}, "127.0.0.1")`
+        const server = `require("net").createServer((s) => s.end("ok"))`
         const client = `require("net").connect(${port}, "127.0.0.1").on("data", () => process.exit(0))` +
           `.on("error", () => process.exit(1))`
         const { environment, run } = await fixture(
           () => {
             // A session of its own: the step's process group does not hold it.
-            const serve = on(
-              "one",
-              `setsid -f ${process.execPath} -e '${server}' > /dev/null 2>&1 < /dev/null; sleep 1`
-            )
+            const serve = on("one", startServer(server, port, true))
             return { serve, ask: on("one", `${process.execPath} -e '${client}'`, [serve]) }
           },
           undefined,
@@ -1281,8 +1449,8 @@ describe("a step that left a program running, run again for a step after it", ()
     const port = await freePort()
     const { failures, logs, run, write } = await fixture(() => {
       // The server's step fails when the server did not start: another program holds its port.
-      const server = `require("http").createServer((q, r) => r.end("ok\\n")).listen(${port}, "127.0.0.1")`
-      const serve = on("web", `${process.execPath} -e '${server}' > /dev/null 2>&1 & sleep 0.5; kill -0 $!`)
+      const server = `require("http").createServer((q, r) => r.end("ok\\n"))`
+      const serve = on("web", startServer(server, port))
       return {
         serve,
         ask: on("web", `curl -sf --max-time 5 http://127.0.0.1:${port}/ | grep -qx ok && cat ask.txt`, [serve])

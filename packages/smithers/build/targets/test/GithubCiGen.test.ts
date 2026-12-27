@@ -522,6 +522,7 @@ describe("the declaration surface", () => {
         "name",
         "publishesToCache",
         "rememberAttempts",
+        "retryOnTestEdit",
         "runsOn",
         "shardTimings",
         "shards",
@@ -2076,6 +2077,7 @@ describe("a platform matrix", () => {
         "name",
         "publishesToCache",
         "rememberAttempts",
+        "retryOnTestEdit",
         "runsOn",
         "shardTimings",
         "shards",
@@ -2105,7 +2107,7 @@ describe("a shard matrix", () => {
   const withShardedJob = (job: unknown, extra: Readonly<Record<string, unknown>> = {}): never =>
     attrsOf({ ...goldenAttrs, gates: [], requiredJobs: ["test"], jobs: [job], ...extra })
 
-  it("keeps attempt memory opt-in, restricted to Linux shards and separate from gates", () => {
+  it("keeps attempt memory opt-in, restricted to Linux jobs and separate from gates", () => {
     const job = { ...shardedJob, rememberAttempts: true }
     const before = Yaml.parse(render(withShardedJob(shardedJob)))
     const after = Yaml.parse(render(withShardedJob(job)))
@@ -2137,18 +2139,52 @@ describe("a shard matrix", () => {
     expect(after).toEqual(before)
     const invalidTiming = expect.objectContaining({
       _tag: "smithers-build/InvalidShardTimings",
-      message: "GithubCiGen: rememberAttempts requires a sharded ubuntu-latest job"
+      message: "GithubCiGen: rememberAttempts requires an ubuntu-latest job without a platform matrix"
     })
     expect(() => render(withShardedJob({ ...job, runsOn: "macos-latest" }))).toThrow(invalidTiming)
-    const { shards: _shards, ...unsharded } = job
-    expect(() => render(withShardedJob(unsharded))).toThrow(invalidTiming)
+    const { shards: _shards, runsOn: _runner, ...base } = job
+    const matrix = [{ os: "ubuntu-latest", advisory: false }]
+    expect(() => render(withShardedJob({ ...base, matrix }))).toThrow(invalidTiming)
+  })
+
+  it("requires remembered attempts before carrying failing test hashes", () => {
+    for (const rememberAttempts of [undefined, false]) {
+      const job = { ...shardedJob, rememberAttempts, retryOnTestEdit: true }
+      expect(() => render(withShardedJob(job))).toThrow("GithubCiGen: retryOnTestEdit requires rememberAttempts")
+    }
+  })
+
+  it("separates a single Linux job from shard caches without changing any deciding step", () => {
+    const { shards: _shards, ...single } = shardedJob
+    const before = Yaml.parse(render(withShardedJob(single)))
+    const after = Yaml.parse(render(withShardedJob({ ...single, rememberAttempts: true })))
+    const steps = after.jobs.test.steps as Array<{ name: string; if?: string; with?: Record<string, string> }>
+    const attempts = steps.filter((step) => step.name?.endsWith("attempt times"))
+    expect(attempts.map((step) => step.name)).toEqual([
+      "Restore attempt times",
+      "Apply attempt times",
+      "Collect attempt times",
+      "Save attempt times"
+    ])
+    const prefix = "smthrs-attempts-v1-${{ github.job }}-single-"
+    expect(attempts[0]!.with!["restore-keys"]).toBe(prefix)
+    expect(attempts[0]!.with!["key"]).toBe(prefix + "${{ github.run_id }}-${{ github.run_attempt }}")
+    expect(attempts[3]!.with!["key"]).toBe(attempts[0]!.with!["key"])
+    expect(JSON.stringify(attempts)).not.toContain("matrix.shard")
+    const sharded = Yaml.parse(render(withShardedJob({ ...shardedJob, rememberAttempts: true })))
+    const shardSteps: typeof steps = sharded.jobs.test.steps
+    expect(attempts.map((step) => step.if)).toEqual(
+      shardSteps.filter((step) => step.name?.endsWith("attempt times")).map((step) => step.if)
+    )
+    after.jobs.test.steps = steps.filter((step) => !attempts.includes(step))
+    expect(after).toEqual(before)
   })
 
   it.skipIf(process.platform === "win32")(
     "round trips only retry identities and original times on fresh runners",
     async () => {
       const job = { ...shardedJob, rememberAttempts: true }
-      const steps = Yaml.parse(render(withShardedJob(job))).jobs.test.steps as Array<
+      let steps = Yaml.parse(render(withShardedJob(job))).jobs.test.steps as Array<
         { name: string; run: string; env: Record<string, string> }
       >
       const root = await Fs.mkdtemp(NodePath.join(tmpdir(), "smithers-attempts-"))
@@ -2205,6 +2241,26 @@ describe("a shard matrix", () => {
         await seed(id, record)
         invoke("Apply")
         expect(JSON.parse(await Fs.readFile(NodePath.join(evidence, id + ".json"), "utf8"))).toEqual(record)
+        const test = { key: "1".repeat(64), digest: "2".repeat(64) }
+        await seed(id, { ...record, denied: [], test })
+        invoke("Collect")
+        expect(JSON.parse(await Fs.readFile(file, "utf8"))).toEqual([[id, build, at]])
+        steps = Yaml.parse(render(withShardedJob({ ...job, retryOnTestEdit: true }))).jobs.test.steps
+        invoke("Collect")
+        expect(JSON.parse(await Fs.readFile(file, "utf8"))).toEqual([[id, build, at, test.key, test.digest]])
+        await Fs.rm(evidence, { recursive: true })
+        invoke("Apply")
+        const restored = JSON.parse(await Fs.readFile(NodePath.join(evidence, id + ".json"), "utf8"))
+        expect(restored).toMatchObject({ test, at, denied: [] })
+        expect(JSON.stringify(restored)).not.toContain("do-not-export")
+        await seed(id, { ...record, denied: ["private path"], test })
+        invoke("Collect")
+        expect(JSON.parse(await Fs.readFile(file, "utf8"))).toEqual([[id, build, at]])
+        await Fs.rm(evidence, { recursive: true })
+        await Fs.writeFile(file, JSON.stringify([[id, build, at, "raw path", test.digest], [id, build, at]]))
+        invoke("Apply")
+        expect(JSON.parse(await Fs.readFile(NodePath.join(evidence, id + ".json"), "utf8")))
+          .toEqual({ ...restored, test: undefined })
         await Fs.rm(evidence, { recursive: true })
         await Fs.symlink(root, evidence)
         invoke("Apply")
@@ -2509,6 +2565,35 @@ describe("system packages", () => {
     expect(step).toContain("printf '%s\\n' \"$path_entry\" >> \"$GITHUB_PATH\"")
     expect(rendered).not.toMatch(otherCondition)
     expect(() => CiToolchain.Postgres({ release: "16" as never })).toThrow()
+  })
+
+  it("refreshes the indexes once before installing packages, including a standalone PostgreSQL job", () => {
+    const postgres = CiToolchain.Postgres({ release: "18" })
+    for (const apt of [undefined, CiToolchain.Apt({ packages: ["ffmpeg"] })]) {
+      const steps = toolchainSteps(goldenAttrs, {
+        ...goldenAttrs.jobs[0]!,
+        toolchain: CiToolchain.Needs(apt === undefined ? { postgres } : { apt, postgres })
+      })
+      const installs = steps.filter((step) =>
+        step.name === "Install system packages" || step.name === "Install PostgreSQL"
+      )
+      const commands = installs.map((step) => step.run).join("\n")
+      const calls = commands.split("\n").map((line) => line.trim()).filter((line) => line.startsWith("sudo apt-get "))
+      expect(calls.map((call) => call.split(" ")[2])).toEqual([
+        "update",
+        ...(apt === undefined ? [] : ["install"]),
+        "install",
+        "install"
+      ])
+      for (const call of calls) {
+        expect(call).toContain("-o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3")
+      }
+      expect(commands).toContain("apt.postgresql.org.sh -y")
+      if (apt !== undefined) {
+        expect(commands).toMatch(/apt-get update.*\n.*APT index refresh took/)
+        expect(commands).toMatch(/apt-get install .*'ffmpeg'.*\n.*APT package installation took/)
+      }
+    }
   })
 
   it("refuses a package name apt would not accept", () => {

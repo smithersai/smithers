@@ -842,6 +842,25 @@ describe("a runtime path that is a link", () => {
     }
   )
 
+  it("does not bind a verification PATH directory over a runtime symlink", () => {
+    const facts: ProcessSandbox.Host = {
+      ...linux,
+      exists: (path) => linux.exists(path) || ["/usr", "/bin", "/usr/bin", "/opt/tools"].includes(path),
+      isDirectory: (path) => linux.isDirectory(path) || ["/usr", "/bin", "/usr/bin", "/opt/tools"].includes(path),
+      isSymbolicLink: (path) => path === "/bin",
+      readlink: (path) => path === "/bin" ? "usr/bin" : undefined,
+      realpath: (path) => path === "/bin" ? "/usr/bin" : path
+    }
+    const externalReads = ProcessSandbox.toolchainReads("/usr/bin:/bin:/opt/tools", root, facts)
+    expect(externalReads).toContain("/bin")
+    const plan = { ...planned(facts), externalReads }
+    const text = ProcessSandbox.bubblewrap(plan, ["true"], facts).join(" ")
+    expect(text).toContain("--symlink usr/bin /bin")
+    expect(text).toContain("--ro-bind /usr /usr")
+    expect(text).toContain("--ro-bind /opt/tools /opt/tools")
+    expect(text).not.toContain("--ro-bind /bin /bin")
+  })
+
   it("is placed as the link where what it leads to is shown", () => {
     const facts: ProcessSandbox.Host = {
       ...linux,
@@ -1534,6 +1553,20 @@ describe("wrap and environment", () => {
 })
 
 describe("diagnose", () => {
+  it("ignores quoted error codes from a printed program and retains the actual file error", () => {
+    const plan = planned(linux)
+    const source = [
+      "answer({ code: error.code === \"ENOENT\" ? 127 : 126, signal: null }); child.on(\"exit\", finish)",
+      "if (error.code === \"EACCES\" || error.code === \"EPERM\") log(\"denied\")",
+      "if (code === 'EROFS') log('read only')"
+    ].join("\n")
+    expect(ProcessSandbox.diagnose(plan, source)).toBeUndefined()
+    const actual = "Error: ENOENT: no such file or directory, open 'missing file.txt'"
+    const note = ProcessSandbox.diagnose(plan, source + "\n" + actual)
+    expect(note).toContain("sandbox: pkg/missing file.txt is outside the declared read set")
+    expect(note).toBe(ProcessSandbox.diagnose(plan, actual))
+  })
+
   it.each(["mkdir: notes: Operation not permitted", "touch: notes: Permission denied"])(
     "classifies write-tool denials: %s",
     (message) => {

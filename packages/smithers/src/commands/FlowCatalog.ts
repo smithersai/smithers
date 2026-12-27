@@ -21,6 +21,23 @@ import * as Unsupported from "../Unsupported.ts"
 export type FlowPage = Extract<ControlSchema.ListResponse, { readonly _tag: "flows" }>
 
 /**
+ * Project discovery diagnostics for CLI documents. A warning is a schema
+ * class and its optional cause can contain private host details.
+ *
+ * @category conversions
+ * @since 1.0.0
+ */
+export const presentWarnings = (warnings: FlowPage["warnings"]) =>
+  warnings === undefined || warnings.length === 0 ? {} : {
+    warnings: warnings.map((warning) => ({
+      code: warning.code,
+      path: warning.path,
+      ...(warning.name === undefined ? {} : { name: warning.name }),
+      message: warning.message
+    }))
+  }
+
+/**
  * Every page, bounded by the history limits so a runaway registry cannot
  * exhaust the process.
  * @category constructors
@@ -134,14 +151,7 @@ export const listing = (
       FeaturedFlows.read(projectRoot)
     ),
     // Discovery warnings ride the page as the control plane's listing carries them.
-    ...(warnings.length === 0 ? {} : {
-      warnings: warnings.map((warning) => ({
-        code: warning.code,
-        path: warning.path,
-        ...(warning.name === undefined ? {} : { name: warning.name }),
-        message: warning.message
-      }))
-    }),
+    ...presentWarnings(warnings),
     // The homepage's apps ride the listing when the project declares any (PRODUCT.md D-18).
     ...(apps.length === 0 ? {} : { apps })
   }

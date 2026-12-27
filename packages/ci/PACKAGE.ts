@@ -99,14 +99,25 @@ const repositoryWorkflows = Smithers.Filegroup({
 
 const workspaceSources = Object.values(sources)
 
+// Only the native suites import these fixtures. Keep them in the native
+// source glob so editing a replay fixture leaves the other parts reusable.
+const nativeFixtures = "test/native/{buildCliFixture,parityFixture,replayFixture,warmFixture}.ts"
+
 // Non-test helpers shared across the four parts (test/cli/repo.ts, test/native/own.ts, test/replay/place.ts, etc.).
 // Excluding *.test.* and *.bench.* keeps each part from being invalidated by another part's test cases.
 const sharedTestHelpers = Smithers.glob("test/{cli,native,replay}/**/*.{ts,vibe}", {
-  exclude: ["test/**/*.test.{ts,vibe}", "test/**/*.bench.{ts,vibe}"]
+  exclude: ["test/**/*.test.{ts,vibe}", "test/**/*.bench.{ts,vibe}", nativeFixtures]
 })
 
 // Shared runtime entrypoints and Vitest base configuration read by every part.
-const sharedPartData = ["bin/*.mjs", "vitest.config.ts", "vitest.shortfall.ts"] as const
+// The shared configuration names the replay hook. Declare it explicitly so the planner can
+// trace setup dependencies and preserve per-file reuse, even in the part that only imports the config.
+const sharedPartData = [
+  "bin/*.mjs",
+  "vitest.config.ts",
+  "vitest.shortfall.ts",
+  Smithers.file("test/cli/replayHome.ts")
+] as const
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts } = BuildAndCheckTypeScriptPackage({
   reads: [...workspaceSources, cacheModule],
@@ -125,6 +136,7 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts
     "scripts/site/onboarding-prompt.md",
     "spec/lean/lifecycle/*",
     "test/**/*.mjs",
+    Smithers.file("//packages/smithers/scripts/build-bundle.mjs"),
     "test/fixtures/*.json",
     "test/fixtures/closure-zig/**",
     // test/replay runs keyring.py in the jail and smithers.sh as the replay's smthrs.
@@ -184,7 +196,9 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts
         "test/fixtures/lifecycle.json",
         "test/fixtures/failed-steps.json",
         "test/fixtures/replay-report.example.json",
-        "scripts/box-replay.mjs"
+        // BoxCollection calls main(), which stages the shell script before launching the box.
+        "scripts/box-replay.mjs",
+        "scripts/box-replay.sh"
       ],
       reads: workspaceSources,
       deps: [toolCaches],
@@ -199,7 +213,9 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts
       ],
       testData: [
         ...sharedPartData,
-        "vitest.part-native.config.ts"
+        "vitest.part-native.config.ts",
+        "test/native/stageBuildCli.mjs",
+        Smithers.file("//packages/smithers/scripts/build-bundle.mjs")
       ],
       reads: workspaceSources,
       deps: [toolCaches],
@@ -221,6 +237,7 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts
             "test/apply/**/*.test.{ts,vibe}",
             "test/replay/**/*.test.{ts,vibe}",
             "test/native/**/*.test.{ts,vibe}",
+            nativeFixtures,
             "test/**/*.benchmark.test.ts"
           ]
         })

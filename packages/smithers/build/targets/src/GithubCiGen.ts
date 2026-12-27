@@ -335,8 +335,10 @@ export const Job = Schema.Struct({
    * untrusted, writers are post-merge trunk jobs only. Absent means false.
    */
   publishesToCache: Schema.optional(Schema.Boolean),
-  /** Retain failed optional confinement attempt times on default-branch Linux shards using .flows. */
+  /** Retain failed optional confinement attempt times on default-branch Linux jobs using .flows. */
   rememberAttempts: Schema.optional(Schema.Boolean),
+  /** Include failing test hashes in remembered attempts to retry when that test changes. */
+  retryOnTestEdit: Schema.optional(Schema.Boolean),
   /**
    * How many machines split this job's target steps. The job renders once as
    * a matrix over `shard: [0, …, shards - 1]`, and each target step passes
@@ -549,11 +551,12 @@ const attemptConditions = {
   save: `\${{ !cancelled() && steps.collect_attempts.conclusion == 'success' && ${attemptBranch} }}`
 } as const
 
-// Share only retry timing for the optional, failed first pass. The normal
+// Share only retry metadata for the optional, failed first pass. The normal
 // target still runs and its result cannot be published. Never transfer the
 // evidence directory: diagnostics, rights and recorder entries stay local.
-const attemptSteps = (save: boolean): ReadonlyArray<RenderedStep> => {
-  const prefix = "smthrs-attempts-v1-${{ github.job }}-${{ matrix.shard }}-"
+const attemptSteps = (save: boolean, sharded: boolean, testChanges: boolean): ReadonlyArray<RenderedStep> => {
+  const partition = sharded ? "${{ matrix.shard }}" : "single"
+  const prefix = "smthrs-attempts-v1-${{ github.job }}-" + partition + "-"
   const key = prefix + "${{ github.run_id }}-${{ github.run_attempt }}"
   const path = "${{ runner.temp }}/confinement-attempts.json"
   const action: RenderedStep = {
@@ -587,13 +590,25 @@ const attemptSteps = (save: boolean): ReadonlyArray<RenderedStep> => {
       ...(save ?
         [
           "const rows = []",
+          ...(testChanges ? ["let bytes = 2"] : []),
           "try {",
           "  if (fs.realpathSync(dir) === dir) for (const name of fs.readdirSync(dir)) {",
           "    if (rows.length >= 4096) break",
           "    if (!name.endsWith('.json') || !hex(name.slice(0, -5))) continue",
           "    const r = read(join(dir, name))",
           "    if (r?.format === format && r.recorder === undefined && hex(r.build) && fresh(r.at)) {",
-          "      rows.push([name.slice(0, -5), r.build, r.at])",
+          ...(testChanges ?
+            [
+              "      const row = [name.slice(0, -5), r.build, r.at]",
+              "      if (Array.isArray(r.denied) && !r.denied.length && hex(r.test?.key) && hex(r.test?.digest)) {",
+              "        row.push(r.test.key, r.test.digest)",
+              "      }",
+              // Match the reader's size bound even if every record has both hashes.
+              "      bytes += JSON.stringify(row).length + 1",
+              "      if (bytes > 1048576) break",
+              "      rows.push(row)"
+            ] :
+            ["      rows.push([name.slice(0, -5), r.build, r.at])"]),
           "    }",
           "  }",
           "} catch {}",
@@ -612,10 +627,20 @@ const attemptSteps = (save: boolean): ReadonlyArray<RenderedStep> => {
           "    if (fs.realpathSync(dir) !== dir) process.exit(0)",
           "  } catch { process.exit(0) }",
           "  for (const row of rows) {",
-          "    if (!Array.isArray(row) || row.length !== 3) continue",
+          testChanges ?
+            "    if (!Array.isArray(row) || (row.length !== 3 && row.length !== 5)) continue" :
+            "    if (!Array.isArray(row) || row.length !== 3) continue",
           "    const [id, build, at] = row",
           "    if (!hex(id) || !hex(build) || !fresh(at)) continue",
           "    const hint = { format, build, at, denied: [], output: ['Prior CI attempt. Output retained only on its runner.'] }",
+          ...(testChanges ?
+            [
+              "    if (row.length === 5) {",
+              "      if (!hex(row[3]) || !hex(row[4])) continue",
+              "      hint.test = { key: row[3], digest: row[4] }",
+              "    }"
+            ] :
+            []),
           "    try {",
           "      fs.writeFileSync(join(dir, id + '.json'), JSON.stringify(hint), { flag: 'wx', mode: 0o600 })",
           "      count++",
@@ -1037,6 +1062,13 @@ const diagnostic = (text: string): string => {
  */
 const shellWord = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`
 
+// A slow mirror can leave a whole shard waiting before the first package
+// is unpacked. Retry idle connections without timing out a healthy transfer,
+// dpkg or package post-install scripts. Keep the settings local to APT.
+const aptNetwork = "-o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3"
+const aptUpdate = `sudo apt-get update -qq ${aptNetwork}`
+const aptInstall = (packages: string) => `sudo apt-get install -y -qq --no-install-recommends ${packages} ${aptNetwork}`
+
 /** The steps one declared interpreter installation renders to. */
 const runtimeSteps = (
   setup: CiToolchain.RuntimeSetup,
@@ -1339,9 +1371,12 @@ export const toolchainSteps = (attrs: Attrs, job: Job): ReadonlyArray<RenderedSt
       shell: "bash",
       run: [
         "if command -v apt-get >/dev/null 2>&1; then",
-        `  sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ${
-          needs.apt.packages.map(shellWord).join(" ")
-        }`,
+        "  SECONDS=0",
+        `  ${aptUpdate}`,
+        "  echo \"APT index refresh took ${SECONDS}s\"",
+        "  SECONDS=0",
+        `  ${aptInstall(needs.apt.packages.map(shellWord).join(" "))}`,
+        "  echo \"APT package installation took ${SECONDS}s\"",
         ...sandboxSetup,
         ...(needs.apt.packages.includes("openssh-server") ? ["  sudo install -d -m 0755 /run/sshd"] : []),
         ...(needsMedia("windows-")
@@ -1379,10 +1414,13 @@ export const toolchainSteps = (attrs: Attrs, job: Job): ReadonlyArray<RenderedSt
       run: [
         "case \"$(uname -s)\" in",
         "  Linux)",
-        "    sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends postgresql-common",
+        // The system package step already refreshed these indexes. The
+        // PostgreSQL repository setup below still refreshes its own sources.
+        ...(needs.apt === undefined ? [`    ${aptUpdate}`] : []),
+        `    ${aptInstall("postgresql-common")}`,
         "    sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null",
         "    echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf >/dev/null",
-        `    sudo apt-get install -y -qq --no-install-recommends ${shellWord(`postgresql-${release}`)}`,
+        `    ${aptInstall(shellWord(`postgresql-${release}`))}`,
         `    pg_bin=/usr/lib/postgresql/${release}/bin path_entry="$pg_bin" floor=${release}`,
         "    ;;",
         "  Darwin)",
@@ -1762,9 +1800,14 @@ const validateJobs = (attrs: Attrs): void => {
         } declares timeout-minutes ${job.timeoutMinutes}; GitHub Actions supports a whole number from ${minimumTimeoutMinutes} to ${maximumTimeoutMinutes}`
       )
     }
-    if (job.rememberAttempts && (job.runsOn !== "ubuntu-latest" || job.shards === undefined)) {
+    if (job.retryOnTestEdit && !job.rememberAttempts) {
       throw new InvalidShardTimings({
-        message: "GithubCiGen: rememberAttempts requires a sharded ubuntu-latest job"
+        message: "GithubCiGen: retryOnTestEdit requires rememberAttempts"
+      })
+    }
+    if (job.rememberAttempts && job.runsOn !== "ubuntu-latest") {
+      throw new InvalidShardTimings({
+        message: "GithubCiGen: rememberAttempts requires an ubuntu-latest job without a platform matrix"
       })
     }
     if (job.shardTimings !== undefined) {
@@ -2068,7 +2111,9 @@ export const render = (attrs: Attrs): string => {
     // when every setup step did: gates never run over a failed install. Every
     // job renders the same shape.
     rendered.push({ ...rendered.pop()!, id: "setup" })
-    if (job.rememberAttempts) rendered.push(...attemptSteps(false))
+    if (job.rememberAttempts) {
+      rendered.push(...attemptSteps(false, job.shards !== undefined, job.retryOnTestEdit === true))
+    }
     for (const step of job.steps) {
       rendered.push({
         ...(step.name === undefined ? {} : { name: step.name }),
@@ -2088,7 +2133,9 @@ export const render = (attrs: Attrs): string => {
           : {})
       })
     }
-    if (job.rememberAttempts) rendered.push(...attemptSteps(true))
+    if (job.rememberAttempts) {
+      rendered.push(...attemptSteps(true, job.shards !== undefined, job.retryOnTestEdit === true))
+    }
     if (job.toolchain.artifacts !== undefined) rendered.push(...artifactSteps(job.toolchain.artifacts))
     if (attrs.results === true) {
       rendered.push(resultsUpload(job.id, job.matrix !== undefined || job.shards !== undefined))

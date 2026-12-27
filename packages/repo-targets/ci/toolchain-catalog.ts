@@ -137,6 +137,8 @@ export const AUDITED_TARGET_PROFILES: Readonly<Record<string, PartialToolCapabil
   },
   "//packages/ci:toolCaches": {},
   "//apps/debugger:test": { playwright: ["chromium"] },
+  // The research suite runs esbuild and Miniflare from its Node dependencies.
+  "//apps/research:test": {},
   "//apps/sh:canaryTest": {},
   "//packages/repo-targets:bunCoverage": { bun: true },
   "//packages/repo-targets:test": {},

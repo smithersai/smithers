@@ -86,4 +86,9 @@ theorem trim_js_bom_preserves_nel :
       [Char.ofNat 0x85] := by
   decide
 
+example :
+    byCodeUnitLe (String.ofList [Char.ofNat 0x10000]) (String.ofList [Char.ofNat 0xE000]) = true ∧
+      byCodeUnitLe (String.ofList [Char.ofNat 0xE000]) (String.ofList [Char.ofNat 0x10000]) = false := by
+  decide
+
 end ObservedReadsSpec

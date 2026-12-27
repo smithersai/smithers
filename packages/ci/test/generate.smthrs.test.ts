@@ -537,7 +537,6 @@ jobs:
         with: { node-version: "22" }
       - run: "true"
   test:
-    needs: lint
     runs-on: ${runner}
     strategy: { matrix: { node: [18, 20] } }
     steps:
@@ -547,6 +546,11 @@ jobs:
 `
     // The whole way from the workflow a person wrote: the importer, the CI rule and the generator.
     const read = assemble("example/real", "0000000000000000000000000000000000000005", [readWorkflow(path, workflow)])
+    const dependent = workflow.replace("  test:\n", "  test:\n    needs: lint\n")
+    const gated = ci(assemble(read.repository, read.commit, [readWorkflow(path, dependent)]))
+    const refused = Effect.runSync(Effect.flip(files(gated)))
+    expect(refused.code).toBe("unsupported")
+    expect(refused.message).toContain("ci.yml:test needs every variant of ci.yml:lint")
     const root = repository(ci(read), { [path]: workflow })
     try {
       // `test` does not depend on `lint`: running it must not run `lint` under the wrong version.

@@ -48,7 +48,7 @@ for (const circuit of document.querySelectorAll(".circuit")) {
     play(event.target.nextElementSibling, {
       transform: ["scale(.96)", compact.matches ? "scaleY(1.04)" : "scale(1.025)", "scale(1)"]
     }, 250)
-    signal(input, "var(--fill)", 0)
+    signal(input, "var(--accent)", 0)
     play(
       circuit.querySelector(".processor"),
       {

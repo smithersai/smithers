@@ -39,6 +39,14 @@ describe("the four parts of //packages/ci:test", () => {
     }
   })
 
+  it("keeps the shared teardown and environment in every part that starts nested replays", () => {
+    for (const config of [cli, native, replay]) {
+      const hooks = config.test.globalSetup
+      expect(hooks.at(-1)).toBe("./test/cli/replayHome.ts")
+      expect(hooks.slice(0, -1)).toEqual(rest.test?.globalSetup)
+    }
+  })
+
   it("hold every source between them, each source in exactly one part", () => {
     expect(sources.length).toBeGreaterThan(100)
     const holders = (file: string) => parts.filter((part) => held[part].some((pattern) => names(pattern, file)))

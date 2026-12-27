@@ -5,7 +5,7 @@ description: "The Smithers house stylesheet: one Paper palette in light and dark
 
 `@smthrs/ui-styleguide` supplies Paper light/dark CSS tokens, element rules,
 flow layouts, and syntax/terminal colors. Import the string into a `<style>`
-element. The sheet follows the system preference; `data-theme="light"` or
+element. The sheet follows the system preference. On `<html>`, `data-theme="light"` or
 `data-theme="dark"` overrides it.
 
 Semantic roles keep color meaning consistent. Every foreground/background
@@ -23,7 +23,7 @@ document.head.append(Object.assign(document.createElement("style"), {
 
 | Piece                    | What it gives you                                                                                     |
 | ------------------------ | ----------------------------------------------------------------------------------------------------- |
-| Theme tokens             | 29 per-variant color properties plus `color-scheme`, over 63 theme-invariant ones, for Paper light/dark variants in two modes. |
+| Theme tokens             | 29 per-variant color properties plus `color-scheme`, and 64 shared custom properties. |
 | Primitive rules          | Base element styling and the `.button`, `.input`, `.badge`, `.card`, `.table`, `.code` families.        |
 | Layout rules             | The `.workflow-*` shell, dashboard, and run-row grid.                                                   |
 | The palette registry     | Paper as data, including its Shiki syntax ids and xterm terminal palettes.                 |

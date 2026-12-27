@@ -54,6 +54,13 @@
 
 ### Fixed
 
+- Prompt optimization stops on case execution failures before a partial
+  score can win. Inconclusive scorer observations still carry no weight.
+- Unprintable case failures and malformed scorer values keep their diagnostics
+  local to the case. Non-array batch results fail with `scorer_protocol`.
+- Backtests validate replay data before cloning and count non-finite
+  measurements as missing.
+
 - Trial runs now document their controls, strict pass rule, combined case
   results, and durable-write failures. Invalid `k` points to `options.k`,
   and executor guidance consistently requires a callback.

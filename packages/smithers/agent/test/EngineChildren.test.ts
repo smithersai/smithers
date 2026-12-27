@@ -739,34 +739,44 @@ describe("EngineChildren.spawn", () => {
     })))
 
   it("gives up on a start that neither creates a run nor ends", () =>
-    run(Effect.gen(function*() {
-      const runtime = yield* engine("children-spawn-stalled")
-      // A runtime that accepts the start and never comes back: a wedged
-      // coordinator, a lock nobody releases. The start attempt has not ended,
-      // so the not-registered answer does not apply, and no run row will ever
-      // appear — the budget is the only thing that can end the wait.
-      let cleaned = false
-      const stalled: FlowRuntime.FlowRuntime["Service"] = {
-        ...runtime,
-        execute: () =>
-          Effect.never.pipe(Effect.ensuring(Effect.sync(() => {
-            cleaned = true
-          })))
-      }
-      const port = yield* children({ startTimeout: "10 millis" }).pipe(
-        Effect.provideService(FlowRuntime.FlowRuntime, stalled)
-      )
-      yield* runtime.register(Parent, () =>
-        port.spawn({ flow: Worker._tag, label: "stalled" }).pipe(
-          Effect.map((spawned) => spawned.child),
-          Effect.catch((error) => Effect.succeed(`${(error as ChildFlows.ChildError).code}`))
-        ))
+    run(
+      Effect.gen(function*() {
+        const runtime = yield* engine("children-spawn-stalled")
+        // A runtime that accepts the start and never comes back: a wedged
+        // coordinator, a lock nobody releases. The start attempt has not ended,
+        // so the not-registered answer does not apply, and no run row will ever
+        // appear — the budget is the only thing that can end the wait.
+        const entered = yield* Deferred.make<void>()
+        let cleaned = false
+        const stalled: FlowRuntime.FlowRuntime["Service"] = {
+          ...runtime,
+          execute: () =>
+            Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Effect.never),
+              Effect.ensuring(Effect.sync(() => {
+                cleaned = true
+              }))
+            )
+        }
+        const port = yield* children({ startTimeout: "10 millis" }).pipe(
+          Effect.provideService(FlowRuntime.FlowRuntime, stalled)
+        )
+        yield* runtime.register(Parent, () =>
+          port.spawn({ flow: Worker._tag, label: "stalled" }).pipe(
+            Effect.map((spawned) => spawned.child),
+            Effect.catch((error) => Effect.succeed(`${(error as ChildFlows.ChildError).code}`))
+          ))
 
-      expect(
-        yield* runtime.execute(Parent, { executionId: "spawn-stalled", payload: {} })
-      ).toBe("failed")
-      expect(cleaned).toBe(true)
-    })))
+        // Start the deadline clock only once the stalled attempt has installed
+        // its cleanup. A busy host can otherwise spend the budget before entry.
+        const parent = yield* Effect.forkChild(runtime.execute(Parent, { executionId: "spawn-stalled", payload: {} }))
+        yield* Deferred.await(entered)
+        expect(cleaned).toBe(false)
+        yield* TestClock.adjust("10 millis")
+        expect(yield* Fiber.join(parent)).toBe("failed")
+        expect(cleaned).toBe(true)
+      }).pipe(Effect.provide(TestClock.layer()))
+    ))
 
   it("does not start abandoned work when a dependency recovers after timeout", () =>
     run(

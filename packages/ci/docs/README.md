@@ -49,6 +49,7 @@ Every capability on the homepage maps directly to a guide below:
 | [Cheat sheet](cheat-sheet.md)                     | One-page commands, flags, env vars, `PACKAGE.ts`, and MCP setup.                 |
 | [Quickstart](getting-started/quickstart.md)       | 10-commit replay, prerequisites, exit codes, and `smithers-ci apply`.            |
 | [GitHub Actions](concepts/github-actions.md)      | Workflow generation, runner variables, and declaring env inputs.                 |
+| [Linux runner](operations/runner-archive.md)      | Stage a verified runner archive for generated jobs on Linux.                     |
 | [How it works](concepts/how-it-works.md)          | Inventory, sandboxing, read recording, and replay isolation.                     |
 | [Normal & fast mode](concepts/modes.md)           | Exact content caching vs. predictive test selection ([fast mode](fast-mode.md)). |
 | [Splitting targets](concepts/splitting.md)        | Break coarse CI jobs into cacheable units.                                       |

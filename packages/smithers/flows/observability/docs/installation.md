@@ -33,13 +33,13 @@ the SDK dependencies. The default install includes no HTTP exporters or trace SD
 `NodeOtel` selects the optional Node trace SDK and three HTTP exporters:
 
 ```bash
-pnpm add @opentelemetry/exporter-logs-otlp-http@0.222.0 @opentelemetry/exporter-metrics-otlp-http@0.222.0 @opentelemetry/exporter-trace-otlp-http@0.222.0 @opentelemetry/sdk-trace-base@2.11.0 @opentelemetry/sdk-trace-node@2.11.0
+pnpm add @opentelemetry/exporter-logs-otlp-http@0.222.0 @opentelemetry/exporter-metrics-otlp-http@0.222.0 @opentelemetry/exporter-trace-otlp-http@0.222.0 @opentelemetry/sdk-trace-base@2.12.0 @opentelemetry/sdk-trace-node@2.12.0
 ```
 
 `BrowserOtel` selects the optional browser trace SDK instead:
 
 ```bash
-pnpm add @opentelemetry/sdk-trace-base@2.11.0 @opentelemetry/sdk-trace-web@2.11.0
+pnpm add @opentelemetry/sdk-trace-base@2.12.0 @opentelemetry/sdk-trace-web@2.12.0
 ```
 
 The browser adapter accepts the exporters you supply; those HTTP exporter

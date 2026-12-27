@@ -92,23 +92,21 @@ export const failureJson = (error: unknown): unknown => {
     // Admission reflects over arbitrary failures; getters and proxy traps can
     // throw before either rendering fallback gets a chance to handle them.
   }
-  // `null` is JSON and has already returned, so anything here that is not an
-  // object is a non-JSON primitive, and neither renderer below can carry one:
-  // `JSON.stringify` rewrites `Infinity` and `NaN` to `null`, and
-  // `Cause.pretty` prints a bare primitive as `Error: null`. The value prints
-  // itself instead.
-  if (typeof error !== "object") return `A failure of type ${typeof error}: ${String(error)}`
-  try {
-    const rendered = JSON.stringify(error, replacer)
-    if (rendered !== undefined) {
-      const decoded: unknown = JSON.parse(rendered)
-      if (isJsonValue(decoded)) return decoded
+  if (typeof error === "object") {
+    try {
+      const rendered = JSON.stringify(error, replacer)
+      if (rendered !== undefined) {
+        const decoded: unknown = JSON.parse(rendered)
+        if (isJsonValue(decoded)) return decoded
+      }
+    } catch {
+      // A cycle, a BigInt field, or excessive depth still has the text fallback below.
     }
-  } catch {
-    // A cycle, a BigInt field, or excessive depth still has the text fallback
-    // below.
   }
   try {
+    // Render non-JSON primitives directly to distinguish NaN and Infinity from null.
+    // Functions take this path too, and their string conversion can throw.
+    if (typeof error !== "object") return `A failure of type ${typeof error}: ${String(error)}`
     return String(Cause.pretty(Cause.fail(error)))
   } catch {
     // The renderer walks the value too, and a value deep enough to overflow it

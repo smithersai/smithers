@@ -14,9 +14,9 @@ import { navigableLink } from "./linkPolicy";
 import { markdownLinkNames } from "./markdownLinkNames";
 import { markdownAlerts } from "./markdownAlerts";
 import { markdownCode } from "./markdownCode";
-import { markdownDocumentBody } from "@smthrs/ui";
+import { markdownDocumentBody, themeRegistry } from "@smthrs/ui";
 import { markdownHtml, joinMarkdownHtml } from "./markdownHtml";
-import { crepeThemeCss } from "./crepeTheme.generated";
+import { crepeCommonCss } from "./crepeTheme.generated";
 
 /**
  * The shared WYSIWYG markdown editor for every Smithers UI, ported from Multi's
@@ -187,6 +187,49 @@ const hostCss = `
 .sui-markdown-editor[data-readonly] .sui-markdown-code { font-family:var(--crepe-font-code, ui-monospace,monospace); overflow-x:auto; white-space:pre; max-width:100%; }
 .sui-markdown-editor[data-readonly] .sui-markdown-code code { display:block; width:max-content; font:inherit; white-space:pre; }
 `.trim();
+
+// Crepe also runs without the host stylesheet. Use the same Paper tokens for
+// those fallbacks, while allowing a host to override each CSS variable.
+const paper = themeRegistry["paper"];
+function crepeColors(t: typeof paper.light) {
+  return `
+--crepe-color-background:var(--bg,${t.bg});
+--crepe-color-on-background:var(--text,${t.text});
+--crepe-color-surface:var(--surface,${t.surface});
+--crepe-color-surface-low:var(--surface-2,${t.surface2});
+--crepe-color-on-surface:var(--text,${t.text});
+--crepe-color-on-surface-variant:var(--text-muted,${t.textMuted});
+--crepe-color-outline:var(--text-faint,${t.textFaint});
+--crepe-color-primary:var(--brand,${t.brand});
+--crepe-color-secondary:var(--surface-2,${t.surface2});
+--crepe-color-on-secondary:var(--text,${t.text});
+--crepe-color-inverse:var(--inverse-bg,${t.inverseBg});
+--crepe-color-on-inverse:var(--inverse-text,${t.inverseText});
+--crepe-color-inline-code:var(--danger,${t.danger});
+--crepe-color-error:var(--danger,${t.danger});
+--crepe-color-hover:var(--hover,${t.hover});
+--crepe-color-selected:var(--brand-soft,color-mix(in srgb,${t.brand} 10%,${t.surface}));
+--crepe-color-inline-area:var(--inline-code-bg,${t.inlineCodeBg});
+--crepe-color-diff-added:var(--success,${t.success});
+--crepe-color-diff-added-bg:var(--success-soft,color-mix(in srgb,${t.success} 12%,${t.surface}));
+--crepe-color-diff-added-text:var(--success,${t.success});
+--crepe-color-diff-removed:var(--danger,${t.danger});
+--crepe-color-diff-removed-bg:var(--danger-soft,color-mix(in srgb,${t.danger} 10%,${t.surface}));
+--crepe-color-diff-removed-text:var(--danger,${t.danger});
+--crepe-font-title:var(--font-sans,Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);
+--crepe-font-default:var(--font-sans,Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);
+--crepe-font-code:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace);
+--crepe-shadow-1:var(--shadow-1,${t.shadow1.replaceAll("var(--shadow-rgb)", t.shadowRgb)});
+--crepe-shadow-2:var(--shadow-2,${t.shadow2.replaceAll("var(--shadow-rgb)", t.shadowRgb)});
+`;
+}
+const darkColors = crepeColors(paper.dark);
+const crepeThemeCss = `${crepeCommonCss}
+.milkdown{${crepeColors(paper.light)}}
+@media (prefers-color-scheme: dark){:root:not([data-theme='light']) .milkdown{${darkColors}}}
+:root[data-theme='dark'] .milkdown{${darkColors}}
+.milkdown :focus-visible{outline:2px solid var(--ring-border,color-mix(in srgb,var(--brand,${paper.light.brand}) 50%,transparent))!important;outline-offset:2px}
+@media (prefers-reduced-motion: reduce){.milkdown *,.milkdown *::before,.milkdown *::after{animation-delay:0ms!important;animation-duration:0.001ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-delay:0ms!important;transition-duration:0.001ms!important}}`;
 
 /**
  * KaTeX's bundled font declarations point at files this source-shipping

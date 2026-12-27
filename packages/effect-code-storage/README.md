@@ -86,6 +86,9 @@ with the usual request span and outcome counter. Unknown codes appear in error
 messages only as lowercase identifiers of at most 64 characters. Transient HTTP
 statuses are 500, 502, 503 and 504; documented transient codes still apply.
 
+For a [streamed download](docs/guides/stream-file.md), consume the returned
+stream once or run `yield* file.release` to free an unused response.
+
 Library catalog entry: import a public GitHub repository into git hosting and
 read its files and commits (`@smthrs/effect-code-storage`).
 

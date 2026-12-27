@@ -27,4 +27,9 @@ theorem shellInput_after_empty_terminator (input : String) (stdin : Bool) :
     shellInput input ["--"] true stdin = none := by
   simp [shellInput]
 
+theorem shellInput_rcfile_consumes_command_flag_preserves_stdin (input : String) :
+    shellInput input ["--rcfile", "-c", "-s", "script"] false false = some input := by
+  simp [shellInput]
+  decide
+
 end InventorySpec

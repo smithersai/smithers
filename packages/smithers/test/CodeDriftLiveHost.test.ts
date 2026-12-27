@@ -331,11 +331,24 @@ it("resume --allow-code-drift on an edited module flow runs it", async () => {
   expect(observed.completed).toBe("first\n")
 })
 
-it("resumes a retained module after source deletion but refuses adopting absent code", async () => {
-  const started = Date.now()
+// Ordinary log lines may be truncated before CI reports the failed test.
+// Record only fixture stages and relative times, never run IDs or payloads.
+const moduleProgress = (label: string) => {
+  const started = performance.now()
+  const elapsed = () => Math.round(performance.now() - started)
   const stages: Array<{ stage: string; elapsedMs: number }> = []
-  const mark = (stage: string) => stages.push({ stage, elapsedMs: Date.now() - started })
-  onTestFailed(() => console.error("Retained module progress", { stages, elapsedMs: Date.now() - started }))
+  onTestFailed(({ task }) => {
+    const summary = label + " progress " + JSON.stringify({ stages, elapsedMs: elapsed() })
+    for (const error of task.result?.errors ?? []) error.message += "\n" + summary
+    console.error(summary)
+  })
+  return (stage: string) => {
+    stages.push({ stage, elapsedMs: elapsed() })
+  }
+}
+
+it("resumes a retained module after source deletion but refuses adopting absent code", async () => {
+  const mark = moduleProgress("Retained module")
   mark("construct host")
   const observed = await withModuleHost((root) =>
     Effect.gen(function*() {
@@ -438,45 +451,60 @@ it("an allowed drift to code this host cannot load leaves the run parked", async
   expect(observed.after.executionDigest).toBe(observed.card.executionDigest)
 })
 
-it("keeps adopted and newly planned modules replayable after the host restarts", async () => {
+it("keeps adopted and newly planned modules replayable after the host restarts", async ({ signal }) => {
+  const mark = moduleProgress("Module replay")
+  // A Vitest timeout must interrupt the active host and release its scope.
+  const runHost = <A, E>(body: Effect.Effect<A, E>) => Effect.runPromise(body, { signal })
+  mark("construct first host")
   const root = mkdtempSync(join(tmpdir(), "smithers-drift-restart-"))
   try {
     const firstHost = moduleHost(root)
-    const runs = await Effect.runPromise(Effect.scoped(
+    const runs = await runHost(Effect.scoped(
       Effect.gen(function*() {
         const control = yield* Control.Control
         yield* Effect.logInfo("code-drift.restart.host-ready")
-        const first = yield* launchParked().pipe(Effect.tap(() => Effect.logInfo("code-drift.restart.initial-parked")))
+        const first = yield* launchParked("start", mark).pipe(
+          Effect.tap(() => Effect.logInfo("code-drift.restart.initial-parked"))
+        )
+        mark("edit and adopt module")
         writeFileSync(join(root, ".smithers", "flows", "native", "flow.ts"), `${moduleSource(root)}// adopted\n`)
         yield* control.resume({ runId: first.runId, idempotencyKey: "adopt", allowCodeDrift: true }).pipe(
           Effect.tap(() => Effect.logInfo("code-drift.restart.adoption-requested"))
         )
+        mark("await adopted park")
         const adopted = yield* settled(first.runId, first.parked.updatedAt).pipe(
           Effect.tap(() => Effect.logInfo("code-drift.restart.adopted-parked"))
         )
         expect(adopted.status).toBe("parked")
-        const second = yield* launchParked("second").pipe(
+        mark("start second run")
+        const second = yield* launchParked("second", mark).pipe(
           Effect.tap(() => Effect.logInfo("code-drift.restart.second-parked"))
         )
         expect(second.parked.status).toBe("parked")
         expect(second.card.executionDigest).toBe(adopted.executionDigest)
         expect(second.card.executionDigest).not.toBe(first.card.executionDigest)
+        mark("close first host")
         return [adopted, second.parked]
       }).pipe(Effect.provide(firstHost))
     ))
     expect(readFileSync(join(root, "completed-steps.txt"), "utf8")).toBe("first\nfirst\n")
-    await Effect.runPromise(Effect.scoped(
+    mark("open replacement host")
+    await runHost(Effect.scoped(
       Effect.gen(function*() {
         const control = yield* Control.Control
         yield* Effect.logInfo("code-drift.restart.host-ready")
-        for (const run of runs) {
+        for (const [index, run] of runs.entries()) {
+          const source = index === 0 ? "adopted" : "newly planned"
+          mark(`resume ${source} module`)
           const resumed = yield* control.resume({ runId: run.runId, idempotencyKey: `restart-${run.runId}` }).pipe(
             Effect.tap(() => Effect.logInfo("code-drift.restart.resume-requested"))
           )
           expect(resumed._tag).toBe("Accepted")
+          mark(`await ${source} replay park`)
           expect((yield* settled(run.runId, run.updatedAt)).status).toBe("parked")
           yield* Effect.logInfo("code-drift.restart.replayed-parked")
         }
+        mark("close replacement host")
       }).pipe(
         Effect.provide(moduleLayer(root)),
         Effect.provideService(References.MinimumLogLevel, "Debug")

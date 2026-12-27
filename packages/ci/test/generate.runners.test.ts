@@ -10,7 +10,7 @@ import type { Ci, Inventory as InventoryDocument, Job, Step } from "../src/contr
 import type { GeneratedFile } from "../src/contract/Parts.vibe"
 import { forShell, forText } from "../src/generate/Expressions.vibe"
 import { files } from "../src/generate/index.vibe"
-import { legsPath, notesPath, workflowPath, workspacePath } from "../src/generate/Render.ts"
+import { legsPath, workflowPath, workspacePath } from "../src/generate/Render.ts"
 import { exactRunners, planSteps, type StepPlan } from "../src/generate/Steps.vibe"
 
 const step = (id: string, command: string, extra: Partial<Step> = {}): Step => ({
@@ -143,11 +143,12 @@ describe("a target of a job that names its runner", () => {
     ]])
   })
 
-  it("does not wait for a job on another runner of its system, and the notes say so", () => {
-    const generated = generate([job("build", "ubuntu-22.04"), job("test", "ubuntu-24.04", { needs: ["build"] })])
-    expect(content(generated, notesPath)).toContain(
-      "test: runs with runner ubuntu-24.04, so it does not wait for build, which runs with runner ubuntu-22.04."
-    )
+  it("refuses prerequisites on another runner or an unresolved runner", () => {
+    for (const runner of ["ubuntu-22.04", "${{ inputs.runner }}"]) {
+      const plan = planSteps(inventory([job("build", runner), job("test", "ubuntu-24.04", { needs: ["build"] })]))
+      expect(plan._tag).toBe("Failure")
+      if (Result.isFailure(plan)) expect(plan.failure.message).toContain("test needs every variant of build")
+    }
   })
 
   it("leaves a variant whose runner the workflow does not give, and a Windows runner, out of the count", () => {

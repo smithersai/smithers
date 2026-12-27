@@ -366,7 +366,8 @@ test("each hostname and route has one owning Worker in this repository", async (
   const factory = resolveDeployment((await import(pathToFileURL(factoryEntry).href)).deployment, {
     FACTORY_SITE_ZONE: host.name
   })
-  assert.deepEqual(factory.routes, [{ pattern: "factory.example.com/", zoneName: host.name }])
+  const factoryPaths = ["/", "/tevm", "/smithers", "/tevm/", "/smithers/", "/sw.js"]
+  assert.deepEqual(factory.routes, factoryPaths.map(path => ({ pattern: "factory.example.com" + path, zoneName: host.name })))
   const bazel = resolveDeployment((await import(pathToFileURL(bazelEntry).href)).deployment, {
     BAZEL_SITE_DOMAIN: "bazel.smithers.sh"
   })
@@ -399,10 +400,10 @@ test("each hostname and route has one owning Worker in this repository", async (
   // The docs redirect Worker's routes are read too: one retired docs site.
   assert.deepEqual([...owners.get("flows.smithers.sh") ?? []], ["smithers-docs-redirect"])
   assert.equal(claims.filter((entry) => entry.host === host.name && entry.kind === "domain").length, 1)
-  // Only the landing page overrides the app alias. Dashboard and sign-in stay with the app.
+  // Only the public pages and their service worker override the app alias. Dashboard and sign-in stay with the app.
   const app = claims.find((entry) => entry.host === host.name && entry.kind === "domain")?.owner
   assert.deepEqual(claims.filter(entry => entry.host === "factory.example.com"), [
-    { host: "factory.example.com", owner: factory.name, kind: "route", path: "/" },
+    ...factoryPaths.map(path => ({ host: "factory.example.com", owner: factory.name, kind: "route", path })),
     { host: "factory.example.com", owner: app, kind: "domain", path: "/*" }
   ])
   assert.deepEqual(

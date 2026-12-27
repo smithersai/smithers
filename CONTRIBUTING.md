@@ -25,6 +25,12 @@ also supports Node 22.19 and Node 24. Avoid earlier Node 26 releases due to
 [CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability). Install the pinned package manager (`pnpm@11.25.0`), then
 dependencies with `pnpm install`.
 
+Run workspace checks through `pnpm exec smthrs`. The root development dependency
+pins the pnpm executable that nested checks resolve. The runner bootstrap can
+embed a random install directory in its launcher, which changes Smithers cache
+keys even when the version is identical. On a pnpm upgrade, update both
+`packageManager` and `devDependencies.pnpm` and regenerate both lockfiles.
+
 Repository flow tests that select an explicit Node runtime also declare
 `imports: ["vibelang/register"]`, matching `.smithers/WORKSPACE.ts`. An explicit
 runtime replaces the workspace default, including its preloads; omitting the
@@ -33,7 +39,8 @@ Standalone Node children that run the source build CLI also pass `--import` with
 `import.meta.resolve("vibelang/register")`. A parent's `--import` flag does not carry
 through `spawn` or `spawnSync`, and fixtures run outside the repository's cwd.
 
-Before landing on `main`, run every gate:
+Before landing on `main`, install the [example verification prerequisites](.smithers/flows/example-verify/README.md#prerequisites)
+for the terminal, UI and API fixtures, then run every gate below.
 
 ```sh
 pnpm run check
@@ -41,7 +48,7 @@ pnpm test
 pnpm run lint
 pnpm run circular
 pnpm run browser
-pnpm run test:examples
+pnpm exec smthrs flow start example-verify --data '{}' --wait
 pnpm --filter @smithers/site run check:docs
 pnpm docs:check
 ```

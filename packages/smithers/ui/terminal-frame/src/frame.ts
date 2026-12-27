@@ -14,8 +14,9 @@
  * 4. posts `terminal/resize` with the first size and after each fit that
  *    changes it;
  * 5. sends ⌘K and Ctrl+K back as `terminal/key` instead of to the shell; Esc
- *    stays in the shell; read-only Tab moves focus, and Ctrl+Shift+M toggles
- *    Tab focus navigation while writable;
+ *    dismisses a pending link confirmation and otherwise reaches the shell.
+ *    Read-only Tab moves focus, and Ctrl+Shift+M toggles Tab focus navigation
+ *    while writable;
  * 6. posts `terminal/link` for a web link a person clicked, an OSC 8 link or
  *    a URL in the text, and never follows a link itself. The destination is
  *    shown on hover; a URL label naming another host needs confirmation there.
@@ -71,14 +72,34 @@ export const startTerminalFrame = (frame: FrameWindow, modules: TerminalFrameMod
     const leave = () => {
       if (pendingLink === undefined) destination.hidden = true;
     };
+    const dismiss = () => {
+      pendingLink = undefined;
+      destination.hidden = true;
+      destination.disabled = true;
+    };
     destination.addEventListener("click", (event) => {
       // The second click of a double-click on a link under the strip lands here
       // before the person has read the destination: it confirms nothing.
       if (!event.isTrusted || event.detail > 1 || pendingLink === undefined) return;
       follow(event, pendingLink);
-      pendingLink = undefined;
-      destination.hidden = true;
+      dismiss();
       term.focus();
+    });
+    // Consume Escape before xterm sees it, whichever element has focus.
+    document.addEventListener("keydown", (event) => {
+      if (pendingLink === undefined || event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      dismiss();
+      term.focus();
+    }, true);
+    screen.addEventListener("mousedown", () => {
+      if (pendingLink === undefined) return;
+      dismiss();
+      term.focus();
+    }, true);
+    screen.addEventListener("focusin", () => {
+      if (pendingLink !== undefined) dismiss();
     });
     const wrappedLine = (y: number) => {
       const buffer = term.buffer.active;
@@ -88,7 +109,14 @@ export const startTerminalFrame = (frame: FrameWindow, modules: TerminalFrameMod
       for (let line = buffer.getLine(first); line !== undefined && (lines.length === 0 || line.isWrapped); line = buffer.getLine(first + lines.length)) {
         lines.push(line);
       }
-      const rows = lines.map((line, index) => line.translateToString(index === lines.length - 1));
+      const rows = lines.map((line, index) => {
+        const next = lines[index + 1];
+        // A double-width glyph can wrap one cell early. Exclude only xterm's
+        // empty padding cell, preserving typed spaces and wide trailing cells.
+        const last = line.getCell(line.length - 1);
+        const padding = next?.getCell(0)?.getWidth() === 2 && last?.getWidth() === 1 && last.getChars() === "";
+        return line.translateToString(next === undefined, 0, padding ? line.length - 1 : line.length);
+      });
       return { first, lines, rows, text: rows.join("") };
     };
 

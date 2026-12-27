@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { AvatarStack, type AvatarStackPerson, SMITHERS_UI_STYLE_ATTR, smithersUiCss } from "../src/index";
+import { paper } from "./theme-test-utils";
 import { personInitial, personLane } from "../src/internal/person";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -141,7 +142,7 @@ describe("AvatarStack", () => {
     for (const lane of [0, 1, 2, 3, 4, 5]) {
       expect(smithersUiCss).toContain(`.sui-avatar[data-lane='${lane}'] { --sui-avatar-lane:var(--lane-${lane}, var(--`);
     }
-    expect(smithersUiCss).toContain("color:var(--avatar-ink, var(--inverse-text, #f7f4ee))");
-    expect(smithersUiCss).toContain("box-shadow:0 0 0 2px var(--sui-avatar-ring, var(--bg, #f7f4ee))");
+    expect(smithersUiCss).toContain(`color:var(--avatar-ink, var(--inverse-text, ${paper.light.inverseText}))`);
+    expect(smithersUiCss).toContain(`box-shadow:0 0 0 2px var(--sui-avatar-ring, var(--bg, ${paper.light.bg}))`);
   });
 });

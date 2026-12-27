@@ -143,8 +143,7 @@ also importable from `@smthrs/scorers/<Module>`:
 | `Migrations`    | The score-store schema migrations, applied by `SqlScoreStore` or on their own.                        |
 | `Checks`        | Pure text and action checks, and a scorer over a list of them.                                        |
 | `Rubric`        | A model-agnostic LLM rubric judge declared as a scorer, and judge calibration.                        |
-
-| `Scorers` | Built-in normalized equality, containment, sandbox test verdicts, diff budgets and rubric. |
+| `Scorers`       | Equality, containment, `latency`, `schemaAdherence`, sandbox tests, diff budgets and rubric.          |
 
 Every export of every namespace, with signatures and bounds, is on the
 [API reference](./api.md). The one-line member index is in

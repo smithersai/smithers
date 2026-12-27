@@ -22,11 +22,11 @@ describe("agentic plan css", () => {
 
   test("routes plan and task dots through the shared status colors", () => {
     expect(agenticPlanCss).toContain(
-      ".sui-plan-step[data-status-class='run'] .sui-plan-step-dot { background:var(--brand, #0f766e); }",
+      ".sui-plan-step[data-status-class='run'] .sui-plan-step-dot { background:var(--brand, #4438bc); }",
     );
-    expect(agenticPlanCss).toContain(".sui-taskitem-run .sui-taskitem-dot { background:var(--brand, #0f766e); }");
+    expect(agenticPlanCss).toContain(".sui-taskitem-run .sui-taskitem-dot { background:var(--brand, #4438bc); }");
     expect(agenticPlanCss).toContain(
-      ".sui-taskitem-muted .sui-taskitem-dot { background:var(--text-muted, #665f54); }",
+      ".sui-taskitem-muted .sui-taskitem-dot { background:var(--text-muted, #595f72); }",
     );
     expect(agenticPlanCss).not.toContain(
       ".sui-plan-step[data-status='running'] .sui-plan-step-dot { background:var(--info",

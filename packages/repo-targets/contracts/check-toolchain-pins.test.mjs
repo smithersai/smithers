@@ -16,6 +16,7 @@ const workspace = {
 }
 const packageJson = JSON.stringify({
   packageManager: "pnpm@11.21.0",
+  devDependencies: { pnpm: "11.21.0" },
   engines: { node: ">=26.4.0", bun: ">=1.3.0" }
 })
 const flake = `pnpmPinned = pkgs: pkgs.stdenvNoCC.mkDerivation rec {
@@ -49,6 +50,15 @@ test("files that agree with the workspace declaration produce no findings", () =
   assert.deepEqual(findings({ workspace, packageJson, flake, ci, nodeVersion }), [])
 })
 
+test("workspace commands must resolve the exact pinned pnpm even when the bootstrap already matches", () => {
+  for (const pnpm of [undefined, "^11.21.0", "11.20.0"]) {
+    const manifest = JSON.stringify({ ...JSON.parse(packageJson), devDependencies: { pnpm } })
+    assert.deepEqual(findings({ workspace, packageJson: manifest, flake, ci, nodeVersion }), [
+      `package.json devDependencies.pnpm is ${JSON.stringify(pnpm)}; WORKSPACE.ts declares pnpm@11.21.0`
+    ])
+  }
+})
+
 test("every file that disagrees is named with both values", () => {
   const drifted = findings({
     workspace,
@@ -59,6 +69,7 @@ test("every file that disagrees is named with both values", () => {
   })
   assert.deepEqual(drifted, [
     "package.json packageManager is \"pnpm@11.20.0\"; WORKSPACE.ts declares pnpm@11.21.0",
+    "package.json devDependencies.pnpm is undefined; WORKSPACE.ts declares pnpm@11.21.0",
     "package.json engines.node is \">=22.0.0\"; WORKSPACE.ts declares >=26.4.0",
     "package.json engines.bun is \">=1.2.0\"; WORKSPACE.ts declares >=1.3.0",
     "flake.nix pins pnpm 11.19.0; WORKSPACE.ts declares 11.21.0",

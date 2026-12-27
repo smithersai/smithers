@@ -140,10 +140,12 @@ describe("native health producer lifetime", () => {
         const lineage = yield* runs.lineage(HealthHost.executionId)
         expect(lineage.filter((row) => row.status !== "completed").map((row) => row.status)).toEqual(["suspended"])
       }).pipe(
+        // Drain the engine before the control journal closes. Keep both the
+        // test clock and the warning capture active throughout that drain.
+        Effect.scoped,
         Effect.provide(testLayer),
         Effect.provide(Logger.layer([logger])),
-        Effect.provide(TestClock.layer()),
-        Effect.scoped
+        Effect.provide(TestClock.layer())
       )
     )
     expect(warnings).toEqual([])

@@ -231,24 +231,21 @@ export const makeFileSystem = (
     }
   }).pipe(Effect.ignore)
 
-  /**
-   * Flushes a freshly written temp file before it is renamed into place.
-   *
-   * Bazel does exactly this in `DiskCacheClient.saveFile`: "fsync temp before
-   * we rename it to avoid data loss in the case of machine crashes (the OS may
-   * reorder the writes and the rename)". Scratch files sync on their retained
-   * handle; this helper syncs published blobs and directories. Best-effort
-   * durability tolerates sync refusals, but still requires exclusive creation.
-   */
-  const syncPath = (target: string, flag: "r" | "r+"): Effect.Effect<void, ArtifactStoreError> => {
+  // A verified blob may have been created read-only. Retry only a refused
+  // writable open, and apply the same payload sync policy to the read-only handle.
+  // The directory-only exception for hosts such as Windows does not apply to blobs.
+  const syncPath = (target: string, kind: "blob" | "directory"): Effect.Effect<void, ArtifactStoreError> => {
+    const open = kind === "directory"
+      ? fs.open(target, { flag: "r" })
+      : fs.open(target, { flag: "r+" }).pipe(
+        Effect.catchIf(isPermissionDenied, () => fs.open(target, { flag: "r" }))
+      )
     const sync = Effect.scoped(
-      Effect.flatMap(fs.open(target, { flag }), (file) =>
-        flag === "r"
+      Effect.flatMap(open, (file) =>
+        kind === "directory"
           ? file.sync.pipe(Effect.catchIf(isPermissionDenied, () => Effect.void))
           : file.sync)
-    ).pipe(
-      Effect.mapError(hostFailure)
-    )
+    ).pipe(Effect.mapError(hostFailure))
     return durability === "best-effort" ? Effect.ignore(sync) : sync
   }
   // A directory sync persists its children, not its own name in its parent.
@@ -274,7 +271,7 @@ export const makeFileSystem = (
     return durability === "best-effort" ? Effect.orElseSucceed(sync, () => true) : sync
   }
   const syncDirectoryAncestry = Effect.gen(function*() {
-    yield* syncPath(directory, "r")
+    yield* syncPath(directory, "directory")
     let current = directory
     let parent = platformPath.dirname(current)
     while (parent !== current && (yield* syncAncestor(parent))) {
@@ -356,8 +353,8 @@ export const makeFileSystem = (
                     )
                   )
                   if (verified) {
-                    yield* syncPath(blob.path, "r+")
-                    yield* syncPath(blob.parent, "r")
+                    yield* syncPath(blob.path, "blob")
+                    yield* syncPath(blob.parent, "directory")
                   }
                 }
                 if (!verified) {
@@ -403,7 +400,7 @@ export const makeFileSystem = (
                       yield* checkTemp
                       yield* fs.rename(tempPath, blob.path)
                       published = true
-                      yield* syncPath(blob.parent, "r")
+                      yield* syncPath(blob.parent, "directory")
                       return
                     }
                     return yield* Effect.fail(

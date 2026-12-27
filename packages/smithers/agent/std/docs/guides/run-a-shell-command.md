@@ -264,3 +264,16 @@ escalation here.
 Prefer `bash` for new work. It carries the effect envelope, the container
 transport, the script form, and the per-stream truncation fields that
 `shell_command` does not.
+
+## Recover from a failed shell command
+
+The separate `shell_command` tool can add one line before its formatted result
+when a command fails. It checks for missing executables or files, unsupported
+options and empty test searches. The line distinguishes a default working
+directory from a supplied one and can include a short relative directory name.
+For example, after a test search in `packages/api` returns no files, check the
+filter relative to that directory.
+
+The hint uses the request and the captured streams. It runs no extra commands
+and does not decide whether a test ran. Check the exit code and original output
+before retrying. The `bash` tool keeps its raw stream fields unchanged.

@@ -23,12 +23,19 @@ import { posix } from "./Text.ts"
  * @category models
  * @since 1.0.0
  */
-export interface ManifestInspection {
-  readonly ok: boolean
-  readonly reason: string | undefined
-  readonly digest: string
-  readonly presentPath: string | undefined
-}
+export type ManifestInspection =
+  | {
+    readonly ok: true
+    readonly reason: undefined
+    readonly digest: string
+    readonly presentPath: string | undefined
+  }
+  | {
+    readonly ok: false
+    readonly reason: string
+    readonly digest: "invalid"
+    readonly presentPath: undefined
+  }
 
 /**
  * Type-tagged, length-delimited injective encoder preserving object key order.

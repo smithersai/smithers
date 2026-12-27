@@ -1,7 +1,7 @@
 // @ts-check
 import react from "@astrojs/react"
 import starlight from "@astrojs/starlight"
-import { defineConfig, fontProviders } from "astro/config"
+import { defineConfig } from "astro/config"
 import vibelang from "vibelang-vite"
 import { appDocsAssets } from "./scripts/app-docs-integration.mjs"
 import sidebar from "./src/data/docs-sidebar.json" with { type: "json" }
@@ -26,29 +26,6 @@ export default defineConfig({
   output: "static",
   prefetch: { defaultStrategy: "hover" },
   experimental: { clientPrerender: true },
-  // Inter and IBM Plex Mono are the product UI's pairing. Astro downloads them
-  // at build time and serves them from /_astro/fonts, so no page waits on a
-  // cross-origin Google Fonts stylesheet. Each family names a generic family
-  // last, which makes Astro generate a metric-adjusted local fallback; that is
-  // what keeps the ASCII wordmark from reflowing when the real face swaps in.
-  fonts: [
-    {
-      provider: fontProviders.google(),
-      name: "Inter",
-      cssVariable: "--font-inter",
-      weights: [400, 500, 600, 700],
-      fallbacks: ["ui-sans-serif", "system-ui", "sans-serif"],
-      display: "swap"
-    },
-    {
-      provider: fontProviders.google(),
-      name: "IBM Plex Mono",
-      cssVariable: "--font-plex-mono",
-      weights: [400, 500, 600],
-      fallbacks: ["ui-monospace", "monospace"],
-      display: "swap"
-    }
-  ],
   vite: {
     // A workspace package exports its source, so a page can import `.vibe` modules; each compiles with its own
     // package's tsconfig.
@@ -68,31 +45,19 @@ export default defineConfig({
     appDocsAssets(),
     starlight({
       title: "Smithers",
+      components: { SiteTitle: "./src/components/SiteTitle.astro" },
       disable404Route: true,
       description: project.description,
-      logo: { src: "./src/docs-assets/logo.png", alt: "Smithers" },
+      logo: { src: "./public/favicon.svg", alt: "Smithers" },
       favicon: "/favicon.svg",
-      customCss: ["./src/styles/starlight.css", "./src/styles/navigation.css"],
-      // Inter and IBM Plex Mono are the product UI's pairing. They come from
-      // Google Fonts rather than an npm package so the docs add no dependency,
-      // and src/styles/starlight.css names a system stack behind each one.
+      customCss: ["../../packages/smithers/ui/design/type.css", "./src/styles/starlight.css", "./src/styles/navigation.css"],
       head: [
         { tag: "meta", attrs: { property: "og:image", content: "https://smithers.sh/media/og.png" } },
         { tag: "meta", attrs: { name: "twitter:image", content: "https://smithers.sh/media/og.png" } },
-        { tag: "link", attrs: { rel: "preconnect", href: "https://fonts.googleapis.com" } },
-        { tag: "link", attrs: { rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: true } },
-        {
-          tag: "link",
-          attrs: {
-            rel: "stylesheet",
-            href:
-              "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
-          }
-        }
       ],
       expressiveCode: {
         styleOverrides: {
-          codeFontFamily: "\"IBM Plex Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          codeFontFamily: "var(--sm-mono)"
         }
       },
       social: [

@@ -86,13 +86,34 @@ test("a no-match query can be cleared together with filters and preserves the dr
 
 test("laptops keep the agent command in view with a long workflow name", async t => {
   const page = await editor(t, 1280, 720)
+  for (const width of [1101, 1181, 1251, 1279, 1280]) {
+    await page.setViewportSize({ width, height: 720 })
+    await checkHeader(page)
+  }
+})
+
+async function checkHeader(page) {
   await page.fill("#name", "Check the release candidate and compare previous launches with the team")
   await page.keyboard.press("Tab")
   assert.equal(await page.locator("#top [data-action=connect]").innerText(), "Connect agent")
   for (const selector of ["#new-flow", "#play-options", "#top [data-action=connect]", "#top [data-action=export]"]) {
     assert.ok(await reachable(page.locator(selector)), selector)
   }
+  assert.equal(await page.locator("#top [data-action=play]").innerText(), "Play")
   assert.equal(await page.locator("#top").evaluate(el => el.scrollWidth - el.clientWidth), 0)
+}
+
+test("starter previews use the canvas colors and fit a phone in both themes", async t => {
+  for (const scheme of ["light", "dark"]) {
+    const page = await editor(t, 320, 640, scheme)
+    await patterns(page)
+    const steps = page.locator(".starter-steps")
+    assert.equal(await steps.count(), 3)
+    assert.ok(await steps.evaluateAll(rows => rows.every(row => {
+      const colors = Array.from(row.querySelectorAll(".glyph"), el => getComputedStyle(el).backgroundColor)
+      return row.scrollWidth <= row.clientWidth && new Set(colors).size >= 3 && !colors.includes("rgba(0, 0, 0, 0)")
+    })))
+  }
 })
 
 test("block search stays accessible after scrolling the library on a phone", async t => {
@@ -180,4 +201,66 @@ test("returning from code preserves a manual camera on a phone", async t => {
   await page.waitForSelector("#source", { state: "hidden" })
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
   assert.equal(await camera(), zoomed)
+})
+
+test("insert uses the chosen slot and all steps even on the Evaluators shelf", async t => {
+  const page = await editor(t, 1366, 800)
+  await page.click("[data-shelf=evaluators]")
+  const slot = page.locator('[data-slot="0"]')
+  await slot.click()
+  const input = page.locator("#popup input[type=search]")
+  assert.ok(await input.evaluate(el => el === document.activeElement))
+  assert.match(await page.textContent("#popup .heading p"), /On pull request → Review changes/)
+  await input.fill("fan out")
+  await input.press("ArrowDown")
+  assert.equal(await page.getAttribute("#popup :focus", "data-kind"), "fanout")
+  assert.deepEqual(await page.locator(".step-lanes span").allTextContents(), ["A", "B"])
+  assert.deepEqual(await page.locator(".step-lanes b").allTextContents(), ["Analysis", "Review"])
+  await page.keyboard.press("Enter")
+  await page.locator("#popup").waitFor({ state: "hidden" })
+  assert.match(await page.innerText('[data-node="1"]'), /Fan out/i)
+  assert.equal(await page.getAttribute("[data-shelf=evaluators]", "aria-pressed"), "true")
+  await page.locator(".slot.route").first().click()
+  assert.match(await page.textContent("#popup .heading p"), /→ A → Analysis/)
+  await page.keyboard.press("Escape")
+  assert.ok(await page.locator(".slot.route:focus").count())
+})
+
+test("touch insertion recovers from an empty search and puts Eval first", async t => {
+  const page = await editor(t, 320, 568, "dark")
+  await page.tap('[data-slot="0"]')
+  const input = page.locator("#popup input[type=search]")
+  await input.fill("zzz-no-such-block")
+  const clear = page.getByRole("button", { name: "Clear search" })
+  assert.ok(await reachable(clear))
+  await clear.tap()
+  assert.equal(await input.inputValue(), "")
+  await input.fill("eval")
+  const choice = page.locator("#step-results [data-kind=eval]")
+  assert.ok(await reachable(choice))
+  await choice.tap()
+  assert.match(await page.innerText('[data-node="1"]'), /Eval/i)
+})
+
+test("returning to search resets the list and pointer previews cannot redirect Enter", async t => {
+  const page = await editor(t, 1200, 800)
+  await page.click('[data-slot="0"]')
+  const search = page.locator("#popup input")
+  await search.press("ArrowUp")
+  await page.keyboard.press("ArrowDown")
+  assert.ok(await search.evaluate(el => document.activeElement === el))
+  assert.equal(await page.getAttribute("[data-current].step-choice", "data-kind"), "agent")
+  assert.ok(await reachable(page.locator("#step-results button").first()))
+  await page.hover("#step-results [data-kind=eval]")
+  await search.press("Enter")
+  assert.match(await page.innerText('[data-node="1"]'), /AI agent/i)
+})
+
+test("the step picker inserts a configurable Code Review at the requested slot", async t => {
+  const page = await editor(t, 1366, 800)
+  await page.click('[data-slot="0"]')
+  await page.fill("#popup input", "code review")
+  await page.locator("#step-results [data-component]").filter({ hasText: "Code Review" }).first().click()
+  await page.locator('.node.component[data-node="1"]').waitFor()
+  await page.locator(".component-facts").waitFor()
 })

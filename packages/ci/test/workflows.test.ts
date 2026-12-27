@@ -176,7 +176,10 @@ describe("every workflow", () => {
 
   // R1-Astra-D3-008, R1-Fable-D3-046: recorder.yml and windows-confinement.yml were linted by nothing.
   it("is linted by actionlint, in CI and before a release", () => {
-    const expected = names.map((name) => `.github/workflows/${name}.yml`).sort()
+    // Syntax checks include workflows outside the release toolchain's policy tests.
+    // The tracked hygiene gate independently checks this list against the tree.
+    const expected = [...names, "design", "product", "public-install", "uphill"]
+      .map((name) => `.github/workflows/${name}.yml`).sort()
     const lints = steps.filter(({ step }) => step.uses?.startsWith("docker://rhysd/actionlint@"))
     expect(lints.map(({ file }) => file).sort()).toEqual(["ci", "release"])
     for (const { step } of lints) expect(String(step.with?.["args"]).split(" ").sort()).toEqual(expected)

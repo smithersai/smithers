@@ -3,13 +3,16 @@ import * as ScriptedJudge from "@smthrs/agent/ScriptedJudge"
 import * as Command from "@smthrs/migrate/flow/Command"
 import * as Report from "@smthrs/migrate/Report"
 import * as Effect from "effect/Effect"
-import { copyFixture } from "../fixtures/helpers.ts"
+import { copyFixture, journeyHost } from "../fixtures/helpers.ts"
 
 describe("missing migration credentials", () => {
   it.effect("reports the refusal and zero attempted repair rounds", () =>
     Effect.gen(function*() {
       const root = copyFixture("jsx-single")
       const report = yield* Command.runNode({ root, mode: "apply", allowNoVcs: true }, {
+        // Exercise the same host policy as the other apply journeys, but
+        // never inherit credentials from the machine running this test.
+        ...journeyHost,
         environment: {},
         evaluator: ScriptedJudge.layer
       })

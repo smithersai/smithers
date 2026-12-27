@@ -235,10 +235,9 @@ export async function drainAlerts(
   const deliveries: Array<AlertDeliveryOutcome> = []
   const required = configuredChannels(config)
   const blocked = new Set<string>()
-  for (const { batch, report } of store.pendingAlerts()) {
+  for (const { batch, report, channels } of store.pendingAlerts(required)) {
     store.requireChannels(batch.alertId, required)
-    const skip = store.acceptedChannels(batch.alertId)
-    for (const channel of blocked) skip.add(channel)
+    const skip = new Set(required.filter(channel => blocked.has(channel) || !channels.has(channel)))
     const outcomes = await dispatchAlerts(batch, report, config, fetchImpl, skip)
     for (const outcome of outcomes) if (!outcome.ok) blocked.add(outcome.channel)
     if (blocked.size === 0 || outcomes.length) store.recordDeliveries(batch.alertId, outcomes, at)

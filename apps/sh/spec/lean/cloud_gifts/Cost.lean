@@ -30,6 +30,13 @@ theorem spendable_holdback (amount : Nat) : 5 * spendable amount ≤ 4 * amount 
   unfold spendable
   omega
 
+theorem spendable_rounding_loss_bound (amount : Nat) :
+    4 * amount ≤ 5 * spendable amount + 16 := by
+  unfold spendable
+  omega
+
+theorem spendable_rounding_loss_tight : 4 * 4 = 5 * spendable 4 + 16 := by decide
+
 theorem holdback_at_least_fifth (amount : Nat) : amount / 5 ≤ amount - spendable amount := by
   unfold spendable
   omega

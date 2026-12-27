@@ -282,6 +282,16 @@ inputs in `observe.env` or `given.env` and keep those lists disjoint from
 `inheritEnv`. Each variable must already be available to the build process.
 [How Smithers tracks each variable](how-it-works.md#a-runners-variables).
 
+### How the workflow installs Smithers
+
+On Linux and macOS, a job that checks generated files and runs targets installs
+the pinned releases of `smithers-ci` and `@smthrs/cli` together under
+`$RUNNER_TEMP/smithers-cli`. It runs `apply --check` before setting up the
+project tools. Smithers keeps the runner's Node for the CLI while project
+scripts use the version selected by the workflow. A separate portable planner
+runs its own check. Publishers and jobs that rely on that planner install
+only the CLI they need.
+
 ### Software a runner comes with
 
 GitHub runners provide paths to installed software. For browser tests, examples
@@ -304,6 +314,33 @@ the software and set its variable, then run again.
 | A local action, `./path`, that is composite                                  | Its own steps, with its `inputs` and `outputs`.                                                                                                                        |
 | A local workflow, `./.github/workflows/x.yml`, called by a job               | Its jobs, with its `inputs`. The calling job waits for all of them. A matrix of calls is not read, and its job is left out.                                            |
 | Any other action, `actions/download-artifact` included                       | Nothing: the job is left out.                                                                                                                                          |
+
+For `actions/setup-go` v5, Smithers CI can read
+`go-version-file: go.mod` after checkout and before any command runs.
+Use a regular file at the repository root with one exact Go release from 1.21 onward, such as
+`go 1.27.3`. The only other supported input for this form is `cache: true`.
+If the file names a toolchain or gives only a minor version, keep the original
+job or specify an exact `go-version` in the workflow.
+
+For the following setup steps, the generated workflow keeps the original
+action reference on the runner that needs it. A full commit SHA also works
+in place of the release tag.
+
+- `shivammathur/setup-php@v2` takes a numeric `php-version`, such as `8.3`.
+  You can also request `tools: composer`, `coverage: none`, or both.
+  Smithers keeps each request on its own PHP matrix leg. For local replay,
+  install Composer and disable coverage extensions when the job requires it.
+- `erlef/setup-beam@v1` takes `otp-version` and optionally `elixir-version`.
+  An Elixir build such as `1.17.3-otp-27` needs OTP 27.
+- `cachix/install-nix-action` accepts tags from `v20` through `v99` without inputs.
+
+A version can come from a single matrix variable. Use one unconditional
+setup per tool before commands run. Extra inputs, such as PHP extensions
+or Nix configuration, leave the job out. These setup actions also require
+a workflow and job without environment overrides, and a job and setup
+step without explicit timeouts. Set variables on the commands that need
+them when the setup action itself does not use them.
+Local replay still needs the tools on your machine.
 
 The [Markdown lint problem matcher](https://github.com/xt0rted/markdownlint-problem-matcher/blob/1a5fabfb577370cfdf5af944d418e4be3ea06f27/action.yml)
 registers annotations on GitHub. For that exact revision, replay runs the
@@ -604,6 +641,11 @@ local state (`cache`, `cas`, `kept` and `node-compile-cache`) under
 cache, downloading and re-uploading that GitHub Actions archive on every run
 can add transfer overhead without helping confined targets that already read
 from the remote cache.
+
+If a converted job uses an explicit `actions/cache` step, Smithers also
+restores its entries from a separate archive under `actions-cache`. A
+successful job saves the most recent entries when the set changes. The
+same opt-out applies to both archives.
 
 Set `SMITHERS_SKIP_ACTIONS_CACHE=true` to opt out of `actions/cache` on those
 runners.

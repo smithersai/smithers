@@ -2,6 +2,7 @@ import { controlFields, controlTypes } from "./controls.mjs"
 
 // A draft is an outline of one Markdown prompt flow. Its nested lists are
 // the editable steps in SKILL.md, never a separate executor or run graph.
+export const inputToken = /{{([a-zA-Z0-9_-]+)}}/g
 export const types = {
   manual: { label: "Manual", group: "Triggers", color: "orange", field: "Expected input", text: "The user's request and any supporting material." },
   schedule: { label: "Schedule", group: "Triggers", color: "orange", field: "Scheduled request", text: "Summarize changes since the previous run.", time: "09:00", days: "1-5" },

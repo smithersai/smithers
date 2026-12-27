@@ -120,7 +120,12 @@ const importRules = ImportRules({
 
 const tuiSources = Smithers.Filegroup({
   cwd: "apps/tui",
-  srcs: [Smithers.glob("src/**/*.ts"), Smithers.glob("src/**/*.tsx")]
+  srcs: [
+    Smithers.file("package.json"),
+    Smithers.file("tsconfig.json"),
+    Smithers.glob("src/**/*.ts"),
+    Smithers.glob("src/**/*.tsx")
+  ]
 })
 
 // Bin runs the help generator in check mode, including its stale-page checks.
@@ -152,6 +157,12 @@ const runtimeSources = Smithers.Filegroup({
 
 const workspaceSources = WorkspaceSources({ cwd: "packages/smithers" })
 
+// The bundled TUI imports workspace modules that the CLI does not, including
+// @smthrs/rpc and @smthrs/ui. Reuse shared inputs and omit the CLI itself.
+const tuiDependencies = Object.entries(WorkspaceSources({ cwd: "apps/tui" }))
+  .filter(([key]) => key !== "sources-packages-smithers" && !(key in workspaceSources))
+  .map(([, sources]) => sources)
+
 const { bench, check, circular, docs: readmeDocs, docsFiles, fmt, lib, lint } = BuildAndCheckTypeScriptPackage({
   reads: [runtimeSources, ...Object.values(workspaceSources)],
   cwd: "packages/smithers",
@@ -182,8 +193,8 @@ const { bench, check, circular, docs: readmeDocs, docsFiles, fmt, lib, lint } = 
     Smithers.file("tsconfig.lint.json")
   ],
   lintEnv: { NODE_OPTIONS: "--max-old-space-size=4096" },
-  sources: Smithers.glob("{src,examples}/**/*.ts")
-}).provide(tuiSources)
+  sources: Smithers.glob("{src,examples}/**/*.{ts,vibe}")
+}).provide(tuiSources, ...tuiDependencies)
 
 /** Registered operator commands must remain in the package reference. */
 const docs = Smithers.DocsParity({
@@ -251,7 +262,9 @@ const test = Smithers.Shell.Test({
     "if [ -z \"$SMITHERS_CLI_DISABLE_COMPILE_CACHE\" ] && [ -z \"${NODE_DISABLE_COMPILE_CACHE-}\" ] && " +
     "[ -z \"${NODE_V8_COVERAGE+x}\" ]; then " +
     "node --import=vibelang/register --experimental-strip-types test/fixtures/external-peer-scenario.ts; fi && " +
-    `${vitest} --bail=1 --fileParallelism --maxWorkers=6 --coverage.enabled=true --reporter=github-actions --reporter=verbose`
+    // The default reporter emits file durations for Smithers, even when
+    // project output exceeds the live log limit. Keep GitHub annotations.
+    `${vitest} --bail=1 --fileParallelism --maxWorkers=6 --coverage.enabled=true --reporter=github-actions --reporter=default`
   ].join(" "),
   data: [
     lib,
@@ -259,6 +272,8 @@ const test = Smithers.Shell.Test({
     Smithers.glob("src/**/*.ts"),
     Smithers.glob("test/**/*.test.ts", { exclude: ["test/faults/**"] }),
     Smithers.file("vitest.config.ts"),
+    Smithers.file("test/formal/run-history/check.mjs"),
+    Smithers.file("test/formal/run-history/check.d.mts"),
     Smithers.file("test/support/configuration-race.mjs"),
     Smithers.file("test/support/cli-sequencer.ts"),
     Smithers.file("test/support/node-child.ts"),

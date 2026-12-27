@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { pages } from './workflow-cases.mjs'
 
 const cli = fileURLToPath(new URL('./cli.mjs', import.meta.url))
 const request = (id, method, params) => JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'
@@ -244,4 +245,82 @@ test('a trusted host failure cannot disclose local diagnostics or tear down the 
   const result = replies(initialize + ready + call(2, { topic: 'local' }) + request(3, 'ping'), '--config', config)
   assert.deepEqual(result[1].error, { code: -32603, message: 'State query failed' })
   assert.deepEqual(result[2].result, {})
+})
+
+test('MCP reconciles a clock rollback and different revisions across shared topics', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'state-rollback-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const config = join(dir, 'verify.mjs')
+  writeFileSync(config, `
+    import { createReader } from ${JSON.stringify(new URL('./State.ts', import.meta.url).href)}
+    export default () => {
+      let clock = 1001
+      const topic = (label, id) => ({ label, required: [id, 'ci'], match: [[id, 'ci']], countMatched: true })
+      return createReader({
+        now: () => clock,
+        sources: ['main', 'ci', 'tag'].map(id => ({
+          id, label: id, owner: 'ops', url: 'https://example.org/' + id, ttlMs: 100,
+          read: async () => {
+            if (id === 'tag') clock = 1000
+            return { at: id === 'main' ? 1001 : 1000, subject: id === 'tag' ? 'old' : 'new',
+              status: 'pass', detail: id + ' receipt' }
+          }
+        })),
+        topics: { release: topic('Release', 'main'), publish: topic('Publish', 'tag') },
+        overviews: { ship: { label: 'Ship', topics: ['release', 'publish'] } }
+      })
+    }
+  `)
+  const { exchange, close } = session(t, '--config', config)
+  await exchange(initialize, 1)
+  const warm = await exchange(ready + call(2, { topic: 'release' }), 2)
+  assert.equal(warm.structuredContent.verdict, 'verified')
+  const result = await exchange(call(3, { topic: 'ship' }), 3)
+  const { decisions, evidence, asOf } = result.structuredContent
+  assert.deepEqual(evidence.map(row => row.status), ['invalid', 'pass', 'pass'])
+  assert.deepEqual(decisions.map(d => d.verdict), ['unknown', 'unknown'])
+  assert.deepEqual(decisions.map(d => d.progress), [
+    { passed: 0, total: 2, excluded: ['ci'] }, { passed: 1, total: 2, excluded: ['ci'] }
+  ])
+  assert.equal(asOf, new Date(1000).toISOString())
+  assert.match(result.content[0].text, /Release — unknown .*0\/2 checks passed/)
+  assert.match(result.content[0].text, /Publish — unknown .*1\/2 checks passed/)
+  assert.doesNotMatch(result.content[0].text, /main receipt|verified \(2\/2/)
+  await close()
+})
+
+test('one MCP overview distinguishes advisory failures, required failures and cancelled work', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'state-attempts-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const kinds = ['release', 'budget', 'ran', 'idle']
+  for (const kind of kinds) {
+    const data = pages(kind)
+    for (const [page, body] of Object.entries(data)) {
+      writeFileSync(join(dir, kind + '-' + page + '.json'), JSON.stringify(body))
+    }
+  }
+  const config = join(dir, 'attempts.mjs')
+  writeFileSync(config, `
+    import { readFile } from 'node:fs/promises'
+    import { createReader } from ${JSON.stringify(new URL('./State.ts', import.meta.url).href)}
+    import { clock, workflow } from ${JSON.stringify(new URL('./workflow-cases.mjs', import.meta.url).href)}
+    const kinds = ${JSON.stringify(kinds)}
+    export default () => createReader({
+      now: clock,
+      sources: kinds.map(kind => workflow(kind, async url => {
+        const page = url.includes('/workflows/') ? 'runs' : 'jobs'
+        return new Response(await readFile(new URL(kind + '-' + page + '.json', import.meta.url)))
+      })),
+      topics: Object.fromEntries(kinds.map(kind => [kind, { label: kind, required: [kind] }])),
+      overviews: { ship: { label: 'Ship', topics: kinds } }
+    })
+  `)
+  const [, { result }] = replies(initialize + ready + call(2, { topic: 'ship' }), '--config', config)
+  const { decisions, evidence } = result.structuredContent
+  assert.deepEqual(decisions.map(d => d.verdict), ['unknown', 'blocked', 'unknown', 'blocked'])
+  assert.deepEqual(evidence.map(row => row.status), ['partial', 'fail', 'pending', 'fail'])
+  assert.match(evidence[0].references[0].url, /runs\/42\/job\/2$/)
+  assert.match(evidence[1].detail, /Required job failed/)
+  assert.match(result.content[0].text, /First job after 1 min/)
+  assert.match(result.content[0].text, /Cancelled job · job0 · no runner recorded/)
 })

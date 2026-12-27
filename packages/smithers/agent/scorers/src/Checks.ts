@@ -160,14 +160,20 @@ const phrase = (entry: string | RegExp): RegExp => {
   return new RegExp(`${before}${escape(entry).replace(/\s+/g, "\\s+")}${after}`, "giu")
 }
 
-const hits = (text: string, entry: string | RegExp): ReadonlyArray<string> =>
-  entry === ""
-    ? []
-    : [
-      ...new Set(
-        [...fold(text).matchAll(phrase(typeof entry === "string" ? fold(entry) : entry))].map(([match]) => match)
-      )
-    ]
+const hits = (text: string, entry: string | RegExp): ReadonlyArray<string> => {
+  if (entry === "") return []
+  const pattern = phrase(typeof entry === "string" ? fold(entry) : entry)
+  const folded = fold(text)
+  const found = new Set([...folded.matchAll(pattern)].map(([match]) => match))
+  // A pattern may name a typographic quote explicitly. Keep the normalized
+  // result when both forms match, even for patterns with several alternatives.
+  if (entry instanceof RegExp && folded !== text) {
+    for (const [match] of text.matchAll(pattern)) {
+      if (!found.has(fold(match))) found.add(match)
+    }
+  }
+  return [...found]
+}
 
 // Slack `<url|label>` / `<url>`, markdown `[label](url)`, then a bare URL. No
 // part may run past the next opening `<` or `[`, so a failed attempt stops
@@ -270,7 +276,8 @@ export const length = (
  * or underscore, so "No" is not found in "not". Strings are literal, including
  * slashes and asterisks. An array entry is an any-of group: one member present
  * satisfies it. Typographic quotes and apostrophes match their ASCII forms.
- * Patterns are copied, leaving their `lastIndex` unchanged.
+ * Patterns also match the original text, so they can name a typographic
+ * quote explicitly. Matching leaves the caller's `lastIndex` unchanged.
  *
  * @category checks
  * @since 0.1.0
@@ -293,7 +300,8 @@ export const includes = (
  * words: a boundary is required at each end that is a letter, digit, or
  * underscore. Typographic quotes and apostrophes match their ASCII forms.
  * Strings are literal, including slashes and asterisks; intentional patterns
- * are RegExp values with their own flags. Patterns are copied, leaving their
+ * are RegExp values with their own flags. Patterns also match the original
+ * text before quote folding. Patterns are copied, leaving their
  * `lastIndex` unchanged. Empty string entries are ignored.
  *
  * @category checks
@@ -328,7 +336,10 @@ export const opener = (text: string, phrases: ReadonlyArray<string>): Check => {
   return check("opener", true, "no listed opener")
 }
 
-const fenceLine = /^ {0,3}```/u
+// A backtick in the info string rules out an opening fence. To close
+// one, the line after the backtick run may contain only whitespace.
+const fenceOpen = /^ {0,3}(`{3,})[^`]*$/u
+const fenceClose = /^ {0,3}(`{3,})[ \t]*\r?$/u
 
 /**
  * Fails on signs of cut-off text: an ellipsis (`…` or `...`) directly after a
@@ -340,16 +351,20 @@ const fenceLine = /^ {0,3}```/u
  */
 export const truncated = (text: string): Check => {
   const prose: Array<string> = []
-  let open = false
+  let fence = 0
   for (const line of text.split("\n")) {
-    if (fenceLine.test(line)) open = !open
-    else if (!open) prose.push(line)
+    if (fence > 0) {
+      if ((fenceClose.exec(line)?.[1]?.length ?? 0) >= fence) fence = 0
+    } else {
+      fence = fenceOpen.exec(line)?.[1]?.length ?? 0
+      if (fence === 0) prose.push(line)
+    }
   }
   const plain = prose.join("\n").replace(/`[^`\n]*`/gu, " ")
   const problems = [...plain.matchAll(/[\p{L}\p{N}_-]{0,20}[\p{L}\p{N}](?:…|\.{3})/gu)].map(([match]) => quote(match))
   const tail = /(?:…|\.{3})\s*$/u.exec(plain)
   if (tail !== null && problems.length === 0) problems.push("trailing ellipsis")
-  if (open) problems.push("unclosed code fence")
+  if (fence > 0) problems.push("unclosed code fence")
   return problems.length === 0
     ? check("truncation", true, "complete")
     : check("truncation", false, `found: ${problems.join(", ")}`)
@@ -498,7 +513,7 @@ export const barePaths = (text: string): Check => {
  * @since 0.1.0
  */
 export const questions = (text: string): number =>
-  [...rewrite(text, labelOf, " link ").matchAll(/(?<!\?)\?+(?=[\s"')\]*_]|$)/gu)].length
+  [...fold(rewrite(text, labelOf, " link ")).matchAll(/(?<!\?)\?+(?=[\s"')\]*_]|$)/gu)].length
 
 const matches = (actual: unknown, expected: string | number | boolean): boolean =>
   typeof expected === "string"

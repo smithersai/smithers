@@ -11,7 +11,7 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore"
 import * as ChildProcess from "effect/process/ChildProcess"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import { TestClock } from "effect/testing"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
@@ -31,7 +31,16 @@ import { ProviderError } from "../src/RemoteChildProcessSpawner/ProviderError.ts
 import { commandProvider } from "../src/Sandbox/commandProvider.ts"
 import { uniquePosixCommands } from "../src/SandboxConformance/posixCommands.ts"
 import { platform, rawPlatform } from "./helpers/containedPlatform.ts"
-import { advanceMain, cleanup, directory, gitClone, hostRepository, scratch, seeded } from "./helpers/sandboxRepos.ts"
+import {
+  advanceMain,
+  cleanup,
+  directory,
+  gitClone,
+  host,
+  hostRepository,
+  scratch,
+  seeded
+} from "./helpers/sandboxRepos.ts"
 import { makeWorkSeed } from "./helpers/workSeed.ts"
 
 const baseExecutions = Number(process.env.EFFECT_FUZZ_EXECUTIONS ?? (process.env.EFFECT_FUZZ ? "250" : "80"))
@@ -208,6 +217,14 @@ describe("@smthrs/sandbox core FileSystem, linuxBatch, job, Work, SandboxMerge, 
   )
 
   it("Sandbox.job runs full retained job lifecycle (start, idempotent start, status, collect, receipt persistence & destroy)", async () => {
+    // Keep a separate working tree and Git index per case. Only the initial
+    // commit is shared, and a second start must see the first start's files.
+    const template = freshDir("job-template")
+    host(
+      template,
+      "git init -q -b main && echo seed > seed.txt && git add seed.txt && git -c commit.gpgsign=false commit -q -m init"
+    )
+    const base = host(template, "git rev-parse HEAD").trim()
     const arb = Arbitrary.schema(
       Schema.Struct({
         exitCode: Schema.Literals([0, 1, 7]),
@@ -233,16 +250,18 @@ describe("@smthrs/sandbox core FileSystem, linuxBatch, job, Work, SandboxMerge, 
             const provider: Sandbox.Provider = {
               ...rawProvider,
               acquire: (session) =>
-                Effect.flatMap(rawProvider.acquire(session), (s) =>
-                  Effect.scoped(
-                    Effect.flatMap(
-                      s.spawn(
-                        "if [ ! -d .git ]; then git init -q -b main && git config user.email a@b.test && git config user.name a && echo seed > seed.txt && git add . && git commit -q -m init; fi",
-                        {}
-                      ),
-                      (child) => Effect.as(child.exitCode, s)
-                    )
-                  ))
+                Effect.map(rawProvider.acquire(session), (machine) => {
+                  if (!existsSync(join(machine.workdir, ".git"))) {
+                    for (const path of ["seed.txt", ".git"]) {
+                      cpSync(join(template, path), join(machine.workdir, path), {
+                        recursive: true,
+                        force: false,
+                        errorOnExist: true
+                      })
+                    }
+                  }
+                  return machine
+                })
             }
             const spec = Sandbox.job<{ readonly tag: string }>(provider, {
               command: (p, key) =>
@@ -276,10 +295,18 @@ describe("@smthrs/sandbox core FileSystem, linuxBatch, job, Work, SandboxMerge, 
             expect(res1.stdout).toContain(`out:${tc.payloadTag}`)
             expect(res1.stderr).toContain(`err:${tc.payloadTag}`)
 
+            expect(res1.work.base).toBe(base)
+            expect(res1.work._tag).toBe(tc.withFiles ? "Changed" : "Unchanged")
+            if (res1.work._tag === "Changed") {
+              expect(res1.work.patch).toContain("input.txt")
+              expect(res1.work.patch).toContain(`+seed-${tc.payloadTag}`)
+            }
+
             if (tc.recollect) {
               const res2 = yield* spec.collect(h1, key, st)
               expect(res2.exitCode).toBe(res1.exitCode)
               expect(res2.stdout).toBe(res1.stdout)
+              expect(res2.work).toEqual(res1.work)
             }
             return true
           }).pipe(Effect.provide(Layer.merge(KeyValueStore.layerMemory, silentLogger))),

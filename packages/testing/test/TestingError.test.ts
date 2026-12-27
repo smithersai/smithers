@@ -61,6 +61,41 @@ describe("TestingError.Code", () => {
     expect(Schema.decodeUnknownSync(TestingError.Code)(code)).toBe(code)
   })
 
+  it.each([
+    "missing_node",
+    "node_count_mismatch",
+    "key_mismatch",
+    "placement_mismatch",
+    "declared_effect_mismatch",
+    "envelope_mismatch",
+    "missing_edge",
+    "unexpected_edge",
+    "coverage_mismatch",
+    "snapshot_mismatch",
+    "key_golden_mismatch",
+    "purity_violation",
+    "input_decode_failed"
+  ])("decodes plan code %s and rejects it as a journal code", (code) => {
+    expect(Schema.decodeUnknownSync(TestingError.PlanAssertionCode)(code)).toBe(code)
+    expect(Schema.decodeUnknownSync(TestingError.Code)(code)).toBe(code)
+    expect(() => Schema.decodeUnknownSync(TestingError.JournalAssertionCode)(code)).toThrow()
+  })
+
+  it.each([
+    "step_not_executed",
+    "execution_order_mismatch",
+    "terminal_status_mismatch",
+    "effect_not_executed",
+    "effect_kind_mismatch",
+    "effect_journaled_more_than_once",
+    "missing_idempotency_key",
+    "idempotency_key_mismatch"
+  ])("decodes journal code %s and rejects it as a plan code", (code) => {
+    expect(Schema.decodeUnknownSync(TestingError.JournalAssertionCode)(code)).toBe(code)
+    expect(Schema.decodeUnknownSync(TestingError.Code)(code)).toBe(code)
+    expect(() => Schema.decodeUnknownSync(TestingError.PlanAssertionCode)(code)).toThrow()
+  })
+
   it.each(["task_timeout", "ralph_max_reached"])("rejects reserved code %s", (code) => {
     expect(() => Schema.decodeUnknownSync(TestingError.Code)(code)).toThrow()
   })

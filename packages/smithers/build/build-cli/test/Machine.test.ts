@@ -858,6 +858,16 @@ describe("a fresh checkout", () => {
     expect(sorted(held!.directories)).toEqual(["src"])
   })
 
+  posixIt("keeps Git path spelling with a trailing workspace separator", async () => {
+    const root = await checkout()
+    const name = "src/spaces and λ/line\nbreak"
+    await write(root, name, "new")
+    const held = await Machine.fresh(`${root}/`, ".flows")
+    expect(held!.files.has(name)).toBe(true)
+    expect(held!.directories.has("src/spaces and λ")).toBe(true)
+    expect(held!.files.has("link")).toBe(true)
+  })
+
   posixIt("honors both repository-local and configured exclude files", async () => {
     const root = await checkout()
     const excludes = Path.join(await directory("excludes"), "ignore")
@@ -896,6 +906,63 @@ describe("a fresh checkout", () => {
 })
 
 describe("the host as a machine that is not made yet would find it", () => {
+  posixIt("counts visible directories without following links or including ignored siblings", async () => {
+    const root = await checkout()
+    await write(root, "src/other/child", "a")
+    await Fs.symlink("other", Path.join(root, "src/alias"))
+    await write(root, "src/node_modules/ignored", "a")
+    const kept = await directory("kept")
+    const start = { root, kept, held: await Machine.fresh(root, ".flows"), cacheDirectory: ".flows" }
+    const direct = Machine.unmade(start).io
+    const custom = Machine.unmade(start, undefined, { ...ObservedReads.defaultIo }).io
+    const src = Path.join(root, "src")
+    expect(direct.lstat(root).nlink).toBe(5)
+    expect(direct.lstat(src).nlink).toBe(3)
+    expect(ObservedReads.dirLinks(src, ["other"], direct)).toBe(2)
+    expect(custom.lstat(src).nlink).toBe(direct.lstat(src).nlink)
+    await Fs.rename(Path.join(src, "other"), Path.join(src, "unlisted"))
+    await Fs.symlink("unlisted", Path.join(src, "other"))
+    expect(direct.lstat(src).nlink).toBe(2)
+    expect(custom.lstat(src).nlink).toBe(2)
+  })
+
+  posixIt("projects only the root mode when copying a workspace without Git", async () => {
+    const root = await directory("plain")
+    await write(root, "src/a.txt", "a")
+    const kept = await Machine.prepare(root, { PATH: "", [Machine.holdingVariable]: await directory("modes") })
+    const start = { root, kept, held: undefined, cacheDirectory: ".flows" }
+    const other = ((await Fs.stat(kept)).mode & 0o777) === 0o700 ? 0o755 : 0o700
+    for (const name of [".", "src"]) await Fs.chmod(Path.join(root, name), other)
+    const view = Machine.unmade(start)
+    const machine = await Machine.make({ ...start, machine: Machine.named(kept, root, "job") })
+    for (const name of [".", "src"]) {
+      expect(view.io.lstat(Path.join(root, name)).mode).toBe((await Fs.stat(Path.join(machine.tree, name))).mode)
+    }
+  })
+
+  posixIt("checks directory modes against a fresh Git machine, even when its source has other modes", async () => {
+    const root = await checkout()
+    const kept = await Machine.prepare(root, { PATH: "", [Machine.holdingVariable]: await directory("modes") })
+    const start = { root, kept, held: await Machine.fresh(root, ".flows"), cacheDirectory: ".flows" }
+    const expected = (await Fs.stat(kept)).mode & 0o7777
+    const other = expected === 0o700 ? 0o755 : 0o700
+    for (const name of [".", "src"]) await Fs.chmod(Path.join(root, name), other)
+    const view = Machine.unmade(start)
+    const machine = await Machine.make({ ...start, machine: Machine.named(kept, root, "job") })
+    for (const name of [".", "src"]) {
+      const actual = (await Fs.stat(Path.join(machine.tree, name))).mode & 0o7777
+      expect(actual).toBe(expected)
+      const change = (mode: number) =>
+        ObservedReads.changed({ reads: [], lists: [], stats: [[name, mode, -1]] }, root, view.measured, view.io)
+      expect(change(actual)).toBeUndefined()
+      expect(change(other)).toBe(`${name} changed`)
+    }
+    for (const name of ["src/a.txt", ".git", ".flows"]) {
+      const path = Path.join(root, name)
+      expect(view.io.lstat(path).mode).toBe((await Fs.lstat(path)).mode)
+    }
+  })
+
   posixIt("has of the workspace only what a fresh checkout holds, the cache and the repository's store", async () => {
     const root = await checkout()
     const kept = await directory("kept")
@@ -955,6 +1022,30 @@ describe("the host as a machine that is not made yet would find it", () => {
     expect(measured(Path.join(root, "node_modules/dep/index.js"))).toMatch(/^f:/)
   })
 
+  posixIt("resolves a bare home's tool links once and only for a home observation", async () => {
+    const root = await checkout()
+    const kept = await directory("kept")
+    const target = await directory("tool")
+    const machine = Machine.named(kept, root, "job")
+    let calls = 0
+    const view = Machine.unmade({
+      root,
+      cacheDirectory: ".flows",
+      held: undefined,
+      kept,
+      get links() {
+        calls += 1
+        return [{ path: ".tool", target }]
+      }
+    })
+    expect(view.measured(root)).toBe("d")
+    expect(view.io.readdir(machine.tmp)).toEqual([])
+    expect(calls).toBe(0)
+    expect(view.measured(Path.join(machine.home, ".tool"))).toBe(`l:${target}`)
+    expect(view.io.readdir(machine.home)).toEqual([".tool"])
+    expect(calls).toBe(1)
+  })
+
   posixIt("has in a machine's home the template and the links it will start with", async () => {
     const root = await checkout()
     const kept = await directory("kept")
@@ -1008,6 +1099,10 @@ describe("the host as a machine that is not made yet would find it", () => {
         ObservedReads.measure(Path.join(machine.home, name))
       ])
     }
+    const alone = Machine.unmade({ root, cacheDirectory: ".flows", held: undefined, kept, homeTemplate: template })
+    expect(sorted(alone.io.readdir(home))).toEqual([".config", ".gitconfig"])
+    const settings = Path.join(home, ".config/tool/settings")
+    expect(alone.measured(settings)).toBe(measured(settings))
     // With no template the home holds the links and the directories on the way to them.
     const bare = Machine.unmade({ ...start, homeTemplate: undefined })
     expect(sorted(bare.io.readdir(home))).toEqual([".gitconfig", ".local", ".volta"])
@@ -1027,6 +1122,62 @@ describe("making a machine", () => {
       ...extra
     })
   }
+
+  const lease = (root: string, backend: "fuse" | "clone-fallback") => ({
+    leaseId: "machine-lease",
+    idempotencyKey: "machine-run",
+    viewId: "machine-view",
+    root,
+    backend,
+    baseDigest: "base",
+    observed: false,
+    authoritative: false as const
+  })
+
+  posixIt("keeps the mounted view's files and replaces stale Git metadata with an independent repository", async () => {
+    const root = await checkout()
+    const view = await directory("mounted")
+    await write(view, "src/a.txt", "private edit\n")
+    await write(view, ".git/stale", "old\n")
+    const sfsLease = lease(view, "fuse")
+    const machine = await made(root, { sfsLease })
+    expect(machine.sfsLease).toBe(sfsLease)
+    expect(machine.tree).toBe(view)
+    expect(await Fs.readFile(Path.join(view, "src/a.txt"), "utf8")).toBe("private edit\n")
+    expect(NodeFs.existsSync(Path.join(view, ".git/stale"))).toBe(false)
+    expect(git(view, "rev-parse", "HEAD")).toBe(git(root, "rev-parse", "HEAD"))
+    git(view, "config", "core.hooksPath", "/nowhere")
+    expect(() => git(root, "config", "--get", "core.hooksPath")).toThrow()
+  })
+
+  posixIt("uses a mounted view without staging files or creating Git metadata for a plain workspace", async () => {
+    const root = await directory("plain")
+    await write(root, "host.txt", "outside the view\n")
+    const view = await directory("mounted")
+    await write(view, "only.txt", "in the view\n")
+    const machine = await made(root, { sfsLease: lease(view, "fuse") })
+    expect(machine.tree).toBe(view)
+    expect(await Fs.readdir(view)).toEqual(["only.txt"])
+  })
+
+  posixIt("retains a fallback lease but stages the checkout in the machine's own tree", async () => {
+    const root = await checkout()
+    const view = await directory("unused")
+    const sfsLease = lease(view, "clone-fallback")
+    const machine = await made(root, { sfsLease })
+    expect(machine.sfsLease).toBe(sfsLease)
+    expect(machine.tree).not.toBe(view)
+    expect(await Fs.readFile(Path.join(machine.tree, "src/a.txt"), "utf8")).toBe("a\n")
+    expect(await Fs.readdir(view)).toEqual([])
+  })
+
+  posixIt("keeps unrelated worktree settings when the checkout has no core.worktree", async () => {
+    const root = await checkout()
+    git(root, "config", "branch.main.description", "mounted worktree")
+    const machine = await made(root)
+    expect(git(machine.tree, "config", "branch.main.description")).toBe("mounted worktree")
+    expect(git(machine.tree, "rev-parse", "--show-toplevel")).toBe(machine.tree)
+  })
 
   posixIt("copies symlinked configuration and refs into private regular files", async () => {
     const root = await checkout()
@@ -1058,6 +1209,35 @@ describe("making a machine", () => {
     const machine = await made(root)
     await expect(Fs.lstat(Path.join(machine.tree, ".git", "config"))).rejects.toMatchObject({ code: "ENOENT" })
     expect(await Fs.readFile(Path.join(machine.tree, ".git", "HEAD"), "utf8")).toBe("ref: refs/heads/main\n")
+  })
+
+  posixIt("stages wide trees in parent order and checks the current kind of each entry", async () => {
+    const root = await directory("source")
+    const tree = await directory("destination")
+    const names = Array.from({ length: 70 }, (_, index) => `packages/unit-${index}/src`)
+    await Promise.all(names.map((name) => write(root, `${name}/entry`, name)))
+    git(root, "init", "--quiet")
+    const held = await Machine.fresh(root, ".flows")
+    const last = Path.join(root, names[69]!, "entry")
+    await Fs.unlink(last)
+    await Fs.symlink("../../unit-0/src/entry", last)
+    await Machine.stageFresh(root, tree, held!)
+    expect((await Fs.readdir(Path.join(tree, "packages"))).length).toBe(70)
+    for (const name of names.slice(0, -1)) {
+      expect(await Fs.readFile(Path.join(tree, name, "entry"), "utf8")).toBe(name)
+    }
+    expect(await Fs.readlink(Path.join(tree, names[69]!, "entry"))).toBe("../../unit-0/src/entry")
+  })
+
+  it("rejects an incomplete directory inventory without copying any files", async () => {
+    const root = await directory("incomplete")
+    const tree = await directory("partial")
+    await write(root, "file", "not copied")
+    await expect(Machine.stageFresh(root, tree, {
+      directories: new Set(["missing/child"]),
+      files: new Set(["file"])
+    })).rejects.toMatchObject({ code: "ENOENT" })
+    expect(await Fs.readdir(tree)).toEqual([])
   })
 
   posixIt("copies a fresh checkout: files with their modes, links as links, nothing ignored, no cache", async () => {
@@ -1527,10 +1707,13 @@ describe("the temporary directory of a machine as /tmp", () => {
       const mounts = Machine.mountsOf(machine.tmp, sight, recorder)
       const names = Machine.inSight(mounts.map(([path]) => path)).map((entry) => Path.basename(entry)).sort()
       if ("bwrap" in host) {
-        // With TMPDIR outside /tmp the view may be empty. Preserve exact names, including whitespace.
-        const list = [process.execPath, "-p", "JSON.stringify(require('node:fs').readdirSync('/tmp').sort())"]
+        // A child Node process writes V8 coverage into the private /tmp after listing it.
+        // Use a read-only probe. NUL delimiters preserve whitespace and an empty view.
+        const list = ["find", "/tmp", "-mindepth", "1", "-maxdepth", "1", "-print0"]
         const [command, ...args] = Machine.withOwnTmp(host.bwrap, machine, list, sight, recorder)
-        expect(execFileSync(command, args, { encoding: "utf8" })).toBe(JSON.stringify(names) + "\n")
+        const output = execFileSync(command, args, { encoding: "utf8", env: { PATH: path } })
+        expect(output.split("\0").filter(Boolean).sort()).toEqual(names.map((name) => `/tmp/${name}`))
+        expect((await Fs.readdir(machine.tmp)).filter((name) => !names.includes(name))).toEqual([])
       } else {
         for (const name of names) await Fs.mkdir(Path.join(machine.tmp, name))
       }

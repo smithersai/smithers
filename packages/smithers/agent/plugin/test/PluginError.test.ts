@@ -29,6 +29,20 @@ describe("PluginError wire identity", () => {
     expect(Schema.encodeUnknownSync(PluginError)(decoded)).toEqual(golden)
   })
 
+  it("encodes a minimal error without optional own keys", () => {
+    const error = new PluginError({
+      code: "layer_failed",
+      message: "layer construction failed"
+    })
+
+    const encoded = Schema.encodeUnknownSync(PluginError)(error)
+    const keys = Object.keys(encoded)
+    expect(keys).not.toContain("plugin")
+    expect(keys).not.toContain("hook")
+    expect(keys).not.toContain("path")
+    expect(keys).not.toContain("cause")
+  })
+
   it("pins the exact ordered failure-code wire set", () => {
     expect(PluginErrorCode.literals).toEqual([
       "duplicate_name",

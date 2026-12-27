@@ -90,10 +90,13 @@ export class World {
     monotonicTimeNanos: Effect.sync(() => this.now),
     sleep: (duration) =>
       Effect.callback<void>((resume) => {
-        // An infinite sleep never wakes; with nothing else to run it is a deadlock.
-        if (!Duration.isFinite(duration)) return
+        // An elapsed deadline is due now. Queue it like a zero sleep so it
+        // still counts toward the step limit and respects timer ordering.
+        const delay = Duration.isNegative(duration) ? Duration.zero : duration
+        // Only a positive infinite sleep never wakes.
+        if (!Duration.isFinite(delay)) return
         const timer: Timer = {
-          deadline: this.now + Duration.toNanosUnsafe(duration),
+          deadline: this.now + Duration.toNanosUnsafe(delay),
           sequence: this.sequence++,
           wake: () => resume(Effect.void)
         }
@@ -196,6 +199,12 @@ export const execution = (options?: {
     name: "simulation",
     run: (self, schedule) =>
       Effect.withFiber((parent) => {
+        if (!Number.isSafeInteger(maxSteps) || maxSteps < 0) {
+          return Effect.die(new RangeError("maxSteps must be a safe integer greater than or equal to 0"))
+        }
+        if (!Number.isSafeInteger(ceiling) || ceiling < 3) {
+          return Effect.die(new RangeError("maxOpsBeforeYield must be a safe integer greater than or equal to 3"))
+        }
         const world = new World(schedule, maxSteps, ceiling)
         const context = Context.add(
           Context.add(Context.add(parent.context, Scheduler.Scheduler, world.scheduler), Clock.Clock, world.clock),

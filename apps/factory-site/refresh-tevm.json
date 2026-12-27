@@ -1,0 +1,18 @@
+{
+  "schema": "smithers/refresh-review/1",
+  "product": "tevm",
+  "previous": "ecd1b06e4aadfff7f4d01a57e5344c48bab51a3d",
+  "revision": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+  "verifiedAt": "2026-12-27T18:51:43.862Z",
+  "changedPaths": 121,
+  "compared": 26,
+  "recordingSha256": "d3fc7d329695d6db8b7fdbdb00a30d09e6c8cd32cbb84ac4bf51e7d53b713344",
+  "manifestSha256": "1b418884c28108c0cb04111ecd9dcf563933a72f50c14670af1fa8a0e1086573",
+  "compare": "https://github.com/evmts/tevm-factory/compare/ecd1b06e4aadfff7f4d01a57e5344c48bab51a3d...20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+  "previousProof": {
+    "recording": "https://github.com/smithersai/smithers/blob/15ad64cdea210b3f7356a9e6c6b2f1becd83f500/apps/factory-site/recordings/tevm.json",
+    "tree": "https://github.com/smithersai/smithers/blob/15ad64cdea210b3f7356a9e6c6b2f1becd83f500/apps/factory-site/recordings/tevm-tree.json",
+    "license": "https://github.com/smithersai/smithers/blob/15ad64cdea210b3f7356a9e6c6b2f1becd83f500/apps/factory-site/recordings/tevm-LICENSE.txt"
+  },
+  "decision": "ready for maintainer review"
+}

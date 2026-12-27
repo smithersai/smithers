@@ -169,7 +169,9 @@ const indexing = { autoIndex: "eager", defaultIndexType: BasicIndex } as const
  * `Persistence.restoreMs`. Without a database (`Persistence.memory`, or one
  * that couldn't open), the rows stay in memory.
  *
- * With `Persistence`'s `lock`, the sync source stores what it syncs in one
+ * With an open database and `Persistence`'s `lock`, supply a stable, nonempty
+ * collection id. Without one the election cannot identify the shared source
+ * and construction dies. The sync source stores what it syncs in one
  * program only: the one holding lock `persisted-sync:<id>`, which it
  * waits for and never steals. Every other program sharing the database runs
  * its source watching: nothing it syncs is stored or shown, so its rows come
@@ -213,7 +215,7 @@ export function make<A extends object, K extends Key, U extends UtilsRecord = Ut
     // on-demand sync.
     const elect = lock === undefined
       ? undefined
-      : yield* elected(options.sync, lock, `persisted-sync:${options.id}`, options.id!, Elections.of(service))
+      : yield* elected(options.sync, lock, options.id, Elections.of(service))
     const sync = elect === undefined ? wholeTransactions(options.sync) : elect.sync
     // Network-first with no wait: restored rows show at once, and the readiness of the restore is observable.
     return yield* timedRestore(
@@ -252,11 +254,13 @@ const endsOnError = <A extends object, K extends Key, U extends UtilsRecord>(
 const elected = <C extends { readonly sync: (params: never) => unknown }>(
   sync: C,
   lock: Lock,
-  name: string,
-  id: string,
+  id: string | undefined,
   elections: Elections.Elections
 ) =>
   Effect.gen(function*() {
+    if (id === undefined || id.trim() === "") {
+      return yield* Effect.die(new Error("A persisted sync with a lock requires a nonempty id"))
+    }
     const context = yield* Effect.context<never>()
     const fork = Effect.runForkWith(context)
     const run = Effect.runSyncWith(context)
@@ -267,7 +271,7 @@ const elected = <C extends { readonly sync: (params: never) => unknown }>(
     yield* Effect.addFinalizer(() => Fiber.interruptAll(turns))
     const writing = oneWriter(sync, {
       lock,
-      name,
+      name: `persisted-sync:${id}`,
       fork: (turn) => {
         const fiber = fork(Effect.ensuring(turn, election.ended))
         turns.add(fiber)

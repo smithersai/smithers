@@ -134,6 +134,13 @@ it("refuses a record the host returns for a different id", async () => {
   expect(world.seen.resolved).toStrictEqual([])
 })
 
+it("ignores duplicate connections for providers outside the catalog", () => {
+  const ignored = [{ id: "first", provider: "unlisted" }, { id: "second", provider: "unlisted" }]
+  expect(toBindings(ignored)).toEqual([])
+  expect(toBindings([...ignored, { id: "stripe-team", provider: "stripe" }]).map((binding) => binding.flow.name))
+    .toEqual(["connectors.stripe.retrieveCharge"])
+})
+
 it("builds one binding per connection and never two accounts of one provider", () => {
   const bindings = toBindings([
     { id: "stripe-team", provider: "stripe" },

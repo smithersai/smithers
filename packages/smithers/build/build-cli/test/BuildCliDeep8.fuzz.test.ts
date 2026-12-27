@@ -27,7 +27,8 @@ const assertPassed = <A>(report: Fuzz.Report<A, unknown>): void => {
 }
 
 const withTempDir = async <A>(prefix: string, body: (dir: string) => Promise<A>): Promise<A> => {
-  const dir = await Fs.mkdtemp(NodePath.join(Os.tmpdir(), prefix))
+  // Construct in-memory workspace roots like discovery does on aliased macOS temp paths.
+  const dir = await Fs.realpath(await Fs.mkdtemp(NodePath.join(Os.tmpdir(), prefix)))
   try {
     return await body(dir)
   } finally {

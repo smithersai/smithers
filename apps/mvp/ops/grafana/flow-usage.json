@@ -10,7 +10,7 @@
   "editable": false,
   "graphTooltip": 1,
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "time": {
     "from": "now-7d",
     "to": "now"
@@ -69,7 +69,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "topk(15, sum by (flow) (count_over_time($stream |= \"flow.run.started\" | json flow=\"annotations.flow\" | __error__=\"\" [$__range])))",
+          "expr": "topk(15, sum by (flow) (count_over_time($stream |= \"flow.run.started\" | json message=\"message\", flow=\"annotations.flow\" | __error__=\"\" | message=\"flow.run.started\" | flow!=\"\" [$__range])))",
           "queryType": "instant",
           "legendFormat": "{{flow}}"
         }
@@ -121,7 +121,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum by (flow) (count_over_time($stream |= \"flow.run.settled\" | json flow=\"annotations.flow\", outcome=\"annotations.outcome\" | __error__=\"\" | outcome=\"succeeded\" [$__range])) / sum by (flow) (count_over_time($stream |= \"flow.run.settled\" | json flow=\"annotations.flow\" | __error__=\"\" [$__range]))",
+          "expr": "(sum by (flow) (count_over_time($stream |= \"flow.run.settled\" | json message=\"message\", flow=\"annotations.flow\", outcome=\"annotations.outcome\" | __error__=\"\" | message=\"flow.run.settled\" | flow!=\"\" | outcome!=\"\" | outcome=\"succeeded\" [$__range])) or (0 * sum by (flow) (count_over_time($stream |= \"flow.run.settled\" | json message=\"message\", flow=\"annotations.flow\", outcome=\"annotations.outcome\" | __error__=\"\" | message=\"flow.run.settled\" | flow!=\"\" | outcome!=\"\" [$__range])))) / sum by (flow) (count_over_time($stream |= \"flow.run.settled\" | json message=\"message\", flow=\"annotations.flow\", outcome=\"annotations.outcome\" | __error__=\"\" | message=\"flow.run.settled\" | flow!=\"\" | outcome!=\"\" [$__range]))",
           "queryType": "instant",
           "legendFormat": "{{flow}}"
         }
@@ -186,7 +186,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "quantile_over_time(0.5, $stream |= \"flow.run.settled\" | json flow=\"annotations.flow\", durationMs=\"annotations.durationMs\" | __error__=\"\" | durationMs != \"\" | unwrap durationMs [$__range]) by (flow)",
+          "expr": "quantile_over_time(0.5, $stream |= \"flow.run.settled\" | json message=\"message\", flow=\"annotations.flow\", outcome=\"annotations.outcome\", durationMs=\"annotations.durationMs\" | __error__=\"\" | message=\"flow.run.settled\" | flow!=\"\" | outcome!=\"\" | durationMs != \"\" | unwrap durationMs | __error__=\"\" [$__range]) by (flow)",
           "queryType": "instant",
           "legendFormat": "{{flow}}"
         },
@@ -196,7 +196,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "quantile_over_time(0.95, $stream |= \"flow.run.settled\" | json flow=\"annotations.flow\", durationMs=\"annotations.durationMs\" | __error__=\"\" | durationMs != \"\" | unwrap durationMs [$__range]) by (flow)",
+          "expr": "quantile_over_time(0.95, $stream |= \"flow.run.settled\" | json message=\"message\", flow=\"annotations.flow\", outcome=\"annotations.outcome\", durationMs=\"annotations.durationMs\" | __error__=\"\" | message=\"flow.run.settled\" | flow!=\"\" | outcome!=\"\" | durationMs != \"\" | unwrap durationMs | __error__=\"\" [$__range]) by (flow)",
           "queryType": "instant",
           "legendFormat": "{{flow}}"
         }
@@ -260,7 +260,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum by (door) (count_over_time($stream |= \"flow.run.started\" | json door=\"annotations.door\" | __error__=\"\" [$__range]))",
+          "expr": "sum by (door) (count_over_time($stream |= \"flow.run.started\" | json message=\"message\", flow=\"annotations.flow\", door=\"annotations.door\" | __error__=\"\" | message=\"flow.run.started\" | flow!=\"\" | door!=\"\" [$__range]))",
           "queryType": "instant",
           "legendFormat": "{{door}}"
         }
@@ -311,7 +311,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum by (placement) (count_over_time($stream |= \"flow.run.started\" | json placement=\"annotations.placement\" | __error__=\"\" [$__range]))",
+          "expr": "sum by (placement) (count_over_time($stream |= \"flow.run.started\" | json message=\"message\", flow=\"annotations.flow\", placement=\"annotations.placement\" | __error__=\"\" | message=\"flow.run.started\" | flow!=\"\" | placement!=\"\" [$__range]))",
           "queryType": "instant",
           "legendFormat": "{{placement}}"
         }
@@ -362,7 +362,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum by (flow, outcome, code) (count_over_time($stream |= \"flow.run.settled\" | json flow=\"annotations.flow\", outcome=\"annotations.outcome\", code=\"annotations.code\" | __error__=\"\" | outcome!=\"succeeded\" [$__range]))",
+          "expr": "sum by (flow, outcome, code) (count_over_time($stream |= \"flow.run.settled\" | json message=\"message\", flow=\"annotations.flow\", outcome=\"annotations.outcome\", code=\"annotations.code\" | __error__=\"\" | message=\"flow.run.settled\" | flow!=\"\" | outcome!=\"\" | outcome!=\"succeeded\" [$__range]))",
           "queryType": "instant",
           "legendFormat": ""
         }
@@ -420,7 +420,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum by (flow) (sum_over_time($stream |= \"flow.model.call\" | json flow=\"annotations.flow\", inputTokens=\"annotations.inputTokens\" | __error__=\"\" | unwrap inputTokens [$__range]))",
+          "expr": "sum by (flow) (sum_over_time($stream |= \"flow.model.call\" | json message=\"message\", flow=\"annotations.flow\", inputTokens=\"annotations.inputTokens\" | __error__=\"\" | message=\"flow.model.call\" | flow!=\"\" | unwrap inputTokens | __error__=\"\" [$__range]))",
           "queryType": "instant",
           "legendFormat": "{{flow}} input"
         },
@@ -430,7 +430,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum by (flow) (sum_over_time($stream |= \"flow.model.call\" | json flow=\"annotations.flow\", outputTokens=\"annotations.outputTokens\" | __error__=\"\" | unwrap outputTokens [$__range]))",
+          "expr": "sum by (flow) (sum_over_time($stream |= \"flow.model.call\" | json message=\"message\", flow=\"annotations.flow\", outputTokens=\"annotations.outputTokens\" | __error__=\"\" | message=\"flow.model.call\" | flow!=\"\" | unwrap outputTokens | __error__=\"\" [$__range]))",
           "queryType": "instant",
           "legendFormat": "{{flow}} output"
         }
@@ -478,7 +478,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum by (role) (sum_over_time($stream |= \"model.spend\" | json message=\"message\", role=\"annotations.role\", tokens=\"annotations.tokens\" | __error__=\"\" | message=\"model.spend\" | unwrap tokens [$__range]))",
+          "expr": "sum by (role) (sum_over_time($stream |= \"model.spend\" | json message=\"message\", role=\"annotations.role\", tokens=\"annotations.tokens\" | __error__=\"\" | message=\"model.spend\" | unwrap tokens | __error__=\"\" [$__range]))",
           "queryType": "instant",
           "legendFormat": ""
         },
@@ -488,7 +488,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum by (role) (sum_over_time($stream |= \"model.spend\" | json message=\"message\", role=\"annotations.role\", costUsd=\"annotations.costUsd\" | __error__=\"\" | message=\"model.spend\" | costUsd != \"\" | unwrap costUsd [$__range]))",
+          "expr": "sum by (role) (sum_over_time($stream |= \"model.spend\" | json message=\"message\", role=\"annotations.role\", costUsd=\"annotations.costUsd\" | __error__=\"\" | message=\"model.spend\" | costUsd != \"\" | unwrap costUsd | __error__=\"\" [$__range]))",
           "queryType": "instant",
           "legendFormat": ""
         }

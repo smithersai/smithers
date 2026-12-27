@@ -1205,6 +1205,7 @@
     "check": "vibelang -b tsconfig.json && vibelang -p tsconfig.test.json --noEmit",
     "circular": "node ../../../repo-targets/scripts/circular.mjs",
     "test": "vitest",
+    "verify:lean": "node test/historical/run.mjs",
     "coverage": "vitest --coverage"
   },
   "dependencies": {

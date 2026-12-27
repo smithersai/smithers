@@ -218,8 +218,8 @@ for (const entry of ENTRY_POINTS) {
       for (const state of ALL_STATES) {
         const resolved = resolveTokens(entry.css, state);
         const label = describeState(state);
-        expect(resolved.get("--font-sans"), label).toStartWith("Inter,");
-        expect(resolved.get("--font-mono"), label).toStartWith("ui-monospace,");
+        expect(resolved.get("--font-sans"), label).toStartWith("Geist,");
+        expect(resolved.get("--font-mono"), label).toStartWith("GeistMono,");
         expect(resolved.get("--panel"), label).toBe("var(--surface)");
         expect(resolved.get("--sp-1"), label).toBe("4px");
       }

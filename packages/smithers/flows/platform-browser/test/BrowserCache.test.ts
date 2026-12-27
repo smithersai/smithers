@@ -67,6 +67,29 @@ describe("BrowserCache.layer", () => {
     expect(opened).toEqual(["repo"])
   })
 
+  it("keeps the same key isolated between named caches in shared storage", async () => {
+    const { caches, opened } = storage()
+    const firstLayer = BrowserCache.layer({ caches, name: "first" })
+    const secondLayer = BrowserCache.layer({ caches, name: "second" })
+    const exit = await run(
+      Effect.gen(function*() {
+        const firstStored = yield* put(new Uint8Array([1, 2, 3]))
+        const second = yield* Effect.gen(function*() {
+          const stored = yield* put(new Uint8Array([4, 5, 6]))
+          return { stored, got: yield* get }
+        }).pipe(Effect.provide(secondLayer))
+        return { firstStored, first: yield* get, second }
+      }),
+      firstLayer
+    )
+    const result = Exit.isSuccess(exit) ? exit.value : undefined
+    expect(result?.firstStored).toBe("stored")
+    expect(result?.second.stored).toBe("stored")
+    expect([...Option.getOrThrow(result!.first).bytes]).toEqual([1, 2, 3])
+    expect([...Option.getOrThrow(result!.second.got).bytes]).toEqual([4, 5, 6])
+    expect(opened).toEqual(["first", "second"])
+  })
+
   it("fails with unavailable where there is no caches global, as in Node", async () => {
     expect((globalThis as { caches?: unknown }).caches).toBeUndefined()
     expect(failureOf(await run(get, BrowserCache.layer()))).toEqual(unavailable())

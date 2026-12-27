@@ -221,6 +221,40 @@ describe("declaration dependency preflight", () => {
       .toThrowError(expect.objectContaining({ code: "declaration_dependency_mismatch", path: directImportFile }))
   })
 
+  it.each(["{}", "{\"version\":3}", "{\"version\":\"latest\"}", "{"])(
+    "requires a known different Effect major before allowing bootstrap with manifest %s",
+    async (manifest) => {
+      const directory = await fixture(false)
+      const file = Path.join(directory, "PACKAGE.ts")
+      await Fs.writeFile(file, "import \"@smthrs/targets\"")
+      await Fs.mkdir(Path.join(directory, "node_modules/effect"), { recursive: true })
+      await Fs.writeFile(Path.join(directory, "node_modules/effect/package.json"), manifest)
+      expect(() => assertDeclarationDependencies([file], { bootstrap: true }))
+        .toThrowError(expect.objectContaining({ code: "declaration_dependency_mismatch", path: file }))
+    }
+  )
+
+  it("refuses a foreign Effect when the local targets installation disappears during resolution", async () => {
+    const directory = await fixture(true)
+    const file = Path.join(directory, "PACKAGE.ts")
+    await Fs.writeFile(file, "import \"@smthrs/targets\"")
+    const effect = Path.join(directory, "node_modules/effect")
+    await Fs.unlink(effect)
+    await Fs.mkdir(effect)
+    await Fs.writeFile(Path.join(effect, "package.json"), JSON.stringify({ name: "effect", version: "3.12.0" }))
+    // Node finds the package directory even when its manifest has disappeared.
+    // Replace the fixture link before removing anything inside the package.
+    const targets = Path.join(directory, "node_modules/@smthrs/targets")
+    await Fs.unlink(targets)
+    await Fs.mkdir(targets)
+    const manifest = Path.join(targets, "package.json")
+    await Fs.writeFile(manifest, "{}")
+    expect(findPackageJSON("@smthrs/targets", pathToFileURL(file))).toBe(manifest)
+    await Fs.unlink(manifest)
+    expect(() => assertDeclarationDependencies([file], { bootstrap: true }))
+      .toThrowError(expect.objectContaining({ code: "declaration_dependency_mismatch", path: file }))
+  })
+
   it("refuses a foreign installation even when its metadata cannot be parsed", async () => {
     const directory = await fixture(false)
     await Fs.mkdir(Path.join(directory, "node_modules/effect"), { recursive: true })

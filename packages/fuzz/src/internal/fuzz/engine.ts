@@ -531,7 +531,10 @@ export const runTarget = Effect.fnUntraced(function*<A, E, R>(
     let codecError: string | undefined
     if (codec !== undefined) {
       try {
-        encoded = { codec: codec.id, value: codec.encode(value) }
+        const text = codec.encode(value)
+        // JSON.stringify(undefined), for example, returns undefined despite its string return type.
+        if (typeof text !== "string") throw new TypeError("expected the codec to return a string")
+        encoded = { codec: codec.id, value: text }
       } catch (error) {
         codecError = `the ${codec.id} codec cannot encode a value: ${describe(error)}`
       }

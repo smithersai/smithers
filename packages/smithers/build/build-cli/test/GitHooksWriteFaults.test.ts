@@ -47,6 +47,24 @@ describe("GitHooks write faults", () => {
     expect(await Fs.readFile(NodePath.join(root, "notes.txt"), "utf8")).toBe("not a directory\n")
   })
 
+  it("reports a directory at a bound hook as missing and preserves its contents", async () => {
+    const root = await repository()
+    const hook = NodePath.join(root, ".git", "hooks", "pre-commit")
+    await Fs.mkdir(hook, { recursive: true })
+    const note = NodePath.join(hook, "note")
+    await Fs.writeFile(note, "keep")
+    const rendered = GitHooks.render({ preCommit: "//:preCommit" })
+
+    expect(await GitHooks.check(root, rendered)).toEqual({
+      clean: false,
+      entries: [{ file: "pre-commit", status: "missing" }]
+    })
+    await expect(GitHooks.install(root, rendered)).rejects.toMatchObject({ code: "write_failed" })
+    expect(await GitHooks.check(root, [])).toEqual({ clean: true, entries: [] })
+    expect(await GitHooks.install(root, [])).toEqual({ wrote: [] })
+    expect(await Fs.readFile(note, "utf8")).toBe("keep")
+  })
+
   it.skipIf(isRoot)("refuses to install into a hooks directory it cannot enter", async () => {
     const root = await repository()
     const hooks = NodePath.join(root, ".git", "hooks")

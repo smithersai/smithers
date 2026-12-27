@@ -5,7 +5,7 @@ import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { makeCheck } from "./site/checks.mjs"
 import { exportTypeScript, instructionTemplate } from "./site/codegen.mjs"
-import { block, problem } from "./site/flow.mjs"
+import { block, problem, wrapInRepeat } from "./site/flow.mjs"
 import { instructionChanges } from "./site/instruction-edit.mjs"
 
 const agent = (name, fields = {}) => block("agent", name, { text: "Do " + name, ...fields })
@@ -178,4 +178,29 @@ test("nested controls stay linear in size and keep one editable copy of each ins
   assert.equal(fields.filter(field => field.step.name === "Leaf").length, 1)
   const changes = instructionChanges(flow, source.replace(/"Do Leaf"(?! \*\/)/, '"Do more"'))
   assert.deepEqual([...changes.values()], ["Do more"])
+})
+
+test("exported Repeat routes on the final pass of a wrapped Eval or Eval suite", async () => {
+  for (const kind of ["eval", "suite"]) {
+    const flow = flowOf(block(kind, "Judge", { key: "gate" }),
+      block("branch", "Ready?", { text: "{{gate}} verdict is pass", lists: [[agent("Ship")], [agent("Fix")]] }),
+      block("branch", "Score?", { text: "{{gate}} score is below 80", lists: [[agent("Low")], [agent("High")]] }))
+    wrapInRepeat(block("repeat", "Review", { limit: "2" }), flow.steps, 0)
+    const { run } = await compile(flow)
+    for (const final of [95, 20]) {
+      const scores = [100 - final, final], path = []
+      const result = await run("input", (name, payload) => {
+        if (name === "Judge") {
+          const score = scores.shift()
+          return { score, evidence: "checked", ...(kind === "suite" ? { passed: score >= 80 } : {}) }
+        }
+        if (name === "ReviewCheck") return { stop: false, state: payload.state }
+        path.push(name)
+        return name
+      })
+      assert.deepEqual(scores, [])
+      assert.deepEqual(path, final === 95 ? ["Ship", "High"] : ["Fix", "Low"])
+      assert.equal(result.output, path.at(-1))
+    }
+  }
 })

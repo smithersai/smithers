@@ -1,8 +1,8 @@
 // One part of //packages/ci:test (vitest.config.ts says why): the cases under test/cli, holding what `held.cli` names.
 import { availableParallelism } from "node:os"
-import { heldBy, partWorkers, suite } from "./vitest.config.ts"
+import { heldBy, partWorkers, replaySuite } from "./vitest.config.ts"
 
-const cli = suite({
+const cli = replaySuite({
   include: ["test/{cli,apply}/**/*.test.{ts,vibe}"],
   ...heldBy("cli"),
   workers: partWorkers.cli,
@@ -15,5 +15,8 @@ export const casesPerWorker = (cores: number): number => Math.max(1, Math.min(5,
 
 export default {
   ...cli,
-  test: { ...cli.test, maxConcurrency: casesPerWorker(availableParallelism()) }
+  test: {
+    ...cli.test,
+    maxConcurrency: casesPerWorker(availableParallelism())
+  }
 }

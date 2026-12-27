@@ -552,7 +552,14 @@ const versionOf = (written: string | undefined, scope: Expressions): string | un
 /** The tools a setup action stands for, as the inventory lists them: with the job that needs them. */
 const toolchainsOf = (setup: Setup, uses: string, scope: Expressions, job: Draft): ReadonlyArray<Toolchain> =>
   setup.tools.map((tool) => {
-    const entry = { name: tool.name, source: job.file, job: job.id, action: uses }
+    const entry = {
+      name: tool.name,
+      source: job.file,
+      job: job.id,
+      action: uses,
+      ...(tool.phpComposer ? { phpComposer: true as const } : {}),
+      ...(tool.phpCoverageNone ? { phpCoverageNone: true as const } : {})
+    }
     const version = versionOf(tool.version, scope)
     return version === undefined ? entry : { ...entry, version }
   })
@@ -1378,7 +1385,43 @@ const readUses = (context: StepContext, raw: Record<string, unknown>, uses: stri
       scope: context.scope,
       env: context.env
     })
-    const tools = toolchainsOf(setup, uses, listed, job)
+    const zigCache = action === "mlugg/setup-zig" && isRecord(resolvedWith) ? resolvedWith["use-cache"] : undefined
+    const requested = toolchainsOf(setup, uses, listed, job)
+    const tools = zigCache === false || zigCache === "false"
+      ? requested.map((tool) => ({ ...tool, disableZigCache: true as const }))
+      : requested
+    if (setup.problem === undefined && (action === "shivammathur/setup-php" || action === "erlef/setup-beam" || action === "cachix/install-nix-action")) {
+      const rows = state.matrix.variants
+      const repeats = tools.some((tool) =>
+        state.toolchains.some((prior) => prior.job === job.id && prior.name === tool.name)
+      )
+      if (state.userRan || ran.kind !== "always" || repeats) {
+        note(job, "uses", `${uses} requires a single unconditional setup before commands`)
+      }
+      // The generated action runs outside the commands' environment and time budget.
+      const { entries, secretEnv, secrets, unread } = context.env
+      if (raw["env"] !== undefined || entries.size || secretEnv.size || secrets.length || unread.size) {
+        note(job, "uses", `${uses} cannot preserve workflow, job or step environment overrides during setup`)
+      }
+      if (context.limit !== undefined || raw["timeout-minutes"] !== undefined) {
+        note(job, "uses", `${uses} cannot preserve a timeout during setup`)
+      }
+      // A matrix cell is untrusted data, including when it is missing or contains another expression.
+      const valid = (row: Readonly<Record<string, string>>): boolean => {
+        if (action === "cachix/install-nix-action") return true
+        const inputs: Record<string, string> = {}
+        for (const tool of tools) {
+          const key = tool.name === "beam" ? "otp-version" : tool.name + "-version"
+          const value = expand(tool.version ?? "", row)
+          if (!value || value.includes("${{")) return false
+          inputs[key] = value
+        }
+        return readSetup(uses, inputs)?.problem === undefined
+      }
+      if (!(rows.length ? rows : [{}]).every(valid)) {
+        note(job, "uses", `${uses} has an unsupported runtime selection in the matrix`)
+      }
+    }
     if (state.facts.applied && setup.problem === undefined) {
       // Setup runs before the generated targets. It cannot ask their shell to choose a tool version.
       for (const [index, tool] of setup.tools.entries()) {

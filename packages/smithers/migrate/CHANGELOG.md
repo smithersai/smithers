@@ -41,6 +41,9 @@
 
 ### Changed
 
+- Smithers CI schedules migration tests as file units and checks coverage
+  across their merged reports. A failed confined attempt retries its unit.
+
 - **Breaking:** `import "@smthrs/migrate"` no longer loads `node:sqlite` or
   `node:path`, so the root entry resolves in a browser and a Worker. SQLite is
   reached through the new `SqliteStore` service (`@smthrs/migrate/SqliteStore`),
@@ -61,6 +64,10 @@
   consumers.
 
 ### Fixed
+
+- Standalone scans and plans start even if npm omits the optional Smithers
+  runtime on Node 22. Only `--apply` loads the agent packages. A missing
+  runtime now produces a diagnostic before any project files change.
 
 - On Windows, migration records no longer report a failed write when the
   system denies flushing a read-only directory after a successful rename.

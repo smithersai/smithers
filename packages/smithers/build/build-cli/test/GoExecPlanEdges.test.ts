@@ -82,6 +82,17 @@ describe("GoExec.planRule edges", () => {
     expect(recorded.every((call) => call.unset && call.gocache === null)).toBe(true)
   })
 
+  it("keeps pathless rows out of the shared list cache without dropping compiler inputs", async () => {
+    const { root, go, calls } = await fixture()
+    const context = { root, packagePath: "", workspace, environment, lists: new Map() }
+    const first = await GoExec.planRule("Go.Packages", { pkgs: ["./a"] }, context, go)
+    expect([...context.lists.values()]).toContainEqual([{ ImportPath: "example.org/m/a" }])
+    const reused = await GoExec.planRule("Go.Test", { pkgs: ["./a"] }, context, go)
+    expect(reused.closureIdentity).toEqual(first.closureIdentity)
+    expect(reused.readSet).toEqual(["a/a.go"])
+    expect(await calls()).toHaveLength(2)
+  })
+
   it("points the probe at the owned compile cache from the process environment when none is supplied", async () => {
     const { root, go, calls } = await fixture()
     const planned = await GoExec.planRule(

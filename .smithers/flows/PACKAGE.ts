@@ -405,6 +405,7 @@ const codingRuntime = Smithers.NodeTest({
     Smithers.file("//.smithers/flows/test/coding-stack-base.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-stack-reserved.test.ts"),
     Smithers.file("//.smithers/flows/test/source-refusal-sites.test.ts"),
+    Smithers.file("//.smithers/flows/test/coding-check-detection.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-project-config.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-project-defaults.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-candidate-equality.test.ts"),
@@ -467,6 +468,7 @@ const memory = Smithers.NodeTest({
 const codingConfigBun = Smithers.NodeTest({
   runtime: bun,
   runner: Smithers.testRunner([
+    Smithers.file("//.smithers/flows/test/coding-check-detection.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-project-config.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-host-policy.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-host-modules.test.ts"),
@@ -609,6 +611,7 @@ const packageDocInputs = libraryPackages().flatMap(({ dir }) => {
 const packageDocs = Smithers.NodeTest({
   runner: Smithers.testRunner([
     Smithers.file("//.smithers/flows/docs-sync/package-docs-redirect.test.mjs"),
+    Smithers.file("//.smithers/flows/docs-sync/pack-reports.test.mjs"),
     Smithers.file("//.smithers/flows/docs-sync/flow.test.ts")
   ]),
   timeout: "30m",
@@ -618,6 +621,7 @@ const packageDocs = Smithers.NodeTest({
     Smithers.file("//.smithers/flows/docs-sync/package-docs.mjs"),
     Smithers.file("//.smithers/flows/docs-sync/package-docs.d.mts"),
     Smithers.file("//.smithers/flows/docs-sync/package-docs.test.mjs"),
+    Smithers.file("//.smithers/flows/docs-sync/pack-reports.mjs"),
     Smithers.file("//packages/repo-targets/scripts/workspace-packages.mjs"),
     Smithers.file("//pnpm-workspace.yaml"),
     Smithers.file("//apps/site/docs-redirect/src/docsRedirectMap.ts"),
@@ -1603,10 +1607,15 @@ const evidenceBindings = Smithers.NodeTest({
   runner: Smithers.testRunner([
     Smithers.file("//.smithers/flows/evidence/check-bindings.test.mjs"),
     Smithers.file("//.smithers/flows/evidence/state/state.test.mjs"),
-    Smithers.file("//.smithers/flows/evidence/state/cli.test.mjs")
+    Smithers.file("//.smithers/flows/evidence/state/cli.test.mjs"),
+    Smithers.file("//.smithers/flows/evidence/state/history-regression.test.mjs"),
+    Smithers.file("//.smithers/flows/evidence/state/history-retry.test.mjs"),
+    Smithers.file("//.smithers/flows/evidence/state/history-workflow.test.mjs")
   ]),
   srcs: [
     Smithers.glob("//.smithers/flows/evidence/state/*.{mjs,ts}"),
+    Smithers.file("//apps/site/scripts/public-install.mjs"),
+    Smithers.file("//apps/ci-site/ops/cloud-health.mjs"),
     Smithers.glob("//.smithers/flows/evidence/*.mjs"),
     Smithers.file("//.smithers/flows/evidence/check-commands.json")
   ]

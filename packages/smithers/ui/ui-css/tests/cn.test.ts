@@ -35,6 +35,12 @@ describe("framework-free root", () => {
     expect(cn(changing)).toBe("second");
     expect(reads).toBe(2);
   });
+  test("skips sparse array holes and preserves indexed class order", () => {
+    const names = new Array<string>(5);
+    names[1] = "a";
+    names[3] = "b";
+    expect(cn(names)).toBe("a b");
+  });
   test("accepts a large flat class array without an argument-list limit", () => {
     const names = Array.from({ length: 200_000 }, () => "x");
     expect(cn(names)).toBe(names.join(" "));

@@ -15,10 +15,13 @@ import {
   User,
 } from "../protocol/Schemas.ts"
 import { RepositorySourceStatus } from "../protocol/RepositorySource.ts"
-import { hostingRepositorySlug } from "../protocol/Repository.ts"
+import { hostingRepositorySlug, isPublicOwner } from "../protocol/Repository.ts"
 import { ADMISSION_REASON, GATE_CLASS, renderGateHeader, renderGateLocal } from "./GateView.ts"
-import { LANDING_TITLE, renderLanding } from "./LandingView.ts"
-import { AppRoute, isRepositoryRoute, isRepositorySandboxRoute, repositoryRoute } from "./routes.ts"
+import { LANDING_TITLE, renderLanding, renderWordmark } from "./LandingView.ts"
+import { loadPublicOwner, PublicOwner } from "../client/PublicOwner.ts"
+import { profilePath } from "../protocol/RepositoryViews.ts"
+import { renderOwner, renderRepoNav } from "./RepositoryViews.ts"
+import { AppRoute, isProfileRoute, isRepositoryRoute, isRepositorySandboxRoute, repositoryRoute } from "./routes.ts"
 import { TerminalMount, TerminalMountEvent } from "./TerminalMount.ts"
 
 const PairingCopyTarget = Schema.Literals(["token", "command"])
@@ -32,6 +35,9 @@ const idleRequests = {
 
 const AppModel = Schema.Struct({
   route: AppRoute,
+  profile: Schema.NullOr(PublicOwner),
+  profileError: Schema.NullOr(Schema.String),
+  profilePage: Schema.Number,
   loading: Schema.Boolean,
   routeVersion: Schema.Number,
   hostingInputInvalid: Schema.Boolean,
@@ -73,6 +79,8 @@ export type AppModel = typeof AppModel.Type
 
 export const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
+  SelectedProfilePage: { page: Schema.Number },
+  ProfileLoaded: { routeVersion: Schema.Number, profile: Schema.NullOr(PublicOwner), error: Schema.NullOr(Schema.String) },
   SelectedHostingRepository: { slug: Schema.NullOr(Schema.String) },
   SessionLoaded: { info: SessionInfo },
   AdmissionLoaded: { routeVersion: Schema.Number, approved: Schema.Boolean },
@@ -153,6 +161,17 @@ export const AppMessage = UiSchema.TaggedEnum({
   TerminalEvent: { sandboxId: Schema.String, routeVersion: Schema.Number, attachmentId: Schema.Number, event: TerminalMountEvent },
 })
 export type AppMessage = typeof AppMessage.Type
+
+export class LoadProfile extends Command.Service<LoadProfile>()("sh/LoadProfile", {
+  args: { owner: Schema.String, routeVersion: Schema.Number, page: Schema.Number },
+  success: AppMessage,
+}) {
+  static readonly layer = this.toLayer(Effect.succeed(({ owner, routeVersion, page }) =>
+    loadPublicOwner(owner, page).pipe(Effect.match({
+      onSuccess: profile => AppMessage.ProfileLoaded({ routeVersion, profile, error: null }),
+      onFailure: error => AppMessage.ProfileLoaded({ routeVersion, profile: null, error }),
+    }))))
+}
 
 export class LoadSession extends Command.Service<LoadSession>()("sh/LoadSession", {
   success: AppMessage,
@@ -423,6 +442,7 @@ export const AppCommandsLayer = Layer.mergeAll(
   Router.Push.layer,
   Router.Replace.layer,
   LoadSession.layer,
+  LoadProfile.layer,
   CheckRepositoryAdmission.layer,
   RequestRepository.layer,
   CheckRepositorySource.layer,
@@ -460,6 +480,8 @@ const routeLabelOf = (route: AppRoute): string =>
   AppRoute.match(route, {
     Landing: () => "Smithers",
     Host: () => "Host a repo",
+    Owner: ({ params }) => params.owner + " · Smithers",
+    ReservedProfile: ({ params }) => params.owner + " · Smithers",
     App: () => "smithers.sh",
     AppSandbox: () => "smithers.sh",
     Repo: ({ params }) => `${params.org}/${params.repo}`,
@@ -478,6 +500,7 @@ export const App = Html.component({
     const cached = loadLocalPreferences()
     const step = $.set({
       route: $.props.route,
+      profile: null, profileError: null, profilePage: 1,
       loading: true,
       routeVersion: 0,
       hostingInputInvalid: false,
@@ -504,6 +527,7 @@ export const App = Html.component({
       driverCommand: null,
       error: null,
     }).run(LoadSession.make())
+    if (isProfileRoute($.props.route)) return step.run(LoadProfile.make({ owner: $.props.route.params.owner, routeVersion: 0, page: 1 }))
     return isRepositoryRoute($.props.route)
       ? step.run(CheckRepositoryAdmission.make({ ...$.props.route.params, routeVersion: 0 })) : step
   },
@@ -515,10 +539,19 @@ export const App = Html.component({
       const [org, repo] = slug.split("/") as [string, string]
       return $.run(Router.push(AppRoute, repositoryRoute(org, repo)).pipe(Command.asNoop))
     },
+    ProfileLoaded: ($, { routeVersion, profile, error }) => !isProfileRoute($.model.route) || routeVersion !== $.model.routeVersion
+      ? $.model : $.evolve({ profile, profileError: error }),
+    SelectedProfilePage: ($, { page }) => {
+      if (!isProfileRoute($.model.route) || !Number.isSafeInteger(page) || page < 1) return $.model
+      const routeVersion = $.model.routeVersion + 1
+      return $.evolve({ profile: null, profilePage: page, profileError: null, routeVersion })
+        .run(LoadProfile.make({ owner: $.model.route.params.owner, page, routeVersion }))
+    },
     ChangedRoute: ($, { route }) => {
       const routeVersion = $.model.routeVersion + 1
       const step = $.evolve({
         route, routeVersion, error: null, hostingInputInvalid: false,
+        profile: null, profileError: null, profilePage: 1,
         admission: isRepositoryRoute(route) ? "checking" : "none",
         source: null, sourceBusy: false, sourceWorkspace: false, sourceError: null,
         requestStatus: "idle", requestPosition: null,
@@ -527,6 +560,7 @@ export const App = Html.component({
         pairing: null, pairingCopied: null, changesetTitle: "", driverCommand: null,
         ...idleRequests, stopRequests: [],
       })
+      if (isProfileRoute(route)) return step.run(LoadProfile.make({ owner: route.params.owner, routeVersion, page: 1 }))
       if (isRepositoryRoute(route)) return step.run(CheckRepositoryAdmission.make({ ...route.params, routeVersion }))
       return !$.model.loading && $.model.authenticated && isScratchRoute(route)
         ? step.run(OpenWorkspaceForRoute.make({ route, routeVersion })) : step
@@ -862,9 +896,15 @@ export const App = Html.component({
   view: (h, model) => {
     if (model.route._tag === "Landing") return renderLanding(h)
 
+    if (isProfileRoute(model.route)) return renderOwner(h, model.route.params.owner, model.profile, model.profileError, model.profilePage,
+      page => AppMessage.SelectedProfilePage({ page }))
+    const repository = isRepositoryRoute(model.route)
+      ? renderRepoNav(h, model.route.params.org, model.route.params.repo, cloudSalesEnabled(import.meta.env.SH_CLOUD_SALES),
+          model.source?.sourceCommitOid, model.sourceWorkspace)
+      : null
     if (model.route._tag === "Host") {
       return h.main.class(GATE_CLASS).children(
-        h.a.class("sh-gate-brand").attr("href", "/").attr("target", "_self").children("Smithers"),
+        h.a.class("sh-gate-brand").attr("href", "/").attr("target", "_self").attr("aria-label", "Smithers").children(renderWordmark(h)),
         h.p.class("sh-gate-eyebrow").children("Hosted Sandbox Preview"),
         h.h1("Host a repo"),
         h.form.class("sh-host-form")
@@ -885,7 +925,7 @@ export const App = Html.component({
 
     if (isRepositoryRoute(model.route) && model.admission !== "approved") {
       return h.main.class(GATE_CLASS).children(
-        ...renderGateHeader(h, routeLabelOf(model.route), ADMISSION_REASON),
+        ...renderGateHeader(h, repository ? "Request terminal access" : routeLabelOf(model.route), ADMISSION_REASON, repository),
         h.div.class("sh-gate-action sh-repo-admission").children(
         model.admission === "checking" ? h.p.attr("role", "status").children("Checking repository…")
           : model.admission === "error"
@@ -927,10 +967,11 @@ export const App = Html.component({
       return h.main.class(GATE_CLASS).children(
         ...renderGateHeader(
           h,
-          isRepositoryRoute(model.route) ? routeLabelOf(model.route) : "Terminal sandbox",
+          repository ? "Open terminal" : "Terminal sandbox",
           isRepositoryRoute(model.route)
             ? `Sign in with GitHub to open ${routeLabelOf(model.route)}.`
             : "Sign in with GitHub to open a terminal sandbox.",
+          repository,
         ),
         h.div.class("sh-gate-action").children(
         model.error
@@ -974,11 +1015,11 @@ export const App = Html.component({
       model.source?.state === "unadded" && !model.source.canAdd ? h.p.attr("role", "status").children("Awaiting setup") : null,
       model.sourceError || model.source?.state === "requested" || model.source?.state === "importing" ? h.button.class("sh-btn").attr("disabled", model.sourceBusy ? "" : undefined).on("click", AppMessage.ClickedRefreshSource()).children("Refresh") : null,
     ) : null
-    if (isRepositoryRoute(model.route) && !model.sourceWorkspace) return h.main.class("sh-auth-gate sh-source-gate").children(h.h1(routeLabelOf(model.route)), sourcePanel)
+    if (isRepositoryRoute(model.route) && !model.sourceWorkspace) return h.main.class(GATE_CLASS + " sh-source-gate").children(repository, h.h2.attr("id", "terminal").children("Set up terminal"), sourcePanel)
     const active = activeSandboxOf(model)
     if (!active && model.error) {
-      return h.main.class("sh-auth-gate").children(
-        h.h1(routeLabelOf(model.route)),
+      return h.main.class(GATE_CLASS).children(
+        repository, h.h2.attr("id", "terminal").children("Terminal unavailable"),
         h.p.attr("role", "alert").children(model.error),
         h.button.class("sh-btn").on("click", AppMessage.ClickedRetryWorkspace()).children("Retry"),
       )
@@ -1002,6 +1043,7 @@ export const App = Html.component({
             .children(model.sidebarOpen ? "⟨" : "⟩"),
         ),
 
+        model.sidebarOpen ? repository : null,
         sourcePanel,
         model.sidebarOpen && active
           ? h.div.class("sh-section").children(
@@ -1060,6 +1102,12 @@ export const App = Html.component({
                   .on("click", AppMessage.ClickedFork())
                   .children("Fork"),
               ),
+              model.quota && !model.quota.unlimited && !isMaintainer
+                ? h.p.class("sh-muted").children(
+                    "Preview allowance left today · " +
+                    Math.max(0, model.quota.maxForksPerDay - model.quota.forksToday) + " forks · " +
+                    Math.max(0, model.quota.maxComputeMinutesPerDay - model.quota.computeMinutesToday) + " min",
+                  ) : null,
               h.ul.class("sh-list").children(
                 model.sandboxes.map((sb) =>
                   h.li.key(sb.id).children(
@@ -1149,7 +1197,9 @@ export const App = Html.component({
           ? h.div.class("sh-footer").children(
               model.user
                 ? h.div.class("sh-row").children(
-                    h.span.class("sh-muted").children(`@${model.user.login}`),
+                    isPublicOwner(model.user.login)
+                      ? h.a.class("sh-muted").attr("href", profilePath(model.user.login)).attr("target", "_self").children(`@${model.user.login}`)
+                      : h.span.class("sh-muted").children(`@${model.user.login}`),
                     h.span.class("sh-pill").children(
                       model.quota?.unlimited
                         ? "maintainer"
@@ -1198,7 +1248,7 @@ export const App = Html.component({
           : null,
       ),
 
-      h.main.class("sh-terminal-area").children(
+      h.main.class("sh-terminal-area").attr("id", "terminal").children(
         model.error
           ? h.div.class("sh-error-banner").attr("role", "alert").children(
               h.span(model.error),

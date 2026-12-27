@@ -8,58 +8,67 @@
   --sm-card: 10px;
   --sm-target: 44px;
   --sm-grid: 24px;
-  --sm-paper: #f7f4ee;
-  --sm-surface: #fffefa;
-  --sm-wash: #f0efe7;
-  --sm-ink: #211d18;
-  --sm-muted: #665f54;
-  --sm-line: #dedfd8;
-  --sm-rule: #89877d;
-  --sm-brand: #0f766e;
-  --sm-onBrand: #fffefa;
-  --sm-focus: #1565cf;
-  --sm-success: #007454;
-  --sm-warning: #9f481c;
-  --sm-danger: #bc3036;
-  --sm-run: #6140cb;
-  --sm-ran: #34597d;
+  --sm-paper: #ffffff;
+  --sm-surface: #ffffff;
+  --sm-wash: #f8f9fc;
+  --sm-ink: #181929;
+  --sm-muted: #595f72;
+  --sm-line: #dcdfe8;
+  --sm-rule: #777e95;
+  --sm-brand: #4438bc;
+  --sm-onBrand: #ffffff;
+  --sm-focus: #5243d8;
+  --sm-success: #067551;
+  --sm-warning: #815100;
+  --sm-danger: #b12842;
+  --sm-run: #6146ca;
+  --sm-ran: #335993;
+  --sm-signal: #ffdc3d;
+  --sm-onSignal: #242032;
+  --sm-gridDot: #dcddec;
 }
 .sm-paper[data-theme=dark] {
   color-scheme: dark;
-  --sm-paper: #0d1514;
-  --sm-surface: #15201e;
-  --sm-wash: #1e2b28;
-  --sm-ink: #ece7db;
-  --sm-muted: #b5b2a7;
-  --sm-line: #354440;
-  --sm-rule: #82968f;
-  --sm-brand: #45c4b2;
-  --sm-onBrand: #0d1514;
-  --sm-focus: #75baff;
-  --sm-success: #4cdeb0;
-  --sm-warning: #ffb185;
-  --sm-danger: #ff8585;
-  --sm-run: #b099ff;
-  --sm-ran: #a3c5e8;
+  --sm-paper: #141521;
+  --sm-surface: #1b1c2b;
+  --sm-wash: #191a2b;
+  --sm-ink: #f5f4ff;
+  --sm-muted: #b4b6cb;
+  --sm-line: #3c3e55;
+  --sm-rule: #898eab;
+  --sm-brand: #bdb3ff;
+  --sm-onBrand: #181929;
+  --sm-focus: #b1bcff;
+  --sm-success: #68deb0;
+  --sm-warning: #ffda72;
+  --sm-danger: #ff90a0;
+  --sm-run: #c3aeff;
+  --sm-ran: #a2caff;
+  --sm-signal: #ffdc3d;
+  --sm-onSignal: #242032;
+  --sm-gridDot: #34354d;
 }
 @media (prefers-color-scheme: dark) {
   .sm-paper:not([data-theme=light]) {
     color-scheme: dark;
-    --sm-paper: #0d1514;
-    --sm-surface: #15201e;
-    --sm-wash: #1e2b28;
-    --sm-ink: #ece7db;
-    --sm-muted: #b5b2a7;
-    --sm-line: #354440;
-    --sm-rule: #82968f;
-    --sm-brand: #45c4b2;
-    --sm-onBrand: #0d1514;
-    --sm-focus: #75baff;
-    --sm-success: #4cdeb0;
-    --sm-warning: #ffb185;
-    --sm-danger: #ff8585;
-    --sm-run: #b099ff;
-    --sm-ran: #a3c5e8;
+    --sm-paper: #141521;
+    --sm-surface: #1b1c2b;
+    --sm-wash: #191a2b;
+    --sm-ink: #f5f4ff;
+    --sm-muted: #b4b6cb;
+    --sm-line: #3c3e55;
+    --sm-rule: #898eab;
+    --sm-brand: #bdb3ff;
+    --sm-onBrand: #181929;
+    --sm-focus: #b1bcff;
+    --sm-success: #68deb0;
+    --sm-warning: #ffda72;
+    --sm-danger: #ff90a0;
+    --sm-run: #c3aeff;
+    --sm-ran: #a2caff;
+    --sm-signal: #ffdc3d;
+    --sm-onSignal: #242032;
+    --sm-gridDot: #34354d;
   }
 }
 .sm-paper {
@@ -69,7 +78,7 @@
   overflow-wrap: anywhere;
 }
 .sm-paper.sm-grid, .sm-paper .sm-grid {
-  background-image: linear-gradient(var(--sm-line) 1px, transparent 1px), linear-gradient(90deg, var(--sm-line) 1px, transparent 1px);
+  background-image: radial-gradient(circle, var(--sm-gridDot) 1px, transparent 1.2px);
   background-size: var(--sm-grid) var(--sm-grid);
 }
 .sm-paper :where(code, kbd, pre) {
@@ -142,9 +151,9 @@
   text-decoration: none;
 }
 .sm-paper .sui-button-solid, .sm-paper .sui-button-destructive {
-  background: var(--sm-brand);
+  background: var(--sm-ink);
   border-color: transparent;
-  color: var(--sm-onBrand);
+  color: var(--sm-paper);
 }
 .sm-paper .sui-button-destructive {
   background: var(--sm-danger);

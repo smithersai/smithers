@@ -133,6 +133,11 @@ Reading `files.count` is a reference. Interpolating it into a string is
 computation, and the refusal names both the node and the recorded path, so the
 message says which value in which body was misused.
 
+TypeScript retains array methods and a numeric `length` for compatibility
+with readonly payloads. During planning, reading `files.length` records a
+path. Calling methods or iterating the placeholder throws. Check whether
+the list is empty in a `Node.branch` predicate, where the array has resolved.
+
 JavaScript exposes no trap for `Boolean(value)` or strict identity, so those
 cannot be refused at run time. They reveal only proxy truthiness or identity and
 never the planned result. Use `Node.branch` for a decision on a real value.

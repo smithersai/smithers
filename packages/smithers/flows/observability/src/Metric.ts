@@ -95,7 +95,7 @@ export const relayDroppedRecords = Metric.counter(`${prefix}observability_otlp_r
 })
 
 /**
- * All metrics declared by this package.
+ * The shared runtime metrics declared in this module.
  *
  * @category registry
  * @since 0.1.0

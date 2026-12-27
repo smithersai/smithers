@@ -10,7 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { chromium } from "playwright";
-import { workflowUiStyles, workflowUiThemeCss } from "../src/index.ts";
+import { contrastRatioOf, type Rgb, workflowUiStyles, workflowUiThemeCss } from "../src/index.ts";
 
 type Rule = { selector: string; declarations: string; order: number };
 
@@ -193,7 +193,39 @@ for (const mode of ["light", "dark"] as const) {
         <div id="ring" style="border:1px solid var(--ring-border);box-shadow:0 0 0 3px var(--ring)"></div>
         <div id="stripe" style="box-shadow:inset 2px 0 0 var(--brand)"></div>
         ${controls.map(({ name, markup }) => `<div id="${name}">${markup}</div>`).join("")}
+        <p>See <a href="#text">the guide</a> and <a class="button" href="#row">Open</a>.</p>
+        <nav><a href="#row">Overview</a></nav>
         </body></html>`);
+      const decoration = (selector: string) =>
+        page.locator(selector).evaluate((element) => getComputedStyle(element).textDecorationLine);
+      expect(await decoration("p a:first-child")).toBe("underline");
+      expect(await decoration("p a.button")).toBe("none");
+      expect(await decoration("nav a")).toBe("none");
+
+      // Measure the rendered edge against the field fill before the focus ring appears.
+      const fields = await page.locator("input,textarea,select").evaluateAll((elements) =>
+        elements.map((element) => {
+          const style = getComputedStyle(element);
+          const rgb = (color: string): Rgb => {
+            const match = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
+            if (!match) throw new Error(`Expected opaque RGB, got ${color}`);
+            return [Number(match[1]), Number(match[2]), Number(match[3])];
+          };
+          return {
+            name: element.getAttribute("aria-label"),
+            border: rgb(style.borderTopColor),
+            background: rgb(style.backgroundColor),
+            width: style.borderTopWidth,
+            style: style.borderTopStyle,
+          };
+        })
+      );
+      expect(fields).toHaveLength(7);
+      for (const field of fields) {
+        expect(field.width).toBe("1px");
+        expect(field.style).toBe("solid");
+        expect(contrastRatioOf(field.border, field.background), field.name ?? mode).toBeGreaterThanOrEqual(3);
+      }
       const read = (selector: string) => page.locator(selector).evaluate(async (element) => {
         await Promise.all(element.getAnimations().map((animation) => animation.finished));
         const style = getComputedStyle(element);

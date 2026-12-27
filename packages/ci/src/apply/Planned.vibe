@@ -36,7 +36,8 @@ import type { NotReplayed } from "../contract/Inventory.vibe"
 import { type Failure, type GeneratedFile, writtenFiles } from "../contract/Parts.vibe"
 import { path as targetMapPath, TargetMap } from "../contract/TargetMap.vibe"
 import { inheritedEnvironmentNames } from "@smthrs/targets/Exec"
-import { ambientEnvironment } from "../replay/Environment.ts"
+import { resolveCoordinatorEntry } from "../replay/CoordinatorTrust.ts"
+import { ambientEnvironment, nodePath } from "../replay/Environment.ts"
 import { exec } from "../replay/Process.vibe"
 import { runGit } from "../inventory/HostGit.vibe"
 import { check } from "./Check.vibe"
@@ -59,7 +60,7 @@ const failed = (code: Failure["code"], message: string): Failure => ({ code, mes
 const kept = 64 * 1024
 
 /** A Node runtime warning line that accompanies a command's own output. */
-const nodeWarning = /^\(node:\d+\)\s+\w*Warning:|^\(Use `node --trace-warnings /
+const nodeWarning = /^\(node:\d+\)\s+(?:\[\w+\]\s+)?\w*Warning:|^\(Use `node --trace-(?:warnings|deprecation) /
 // A terminal control sequence, or else one escape character. Removing a sequence can join an escape character before
 // it to the text after it as a new sequence (`ESC ESC [ m [ 3 1 m`), so no escape character is left.
 // eslint-disable-next-line no-control-regex -- The escape character is what this expression removes.
@@ -182,7 +183,8 @@ const labelsByJob = (map: TargetMap, skip: ReadonlySet<string>): ReadonlyMap<str
  * refuses to plan in a copy of the repository at `root`, each with why. The
  * copy holds `files` and none of the files of an earlier `smithers-ci` that
  * `apply` would remove from it. Nothing when it plans them all, or when the
- * files hold no target.
+ * files hold no target. With runnable targets, `prepare` checks the host
+ * runtime in the disposable copy before the first plan.
  *
  * It fails `unsupported` when the copy holds a build file the generator did
  * not write, before Smithers build is started, and `command-failed` when a
@@ -196,7 +198,8 @@ export effect function refusals(
   smthrs: readonly [string, ...Array<string>],
   root: string,
   files: ReadonlyArray<GeneratedFile>,
-  limit: Duration.Input = planLimit
+  limit: Duration.Input = planLimit,
+  prepare: (directory: string) => void!Failure = () => Effect.void
 ) {
   const git = effect (cwd: string, args: ReadonlyArray<string>) => {
     const result = runGit(root, cwd, args) catch effect (cause) => {
@@ -257,27 +260,34 @@ export effect function refusals(
     // Every build file of the commit, which Smithers build would read. One the working tree no longer holds, in
     // any way, a link to nowhere included, goes from the copy: the plan is of the files the person has, and removing
     // a build file is what a refusal below asks for.
-    const declared = (try git(copy, ["ls-files", "-z"])).split("\0").filter(declares)
+    const previous = (try check(root, files)).former
+    const generated = new Set(writtenFiles(files).map((file) => file.path))
+    const declared: Array<string> = []
+    const gone: Array<string> = []
+    for (const file of (try git(copy, ["ls-files", "-z"])).split("\0")) {
+      if (declares(file)) declared.push(file)
+      // The working tree passed the ownership check. A workflow that was removed or regenerated there can
+      // still have the owner's content at HEAD. Drop only exact matches from the disposable copy.
+      else if (generated.has(file)) gone.push(file)
+    }
     const working = (try git(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"])).split("\0").filter(declares)
     const overlays = (try git(root, ["ls-files", "--others", "-z", "--", ".smithers/config.*"])).split("\0").filter(declares)
-    const previous = (try check(root, files)).former
     const candidates = [...new Set([...declared, ...working.filter((file) => !previous.includes(file)), ...overlays])].sort()
-    const gone: Array<string> = []
     for (const file of candidates) {
       const at = path.join(root, file)
       const missing = fs.stat(at) catch (error) => error.reason._tag === "NotFound"
       const link = fs.readLink(at) catch () => undefined
       if (missing === true && link === undefined) gone.push(file)
     }
-    if (gone.length > 0) try git(copy, ["rm", "--quiet", "-r", "--ignore-unmatch", "--", ...gone])
+    if (gone.length > 0) try git(copy, ["--literal-pathspecs", "rm", "--quiet", "-r", "--ignore-unmatch", "--", ...gone])
     // What an earlier smithers-ci wrote at this commit goes, as apply removes it.
     const former = (try check(copy, files)).former
     if (former.length > 0) try git(copy, ["rm", "--quiet", "-r", "--ignore-unmatch", "--", ...former])
     // Smithers build loads every build file of the tree it plans, and nothing of the repository runs here.
-    const generated = new Set(writtenFiles(files).map((file) => file.path))
     const stray = candidates.filter((file) => !gone.includes(file) && !former.includes(file) && !generated.has(file))
     if (stray.length > 0) throw { code: "unsupported", message: declaredRefusal(stray), part: "generate" } satisfies Failure
     if (jobs.size === 0) return []
+    try prepare(copy)
     // The copy holds the files apply would write, and Smithers build is given a home of its own beside it.
     const home = path.join(work, "home")
     const cache = path.join(work, "cache")
@@ -295,6 +305,10 @@ export effect function refusals(
     // Its whole environment: what a step gets of the machine, a home of its own, and nothing else of the person's
     // but where compiled code is kept.
     const ambient = ambientEnvironment()
+    // Only the direct Node launcher knows how to keep its compiled code in a private, bounded directory.
+    // A new directory on each apply recompiles the CLI even when nothing changed. Other commands keep
+    // the disposable path. Plans, target results and homes are always private to this invocation.
+    const direct = smthrs.length === 2 && smthrs[0] === nodePath() && resolveCoordinatorEntry(smthrs) !== undefined
     const environment = {
       ...Object.fromEntries(inheritedEnvironmentNames.map((name) => [name, ambient[name]])),
       // Where VibeLang keeps compiled code, which holds no credential: without it every plan compiles Smithers
@@ -305,7 +319,9 @@ export effect function refusals(
       XDG_CONFIG_HOME: path.join(home, ".config"),
       XDG_DATA_HOME: path.join(home, ".local", "share"),
       XDG_STATE_HOME: path.join(home, ".local", "state"),
-      ...compiledCaches(cache, false)
+      // Only a refusal needs output. Older launchers ignore this hint and return the full plan.
+      ...(direct ? { SMITHERS_CI_PLAN_CHECK: "1" } : compiledCaches(cache, false)),
+      ...(ambient["NODE_DISABLE_COMPILE_CACHE"] ? { NODE_DISABLE_COMPILE_CACHE: "1" } : {})
     }
     const [command, ...first] = smthrs
     /**
@@ -364,5 +380,6 @@ export effect function refusals(
  * @since 0.1.0
  */
 export effect function planned(root: string, files: ReadonlyArray<GeneratedFile>) {
-  return try refusals((try Options).smthrs, root, files)
+  const options = try Options
+  return try refusals(options.smthrs, root, files, planLimit, options.prepare)
 }

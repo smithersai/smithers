@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `smthrs units` resolves the cache directory in declared tool environments
+  before starting Vitest. Formatters now receive an absolute cache path.
+
 - Plain builds and plans now load the filesystem workspace adapter and the
   destination broker only when requested. The workspace service type and
   destination policy checks are unchanged.

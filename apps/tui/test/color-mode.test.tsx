@@ -320,7 +320,8 @@ describe("indexed frames", () => {
       expect(rgba.intent).toBe("indexed")
       expect(rgba.slot).toBeGreaterThanOrEqual(16)
     }
-    expect(spanOf(lines, "Qwen 3.8").bg.slot).toBe(79)
+    // Paper dark brand #bdb3ff is closest to #afafff in the 6×6×6 cube.
+    expect(spanOf(lines, "Qwen 3.8").bg.slot).toBe(16 + 3 * 36 + 3 * 6 + 5)
   })
 
   it("leave 24-bit frames untouched", async () => {

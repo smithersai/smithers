@@ -97,7 +97,7 @@ button[title].port.component-pin:hover { border-color: var(--tone) }
 /* Selection and breadcrumb bars */
 #component-selection, #component-bar {
   position: absolute; z-index: 3; display: flex; align-items: center; gap: 8px; cursor: default; padding: 7px 8px 7px 14px;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 11px; box-shadow: 0 5px 20px #12241818; font-size: 13px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 11px; box-shadow: var(--lift); font-size: 13px;
 }
 #component-selection { left: 50%; bottom: 66px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px) }
 #component-bar { top: 14px; left: 21px; right: 21px; flex-wrap: wrap }
@@ -105,7 +105,7 @@ button[title].port.component-pin:hover { border-color: var(--tone) }
 #component-bar nav button { color: var(--accent); min-width: 0; padding: 0 6px }
 #component-bar nav button span { overflow: hidden; text-overflow: ellipsis; max-width: 200px }
 #component-bar nav strong { white-space: nowrap }
-#component-bar [role=alert] { color: #b0483e; font-weight: 550; overflow-wrap: anywhere }
+#component-bar [role=alert] { color: var(--sm-danger); font-weight: 550; overflow-wrap: anywhere }
 #component-bar [role=alert]:empty { display: none }
 #component-bar .btn, #component-selection .btn { height: 34px }
 .component-scope :is(.tools, #new-component, #top .btn, .filename button, #count) { display: none }
@@ -132,7 +132,7 @@ button[title].port.component-pin:hover { border-color: var(--tone) }
 .component-heading button, .component-item summary button, .component-row button { min-width: 28px; min-height: 28px; color: var(--muted); flex: none }
 .component-group { display: grid; gap: 7px; min-width: 0 }
 .component-field { display: grid; gap: 4px }
-.component-field [aria-invalid=true] { border-color: #b0483e }
+.component-field [aria-invalid=true] { border-color: var(--sm-danger) }
 .component-toggle-field { display: flex; align-items: center; justify-content: space-between }
 .component-toggle-field input { width: 18px; height: 18px; accent-color: var(--accent) }
 .component-item { border: 1px solid var(--line); border-radius: 8px; background: var(--field) }
@@ -152,7 +152,7 @@ button[title].port.component-pin:hover { border-color: var(--tone) }
 .component-output > small { margin-left: auto; color: var(--accent); overflow: hidden; text-overflow: ellipsis }
 .component-actions { display: flex; flex-wrap: wrap; gap: 8px }
 .component-actions .btn { flex: 1 1 auto }
-.component-panel > [role=alert], .component-interface > [role=alert] { color: #b0483e; font-size: 13px }
+.component-panel > [role=alert], .component-interface > [role=alert] { color: var(--sm-danger); font-size: 13px }
 .component-panel > [role=alert]:empty, .component-interface > [role=alert]:empty { display: none }
 .component-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 96px) 28px; align-items: center; gap: 5px }
 .component-row:not(:has(select, small)) { grid-template-columns: minmax(0, 1fr) 28px }
@@ -178,7 +178,4 @@ button[title].port.component-pin:hover { border-color: var(--tone) }
   #component-bar { left: 8px; right: 8px; top: 8px; padding: 7px }
   #component-bar nav { flex-basis: 100% }
   #component-selection { bottom: 60px }
-}
-@media (prefers-color-scheme: dark) {
-  #component-bar [role=alert], .component-panel > [role=alert], .component-interface > [role=alert] { color: #f29a90 }
 }

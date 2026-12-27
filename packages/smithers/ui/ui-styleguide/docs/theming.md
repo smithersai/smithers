@@ -4,7 +4,7 @@ description: "Paper follows the system preference or an explicit mode."
 ---
 
 The sheet uses Paper light with no attributes. It switches to Paper dark when
-`prefers-color-scheme: dark` matches. `data-theme="light"` or `data-theme="dark"`
+`prefers-color-scheme: dark` matches. On `<html>`, `data-theme="light"` or `data-theme="dark"`
 overrides the system preference. Remove the attribute to follow the system again.
 
 ```ts

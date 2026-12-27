@@ -15,12 +15,12 @@
  * the steps passed at both commits, and the second commit reused results.
  */
 import { spawn, spawnSync } from "node:child_process"
-import { mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { source, sourceCheck, verifySourceCheck, workflow } from "./source-check.mjs"
+import { localInstall, restoreStore, source, sourceCheck, verifySourceCheck, workflow } from "./source-check.mjs"
 
 const root = fileURLToPath(new URL("../../../", import.meta.url))
 const yaml = createRequire(join(root, "package.json"))("yaml")
@@ -103,6 +103,8 @@ const major = process.versions.node.split(".")[0]
 const counts = []
 const blobs = commits.map((commit) => git("rev-parse", "--verify", `${commit}:${source}`).trim())
 if (blobs[0] !== blobs[1]) fail(`${source} changed between the two commits`)
+const archive = join(work, "actions-cache")
+let savedKey = ""
 let sourceLabel
 let before = "0".repeat(40)
 for (const [index, commit] of commits.entries()) {
@@ -171,19 +173,27 @@ for (const [index, commit] of commits.entries()) {
   const program = (text) => {
     const ci = /npx --yes --prefix "[^"]+" --package=smithers-ci@\S+ smithers-ci/g
     const cli = /npx --yes --prefix "[^"]+" --package=@smthrs\/cli@\S+ smthrs/g
-    // Keep the generated Node symlink and invocation. Its executable must be
-    // JavaScript: the checkout's node_modules/.bin/smthrs is a pnpm shell shim.
-    const install = /^npm install --prefix "\$directory" --ignore-scripts \\\n  --no-audit --no-fund @smthrs\/cli@\S+$/m
-    const local = text.replace(ci, smithersCi).replace(cli, smthrs).replace(install, [
-      'mkdir -p "$directory/node_modules/.bin"',
-      'ln -s "$SMITHERS_RECORDER_CLI" "$directory/node_modules/.bin/smthrs"'
-    ].join("\n"))
+    const local = localInstall(text.replace(ci, smithersCi).replace(cli, smthrs))
     if (local.includes("@smthrs/cli@") || local.includes("smithers-ci@")) {
       fail("unrecognized CLI installation in the generated workflow")
     }
     return local
   }
-  for (const each of job.steps.filter((entry) => typeof entry.run === "string")) {
+  const store = join(runnerTemp, "smithers-ci", "actions-cache")
+  const output = join(runnerTemp, "stage-output")
+  let saveKey = ""
+  for (const each of job.steps) {
+    if (each.id === "restore_store") {
+      if (!each.uses?.startsWith("actions/cache/restore@") || fill(each.with.path) !== store) fail("unexpected cache restore")
+      Object.assign(values, restoreStore(fill(each.with["restore-keys"]), savedKey))
+      if (values["steps.restore_store.outputs.cache-matched-key"]) renameSync(archive, store)
+      continue
+    }
+    if (each.uses?.startsWith("actions/cache/save@") && fill(each.with.path) === store) {
+      if (evaluate(each.if) === "true") saveKey = fill(each.with.key)
+      continue
+    }
+    if (typeof each.run !== "string") continue
     const condition = each.if === undefined ? "true" : evaluate(String(each.if).replace(/^\$\{\{\s*|\s*\}\}$/g, ""))
     const name = each.name ?? each.run.split("\n")[0]
     if (condition === "" || condition === "false") {
@@ -193,6 +203,7 @@ for (const [index, commit] of commits.entries()) {
     const script = program(fill(each.run))
     const env = Object.fromEntries(Object.entries(each.env ?? {}).map(([key, entry]) => [key, fill(entry)]))
     console.log(`== ${commit}: "${name}"\n${script}`)
+    if (each.id === "stage_store") writeFileSync(output, "", { flag: "wx" })
     const ran = await step(script, {
       CI: "true",
       GITHUB_ACTIONS: "true",
@@ -209,11 +220,18 @@ for (const [index, commit] of commits.entries()) {
       GITHUB_RUN_ID: values["github.run_id"],
       GITHUB_RUN_NUMBER: values["github.run_id"],
       GITHUB_RUN_ATTEMPT: "1",
+      SMITHERS_RECORDER_CI: join(root, "packages/ci/bin/smithers-ci.mjs"),
       SMITHERS_RECORDER_CLI: join(root, "packages/smithers/bin/smithers.mjs"),
       ...env,
+      ...(each.id === "stage_store" ? { GITHUB_OUTPUT: output } : {}),
       ...(env.SMITHERS_COBUILD_CONTEXT === "" ? { SMITHERS_CI_RUN_FILE: events } : {})
     })
     if (ran.code !== 0) fail(`"${name}" exited ${ran.code} at ${commit}`)
+    if (each.id === "stage_store") {
+      const text = readFileSync(output, "utf8")
+      if (text && !/^digest=[a-f0-9]{64}\n$/.test(text)) fail("unexpected cache staging output")
+      values["steps.stage_store.outputs.digest"] = text.trim().slice("digest=".length)
+    }
     const hit = /^\s*hit: (\d+)$/m.exec(ran.output)
     if (hit !== null) {
       if (env.SMITHERS_COBUILD_CONTEXT !== "" || env.SMITHERS_COBUILD_DOMAIN !== "") {
@@ -228,7 +246,16 @@ for (const [index, commit] of commits.entries()) {
   sourceLabel = verifySourceCheck(readFileSync(events, "utf8"), leg, sourceLabel)
   console.log(`== ${commit}: ${sourceLabel} ${index === 0 ? "ran" : "hit"} (${source})`)
   before = sha
-  if (index === 0) renameSync(join(runnerTemp, "smithers-ci"), cache)
+  if (index === 0) {
+    // Do not carry an unstaged store inside the ordinary build cache.
+    if (saveKey) {
+      renameSync(store, archive)
+      savedKey = saveKey
+    } else if (existsSync(store)) {
+      renameSync(store, join(runnerTemp, "unstaged"))
+    }
+    renameSync(join(runnerTemp, "smithers-ci"), cache)
+  }
   console.log(`== ${commit}: leg ${leg.leg} (${leg.os}, node ${leg["version-node"]}): ${JSON.stringify(counts[index])}`)
 }
 clearInterval(sampler)

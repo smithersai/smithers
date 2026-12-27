@@ -167,5 +167,15 @@ export function sourceView(panel, notify, current, commit) {
       notify("Press ⌘/Ctrl+C to copy")
     }
   }
-  return { accept, dirty, refresh, state: () => panel.hidden ? null : { file: "flow.ts", status, line } }
+  function reveal(location) {
+    if (!raw.hidden || location.source !== source) return
+    const target = code.children[location.line - 1]
+    if (!target) return
+    code.querySelector(".marked")?.classList.remove("marked")
+    line = location.line
+    target.classList.add("marked")
+    target.querySelector("button").focus({ preventScroll: true })
+    target.scrollIntoView({ block: "center", inline: "nearest" })
+  }
+  return { accept, dirty, refresh, reveal, state: () => panel.hidden ? null : { file: "flow.ts", status, line } }
 }

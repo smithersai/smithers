@@ -878,6 +878,7 @@
     "check": "vibelang -b tsconfig.json && vibelang -p tsconfig.test.json --noEmit",
     "circular": "node ../repo-targets/scripts/circular.mjs",
     "test": "vitest",
+    "verify:lean": "node test/formal/run-history/run-reference.mjs",
     "bench": "vitest bench --run --coverage.enabled=false --reporter=verbose",
     "coverage": "vitest --coverage"
   },

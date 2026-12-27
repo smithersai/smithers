@@ -1005,46 +1005,80 @@ describe("SandboxCommand.make", () => {
       expect(started).toEqual([])
     }))
 
+  const hourCommand = (delayedAtSeconds: ReadonlyArray<number> = []) => {
+    const probes: Array<number> = []
+    const calls: Array<string> = []
+    let endsAt = Number.POSITIVE_INFINITY
+    const box: SandboxCommand.Commands = {
+      start: (call) =>
+        Effect.map(Clock.currentTimeMillis, (now) => {
+          calls.push(`start ${call.timeoutSeconds}`)
+          // The command runs to its timeout, and its runner records how it ended 5 seconds later.
+          endsAt = now + (call.timeoutSeconds! + 5) * 1000
+          return { pid: 7, startedAt: Math.floor(now / 1000) }
+        }),
+      observe: () =>
+        Effect.gen(function*() {
+          const now = yield* Clock.currentTimeMillis
+          probes.push(now / 1000)
+          // Simulate the host pausing before the observation reaches the engine.
+          if (delayedAtSeconds.includes(now / 1000)) yield* Effect.sleep("1780 seconds")
+          return now < endsAt
+            ? { state: "running" as const, pid: 7 }
+            : { state: "finished" as const, exitCode: 124, timedOut: true }
+        }),
+      collect: () => Effect.sync(() => (calls.push("collect"), { ...ran, exitCode: 124, timedOut: true })),
+      cancel: (key) => Effect.sync(() => void calls.push(`cancel ${key}`))
+    }
+    const payload = {
+      target: { machine: "h" },
+      call: { tool: "run" as const, command: "sleep 4000", timeoutSeconds: 3600 }
+    }
+    return { ...onBox("test/hour", box), box, payload, probes, calls }
+  }
+
   it.effect(
     "an hour's command runs to its result: the deadline covers a command at its limit and the probe that sees it end",
     () =>
       Effect.gen(function*() {
-        const calls: Array<string> = []
-        let endsAt = Number.POSITIVE_INFINITY
-        const hour = onBox("test/hour", {
-          start: (call, key) =>
-            Effect.map(Clock.currentTimeMillis, (now) => {
-              calls.push(`start ${call.timeoutSeconds}`)
-              // The command runs to its timeout, and its runner records how it ended 5 seconds later.
-              endsAt = now + (call.timeoutSeconds! + 5) * 1000
-              return { pid: 7, startedAt: Math.floor(now / 1000) }
-            }),
-          observe: () =>
-            Effect.map(Clock.currentTimeMillis, (now) =>
-              now < endsAt
-                ? { state: "running" as const, pid: 7 }
-                : { state: "finished" as const, exitCode: 124, timedOut: true }),
-          collect: () => Effect.sync(() => (calls.push("collect"), { ...ran, exitCode: 124, timedOut: true })),
-          cancel: (key) => Effect.sync(() => void calls.push(`cancel ${key}`))
-        })
+        const hour = hourCommand([31, 1811])
         const running = yield* Effect.forkChild(Effect.exit(
-          hour.Run.execute({
-            target: { machine: "h" },
-            call: { tool: "run", command: "sleep 4000", timeoutSeconds: 3600 }
-          })
-            .pipe(Effect.provide(hour.layer))
+          hour.Run.execute(hour.payload).pipe(Effect.provide(hour.layer))
         ))
-        // Past the old 30-minute deadline, and on to the command's own end and the probe after it.
-        for (let second = 0; second < 3700; second += 10) {
-          yield* turns
-          yield* TestClock.adjust("10 seconds")
-        }
         yield* turns
+        // A delayed observation crosses the old 30-minute deadline. Another
+        // returns just before the command limit, with one more probe to go.
+        yield* TestClock.adjust("3605 seconds")
+        expect(hour.probes).toEqual([0, 1, 3, 7, 15, 31, 1811, 3591])
+        expect(hour.calls).toEqual(["start 3600"])
+        yield* TestClock.adjust("6 seconds")
         const exit = yield* Fiber.join(running)
         expect(exit).toEqual(Exit.succeed({ ...ran, exitCode: 124, timedOut: true }))
-        expect(calls).toEqual(["start 3600", "collect"])
+        expect(hour.probes.at(-1)).toBe(3611)
+        expect(hour.calls).toEqual(["start 3600", "collect"])
       })
   )
+
+  it.effect("an hour's command follows the full probe schedule when the calling step can wait", () =>
+    Effect.gen(function*() {
+      const hour = hourCommand()
+      const running = yield* Effect.forkChild(
+        hour.Job.run(hour.payload, {
+          executionId: "inline-hour",
+          operations: SandboxCommand.operations(() => Effect.succeed(hour.box)),
+          wait: "61 minutes"
+        }).pipe(Effect.provide(hour.layer))
+      )
+      yield* turns
+      yield* TestClock.adjust("3605 seconds")
+      expect(hour.calls).toEqual(["start 3600"])
+      yield* TestClock.adjust("6 seconds")
+      expect(yield* Fiber.join(running)).toEqual({ ...ran, exitCode: 124, timedOut: true })
+      const expected = [0, 1, 3, 7, 15]
+      for (let second = 31; second <= 3611; second += 20) expected.push(second)
+      expect(hour.probes).toEqual(expected)
+      expect(hour.calls).toEqual(["start 3600", "collect"])
+    }))
 
   it("refuses a deadline that would cut off a command at its limit, and a limit a command naming no timeout passes", () => {
     const declare = (options: Omit<Parameters<typeof SandboxCommand.make>[1], "target">) => () =>

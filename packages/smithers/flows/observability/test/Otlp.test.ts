@@ -733,6 +733,170 @@ describe("Otlp", () => {
       return { logPosts, fetch }
     }
 
+    const captureWarnings = () => {
+      const warnings: Array<Warning> = []
+      const ambient = Logger.make((options) => {
+        if (options.logLevel === "Warn") {
+          warnings.push({
+            message: options.message,
+            annotations: options.fiber.getRef(References.CurrentLogAnnotations)
+          })
+        }
+      })
+      return { warnings, ambient }
+    }
+    const logsCount = (suffix: string) =>
+      Metric.value(Metric.withAttributes(Metric.counter("flows_observability_otlp_" + suffix), { signal: "logs" }))
+        .pipe(Effect.map((value) => value.count))
+    const jsonHeaders = { "content-type": "Application/JSON; charset=utf-8" }
+    const layer = Otlp.layerFetch({
+      baseUrl: "http://collector.invalid:4318",
+      exportInterval: "1 hour",
+      maxRecords: 2
+    }).pipe(Layer.provideMerge(OtlpExporter.layerFlusher))
+
+    it.effect("counts partial success once per part, suppresses repeat warnings and never quotes the collector", () =>
+      Effect.gen(function*() {
+        const { warnings, ambient } = captureWarnings()
+        const replies = ["2", 1, "0", 1]
+        const collector = failsLogs(async () => {
+          const partialSuccess = { rejectedLogRecords: replies.shift(), errorMessage: "PRIVATE_COLLECTOR" }
+          return new Response(JSON.stringify({ partialSuccess }).padEnd(8192), { headers: jsonHeaders })
+        })
+        yield* runExportingTimed(
+          Effect.gen(function*() {
+            const flusher = yield* OtlpExporter.Flusher
+            for (let n = 0; n < 5; n++) yield* Effect.logInfo("PRIVATE_BATCH_" + n)
+            yield* flusher.flush
+            expect(yield* logsCount("rejected")).toBe(3)
+            expect(warnings).toHaveLength(1)
+            yield* TestClock.adjust("60 seconds")
+            yield* Effect.logInfo("PRIVATE_NEXT")
+            yield* flusher.flush
+            expect(yield* logsCount("rejected")).toBe(4)
+            expect(yield* logsCount("invalid_responses")).toBe(0)
+          }),
+          layer,
+          collector.fetch
+        ).pipe(Effect.provide(Logger.layer([ambient])), Effect.annotateLogs({ private: "PRIVATE_ANNOTATION" }))
+        expect(collector.logPosts).toHaveLength(4)
+        expect(collector.logPosts.join("")).not.toContain("otlp_export_rejected")
+        expect(warnings.map(({ annotations }) => annotations)).toEqual([
+          { code: "otlp_export_rejected", signal: "logs", rejected: 2, total: 2 },
+          { code: "otlp_export_rejected", signal: "logs", rejected: 1, total: 4 }
+        ])
+        expect(JSON.stringify(warnings)).not.toContain("PRIVATE_")
+      }))
+
+    it.effect("bounds JSON reads and counts unreadable acknowledgements without retrying or inventing losses", () =>
+      Effect.gen(function*() {
+        let pulls = 0
+        let cancelled = 0
+        const replies = [
+          new Response(
+            new ReadableStream<Uint8Array>({
+              pull(controller) {
+                pulls++
+                controller.enqueue(new Uint8Array(4096))
+              },
+              cancel() {
+                cancelled++
+              }
+            }, { highWaterMark: 0 }),
+            { headers: jsonHeaders }
+          ),
+          new Response(new ReadableStream({ start: (c) => c.error(new Error("PRIVATE_STREAM")) }), {
+            headers: jsonHeaders
+          }),
+          new Response("PRIVATE_MALFORMED", { headers: jsonHeaders }),
+          new Response(
+            new ReadableStream({
+              pull(controller) {
+                controller.enqueue(new Uint8Array(8193))
+              },
+              cancel() {
+                throw new Error("PRIVATE_CANCEL")
+              }
+            }),
+            { headers: jsonHeaders }
+          ),
+          ...[-1, 1.5, "9007199254740992", "PRIVATE_COUNT"].map((rejectedLogRecords) =>
+            Response.json({ partialSuccess: { rejectedLogRecords } })
+          )
+        ]
+        const invalid = replies.length
+        replies.push(
+          Response.json({}),
+          Response.json({ partialSuccess: { rejectedSpans: 1 } }),
+          new Response(null, { status: 204, headers: jsonHeaders }),
+          new Response(null, { status: 205, headers: jsonHeaders })
+        )
+        const total = replies.length
+        const collector = failsLogs(async () => replies.shift()!)
+        const { warnings, ambient } = captureWarnings()
+        yield* runExportingTimed(
+          Effect.gen(function*() {
+            const flusher = yield* OtlpExporter.Flusher
+            for (let i = 0; i < total; i++) {
+              yield* Effect.logInfo("PRIVATE_BATCH")
+              yield* flusher.flush
+            }
+            expect(yield* logsCount("invalid_responses")).toBe(invalid)
+            expect(yield* logsCount("rejected")).toBe(0)
+            expect((yield* Metric.value(Metric.counter("flows_observability_otlp_dropped"))).count).toBe(0)
+          }),
+          layer,
+          collector.fetch
+        ).pipe(Effect.provide(Logger.layer([ambient])))
+        expect(collector.logPosts).toHaveLength(total)
+        expect(pulls).toBe(3)
+        expect(cancelled).toBe(1)
+        expect(warnings.map(({ annotations }) => annotations)).toEqual([
+          { code: "otlp_export_invalid_response", signal: "logs", total: 1 }
+        ])
+        expect(JSON.stringify(warnings)).not.toContain("PRIVATE_")
+      }))
+
+    it.effect("aborts a stalled JSON acknowledgement at the original deadline and continues with the next part", () =>
+      Effect.gen(function*() {
+        let cancelled = false
+        let aborted = false
+        let posts = 0
+        const fetch: typeof globalThis.fetch = async (input, init) => {
+          if (!String(input).endsWith("/v1/logs") || posts++ > 0) return Response.json({})
+          init?.signal?.addEventListener("abort", () => {
+            aborted = true
+          })
+          return new Response(
+            new ReadableStream({
+              cancel() {
+                cancelled = true
+              }
+            }),
+            { headers: jsonHeaders }
+          )
+        }
+        yield* runExportingTimed(
+          Effect.gen(function*() {
+            const flusher = yield* OtlpExporter.Flusher
+            for (let i = 0; i < 3; i++) yield* Effect.logInfo("record " + i)
+            yield* Effect.forkChild(flusher.flush)
+            yield* TestClock.adjust("9 seconds")
+            expect(posts).toBe(1)
+            expect(aborted).toBe(false)
+            yield* TestClock.adjust("1 second")
+            yield* settle
+            expect(aborted).toBe(true)
+            expect(cancelled).toBe(true)
+            expect(posts).toBe(2)
+            expect(yield* logsCount("invalid_responses")).toBe(1)
+            expect((yield* Metric.value(Metric.counter("flows_observability_otlp_dropped"))).count).toBe(0)
+          }),
+          layer,
+          fetch
+        ).pipe(Effect.provide(Logger.layer([])))
+      }))
+
     it.effect.each([
       {
         label: "a 401",
@@ -783,15 +947,7 @@ describe("Otlp", () => {
       ({ respond, posts, loss, transform }) =>
         Effect.gen(function*() {
           const collector = failsLogs(respond)
-          const warnings: Array<Warning> = []
-          const ambient = Logger.make((options) => {
-            if (options.logLevel === "Warn") {
-              warnings.push({
-                message: options.message,
-                annotations: options.fiber.getRef(References.CurrentLogAnnotations)
-              })
-            }
-          })
+          const { warnings, ambient } = captureWarnings()
           const dropped = yield* runExportingTimed(
             Effect.gen(function*() {
               yield* Effect.logInfo("PRIVATE_RECORD")

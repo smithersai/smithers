@@ -1,11 +1,11 @@
 ---
 title: "Troubleshooting"
-description: "The errors a 0.x project hits when smthrs@1.0.0-rc.0 is installed, including the ones that never print the notice: a static named import rejected while linking, subpath resolution failures, a jsxImportSource pragma, a missing command, and an install that silently stays on 0.x."
+description: "The errors a 0.x project hits when smthrs@next is installed, including the ones that never print the notice: a static named import rejected while linking, subpath resolution failures, a jsxImportSource pragma, a missing command, and an install that silently stays on 0.x."
 ---
 
 Most projects never see the notice first. Something else fails earlier, and
 this page is how to recognize those failures as the same thing. Every fix ends
-at the same place: the [1.0 migration guide](/migration/1.0).
+at the same place: the [1.0 migration guide](https://smithers.sh/migration/1.0).
 
 ## `does not provide an export named` on `import { ... } from "smthrs"`
 
@@ -30,11 +30,10 @@ avoid the SyntaxError only by letting a 0.x project type-check against values
 the runtime can never hand back, which is the drift
 [the notice exists to prevent](./notice.md).
 
-**Fix.** Read it as the notice. Smithers 1.0 ships as `@smthrs/*` packages:
-depend on `@smthrs/flows` for authoring and the engine and
-`@smthrs/cli` for the `smthrs` command, then run `smthrs migrate` in the
-project to rewrite the import. The full procedure is the
-[1.0 migration guide](/migration/1.0).
+**Fix.** Read it as the notice. Smithers 1.0 ships as `@smthrs/*` packages.
+[Plan and apply the migration](./README.md#upgrade-a-0x-project) to
+rewrite the import. The full procedure is the
+[1.0 migration guide](https://smithers.sh/migration/1.0).
 
 ## ERR_PACKAGE_PATH_NOT_EXPORTED on a `smthrs/...` subpath
 
@@ -53,13 +52,13 @@ exports `.` and nothing else, so `smthrs/jsx-runtime`,
 
 **Fix.** Read it as the notice. Smithers 1.0 publishes no JSX runtime and no
 umbrella subpaths, so there is nothing behind those specifiers to import.
-Migrate the project: `smthrs migrate` rewrites the imports and drops the JSX
-settings for you.
+[Apply the migration](./README.md#upgrade-a-0x-project) to rewrite the imports
+and remove the JSX settings.
 
 ## TypeScript fails on `smthrs/jsx-runtime` before anything imports `smthrs`
 
 **Symptom.** A 0.x project fails to typecheck or build the moment
-`smthrs@1.0.0-rc.0` is installed, and the failing specifier is one nothing in
+`smthrs@next` is installed, and the failing specifier is one nothing in
 your source wrote.
 
 **Cause.** `jsxImportSource: "smthrs"` makes every `.tsx` file resolve
@@ -118,7 +117,7 @@ unsafe construct, or a project under no version control.
 **Cause.** Each is a gate, not a bug: a decision the tool will not make for
 you.
 
-**Fix.** The three refusals, the flags that accept each one, and the exit
-codes are documented in the [1.0 migration guide](/migration/1.0) and the
-[`smthrs migrate`](/cli/migrate) reference. Run-state refusals have no
-override: finish, archive, or discard those runs with the 0.x CLI first.
+**Fix.** Follow the [migration guide](https://smithers.sh/migration/1.0#run-data).
+Use the 0.x CLI to finish, archive, or discard unfinished runs first.
+If only finished runs remain, review the report before acknowledging that
+history with `--acknowledge-run-state`.

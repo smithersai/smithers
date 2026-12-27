@@ -47,3 +47,33 @@ describe("CliError.Refused", () => {
     expect(refused.message).toBe("Sign in with smthrs auth login.")
   })
 })
+
+describe("CliError.exitCode", () => {
+  it("returns 2 for invalid flags and 1 for unsupported, resource limit and rendering failures", () => {
+    expect(CliError.exitCode(
+      new CliError.UsageError({
+        message: "Invalid --format value: unknown. Expected json or text."
+      })
+    )).toBe(2)
+    expect(CliError.exitCode(
+      new CliError.UnsupportedError({
+        message: "This operation is unavailable with --remote."
+      })
+    )).toBe(1)
+    expect(CliError.exitCode(
+      new CliError.ResourceLimitError({
+        operation: "read",
+        subject: "events",
+        limit: 100,
+        unit: "events"
+      })
+    )).toBe(1)
+    expect(CliError.exitCode(
+      new CliError.RenderingError({
+        code: "unsupported",
+        path: "$",
+        message: "The output contains an unsupported value."
+      })
+    )).toBe(1)
+  })
+})

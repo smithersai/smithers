@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `PlanStore.append` identifies a different flow or base when the recorded
+  generation is current. The error code remains `constraint`.
+- Corrected the SQLite quickstart dependencies and the append-only trigger
+  checks for node and edge updates.
+
 ### Added
 
 - New package. `PlanStore` and `Migrations` moved here verbatim from

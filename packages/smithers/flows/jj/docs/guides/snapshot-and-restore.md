@@ -98,10 +98,10 @@ to the workspace root, whichever directory the layer runs in, and is reported
 byte for byte: a tracked file named `" lead.txt"` or `"trail .txt"` arrives with
 its spaces intact, and a name holding a newline arrives as one path.
 
-`revert` is optional on the interface, hence the `!`. Every layer this package
-ships defines it, and answers `not_installed` where the backend cannot perform
-it. See [Version control as a capability](../concepts/version-control-as-a-capability.md#three-members-are-optional-and-none-of-them-is-absent)
-for why that is the shape.
+The `!` assumes a built-in layer, where `revert` is always defined and
+reports `not_installed` when the backend cannot perform it. Check for a
+missing method when using a custom layer. See
+[Optional operations](../concepts/version-control-as-a-capability.md#optional-operations).
 
 ## Undo the whole repository: opRestore
 

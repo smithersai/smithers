@@ -1,55 +1,31 @@
-/*
- * smithers.sh design tokens. The palette is Night Owl, the product UI's
- * default, so the site and the app read as one thing. Light is the base;
- * dark follows the viewer's scheme.
- */
+@import "../../../../packages/smithers/ui/design/identity.css";
+@import "../../../../packages/smithers/ui/design/type.css";
 :root {
-  color-scheme: light;
-  --font-ui: var(--font-inter);
-  --font-mono: var(--font-plex-mono);
-  --bg: #fbfbfb;
-  --text: #403f53;
-  --text-muted: #5c5b71;
-  --text-faint: #666578;
-  --surface: #ffffff;
-  --surface-2: #f0f0f0;
-  --border: rgb(64 63 83 / 10%);
-  --border-strong: rgb(64 63 83 / 18%);
-  --brand: #3a756b;
-  --brand-ink: #ffffff;
-  --success: #207770;
-  --warning: #826601;
-  --info: #345fb7;
-  --code-bg: #fdfdfd;
-  --code-text: #403f53;
-  --shadow-rgb: 64 63 83;
-  --shadow-2: 0 1px 2px rgb(var(--shadow-rgb) / 4%), 0 12px 32px rgb(var(--shadow-rgb) / 10%);
+  color-scheme: light dark;
+  --font-ui: var(--sm-sans);
+  --font-mono: var(--sm-mono);
+  --bg: var(--sm-paper);
+  --text: var(--sm-ink);
+  --text-muted: var(--sm-muted);
+  --text-faint: var(--sm-muted);
+  --surface: var(--sm-surface);
+  --surface-2: var(--sm-wash);
+  --border: var(--sm-line);
+  --border-strong: var(--sm-rule);
+  --brand: var(--sm-brand);
+  --brand-ink: var(--sm-onBrand);
+  --success: var(--sm-success);
+  --warning: var(--sm-warning);
+  --info: var(--sm-ran);
+  --code-bg: var(--sm-wash);
+  --code-text: var(--sm-ink);
+  --shadow-rgb: 24 25 41;
+  --shadow-2: 0 1px 2px rgb(var(--shadow-rgb) / 5%), 0 12px 32px rgb(var(--shadow-rgb) / 9%);
   --shadow-3: 0 4px 12px rgb(var(--shadow-rgb) / 10%), 0 24px 64px rgb(var(--shadow-rgb) / 16%);
   --ease: cubic-bezier(0.22, 0.61, 0.21, 1);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #011627;
-    --text: #d6deeb;
-    --text-muted: #9bbace;
-    --text-faint: #94adc1;
-    --surface: #0b253a;
-    --surface-2: #1d3b53;
-    --border: rgb(214 222 235 / 10%);
-    --border-strong: rgb(214 222 235 / 18%);
-    --brand: #9bd5c6;
-    --brand-ink: #011627;
-    --success: #addb67;
-    --warning: #ecc48d;
-    --info: #82aaff;
-    --code-bg: #011627;
-    --code-text: #d6deeb;
-    --shadow-rgb: 0 0 0;
-  }
-}
 
-* { box-sizing: border-box; }
+*, *::before, *::after { box-sizing: border-box; }
 html { background: var(--bg); color: var(--text); font-family: var(--font-ui); -webkit-font-smoothing: antialiased; }
 body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; }
 a { color: inherit; text-decoration: none; }

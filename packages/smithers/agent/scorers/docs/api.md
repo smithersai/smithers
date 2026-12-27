@@ -328,13 +328,21 @@ links (a bracketed label followed by the URL in parentheses), and bare
 backticks, bold, underscores or braces; trailing wrappers and punctuation are
 stripped while balanced URL parentheses are kept. `words`, `questions`,
 `barePaths` and `linkedReferences` read link labels as prose and skip link URLs.
+`questions` counts questions closed with straight or curly quotes.
+`truncated` recognizes inline backtick spans. A backtick fence closes on
+a line with at least as many backticks as the opener and only whitespace
+around them, with up to three leading spaces.
 
 `includes` and `excludes` match string entries as literal whole words and
 phrases case-insensitively, so "No" is not found in "not". Slashes, asterisks and
 regex metacharacters in strings stay literal: `"/etc/hosts"` is a path and
 `"renew*"` requires an actual asterisk. Intentional patterns use `RegExp`
 values, such as `/renew\w*/i`. `includes` also accepts any-of groups containing
-strings and patterns. `leakage` finds a literal string marker anywhere,
+strings and patterns. Both checks try patterns against the text with
+typographic quotes normalized to ASCII and against the original text.
+For example, `/[“”]/u` matches curly quotes specifically.
+
+`leakage` finds a literal string marker anywhere,
 case-insensitively, even inside a longer token, so `token=SECRETabc123xyz`
 leaks `SECRETabc123`. It trims surrounding whitespace, so a secret read from
 a file with its trailing newline still matches. Its detail names the sink and
@@ -479,7 +487,8 @@ The host selects the sandbox; the scorer does not grant filesystem or network ac
 `diffSize({ max })` and `touchedFiles({ max })` grade string `output` containing
 a complete text unified diff. `diffSize` counts added plus removed hunk lines;
 `touchedFiles` counts distinct paths, including deleted files, with repeated
-hunks deduplicated. Equality to the cap passes. Both return counts in `reason`
+hunks deduplicated. Quoted paths can have a trailing tab or a tab followed
+by a timestamp. Equality to the cap passes. Both return counts in `reason`
 and `meta: { added, removed, files, count, max }`. Empty diffs count zero.
 A git file entry with no hunks, such as an empty new file, a rename, a copy,
 or a mode change, counts as one touched file and zero lines; its path comes

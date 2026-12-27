@@ -3,11 +3,13 @@
  * dynamic `import.meta.glob`, cache schema invalidation, and additive evidence
  * merging over real temporary workspaces and the real TypeScript 7 compiler.
  */
+import { execFileSync } from "node:child_process"
 import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
 import * as NodePath from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { openCache } from "../src/Cache.ts"
+import * as CompilerInputs from "../src/internal/CompilerInputs.ts"
 import * as Resolver from "../src/Resolver.ts"
 
 let root: string
@@ -46,6 +48,81 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await Fs.rm(root, { recursive: true, force: true })
+})
+
+describe("compiler input reuse", () => {
+  const observe = (name: string, kind: CompilerInputs.Input["kind"]) => {
+    const recorder = CompilerInputs.record(root)
+    recorder.observe(NodePath.resolve(root, name), kind)
+    return recorder.snapshot()
+  }
+
+  it("distinguishes file reads, lookups and directory listings across edits", async () => {
+    await write("src/a.ts", "one")
+    await write("src/nested/b.ts", "two")
+    const read = observe("src/a.ts", "read")
+    const probe = observe("src/a.ts", "probe")
+    const list = observe("src", "list")
+    for (const inputs of [read, probe, list]) expect(CompilerInputs.unchanged(root, inputs)).toBe(true)
+
+    await write("src/a.ts", "new")
+    expect(CompilerInputs.unchanged(root, read)).toBe(false)
+    expect(CompilerInputs.unchanged(root, probe)).toBe(true)
+    expect(CompilerInputs.unchanged(root, list)).toBe(true)
+    await Fs.unlink(NodePath.join(root, "src/a.ts"))
+    await Fs.mkdir(NodePath.join(root, "src/a.ts"))
+    expect(CompilerInputs.unchanged(root, probe)).toBe(false)
+    expect(CompilerInputs.unchanged(root, list)).toBe(false)
+  })
+
+  it("rechecks failed lookups when a missing directory or a file becomes a directory", async () => {
+    await write("file", "text")
+    for (const name of ["file", "absent"]) {
+      const inputs = observe(name + "/child", "probe")
+      expect(inputs).toEqual([{ path: name + "/child", kind: "probe", digest: "missing" }])
+      expect(CompilerInputs.unchanged(root, inputs)).toBe(true)
+      await Fs.rm(NodePath.join(root, name), { force: true })
+      await write(name + "/child", "now present")
+      expect(CompilerInputs.unchanged(root, inputs)).toBe(false)
+    }
+    expect(CompilerInputs.unchanged(root, [{ path: "../other", kind: "probe", digest: "missing" }])).toBe(false)
+  })
+
+  it("discards the entire pass if a single dependency cannot be verified", async () => {
+    await write("ok", "ok")
+    await write("large", "")
+    await Fs.truncate(NodePath.join(root, "large"), 8 * 1024 * 1024 + 1)
+    for (const name of ["..", "large"]) {
+      const recorder = CompilerInputs.record(root)
+      recorder.observe(NodePath.join(root, "ok"), "read")
+      expect(recorder.snapshot()).toHaveLength(1)
+      recorder.observe(NodePath.resolve(root, name), "read")
+      recorder.observe(NodePath.join(root, "another"), "probe")
+      expect(recorder.snapshot()).toEqual([])
+      expect(CompilerInputs.unchanged(root, recorder.snapshot())).toBe(false)
+    }
+  })
+
+  it("declines listings with links and distinguishes a symlink loop from a missing input", async () => {
+    await Fs.mkdir(NodePath.join(root, "src"))
+    await Fs.symlink(root, NodePath.join(root, "src", "root"), "dir")
+    await Fs.symlink(NodePath.dirname(root), NodePath.join(root, "other"), "dir")
+    await Fs.symlink("loop", NodePath.join(root, "loop"), "dir")
+    expect(observe("src", "list")).toEqual([])
+    expect(observe("other", "probe")).toEqual([])
+    expect(observe("loop", "probe")).toEqual([])
+  })
+
+  it("records special directory entries but never reads a pipe as a compiler file", async () => {
+    if (process.platform === "win32") return
+    await write("dir/input", "before")
+    const before = observe("dir", "list")
+    const path = NodePath.join(root, "dir/input")
+    await Fs.unlink(path)
+    execFileSync("mkfifo", [path])
+    expect(CompilerInputs.unchanged(root, before)).toBe(false)
+    expect(observe("dir/input", "read")).toEqual([])
+  })
 })
 
 describe("extended syntax extraction", () => {
@@ -374,6 +451,52 @@ describe("deep TypeScript compiler-backed analysis", () => {
     expect(virtualOutcome.result.unresolved).toEqual([{ file: "src/virtual-user.ts", specifier: "virtual:routes" }])
   })
 
+  it("distinguishes a package's type import and runtime import without treating declarations as workspace files", async () => {
+    await write("package.json", JSON.stringify({ name: "consumer", type: "module" }))
+    await write(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: { module: "NodeNext", strict: true, types: [] },
+        include: ["src/**/*"]
+      })
+    )
+    await write(
+      "node_modules/@example/units/package.json",
+      JSON.stringify({
+        name: "@example/units",
+        type: "module",
+        types: "./index.d.ts",
+        main: "./index.js"
+      })
+    )
+    await write(
+      "node_modules/@example/units/index.d.ts",
+      "export type Unit = number\nexport declare const meter: Unit\n"
+    )
+    await write("node_modules/@example/units/index.js", "export const meter = 1\n")
+    await write("src/types.ts", `export type { Unit } from "@example/units"\n`)
+    await write("src/values.ts", `export { meter } from "@example/units"\n`)
+
+    const { evidence, result } = await closureOf(["src/types.ts", "src/values.ts"], { compiler: true })
+    expect(result.unresolved).toEqual([])
+    expect(result.packages).toEqual(["@example/units"])
+    expect(result.files.map((file) => file.path)).toEqual(["src/types.ts", "src/values.ts"])
+    expect(evidence?.diagnostics).toEqual([])
+    const resolved = evidence?.resolvedSpecifiers.filter((item) => item.specifier === "@example/units")
+    const common = {
+      specifier: "@example/units",
+      packageName: "@example/units",
+      source: "typescript-compiler",
+      verifiedClosed: true,
+      status: "package",
+      targets: []
+    }
+    expect(resolved).toEqual([
+      { ...common, from: "src/types.ts", typeOnly: true },
+      { ...common, from: "src/values.ts", typeOnly: false }
+    ])
+  })
+
   it("records compiler type diagnostics and fails closed on resolution diagnostics", async () => {
     await write("package.json", JSON.stringify({ name: "diag-fx", type: "module" }))
     await write(
@@ -454,6 +577,93 @@ describe("deep TypeScript compiler-backed analysis", () => {
     } finally {
       await cache.close()
     }
+  })
+
+  it("follows declaration-only paths, external type packages and CommonJS imports in the compiler graph", async () => {
+    await write(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: {
+          module: "NodeNext",
+          target: "ES2022",
+          types: [],
+          allowJs: true,
+          checkJs: true
+        },
+        include: ["src/**/*", "index.ts"]
+      })
+    )
+    await write("node_modules/@types/fixture/index.d.ts", "declare const externalCount: number\n")
+    await write("src/globals.d.ts", "declare const localCount: number\n")
+    await write("src/legacy.cts", "const count = 42; export = count\n")
+    await write("src/record.ts", "export interface Entry { count: number }\n")
+    await write(
+      "src/reader.js",
+      [
+        "/** @import { Entry } from \"./record.js\" */",
+        "/** @type {Entry} */",
+        "exports.item = { count: 1 }"
+      ].join("\n")
+    )
+    await write(
+      "src/use.cts",
+      [
+        "/// <reference path=\"./globals.d.ts\" />",
+        "/// <reference types=\"fixture\" />",
+        "import count = require(\"./legacy.cjs\")",
+        "export type Item = import(\"./record.js\").Entry",
+        "export const total = count + localCount + externalCount"
+      ].join("\n")
+    )
+    await write("index.ts", "/// <reference path=\"./src/globals\" />\nexport const count = localCount\n")
+    const config = await Resolver.loadResolverConfig({ workspaceRoot: root, tsconfig: "tsconfig.json" })
+    const evidence = await Resolver.collectTypeScriptEvidence({
+      workspaceRoot: root,
+      tsconfig: "tsconfig.json",
+      entries: ["index.ts", "src/use.cts", "src/reader.js"],
+      configDigest: config.configDigest
+    })
+    expect(evidence.diagnostics).toEqual([])
+    expect(evidence.edges).toEqual(expect.arrayContaining([
+      expect.objectContaining({ from: "index.ts", to: "src/globals.d.ts", kind: "compiler-triple-slash" }),
+      expect.objectContaining({ from: "src/use.cts", to: "src/globals.d.ts", kind: "compiler-triple-slash" }),
+      expect.objectContaining({ from: "src/use.cts", to: "@types/fixture", status: "package" }),
+      expect.objectContaining({ from: "src/use.cts", to: "src/legacy.cts", kind: "compiler-module" }),
+      expect.objectContaining({ from: "src/use.cts", to: "src/record.ts", kind: "compiler-jsdoc" }),
+      expect.objectContaining({ from: "src/reader.js", to: "src/record.ts" })
+    ]))
+    expect(evidence.resolvedSpecifiers).toContainEqual(expect.objectContaining({
+      from: "src/use.cts",
+      specifier: "fixture",
+      packageName: "@types/fixture",
+      typeOnly: true
+    }))
+  })
+
+  it("keeps unresolved type and library references open even alongside valid directives", async () => {
+    await write(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: { module: "NodeNext", target: "ES2022", types: [] },
+        include: ["src/**/*"]
+      })
+    )
+    await write(
+      "src/broken.ts",
+      [
+        "/// <reference lib=\"es2022\" />",
+        "/// <reference lib=\"unknown-library\" />",
+        "/// <reference path=\"./missing.d.ts\" />",
+        "/// <reference types=\"missing-types\" />",
+        "export const broken = ;"
+      ].join("\n")
+    )
+    const { evidence, result } = await closureOf(["src/broken.ts"], { tsconfig: "tsconfig.json", compiler: true })
+    expect(evidence?.diagnostics).toEqual(expect.arrayContaining(
+      [2688, 2726, 6053, 1109].map((code) => expect.objectContaining({ code, resolutionRelated: true }))
+    ))
+    expect(evidence?.resolvedSpecifiers.map((item) => item.specifier)).toEqual(["es2022"])
+    expect(result.unresolved.length).toBeGreaterThan(0)
   })
 
   it("handles inline type imports, compiler triple-slash types/lib, escaping/missing evidence edges, and faulty compiler sessions", async () => {

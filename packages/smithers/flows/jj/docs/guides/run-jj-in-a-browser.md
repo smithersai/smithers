@@ -137,8 +137,8 @@ support, and a revert probe mutates repositories on Node and Bun. Handle
 `not_installed` only when executing a user-requested undo, as shown in
 [Handle a requested revert](./testing.md#handle-a-requested-revert).
 
-`restore` is unaffected, so rewinding a run to a recorded change id works here
-exactly as it does on the CLI.
+To replace the entire working tree with a snapshot, pass its `commitId` to
+`restore`. Back up later edits first.
 
 ### Repository initialization is explicit in the wasm ABI
 

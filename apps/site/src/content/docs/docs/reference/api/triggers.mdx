@@ -396,6 +396,7 @@ interface Registered extends Trigger {
   readonly revision: number
   readonly lastFiredAt?: number | undefined
   readonly registeredAt?: number | undefined
+  readonly resumedAt?: number | undefined
 }
 ```
 
@@ -405,6 +406,12 @@ clock at the id's first registration, kept when the id is registered again; it
 is the baseline catch-up starts from until `lastFiredAt` exists. The
 `0005_registered_at` migration adds it, and a row stored before that migration
 has none until it is registered again.
+
+`resumedAt` is the store clock at the most recent transition from disabled
+to enabled. Both stores keep it across ordinary edits. A scheduler skips
+boundaries at or before that instant even if another trigger has held back
+the shared tick watermark. A row predating the migration gains the field
+on its next resume.
 
 ### TriggerStore.Fire, ClaimFire, and Claim
 
@@ -846,8 +853,9 @@ an hour; a prune that fails is logged and the tick goes on.
 `staleAfter` is how long after a boundary passes a trigger declared
 `catchUp: "none"` still fires it. An older boundary was missed, by downtime or
 a stalled tick, and is skipped with the watermark moved past it. It defaults to
-`defaultStaleAfter`, five minutes; `layer` adds its `pollInterval`, the longest
-a tick can be waiting to see a boundary. A host that calls `make` or `tick`
+`defaultStaleAfter`, five minutes. The layer adds its poll interval, rounded
+up to whole milliseconds, and any part of `startTimeout` above four minutes.
+An explicit `staleAfter` takes precedence. A host that calls `make` or `tick`
 less often than every five minutes sets it above its own interval. It must be a
 finite, positive Effect duration.
 
@@ -1433,7 +1441,7 @@ accepting traffic.
 Migrations are internal. The export map null-maps
 `@smthrs/triggers/migrations/*`. Use `SqlTriggerStore.layer`; it applies
 `0001_triggers`, `0002_reservation_lease`, `0003_heartbeat`,
-`0004_fire_run_index`, `0005_registered_at`, and `0006_fire_newest_index` in
-order. The package exports
+`0004_fire_run_index`, `0005_registered_at`, `0006_fire_newest_index`, and
+`0007_resumed_at` in order. The package exports
 `@smthrs/triggers/package.json`. It does not export `internal/*` or nested
 `*/index` subpaths.

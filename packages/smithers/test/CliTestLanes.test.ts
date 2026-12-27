@@ -12,7 +12,7 @@ import {
   writeFileSync
 } from "node:fs"
 import { createRequire } from "node:module"
-import { tmpdir } from "node:os"
+import { availableParallelism, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
@@ -23,6 +23,7 @@ const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
 interface Discovery {
   readonly files: Array<string>
   readonly groups: Record<string, number>
+  readonly guideConcurrency?: number
   readonly maxWorkers: number
   readonly fileParallelism: boolean
   readonly coverageRequested?: boolean
@@ -41,6 +42,7 @@ try {
   const files = await new ctx.config.sequence.sequencer(ctx).sort(await ctx.globTestSpecifications(filter));
   console.log(JSON.stringify({ files: files.map((file) => file.moduleId),
     groups: Object.fromEntries(files.map((file) => [file.moduleId, file.project.config.sequence.groupOrder])),
+    guideConcurrency: files.find((file) => file.project.config.name === "guides")?.project.config.maxConcurrency,
     maxWorkers: ctx.config.maxWorkers, fileParallelism: ctx.config.fileParallelism,
     coverageRequested: options.coverage?.enabled, thresholds: ctx.config.coverage.thresholds }));
 } finally { await ctx.close(); }`,
@@ -61,6 +63,8 @@ it("schedules every default CLI file once in one bounded pool with the configure
     .map((match) => match[1]!.trim().split(/\s+/))
   // Separate runners repeat compiler coordination and strand late static groups.
   expect(commands).toHaveLength(1)
+  expect(commands[0]).toContain("--reporter=default")
+  expect(commands[0]).toContain("--reporter=github-actions")
   const actual = discover(commands[0]!)
   const standard = discover([])
   const faults = discover(["--config", "vitest.faults.config.ts"]).files
@@ -69,11 +73,18 @@ it("schedules every default CLI file once in one bounded pool with the configure
   const bothTiers = globSync("test/**/*.test.{ts,vibe}", { cwd, exclude: ["**/node_modules/**"] })
     .map((file) => join(cwd, file))
   const startup = join(cwd, "test/BinFlowStart.test.ts")
+  const starter = join(cwd, "test/InitCli.test.ts")
   const guides = join(cwd, "test/QuickstartGuides.test.ts")
+  const replay = join(cwd, "test/CliWave9I.fuzz.test.ts")
   expect(actual.groups[startup]).toBe(1)
   expect(actual.groups[guides]).toBe(2)
+  expect(actual.groups[starter]).toBe(2)
+  expect(actual.groups[replay]).toBe(3)
+  // Leave a core for each detached process, including on four-core CI.
+  const cores = availableParallelism()
+  expect(actual.guideConcurrency).toBe(cores < 4 ? 1 : cores < 6 ? 2 : 3)
   for (const file of actual.files) {
-    if (file !== startup && file !== guides) expect(actual.groups[file]).toBe(3)
+    if (file !== startup && file !== guides && file !== starter && file !== replay) expect(actual.groups[file]).toBe(4)
   }
   expect(actual.maxWorkers).toBe(6)
   expect(actual.fileParallelism).toBe(true)

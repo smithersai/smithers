@@ -1,0 +1,862 @@
+:host {
+  display: block;
+  min-height: 100vh;
+  font:
+    14px/1.5 Geist,
+    system-ui,
+    sans-serif;
+  color-scheme: light;
+}
+:host(.night) .sun,
+:host(.night) .birds,
+[hidden] {
+  display: none !important;
+}
+:host(.night) .stars {
+  display: block;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+a:hover {
+  color: var(--link);
+  text-decoration: none;
+}
+.mast,
+.word,
+.chooser,
+.chooser a,
+.utilities,
+.identity,
+.identity h1,
+.run-local,
+.summaryline,
+.pair,
+.bar,
+.bar b,
+.paths a,
+.receipt,
+.find,
+.modes,
+.ok,
+.credits,
+.task,
+.trail,
+.trail a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mast,
+.sheet {
+  max-width: 1280px;
+  margin: auto;
+  padding: 14px 32px;
+}
+.mast smithers-products {
+  --sm-ink: var(--ink);
+  --sm-surface: var(--paper);
+  --sm-muted: var(--soft);
+  --sm-line: var(--line);
+  --sm-brand: var(--link);
+}
+.mast {
+  gap: 16px;
+}
+.word {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.05em;
+}
+.chooser {
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--side);
+}
+.chooser a {
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--sub);
+  padding: 6px 13px;
+  border-radius: 6px;
+  gap: 6px;
+}
+.chooser a[aria-current] {
+  background: var(--paper);
+  box-shadow:
+    0 1px 3px #12142e17,
+    0 0 0 1px var(--edge);
+  color: var(--ink);
+}
+.utilities {
+  margin-left: auto;
+  gap: 22px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.num {
+  font-size: 11px;
+  background: var(--hover);
+  padding: 2px 7px;
+  border-radius: 12px;
+}
+.identity {
+  margin: 6px 0 20px;
+  flex-wrap: wrap;
+}
+.identity h1 {
+  font-size: 21px;
+  line-height: 1.3;
+  letter-spacing: -0.035em;
+  gap: 9px;
+}
+.identity h1 .ico {
+  width: 20px;
+  height: 20px;
+}
+.identity h1 a:first-of-type,
+.identity span {
+  font-weight: 440;
+  color: var(--sub);
+}
+.rev {
+  font:
+    12px GeistMono,
+    monospace;
+  color: var(--sub);
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.run-local {
+  margin-left: auto;
+  background: var(--accent);
+  color: var(--on-accent);
+  padding: 7px 14px;
+  border-radius: 7px;
+  font-weight: 600;
+  border: 1px solid #84660744;
+  box-shadow: var(--shadow);
+  font-size: 13px;
+}
+.run-local:hover {
+  color: var(--ink);
+  background: var(--accent-hover);
+  color: #181929;
+}
+.myth-intro:not(.folded) {
+  min-height: 204px;
+}
+.myth-intro:not(.folded) .skyline {
+  width: min(54%, 550px);
+}
+.myth-intro h2 {
+  display: block;
+}
+.myth-intro .textlink {
+  width: max-content;
+  font-weight: 580;
+  font-size: 13px;
+}
+.myth-intro:not(.folded) p {
+  max-width: 62ch;
+}
+.myth-intro.folded .intro-links {
+  display: none;
+}
+.summaryline {
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 20px 0;
+  font-size: 13px;
+  color: var(--sub);
+}
+.summaryline .outline {
+  margin-left: auto;
+  color: var(--ink);
+}
+.pair {
+  color: var(--ink);
+  gap: 8px;
+}
+.pair b {
+  font-size: 13px;
+  font-weight: 540;
+  padding: 5px 10px;
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.pair b:last-child {
+  background: var(--mint);
+  color: var(--green);
+  border-color: transparent;
+}
+#message:not(:empty) {
+  margin: -4px 0 16px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+  gap: 26px;
+  align-items: start;
+}
+.find,
+.box {
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.find {
+  padding: 6px 10px;
+  color: var(--sub);
+  border-radius: 7px;
+}
+.find input {
+  margin: 0;
+  padding: 1px 0;
+  border: none;
+  outline: none;
+  flex: 1;
+  background: none;
+  font-size: 13px;
+  min-width: 0;
+}
+.find:focus-within {
+  outline: 2px solid var(--link);
+}
+.paths {
+  margin: 10px 0 16px;
+}
+.paths a {
+  padding: 9px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--sub);
+  font-weight: 480;
+  gap: 7px;
+}
+.paths a:hover {
+  background: var(--side);
+}
+.paths a[aria-current] {
+  background: var(--hover);
+  color: var(--ink);
+  box-shadow: inset 3px 0 var(--violet);
+  font-weight: 600;
+}
+.paths small {
+  margin-left: auto;
+  color: var(--gold);
+  font-family: GeistMono, monospace;
+}
+.receipt {
+  border-top: 1px solid var(--line);
+  padding: 16px 0 8px;
+  color: var(--green);
+  font-size: 13px;
+  gap: 6px;
+}
+.tree > small {
+  font-size: 13px;
+  line-height: 1.75;
+}
+.more {
+  display: block;
+  color: var(--link);
+  margin-top: 12px;
+  font-weight: 550;
+  font-size: 13px;
+}
+.bar {
+  background: var(--side);
+  justify-content: space-between;
+  padding: 13px 16px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+  gap: 8px;
+}
+.bar b {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.numbers {
+  display: flex;
+  gap: 8px;
+  font:
+    12px GeistMono,
+    monospace;
+}
+.numbers b {
+  color: var(--green);
+}
+.numbers b:last-child {
+  color: var(--danger);
+}
+.modes {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  justify-content: space-between;
+  font-size: 12px;
+}
+.modes .seg {
+  gap: 0;
+  padding: 2px;
+  background: var(--side);
+  border-radius: 7px;
+  border: 1px solid var(--line);
+}
+.modes button {
+  padding: 5px 10px;
+  font-weight: 500;
+  color: var(--sub);
+  font-size: 12px;
+}
+.modes button[aria-pressed="true"] {
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--edge);
+  border-radius: 5px;
+  color: var(--ink);
+}
+.source {
+  max-height: 61vh;
+  overflow: auto;
+  padding: 7px 0;
+}
+.line {
+  display: grid;
+  grid-template-columns: 36px 36px 26px 1fr;
+  min-height: 23px;
+  align-items: baseline;
+}
+.line code,
+.line span,
+.line i,
+.hashes code,
+pre,
+.task code {
+  font:
+    12.5px/1.8 GeistMono,
+    monospace;
+}
+.line code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-right: 12px;
+}
+.line i,
+.line span {
+  text-align: center;
+  user-select: none;
+  color: var(--sub);
+  font-size: 11px;
+}
+.line i {
+  border-right: 1px solid var(--line);
+}
+.ins {
+  background: var(--mint);
+}
+.del {
+  background: var(--blush);
+}
+.ins span {
+  color: var(--green);
+}
+.del span {
+  color: var(--danger);
+}
+.hashes {
+  font-size: 13px;
+  border-top: 1px solid var(--edge);
+  padding: 13px 16px;
+  color: var(--sub);
+}
+.hashes summary {
+  cursor: pointer;
+  color: var(--ink);
+}
+.hashes code {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.results {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.bar a,
+.lesson a:hover {
+  color: var(--link);
+}
+.pad {
+  padding: 20px;
+}
+.ok {
+  color: var(--green);
+  margin: 6px 0;
+}
+.pad h3 {
+  margin: 20px 0 10px;
+}
+.pad pre {
+  background: var(--side);
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: auto;
+  margin: 12px 0 18px;
+}
+.credits {
+  margin: 36px 0 20px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  color: var(--sub);
+  font-size: 12px;
+  gap: 15px;
+}
+.credits span {
+  margin-right: auto;
+}
+.credits a {
+  font-weight: 550;
+}
+.lesson p,
+dialog p {
+  max-width: 83ch;
+  margin: 10px 0;
+  line-height: 1.6;
+}
+.trail {
+  border: 1px solid var(--line);
+  margin-top: 20px;
+  border-radius: 10px;
+  padding: 15px 0;
+  background: radial-gradient(var(--grid) 1px, transparent 1px) 0 0/10px 10px var(--board);
+}
+.trail a {
+  width: 20%;
+  flex-direction: column;
+  font-size: 13px;
+  font-weight: 560;
+  text-align: center;
+}
+.trail .art {
+  width: min(100px, 85%);
+  height: auto;
+}
+.task {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+  font-size: 13px;
+}
+.task b {
+  min-width: 160px;
+}
+.task span {
+  color: var(--sub);
+}
+.task small {
+  margin-left: auto;
+}
+dialog {
+  width: min(620px, 94vw);
+  border-radius: 12px;
+  margin: auto;
+  padding: 0;
+  max-height: 90vh;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  position: fixed;
+  inset: 0;
+  height: fit-content;
+  overflow: auto;
+}
+dialog::backdrop {
+  background: #0f122859;
+}
+@media (max-width: 900px) {
+  .mast,
+  .sheet {
+    padding: 12px 18px;
+  }
+  .mast {
+    gap: 16px;
+  }
+  .utilities {
+    gap: 14px;
+  }
+  .workspace {
+    grid-template-columns: 230px minmax(0, 1fr);
+    gap: 14px;
+  }
+  .paths a {
+    font-size: 12px;
+  }
+  .tree .ico {
+    width: 14px;
+  }
+  .results {
+    grid-template-columns: 1fr;
+  }
+  .myth-intro:not(.folded) .skyline {
+    width: 49%;
+  }
+}
+@media (max-width: 740px) {
+  .mast,
+  .sheet {
+    padding: 12px 14px;
+  }
+  .mast {
+    gap: 10px;
+  }
+  .word {
+    font-size: 0;
+    gap: 0;
+  }
+  .word img {
+    width: 30px;
+    height: 30px;
+  }
+  .utilities a {
+    display: none;
+  }
+  .chooser a {
+    white-space: nowrap;
+    font-size: 12px;
+    padding: 5px 8px;
+  }
+  .repohead nav {
+    padding: 0 5px;
+    gap: 0;
+  }
+  .repohead nav > * {
+    gap: 5px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  .identity {
+    gap: 8px;
+    margin: 0 0 14px;
+  }
+  .identity h1 {
+    font-size: 17px;
+    gap: 5px;
+  }
+  .rev {
+    font-size: 11px;
+    order: 3;
+    padding: 0;
+    border: 0;
+    width: 100%;
+  }
+  .run-local {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .run-local svg {
+    display: none;
+  }
+  .myth-intro:not(.folded) {
+    display: block;
+    padding: 18px 18px 113px;
+    background: linear-gradient(var(--haze) 57%, var(--sky));
+  }
+  .myth-intro:not(.folded) .skyline {
+    width: 270px;
+  }
+  .myth-intro:not(.folded) > div {
+    width: 100%;
+  }
+  .myth-intro:not(.folded) h2 {
+    font-size: 22px;
+    padding-right: 22px;
+  }
+  .myth-intro:not(.folded) p {
+    font-size: 13px;
+    margin: 10px 0;
+  }
+  .intro-links {
+    gap: 10px;
+  }
+  .myth-intro .textlink {
+    font-size: 12px;
+  }
+  .summaryline {
+    gap: 9px;
+    font-size: 12px;
+    margin: 14px 0;
+  }
+  .pair {
+    width: 100%;
+  }
+  .pair b {
+    font-size: 12px;
+  }
+  .workspace {
+    display: block;
+  }
+  .find,
+  .receipt,
+  .tree > small,
+  .tree > .more {
+    display: none;
+  }
+  .paths {
+    display: flex;
+    overflow: auto;
+    margin: 0 0 10px;
+    max-height: 170px;
+    flex-direction: column;
+  }
+  .paths a {
+    padding: 6px 9px;
+    font-size: 13px;
+  }
+  .line {
+    grid-template-columns: 24px 24px 16px 1fr;
+  }
+  .line code {
+    font-size: 11px;
+    line-height: 1.6;
+  }
+  .line i {
+    font-size: 10px;
+  }
+  .modes {
+    padding: 7px;
+  }
+  .modes button {
+    padding: 5px 6px;
+    font-size: 11px;
+  }
+  .bar {
+    padding: 10px;
+  }
+  .bar b {
+    font-size: 12px;
+  }
+  .pad {
+    padding: 14px;
+  }
+  .trail {
+    gap: 0;
+  }
+  .trail a {
+    font-size: 10px;
+    gap: 5px;
+  }
+  .task b {
+    min-width: 0;
+  }
+  .task span {
+    display: none;
+  }
+  .pad pre {
+    font-size: 11px;
+  }
+}
+@media (max-width: 420px) {
+  .identity h1 {
+    font-size: 14px;
+  }
+  .identity h1 .ico {
+    display: none;
+  }
+  .run-local {
+    font-size: 11px;
+    padding: 6px;
+  }
+  .identity {
+    gap: 5px;
+  }
+  .summaryline .outline {
+    font-size: 12px;
+    padding: 4px 6px;
+  }
+  .myth-intro .textlink {
+    font-size: 11px;
+  }
+}
+@media (max-width: 450px) {
+  .repohead nav {
+    justify-content: space-around;
+  }
+  .repohead nav > * {
+    padding-inline: 4px;
+  }
+  .repohead nav .ico {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  .repohead nav .num {
+    display: none;
+  }
+}
+.end-marker {
+  display: block;
+  padding: 4px 16px;
+  font-style: italic;
+}
+
+/* Public repository links use the review app's tree and stage styles. */
+.sheet .identity {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 16px;
+  margin-bottom: 18px;
+}
+.sheet .run-local {
+  background: var(--ink);
+  color: var(--paper);
+}
+.repohead nav [data-focus="nav-history"] .ico {
+  color: var(--link);
+}
+.repo-layout .myth-intro h2 {
+  display: flex;
+}
+.repo-info section > a,
+.repo-status,
+.source-row > a:first-child,
+.historylink,
+.clone a,
+.matches a,
+.clone summary,
+.branchbtn,
+.uplink {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.repo-info section > a {
+  font-size: 13px;
+  color: var(--sub);
+  margin-top: 9px;
+}
+.repo-info section > a:hover,
+.matches a:hover {
+  color: var(--link);
+}
+.repo-info .runbutton {
+  margin-top: 16px;
+  justify-content: center;
+}
+.source-row > a span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.source-row .dir .ico {
+  stroke: #97651c;
+  stroke-width: 1.2;
+}
+.source-row small {
+  color: var(--sub);
+  font-size: 12px;
+}
+.source-code pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  width: 100%;
+}
+.clone {
+  position: relative;
+}
+.clone summary {
+  margin: 0;
+  cursor: pointer;
+  list-style: none;
+}
+.clone summary::-webkit-details-marker {
+  display: none;
+}
+.clone .box {
+  display: grid;
+  gap: 12px;
+  width: min(335px, 85vw);
+  background: var(--paper);
+  position: absolute;
+  right: 0;
+  top: 40px;
+  padding: 16px;
+  z-index: 10;
+  box-shadow: 0 10px 32px #17244724;
+  font-size: 13px;
+}
+.clone input,
+#finder input {
+  width: 100%;
+  min-width: 0;
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.matches {
+  height: min(420px, 60vh);
+  overflow: auto;
+}
+.matches a,
+.matches p {
+  padding: 8px 16px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.matches a:hover {
+  background: var(--side);
+}
+@media (max-width: 375px) {
+  .mast .chooser .ico {
+    display: none;
+  }
+}
+@media (max-width: 740px) {
+  .sheet .identity {
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+  }
+  .source-tools .gofile {
+    min-width: 0;
+  }
+  .source-tools .gofile kbd {
+    display: none;
+  }
+  .repo-layout .myth-intro .intro-links {
+    flex-wrap: wrap;
+  }
+  .repohead nav {
+    justify-content: flex-start;
+  }
+  .repohead nav > * {
+    padding-inline: 9px;
+  }
+  .pathline {
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 370px) {
+  .source-tools .branchbtn,
+  .source-tools .gofile,
+  .clone summary {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+  .repo-layout .myth-intro:not(.folded) {
+    padding-inline: 12px;
+  }
+  .repo-layout .intro-links {
+    gap: 6px;
+  }
+}

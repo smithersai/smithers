@@ -1,6 +1,8 @@
 import { renderRepoPrompt } from "./RepoPrompt.ts"
 import { cloudSalesEnabled } from "../protocol/CloudAccess.ts"
-import type { Html } from "@effect/ui/html"
+import { Html } from "@effect/ui/html"
+
+const Products = Html.customElement({ tag: "smithers-products" })
 
 const SOURCE_URL = "https://github.com/smithersai/smithers"
 export const CI_URL = "https://ci.smithers.sh/"
@@ -47,55 +49,20 @@ export const PROJECTS = [
   },
 ] as const
 
-/** The Smithers box-drawing wordmark, matching @smthrs/ui Wordmark.tsx geometry. */
-const WORDMARK: ReadonlyArray<string> = [
-  "███████╗███╗   ███╗██╗████████╗██╗  ██╗███████╗██████╗ ███████╗",
-  "██╔════╝████╗ ████║██║╚══██╔══╝██║  ██║██╔════╝██╔══██╗██╔════╝",
-  "███████╗██╔████╔██║██║   ██║   ███████║█████╗  ██████╔╝███████╗",
-  "╚════██║██║╚██╔╝██║██║   ██║   ██╔══██║██╔══╝  ██╔══██╗╚════██║",
-  "███████║██║ ╚═╝ ██║██║   ██║   ██║  ██║███████╗██║  ██║███████║",
-  "╚══════╝╚═╝     ╚═╝╚═╝   ╚═╝   ╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚══════╝",
-]
-
-const INK: Readonly<Record<string, string>> = {
-  "█": "M0 0h10v18H0z",
-  "═": "M0 5h10v2H0zM0 11h10v2H0z",
-  "║": "M2 0h2v18H2zM7 0h2v18H7z",
-  "╔": "M2 5h8v2H4v11H2zM7 11h3v2H9v5H7z",
-  "╗": "M0 5h9v13H7V7H0zM0 11h4v7H2v-5H0z",
-  "╚": "M2 0h2v11h6v2H2zM7 0h2v5h1v2H7z",
-  "╝": "M7 0h2v13H0v-2h7zM2 0h2v7H0V5h2z",
-}
-
+/** The surrounding heading names the product. */
 export const renderWordmark = <Msg>(h: Html.H<Msg>) =>
-  h.svg
-    .class("landing-wordmark")
-    .attr("aria-hidden", "true")
-    .attr("viewBox", `0 0 ${WORDMARK[0]!.length * 10} ${WORDMARK.length * 18}`)
-    .attr("width", "608")
-    .attr("height", "104")
-    .children(
-      WORDMARK.map((line, row) =>
-        h.g.key(`row-${row}`).children(
-          [...line].flatMap((cell, col) => {
-            const d = INK[cell]
-            return d
-              ? [
-                  h.path
-                    .key(`c-${row}-${col}`)
-                    .attr("d", d)
-                    .attr("transform", `translate(${col * 10} ${row * 18})`),
-                ]
-              : []
-          }),
-        ),
-      ),
-    )
+  h.span.class("landing-wordmark").attr("aria-hidden", "true").children(
+    h.img.attr("src", "/icon.svg").attr("width", "36").attr("height", "36").attr("alt", ""),
+    "Smithers",
+  )
 
 export const renderLanding = <Msg>(h: Html.H<Msg>) =>
   h.div.class("landing").children(
     h.header.class("landing-header").children(
-      h.h1.class("landing-title").attr("aria-label", "Smithers").children(renderWordmark(h)),
+      h.div.class("landing-id").children(
+        h.h1.class("landing-title").attr("aria-label", "Smithers").children(renderWordmark(h)),
+        Products(h).attr("current", "home"),
+      ),
       h.p.class("landing-tagline").children(LANDING_TAGLINE),
       h.nav.class("landing-top").attr("aria-label", "Site").children(
         h.a.attr("href", "/pricing").attr("target", "_self").children(cloudSalesEnabled(import.meta.env.SH_CLOUD_SALES) ? "Pricing" : "Waitlist"),
@@ -104,7 +71,7 @@ export const renderLanding = <Msg>(h: Html.H<Msg>) =>
       ),
     ),
     h.main.class("landing-grid").children(
-      h.a.class("landing-ci").attr("href", CI_URL).attr("aria-label", "Smithers CI · Featured").children(
+      h.a.class("landing-ci").attr("href", CI_URL).children(
         h.span.class("landing-label").children("Featured"),
         h.h2.children("Smithers CI"),
         h.p.children(CI_DESCRIPTION),
@@ -113,7 +80,7 @@ export const renderLanding = <Msg>(h: Html.H<Msg>) =>
       renderRepoPrompt(h),
       h.h2.class("landing-section").children("Smithers ecosystem"),
       PROJECTS.map(({ id, name, href, description, icon }) =>
-        h.a.key(id).class("landing-project").attr("href", href).attr("target", "_self").attr("aria-label", name).children(
+        h.a.key(id).class("landing-project").attr("href", href).attr("target", "_self").children(
           h.svg.class(`project-icon icon-${id}`).attr("aria-hidden", "true").attr("viewBox", "0 0 24 24")
             .children(h.path.attr("d", icon)),
           h.h3.children(name),

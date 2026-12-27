@@ -33,9 +33,11 @@ Custom `VectorStore` adapters must now implement a finite `scan(banks, model)` s
 
 Every binding applies the same filters before ranking: rows pass status, supersession, and tag-group filters from the store's authoritative read, and banks are de-duplicated on the resolved namespace.
 
+The offline v1 embedding keeps the existing signed character counts whenever they produce a nonzero vector. If all counts cancel for nonempty text such as `ml`, the embedding uses unsigned counts instead. Existing zero vectors stay unchanged until the host projects those rows again. A matching content digest alone does not trigger repair.
+
 ## The byte budget
 
-`maxTokens` caps the answer, and it is a byte ceiling, not a token count. `Recall.capRecallResults` measures the UTF-8 bytes of the JSON-serialized result array, because bytes conservatively bound tokens without committing the package to one model's tokenizer. The cap drops rows with empty text first, then selects complete rows greedily in rank order, then truncates only the first row that overflows, by binary search, never splitting a code point. The default budget is 2,048 bytes and the published ceiling is 65,536.
+`maxTokens` caps the answer, and it is a byte ceiling, not a token count. `Recall.capRecallResults` measures the UTF-8 bytes of the JSON-serialized result array, because bytes conservatively bound tokens without committing the package to one model's tokenizer. A row needs room for its metadata and at least one whole code point in an otherwise empty answer. Rows that can never fit and rows with empty text are skipped. The cap takes the remaining rows in rank order. Raising the budget can make a previously ineligible high-ranked row fit and displace a lower-ranked row. At the first overflow it includes as much text as fits without splitting a code point, then stops. The default budget is 2,048 bytes and the published ceiling is 65,536.
 
 `maxTokens` on the recall input and `Source.Input.maxBytes` are separate ceilings: the first caps recalled rows, the second caps the complete fenced snapshot an agent's opening context renders.
 

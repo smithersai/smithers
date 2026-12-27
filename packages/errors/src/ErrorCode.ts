@@ -52,6 +52,7 @@ export const smithersErrorDefinitions = {
   }
 } as const satisfies Record<string, SmithersErrorDefinition>
 
+// Update the reference and quickstart by hand when adding a row. See docs/guides/add-an-error-code.md.
 Object.freeze(smithersErrorDefinitions)
 for (const definition of Object.values(smithersErrorDefinitions)) Object.freeze(definition)
 
