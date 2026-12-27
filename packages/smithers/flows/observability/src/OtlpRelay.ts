@@ -23,7 +23,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import type * as LogLevel from "effect/LogLevel"
 import * as Metric from "effect/Metric"
 import * as Schema from "effect/Schema"
-import * as Stream from "effect/Stream"
+import { readText, rejectedKey, signalOf } from "./internal/otlpJson.ts"
 import * as FlowsMetric from "./Metric.ts"
 
 /**
@@ -373,22 +373,15 @@ const finish = (allowed: Allowed | undefined, record: Draft): Line => ({
 
 const relayOf = <A>(
   decode: (input: unknown) => Effect.Effect<A, Schema.SchemaError>,
-  toDrafts: (request: A) => Array<Draft>,
-  rejected: string
-) => ({
-  drafts: (text: string): Effect.Effect<Array<Draft>, number> =>
-    decode(text).pipe(Effect.mapError(() => 400), Effect.map(toDrafts)),
-  rejected
-})
+  toDrafts: (request: A) => Array<Draft>
+) =>
+(text: string): Effect.Effect<Array<Draft>, number> =>
+  decode(text).pipe(Effect.mapError(() => 400), Effect.map(toDrafts))
 
 const relays = {
-  logs: relayOf(Schema.decodeUnknownEffect(Schema.fromJsonString(LogsRequest)), logDrafts, "rejectedLogRecords"),
-  traces: relayOf(Schema.decodeUnknownEffect(Schema.fromJsonString(TracesRequest)), spanDrafts, "rejectedSpans"),
-  metrics: relayOf(
-    Schema.decodeUnknownEffect(Schema.fromJsonString(MetricsRequest)),
-    metricDrafts,
-    "rejectedDataPoints"
-  )
+  logs: relayOf(Schema.decodeUnknownEffect(Schema.fromJsonString(LogsRequest)), logDrafts),
+  traces: relayOf(Schema.decodeUnknownEffect(Schema.fromJsonString(TracesRequest)), spanDrafts),
+  metrics: relayOf(Schema.decodeUnknownEffect(Schema.fromJsonString(MetricsRequest)), metricDrafts)
 }
 
 /**
@@ -416,26 +409,6 @@ const nestedTooDeep = (text: string): boolean => {
   }
   return false
 }
-
-const route = /\/v1\/(logs|traces|metrics)$/
-
-/** Reads the body as text, failing with 413 as soon as it passes `limit` bytes. */
-const readText = (stream: Stream.Stream<Uint8Array, unknown>, limit: number): Effect.Effect<string, number> =>
-  Effect.suspend(() => {
-    const decoder = new TextDecoder()
-    let bytes = 0
-    let text = ""
-    return stream.pipe(
-      Stream.mapError(() => 400),
-      Stream.runForEach((chunk) => {
-        bytes += chunk.byteLength
-        if (bytes > limit) return Effect.fail(413)
-        text += decoder.decode(chunk, { stream: true })
-        return Effect.void
-      }),
-      Effect.map(() => text + decoder.decode())
-    )
-  })
 
 const answer = (status: number): HttpServerResponse.HttpServerResponse =>
   HttpServerResponse.empty({ status, headers: status === 405 ? { allow: "POST" } : {} })
@@ -503,13 +476,12 @@ export const serve = (
   }
   return Effect.gen(function*() {
     const request = yield* HttpServerRequest.HttpServerRequest
-    const signal = route.exec(request.url.split("?")[0]!)?.[1] as Signal | undefined
+    const signal = signalOf(request.url)
     if (signal === undefined) return yield* Effect.fail(404)
     if (request.method !== "POST") return yield* Effect.fail(405)
     const text = yield* readText(request.stream, maxBodyBytes)
     if (nestedTooDeep(text)) return yield* Effect.fail(400)
-    const relay = relays[signal]
-    const drafts = yield* relay.drafts(text)
+    const drafts = yield* relays[signal](text)
     const listedDrafts = drafts.filter((record) => listed(allowed, record))
     const kept = listedDrafts.slice(0, maxRecords)
     const notAllowed = drafts.length - listedDrafts.length
@@ -537,7 +509,7 @@ export const serve = (
     ]
     return HttpServerResponse.jsonUnsafe(
       reasons.length === 0 ? {} : {
-        partialSuccess: { [relay.rejected]: notAllowed + overLimit, errorMessage: reasons.join("; ") }
+        partialSuccess: { [rejectedKey[signal]]: notAllowed + overLimit, errorMessage: reasons.join("; ") }
       }
     )
   }).pipe(Effect.catch((status) => Effect.succeed(answer(status))))

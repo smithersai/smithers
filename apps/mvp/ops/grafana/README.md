@@ -50,3 +50,9 @@ Getting production's logs into that Loki is the ingest path's job, set up and do
 
 `ops/grafana/dashboard.test.ts` fails when a panel reads a log line or a field the app's telemetry contract (`src/flows/contract.ts`) doesn't relay, or the model endpoint doesn't write.
 
+
+## Validate the queries with Loki
+
+Run `node verify-loki.mjs 3100` in this directory against a disposable, single-tenant Loki listening on local port 3100. The command writes synthetic records under a unique fixture label, runs the panel queries, and should print `Verified 11 Loki queries across 8 panels`. Stop the disposable instance and remove its data after the check. The script does not use your dashboard's production stream selector.
+
+A flow with only failed settlements must read **0%**. A flow with no settlements has no success rate. The numerator includes a zero for every flow with a valid settlement, so an outage cannot remove the affected flow from the panel. Exact message matching excludes metric snapshots and spend alerts. Check the stream selector, the JSON envelope and the time range before treating missing data as inactivity.

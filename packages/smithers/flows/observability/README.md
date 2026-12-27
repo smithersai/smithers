@@ -69,7 +69,13 @@ transport through the loggers installed before exporter acquisition. Install
 an ambient logger that writes outside OTLP to observe loss independently; an
 empty logger set or a minimum level above `Warn` suppresses that diagnostic.
 The warning never enters this exporter and includes only the discard reason,
-request bytes, byte limit, and running drop count.
+request bytes, byte limit, collector status when available, and running drop count.
+
+For successful JSON responses, `flows_observability_otlp_rejected` counts
+records the collector rejected by `signal` (logs, traces, or metrics).
+`flows_observability_otlp_invalid_responses` counts unreadable acknowledgements
+separately. The exporter reads at most 8 KiB within the original ten-second
+deadline. It never retries a partial success or logs the collector's message.
 
 ## Documentation
 

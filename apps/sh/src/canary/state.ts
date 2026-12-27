@@ -391,15 +391,36 @@ export class SqliteCanaryStore {
     return Number(this.sql.exec("SELECT count(*) AS n FROM canary_alerts WHERE delivery_status != 'accepted'").toArray()[0]?.["n"] ?? 0)
   }
 
-  pendingAlerts(): Array<{ batch: CanaryAlertBatch; report: CanaryReport }> {
-    return this.sql.exec("SELECT payload_json FROM canary_alerts WHERE delivery_status != 'accepted' ORDER BY at ASC LIMIT 8").toArray().flatMap((row) => {
-      const batch = JSON.parse(String(row["payload_json"])) as CanaryAlertBatch
-      const run = this.sql.exec("SELECT report_json FROM canary_runs WHERE at = ? LIMIT 1", batch.at).toArray()[0]
-      // Retain the original report with each outbox row, independent of history pruning.
-      const saved = this.sql.exec("SELECT v FROM canary_meta WHERE k = ?", `alert-report:${batch.alertId}`).toArray()[0]
-      const raw = saved?.["v"] ?? run?.["report_json"]
-      return typeof raw === "string" ? [{ batch, report: JSON.parse(raw) as CanaryReport }] : []
-    })
+  pendingAlerts(channels: ReadonlyArray<string> = []) {
+    const pending = new Map<string, { batch: CanaryAlertBatch; report: CanaryReport; channels: Set<string> }>()
+    // A null channel keeps the bounded, unconfigured outbox view. Otherwise
+    // filter receipts before LIMIT so a stalled destination cannot fill another's page.
+    for (const channel of channels.length ? channels : [null]) {
+      const rows = this.sql.exec(
+        `SELECT a.alert_id, a.payload_json FROM canary_alerts a
+         WHERE a.delivery_status != 'accepted' AND NOT EXISTS (
+           SELECT 1 FROM canary_delivery d
+           WHERE d.alert_id = a.alert_id AND d.channel = ? AND d.accepted = 1
+         ) ORDER BY a.at ASC LIMIT 8`,
+        channel,
+      ).toArray()
+      for (const row of rows) {
+        const id = String(row["alert_id"])
+        let entry = pending.get(id)
+        if (!entry) {
+          const batch = JSON.parse(String(row["payload_json"])) as CanaryAlertBatch
+          // Saved reports survive history pruning. Older rows may only have the run.
+          const saved = this.sql.exec("SELECT v FROM canary_meta WHERE k = ?", `alert-report:${id}`).toArray()[0]
+          const raw = saved?.["v"] ??
+            this.sql.exec("SELECT report_json FROM canary_runs WHERE at = ? LIMIT 1", batch.at).toArray()[0]?.["report_json"]
+          if (typeof raw !== "string") continue
+          entry = { batch, report: JSON.parse(raw) as CanaryReport, channels: new Set() }
+          pending.set(id, entry)
+        }
+        if (channel !== null) entry.channels.add(channel)
+      }
+    }
+    return [...pending.values()].sort((a, b) => a.batch.at - b.batch.at)
   }
 
   requireChannels(alertId: string, channels: ReadonlyArray<string>): void {

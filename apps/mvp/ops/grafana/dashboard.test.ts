@@ -56,6 +56,30 @@ describe("the flow usage dashboard", () => {
     }
   })
 
+  test("matches the actual message and drops malformed numeric samples after unwrapping", () => {
+    for (const { panel, expr } of targets) {
+      for (const pipeline of expr.split("$stream").slice(1)) {
+        const record = pipeline.match(/\|= "([^"]+)"/)?.[1]
+        expect(pipeline, panel).toContain('message="message"')
+        expect(pipeline, panel).toContain(`| message="${record}"`)
+        if (record?.startsWith("flow.")) expect(pipeline, panel).toContain('| flow!=""')
+        if (record === "flow.run.settled") {
+          expect(pipeline, panel).toContain('outcome="annotations.outcome"')
+          expect(pipeline, panel).toContain('| outcome!=""')
+        }
+        if (pipeline.includes("| unwrap ")) expect(pipeline, panel).toMatch(/\| unwrap \w+ \| __error__=""/)
+      }
+    }
+  })
+
+  test("fills in only the flows with settlements when the success series is missing", () => {
+    const rate = targets.find(({ panel }) => panel === "Success rate by flow")!.expr
+    const [numerator, denominator] = rate.split(" / ")
+    expect(numerator).toContain('| outcome="succeeded"')
+    expect(numerator).toContain(` or (0 * ${denominator})`)
+    expect(denominator).not.toContain('| outcome="succeeded"')
+  })
+
   test("filters only on lines the app records, and parses only fields they carry", () => {
     const records = new Set<string>([...FLOWS_TELEMETRY.records, SPEND.record])
     const fields = new Set<string>([...BROWSER_TELEMETRY.fields, ...SPEND.fields])

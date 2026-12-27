@@ -3,8 +3,10 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpEffect from "effect/http/HttpEffect"
+import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import * as Metric from "effect/Metric"
+import * as OtlpExporter from "effect/observability/OtlpExporter"
 import * as References from "effect/References"
 import { Metric as FlowsMetric, Otlp, OtlpRelay } from "../src/index.ts"
 
@@ -61,6 +63,43 @@ const endless = (onPull: () => void) =>
   })
 
 describe("OtlpRelay", () => {
+  it.effect("counts the relay's rejected log records, spans and data points in the sender's own registry", () =>
+    Effect.gen(function*() {
+      const { handle, lines, count } = relay({ allow: { records: ["kept"], fields: ["otlp.signal"] } })
+      const posts: Array<string> = []
+      const warnings: Array<unknown> = []
+      const logger = Logger.make(({ logLevel, fiber }) => {
+        if (logLevel === "Warn") warnings.push(fiber.getRef(References.CurrentLogAnnotations))
+      })
+      yield* Effect.gen(function*() {
+        yield* Effect.logInfo("kept")
+        yield* Effect.logInfo("private record")
+        yield* Effect.void.pipe(Effect.withSpan("private span"))
+        yield* Metric.update(Metric.counter("private_metric"), 10)
+        yield* (yield* OtlpExporter.Flusher).flush
+        for (const signal of ["logs", "traces", "metrics"]) {
+          const rejected = Metric.withAttributes(Metric.counter("flows_observability_otlp_rejected"), { signal })
+          const n = count(FlowsMetric.relayDroppedRecords, { signal, reason: "not_allowed" })
+          expect(n).toBeGreaterThan(0)
+          expect((yield* Metric.value(rejected)).count).toBe(n)
+          expect(warnings).toContainEqual({ code: "otlp_export_rejected", signal, rejected: n, total: n })
+        }
+        expect((yield* Metric.value(Metric.counter("flows_observability_otlp_dropped"))).count).toBe(0)
+        expect(posts.sort()).toEqual(["/v1/logs", "/v1/metrics", "/v1/traces"])
+        expect(lines.map((line) => line.message)).toEqual(["kept"])
+      }).pipe(
+        Effect.provide(
+          Otlp.layerFetch({ baseUrl: "http://relay.test" }).pipe(Layer.provideMerge(OtlpExporter.layerFlusher))
+        ),
+        Effect.provideService(FetchHttpClient.Fetch, (input, init) => {
+          posts.push(new URL(String(input)).pathname)
+          return handle(new Request(input, init))
+        }),
+        Effect.provideService(Metric.MetricRegistry, new Map()),
+        Effect.provide(Logger.layer([logger]))
+      )
+    }))
+
   it.effect("relays exporter log records with severity, trace context and flattened attributes", () =>
     Effect.gen(function*() {
       const { lines, handle, count } = relay()

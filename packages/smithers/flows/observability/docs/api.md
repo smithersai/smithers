@@ -246,9 +246,20 @@ never fails the application effect and never surfaces as an unhandled
 rejection. Closing the layer's scope performs the final flush, bounded by
 `shutdownTimeout`.
 
-The exporter acts on a response's status and `retry-after` header only. It
-never reads the response body: each exchange ends when the status arrives, so
-a collector that never finishes its answer cannot stall a signal.
+The exporter reads successful `application/json` replies within the same
+ten-second request deadline and four-request limit. It stops at 8 KiB.
+Other responses end at the headers, preserving status and `retry-after`.
+
+| Sender counter                               | What it counts by `signal`                           | Ambient warning code           |
+| -------------------------------------------- | ---------------------------------------------------- | ------------------------------ |
+| `flows_observability_otlp_rejected`          | Records reported by `partialSuccess`                 | `otlp_export_rejected`         |
+| `flows_observability_otlp_invalid_responses` | Malformed, oversized, failed or stalled JSON replies | `otlp_export_invalid_response` |
+
+The first counter uses `rejectedLogRecords`, `rejectedSpans` or
+`rejectedDataPoints` for the request's signal. Both counters are separate from
+discarded batches. Each warning is limited to once per minute per signal per
+transport and omits the collector's message. Both outcomes advance to the
+next part without replaying records the collector may have accepted.
 
 The shape of what a collector receives is in
 [Export to an OTLP collector](./guides/export-to-a-collector.md#what-the-collector-receives).
