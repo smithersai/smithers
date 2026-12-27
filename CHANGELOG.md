@@ -63,7 +63,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-567 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+572 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -93,6 +93,10 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **ci:** preserve consumer types and bound CLI starter contention ([06422a8814](https://github.com/smithersai/smithers/commit/06422a8814d2ca24a8e23eb1b596624b5bbf30a5))
+- **model:** preserve nullable usage and close interrupted tool calls exactly once ([44fc9579e7](https://github.com/smithersai/smithers/commit/44fc9579e75bf7385f49a09ea8d3e7aceeb954f4))
+- **mcp:** frame named events and keep transient reply failures local to their call ([79ff4e7c90](https://github.com/smithersai/smithers/commit/79ff4e7c90587bbef77d6507ce01190508e3a2a2))
+- **gateway:** preserve trace ancestry and clear stale end times when reopening spans ([bef8338008](https://github.com/smithersai/smithers/commit/bef8338008846facc075a6c2caa5dfa460f29be8))
 - **migrate:** resolve factory aliases, top-level schema fields and migration checks ([e3da9c782b](https://github.com/smithersai/smithers/commit/e3da9c782b07bb8e996ebb1afe5d22d4c86a97cb))
 - **notifications:** honor repeated retry delays and resolve acknowledgement aliases ([2b6f43671e](https://github.com/smithersai/smithers/commit/2b6f43671e77d9922e018bb1a8e455dc8bd7cafd))
 - **control:** enforce pause forwarding and isolate independent channel deliveries ([25d82bace7](https://github.com/smithersai/smithers/commit/25d82bace7c5bcedda5669e76c9d0f28a72924ad))
@@ -497,6 +501,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- Honor OpenAPI references, query styles and selected operation inputs ([e878c34e85](https://github.com/smithersai/smithers/commit/e878c34e8573a1ef556dae6593ef4748251b72a0))
 - Respect RPC tool byte budgets and distinguish unknown lifetime charges from zero ([e25cdaea0a](https://github.com/smithersai/smithers/commit/e25cdaea0a7852b74a60847ea183b0184a587019))
 - **test(build):** verify deferred deadlines and incomplete remote restores ([65270ea739](https://github.com/smithersai/smithers/commit/65270ea739d85e75e781c028df90ab53f3713935))
 - **test(ci):** verify pnpm module search order through nested script launches ([b4491c4ed1](https://github.com/smithersai/smithers/commit/b4491c4ed19ced3e673bfe7693251d308412f796))
