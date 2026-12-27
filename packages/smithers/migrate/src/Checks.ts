@@ -372,10 +372,13 @@ const schedulerLoop = (node: ts.Node): string | undefined => {
       : undefined
     if (name === "setInterval") return `${callee.getText()}( is a run loop; the engine owns scheduling`
   }
-  if (ts.isWhileStatement(node)) {
-    const condition = unparenthesized(node.expression)
+  if (ts.isWhileStatement(node) || ts.isDoStatement(node) || ts.isForStatement(node)) {
+    const expression = ts.isForStatement(node) ? node.condition : node.expression
+    if (expression === undefined) return "for (;;) is a run loop; the engine owns scheduling"
+    const condition = unparenthesized(expression)
     if (condition.kind === ts.SyntaxKind.TrueKeyword || (ts.isNumericLiteral(condition) && condition.text === "1")) {
-      return `while (${condition.getText()}) is a run loop; the engine owns scheduling`
+      const loop = ts.isForStatement(node) ? `for (; ${condition.getText()};)` : `while (${condition.getText()})`
+      return `${loop} is a run loop; the engine owns scheduling`
     }
   }
   return undefined
@@ -546,8 +549,12 @@ export const run = (
           // substring of prose: a seat `openai:gpt` is not justified by the
           // word "gpt" in a comment or a prompt sentence.
           const quoted = [`"${model}"`, `'${model}'`, `\`${model}\``, `("${model}")`, `('${model}')`]
+          // Match the whole seat in prose. A period in a version continues
+          // the ID, but a period at the end of the sentence does not.
+          const escaped = seat.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+          const named = new RegExp(`(?<![\\w.:/@+-])${escaped}(?![\\w/@+-]|[.:]\\w)`)
           const justified = quoted.some((token) => sourceText.includes(token)) ||
-            decisions.some((answer) => answer.includes(seat))
+            (seat.length > 0 && decisions.some((answer) => named.test(answer)))
           return justified
             ? undefined
             : `seat "${seat}" names a model that is in neither the unit's source nor a recorded decision`
@@ -586,7 +593,7 @@ export const run = (
         findAll(
           file,
           sources.get(file)?.comments ?? text,
-          new RegExp(`${marker.replace(/[()]/g, "\\$&")}:?\\s*([^\\n]*)`, "g"),
+          new RegExp(`${marker.replace(/[()]/g, "\\$&")}:?[ \\t]*[^\\r\\n]*?(?=\\*/|-->|[\\r\\n]|$)`, "g"),
           (match) => match
         )
           .flatMap((finding) => {

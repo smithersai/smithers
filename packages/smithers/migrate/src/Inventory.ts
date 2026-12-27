@@ -142,6 +142,31 @@ const ctxMethods = new Set(
   Constructs.byKind("ctx").map((entry) => entry.name.slice("ctx.".length))
 )
 
+const oldFacade = (specifier: string): boolean =>
+  Detect.isOldSpecifier(specifier, { localFacade: true }) || specifier.startsWith("@smthrs/")
+
+/** A foreign factory can have the same name as the one in the old facade. */
+const localFactories = (
+  imports: ReadonlyArray<Ts.ImportRecord>,
+  factories: ReadonlySet<string>
+): ReadonlySet<string> => {
+  const names = new Set(factories)
+  for (const record of imports) {
+    const eligible = !record.typeOnly && (oldFacade(record.specifier) || record.specifier.startsWith("."))
+    for (const [local, imported] of record.names) {
+      names.delete(local)
+      if (eligible && factories.has(imported)) names.add(local)
+    }
+    if (record.namespace !== undefined) {
+      names.delete(record.namespace)
+      if (eligible) {
+        for (const factory of factories) names.add(`${record.namespace}.${factory}`)
+      }
+    }
+  }
+  return names
+}
+
 /**
  * The names of local functions that hand back a `createSmithers` result.
  *
@@ -157,23 +182,26 @@ export const factoryNames = (
   sources: ReadonlyMap<string, string>,
   parse: typeof Ts.parse = Ts.parse
 ): ReadonlySet<string> => {
-  const names = new Set<string>(["createSmithers", "createSmithersPostgres", "createSmithersCloudflare"])
+  const direct = new Set(["createSmithers", "createSmithersPostgres", "createSmithersCloudflare"])
+  const names = new Set(direct)
   for (const [file, text] of sources) {
-    if (!/\bcreateSmithers\w*\s*\(/.test(text)) continue
+    if (!/\.[cm]?[jt]sx?$/i.test(file) || !/\bcreateSmithers\w*\b/.test(text)) continue
     const parsed = parse(file, text)
+    const calls = localFactories(Ts.imports(parsed, "local"), direct)
     Ts.forEachNode(parsed, (node) => {
-      if (ts.isFunctionDeclaration(node) && node.name !== undefined && node.body !== undefined) {
-        if (/\bcreateSmithers\w*\s*\(/.test(node.body.getText())) names.add(node.name.text)
-        return
-      }
-      if (
-        ts.isVariableDeclaration(node) &&
-        ts.isIdentifier(node.name) &&
-        node.initializer !== undefined &&
-        (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer)) &&
-        /\bcreateSmithers\w*\s*\(/.test(node.initializer.getText())
-      ) {
-        names.add(node.name.text)
+      if (!ts.isCallExpression(node) || !calls.has(Ts.calleeName(node))) return
+      for (let owner = node.parent; owner !== undefined; owner = owner.parent) {
+        if (ts.isFunctionDeclaration(owner)) {
+          if (owner.name !== undefined) names.add(owner.name.text)
+          return
+        }
+        if (ts.isArrowFunction(owner) || ts.isFunctionExpression(owner)) {
+          const declaration = owner.parent
+          if (ts.isVariableDeclaration(declaration) && ts.isIdentifier(declaration.name)) {
+            names.add(declaration.name.text)
+          }
+          return
+        }
       }
     })
   }
@@ -278,6 +306,40 @@ const resolveRelative = (from: string, specifier: string): string => {
   return parts.join("/")
 }
 
+/** A known absent field returns null. A dynamic shape or override returns
+ * undefined, so an earlier declaration cannot supply a possibly stale type. */
+const shapeField = (shape: ts.Expression | undefined, field: string): string | null | undefined => {
+  if (shape === undefined || !ts.isObjectLiteralExpression(shape)) return undefined
+  let value: string | null | undefined = null
+  for (const item of shape.properties) {
+    if (!("name" in item) || item.name === undefined || ts.isComputedPropertyName(item.name)) value = undefined
+    else if (item.name.text === field) value = ts.isPropertyAssignment(item) ? item.initializer.getText() : undefined
+  }
+  return value
+}
+
+const schemaField = (schema: ts.Expression | undefined, field: string): string | null | undefined => {
+  if (schema === undefined) return undefined
+  if (ts.isParenthesizedExpression(schema)) return schemaField(schema.expression, field)
+  if (!ts.isCallExpression(schema) || !ts.isPropertyAccessExpression(schema.expression)) return undefined
+  const method = schema.expression.name.text
+  const base = schema.expression.expression
+  const argument = schema.arguments[0]
+  if (["object", "strictObject", "looseObject"].includes(method)) return shapeField(argument, field)
+  if (["extend", "safeExtend", "augment", "merge"].includes(method)) {
+    const override = method === "merge" ? schemaField(argument, field) : shapeField(argument, field)
+    return override === null ? schemaField(base, field) : override
+  }
+  if (
+    ["strict", "strip", "passthrough", "describe", "readonly", "brand", "refine", "superRefine", "meta"].includes(
+      method
+    )
+  ) {
+    return schemaField(base, field)
+  }
+  return undefined
+}
+
 const entry = (
   file: string,
   source: ts.SourceFile,
@@ -324,30 +386,14 @@ export const scanFile = (
   // Local name to catalog name, for everything that came from an old import or
   // from destructuring a factory.
   const bound = new Map<string, string>()
-  // The local names a foreign authoring API binds. Plue's `issue-pipeline.tsx`
-  // imports `createSmithers` from `@smithers-ai/workflow` and `Worktree` from
-  // `smithers-orchestrator` in the same file, so the factory has to be judged
-  // by where it came from, not by its name.
-  const foreign = new Set<string>()
+  const imports = Ts.imports(source, "local")
+  const factories = localFactories(imports, options.factories)
   // The local names an old namespace import binds: `import * as Old from
   // "smthrs"` makes `<Old.Worktree>` the catalog's `Worktree`.
   const namespaces = new Set<string>()
-  for (const record of Ts.imports(source)) {
-    if (Detect.foreignAuthoringApis.includes(record.specifier)) {
-      for (const [local] of record.names) foreign.add(local)
-      if (record.namespace !== undefined) foreign.add(record.namespace)
-    }
-  }
-  for (const record of Ts.imports(source)) {
+  for (const record of imports) {
+    if (record.typeOnly) continue
     const specifier = record.specifier
-    const old = specifier === "smthrs" ||
-      specifier === "smithers" ||
-      specifier === "smithers-orchestrator" ||
-      specifier.startsWith("smthrs/") ||
-      specifier.startsWith("smithers/") ||
-      specifier.startsWith("smithers-orchestrator/") ||
-      specifier.startsWith("@smithers/") ||
-      specifier.startsWith("@smthrs/")
     // A pack splits the factory across files: one module calls
     // `createSmithers` and re-exports the bindings, and every workflow imports
     // them from there. Without this the whole pack scans as zero constructs.
@@ -358,7 +404,7 @@ export const scanFile = (
         if (resolved !== undefined) bound.set(local, resolved)
       }
     }
-    if (!old) continue
+    if (!oldFacade(specifier)) continue
     for (const [local, imported] of record.names) bound.set(local, imported)
     if (record.namespace !== undefined) namespaces.add(record.namespace)
   }
@@ -381,12 +427,6 @@ export const scanFile = (
       : resolved
   }
 
-  /** The name a call or constructor invokes, with an old namespace stripped. */
-  const calleeOf = (expression: ts.Expression): string => {
-    const text = expression.getText()
-    return qualified(text) ?? text
-  }
-
   // The `createSmithers` output-table schemas, by key, so `output={outputs.x}`
   // resolves to the zod chain the project actually wrote.
   const schemas = new Map<string, string>()
@@ -397,11 +437,7 @@ export const scanFile = (
       ts.isObjectBindingPattern(node.name) &&
       node.initializer !== undefined &&
       ts.isCallExpression(node.initializer) &&
-      options.factories.has(calleeOf(node.initializer.expression)) &&
-      // A foreign `createSmithers` hands back a foreign `Workflow` and a
-      // foreign `Task`. Binding them would file that project's props against
-      // 0.x components that never declared them.
-      !foreign.has(Ts.calleeName(node.initializer))
+      factories.has(Ts.calleeName(node.initializer))
     ) {
       for (const [local, imported] of Ts.destructuredNames(node.name)) {
         if (factoryBindings.includes(imported)) bound.set(local, imported)
@@ -431,7 +467,8 @@ export const scanFile = (
   /** The `.mdx` element the children of a task render, when there is one. */
   const promptElement = (children: ReadonlyArray<ts.JsxChild>): ts.JsxOpeningLikeElement | undefined => {
     const specifiers = new Map<string, string>()
-    for (const record of Ts.imports(source)) {
+    for (const record of imports) {
+      if (record.typeOnly) continue
       if (!record.specifier.endsWith(".mdx")) continue
       for (const [local, imported] of record.names) {
         if (imported === "default") specifiers.set(local, record.specifier)
@@ -450,7 +487,8 @@ export const scanFile = (
 
   /** The specifier one prompt element imports its body from. */
   const promptSpecifier = (element: ts.JsxOpeningLikeElement): string | undefined => {
-    for (const record of Ts.imports(source)) {
+    for (const record of imports) {
+      if (record.typeOnly) continue
       if (!record.specifier.endsWith(".mdx")) continue
       for (const [local, imported] of record.names) {
         if (imported === "default" && local === Ts.tagName(element)) return record.specifier
@@ -463,13 +501,9 @@ export const scanFile = (
   const fieldChain = (chain: string | undefined, field: string): string | undefined => {
     if (chain === undefined) return undefined
     const parsed = parse("chain.ts", `const value = ${chain}`)
-    let found: string | undefined
-    Ts.forEachNode(parsed, (node) => {
-      if (found !== undefined || !ts.isPropertyAssignment(node)) return
-      if (node.name === undefined || node.name.getText() !== field) return
-      found = node.initializer.getText()
-    })
-    return found
+    const statement = parsed.statements[0]
+    if (statement === undefined || !ts.isVariableStatement(statement)) return undefined
+    return schemaField(statement.declarationList.declarations[0]?.initializer, field) ?? undefined
   }
 
   /** The zod chain each key of a `deps` prop resolves to. */
@@ -841,7 +875,7 @@ export const scanFile = (
     ) {
       const name = node.expression.getText()
       const resolved = bound.get(name) ?? qualified(name) ??
-        (options.factories.has(name) ? "createSmithers" : undefined)
+        (factories.has(name) ? "createSmithers" : undefined)
       if (
         resolved !== undefined &&
         (runtimeCalls.has(resolved) || agentNames.has(resolved) || factoryCalls.has(resolved))
@@ -901,6 +935,16 @@ export const mdxImports = (
 
 const withoutExtension = (file: string): string => file.replace(/\.(?:[cm]?[jt]sx?)$/, "")
 
+/** Resolve only extensionless directory imports through an index. Even a
+ * direct file without factory bindings shadows the directory beside it. */
+const moduleKey = (sources: ReadonlyMap<string, string>, file: string, specifier: string): string => {
+  const path = resolveRelative(file, specifier)
+  const key = withoutExtension(path)
+  if (path !== key || sources.has(path)) return key
+  if ([".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"].some((ext) => sources.has(path + ext))) return key
+  return path === "" ? "index" : `${path}/index`
+}
+
 /**
  * The factory bindings each module re-exports, by module path without its
  * extension.
@@ -933,43 +977,67 @@ export const factoryReexports = (
     readonly names: ReadonlyMap<string, string> | undefined
   }> = []
   for (const [file, text] of sources) {
-    const declares = /\bcreateSmithers\w*\s*\(/.test(text)
-    const forwardsNames = /\.[cm]?[jt]sx?$/.test(file) && /\bexport\s*[*{]/.test(text)
-    if (!declares && !forwardsNames) continue
+    if (!/\.[cm]?[jt]sx?$/i.test(file) || !/\bexport\b/.test(text)) continue
     const source = parse(file, text)
+    const imports = Ts.imports(source, "local")
+    const calls = localFactories(imports, factories)
+    const module = withoutExtension(file)
     const bindings = new Map<string, string>()
+    const declared = new Map<string, string>()
+    const listed = new Map<string, string>()
     for (const statement of source.statements) {
       if (ts.isExportDeclaration(statement)) {
         const specifier = statement.moduleSpecifier
         const clause = statement.exportClause
-        if (statement.isTypeOnly || specifier === undefined || !ts.isStringLiteral(specifier)) continue
-        // `export * as ns from` binds a namespace, which no workflow tag reads.
-        if (!specifier.text.startsWith(".") || (clause !== undefined && !ts.isNamedExports(clause))) continue
-        forwards.push({
-          module: withoutExtension(file),
-          from: withoutExtension(resolveRelative(file, specifier.text)),
-          names: clause === undefined ? undefined : new Map(
-            clause.elements.filter((element) => !element.isTypeOnly).map((element) => [
-              element.name.text,
-              element.propertyName?.text ?? element.name.text
-            ])
-          )
-        })
+        if (statement.isTypeOnly || (clause !== undefined && !ts.isNamedExports(clause))) continue
+        const names = clause === undefined ? undefined : new Map(
+          clause.elements.filter((element) => !element.isTypeOnly).map((element) => [
+            element.name.text,
+            element.propertyName?.text ?? element.name.text
+          ])
+        )
+        if (specifier === undefined) {
+          for (const [exported, local] of names ?? []) listed.set(exported, local)
+        } else if (ts.isStringLiteral(specifier) && specifier.text.startsWith(".")) {
+          forwards.push({ module, from: moduleKey(sources, file, specifier.text), names })
+        }
         continue
       }
       if (!ts.isVariableStatement(statement)) continue
       const exported = statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
-      if (exported !== true) continue
       for (const declaration of statement.declarationList.declarations) {
         if (!ts.isObjectBindingPattern(declaration.name) || declaration.initializer === undefined) continue
-        if (!ts.isCallExpression(declaration.initializer)) continue
-        if (!factories.has(Ts.calleeName(declaration.initializer))) continue
+        if (!ts.isCallExpression(declaration.initializer) || !calls.has(Ts.calleeName(declaration.initializer))) {
+          continue
+        }
         for (const [local, imported] of Ts.destructuredNames(declaration.name)) {
-          if (factoryBindings.includes(imported)) bindings.set(local, imported)
+          if (!factoryBindings.includes(imported)) continue
+          declared.set(local, imported)
+          if (exported) bindings.set(local, imported)
         }
       }
     }
-    if (bindings.size > 0) modules.set(withoutExtension(file), bindings)
+    // A local export list can come before its declaration or rename a
+    // relative import. Only explicitly listed locals escape this module.
+    for (const [exported, local] of listed) {
+      const binding = declared.get(local)
+      if (binding !== undefined) {
+        bindings.set(exported, binding)
+        continue
+      }
+      for (const record of imports) {
+        if (record.typeOnly || !record.specifier.startsWith(".")) continue
+        const name = record.names.get(local)
+        if (name !== undefined) {
+          forwards.push({
+            module,
+            from: moduleKey(sources, file, record.specifier),
+            names: new Map([[exported, name]])
+          })
+        }
+      }
+    }
+    if (bindings.size > 0) modules.set(module, bindings)
   }
   // Each pass adds at least one name to one module or stops, so a barrel cycle
   // ends once every name has reached every module it can.
@@ -1032,7 +1100,7 @@ export const scan = (
         parse,
         prompt: (specifier) => detection.sources.get(resolveRelative(file, specifier)),
         reexports: (specifier) =>
-          specifier.startsWith(".") ? reexports.get(withoutExtension(resolveRelative(file, specifier))) : undefined,
+          specifier.startsWith(".") ? reexports.get(moduleKey(detection.sources, file, specifier)) : undefined,
         ...(carried === undefined ? {} : { headers: carried })
       }))
     }

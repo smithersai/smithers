@@ -190,12 +190,13 @@ export const forEachNode = (node: ts.Node, visit: (node: ts.Node) => void): void
 
 /**
  * Reads every import in a file, including `export ... from` re-exports, which
- * bind an old specifier just as an import does.
+ * name an old specifier just as an import does. Use "local" for bindings
+ * available within the module itself.
  *
  * @since 1.0.0-rc.0
  * @private
  */
-export const imports = (source: ts.SourceFile): ReadonlyArray<ImportRecord> => {
+export const imports = (source: ts.SourceFile, mode: "all" | "local" = "all"): ReadonlyArray<ImportRecord> => {
   const records: Array<ImportRecord> = []
   for (const statement of source.statements) {
     const clauseOf = (): { specifier: string; node: ts.Node } | undefined => {
@@ -203,7 +204,7 @@ export const imports = (source: ts.SourceFile): ReadonlyArray<ImportRecord> => {
         return { specifier: statement.moduleSpecifier.text, node: statement }
       }
       if (
-        ts.isExportDeclaration(statement) &&
+        mode === "all" && ts.isExportDeclaration(statement) &&
         statement.moduleSpecifier !== undefined &&
         ts.isStringLiteral(statement.moduleSpecifier)
       ) {
