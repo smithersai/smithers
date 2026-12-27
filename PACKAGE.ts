@@ -511,14 +511,10 @@ const verifyLean = Smithers.Shell.Build({
   data: [
     Smithers.file(".github/scripts/ci/verify-lean.sh"),
     Smithers.file("//.smithers/flows/package.json"),
-    Smithers.file("//.smithers/flows/evidence/state/Decision.lean"),
-    Smithers.file("//.smithers/flows/evidence/state/Workflow.lean"),
-    Smithers.file("//.smithers/flows/evidence/state/workflow-cases.mjs"),
-    Smithers.file("//.smithers/flows/evidence/state/Sources.ts"),
     Smithers.file("//.smithers/flows/evidence/state/lean-toolchain"),
-    Smithers.file("//.smithers/flows/evidence/state/decision-cases.mjs"),
-    Smithers.file("//.smithers/flows/evidence/state/decision-proof.mjs"),
-    Smithers.file("//.smithers/flows/evidence/state/State.ts"),
+    Smithers.glob("//.smithers/flows/evidence/state/*.{lean,mjs,ts}"),
+    Smithers.file("//apps/ci-site/ops/cloud-health.mjs"),
+    Smithers.file("//apps/site/scripts/public-install.mjs"),
     Smithers.file("package.json"),
     ...["apps/mvp", "apps/sh", "packages/ci"].map(cwd => Smithers.Filegroup({
       cwd,

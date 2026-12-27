@@ -55042,35 +55042,20 @@
       },
       {
         "kind": "file",
-        "path": ".smithers/flows/evidence/state/Decision.lean"
-      },
-      {
-        "kind": "file",
-        "path": ".smithers/flows/evidence/state/Workflow.lean"
-      },
-      {
-        "kind": "file",
-        "path": ".smithers/flows/evidence/state/workflow-cases.mjs"
-      },
-      {
-        "kind": "file",
-        "path": ".smithers/flows/evidence/state/Sources.ts"
-      },
-      {
-        "kind": "file",
         "path": ".smithers/flows/evidence/state/lean-toolchain"
       },
       {
-        "kind": "file",
-        "path": ".smithers/flows/evidence/state/decision-cases.mjs"
+        "kind": "glob",
+        "pattern": ".smithers/flows/evidence/state/*.{lean,mjs,ts}",
+        "exclude": []
       },
       {
         "kind": "file",
-        "path": ".smithers/flows/evidence/state/decision-proof.mjs"
+        "path": "apps/ci-site/ops/cloud-health.mjs"
       },
       {
         "kind": "file",
-        "path": ".smithers/flows/evidence/state/State.ts"
+        "path": "apps/site/scripts/public-install.mjs"
       },
       {
         "kind": "file",

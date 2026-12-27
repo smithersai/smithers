@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "verify:lean": "node --test evidence/state/decision-proof.mjs",
+    "verify:lean": "node --test evidence/state/decision-proof.mjs evidence/state/history-*.test.mjs",
     "check": "vibelang -p tsconfig.json --noEmit",
     "typecheck": "vibelang -p tsconfig.json --noEmit",
     "test": "node --import vibelang/register --test test/*.test.ts test/canary-coding-setup.test.mjs",
