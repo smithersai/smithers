@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-521 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+522 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -86,6 +86,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **cli:** retry transient memory fixture removal errors ([87d140ef2c](https://github.com/smithersai/smithers/commit/87d140ef2c53af3edccc61b2dc03f0934cca615d))
 - **build:** retire exited workers before reusing the installed tree pool ([afcd916b18](https://github.com/smithersai/smithers/commit/afcd916b18aa1cf3a86ff9fa53f017fbc17e7d63))
 - **build:** keep declaration reuse within verified producer boundaries ([bbc92d8767](https://github.com/smithersai/smithers/commit/bbc92d876736a0b5f4899ed27052cb739e0a7a6e))
 - **ci:** count gate targets anywhere in a shared Smithers test plan ([c8b9e60952](https://github.com/smithersai/smithers/commit/c8b9e6095258cd843bef0ff9f139a71ac83a983b))
