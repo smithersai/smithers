@@ -10,6 +10,7 @@ import { commitQuestion, hostOf, type Inventory, stepTimeoutHours, type Toolchai
 import type { Failure, GeneratedFile, GenerateOptions } from "../contract/Parts.vibe"
 import { reasonsSentence } from "../contract/Reasons.vibe"
 import { path as targetMapPath, type TargetMap } from "../contract/TargetMap.vibe"
+import { readSetup } from "../inventory/Setup.vibe"
 import { keepValue, keepVariable, keptNotes, type KeptRun, keptRuns, keptSteps } from "./Kept.vibe"
 import { lazySteps } from "./LazyArchives.ts"
 import { portablePlan } from "./PortablePlan.ts"
@@ -742,6 +743,51 @@ const renderSetup = (
   ])
 }
 
+// Only a known action and its fully expanded inputs may become an executable workflow step.
+// A caller can supply a plan directly, without going through the inventory reader.
+const validSetupPlan = (plan: StepPlan): boolean => {
+  const groups = plan.legs.length > 0 ? plan.legs : [{ id: "1", toolchains: plan.toolchains }]
+  return groups.every(({ id, toolchains }) =>
+    toolchains.every((tool) => {
+      if (tool.action === undefined) return true
+      if (!/^[1-9]\d*$/.test(id)) return false
+      const name = tool.action.split("@")[0]?.toLowerCase()
+      if (tool.version?.includes("${{")) return false
+      if (tool.name === "nix") {
+        return name === "cachix/install-nix-action" && readSetup(tool.action, undefined)?.problem === undefined
+      }
+      if (tool.name === "php") {
+        return name === "shivammathur/setup-php" &&
+          readSetup(tool.action, { "php-version": tool.version })?.problem === undefined
+      }
+      if (name !== "erlef/setup-beam" || (tool.name !== "beam" && tool.name !== "elixir")) return false
+      const pair = toolchains.filter((other) => other.action === tool.action)
+      const otp = pair.find((other) => other.name === "beam")?.version
+      const elixir = pair.find((other) => other.name === "elixir")?.version
+      return readSetup(tool.action, {
+        "otp-version": otp,
+        ...(elixir === undefined ? {} : { "elixir-version": elixir })
+      })?.problem === undefined
+    })
+  )
+}
+
+// Keep the original pin and paired runtime inputs on just the matrix leg that needs them.
+const languageSteps = (tools: ReadonlyArray<Toolchain>, leg?: string): Array<Yaml.Item> =>
+  tools.flatMap((tool) => {
+    if (tool.action === undefined || tool.name === "elixir") return []
+    const elixir = tools.find((other) => other.name === "elixir" && other.action === tool.action)
+    const inputs = tool.name === "nix" ? [] : [
+      Yaml.entry(tool.name === "php" ? "php-version" : "otp-version", githubText(tool.version as string)),
+      ...(elixir?.version === undefined ? [] : [Yaml.entry("elixir-version", githubText(elixir.version))])
+    ]
+    return [step([
+      ...(leg === undefined ? [] : [Yaml.entry("if", `matrix.leg == ${leg}`)]),
+      Yaml.entry("uses", tool.action),
+      ...(inputs.length === 0 ? [] : [Yaml.entry("with", Yaml.mapping(inputs))])
+    ])]
+  })
+
 // The tools with a known setup action whose version differs between machines.
 const varyingTools = (legs: ReadonlyArray<Leg>): ReadonlySet<string> => {
   const versions = new Map<string, Set<string | undefined>>()
@@ -1300,7 +1346,12 @@ const renderWorkflow = (
     Yaml.entry("SMITHERS_COBUILD_CONTEXT", ""),
     Yaml.entry("SMITHERS_COBUILD_DOMAIN", "")
   ])
-  const tools = plan.toolchains.map((toolchain) => renderSetup(toolchain, varying, refs))
+  const tools = [
+    ...plan.toolchains.filter((tool) => tool.action === undefined).map((tool) => renderSetup(tool, varying, refs)),
+    ...(apart
+      ? plan.legs.flatMap((leg) => languageSteps(leg.toolchains, leg.id))
+      : languageSteps(plan.toolchains))
+  ]
   const publishers = publishingJobs(
     plan,
     confined,
@@ -1479,6 +1530,8 @@ export const renderFiles = (
   options: RenderOptions | undefined,
   wide: () => Result.Result<StepPlan, Failure>
 ): Result.Result<ReadonlyArray<GeneratedFile>, Failure> => {
+  const unsafeSetup: Failure = { code: "unsupported", message: "Invalid runner setup in the plan.", part: "generate" }
+  if (!validSetupPlan(plan)) return Result.fail(unsafeSetup)
   // UTF-8 takes one to three bytes for each UTF-16 unit, so most lengths decide without encoding the text.
   const fits = (content: string): boolean =>
     content.length <= maximumPackageBytes &&
@@ -1501,6 +1554,7 @@ export const renderFiles = (
   )
   if (fits(narrowed)) return Result.succeed(filesOfPlan(inventory, plan, options, narrowed, true, narrowedSchedule))
   return Result.flatMap(wide(), (widened) => {
+    if (!validSetupPlan(widened)) return Result.fail(unsafeSetup)
     const widenedDurations = resolveDurations(widened, options?.durations)
     const widenedSchedule = analyzeSchedule(widened, false, widenedDurations)
     // Widening often changes only the input declarations. Reuse the result only for identical scripts in order.

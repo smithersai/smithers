@@ -1,0 +1,183 @@
+import { assert, describe, expect, it } from "vitest"
+import { parse } from "yaml"
+import { ci } from "../../src/contract/Inventory.vibe"
+import { renderFiles, workflowPath } from "../../src/generate/Render.ts"
+import { planSteps } from "../../src/generate/Steps.vibe"
+import { assemble } from "../../src/inventory/Draft.vibe"
+import { readWorkflow } from "../../src/inventory/GithubActions.vibe"
+
+interface SetupStep {
+  readonly uses: string
+  readonly with?: Record<string, unknown>
+}
+
+interface Workflow {
+  readonly jobs: Record<string, { readonly steps: Array<Record<string, unknown>> }>
+}
+
+const php: SetupStep = { uses: "shivammathur/setup-php@v2", with: { "php-version": "8.3" } }
+const beam: SetupStep = {
+  uses: "erlef/setup-beam@v1",
+  with: { "otp-version": "27", "elixir-version": "1.17" }
+}
+const nix: SetupStep = { uses: "cachix/install-nix-action@v31" }
+const setups = [php, beam, nix]
+const actionName = (uses: string) => uses.slice(0, uses.lastIndexOf("@"))
+
+const imported = (steps: ReadonlyArray<SetupStep>) => {
+  const parsed = readWorkflow(
+    ".github/workflows/ci.yml",
+    JSON.stringify({
+      on: ["push", "pull_request"],
+      jobs: {
+        check: {
+          "runs-on": "ubuntu-latest",
+          steps: [{ uses: "actions/checkout@v4" }, ...steps, { run: "echo checked" }]
+        }
+      }
+    }),
+    { applied: true }
+  )
+  expect(parsed.jobs).toHaveLength(1)
+  return ci(assemble("org/project", "a".repeat(40), [parsed]))
+}
+
+const generate = (steps: ReadonlyArray<SetupStep>) => {
+  const inventory = imported(steps)
+  expect(inventory.jobs.map((job) => job.name)).toEqual(["check"])
+  const plan = planSteps(inventory)
+  assert(plan._tag === "Success")
+  const output = renderFiles(inventory, plan.success, {}, () => planSteps(inventory, false))
+  assert(output._tag === "Success")
+  const workflow = output.success.find((file) => file.path === workflowPath)
+  assert(workflow)
+  return Object.values((parse(workflow.content) as Workflow).jobs).flatMap((job) => job.steps)
+}
+
+const emittedSetup = (steps: Array<Record<string, unknown>>, source: SetupStep) =>
+  steps.filter((step) => typeof step.uses === "string" && actionName(step.uses) === actionName(source.uses))
+
+describe("named setup actions in generated workflows", () => {
+  it.each(setups)("emits exactly one $uses step with only the requested inputs", (setup) => {
+    const expected = setup === beam
+      ? { uses: beam.uses, with: { "otp-version": 27, "elixir-version": "1.17" } }
+      : setup
+    expect(emittedSetup(generate([setup]), setup)).toEqual([expected])
+  })
+
+  it("keeps OTP and Elixir together while emitting PHP and input-free Nix once each", () => {
+    const steps = generate(setups)
+    expect(emittedSetup(steps, php)).toEqual([php])
+    expect(emittedSetup(steps, beam)).toEqual([
+      { uses: beam.uses, with: { "otp-version": 27, "elixir-version": "1.17" } }
+    ])
+    expect(emittedSetup(steps, nix)).toEqual([nix])
+    expect(steps.some((step) => typeof step.uses === "string" && /\/setup-(?:otp|elixir)@/.test(step.uses)))
+      .toBe(false)
+  })
+
+  it.each(setups)("preserves the repository's exact SHA pin for $uses", (setup) => {
+    const uses = `${actionName(setup.uses)}@0123456789abcdef0123456789abcdef01234567`
+    const pinned = { ...setup, uses }
+    const expected = setup === beam
+      ? { uses, with: { "otp-version": 27, "elixir-version": "1.17" } }
+      : pinned
+    expect(emittedSetup(generate([pinned]), pinned)).toEqual([expected])
+  })
+
+  const unsafe: Array<{ readonly reason: string; readonly setup: SetupStep }> = [
+    { reason: "PHP without an explicit version", setup: { uses: php.uses } },
+    { reason: "PHP runtime version expression", setup: { ...php, with: { "php-version": "${{ github.ref }}" } } },
+    { reason: "PHP extensions", setup: { ...php, with: { ...php.with, extensions: "redis" } } },
+    { reason: "PHP tools", setup: { ...php, with: { ...php.with, tools: "composer" } } },
+    { reason: "PHP coverage", setup: { ...php, with: { ...php.with, coverage: "xdebug" } } },
+    { reason: "PHP ini settings", setup: { ...php, with: { ...php.with, "ini-values": "memory_limit=512M" } } },
+    { reason: "BEAM without OTP", setup: { ...beam, with: { "elixir-version": "1.17" } } },
+
+    {
+      reason: "BEAM runtime OTP expression",
+      setup: { ...beam, with: { ...beam.with, "otp-version": "${{ github.ref }}" } }
+    },
+    {
+      reason: "BEAM runtime Elixir expression",
+      setup: { ...beam, with: { ...beam.with, "elixir-version": "${{ github.ref }}" } }
+    },
+    { reason: "BEAM version file", setup: { ...beam, with: { ...beam.with, "version-file": ".tool-versions" } } },
+    { reason: "BEAM extra tool", setup: { ...beam, with: { ...beam.with, "rebar3-version": "3.24" } } },
+    { reason: "Nix configuration", setup: { ...nix, with: { extra_nix_config: "experimental-features = flakes" } } },
+    { reason: "Nix custom installer", setup: { ...nix, with: { install_url: "https://example.invalid/install" } } },
+    { reason: "Nix installer options", setup: { ...nix, with: { install_options: "--daemon" } } }
+  ]
+
+  it.each(unsafe)("refuses $reason before generation", ({ setup }) => {
+    expect(imported([setup]).jobs).toEqual([])
+  })
+})
+
+const job = (steps: ReadonlyArray<unknown>, matrix?: unknown) => ({
+  "runs-on": "ubuntu-latest",
+  ...(matrix ? { strategy: { matrix } } : {}),
+  steps: [{ uses: "actions/checkout@v4" }, ...steps, { run: "echo done" }]
+})
+
+const select = (jobs: Record<string, unknown>) =>
+  ci(assemble("org/project", "a".repeat(40), [
+    readWorkflow(".github/workflows/ci.yml", JSON.stringify({ on: "push", jobs }), { applied: true })
+  ]))
+
+describe("setup selections across jobs", () => {
+  it("keeps each OTP and Elixir pair on its own leg, away from an unrelated job", () => {
+    const inventory = select({
+      unit: job([{
+        uses: beam.uses,
+        with: { "otp-version": "${{ matrix.otp }}", "elixir-version": "${{ matrix.ex }}" }
+      }], { include: [{ otp: "26", ex: "1.16" }, { otp: "27", ex: "1.17" }] }),
+      plain: job([])
+    })
+    const plan = planSteps(inventory)
+    assert(plan._tag === "Success")
+    const output = renderFiles(inventory, plan.success, {}, () => planSteps(inventory, false))
+    assert(output._tag === "Success")
+    const file = output.success.find((item) => item.path === workflowPath)
+    assert(file)
+    const workflow = parse(file.content) as Workflow
+    const actions = emittedSetup(workflow.jobs.ci!.steps, beam)
+    expect(plan.success.legs).toHaveLength(3)
+    expect(actions).toHaveLength(2)
+    for (const [otp, elixir] of [[26, "1.16"], [27, "1.17"]] as const) {
+      const leg = plan.success.legs.find((row) => row.toolchains.some((t) => t.version === elixir))
+      assert(leg)
+      expect(actions).toContainEqual({
+        if: `matrix.leg == ${leg.id}`,
+        uses: beam.uses,
+        with: { "otp-version": otp, "elixir-version": elixir }
+      })
+    }
+  })
+
+  it("accepts OTP alone without adding Elixir", () => {
+    const otp = { uses: beam.uses, with: { "otp-version": "26" } }
+    expect(emittedSetup(generate([otp]), otp)).toEqual([{ uses: beam.uses, with: { "otp-version": 26 } }])
+  })
+
+  it("keeps distinct Nix action pins separate even without a runtime version", () => {
+    const pin = "cachix/install-nix-action@" + "a".repeat(40)
+    const plan = planSteps(select({ a: job([nix]), b: job([{ uses: pin }]), c: job([]) }))
+    assert(plan._tag === "Success")
+    expect(plan.success.legs.map((leg) => leg.toolchains[0]?.action ?? "").sort()).toEqual(["", pin, nix.uses])
+  })
+
+  it("rejects repeated or reordered setup, extra environment, invalid matrix cells and mismatched OTP", () => {
+    const matrix = { ...php, with: { "php-version": "${{ matrix.php }}" } }
+    expect(
+      select({
+        repeated: job([php, php]),
+        late: job([{ run: "echo first" }, php]),
+        environ: job([{ ...php, env: { flag: "true" } }]),
+        bad: job([matrix], { php: ["8.3", "invalid"] }),
+        absent: job([matrix]),
+        mismatched: job([{ uses: beam.uses, with: { "otp-version": "26", "elixir-version": "1.17-otp-27" } }])
+      }).jobs
+    ).toEqual([])
+  })
+})

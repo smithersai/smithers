@@ -70,7 +70,15 @@ export const chooseToolchains = (inventory: Ci): Choice => {
     [toolchain.name, rank(toolchain), toolchain.source, toolchain.version ?? "", toolchain.job ?? ""].join("\n")
   // The generated workflow's own setup steps are read back by the next inventory. They are this generator's
   // choice, never the repository's: counting them would make a second run write a different workflow.
+  // Versioned runtime actions belong to a particular job. Never import a pin from an
+  // excluded job or install its tools on a runner shared with an unrelated job.
+  const scoped = new Set(inventory.toolchains.filter((tool) => {
+    const action = tool.action?.split("@")[0]?.toLowerCase()
+    return tool.source !== generatedWorkflow &&
+      (action === "shivammathur/setup-php" || action === "erlef/setup-beam" || action === "cachix/install-nix-action")
+  }))
   const ordered = inventory.toolchains
+    .filter((tool) => !scoped.has(tool))
     .filter((toolchain) => toolchain.source !== generatedWorkflow)
     .sort((left, right) => key(left) < key(right) ? -1 : 1)
 
@@ -114,14 +122,16 @@ export const chooseToolchains = (inventory: Ci): Choice => {
         : { name: toolchain.name, source: toolchain.source, version }
     })
   const toolsOf = (job: Job, variant: Variant): ReadonlyArray<Toolchain> =>
-    repository.map((tool) => {
+    [...repository.map((tool) => {
       const named = filledFor(job, tool.name, variant)
       return named === undefined ? tool : {
         name: tool.name,
         source: named.source,
         version: filledOf(named, variant) as string
       }
-    })
+    }), ...[...scoped].filter((tool) => tool.job === job.id).map((tool) =>
+      tool.version === undefined ? tool : { ...tool, version: expand(tool.version, variant) }
+    )]
 
   const notes: Array<string> = []
   for (const toolchain of own) {

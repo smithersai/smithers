@@ -580,7 +580,12 @@ const runsOnOf = (job: Job, variant: Variant): string | undefined => {
 
 // The versions a target runs under, as a person reads them.
 const versionsText = (tools: ReadonlyArray<Toolchain>): string =>
-  tools.flatMap((tool) => tool.version === undefined ? [] : [`${tool.name} ${tool.version}`]).join(", ")
+  tools.flatMap((tool) => {
+    if (tool.action !== undefined) {
+      return [tool.version === undefined ? tool.action : `${tool.action} ${tool.name} ${tool.version}`]
+    }
+    return tool.version === undefined ? [] : [`${tool.name} ${tool.version}`]
+  }).join(", ")
 
 const variantSuffix = (variant: Variant): string =>
   Object.keys(variant).sort(compare).map((name) => `--${clean(variant[name] as string)}`).join("")

@@ -322,6 +322,20 @@ Use a regular file at the repository root with one exact Go release from 1.21 on
 If the file names a toolchain or gives only a minor version, keep the original
 job or specify an exact `go-version` in the workflow.
 
+For the following setup steps, the generated workflow keeps the original
+action reference on the runner that needs it. A full commit SHA also works
+in place of the release tag.
+
+- `shivammathur/setup-php@v2` takes a numeric `php-version`, such as `8.3`.
+- `erlef/setup-beam@v1` takes `otp-version` and optionally `elixir-version`.
+  An Elixir build such as `1.17.3-otp-27` needs OTP 27.
+- `cachix/install-nix-action` accepts tags from `v20` through `v99` without inputs.
+
+A version can come from a single matrix variable. Use one unconditional
+setup per tool before commands run. Extra inputs, such as PHP extensions
+or Nix configuration, and step environment overrides leave the job out.
+Local replay still needs the tools on your machine.
+
 The [Markdown lint problem matcher](https://github.com/xt0rted/markdownlint-problem-matcher/blob/1a5fabfb577370cfdf5af944d418e4be3ea06f27/action.yml)
 registers annotations on GitHub. For that exact revision, replay runs the
 install and lint commands and reports the missing matcher in `stepsLeftOut`.

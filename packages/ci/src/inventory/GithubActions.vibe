@@ -1379,6 +1379,32 @@ const readUses = (context: StepContext, raw: Record<string, unknown>, uses: stri
       env: context.env
     })
     const tools = toolchainsOf(setup, uses, listed, job)
+    if (setup.problem === undefined && (action === "shivammathur/setup-php" || action === "erlef/setup-beam" || action === "cachix/install-nix-action")) {
+      const rows = state.matrix.variants
+      const repeats = tools.some((tool) =>
+        state.toolchains.some((prior) => prior.job === job.id && prior.name === tool.name)
+      )
+      if (state.userRan || ran.kind !== "always" || raw["env"] !== undefined || repeats) {
+        note(job, "uses", `${uses} requires a single unconditional setup before commands, without step environment overrides`)
+      }
+      // A matrix cell is untrusted data, including when it is missing or contains another expression.
+      const valid = (row: Readonly<Record<string, string>>): boolean => {
+        if (action === "cachix/install-nix-action") return true
+        const inputs: Record<string, string> = {}
+        for (const tool of tools) {
+          const key = tool.name === "beam" ? "otp-version" : tool.name + "-version"
+          const value = expand(tool.version ?? "", row)
+          if (!value || value.includes("${{")) return false
+          inputs[key] = value
+        }
+        const otp = inputs["elixir-version"]?.split("-otp-")[1]
+        if (otp !== undefined && inputs["otp-version"]?.split(".")[0] !== otp) return false
+        return readSetup(uses, inputs)?.problem === undefined
+      }
+      if (!(rows.length ? rows : [{}]).every(valid)) {
+        note(job, "uses", `${uses} has an unsupported runtime selection in the matrix`)
+      }
+    }
     if (state.facts.applied && setup.problem === undefined) {
       // Setup runs before the generated targets. It cannot ask their shell to choose a tool version.
       for (const [index, tool] of setup.tools.entries()) {

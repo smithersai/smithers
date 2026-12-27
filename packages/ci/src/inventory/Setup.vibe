@@ -70,6 +70,72 @@ export interface Setup {
   readonly problem?: string
 }
 
+const php = "shivammathur/setup-php"
+const beam = "erlef/setup-beam"
+const nix = "cachix/install-nix-action"
+const refs = new Map([
+  [php, /^v2(?:\.\d+){0,2}$/],
+  [beam, /^v1(?:\.\d+){0,2}$/],
+  [nix, /^v[2-9]\d$/]
+])
+
+const otp = /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){0,3}$/
+const axis = /^\$\{\{[ \t]*matrix\.[A-Za-z_][A-Za-z0-9_-]*[ \t]*\}\}$/
+const runtimeVersion = (tool: string, text: string): boolean => {
+  if (tool === "php") return numericVersion.test(text) && text.includes(".")
+  if (tool === "beam") return otp.test(text)
+  return tool === "elixir" && numericVersion.test(text.replace(/-otp-(?:0|[1-9]\d{0,5})$/, ""))
+}
+
+const setupOwner = (uses: string): string => (uses.split("@")[0] as string).toLowerCase()
+
+// Actions input names are case insensitive. Reject duplicate aliases before reading any value.
+const languageInputs = (inputs: unknown): Map<string, string> | undefined => {
+  const result = new Map<string, string>()
+  if (inputs === undefined) return result
+  if (!isRecord(inputs)) return undefined
+  const prototype = Object.getPrototypeOf(inputs)
+  if (prototype !== Object.prototype && prototype !== null) return undefined
+  for (const key of Reflect.ownKeys(inputs)) {
+    if (typeof key !== "string" || result.has(key.toLowerCase())) return undefined
+    const field = Object.getOwnPropertyDescriptor(inputs, key)
+    if (!field?.enumerable || !("value" in field)) return undefined
+    const raw: unknown = field.value
+    if (typeof raw !== "string" && typeof raw !== "number") return undefined
+    result.set(key.toLowerCase(), String(raw))
+  }
+  return result
+}
+
+/**
+ * Only accept setup inputs the generated workflow can reproduce exactly.
+ *
+ * @category readers
+ * @since 1.0.0
+ */
+const readLanguageSetup = (uses: string, inputs: unknown): Setup | undefined => {
+  const name = setupOwner(uses)
+  const releases = refs.get(name)
+  if (!releases) return undefined
+  const ref = uses.slice(name.length + 1)
+  const reject = { tools: [], problem: "requires a supported setup release and version inputs only" }
+  if (!uses.includes("@") || (!releases.test(ref) && !/^[a-f0-9]{40}$/i.test(ref))) return reject
+  const args = languageInputs(inputs)
+  if (args === undefined) return reject
+  if (name === nix) return args.size === 0 ? { tools: [{ name: "nix" }] } : reject
+  const requests = name === php
+    ? [["php", "php-version"]] as const
+    : [["beam", "otp-version"], ["elixir", "elixir-version"]] as const
+  const tools: Array<SetupTool> = []
+  for (const [tool, key] of requests) {
+    if (tool === "elixir" && !args.has(key)) continue
+    const text = args.get(key)
+    if (!text || !(runtimeVersion(tool, text) || axis.test(text))) return reject
+    tools.push({ name: tool, version: text })
+  }
+  return args.size === tools.length ? { tools } : reject
+}
+
 /** Actions that set a tool up under a name the rule does not read. */
 const otherNames: ReadonlyMap<string, string> = new Map([
   ["actions-rs/toolchain", "rust"],
@@ -572,6 +638,8 @@ export const readSetup = (
   inputs: unknown,
   read?: (file: string) => string | undefined
 ): Setup | undefined => {
+  const language = readLanguageSetup(uses, inputs)
+  if (language !== undefined) return language
   const unwrapped = unwrapVendoredAction(uses)
   if (pnpmComposite.test(unwrapped)) return readPnpmComposite(inputs, read)
   const [path, ref] = unwrapped.split("@") as [string, string | undefined]
