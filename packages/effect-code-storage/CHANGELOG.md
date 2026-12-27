@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- File downloads expose `release` to discard unstarted bodies. Proxy hosts can
+  supply `responseScope` for responses they might discard. Scoped branch
+  lookup failures report their remote error code while preserving HTTP 502.
 - Listing responses reject repeated continuation cursors, malformed UTF-8,
   invalid commit IDs and invalid timestamps.
 - File reads reject partial responses and enforce preview limits on decoded
