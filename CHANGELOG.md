@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-526 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+527 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -268,6 +268,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### ⚡ Performance
 
+- **ci:** wait for machine test servers to listen and cover mounted workspaces ([b7334f049a](https://github.com/smithersai/smithers/commit/b7334f049acabc0b783be2e090b6e5615212f280))
 - **ci:** cache the confined CLI build with its terminal UI dependencies ([61bd726953](https://github.com/smithersai/smithers/commit/61bd7269533ab8ea881b6af2f4dba93496c265ec))
 - **ci:** remove idle waits from recovery tests ([d8e7673dc0](https://github.com/smithersai/smithers/commit/d8e7673dc0c026e8848b0b87890b2a9dfaed7930))
 - **ci:** amortize CLI startup across native replay cases ([f90bedaa27](https://github.com/smithersai/smithers/commit/f90bedaa27549a2e3947b9fc8b592372a7b43336))
