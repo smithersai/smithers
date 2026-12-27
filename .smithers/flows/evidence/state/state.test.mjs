@@ -1872,6 +1872,42 @@ const shard = (index, overrides = {}) => ({
   }
 })
 
+test('separates host isolation limits from failed confinement attempts and actual cache hits', () => {
+  const reason = 'this host cannot confine a run to its declared inputs'
+  const report = shard(0, {
+    results: [
+      { label: 'private build', status: 'ran', durationMs: 9000, notStored: reason },
+      { label: 'other work', status: 'ran', durationMs: 1000 },
+      { label: 'hidden source', status: 'hit' }
+    ],
+    counts: { hit: 1, ran: 2, failed: 0, skipped: 0 },
+    notStored: [{ reason, count: 1 }]
+  })
+  const result = workspaceResults(2, [report])
+  assert.equal(result.complete, false)
+  assert.equal(result.hit, 1)
+  assert.deepEqual(result.causes, [['host isolation unavailable', 1]])
+  assert.match(result.detail, /Unstored rows · 1 host isolation unavailable/)
+  assert.equal(result.timeDetail, 'Summed target time · host isolation unavailable 90.0% (9s)')
+  assert.deepEqual(result.confinement, [])
+  assert.doesNotMatch(JSON.stringify(result), /private build|hidden source|other work/)
+
+  // A count without the associated target cannot establish how much time it took.
+  const aggregate = shard(1, { notStored: [{ reason, count: 1 }] })
+  const both = workspaceResults(2, [report, aggregate])
+  assert.deepEqual(both.causes, [['host isolation unavailable', 2]])
+  assert.equal(both.timeDetail, undefined)
+  report.report.notStored = []
+  assert.equal(workspaceResults(2, [report]), undefined)
+  delete report.report.notStored
+  assert.deepEqual(workspaceResults(2, [report]).causes, [['host isolation unavailable', 1]])
+  assert.equal(workspaceResults(2, [report]).timeDetail, undefined)
+  report.report.results[2].notStored = reason
+  assert.equal(workspaceResults(2, [report]), undefined)
+  const unknown = shard(0, { notStored: [{ reason: reason + ' private', count: 1 }] })
+  assert.deepEqual(workspaceResults(2, [unknown]).causes, [['other', 1]])
+})
+
 test('key comparison follows moved rows without exposing keys or implying hits', () => {
   const keyed = (index, name, key) => shard(index, {
     results: [{ label: name, status: 'ran', durationMs: 42, key }, { label: 'private', status: 'hit', key: 'e'.repeat(64) }]

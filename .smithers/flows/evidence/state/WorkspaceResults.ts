@@ -40,7 +40,9 @@ function compareInputs(inputs: Observations) {
   return compared ? { compared, changed } : undefined
 }
 
+const hostIsolation = "host isolation unavailable"
 const reasons = new Map([
+  ["this host cannot confine a run to its declared inputs", hostIsolation],
   ["it passed, but failed when confined to its declared inputs", "confinement"],
   ["it passed, but failed when confined to its declared inputs, on an earlier run", "prior confinement"],
   ["an installed tree changed after it was planned", "install changed"],
@@ -152,6 +154,8 @@ export function workspaceResults(
   let measured = 0
   let confined = 0
   let retriesComplete = true
+  let hostIsolationMs = 0
+  let hostIsolationComplete = true
   let keysComplete = true
   const inputs: Observations = new Map()
   const seen = new Set<number>()
@@ -175,6 +179,7 @@ export function workspaceResults(
     const local = new Set<string>()
     let retries = 0
     let priorFailures = 0
+    let hostRows = 0
     for (const row of report.results) {
       if (!object(row) || typeof row.label !== "string" || !row.label || row.label.length > 1024) return undefined
       if (local.has(row.label)) return undefined
@@ -184,6 +189,7 @@ export function workspaceResults(
       const reason = typeof row.notStored === "string" ? reasons.get(row.notStored) : undefined
       const timing = object(row.parts) && object(row.parts.ms) ? row.parts.ms.failedConfinement : undefined
       if (timing !== undefined && (status !== "ran" || reason !== "confinement")) return undefined
+      if (reason === hostIsolation && status !== "ran") return undefined
       counts[status]++
       totals[status]++
       if (status !== "ran" && status !== "failed") continue
@@ -218,6 +224,10 @@ export function workspaceResults(
         if (file) rankGroup(slowTests, { file, shard: index, ms: sample.ms })
       }
       executedMs += row.durationMs
+      if (reason === hostIsolation) {
+        hostRows++
+        hostIsolationMs += row.durationMs
+      }
       if (!slowest || row.durationMs > slowest.ms || (row.durationMs === slowest.ms && index < slowest.shard)) {
         slowest = { shard: index, ms: row.durationMs, name: displayName(row.label) }
       }
@@ -322,6 +332,7 @@ export function workspaceResults(
       let total = 0
       let reportedRetries = 0
       let reportedPrior = 0
+      let reportedHostRows = 0
       const distinct = new Set<string>()
       for (const item of report.notStored) {
         if (
@@ -334,10 +345,17 @@ export function workspaceResults(
         const reason = reasons.get(item.reason) ?? "other"
         if (reason === "confinement") reportedRetries = item.count
         if (reason === "prior confinement") reportedPrior = item.count
+        if (reason === hostIsolation) reportedHostRows = item.count
         unstored.set(reason, (unstored.get(reason) ?? 0) + item.count)
       }
       if (retries > reportedRetries || priorFailures > reportedPrior) return undefined
       if (retries < reportedRetries) retriesComplete = false
+      if (hostRows > reportedHostRows) return undefined
+      if (hostRows < reportedHostRows) hostIsolationComplete = false
+    } else {
+      // A legacy report without policy counts cannot establish a time share.
+      if (hostRows) unstored.set(hostIsolation, (unstored.get(hostIsolation) ?? 0) + hostRows)
+      if (counts.ran > hostRows) hostIsolationComplete = false
     }
   }
   let groups = 0
@@ -386,6 +404,9 @@ export function workspaceResults(
   const shares = executedMs > 0 ?
     [
       ...(repeated?.groups ? ["repeated groups " + share(repeated.totalMs)] : []),
+      ...(hostIsolationComplete && hostIsolationMs > 0 ?
+        [hostIsolation + " " + share(hostIsolationMs) + " (" + elapsed(hostIsolationMs) + ")"] :
+        []),
       ...(retriesComplete && confined ? ["confinement rows " + share(retryMs)] : []),
       ...(retriesComplete && measured > 0 && measured === confined ?
         ["discarded attempts " + share(failedMs) + " (" + elapsed(failedMs) + ")"] :

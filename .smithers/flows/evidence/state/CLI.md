@@ -548,6 +548,16 @@ host's display map can appear. Keep provider logs and raw records out of
 the MCP response. Use `causes` for the aggregate counts, since a policy
 can prevent storage without adding a reason to the individual result.
 
+A runner that cannot isolate a target from undeclared files can still run
+the check successfully. Its result cannot be reused. Look for
+`host isolation unavailable` in `causes` and `detail`. A separate
+`confinement` entry means the target actually failed under isolation.
+When the counts agree with the individual rows, `timeDetail` shows the
+share of summed execution time spent on the affected targets. Parallel
+executions overlap. The share does not predict wall time saved. For
+example, 34 source hits and five uncached checks can still leave 100%
+of execution time on those five checks.
+
 When the same target runs on multiple shards with different keys, inspect
 `summary.inputChanges`. Its `compared` count includes each such label once
 when all observed successful executions have consistent diagnostics for each
