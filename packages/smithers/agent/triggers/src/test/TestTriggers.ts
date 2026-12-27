@@ -316,11 +316,13 @@ export const layer: Layer.Layer<TriggerStore> = Layer.effect(TriggerStore)(Effec
           Effect.flatMap((now) =>
             Ref.modify(state, (current) => {
               const prior = current.triggers.get(snapshot.id)
+              const resumedAt = prior?.enabled === false && snapshot.enabled ? now : prior?.resumedAt
               const stored: Stored = {
                 ...snapshot,
                 input: serialized,
                 revision: (prior?.revision ?? 0) + 1,
                 registeredAt: prior?.registeredAt ?? now,
+                ...(resumedAt === undefined ? {} : { resumedAt }),
                 ...(prior?.lastFiredAt === undefined ? {} : { lastFiredAt: prior.lastFiredAt })
               }
               return [registered(stored), { ...current, triggers: new Map(current.triggers).set(snapshot.id, stored) }]

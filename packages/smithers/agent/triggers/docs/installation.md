@@ -57,11 +57,12 @@ Three subpath forms are not public and are blocked in the package's export map:
 
 Migrations are internal on purpose. `SqlTriggerStore.layer` applies
 `0001_triggers`, `0002_reservation_lease`, `0003_heartbeat`,
-`0004_fire_run_index`, `0005_registered_at`, and `0006_fire_newest_index` in
-order when it builds, so a host never runs them itself. These create the
+`0004_fire_run_index`, `0005_registered_at`, `0006_fire_newest_index`, and
+`0007_resumed_at` in order when it builds, so a host never runs them itself. These create the
 trigger and fire tables, add the reservation lease, create the scheduler
 heartbeat table, index fires by run, record each trigger's registration time,
-and index fires in the newest-first order a history page reads them.
+index fires in newest-first history order and record the latest resume
+time. The new nullable column leaves existing registrations and fire times intact.
 
 ## What a running host adds
 

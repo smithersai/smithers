@@ -5,6 +5,11 @@ The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the mov
 
 ## Unreleased
 
+Re-enabling a scheduled trigger now skips ticks from the pause even when
+another trigger holds back the scheduler. The durable scheduler rounds
+fractional poll intervals up to whole milliseconds and allows extra time
+for long start deadlines in its default freshness window.
+
 Smithers CI now checks the host runtime in a disposable copy before it
 plans generated targets. Existing callers can omit the optional preparation
 callback. The agent client also documents how to avoid blocking the reply
