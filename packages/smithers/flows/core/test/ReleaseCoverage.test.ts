@@ -2,6 +2,17 @@ import { describe, expect, it } from "vitest"
 import * as Markdown from "../src/Markdown.ts"
 
 describe("release coverage", () => {
+  it.each(["\n", "\r\n"])("accepts spaces and tabs after either fence with %j line endings", (newline) => {
+    const body = "First" + newline + "Second" + newline
+    const text = ["\uFEFF--- \t", "name: example", "description: Example", "---\t ", body].join(newline)
+    expect(Markdown.parseSkill(text)).toMatchObject({ _tag: "Success", success: { name: "example", body } })
+  })
+
+  it.each(["----", "---name", "--- text"])("does not treat %s as an opening fence", (opening) => {
+    const text = opening + "\nname: example\ndescription: Example\n---\nPrompt"
+    expect(Markdown.splitFrontmatter(text)).toEqual({ frontmatter: undefined, body: text })
+  })
+
   it("rejects a non-scalar allowed-tools value with the exact public error", () => {
     const result = Markdown.parseSkill(
       "---\nname: example\ndescription: Example\nallowed-tools:\n  nested: value\n---\nPrompt"

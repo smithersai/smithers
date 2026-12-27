@@ -56,8 +56,9 @@ every scalar arrives as a string and nothing is coerced behind your back.
 const lowered = Markdown.lowerSkill(document)
 ```
 
-The result is a `Flow` whose input is `{ args: string }` and whose output is
-`string`. Only `name`, `description`, and `allowed-tools` are lowered:
+`lowerSkill` returns a `Result`. On success, `lowered.success` holds a `Flow`
+whose input is `{ args: string }` and whose output is `string`. Only `name`,
+`description`, and `allowed-tools` are lowered:
 
 | Frontmatter     | Becomes                                 |
 | --------------- | --------------------------------------- |
@@ -131,7 +132,11 @@ description the specification accepts is accepted here too.
 
 ## The failure codes
 
-Every loader failure is a `Result.fail` carrying a `MarkdownError` with a
+`lowerMarkdown` throws a `RangeError` for invalid placement, effects, or
+limits. Check for misspelled keys in `effects`, `budget`, and `sandbox`.
+
+The skill functions `parseSkill`, `validateSkillFrontmatter`, and `lowerSkill`
+report invalid input through `Result.fail` carrying a `MarkdownError` with a
 stable code and a message. No message echoes the offending value, so a bad
 frontmatter field cannot smuggle text into your logs. Both `parseSkill` and
 `lowerSkill` return `skill_invalid_frontmatter` for YAML parsing or conversion

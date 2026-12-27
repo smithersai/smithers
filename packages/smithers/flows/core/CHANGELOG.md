@@ -47,6 +47,11 @@
 
 ### Fixed
 
+- `Markdown.lowerMarkdown` now rejects misspelled keys in `effects`, `budget`
+  and `sandbox` instead of dropping the corresponding declarations. A registry
+  budget can still carry its deadline alongside the ceilings.
+- Skill frontmatter accepts trailing spaces and tabs on both fences and
+  preserves the body's line endings.
 - Skill frontmatter now refuses non-scalar YAML mapping keys at every depth
   without writing key text to host warnings.
 - Fixed `Markdown.lowerMarkdown`, which dropped an explicit `capabilities: []`,

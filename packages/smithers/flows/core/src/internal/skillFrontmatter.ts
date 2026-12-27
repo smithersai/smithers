@@ -11,7 +11,7 @@
 import * as Result from "effect/Result"
 import { isMap, isScalar, parseDocument, visit } from "yaml"
 
-const openingFence = /^(?:\uFEFF)?---(?:\r?\n|$)/
+const openingFence = /^(?:\uFEFF)?---[ \t]*(?:\r?\n|$)/
 const closingFence = /^---[ \t]*(?=\r?\n|$)/m
 
 const summarizeIssue = (issue: {
