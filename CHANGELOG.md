@@ -5,6 +5,12 @@ The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the mov
 
 ## Unreleased
 
+Smithers Factory now previews portable suggestions, records decisions and
+runs saved behavior checks against both built-in profile pairs. Browser,
+CLI and MCP clients share [workspace tools](apps/factory-site/workspace.md)
+for review, recovery and measured comparisons. The local runner detects
+missing test cases even when the test process exits successfully.
+
 Diff scorers now count quoted filenames with tab-separated timestamps.
 Text checks recognize patterns containing curly quotes, count quoted
 questions and distinguish inline code from unfinished backtick fences.

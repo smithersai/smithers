@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from "node:fs"
 import { build } from "esbuild"
 import vibelang from "vibelang-unplugin/esbuild"
 import { resolve } from "node:path"
@@ -36,6 +37,13 @@ export function bundle(recordings) {
 }
 
 async function compile(recordings) {
+  const lab = resolve(import.meta.dirname, "lab")
+  const guides = Object.fromEntries(
+    readdirSync(lab)
+      .filter((name) => name.endsWith(".md"))
+      .sort()
+      .map((name) => [name.slice(0, -3), readFileSync(resolve(lab, name), "utf8")])
+  )
   const clients = Object.entries(recordings).flatMap(([id, recording]) =>
     recording.variants.map(
       (v) => JSON.stringify(id + "/" + v.profile) + ": [" + harness(id, v, true) + "," + harness(id, v, false) + "]"
@@ -47,7 +55,7 @@ async function compile(recordings) {
       import {Context,Effect,Layer} from "effect"
       import {createWorkshop} from "./workshop-core.mjs"
       export {Effect,Context,Layer}
-      export const workshop=createWorkshop(${JSON.stringify(recordings)}, {${clients.join(",")}})
+      export const workshop=createWorkshop(${JSON.stringify(recordings)}, {${clients.join(",")}}, ${JSON.stringify(guides)})
     `,
       resolveDir: import.meta.dirname,
       loader: "ts"

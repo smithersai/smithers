@@ -101,7 +101,8 @@ export async function explorer(defaultProject) {
       .replace(/^body\s*\{/m, ":host {") +
     read("explorer.css") +
     read("discovery.css") +
-    read("workshop.css")
+    read("workshop.css") +
+    read("workspace.css")
   // Keep the reviewer API and its session state entirely outside the public build.
   const payload = JSON.stringify({
     refresh,
@@ -119,6 +120,8 @@ export async function explorer(defaultProject) {
     const archive = ${payload}
     ${discover.toString()}
     ${read("discovery.js")}
+    ${read("voice.js")}
+    ${read("workspace.js")}
     ${read("workshop.js")}
     ${read("repository.js")}
     ${read("explorer.js")}

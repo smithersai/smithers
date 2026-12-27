@@ -1,3 +1,4 @@
+import { workspace } from "./lab/index.mjs"
 import { FlowEngine } from "@smthrs/engine"
 import { Action, Flow, Interpreter } from "@smthrs/flow"
 import { Node } from "@smthrs/plan"
@@ -25,7 +26,7 @@ const CheckPair = Flow.make("factory/Compare", {
   )
 })
 
-export function createWorkshop(recordings, clients) {
+export function createWorkshop(recordings, clients, guides = {}) {
   let validateWorkspace
   const impl = Check.toLayer(({ profile, input }) =>
     Effect.tryPromise({
@@ -179,6 +180,7 @@ export function createWorkshop(recordings, clients) {
     }
   }
   async function verify(book, proposal, host) {
+    core.lab.canWrite(book)
     const p = preview(book, proposal)
     const { id, revision } = book
     const key = await hash(["workshop/1", id, revision, p.input])
@@ -255,6 +257,7 @@ export function createWorkshop(recordings, clients) {
       JSON.stringify(check.stack) !== JSON.stringify(run.stack)
     )
       throw Error("Recheck failed")
+    await core.lab.guard(book, run)
     return { ...book, accepted: [...book.accepted, key] }
   }
   function exportRecipe(book) {
@@ -294,7 +297,7 @@ export function createWorkshop(recordings, clients) {
     const { executionId, checks } = await measure(id, stack, settings(id, stack))
     return { output: await hash(hashes), executionId, checks }
   }
-  return {
+  const core = {
     agents,
     actions,
     playbook,
@@ -316,6 +319,17 @@ export function createWorkshop(recordings, clients) {
     exportRecipe,
     replay
   }
+  core.lab = workspace(
+    core,
+    (id, profile, stack) => {
+      const pair = clients[id + "/" + profile]
+      if (!Array.isArray(pair)) throw Error("Unknown client profile")
+      return pair[stack.length ? 1 : 0](settings(id, stack))
+    },
+    hash,
+    guides
+  )
+  return core
 }
 
 async function hash(value) {

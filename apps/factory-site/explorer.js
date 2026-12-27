@@ -218,6 +218,7 @@ function render() {
     <p id="no-files" hidden>No matching files</p>
     <div class="receipt">${icon("checks")} <b>Both profiles passed</b></div>
     <small>${sameKeys} of ${count} input keys shared<br>${count - different} files identical by SHA-256</small>
+    <a class="more" href="${route("workshop", "lab-outputs")}">Trace and edit outputs →</a>
     <a class="more" href="${route("checks")}">See checks and downloads →</a></aside>
     <section class="box viewer"><div class="bar"><b>${icon("file")}${a.path === b.path ? b.path : a.path + " → " + b.path}</b>
     <span class="numbers"><b>+${patch.adds}</b> <b>−${patch.dels}</b></span></div>

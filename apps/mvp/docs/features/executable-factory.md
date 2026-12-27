@@ -5,6 +5,10 @@
 Consider an isolated test that fails because some files are missing. You could save the list of missing files. When the test changes, that list will need another edit. Instead, keep the rule that explains the list. Follow each import, then follow the imports in those helpers. An agent can apply the same rule to the next change. Independent checks catch a rule that is too narrow or too broad.
 
 
+## Turn feedback into repeatable checks
+
+Open **Issues → Suggest behavior** to try a setting and share an example. A maintainer can review it in **Changes → Workspace tools**, promote it to a proposal and protect the accepted behavior during future rewrites. [Workspace tools](../../../factory-site/workspace.md) covers local storage, evidence, the CLI and the MCP adapter. The browser keeps a personal workspace. The local runner shares SQLite state across authorized clients.
+
 ## Make a change from Code
 
 Open [Smithers Changes](https://factory.smithers.sh/smithers#smithers/workshop) or [TEVM Changes](https://factory.smithers.sh/tevm#tevm/workshop). A personal branch starts from the published example. It does not change GitHub or a shared release.

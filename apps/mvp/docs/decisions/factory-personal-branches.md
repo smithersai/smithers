@@ -9,3 +9,18 @@ The local MCP tools and CLI use the same SQLite database. An agent can propose a
 Browser checks execute the bundled scheduler with an in-memory journal, or both TEVM clients. Node additionally runs emitted tests in temporary directories with constrained filesystem access. The runner uses the existing sandbox execution boundary only when a reviewer explicitly chooses a comparison. Its receipt supplies additional evidence. Remote results cannot approve the local revision.
 
 The public repository view keeps its existing shadow-root renderer and static routes. Links to repository dashboards, the private reviewer and the general recipe collector keep their own access checks.
+
+## Feedback and review on a personal branch
+
+A workspace action names the reviewed base and a separate workspace version.
+A fresh result from another writer invalidates stale workspace edits. Agent tools
+may submit bounded data and proposals. The local CLI is a maintainer interface.
+Only review in the browser can accept a proposal. Each approval checks the output
+again, replays enabled checks and evaluates the current policies in the same
+versioned write. A queued correction never silently changes an accepted decision.
+
+Keep reporter statements, imported measurements, availability declarations and
+external effects separate from local execution results. Only local runs produce
+local test receipts. An export for replay contains the decisions and digests.
+Workspace policies, private diagnostics and approval authority stay behind.
+See [workspace operations and recovery](../../../factory-site/workspace.md).

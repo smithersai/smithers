@@ -69,6 +69,10 @@ async function bindWorkshop(id, step, view) {
     }
     const load = () => JSON.parse(localStorage.getItem(storage)) ?? engine.start(id)
     const book = local ? await remote("read") : load()
+    if (step?.startsWith("lab-")) {
+      await bindWorkspace({ el, engine, book, name: step.slice(4), route, commit, local })
+      return
+    }
     const head = engine.head(book)
     const active = engine.current(book)
     const values = engine.settings(id, active)
@@ -93,7 +97,8 @@ async function bindWorkshop(id, step, view) {
       const repo = recordings[id].owner + "/" + id
       const linked = book.runs.filter((r) => r.input.issue).reverse()
       el.innerHTML = `<div class="review-heading"><div><h2>Issues</h2><p>Turn a report from ${repo} into a regression test for both profiles.</p></div>
-      <a class="outline" href="https://github.com/${repo}-factory/issues">Generator issues ↗</a></div>
+      <div class="flex"><a class="primary" href="${route("lab-intake")}">Suggest behavior</a>
+      <a class="outline" href="https://github.com/${repo}-factory/issues">Generator issues ↗</a></div></div>
       <div role="status"></div><div class="review-layout">
       <div class="box"><div class="bar"><b>${icon("issues")}Target repository</b><a class="textlink" href="https://github.com/${repo}/issues">All issues ↗</a></div>
       <form class="draft"><label>Issue number<input name="number" required type="number" min="1" max="999999999" placeholder="GitHub #"></label>
@@ -206,7 +211,7 @@ node ${toolName} serve</pre>
     el.innerHTML = `<div class="review-heading"><div><small>${local ? "LOCAL RUNNER" : "THIS BROWSER"} · ${pin} · NO MODEL CALLS</small>
       <h2>${run ? esc(title(run)) : "Change the recipe"}</h2>
       <p>${run ? esc(run.input.reason) : "Turn feedback into a rule and a regression test. Compare the result before you accept it."}</p></div>
-      <div class="flex">${run ? `<a class="outline" href="${route()}">New change</a>` : ""}${button("recipe", "Save recipe")}${!local ? button("import", "Open recipe") : ""}<input type="file" accept=".json" hidden></div></div>
+      <div class="flex">${run ? `<a class="outline" href="${route()}">New change</a>` : ""}<a class="outline" href="${route("lab-intake")}">Workspace tools</a>${button("recipe", "Save recipe")}${!local ? button("import", "Open recipe") : ""}<input type="file" accept=".json" hidden></div></div>
       <div role="status">${step && !run && !draftIssue ? "This run isn’t in this branch. Open the original browser or local runner." : ""}</div>
       <div class="review-layout"><div>${run ? evidence(run) : edit}
       ${trail.length ? `<section class="box"><div class="bar"><b>Proposals</b><small>${trail.length}</small></div>${trail.map(issue).join("")}</section>` : ""}</div>
@@ -235,6 +240,15 @@ node ${toolName} serve</pre>
           .join("")}
         <p>${r.before.passed ? "Both versions satisfy the checks." : "The previous version fails this requirement."} ${r.after.passed ? "Both proposed profiles pass." : "Inspect the failed check."}</p>
         <p>${r.before.reused ? `Baseline reused from <a class="textlink" href="${route(r.before.reused)}">${r.before.reused.slice(0, 8)}</a> · Candidate ${r.after.ms} ms` : `Paired checks · ${r.before.ms} → ${r.after.ms} ms · One sample`} · Compute cost unknown</p>
+        ${r.after.workspaces
+          .filter((w) => w?.manifest)
+          .map(
+            (
+              w
+            ) => `<details><summary>${esc(w.profile)} · ${w.manifest.executed.length} of ${w.manifest.expected.length} required tests passed</summary>
+        <pre>${esc(w.manifest.expected.map((t) => (w.manifest.executed.includes(t) ? "Passed" : "No passing result") + " · " + t).join("\n"))}</pre>${w.diagnostics?.length ? `<pre>${esc(w.diagnostics.join("\n"))}</pre>` : ""}</details>`
+          )
+          .join("")}
         <details><summary>Step history &amp; reuse</summary>
         <p>${r.before.reused ? "Reused the verified parent because both the build and the test inputs match." : "Re-ran the baseline against the requested contract."} The candidate always executes both checks. Each profile starts with an empty store.</p>
         ${variants
@@ -273,6 +287,13 @@ node ${toolName} serve</pre>
       if (!navigator.locks) throw Error("Open in a secure browser to save a change.")
       return navigator.locks.request(storage, async () => {
         const latest = load()
+        if (method === "lab") {
+          const change = await engine.lab.apply(latest, data, true)
+          localStorage.setItem(storage, JSON.stringify(change.book))
+          return change
+        }
+        if (method === "approve" && data.version !== (latest.lab?.version ?? 0))
+          throw Error("Workspace changed. Refresh to review current decisions.")
         const run = method === "propose" ? await engine.verify(latest, data, "Browser") : null
         const next =
           method === "approve"
@@ -281,7 +302,7 @@ node ${toolName} serve</pre>
               ? await engine.replay(data)
               : engine.record(latest, run)
         if (next.id !== id) throw Error("Choose a recipe from this repository.")
-        if (method === "import" && (latest.runs.length || latest.accepted.length))
+        if (method === "import" && (latest.runs.length || latest.accepted.length || latest.lab))
           throw Error("Open the recipe in a fresh browser profile to keep your edits.")
         localStorage.setItem(storage, JSON.stringify(next))
         return run ? run.key : next
@@ -350,9 +371,12 @@ node ${toolName} serve</pre>
           <span class="impact-values"><span>${values[key.value]}</span> → <strong>${p.next[key.value]}</strong></span></div>
           <p>${shadow ? "Supersedes decision #" + shadow.sources.join(", #") + ". " : ""}${p.reversal.length ? "An earlier decision will be reversed. " : ""}${p.patches.flat().length} changed files across two profiles.</p>
           <details${filesOpen ? " open" : ""}><summary>Preview affected files</summary>
-          <div class="impact-profiles">${p.patches.map((paths, i) =>
-            `<div><h4>${esc(variants[i].profile)} <span>${paths.length}</span></h4><pre>${esc(paths.join("\n") || "Identical output")}</pre></div>`
-          ).join("")}</div></details>`
+          <div class="impact-profiles">${p.patches
+            .map(
+              (paths, i) =>
+                `<div><h4>${esc(variants[i].profile)} <span>${paths.length}</span></h4><pre>${esc(paths.join("\n") || "Identical output")}</pre></div>`
+            )
+            .join("")}</div></details>`
         } catch (error) {
           div.setAttribute("data-invalid", "")
           div.textContent = error.message
@@ -431,7 +455,7 @@ node ${toolName} serve</pre>
             }
             case "accept":
               return apply(async () => {
-                await commit("approve", { key: run.key, receipt: run.receipt })
+                await commit("approve", { key: run.key, receipt: run.receipt, version: book.lab?.version ?? 0 })
                 return run.key
               })
             default: {
