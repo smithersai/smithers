@@ -285,9 +285,18 @@ ship, so a local in a body types as `any`.
 
 The workspace graph is one `test` job with `shards: 9`. Each of its nine
 machines plans every package selection in `ci/shards.ts` and runs
-`ci --shard <index>/9`: the targets whose label hashes to its shard, and their
-dependencies. A dependency another shard owns runs again unless the cache
-replays it.
+`ci --shard <index>/9 --timings packages/repo-targets/ci/timings.json`.
+Smithers assigns targets by measured duration and counts each shared
+dependency once per machine. A dependency another shard owns runs again
+unless the cache replays it.
+
+The graph can schedule individual test files. For labels containing
+`#test/`, take the maximum rounded `durationMs` with status `ran` across
+the Linux result archives from runs 52062012628 and 52068428624. Read
+`__run_*.json` in each `smthrs-results-test-*-1` artifact. Cache hits
+measure replay time and must be excluded. Keep the aggregate timings for
+package jobs, which run each suite as a whole and exclude the per-file
+weights to avoid counting the same work twice.
 
 The package suites lane assigns every package to one of nine jobs.
 `GithubCiGen.balanceShards` uses longest-first scheduling with lexical ties. A
