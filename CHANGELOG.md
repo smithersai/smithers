@@ -72,7 +72,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-601 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+602 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -527,6 +527,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- **test(build):** cover workflow discovery failures and Go list cache inputs ([a307ef37b4](https://github.com/smithersai/smithers/commit/a307ef37b492763dd8f92475c39c6142815bbd60))
 - **style(ci):** format the setup-go version file cases ([3d52af4bc4](https://github.com/smithersai/smithers/commit/3d52af4bc4876358d04fce25c5f9e786ee58fd56))
 - **design:** preview steps in context, keep agent notes clear and compare Factory changes ([9d9be39e47](https://github.com/smithersai/smithers/commit/9d9be39e474e117e3d928b139dc25d91fd3a8394))
 - **test(sh):** compare large Worker responses byte for byte ([90526b7eb9](https://github.com/smithersai/smithers/commit/90526b7eb92e9eb4e2e3f44e0d34937a32df8bf5))
