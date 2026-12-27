@@ -63,7 +63,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-563 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+567 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -93,6 +93,9 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **migrate:** resolve factory aliases, top-level schema fields and migration checks ([e3da9c782b](https://github.com/smithersai/smithers/commit/e3da9c782b07bb8e996ebb1afe5d22d4c86a97cb))
+- **notifications:** honor repeated retry delays and resolve acknowledgement aliases ([2b6f43671e](https://github.com/smithersai/smithers/commit/2b6f43671e77d9922e018bb1a8e455dc8bd7cafd))
+- **control:** enforce pause forwarding and isolate independent channel deliveries ([25d82bace7](https://github.com/smithersai/smithers/commit/25d82bace7c5bcedda5669e76c9d0f28a72924ad))
 - **agent:** handle nullable ACP replies and allow jobs to update their own inputs ([fe4c9d12e1](https://github.com/smithersai/smithers/commit/fe4c9d12e15013b690d30677287efbed501e8a5b))
 - **smthrs:** align migration commands and verify all published notice entries ([85492a33a9](https://github.com/smithersai/smithers/commit/85492a33a9c54cbf0a8064a4d254c012467b56d4))
 - **ci:** plan against current generated files and report actionable CLI errors ([7865cd4b06](https://github.com/smithersai/smithers/commit/7865cd4b06629a72f1256ea61ebf5f48cbfd1a8a))
@@ -292,6 +295,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### ⚡ Performance
 
+- **build:** retry confinement when a failing test changes ([c74c5e022a](https://github.com/smithersai/smithers/commit/c74c5e022a75384576a240480ce08a8f18212fff))
 - **ci:** balance split workspace tests using measured file durations ([c128eb0a2a](https://github.com/smithersai/smithers/commit/c128eb0a2a68a8a4666c6eb0445c5ecabdac324c))
 - **engine-store:** skip unrelated path globs and clarify workflow status filters ([2b162b86e9](https://github.com/smithersai/smithers/commit/2b162b86e9c19add79a2c8cb0d685c7787c6ffea))
 - **cli:** scope legacy command compilation to the source checkout ([4b34004bf7](https://github.com/smithersai/smithers/commit/4b34004bf71f63166afde649e0b9837ffe853fd9))
