@@ -887,3 +887,42 @@ test("Escape cancels a pending speech permission and takes practice back from th
   await practice.locator("button").click()
   await el.getByText("Both practice checks passed", { exact: true }).waitFor()
 })
+
+test("a green ceiling change cannot override protected default behavior, including after a retirement", async () => {
+  const d = workspaceDriver("smithers")
+  const act = (op, data = {}) => d.do("rulings", { op, ...data })
+  async function rule(classification) {
+    const {
+      result: { id }
+    } = await act("suggest", {
+      key: "jobs",
+      value: 4,
+      scope: "repository",
+      source: "Small runner",
+      reason: "Four available slots"
+    })
+    await act("approve", { id, classification })
+    return id
+  }
+  const first = await rule("protected")
+  const reference = await act("cite", { key: "jobs", kind: "documentation", label: "Capacity" })
+  const run = await w.verify(
+    d.book,
+    { base: w.head(d.book), op: "change", key: "ceiling", value: 2, reason: "Reduce slots" },
+    "test"
+  )
+  assert.ok(run.after.passed)
+  Object.assign(d.book, w.record(d.book, run))
+  await assert.rejects(d.accept(run.key), /protected decision for jobs/)
+  await act("retire", { id: first, reason: "Review capacity" })
+  await act("ack", { id: reference.result.id, version: "", receipt: "Temporarily unlinked" })
+  const second = await rule("guidance")
+  assert.match(await w.lab.render(d.book, "rulings"), /Previously retired/)
+  await act("ack", { id: reference.result.id, version: second, receipt: "Linked again" })
+  await d.accept(run.key)
+  const entry = (await act("inspect")).result.bindings[0]
+  assert.equal(entry.observed, 2)
+  assert.equal(entry.review, true)
+  assert.equal(entry.locations[0].symbol, "execute")
+  assert.match(await w.lab.render(d.book, "rulings"), /Review explanation/)
+})

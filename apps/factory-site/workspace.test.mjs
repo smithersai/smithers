@@ -62,3 +62,19 @@ test("an internal build cannot cover a missing consumer export", async () => {
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("generated entry links follow renamed exports and stop on ambiguous symbols", async () => {
+  const { bindings } = await import("./lab/behavior.mjs")
+  const file = { id: "integration", path: "src/index.mjs", text: "export function original(){}" }
+  const core = { files: () => [[file]], current: () => [], settings: () => ({ stride: 1 }) }
+  const inspect = () => bindings({ core, id: "tevm", book: {} }, { key: "stride", value: 1 })
+  assert.equal(inspect().locations[0].symbol, "original")
+  file.text = "\nexport function renamed(){}"
+  assert.equal(inspect().locations[0].symbol, "renamed")
+  assert.equal(inspect().locations[0].line, 2)
+  assert.equal(inspect().review, false)
+  file.text += "\nexport function other(){}"
+  assert.equal(inspect().review, true)
+  file.text = ""
+  assert.equal(inspect().review, true)
+})

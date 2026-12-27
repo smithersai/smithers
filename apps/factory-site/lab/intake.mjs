@@ -1,3 +1,4 @@
+import {effective} from "./behavior.mjs"
 import {
   LIMIT,
   byteSize,
@@ -244,7 +245,7 @@ export function guard(input, run, ctx) {
     return !!key && (ctx.book.accepted.includes(key) || key === run.key)
   }
   const replaced = new Set(s.replacements.filter((x) => active(x.to)).map((x) => x.from))
-  const broken = s.fixtures.filter((f) => active(f.id) && !replaced.has(f.id) && values[f.key] !== f.value)
+  const broken = s.fixtures.filter((f) => active(f.id) && !replaced.has(f.id) && effective(values,f.key) !== f.value)
   if (broken.length)
     fail(
       "Protected examples would change: " +

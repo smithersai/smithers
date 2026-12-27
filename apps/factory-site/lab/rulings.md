@@ -39,3 +39,11 @@ its previous version until a maintainer records the repair in Decisions. The
 and `reason` to archive an obsolete ruling. When it has no successor use an
 empty version to acknowledge retirement. The checks cover registered references.
 Edits to external documents and agent memories remain with their owners.
+
+Inspect **Generated entry points** on an approved rule. Factory resolves the
+public function from the generated integration step on each profile. A renamed
+function follows that step. A missing or ambiguous entry point or an observed
+setting different from the approved value asks for a rationale review. This
+covers these generators, without parsing arbitrary external source trees.
+Default worker counts use the effective limit. For example, reducing the ceiling
+to two breaks a protected default of four even if the settings file still says four.

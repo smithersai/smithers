@@ -1,3 +1,4 @@
+import { effective, bindings } from "./behavior.mjs"
 // A proposal, a human ruling and a verified implementation have independent
 // lifetimes. Only the reviewer can promote an instruction into an active rule.
 const text = (s, n = 240) => {
@@ -126,6 +127,7 @@ export async function apply(input, command, ctx) {
   } else if (c.op === "inspect") {
     result = {
       active: s.rules.filter((r) => r.status === "approved"),
+      bindings: s.rules.filter((r) => r.status === "approved").map((r) => bindings(ctx, r)),
       stale: waiting(s),
       due: s.rules.filter((r) => due(r, ctx)),
       branch: s.rules.filter((r) => r.scope === "branch" && r.base === ctx.base && r.status === "proposed")
@@ -176,8 +178,9 @@ export function guard(input, run, ctx) {
   const after = ctx.core.settings(ctx.id, run.stack)
   for (const key of Object.keys(after)) {
     const rule = current(s, key)
-    if (before[key] === after[key] && run.input.key !== key) continue
-    if (rule?.classification === "protected" && (rule.value !== after[key] || due(rule, ctx)))
+    if (before[key] === after[key] && effective(before, key) === effective(after, key) && run.input.key !== key)
+      continue
+    if (rule?.classification === "protected" && (rule.value !== effective(after, key) || due(rule, ctx)))
       throw Error("Review protected decision for " + key + " first")
     if (waiting(s).some((u) => u.key === key)) throw Error("Reconcile the outdated references to " + key)
   }
@@ -188,11 +191,24 @@ export function render(input, ctx) {
   const keys = Object.entries(ctx.core.contracts[ctx.id])
   const choose = `<label>Rule<select name="key">${keys.map(([key, [label]]) => `<option value="${key}">${e(label)}</option>`).join("")}</select></label>`
   const hidden = (id) => `<input type="hidden" name="id" value="${e(id)}">`
+  const location = (rule) => {
+    const info = bindings(ctx, rule)
+    return `<details ${info.review ? "open" : ""}><summary>${info.review ? "Review explanation" : "Generated entry points"} · ${e(rule.key)}</summary>
+      <p>Expected ${e(info.expected)} · Current default profile ${e(info.observed)}</p>
+      ${info.locations
+        .map((l) =>
+          l.missing
+            ? `<p>${e(l.profile)} · Entry point missing or ambiguous</p>`
+            : `<p>${e(l.profile)} · ${e(l.path)}:${l.line} · ${e(l.symbol)}</p><pre>${e(l.declaration)}</pre>`
+        )
+        .join("")}
+      <a class="textlink" href="#${e(ctx.id)}/workshop/lab-outputs">Trace generated values →</a></details>`
+  }
   const useCards = waiting(s)
     .map((u) => {
-      const old = decision(s, u.version)
+      const old = u.version ? decision(s, u.version) : null
       const next = current(s, u.key)
-      return `<section class="box"><div class="bar"><b>${e(u.label)}</b><small>Review ${e(u.kind)}</small></div><div class="draft"><del>${e(old.reason)}</del><p>${e(next?.reason ?? "Retired")}</p>
+      return `<section class="box"><div class="bar"><b>${e(u.label)}</b><small>Review ${e(u.kind)}</small></div><div class="draft"><del>${e(old?.reason ?? "Previously retired")}</del><p>${e(next?.reason ?? "Retired")}</p>
     <form data-op="ack">${hidden(u.id)}<input type="hidden" name="version" value="${e(next?.id ?? "")}"><label>Evidence of update<input name="receipt" required maxlength="240"></label><button class="outline">Mark reviewed</button></form></div></section>`
     })
     .join("")
@@ -215,7 +231,8 @@ export function render(input, ctx) {
   ${r.status === "proposed" && r.scope === "repository" ? `<form data-op="rehearse">${hidden(r.id)}<button class="outline">Rehearse again</button></form><form data-op="approve">${hidden(r.id)}<label>Authority<select name="classification"><option value="protected">Require my review</option><option value="guidance">Guidance</option></select></label><button class="primary">Approve decision</button></form>` : ""}
   ${
     r.status === "approved"
-      ? dependencies(s, r.key)
+      ? location(r) +
+        dependencies(s, r.key)
           .map((u) => `<p>${e(u.kind)} · ${e(u.label)}</p>`)
           .join("")
       : ""

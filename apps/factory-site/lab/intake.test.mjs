@@ -287,6 +287,7 @@ test("express protection survives rewrites and requires explicit replacement", a
   h.ctx.book.accepted.push("first")
   assert.throws(() => guard(h.state, run, h.ctx), /explicitly replace/)
   assert.doesNotThrow(() => guard(h.state, { stack: [{ set: { jobs: 8, ceiling: 64 } }] }, h.ctx))
+  assert.throws(() => guard(h.state, { stack: [{ set: { jobs: 8, ceiling: 2 } }] }, h.ctx), /Protected/)
   const b = await promoted(h, file({ example: { ...file().example, value: 6 } }))
   await h.act({
     op: "replace",
