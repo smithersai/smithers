@@ -25,10 +25,13 @@ export function receipt(env: NodeJS.ProcessEnv) {
   // Standalone bench/gate measurements still work, but cannot be reused by Uphill.
   if (!source) return undefined
   const hardware = digest([cpus()[0]?.model, availableParallelism(), process.platform, process.arch])
-  const definition = digest(["gate.mjs", "corpus.mjs", "baseline.json"].map(file =>
-    readFileSync(new URL(file, import.meta.url), "utf8")))
+  const definition = digest(
+    ["gate.mjs", "corpus.mjs", "baseline.json"].map((file) => readFileSync(new URL(file, import.meta.url), "utf8"))
+  )
   return {
-    ...source, hardware, definition,
+    ...source,
+    hardware,
+    definition,
     // Verify same-job use without recording a host name or persistent machine ID.
     origin: digest([source.run, hostname(), hardware])
   }
