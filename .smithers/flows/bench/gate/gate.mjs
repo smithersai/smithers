@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
+import { receipt } from "./receipt.ts"
 import { resources, runCorpus } from "./corpus.mjs"
 import { isMain } from "../../../../packages/repo-targets/scripts/workspace-packages.mjs"
 
@@ -34,6 +35,7 @@ export async function benchmark({ output = join(tmpdir(), `smithers-benchmark-${
   const samples = []
   const start = resources()
   try {
+    const provenance = measure ? receipt(process.env) : undefined
     // Cold: first process execution with fresh databases. Warmup: one discarded
     // corpus. Warm: repeated code/JIT, each fixture still uses fresh storage.
     const cold = measure ? await runCorpus({ measure }) : null
@@ -45,7 +47,7 @@ export async function benchmark({ output = join(tmpdir(), `smithers-benchmark-${
       globalThis.gc?.()
       samples.push({ repetition, resources: resources(), results })
     }
-    const summary = { schemaVersion: 1, status: "passed", mode: measure ? "scheduled-measurement" : candidate ? "baseline-candidate" : "pr-counter-gate",
+    const summary = { schemaVersion: 1, provenance, status: "passed", mode: measure ? "scheduled-measurement" : candidate ? "baseline-candidate" : "pr-counter-gate",
       node: process.version, platform: process.platform, arch: process.arch, gcExposed: !!globalThis.gc,
       baselineSha256: baseline ? createHash("sha256").update(readFileSync(baselinePath)).digest("hex") : null,
       start, cold, samples, finish: resources() }

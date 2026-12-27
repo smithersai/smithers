@@ -57,6 +57,11 @@ jobs:
         run: |
           bun .agents/uphill/product/run.ts reliability-artifacts/bench/product "$GITHUB_SHA" reliability-artifacts/bench/result.json
           bun test ./.agents/uphill/product/report.test.ts
+          pnpm exec vibelang --noEmit -p .agents/uphill/product
+      - name: Check offline report controls and accessible metric names
+        run: |
+          pnpm exec playwright install --with-deps --only-shell chromium
+          node .agents/uphill/product/browser.mjs reliability-artifacts/bench/product
       - name: Preserve benchmark observations and failures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -75,7 +75,7 @@ upload.onchange = async () => {
     filter()
     message.textContent = "Measured values vs " + data.commit.slice(0, 8) + (data.busy ? " · High load in previous run" : "")
   } catch {
-    message.textContent = "Incompatible report. Choose a Smithers JSON export with the same runtime and targets."
+    message.textContent = "Incompatible report. Use a v2 export with matching hardware, runtime, fixtures and targets."
   } finally {
     byId("compare").disabled = false
   }

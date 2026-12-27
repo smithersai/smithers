@@ -61,7 +61,9 @@ change.
 The nightly artifact includes [Smithers product health](../../../.agents/uphill/product/README.md) in `product/product.html`. It combines the repeated observations below with the pinned CI replay and the offline agent suite. Export JSON to compare runs. Scores guide experiments and leave the counter gate unchanged.
 
 The `benchmark-observations` job runs
-`node --expose-gc .smithers/flows/bench/gate/gate.mjs --measure` on Ubuntu and Node 26.4.0.
+`node --expose-gc .smithers/flows/bench/gate/gate.mjs --measure` on Ubuntu and Node 26.15.1.
+When the product report requests a measurement, the result includes a run-specific
+receipt. The report verifies its revision, job, host and fixture definition before use.
 One cold corpus records first-process/JIT observations. One corpus warms up
 without contributing to the repeated samples. Three subsequent warm corpora
 reuse loaded code and JIT state but each uses new SQLite files and connections.

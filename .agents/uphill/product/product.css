@@ -104,7 +104,7 @@ details[open] summary .lucide { transform: rotate(180deg) }
 .more p, dialog p { margin: 6px 0 10px; line-height: 1.6; color: var(--sub) }
 .more a { width: fit-content; font-weight: 550 }
 #empty { text-align: center; padding: 28px }
-.narrow { display: none }
+.sr-only, .targetLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 dialog { background: var(--paper); color: var(--ink); width: min(520px, 95%); border: 1px solid var(--edge); border-radius: 14px; padding: 24px }
 dialog h3 { margin-top: 24px }
 dialog::backdrop { background: #0c101765 }
@@ -136,7 +136,7 @@ dialog::backdrop { background: #0c101765 }
   .score { grid-column: 1/4; font-size: 12px; margin-left: 20px }
   .score > div { width: 100%; display: block }
   summary .lucide { grid-column: 3; grid-row: 1 }
-  .narrow { display: inline }
+  .targetLabel { position: static; width: auto; height: auto; clip-path: none }
   .more { grid-template-columns: 1fr; gap: 10px; padding: 4px 20px 16px }
   .meta { gap: 6px 12px }
   .meta, .actual, .target, small { font-size: 12px }

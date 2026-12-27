@@ -19,6 +19,8 @@ type Fixture = {
   latency?: { rawMs: number[] }
 }
 export interface Gate {
+  provenance?: import("../../../.smithers/flows/bench/gate/receipt.ts").Receipt
+  gcExposed?: boolean
   status: string
   mode: string
   baselineSha256: string
@@ -94,7 +96,12 @@ function gateCategories(gate: Gate) {
     target: number, description: string, note: string) {
     const values = gate.samples.map(s => positive(read(s.results.find(r => r.id === id)!)))
     const median = [...values].sort((a, b) => a - b)[1]!
-    return metric(name, title, unit, median, target, description, note, values)
+    // The shared feed retains item notes even when it drops extra export fields.
+    const result = metric(name, title, unit, median, target, description, note, values)
+    const warning = unit === "ms" && busyHost(gate) ? " High host load." : ""
+    result.items[0].note += warning + (result.variable ? " High spread." : "") +
+      " Warm runs in " + unit + " " + values.map(n => Number(n.toFixed(4))).join(", ") + "."
+    return result
   }
   function tail(count: number) {
     return (r: Fixture) => {
@@ -140,16 +147,17 @@ function feedback(report: Replay) {
   assert.equal(usual.medianFirstFailureMs, reference.arms.usual.medianFirstFailureMs)
   const seconds = (ms: number) => positive(ms) / 1000
   const goal = seconds(reference.arms.warm.medianFirstFailureMs)
-  const { sooner, later } = fresh.versusWarm
+  const { sooner, later } = restored.versusFresh
   const n = report.changesWithNewFailure
   assert([sooner, later, restored.sameOrderAsWarm].every(x => Number.isSafeInteger(x) && x >= 0))
   assert(sooner + later <= n && restored.sameOrderAsWarm <= report.changes)
   return category("ci", "CI feedback", n + " failing changes", replayPath + "/README.md", [
-    metric("fresh", "First failure on a fresh runner", "s", seconds(fresh.medianFirstFailureMs), goal,
-      "Median time to a newly failing check in a four-worker simulation. A fresh runner lost to a warm runner on " +
-        later + " of " + n + " changes and won on " + sooner + ".",
-      "Try restoring both observations and model. Include transfer time in a live trial before rollout."),
-    metric("warm", "First failure with history", "s", seconds(warm.medianFirstFailureMs), goal,
+    metric("restoreTime", "First failure after restoring history", "s", seconds(restored.medianFirstFailureMs), goal,
+      "Median time to a newly failing check after copying observations and model in a four-worker simulation. " +
+        "An empty runner took " + seconds(fresh.medianFirstFailureMs) + " s. Restoration won on " +
+        sooner + " of " + n + " changes and lost on " + later + ". Transfer and queue time are excluded.",
+      "Measure transfer and prediction time in a live trial. Inspect slower runs in replay-changes.json."),
+    metric("warm", "First failure on a warm runner", "s", seconds(warm.medianFirstFailureMs), goal,
       "Median with prior runs available. Recorded order took " + seconds(usual.medianFirstFailureMs) +
         " s on the same changes. Queue and prediction costs are excluded.",
       "Inspect changes where the first new failure ran later. Validate ordering on an unseen corpus."),

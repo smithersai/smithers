@@ -8,6 +8,7 @@ import type { Report } from "./report.ts"
 
 export interface Artifact {
   version: number
+  run: string
   commit: string
   updatedAt: string
   environment: string
@@ -80,7 +81,7 @@ function Page({ data }: { data: Artifact }) {
           </div>
         </div>
         <div className="panel table">
-          <div className="grid labels"><span>Metric</span><span>Measured</span><span>Target</span><span>Score</span></div>
+          <div className="grid labels" aria-hidden="true"><span>Metric</span><span>Measured</span><span>Target</span><span>Score</span></div>
           {rows.map(({ c, m }) => {
             const gap = opportunities.find(o => o.category === c.name && o.metric === m.name)
             const band = uphillScoreBand(m.score)
@@ -88,10 +89,13 @@ function Page({ data }: { data: Artifact }) {
               hidden={opportunities.length > 0 && !gap}>
               <summary className="grid">
                 <div className="name"><i data-band={band}/><div><b>{m.title}</b><small>{c.title}{m.variable && " · High spread"}</small></div></div>
-                <div className="actual">{format(m.value, m.unit)}<small className="delta"/></div>
-                <div className="target"><span className="narrow">Target </span>{format(m.target, m.unit)}</div>
+                <div className="actual">
+                  <span className="sr-only">Measured </span>{format(m.value, m.unit)}
+                  <small className="delta"/>
+                </div>
+                <div className="target"><span className="targetLabel">Target </span>{format(m.target, m.unit)}</div>
                 <div className="score" data-band={band}>
-                  <div><div style={{width: m.score + "%"}}/></div>{m.score}
+                  <span className="sr-only">Score </span><div><div style={{width: m.score + "%"}}/></div>{m.score}
                 </div>
                 <ChevronDown aria-hidden="true"/>
               </summary>
@@ -116,7 +120,7 @@ function Page({ data }: { data: Artifact }) {
       <p>Each gauge averages its three scores. Opportunities rank by the points a category could gain if one metric reached its target. Select a gauge to filter, then expand a row to see its evidence.</p>
       <h3><FlaskConical aria-hidden="true"/> Lab benchmarks</h3>
       <p>Execution and journal timings use the median of three warm runs with fresh SQLite files. Each p95 uses nearest rank within a run. High spread means the slowest run exceeded 1.5 times the fastest. The 5 ms, 75 SQL, 0.5 ms and 10 ms budgets are proposed engineering goals.</p>
-      <p>CI replays 565 held-out changes from 18 repositories. The timing sample covers 90 changes with new failures across 17 repositories. Its target is the warm median in the December 25 benchmark. The scheduler was tuned on this corpus. Agent checks use scripted replies and an in-memory engine.</p>
+      <p>CI replays 565 held-out changes from 18 repositories. The timing sample covers 90 changes with new failures across 17 repositories. The CI score tracks restored and warm runners against the December 25 warm median. The empty runner is a comparison only. The scheduler was tuned on this corpus. Agent checks use scripted replies and an in-memory engine.</p>
       <p>Use Compare with a previous JSON export from the same machine. Differences are descriptive. Reproduce timing changes before drawing conclusions.</p>
     </dialog>
   </>
