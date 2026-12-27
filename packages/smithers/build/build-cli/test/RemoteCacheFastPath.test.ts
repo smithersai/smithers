@@ -1814,6 +1814,31 @@ describe("bounded admission and economics bookkeeping", () => {
     }
   })
 
+  it("counts an incomplete remote result as one miss and recognizes recovery on the same key", async () => {
+    const root = await workspace()
+    const blob = Buffer.from("restored output")
+    const digest = digestOf(blob)
+    const entry = buildResult("recovered", [digest])
+    remoteEntry(entry)
+    const events: Array<CacheTelemetryEvent> = []
+    const { cache, warnings } = await open(root, {
+      telemetry: { enabled: true, onEvent: (event) => events.push(event) }
+    })
+    expect(await cache.get(entry.key)).toBeNull()
+    expect(cache.telemetry?.().counts).toMatchObject({ misses: 1, remoteHits: 0, localHits: 0 })
+    expect(events.filter((event) => event.kind === "miss")).toMatchObject([
+      { key: entry.key, label: entry.label, target: entry.target, durationMs: expect.any(Number) }
+    ])
+
+    remoteEntry(entry, [blob])
+    expect(await cache.get(entry.key)).toEqual(entry)
+    expect(await Fs.readFile(casPath(root, digest))).toEqual(blob)
+    expect(await cache.get(entry.key, { localOnly: true })).toEqual(entry)
+    expect(cache.telemetry?.().counts).toMatchObject({ misses: 1, remoteHits: 1, localHits: 1 })
+    expect(count("GET", `/cas/${digest}`)).toBe(2)
+    expect(warnings).toEqual([])
+  })
+
   it("fast-fails a restore on a missing blob without stalling on or aborting another caller's shared blob", async () => {
     const missingDigest = "f".repeat(64)
     const sharedBlob = Buffer.from("shared-slow-sibling")

@@ -1372,6 +1372,34 @@ describe("Executor.scheduleEffect nonblocking deferral", () => {
     expect(events).toEqual(["a:defer", "b:done", "a:done", "c:done"])
   })
 
+  it("keeps both retry deadlines and waits for both successes before releasing their dependent", async () => {
+    const deadlines = new Map<string, number>()
+    const finished: Array<string> = []
+    await Effect.runPromise(
+      Executor.scheduleEffect(
+        [plannedTarget("//:a"), plannedTarget("//:b"), plannedTarget("//:join", ["//:a", "//:b"])],
+        1,
+        (label) =>
+          Effect.sync(() => {
+            if (label !== "//:join") {
+              const deadline = deadlines.get(label)
+              if (deadline === undefined) {
+                const delay = label === "//:a" ? 100 : 5
+                deadlines.set(label, performance.now() + delay)
+                return Executor.defer(delay)
+              }
+              // A busy machine may wake after both deadlines. Neither retry may run early.
+              expect(performance.now()).toBeGreaterThanOrEqual(deadline)
+            }
+            finished.push(label)
+          })
+      )
+    )
+    expect([...deadlines.keys()]).toEqual(["//:a", "//:b"])
+    expect(finished.slice(0, 2).sort()).toEqual(["//:a", "//:b"])
+    expect(finished.slice(2)).toEqual(["//:join"])
+  })
+
   it("wakes a deferred target while another target is still running and aborts cleanly while deferred", async () => {
     const events: Array<string> = []
     const bRelease = Promise.withResolvers<void>()
