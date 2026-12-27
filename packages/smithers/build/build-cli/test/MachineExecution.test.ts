@@ -15,7 +15,7 @@ import * as NodeFs from "node:fs"
 import * as Fs from "node:fs/promises"
 import * as Net from "node:net"
 import * as Path from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterAll, afterEach, describe, expect, it } from "vitest"
 import * as Machine from "../src/internal/Machine.ts"
 import * as ObservedReads from "../src/internal/ObservedReads.ts"
 import { executeEffect, ExecutionServices, executionServicesLive } from "../src/internal/PackageRunner.ts"
@@ -74,6 +74,35 @@ const tracedMakeIt = it.skipIf("reason" in tracing || !NodeFs.existsSync("/usr/b
 /** The directory that bubblewrap is in, for a build that is to find it on `PATH`. */
 const mounts: ReadonlyArray<string> = "bwrap" in mount ? [Path.dirname(mount.bwrap)] : []
 
+const writer = (root: string) => async (name: string, text: string): Promise<void> => {
+  const file = Path.isAbsolute(name) ? name : Path.join(root, name)
+  await Fs.mkdir(Path.dirname(file), { recursive: true })
+  await Fs.writeFile(file, text)
+}
+
+// Start Git only once for the identical initial commit. Each fixture gets its
+// own files, index, refs and object store. No build writes into the template.
+let checkout: Promise<string> | undefined
+let template: string | undefined
+afterAll(async () => {
+  if (template !== undefined) await Machine.remove(template)
+})
+
+const initialCheckout = async () => {
+  const root = await Fs.realpath(await Fs.mkdtemp(Path.join("/var/tmp", "smithers-machine-initial-")))
+  template = root
+  const write = writer(root)
+  git(root, "init", "--quiet", "--initial-branch=main")
+  await write(".gitignore", ".flows\nnode_modules\n")
+  await write("shared.txt", "ok\n")
+  await write("a.txt", "a\n")
+  await write("b.txt", "b\n")
+  await write("docs/readme.md", "nothing reads this\n")
+  git(root, "add", "-A")
+  git(root, "commit", "--quiet", "-m", "one")
+  return root
+}
+
 const fixture = async (
   targets: (base: string) => Targets,
   host?: { readonly home: string; readonly kept: string | undefined },
@@ -84,20 +113,9 @@ const fixture = async (
   const base = await Fs.realpath(await Fs.mkdtemp(Path.join("/var/tmp", "smithers-machine-run-")))
   temporary.push(base)
   const root = Path.join(base, "ws")
-  const write = async (name: string, text: string): Promise<void> => {
-    const file = Path.isAbsolute(name) ? name : Path.join(root, name)
-    await Fs.mkdir(Path.dirname(file), { recursive: true })
-    await Fs.writeFile(file, text)
-  }
-  await Fs.mkdir(root)
-  git(root, "init", "--quiet", "--initial-branch=main")
-  await write(".gitignore", ".flows\nnode_modules\n")
-  await write("shared.txt", "ok\n")
-  await write("a.txt", "a\n")
-  await write("b.txt", "b\n")
-  await write("docs/readme.md", "nothing reads this\n")
-  git(root, "add", "-A")
-  git(root, "commit", "--quiet", "-m", "one")
+  checkout ??= initialCheckout()
+  await Fs.cp(await checkout, root, { recursive: true, verbatimSymlinks: true })
+  const write = writer(root)
   const index = PackageIndex.make({
     root,
     workspace: S.Workspace("machines", {
@@ -170,6 +188,18 @@ const fixture = async (
 }
 
 describe("targets on two machines", () => {
+  posixIt("keeps a fixture's staged changes and untracked files out of the next checkout", async () => {
+    const first = await fixture(() => ({}))
+    await first.write("shared.txt", "first")
+    await first.write("own.txt", "untracked")
+    git(first.root, "add", "shared.txt")
+    const second = await fixture(() => ({}))
+    expect(git(first.root, "diff", "--cached", "--name-only")).toBe("shared.txt")
+    expect(git(second.root, "status", "--porcelain")).toBe("")
+    expect(await Fs.readFile(Path.join(second.root, "shared.txt"), "utf8")).toBe("ok\n")
+    expect(git(second.root, "rev-parse", "HEAD")).toBe(git(first.root, "rev-parse", "HEAD"))
+  })
+
   posixIt("never see what the other wrote, in the tree, the home or the temporary directory", async () => {
     // The second ship review's blockers 2 and 4: on a CI system each of these jobs passes on a runner of its own.
     const { made, root, run, write } = await fixture(() => ({
