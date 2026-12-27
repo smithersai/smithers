@@ -190,6 +190,52 @@ describe("PlanStore", () => {
       expect(result.afterPlan[0]).toMatchObject({ digest: branchA.digest, generation: 1 })
     }))
 
+  for (const mismatch of ["base", "flow"] as const) {
+    it.effect(`reports a different recorded ${mismatch} at the expected generation and leaves every row unchanged`, () =>
+      Effect.gen(function*() {
+        const nodes = [draft("root"), draft("child", { inputs: [{ _tag: "Pending", from: "root" }] })]
+        const base = yield* withCrypto(compile(nodes))
+        const other = yield* withCrypto(
+          mismatch === "flow"
+            ? Plan.compile({ planId: base.planId, flow: "other/Build", nodes })
+            : compile([draft("different")], base.planId)
+        )
+        const grown = yield* withCrypto(Plan.append(other, [draft("late")]))
+        yield* withStore((store) =>
+          Effect.gen(function*() {
+            const sql = yield* SqlClient.SqlClient
+            const snapshot = Effect.gen(function*() {
+              return {
+                plans: yield* sql`SELECT * FROM flows_plans`,
+                nodes: yield* sql`SELECT * FROM flows_plan_nodes ORDER BY ordinal`,
+                edges: yield* sql`SELECT * FROM flows_plan_edges ORDER BY from_node, to_node`
+              }
+            })
+            yield* store.record(base, 1)
+            const before = yield* snapshot
+            const failure = yield* Effect.flip(store.append(grown))
+            expect(yield* snapshot).toEqual(before)
+            expect(failure.code).toBe("constraint")
+            expect(failure.message).toBe(`plan ${base.planId} diverges from the append's ${mismatch}`)
+          })
+        )
+      }))
+  }
+
+  it.effect("treats a different flow with the same id and nodes as a record conflict", () =>
+    Effect.gen(function*() {
+      const nodes = [draft("root")]
+      const base = yield* withCrypto(compile(nodes))
+      const other = yield* withCrypto(Plan.compile({ planId: base.planId, flow: "other/Build", nodes }))
+      const conflict = yield* withStore((store) =>
+        Effect.gen(function*() {
+          yield* store.record(base, 1)
+          return yield* store.record(other, 2)
+        })
+      )
+      expect(conflict).toEqual({ _tag: "Conflict", digest: base.digest })
+    }))
+
   it.effect("refuses a skipped generation and rolls the attempted append back byte for byte", () =>
     Effect.gen(function*() {
       const base = yield* withCrypto(compile([draft("a")]))

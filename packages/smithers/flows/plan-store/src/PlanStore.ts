@@ -336,21 +336,28 @@ export const make: Effect.Effect<Service, never, DurableWriter | SqlClient.SqlCl
                   // it apart from a plan that merely grew past this append.
                   yield* get(plan.planId)
                 }
-                const moved = envelope !== undefined &&
-                  (envelope.generation !== plan.generation - 1 || envelope.flow !== plan.flow ||
-                    envelope.base_digest !== plan.baseDigest)
-                return yield* Effect.fail(
-                  moved || envelope === undefined
-                    ? error(
+                if (envelope === undefined || envelope.generation !== plan.generation - 1) {
+                  return yield* Effect.fail(
+                    error(
                       "constraint",
                       `plan ${plan.planId} was never recorded, or generation ${plan.generation} was skipped or moved under the append`,
                       undefined
                     )
-                    : error(
-                      "constraint",
-                      `plan ${plan.planId} recorded plan's nodes diverge from the plan this append was grown from`,
-                      undefined
-                    )
+                  )
+                }
+                const mismatch = envelope.flow !== plan.flow
+                  ? "flow"
+                  : envelope.base_digest !== plan.baseDigest
+                  ? "base"
+                  : undefined
+                return yield* Effect.fail(
+                  error(
+                    "constraint",
+                    mismatch === undefined
+                      ? `plan ${plan.planId} recorded plan's nodes diverge from the plan this append was grown from`
+                      : `plan ${plan.planId} diverges from the append's ${mismatch}`,
+                    undefined
+                  )
                 )
               }
               yield* insertNodes(plan.planId, appended, prefix.length)
