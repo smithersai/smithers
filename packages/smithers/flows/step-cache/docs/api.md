@@ -14,6 +14,7 @@ For the model behind the two tables, see
 ```ts
 import * as CacheStore from "@smthrs/step-cache/CacheStore"
 import * as TestCacheStore from "@smthrs/step-cache/test/TestCacheStore"
+import * as Effect from "effect/Effect"
 const cached = Effect.gen(function*() {
   const cache = yield* CacheStore.CacheStore
   yield* cache.put({
