@@ -36,7 +36,20 @@ export interface Host extends BuildHost {
 
 type FlowRefusal = ReturnType<typeof earlyRefusal>
 
-const scopedCli = (config: Runtime, refusal?: FlowRefusal) => {
+// Local jj commands have no competing build or control-plane handler. Keep
+// discovery, transports, forwarding and unfamiliar switches on the full tree.
+const checkoutInvocation = ([group, verb, ...tail]: ReadonlyArray<string>) =>
+  (group === "change" && ["status", "diff", "show", "files", "conflicts", "list"].includes(verb ?? "") ||
+    group === "bookmark" && ["create", "list", "delete"].includes(verb ?? "")) &&
+  tail.every((word) =>
+    !word.startsWith("-") || /^(?:--(?:json|silent)|--(?:limit|change|format|audience)(?:=.*)?)$/.test(word)
+  )
+
+const scopedCli = (
+  config: Runtime,
+  refusal?: FlowRefusal,
+  mountBackend?: typeof import("../internal/backend/Commands.ts").mount
+) => {
   const globals = Positionals.globalOptions
   const cli = Positionals.guard(
     Cli.create(Invocation.identity.cliName, {
@@ -50,6 +63,7 @@ const scopedCli = (config: Runtime, refusal?: FlowRefusal) => {
   cli.use(Invocation.personOnly(config.environment ?? process.env, () => false))
   cli.use((context, next) => Presentation.scope(context, config, next))
   if (refusal) cli.command(refusal)
+  else if (mountBackend) mountBackend(cli, config)
   else cli.command(createEnvironmentCli(config))
   const invoke = cli.serve.bind(cli)
   cli.serve = (argv = process.argv.slice(2), options) => {
@@ -127,8 +141,11 @@ const runMain = async (
       ? (await withRegistryProject(() => import("../internal/FlowProject.ts"), host.env, executable))
         .earlyRefusal(host.argv, host.env, process.cwd())
       : undefined
-    const makeCli = refusal || profileInvocation(host.argv)
-      ? (config: Runtime) => scopedCli(config, refusal)
+    const mountBackend = checkoutInvocation(host.argv)
+      ? (await withRegistryProject(() => import("../internal/backend/Commands.ts"), host.env, executable)).mount
+      : undefined
+    const makeCli = refusal || mountBackend || profileInvocation(host.argv)
+      ? (config: Runtime) => scopedCli(config, refusal, mountBackend)
       : (await withRegistryProject(() => import("../Cli.ts"), host.env, executable)).makeCli
     if (controller.signal.aborted) return
     const cli = makeCli({

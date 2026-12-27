@@ -17,7 +17,26 @@ describe("npm CLI in a real jj checkout", () => {
     })
     const run = (command: string, args: string[]) =>
       execFileSync(command, args, { cwd: directory, env, encoding: "utf8", timeout: 30000 })
-    const invoke = (args: string[]) => JSON.parse(run(process.execPath, [cli, ...args, "--json"]))
+    // Count real process imports instead of imposing a machine-dependent startup budget.
+    const observe = "data:text/javascript," + encodeURIComponent(`
+      import { registerHooks } from "node:module"
+      registerHooks({ load(url, context, next) {
+        if (url.endsWith("/src/Cli.ts") || url.endsWith("/backend/Local.ts")) console.error(url)
+        return next(url, context)
+      } })
+    `)
+    const invoke = (args: string[]) => {
+      const result = spawnSync(process.execPath, ["--import", observe, cli, ...args, "--json"], {
+        cwd: directory,
+        env,
+        encoding: "utf8",
+        timeout: 30000
+      })
+      expect(result.status, result.error?.message ?? result.stderr + result.stdout).toBe(0)
+      expect(result.stderr).toContain("/backend/Local.ts")
+      expect(result.stderr).not.toContain("/src/Cli.ts")
+      return JSON.parse(result.stdout)
+    }
     try {
       run("jj", ["git", "init"])
       await writeFile(join(directory, "hello.txt"), "hello world\n")
