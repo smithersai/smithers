@@ -566,7 +566,7 @@
       "declarations": {
         "CauseReceipt.d.ts": "0d3df3b08e3402e9d3cd75af4efe8b40a8a86bfde003acf74798e3a1c4643891",
         "CliAdapter.d.ts": "735a997596412ea1a72154b31c1e225682cab0622963561ef23d7ad1e3f81f51",
-        "Core.d.ts": "36243e0a8ec1c29ee11c13a45d6879ffa41ff1aba7ec793cef9ce7663b26d575",
+        "Core.d.ts": "46d9053950d42d23bc6b479cf0eeaf8df7225bf8d05cfc9583b3101695343baf",
         "GuiAdapter.d.ts": "82943c59a90e750245db9a0a4952bb33b315f751bd78b2b1907e8db45eff9ba5",
         "McpAdapter.d.ts": "0b3ff1c2064c0827b9c605408ff8ab0091b167213dbb5384cdc8c19e358af3bd",
         "Principal.d.ts": "9321ebde2d320dd7a8269629ceb71284f9c30575a9b4a8660bbb599c48a25d9e",
