@@ -1945,6 +1945,9 @@ const readTrace = (
   }
   /** Names the run removed or moved away. */
   const removed = new Set<string>()
+  // A strace bind can still be unfinished when another thread sees its socket.
+  // Distinguish later cleanup from removal before or during that observation.
+  const socketRemoval = new Map<string, number>()
   /** Names the run took away with `unlink` before it had looked at them or written them ({@link Trace.unlinked}). */
   const unlinked = new Set<string>()
   const removedEmpty = new Set<string>()
@@ -2385,6 +2388,9 @@ const readTrace = (
         madePlain(path)
       }
       if (how === "changed" && removers.has(name)) {
+        if (bound.size > 0 && bound.has(`unix:${path}`)) {
+          if (!removed.has(path) || entered < (socketRemoval.get(path) ?? 0)) socketRemoval.set(path, entered)
+        }
         removed.add(path)
         unbuilt(path)
         plainMade.delete(path)
@@ -3127,8 +3133,16 @@ const readTrace = (
   for (const [path, start] of began) {
     for (const [seen, ends] of [[found, ended], [unfollowed, endedUnfollowed]] as const) {
       const looked = seen.get(path)
-      if (looked === undefined || removed.has(path)) continue
-      if (looked < made.get(path)! && ends.get(path)! > start) seen.delete(path)
+      if (looked === undefined) continue
+      const created = made.get(path)!
+      const end = ends.get(path)
+      if (end === undefined || looked >= created || end <= start) continue
+      if (removed.has(path)) {
+        // Only a successful bind followed strictly later by cleanup proves
+        // that the overlapping lookup did not observe a pre-existing name.
+        if (bound.get(`unix:${path}`) !== start || (socketRemoval.get(path) ?? 0) <= Math.max(created, end)) continue
+      }
+      seen.delete(path)
     }
   }
   // O_CREAT without O_EXCL can open an existing input. Keep the ambiguity only when
