@@ -114,11 +114,11 @@ the hashed material body folds, and the input positions:
 kind  body  layers  capabilities  effects  version  nondeterministic  placement  input[n]
 ```
 
-An `input[n]` entry appears when that input's declaration changed, and also when
-the declaration is unchanged but the node it references itself re-keyed. A node
-re-keyed purely by an upstream edit is therefore attributed to the input
-position that references it, even behind an unprojected `Pending`, rather than
-reported as nothing changed.
+An `input[n]` entry identifies a changed literal, input kind, projection path,
+or upstream key. Both `Ref` and `Pending` resolve the upstream key in each
+plan. If `read-pr` moves to `fetch-pr` with the same key and only the body of
+`run-tests` changes, the report still says `run-tests: body`. Changing the key
+of that upstream step would add `input[0]` to the report.
 
 `changed` is empty only when none of the compared fields moved, which means the
 key moved for a reason the comparison does not model. Treat an empty `changed`

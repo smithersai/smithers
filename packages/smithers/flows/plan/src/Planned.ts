@@ -82,7 +82,9 @@ export interface Identity<out T> extends Reference {
  * The brand rejects arithmetic and ordinary value arguments. The mapped half keeps field
  * access typed — `result.files` is a `Planned` of the field, which is what
  * makes "pass it on, never compute on it" expressible rather than merely
- * documented.
+ * documented. Remapping each key to itself makes TypeScript map array
+ * lengths and methods as placeholders too. Otherwise a mapped array
+ * preserves a numeric `length` and callable methods.
  *
  * @since 0.1.0
  * @category models
@@ -90,7 +92,7 @@ export interface Identity<out T> extends Reference {
  */
 export type Planned<T> =
   & { readonly [TypeId]: Identity<T> }
-  & ([T] extends [object] ? { readonly [K in keyof T]: Planned<T[K]> } : unknown)
+  & ([T] extends [object] ? { readonly [K in keyof T as K]: Planned<T[K]> } : unknown)
 
 /**
  * The operations that are computation rather than reference, keyed by the

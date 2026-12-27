@@ -15,6 +15,7 @@
  */
 
 import { jsonMirror } from "./internal/JsonMirror.ts"
+import type * as KeyMaterial from "./KeyMaterial.ts"
 import type * as Plan from "./Plan.ts"
 import type * as Planned from "./Planned.ts"
 
@@ -36,7 +37,8 @@ export interface Rekeyed {
    * `"effects"`, and `"input[0]"` whose declaration differs. `"kind"` is the
    * effect tier (`sealed`, `compensable`, or `irreversible`). A
    * `Pending`-referenced upstream re-key is attributed to that input position
-   * too. `changed` is empty only when none of the compared fields moved.
+   * too. A dependency renamed without changing its key leaves the input
+   * unchanged. `changed` is empty only when none of the compared fields moved.
    */
   readonly changed: ReadonlyArray<string>
 }
@@ -115,11 +117,25 @@ const sameField = (previous: unknown, next: unknown): boolean => {
   }
 }
 
+/**
+ * Compare a reference by the upstream key it contributes. Keep unresolved
+ * references in their original form for diffs of partial plans.
+ *
+ * @private
+ */
+const comparableInput = (input: KeyMaterial.InputRef, nodes: ReadonlyMap<string, Plan.PlanNode>): unknown => {
+  if (input._tag === "Literal") return input
+  const upstream = nodes.get(input.from)
+  if (upstream === undefined) return input
+  return input._tag === "Pending" ? ["Pending", upstream.key] : ["Ref", upstream.key, input.path]
+}
+
 /** @private */
 const changedFields = (
   previous: Plan.PlanNode,
   next: Plan.PlanNode,
-  rekeyedDependencies: ReadonlySet<string>
+  previousNodes: ReadonlyMap<string, Plan.PlanNode>,
+  nextNodes: ReadonlyMap<string, Plan.PlanNode>
 ): ReadonlyArray<string> => {
   const changed: Array<string> = []
   // StepKey.materialBody is the identity list this attribution must mirror.
@@ -140,12 +156,12 @@ const changedFields = (
   for (let index = 0; index < width; index++) {
     const before = previous.material.inputs[index]
     const after = next.material.inputs[index]
-    const field = `input[${index}]`
-    if (before === undefined || after === undefined || !sameField(before, after)) {
-      changed.push(field)
-      continue
+    if (
+      before === undefined || after === undefined ||
+      !sameField(comparableInput(before, previousNodes), comparableInput(after, nextNodes))
+    ) {
+      changed.push(`input[${index}]`)
     }
-    if (after._tag !== "Literal" && rekeyedDependencies.has(after.from)) changed.push(field)
   }
   if (!sameField(previous.material.layers, next.material.layers)) changed.push("layers")
   if (!sameField(previous.material.capabilities, next.material.capabilities)) {
@@ -200,9 +216,9 @@ export const diff = (previous: Plan.Plan, next: Plan.Plan): PlanDiff => {
     const original = byKey.get(node.key)?.shift()
     if (original !== undefined) pair(node, original)
   }
-  // Attribution follows a reference's id, independently of identity pairing:
-  // two upstream nodes can exchange keys and pair as unchanged moved steps.
-  const rekeyedIds = new Set(next.nodes.filter((node) => before.get(node.id)?.key !== node.key).map((node) => node.id))
+  // Resolve each input against its own plan, independently of how the
+  // upstream nodes paired. Two steps can exchange keys and both move.
+  const after = new Map(next.nodes.map((node) => [node.id, node]))
   for (const node of next.nodes) {
     if (pairs.has(node)) continue
     const original = before.get(node.id)
@@ -227,7 +243,7 @@ export const diff = (previous: Plan.Plan, next: Plan.Plan): PlanDiff => {
       id: node.id,
       from: original.key,
       to: node.key,
-      changed: changedFields(original, node, rekeyedIds)
+      changed: changedFields(original, node, before, after)
     })
   }
   return {
