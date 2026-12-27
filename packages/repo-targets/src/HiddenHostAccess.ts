@@ -96,16 +96,26 @@ const hostGlobals: ReadonlySet<string> = new Set(["process", "Bun", "Deno"])
 /** A `node:` or `bun:` module specifier. */
 const hostModule = /^(?:node|bun):/
 
-const isGlobalObject = (node: ts.Expression): boolean => ts.isIdentifier(node) && node.text === "globalThis"
+const isGlobalObject = (node: ts.Expression): node is ts.Identifier =>
+  ts.isIdentifier(node) && node.text === "globalThis"
 
-const namesHostGlobal = (node: ts.Expression | undefined): boolean =>
+const namesHostGlobal = (node: ts.Node | undefined): boolean =>
   node !== undefined && ts.isStringLiteralLike(node) && hostGlobals.has(node.text)
 
 /**
  * Whether `node` reads a host global off `globalThis`: `globalThis.process`,
- * `globalThis["Bun"]`, or `Reflect.get(globalThis, "Deno")`.
+ * `globalThis["Bun"]`, `Reflect.get(globalThis, "Deno")`, or an object binding
+ * such as `const { process: runtime } = globalThis`.
  */
-const readsGlobalProperty = (node: ts.Node): boolean => {
+const readsGlobalProperty = (node: ts.Node, free: (name: ts.Identifier) => boolean): boolean => {
+  if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent) && !node.dotDotDotToken) {
+    const from = node.parent.parent.initializer
+    if (from === undefined || !isGlobalObject(from) || !free(from)) return false
+    const key = node.propertyName ?? node.name
+    return ts.isIdentifier(key)
+      ? hostGlobals.has(key.text)
+      : namesHostGlobal(ts.isComputedPropertyName(key) ? key.expression : key)
+  }
   if (ts.isPropertyAccessExpression(node)) return isGlobalObject(node.expression) && hostGlobals.has(node.name.text)
   if (ts.isElementAccessExpression(node)) {
     return isGlobalObject(node.expression) && namesHostGlobal(node.argumentExpression)
@@ -200,7 +210,7 @@ export const hiddenHostAccess = (
     if (ts.isIdentifier(node) && hostGlobals.has(node.text) && isRead(node)) {
       const module = governs()
       if (module !== undefined && free(node)) report(node, "ambient-global", module)
-    } else if (readsGlobalProperty(node)) {
+    } else if (readsGlobalProperty(node, free)) {
       const module = governs()
       if (module !== undefined) report(node, "ambient-global", module)
     } else if (ts.isStringLiteralLike(node) && hostModule.test(node.text)) {

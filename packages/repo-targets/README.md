@@ -21,7 +21,9 @@ Root development dependencies make this package available to repository declarat
 
 `BuildAndCheckTypeScriptPackage` accepts `testTimeoutMs` for a package whose complete test process needs a different outer deadline. The default remains 20 minutes. This option preserves the selected suite, its per-case deadlines, and its aggregate coverage thresholds.
 
-`BuildAndCheckTypeScriptPackage` options each feed a fixed set of targets. `sources` feeds `lib`, `check`, `test`, `lint`, `fmt`, and `circular`. `entry` feeds `lib` alone and defaults to `src/index.ts`; the built distribution's entry file and declaration take their name from it, so a package that moves its sources declares both. `tests` selects the suite `test` runs, so a package excluding a tier such as `test/faults/**` from its suite keeps that tier typechecked and formatted. `testSources` feeds `check` and `fmt`, keys `test` so an edit to a test helper re-runs the suite, and defaults to `test/**/*.{ts,vibe}`.
+`BuildAndCheckTypeScriptPackage` uses `sources` for `lib`, `check`, `test`, `bunTest`, `bench`, `lint`, and `circular`. The `entry` option feeds `lib` alone and defaults to `src/index.ts`. The distribution's entry file and declaration take their name from it, so a package that moves its sources declares both options.
+
+Use `tests` to narrow the suite Vitest runs. For example, you can exclude `test/faults/**` and still typecheck those files. The `testSources` glob defaults to `test/**/*.{ts,vibe}`, feeds `check`, and contributes to the cache keys for `test`, `bunTest`, `bench`, and `lint`. The `fmt` target declares the entire package as input and lets `dprintConfig` select the files to format.
 
 The default globs name VibeLang `.vibe` files beside `.ts` ones, `src/**/*.{ts,vibe}`, `test/**/*.test.{ts,vibe}`, and `test/**/*.{ts,vibe}`, so every target reads a package's `.vibe` modules and `test` is keyed on them. `check` runs `vibelang`, which checks TypeScript and VibeLang together. The package's `vitest.config.ts` runs the `vibelang-vite` plugin, which compiles the `.vibe` files the suite loads.
 
