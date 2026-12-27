@@ -65,3 +65,11 @@ const preview = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="63
 </svg>
 `
 for (const app of ["mvp", "sh"]) output("apps/" + app + "/public/social-card.svg", preview)
+
+// CSS background images cannot load a second SVG from a URL. Embed the mark.
+const panorama = "packages/smithers/ui/design/flow-panorama.svg"
+const sign = symbol.trim().replace("<svg ", '<svg x="741" y="123" width="54" height="54" ')
+const placeholder = /<!-- Factory sign -->[\s\S]*?<!-- End sign -->/
+if (!placeholder.test(read(panorama))) throw new Error("Missing Factory sign in panorama")
+output(panorama, read(panorama).replace(placeholder,
+  "<!-- Factory sign -->\n  " + sign.replaceAll("\n", "\n  ") + "\n  <!-- End sign -->"))
