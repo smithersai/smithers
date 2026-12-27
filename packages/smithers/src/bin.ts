@@ -78,9 +78,10 @@ const start = async (): Promise<void> => {
     process.argv.splice(2, process.argv.length - 2, ...legacy)
     // LegacyBin starts execution as an import side effect. Warm only its
     // registry and restore project discovery before that entry runs.
+    const initialProject = process.env["VIBELANG_PROJECT"]
     await withRegistryProject(
-      async (scoped) => {
-        if (scoped) await import("./Command.ts")
+      async () => {
+        if (process.env["VIBELANG_PROJECT"] !== initialProject) await import("./Command.ts")
       },
       process.env,
       process.argv[1]

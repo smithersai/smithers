@@ -55,6 +55,13 @@ it.each([
 const launcher = fileURLToPath(new URL("../bin/smithers.mjs", import.meta.url))
 const project = fileURLToPath(new URL("../tsconfig.json", import.meta.url))
 
+it("invokes registry loaders without arguments in source, embedded and configured hosts", async () => {
+  const load = async (...args: Array<unknown>) => args
+  expect(await withRegistryProject(load, {}, launcher)).toEqual([])
+  expect(await withRegistryProject(load, {}, "embedded")).toEqual([])
+  expect(await withRegistryProject(load, { VIBELANG_PROJECT: project }, launcher)).toEqual([])
+})
+
 it("scopes cold compilation to checkout registry imports and restores discovery even after failure", async () => {
   const env: NodeJS.ProcessEnv = {}
   const read = async () => env["VIBELANG_PROJECT"]
