@@ -335,8 +335,10 @@ export const Job = Schema.Struct({
    * untrusted, writers are post-merge trunk jobs only. Absent means false.
    */
   publishesToCache: Schema.optional(Schema.Boolean),
-  /** Retain retry times on default-branch Linux jobs. "testChanges" also carries two test hashes. */
-  rememberAttempts: Schema.optional(Schema.Union([Schema.Boolean, Schema.Literal("testChanges")])),
+  /** Retain failed optional confinement attempt times on default-branch Linux jobs using .flows. */
+  rememberAttempts: Schema.optional(Schema.Boolean),
+  /** Include failing test hashes in remembered attempts to retry when that test changes. */
+  retryOnTestEdit: Schema.optional(Schema.Boolean),
   /**
    * How many machines split this job's target steps. The job renders once as
    * a matrix over `shard: [0, …, shards - 1]`, and each target step passes
@@ -1798,6 +1800,11 @@ const validateJobs = (attrs: Attrs): void => {
         } declares timeout-minutes ${job.timeoutMinutes}; GitHub Actions supports a whole number from ${minimumTimeoutMinutes} to ${maximumTimeoutMinutes}`
       )
     }
+    if (job.retryOnTestEdit && !job.rememberAttempts) {
+      throw new InvalidShardTimings({
+        message: "GithubCiGen: retryOnTestEdit requires rememberAttempts"
+      })
+    }
     if (job.rememberAttempts && job.runsOn !== "ubuntu-latest") {
       throw new InvalidShardTimings({
         message: "GithubCiGen: rememberAttempts requires an ubuntu-latest job without a platform matrix"
@@ -2105,7 +2112,7 @@ export const render = (attrs: Attrs): string => {
     // job renders the same shape.
     rendered.push({ ...rendered.pop()!, id: "setup" })
     if (job.rememberAttempts) {
-      rendered.push(...attemptSteps(false, job.shards !== undefined, job.rememberAttempts === "testChanges"))
+      rendered.push(...attemptSteps(false, job.shards !== undefined, job.retryOnTestEdit === true))
     }
     for (const step of job.steps) {
       rendered.push({
@@ -2127,7 +2134,7 @@ export const render = (attrs: Attrs): string => {
       })
     }
     if (job.rememberAttempts) {
-      rendered.push(...attemptSteps(true, job.shards !== undefined, job.rememberAttempts === "testChanges"))
+      rendered.push(...attemptSteps(true, job.shards !== undefined, job.retryOnTestEdit === true))
     }
     if (job.toolchain.artifacts !== undefined) rendered.push(...artifactSteps(job.toolchain.artifacts))
     if (attrs.results === true) {

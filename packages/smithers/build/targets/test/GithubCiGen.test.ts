@@ -522,6 +522,7 @@ describe("the declaration surface", () => {
         "name",
         "publishesToCache",
         "rememberAttempts",
+        "retryOnTestEdit",
         "runsOn",
         "shardTimings",
         "shards",
@@ -2076,6 +2077,7 @@ describe("a platform matrix", () => {
         "name",
         "publishesToCache",
         "rememberAttempts",
+        "retryOnTestEdit",
         "runsOn",
         "shardTimings",
         "shards",
@@ -2143,6 +2145,13 @@ describe("a shard matrix", () => {
     const { shards: _shards, runsOn: _runner, ...base } = job
     const matrix = [{ os: "ubuntu-latest", advisory: false }]
     expect(() => render(withShardedJob({ ...base, matrix }))).toThrow(invalidTiming)
+  })
+
+  it("requires remembered attempts before carrying failing test hashes", () => {
+    for (const rememberAttempts of [undefined, false]) {
+      const job = { ...shardedJob, rememberAttempts, retryOnTestEdit: true }
+      expect(() => render(withShardedJob(job))).toThrow("GithubCiGen: retryOnTestEdit requires rememberAttempts")
+    }
   })
 
   it("separates a single Linux job from shard caches without changing any deciding step", () => {
@@ -2236,7 +2245,7 @@ describe("a shard matrix", () => {
         await seed(id, { ...record, denied: [], test })
         invoke("Collect")
         expect(JSON.parse(await Fs.readFile(file, "utf8"))).toEqual([[id, build, at]])
-        steps = Yaml.parse(render(withShardedJob({ ...job, rememberAttempts: "testChanges" }))).jobs.test.steps
+        steps = Yaml.parse(render(withShardedJob({ ...job, retryOnTestEdit: true }))).jobs.test.steps
         invoke("Collect")
         expect(JSON.parse(await Fs.readFile(file, "utf8"))).toEqual([[id, build, at, test.key, test.digest]])
         await Fs.rm(evidence, { recursive: true })

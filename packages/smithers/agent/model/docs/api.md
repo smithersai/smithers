@@ -649,10 +649,11 @@ The adapter omits empty system text before selecting the cache marker.
 An empty tool result that activates a deferred tool carries its references
 without an empty text block.
 
-A null input count leaves the previous count intact. If no count has
-arrived, input stays unknown until the stream supplies an input or cache
-count. An explicit zero replaces the earlier value. Null error details
-leave the provider's error type and message available for classification.
+A null `input_tokens` value decodes to `undefined` and leaves the previous
+count intact. If no count has arrived, input stays unknown until the stream
+supplies an input or cache count. An explicit zero replaces the earlier value.
+Null error details leave the provider's error type and message available
+for classification.
 
 If the stream ends after a block stop but before `message_stop`, the
 adapter emits one `tool-call-end` for each unfinished call with the

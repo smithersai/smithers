@@ -1423,7 +1423,7 @@
         "internal/ApprovalBridge.d.ts": "8321791ebf612e48258113e352d73a4a12906ceb70f6ea69949ab27ede7d5f37",
         "internal/Attrs.d.ts": "4b28e19a538a9da3b535d5f674f42c698e039b18ce5a0035ccf187d596d5d8fa",
         "internal/CacheCredentials.d.ts": "36f071979c1ba12c9a3d77f89d46c2e886c09329c1feb263d01c9f08e76d9f40",
-        "internal/CacheEvidence.d.ts": "ebdbc78b056a16fdb4d118b94d101b271d6cc58357d064010cbd4ecd09f7b3c7",
+        "internal/CacheEvidence.d.ts": "c8ee6774b0eb220bcc2024de742738e00097d56cd2b6f07cd545b4408f94ef09",
         "internal/CacheLocation.d.ts": "6918d1fa85079831f2d696ef8c574c7db1d95987339798a213f4ea792fc78d7d",
         "internal/Cobuild.d.ts": "3399ee9c1648bdec2f899749885c88d47c14e8ac2bf5a68d5a85c11fabd55391",
         "internal/CobuildLease.d.ts": "eebe385801a75877a3d1ad971e3a5e91a5342f202254072ff035d9a5cb38fc7d",
@@ -5018,7 +5018,7 @@
         "./test/TestSuperviseRuntime": null
       },
       "declarations": {
-        "Diagnosis.d.ts": "b59b9d884d865b127c0cdbde53b96dc35f1d3e5ca9ff74a70ac88bca29bf40c9",
+        "Diagnosis.d.ts": "dcb6f1ad24a739662b57d5854f89e09d3686f98c18d67c118c664589d69b280e",
         "EngineTrace.d.ts": "9cfeba46cce11d068dbe46bb238626e43edb7074b87afb50500b0645ea7b2bd3",
         "GatewayError.d.ts": "599853f52b1315a9f9281fbe0eedc5e237280e1ef006fee8a2a527081fce3fb9",
         "GatewayProjection.d.ts": "cb3236d79f3249f0b367f52545fffd2e591c2bcc4845a8074c487db657b494e7",
@@ -6070,9 +6070,9 @@
         "./telegram/TelegramClient": null
       },
       "declarations": {
-        "Connectors.d.ts": "f9bda576e49ab34eb03cff0fa8e54324cc853c1e9f9041c8381d542e82388f71",
+        "Connectors.d.ts": "4f6d0f13f5a2ea471c6c33839e7a23efbb4983f6499e7b21c06d436ef5d23057",
         "Environment.d.ts": "e7b1524437fb079abd4c03a42fe072e7a4213da804b1e6079e7d692eaffa2095",
-        "OpenApi.d.ts": "a0f36a19c6dcb5f8b5fd70a2dd02916819152cd9efdae95586c98a7e65df757b",
+        "OpenApi.d.ts": "cdaf4c4233c8c05bafa6d2cae5e41e3bf255dde29266d4ef89a8c71fdd472469",
         "connectors/Catalog.d.ts": "baf677b68abdaa5f83572b9fa490478233f0d38821f88cb9edff24886e80fd3a",
         "connectors/Collaboration.d.ts": "3907868c28c8a00b8b19a773eb87c8c2ec9d4ddaedfbb8defb563c479f11e657",
         "connectors/CommerceAndDesign.d.ts": "e5e4938eae847171870ae6c59f248b1686045ac00fa706d0791d6ed4bdd08a23",
@@ -6901,7 +6901,7 @@
         "internal/RemoteText.d.ts": "17e56fe0ac60984fc98452d0df914006082eaf37f6ed19c6dce61fc2c987afd3",
         "internal/Rpc.d.ts": "738d764af6940839199bc7604deeeb98cb3884f90336cb91c2220c245adf2132",
         "internal/StdioTransport.d.ts": "60d7d9e5ee38c0c5dba1a8e984d77a31082fa9b2e1009c22b5bf52fd1875a193",
-        "internal/Transport.d.ts": "b990061db6128974165c30a31bb8209b2838d6f358d6cb3a4e19e2fbc11d71d1"
+        "internal/Transport.d.ts": "188097d6090d6f797a8fb4b0d8e2e645c63a4aca14dec7e48da1f097345f3e8e"
       }
     },
     "@smthrs/memory": {
@@ -7515,7 +7515,7 @@
         "internal/Semver.d.ts": "f7551332bf418a252c2a47ddad26fc898e2b3b0abcc21d280414dec4b8a55c83",
         "internal/Sha256.d.ts": "90d3eb0db89f55a4c2f8f1b728164e610af483cac4694987f6a329440dbd8b8c",
         "internal/Sort.d.ts": "2ae23b09cfaf7ca0d5e48575ccc12b510dad929042fde9991f64162555093492",
-        "internal/Ts.d.ts": "a2687a7d3a8e65d71590fb6e72b1aa3aaed3ef1881a09b52d6b10fda33c097de",
+        "internal/Ts.d.ts": "a6850c320c1be2ea6b42fce36a56f48dadcf67f300c08c9c03198758609976ec",
         "internal/Tsconfig.d.ts": "84f3615d37e7916740b98da0b4e57f80ee9f9c169805020e4777aefb73ff5305",
         "internal/Versions.d.ts": "2d2e212b48c8b48930de240c267660117d5c8f7439d3eb749a7f8816ba044521",
         "../vendor/cjs/node-shared/NodeAddressResolver.d.ts": "51107011d7c3e68ed2635b16bb93174fdfd4c519825303855322bb18bdc61674",
@@ -7897,7 +7897,7 @@
         }
       },
       "declarations": {
-        "AnthropicMessages.d.ts": "0d7af5ad54d894023d74a022abd7918ff705fdb6a65a6d915fa107dcaf88ca1b",
+        "AnthropicMessages.d.ts": "edaa041a67914e9b84c180caca9e382ef3a338b6f8d98c6353a942228dee8fef",
         "Auth.d.ts": "9a0372f6f03b3c2dd4506eb97195a175b7b71c18357fb789c6cea90d9b18c97d",
         "CanonicalJson.d.ts": "d42a24b3e04d4ef6fed7ce05240da3748a4f4b145b0bafbb90dc53c8a61779cd",
         "Classifier.d.ts": "8d3c096f8399fb597257d477aaa656ba5fe3488a762a844cef4bdf5e9bcdd445",
@@ -8047,7 +8047,7 @@
         }
       },
       "declarations": {
-        "AlertPolicy.d.ts": "44dd40ba6bfaf35fc0e30ad2078c380d7326888b6049ac141b9f7e9979ad5e61",
+        "AlertPolicy.d.ts": "4fe05f9e618b3068c1b672ed8233a5e3a867c630f574daac14d82b5efbd0d3e6",
         "AlertProbe.d.ts": "7591ef3f436c9c1da99d4cb8610fe9d16f630a8372bdae03820381e1ded9b576",
         "AlertRuntime.d.ts": "500672b9e8753d09f0eeb8eedc421159eb6429c628cef7620bb4b09246b1c6ad",
         "AlertSink.d.ts": "4250ce64622b5ff2f73e6612d7c676a29825bbcaaed4651dc14434cbafa38699",
@@ -12523,7 +12523,7 @@
         "Foundry.d.ts": "56d47a74ca69533824464515b15281bc022512499eb6b667a473af4658969c1a",
         "GeneratedFile.d.ts": "7e0d0a78b8f26c11dce83a55e39d0577dd47efedcc4e873b2ec131576277e058",
         "GitTarget.d.ts": "6a74e8c1c7334576d909cc4f76906c7105943ddb01df5f3f508008e86f3dfdc5",
-        "GithubCiGen.d.ts": "3e8d519c4c192487664ad428ef67564e29951b63950a5ea79e76dab96f2428ee",
+        "GithubCiGen.d.ts": "50b991ffd66c04c0c03a59e6853f80a0b5e87d10df164ab531ca174ecbe54257",
         "GithubTarget.d.ts": "ea53ebd819d31991368446ab91465cd7ab1a7d1a22f1e5e858a9f67b1de2bab7",
         "GithubWorkflow.d.ts": "34ef711bbaf401d601d5ed7db639b0d82cea31e72c3e9e0b76a6eb3b53fc7241",
         "Go.d.ts": "74e6ba80749a1cb0306760557f7dd69d11b78447aa8554fb47a0a9300e72f2f0",

@@ -697,7 +697,8 @@ const ci = Smithers.GithubCiGen({
       shards: workspaceShards,
       shardTimings: workspaceShardTimings,
       // Retry changed failing tests. Every uncacheable target still executes.
-      rememberAttempts: "testChanges",
+      rememberAttempts: true,
+      retryOnTestEdit: true,
       // Runs 50898574165 and 50924812847 cut off several shards at 60 minutes
       // while dependencies and coverage targets were still running.
       timeoutMinutes: 90,
@@ -744,7 +745,8 @@ const ci = Smithers.GithubCiGen({
       name: "script gates",
       runsOn: ubuntu,
       // Remember changed failing tests. Never reuse a check result from a failed sandbox.
-      rememberAttempts: "testChanges",
+      rememberAttempts: true,
+      retryOnTestEdit: true,
       // Run 50924812847 reached the hour limit during the release smoke test.
       timeoutMinutes: 90,
       toolchain: deriveJobToolchain(scriptsSteps, ciTools, {

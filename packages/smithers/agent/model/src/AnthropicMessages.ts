@@ -5,7 +5,7 @@
  */
 
 import { SpanFailure } from "@smthrs/flow"
-import { Chunk, Clock, Effect, Option, Result, Schema } from "effect"
+import { Chunk, Clock, Effect, Option, Result, Schema, SchemaTransformation } from "effect"
 import * as DeferredTools from "./DeferredTools.ts"
 import { classifyHttpStatus } from "./HttpStatusClassifier.ts"
 import { trackToolCalls } from "./internal/ToolHistory.ts"
@@ -162,8 +162,18 @@ export type Body = typeof Body.Type
 // Streaming Event Schema
 // =============================================================================
 
+// The wire may send null for an unreported count. Keep the decoded
+// event compatible with consumers that read a number or undefined.
+const InputTokens = Schema.NullOr(Schema.Number).pipe(Schema.decodeTo(
+  Schema.UndefinedOr(Schema.Number),
+  SchemaTransformation.transform({
+    decode: (count) => count ?? undefined,
+    encode: (count) => count ?? null
+  })
+))
+
 const AnthropicUsage = Schema.Struct({
-  input_tokens: Schema.optional(Schema.NullOr(Schema.Number)),
+  input_tokens: Schema.optional(InputTokens),
   output_tokens: Schema.optional(Schema.Number),
   cache_creation_input_tokens: Schema.optional(Schema.NullOr(Schema.Number)),
   cache_read_input_tokens: Schema.optional(Schema.NullOr(Schema.Number)),

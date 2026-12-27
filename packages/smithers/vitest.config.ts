@@ -9,6 +9,7 @@ import CliSequencer from "./test/support/cli-sequencer.ts"
 const replay = "test/CliWave9I.fuzz.test.ts"
 const startup = "test/BinFlowStart.test.ts"
 const guides = "test/QuickstartGuides.test.ts"
+const starter = "test/InitCli.test.ts"
 
 export default defineConfig({
   // Tests start Node on source that reaches VibeLang packages; register: true loads .vibe in those processes.
@@ -37,7 +38,10 @@ export default defineConfig({
         extends: true,
         test: {
           name: "guides",
-          include: [guides],
+          // InitCli runs eight dependent commands under one deadline. It owns a
+          // separate project directory and can overlap the guide journeys, but
+          // competes with six process-heavy files in the general pool.
+          include: [guides, starter],
           sequence: { groupOrder: 2 },
           // Each journey can run its CLI and a detached child together.
           maxConcurrency: Math.max(1, Math.min(3, Math.floor(availableParallelism() / 2)))
@@ -51,7 +55,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "cli",
-          include: ["test/**/*.test.{ts,vibe}", `!${startup}`, `!${guides}`, `!${replay}`],
+          include: ["test/**/*.test.{ts,vibe}", `!${startup}`, `!${guides}`, `!${starter}`, `!${replay}`],
           sequence: { groupOrder: 4 }
         }
       }

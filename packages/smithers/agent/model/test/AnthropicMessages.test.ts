@@ -741,6 +741,17 @@ describe("AnthropicMessages streaming", () => {
     ])
   })
 
+  it("decodes null input counts as unknown without widening the public event type", () => {
+    const decode = Schema.decodeUnknownSync(AnthropicMessages.protocol.stream.event)
+    const count = (input: unknown): number | undefined =>
+      decode(JSON.stringify({ type: "message_delta", usage: { input_tokens: input } })).usage?.input_tokens
+    expect(count(null)).toBeUndefined()
+    expect(count(undefined)).toBeUndefined()
+    expect(count(0)).toBe(0)
+    expect(count(12)).toBe(12)
+    expect(() => count("12")).toThrow()
+  })
+
   it("keeps the initial input count when the final delta reports null", () => {
     const events = replay([
       JSON.stringify({ type: "message_start", message: { usage: { input_tokens: 10 } } }),
