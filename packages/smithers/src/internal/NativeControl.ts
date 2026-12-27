@@ -2451,7 +2451,9 @@ export const make = (
       decorateNotifications,
       config.startsRuns !== false
     )
-    if (config.remote !== undefined) return control
+    // A replay-only engine must not start the host's discovery poll.
+    // Its first unrecorded health action would trip the replay guard.
+    if (config.remote !== undefined || config.replayOnly !== undefined) return control
     // Acquire the registration scope before control so the engine and its
     // timers stop before the discovery handler is removed.
     return Layer.unwrap(

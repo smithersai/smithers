@@ -74,13 +74,15 @@ it("schedules every default CLI file once in one bounded pool with the configure
     .map((file) => join(cwd, file))
   const startup = join(cwd, "test/BinFlowStart.test.ts")
   const guides = join(cwd, "test/QuickstartGuides.test.ts")
+  const replay = join(cwd, "test/CliWave9I.fuzz.test.ts")
   expect(actual.groups[startup]).toBe(1)
   expect(actual.groups[guides]).toBe(2)
+  expect(actual.groups[replay]).toBe(3)
   // Leave a core for each detached process, including on four-core CI.
   const cores = availableParallelism()
   expect(actual.guideConcurrency).toBe(cores < 4 ? 1 : cores < 6 ? 2 : 3)
   for (const file of actual.files) {
-    if (file !== startup && file !== guides) expect(actual.groups[file]).toBe(3)
+    if (file !== startup && file !== guides && file !== replay) expect(actual.groups[file]).toBe(4)
   }
   expect(actual.maxWorkers).toBe(6)
   expect(actual.fileParallelism).toBe(true)
