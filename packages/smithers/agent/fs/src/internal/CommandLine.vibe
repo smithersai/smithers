@@ -44,7 +44,7 @@ export interface ParsedFlags {
 }
 
 const encoder = new TextEncoder()
-const flagName = /^[A-Za-z][A-Za-z0-9-]{0,127}$/
+const flagName = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/
 const reservedNames = new Set(["__proto__", "constructor", "prototype"])
 
 const parseError = (description: string, path?: string): FsError =>
