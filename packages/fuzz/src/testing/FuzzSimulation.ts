@@ -22,6 +22,10 @@ import * as Internal from "../internal/fuzz/simulation.ts"
  * error. `maxOpsBeforeYield`, default 2048, is the slice length for schedule word 0, the ordinary cooperative
  * schedule. Other words preempt a fiber after 3, 4, 5, 6, 8, 12, 16 or 32 run-loop operations.
  *
+ * Both options must be safe integers. The minimum for `maxSteps` is 0. A slice needs at least three operations
+ * to make progress, so the minimum for `maxOpsBeforeYield` is 3. Invalid limits produce an `Execution` error
+ * in the fuzz run when evaluation starts.
+ *
  * @stability unstable
  * @category models
  * @since 4.0.0

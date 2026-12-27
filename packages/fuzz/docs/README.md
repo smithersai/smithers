@@ -69,7 +69,8 @@ A zero-execution regression-only run can still return `Passed`.
 
 `Fuzz.observe` and `Fuzz.score` do nothing outside a fuzz execution, so they can stay in production code.
 
-`stats.features` counts features per source. A report whose only sources are `structural` and `causes` says
+`stats.features` counts distinct (feature, hit bucket) pairs per source. Observing the same label once in one
+execution and twice in another contributes two pairs. A report whose only sources are `structural` and `causes` says
 "structural exploration": nothing measured code coverage, and the search explored generator choices blindly.
 
 ```ts
@@ -120,7 +121,7 @@ A store saves two kinds of entries:
 - **Confirmed failures are saved after shrinking and rechecking.** When the target was built from a Schema, the value
   is encoded with `Schema.toCodecJson`, including when `codec: undefined` is forwarded in the options. An explicit
   codec overrides that default. A compatible codec lets it replay independently of generator changes. Pass
-  `codec` to `Fuzz.target` to save values of a plain Arbitrary. If encoding throws, the finding remains available and
+  `codec` to `Fuzz.target` to save values of a plain Arbitrary. If encoding throws or returns a non-string, the finding
   is saved as a tape (`saved: "Tape"`); `codecError` and `formatReport` explain the fallback. An interrupted shrink
   does not persist its candidate.
 - **Inputs are a search cache.** They are generator tapes, tied to `revision`. Change `revision` when the Arbitrary
@@ -208,7 +209,11 @@ A reads 100 | B reads 100
 The world is closed: real I/O, native timers, `Date.now`, `Math.random` and promises from outside Effect escape it.
 
 Virtual time is kept in integer nanoseconds, so `Effect.sleep("500 micros")` advances `Clock.currentTimeNanos` by
-exactly 500,000; `currentTimeMillis` is whole milliseconds, like `Date.now`. `maxSteps` (default 100,000) counts both
+exactly 500,000. `currentTimeMillis` is whole milliseconds, like `Date.now`. A negative sleep behaves like a zero
+sleep and cannot move either clock backwards.
+
+The simulation limits must be safe integers. A negative `maxSteps` or a `maxOpsBeforeYield` below 3 produces an
+`Execution` error when evaluation starts. `maxSteps` (default 100,000) counts both
 dispatched tasks and timer wakes, so a loop of sleeps ends as a discard during search. A step-limited token replay
 or saved failure is an `Execution` error; a limited confirmation recheck makes the finding flaky.
 A long evaluation yields the fuzz fiber every
@@ -249,7 +254,8 @@ that breaks this can show up as a flaky finding; one recheck does not detect eve
   `FuzzError`, as are decode errors and codec-id mismatches. Value-encoding errors retain the finding as a tape.
 - **`checkEffect` is untouched.** `Fuzz` lives in its own module with its own evaluation and shrink walk, so ordinary
   property checks pay nothing.
-- **Corpus files are text, version 2.** Free-text fields (`revision`, `signature`, `codec`, `value`) are JSON string
+- **Corpus files are text, version 2.** Both LF and CRLF line endings are accepted. Free-text fields
+  (`revision`, `signature`, `codec`, `value`) are JSON string
   literals, so a codec value with newlines stays in its field. Each field appears once; `null-prototype` is `true` or
   `false`; `bias` is 2 to 6. Version 1 files, which wrote those fields raw, still load.
 - **Left out on purpose:** per-execution timeouts (cooperative interruption cannot stop synchronous code), tape-level
