@@ -72,7 +72,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-585 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+590 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -102,6 +102,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **build:** reuse nonexclusive creates in pristine machine homes ([48b5d6267f](https://github.com/smithersai/smithers/commit/48b5d6267fd3aabd734410b1f632224a63820668))
 - **scorers:** handle quoted diff labels and Markdown text boundaries ([ec7740b0f5](https://github.com/smithersai/smithers/commit/ec7740b0f509574835c121719fd53dacb355351c))
 - **triggers:** skip paused ticks and account for long start deadlines ([8412d7dcae](https://github.com/smithersai/smithers/commit/8412d7dcaedd3df43d4bbc3321487fa86d52876e))
 - **code-storage:** release unopened file streams and record lookup outcomes ([00d1cd2044](https://github.com/smithersai/smithers/commit/00d1cd2044191683850c0478af8ce0b5c87e2de8))
@@ -518,6 +519,10 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- **test(site):** verify the copyable CI command before and after a release refresh ([66c43f0cd0](https://github.com/smithersai/smithers/commit/66c43f0cd0f075f4edc0c566a00ba076232c8035))
+- **test(evidence):** verify job attempts, cancellations and required failures with Lean and MCP ([6eb4db6bc9](https://github.com/smithersai/smithers/commit/6eb4db6bc9f0ca6011846e23a348ae5b4bd61c76))
+- **design:** polish Flows, Factory and the Smithers sites across themes and screen sizes ([234500c734](https://github.com/smithersai/smithers/commit/234500c7344fd0986419d3a90d6a689f50e7174e))
+- **test(evidence):** check final release decisions against Lean and replay clock rollbacks over MCP ([4347776b69](https://github.com/smithersai/smithers/commit/4347776b6939312406820527e10fa659201e8f66))
 - **test(ci):** synchronize stalled child cleanup and refresh release checks ([12bc52dc17](https://github.com/smithersai/smithers/commit/12bc52dc177d7a11325604b9efb82dda1176023c))
 - **test(ci):** exercise nullable stream usage, queued signals and storage release contracts ([fd1b6d2a9f](https://github.com/smithersai/smithers/commit/fd1b6d2a9fe8ce14bcd529f924d882a5770b4d65))
 - Parse single array options, underscored names and referenced boolean flags ([327066cb59](https://github.com/smithersai/smithers/commit/327066cb592a052db12ee44edef6b3f6febf3386))
