@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-518 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+521 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -266,6 +266,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### ⚡ Performance
 
+- **ci:** amortize CLI startup across native replay cases ([f90bedaa27](https://github.com/smithersai/smithers/commit/f90bedaa27549a2e3947b9fc8b592372a7b43336))
 - **ci:** include the box launcher script in isolated replay tests ([722ba90b37](https://github.com/smithersai/smithers/commit/722ba90b37824cf10f520c61f05dfe31c0c385eb))
 - **cli:** return migration guidance early and time shell test files ([5a62997a0d](https://github.com/smithersai/smithers/commit/5a62997a0d6dc6760f24deb8a127595eae6dc01d))
 - **ci:** distribute replay cases and isolate native fixture inputs ([8851c7b8c9](https://github.com/smithersai/smithers/commit/8851c7b8c9ae8110c95486794ec69899c52b1dcf))
@@ -454,6 +455,8 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- Stop the dashboard service worker from masking Factory repository pages ([6a3a0d3477](https://github.com/smithersai/smithers/commit/6a3a0d3477fed3f57f7a39575d6cf4ea95a775df))
+- Open TEVM and Smithers on the repository Code view with dedicated Factory routes ([6f7b39dfa5](https://github.com/smithersai/smithers/commit/6f7b39dfa546895780d6db7b56e7da9f4617ce4e))
 - **test(jj):** separate host and browser paths for Windows fixtures ([bf8a7add7c](https://github.com/smithersai/smithers/commit/bf8a7add7c1e8d7fdc60f726f088551536d97186))
 - Explore the TEVM and Smithers factory replays on factory.smithers.sh ([4bb5d18fe2](https://github.com/smithersai/smithers/commit/4bb5d18fe2f8ff14e90c6abdf4d20c08b319a02f))
 - **test(build-cli):** exercise sparse graph selection and cache evidence boundaries ([608ca26b5d](https://github.com/smithersai/smithers/commit/608ca26b5dd7e10fd97536c2cc07dbe0ec25909d))
