@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-534 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+537 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -87,6 +87,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **ci:** restore formatting, synchronize error guide inputs and test Git hook directories ([38499d77bc](https://github.com/smithersai/smithers/commit/38499d77bc315d6f5fda88b52020bd2013ff54e8))
 - **ci:** keep test dependencies from every Vite environment ([ef18562791](https://github.com/smithersai/smithers/commit/ef185627911313e86b55997b22038293362ee499))
 - **ci:** detect new peer releases even when discovery rounds are pruned ([8265977e89](https://github.com/smithersai/smithers/commit/8265977e89e9372aed1834a5f235599b1a287d4e))
 - **ci:** interrupt timed out module replays and report the stalled phase ([8bac6392d1](https://github.com/smithersai/smithers/commit/8bac6392d1ebc9fbf7254887af1f073dd7b0ad7f))
@@ -438,6 +439,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📝 Documentation
 
+- **errors:** cover the quickstart in the error code checklist ([c5fdc1547c](https://github.com/smithersai/smithers/commit/c5fdc1547cfa6a8eeb85b345c29ed5458cb1edea))
 - **build:** keep record decoding details local to the reader ([fbb20a2751](https://github.com/smithersai/smithers/commit/fbb20a27512e63f59868f7f65f2f8ebbbea1d72a))
 - distinguish Lean proof audits from fixture integrity checks ([a17be19e38](https://github.com/smithersai/smithers/commit/a17be19e381c817661e83628161f96641ac535e2))
 - map Lean projects to proofs and differential tests ([874f1e70c6](https://github.com/smithersai/smithers/commit/874f1e70c66b24a8dd991d89663104c45a7fba9b))
@@ -466,6 +468,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- **design:** unify the Smithers product family around the Factory identity ([3434b0ac27](https://github.com/smithersai/smithers/commit/3434b0ac27f740b9ffd613a4c440a04272165d4f))
 - **test(sandbox):** cover the hour deadline with late wakes and full inline polling ([f9167d793e](https://github.com/smithersai/smithers/commit/f9167d793e7cce8ed23b0da5aadf4d98e442815a))
 - **test(build):** cover cooperative build stores and session recovery ([9da2f5da07](https://github.com/smithersai/smithers/commit/9da2f5da07fe54f70e1f995e34529930ef04216b))
 - Stop the dashboard service worker from masking Factory repository pages ([6a3a0d3477](https://github.com/smithersai/smithers/commit/6a3a0d3477fed3f57f7a39575d6cf4ea95a775df))
