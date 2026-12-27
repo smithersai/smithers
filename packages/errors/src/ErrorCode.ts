@@ -52,14 +52,15 @@ export const smithersErrorDefinitions = {
   }
 } as const satisfies Record<string, SmithersErrorDefinition>
 
+// Update the reference and quickstart by hand when adding a row. See docs/guides/add-an-error-code.md.
 Object.freeze(smithersErrorDefinitions)
 for (const definition of Object.values(smithersErrorDefinitions)) Object.freeze(definition)
 
 /**
  * A code carried by a `SmithersError`. The union is derived from the keys of
  * `smithersErrorDefinitions`, so the set is closed; a consumer that needs a
- * new code adds a row to `smithersErrorDefinitions` and updates the reference
- * page by hand in the same edit.
+ * new code adds a row to `smithersErrorDefinitions` and regenerates the
+ * reference page in the same edit.
  *
  * @category models
  * @since 1.0.0
