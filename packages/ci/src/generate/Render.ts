@@ -752,6 +752,7 @@ const validSetupPlan = (plan: StepPlan): boolean => {
   const groups = plan.legs.length > 0 ? plan.legs : [{ id: "1", toolchains: plan.toolchains }]
   return groups.every(({ id, toolchains }) =>
     toolchains.every((tool) => {
+      if ((tool.phpComposer || tool.phpCoverageNone) && (tool.name !== "php" || tool.action === undefined)) return false
       if (tool.action === undefined) return true
       if (!/^[1-9]\d*$/.test(id)) return false
       const name = tool.action.split("@")[0]?.toLowerCase()
@@ -782,6 +783,8 @@ const languageSteps = (tools: ReadonlyArray<Toolchain>, leg?: string): Array<Yam
     const elixir = tools.find((other) => other.name === "elixir" && other.action === tool.action)
     const inputs = tool.name === "nix" ? [] : [
       Yaml.entry(tool.name === "php" ? "php-version" : "otp-version", githubText(tool.version as string)),
+      ...(tool.phpComposer ? [Yaml.entry("tools", "composer")] : []),
+      ...(tool.phpCoverageNone ? [Yaml.entry("coverage", "none")] : []),
       ...(elixir?.version === undefined ? [] : [Yaml.entry("elixir-version", githubText(elixir.version))])
     ]
     return [step([

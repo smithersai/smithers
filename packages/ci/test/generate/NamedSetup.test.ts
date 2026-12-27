@@ -89,7 +89,7 @@ describe("named setup actions in generated workflows", () => {
     { reason: "PHP without an explicit version", setup: { uses: php.uses } },
     { reason: "PHP runtime version expression", setup: { ...php, with: { "php-version": "${{ github.ref }}" } } },
     { reason: "PHP extensions", setup: { ...php, with: { ...php.with, extensions: "redis" } } },
-    { reason: "PHP tools", setup: { ...php, with: { ...php.with, tools: "composer" } } },
+    { reason: "additional PHP tools", setup: { ...php, with: { ...php.with, tools: "composer, phpunit" } } },
     { reason: "PHP coverage", setup: { ...php, with: { ...php.with, coverage: "xdebug" } } },
     { reason: "PHP ini settings", setup: { ...php, with: { ...php.with, "ini-values": "memory_limit=512M" } } },
     { reason: "BEAM without OTP", setup: { ...beam, with: { "elixir-version": "1.17" } } },
@@ -126,6 +126,52 @@ const select = (jobs: Record<string, unknown>) =>
   ]))
 
 describe("setup selections across jobs", () => {
+  it("changes the target key when a lone job changes its Composer or coverage request", () => {
+    const script = (setup: SetupStep) => {
+      const plan = planSteps(imported([setup]))
+      assert(plan._tag === "Success")
+      return plan.success.targets[0]?.script
+    }
+    const composer = script({ ...php, with: { ...php.with, tools: "composer" } })
+    const coverage = script({ ...php, with: { ...php.with, coverage: "none" } })
+    expect(composer).toContain("tools=composer")
+    expect(coverage).toContain("coverage=none")
+    expect(new Set([script(php), composer, coverage]).size).toBe(3)
+  })
+
+  it("keeps PHP setup options on their own legs even at the same PHP version", () => {
+    const matrixPhp = { "php-version": "${{ matrix.php }}", tools: "composer", coverage: "none" }
+    const inventory = select({
+      unit: job([{ uses: php.uses, with: matrixPhp }], { php: ["8.2", "8.3"] }),
+      other: job([php])
+    })
+    const plan = planSteps(inventory)
+    assert(plan._tag === "Success")
+    expect(plan.success.legs).toHaveLength(3)
+    const output = renderFiles(inventory, plan.success, {}, () => planSteps(inventory, false))
+    assert(output._tag === "Success")
+    const file = output.success.find((item) => item.path === workflowPath)
+    assert(file)
+    const actions = emittedSetup((parse(file.content) as Workflow).jobs.ci!.steps, php)
+    expect(actions).toHaveLength(3)
+    for (const leg of plan.success.legs) {
+      const tool = leg.toolchains.find((entry) => entry.name === "php")
+      assert(tool)
+      expect(actions).toContainEqual({
+        if: `matrix.leg == ${leg.id}`,
+        uses: php.uses,
+        with: {
+          "php-version": tool.version,
+          ...(tool.job?.endsWith(":unit") ? { tools: "composer", coverage: "none" } : {})
+        }
+      })
+    }
+    for (const extra of [{ tools: "composer" }, { coverage: "none" }]) {
+      const setup = { ...php, with: { ...php.with, ...extra } }
+      expect(emittedSetup(generate([setup]), setup)).toEqual([setup])
+    }
+  })
+
   it("keeps each OTP and Elixir pair on its own leg, away from an unrelated job", () => {
     const inventory = select({
       unit: job([{

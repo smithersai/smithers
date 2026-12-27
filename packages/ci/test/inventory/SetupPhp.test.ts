@@ -64,10 +64,19 @@ describe("readSetup for Php", () => {
     }
   })
 
-  it("blocks every additional input, including disabled or empty options", () => {
+  it("reads only literal Composer and coverage opt-out requests", () => {
+    expect(readSetup(uses, { ...inputs, TOOLS: "composer", Coverage: "none" })).toEqual({
+      tools: [{ name: "php", version: "8.3", phpComposer: true, phpCoverageNone: true }]
+    })
+    for (const tools of ["composer, phpunit", "composer:v2", "composer ", "${{ matrix.tools }}"]) {
+      expect(readSetup(uses, { ...inputs, tools, coverage: "none" })).toEqual(blocked)
+    }
+    expect(readSetup(uses, { ...inputs, tools: "composer", Tools: "composer" })).toEqual(blocked)
+  })
+
+  it("blocks unmodeled inputs, including disabled or empty options", () => {
     for (
       const key of [
-        "coverage",
         "tools",
         "ini-values",
         "ini-file",
@@ -83,6 +92,9 @@ describe("readSetup for Php", () => {
       for (const value of [undefined, null, "", false, "none", "${{ secrets.TOKEN }}"]) {
         expect(readSetup(uses, { ...inputs, [key]: value })).toEqual(blocked)
       }
+    }
+    for (const coverage of [undefined, null, "", false, "pcov", "xdebug", "none ", "${{ secrets.TOKEN }}"]) {
+      expect(readSetup(uses, { ...inputs, coverage, tools: "composer" })).toEqual(blocked)
     }
     expect(readSetup(uses, { ...inputs, "PHP-VERSION": "8.3" })).toEqual(blocked)
     expect(readSetup(uses, { ...inputs, "PHP-VERSION": "8.4" })).toEqual(blocked)

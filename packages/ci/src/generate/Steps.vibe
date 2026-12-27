@@ -582,7 +582,9 @@ const runsOnOf = (job: Job, variant: Variant): string | undefined => {
 const versionsText = (tools: ReadonlyArray<Toolchain>): string =>
   tools.flatMap((tool) => {
     if (tool.action !== undefined) {
-      return [tool.version === undefined ? tool.action : `${tool.action} ${tool.name} ${tool.version}`]
+      const version = tool.version === undefined ? tool.action : `${tool.action} ${tool.name} ${tool.version}`
+      // Different PHP environments must not share a matrix leg or target key.
+      return [version + (tool.phpComposer ? " tools=composer" : "") + (tool.phpCoverageNone ? " coverage=none" : "")]
     }
     return tool.version === undefined ? [] : [`${tool.name} ${tool.version}`]
   }).join(", ")
@@ -990,8 +992,9 @@ export const planSteps = (
   const sets = new Map(running.map((draft) => [draft.versions, draft.installs]))
   const apart = sets.size > 1
   // The line changes nothing the script does; it puts the versions in the target's text, and so in its key.
+  const keyed = apart || running.some((draft) => draft.installs.some((tool) => tool.phpComposer || tool.phpCoverageNone))
   const underVersions = (versions: string, script: string): string =>
-    apart ? `# Runs under ${versions.replace(/[\r\n\u2028\u2029]+/g, " ")}.\n${script}` : script
+    keyed ? `# Runs under ${versions.replace(/[\r\n\u2028\u2029]+/g, " ")}.\n${script}` : script
 
   const targets = [...drafts.values()].map(
     ({ command, directory, installs: _installs, job, runner: _runner, versions, ...draft }): StepTarget => {

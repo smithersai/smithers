@@ -327,6 +327,9 @@ action reference on the runner that needs it. A full commit SHA also works
 in place of the release tag.
 
 - `shivammathur/setup-php@v2` takes a numeric `php-version`, such as `8.3`.
+  You can also request `tools: composer`, `coverage: none`, or both.
+  Smithers keeps each request on its own PHP matrix leg. For local replay,
+  install Composer and disable coverage extensions when the job requires it.
 - `erlef/setup-beam@v1` takes `otp-version` and optionally `elixir-version`.
   An Elixir build such as `1.17.3-otp-27` needs OTP 27.
 - `cachix/install-nix-action` accepts tags from `v20` through `v99` without inputs.
@@ -635,6 +638,11 @@ local state (`cache`, `cas`, `kept` and `node-compile-cache`) under
 cache, downloading and re-uploading that GitHub Actions archive on every run
 can add transfer overhead without helping confined targets that already read
 from the remote cache.
+
+If a converted job uses an explicit `actions/cache` step, Smithers also
+restores its entries from a separate archive under `actions-cache`. A
+successful job saves the most recent entries when the set changes. The
+same opt-out applies to both archives.
 
 Set `SMITHERS_SKIP_ACTIONS_CACHE=true` to opt out of `actions/cache` on those
 runners.

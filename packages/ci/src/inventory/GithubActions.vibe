@@ -552,7 +552,14 @@ const versionOf = (written: string | undefined, scope: Expressions): string | un
 /** The tools a setup action stands for, as the inventory lists them: with the job that needs them. */
 const toolchainsOf = (setup: Setup, uses: string, scope: Expressions, job: Draft): ReadonlyArray<Toolchain> =>
   setup.tools.map((tool) => {
-    const entry = { name: tool.name, source: job.file, job: job.id, action: uses }
+    const entry = {
+      name: tool.name,
+      source: job.file,
+      job: job.id,
+      action: uses,
+      ...(tool.phpComposer ? { phpComposer: true as const } : {}),
+      ...(tool.phpCoverageNone ? { phpCoverageNone: true as const } : {})
+    }
     const version = versionOf(tool.version, scope)
     return version === undefined ? entry : { ...entry, version }
   })

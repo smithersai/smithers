@@ -50,6 +50,8 @@ import { actionInputs, asScalar, isRecord } from "./Values.vibe"
  * @since 0.1.0
  */
 export interface SetupTool {
+  phpComposer?: true
+  phpCoverageNone?: true
   readonly name: string
   readonly version?: string
 }
@@ -131,7 +133,20 @@ const readLanguageSetup = (uses: string, inputs: unknown): Setup | undefined => 
     if (tool === "elixir" && !args.has(key)) continue
     const text = args.get(key)
     if (!text || !(runtimeVersion(tool, text) || axis.test(text))) return reject
-    tools.push({ name: tool, version: text })
+    if (tool === "php") {
+      // Preserve literal requests only. Additional tools and coverage drivers
+      // need separate support. Leave omitted inputs to the original action.
+      const composer = args.get("tools") === "composer"
+      const none = args.get("coverage") === "none"
+      if (composer) args.delete("tools")
+      if (none) args.delete("coverage")
+      tools.push({
+        name: tool,
+        version: text,
+        ...(composer ? { phpComposer: true as const } : {}),
+        ...(none ? { phpCoverageNone: true as const } : {})
+      })
+    } else tools.push({ name: tool, version: text })
   }
   return args.size === tools.length ? { tools } : reject
 }
