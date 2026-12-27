@@ -38,7 +38,17 @@ const table: ReadonlyArray<{ readonly name: string; readonly value: () => unknow
   { name: "a plain JSON cause", value: () => ({ code: "quota_exceeded" }), expected: { code: "quota_exceeded" } },
   { name: "a bigint primitive", value: () => 2n ** 63n, expected: "string" },
   { name: "an undefined primitive", value: () => undefined, expected: "string" },
-  { name: "a function primitive", value: () => () => undefined, expected: "string" },
+  { name: "a function", value: () => () => undefined, expected: "string" },
+  {
+    name: "a function whose toString throws",
+    value: () =>
+      Object.assign(() => undefined, {
+        toString() {
+          throw new Error("callback display failed")
+        }
+      }),
+    expected: "A failure of type function that could not be rendered."
+  },
   { name: "a cyclic object", value: cyclic, expected: "string" },
   { name: "an object carrying a BigInt field", value: () => ({ offset: 2n ** 63n }), expected: "string" }
 ]
