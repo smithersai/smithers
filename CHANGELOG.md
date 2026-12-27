@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-545 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+548 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -87,6 +87,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **build:** retry unstarted service commands inside the existing deadline ([00481e6622](https://github.com/smithersai/smithers/commit/00481e6622a524bc6a257bdf461977bba1c3d457))
 - **ui:** keep editor and terminal colors in sync with the Paper theme ([02523f60df](https://github.com/smithersai/smithers/commit/02523f60df1ce076e1fa8e3415df7215124b7d89))
 - **ci:** pin the workspace pnpm launcher to stabilize cross-runner cache keys ([7aef60f7b9](https://github.com/smithersai/smithers/commit/7aef60f7b9021373fc11ca093179f07936480dd8))
 - **repo-targets:** recognize host globals in object bindings ([4996e65c20](https://github.com/smithersai/smithers/commit/4996e65c20a84bcb5f7c2f0066a2242dc30bed09))
@@ -276,6 +277,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### ⚡ Performance
 
+- **cli:** scope legacy command compilation to the source checkout ([4b34004bf7](https://github.com/smithersai/smithers/commit/4b34004bf71f63166afde649e0b9837ffe853fd9))
 - **ci:** remember failed optional attempts for script checks ([44de4a35b6](https://github.com/smithersai/smithers/commit/44de4a35b6b5eb00a29a0151dd4a45ab54ecbc5d))
 - **release:** overlap independent consumer checks when resources allow ([b85a456ad8](https://github.com/smithersai/smithers/commit/b85a456ad876c01067b843c5397ce04a65c84e27))
 - **ci:** reuse fresh APT indexes and retry stalled package downloads ([b1337af21c](https://github.com/smithersai/smithers/commit/b1337af21c769b9f6455e199c1505f0dda639d4a))
@@ -443,6 +445,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📝 Documentation
 
+- **ui:** describe ProductMark and its accessible label ([857b4163b1](https://github.com/smithersai/smithers/commit/857b4163b1e81d124d90f22760580bb74ee7a5d7))
 - **errors:** keep maintenance notes outside the public declaration ([7e6d9629eb](https://github.com/smithersai/smithers/commit/7e6d9629ebcdf0a5bf6b9b99147c2032c926e5bf))
 - **errors:** cover the quickstart in the error code checklist ([c5fdc1547c](https://github.com/smithersai/smithers/commit/c5fdc1547cfa6a8eeb85b345c29ed5458cb1edea))
 - **build:** keep record decoding details local to the reader ([fbb20a2751](https://github.com/smithersai/smithers/commit/fbb20a27512e63f59868f7f65f2f8ebbbea1d72a))
