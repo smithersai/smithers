@@ -68,7 +68,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-581 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+583 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -98,6 +98,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **triggers:** skip paused ticks and account for long start deadlines ([8412d7dcae](https://github.com/smithersai/smithers/commit/8412d7dcaedd3df43d4bbc3321487fa86d52876e))
 - **code-storage:** release unopened file streams and record lookup outcomes ([00d1cd2044](https://github.com/smithersai/smithers/commit/00d1cd2044191683850c0478af8ce0b5c87e2de8))
 - **app-state:** validate JSON inputs and expose the Pins subpath ([9bbcc32e26](https://github.com/smithersai/smithers/commit/9bbcc32e260933f2ea87cdf28603e275fda2c5d1))
 - **affected:** honor worker timeouts and trace workspace and documentation inputs ([1fa8e88564](https://github.com/smithersai/smithers/commit/1fa8e885647ff09f253ed7fe9eb70f17849420a6))
@@ -512,6 +513,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- **test(ci):** exercise nullable stream usage, queued signals and storage release contracts ([fd1b6d2a9f](https://github.com/smithersai/smithers/commit/fd1b6d2a9fe8ce14bcd529f924d882a5770b4d65))
 - Parse single array options, underscored names and referenced boolean flags ([327066cb59](https://github.com/smithersai/smithers/commit/327066cb592a052db12ee44edef6b3f6febf3386))
 - Keep recall ranking stable across pages and skip unrepresentable rows ([419e784fb9](https://github.com/smithersai/smithers/commit/419e784fb977b0a3b62e025126b46f7187a6ee56))
 - Preserve admitted call budgets and parked interruptions across chain replay ([99cf4a392c](https://github.com/smithersai/smithers/commit/99cf4a392c84c4faa364721f8fd6172b1494e2bf))
