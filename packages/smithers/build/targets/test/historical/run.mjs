@@ -8,7 +8,20 @@ const run = (args) => execFileSync(process.execPath, args, { stdio: "inherit", t
 run([
   "--test",
   "--test-concurrency=2",
-  ...["scheduler", "references-closure", "graph", "import-probe", "http-response", "paths", "input-links", "exclusive"]
+  ...[
+    "scheduler",
+    "references-closure",
+    "graph",
+    "import-probe",
+    "http-response",
+    "paths",
+    "input-links",
+    "exclusive",
+    "walk",
+    "timeouts"
+  ]
     .map(path)
 ])
-for (const name of ["performance", "prove", "prove-upload", "prove-graph"]) run([path(name)])
+for (const name of ["performance", "prove", "prove-upload", "prove-graph", "prove-discovery", "prove-timeouts"]) {
+  run([path(name)])
+}

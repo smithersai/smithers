@@ -12,3 +12,18 @@ Run `node packages/smithers/build/targets/test/historical/run.mjs` from a worksp
 The scheduler tests compare shard assignments and dependency closure with independent calculations. Deterministic large cases record timings for dense and sparse placement and graph analysis. The timings describe the current run and impose no cross-machine latency threshold.
 
 Six theorems cover preservation of selected paths, inclusion and upload limits in Lean models. Generated examples check observed ownership, reachability, shortest distances, retained bytes and overflow transitions against production. The distance oracle expands the reached set synchronously. Its comparisons cover bounded graphs. The proofs do not establish general correctness of the JavaScript implementation or its operating-system interactions.
+
+## Discovery and timeout checks
+
+These cases need Git on PATH. All generated workspaces use temporary directories.
+
+| Change | Scope |
+| --- | --- |
+| 53ac40ee757f8defb00075ea90c56025eba37c62 | Compare nested ignore decisions for 54 paths with Git's untracked file list. Exercise discovery, wildcard and explicit directory prefixes. |
+| 5d901339dacde62264a2843d20161785678488f2 | Count actual directory listings in two walks over 12 parents with 8 children each. Each walk must list exactly 110 directories. A delayed wave of grandchildren exposes excess concurrency. Check matcher compilation counts at 1 and 257 candidates. Workspace manifest checks cover the resulting contract independently. |
+| 1c6adeafd91d78edd8dd30de3256eef0c538a031 | Compare declared and overridden timeouts with the execution payloads from Build, Test, Run and Diff. Verify malformed and out-of-range rejection. |
+| df7b1a6b5ba64694d444b4ce908af0ab80dbe047 | Exercise the Shell declaration range at zero, the maximum and one unit above it. Other target flavors from the same revision are outside this check. |
+
+Discovery.lean models the final matching rule and ancestor exclusion. Its inputs represent rule decisions, so Git supplies an independent check of pattern semantics. For both walks the proof checks the recorded listing counts in batches, including the initial and final states. Timings include a gate and carry no throughput guarantee. Matcher counts use the installed Minimatch implementation.
+
+Timeouts.lean concerns integer milliseconds and admission bounds. Generated examples compare the arithmetic with observed payloads and rejection at the edges. These checks stop at the execution plan. Actual process scheduling and termination are outside their scope.
