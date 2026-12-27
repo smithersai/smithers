@@ -518,6 +518,10 @@ const verifyLean = Smithers.Shell.Build({
       srcs: [Smithers.file("package.json"), Smithers.glob("src/**/*.ts"), Smithers.glob("test/formal/run-history/**")]
     }),
     Smithers.Filegroup({
+      cwd: "packages/smithers/build/build-cli",
+      srcs: [Smithers.file("package.json"), Smithers.glob("src/**/*.ts"), Smithers.glob("test/historical/**")]
+    }),
+    Smithers.Filegroup({
       cwd: "packages/smithers/agent/scorers",
       srcs: [
         Smithers.file("package.json"),
