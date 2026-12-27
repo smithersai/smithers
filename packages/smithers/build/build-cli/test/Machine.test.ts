@@ -1099,6 +1099,10 @@ describe("the host as a machine that is not made yet would find it", () => {
         ObservedReads.measure(Path.join(machine.home, name))
       ])
     }
+    const alone = Machine.unmade({ root, cacheDirectory: ".flows", held: undefined, kept, homeTemplate: template })
+    expect(sorted(alone.io.readdir(home))).toEqual([".config", ".gitconfig"])
+    const settings = Path.join(home, ".config/tool/settings")
+    expect(alone.measured(settings)).toBe(measured(settings))
     // With no template the home holds the links and the directories on the way to them.
     const bare = Machine.unmade({ ...start, homeTemplate: undefined })
     expect(sorted(bare.io.readdir(home))).toEqual([".gitconfig", ".local", ".volta"])
@@ -1118,6 +1122,62 @@ describe("making a machine", () => {
       ...extra
     })
   }
+
+  const lease = (root: string, backend: "fuse" | "clone-fallback") => ({
+    leaseId: "machine-lease",
+    idempotencyKey: "machine-run",
+    viewId: "machine-view",
+    root,
+    backend,
+    baseDigest: "base",
+    observed: false,
+    authoritative: false as const
+  })
+
+  posixIt("keeps the mounted view's files and replaces stale Git metadata with an independent repository", async () => {
+    const root = await checkout()
+    const view = await directory("mounted")
+    await write(view, "src/a.txt", "private edit\n")
+    await write(view, ".git/stale", "old\n")
+    const sfsLease = lease(view, "fuse")
+    const machine = await made(root, { sfsLease })
+    expect(machine.sfsLease).toBe(sfsLease)
+    expect(machine.tree).toBe(view)
+    expect(await Fs.readFile(Path.join(view, "src/a.txt"), "utf8")).toBe("private edit\n")
+    expect(NodeFs.existsSync(Path.join(view, ".git/stale"))).toBe(false)
+    expect(git(view, "rev-parse", "HEAD")).toBe(git(root, "rev-parse", "HEAD"))
+    git(view, "config", "core.hooksPath", "/nowhere")
+    expect(() => git(root, "config", "--get", "core.hooksPath")).toThrow()
+  })
+
+  posixIt("uses a mounted view without staging files or creating Git metadata for a plain workspace", async () => {
+    const root = await directory("plain")
+    await write(root, "host.txt", "outside the view\n")
+    const view = await directory("mounted")
+    await write(view, "only.txt", "in the view\n")
+    const machine = await made(root, { sfsLease: lease(view, "fuse") })
+    expect(machine.tree).toBe(view)
+    expect(await Fs.readdir(view)).toEqual(["only.txt"])
+  })
+
+  posixIt("retains a fallback lease but stages the checkout in the machine's own tree", async () => {
+    const root = await checkout()
+    const view = await directory("unused")
+    const sfsLease = lease(view, "clone-fallback")
+    const machine = await made(root, { sfsLease })
+    expect(machine.sfsLease).toBe(sfsLease)
+    expect(machine.tree).not.toBe(view)
+    expect(await Fs.readFile(Path.join(machine.tree, "src/a.txt"), "utf8")).toBe("a\n")
+    expect(await Fs.readdir(view)).toEqual([])
+  })
+
+  posixIt("keeps unrelated worktree settings when the checkout has no core.worktree", async () => {
+    const root = await checkout()
+    git(root, "config", "branch.main.description", "mounted worktree")
+    const machine = await made(root)
+    expect(git(machine.tree, "config", "branch.main.description")).toBe("mounted worktree")
+    expect(git(machine.tree, "rev-parse", "--show-toplevel")).toBe(machine.tree)
+  })
 
   posixIt("copies symlinked configuration and refs into private regular files", async () => {
     const root = await checkout()

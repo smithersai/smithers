@@ -1183,7 +1183,10 @@ describe("a step's CPU time", () => {
       async () => {
         const fake = kept ? undefined : await fakeBubblewrap("namespace")
         // Burns CPU, not wall time, so a loaded machine gives the same count.
-        const burn = `${process.execPath} -e 'while (process.cpuUsage().user < 2e6) {}'`
+        // Sample between batches of user work. Polling getrusage in a tight
+        // loop spends most of the fixture in the kernel, outside the measure.
+        const burn = `${process.execPath} -e 'const batch = Array(4096).fill(1); ` +
+          `while (process.cpuUsage().user < 2e6) JSON.stringify(batch)'`
         const { cpus, run } = await fixture(
           () => ({ busy: on("one", `sh -c "sh -c \\"${burn}\\""`) }),
           undefined,
@@ -1270,17 +1273,27 @@ describe("a program a step leaves running, where its job cannot keep it", () => 
   }
 })
 
+/**
+ * The shell waits for a byte from the listening callback on a private pipe.
+ * A bind error closes the pipe without a byte, so the step fails. Keep the
+ * server's standard streams detached as they are in a background job.
+ */
+const startServer = (server: string, port: number, session = false): string => {
+  const ready = "() => { const fs = require(\"fs\"); fs.writeSync(3, \"1\"); fs.closeSync(3) }"
+  const script = `${server}.listen(${port}, "127.0.0.1", ${ready})`
+  const command = `"${process.execPath}" -e '${script}' 3>&1 </dev/null >/dev/null 2>&1`
+  return `test "$(${session ? `setsid -f ${command}` : `${command} &`})" = 1`
+}
+
 describe("the end of a job whose step left programs running", () => {
   keptIt("leaves none of them when the build returns: the port a server held is free at once", async () => {
     const port = await freePort()
     // A server that holds a gigabyte: a process ends its memory before its sockets, so ending it takes a moment.
-    const server = `const b = Buffer.alloc(1 << 30, 1); require("net").createServer().listen(${port}, "127.0.0.1")`
+    const server = `const b = Buffer.alloc(1 << 30, 1); require("net").createServer()`
     const rounds = [1, 2, 3]
     const { run } = await fixture(() =>
       Object.fromEntries(
-        rounds.map((
-          round
-        ) => [`start${round}`, on("one", `${process.execPath} -e '${server}' > /dev/null 2>&1 & sleep 3 # ${round}`)])
+        rounds.map((round) => [`start${round}`, on("one", `${startServer(server, port)} # ${round}`)])
       )
     )
     for (const round of rounds) {
@@ -1306,16 +1319,13 @@ describe("a program a step leaves, where nothing keeps or reaps its job's progra
       async () => {
         const port = await freePort()
         const fake = await fakeBubblewrap("namespace")
-        const server = `require("net").createServer((s) => s.end("ok")).listen(${port}, "127.0.0.1")`
+        const server = `require("net").createServer((s) => s.end("ok"))`
         const client = `require("net").connect(${port}, "127.0.0.1").on("data", () => process.exit(0))` +
           `.on("error", () => process.exit(1))`
         const { environment, run } = await fixture(
           () => {
             // A session of its own: the step's process group does not hold it.
-            const serve = on(
-              "one",
-              `setsid -f ${process.execPath} -e '${server}' > /dev/null 2>&1 < /dev/null; sleep 1`
-            )
+            const serve = on("one", startServer(server, port, true))
             return { serve, ask: on("one", `${process.execPath} -e '${client}'`, [serve]) }
           },
           undefined,
@@ -1357,8 +1367,8 @@ describe("a step that left a program running, run again for a step after it", ()
     const port = await freePort()
     const { failures, logs, run, write } = await fixture(() => {
       // The server's step fails when the server did not start: another program holds its port.
-      const server = `require("http").createServer((q, r) => r.end("ok\\n")).listen(${port}, "127.0.0.1")`
-      const serve = on("web", `${process.execPath} -e '${server}' > /dev/null 2>&1 & sleep 0.5; kill -0 $!`)
+      const server = `require("http").createServer((q, r) => r.end("ok\\n"))`
+      const serve = on("web", startServer(server, port))
       return {
         serve,
         ask: on("web", `curl -sf --max-time 5 http://127.0.0.1:${port}/ | grep -qx ok && cat ask.txt`, [serve])
