@@ -108,7 +108,8 @@ describe("apps/sh ShApi workerd scaling hardening", () => {
       const r2 = await mf.getR2Bucket("ShBlobs")
       const directR2Obj = await r2.get(`blobs/${payloadSha}`)
       expect(directR2Obj).not.toBeNull()
-      expect(new Uint8Array(await directR2Obj!.arrayBuffer())).toEqual(payload)
+      // Deep equality walks millions of indices and can stall the HTTP connection between requests.
+      expect(Buffer.from(await directR2Obj!.arrayBuffer()).equals(payload)).toBe(true)
 
       // 3. Zero-byte streaming PUT
       const emptyBytes = new Uint8Array(0)
@@ -164,7 +165,7 @@ describe("apps/sh ShApi workerd scaling hardening", () => {
         headers: { authorization: `Bearer ${willToken}` },
       })
       expect(getWill.status).toBe(200)
-      expect(new Uint8Array(await getWill.arrayBuffer())).toEqual(payload)
+      expect(Buffer.from(await getWill.arrayBuffer()).equals(payload)).toBe(true)
 
       const bobProbe = await fetch(`${origin}/api/hub/v1/blobs/${payloadSha}`, {
         headers: { authorization: `Bearer ${bobToken}` },
@@ -187,7 +188,7 @@ describe("apps/sh ShApi workerd scaling hardening", () => {
       expect(batchItems.map((x) => x.sha256)).toEqual([autoSha, emptySha, payloadSha])
       expect(batchItems[0]!.bytes).toEqual(autoBytes)
       expect(batchItems[1]!.bytes).toEqual(emptyBytes)
-      expect(batchItems[2]!.bytes).toEqual(payload)
+      expect(Buffer.from(batchItems[2]!.bytes).equals(payload)).toBe(true)
 
       const bobBatch = await fetch(`${origin}/api/hub/v1/blobs/batch`, {
         method: "POST",
