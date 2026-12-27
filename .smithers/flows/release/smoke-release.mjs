@@ -392,6 +392,15 @@ async function checkInstalledProject(cliEnv) {
     const result = await runQuietly(join(smokeRoot, "node_modules/.bin", binary), ["--version"], smokeRoot)
     if (!result.ok || !result.output.includes(version)) throw new Error(`${binary} --version failed: ${result.output}`)
   }
+  // The fixture creates a private project in the consumer and starts a
+  // disposable detached host. It must execute once per packed installation.
+  const recovery = "release-recovery.mjs"
+  await writeFile(
+    join(smokeRoot, recovery),
+    await readFile(join(repoRoot, ".smithers/flows/release/fixtures/installed-consumer", recovery))
+  )
+  await run(process.execPath, [recovery], smokeRoot)
+
   const cli = join(smokeRoot, "node_modules/.bin/smthrs")
   for (const args of [["init", "release-smoke", "--json"], ["targets", "--json"], ["flow", "list", "--json"]]) {
     const result = await runQuietly(cli, args, smokeRoot, { env: cliEnv })

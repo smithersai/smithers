@@ -19,3 +19,8 @@ it.each([undefined, "refined"])("renders a discovery warning as plain data (name
     message: warning.message
   }])
 })
+
+it("keeps absent warnings out of a plan document", () => {
+  expect(FlowCatalog.presentWarnings(undefined)).toStrictEqual({})
+  expect(FlowCatalog.presentWarnings([])).toStrictEqual({})
+})
