@@ -119,7 +119,12 @@ jobs:
       - name: "Install system packages"
         run: |
           if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'dbus' 'ffmpeg' 'gnome-keyring' 'libsecret-tools' 'openssh-server' 'strace'
+            SECONDS=0
+            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT index refresh took ${SECONDS}s"
+            SECONDS=0
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'dbus' 'ffmpeg' 'gnome-keyring' 'libsecret-tools' 'openssh-server' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT package installation took ${SECONDS}s"
             if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi
@@ -133,10 +138,10 @@ jobs:
         run: |
           case "$(uname -s)" in
             Linux)
-              sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends postgresql-common
+              sudo apt-get install -y -qq --no-install-recommends postgresql-common -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
               sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
               echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf >/dev/null
-              sudo apt-get install -y -qq --no-install-recommends 'postgresql-18'
+              sudo apt-get install -y -qq --no-install-recommends 'postgresql-18' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
               pg_bin=/usr/lib/postgresql/18/bin path_entry="$pg_bin" floor=18
               ;;
             Darwin)
@@ -322,7 +327,12 @@ jobs:
       - name: "Install system packages"
         run: |
           if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace'
+            SECONDS=0
+            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT index refresh took ${SECONDS}s"
+            SECONDS=0
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT package installation took ${SECONDS}s"
             if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi
@@ -624,7 +634,12 @@ jobs:
         id: setup
         run: |
           if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace'
+            SECONDS=0
+            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT index refresh took ${SECONDS}s"
+            SECONDS=0
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT package installation took ${SECONDS}s"
             if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi
@@ -826,7 +841,12 @@ jobs:
         id: setup
         run: |
           if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace'
+            SECONDS=0
+            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT index refresh took ${SECONDS}s"
+            SECONDS=0
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT package installation took ${SECONDS}s"
             if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi
@@ -905,7 +925,12 @@ jobs:
         id: setup
         run: |
           if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'ffmpeg' 'strace' 'tmux'
+            SECONDS=0
+            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT index refresh took ${SECONDS}s"
+            SECONDS=0
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'ffmpeg' 'strace' 'tmux' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT package installation took ${SECONDS}s"
             if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi
@@ -1046,7 +1071,12 @@ jobs:
         id: setup
         run: |
           if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace'
+            SECONDS=0
+            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT index refresh took ${SECONDS}s"
+            SECONDS=0
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT package installation took ${SECONDS}s"
             if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi

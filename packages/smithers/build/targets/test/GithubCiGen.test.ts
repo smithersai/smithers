@@ -2511,6 +2511,35 @@ describe("system packages", () => {
     expect(() => CiToolchain.Postgres({ release: "16" as never })).toThrow()
   })
 
+  it("refreshes the indexes once before installing packages, including a standalone PostgreSQL job", () => {
+    const postgres = CiToolchain.Postgres({ release: "18" })
+    for (const apt of [undefined, CiToolchain.Apt({ packages: ["ffmpeg"] })]) {
+      const steps = toolchainSteps(goldenAttrs, {
+        ...goldenAttrs.jobs[0]!,
+        toolchain: CiToolchain.Needs(apt === undefined ? { postgres } : { apt, postgres })
+      })
+      const installs = steps.filter((step) =>
+        step.name === "Install system packages" || step.name === "Install PostgreSQL"
+      )
+      const commands = installs.map((step) => step.run).join("\n")
+      const calls = commands.split("\n").map((line) => line.trim()).filter((line) => line.startsWith("sudo apt-get "))
+      expect(calls.map((call) => call.split(" ")[2])).toEqual([
+        "update",
+        ...(apt === undefined ? [] : ["install"]),
+        "install",
+        "install"
+      ])
+      for (const call of calls) {
+        expect(call).toContain("-o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3")
+      }
+      expect(commands).toContain("apt.postgresql.org.sh -y")
+      if (apt !== undefined) {
+        expect(commands).toMatch(/apt-get update.*\n.*APT index refresh took/)
+        expect(commands).toMatch(/apt-get install .*'ffmpeg'.*\n.*APT package installation took/)
+      }
+    }
+  })
+
   it("refuses a package name apt would not accept", () => {
     expect(() => CiToolchain.Apt({ packages: ["bubble wrap"] })).toThrow()
     expect(() => CiToolchain.Apt({ packages: [] })).toThrow()

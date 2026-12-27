@@ -1037,6 +1037,13 @@ const diagnostic = (text: string): string => {
  */
 const shellWord = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`
 
+// A slow mirror can leave a whole shard waiting before the first package
+// is unpacked. Retry idle connections without timing out a healthy transfer,
+// dpkg or package post-install scripts. Keep the settings local to APT.
+const aptNetwork = "-o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3"
+const aptUpdate = `sudo apt-get update -qq ${aptNetwork}`
+const aptInstall = (packages: string) => `sudo apt-get install -y -qq --no-install-recommends ${packages} ${aptNetwork}`
+
 /** The steps one declared interpreter installation renders to. */
 const runtimeSteps = (
   setup: CiToolchain.RuntimeSetup,
@@ -1339,9 +1346,12 @@ export const toolchainSteps = (attrs: Attrs, job: Job): ReadonlyArray<RenderedSt
       shell: "bash",
       run: [
         "if command -v apt-get >/dev/null 2>&1; then",
-        `  sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ${
-          needs.apt.packages.map(shellWord).join(" ")
-        }`,
+        "  SECONDS=0",
+        `  ${aptUpdate}`,
+        "  echo \"APT index refresh took ${SECONDS}s\"",
+        "  SECONDS=0",
+        `  ${aptInstall(needs.apt.packages.map(shellWord).join(" "))}`,
+        "  echo \"APT package installation took ${SECONDS}s\"",
         ...sandboxSetup,
         ...(needs.apt.packages.includes("openssh-server") ? ["  sudo install -d -m 0755 /run/sshd"] : []),
         ...(needsMedia("windows-")
@@ -1379,10 +1389,13 @@ export const toolchainSteps = (attrs: Attrs, job: Job): ReadonlyArray<RenderedSt
       run: [
         "case \"$(uname -s)\" in",
         "  Linux)",
-        "    sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends postgresql-common",
+        // The system package step already refreshed these indexes. The
+        // PostgreSQL repository setup below still refreshes its own sources.
+        ...(needs.apt === undefined ? [`    ${aptUpdate}`] : []),
+        `    ${aptInstall("postgresql-common")}`,
         "    sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null",
         "    echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf >/dev/null",
-        `    sudo apt-get install -y -qq --no-install-recommends ${shellWord(`postgresql-${release}`)}`,
+        `    ${aptInstall(shellWord(`postgresql-${release}`))}`,
         `    pg_bin=/usr/lib/postgresql/${release}/bin path_entry="$pg_bin" floor=${release}`,
         "    ;;",
         "  Darwin)",
