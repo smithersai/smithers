@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { describe, expect, it } from "vitest"
 import { childEnvironment } from "./support/node-child.ts"
-import { observerCleanup, releases } from "./support/peer-releases.ts"
+import { assertNoNewReleases, observerCleanup, releases, watchReleases } from "./support/peer-releases.ts"
 
 const execute = promisify(execFile)
 const fixture = fileURLToPath(new URL("./fixtures/external-peer-scenario.ts", import.meta.url))
@@ -95,6 +95,21 @@ it("distinguishes observer shutdown from a release before, during or after a sta
       add(id, flow, pid, cause)
       expect(snapshot).toThrow(/Unexpected release before owner stall/)
     }
+    db.exec("DELETE FROM flows_journal_events; DELETE FROM flows_runs")
+    add("probe", discovery, 11, "interrupted")
+    const initial = watchReleases(db, 11, "root", "worker")
+    assertNoNewReleases(db, initial)
+    db.exec("DELETE FROM flows_journal_events")
+    expect(() => assertNoNewReleases(db, initial)).toThrow()
+    db.exec("DELETE FROM flows_runs")
+    assertNoNewReleases(db, initial)
+    db.exec("BEGIN")
+    add("rollback", discovery, 11, "interrupted")
+    db.exec("ROLLBACK")
+    assertNoNewReleases(db, initial)
+    add("probe", discovery, 11, "interrupted", 2)
+    db.exec("DELETE FROM flows_journal_events; DELETE FROM flows_runs")
+    expect(() => assertNoNewReleases(db, initial)).toThrow(/probe/)
   } finally {
     db.close()
   }

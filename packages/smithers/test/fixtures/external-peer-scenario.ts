@@ -14,7 +14,7 @@ import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { fileURLToPath } from "node:url"
 import * as RunActivity from "../../src/cli/RunActivity.ts"
-import { observerCleanup, releases } from "../support/peer-releases.ts"
+import { assertNoNewReleases, releases, watchReleases } from "../support/peer-releases.ts"
 import { host } from "./native-control-external-peer.ts"
 
 const fixture = fileURLToPath(new URL("./native-control-external-peer.ts", import.meta.url))
@@ -227,9 +227,15 @@ if (
     await poll(() => observer.exitCode !== null || observer.signalCode !== null, "observation host scope closure")
     await observerExited
     assert.equal(observer.exitCode, 0, observerOutput)
-    const beforeStall = mode === "stall" || mode === "detached-stall"
-      ? readJournal(root, (db) => observerCleanup(db, observer.pid!, runId, workerId))
-      : undefined
+    let beforeStall: ReturnType<typeof releases> | undefined
+    if (mode === "stall" || mode === "detached-stall") {
+      const db = new DatabaseSync(join(root, ".flows", "engine.db"), { timeout: 5_000 })
+      try {
+        beforeStall = watchReleases(db, observer.pid!, runId, workerId)
+      } finally {
+        db.close()
+      }
+    }
     await new Promise((resolve) => setTimeout(resolve, 1_000))
     assert.equal(alive(first.pid), true, "Closing an observation host must not terminate the worker")
     assert.deepEqual(await workers(root), [first])
@@ -472,7 +478,7 @@ if (
         if (beforeStall !== undefined) {
           // No new release anywhere during the stall or settlement, even
           // for a newly created or subsequently removed execution.
-          assert.deepEqual(readJournal(root, releases), beforeStall)
+          readJournal(root, (db) => assertNoNewReleases(db, beforeStall))
         }
       }).pipe(Effect.provide(host(root)), Effect.scoped)
     )
