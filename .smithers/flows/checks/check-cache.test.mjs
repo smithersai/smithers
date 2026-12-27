@@ -57,8 +57,10 @@ test("save never replaces a stored entry, except one that no longer parses", () 
     const first = f.workspace("first")
     f.cache("seed", first)
     f.entry(first, "bb22", '{"first":true}')
-    f.entry(first, "cc33", "{truncated")
     f.cache("save", first)
+    const partition = partitionOf(f.environment.SMITHERS_CHECK_CACHE_DIR, toolIdentity(f.environment))
+    mkdirSync(join(partition, "cc"))
+    writeFileSync(join(partition, "cc", "cc33.json"), "{truncated")
     const second = f.workspace("second")
     f.cache("seed", second)
     f.entry(second, "bb22", '{"second":true}')
@@ -118,6 +120,25 @@ test("trim removes the oldest entries until the partition fits", () => {
 })
 
 for (const command of ["seed", "save"]) {
+  test(`${command} leaves malformed JSON behind and copies opaque files unchanged`, (t) => {
+    const f = fixture()
+    t.after(f.cleanup)
+    const workspace = f.workspace("workspace")
+    f.cache("seed", workspace)
+    const partition = partitionOf(f.environment.SMITHERS_CHECK_CACHE_DIR, toolIdentity(f.environment))
+    const local = join(workspace, ".flows", "cache")
+    const [source, destination] = command === "seed" ? [partition, local] : [local, partition]
+    writeFileSync(join(source, "new.json"), "{truncated")
+    writeFileSync(join(source, "old.json"), "{also truncated")
+    writeFileSync(join(destination, "old.json"), "{existing")
+    const bytes = Buffer.from([0, 255, 1])
+    writeFileSync(join(source, "data.bin"), bytes)
+    f.cache(command, workspace)
+    assert.deepEqual(readdirSync(destination).sort(), ["data.bin", "old.json"])
+    assert.equal(readFileSync(join(destination, "old.json"), "utf8"), "{existing")
+    assert.deepEqual(readFileSync(join(destination, "data.bin")), bytes)
+  })
+
   for (const component of ["root", "ancestor", "shard", "nested-shard"]) {
     test(`${command} refuses a linked destination ${component} without writing outside the cache`, () => {
       const f = fixture()

@@ -3849,6 +3849,10 @@
     "inputs": [
       {
         "kind": "file",
+        "path": ".smithers/flows/test/coding-check-detection.test.ts"
+      },
+      {
+        "kind": "file",
         "path": ".smithers/flows/test/coding-project-config.test.ts"
       },
       {
@@ -4998,6 +5002,10 @@
       {
         "kind": "file",
         "path": ".smithers/flows/test/source-refusal-sites.test.ts"
+      },
+      {
+        "kind": "file",
+        "path": ".smithers/flows/test/coding-check-detection.test.ts"
       },
       {
         "kind": "file",
@@ -15013,6 +15021,22 @@
       {
         "kind": "file",
         "path": ".github/workflows/canary.yml"
+      },
+      {
+        "kind": "file",
+        "path": ".github/workflows/design.yml"
+      },
+      {
+        "kind": "file",
+        "path": ".github/workflows/product.yml"
+      },
+      {
+        "kind": "file",
+        "path": ".github/workflows/public-install.yml"
+      },
+      {
+        "kind": "file",
+        "path": ".github/workflows/uphill.yml"
       }
     ],
     "outputs": [
@@ -157446,7 +157470,7 @@
       },
       {
         "kind": "glob",
-        "pattern": "packages/smithers/{src,examples}/**/*.ts",
+        "pattern": "packages/smithers/{src,examples}/**/*.{ts,vibe}",
         "exclude": []
       },
       {
@@ -157540,7 +157564,7 @@
     "inputs": [
       {
         "kind": "glob",
-        "pattern": "packages/smithers/{src,examples}/**/*.ts",
+        "pattern": "packages/smithers/{src,examples}/**/*.{ts,vibe}",
         "exclude": []
       },
       {
@@ -157657,7 +157681,7 @@
       },
       {
         "kind": "glob",
-        "pattern": "packages/smithers/{src,examples}/**/*.ts",
+        "pattern": "packages/smithers/{src,examples}/**/*.{ts,vibe}",
         "exclude": []
       },
       {
@@ -158075,7 +158099,7 @@
     "inputs": [
       {
         "kind": "glob",
-        "pattern": "packages/smithers/{src,examples}/**/*.ts",
+        "pattern": "packages/smithers/{src,examples}/**/*.{ts,vibe}",
         "exclude": []
       },
       {
@@ -158205,7 +158229,7 @@
     "inputs": [
       {
         "kind": "glob",
-        "pattern": "packages/smithers/{src,examples}/**/*.ts",
+        "pattern": "packages/smithers/{src,examples}/**/*.{ts,vibe}",
         "exclude": []
       },
       {

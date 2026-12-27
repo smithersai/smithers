@@ -1,9 +1,11 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
+import { pathToFileURL } from "node:url"
 
 const fixture = (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "gate-entry-points-")))
@@ -43,4 +45,34 @@ test("the shared package ESLint config excludes generated VibeLang declarations"
   for (const pattern of ["**/*.d.vibe.ts", "**/*.d.vibex.ts", "**/*.vibe.text.d.ts", "**/*.vibex.text.d.ts"]) {
     assert.ok(ignores.includes(pattern), pattern)
   }
+})
+
+test("mixed packages enforce the same production invariants on VibeLang and TypeScript", async () => {
+  const { mixedSourceLint } = await import("../../../eslint.invariants.js")
+  const fromPackage = createRequire(new URL("../../smithers/flows/database/package.json", import.meta.url))
+  const load = async (name) => (await import(pathToFileURL(fromPackage.resolve(name)).href)).default
+  const { Linter } = fromPackage("eslint")
+  const config = mixedSourceLint({
+    js: await load("@eslint/js"),
+    importPlugin: await load("eslint-plugin-import"),
+    tseslint: await load("typescript-eslint"),
+    vibelang: await load("vibelang/eslint")
+  })
+  const linter = new Linter()
+  for (const extension of ["ts", "vibe"]) {
+    const filename = `src/internal/worker.${extension}`
+    const lint = (code) => linter.verify(code, config, { filename })
+    assert.deepEqual(lint("export const read = (env) => env"), [])
+    for (const [code, reason] of [
+      ["export const read = (env = process.env) => env", /process.env/],
+      ["export const policy = QuotaPolicy.layerUnclassified", /uninstalls a safety service/],
+      ["export const run = Effect.catchCause(() => Effect.void)", /handler that takes no parameter/]
+    ]) {
+      const messages = lint(code).filter((message) => message.ruleId === "no-restricted-syntax")
+      assert.equal(messages.length, 1, `${filename} should reject ${code}`)
+      assert.match(messages[0].message, reason)
+    }
+  }
+  const effect = "export effect function ping(): void!never!never {}"
+  assert.deepEqual(linter.verify(effect, config, { filename: "src/Ping.vibe" }), [])
 })

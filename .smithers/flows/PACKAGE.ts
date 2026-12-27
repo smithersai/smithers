@@ -405,6 +405,7 @@ const codingRuntime = Smithers.NodeTest({
     Smithers.file("//.smithers/flows/test/coding-stack-base.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-stack-reserved.test.ts"),
     Smithers.file("//.smithers/flows/test/source-refusal-sites.test.ts"),
+    Smithers.file("//.smithers/flows/test/coding-check-detection.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-project-config.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-project-defaults.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-candidate-equality.test.ts"),
@@ -467,6 +468,7 @@ const memory = Smithers.NodeTest({
 const codingConfigBun = Smithers.NodeTest({
   runtime: bun,
   runner: Smithers.testRunner([
+    Smithers.file("//.smithers/flows/test/coding-check-detection.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-project-config.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-host-policy.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-host-modules.test.ts"),

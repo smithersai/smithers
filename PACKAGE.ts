@@ -757,7 +757,11 @@ const ci = Smithers.GithubCiGen({
             ".github/workflows/drift.yml",
             ".github/workflows/recorder.yml",
             ".github/workflows/windows-confinement.yml",
-            ".github/workflows/canary.yml"
+            ".github/workflows/canary.yml",
+            ".github/workflows/design.yml",
+            ".github/workflows/product.yml",
+            ".github/workflows/public-install.yml",
+            ".github/workflows/uphill.yml"
           ]
         })
       }),

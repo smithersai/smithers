@@ -65,6 +65,7 @@ test("every flows fixture belongs to a declared gate; native targets stay separa
   // Fixtures a second runtime re-runs. The native gate owns its fixtures alone.
   const twice = ordinary.filter((name, index) => ordinary.indexOf(name) !== index).sort()
   assert.deepEqual([...new Set(twice)], [
+    "coding-check-detection.test.ts",
     "coding-host-modules.test.ts",
     "coding-host-policy.test.ts",
     "coding-landing-config.test.ts",

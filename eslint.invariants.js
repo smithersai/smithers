@@ -212,3 +212,28 @@ export const invariants = (...chosen) => {
     }
   ]
 }
+
+/**
+ * Shared syntax checks for packages with TypeScript and VibeLang sources.
+ * VibeLang supplies ESTree without a TypeScript program. Keep JS and module
+ * resolution presets on their original languages and run the same repository
+ * invariants on both trees. The typed TS rules stay in each package config.
+ */
+export const mixedSourceLint = ({ js, importPlugin, tseslint, vibelang }) => {
+  const [source] = invariants(uninstalledSafety, swallowedCause, ambientAuthority)
+  const presets = [js.configs.recommended, importPlugin.flatConfigs.recommended, importPlugin.flatConfigs.typescript]
+  return [
+    ...presets.map((config) => ({ ...config, ignores: [...(config.ignores ?? []), "**/*.vibe"] })),
+    source,
+    {
+      files: ["src/**/*.vibe"],
+      ignores: ["src/**/*.test.vibe", "src/test/**"],
+      languageOptions: { parser: vibelang },
+      plugins: { "@typescript-eslint": tseslint.plugin },
+      rules: {
+        ...source.rules,
+        "@typescript-eslint/no-empty-object-type": "error"
+      }
+    }
+  ]
+}
