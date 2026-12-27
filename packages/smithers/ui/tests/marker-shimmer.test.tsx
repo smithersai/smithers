@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Marker, Shimmer } from "../src/index";
 import { chatScrollerCss } from "@smthrs/ui-css";
-import { installDarkThemeStyles, removeDarkThemeStyles } from "./theme-test-utils";
+import { installDarkThemeStyles, paper, removeDarkThemeStyles } from "./theme-test-utils";
 
 afterEach(() => {
   document.documentElement.removeAttribute("data-theme");
@@ -51,7 +51,7 @@ describe("Marker", () => {
     host.innerHTML = renderToStaticMarkup(<Marker variant="note">Dark note</Marker>);
     document.body.appendChild(host);
     const marker = host.querySelector<HTMLElement>('[data-slot="marker"]')!;
-    expect(getComputedStyle(marker).color).toBe("#a8a193");
+    expect(getComputedStyle(marker).color).toBe(paper.dark.textMuted);
     host.remove();
   });
 });
@@ -87,10 +87,10 @@ describe("Shimmer and scroll fade CSS", () => {
     document.body.appendChild(host);
     const shimmer = host.querySelector<HTMLElement>('[data-slot="shimmer"]')!;
     const theme = getComputedStyle(document.documentElement);
-    expect(theme.getPropertyValue("--text").trim()).toBe("#ece7db");
-    expect(theme.getPropertyValue("--text-muted").trim()).toBe("#a8a193");
+    expect(theme.getPropertyValue("--text").trim()).toBe(paper.dark.text);
+    expect(theme.getPropertyValue("--text-muted").trim()).toBe(paper.dark.textMuted);
     expect(chatScrollerCss).toContain(
-      "linear-gradient(90deg, var(--text-muted, #665f54) 35%, var(--text, #211d18) 50%, var(--text-muted, #665f54) 65%)",
+      `linear-gradient(90deg, var(--text-muted, ${paper.light.textMuted}) 35%, var(--text, ${paper.light.text}) 50%, var(--text-muted, ${paper.light.textMuted}) 65%)`,
     );
     // Happy DOM only resolves the first custom property in a gradient. Resolve
     // its remaining references against the actual theme, keeping the applied
@@ -100,7 +100,7 @@ describe("Shimmer and scroll fade CSS", () => {
       (_reference, name: string, fallback: string) => theme.getPropertyValue(name).trim() || fallback,
     );
     expect(gradient).toBe(
-      "linear-gradient(90deg, #a8a193 35%, #ece7db 50%, #a8a193 65%)",
+      `linear-gradient(90deg, ${paper.dark.textMuted} 35%, ${paper.dark.text} 50%, ${paper.dark.textMuted} 65%)`,
     );
     host.remove();
   });

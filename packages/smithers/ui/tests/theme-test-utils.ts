@@ -1,4 +1,6 @@
-import { composeSmithersUiStyles } from "../src/styles";
+import { composeSmithersUiStyles, themeRegistry } from "../src/styles";
+
+export const paper = themeRegistry["paper"];
 
 const DARK_THEME_TEST_ATTR = "data-smithers-dark-theme-test";
 

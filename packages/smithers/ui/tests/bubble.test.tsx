@@ -4,7 +4,7 @@ import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Bubble, bubbleVariants, SMITHERS_UI_STYLE_ATTR } from "../src/index";
-import { installDarkThemeStyles, removeDarkThemeStyles } from "./theme-test-utils";
+import { installDarkThemeStyles, paper, removeDarkThemeStyles } from "./theme-test-utils";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -90,6 +90,6 @@ describe("Bubble", () => {
     document.documentElement.dataset.theme = "dark";
     await render(<Bubble variant="assistant">dark</Bubble>);
     const bubble = container!.querySelector<HTMLElement>('[data-slot="bubble"]')!;
-    expect(getComputedStyle(bubble).backgroundColor).toBe("#1a2422");
+    expect(getComputedStyle(bubble).backgroundColor).toBe(paper.dark.surface2);
   });
 });

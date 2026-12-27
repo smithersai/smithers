@@ -25,7 +25,7 @@ import { Bubble, BubbleActions, BubbleContent, BubbleReactions } from "../src/ch
 import { CompactGroup } from "../src/chat/CompactGroup";
 import { ConversationCheckpoint } from "../src/chat/ConversationCheckpoint";
 import { conversationFoundationCss } from "@smthrs/ui-css";
-import { installDarkThemeStyles, removeDarkThemeStyles } from "./theme-test-utils";
+import { installDarkThemeStyles, paper, removeDarkThemeStyles } from "./theme-test-utils";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -195,7 +195,7 @@ describe("Message", () => {
     );
     expect(document.querySelector(`style[${SMITHERS_UI_STYLE_ATTR}]`)?.textContent).toContain(conversationFoundationCss.trim());
     const avatar = container!.querySelector<HTMLElement>('[data-slot="message-avatar"]')!;
-    expect(getComputedStyle(avatar).backgroundColor).toBe("#1a2422");
+    expect(getComputedStyle(avatar).backgroundColor).toBe(paper.dark.surface2);
   });
 });
 
