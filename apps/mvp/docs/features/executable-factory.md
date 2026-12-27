@@ -118,6 +118,46 @@ Factory computes Git blob IDs for the assembled sources, removes their entries f
 
 The stack seeds a worktree once. To try new declaration rules from a newer checkout without disturbing an older local stack, start with a fresh worktree.
 
+## Review a Git patch
+
+In a local Smithers checkout, edit **Generate the CI impact map** from
+`index by path` to `index by target`. Run the factory. Open **Outputs →
+Files changed** with the private link. The default patch changes one
+line in `.smithers/flows/factory/stack.json`. Choose **Recipe + outputs**
+to include the resulting files under `factory-output/`. Files already in
+Git with matching content drop out of the diff. A recipe that already
+matches Git produces no recipe patch.
+
+Review pending revisions in **Reviews**. Accept each checked output in
+the local workspace. Reopen **Files changed** to download the patch.
+Factory applies the patch in a temporary index and compares the resulting
+tree with the proposed tree. It checks the edition, run and patch digest
+again when you download. A change to the tracked recipe since the journal
+started requires a fresh checkout. A changed Git base requires a new run.
+
+```sh
+node ../factory-host/factory.mjs diff > ../review.json
+node ../factory-host/factory.mjs patch > ../factory.patch
+```
+
+Use `--with-outputs` on both commands to include generated files. The
+JSON includes the base, tree ID, SHA-256 digest, file counts and a preview
+of up to 200 lines or 32,768 characters per file. The CLI emits only patch
+bytes on standard output for a successful `patch`. In a separate, clean
+checkout at the exact base, compare the last command's result with
+`tree` in the JSON before committing.
+
+```sh
+git apply --check ../factory.patch
+git apply --index ../factory.patch
+git write-tree
+```
+
+The stdio tool `factory__proposal` and CLI `factory/proposal` report the
+current edition, build request, verification state, revision digests and
+pending reviews. Neither can approve a change. The private local server
+does not open a pull request or push to a remote.
+
 ## Export
 
 ```sh

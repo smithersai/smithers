@@ -1,7 +1,7 @@
 import { Core } from "@smthrs/app-core"
 
 /** The same catalog serves the CLI, host-drawn review strip and MCP. */
-export const collections = ["changes", "reviews", "runs", "artifacts", "revisions", "repository"] as const
+export const collections = ["changes", "reviews", "runs", "artifacts", "revisions", "repository", "proposal"] as const
 export const projections: Core.Projection[] = collections.map((name) => ({
   name: "factory/" + name,
   title: "Read factory " + name,
@@ -95,7 +95,14 @@ export function catalog(context: { base: string; now: number; edition: string })
           return fault("cycle", "An output may depend only on earlier changes.")
         }
         const needs = spec.startsWith("emit\n") ? [...new Set(dependencies)] : (row.needs ?? [])
-        const next = { ...row, ...common, needs, rev: Number(row.rev) + 1, author: actor(tx), spec }
+        const next = {
+          ...row,
+          ...common,
+          ...(dependencies.length || row.needs ? { needs } : {}),
+          rev: Number(row.rev) + 1,
+          author: actor(tx),
+          spec
+        }
         tx.put("changes", id, next)
         return next
       }

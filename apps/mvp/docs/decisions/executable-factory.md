@@ -8,6 +8,20 @@ A generated file is reusable when its declared inputs and implementation match. 
 
 This keeps the compatibility claim narrow and testable. A change owns one path, its dependencies must precede it, and any unowned source comes from the pinned commit. Broader behavioral equivalence needs independent checks for the behavior in question.
 
+## Deliver the recipe through Git
+
+The reviewed unit is the recipe at a pinned commit. Teams that store generated
+files can include them explicitly. A comparison needs a passing run. Download
+also needs current human approvals and the digest from the selected comparison.
+MCP can read the outstanding revisions without receiving approval authority.
+
+The host builds a temporary bare Git repository and reads objects from the
+source as alternates. It rejects path or mode conflicts before changing the
+temporary index. It applies the proposed diff back to the pinned base and
+requires an identical tree ID before offering the bytes. Only the explicit
+`tree` command retains unreferenced objects. The local reviewer owns the
+decision to commit a change and send it upstream.
+
 ## Public replay
 
 The public [Smithers example](../../../factory-site/repository-replay.md)

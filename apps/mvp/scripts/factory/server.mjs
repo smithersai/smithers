@@ -1,3 +1,4 @@
+import { proposal } from "./output.mjs"
 import { createServer } from "node:http"
 import { randomBytes } from "node:crypto"
 import { readFileSync } from "node:fs"
@@ -32,8 +33,9 @@ const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta n
 <div id="toast" role="status"></div><script type="module" src="/ui.js"></script></body></html>`
 const assets = new Map([
   ["/", ["text/html", page]],
-  ["/style.css", ["text/css", read("web/style.css")]],
+  ["/style.css", ["text/css", Buffer.concat([read("web/style.css"), read("web/proposal.css")])]],
   ["/ui.js", ["text/javascript", read("web/ui.js")]],
+  ["/proposal.js", ["text/javascript", read("web/proposal.js")]],
   ["/art.js", ["text/javascript", read("web/art.js")]],
   ["/icon.svg", ["image/svg+xml", read("web/mark.svg")]],
   ...["Geist", "GeistMono"].map((name) => [
@@ -93,6 +95,13 @@ export async function listen(app, port) {
       if (req.url === "/api/state") return send(200, { ...app.state(), github: app.repo.github, config })
       if (req.url === "/api/source") return send(200, app.repo.browse(body.path, body.base, body.query))
       if (req.url === "/api/run") return send(200, app.details(body.request))
+      if (req.url === "/api/proposal" || req.url === "/api/patch") {
+        if (req.headers["x-factory-reviewer"] !== reviewer)
+          return send(403, { error: "Use the private reviewer link from the server terminal to compare changes." })
+        const download = req.url === "/api/patch"
+        const result = proposal(app, body, download)
+        return send(200, download ? { patch: result.patch } : result)
+      }
       if (req.url === "/api/mcp") {
         const result = await app.rpc(JSON.stringify(body))
         return send(200, result ? JSON.parse(result) : null)

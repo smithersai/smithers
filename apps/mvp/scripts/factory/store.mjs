@@ -5,7 +5,7 @@ import { filePath } from "../../../../.smithers/flows/factory/recipe.ts"
 import { stackPath } from "./repository.mjs"
 import { editionOf, build, toolchain as toolchainValue } from "./build.mjs"
 
-function seed(manifest) {
+export function seed(manifest) {
   if (manifest.version !== 1 || !Array.isArray(manifest.changes) || manifest.changes.length > 64)
     throw new Error("Invalid stack")
   const ids = new Set()
@@ -263,5 +263,13 @@ export function openStore(repo, stack) {
       .prepare("SELECT event FROM journal ORDER BY seq DESC LIMIT 100")
       .all()
       .map(({ event }) => ({ receipt: JSON.parse(event).cause }))
-  return { snapshot, details, persist, receipts, wait: () => Promise.all([...pending]), close: () => db.close() }
+  return {
+    seedBase: get("internal", "seed").base,
+    snapshot,
+    details,
+    persist,
+    receipts,
+    wait: () => Promise.all([...pending]),
+    close: () => db.close()
+  }
 }

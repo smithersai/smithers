@@ -1,3 +1,4 @@
+import { proposalUI } from "./proposal.js"
 import { art, skyline, doughnut } from "./art.js"
 const $ = (s) => document.querySelector(s),
   app = $("#app"),
@@ -92,7 +93,7 @@ async function api(path, body = {}) {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(body.tag === "approve" ? { "X-Factory-Reviewer": sessionStorage.getItem("factory-review") ?? "" } : {})
+      ...(body.tag === "approve" || path === "proposal" || path === "patch" ? { "X-Factory-Reviewer": sessionStorage.getItem("factory-review") ?? "" } : {})
     },
     body: JSON.stringify(body)
   })
@@ -148,6 +149,8 @@ function head(label, title) {
 }
 const foot = (str) => '<div class="foot row">' + str + "</div>"
 const chunk = (str) => '<div class="chunk">' + str + "</div>"
+const review = proposalUI({ api, dialog, btn, chunk, esc, foot, head, ic, inline, show })
+const compareButton = () => btn("proposal", inline("git-compare", "Files changed"), "primary")
 const side = [
   ["Code", "code-xml", "Code"],
   ["Stack", "layers-3", "Mythical history"],
@@ -560,7 +563,7 @@ function render() {
       "</div><h3>Agent runs</h3>" +
       runList(runs.filter((r) => r.author === "Agent"))
   } else if (nav === "Inbox") {
-    actions = ""
+    actions = status() === "Passing" ? compareButton() : ""
     content = outstanding().length
       ? "<h3>Needs your attention</h3>" + rows(outstanding())
       : '<div class="empty">' + ic("check-check", 26) + " You’re all caught up.</div>"
@@ -568,7 +571,7 @@ function render() {
     actions = btn("runall", inline("play", "Run factory"), "primary")
     content = runList(runs)
   } else if (nav === "Files") {
-    actions = btn("export", inline("download", "Export stack"), "outline")
+    actions = btn("export", inline("download", "Export stack"), "outline") + compareButton()
     content =
       proofSummary(runs[0]?.edition === data.edition ? runs[0].proof : null) +
       '<h3>Output paths</h3><div class="stacklist">' +
@@ -1141,6 +1144,16 @@ async function action(key) {
         foot(btn("mcp", "Inspect MCP tools", "primary"))
     )
   }
+  if (a === "proposal") {
+    if (status() !== "Passing") {
+      show(head("Compare with Git", "Files changed") +
+        chunk("<p>Pass the current stack through Smithers CI before comparing its recipe and outputs with Git.</p>") +
+        foot(progress >= 0 ? btn("goto:Runs", "View run", "primary") : btn("runall", "Run factory", "primary")))
+      return
+    }
+    return review.open(data.edition, runs[0].request, v === "outputs")
+  }
+  if (a === "save-patch") return review.download()
   if (a === "export") {
     const ready = status() === "Passing" && !outstanding().length
     const args = data.config.mcpServers.smithers

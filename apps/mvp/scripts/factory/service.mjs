@@ -1,6 +1,7 @@
 import { CliAdapter, Core, GuiAdapter, McpAdapter, Principal } from "@smthrs/app-core"
 import { Effect } from "effect"
 import { catalog, projections } from "../../plugins/factory/src/production/catalog.ts"
+import { proposalStatus } from "../../plugins/factory/src/production/proposal.ts"
 import { repository } from "./repository.mjs"
 import { openStore } from "./store.mjs"
 
@@ -23,6 +24,7 @@ export function service(cwd, stack) {
     const state = store.snapshot()
     const { base, name, edition, seq } = state
     const initialRows = [{ collection: "repository", key: "current", row: { name, base, edition, seq } }]
+    initialRows.push({ collection: "proposal", key: "current", row: proposalStatus(state) })
     for (const key of ["changes", "revisions", "reviews", "runs", "artifacts"]) {
       for (const entry of state[key]) {
         let row = key === "runs" ? brief(entry) : entry

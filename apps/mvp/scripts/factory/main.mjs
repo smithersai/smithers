@@ -1,6 +1,6 @@
 import { createInterface } from "node:readline"
 import { randomUUID } from "node:crypto"
-import { exportStack, tree, feed } from "./output.mjs"
+import { exportStack, tree, feed, proposal } from "./output.mjs"
 import { service } from "./service.mjs"
 
 const args = process.argv.slice(2)
@@ -27,6 +27,8 @@ async function main() {
   status                          Inspect the current stack
   build                           Generate and check this edition
   export DIRECTORY                Write accepted files and evidence
+  diff [--with-outputs]           Inspect verified changes and Git tree IDs
+  patch [--with-outputs]          Write an accepted Git patch to stdout
   tree                            Compose the accepted Git tree
   feed                            Print a maintainer feed document
   run REQUEST                     Inspect the pinned recipe and artifacts
@@ -54,7 +56,13 @@ async function main() {
     else if (verb === "browse") print(app.repo.browse(rest[0]))
     else if (verb === "find") print(app.repo.browse("", undefined, rest[0] ?? ""))
     else if (verb === "export") print(exportStack(app, rest[0]))
-    else if (verb === "tree") print(tree(app))
+    else if (verb === "diff" || verb === "patch") {
+      if (rest.length && (rest.length !== 1 || rest[0] !== "--with-outputs")) throw new Error("Use only --with-outputs")
+      const { edition, runs } = app.snapshot()
+      const preview = proposal(app, { edition, request: runs[0]?.request, outputs: Boolean(rest.length) })
+      if (verb === "diff") print(preview)
+      else process.stdout.write(proposal(app, preview, true).patch)
+    } else if (verb === "tree") print(tree(app))
     else if (verb === "feed") print(feed(app))
     else if (verb === "run") print(app.details(rest[0]))
     else if (verb === "build") {

@@ -5,6 +5,10 @@ The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the mov
 
 ## Unreleased
 
+Smithers Factory can now [compare a verified recipe with Git](apps/mvp/docs/features/executable-factory.md#review-a-git-patch)
+and download an accepted patch. Generated files are optional. Factory
+checks the resulting Git tree without changing the working directory.
+
 [Replay Smithers’ own CI input rules](https://factory.smithers.sh/smithers#smithers/repository/cold)
 in Factory. Inspect the twelve inputs lost by a simpler rule, trace a path
 to its tests and download the recipe to reproduce the result on Git.
