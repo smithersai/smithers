@@ -21,9 +21,9 @@
  * | `parked`, `waiting-approval` | `suspended` | released |
  * | `cancelled` / `completed` / `failed` | same | released, terminal |
  *
- * The authoritative `RunSummary` is written into the row's `state_json` by the
- * same fenced `UPDATE` that moves the status, so a projection can never be read
- * out of step with the lifecycle. `RunStore` has no list operation, so
+ * Control writes `RunSummary` into `state_json` in its fenced status update.
+ * The engine can settle a run independently, so the store's terminal status
+ * takes precedence over that summary. `RunStore` has no list operation, so
  * `control_runs` is kept as a plain id index and each summary is read back
  * through the store rather than duplicated.
  *
@@ -695,18 +695,24 @@ const makeRuntime = (
      * before it, not the run that spawned round 0.
      *
      * @param row the run row
-     * @param ancestry the fork markers and spawn edges of the whole database
+     * @param state the decoded control summary or engine state
      */
-    const baseSummary = (row: RunStore.RunRow, state: DecodedRunState): RunSummary =>
-      state._tag === "Control"
-        ? state.summary
-        : {
-          runId: row.runId,
-          flowId: state.flowName,
-          status: controlStatus(row.status),
-          createdAt: row.createdAtMs,
-          updatedAt: row.finishedAtMs ?? row.startedAtMs ?? row.createdAtMs
-        }
+    const baseSummary = (row: RunStore.RunRow, state: DecodedRunState): RunSummary => {
+      if (state._tag === "Control") {
+        // Only a terminal store status is lossless. Until then the summary
+        // distinguishes accepted from running and waiting-approval from parked.
+        if (!RunStore.isTerminalRunStatus(row.status)) return state.summary
+        const { ownerId: _ownerId, parkedBy: _parkedBy, pendingResume: _pendingResume, ...summary } = state.summary
+        return { ...summary, status: row.status }
+      }
+      return {
+        runId: row.runId,
+        flowId: state.flowName,
+        status: controlStatus(row.status),
+        createdAt: row.createdAtMs,
+        updatedAt: row.finishedAtMs ?? row.startedAtMs ?? row.createdAtMs
+      }
+    }
 
     const summaryFrom = (
       row: RunStore.RunRow,
@@ -1169,9 +1175,8 @@ const makeRuntime = (
      * before it could delegate to the owning driver.
      *
      * `baseSummary` already projects both shapes for listings. Sharing it here
-     * keeps one answer for one row: a control row decodes to the summary it
-     * stored, and an engine row is projected from the columns the run store
-     * owns. Nothing writes back through this path except a transition this
+     * keeps reads and mutations in agreement when the engine settles a run.
+     * Nothing writes back through this path except a transition this
      * plane's own fence authorized, which is a control row by construction.
      */
     const summaryOf = (row: RunStore.RunRow): Effect.Effect<RunSummary, PersistenceError> =>
@@ -1424,20 +1429,18 @@ const makeRuntime = (
         OR ${Dialect.jsonText(sql, sql`runs.state_json`, "$.status")} IS NOT NULL)`
       const flowId = sql`CASE WHEN ${controlState} THEN ${Dialect.jsonText(sql, sql`runs.state_json`, "$.flowId")}
         ELSE ${Dialect.jsonText(sql, sql`runs.state_json`, "$.flowName")} END`
-      const ownStatus = sql`CASE WHEN ${controlState} THEN ${Dialect.jsonText(sql, sql`runs.state_json`, "$.status")}
-        ELSE CASE runs.status WHEN 'pending' THEN 'accepted' WHEN 'suspended' THEN 'parked' ELSE runs.status END END`
-      // The listing filter has to agree with the summary the listing returns.
-      // `summaryFrom` rolls a run tree's open human waits up onto the root's
-      // status, so the SQL that decides which runs a `status:
-      // "waiting-approval"` page contains must roll them up too — otherwise
-      // the inbox filter skips exactly the rows the inbox is for, which is how
-      // run-3 stayed invisible while parked on `coding-clarification`.
-      const status = includeWaitRollup
-        ? sql`CASE
-          WHEN runs.status NOT IN ('completed', 'failed', 'cancelled')
-            AND runs.run_id IN (SELECT ancestorId FROM human_wait_ancestry)
-          THEN 'waiting-approval' ELSE ${ownStatus} END`
-        : ownStatus
+      // Match summaryFrom before pagination. Settlement wins over both the
+      // saved control state and an attached descendant's open human wait.
+      const humanWait = includeWaitRollup
+        ? sql`WHEN runs.run_id IN (SELECT ancestorId FROM human_wait_ancestry) THEN 'waiting-approval'`
+        : sql``
+      const status = sql`CASE
+        WHEN runs.status IN ('completed', 'failed', 'cancelled') THEN runs.status
+        ${humanWait}
+        WHEN ${controlState} THEN ${Dialect.jsonText(sql, sql`runs.state_json`, "$.status")}
+        WHEN runs.status = 'pending' THEN 'accepted'
+        WHEN runs.status = 'suspended' THEN 'parked'
+        ELSE runs.status END`
       const storedParent = sql`CASE WHEN ${controlState} THEN ${
         Dialect.jsonText(sql, sql`runs.state_json`, "$.parentRunId")
       } END`

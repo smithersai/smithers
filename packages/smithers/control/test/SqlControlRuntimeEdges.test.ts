@@ -1157,29 +1157,59 @@ describe("SqlControlRuntime when the tables are gone", () => {
     expect((failures.signals as PersistenceError).operation).toBe("read run messages")
   })
 
-  it("drops a resume delegation from the projection once the engine settles the run", async () => {
-    // The engine settles a run it owns in its own transaction, with no control
-    // transition to end the delegation. The projection reads the delegation
-    // against the row's live status, as every host's poll does.
-    const observed = await withRuntime((runtime, sql) =>
+  it.each(["completed", "failed", "cancelled"] as const)(
+    "respects the live %s status when the engine settles a control run",
+    async (status) => {
+      await withRuntime((runtime, sql) =>
+        Effect.gen(function*() {
+          const { runId, card } = yield* start(runtime, "engine-settled")
+          const sequence = yield* runtime.requestResume(runId)
+          const before = yield* runtime.getRun(runId)
+          expect(before).toMatchObject({ status: "accepted", pendingResume: sequence })
+          expect(before.ownerId).toBeDefined()
+
+          // The engine settles the row without rewriting control's state_json.
+          yield* sql`UPDATE flows_runs SET status = ${status}, owner_host_id = NULL, owner_pid = NULL,
+            owner_nonce = NULL, heartbeat_at_ms = NULL WHERE run_id = ${runId}`
+          const after = yield* runtime.getRun(runId)
+          expect(after.status).toBe(status)
+          expect(after).not.toHaveProperty("ownerId")
+          expect(after.planId).toBe(card.planId)
+          expect(after).not.toHaveProperty("pendingResume")
+          expect(yield* runtime.pendingResumes).toEqual([])
+
+          const matching = yield* runtime.queryRuns({ filters: { status, terminal: true }, limit: 1 })
+          expect(matching.items).toEqual([after])
+          expect((yield* runtime.queryRuns({ filters: { terminal: false }, limit: 1 })).items).toEqual([])
+          expect((yield* runtime.queryRuns({ filters: { status: "accepted" }, limit: 1 })).items).toEqual([])
+
+          const refused = yield* Effect.flip(runtime.requestResume(runId))
+          expect(refused).toBeInstanceOf(InvalidInput)
+          expect(refused).toMatchObject({ issue: `run ${runId} is ${status} and cannot take a resume` })
+          const stored = yield* sql<{ requested_seq: number }>`
+            SELECT requested_seq FROM control_run_resumes WHERE run_id = ${runId}
+          `
+          expect(stored.map((row) => Number(row.requested_seq))).toEqual([sequence])
+          expect((yield* runtime.resume(runId)).status).toBe(status)
+        })
+      )
+    }
+  )
+
+  it("keeps the control wait distinct from a park until the engine settles it", async () => {
+    await withRuntime((runtime, sql) =>
       Effect.gen(function*() {
-        const { runId } = yield* start(runtime, "engine-settled")
-        const sequence = yield* runtime.requestResume(runId)
-        const before = yield* runtime.getRun(runId)
-        yield* sql`UPDATE flows_runs SET status = 'completed', owner_host_id = NULL, owner_pid = NULL,
-          owner_nonce = NULL, heartbeat_at_ms = NULL WHERE run_id = ${runId}`
-        return {
-          sequence,
-          before: before.pendingResume,
-          after: (yield* runtime.getRun(runId)).pendingResume,
-          pending: yield* runtime.pendingResumes
-        }
+        const { runId } = yield* start(runtime, "settled-wait")
+        const fence = yield* runtime.claimFence(runId)
+        yield* runtime.writeStatus(runId, fence, "waiting-approval")
+        const waiting = { filters: { status: "waiting-approval" }, limit: 1 } as const
+        expect((yield* runtime.queryRuns(waiting)).items).toMatchObject([{ runId, parkedBy: fence }])
+
+        yield* sql`UPDATE flows_runs SET status = 'cancelled' WHERE run_id = ${runId}`
+        expect((yield* runtime.queryRuns(waiting)).items).toEqual([])
+        expect(yield* runtime.getRun(runId)).not.toHaveProperty("parkedBy")
       })
     )
-
-    expect(observed.before).toBe(observed.sequence)
-    expect(observed.after).toBeUndefined()
-    expect(observed.pending).toEqual([])
   })
 
   it("reports a claim on a row another process deleted", async () => {
