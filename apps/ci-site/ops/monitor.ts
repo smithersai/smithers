@@ -293,7 +293,13 @@ export function monitor(sql: Sql, env: Sources, send: Sender, now: number, reque
       test("homepage and pinned CLI", async () => {
         const page = await (await get("https://ci.smithers.sh/")).text()
         const { command, version } = previewRelease()
-        if (!page.includes(command)) return false
+        // The manual-start renderer keeps each word together in its own span.
+        // Match a single complete command, never tokens from unrelated elements.
+        const words = command.split(" ").map(word => "<span>" + word + "</span>").join(" ")
+        const advertised = page.includes("<")
+          ? page.includes("<code>" + words + "</code>") || page.includes("<code>" + command + "</code>")
+          : page.includes(command)
+        if (!advertised) return false
         return (await manifest("smithers-ci", version)).declares("smithers-ci")
       }),
       test("default npm executable", async () => (await manifest("smithers-ci", "latest")).declares("smithers-ci")),
