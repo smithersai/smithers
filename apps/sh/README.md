@@ -234,3 +234,23 @@ selected repository disappears, becomes archived or a package lacks a valid
 measurement for the same week.
 Run `node --test scripts/open-source.test.mjs` from a full checkout to check
 coverage, then `pnpm e2e` for the keyboard and mobile regression tests.
+
+## Sandbox commit projection
+
+From `apps/sh` with Node 24, run the projection tests and comparison without installing dependencies.
+
+```sh
+node --test test/CommitProjection.test.mjs
+node scripts/commit-projection.mjs
+```
+
+The comparison measures the in-memory merge of local commits and storage receipts.
+It excludes storage reads, network latency and fixture creation. The small case
+merges four receipts into four local commits. The fresh case starts empty with
+2,000 receipts. The mixed case starts with 2,000 commits and receives 2,000
+receipts in reverse order, half of which replace existing entries.
+
+The script alternates the original scan and the current implementation, checking
+the full output after each batch outside the timer. It discards five warmups,
+then reports the median and quartiles of 21 samples in milliseconds per merge.
+Small samples average 5,000 merges each. Larger samples time one merge each.
