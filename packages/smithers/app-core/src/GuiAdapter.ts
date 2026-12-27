@@ -127,14 +127,25 @@ export const make = (options: {
             return {
               current: () => page.rows,
               subscribe: (listener) => {
-                listeners.add(listener)
+                // Each subscription owns its own disposer, even for the same callback.
+                const notify = () => listener()
+                listeners.add(notify)
                 fiber ??= Effect.runFork(Stream.runForEach(app.changes({ query: name, params }, page.cursor), (next) =>
-                  Effect.sync(() => {
+                  Effect.suspend(() => {
                     page = next
-                    for (const each of Array.from(listeners)) each()
+                    let failed = false
+                    for (const each of Array.from(listeners)) {
+                      try {
+                        each()
+                      } catch {
+                        // A broken view must not interrupt the shared change stream.
+                        failed = true
+                      }
+                    }
+                    return failed ? Effect.logWarning("A live query listener threw") : Effect.void
                   })))
                 return () => {
-                  listeners.delete(listener)
+                  listeners.delete(notify)
                   if (listeners.size === 0 && fiber !== undefined) {
                     Effect.runFork(Fiber.interrupt(fiber))
                     fiber = undefined
