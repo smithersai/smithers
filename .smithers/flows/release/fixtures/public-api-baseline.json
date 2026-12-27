@@ -11424,7 +11424,7 @@
         "PresenceSocket.d.ts": "55ab816d7ccfa22965a5ab40462816060c7a766e654a8b8cac907e307087ddca",
         "RunCatalog.d.ts": "0891642cb8bbecaf75b3820dbd74d1cf6d0e8380f7754cccb1656226875588e3",
         "ShardClient.d.ts": "c46f814b23c0bb1ce34eb2882a52dffeb208d1ce313066e17216f18b4ea923da",
-        "ShardProtocol.d.ts": "d44fb999667c2b4e7b3ded612440fbc327f642cce5b77199799e07f7891953c3",
+        "ShardProtocol.d.ts": "53cfeae8f612883b647b1a3c59df11959d671900e3695ecefeb131ed8c5f3b3e",
         "ShardServer.d.ts": "b39cf80d0311f5367d38ec2bf9b9767fbdc50e435b21f76bd873cc4b3930521a",
         "SharedText.d.ts": "31666c0348a0379073c7c39a43f8a296fdd04d5e2744e30224976181defae86b",
         "SyncAuth.d.ts": "7722cdb9c39da1d0f09dcf1a4154e6443d81a2625265e0270b950e08be4a1123",
