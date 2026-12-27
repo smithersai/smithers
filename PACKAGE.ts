@@ -743,6 +743,8 @@ const ci = Smithers.GithubCiGen({
       id: "scripts",
       name: "script gates",
       runsOn: ubuntu,
+      // Keep retry timing only. Never reuse a check result from a failed sandbox.
+      rememberAttempts: true,
       // Run 50924812847 reached the hour limit during the release smoke test.
       timeoutMinutes: 90,
       toolchain: deriveJobToolchain(scriptsSteps, ciTools, {

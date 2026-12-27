@@ -544,11 +544,24 @@ describe("ci conformance", () => {
     assert.ok(Object.hasOwn(ci.on, "pull_request"))
     for (const [id, job] of Object.entries(ci.jobs)) {
       assert.equal(job.if, undefined, `${id} must run on pushes and pull requests`)
+      const attempts = job.steps.filter((step) => step.name?.endsWith("attempt times"))
+      if (id === "test" || id === "scripts") {
+        assert.deepEqual(attempts.map((step) => step.name), [
+          "Restore attempt times", "Apply attempt times", "Collect attempt times", "Save attempt times"
+        ])
+        const partition = id === "test" ? "${{ matrix.shard }}" : "single"
+        const prefix = "smthrs-attempts-v1-${{ github.job }}-" + partition + "-"
+        assert.equal(attempts[0]?.with?.["restore-keys"], prefix)
+        assert.equal(attempts[3]?.with?.["key"], prefix + "${{ github.run_id }}-${{ github.run_attempt }}")
+      } else {
+        assert.equal(attempts.length, 0)
+      }
       for (const step of job.steps) {
         const artifact = /^(?:Collect|Upload) (?:ci-test-tier-evidence|apps-e2e-artifacts|apps-browser-[123]-artifacts|smthrs results)$/.test(step.name ?? "")
         // A gate runs after an earlier red gate, never after failed setup (#2071).
         const gate = step.run?.startsWith("pnpm exec smthrs ") === true
-        const attempt = id === "test" && /^(?:Restore|Apply|Collect|Save) attempt times$/.test(step.name ?? "")
+        const attempt = (id === "test" || id === "scripts") &&
+          /^(?:Restore|Apply|Collect|Save) attempt times$/.test(step.name ?? "")
         if (attempt) {
           const branch = "github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
           const prerequisite = step.name === "Collect attempt times" ? "setup" :

@@ -335,7 +335,7 @@ export const Job = Schema.Struct({
    * untrusted, writers are post-merge trunk jobs only. Absent means false.
    */
   publishesToCache: Schema.optional(Schema.Boolean),
-  /** Retain failed optional confinement attempt times on default-branch Linux shards using .flows. */
+  /** Retain failed optional confinement attempt times on default-branch Linux jobs using .flows. */
   rememberAttempts: Schema.optional(Schema.Boolean),
   /**
    * How many machines split this job's target steps. The job renders once as
@@ -552,8 +552,9 @@ const attemptConditions = {
 // Share only retry timing for the optional, failed first pass. The normal
 // target still runs and its result cannot be published. Never transfer the
 // evidence directory: diagnostics, rights and recorder entries stay local.
-const attemptSteps = (save: boolean): ReadonlyArray<RenderedStep> => {
-  const prefix = "smthrs-attempts-v1-${{ github.job }}-${{ matrix.shard }}-"
+const attemptSteps = (save: boolean, sharded: boolean): ReadonlyArray<RenderedStep> => {
+  const partition = sharded ? "${{ matrix.shard }}" : "single"
+  const prefix = "smthrs-attempts-v1-${{ github.job }}-" + partition + "-"
   const key = prefix + "${{ github.run_id }}-${{ github.run_attempt }}"
   const path = "${{ runner.temp }}/confinement-attempts.json"
   const action: RenderedStep = {
@@ -1775,9 +1776,9 @@ const validateJobs = (attrs: Attrs): void => {
         } declares timeout-minutes ${job.timeoutMinutes}; GitHub Actions supports a whole number from ${minimumTimeoutMinutes} to ${maximumTimeoutMinutes}`
       )
     }
-    if (job.rememberAttempts && (job.runsOn !== "ubuntu-latest" || job.shards === undefined)) {
+    if (job.rememberAttempts && job.runsOn !== "ubuntu-latest") {
       throw new InvalidShardTimings({
-        message: "GithubCiGen: rememberAttempts requires a sharded ubuntu-latest job"
+        message: "GithubCiGen: rememberAttempts requires an ubuntu-latest job without a platform matrix"
       })
     }
     if (job.shardTimings !== undefined) {
@@ -2081,7 +2082,7 @@ export const render = (attrs: Attrs): string => {
     // when every setup step did: gates never run over a failed install. Every
     // job renders the same shape.
     rendered.push({ ...rendered.pop()!, id: "setup" })
-    if (job.rememberAttempts) rendered.push(...attemptSteps(false))
+    if (job.rememberAttempts) rendered.push(...attemptSteps(false, job.shards !== undefined))
     for (const step of job.steps) {
       rendered.push({
         ...(step.name === undefined ? {} : { name: step.name }),
@@ -2101,7 +2102,7 @@ export const render = (attrs: Attrs): string => {
           : {})
       })
     }
-    if (job.rememberAttempts) rendered.push(...attemptSteps(true))
+    if (job.rememberAttempts) rendered.push(...attemptSteps(true, job.shards !== undefined))
     if (job.toolchain.artifacts !== undefined) rendered.push(...artifactSteps(job.toolchain.artifacts))
     if (attrs.results === true) {
       rendered.push(resultsUpload(job.id, job.matrix !== undefined || job.shards !== undefined))

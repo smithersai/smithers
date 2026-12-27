@@ -2105,7 +2105,7 @@ describe("a shard matrix", () => {
   const withShardedJob = (job: unknown, extra: Readonly<Record<string, unknown>> = {}): never =>
     attrsOf({ ...goldenAttrs, gates: [], requiredJobs: ["test"], jobs: [job], ...extra })
 
-  it("keeps attempt memory opt-in, restricted to Linux shards and separate from gates", () => {
+  it("keeps attempt memory opt-in, restricted to Linux jobs and separate from gates", () => {
     const job = { ...shardedJob, rememberAttempts: true }
     const before = Yaml.parse(render(withShardedJob(shardedJob)))
     const after = Yaml.parse(render(withShardedJob(job)))
@@ -2137,11 +2137,38 @@ describe("a shard matrix", () => {
     expect(after).toEqual(before)
     const invalidTiming = expect.objectContaining({
       _tag: "smithers-build/InvalidShardTimings",
-      message: "GithubCiGen: rememberAttempts requires a sharded ubuntu-latest job"
+      message: "GithubCiGen: rememberAttempts requires an ubuntu-latest job without a platform matrix"
     })
     expect(() => render(withShardedJob({ ...job, runsOn: "macos-latest" }))).toThrow(invalidTiming)
-    const { shards: _shards, ...unsharded } = job
-    expect(() => render(withShardedJob(unsharded))).toThrow(invalidTiming)
+    const { shards: _shards, runsOn: _runner, ...base } = job
+    const matrix = [{ os: "ubuntu-latest", advisory: false }]
+    expect(() => render(withShardedJob({ ...base, matrix }))).toThrow(invalidTiming)
+  })
+
+  it("separates a single Linux job from shard caches without changing any deciding step", () => {
+    const { shards: _shards, ...single } = shardedJob
+    const before = Yaml.parse(render(withShardedJob(single)))
+    const after = Yaml.parse(render(withShardedJob({ ...single, rememberAttempts: true })))
+    const steps = after.jobs.test.steps as Array<{ name: string; if?: string; with?: Record<string, string> }>
+    const attempts = steps.filter((step) => step.name?.endsWith("attempt times"))
+    expect(attempts.map((step) => step.name)).toEqual([
+      "Restore attempt times",
+      "Apply attempt times",
+      "Collect attempt times",
+      "Save attempt times"
+    ])
+    const prefix = "smthrs-attempts-v1-${{ github.job }}-single-"
+    expect(attempts[0]!.with!["restore-keys"]).toBe(prefix)
+    expect(attempts[0]!.with!["key"]).toBe(prefix + "${{ github.run_id }}-${{ github.run_attempt }}")
+    expect(attempts[3]!.with!["key"]).toBe(attempts[0]!.with!["key"])
+    expect(JSON.stringify(attempts)).not.toContain("matrix.shard")
+    const sharded = Yaml.parse(render(withShardedJob({ ...shardedJob, rememberAttempts: true })))
+    const shardSteps: typeof steps = sharded.jobs.test.steps
+    expect(attempts.map((step) => step.if)).toEqual(
+      shardSteps.filter((step) => step.name?.endsWith("attempt times")).map((step) => step.if)
+    )
+    after.jobs.test.steps = steps.filter((step) => !attempts.includes(step))
+    expect(after).toEqual(before)
   })
 
   it.skipIf(process.platform === "win32")(
