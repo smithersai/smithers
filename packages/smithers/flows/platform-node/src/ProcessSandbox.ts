@@ -1678,6 +1678,7 @@ export const bubblewrap = (
     "/"
   ]
   const runtime = runtimeReads(hostFacts)
+  const runtimeLinks = new Set<string>()
   for (const read of runtime) {
     // A link is placed as that link, as the host has it; what it leads to is
     // shown, under `/usr`. A program reads `/etc/localtime`'s zone from
@@ -1685,6 +1686,7 @@ export const bubblewrap = (
     const target = hostFacts.isSymbolicLink?.(read) === true ? hostFacts.readlink?.(read) : undefined
     const real = hostFacts.realpath?.(read)
     if (target !== undefined && real !== undefined && runtime.some((other) => insideRoot(other, real))) {
+      runtimeLinks.add(read)
       out.push("--symlink", target, read)
     } else out.push("--ro-bind", read, read)
   }
@@ -1719,7 +1721,12 @@ export const bubblewrap = (
   // The target of a link that leaves the workspace is bound first, so the
   // link a declared read then binds resolves to the same bytes the host sees
   // even when `/tmp` above the target has just become a private tmpfs.
-  for (const real of confinement.externalReads) out.push("--ro-bind", real, real)
+  // A verification PATH can include both /usr/bin and /bin. On a merged
+  // /usr host the runtime just recreated /bin as a link to the read-only
+  // tree. Bubblewrap refuses a second mount on that link.
+  for (const real of confinement.externalReads) {
+    if (!runtimeLinks.has(real)) out.push("--ro-bind", real, real)
+  }
   const [program, ...args] = argv
   const launch = program === undefined ? undefined : launcher(
     program,

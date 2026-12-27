@@ -62,6 +62,10 @@
 
 ### Fixed
 
+- Standalone scans and plans start even if npm omits the optional Smithers
+  runtime on Node 22. Only `--apply` loads the agent packages. A missing
+  runtime now produces a diagnostic before any project files change.
+
 - On Windows, migration records no longer report a failed write when the
   system denies flushing a read-only directory after a successful rename.
   File sync remains mandatory. A power loss can still lose the directory

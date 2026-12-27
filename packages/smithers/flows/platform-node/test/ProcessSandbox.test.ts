@@ -842,6 +842,25 @@ describe("a runtime path that is a link", () => {
     }
   )
 
+  it("does not bind a verification PATH directory over a runtime symlink", () => {
+    const facts: ProcessSandbox.Host = {
+      ...linux,
+      exists: (path) => linux.exists(path) || ["/usr", "/bin", "/usr/bin", "/opt/tools"].includes(path),
+      isDirectory: (path) => linux.isDirectory(path) || ["/usr", "/bin", "/usr/bin", "/opt/tools"].includes(path),
+      isSymbolicLink: (path) => path === "/bin",
+      readlink: (path) => path === "/bin" ? "usr/bin" : undefined,
+      realpath: (path) => path === "/bin" ? "/usr/bin" : path
+    }
+    const externalReads = ProcessSandbox.toolchainReads("/usr/bin:/bin:/opt/tools", root, facts)
+    expect(externalReads).toContain("/bin")
+    const plan = { ...planned(facts), externalReads }
+    const text = ProcessSandbox.bubblewrap(plan, ["true"], facts).join(" ")
+    expect(text).toContain("--symlink usr/bin /bin")
+    expect(text).toContain("--ro-bind /usr /usr")
+    expect(text).toContain("--ro-bind /opt/tools /opt/tools")
+    expect(text).not.toContain("--ro-bind /bin /bin")
+  })
+
   it("is placed as the link where what it leads to is shown", () => {
     const facts: ProcessSandbox.Host = {
       ...linux,
