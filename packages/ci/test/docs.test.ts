@@ -238,7 +238,7 @@ const anchors = (markdown: string): ReadonlyArray<string> =>
 // The executable dispatches these before entering the versioned replay parser.
 // A pinned registry example still has to match contract 7.
 const executableFlags: Readonly<Record<string, ReadonlyArray<string>>> = {
-  compare: ["whatsabi"],
+  compare: ["whatsabi", "evidence", "require-reuse", "require-change"],
   setup: ["hosted", "check", "help"],
   reproduce: ["json", "help"],
   check: [
@@ -449,6 +449,8 @@ describe("every docs page", () => {
     expect(problems(" bench --mode both")).toEqual([])
     expect(problems(" resume ID --json")).toEqual([])
     expect(problems(" compare --whatsabi")).toEqual([])
+    expect(problems(" compare --evidence ci.yml runs.json --require-reuse")).toEqual([])
+    expect(problems(" compare --evidence ci.yml runs.json --require-change")).toEqual([])
     expect(problems(" compare --fast")).toHaveLength(1)
     expect(problems(" check --commits 3")).toHaveLength(1)
     expect(problems(" bench --background --mode both")).toHaveLength(1)

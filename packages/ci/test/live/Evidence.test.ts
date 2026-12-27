@@ -23,6 +23,49 @@ const run = {
   jobs: [job]
 }
 const evidence = { revision, event, expectedFailure: null, baseline: run, cold: run, warm: run }
+const probe = { job: "test", matrix: {}, target: "//:test" }
+const control = "//:independent"
+const path = hash("src/helper.ts")
+const generation = hash("cache " + revision)
+const planted = hash("helper assertion")
+const trial = (commit: string, failure: string | null) => {
+  const result = { ...job, failure, output: hash("tests " + commit) }
+  const baseline = { ...run, jobs: [result], revision: commit, firstFailureMs: failure ? 60 : null }
+  const lane = (warm: boolean) => {
+    const hit = warm && revision === commit
+    const check = {
+      schema: 1,
+      kind: "check",
+      ok: !failure,
+      stale: false,
+      dirty: false,
+      cacheEnabled: true,
+      revision: commit,
+      results: [
+        {
+          label: probe.target,
+          status: failure ? "failed" : hit ? "hit" : "ran",
+          verdict: failure ? "fail" : "pass",
+          key: hash("action " + commit)
+        },
+        { label: control, status: warm ? "hit" : "ran", verdict: "pass", key: hash("control") }
+      ]
+    }
+    return { ...baseline, jobs: [{ ...result, status: hit ? "reused" : "ran", check }] }
+  }
+  return {
+    revision: commit,
+    event,
+    expectedFailure: failure,
+    baseline,
+    cold: { ...lane(false), generation: hash("cache " + commit) },
+    warm: { ...lane(true), source: generation }
+  }
+}
+const paired = { ...trial(revision, null), probe }
+const broken = { ...trial("b".repeat(40), planted), path, input: hash("broken") }
+const recovered = { ...trial("c".repeat(40), null), path, input: hash("fixed") }
+const change = { path, before: hash("original"), control, broken, recovered }
 
 const blocked = (workflow: string, data: unknown, reason: string) => {
   const report = compareEvidence(workflow, data)
@@ -32,20 +75,178 @@ const blocked = (workflow: string, data: unknown, reason: string) => {
   expect(report).not.toHaveProperty("warmDeltaMs")
 }
 
+it("keeps parity but withholds reuse and timing claims when all warm jobs ran fresh", () => {
+  const report = compareEvidence(source, evidence)
+  expect(report.matched).toBe(true)
+  expect(report).not.toHaveProperty("warmDeltaMs")
+  expect(report).not.toHaveProperty("coldDeltaMs")
+  expect(report).toMatchObject({ accepted: true, reuse: { status: "none" } })
+})
+
 it("reports signed differences, including a warm slowdown, without touching the run records", () => {
-  const cold = { ...run, wallMs: 90 }
-  const warm = { ...run, wallMs: 130, jobs: [{ ...job, status: "reused" }] }
-  const report = compareEvidence(source, { ...evidence, cold, warm })
+  const cold = { ...paired.cold, wallMs: 90 }
+  const warm = { ...paired.warm, wallMs: 130 }
+  const report = compareEvidence(source, { ...paired, cold, warm })
   expect(report).toMatchObject({
     matched: true,
+    accepted: true,
+    reuse: { status: "verified", target: probe.target, generation, key: hash("action " + revision) },
+    change: { status: "unknown" },
     coldDeltaMs: -10,
     warmDeltaMs: 30,
     runs: [{ lane: "baseline" }, { lane: "cold" }, {
       lane: "warm",
       setupMs: 20,
-      jobs: [{ result: { status: "reused", output: job.output } }]
+      jobs: [{ result: { status: "reused", output: hash("tests " + revision) } }]
     }]
   })
+})
+
+it("keeps self-reported reuse separate from verified hits", () => {
+  const warm = { ...run, jobs: [{ ...job, status: "reused" }] }
+  const report = compareEvidence(source, { ...evidence, warm })
+  expect(report).toMatchObject({ matched: true, accepted: true, reuse: { status: "unknown" } })
+  expect(report).not.toHaveProperty("warmDeltaMs")
+  expect(compareEvidence(source, { ...evidence, warm }, "reuse").accepted).toBe(false)
+  expect(compareEvidence(source, paired, "change")).toMatchObject({ accepted: false, reuse: { status: "verified" } })
+})
+
+it("links a fresh planted failure and recovery to one original cache generation", () => {
+  const report = compareEvidence(source, { ...paired, change }, "change")
+  expect(report).toMatchObject({
+    matched: true,
+    accepted: true,
+    reuse: { status: "verified" },
+    change: {
+      status: "verified",
+      path,
+      control,
+      trials: [
+        { phase: "broken", status: "failed", expectedFailure: planted, revision: broken.revision },
+        { phase: "recovered", status: "ran", expectedFailure: null, revision: recovered.revision }
+      ]
+    }
+  })
+})
+
+const withheld = (data: unknown, reason: string, status = "unknown", workflow = source) => {
+  const report = compareEvidence(workflow, data)
+  expect(report).toMatchObject({ matched: true, accepted: false, reuse: { status } })
+  expect(report.problems.join("\n")).toContain(reason)
+  expect(report).not.toHaveProperty("coldDeltaMs")
+  expect(report).not.toHaveProperty("warmDeltaMs")
+}
+
+it("requires a clean check tied to the original cold producer and selected typed job", () => {
+  for (const invalid of [null, {}, { job: "test" }, { ...probe, target: 1 }, { ...probe, target: "" }]) {
+    withheld({ ...paired, probe: invalid }, "missing job")
+  }
+  withheld({ ...broken, probe }, "passing original")
+  withheld({ ...paired, probe: { ...probe, matrix: { node: "22" } } }, "matrix variant")
+  withheld({ ...paired, probe: { ...probe, target: "//:missing" } }, "roster")
+  withheld({ ...paired, cold: { ...paired.cold, generation: null } }, "generation")
+  withheld({ ...paired, warm: { ...paired.warm, source: hash("other") } }, "source")
+  const warm = paired.warm.jobs[0]!
+  const proof = (check: unknown) => ({ ...paired, warm: { ...paired.warm, jobs: [{ ...warm, check }] } })
+  withheld(proof(null), "receipt")
+  for (
+    const invalid of [
+      { schema: 0 },
+      { kind: "reproduce" },
+      { dirty: true },
+      { stale: true },
+      { revision: broken.revision },
+      { cacheEnabled: false },
+      { results: "hit" }
+    ]
+  ) {
+    withheld(proof({ ...warm.check, ...invalid }), "receipt")
+  }
+  withheld(proof({ ...warm.check, ok: false }), "outcome")
+  const results = (rows: ReadonlyArray<unknown>) => proof({ ...warm.check, results: rows })
+  const hit = warm.check.results[0]!
+  const sibling = warm.check.results[1]!
+  for (const invalid of [null, {}, { label: "" }, hit]) withheld(results([hit, invalid]), "duplicate target")
+  for (const status of ["skipped", "cancelled"]) {
+    withheld(results([hit, { ...sibling, status }]), "skipped", "skipped")
+  }
+  withheld(results([{ ...hit, status: "ran" }, sibling]), "ran fresh", "none")
+  withheld(results([hit, { ...sibling, status: "ran" }]), "full reuse")
+  withheld(results([hit]), "roster")
+  withheld(results([hit, { ...sibling, label: "//:wrong" }]), "roster")
+  withheld(results([{ ...hit, key: "" }, sibling]), "action key")
+  withheld(results([{ ...hit, key: hash("wrong") }, sibling]), "keys differ")
+  withheld(results([{ ...hit, status: "unknown" }, sibling]), "invalid status")
+  withheld(results([{ ...hit, verdict: "flaky" }, sibling]), "mixed attempts")
+  withheld(results([{ ...hit, status: "failed" }, sibling]), "target verdict")
+  withheld(
+    { ...paired, cold: { ...paired.cold, jobs: [{ ...job, output: warm.output, check: warm.check }] } },
+    "cold hit"
+  )
+})
+
+it("withholds timings on absent, mismatched or confounded changed-input evidence", () => {
+  const reject = (fields: Record<string, unknown>, reason: string) =>
+    withheld({ ...paired, change: { ...change, ...fields } }, reason, "verified")
+  reject({ path: undefined }, "input identity")
+  reject({ before: "" }, "input identity")
+  for (const invalid of [1, probe.target, "//:absent"]) reject({ control: invalid }, "control")
+  const shared = structuredClone(paired)
+  for (const lane of [shared.cold, shared.warm]) lane.jobs[0]!.check.results[1]!.key = hash("action " + revision)
+  withheld({ ...shared, change }, "control", "verified")
+  reject({ broken: null }, "invalid evidence")
+  reject({ recovered: {} }, "revision")
+  reject({ broken: { ...broken, warm: null } }, "missing run")
+  reject({ recovered: broken }, "repeated revision")
+  reject({ broken: recovered }, "failure expectation")
+  reject({ recovered: { ...recovered, input: broken.input } }, "unchanged input")
+  reject({ recovered: { ...recovered, path: hash("other") } }, "unchanged input")
+  reject({ broken: { ...broken, input: null } }, "unchanged input")
+  reject({ recovered: { ...recovered, cold: { ...recovered.cold, generation } } }, "shared cold")
+  reject({ recovered: { ...recovered, warm: { ...recovered.warm, source: broken.cold.generation } } }, "source")
+  const drift = structuredClone(recovered)
+  drift.warm.jobs[0]!.artifacts = hash("drift")
+  reject({ recovered: drift }, "artifacts differ")
+  const wrong = structuredClone(broken)
+  wrong.warm.jobs[0]!.check.results[0]!.status = "hit"
+  reject({ broken: wrong }, "target verdict")
+  const changed = structuredClone(recovered)
+  const warm = changed.warm.jobs[0]!.check.results
+  const cold = changed.cold.jobs[0]!.check.results
+  warm[1]!.status = "ran"
+  reject({ recovered: changed }, "independent control")
+  warm[1]!.status = "hit"
+  warm[0]!.status = "hit"
+  reject({ recovered: changed }, "producer")
+  warm[0]!.key = cold[0]!.key = paired.cold.jobs[0]!.check.results[0]!.key
+  reject({ recovered: changed }, "distinct key")
+  warm[0]!.status = "ran"
+  reject({ recovered: changed }, "distinct key")
+  warm[1]!.label = cold[1]!.label = "//:different"
+  reject({ recovered: changed }, "roster")
+  warm.pop()
+  cold.pop()
+  reject({ recovered: changed }, "roster")
+})
+
+it("rejects unanimous failure evidence from the wrong typed leg", () => {
+  const workflow = source + "\n    strategy: {matrix: {node: [22, '22']}}"
+  const legs = <T extends ReturnType<typeof trial>>(original: T, wrong: boolean) => {
+    const sample = structuredClone(original)
+    for (const lane of [sample.baseline, sample.cold, sample.warm]) {
+      lane.workflow = hash(workflow)
+      const first = lane.jobs[0]!
+      Object.assign(first, { matrix: { node: 22 }, failure: wrong ? null : sample.expectedFailure })
+      Object.assign(lane, { jobs: [first, { ...job, matrix: { node: "22" }, failure: wrong ? planted : null }] })
+    }
+    return sample
+  }
+  const data = {
+    ...legs(paired, false),
+    probe: { ...probe, matrix: { node: 22 } },
+    change: { ...change, broken: legs(broken, true) }
+  }
+  withheld(data, "wrong job or matrix variant", "verified", workflow)
 })
 
 it("derives every required job and typed leg from the workflow, not a supplied count or the baseline", () => {
@@ -150,6 +351,12 @@ it("reads only the two named files and returns a failing exit for blocked compar
     writeFileSync(workflow, source)
     writeFileSync(file, "{")
     expect(await runCommand()).toBe(1)
+    expect(JSON.parse(output.mock.calls[1]![0])).toMatchObject({
+      matched: false,
+      accepted: false,
+      reuse: { status: "unknown" },
+      change: { status: "unknown" }
+    })
     writeFileSync(file, JSON.stringify({ ...evidence, cold: null }))
     expect(await runCommand()).toBe(1)
     writeFileSync(file, JSON.stringify(evidence))
@@ -158,6 +365,14 @@ it("reads only the two named files and returns a failing exit for blocked compar
     expect(readFileSync(workflow, "utf8")).toBe(source)
     expect(readFileSync(file, "utf8")).toBe(JSON.stringify(evidence))
     expect(readdirSync(dir).sort()).toEqual(["ci.yml", "runs.json"])
+    const strict = (flag: string) => compare(["--evidence", workflow, file, flag])
+    expect(await strict("--require-reuse")).toBe(1)
+    writeFileSync(file, JSON.stringify(paired))
+    expect(await strict("--require-reuse")).toBe(0)
+    expect(await strict("--require-change")).toBe(1)
+    writeFileSync(file, JSON.stringify({ ...paired, change }))
+    expect(await strict("--require-change")).toBe(0)
+    expect(output.mock.calls.slice(-4).map(([line]) => JSON.parse(line).accepted)).toEqual([false, true, false, true])
   } finally {
     output.mockRestore()
     rmSync(dir, { recursive: true })

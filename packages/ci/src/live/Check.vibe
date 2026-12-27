@@ -388,6 +388,8 @@ effect function verify(args: ReadonlyArray<string>, directory: string, environme
     ...(record.peerCache === undefined ? {} : { peerCache: record.peerCache }),
     revision,
     elapsedMs: (try Clock.currentTimeMillis) - start,
+    dirty: changes !== "",
+    cacheEnabled: opts["no-cache"] !== true,
     ok,
     stale,
     ...(firstFailureMs !== undefined && record.results.some((item) => item.status === "failed") ? { firstFailureMs } : {}),
@@ -410,7 +412,13 @@ effect function verify(args: ReadonlyArray<string>, directory: string, environme
           ...(affectedTestFiles.length > 0 ? { affectedTestFiles } : {})
         }
       }),
-    results: record.results.map(({ label, status, durationMs }) => ({ label, status, durationMs }))
+    results: record.results.map((item) => ({
+      label: item.label,
+      status: item.status,
+      key: item.key,
+      verdict: verdictOf(item),
+      durationMs: item.durationMs
+    }))
   }
   if (!stale && !replay) {
     if (!ok) {
