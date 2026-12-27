@@ -5536,7 +5536,7 @@ export const make = (
             if (recorded === undefined) {
               return { _tag: "Refused", reason: `run ${runId} recorded no flow steps to retry from` } as const
             }
-            return RetryStep.select(runId, recorded, input.step)
+            return RetryStep.selectForExecution(runId, recorded, input.step)
           })
         )
       }),

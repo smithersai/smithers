@@ -8,6 +8,9 @@
 import type * as ControlExecutor from "@smthrs/control/ControlExecutor"
 import type * as RunInspection from "@smthrs/engine-store/RunInspection"
 
+const isInterrupted = (candidate: RunInspection.Step): boolean =>
+  candidate.kind === "ActionCall" && candidate.status === "running" && candidate.settledAtMs === null
+
 /**
  * The node a retry of `inspection`'s run starts from: the action step `step`
  * names by action name or node id, or the step the run failed at when `step`
@@ -38,8 +41,7 @@ export const select = (
   // A scheduled call can lose its settlement on cancellation. Never silently
   // substitute a completed sibling with the same action name.
   const interrupted = inspection.steps.find((candidate) =>
-    candidate.kind === "ActionCall" && candidate.action !== null &&
-    candidate.status === "running" && candidate.settledAtMs === null &&
+    isInterrupted(candidate) && candidate.action !== null &&
     (candidate.nodeId === step || candidate.action === step)
   )
   if (interrupted !== undefined) {
@@ -53,4 +55,30 @@ export const select = (
   return named.length === 0
     ? refused(`ran no step ${step}; its steps are ${[...new Set(ran.map((candidate) => candidate.action))].join(", ")}`)
     : refused(`ran ${step} ${named.length} times; name one node: ${named.map((c) => c.nodeId).join(", ")}`)
+}
+
+/**
+ * A valid retry point can still replay an interrupted sibling. Preserve
+ * selection diagnostics, then check the whole run before dispatching it.
+ *
+ * @category constructors
+ * @since 1.0.0
+ */
+export const selectForExecution = (
+  runId: string,
+  inspection: RunInspection.Inspection,
+  step: string | undefined
+): ControlExecutor.RetryStep => {
+  const selected = select(runId, inspection, step)
+  if (selected._tag === "Refused") return selected
+  // The retry seed keeps only attempts finished before the selected step.
+  // An interrupted action may already have written to an external system.
+  const interrupted = inspection.steps.find(isInterrupted)
+  if (interrupted === undefined) return selected
+  const label = interrupted.action === null ? interrupted.nodeId : `${interrupted.action} (${interrupted.nodeId})`
+  return {
+    _tag: "Refused",
+    reason: `run ${runId} scheduled ${label} but recorded no finished attempt. Retrying could repeat completed work. ` +
+      "Check the journal and external effects before starting a new run."
+  }
 }

@@ -49,9 +49,9 @@
 
 ### Fixed
 
-- `runs retry --from` now identifies an interrupted action with no recorded
-  settlement and warns when retrying earlier could repeat completed work.
-  A completed sibling with the same action name is no longer selected silently.
+- `runs retry` refuses a run with an interrupted action whose outcome is
+  unknown. Selecting a completed sibling by name or node ID could repeat its
+  writes. Runs with all action outcomes recorded still support `--from`.
 
 - `AgentAction` resolves a fallback seat only when the run reaches it, so an
   unavailable backup no longer fails a step whose primary answers. A fallback

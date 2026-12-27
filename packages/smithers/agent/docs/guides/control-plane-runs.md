@@ -224,12 +224,17 @@ the same ones. Their signatures are in the
 
 ### Retrying a cancelled parallel run
 
-A scheduled action can be interrupted before the run records its outcome.
-If `runs retry --from` names that action, the command identifies the node
-and explains why there is no finished attempt to retry from. Inspect the
-journal and any external effects before choosing a different node. Retrying
-from an earlier point can repeat a sibling that already finished. If two
-actions share a name, use a specific node ID to select a completed one.
+An interrupted action can finish a write before the run records its outcome.
+If any scheduled action has no recorded settlement, `runs retry` refuses to
+start a retry. Even a completed sibling selected by node ID with `--from`
+could repeat both writes. If the chosen step would otherwise be valid, the
+refusal names the interrupted action.
+
+Check the journal and the external system for each effect. Reconcile any
+writes before starting a new run. For example, if two orders were saved and
+a third has no recorded outcome, check all three order IDs and submit only
+the missing orders. If all action outcomes are recorded, you can still retry
+a failed step or explicitly rerun a completed step with `--from`.
 
 ## Frame exhaustion
 

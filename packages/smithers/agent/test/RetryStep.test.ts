@@ -105,3 +105,42 @@ describe("RetryStep.select", () => {
     })
   })
 })
+
+describe("RetryStep.selectForExecution", () => {
+  it("refuses a completed retry point when a parallel action has an unknown outcome", () => {
+    const interrupted = { ...step("root.c", "Blocked", "running", { ran: false }), settledAtMs: null }
+    const cancelled = inspection([step("root.a", "First"), step("root.b", "Second"), interrupted])
+    for (const name of ["First", "root.b"]) {
+      expect(RetryStep.selectForExecution("cancelled", cancelled, name)).toEqual({
+        _tag: "Refused",
+        reason:
+          "run cancelled scheduled Blocked (root.c) but recorded no finished attempt. Retrying could repeat completed work. Check the journal and external effects before starting a new run."
+      })
+    }
+  })
+
+  it("preserves selection diagnostics when there is no valid retry point", () => {
+    const interrupted = { ...step("root.c", "Blocked", "running", { ran: false }), settledAtMs: null }
+    const source = inspection([step("root.a", "First"), interrupted])
+    for (const name of ["Blocked", "root.c", "Missing", undefined]) {
+      expect(RetryStep.selectForExecution("cancelled", source, name)).toEqual(
+        RetryStep.select("cancelled", source, name)
+      )
+    }
+  })
+
+  it("refuses the default failed step when an unnamed action has an unknown outcome", () => {
+    const interrupted = { ...step("root.a", null, "running", { ran: false }), settledAtMs: null }
+    const source = inspection([step("root.work", "Work", "failed"), interrupted])
+    expect(RetryStep.selectForExecution("failed", source, undefined)).toMatchObject({
+      _tag: "Refused",
+      reason: expect.stringContaining("scheduled root.a")
+    })
+  })
+
+  it("ignores an open structural node when the action outcomes are known", () => {
+    const parent = { ...step("root", null, "running", { kind: "All", ran: false }), settledAtMs: null }
+    const source = inspection([parent, step("root.work", "Work", "failed")])
+    expect(RetryStep.selectForExecution("failed", source, undefined)).toEqual({ _tag: "Step", nodeId: "root.work" })
+  })
+})
