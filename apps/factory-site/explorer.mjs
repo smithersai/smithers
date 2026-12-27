@@ -6,7 +6,7 @@ import { art, skyline } from "../mvp/scripts/factory/web/art.js"
 const read = (file) => readFileSync(new URL(file, import.meta.url), "utf8")
 const assets = "../mvp/scripts/factory/web/"
 const mark = "data:image/svg+xml;base64," + Buffer.from(read(assets + "mark.svg")).toString("base64")
-const releases = {
+export const releases = {
   tevm: ["evmts", "ecd1b06e4aadfff7f4d01a57e5344c48bab51a3d", "effect"],
   smithers: ["smithersai", "9d0ab521340dc31527f65d933c7be8acdec05ed6", "serial"]
 }
@@ -54,7 +54,25 @@ export function validate(product, recording) {
   return { owner, revision, variants, license: read("recordings/" + product + "-LICENSE.txt") }
 }
 
-export function explorer() {
+export function explorer(defaultProject) {
+  const trees = {}
+  for (const [id, [, revision]] of Object.entries(releases)) {
+    const tree = JSON.parse(read("recordings/" + id + "-tree.json"))
+    assert.equal(tree.revision, revision)
+    assert(tree.commits[revision])
+    for (const { author, subject, date } of Object.values(tree.commits)) {
+      assert.match(author, /\S/)
+      assert.match(subject, /\S/)
+      assert.match(date, /^\d{4}-\d{2}-\d{2}$/)
+    }
+    for (const entry of tree.entries) {
+      assert.match(entry.path, /^[\w./-]+$/)
+      assert.match(entry.commit, /^[0-9a-f]{40}$/)
+      assert(tree.commits[entry.commit])
+      if (entry.text !== undefined) assert.equal(Buffer.byteLength(entry.text), entry.bytes)
+    }
+    trees[id] = tree
+  }
   const recordings = Object.fromEntries(
     Object.keys(releases).map((id) => [id, validate(id, JSON.parse(read("recordings/" + id + ".json")))])
   )
@@ -66,6 +84,8 @@ export function explorer() {
       .replace(/^body\s*\{/m, ":host {") + read("explorer.css")
   // Keep the reviewer API and its session state entirely outside the public build.
   const payload = JSON.stringify({
+    defaultProject,
+    trees,
     recordings,
     mark,
     style,
@@ -74,6 +94,7 @@ export function explorer() {
   }).replaceAll("<", "\\u003c")
   return `<div id="projects" hidden></div><script>(() => {
     const archive = ${payload}
+    ${read("repository.js")}
     ${read("explorer.js")}
   })()</script>`
 }

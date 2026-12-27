@@ -3,7 +3,7 @@ const { recordings, style, scene, plates, mark: logo } = archive
 const host = document.querySelector("#projects")
 const root = host.attachShadow({ mode: "open" })
 const guide = document.querySelector(".page")
-const title = document.title
+const guideTitle = "Smithers Factory · Apron walkthrough and guide"
 const favicon = document.querySelector("link[rel=icon]")
 const paperIcon = favicon.href
 document.querySelector("#open-projects").hidden = false
@@ -28,6 +28,14 @@ const products = {
   }
 }
 const paths = {
+  code: "m8 6-6 6 6 6m8-12 6 6-6 6m-3-14-2 16",
+  issues: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M13 12a1 1 0 1 1-2 0 1 1 0 1 1 2 0",
+  pulls:
+    "M6 8v8M4 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M4 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M16 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M18 16V9q0-3-3-3h-3m3-3-3 3 3 3",
+  actions: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M10 8l6 4-6 4z",
+  clock: "M3 12a9 9 0 1 1 2 6m-2-11v5h5m4-5v5l3 2",
+  branch: "M6 3v13m-2 2a2 2 0 1 0 4 0 2 2 0 1 0-4 0M16 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M18 8q0 5-6 5t-6 3",
+  folder: "M2 7V5Q2 4 3 4h6l2 3h10q1 0 1 1v11q0 1-1 1H3q-1 0-1-1V7h20",
   compare:
     "M6 6v10m0 0-3-3m3 3 3-3M18 18V8m0 0-3 3m3-3 3 3M4 4a2 2 0 1 0 4 0 2 2 0 1 0-4 0M16 20a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
   files: "m8 6-6 6 6 6m8-12 6 6-6 6m-3-14-2 16",
@@ -44,7 +52,7 @@ const paths = {
   download: "M12 2v13m-5-5 5 5 5-5M4 16v5h16v-5"
 }
 const icon = (id) =>
-  `<svg class="ico" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[id]}"/></svg>`
+  `<svg class="ico" width="16" height="16" fill="${id === "folder" ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[id]}"/></svg>`
 const esc = (s) =>
   String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
 const get = (selector) => root.querySelector(selector)
@@ -115,7 +123,7 @@ function diff(before, after) {
   }
   return { body, adds, dels }
 }
-const tabs = { compare: "Compare", files: "Files", checks: "Checks", history: "Mythical history" }
+const tabs = { code: "Code", history: "Mythical history", checks: "Factory", files: "Outputs", compare: "Compare" }
 const demo = (id, value) =>
   id === "tevm"
     ? `Chain ID       ${value.chainId}\nSet balance    ${value.balance}\nAfter revert   ${value.restored}`
@@ -124,27 +132,27 @@ function show() {
   try {
     render()
   } catch (error) {
-    host.hidden = true
-    guide.hidden = false
-    document.title = title
-    favicon.href = paperIcon
+    host.hidden = false
+    guide.hidden = true
+    root.innerHTML =
+      '<p>Couldn’t display this snapshot. Open the repository on GitHub.</p><a href="https://github.com/evmts/tevm-factory">TEVM</a> · <a href="https://github.com/smithersai/smithers-factory">Smithers</a>'
     console.error(error)
   }
 }
 function render() {
   const [slug, section, step] = location.hash.slice(1).split("/")
-  const id = !slug || slug === "projects" ? "tevm" : slug
+  const id = !slug || slug === "projects" ? archive.defaultProject : slug
   const visible = Object.hasOwn(products, id)
   host.hidden = !visible
   guide.hidden = visible
   favicon.href = visible ? logo : paperIcon
   if (!visible) {
-    document.title = title
+    document.title = guideTitle
     const anchor = document.getElementById(slug)
     if (anchor) anchor.scrollIntoView()
     return
   }
-  const view = Object.hasOwn(tabs, section) ? section : "compare"
+  const view = Object.hasOwn(tabs, section) ? section : "code"
   const { owner, revision, variants, license } = recordings[id]
   const product = products[id]
   const [base, alt] = variants
@@ -163,7 +171,7 @@ function render() {
   const focus = root.activeElement?.dataset.focus
   const route = (tab, s = "") => "#" + id + "/" + tab + (s ? "/" + s : "")
   const { a, b } = current
-  const patch = diff(a.text, b.text)
+  const patch = view === "code" ? null : diff(a.text, b.text)
   document.title = product.name + " Factory · " + tabs[view] + " · Smithers"
   host.classList.toggle("night", dark)
   const checks = variants
@@ -196,38 +204,54 @@ function render() {
     <div class="trail">${["Write the brief", "Generate", "Build", "Verify", "Inspect files"].map((label, i) => `<a href="${[route("compare", "integration-doc"), pin + "/Factory.vibe", route("compare", "integration"), route("checks"), route("files")][i]}">${plates[i]}${label}</a>`).join("")}</div>
     <h3>Recorded build order</h3>${pairs.map(({ a: x, b: y, keys }, i) => `<a class="task" href="${route("files", x.id)}"><code>${String(i + 1).padStart(2, "0")}</code><b>${x.id}</b><span>${y.path}</span><small>${keys ? "Key changed" : "Shared"}</small></a>`).join("")}</div>`
   const command = `git clone ${url}.git\ncd ${id}-factory\ngit checkout --detach ${revision}\nbun install --frozen-lockfile --ignore-scripts\nbun run compile\nnode tools/explorer.mjs`
+  const intro = `    <section class="myth-intro${folded ? " folded" : ""}"><div><h2>${view === "code" ? 'Mythical <span>history<svg viewBox="0 0 100 12" aria-hidden="true"><path d="M2 8Q34-1 96 3Q100 4 98 7Q54 5 4 11Q1 11 2 8Z"/></svg></span>' : product.headline}</h2>
+    <p>${view === "code" ? "Git records how you built it. Mythical history is how you’d build it again, knowing what you know now. Turn a fix into a rule that agents can rerun as the code changes." : product.story}</p><div class="row intro-links"><a class="textlink" href="${route(view === "history" ? "compare" : "history")}">${view === "history" ? "Compare files" : "Explore the rules"} ${icon("arrow")}</a>${view === "code" ? `<a class="textlink" href="${route("compare")}">${icon("compare")}Compare two builds</a>` : '<a class="textlink" href="#docs">Factory guide</a>'}</div></div>${scene}
+    <button data-focus="compact" class="fold-intro" aria-expanded="${!folded}" aria-label="Introduction">${icon("down")}</button></section>
+`
   root.innerHTML = `<style>${style}</style>
   <header class="repohead"><div class="mast">
     <a href="https://smithers.sh" class="word"><img src="${logo}" alt="Smithers" width="36" height="36">Factory</a>
     <div class="chooser" aria-label="Factories">${Object.entries(products)
       .map(
         ([key, p]) =>
-          `<a href="#${key}" data-focus="${key}" ${id === key ? 'aria-current="true"' : ""}>${icon("repo")}${p.name}</a>`
+          `<a href="${location.hostname === "factory.smithers.sh" ? "/" + key : "#" + key}" data-focus="${key}" ${id === key ? 'aria-current="true"' : ""}>${icon("repo")}${p.name}</a>`
       )
       .join("")}</div>
     <div class="utilities"><a href="#main">Apron example</a><a href="#docs">Docs</a>
     <button class="tiny" data-focus="theme" aria-label="Dark mode" aria-pressed="${dark}">${icon(dark ? "sun" : "moon")}</button></div>
-  </div><nav aria-label="Factory views">${Object.entries(tabs)
+  </div><nav aria-label="Factory views">${Object.entries({
+    code: tabs.code,
+    issues: "Issues ↗",
+    pulls: "Pull requests ↗",
+    history: tabs.history,
+    actions: "Actions ↗",
+    checks: tabs.checks,
+    files: tabs.files,
+    compare: tabs.compare
+  })
     .map(
       ([tab, name]) =>
-        `<a href="${route(tab)}" data-focus="nav-${tab}" ${tab === view ? 'aria-current="page"' : ""}>${icon(tab)}${name}${tab === "compare" || tab === "files" ? '<span class="num">' + (tab === "compare" ? changes.length : count) + "</span>" : ""}</a>`
+        `<a href="${Object.hasOwn(tabs, tab) ? route(tab) : url + "/" + tab}" data-focus="nav-${tab}" ${tab === view ? 'aria-current="page"' : ""}>${icon(tab)}${name}${tab === "compare" || tab === "files" ? '<span class="num">' + (tab === "compare" ? changes.length : count) + "</span>" : ""}</a>`
     )
     .join("")}</nav></header>
   <main class="sheet">
-    <div class="identity"><h1>${icon("repo")}<a href="${url}">${owner}</a><span>/</span><a href="${pin}">${id}-factory</a></h1>
+    <div class="identity"><h1>${icon("repo")}<a href="https://github.com/${owner}">${owner}</a><span>/</span><a href="${route("code")}">${id}-factory</a></h1>
     <a href="${pin}" class="rev" title="View the recorded revision on GitHub">Recorded · ${revision.slice(0, 8)} ↗</a>
     <button class="run-local" id="run-local">${icon("terminal")}Run locally</button></div>
-    <section class="myth-intro${folded ? " folded" : ""}"><div><h2>${product.headline}</h2>
-    <p>${product.story}</p><div class="row intro-links"><a class="textlink" href="${route(view === "history" ? "compare" : "history")}">${view === "history" ? "Compare files" : "How it works"} ${icon("arrow")}</a><a class="textlink" href="#docs">Factory guide</a></div></div>${scene}
-    <button data-focus="compact" class="fold-intro" aria-expanded="${!folded}" aria-label="Introduction">${icon("down")}</button></section>
+    ${
+      view === "code"
+        ? repositoryView({ id, step, url, revision, route, intro, count, different })
+        : `${intro}
     <div class="summaryline"><div class="pair"><b>${product.profiles[0]}</b>${icon("arrow")}<b>${product.profiles[1]}</b></div>
     <span>${different} files changed · ${count - different} unchanged</span>
     <button class="outline" id="verify">${icon("checks")}Check hashes</button></div>
     <div role="status" id="message"></div>
     ${view === "history" ? history : view === "checks" ? '<div class="results">' + checks + "</div>" : files()}
-    <div class="credits"><span>Recorded examples · Each profile replayed ${count} steps from saved outputs. <a href="${url}/blob/${revision}/README.md">Scope ↗</a></span><a href="#main">Apron walkthrough</a><a href="#docs">Documentation</a><a href="https://factory.smithers.sh/smithersai/vibelang/-/factory">Dashboard ↗</a></div>
+`
+    }
+    <div class="credits"><span>Recorded examples · Each profile replayed ${count} steps from saved outputs. <a href="${url}/blob/${revision}/README.md">Scope ↗</a></span><a href="#main">Apron walkthrough</a><a href="#docs">Documentation</a><a href="https://factory.smithers.sh/smithersai/vibelang/-/factory">VibeLang dashboard ↗</a></div>
   </main>
-  <dialog aria-labelledby="local-title"><div class="bar"><b id="local-title">Rebuild ${product.name} locally</b><button class="outline" id="dismiss">Close</button></div>
+  <dialog id="local" aria-labelledby="local-title"><div class="bar"><b id="local-title">Rebuild ${product.name} locally</b><button class="outline" id="dismiss">Close</button></div>
   <div class="pad"><p>Use Node 24 and Bun 1.4.5 in a new folder. Review the repository first. These commands build both examples and run their checks locally, with no model calls.</p>
   <pre id="commands">${esc(command)}</pre><button class="primary" data-copy="commands">Copy commands</button>
   <p>The last line prints the new comparison file. The larger repository profiles still require authors.</p></div></dialog>`
@@ -239,15 +263,18 @@ function render() {
     } catch {}
     show()
   }
-  get('[data-focus="compact"]').onclick = () => {
-    folded = !folded
-    try {
-      localStorage.factoryCompact = folded
-    } catch {}
-    show()
-  }
-  get("#run-local").onclick = () => get("dialog").showModal()
-  get("#dismiss").onclick = () => get("dialog").close()
+  bindRepository()
+  const compact = get('[data-focus="compact"]')
+  if (compact)
+    compact.onclick = () => {
+      folded = !folded
+      try {
+        localStorage.factoryCompact = folded
+      } catch {}
+      show()
+    }
+  get("#run-local").onclick = () => get("#local").showModal()
+  get("#dismiss").onclick = () => get("#local").close()
   const message = get("#message")
   for (const control of root.querySelectorAll("#verify,.save")) {
     control.onclick = async () => {
@@ -305,7 +332,7 @@ window.addEventListener("hashchange", () => {
   if (!host.hidden) {
     const selected = get(".paths [aria-current]")
     if (selected) selected.scrollIntoView({ block: "nearest" })
-    if (!location.hash.split("/")[2]) window.scrollTo(0, 0)
+    if (get(".repo-layout") || !location.hash.split("/")[2]) window.scrollTo(0, 0)
   }
 })
 show()

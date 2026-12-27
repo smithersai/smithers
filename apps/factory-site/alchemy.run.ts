@@ -7,7 +7,12 @@ export const deployment = Effect.gen(function*() {
   const zone = yield* optionalHost("FACTORY_SITE_ZONE")
   return {
     name: yield* physicalName("FACTORY_SITE_WORKER_NAME", "smithers-factory-site"),
-    routes: zone ? [{ pattern: `factory.${zone}/`, zoneName: zone }] : [],
+    routes: zone
+      ? ["/", "/tevm", "/smithers", "/tevm/", "/smithers/"].map((path) => ({
+        pattern: `factory.${zone}${path}`,
+        zoneName: zone
+      }))
+      : [],
     assets: { directory: "dist" },
     compatibility: { date: "2026-11-01" },
     workersDev: false,

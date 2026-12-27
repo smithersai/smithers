@@ -10,9 +10,14 @@ before(async () => {
   const html = await build()
   assert.equal(html, await build())
   assert.doesNotMatch(html, /{{|<script[^>]+src=/)
+  const pages = new Map([
+    ["/", html],
+    ["/tevm", html],
+    ["/smithers", await build("smithers")]
+  ])
   server = createServer((req, res) => {
-    res.writeHead(req.url === "/" ? 200 : 404, { "Content-Type": "text/html; charset=utf-8" })
-    res.end(html)
+    res.writeHead(pages.has(req.url) ? 200 : 404, { "Content-Type": "text/html; charset=utf-8" })
+    res.end(pages.get(req.url))
   })
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
   origin = "http://127.0.0.1:" + server.address().port
@@ -286,6 +291,9 @@ test("each factory compares actual recorded bytes and exports verified workspace
     await app.locator('[data-focus="' + id + '"]').press("Enter")
     const { variants } = JSON.parse(readFileSync(new URL("./recordings/" + id + ".json", import.meta.url)))
     await app.locator("h1", { hasText: id + "-factory" }).waitFor()
+    await app.locator('[data-focus="nav-code"][aria-current]').waitFor()
+    await app.locator('[data-focus="nav-compare"]').click()
+    await app.locator('[data-focus="nav-compare"][aria-current]').waitFor()
     assert.equal(await app.locator(".paths a").count(), 3)
     await app.locator('[data-mode="1"]').click()
     assert.equal(
@@ -352,5 +360,68 @@ test("an altered final newline appears in the diff and fails verification", asyn
   await page.locator(".end-marker").waitFor({ timeout: 3000 })
   await page.locator("#verify").click()
   await page.getByText(/File mismatch in docs\/contracts/).waitFor({ timeout: 3000 })
+  await page.close()
+})
+
+test("both direct project URLs and legacy links start on the pinned repository tree", async () => {
+  const page = await browser.newPage()
+  page.setDefaultTimeout(4000)
+  const errors = []
+  page.on("pageerror", (error) => errors.push(error.message))
+  const app = page.locator("#projects")
+  for (const id of ["tevm", "smithers"]) {
+    const snapshot = JSON.parse(
+      (await import("node:fs")).readFileSync(new URL("./recordings/" + id + "-tree.json", import.meta.url))
+    )
+    for (const href of ["/#" + id, "/" + id]) {
+      assert.equal((await page.goto(origin + href)).status(), 200)
+      await app.locator('[data-focus="nav-code"][aria-current]').waitFor()
+      assert.match(await app.locator("h1").innerText(), new RegExp(id + "-factory"))
+      assert.equal(
+        await app.locator(".source-row").count(),
+        snapshot.entries.filter((e) => !e.path.includes("/")).length
+      )
+      assert.equal(await app.locator(".stage-strip a").count(), 5)
+      assert.match(await app.locator(".latest").getAttribute("href"), new RegExp("/commit/" + snapshot.revision + "$"))
+      assert.match(await app.locator(".myth-intro").innerText(), /Git records/)
+    }
+    for (const width of [320, 390, 768, 1024, 1360]) {
+      await page.setViewportSize({ width, height: 850 })
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    }
+    await app.locator(".clone summary").click()
+    assert.match(await app.locator(".clone input").inputValue(), new RegExp(id + "-factory.git"))
+    await page.keyboard.press("Escape")
+    await app.locator(".source-row .dir").getByText("prompts", { exact: true }).click()
+    await app.locator(".pathline").waitFor()
+    await app.locator(".dir").getByText("choices").click()
+    await app.locator(".pathline", { hasText: "choices" }).waitFor()
+    await app.locator(".uplink").click()
+    await app.locator(".dir").getByText("choices").waitFor()
+    await page.keyboard.press("t")
+    await app.locator("#finder input").fill("README.md")
+    await app.locator("#finder input").press("Enter")
+    await app.locator(".source-code pre").waitFor()
+    await page.reload()
+    assert.equal(
+      await app.locator(".source-code pre").textContent(),
+      snapshot.entries.find((e) => e.path === "README.md").text
+    )
+    await app.locator(".pathline a").first().click()
+    await app.getByText("Explore the rules").click()
+    await app.locator(".lesson").waitFor()
+    await app.locator('[data-focus="nav-code"]').click()
+    await app.getByText("Compare two builds").click()
+    await app.locator(".paths").waitFor()
+  }
+  assert.deepEqual(errors, [])
+  await page.close()
+})
+
+test("the guide stays available if the repository UI cannot initialize", async () => {
+  const page = await browser.newPage()
+  await page.addInitScript(() => { Element.prototype.attachShadow = undefined })
+  await page.goto(origin)
+  assert.ok(await page.locator(".opening h1").isVisible())
   await page.close()
 })

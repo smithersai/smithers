@@ -27,7 +27,9 @@ builds an app, using the verified Swift records available today.
 
 ## Quickstart
 
-Open [TEVM](https://factory.smithers.sh/#tevm) or [Smithers](https://factory.smithers.sh/#smithers). Select an integration file and switch between its diff and the two recorded versions. **Check hashes** compares all 26 embedded outputs to the hashes in the same recording. Reproduce locally for independent verification. **Checks** offers the generated sources for either profile as a tar archive. The archives include a license and omit dependencies, build tools and local state. **Run locally** shows how to execute the pinned public example. The site never executes the generated source or exposes private reviewer operations.
+Open [TEVM](https://factory.smithers.sh/tevm) or [Smithers](https://factory.smithers.sh/smithers). **Code** opens the factory’s Git tree at the recorded revision. Press **t** to find a file. Prompts, product definitions and selected source documents open in the page. Files marked ↗ open on GitHub. **Mythical history** explains the recipe and **Outputs** shows the generated files.
+
+In **Compare**, select an integration file and switch between its diff and the two recorded versions. **Check hashes** compares all 26 embedded outputs to the hashes in the same recording. Reproduce locally for independent verification. **Factory** offers the generated sources for either profile as a tar archive. The archives include a license and omit dependencies, build tools and local state. **Run locally** shows how to execute the pinned public example. The site never executes the generated source or exposes private reviewer operations.
 
 For the existing [Apron walkthrough](https://factory.smithers.sh/#main), select **Inbox order**. The saved run rewrote the inbox and the file that connects it to the app. It reused the other five files byte for byte.
 
@@ -39,7 +41,9 @@ the same skill instructions as the starter section.
 
 In a clean, trusted checkout of [tevm-factory](https://github.com/evmts/tevm-factory) or [smithers-factory](https://github.com/smithersai/smithers-factory), follow that repository’s README and run `node tools/explorer.mjs`. Replay once more in a fresh workspace and compare the two exports. Review all embedded text for public distribution. Copy the resulting file to `recordings/<product>.json`, include its license and update the exact revision in `explorer.mjs`. Keep both profiles from the same revision. The build rejects a broken hash or missing check. The two recordings cover working examples, with the larger architecture profiles left to their respective repositories.
 
-The explorer uses the local review app’s mark, illustrations and stylesheet in an isolated shadow root. All navigation uses URL fragments. With scripts disabled the Apron walkthrough and documentation remain available.
+Refresh the matching Git tree from the same reviewed full clone. From `apps/factory-site`, run `node snapshot.mjs tevm /path/to/tevm-factory` or `node snapshot.mjs smithers /path/to/smithers-factory`. Review the generated `recordings/*-tree.json` before publishing. The generator reads committed objects at the configured revision. It never copies working tree edits.
+
+The explorer uses the local review app’s mark, illustrations and stylesheet in an isolated shadow root. The original #tevm and #smithers links still open Code. Tabs and paths are shareable fragments. With scripts disabled the Apron walkthrough and documentation remain available.
 
 ## Build the site
 
@@ -68,13 +72,13 @@ Factory build renders it with Bun at build time and embeds the diagram inline.
 ## Routing
 
 The app owns the domain and its dashboard. This separate static Worker receives
-only the exact root of `factory.<zone>/`. Leave `FACTORY_SITE_ZONE` unset to plan
+only the exact paths `/`, `/tevm`, `/smithers`, `/tevm/` and `/smithers/` on `factory.<zone>`. Share the clean URLs without query strings. Leave `FACTORY_SITE_ZONE` unset to plan
 without a route. Set it to the parent zone to serve the page. Never use a wildcard
 or claim the custom domain. The Worker has no workers.dev endpoint.
 
 Use an authenticated Alchemy profile and the same shared state and stage for every
 rollout. Review any pre-existing Worker and its routes before adopting it. Only
-the static Worker should change. Verify the root and dashboard independently.
+the static Worker should change. Verify the root, both repositories and the dashboard independently.
 
 ```sh
 cd apps/factory-site

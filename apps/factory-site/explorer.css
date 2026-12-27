@@ -700,3 +700,166 @@ dialog::backdrop {
   padding: 4px 16px;
   font-style: italic;
 }
+
+/* Public repository links use the review app's tree and stage styles. */
+.sheet .identity {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 16px;
+  margin-bottom: 18px;
+}
+.sheet .run-local {
+  background: var(--ink);
+  color: var(--paper);
+}
+.repohead nav [data-focus="nav-history"] .ico {
+  color: var(--link);
+}
+.repo-layout .myth-intro h2 {
+  display: flex;
+}
+.repo-info section > a,
+.repo-status,
+.source-row > a:first-child,
+.historylink,
+.clone a,
+.matches a,
+.clone summary,
+.branchbtn,
+.uplink {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.repo-info section > a {
+  font-size: 13px;
+  color: var(--sub);
+  margin-top: 9px;
+}
+.repo-info section > a:hover,
+.matches a:hover {
+  color: var(--link);
+}
+.repo-info .runbutton {
+  margin-top: 16px;
+  justify-content: center;
+}
+.stage-strip a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 550;
+  width: 17%;
+  letter-spacing: -0.025em;
+}
+.stage-strip a:is(:hover, :focus-visible) .art {
+  transform: translateY(-3px) scale(1.12);
+}
+.stage-strip a span {
+  background: var(--board);
+}
+.source-row > a span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.source-row .dir .ico {
+  stroke: #97651c;
+  stroke-width: 1.2;
+}
+.source-row small {
+  color: var(--sub);
+  font-size: 12px;
+}
+.source-code pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  width: 100%;
+}
+.clone {
+  position: relative;
+}
+.clone summary {
+  margin: 0;
+  cursor: pointer;
+  list-style: none;
+}
+.clone summary::-webkit-details-marker {
+  display: none;
+}
+.clone .box {
+  display: grid;
+  gap: 12px;
+  width: min(335px, 85vw);
+  background: var(--paper);
+  position: absolute;
+  right: 0;
+  top: 40px;
+  padding: 16px;
+  z-index: 10;
+  box-shadow: 0 10px 32px #17244724;
+  font-size: 13px;
+}
+.clone input,
+#finder input {
+  width: 100%;
+  min-width: 0;
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.matches {
+  height: min(420px, 60vh);
+  overflow: auto;
+}
+.matches a,
+.matches p {
+  padding: 8px 16px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.matches a:hover {
+  background: var(--side);
+}
+@media (max-width: 740px) {
+  .sheet .identity {
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+  }
+  .source-tools .gofile {
+    min-width: 0;
+  }
+  .source-tools .gofile kbd {
+    display: none;
+  }
+  .repo-layout .myth-intro .intro-links {
+    flex-wrap: wrap;
+  }
+  .repohead nav {
+    justify-content: flex-start;
+  }
+  .repohead nav > * {
+    padding-inline: 9px;
+  }
+  .pathline {
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 370px) {
+  .source-tools .branchbtn,
+  .source-tools .gofile,
+  .clone summary {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+  .repo-layout .myth-intro:not(.folded) {
+    padding-inline: 12px;
+  }
+  .repo-layout .intro-links {
+    gap: 6px;
+  }
+}

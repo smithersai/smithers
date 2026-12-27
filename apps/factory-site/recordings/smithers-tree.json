@@ -1,0 +1,593 @@
+{
+  "revision": "9d0ab521340dc31527f65d933c7be8acdec05ed6",
+  "commits": {
+    "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5": {
+      "author": "William Cory",
+      "date": "2026-12-16",
+      "subject": "Add smithers factory with two recorded builds, repository interfaces and progressive checks"
+    },
+    "23e0a76d3e49a12ae979ded34244b594e46933ce": {
+      "author": "Will Cory",
+      "date": "2026-12-18",
+      "subject": "Upgrade to Node 26.15.1, Smithers rc.28, VibeLang 0.0.16 and Effect 4.2.1"
+    },
+    "0974ce7e879942ae331718c34c13d88f00b19258": {
+      "author": "William Cory",
+      "date": "2026-12-16",
+      "subject": "Run repository checks on Smithers hosted CI for pushes and pull requests"
+    },
+    "9d0ab521340dc31527f65d933c7be8acdec05ed6": {
+      "author": "William Cory",
+      "date": "2026-12-26",
+      "subject": "Export verified profile replays for the Smithers Factory explorer"
+    },
+    "d194feaa650b1a6dc9f0cee570a8b0f27ae0db7c": {
+      "author": "William Cory",
+      "date": "2026-12-25",
+      "subject": "Exercise packet handoff, scheduling, recovery and journal behavior"
+    },
+    "61eeea4672f058eacb14cf39753142317c8a09b7": {
+      "author": "William Cory",
+      "date": "2026-12-24",
+      "subject": "Verify clean regeneration and measure exact upstream source coverage"
+    }
+  },
+  "entries": [
+    {
+      "path": ".agents",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5"
+    },
+    {
+      "path": ".agents/skills",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5"
+    },
+    {
+      "path": ".agents/skills/smithers-factory",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5"
+    },
+    {
+      "path": ".agents/skills/smithers-factory/SKILL.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1518
+    },
+    {
+      "path": ".github",
+      "commit": "23e0a76d3e49a12ae979ded34244b594e46933ce"
+    },
+    {
+      "path": ".github/workflows",
+      "commit": "23e0a76d3e49a12ae979ded34244b594e46933ce"
+    },
+    {
+      "path": ".github/workflows/verify.yml",
+      "commit": "23e0a76d3e49a12ae979ded34244b594e46933ce",
+      "bytes": 724
+    },
+    {
+      "path": ".gitignore",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 47
+    },
+    {
+      "path": ".smithers",
+      "commit": "0974ce7e879942ae331718c34c13d88f00b19258"
+    },
+    {
+      "path": ".smithers/WORKSPACE.smithers",
+      "commit": "0974ce7e879942ae331718c34c13d88f00b19258",
+      "bytes": 513
+    },
+    {
+      "path": ".smithers/factory.json",
+      "commit": "0974ce7e879942ae331718c34c13d88f00b19258",
+      "bytes": 250
+    },
+    {
+      "path": ".smithers/workflows",
+      "commit": "0974ce7e879942ae331718c34c13d88f00b19258"
+    },
+    {
+      "path": ".smithers/workflows/ci.ts",
+      "commit": "0974ce7e879942ae331718c34c13d88f00b19258",
+      "bytes": 662
+    },
+    {
+      "path": "Factory.vibe",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 3726,
+      "text": "// One flow for every target. Each action owns exactly one output.\n// Keep dependencies in the plan so Smithers can start a lane as soon as it is ready.\nimport { Action, Flow } from \"@smthrs/flow\"\nimport { FileSet, Node } from \"@smthrs/plan\"\nimport { Schema } from \"effect\"\n\nexport const FACTORY_VERSION = \"smithers-product-factory/v1\"\n\nexport interface Step {\n  id: string\n  actionName: string\n  path: string\n  reads: string[]\n  writes: string[]\n  dependsOn: string[]\n}\n\nfunction declare(step: Step, author: boolean) {\n  const tier = author ? \"irreversible\" as const : \"sealed\" as const\n  return Action.make(step.actionName, {\n    implementationVersion: FACTORY_VERSION,\n    tier,\n    payload: {},\n    success: Schema.String,\n    error: Schema.String,\n    effects: { reads: step.reads, writes: step.writes, tier, mode: \"expected\", onConflict: \"serialize\" },\n    fileBoundary: {\n      readSet: step.reads.map(path => FileSet.Glob.make({include: [path]})),\n      writeSet: step.writes,\n      boundaryMode: \"hard\",\n    },\n  })\n}\n\nexport function buildFactory(steps: Step[], author: boolean) {\n  const actions = Object.fromEntries(steps.map(step => [step.id, declare(step, author)]))\n  const call = (id: string) => actions[id]!.call({})\n  const testsOnly = !actions.integration\n  const lane = (id: string) => {\n    const prepared = Node.andThen(call(id + \"-doc\"), call(id + \"-test\"))\n    return actions[id] ? Node.andThen(prepared, call(id)) : prepared\n  }\n  const features = steps.filter(s => s.id.endsWith(\"-doc\")).map(s => s.id.slice(0, -4))\n    .filter(id => id !== \"contracts\" && id !== \"integration\")\n  const outputs = steps.map(s => s.path)\n  // Integration only needs the published ports when no feature source is in its read set.\n  const independent = testsOnly || !steps.find(s => s.id === \"integration\")!.dependsOn.some(id => features.includes(id))\n  const interfacesOnly = !actions[\"integration-doc\"]\n  const parallel = Node.all({\n    ...Object.fromEntries(features.map(id => [id, lane(id)])),\n    rules: call(\"rules\"),\n    integrationLane: interfacesOnly ? Node.succeed(\"interfaces\") : independent ? lane(\"integration\")\n      : Node.andThen(call(\"integration-doc\"), call(\"integration-test\")),\n  })\n  const tier = author ? \"irreversible\" as const : \"sealed\" as const\n  const flow = Flow.make(interfacesOnly ? \"Product/Interfaces\" : testsOnly ? \"Product/PrepareTests\" : \"Product/Build\", {\n    payload: {}, success: Schema.String, error: Schema.String,\n    effects: { reads: outputs, writes: outputs, tier, mode: \"expected\", onConflict: \"serialize\" },\n    body: Node.capture({ steps, author }, () =>\n      Node.andThen(lane(\"contracts\"), Node.andThen(parallel, independent ? Node.succeed(\"assembled\") : call(\"integration\")))),\n  })\n  return { steps, actions, flow }\n}\n\n// Build once, then run independent correctness checks against the same executable.\nexport function verification(checks: string[], inputs: string[]) {\n  const make = (id: string) => Action.make(\"Product/CI/\" + id, {\n    implementationVersion: FACTORY_VERSION,\n    tier: \"sealed\", payload: {}, success: Schema.String, error: Schema.String,\n    effects: { reads: inputs, writes: [], tier: \"sealed\", mode: \"expected\", onConflict: \"serialize\" },\n  })\n  const actions = Object.fromEntries([\"compile\", ...checks].map(id => [id, make(id)]))\n  const flow = Flow.make(\"Product/CI\", {\n    payload: {}, success: Schema.Unknown, error: Schema.String,\n    effects: { reads: inputs, writes: [], tier: \"sealed\", mode: \"expected\", onConflict: \"serialize\" },\n    body: Node.capture({ checks, inputs }, () => Node.andThen(actions.compile!.call({}),\n      Node.all(Object.fromEntries(checks.map(id => [id, actions[id]!.call({})]))))),\n  })\n  return { actions, flow }\n}\n"
+    },
+    {
+      "path": "LICENSE",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1141,
+      "text": "MIT License\n\nCopyright (c) 2026 Guillotine Factory contributors\nCopyright (c) 2026 Apron Client Factory contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n"
+    },
+    {
+      "path": "NOTICE.md",
+      "commit": "23e0a76d3e49a12ae979ded34244b594e46933ce",
+      "bytes": 1599,
+      "text": "# Sources and records\n\nThe runtime is vendored from [Chat App Factory](https://github.com/smithersai/chat-app-factory/tree/aa7483a2f5357a3ffc686b501e2e2825120e1ace). It adapts the MIT-licensed [Guillotine Factory](https://github.com/evmts/guillotine-factory/tree/d65386a80f93f97f83a625001dbba233d48e215a) and [Apron Client Factory](https://github.com/smithersai/apron-client-factory/tree/fbc68ff6982ff6528c94a00768968df6a1513ea3). AgentFiles and GenerationEvidence come from [Smithers](https://github.com/smithersai/smithers/tree/8ad0d313f5a017ee075641e4447ab3b37b6032da), under [its license](library/LICENSE). The factory now imports AgentFiles and GenerationEvidence directly from the pinned @smthrs/agent package.\n\nThe portable manifest records individual Smithers actions, one UTF-8 file each. Interactive Codex authored answers against the request packets after reading their upstream inputs. The session identity describes the authoring method. No provider attestation, model spend or interactive writing time is inferred from record durations. Source changes during development were tested before recording the selected answers. The records describe those answers and exclude development attempts. The two small builds have individual test and source records. The repository profiles have contract and interface-test records only. No client binaries or upstream repository source snapshots are bundled.\n\nTrust a reviewed Git revision. The adjacent digest detects corruption relative to that revision. A replacement manifest and digest from an untrusted source cannot authenticate themselves.\n"
+    },
+    {
+      "path": "README.md",
+      "commit": "9d0ab521340dc31527f65d933c7be8acdec05ed6",
+      "bytes": 3884,
+      "text": "> Read [.agents/skills/smithers-factory/SKILL.md](.agents/skills/smithers-factory/SKILL.md). Build Smithers with deterministic serial scheduling. Run both examples, show what changed and verify the difference.\n\n# Smithers Factory\n\nA local file-backed workflow runner with dependency scheduling, crash recovery and verified reuse.\n\n## Run it\n\nUse Node 24 and Bun 1.4.5.\n\n```sh\nbun install --frozen-lockfile --ignore-scripts\nbun run compile\nbun run test\nnode factory.mjs start\nnode factory.mjs start --product products/serial.json\n```\n\nEach command after the tests builds in a fresh workspace, runs Smithers CI and prints a working example. Run the demo to see a diamond graph execute and then reuse four results. Change a task version whenever its implementation or external inputs change. The independent gate exercises a reverse-ordered 25-node graph, cache invalidation, cycle rejection and recovery after failure.\n\n| Profile | Actions | What is available |\n| --- | ---: | --- |\n| [Default](products/default.json) | 13 | Recorded and runnable offline |\n| [serial](products/serial.json) | 13 | Changes three actions and shares ten |\n| [smithers architecture](products/repository.json) | 79 | 25 independent test requests ready, 25 implementations to author |\n\nThe output is an educational single-writer runtime for local pure JSON tasks. The factory itself runs on actual Smithers. The generated example does not implement distributed scheduling, durable agents, contracts for external effects or the Smithers platform.\n\n## Explore both builds\n\n[Open the interactive comparison](https://factory.smithers.sh/#smithers). Choose a step to inspect its recorded output or compare the two integration files.\n\nAfter compiling, run `node tools/explorer.mjs` to regenerate the comparison locally. It runs both bundled profiles in new directories, requires passing CI for the corresponding builds, runs each example and checks every published file against its recorded SHA-256. The last line names the new `explorer.json`. Earlier runs stay under `.vibe`. A missing or changed output stops the export. Inspect the associated run and CI reports before publishing.\n\n## Build the wider architecture\n\n[Browse the source-linked modules](docs/architecture.md) and edit the [Markdown prompts](prompts). Inspect the work before dispatching any author.\n\n```sh\nnode factory.mjs build --product products/repository.json --interfaces\nnode factory.mjs plan --product products/repository.json --packets .vibe/requests\n```\n\nThe first command replays the tested interface in isolation. The second exports ready requests without invoking a model. Follow [the author guide](docs/author.md) to supply answers and record them. An unfinished build fails CI. No repository-wide parity is claimed.\n\n[Smithers graph](Factory.vibe) · [Acceptance checks](checks/accept.mjs) · [Provenance](NOTICE.md)\n\n## Check regeneration against upstream\n\nAfter installing dependencies and compiling the factory, point it at an existing [smithersai/smithers](https://github.com/smithersai/smithers) clone. Refresh the remote tracking branch first.\n\n```sh\ngit -C ../smithers fetch origin main\nnode tools/reproduce.mjs ../smithers\n```\n\nThis runs the recorded CI build twice in separate empty output directories. A changed, missing or additional generated source file fails the repeat check. The command saves both runs and a `comparison.json` in the printed evidence directory.\n\nThe report also compares exact relative paths and Git blob IDs against the fetched upstream commit. It includes recognized source and test extensions, excludes symlinks, dependency directories and local build caches, and lists every difference. Upstream code is never executed. Set `REQUIRE_SOURCE_PARITY=1` to exit with code 2 on any upstream source difference. Reproducing the recorded example alone does not establish full behavioral or source parity.\n"
+    },
+    {
+      "path": "agent.json",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 275
+    },
+    {
+      "path": "bun.lock",
+      "commit": "23e0a76d3e49a12ae979ded34244b594e46933ce",
+      "bytes": 64293
+    },
+    {
+      "path": "checks",
+      "commit": "9d0ab521340dc31527f65d933c7be8acdec05ed6"
+    },
+    {
+      "path": "checks/accept.mjs",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1109
+    },
+    {
+      "path": "checks/demo.mjs",
+      "commit": "9d0ab521340dc31527f65d933c7be8acdec05ed6",
+      "bytes": 584
+    },
+    {
+      "path": "compile.mjs",
+      "commit": "23e0a76d3e49a12ae979ded34244b594e46933ce",
+      "bytes": 967
+    },
+    {
+      "path": "docs",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5"
+    },
+    {
+      "path": "docs/architecture.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 7056,
+      "text": "# Architecture and validation\n\nThe links pin the upstream responsibilities used to write the prompts. The assembly target is a modular reimplementation. It does not reproduce the upstream directory layout.\n\n## Required upstream comparisons\n\nValidate replay at every journal boundary. Check authorization before dispatch, failure and restart equivalence, overlapping independent tasks, conflict rejection, provenance tampering, resource lifecycle and isolation before using a host.\n\n## [smithers](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a)\n\nUse `node factory.mjs plan --product products/repository.json`. The contract covers the following additional modules. Each feature owns a Markdown brief, a test file and an implementation. The [contract](../prompts/choices/contracts-repository.md) is shared across these lanes. Integration reads the actual emitted modules.\n\n| Prompt | Responsibility | Source |\n| --- | --- | --- |\n| [canonical](../prompts/canonical.md) | Canonicalize supported inputs into stable content identities across host runtimes. | [packages/smithers/flows/canonical](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/canonical) |\n| [plan](../prompts/plan.md) | Compile action declarations, conditions, capabilities and file boundaries into a deterministic plan. | [packages/smithers/flows/plan](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/plan) |\n| [flow](../prompts/flow.md) | Expose typed actions and flows with explicit payloads, errors, captures and nested calls. | [packages/smithers/flows/flow](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/flow) |\n| [engine](../prompts/engine.md) | Implement durable scheduling, bounded concurrency, pause, recovery and retry classification. | [packages/smithers/flows/engine](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/engine) |\n| [store](../prompts/store.md) | Provide memory and transactional local stores with explicit migrations and atomic batch writes. | [packages/smithers/flows/database](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/database) |\n| [events](../prompts/events.md) | Append ordered run events and derive status and trace views by replaying a cursor. | [packages/smithers/flows/journal](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/journal) |\n| [artifacts](../prompts/artifacts.md) | Bind immutable bytes to digests and action provenance with independently checked reads. | [packages/smithers/flows/artifacts](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/artifacts) |\n| [cache](../prompts/cache.md) | Index reusable steps by semantic inputs, model, tools, file reads and output ownership. | [packages/smithers/flows/step-cache](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/step-cache) |\n| [capability](../prompts/capability.md) | Constrain permissions before dispatch and classify sealed, compensable and irreversible effects. | [packages/smithers/flows/capability](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/capability) |\n| [sandbox](../prompts/sandbox.md) | Model isolated execution with explicit mounts, resource limits and lifecycle. Deny unsupported providers. | [packages/smithers/flows/sandbox](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/sandbox) |\n| [sync](../prompts/sync.md) | Synchronize versioned local records through a host with per-replica cursors and private records. | [packages/smithers/flows/sync](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/sync) |\n| [branch](../prompts/branch.md) | Represent independent workspace changes, declared file ownership, merge conflict and rebase lineage. | [packages/smithers/flows/jj](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/jj) |\n| [queue](../prompts/queue.md) | Serialize publication decisions around a verified head and immutable check evidence. | [packages/smithers/flows/merge-queue](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/merge-queue) |\n| [model](../prompts/model.md) | Route model seats with explicit budgets, tool contracts and auditable usage. | [packages/smithers/agent/model](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/agent/model) |\n| [agent](../prompts/agent.md) | Expose one context-bound action loop with declared flow calls, limits and typed completion. | [packages/smithers/agent](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/agent) |\n| [triggers](../prompts/triggers.md) | Map durable event identities to workflow launches without duplicate side effects. | [packages/smithers/agent/triggers](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/agent/triggers) |\n| [build](../prompts/build.md) | Turn declared targets and their file inputs into hermetic checks and artifact exports. | [packages/smithers/build](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/build) |\n| [evals](../prompts/evals.md) | Score actual execution artifacts against independent checks, budgets and comparison baselines. | [packages/smithers/evals](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/evals) |\n| [control](../prompts/control.md) | Expose the same run, watch, inspect and cancel operations over CLI and service boundaries. | [packages/smithers/control](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/control) |\n| [mcp](../prompts/mcp.md) | Publish an authorized tool surface over the core with read-only diagnostics by default. | [packages/smithers/mcp](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/mcp) |\n| [ui](../prompts/ui.md) | Project workflow traces and safe interactive messages from core state. Preserve one view between chat and full screen. | [packages/smithers/ui](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/ui) |\n| [application](../prompts/application.md) | Compose workspace, conversation, local storage and agent services into one client with host adapters. | [apps/mvp](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/apps/mvp) |\n"
+    },
+    {
+      "path": "docs/author.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 2868,
+      "text": "# Author a change\n\nUse Node 24 and Bun 1.4.5. Install with `bun install --frozen-lockfile --ignore-scripts` and run `bun run compile`. Work from a trusted checkout. Keep runs under .vibe in this checkout so the generated modules resolve pinned dependencies.\n\n1. Edit a product setting or a Markdown requirement. Specify behavior and failure cases in the test brief. Keep test authors independent of the candidate. Use a new run directory each time.\n2. Run `node factory.mjs plan --packets .vibe/q1`. A packet includes its system message, prompt, inputs, requested output and exact stepKey. Put just that file’s UTF-8 contents in `.vibe/answers/STEPKEY.txt` after creating the directory. No Markdown fences. Repeat `node factory.mjs plan --answers .vibe/answers --packets .vibe/q2` with fresh packet directories until nothing needs an author. Independent packets can be written concurrently. The shared contract unlocks tests. Each test unlocks its own implementation. Never supply a target tree as answers.\n3. Run `node factory.mjs record --answers .vibe/answers --out .vibe/candidate`. Inspect workspace, records, .sha256, .identity.json, run-report.json and store/factory.sqlite. Inspect generated code and tests before running them. Run `node factory.mjs ci --records .vibe/candidate/records --reviewed` in an isolated checkout without credentials or external services. Pass the same product and choices throughout. Compare behavior with independent cases. Keep failed reports. Never replace a failing test with a weaker one.\n4. Use `--cold` throughout plan and record for a new unseeded build. Use `--model NAME` to identify a different interactive author. A trusted local executable can instead receive one JSON packet on stdin per call and return raw file contents on stdout. Supply `--agent PATH --model NAME --limit 12 --jobs 4` on plan and record. The executable digest and model are part of the key. Count limits include failures. There is no automatic retry or dollar cap. Use a separately enforced budget before any paid authoring. A fresh directory and limited environment are not a sandbox. Replay never launches an author.\n\nThe Smithers graph in [Factory.vibe](../Factory.vibe) declares exact reads and writes. The selected product lists output files in order. The contracts and integration lanes are mandatory. Modules use only the shared interface by default. Set linkSources when integration needs the actual feature sources. Put runtime configuration in settings and read settings.json at execution. Put semantic decisions in prompts/choices and pass `--choice feature=decision`. To add a feature, add its file before integration, its three-part prompt, the relevant public interface, wiring and an independent gate. A changed signature requires updating the contract. Run `bun run compile` again after changing factory code, then `bun run test`.\n"
+    },
+    {
+      "path": "factory.mjs",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 5576
+    },
+    {
+      "path": "factory",
+      "commit": "23e0a76d3e49a12ae979ded34244b594e46933ce"
+    },
+    {
+      "path": "factory/bundle.mjs",
+      "commit": "23e0a76d3e49a12ae979ded34244b594e46933ce",
+      "bytes": 1491
+    },
+    {
+      "path": "factory/cache.mjs",
+      "commit": "23e0a76d3e49a12ae979ded34244b594e46933ce",
+      "bytes": 20010
+    },
+    {
+      "path": "factory/ci.mjs",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 2746
+    },
+    {
+      "path": "factory/engine.mjs",
+      "commit": "23e0a76d3e49a12ae979ded34244b594e46933ce",
+      "bytes": 20591
+    },
+    {
+      "path": "factory/prompts.mjs",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 5984
+    },
+    {
+      "path": "factory/runtime.mjs",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 203
+    },
+    {
+      "path": "library",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5"
+    },
+    {
+      "path": "library/AgentFiles.vibe",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 7737
+    },
+    {
+      "path": "library/GenerationEvidence.vibe",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 20714
+    },
+    {
+      "path": "library/LICENSE",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1105
+    },
+    {
+      "path": "package.json",
+      "commit": "23e0a76d3e49a12ae979ded34244b594e46933ce",
+      "bytes": 1069,
+      "text": "{\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"@effect/platform-node-shared\": \"4.2.1\",\n    \"@effect/sql-sqlite-node\": \"4.2.1\",\n    \"@smthrs/agent\": \"1.0.0-rc.28\",\n    \"@smthrs/artifacts\": \"1.0.0-rc.28\",\n    \"@smthrs/database\": \"1.0.0-rc.28\",\n    \"@smthrs/engine\": \"1.0.0-rc.28\",\n    \"@smthrs/evals\": \"1.0.0-rc.28\",\n    \"@smthrs/flow\": \"1.0.0-rc.28\",\n    \"@smthrs/fuzz\": \"1.0.0-rc.28\",\n    \"@smthrs/journal\": \"1.0.0-rc.28\",\n    \"@smthrs/model\": \"1.0.0-rc.28\",\n    \"@smthrs/plan\": \"1.0.0-rc.28\",\n    \"@smthrs/registry\": \"1.0.0-rc.28\",\n    \"@smthrs/scorers\": \"1.0.0-rc.28\",\n    \"@smthrs/step-cache\": \"1.0.0-rc.28\",\n    \"effect\": \"4.2.1\"\n  },\n  \"devDependencies\": {\n    \"vibelang-runtime\": \"0.0.16\",\n    \"vibelang\": \"0.0.16\"\n  },\n  \"overrides\": {\n    \"@effect/platform-node-shared\": \"4.2.1\"\n  },\n  \"name\": \"smithers-factory\",\n  \"scripts\": {\n    \"compile\": \"node compile.mjs\",\n    \"test\": \"node compile.mjs && node --test tests/*.test.mjs\",\n    \"ci\": \"node factory.mjs ci\",\n    \"plan\": \"node factory.mjs plan\",\n    \"start\": \"node factory.mjs start\"\n  }\n}\n"
+    },
+    {
+      "path": "products",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5"
+    },
+    {
+      "path": "products/default.json",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 299,
+      "text": "{\n  \"id\": \"smithers\",\n  \"architecture\": \"incremental-graph\",\n  \"scope\": \"core\",\n  \"language\": \"javascript\",\n  \"files\": {\n    \"contracts\": \"src/contracts.mjs\",\n    \"graph\": \"src/graph.mjs\",\n    \"journal\": \"src/journal.mjs\",\n    \"integration\": \"src/index.mjs\"\n  },\n  \"settings\": {\n    \"jobs\": 4\n  }\n}\n"
+    },
+    {
+      "path": "products/repository.json",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1113,
+      "text": "{\n  \"id\": \"smithers\",\n  \"architecture\": \"incremental-graph\",\n  \"scope\": \"repository\",\n  \"language\": \"javascript\",\n  \"files\": {\n    \"contracts\": \"src/contracts.mjs\",\n    \"graph\": \"src/graph.mjs\",\n    \"journal\": \"src/journal.mjs\",\n    \"canonical\": \"src/canonical.mjs\",\n    \"plan\": \"src/plan.mjs\",\n    \"flow\": \"src/flow.mjs\",\n    \"engine\": \"src/engine.mjs\",\n    \"store\": \"src/store.mjs\",\n    \"events\": \"src/events.mjs\",\n    \"artifacts\": \"src/artifacts.mjs\",\n    \"cache\": \"src/cache.mjs\",\n    \"capability\": \"src/capability.mjs\",\n    \"sandbox\": \"src/sandbox.mjs\",\n    \"sync\": \"src/sync.mjs\",\n    \"branch\": \"src/branch.mjs\",\n    \"queue\": \"src/queue.mjs\",\n    \"model\": \"src/model.mjs\",\n    \"agent\": \"src/agent.mjs\",\n    \"triggers\": \"src/triggers.mjs\",\n    \"build\": \"src/build.mjs\",\n    \"evals\": \"src/evals.mjs\",\n    \"control\": \"src/control.mjs\",\n    \"mcp\": \"src/mcp.mjs\",\n    \"ui\": \"src/ui.mjs\",\n    \"application\": \"src/application.mjs\",\n    \"integration\": \"src/index.mjs\"\n  },\n  \"settings\": {\n    \"jobs\": 4\n  },\n  \"linkSources\": true,\n  \"choices\": {\n    \"contracts\": \"repository\",\n    \"integration\": \"repository\"\n  }\n}\n"
+    },
+    {
+      "path": "products/serial.json",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 347,
+      "text": "{\n  \"id\": \"smithers\",\n  \"architecture\": \"incremental-graph\",\n  \"scope\": \"core\",\n  \"language\": \"javascript\",\n  \"files\": {\n    \"contracts\": \"src/contracts.mjs\",\n    \"graph\": \"src/graph.mjs\",\n    \"journal\": \"src/journal.mjs\",\n    \"integration\": \"src/index.mjs\"\n  },\n  \"settings\": {\n    \"jobs\": 4\n  },\n  \"choices\": {\n    \"integration\": \"serial\"\n  }\n}\n"
+    },
+    {
+      "path": "project.mjs",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 2785
+    },
+    {
+      "path": "prompts",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5"
+    },
+    {
+      "path": "prompts/agent.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1170,
+      "text": "# Agent\n\nExpose one context-bound action loop with declared flow calls, limits and typed completion.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/agent)\n\nExport create(dependencies) returning methods start, step. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nReplay a recorded tool interaction offline, reject an undeclared operation and stop a runaway turn at its configured limit. Import the public API from ../src/agent.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/agent.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/application.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1187,
+      "text": "# Application\n\nCompose workspace, conversation, local storage and agent services into one client with host adapters.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/apps/mvp)\n\nExport create(dependencies) returning methods open, close. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nRestart offline with saved drafts, resume an in-flight response and verify remote cancellation and private workspace isolation. Import the public API from ../src/application.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/application.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/artifacts.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1175,
+      "text": "# Artifacts\n\nBind immutable bytes to digests and action provenance with independently checked reads.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/artifacts)\n\nExport create(dependencies) returning methods put, get. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nFlip a byte, swap an output path and truncate a stream. Reject all three. Verify deduplication for equal content. Import the public API from ../src/artifacts.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/artifacts.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/branch.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1208,
+      "text": "# Branch\n\nRepresent independent workspace changes, declared file ownership, merge conflict and rebase lineage.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/jj)\n\nExport create(dependencies) returning methods fork, merge, rebase. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nMerge disjoint edits and reject a shared-file conflict. On rebase invalidate changed descendants and preserve completed external receipts. Import the public API from ../src/branch.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/branch.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/build.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1164,
+      "text": "# Build\n\nTurn declared targets and their file inputs into hermetic checks and artifact exports.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/build)\n\nExport create(dependencies) returning methods plan, verify. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nEdit a leaf and a shared contract separately. Verify exact rebuild sets, stale output rejection and immutable provenance. Import the public API from ../src/build.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/build.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/cache.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1181,
+      "text": "# Cache\n\nIndex reusable steps by semantic inputs, model, tools, file reads and output ownership.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/step-cache)\n\nExport create(dependencies) returning methods lookup, insert. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nChange a transitive input, preserve unrelated entries and reject a poisoned blob. Test two simultaneous writers for one key. Import the public API from ../src/cache.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/cache.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/canonical.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1197,
+      "text": "# Canonical\n\nCanonicalize supported inputs into stable content identities across host runtimes.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/canonical)\n\nExport create(dependencies) returning methods encode, identity. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nCompare reordered keys, nested arrays, unicode and schema version changes. Reject cycles, unsupported values and non-finite numbers. Import the public API from ../src/canonical.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/canonical.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/capability.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1219,
+      "text": "# Capability\n\nConstrain permissions before dispatch and classify sealed, compensable and irreversible effects.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/capability)\n\nExport create(dependencies) returning methods authorize, verifyReceipt. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nTest a missing grant, cross-workspace access and replay with missing or ambiguous external receipts. Never run a live publisher. Import the public API from ../src/capability.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/capability.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/choices",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5"
+    },
+    {
+      "path": "prompts/choices/contracts-repository.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 4294,
+      "text": "## Repository interfaces\n\nPreserve the core API above. Additionally publish independently compilable signatures, value types, error contracts and host ports for every subsystem below, using JavaScript ESM on Node 24. No implementation bodies for these subsystems belong in the contract. Test that each public port is defined. Test-only doubles must never escape their tests. The public reference is [this pinned tree](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a).\n\n- canonical (src/canonical.mjs) — Canonicalize supported inputs into stable content identities across host runtimes.\n- plan (src/plan.mjs) — Compile action declarations, conditions, capabilities and file boundaries into a deterministic plan.\n- flow (src/flow.mjs) — Expose typed actions and flows with explicit payloads, errors, captures and nested calls.\n- engine (src/engine.mjs) — Implement durable scheduling, bounded concurrency, pause, recovery and retry classification.\n- store (src/store.mjs) — Provide memory and transactional local stores with explicit migrations and atomic batch writes.\n- events (src/events.mjs) — Append ordered run events and derive status and trace views by replaying a cursor.\n- artifacts (src/artifacts.mjs) — Bind immutable bytes to digests and action provenance with independently checked reads.\n- cache (src/cache.mjs) — Index reusable steps by semantic inputs, model, tools, file reads and output ownership.\n- capability (src/capability.mjs) — Constrain permissions before dispatch and classify sealed, compensable and irreversible effects.\n- sandbox (src/sandbox.mjs) — Model isolated execution with explicit mounts, resource limits and lifecycle. Deny unsupported providers.\n- sync (src/sync.mjs) — Synchronize versioned local records through a host with per-replica cursors and private records.\n- branch (src/branch.mjs) — Represent independent workspace changes, declared file ownership, merge conflict and rebase lineage.\n- queue (src/queue.mjs) — Serialize publication decisions around a verified head and immutable check evidence.\n- model (src/model.mjs) — Route model seats with explicit budgets, tool contracts and auditable usage.\n- agent (src/agent.mjs) — Expose one context-bound action loop with declared flow calls, limits and typed completion.\n- triggers (src/triggers.mjs) — Map durable event identities to workflow launches without duplicate side effects.\n- build (src/build.mjs) — Turn declared targets and their file inputs into hermetic checks and artifact exports.\n- evals (src/evals.mjs) — Score actual execution artifacts against independent checks, budgets and comparison baselines.\n- control (src/control.mjs) — Expose the same run, watch, inspect and cancel operations over CLI and service boundaries.\n- mcp (src/mcp.mjs) — Publish an authorized tool surface over the core with read-only diagnostics by default.\n- ui (src/ui.mjs) — Project workflow traces and safe interactive messages from core state. Preserve one view between chat and full screen.\n- application (src/application.mjs) — Compose workspace, conversation, local storage and agent services into one client with host adapters.\n\n## Public operations\n\nExpose ports, a frozen object mapping each module name to its required method names. Export connect(modules) validating the complete registry, binding method receivers and exposing only declared methods. Reject missing APIs at composition. Each feature module exports create(dependencies) returning that interface. Methods accept a single input object and an optional context. Test the contract with isolated functions.\n\n- canonical — encode, identity\n- plan — compile, inspect\n- flow — declare, call\n- engine — execute, resume, cancel\n- store — transaction, migrate\n- events — append, read\n- artifacts — put, get\n- cache — lookup, insert\n- capability — authorize, verifyReceipt\n- sandbox — acquire, release\n- sync — push, pull\n- branch — fork, merge, rebase\n- queue — enqueue, validate\n- model — reserve, reconcile\n- agent — start, step\n- triggers — register, dispatch\n- build — plan, verify\n- evals — evaluate, compare\n- control — inspect, cancel\n- mcp — tools, invoke\n- ui — render, restore\n- application — open, close\n"
+    },
+    {
+      "path": "prompts/choices/integration-repository.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 3305,
+      "text": "## Wire the repository\n\nKeep all smoke-profile behavior in place.  Compose the supplied modules into one usable product, explicitly connect their dependencies and run their real entry points. Use JavaScript ESM on Node 24. Include no second implementation, canned responses or external dispatches. Do not claim compatibility with untested portions of upstream.\n\nExercise a cross-module scenario through the public entry point for every subsystem. Verify independent clients, failed initialization, cancellation or interrupted work, resource release, and restart where applicable. The module list follows.\n\n- canonical (src/canonical.mjs) — Canonicalize supported inputs into stable content identities across host runtimes.\n- plan (src/plan.mjs) — Compile action declarations, conditions, capabilities and file boundaries into a deterministic plan.\n- flow (src/flow.mjs) — Expose typed actions and flows with explicit payloads, errors, captures and nested calls.\n- engine (src/engine.mjs) — Implement durable scheduling, bounded concurrency, pause, recovery and retry classification.\n- store (src/store.mjs) — Provide memory and transactional local stores with explicit migrations and atomic batch writes.\n- events (src/events.mjs) — Append ordered run events and derive status and trace views by replaying a cursor.\n- artifacts (src/artifacts.mjs) — Bind immutable bytes to digests and action provenance with independently checked reads.\n- cache (src/cache.mjs) — Index reusable steps by semantic inputs, model, tools, file reads and output ownership.\n- capability (src/capability.mjs) — Constrain permissions before dispatch and classify sealed, compensable and irreversible effects.\n- sandbox (src/sandbox.mjs) — Model isolated execution with explicit mounts, resource limits and lifecycle. Deny unsupported providers.\n- sync (src/sync.mjs) — Synchronize versioned local records through a host with per-replica cursors and private records.\n- branch (src/branch.mjs) — Represent independent workspace changes, declared file ownership, merge conflict and rebase lineage.\n- queue (src/queue.mjs) — Serialize publication decisions around a verified head and immutable check evidence.\n- model (src/model.mjs) — Route model seats with explicit budgets, tool contracts and auditable usage.\n- agent (src/agent.mjs) — Expose one context-bound action loop with declared flow calls, limits and typed completion.\n- triggers (src/triggers.mjs) — Map durable event identities to workflow launches without duplicate side effects.\n- build (src/build.mjs) — Turn declared targets and their file inputs into hermetic checks and artifact exports.\n- evals (src/evals.mjs) — Score actual execution artifacts against independent checks, budgets and comparison baselines.\n- control (src/control.mjs) — Expose the same run, watch, inspect and cancel operations over CLI and service boundaries.\n- mcp (src/mcp.mjs) — Publish an authorized tool surface over the core with read-only diagnostics by default.\n- ui (src/ui.mjs) — Project workflow traces and safe interactive messages from core state. Preserve one view between chat and full screen.\n- application (src/application.mjs) — Compose workspace, conversation, local storage and agent services into one client with host adapters.\n"
+    },
+    {
+      "path": "prompts/choices/integration-serial.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 141,
+      "text": "Force a deterministic single worker even when jobs is higher. Respect all other behavior. Test peak concurrency of one on independent tasks.\n"
+    },
+    {
+      "path": "prompts/contracts.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 576,
+      "text": "# Contracts\n\nA task has id, version, deps of IDs, run(inputs) returning a JSON value and an optional external flag. Expose digest(value) for JSON with canonical object keys, ordered arrays, no undefined, non-finite or cyclic values.\n\n[Reference](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/plan)\n\n## Tests first\n\nExercise key order, nested arrays, invalid input and distinct hashes. Import ../src/contracts.mjs.\n\n## Implementation\n\nExport digest from src/contracts.mjs. Use node:crypto SHA-256 and strict JSON.\n"
+    },
+    {
+      "path": "prompts/control.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1176,
+      "text": "# Control\n\nExpose the same run, watch, inspect and cancel operations over CLI and service boundaries.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/control)\n\nExport create(dependencies) returning methods inspect, cancel. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nCompare structured output for equivalent requests and verify reconnect at an event cursor without duplicate log lines. Import the public API from ../src/control.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/control.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/engine.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1213,
+      "text": "# Engine\n\nImplement durable scheduling, bounded concurrency, pause, recovery and retry classification.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/engine)\n\nExport create(dependencies) returning methods execute, resume, cancel. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nCrash after a producer commits, rehydrate and confirm downstream sees exactly one result. Cancel while queued and verify children do not start. Import the public API from ../src/engine.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/engine.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/evals.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1193,
+      "text": "# Evals\n\nScore actual execution artifacts against independent checks, budgets and comparison baselines.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/evals)\n\nExport create(dependencies) returning methods evaluate, compare. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nDetect a missing evaluator, failed build, changed candidate digest and incomplete batch. Keep inconclusive results out of the pass count. Import the public API from ../src/evals.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/evals.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/events.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1168,
+      "text": "# Events\n\nAppend ordered run events and derive status and trace views by replaying a cursor.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/journal)\n\nExport create(dependencies) returning methods append, read. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nExercise duplicate delivery, gaps, failed transactions, restart and incremental projections equivalent to full replay. Import the public API from ../src/events.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/events.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/flow.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1194,
+      "text": "# Flow\n\nExpose typed actions and flows with explicit payloads, errors, captures and nested calls.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/flow)\n\nExport create(dependencies) returning methods declare, call. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nExercise fan-out, conditional paths, dynamic fan-in, a recursive cycle and a payload schema error. Compare the inspected graph with actual order. Import the public API from ../src/flow.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/flow.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/graph.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 501,
+      "text": "# Graph\n\nExport validate(tasks) returning a topological array of original tasks. Reject cycles, dangling edges, duplicate IDs and duplicate edges before execution. Stable input ordering for peers.\n\n[Reference](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/flow)\n\n## Tests first\n\nTest a diamond, a reverse chain, duplicate, unknown and cyclic graphs.\n\n## Implementation\n\nWrite src/graph.mjs with deterministic DFS and explicit validation.\n"
+    },
+    {
+      "path": "prompts/integration.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 900,
+      "text": "# Integration\n\nExport execute(tasks,path,options={}) returning {values,hits}. Use validate(tasks), open(path) and digest(value). Read jobs from ../settings.json unless options.jobs is given. Schedule each task after only its own deps, bounded by jobs. Pass a map of predecessor results. Key includes id, version, sorted dependencies and their output values. Reject external tasks outright before work.\n\n[Reference](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/engine)\n\n## Tests first\n\nTest a diamond runs once across restart, changing a leaf recomputes its dependents only, and missing external evidence never calls a handler.\n\n## Implementation\n\nImplement src/index.mjs. No polling or unhandled failures. Prevent input mutation across branches. Default to local replay and trusted pure tasks only. No private or real external effects.\n"
+    },
+    {
+      "path": "prompts/journal.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 550,
+      "text": "# Journal\n\nExport open(path) returning read(key) and write(key,value) for local persistent JSON evidence. Missing returns undefined. Bind key and content digest. No shared writers.\n\n[Reference](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/journal)\n\n## Tests first\n\nUse a temporary directory. Test reopen, different keys, tampered evidence and missing results.\n\n## Implementation\n\nUse digest from ./contracts.mjs, atomic rename and verified reads. Never treat corrupt entries as misses.\n"
+    },
+    {
+      "path": "prompts/mcp.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1154,
+      "text": "# Mcp\n\nPublish an authorized tool surface over the core with read-only diagnostics by default.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/mcp)\n\nExport create(dependencies) returning methods tools, invoke. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nInspect a failed action and its dependencies. Reject unauthorized mutation, unknown servers and sensitive log fields. Import the public API from ../src/mcp.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/mcp.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/model.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1159,
+      "text": "# Model\n\nRoute model seats with explicit budgets, tool contracts and auditable usage.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/agent/model)\n\nExport create(dependencies) returning methods reserve, reconcile. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nReserve concurrent calls, reject over-budget dispatch, distinguish unknown spend from zero and redact credentials. Import the public API from ../src/model.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/model.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/plan.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1188,
+      "text": "# Plan\n\nCompile action declarations, conditions, capabilities and file boundaries into a deterministic plan.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/plan)\n\nExport create(dependencies) returning methods compile, inspect. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nCheck disjoint branches stay parallel, conflicting writes serialize or reject, and a missing producer fails before execution. Import the public API from ../src/plan.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/plan.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/queue.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1159,
+      "text": "# Queue\n\nSerialize publication decisions around a verified head and immutable check evidence.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/merge-queue)\n\nExport create(dependencies) returning methods enqueue, validate. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nAdvance the head after validation. Reject stale approvals, preserve order and never publish in tests. Import the public API from ../src/queue.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/queue.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/sandbox.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1240,
+      "text": "# Sandbox\n\nModel isolated execution with explicit mounts, resource limits and lifecycle. Deny unsupported providers.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/sandbox)\n\nExport create(dependencies) returning methods acquire, release. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nUse an isolated test provider to verify read-only mounts, denied writes, timeouts, cancellation and cleanup. Never treat a scratch folder as security isolation. Import the public API from ../src/sandbox.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/sandbox.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/store.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1190,
+      "text": "# Store\n\nProvide memory and transactional local stores with explicit migrations and atomic batch writes.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/database)\n\nExport create(dependencies) returning methods transaction, migrate. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nReopen an old schema, interrupt migration and repeat. Race concurrent writers and compare with the memory implementation. Import the public API from ../src/store.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/store.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/sync.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1176,
+      "text": "# Sync\n\nSynchronize versioned local records through a host with per-replica cursors and private records.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/sync)\n\nExport create(dependencies) returning methods push, pull. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nDisconnect two clients, make concurrent edits and reconnect in both orders. Verify convergence and no sync of private data. Import the public API from ../src/sync.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/sync.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/triggers.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1190,
+      "text": "# Triggers\n\nMap durable event identities to workflow launches without duplicate side effects.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/agent/triggers)\n\nExport create(dependencies) returning methods register, dispatch. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nDeliver an event twice, restart at acknowledgment and confirm one run. Reject invalid or expired events using fake local clocks. Import the public API from ../src/triggers.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/triggers.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/ui.md",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1198,
+      "text": "# Ui\n\nProject workflow traces and safe interactive messages from core state. Preserve one view between chat and full screen.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/ui)\n\nExport create(dependencies) returning methods render, restore. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nVerify keyboard navigation, maximize, reload, restored focus, failure drilldown and untrusted text rendering in an isolated browser. Import the public API from ../src/ui.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/ui.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "records.sha256",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 65
+    },
+    {
+      "path": "records",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5"
+    },
+    {
+      "path": "records/blobs",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5"
+    },
+    {
+      "path": "records/blobs/012e3b19024771bfbfae00f07611548975ca6d397533e7ab4f908e97da1a6439",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 361
+    },
+    {
+      "path": "records/blobs/0cef8a856bce67ebdba6ed4ff0443ca31cc57e7fa03c790c47ea92e37c477884",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 575
+    },
+    {
+      "path": "records/blobs/284cb780602cef72149528f6e6a6167fdf116a2a703c8aa163a5d9ca0d68b728",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 445
+    },
+    {
+      "path": "records/blobs/43ad0930686174ab08e1102715859e63bb95378c22aa2edaa7cd03a2a6865944",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 2201
+    },
+    {
+      "path": "records/blobs/4beebe5c6b13c85720b8f2d5df2a854286857f9215206ececb5522f9c8f1b7e2",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 674
+    },
+    {
+      "path": "records/blobs/53e0fb8a6d02202bd381e49b865c0bd5ad3c5e0dc60c3a96e18685d32f219f26",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 312
+    },
+    {
+      "path": "records/blobs/65ea96d0e2b7ae73e4463ae79aeed7a41ce3022389768654acbf43f9b537d1db",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 859
+    },
+    {
+      "path": "records/blobs/92e8889fcd3cd46a1d7d7d596e2801c40c1f384199ea6d2ea8f87ab087b85e23",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 16
+    },
+    {
+      "path": "records/blobs/995c168f7cd40e958e9e2c92ff15abc9ac84e714992ef07daa3d0499f77e9703",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1329
+    },
+    {
+      "path": "records/blobs/b41f910741d086775928303a99220ade08b451a315bdbc04c281b1851cc3f212",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1303
+    },
+    {
+      "path": "records/blobs/c054d4cef308ffca5675bdde1bad9a17035ebf46a8fb478295678ec6828deebd",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 757
+    },
+    {
+      "path": "records/blobs/d2b4b610bf16dd0662a8bbd5c4c82101e289968b92bd6a645af793b6a89a1466",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 658
+    },
+    {
+      "path": "records/blobs/d4df175e8a89082c7feb6bbc106cd21965949d355c5ccca74c9a796bdc3e033f",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 375
+    },
+    {
+      "path": "records/blobs/d5bfb0f6c01b8956b8cd2353e2da333feb1c120fb003abf9159ffcb01fef39a2",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 1161
+    },
+    {
+      "path": "records/blobs/e0e7d0f7e605ded915ab32d0ac2f473343b4189e4e76ceedf9e019c87aa2ca0e",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 889
+    },
+    {
+      "path": "records/blobs/e95adaadc8f20a6b702cdaadfd8f140aa9f70ed864453aa8a9d6ae1b0947bee9",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 532
+    },
+    {
+      "path": "records/blobs/ee930fbd0da48bbf401d3ce94bb2846d4cfd554fb893c574fe482cacfbbd7225",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 660
+    },
+    {
+      "path": "records/blobs/f24a104cccc3bae26e813babe00d60dfc5c0f2dde54b48c694aa9b86fd221d2f",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 325
+    },
+    {
+      "path": "records/blobs/f317b34486cb8af0c4b53710171c697044321b0f56f709eac4d35b5f487acd99",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 4656
+    },
+    {
+      "path": "records/manifest.json",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 81851
+    },
+    {
+      "path": "tests",
+      "commit": "9d0ab521340dc31527f65d933c7be8acdec05ed6"
+    },
+    {
+      "path": "tests/behavior.test.mjs",
+      "commit": "d194feaa650b1a6dc9f0cee570a8b0f27ae0db7c",
+      "bytes": 17056
+    },
+    {
+      "path": "tests/explorer.test.mjs",
+      "commit": "9d0ab521340dc31527f65d933c7be8acdec05ed6",
+      "bytes": 1867
+    },
+    {
+      "path": "tests/factory.test.mjs",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 5175
+    },
+    {
+      "path": "tests/reproduce.test.mjs",
+      "commit": "61eeea4672f058eacb14cf39753142317c8a09b7",
+      "bytes": 2328
+    },
+    {
+      "path": "tools",
+      "commit": "9d0ab521340dc31527f65d933c7be8acdec05ed6"
+    },
+    {
+      "path": "tools/explorer.mjs",
+      "commit": "9d0ab521340dc31527f65d933c7be8acdec05ed6",
+      "bytes": 2768
+    },
+    {
+      "path": "tools/reproduce.mjs",
+      "commit": "61eeea4672f058eacb14cf39753142317c8a09b7",
+      "bytes": 4227
+    },
+    {
+      "path": "tsconfig.json",
+      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "bytes": 261
+    }
+  ]
+}
