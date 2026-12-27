@@ -4271,14 +4271,30 @@ const executeWith = (
       key: string,
       recorder: string
     ): Effect.Effect<
-      { readonly records: ReadonlyArray<ObservedReads.Record>; readonly unread: ReadonlyArray<"missing" | "changed"> },
+      {
+        readonly records: ReadonlyArray<ObservedReads.Record>
+        readonly retained: ReadonlyArray<ObservedReads.Record>
+        readonly unread: ReadonlyArray<"missing" | "changed">
+      },
       unknown
     > =>
       Effect.gen(function*() {
         const entry = yield* cacheGet(node, key)
-        return yield* joined(() =>
+        const loaded = yield* joined(() =>
           RecordStore.loadAll(recordStore, entry?.output, { requireSealed: true, expectedRecorder: recorder })
         )
+        // Keep the bounded history intact when storing a result for another location.
+        const retained = loaded.records
+        if (node.machine === undefined || retained.length === 0) return { ...loaded, retained }
+        // Reads relocate. Bytes in exported files do not: a job can write $PWD or $HOME into them.
+        // Check before either preflight or a later lookup can answer from a different tree. Jobs
+        // with no export retain cross-checkout reuse under the original host constraint.
+        const tree = sha256Hex(Machine.named(machinesKept!, NodeFs.realpathSync(root), node.machine).tree)
+        const portable = !keptForWorkflow(node)
+        const records = loaded.records.filter(({ machine }) =>
+          machine !== undefined && (machine.tree === tree || (portable && machine.host === node.observed?.machineHost))
+        )
+        return { ...loaded, records, retained }
       })
     /** Writes a declaration's records into the content store and the sealed entry that names them into the cache. */
     const putRecords = (
@@ -4925,7 +4941,7 @@ const executeWith = (
         const machine = yield* onMachine(node)
         const place = machine?.tree ?? root
         const checked = parts.begin(node.label, "check")
-        const { records: earlier, unread } = yield* recordsOf(node, observed.key, recorder)
+        const { records: earlier, retained, unread } = yield* recordsOf(node, observed.key, recorder)
         const awaited = awaitedBy(node)
         let why: string | undefined
         for (const stored of earlier) {
@@ -4976,7 +4992,7 @@ const executeWith = (
             // The record held as many paths before, so it is stored now.
             yield* putRecords(
               node,
-              ObservedReads.store(anchored, earlier.filter((record) => record !== stored))!,
+              ObservedReads.store(anchored, retained.filter((record) => record !== stored))!,
               observed.key,
               recorder
             )
@@ -5219,10 +5235,19 @@ const executeWith = (
           }
           const { made, touched } = read.value
           // What the run read and left on its machine, outside the copy, is written from the machine.
+          const observation = machine === undefined || observed.machineHost === undefined
+            ? read.value
+            : {
+              ...read.value,
+              record: {
+                ...read.value.record,
+                machine: { tree: sha256Hex(machine.tree), host: observed.machineHost }
+              }
+            }
           const record = yield* timed(
             node.label,
             "keep",
-            keep(node, observed, machine === undefined ? read.value : Machine.recorded(read.value, machine))
+            keep(node, observed, machine === undefined ? observation : Machine.recorded(observation, machine))
           )
           // Non-authoritative SFS shadow comparison: never affects cache eligibility,
           // seal authority, or cache keys — logs only diagnostic divergence vs. kernel recorder.
@@ -5244,7 +5269,7 @@ const executeWith = (
           }
           // A program an earlier step left running answered this run, and nothing holds what that program did: the
           // run is the step's verdict, and nothing is stored.
-          const stored = unheard !== undefined ? undefined : ObservedReads.store(record, earlier)
+          const stored = unheard !== undefined ? undefined : ObservedReads.store(record, retained)
           if (unheard !== undefined) {
             unstored(
               node,

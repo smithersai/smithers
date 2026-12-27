@@ -276,6 +276,8 @@ export interface SharedFields extends Planner.PlannedTarget {
    */
   readonly observed?: {
     readonly key: string
+    /** Host defaults shadowed by the machine. Used only when considering a different machine tree. */
+    readonly machineHost?: string
     readonly ignore: ReadonlyArray<string>
     readonly quiet: ReadonlyArray<string>
     readonly readAsData: ReadonlyArray<string>

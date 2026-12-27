@@ -38,6 +38,7 @@ const full: ObservedReads.Record = {
   made: ["dist"],
   kept: { archive: "a".repeat(64), outside: [["/home/u/bin/tool", "f:00:x"]], gone: ["stale.txt"] },
   variables: [["COMMIT", "-"]],
+  machine: { tree: "a".repeat(64), host: "b".repeat(64) },
   // It left a server running for the steps after it, and a program //:db left running answered it.
   running: true,
   served: [["//:db", "7"]],
@@ -91,6 +92,7 @@ describe("the records of reads in the content store", () => {
       made: ["dist"],
       kept: full.kept,
       variables: full.variables,
+      machine: full.machine,
       running: true,
       served: full.served
     })

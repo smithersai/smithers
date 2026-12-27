@@ -103,6 +103,7 @@ interface Head {
   readonly made?: ObservedReads.Record["made"]
   readonly kept?: ObservedReads.Record["kept"]
   readonly variables?: ObservedReads.Record["variables"]
+  readonly machine?: ObservedReads.Record["machine"]
   readonly running?: ObservedReads.Record["running"]
   readonly served?: ObservedReads.Record["served"]
 }
@@ -128,6 +129,7 @@ function* linesOf(record: ObservedReads.Record): Generator<string> {
     ...(record.made === undefined ? {} : { made: record.made }),
     ...(record.kept === undefined ? {} : { kept: record.kept }),
     ...(record.variables === undefined ? {} : { variables: record.variables }),
+    ...(record.machine === undefined ? {} : { machine: record.machine }),
     ...(record.running === undefined ? {} : { running: record.running }),
     ...(record.served === undefined ? {} : { served: record.served })
   }
@@ -427,6 +429,7 @@ export const read = async (
       ...(head.made === undefined ? {} : { made: head.made }),
       ...(head.kept === undefined ? {} : { kept: head.kept }),
       ...(head.variables === undefined ? {} : { variables: head.variables }),
+      ...(head.machine === undefined ? {} : { machine: head.machine }),
       ...(head.running === undefined ? {} : { running: head.running }),
       ...(head.served === undefined ? {} : { served: head.served }),
       id: head.id

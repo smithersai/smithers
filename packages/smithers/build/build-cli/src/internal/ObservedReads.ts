@@ -3981,6 +3981,8 @@ export interface Record {
    * value it held, or `-` when the host did not set it. See {@link Variables}.
    */
   readonly variables?: ReadonlyArray<readonly [name: string, held: string]>
+  /** Digests of the machine checkout path and the host defaults it shadowed, never their raw values. */
+  readonly machine?: { readonly tree: string; readonly host: string }
   /** Names this record among the records of its declaration: a digest of everything above. */
   readonly id?: string
 }
@@ -4078,6 +4080,7 @@ export const idOf = (record: Omit<Record, "id">): string =>
       ...(record.made === undefined ? [] : ["made", record.made]),
       // A record with no variable keeps the id it had before records held any.
       ...(record.variables === undefined ? [] : [record.variables]),
+      ...(record.machine === undefined ? [] : ["machine", record.machine.tree, record.machine.host]),
       // A record of a run that left no program and talked to none keeps the id it had before records said so.
       ...(record.running === undefined && record.served === undefined
         ? []
@@ -6258,6 +6261,7 @@ export const anchored = (stored: Record, latest: (label: string) => string | und
     ...(stored.left === true ? { left: true as const } : {}),
     ...(stored.made === undefined ? {} : { made: stored.made }),
     ...(stored.variables === undefined ? {} : { variables: stored.variables }),
+    ...(stored.machine === undefined ? {} : { machine: stored.machine }),
     ...(stored.running === true ? { running: true as const } : {}),
     ...(stored.served === undefined ? {} : { served: stored.served })
   }
@@ -6463,6 +6467,7 @@ const isRecord = (value: unknown): value is Record => {
     left,
     links = [],
     lists,
+    machine,
     made = [],
     reads,
     running,
@@ -6478,6 +6483,11 @@ const isRecord = (value: unknown): value is Record => {
     Number.isInteger(part) && (part as number) >= 0 && (part as number) < (from as ReadonlyArray<unknown>).length
   return Array.isArray(reads) && Array.isArray(lists) && Array.isArray(from) && Array.isArray(given) &&
     typeof id === "string" && (left === undefined || left === true) && isKept(kept) &&
+    (machine === undefined || (
+      typeof machine === "object" && machine !== null &&
+      "tree" in machine && typeof machine.tree === "string" && /^[a-f0-9]{64}$/.test(machine.tree) &&
+      "host" in machine && typeof machine.host === "string" && /^[a-f0-9]{64}$/.test(machine.host)
+    )) &&
     // `changed` walks `served` and `idOf` digests both: a record that holds either as anything else is none.
     (running === undefined || running === true) &&
     Array.isArray(served) && served.every((row) => Array.isArray(row) && row.length === 2 && row.every(text)) &&
