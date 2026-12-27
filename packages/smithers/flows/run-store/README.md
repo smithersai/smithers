@@ -139,8 +139,12 @@ the matching `@smthrs/run-store/*` subpath. The
 | `RunStore`        | The run lifecycle: create, read, cancel, the six claim operations, heartbeat, and owned transitions, with `layer` over `SqlConsensus` and `layerWith` over an injected strategy. |
 | `AttemptStore`    | Fenced step attempts: start, heartbeat with a checkpoint, finish, patch, and read, with its policy options.                                                                      |
 | `Ownership`       | `OwnerId` and `LivenessEvidence` from the journal, the lease checks, and the heartbeat supervision loop.                                                                         |
-| `RunStoreMetrics` | `flows_run_claims`, `flows_run_heartbeats`, and `flows_run_transitions`, attributed by operation and outcome.                                                                    |
+| `RunStoreMetrics` | `flows_run_claims`, `flows_run_heartbeats`, `flows_run_transitions`, `flows_run_cancellations`, and `flows_run_creations`.                                                       |
 | `Migrations`      | The `flows_runs` and `flows_attempts` migration set, and the runner and layer that install the journal's set ahead of it.                                                        |
+
+Every counter carries `outcome`. Claims and cancellations also carry `op`.
+Transitions include the requested target status as `to`. See
+[Observe store outcomes](./docs/guides/observe-outcomes.md) for the label values.
 
 The root and those subpaths are driver-neutral and bundle for the browser.
 Two subpaths are not namespaces of the root:

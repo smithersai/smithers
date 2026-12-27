@@ -60,6 +60,12 @@ the existing revision feed during one open action attempt. Entries inside the
 window update no run row and do not advance the revision singleton. Other run
 state transitions still advance revisions immediately.
 
+The two-second window uses the database clock. If that clock moves backwards,
+journal inserts still succeed, but the next progress update waits until the
+database time reaches the stored `progress_at_ms` plus 2,000 ms. During that
+gap, check the journal directly before treating a quiet revision feed as a
+stalled action.
+
 The trigger participates in the journal insert's transaction: rollback undoes
 both the event and its progress revision. Events for absent runs change no run
 revision. Progress is row metadata, independent of plan digests and replay
