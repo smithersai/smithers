@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import yaml from "yaml"
-import { localInstall, sourceCheck, verifySourceCheck, workflow } from "./source-check.mjs"
+import { localInstall, restoreStore, sourceCheck, verifySourceCheck, workflow } from "./source-check.mjs"
 
 test("every generated Linux leg runs the isolated syntax check alongside Commander", async () => {
   await import("vibelang/register")
@@ -76,4 +76,15 @@ test("only the same completed check can establish reuse, and no Commander check 
   assert.throws(() => verifySourceCheck(events(...original, ran, hit), leg, first))
   assert.throws(() => verifySourceCheck(events(...original.slice(1), hit), leg, first))
   assert.throws(() => verifySourceCheck(events(...original, hit), leg, "//:different"))
+})
+
+test("a restore miss still stages the cache and only the same leg sees the previous key", () => {
+  const prefix = "actions-v1-smithers-ci-ubuntu-latest-6-"
+  const key = prefix + "previous-digest"
+  const miss = restoreStore(prefix, "")
+  assert.equal(miss["steps.restore_store.outcome"], "success")
+  assert.equal(miss["steps.restore_store.outputs.cache-matched-key"], "")
+  assert.equal(restoreStore(prefix, key)["steps.restore_store.outputs.cache-matched-key"], key)
+  assert.deepEqual(restoreStore("actions-v1-smithers-ci-ubuntu-latest-7-", key), miss)
+  assert.throws(() => restoreStore("", key), /unexpected workflow cache prefix/)
 })

@@ -60,3 +60,14 @@ export const verifySourceCheck = (events, leg, previous) => {
   }
   return label
 }
+
+// The proof runs on two fresh runners without an Actions service. A cache
+// miss is a successful restore with no matched key. Only a matching archive
+// supplies a key to the staging script on the next runner.
+export const restoreStore = (prefix, savedKey) => {
+  assert.ok(prefix.startsWith("actions-v1-smithers-ci-"), "unexpected workflow cache prefix")
+  return {
+    "steps.restore_store.outcome": "success",
+    "steps.restore_store.outputs.cache-matched-key": savedKey.startsWith(prefix) ? savedKey : ""
+  }
+}
