@@ -22,9 +22,9 @@ function checkout(t) {
   return { files, write }
 }
 
-test("worker deadline follows the same package settings as the check", async t => {
+test("worker deadline follows the same package settings as the check", async (t) => {
   const { write } = checkout(t)
-  const configure = options => write("package.json", JSON.stringify({ timeoutMs: 1, smithers: options }))
+  const configure = (options) => write("package.json", JSON.stringify({ timeoutMs: 1, smithers: options }))
   configure({ timeoutMs: 300_000 })
   const { workerTimeout, settings } = await import("../inputs.mjs")
   assert.equal(workerTimeout(), 300_000)
@@ -40,20 +40,20 @@ test("worker deadline follows the same package settings as the check", async t =
   }
 })
 
-test("standalone profiles retain their own deadline and take precedence", async t => {
+test("standalone profiles retain their own deadline and take precedence", async (t) => {
   const { write } = checkout(t)
-  write("package.json", '{"smithers":{"timeoutMs":18}}')
-  write(".smithers/affected.json", '{"timeoutMs":2147483647}')
+  write("package.json", "{\"smithers\":{\"timeoutMs\":18}}")
+  write(".smithers/affected.json", "{\"timeoutMs\":2147483647}")
   const { workerTimeout, settings } = await import("../inputs.mjs?standalone")
   assert.equal(workerTimeout(), 2_147_483_647)
   assert.equal(workerTimeout(), settings().timeoutMs)
-  write(".smithers/affected.json", '{"timeoutMs":0}')
+  write(".smithers/affected.json", "{\"timeoutMs\":0}")
   assert.throws(workerTimeout, /positive timeoutMs .*affected.json/)
 })
 
-test("watch reports a persistent fingerprint failure once and rechecks after recovery", async t => {
+test("watch reports a persistent fingerprint failure once and rechecks after recovery", async (t) => {
   const { write } = checkout(t)
-  write("package.json", '{"smithers":{}}')
+  write("package.json", "{\"smithers\":{}}")
   const { watchChanges } = await import("../run.mjs")
   const poll = watchChanges()
   assert.throws(poll, /pnpm-lock.yaml/)
@@ -76,51 +76,55 @@ test("watch reports a persistent fingerprint failure once and rechecks after rec
   assert.equal(poll(), false)
 })
 
-test("workspace package imports trace block lists and fall back for unsupported YAML", t => {
+test("workspace package imports trace block lists and fall back for unsupported YAML", (t) => {
   const { files, write } = checkout(t)
   const tests = ["apps/web/src/api.test.ts", "apps/web/src/other.test.ts"]
   const module = "apps/server/src/index.ts"
-  write("apps/server/package.json", '{"name":"@app/api","exports":{".":"./src/index.ts"}}')
+  write("apps/server/package.json", "{\"name\":\"@app/api\",\"exports\":{\".\":\"./src/index.ts\"}}")
   write(module, "export const value = 1")
-  write(tests[0], 'import "@app/api"')
+  write(tests[0], "import \"@app/api\"")
   write(tests[1])
-  const plan = yaml => {
+  const plan = (yaml) => {
     write("pnpm-workspace.yaml", yaml)
     return affectedFiles(files, tests, [module], "apps/web")
   }
-  for (const yaml of [
-    "packages:\n  - apps/*\n",
-    'packages:\n- "apps/*" # include server\n- packages/*\n',
-    "'packages': # comment\n\n  - 'apps/*'\ncatalog:\n  dep: 1\n"
-  ]) {
+  for (
+    const yaml of [
+      "packages:\n  - apps/*\n",
+      "packages:\n- \"apps/*\" # include server\n- packages/*\n",
+      "'packages': # comment\n\n  - 'apps/*'\ncatalog:\n  dep: 1\n"
+    ]
+  ) {
     assert.deepEqual(plan(yaml).selected, [tests[0]], yaml)
   }
-  for (const yaml of [
-    'packages: ["apps/*", "packages/*"]',
-    '{ "packages": ["apps/*"] }',
-    "packages:\n  - packages/*\n  - *alias\n",
-    "packages:\n  - packages/*\n  -\n    apps/*\n"
-  ]) {
+  for (
+    const yaml of [
+      "packages: [\"apps/*\", \"packages/*\"]",
+      "{ \"packages\": [\"apps/*\"] }",
+      "packages:\n  - packages/*\n  - *alias\n",
+      "packages:\n  - packages/*\n  -\n    apps/*\n"
+    ]
+  ) {
     const result = plan(yaml)
     assert.equal(result.code, "workspace-pattern", yaml)
     assert.deepEqual(result.selected, tests)
   }
 })
 
-test("vi.importMock links literal dependencies and keeps computed reads open", t => {
+test("vi.importMock links literal dependencies and keeps computed reads open", (t) => {
   const { files, write } = checkout(t)
   const tests = ["apps/web/src/mock.test.ts", "apps/web/src/other.test.ts"]
-  write(tests[0], 'await vi.importMock("./dep")')
+  write(tests[0], "await vi.importMock(\"./dep\")")
   write(tests[1])
   const changed = "apps/web/src/dep.ts"
   write(changed, "export const renamed = true")
   assert.deepEqual(affectedFiles(files, tests, [changed], "apps/web").selected, [tests[0]])
   assert.equal(syntax(tests[0], "await vi.importMock(path)").open, true)
-  const symbols = syntax(tests[0], 'await vi.importMock("./dep")', true)
+  const symbols = syntax(tests[0], "await vi.importMock(\"./dep\")", true)
   assert.deepEqual(symbols.dynamic, ["./dep"])
 })
 
-test("only referenced README and docs changes are inputs, including deleted prose", t => {
+test("only referenced README and docs changes are inputs, including deleted prose", (t) => {
   const { files, write } = checkout(t)
   const tests = ["apps/web/src/read.test.ts", "apps/web/src/other.test.ts"]
   const readme = "apps/web/README.md"
@@ -128,8 +132,8 @@ test("only referenced README and docs changes are inputs, including deleted pros
   write(readme, "old")
   write(doc, "intro")
   write("README.md", "unrelated")
-  write(tests[0], 'import "./helper"')
-  write("apps/web/src/helper.ts", 'import readme from "../README.md?raw"; import "../../../docs/intro.md?raw"')
+  write(tests[0], "import \"./helper\"")
+  write("apps/web/src/helper.ts", "import readme from \"../README.md?raw\"; import \"../../../docs/intro.md?raw\"")
   write(tests[1])
   const select = (...paths) => affectedFiles(files, tests, paths, "apps/web").selected
   assert.deepEqual(select(readme), [tests[0]])
@@ -140,19 +144,19 @@ test("only referenced README and docs changes are inputs, including deleted pros
   rmSync(readme)
   assert.deepEqual(select(readme), [tests[0]])
   assert.equal(files.has(readme), false)
-  write(tests[1], 'import.meta.glob("../*.md")')
+  write(tests[1], "import.meta.glob(\"../*.md\")")
   assert.deepEqual(select(readme), tests)
 })
 
-test("shared documentation invalidates every test and Effect also traces raw imports", t => {
+test("shared documentation invalidates every test and Effect also traces raw imports", (t) => {
   const { files, write } = checkout(t)
   const root = "packages/effect"
   const tests = [root + "/test/one.test.ts", root + "/test/two.test.ts"]
   const config = root + "/setup.ts"
   const readme = root + "/README.md"
   write(readme, "new")
-  write(config, 'import "./README.md?raw"')
-  write(tests[0], 'import "../README.md?raw"')
+  write(config, "import \"./README.md?raw\"")
+  write(tests[0], "import \"../README.md?raw\"")
   write(tests[1])
   assert.deepEqual(affectedFiles(files, tests, [readme], root, undefined, [config]).selected, tests)
   assert.deepEqual(affectedFiles(files, tests, [readme], root, "base").selected, [tests[0]])

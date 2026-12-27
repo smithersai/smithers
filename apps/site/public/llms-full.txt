@@ -12986,7 +12986,8 @@ The chain trampoline: bootstrap, links, gates, and prefix replay.
     resumed run whose envelope differs fails with `replay_divergence`. NOT a
     policy input: the `Authorize` seam receives only the call's name,
     capabilities, and slot. Journaled verbatim and never redacted, so keep
-    secrets out of it.
+    secrets out of it. An envelope that cannot be encoded as canonical JSON
+    fails with `invalid_journal` before the first event is written.
   - `prefix?: string`: the stable fixed prefix handed to the author seat.
   - `maxLinks?: number`: link budget, default `defaultMaxLinks`.
   - `maxCallsPerLink?: number`: per-link call budget, default
@@ -12996,11 +12997,12 @@ The chain trampoline: bootstrap, links, gates, and prefix replay.
     to `maxLinks` times `maxCallsPerLink`, the most this run could spend
     alone, so spawning sub-chains never buys more calls. A live call past it
     is rejected as a `fuel` observation and the chain that made it parks
-    with `quota`. A resumed run starts from the settled calls its journal
-    already holds for the tree. A sub-chain ignores the option. Every budget
-    must be a non-negative integer; a `NaN`, negative, fractional, or
-    infinite budget fails the run with `invalid_journal` before it writes
-    anything.
+    with `quota`. Resume counts each admitted call slot recorded in the tree
+    once, including failed calls and rejected author output. Script failures
+    and calls refused by a budget cost nothing. A sub-chain ignores the
+    option. Every budget must be a non-negative integer. A `NaN`, negative,
+    fractional, or infinite budget fails the run with `invalid_journal`
+    before it writes anything.
   - `context?: ReadonlyArray<string>`: caller-supplied context lines
     appended after the goal in harness-driven author calls.
   - `chain?: string`: the journal scope this run owns (default `""`, the
@@ -13332,10 +13334,9 @@ provider failure never reaches the chain.
 - `requestFor(config): (input: Author.Input) => ModelRequest.ModelRequest`:
   the pure mapping from an author input to the wire-neutral request. It is
   the mapping `make` itself calls, so you can build a request from an input
-  and inspect exactly what the model will see. Degenerate inputs
-  collapse to wire-valid shapes: an empty prefix emits no system part at
-  all, and an empty context becomes one placeholder line, because providers
-  reject empty system blocks and empty user content outright. The request
+  and inspect exactly what the model will see. An empty prefix emits no
+  system part. Empty context lines are skipped. If no lines remain, the
+  user message contains one placeholder line. The request
   declares no tools and `toolChoice: "none"`.
 - `defaultStepName = "chain/author/model"`: the step name used when
   `Config.stepName` is unset.
@@ -20884,9 +20885,10 @@ and returns the encoded string output. Incur also encodes its output.
 
 `call` snapshots input admitted by the bounded JSON boundary before any
 module-loading await. These snapshots and admitted JSON results are frozen.
-Other decoded values, including `Date` instances, retain their native types
-and are passed by reference; callers must avoid mutating them during an
-invocation. They remain subject to the loaded schema's decoded validation.
+Valid plain `Date` instances are copied and retain their native type. They
+remain subject to the loaded schema's decoded validation. Command strings
+and Incur require a JSON-compatible decoded input or `undefined`. For an
+input that decodes to a native `Date`, use `call` with the decoded value.
 A name that does not match exactly, extra path segments included, fails with
 `unknown_command`. Invalid decoded input or output fails with `decode_failed`;
 transport output encoding failures from `execute` use `encode_failed`.
@@ -21986,6 +21988,10 @@ or clipping.
 already applied, so a client rendering a run card calls neither. See
 [Diagnose what happened to a run](https://github.com/smithersai/smithers/blob/main/packages/smithers/gateway/docs/guides/diagnose-a-run.md).
 
+The verdict uses the first line of a pending approval question. The digest
+retains the whole question. When a positive cost rounds to `$0.0000` in
+`usd`, the card shows `<$0.0001`. A zero total has no cost line.
+
 `emptyDigest()` is the identity for `combine(earlier, later)`. Digests retain
 private in-memory scalar identity contributions so adjacent ranges deduplicate
 replayed calls and checkpoints and prefer native facts over telemetry. Keep the
@@ -22142,6 +22148,12 @@ contracts that wrote them. `engineTraceFromJournal(records)` produces spans;
 result projections. `engineRunEvidence(records, rootId, cursorSeq?)` limits
 facts to recorded ancestry and the inspection cursor. `engineProjectionPending`
 reports unfinished observation independently of the run's terminal verdict.
+
+A run decision records the execution's parent or establishes it as a root.
+When a partial journal lacks that decision, the trace can place the execution
+using attempt or state lineage. A later lineage event cannot replace a
+recorded parent with a predecessor. Reopening an execution clears its
+`endedAt` until the next terminal event.
 
 ## Host branch presence
 
@@ -29391,7 +29403,7 @@ These are the answers that surprise callers most often.
 - A note id and a thread id are unique within their namespace, and a message id within its thread. The same note id in two namespaces is two notes, and the same message id in two threads is two messages. `getNote`, `setNoteStatus`, `supersede`, and every thread and message call name the namespace and never reach another one. A same-thread retry whose `role`, `text`, or `at` differs fails with `idempotency_conflict` and a path to the first field that differs.
 - `appendMessage` creates a missing thread for you, in the namespace the append names. Call `createThread` first to give the thread a title or metadata.
 - `maxTokens` is a UTF-8 byte ceiling over the serialized result array, not a token count. Bytes conservatively bound tokens without committing the package to one model's tokenizer. `Source.Input.maxBytes` is a separate ceiling on the rendered snapshot.
-- `capRecallResults` drops rows with empty text before it fills the budget.
+- `capRecallResults` skips rows with empty text and rows that cannot fit one code point even in an otherwise empty answer. The first remaining overflow ends the selection.
 - Fact values are stored as JSON, so the value `getFact` returns is the value `JSON.stringify` produced: `NaN` and `Infinity` become `null`, `undefined`, function, and symbol members disappear, and sparse arrays collapse. The value is serialized once at API entry, and the stored JSON, the search text, the retained tags, and any vector projection all come from that one snapshot.
 - `RecallKeyword` normalizes both query and row text to NFKC before matching. SQLite full text search does not, so the two bindings can disagree on compatibility-equivalent characters.
 - The authoritative store writes no embedding vectors. Semantic projection is opt-in through `RecallSemantic.decorateStore`, and `RecallSemantic.recall` scans all eligible vectors in the selected banks under the requested model, retaining only its result budget.
@@ -29481,7 +29493,7 @@ Every module is importable from the root as a namespace and from its own subpath
 | `layerNoop`         | `Layer<Embedding>`                                                 | Provides the unavailable implementation.                                                                                                                                                                               |
 | `layerFake`         | `(vectors \| (input, index) => vector) => Layer<Embedding>`        | Provides a deterministic implementation for tests and local integrations.                                                                                                                                              |
 | `inProcessModel`    | `"flows-embedding/in-process-v1"`                                  | Stable model identity for the built-in projection.                                                                                                                                                                     |
-| `inProcessVector`   | `(input: string) => ReadonlyArray<number>`                         | Computes the deterministic local v1 vector: a character hash into 64 dimensions over NFKC-normalized input. Lexical, not semantic; for tests and offline runs.                                                         |
+| `inProcessVector`   | `(input: string) => ReadonlyArray<number>`                         | Computes a 64-dimensional lexical vector for offline use. Signed counts that cancel completely fall back to unsigned counts.                                                                                           |
 | `makeInProcess`     | `() => Service`                                                    | Constructs the deterministic in-process implementation, whose `model` is `inProcessModel`.                                                                                                                             |
 | `layerInProcess`    | `Layer<Embedding>`                                                 | Provides in-process embeddings with no provider dependency.                                                                                                                                                            |
 
@@ -29694,7 +29706,7 @@ When memory shares a database with the engine or control plane, compose all requ
 | `slot`                        | `Pattern` slot                               | The flow-valued recall injection slot.                                                                                      |
 | `Service`                     | interface                                    | `{ recall(input): Effect<Output, MemoryError> }`.                                                                           |
 | `Recall`                      | `Context.Service` tag `flows/memory/Recall`  | The context tag for the replaceable implementation.                                                                         |
-| `capRecallResults`            | `(results, maxTokens = 2048) => Result[]`    | The shared byte cap: drops empty text, selects complete rows greedily, then truncates only the first overflowing row.       |
+| `capRecallResults`            | `(results, maxTokens = 2048) => Result[]`    | Skips empty or unrepresentable rows, then truncates only the first overflow in rank order.                                  |
 | `compareResults`              | `(left, right) => number`                    | The ranking every binding sorts by: score descending, newest update, key, then bank.                                        |
 | `layerFrom`                   | `(run) => Layer<Recall, never, MemoryStore>` | Provides a store-backed binding, capturing the MemoryStore once.                                                            |
 | `layer`                       | `(implementation: Service) => Layer<Recall>` | Provides a recall service.                                                                                                  |
@@ -30688,7 +30700,14 @@ Resolution is syntactic and deliberately narrow. A tag counts only when its
 identifier comes from an old import or from destructuring a `createSmithers`
 factory, including a local wrapper, which `Inventory.factoryNames` finds by
 looking for functions whose body calls `createSmithers`, because the old
-examples all wrap it.
+examples all wrap it. The scan follows renamed factory imports, local export
+lists and relative barrels. A direct file takes precedence over a directory
+index. A factory imported from a foreign authoring API supplies no bindings.
+
+A prompt reading `ctx.input.topic` needs a top-level `topic` in the input
+schema. A nested field with the same name cannot supply its type. A later
+`extend` or `merge` can replace that field. If a dynamic override prevents
+resolution, the scanner leaves the payload unresolved.
 
 A group also records what its own steps declare: `childConstructs`,
 `childPayloads`, `childOutputs`, and `childAgents`: because that is what a
@@ -30872,7 +30891,7 @@ The orchestrator executes verification after the agent answers.
 | `ReportedEntry`   | `interface`                                                                                                                                  | What the rewrite claims it reported, cross-checked against the tree. |
 | `marker`          | `"TODO(migrate-smithers-v1)"`                                                                                                                | The marker an unsafe construct leaves behind.                        |
 
-`Checks.run(root, unit, changedFiles, checkpointFiles, reported?)` is the
+`Checks.run(root, unit, changedFiles, checkpointFiles, reported?, decisions?)` is the
 enforcement half of the migration contract. The prompt asks; these checks
 decide, and a failed check fails the round exactly as a failed test does:
 
@@ -30882,12 +30901,12 @@ decide, and a failed check fails the round exactly as a failed test does:
 | no JSX pragma remains                                         | `@jsxImportSource` with no runtime to point at                                                                                                            |
 | no react import under the flows directory                     | React inside a flow                                                                                                                                       |
 | no escape hatch introduced                                    | an `as any`, `as unknown as`, `@ts-ignore`, or `@ts-expect-error` this unit added                                                                         |
-| no scheduler loop under the flows directory                   | `setInterval` or `while (true)` polling; the engine owns scheduling                                                                                       |
+| no scheduler loop under the flows directory                   | `setInterval`, `for (;;)`, or a `while`, `do...while`, or `for` loop with a literal `true` or `1` condition                                               |
 | no direct database access under the flows directory           | `new Database(`, `bun:sqlite`, `node:sqlite`                                                                                                              |
 | every flow module declares a description                      | a `flow.ts` whose default export is not a `Flow.make` call carrying a `description` string literal                                                        |
 | every flow module's descriptor describes the flow it declares | a default export without a nonempty literal tag, payload schema or field object, or callable body; a body that does not reach the flow declared beside it |
-| every TODO marker is reported                                 | a `TODO(migrate-smithers-v1)` with no `unresolved` or `unsupported` entry                                                                                 |
-| every seat comes from the source or from a decision           | a seat naming a model that appears as a string literal in neither the unit's old source nor a recorded decision                                           |
+| every TODO marker is reported                                 | a `TODO(migrate-smithers-v1)` in a line, block, JSX or HTML comment with no corresponding `unresolved` or `unsupported` entry                             |
+| every seat comes from the source or from a decision           | a seat without a quoted model in the old source or a complete seat ID in a recorded decision                                                              |
 | run state is byte-identical                                   | any change, addition, or removal under a 0.x database, log, or state directory                                                                            |
 
 Every one of these is parsed rather than matched where a match would be a lie.
@@ -32064,8 +32083,8 @@ reads an entry only where an earlier request wrote one. The lowering spends
 two of the four breakpoints a request allows, both with the default
 five-minute TTL:
 
-- The last system block, which also covers the tools rendered before it.
-  Without a system prompt, the last immediately loaded tool.
+- The last nonempty system block, which also covers the tools rendered before it.
+  If every system part is empty, the marker goes on the last immediately loaded tool.
 - The last block that can carry one (not a thinking block) in the last of the
   first `cacheBoundary` messages, or the last message when `cacheBoundary` is
   unset. Messages the lowering drops are counted before they are dropped.
@@ -32105,6 +32124,21 @@ to `"length"`; `tool_use` to
 `terminal` predicate, so the route stops pulling there. Classification recognizes
 Anthropic's HTTP 400 "credit balance is too low" wording as
 `quota_exceeded`, and `overloaded` and 529 as `rate_limited` so the agent can park durably.
+
+The adapter omits empty system text before selecting the cache marker.
+An empty tool result that activates a deferred tool carries its references
+without an empty text block.
+
+A null `input_tokens` value decodes to `undefined` and leaves the previous
+count intact. If no count has arrived, input stays unknown until the stream
+supplies an input or cache count. An explicit zero replaces the earlier value.
+Null error details leave the provider's error type and message available
+for classification.
+
+If the stream ends after a block stop but before `message_stop`, the
+adapter emits one `tool-call-end` for each unfinished call with the
+argument text received so far. A normal completion still requires a
+valid JSON object.
 
 ## `OpenAIResponses`
 
@@ -33009,10 +33043,10 @@ provider string becomes `provider_rejected`; an absent, empty or non-string
 diagnostic is omitted. The layer also uses `invalid_response` when a 2xx
 response lacks valid delivery evidence, and `invalid_message` for an invalid
 destination or message. The schema bounds `reason` to 120 characters.
-`retryAfterMillis` is the wait a
-429 named, from the `Retry-After` header in whole seconds or the Bot API's
-`parameters.retry_after`; it is an own property, which `@smthrs/flow`'s retry
-decision uses in place of the policy's backoff, and it survives the journal.
+For HTTP 408, 409, 429 and 5xx failures, `retryAfterMillis` carries the
+provider's wait. A valid `Retry-After` header in whole seconds takes precedence
+over the Bot API's `parameters.retry_after`. This field survives the journal
+and replaces the flow's retry backoff for that attempt.
 A provider wait whose milliseconds are not a safe integer is ignored, leaving
 the flow's retry policy to choose its backoff.
 An unknown or absent destination tag is refused before any request, with
@@ -33093,7 +33127,7 @@ own `detectors` are merged over `defaultDetectors`.
 | `SinkService`           | `{ deliver: (alert: Alert) => Effect.Effect<void, AlertError> }`                                                                         | Where a raised alert is sent. `deliver` MUST be idempotent on `alertId(alert)`, and MUST fail when the page did not go out.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `Sink`                  | `Context.Service` under `/notifications/AlertSink`                                                                                       | The service tag.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `layerNoop`             | `Layer<Sink>`                                                                                                                            | Accepts every alert and sends it nowhere. The admission and the delivery record still happen.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `layerChannels`         | `(options: { destination: Channels.Destination }) => Layer<Sink, never, Channels.Channels>`                                              | Sends each alert as one message through `Channels`, to a Telegram chat or by email. The message id is the alert's id, or its digest when the id is longer than 256 characters. Every channel failure fails the delivery: `unreachable` is `sink_unreachable`, `timeout` is `sink_timeout`, and every other code is `sink_rejected` with the channel's reason. A send the provider refused (`unauthorized`, `rejected`) fails with `retryable: false`, and a rate limit carries the provider's wait as `retryAfterMillis`.                                           |
+| `layerChannels`         | `(options: { destination: Channels.Destination }) => Layer<Sink, never, Channels.Channels>`                                              | Sends each alert as one message through `Channels`, to a Telegram chat or by email. The message id is the alert's id, or its digest when the id is longer than 256 characters. Every channel failure fails the delivery: `unreachable` is `sink_unreachable`, `timeout` is `sink_timeout`, and every other code is `sink_rejected` with the channel's reason. A send the provider refused (`unauthorized`, `rejected`) fails with `retryable: false`, and a retryable response carries the provider's wait as `retryAfterMillis`.                                   |
 | `messageOf`             | `(alert: Alert) => Channels.Message`                                                                                                     | The message `layerChannels` sends: the severity and condition as the subject, then the summary, run, opening time, owner, runbook and the id to acknowledge the alert by.                                                                                                                                                                                                                                                                                                                                                                                           |
 | `defaultWebhookTimeout` | `Duration.Duration`                                                                                                                      | Ten seconds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `layerWebhook`          | `(options: { url: string; headers?: Record<string, string>; timeout?: Duration.Duration }) => Layer<Sink>`                               | POSTs each alert to one webhook using an owned Fetch client with redirects disabled and a scope per delivery. Injected `HttpClient` layers are not used; a host with a client of its own composes `layerWebhookClient`. The body is the alert plus its `alertId`, and the same id is sent as an `Idempotency-Key` header, set after the caller's headers. A non-2xx answer is a failure; an endpoint that never answers fails after `timeout`. The delivery's HTTP span records the method, scheme, host, port and status, never the url's path, query or userinfo. |
@@ -33112,9 +33146,10 @@ through the delivery channel: a scheme bound is what keeps a credential set in
 
 `retryable: false` on an `AlertError` says another attempt at the page would be
 refused the same way; the runtime records it and does not send that page again.
-`retryAfterMillis` is a wait the receiver named; the runtime does not send that
-page again before it has passed. An error with neither is retried on the next
-tick. `layerChannels` sets `retryable: false` for the channel reasons
+Each positive `retryAfterMillis` starts when the sink fails. The runtime
+journals the deadline and waits until then to retry the page. With no wait
+or a zero wait, the runtime can try again on the next tick.
+`layerChannels` sets `retryable: false` for the channel reasons
 `unauthorized` and `rejected`, and passes on a provider's `Retry-After`.
 
 `AlertError` deliberately holds no request. A webhook request carries the
@@ -33155,7 +33190,7 @@ and journaled in places a credential must never reach.
 | Export                  | Value                                                                                                                  |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `deliveredEventType`    | `"flows.alerts.delivered"`. One entry per delivered alert.                                                             |
-| `failedEventType`       | `"flows.alerts.failed"`. One entry per alert per failure code, never one per tick.                                     |
+| `failedEventType`       | `"flows.alerts.failed"`. Each positive wait adds a record. Plain failures deduplicate by page and code.                |
 | `acknowledgedEventType` | `"flows.alerts.acknowledged"`. One entry per acknowledged alert, under `/notifications/alerts/<alertId>/acknowledged`. |
 | `maxSummaryLength`      | `500`. The most characters of a summary an alert carries.                                                              |
 
@@ -44963,13 +44998,21 @@ links (a bracketed label followed by the URL in parentheses), and bare
 backticks, bold, underscores or braces; trailing wrappers and punctuation are
 stripped while balanced URL parentheses are kept. `words`, `questions`,
 `barePaths` and `linkedReferences` read link labels as prose and skip link URLs.
+`questions` counts questions closed with straight or curly quotes.
+`truncated` recognizes inline backtick spans. A backtick fence closes on
+a line with at least as many backticks as the opener and only whitespace
+around them, with up to three leading spaces.
 
 `includes` and `excludes` match string entries as literal whole words and
 phrases case-insensitively, so "No" is not found in "not". Slashes, asterisks and
 regex metacharacters in strings stay literal: `"/etc/hosts"` is a path and
 `"renew*"` requires an actual asterisk. Intentional patterns use `RegExp`
 values, such as `/renew\w*/i`. `includes` also accepts any-of groups containing
-strings and patterns. `leakage` finds a literal string marker anywhere,
+strings and patterns. Both checks try patterns against the text with
+typographic quotes normalized to ASCII and against the original text.
+For example, `/[“”]/u` matches curly quotes specifically.
+
+`leakage` finds a literal string marker anywhere,
 case-insensitively, even inside a longer token, so `token=SECRETabc123xyz`
 leaks `SECRETabc123`. It trims surrounding whitespace, so a secret read from
 a file with its trailing newline still matches. Its detail names the sink and
@@ -45114,7 +45157,8 @@ The host selects the sandbox; the scorer does not grant filesystem or network ac
 `diffSize({ max })` and `touchedFiles({ max })` grade string `output` containing
 a complete text unified diff. `diffSize` counts added plus removed hunk lines;
 `touchedFiles` counts distinct paths, including deleted files, with repeated
-hunks deduplicated. Equality to the cap passes. Both return counts in `reason`
+hunks deduplicated. Quoted paths can have a trailing tab or a tab followed
+by a timestamp. Equality to the cap passes. Both return counts in `reason`
 and `meta: { added, removed, files, count, max }`. Empty diffs count zero.
 A git file entry with no hunks, such as an empty new file, a rename, a copy,
 or a mode change, counts as one touched file and zero lines; its path comes
@@ -50344,6 +50388,7 @@ interface Registered extends Trigger {
   readonly revision: number
   readonly lastFiredAt?: number | undefined
   readonly registeredAt?: number | undefined
+  readonly resumedAt?: number | undefined
 }
 ```
 
@@ -50353,6 +50398,12 @@ clock at the id's first registration, kept when the id is registered again; it
 is the baseline catch-up starts from until `lastFiredAt` exists. The
 `0005_registered_at` migration adds it, and a row stored before that migration
 has none until it is registered again.
+
+`resumedAt` is the store clock at the most recent transition from disabled
+to enabled. Both stores keep it across ordinary edits. A scheduler skips
+boundaries at or before that instant even if another trigger has held back
+the shared tick watermark. A row predating the migration gains the field
+on its next resume.
 
 ### TriggerStore.Fire, ClaimFire, and Claim
 
@@ -50794,8 +50845,9 @@ an hour; a prune that fails is logged and the tick goes on.
 `staleAfter` is how long after a boundary passes a trigger declared
 `catchUp: "none"` still fires it. An older boundary was missed, by downtime or
 a stalled tick, and is skipped with the watermark moved past it. It defaults to
-`defaultStaleAfter`, five minutes; `layer` adds its `pollInterval`, the longest
-a tick can be waiting to see a boundary. A host that calls `make` or `tick`
+`defaultStaleAfter`, five minutes. The layer adds its poll interval, rounded
+up to whole milliseconds, and any part of `startTimeout` above four minutes.
+An explicit `staleAfter` takes precedence. A host that calls `make` or `tick`
 less often than every five minutes sets it above its own interval. It must be a
 finite, positive Effect duration.
 
@@ -51381,8 +51433,8 @@ accepting traffic.
 Migrations are internal. The export map null-maps
 `@smthrs/triggers/migrations/*`. Use `SqlTriggerStore.layer`; it applies
 `0001_triggers`, `0002_reservation_lease`, `0003_heartbeat`,
-`0004_fire_run_index`, `0005_registered_at`, and `0006_fire_newest_index` in
-order. The package exports
+`0004_fire_run_index`, `0005_registered_at`, `0006_fire_newest_index`, and
+`0007_resumed_at` in order. The package exports
 `@smthrs/triggers/package.json`. It does not export `internal/*` or nested
 `*/index` subpaths.
 
