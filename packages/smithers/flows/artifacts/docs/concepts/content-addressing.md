@@ -11,7 +11,7 @@ hashing what the caller handed over. That single decision is where every other
 property in this package comes from.
 
 Three things follow immediately. Two callers who produce the same bytes produce
-the same address, so storing the second copy is free. An address is a proof
+the same address, so the store can reuse the existing blob. An address is a proof
 obligation the store can check at any moment, so a read can verify rather than
 trust. And a digest is safe to write into a durable row, ship over a network,
 or print in a log, because it reveals nothing about where the bytes live or who
@@ -89,8 +89,9 @@ traverse-only `/home` at `0711`: a store creates only directories their owner
 can read, so neither that ancestor nor its parents hold an entry a store made.
 This persists new fanout and lock directory entries and nested configured directories.
 Every put repeats these barriers, including a deduplicated retry after an
-interrupted publication. A sync refusal fails with `ArtifactStoreError` code
-`unavailable`. `best-effort` is the explicit weaker capability for a
+interrupted publication. If a verified blob is read-only, the store can
+sync it through a read-only handle without replacing it or changing its mode.
+A failed payload sync still reports `ArtifactStoreError` code `unavailable`. `best-effort` is the explicit weaker capability for a
 host that cannot sync file or directory handles. Both modes require exclusive
 writable handles and symlink inspection; unsupported hosts fail as `unavailable`.
 

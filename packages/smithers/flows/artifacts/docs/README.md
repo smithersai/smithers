@@ -42,7 +42,7 @@ Host completion and release finalizers can extend cancellation latency.
 ## Install
 
 ```bash
-npm install @smthrs/artifacts@next effect
+npm install @smthrs/artifacts@next @effect/platform-node effect
 ```
 
 `@effect/platform-node` supplies the Node.js implementations of the services
