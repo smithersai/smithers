@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-543 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+544 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -87,6 +87,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **ui:** keep editor and terminal colors in sync with the Paper theme ([02523f60df](https://github.com/smithersai/smithers/commit/02523f60df1ce076e1fa8e3415df7215124b7d89))
 - **ci:** pin the workspace pnpm launcher to stabilize cross-runner cache keys ([7aef60f7b9](https://github.com/smithersai/smithers/commit/7aef60f7b9021373fc11ca093179f07936480dd8))
 - **repo-targets:** recognize host globals in object bindings ([4996e65c20](https://github.com/smithersai/smithers/commit/4996e65c20a84bcb5f7c2f0066a2242dc30bed09))
 - **site:** embed the Factory sign and prevent injected scripts on terminal screens ([7a4d3076b8](https://github.com/smithersai/smithers/commit/7a4d3076b8cdb39b52fa59c74f2a23108978059b))
