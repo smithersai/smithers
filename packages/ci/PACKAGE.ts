@@ -196,7 +196,9 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts
         "test/fixtures/lifecycle.json",
         "test/fixtures/failed-steps.json",
         "test/fixtures/replay-report.example.json",
-        "scripts/box-replay.mjs"
+        // BoxCollection calls main(), which stages the shell script before launching the box.
+        "scripts/box-replay.mjs",
+        "scripts/box-replay.sh"
       ],
       reads: workspaceSources,
       deps: [toolCaches],

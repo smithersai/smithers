@@ -322,7 +322,6 @@ describe("//packages/ci testParts isolation and root labels", () => {
         "packages/ci/dprint.json",
         "packages/ci/PACKAGE.ts",
         "packages/ci/benchmarks/predictive-repos.json",
-        "packages/ci/scripts/box-replay.sh",
         "packages/ci/scripts/npm-readme.md"
       ]
     ) {
@@ -340,11 +339,13 @@ describe("//packages/ci testParts isolation and root labels", () => {
     expect(allInputSets.testCli.has(quickstart)).toBe(false)
     expect(allInputSets.testNative.has(quickstart)).toBe(false)
 
-    // Runtime-shared scripts/fixtures needed by specific parts remain present.
-    expect(allInputSets.testReplay.has("packages/ci/scripts/box-replay.mjs")).toBe(true)
-    expect(allInputSets.testRest.has("packages/ci/scripts/box-replay.mjs")).toBe(true)
-    expect(allInputSets.testCli.has("packages/ci/scripts/box-replay.mjs")).toBe(false)
-    expect(allInputSets.testNative.has("packages/ci/scripts/box-replay.mjs")).toBe(false)
+    // BoxCollection calls the launcher, which copies the shell script before starting a box.
+    for (const script of ["packages/ci/scripts/box-replay.mjs", "packages/ci/scripts/box-replay.sh"]) {
+      expect(allInputSets.testReplay.has(script), script).toBe(true)
+      expect(allInputSets.testRest.has(script), script).toBe(true)
+      expect(allInputSets.testCli.has(script), script).toBe(false)
+      expect(allInputSets.testNative.has(script), script).toBe(false)
+    }
 
     expect(allInputSets.testRest.has("packages/ci/test/cli/restarted.mjs")).toBe(true)
     expect(allInputSets.testCli.has("packages/ci/test/cli/restarted.mjs")).toBe(true)

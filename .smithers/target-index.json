@@ -66785,6 +66785,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/ci/scripts/box-replay.sh",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/ci/vitest.part-replay.config.ts"
       }
