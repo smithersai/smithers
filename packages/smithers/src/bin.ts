@@ -8,7 +8,7 @@ import * as Audience from "@smthrs/build-cli/Audience"
 import * as Redaction from "@smthrs/journal/Redaction"
 import * as Argv from "./cli/Argv.ts"
 import { agentArguments, formattedLogArguments, legacyArguments } from "./cli/Compatibility.ts"
-import { deferTypeScript, profileInvocation } from "./internal/Bootstrap.ts"
+import { deferTypeScript, profileInvocation, withRegistryProject } from "./internal/Bootstrap.ts"
 import * as Failure from "./internal/Failure.ts"
 import * as NodeVersion from "./internal/NodeVersion.ts"
 import { refusal } from "./Unsupported.ts"
@@ -76,6 +76,15 @@ const start = async (): Promise<void> => {
     }
     installEffectResolution()
     process.argv.splice(2, process.argv.length - 2, ...legacy)
+    // LegacyBin starts execution as an import side effect. Warm only its
+    // registry and restore project discovery before that entry runs.
+    await withRegistryProject(
+      async (scoped) => {
+        if (scoped) await import("./Command.ts")
+      },
+      process.env,
+      process.argv[1]
+    )
     await import("./cli/LegacyBin.ts")
   } else {
     const { main } = await import("./cli/Entry.ts")

@@ -30,13 +30,15 @@ export const profileInvocation = (args: ReadonlyArray<string>) =>
 /**
  * A second cold VibeLang import otherwise prefills the entire workspace.
  * Name the CLI project only while the source executable loads its registry.
+ * The callback learns whether this call set the project, so a preload can
+ * leave installed CLIs and caller-supplied projects alone.
  * Nested packages keep their own projects. Restore discovery before a
  * command can load project declarations or start another process.
  * @category execution
  * @since 1.0.0
  */
 export const withRegistryProject = async <A>(
-  load: () => Promise<A>,
+  load: (scoped: boolean) => Promise<A>,
   env: Record<string, string | undefined>,
   executable: string | undefined,
   source: string = import.meta.url
@@ -45,10 +47,10 @@ export const withRegistryProject = async <A>(
     env["VIBELANG_PROJECT"] !== undefined || !source.endsWith("/src/internal/Bootstrap.ts") ||
     (executable !== fileURLToPath(new URL("../../bin/smithers.mjs", source)) &&
       executable !== fileURLToPath(new URL("../bin.ts", source)))
-  ) return load()
+  ) return load(false)
   env["VIBELANG_PROJECT"] = fileURLToPath(new URL("../../tsconfig.json", source))
   try {
-    return await load()
+    return await load(true)
   } finally {
     delete env["VIBELANG_PROJECT"]
   }

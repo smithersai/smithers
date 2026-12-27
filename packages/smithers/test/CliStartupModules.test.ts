@@ -167,3 +167,45 @@ export const Package = S.Package({ targets: { [Target.Check]: S.Shell.Test({ she
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+it("uses the CLI project for legacy command imports and restores discovery before execution", () => {
+  const root = mkdtempSync(join(tmpdir(), "smthrs-startup-legacy-"))
+  const receipt = join(root, "projects.json")
+  const observe = "data:text/javascript," + encodeURIComponent(`
+import { registerHooks } from "node:module";
+import { writeFileSync } from "node:fs";
+const projects = {};
+registerHooks({
+  load(url, context, next) {
+    const name = url.split("?")[0];
+    if (name.endsWith("/src/Command.ts") || name.endsWith("/src/cli/LegacyBin.ts")) {
+      projects[name] = process.env.VIBELANG_PROJECT ?? null;
+    }
+    return next(url, context);
+  }
+});
+process.on("exit", () => writeFileSync(${JSON.stringify(receipt)}, JSON.stringify(projects)));
+`)
+  try {
+    const result = spawnSync(process.execPath, ["--import", observe, cli, "ps", "--json"], {
+      cwd: root,
+      env: childEnvironment({
+        ...process.env,
+        HOME: root,
+        SMITHERS_AUDIENCE: "human",
+        SMITHERS_REMOTE: "",
+        VIBELANG_PROJECT: undefined
+      }),
+      encoding: "utf8"
+    })
+    expect(result.status, result.stderr).toBe(0)
+    expect(JSON.parse(result.stdout)).toBeDefined()
+    const projects = JSON.parse(readFileSync(receipt, "utf8"))
+    expect(projects[new URL("../src/Command.ts", import.meta.url).href]).toBe(
+      fileURLToPath(new URL("../tsconfig.json", import.meta.url))
+    )
+    expect(projects[new URL("../src/cli/LegacyBin.ts", import.meta.url).href]).toBeNull()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}, 120_000)
