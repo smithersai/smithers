@@ -25,6 +25,15 @@ const packagePages = [
 ]
 
 describe("revert documentation", () => {
+  it.each(["README.md", "docs/concepts/version-control-as-a-capability.md"])(
+    "%s explains that custom implementations may omit optional operations",
+    (page) => {
+      const markdown = read(page)
+      expect(markdown).not.toMatch(/never by property absence/i)
+      expect(markdown).toMatch(/omit `root`, `revert`, or `opRestore`/)
+    }
+  )
+
   it.each(["testing", "run-jj-in-a-browser"])("%s never probes support by reverting", (guide) => {
     const markdown = read(`docs/guides/${guide}.md`)
     const sections = markdown.split(/(?=^#{1,6} )/m)
@@ -35,6 +44,21 @@ describe("revert documentation", () => {
       expect(section).not.toMatch(/\bcall\s+`revert`/i)
       expect(section).not.toContain("canRevert")
     }
+  })
+})
+
+describe("snapshot documentation", () => {
+  it("lists the two CLI snapshot diagnostics under unknown", () => {
+    const unknown = read("docs/troubleshooting.md").split(/^## unknown$/m)[1]?.split(/^## /m)[0]
+    expect(unknown).toContain("jj snapshot: ... is not an operation id")
+    expect(unknown).toContain("jj snapshot: ... is not a commit id and change id")
+  })
+
+  it("warns about losing edits when explaining browser undo", () => {
+    const page = read("docs/troubleshooting.md")
+    const section = page.split(/^### "jj is not available in the browser"$/m)[1]?.split(/^### /m)[0]
+    expect(section).toContain("overwrites uncommitted edits")
+    expect(section).toContain("`commitId`")
   })
 })
 

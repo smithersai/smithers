@@ -184,10 +184,11 @@ usable binary, or `unsupported_version` when the binary is older than
 `NodeJj.minimumVersion` or prints a version this package cannot parse. Both
 fail the operation; building a CLI layer never probes or fails.
 
-**Feature detection is by error code, never by property absence.** A backend
-that cannot perform an operation keeps the method and answers `not_installed`,
-so `"revert" in jj` tells a caller nothing and the code that comes back tells
-it everything.
+A custom `Jj` may omit `root`, `revert`, or `opRestore`. Check that the method
+is defined before calling it. Every built-in layer defines all three, but a
+requested operation can still fail with `not_installed`. For example, the
+browser layer defines `revert` and always returns that error. Never run a
+revert just to check for support.
 
 ## In a browser tab
 
