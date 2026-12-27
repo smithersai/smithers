@@ -58,7 +58,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-550 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+551 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -477,6 +477,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- **test(build):** verify deferred deadlines and incomplete remote restores ([65270ea739](https://github.com/smithersai/smithers/commit/65270ea739d85e75e781c028df90ab53f3713935))
 - **test(ci):** verify pnpm module search order through nested script launches ([b4491c4ed1](https://github.com/smithersai/smithers/commit/b4491c4ed19ced3e673bfe7693251d308412f796))
 - **test(tui):** verify the Paper accent in the ANSI 256-color cube ([1f5dcdd64d](https://github.com/smithersai/smithers/commit/1f5dcdd64d00c391a3cd79405cbdbeeae060b20a))
 - **test(build):** cover incremental selection, cache manifests and remote retries ([d9bbb28898](https://github.com/smithersai/smithers/commit/d9bbb28898716b66bd48f4096f745245346cb091))
