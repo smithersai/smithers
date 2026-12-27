@@ -58,10 +58,11 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-551 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+552 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
+- **state:** distinguish runner isolation limits from cache retries ([9393948ee5](https://github.com/smithersai/smithers/commit/9393948ee55025035d909f53ec0237a8e22a12dc))
 - **ci:** compare installed inputs across shards with different keys ([6eb6698858](https://github.com/smithersai/smithers/commit/6eb6698858a764cc676d6d90c576831b57ed86d5))
 - **state:** measure execution time and deadline misses behind matching CI keys ([8668236a22](https://github.com/smithersai/smithers/commit/8668236a2271d611f4d8bb1d078e34ee01c1cad9))
 - **ci:** identify the storage case behind a discarded attempt and verify receipt compatibility ([d3a0a46a50](https://github.com/smithersai/smithers/commit/d3a0a46a50ba9ba40105913d07f00674578365ff))
