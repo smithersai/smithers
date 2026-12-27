@@ -17,6 +17,14 @@ names the revision it expects. Each build names the current edition.
 | repair | Follow helper imports again | 5 of 5 | Reuse the first result at a new revision |
 | target | Index by test target | 4 of 5 | Only impact.mjs changes |
 
+On **Direct imports** and [Index by test](https://factory.smithers.sh/smithers#smithers/repository/target),
+**Files changed** compares the selected recipe with the recorded Git
+recipe. Restoring the original rule removes that diff. **Run locally**
+installs a pinned reviewer before checking out the recorded Git input.
+The private link opens **Outputs → Files changed** for verification
+against the real repository and optional Git patch download. A blocked
+run needs a corrected rule and a passing build before export.
+
 The host reconstructs four spans in three tracked PACKAGE.ts files and
 compares the resulting Git tree with the original. CI checks those files and
 the five generated outputs in a fresh workspace. Everything outside the

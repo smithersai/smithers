@@ -9,6 +9,18 @@ function repoInvitation() {
     ${icon("arrow")}</a>`
 }
 
+function recipeDiff(stack, base) {
+  const text = (value) => JSON.stringify(value, null, 2) + "\n"
+  const change = diff(text(archive.repository.stack), text(stack))
+  if (!change.adds && !change.dels) return ""
+  const path = ".smithers/flows/factory/stack.json"
+  return `<details open class="repo-manifest"><summary>Files changed
+    <code>${path}</code><span>+${change.adds}</span><span>−${change.dels}</span></summary>
+    <div class="repo-hunk" aria-label="Recipe changes from Git">${change.body}</div>
+    <a href="${repoLink}/blob/${base}/${path}">View original at ${base.slice(0, 8)} ↗</a>
+  </details>`
+}
+
 function repoLesson(step) {
   const { base, proof, runs } = archive.repository
   const key = repoRoutes.includes(step) ? step : "cold"
@@ -72,6 +84,7 @@ function repoLesson(step) {
     </div>
     <div class="repo-meta"><b class="${complete ? "passed" : "failed"}">${status} · ${compact(run.ms)}</b>
     <span>${run.reused} of 5 reused</span><span>${run.ci ? "CI //:verify · " + run.ci.count + " files" : "CI skipped"}</span><span>Host recording · Git + MCP</span></div>
+    ${recipeDiff(result.stack, base)}
   </div>
   <div class="repo-grid">
     <section><h3>Mythical history</h3><p class="repo-hint">Five rules in build order. Select one to see what it produced.</p>
@@ -106,22 +119,32 @@ function repoLesson(step) {
     <button class="outline" data-download="receipt">Download recording</button>
   </details>
   <dialog id="repo-command" aria-labelledby="repo-how"><div class="bar"><b id="repo-how">Reproduce on Git · ${hash}</b><button class="outline">Close</button></div><div class="pad">
-    <p>Save this recipe as <code>stack.json</code> in a fresh directory. Review it, then run these commands there with Git and Node 24+. The setup installs the pinned Smithers packages with npm.</p>
+    <p>Save this recipe as <code>stack.json</code> in a fresh directory. Review it, then run these commands there with Git and Node 24+. The commands install the local reviewer from <a href="${repoLink}/tree/${reviewerCommit}">${reviewerCommit.slice(0, 8)}</a> with npm, then switch to the recorded inputs.</p>
     <pre>${esc(repoCommands(base))}</pre>
-    <p>${complete ? "The build checks eight files. Run it again to inspect cache reuse." : "This recipe intentionally fails the migration check. In the local workspace, amend migration to collect transitive and rebuild."} Open the printed local address to review. Only a person can approve.</p>
+    <p>${complete ? "The build checks eight files. Run it again to inspect cache reuse." : "This recipe intentionally fails the migration check. In the local workspace, amend migration to collect transitive and rebuild."} Open the printed private link. Compare the recipe in <b>Outputs → Files changed</b>. Accept each revision to download a Git patch.</p>
     <button class="primary" data-download="stack" disabled>Save stack.json</button> <button class="outline" id="repo-copy">Copy commands</button>
   </div></dialog></section>`
 }
 
+// Install a reviewed host separately from the recording's immutable input tree.
+const reviewerCommit = "bbb722249ce3be9b65c3744c07c5e6af4dcec9b6"
+
 function repoCommands(base) {
-  return `git init smithers
+  return `(
+set -e
+test -s stack.json || { echo "Save stack.json here first"; exit 1; }
+mkdir smithers
 cd smithers
+git init
 git remote add origin ${repoLink}.git
-git fetch --depth=1 origin ${base}
+git fetch --depth=1 origin ${reviewerCommit}
 git checkout --detach FETCH_HEAD
 node apps/mvp/scripts/factory/setup.mjs ../factory-host
-node ../factory-host/factory.mjs --stack ../stack.json build
-node ../factory-host/factory.mjs serve`
+git fetch --depth=1 origin ${base}
+git checkout --detach FETCH_HEAD
+node ../factory-host/factory.mjs --stack ../stack.json build || echo "Check the run in Actions"
+node ../factory-host/factory.mjs serve
+)`
 }
 
 async function bindLesson() {
