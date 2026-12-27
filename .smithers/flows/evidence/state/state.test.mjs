@@ -2089,6 +2089,35 @@ test('workspace failures and skips stay visible even when every shard supplied a
   assert.doesNotMatch(result.detail, /Max planning|hidden|secret/)
 })
 
+test('cross-shard comparisons count complete labels without echoing tool or package identities', () => {
+  const a = 'a'.repeat(64), b = 'b'.repeat(64), c = 'c'.repeat(64)
+  const base = { root: a, packages: b, tools: b, commands: a }
+  const run = (label, key, inputDigests = base) => ({ label, key, inputDigests, status: 'ran', durationMs: 8 })
+  const part = (index, results) => shard(index, {
+    shard: { index, count: 3 }, results, counts: { ran: results.length, hit: 0, failed: 0, skipped: 0 }
+  })
+  const first = part(0, [run('private', a), run('tool', b), run('other', a), run('missing', a)])
+  const second = part(1, [
+    run('private', b, { ...base, root: b, packages: a }),
+    run('tool', c, { ...base, commands: c }),
+    run('other', b), run('missing', c, null)
+  ])
+  const third = part(2, [run('private', c, { ...base, packages: c, tools: a }), run('missing', b)])
+  const partial = workspaceResults(3, [first, second])
+  assert.equal(partial.complete, false)
+  assert.deepEqual(partial.inputChanges, { compared: 3, changed: { root: 1, packages: 1, tools: 0, commands: 1 } })
+  const full = workspaceResults(3, [third, second, first])
+  assert.deepEqual(full.inputChanges, { compared: 3, changed: { root: 1, packages: 1, tools: 1, commands: 1 } })
+  assert.deepEqual(full.inputChanges, workspaceResults(3, [first, second, third]).inputChanges)
+  assert.doesNotMatch(JSON.stringify(full), /private|aaaaaa|bbbbbb|cccccc/)
+  for (const invalid of [null, {}, { ...base, root: 'private' }, { ...base, commands: 4 }, { ...base, tools: c }]) {
+    const inconsistent = part(2, [run('private', a, invalid)])
+    assert.equal(workspaceResults(3, [first, part(1, [run('private', b)]), inconsistent]).inputChanges, undefined)
+  }
+  assert.equal(workspaceResults(3, [first, part(1, [run('private', a)])]).inputChanges, undefined)
+  assert.equal(workspaceResults(3, [first, second, part(2, [run('other', 'invalid')])]).inputChanges, undefined)
+})
+
 test('repeated work needs successful runs of the same label and key on different shards', () => {
   const key = 'a'.repeat(64)
   const run = (label, durationMs, id = key) => ({ label, durationMs, key: id, status: 'ran' })

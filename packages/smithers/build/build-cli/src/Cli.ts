@@ -49,6 +49,7 @@ import * as PeerCache from "./internal/PeerCache.ts"
 import * as RemoteCi from "./internal/RemoteCi.ts"
 import { withRunView } from "./internal/RunView.ts"
 import * as SavedReport from "./internal/SavedReport.ts"
+import { shardInputs } from "./internal/ShardInputs.ts"
 import * as Shards from "./internal/Shards.ts"
 import { requireRecorded } from "./internal/UnrecordedGates.ts"
 import * as KnownRed from "./KnownRed.ts"
@@ -1269,7 +1270,8 @@ export const runCi = async (
       ).then((summary) => recordShard(summary, shard)),
       environmentOf(config)["SMITHERS_CI_RECEIPT"] === "plan"
         ? { targets: merged.targets, roots: merged.roots, pattern }
-        : undefined
+        : undefined,
+      shard !== undefined && "resultsFile" in flags && flags.resultsFile !== undefined ? nodes : undefined
     )
   }
 }
@@ -1412,16 +1414,28 @@ interface ExecutionContext {
 }
 
 /** Retain each execution's context, without serializing it. */
-const executions = new WeakMap<Executor.Summary, ExecutionContext>()
+interface LocalExecution extends ExecutionContext {
+  readonly shardTargets?: ReadonlyMap<string, Planner.PlannedTarget>
+}
+
+const executions = new WeakMap<Executor.Summary, LocalExecution>()
 
 const rememberExecution = async <A extends Executor.Summary | PackageExec.PlanReport>(
   index: PackageIndex.PackageIndex,
   knownRed: KnownRedList,
   pending: Promise<A>,
-  plan?: ExecutionContext["plan"]
+  plan?: ExecutionContext["plan"],
+  shardTargets?: LocalExecution["shardTargets"]
 ): Promise<A> => {
   const outcome = await pending
-  if (isSummary(outcome)) executions.set(outcome, { index, knownRed, ...(plan === undefined ? {} : { plan }) })
+  if (isSummary(outcome)) {
+    executions.set(outcome, {
+      index,
+      knownRed,
+      ...(plan === undefined ? {} : { plan }),
+      ...(shardTargets === undefined ? {} : { shardTargets })
+    })
+  }
   return outcome
 }
 
@@ -1611,11 +1625,21 @@ const writeResults = async (
   file: FileHandle,
   summary: Executor.Summary,
   config: RuntimeConfig,
-  execution: ExecutionContext
+  execution: LocalExecution
 ): Promise<string | undefined> => {
   try {
     const receipt = receiptOf(summary, execution, environmentOf(config)["SMITHERS_CI_RECEIPT"] === "selection")
-    await writeReceipt(file, JSON.stringify(receipt) + "\n", config)
+    // Attach diagnostic extensions only to the local shard's results file.
+    const { shardTargets } = execution
+    const document = shardTargets === undefined ? receipt : {
+      ...receipt,
+      results: receipt.results.map((row) => {
+        if (row.status !== "ran") return row
+        const inputDigests = shardInputs(shardTargets.get(row.label), row.key)
+        return inputDigests === undefined ? row : { ...row, inputDigests }
+      })
+    }
+    await writeReceipt(file, JSON.stringify(document) + "\n", config)
     return undefined
   } catch (cause) {
     return `results file: ${Diagnostic.describe(cause)}`

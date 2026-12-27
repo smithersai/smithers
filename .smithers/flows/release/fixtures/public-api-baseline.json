@@ -1482,6 +1482,7 @@
         "internal/ScheduleOrder.d.ts": "f7de3ff4341573b5c9914e644d4bd2c78db623369cd07d8440169bd8d0f2d852",
         "internal/SdkIdentity.d.ts": "6712db980f7949f4c77f06640c72b5bc8b9607b1bbd9276c81b22901590a72e6",
         "internal/SfsObserved.d.ts": "67241ad3c2079ea8a6a3c4d706e0af9b4140116d16304591c6ce84c84a35d7c9",
+        "internal/ShardInputs.d.ts": "1d2b822044c2cfad77d7c2545e0ab927025b8798d935572e93c0eddabf557f6b",
         "internal/Shards.d.ts": "c7653b6bd09aa03c2d4f1cce2ae91181e3ea35b76446d6ce3fb0fc08f04b4396",
         "internal/ShellWords.d.ts": "44b59ade726df8b47902caa83b1481d307770628defbc8723ced5b8b1c07ddef",
         "internal/TestUnitGraph.d.ts": "c489879f974d3a99fee23369370d7c7d8a100a95931689f744eba28dbc16e870",

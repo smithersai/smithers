@@ -171,6 +171,12 @@ describe("--shard", () => {
     const first = await record(out("first"))
     expect(statuses(first)).toEqual(["//:b ran", "//:d ran", "//:shared ran"])
     expect(first.shard).toEqual({ index: 1, count: 2 })
+    const digest = expect.stringMatching(/^[a-f0-9]{64}$/)
+    expect(first.results.find((row) => row.label === "//:b")).toMatchObject({
+      inputDigests: { root: digest, packages: digest, tools: digest, commands: digest }
+    })
+    expect(first.results.find((row) => row.label === "//:shared")).not.toHaveProperty("inputDigests")
+    expect(JSON.stringify(first)).not.toContain(root)
     // Shard 0 owns //:shared and finds it in the cache: together the two shards ran every target once.
     expect((await serve(root, ["ci", "//...", "--shard", "0/2", "--results-file", out("second")])).exitCode).toBe(0)
     const second = await record(out("second"))

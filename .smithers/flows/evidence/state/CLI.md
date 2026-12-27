@@ -548,6 +548,28 @@ host's display map can appear. Keep provider logs and raw records out of
 the MCP response. Use `causes` for the aggregate counts, since a policy
 can prevent storage without adding a reason to the individual result.
 
+When the same target runs on multiple shards with different keys, inspect
+`summary.inputChanges`. Its `compared` count includes each such label once
+when all observed successful executions have consistent diagnostics for each
+key. `changed` counts labels with differences in each group. Counts may
+overlap. A partial report covers only the shards received.
+
+| Group | Direct inputs compared |
+| --- | --- |
+| `root` | Workspace root dependency tree |
+| `packages` | Other installed dependency trees |
+| `tools` | Toolchain executables |
+| `commands` | Executables identified for the command, including native helpers |
+
+Local `smthrs ci --shard` writes `inputDigests` on eligible `ran` rows in
+`--results-file`. Each value fingerprints a sorted list of content digests,
+including duplicates. The extension contains no paths, command arguments or
+environment values. It is absent for unmatched plan keys and targets without
+recognized files. Missing or conflicting observations exclude that label.
+If nothing qualifies, the reader omits `inputChanges`. Equal groups can still
+have different paths, interpreters, configuration or other inputs. Use these
+counts to investigate differences. They cannot authorize reuse.
+
 To check whether the same inputs appeared on an earlier run, call
 `compareWorkspaceKeys(expected, current, baseline)` with two independently
 verified shard sets for the same workspace. Keep the revision and attempt

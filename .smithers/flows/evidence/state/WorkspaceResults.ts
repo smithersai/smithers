@@ -7,6 +7,39 @@ export interface WorkspaceShard {
 
 const object = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x)
 const duration = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 604_800_000
+// Successful executions with a common label but distinct keys can reveal
+// differences between workers. Only compare labels with complete evidence.
+// An identical key paired with conflicting diagnostics invalidates that label.
+const categories = ["root", "packages", "tools", "commands"] as const
+type Digests = Record<typeof categories[number], string>
+type Observations = Map<string, Map<string, Digests> | null>
+const validDigests = (value: unknown): value is Digests =>
+  object(value) && categories.every((field) => typeof value[field] === "string" && /^[a-f0-9]{64}$/.test(value[field]))
+
+function observe(inputs: Observations, label: string, key: string, value: unknown) {
+  const current = inputs.get(label)
+  if (current === null) return
+  const previous = current?.get(key)
+  if (!validDigests(value) || (previous && categories.some((field) => previous[field] !== value[field]))) {
+    inputs.set(label, null)
+  } else if (current) current.set(key, value)
+  else inputs.set(label, new Map([[key, value]]))
+}
+
+function compareInputs(inputs: Observations) {
+  const changed = { root: 0, packages: 0, tools: 0, commands: 0 }
+  let compared = 0
+  for (const byKey of inputs.values()) {
+    if (!byKey || byKey.size < 2) continue
+    compared++
+    const snapshots = [...byKey.values()]
+    for (const field of categories) {
+      if (snapshots.some((s) => s[field] !== snapshots[0]![field])) changed[field]++
+    }
+  }
+  return compared ? { compared, changed } : undefined
+}
+
 const reasons = new Map([
   ["it passed, but failed when confined to its declared inputs", "confinement"],
   ["it passed, but failed when confined to its declared inputs, on an earlier run", "prior confinement"],
@@ -120,6 +153,7 @@ export function workspaceResults(
   let confined = 0
   let retriesComplete = true
   let keysComplete = true
+  const inputs: Observations = new Map()
   const seen = new Set<number>()
   const totals = { hit: 0, ran: 0, failed: 0, skipped: 0 }
   const unstored = new Map<string, number>()
@@ -250,6 +284,7 @@ export function workspaceResults(
           executions.clear()
           continue
         }
+        observe(inputs, row.label, row.key, row.inputDigests)
         const id = row.key + row.label
         const group = executions.get(id)
         if (group) {
@@ -366,6 +401,7 @@ export function workspaceResults(
         seconds(longestSetup.planMs) + " planning"
     } :
     undefined
+  const inputChanges = repeated && compareInputs(inputs)
   const timeDetail = shares.length ? "Summed target time · " + shares.join(", ") : undefined
   return {
     ...totals,
@@ -380,6 +416,7 @@ export function workspaceResults(
     slowest,
     causes,
     repeated,
+    ...(inputChanges ? { inputChanges } : {}),
     confinement,
     failedAttempts,
     failedTests,
