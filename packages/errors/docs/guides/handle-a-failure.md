@@ -124,10 +124,18 @@ the class again.
 
 ## Log the summary and the details
 
+For a recognized integration error, log `error.reason` separately. A failure
+classified as `permission-denied` can carry `details.reason` of `rate-limited`.
+The top-level `reason` records the classification used for handling, while
+`details` preserves the caller's context.
+
 ```ts
+import { Core } from "@smthrs/integrations"
+
 logger.warn("integration call failed", {
   code: error.code,
   summary: error.summary,
+  ...(Core.IntegrationError.isIntegrationError(error) ? { reason: error.reason } : {}),
   details: error.details
 })
 ```

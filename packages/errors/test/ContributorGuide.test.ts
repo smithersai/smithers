@@ -18,6 +18,9 @@ it("directs callers to the typed reason and checks the delivery outcome before r
   const reconcile = guide.indexOf("if (error.details?.[\"outcomeUnknown\"] === true) return reconcileReceipt(error)")
   expect(reconcile).toBeGreaterThanOrEqual(0)
   expect(guide.indexOf("return retryLater(error)")).toBeGreaterThan(reconcile)
+  const log = guide.match(/logger\.warn\([\s\S]*?\n\}\)/)?.[0]
+  expect(log).toContain("...(Core.IntegrationError.isIntegrationError(error) ? { reason: error.reason } : {})")
+  expect(log).toContain("details: error.details")
 })
 
 it("limits the documented cross-copy refinement to the checked integration fields", () => {
