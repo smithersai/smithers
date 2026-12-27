@@ -333,7 +333,22 @@ const makeWith = (runtime: InboundReceiptStore) =>
     // for reconnects; retaining one per historical run would grow without bound.
     const terminalDeliveries = new Set<string>()
     const maximumTerminalDeliveries = 1024
-    const ingestion = yield* Semaphore.make(1)
+    // Keep one permit per durable identity while a delivery holds or waits for it.
+    const ingestions = new Map<IdempotencyKey, { readonly semaphore: Semaphore.Semaphore; users: number }>()
+    const serialized = (key: IdempotencyKey, effect: Effect.Effect<Receipt, ControlError>) =>
+      Effect.acquireUseRelease(
+        Effect.map(Semaphore.make(1), (semaphore) => {
+          const entry = ingestions.get(key) ?? { semaphore, users: 0 }
+          entry.users++
+          ingestions.set(key, entry)
+          return entry
+        }),
+        (entry) => entry.semaphore.withPermits(1)(effect),
+        (entry) =>
+          Effect.sync(() => {
+            if (--entry.users === 0) ingestions.delete(key)
+          })
+      )
     const control = yield* Control
 
     const lookup = Effect.fn("Channels.lookup")(
@@ -356,19 +371,21 @@ const makeWith = (runtime: InboundReceiptStore) =>
         })
       ),
       lookup,
-      ingest: Effect.fn("Channels.ingest")((request) =>
-        Effect.flatMap(snapshotRequest(request), (snapshot) =>
-          ingestion.withPermits(1)(Effect.gen(function*() {
-            const channel = yield* lookup(snapshot.channel)
-            const fingerprintHeaders = normalizedFingerprintHeaders(channel)
-            const bodyFingerprint = fingerprint(snapshot.raw.body, snapshot.raw.headers, fingerprintHeaders)
-            // This ordering is intentional: signature verification is the
-            // amplification guard and must happen before decode or Control access.
-            // The verifier receives its own body copy, so even a verifier that
-            // edits bytes cannot change what the decoder sees after approval.
-            yield* channel.verify({ ...snapshot.raw, body: copyBody(snapshot.raw.body) })
-            const externalKey = snapshot.raw.idempotencyKey
-            const durableKey = mutationKey(snapshot.channel, externalKey)
+      ingest: Effect.fn("Channels.ingest")(function*(request) {
+        const snapshot = yield* snapshotRequest(request)
+        const channel = yield* lookup(snapshot.channel)
+        const fingerprintHeaders = normalizedFingerprintHeaders(channel)
+        const bodyFingerprint = fingerprint(snapshot.raw.body, snapshot.raw.headers, fingerprintHeaders)
+        // This ordering is intentional: signature verification is the
+        // amplification guard and must happen before decode or Control access.
+        // The verifier receives its own body copy, so even a verifier that
+        // edits bytes cannot change what the decoder sees after approval.
+        yield* channel.verify({ ...snapshot.raw, body: copyBody(snapshot.raw.body) })
+        const externalKey = snapshot.raw.idempotencyKey
+        const durableKey = mutationKey(snapshot.channel, externalKey)
+        return yield* serialized(
+          durableKey,
+          Effect.gen(function*() {
             const prior = yield* runtime.lookupMutation(durableKey, bodyFingerprint)
             if (prior !== undefined) return externalReceipt(prior, externalKey)
 
@@ -408,8 +425,9 @@ const makeWith = (runtime: InboundReceiptStore) =>
               yield* runtime.recordMutation(durableKey, bodyFingerprint, receipt)
             }
             return externalReceipt(receipt, externalKey)
-          })))
-      ),
+          })
+        )
+      }),
       project: Effect.fn("Channels.project")(function*(request) {
         const channel = yield* lookup(request.channel)
         const key = deliveryKey(request.channel, request.run)
