@@ -1,0 +1,131 @@
+/** @jsxImportSource react */
+import { readFileSync } from "node:fs"
+import { renderToStaticMarkup } from "react-dom/server"
+import { UphillGauge, uphillCss, uphillScoreBand } from "@smthrs/ui"
+import { ArrowDownToLine, ArrowRight, ChevronDown, CircleHelp, GitCommitHorizontal, CalendarDays,
+  GitCompareArrows, ExternalLink, X, Check, Cpu, FlaskConical } from "lucide-react"
+import type { Report } from "./report.ts"
+
+export interface Artifact {
+  version: number
+  commit: string
+  updatedAt: string
+  environment: string
+  workload: string
+  busy: boolean
+  report: Report
+}
+
+const file = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8")
+const repo = "https://github.com/smithersai/smithers"
+const fixed = (n: number) => String(Number(n.toFixed(n < 1 ? 3 : 2)))
+const format = (value: number, unit: string) => unit !== "ns"
+  ? fixed(value) + (unit === "%" ? "%" : " " + unit)
+  : value >= 1e9 ? fixed(value / 1e9) + " s" : fixed(value / 1e6) + " ms"
+
+function Page({ data }: { data: Artifact }) {
+  const { report, commit, updatedAt, environment } = data
+  const { categories, opportunities } = report
+  const rows = categories.flatMap(c => c.metrics.map(m => ({ c, m })))
+    .sort((a, b) => a.m.score - b.m.score)
+  const exportUrl = "data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(data, null, 2))
+  return <>
+    <header><div className="wrap bar">
+      <div className="brand">
+        <img alt="" width="30" height="30" src={"data:image/svg+xml," + encodeURIComponent(file("../../../apps/mvp/scripts/factory/web/mark.svg"))}/>
+        Smithers <span>/</span> <span>Uphill</span>
+      </div>
+      <button id="help"><CircleHelp aria-hidden="true"/> Scoring</button>
+    </div></header>
+    <main className="wrap">
+      <div className="heading">
+        <h1>Product health</h1>
+        <div className="controls">
+          <button id="compare"><GitCompareArrows aria-hidden="true"/> Compare</button>
+          <input hidden id="upload" type="file" accept=".json,application/json"/>
+          <a className="primary" download={"smithers-" + commit.slice(0, 8) + ".json"} href={exportUrl}>
+            <ArrowDownToLine aria-hidden="true"/> Export JSON
+          </a>
+        </div>
+        <div className="meta">
+          <a href={repo + "/commit/" + commit}><GitCommitHorizontal aria-hidden="true"/>{commit.slice(0, 8)}</a>
+          <span><CalendarDays aria-hidden="true"/>{new Date(updatedAt).toLocaleString("en-US", {
+            month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC"
+          })} UTC</span>
+          <span><Cpu aria-hidden="true"/>{environment}</span>
+        </div>
+      </div>
+      {data.busy && <p className="busy">High host load · Recheck execution and journal timings on an idle machine.</p>}
+      <div id="message" role="status"></div>
+      <section aria-label="Category scores" className="panel">
+        <div className="gauges">
+          {categories.map(c => <button className="gauge" key={c.name} data-category={c.name} aria-pressed="false">
+            <UphillGauge score={c.score} label={c.title} size="lg"/>
+            <strong>{c.title}</strong><small>{c.subject}</small>
+          </button>)}
+        </div>
+        <div className="legend">
+          <span><i data-band="poor"/>0–49</span>
+          <span><i data-band="warn"/>50–89</span>
+          <span><i data-band="good"/>90–100</span>
+        </div>
+      </section>
+      <section aria-label="Measurements">
+        <div className="tools">
+          <h2 id="selection">Metrics</h2>
+          <button hidden id="reset">Clear filter <X aria-hidden="true"/></button>
+          <div className="switch">
+            <button id="gaps" aria-pressed={opportunities.length > 0}>Opportunities <span>{opportunities.length}</span></button>
+            <button id="all" aria-pressed={opportunities.length === 0}>All metrics <span>{rows.length}</span></button>
+          </div>
+        </div>
+        <div className="panel table">
+          <div className="grid labels"><span>Metric</span><span>Measured</span><span>Target</span><span>Score</span></div>
+          {rows.map(({ c, m }) => {
+            const gap = opportunities.find(o => o.category === c.name && o.metric === m.name)
+            const band = uphillScoreBand(m.score)
+            return <details key={m.name} data-group={c.name} data-key={m.name} data-gap={Boolean(gap)}
+              hidden={opportunities.length > 0 && !gap}>
+              <summary className="grid">
+                <div className="name"><i data-band={band}/><div><b>{m.title}</b><small>{c.title}{m.variable && " · High spread"}</small></div></div>
+                <div className="actual">{format(m.value, m.unit)}<small className="delta"/></div>
+                <div className="target"><span className="narrow">Target </span>{format(m.target, m.unit)}</div>
+                <div className="score" data-band={band}>
+                  <div><div style={{width: m.score + "%"}}/></div>{m.score}
+                </div>
+                <ChevronDown aria-hidden="true"/>
+              </summary>
+              <div className="more">
+                <div><h3>Measurement</h3><p>{m.description}</p>
+                  {m.samples.length > 0 && <p>Warm runs · {m.samples.map(n => format(n, m.unit)).join(" / ")}</p>}
+                  <a href={repo + "/blob/" + commit + "/" + c.source}>Method <ExternalLink aria-hidden="true"/></a>
+                </div>
+                <div><h3>{gap ? <><ArrowRight aria-hidden="true"/> Potential gain · +{fixed(gap.gain)} in {c.title}</> : <><Check aria-hidden="true"/> Target met</>}</h3>
+                  <p>{m.note}</p>
+                </div>
+              </div>
+            </details>
+          })}
+          <p id="empty" hidden>All targets met in this category.</p>
+        </div>
+      </section>
+    </main>
+    <dialog aria-labelledby="about">
+      <div className="bar"><h2 id="about">How scoring works</h2><button aria-label="Close" id="close"><X aria-hidden="true"/></button></div>
+      <p>Each metric earns up to 100 points. Lower is better for time and SQL counts. Divide the target by the measured value. For pass rates, divide the measured value by the target. Multiply by 100.</p>
+      <p>Each gauge averages its three scores. Opportunities rank by the points a category could gain if one metric reached its target. Select a gauge to filter, then expand a row to see its evidence.</p>
+      <h3><FlaskConical aria-hidden="true"/> Lab benchmarks</h3>
+      <p>Execution and journal timings use the median of three warm runs with fresh SQLite files. Each p95 uses nearest rank within a run. High spread means the slowest run exceeded 1.5 times the fastest. The 5 ms, 75 SQL, 0.5 ms and 10 ms budgets are proposed engineering goals.</p>
+      <p>CI replays 565 held-out changes from 18 repositories. The timing sample covers 90 changes with new failures across 17 repositories. Its target is the warm median in the December 25 benchmark. The scheduler was tuned on this corpus. Agent checks use scripted replies and an in-memory engine.</p>
+      <p>Use Compare with a previous JSON export from the same machine. Differences are descriptive. Reproduce timing changes before drawing conclusions.</p>
+    </dialog>
+  </>
+}
+
+export function render(data: Artifact) {
+  const body = renderToStaticMarkup(<Page data={data}/>)
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>Product health · Smithers</title><style>' + uphillCss + file("product.css") +
+    "</style></head><body>" + body + "<script>" + file("interactions.js") + "</script></body></html>"
+}

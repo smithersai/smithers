@@ -134,3 +134,16 @@ it("manual Linux faults run only the existing fault job and keep nightly campaig
   assert.equal(workflow.permissions.contents, "read")
   assert.deepEqual(advisoryFlags(workflow.jobs["e2e-faults"]), [])
 })
+
+it("the nightly product report consumes the scheduled measurement before artifact upload", () => {
+  const workflow = parseWorkflow(readFileSync(join(root, ".github/workflows/reliability.yml"), "utf8"))
+  const steps = workflow.jobs["benchmark-observations"].steps
+  const index = steps.findIndex(step => step.run?.includes(".agents/uphill/product/run.ts"))
+  const measurement = steps.findIndex(step => step.run?.includes("flow start bench/gate"))
+  assert.ok(measurement >= 0 && index > measurement)
+  assert.match(steps[index].run, /reliability-artifacts\/bench\/product "\$GITHUB_SHA" reliability-artifacts\/bench\/result.json/)
+  const upload = steps.findIndex(step => step.uses?.startsWith("actions/upload-artifact@"))
+  assert.ok(upload > index)
+  assert.equal(steps[upload].if, "always()")
+  assert.equal(steps[upload].with.path, "reliability-artifacts/bench/**")
+})
