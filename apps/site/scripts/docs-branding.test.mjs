@@ -37,3 +37,13 @@ test("Node provider example labels its private model host before importing it", 
   const docs = readFileSync(new URL("../../../packages/smithers/flows/platform-node/docs/api.md", import.meta.url), "utf8")
   assert.match(docs, /`@smthrs\/model-host` package is workspace-private/)
 })
+
+test("the docs header makes room for the full name and a separate Search control", () => {
+  const css = readFileSync(new URL("../src/styles/starlight.css", import.meta.url), "utf8")
+  const title = readFileSync(new URL("../src/components/SiteTitle.astro", import.meta.url), "utf8")
+  assert.match(title, /class="docs-brand"[^>]*>\s*<SiteTitle \/>\s*<smithers-products/)
+  assert.match(css, /\.title-wrapper\s*\{[^}]*container:\s*docs-title \/ inline-size/)
+  assert.match(css, /@container docs-title [^{]+\{\s*\.docs-brand \.site-title img\s*\{\s*display: none/)
+  assert.doesNotMatch(css, /\.site-title span\s*\{[^}]*display:\s*none/)
+  assert.match(css, /@container docs-nav [^{]+\{\s*\.header\s*\{\s*grid-template-columns: max-content minmax\(0, 1fr\) auto/)
+})
