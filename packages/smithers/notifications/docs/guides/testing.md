@@ -154,7 +154,8 @@ about behavior rather than about a return value:
 - `flows/notifications/Admitted`, one per retained notification.
 - `flows/notifications/Promoted`, one per drained boundary.
 - `Alerts.deliveredEventType`, one per delivered alert.
-- `Alerts.failedEventType`, one per alert per failure code.
+- `Alerts.failedEventType`, one per page and code for plain failures, a separate
+  record for a final refusal, and one per positive retry delay.
 
 Counting them is what distinguishes "the alert was suppressed" from "the alert
 was never raised", and "the webhook is down" from "the webhook is down and one
