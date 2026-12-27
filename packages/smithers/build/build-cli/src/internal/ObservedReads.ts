@@ -3132,12 +3132,14 @@ const readTrace = (
     }
   }
   // O_CREAT without O_EXCL can open an existing input. Keep the ambiguity only when
-  // no lookup had already proved presence before the open started.
+  // no lookup had already proved presence before the open started. Positions are
+  // trace line numbers. An O_RDWR|O_CREAT that starts and ends on one line is
+  // itself a lookup, not evidence that the file was present before that call.
   const possiblyCreated = new Set<string>()
   for (const [path, start] of creating) {
     if (
       (found.has(path) || unfollowed.has(path)) &&
-      (ended.get(path) ?? Infinity) > start && (endedUnfollowed.get(path) ?? Infinity) > start
+      (ended.get(path) ?? Infinity) >= start && (endedUnfollowed.get(path) ?? Infinity) >= start
     ) possiblyCreated.add(path)
   }
   // Every traced run starts a program, so a trace without a line is not a run's trace.
@@ -4583,8 +4585,8 @@ export const observe = (
      */
     readonly found?: ReadonlyMap<string, string> | undefined
     /**
-     * Measures what was at a workspace path before the run began when `found` does not name it
-     * (e.g. from an untouched checkout when the step ran in a disposable machine copy).
+     * Measures a path in the pristine checkout or machine home template when `found` does not name it.
+     * Returns undefined outside those trees or when an earlier step could have changed the input.
      */
     readonly before?: ((path: string) => string | undefined) | undefined
     /** Whether the run left a program running when its command ended ({@link Record.running}). */
@@ -5290,6 +5292,12 @@ export const observe = (
   const lists: Array<Record["lists"][number]> = []
   const links: Array<NonNullable<Record["links"]>[number]> = []
   const stats: Array<NonNullable<Record["stats"]>[number]> = []
+  // Only a pristine source tree can prove absence outside the workspace. In particular, the
+  // machine's copied home starts from its template. A host probe alone cannot make that promise.
+  const absentBeforeCreate = (path: string): boolean => {
+    const prior = options.found?.get(path)
+    return prior === undefined ? options.before?.(path) === absent : prior === absent && under(path, options.root)
+  }
   const temporary = options.temporary ?? []
   if (variables !== undefined && variableNames.length > 0) telling = toldBefore(variables)
   // What the run made is no input of it, so it is left out before the paths are put in order: an install makes
@@ -5324,12 +5332,12 @@ export const observe = (
     // saw the run's own file only if the pre-run tree proves absence and no producer supplied it.
     if (
       entry.first === "found" && entry.changed && trace.possiblyCreated?.has(path) &&
-      under(path, options.root) && producerOf(path) === undefined &&
+      producerOf(path) === undefined &&
       (state === absent
         ? trace.removed.has(path)
         : state.startsWith("f:") && !takenAway.has(path) && !movedNames.has(path) &&
           !trace.transientLinks?.size && !entry.made && !entry.listed) &&
-      (options.found?.get(path) ?? options.before?.(path)) === absent
+      absentBeforeCreate(path)
     ) {
       // The command can inspect or append to an existing file. Even bytes identical to the
       // output would be a different input on the next run. Only absence can match.

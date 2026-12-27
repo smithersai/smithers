@@ -2896,6 +2896,26 @@ describe("a path a record cannot hold as the run found it", () => {
     expect(ObservedReads.changed(stored, root)).toBeUndefined()
   })
 
+  it("uses a pristine machine home, never an outside observation alone, to prove creation", async () => {
+    const { base, recorded, root } = await fixture()
+    const path = Path.join(base, "entry")
+    const lines = [open(base, "entry", "O_RDWR|O_CREAT, 0600")]
+    await Fs.writeFile(path, "cached")
+    const state = ObservedReads.measure(path)
+    const before = (name: string) => name === path ? "-" : undefined
+    const unknown = [[path, state, "?"]]
+    expect(recorded(lines).reads).toEqual(unknown)
+    expect(recorded(lines, { found: new Map([[path, "-"]]) }).reads).toEqual(unknown)
+    expect(recorded([open(base, "entry"), ...lines], { before }).reads).toEqual(unknown)
+    expect(recorded(lines, { before, found: new Map([[path, "f:existing"]]) }).reads)
+      .toEqual([[path, state, "f:existing"]])
+    const stored = recorded(lines, { before })
+    expect(stored.reads).toEqual([[path, "-"]])
+    expect(ObservedReads.changed(stored, root)).toBe(`${path} now exists`)
+    await Fs.unlink(path)
+    expect(ObservedReads.changed(stored, root)).toBeUndefined()
+  })
+
   it("resolves ambiguous creation during a lookup only with proof of prior absence", async () => {
     const { recorded, root } = await fixture()
     const path = Path.join(root, "scratch")

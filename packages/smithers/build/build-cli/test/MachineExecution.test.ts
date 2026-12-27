@@ -564,6 +564,29 @@ describe("the targets of one machine", () => {
     expect(git(root, "log", "--format=%s")).toBe("one")
   })
 
+  tracedIt("reuses a nonexclusive create only while the machine home template proves absence", async () => {
+    const { base, environment, run, write } = await fixture(() => ({
+      check: on(
+        "job",
+        `python3 -S -c '
+import os
+fd = os.open(os.path.join(os.environ["HOME"], "entry"), os.O_RDWR | os.O_CREAT, 0o600)
+assert os.fstat(fd).st_size == 0
+os.write(fd, b"cached")
+os.close(fd)
+'`
+      )
+    }))
+    const template = Path.join(base, "template")
+    await Fs.mkdir(template)
+    environment[Machine.homeVariable] = template
+    expect(await run(["check"])).toEqual({ check: "ran" })
+    expect(await run(["check"])).toEqual({ check: "hit" })
+    // Even the exact bytes written last time are a different starting state.
+    await write(Path.join(template, "entry"), "cached")
+    expect(await run(["check"])).toEqual({ check: "failed" })
+  })
+
   posixIt("start their home from the directory the variable names", async () => {
     const { base, environment, run, write } = await fixture(() => ({
       home: on("home", "grep -q hooks ~/.gitconfig && test ! -e ~/.other")
