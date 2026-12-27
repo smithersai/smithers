@@ -1892,6 +1892,41 @@ test('key comparison follows moved rows without exposing keys or implying hits',
   assert.equal(compareWorkspaceKeys(2, [moved], [changed]), undefined)
 })
 
+test('key costs count executions, including changed failures, before rounding the deadline', () => {
+  const entry = (label, status, durationMs, key = 'a', extra = {}) =>
+    ({ label, key: key.repeat(64), status, durationMs, ...extra })
+  const page = (index, results) => {
+    const counts = { ran: 0, hit: 0, failed: 0, skipped: 0 }
+    for (const row of results) counts[row.status]++
+    return shard(index, { ok: counts.failed === 0, counts, results, notStored: [] })
+  }
+  const baseline = [
+    page(0, [entry('changed', 'ran', 17), entry('moved', 'hit'), entry('ambiguous', 'failed', 6)]),
+    page(1, [entry('ambiguous', 'ran', 5), entry('old', 'ran', 9, 'a', { notStored: 'sensitive' }),
+      entry('new flag', 'ran', 5), entry('tiny', 'ran', 1)])
+  ]
+  const current = [page(1, [
+    entry('moved', 'ran', 300000), entry('changed', 'failed', 300001, 'b'),
+    entry('old', 'ran', 6), entry('new flag', 'ran', 8, 'a', { notStored: 'private reason' }),
+    entry('ambiguous', 'ran', 5), entry('tiny', 'ran', 299999.5), entry('new', 'ran', 20),
+    entry('cached', 'hit', 400000), entry('ignored', 'skipped', 400000)
+  ])]
+  const measured = compareWorkspaceKeys(2, current, baseline, { budgetMs: 300000 })
+  assert.equal(measured.complete, false)
+  assert.deepEqual(measured.execution, {
+    budgetMs: 300000,
+    total: { rows: 7, ms: 900039.5, atLeastBudget: 2 },
+    changed: { rows: 1, ms: 300001, atLeastBudget: 1 },
+    sameKeyPasses: { rows: 2, ms: 599999.5, atLeastBudget: 1 }
+  })
+  assert.deepEqual(compareWorkspaceKeys(2, current, baseline.slice().reverse(), { budgetMs: 300000 }), measured)
+  assert.doesNotMatch(JSON.stringify(measured), /private|sensitive|moved|aaaa/)
+  for (const budgetMs of [0, -1, 0.5, NaN, Infinity]) {
+    assert.equal(compareWorkspaceKeys(2, current, baseline, { budgetMs }), undefined)
+  }
+  assert.equal(compareWorkspaceKeys(2, current, baseline.slice(1), { budgetMs: 1 }), undefined)
+})
+
 test('workspace evidence counts rows, preserves partial coverage and never forwards runner text', () => {
   const one = workspaceResults(2, [shard(1)])
   assert.equal(one.complete, false)

@@ -559,8 +559,25 @@ seen only with other keys, and `added` counts labels absent from the baseline.
 Even a matching row might have failed or never reached a shared cache.
 Use `workspaceResults` for actual hits.
 
+To see how much work those matches represent, pass a strict deadline to
+`compareWorkspaceKeys(expected, current, baseline, { budgetMs: 300_000 })`.
+Its optional `execution` field gives `rows`, summed `ms` and `atLeastBudget`
+for each of three groups.
+
+- `total` includes current executions that passed or failed. It excludes hits and skips.
+- `changed` includes executions whose label appeared before with only different keys.
+- `sameKeyPasses` includes current passes with a prior pass or hit for the
+  same label and key. Every earlier copy must have succeeded. Any individual
+  storage refusal on either side excludes the match.
+
+For example, one second of repeated work alongside a five-minute execution
+with a changed key gives one match out of two rows, but only one second out
+of 301. Aggregate storage policies may still exclude those rows. Durations
+can overlap, so this comparison cannot predict wall time saved.
+
 To find what would miss a strict five-minute goal even if all failing checks
-were fixed, pass `{ budgetMs: 300_000 }` as the fourth argument. `budget.ran`
+were fixed, pass `{ budgetMs: 300_000 }` as the fourth argument to
+`workspaceResults`. `budget.ran`
 counts successful executions at or above the limit, `budget.failed` counts
 failed ones and `budget.shards` counts distinct affected shards. For a passing
 example, link `budget.longestPassing.shard` to its receipt when present.

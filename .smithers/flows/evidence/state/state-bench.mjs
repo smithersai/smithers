@@ -9,7 +9,7 @@
  */
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
-import { replayResults, workspaceResults } from './WorkspaceResults.ts'
+import { compareWorkspaceKeys, replayResults, workspaceResults } from './WorkspaceResults.ts'
 import { createReader } from './State.ts'
 import { githubPushHistory, githubWorkflow, htmlPage, npmCommand, recorded, tlsExpiry } from './Sources.ts'
 
@@ -18,6 +18,7 @@ const ttlMs = 60_000
 const samples = 40
 const budgetMs = { cold: 60_000, warm: 30_000 }
 const cases = [
+  { name: 'key matches by time', verdict: 'verified', status: 'pass' },
   { name: 'storage retry case', verdict: 'verified', status: 'pass' },
   { name: 'grouped retry attribution', verdict: 'verified', status: 'pass' },
   { name: 'matching failures in replay', verdict: 'blocked', status: 'fail' },
@@ -49,6 +50,20 @@ function trial(scenario) {
     const good = { at, status: 'pass', detail: id, subject: scenario.name === 'missing CLI alias' ? '1.0.0' : 'revision-a' }
     if (i > 0) return good
     switch (scenario.name) {
+      case 'key matches by time': {
+        const run = key => [{ index: 0, report: {
+          version: 1, ok: true, shard: { index: 0, count: 1 },
+          counts: { ran: 2, failed: 0, hit: 0, skipped: 0 },
+          results: [
+            { label: 'short', key: 'a'.repeat(64), status: 'ran', durationMs: 1000 },
+            { label: 'long', key: key.repeat(64), status: 'ran', durationMs: 300000 }
+          ]
+        } }]
+        const work = compareWorkspaceKeys(1, run('b'), run('c'), { budgetMs: 300000 })?.execution
+        if (!work) return undefined
+        return { ...good, detail: work.sameKeyPasses.ms + ' of ' + work.total.ms + 'ms matched · ' +
+          work.changed.atLeastBudget + ' slow execution with a changed key' }
+      }
       case 'storage retry case': {
         const key = 'c'.repeat(64)
         const reason = 'it passed, but failed when confined to its declared inputs'
@@ -227,6 +242,9 @@ function trial(scenario) {
       assert.equal(evidence[0].references[2].label, 'Workflow age · 5 min')
       assert.equal(evidence[0].references[1].label, 'Running job · Linux · 4 min · Install · 3 min')
       assert.ok(evidence[0].references[1].url.endsWith('/job/3'))
+    }
+    if (scenario.name === 'key matches by time') {
+      assert.equal(evidence[0].detail, '1000 of 301000ms matched · 1 slow execution with a changed key')
     }
     if (scenario.name === 'storage retry case') {
       assert.equal(evidence[0].detail, 'pkg/test/Storage.test.ts · postgres case 5 of 8 (timeout, 842ms) · 1400ms of 700000ms')

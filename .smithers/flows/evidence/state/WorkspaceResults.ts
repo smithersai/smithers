@@ -397,15 +397,29 @@ export function workspaceResults(
  * run on multiple shards with different keys. Match any prior key for that
  * label, independent of placement. Matching says nothing about storage or
  * eligibility. Only the receipt's hit count proves reuse.
+ *
+ * With a strict budget, weigh the matches by current execution time. Only
+ * compare passes where neither side reports a per-row storage refusal and
+ * every earlier copy of that key passed. Aggregate policy exclusions cannot
+ * identify a row. Overlapping durations are neither wall time nor savings.
  */
 export function compareWorkspaceKeys(
   expected: number,
   current: ReadonlyArray<WorkspaceShard>,
-  baseline: ReadonlyArray<WorkspaceShard>
+  baseline: ReadonlyArray<WorkspaceShard>,
+  { budgetMs }: { readonly budgetMs?: number } = {}
 ) {
-  const sample = workspaceResults(expected, current)
+  const sample = workspaceResults(expected, current, new Map(), { budgetMs })
   if (!sample || !workspaceResults(expected, baseline)?.complete) return undefined
-  const earlier = new Map<string, Set<string>>()
+  const earlier = new Map<string, Map<string, boolean>>()
+  const bucket = () => ({ rows: 0, ms: 0, atLeastBudget: 0 })
+  const execution = budgetMs === undefined ? undefined :
+    { budgetMs, total: bucket(), changed: bucket(), sameKeyPasses: bucket() }
+  const add = (group: ReturnType<typeof bucket>, ms: number, limit: number) => {
+    group.rows++
+    group.ms += ms
+    if (ms >= limit) group.atLeastBudget++
+  }
   let matched = 0
   let changed = 0
   let added = 0
@@ -421,16 +435,25 @@ export function compareWorkspaceKeys(
           return undefined
         }
         const keys = earlier.get(row.label)
+        const pass = (row.status === "ran" || row.status === "hit") && row.notStored === undefined
         if (prior) {
-          if (keys) keys.add(row.key)
-          else earlier.set(row.label, new Set([row.key]))
-        } else if (!keys) added++
-        else if (keys.has(row.key)) matched++
+          if (keys) keys.set(row.key, pass && keys.get(row.key) !== false)
+          else earlier.set(row.label, new Map([[row.key, pass]]))
+          continue
+        }
+        const previous = keys?.get(row.key)
+        if (!keys) added++
+        else if (previous !== undefined) matched++
         else changed++
+        if (!execution || (row.status !== "ran" && row.status !== "failed")) continue
+        if (!duration(row.durationMs)) return undefined
+        add(execution.total, row.durationMs, execution.budgetMs)
+        if (keys && previous === undefined) add(execution.changed, row.durationMs, execution.budgetMs)
+        if (pass && previous) add(execution.sameKeyPasses, row.durationMs, execution.budgetMs)
       }
     }
   }
-  return { rows: sample.rows, complete: sample.complete, matched, changed, added }
+  return { rows: sample.rows, complete: sample.complete, matched, changed, added, ...(execution ? { execution } : {}) }
 }
 
 const oneJob = (v: unknown) => object(v) && v.total === 1 && v.replayed === 1
