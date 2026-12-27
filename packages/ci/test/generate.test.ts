@@ -17,7 +17,8 @@ import {
   runnerSoftware,
   runVariables,
   script,
-  shell
+  shell,
+  Toolchain
 } from "../src/contract/Inventory.vibe"
 import {
   type Failure,
@@ -50,6 +51,7 @@ import {
   workspacePath
 } from "../src/generate/Render.ts"
 import { planSteps } from "../src/generate/Steps.vibe"
+import { readWorkflow } from "../src/inventory/GithubActions.vibe"
 import { readToolFile } from "../src/inventory/Toolchains.vibe"
 import { isTrustedGeneratedDeclaration } from "../src/replay/CoordinatorTrust.ts"
 import { compiledCode as replayed } from "../src/replay/index.vibe"
@@ -2153,6 +2155,41 @@ describe("tool versions", () => {
     (parseYaml(content(generated, workflowPath)) as {
       readonly jobs: { readonly ci: { readonly strategy: { readonly matrix: { readonly include?: unknown } } } }
     }).jobs.ci.strategy.matrix.include
+
+  it("keeps the setup-zig cache opt-out when the version comes from another source", () => {
+    const read = (input: string, name = "lint") =>
+      readWorkflow(
+        file,
+        `
+on: push
+jobs:
+  ${name}:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: mlugg/setup-zig@v2
+        with: { ${input} }
+      - run: zig build test
+`
+      ).toolchains.map((tool) => Schema.decodeUnknownSync(Toolchain)(tool))
+    const render = (input: string) =>
+      content(
+        generate(inventory([lint], {
+          toolchains: [...read(input), { name: "zig", source: "build.zig.zon", version: "0.17.0" }]
+        })),
+        workflowPath
+      )
+    for (const value of ["false", "\"false\""]) {
+      expect(render("use-cache: " + value)).toContain("version: 0.17.0\n          use-cache: false")
+    }
+    expect(render("use-cache: true")).not.toContain("use-cache:")
+    expect(render("")).not.toContain("use-cache:")
+    const off = read("version: 0.17.0, use-cache: false", "test")
+    const on = read("version: 0.17.0, use-cache: true")
+    const both = generate(inventory([lint, test], { toolchains: [...on, ...off] }))
+    expect(content(both, workflowPath)).toContain("use-cache: false")
+    expect(content(generate(inventory([lint], { toolchains: [...on, ...off] })), workflowPath))
+      .not.toContain("use-cache:")
+  })
 
   it("uses an asdf nodejs pin for the project unless the job sets up its own Node", () => {
     const root = readToolFile(".tool-versions", "nodejs 16.20.2\n")

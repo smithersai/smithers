@@ -1378,7 +1378,11 @@ const readUses = (context: StepContext, raw: Record<string, unknown>, uses: stri
       scope: context.scope,
       env: context.env
     })
-    const tools = toolchainsOf(setup, uses, listed, job)
+    const zigCache = action === "mlugg/setup-zig" && isRecord(resolvedWith) ? resolvedWith["use-cache"] : undefined
+    const requested = toolchainsOf(setup, uses, listed, job)
+    const tools = zigCache === false || zigCache === "false"
+      ? requested.map((tool) => ({ ...tool, disableZigCache: true as const }))
+      : requested
     if (setup.problem === undefined && (action === "shivammathur/setup-php" || action === "erlef/setup-beam" || action === "cachix/install-nix-action")) {
       const rows = state.matrix.variants
       const repeats = tools.some((tool) =>

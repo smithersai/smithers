@@ -735,11 +735,13 @@ const renderSetup = (
   const version = varying.has(toolchain.name)
     ? `\${{ matrix.${versionKey(toolchain.name)} }}`
     : toolchain.version
+  const inputs = [
+    ...(version === undefined ? [] : [Yaml.entry(action.input, githubText(version))]),
+    ...(toolchain.name === "zig" && toolchain.disableZigCache ? [Yaml.entry("use-cache", false)] : [])
+  ]
   return step([
     Yaml.entry("uses", pinned(action.uses, refs)),
-    ...(version === undefined
-      ? []
-      : [Yaml.entry("with", Yaml.mapping([Yaml.entry(action.input, githubText(version))]))])
+    ...(inputs.length === 0 ? [] : [Yaml.entry("with", Yaml.mapping(inputs))])
   ])
 }
 

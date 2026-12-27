@@ -113,19 +113,26 @@ export const chooseToolchains = (inventory: Ci): Choice => {
           .flatMap((variant) => filledOf(toolchain, variant) ?? [])
     })[0]
 
+  // One setup action serves all legs. Do not re-enable the compiler cache a job turned
+  // off, even if its version comes from a different job or from build.zig.zon.
+  const zig = own.filter((tool) => tool.name === "zig" && ownerOf(tool) !== undefined)
+  const disabled = zig.some((tool) => tool.disableZigCache === true)
   const repository = [...chosen.values()]
     .sort((left, right) => left.name < right.name ? -1 : 1)
     .map((toolchain): Toolchain => {
       const version = literalOf(toolchain) ?? fallbackOf(toolchain.name)
-      return version === undefined
-        ? { name: toolchain.name, source: toolchain.source }
-        : { name: toolchain.name, source: toolchain.source, version }
+      return {
+        name: toolchain.name,
+        source: toolchain.source,
+        ...(version === undefined ? {} : { version }),
+        ...(toolchain.name === "zig" && disabled ? { disableZigCache: true } : {})
+      }
     })
   const toolsOf = (job: Job, variant: Variant): ReadonlyArray<Toolchain> =>
     [...repository.map((tool) => {
       const named = filledFor(job, tool.name, variant)
       return named === undefined ? tool : {
-        name: tool.name,
+        ...tool,
         source: named.source,
         version: filledOf(named, variant) as string
       }
@@ -134,6 +141,9 @@ export const chooseToolchains = (inventory: Ci): Choice => {
     )]
 
   const notes: Array<string> = []
+  if (disabled && zig.some((tool) => !tool.disableZigCache)) {
+    notes.push("Zig setup shares one cache setting across jobs. A job turned caching off, so it stays off for all.")
+  }
   for (const toolchain of own) {
     const { name } = toolchain
     const kept = repository.find((tool) => tool.name === name) as Toolchain
