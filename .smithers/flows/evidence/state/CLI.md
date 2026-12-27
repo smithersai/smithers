@@ -643,7 +643,10 @@ report lacks either phase, the combined measurement is unavailable.
 
 Use `failedShards` for a complete list of failing shards in the available
 receipts. Each entry has a zero-based `shard`, a failure `count` and up to
-four of its longest `examples`. Link to each failing shard, and show the
+four of its longest `examples` by default. Pass `failureExamplesPerShard`
+(an integer from 1 to 16) to `workspaceResults` for a different limit.
+Only caller-approved labels appear by name. Other labels display as
+`target`. Link to each failing shard, and show the
 number omitted when space runs out. The existing `failures` field still
 ranks the four longest failures across the entire attempt.
 

@@ -2479,6 +2479,15 @@ test('failing shards retain bounded names and exact counts even outside the glob
     { shard: 2, count: 8, examples: result.failures }
   ])
   assert.deepEqual(workspaceResults(3, reports.reverse(), names).failedShards, result.failedShards)
+  const expanded = workspaceResults(3, reports, names, { failureExamplesPerShard: 8 })
+  assert.deepEqual(expanded.failures, result.failures)
+  assert.deepEqual(expanded.failedShards[1].examples.map(({ name }) => name), [...Array(7).fill('target'), 'Inventory'])
+  assert.doesNotMatch(JSON.stringify(expanded), /secret|unsafe|runner text/)
+  const limit = n => workspaceResults(3, [failed(1, 18)], names, { failureExamplesPerShard: n })
+  assert.equal(limit(1).failedShards[0].examples.length, 1)
+  assert.equal(limit(16).failedShards[0].examples.length, 16)
+  assert.equal(limit(16).failedShards[0].count, 18)
+  for (const n of [null, 0, -1, 1.5, 17, Infinity, '8']) assert.equal(limit(n), undefined)
   assert.doesNotMatch(JSON.stringify(result), /secret|unsafe|runner text/)
 })
 

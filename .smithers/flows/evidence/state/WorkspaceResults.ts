@@ -68,19 +68,23 @@ const reasons = new Map([
  * by the time spent in their discarded group, separately from direct tests.
  * An optional strict budget counts executions taking at least budgetMs.
  * Successful and failed executions are separate. Queueing is outside this measure.
- * failedShards also keeps counts and four examples per failing shard so that
+ * failedShards also keeps counts and bounded examples per failing shard (default four) so that
  * a long failure on one runner cannot hide an entire failing shard.
  */
 export function workspaceResults(
   expected: number,
   shards: ReadonlyArray<WorkspaceShard>,
   labels: ReadonlyMap<string, string> = new Map(),
-  { budgetMs, testFiles, testGroups }: {
+  { budgetMs, failureExamplesPerShard = 4, testFiles, testGroups }: {
     readonly budgetMs?: number
+    readonly failureExamplesPerShard?: number
     readonly testGroups?: ReadonlySet<string>
     readonly testFiles?: ReadonlyMap<string, ReadonlyMap<string, string>>
   } = {}
 ) {
+  if (!Number.isInteger(failureExamplesPerShard) || failureExamplesPerShard < 1 || failureExamplesPerShard > 16) {
+    return undefined
+  }
   if (budgetMs !== undefined && (!Number.isSafeInteger(budgetMs) || budgetMs <= 0)) return undefined
   if (!Number.isInteger(expected) || expected < 1 || expected > 64 || !shards.length || shards.length > expected) {
     return undefined
@@ -141,10 +145,10 @@ export function workspaceResults(
   const compare = (a: Sample, b: Sample) =>
     b.ms - a.ms || a.shard - b.shard || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
   // Bound the examples during ingestion. Totals still include every row.
-  const rank = <T extends Sample>(examples: Array<T>, sample: T) => {
+  const rank = <T extends Sample>(examples: Array<T>, sample: T, limit = 4) => {
     examples.push(sample)
     examples.sort(compare)
-    if (examples.length > 4) examples.pop()
+    if (examples.length > limit) examples.pop()
   }
   // Durations overlap. Neither the first run of a group nor the successful
   // part of a retry is avoidable time. Never present these shares as savings.
@@ -234,7 +238,7 @@ export function workspaceResults(
       if (status === "failed") {
         const failure = { name: displayName(row.label), ms: row.durationMs, shard: index }
         rank(failures, failure)
-        rank(examples, failure)
+        rank(examples, failure, failureExamplesPerShard)
         const file = resolveTest(row.label, row.failedTestKey)
         if (file) rankGroup(failedTests, { file, shard: index, ms: row.durationMs })
       }
