@@ -76,7 +76,7 @@ function setDark(value) {
     toggle.innerHTML = icon(dark ? "sun" : "moon")
   }
 }
-systemTheme.addEventListener("change", event => {
+systemTheme.addEventListener("change", (event) => {
   if (followSystem) setDark(event.matches)
 })
 const encoder = new TextEncoder()
@@ -140,7 +140,18 @@ function diff(before, after) {
   }
   return { body, adds, dels }
 }
-const tabs = { code: "Code", history: "Mythical history", checks: "Factory", files: "Outputs", compare: "Compare" }
+paths.discovery = paths.search
+paths.workshop = paths.branch
+const tabs = {
+  discovery: "Workflows",
+  workshop: "Changes",
+  issues: "Issues",
+  code: "Code",
+  history: "Mythical history",
+  checks: "Factory",
+  files: "Outputs",
+  compare: "Compare"
+}
 const demo = (id, value) =>
   id === "tevm"
     ? `Chain ID       ${value.chainId}\nSet balance    ${value.balance}\nAfter revert   ${value.restored}`
@@ -219,7 +230,7 @@ function render() {
     <p>Git keeps the commits as they happened. Mythical history is the shorter recipe you’d write with hindsight. Keep editing the recipe and check each new version against the behavior you care about.</p>
     <p>${product.history}</p>
     <div class="trail">${["Write the brief", "Generate", "Build", "Verify", "Inspect files"].map((label, i) => `<a href="${[route("compare", "integration-doc"), pin + "/Factory.vibe", route("compare", "integration"), route("checks"), route("files")][i]}">${plates[i]}${label}</a>`).join("")}</div>
-    <h3>Recorded build order</h3>${pairs.map(({ a: x, b: y, keys }, i) => `<a class="task" href="${route("files", x.id)}"><code>${String(i + 1).padStart(2, "0")}</code><b>${x.id}</b><span>${y.path}</span><small>${keys ? "Key changed" : "Shared"}</small></a>`).join("")}</div>`
+    <p><a class="primary" href="${route("workshop")}">Edit or simplify this recipe →</a></p><h3>Recorded build order</h3>${pairs.map(({ a: x, b: y, keys }, i) => `<a class="task" href="${route("files", x.id)}"><code>${String(i + 1).padStart(2, "0")}</code><b>${x.id}</b><span>${y.path}</span><small>${keys ? "Key changed" : "Shared"}</small></a>`).join("")}</div>`
   const command = `git clone ${url}.git\ncd ${id}-factory\ngit checkout --detach ${revision}\nbun install --frozen-lockfile --ignore-scripts\nbun run compile\nnode tools/explorer.mjs`
   const intro = `    <section class="myth-intro${folded ? " folded" : ""}"><div><h2>${view === "code" ? 'Mythical <span>history<svg viewBox="0 0 100 12" aria-hidden="true"><path d="M2 8Q34-1 96 3Q100 4 98 7Q54 5 4 11Q1 11 2 8Z"/></svg></span>' : product.headline}</h2>
     <p>${view === "code" ? "Git records how you built it. Mythical history is how you’d build it again, knowing what you know now. Turn a fix into a rule that agents can rerun as the code changes." : product.story}</p><div class="row intro-links"><a class="textlink" href="${route(view === "history" ? "compare" : "history")}">${view === "history" ? "Compare files" : "Explore the rules"} ${icon("arrow")}</a>${view === "code" ? `<a class="textlink" href="${route("compare")}">${icon("compare")}Compare two builds</a>` : '<a class="textlink" href="#docs">Factory guide</a>'}</div></div>${scene}
@@ -238,13 +249,15 @@ function render() {
     <button class="tiny" data-focus="theme" aria-label="Dark mode" aria-pressed="${dark}">${icon(dark ? "sun" : "moon")}</button></div>
   </div><nav aria-label="Factory views">${Object.entries({
     code: tabs.code,
-    issues: "Issues ↗",
+    issues: tabs.issues,
     pulls: "Pull requests ↗",
+    workshop: tabs.workshop,
     history: tabs.history,
     actions: "Actions ↗",
     checks: tabs.checks,
     files: tabs.files,
-    compare: tabs.compare
+    compare: tabs.compare,
+    discovery: tabs.discovery
   })
     .map(
       ([tab, name]) =>
@@ -252,13 +265,18 @@ function render() {
     )
     .join("")}</nav></header>
   <main class="sheet">
-    <div class="identity"><h1>${icon("repo")}<a href="https://github.com/${owner}">${owner}</a><span>/</span><a href="${route("code")}">${id}-factory</a></h1>
+    <div class="identity"><h1>${icon("repo")}<a href="https://smithers.sh/${owner}">${owner}</a><span>/</span><a href="${route("code")}">${id}-factory</a></h1>
     <a href="${pin}" class="rev" title="View the recorded revision on GitHub">Recorded · ${revision.slice(0, 8)} ↗</a>
-    <button class="run-local" id="run-local">${icon("terminal")}Run locally</button></div>
+    <div class="edition-actions"><a class="primary" href="${route("workshop")}">${icon("branch")}Edit &amp; rebuild</a>
+    <button class="run-local" id="run-local">${icon("terminal")}Run locally</button></div></div>
     ${
-      view === "code"
-        ? repositoryView({ id, step, url, revision, route, intro, count, different })
-        : `${intro}
+      view === "workshop" || view === "issues"
+        ? workshopView()
+        : view === "discovery"
+          ? discoveryView(id)
+          : view === "code"
+            ? repositoryView({ id, step, url, revision, route, intro, count, different })
+            : `${intro}
     <div class="summaryline"><div class="pair"><b>${product.profiles[0]}</b>${icon("arrow")}<b>${product.profiles[1]}</b></div>
     <span>${different} files changed · ${count - different} unchanged</span>
     <button class="outline" id="verify">${icon("checks")}Check hashes</button></div>
@@ -266,12 +284,12 @@ function render() {
     ${view === "history" ? history : view === "checks" ? '<div class="results">' + checks + "</div>" : files()}
 `
     }
-    <div class="credits"><span>Recorded examples · Each profile replayed ${count} steps from saved outputs. <a href="${url}/blob/${revision}/README.md">Scope ↗</a></span><a href="#main">Apron walkthrough</a><a href="#docs">Documentation</a><a href="https://factory.smithers.sh/smithersai/vibelang/-/factory">VibeLang dashboard ↗</a></div>
+    ${proofPanel(id)}<div class="credits"><span>Recorded examples · Each profile replayed ${count} steps from saved outputs. <a href="${url}/blob/${revision}/README.md">Scope ↗</a></span><a href="#main">Apron walkthrough</a><a href="#docs">Documentation</a><a href="https://factory.smithers.sh/smithersai/vibelang/-/factory">VibeLang dashboard ↗</a></div>
   </main>
   <dialog id="local" aria-labelledby="local-title"><div class="bar"><b id="local-title">Rebuild ${product.name} locally</b><button class="outline" id="dismiss">Close</button></div>
   <div class="pad"><p>Use Node 24 and Bun 1.4.5 in a new folder. Review the repository first. These commands build both examples and run their checks locally, with no model calls.</p>
   <pre id="commands">${esc(command)}</pre><button class="primary" data-copy="commands">Copy commands</button>
-  <p>The last line prints the new comparison file. The larger repository profiles still require authors.</p></div></dialog>`
+  <p>The last line prints the new comparison file. See reproduction coverage for the scope of the larger profiles.</p></div></dialog>`
   if (focus) get('[data-focus="' + focus + '"]')?.focus({ preventScroll: true })
   get('[data-focus="theme"]').onclick = () => {
     followSystem = false
@@ -281,6 +299,15 @@ function render() {
     } catch {}
   }
   bindRepository()
+  bindDiscovery()
+  const selectedTab = get("nav [aria-current]")
+  if (selectedTab)
+    selectedTab.parentElement.scrollLeft = Math.max(
+      0,
+      selectedTab.offsetLeft - selectedTab.parentElement.clientWidth + selectedTab.offsetWidth + 18
+    )
+  if (view === "workshop" || view === "issues") bindWorkshop(id, step, view)
+  bindFreshness(id)
   const compact = get('[data-focus="compact"]')
   if (compact)
     compact.onclick = () => {

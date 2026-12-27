@@ -4,6 +4,48 @@
 
 Consider an isolated test that fails because some files are missing. You could save the list of missing files. When the test changes, that list will need another edit. Instead, keep the rule that explains the list. Follow each import, then follow the imports in those helpers. An agent can apply the same rule to the next change. Independent checks catch a rule that is too narrow or too broad.
 
+
+## Make a change from Code
+
+Open [Smithers Changes](https://factory.smithers.sh/smithers#smithers/workshop) or [TEVM Changes](https://factory.smithers.sh/tevm#tevm/workshop). A personal branch starts from the published example. It does not change GitHub or a shared release.
+
+1. Enter a report or decision. Open **Issues** to select a public GitHub report, or link one by number. Set **Maximum workers** to 2. Preview the affected files.
+2. Rebuild. The default graph previously allowed a request for 64 workers. It now peaks at 2. The serial graph stays at 1. Inspect the entry point, settings, contract and regression test in the diff. Download the changed workspaces to keep the files.
+3. Accept the rule after reviewing it. Make a second change to set **Default workers** to 1. Both profiles run again. **Step history & reuse** distinguishes actual baseline reuse from new checks. Durations are individual observations. Faster timings alone do not establish an improvement.
+4. In **Mythical history**, combine both rules. A behavior-preserving rewrite must produce identical output bytes. You can split a compound rule, move an independent rule up, or remove a redundant one. Prefix checks run on intermediate builds. The original decisions stay linked. An A → B → A change displays its competing decisions. Accepting supersedes earlier requirements and makes pending proposals on the old base stale.
+5. **Decisions & restore** creates a new proposal for an earlier version. **Save recipe** exports the accepted decisions and expected output digests. Version this JSON alongside your project. **Open recipe** replays the recipe into an empty browser branch. Keep a copy before clearing site data or switching generator revisions.
+
+TEVM supports chain ID and blocks per mine. The two example generators accept bounded settings. Browser checks run precompiled clients, using an in-memory Smithers journal. The local runner also executes the written test files, including the new regression, in fresh directories with Node filesystem permissions. It strips erasable types in the Effect entry point and uses bundled Effect APIs. Use the original factory for a full VibeLang compile.
+
+### Give an agent the same branch
+
+Choose **Download runner** in Changes. Inspect the script and run it with Node 24.22 or newer. Use a separate private `FACTORY_HOME` for each fork. Skip adoption for a new project. The default store is `~/.smithers/workshop/factory.sqlite`.
+
+```sh
+node smithers-factory.mjs adopt smithers-recipe.json
+node smithers-factory.mjs serve
+```
+
+Open the private URL in the terminal. Keep this tab open. In another terminal use the same runner and storage directory.
+
+```sh
+node smithers-factory.mjs status
+node smithers-factory.mjs propose ceiling 2 "Keep two jobs in flight"
+node smithers-factory.mjs review RUN_ID
+node smithers-factory.mjs recipe > branch.json
+node smithers-factory.mjs rebuild > profiles.json
+```
+
+Configure a stdio MCP server with command `node` and arguments `["/absolute/path/to/smithers-factory.mjs", "mcp"]`. The Changes page supplies the configuration for either project. Ask the agent to read `factory_status`, call `factory_propose` with the exact base, key, value, reason and optional issue number, then return the review link. A second client can read `factory_review` with the same key. Paste the link in the unlocked tab. Confirm the output there. Browser and Node stores share no automatic sync. A recipe transfers accepted decisions and reruns verification.
+
+Open **Assign a workflow** to use the standard procedure or an accepted trace of up to 32 steps from Workflows. Assign each step to a client and review the procedure with the change. The recipe includes only action names and roles. Set `FACTORY_AGENT` to the chosen label in each client. Ask the client to read `factory_next`, perform its assigned task and record a short summary with `factory_report`. Refresh the local page to see progress. Roles are coordination labels. They do not authenticate providers or prove the work happened. No agents launch automatically.
+
+A run receipt includes host-specific timings and identifiers. The output digest is portable across hosts. A Node failure or a skipped regression prevents acceptance. A restore adds a new decision and resets the active rules and procedure to the chosen version.
+
+The local runner needs no account or model. To compare an existing authorized Cloud session, set `FACTORY_WORKSPACE` and `FACTORY_TOKEN` on the server process only, then choose **Compare in Cloud**. The command sends the product and numeric settings. It checks the public engine digest before running and compares output hashes and check results. The session's existing time and payment limits apply. No sessions are started, extended or stopped by this command.
+
+See [private workflow discovery](../../../../apps/factory-site/discovery.md), [branch handoff](../../../../apps/factory-site/continuation.md) and [public refresh checks](../../../../apps/factory-site/refresh.md). The product-specific examples are separate from the general Git-backed collector below.
+
 ## Find your way around
 
 - **Code** opens the pinned Git snapshot. Open a directory, select a tracked file or press **t** to search paths. Source previews link back to rules that name the file as an input or witness. Browser history and reload preserve the selected path and tab. The local branch name or a matching main ref labels the snapshot. The commit ID identifies the exact input.

@@ -1,0 +1,235 @@
+.edition-actions,
+.review-heading,
+#workshop .flex,
+#workshop .fields {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.edition-actions {
+  margin-left: auto;
+}
+.edition-actions .run-local {
+  margin: 0;
+}
+#workshop {
+  max-width: 1110px;
+  margin: auto;
+  padding: 12px 0;
+}
+.review-heading {
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+.review-heading h2 {
+  font-size: clamp(24px, 3vw, 32px);
+  margin: 4px 0;
+  letter-spacing: -0.045em;
+  line-height: 1.25;
+}
+#workshop small,
+#workshop p,
+.provenance p {
+  color: var(--sub);
+  line-height: 1.6;
+}
+#workshop small {
+  font-size: 12px;
+}
+.review-heading small {
+  font:
+    11px GeistMono,
+    monospace;
+  letter-spacing: 0.07em;
+}
+.review-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(305px, 1fr);
+  gap: 24px;
+}
+#workshop .box {
+  margin: 0 0 18px;
+  overflow: hidden;
+  border-radius: 10px;
+}
+#workshop .bar {
+  background: var(--side);
+  min-height: 46px;
+  flex-wrap: wrap;
+}
+#workshop .draft {
+  padding: 20px;
+}
+#workshop .draft > * + * {
+  margin-top: 16px;
+}
+#workshop .draft p {
+  font-size: 13px;
+}
+#workshop label {
+  display: block;
+  font-weight: 570;
+  font-size: 13px;
+  flex: 1 1 140px;
+}
+#workshop input,
+#workshop select {
+  width: 100%;
+  padding: 9px 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    14px Geist,
+    system-ui,
+    sans-serif;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  margin-top: 7px;
+}
+#workshop pre {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#workshop .rule,
+#impact,
+#workshop .trade {
+  padding: 14px;
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#workshop .rule small,
+#workshop .hash {
+  display: block;
+  overflow-wrap: anywhere;
+  margin: 6px 0;
+}
+#workshop .rule a {
+  color: var(--link);
+}
+#workshop .rule .outline {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+#workshop summary,
+.provenance summary {
+  font-weight: 550;
+  cursor: pointer;
+  padding: 12px 18px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+#workshop details {
+  border-top: 1px solid var(--line);
+}
+#workshop .draft summary {
+  padding: 10px 0 0;
+}
+#workshop .draft details {
+  margin-top: 12px;
+}
+#workshop .checks-header {
+  display: grid;
+  grid-template-columns: 1.7fr repeat(3, 1fr);
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+  margin-top: 7px;
+}
+#workshop .checks-header > *:not(:first-child) {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+#workshop .miss,
+#workshop [role="status"] {
+  color: var(--danger);
+  font-weight: 600;
+}
+#workshop [role="status"]:not(:empty) {
+  margin-bottom: 16px;
+}
+#workshop .hit {
+  color: var(--green);
+  font-weight: 600;
+}
+#workshop .issue {
+  display: grid;
+  gap: 4px;
+  border-top: 1px solid var(--line);
+  padding: 14px 18px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#workshop .issue:hover {
+  background: var(--side);
+}
+#workshop .trade {
+  background: var(--cream);
+}
+#workshop .draft .issue {
+  padding: 10px 0;
+}
+#workshop .hash {
+  font:
+    12px/1.6 GeistMono,
+    monospace;
+  color: var(--sub);
+}
+#workshop[aria-busy] button {
+  opacity: 0.6;
+}
+.provenance {
+  margin-top: 24px;
+}
+.provenance .pad {
+  border-top: 1px solid var(--line);
+}
+.provenance p {
+  font-size: 13px;
+  margin-top: 12px;
+}
+@media (max-width: 790px) {
+  .review-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .edition-actions {
+    margin-left: 0;
+  }
+  #workshop .draft {
+    padding: 14px;
+  }
+  #workshop .bar {
+    padding: 10px 14px;
+  }
+  #workshop .checks-header {
+    font-size: 11px;
+    grid-template-columns: 1.25fr repeat(3, 1fr);
+  }
+  #workshop .checks-header code {
+    font-size: 11px;
+  }
+}
+@media (max-width: 420px) {
+  .edition-actions {
+    gap: 6px;
+  }
+  .edition-actions .primary {
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+}
+#workshop form > label {
+  flex: auto;
+}
+#workshop .fields {
+  align-items: flex-end;
+}
+#workshop .fields label:first-child {
+  flex: 0.8 1 140px;
+}
+#workshop .fields label:nth-child(2) {
+  flex: 1.5 1 154px;
+}

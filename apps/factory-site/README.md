@@ -29,7 +29,9 @@ builds an app, using the verified Swift records available today.
 
 Open [TEVM](https://factory.smithers.sh/tevm) or [Smithers](https://factory.smithers.sh/smithers). **Code** opens the factory’s Git tree at the recorded revision. Press **t** to find a file. Prompts, product definitions and selected source documents open in the page. Files marked ↗ open on GitHub. **Mythical history** explains the recipe and **Outputs** shows the generated files.
 
-In **Compare**, select an integration file and switch between its diff and the two recorded versions. **Check hashes** compares all 26 embedded outputs to the hashes in the same recording. Reproduce locally for independent verification. **Factory** offers the generated sources for either profile as a tar archive. The archives include a license and omit dependencies, build tools and local state. **Run locally** shows how to execute the pinned public example. The site never executes the generated source or exposes private reviewer operations.
+In **Compare**, select an integration file and switch between its diff and the two recorded versions. **Check hashes** compares all 26 embedded outputs to the hashes in the same recording. Reproduce locally for independent verification. **Factory** offers the generated sources for either profile as a tar archive. The archives include a license and omit dependencies, build tools and local state. **Run locally** shows how to execute the pinned public example. Choose **Edit & rebuild** for a personal branch. The browser runs trusted, precompiled clients. The downloadable runner regenerates the files, runs their tests and shares local review state with CLI and MCP clients.
+
+[Try a rule change and connect an agent](../mvp/docs/features/executable-factory.md#make-a-change-from-code) · [Discover workflows](discovery.md) · [Continue another branch](continuation.md) · [Verify a public refresh](refresh.md)
 
 For the existing [Apron walkthrough](https://factory.smithers.sh/#main), select **Inbox order**. The saved run rewrote the inbox and the file that connects it to the app. It reused the other five files byte for byte.
 

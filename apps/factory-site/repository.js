@@ -86,7 +86,7 @@ function repositoryView({ id, step, url, revision, route, intro, count, differen
     return `<aside class="repo-info"><section><h2>About</h2><p>${about}</p>
       <a href="${browse("README.md")}">${icon("repo")}Readme</a>
       <a href="${browse("LICENSE")}">${icon("file")}MIT license</a>
-      <a href="${url}/activity">${icon("clock")}Activity ↗</a></section>
+      <a href="https://smithers.sh/${recordings[id].owner}/${id}">${icon("terminal")}Target repository ↗</a><a href="${url}/activity">${icon("clock")}Activity ↗</a></section>
     <section class="factory-info"><h2><a href="${route("checks")}">Factory ›</a>
       <a class="repo-status Passing" href="${route("checks")}">${icon("checks")}Checks passed</a></h2>
       <div class="stage-strip" role="group" aria-label="Factory stages">${[

@@ -1,0 +1,165 @@
+#discovery {
+  margin: 20px 0;
+  overflow-wrap: anywhere;
+}
+#discovery h2 {
+  font-size: 18px;
+  margin: 0;
+  letter-spacing: -0.03em;
+}
+.ds-tools,
+.ds-controls,
+#discovery .bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ds-tools {
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+#discovery button,
+#discovery input {
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  padding: 6px 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 520;
+}
+#discovery button:hover,
+#discovery button[aria-pressed="true"] {
+  background: var(--hover);
+  border-color: var(--sub);
+}
+#discovery .ds-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: #84660755;
+}
+#discovery button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.ds-start {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+  background: var(--side);
+}
+.ds-start svg {
+  flex: none;
+  color: var(--link);
+}
+.ds-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(330px, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+#discovery .bar {
+  justify-content: flex-start;
+  min-height: 54px;
+  padding: 10px;
+}
+#discovery .bar button {
+  font-size: 12px;
+  padding: 6px;
+}
+#discovery summary {
+  margin: 0;
+  cursor: pointer;
+  font-weight: 540;
+}
+#discovery summary:hover {
+  color: var(--link);
+}
+.ds-item,
+.ds-proposal {
+  padding: 14px 16px;
+}
+.ds-item + .ds-item,
+.ds-proposal + .ds-proposal {
+  border-top: 1px solid var(--line);
+}
+.ds-item small,
+.ds-meta,
+.ds-help {
+  color: var(--sub);
+  font-size: 13px;
+}
+.ds-item small {
+  display: block;
+  margin-left: 32px;
+  font-weight: 400;
+}
+.ds-dot {
+  display: inline-block;
+  border-radius: 100%;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  background: var(--link);
+}
+.ds-dot.shipped {
+  background: var(--green);
+}
+.ds-dot.blocked {
+  background: var(--danger);
+}
+.ds-run {
+  margin: 14px 0 3px 5px;
+  padding-left: 13px;
+  border-left: 2px solid var(--edge);
+}
+.ds-run strong,
+#discovery [role="alert"] {
+  display: block;
+  color: var(--danger);
+  margin-bottom: 8px;
+}
+.ds-run pre {
+  white-space: pre-wrap;
+  max-height: 200px;
+  overflow: auto;
+}
+.ds-steps {
+  padding: 6px 0;
+  color: var(--link);
+  font:
+    13px/1.7 GeistMono,
+    monospace;
+}
+.ds-check {
+  background: var(--side);
+  margin: 14px 0;
+  padding: 10px;
+  border-radius: 7px;
+}
+.ds-help,
+#discovery form {
+  margin-top: 16px;
+}
+#discovery input {
+  display: block;
+  width: 100%;
+}
+#discovery form .ds-meta {
+  margin: 5px 0;
+}
+@media (max-width: 820px) {
+  .ds-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ds-run {
+    padding-left: 5px;
+    margin-left: 1px;
+  }
+  #discovery button,
+  #discovery summary {
+    min-height: 38px;
+  }
+}

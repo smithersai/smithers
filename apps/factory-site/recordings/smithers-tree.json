@@ -1,5 +1,5 @@
 {
-  "revision": "9d0ab521340dc31527f65d933c7be8acdec05ed6",
+  "revision": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
   "commits": {
     "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5": {
       "author": "William Cory",
@@ -16,15 +16,30 @@
       "date": "2026-12-16",
       "subject": "Run repository checks on Smithers hosted CI for pushes and pull requests"
     },
+    "4443f3955721701f7db07ac9ab3947ca38e80f2c": {
+      "author": "William Cory",
+      "date": "2026-12-27",
+      "subject": "Run all 79 Smithers architecture actions and verify replay separately from generation"
+    },
     "9d0ab521340dc31527f65d933c7be8acdec05ed6": {
       "author": "William Cory",
       "date": "2026-12-26",
       "subject": "Export verified profile replays for the Smithers Factory explorer"
     },
-    "d194feaa650b1a6dc9f0cee570a8b0f27ae0db7c": {
+    "d295ae9d75b7c46aaa470a8038359ea40949f77f": {
       "author": "William Cory",
-      "date": "2026-12-25",
-      "subject": "Exercise packet handoff, scheduling, recovery and journal behavior"
+      "date": "2026-12-26",
+      "subject": "fix: retain partial workflow records and explain failed verification gates"
+    },
+    "5afe1945ce0799b367376dc722399e69af732cb0": {
+      "author": "William Cory",
+      "date": "2026-12-27",
+      "subject": "Generate upstream modules from rules and publish per-profile clean build proofs"
+    },
+    "3222aa8187d1c5982b545dd714f38b53057c98bc": {
+      "author": "William Cory",
+      "date": "2026-12-26",
+      "subject": "fix: resolve the recording directory before restoring author identity"
     },
     "61eeea4672f058eacb14cf39753142317c8a09b7": {
       "author": "William Cory",
@@ -105,15 +120,15 @@
     },
     {
       "path": "NOTICE.md",
-      "commit": "23e0a76d3e49a12ae979ded34244b594e46933ce",
-      "bytes": 1599,
-      "text": "# Sources and records\n\nThe runtime is vendored from [Chat App Factory](https://github.com/smithersai/chat-app-factory/tree/aa7483a2f5357a3ffc686b501e2e2825120e1ace). It adapts the MIT-licensed [Guillotine Factory](https://github.com/evmts/guillotine-factory/tree/d65386a80f93f97f83a625001dbba233d48e215a) and [Apron Client Factory](https://github.com/smithersai/apron-client-factory/tree/fbc68ff6982ff6528c94a00768968df6a1513ea3). AgentFiles and GenerationEvidence come from [Smithers](https://github.com/smithersai/smithers/tree/8ad0d313f5a017ee075641e4447ab3b37b6032da), under [its license](library/LICENSE). The factory now imports AgentFiles and GenerationEvidence directly from the pinned @smthrs/agent package.\n\nThe portable manifest records individual Smithers actions, one UTF-8 file each. Interactive Codex authored answers against the request packets after reading their upstream inputs. The session identity describes the authoring method. No provider attestation, model spend or interactive writing time is inferred from record durations. Source changes during development were tested before recording the selected answers. The records describe those answers and exclude development attempts. The two small builds have individual test and source records. The repository profiles have contract and interface-test records only. No client binaries or upstream repository source snapshots are bundled.\n\nTrust a reviewed Git revision. The adjacent digest detects corruption relative to that revision. A replacement manifest and digest from an untrusted source cannot authenticate themselves.\n"
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 3162,
+      "text": "# Sources and records\n\nThe runtime is vendored from [Chat App Factory](https://github.com/smithersai/chat-app-factory/tree/aa7483a2f5357a3ffc686b501e2e2825120e1ace). It adapts the MIT-licensed [Guillotine Factory](https://github.com/evmts/guillotine-factory/tree/d65386a80f93f97f83a625001dbba233d48e215a) and [Apron Client Factory](https://github.com/smithersai/apron-client-factory/tree/fbc68ff6982ff6528c94a00768968df6a1513ea3). AgentFiles and GenerationEvidence come from [Smithers](https://github.com/smithersai/smithers/tree/8ad0d313f5a017ee075641e4447ab3b37b6032da), under [its license](library/LICENSE). The factory now imports AgentFiles and GenerationEvidence directly from the pinned @smthrs/agent package.\n\nThe portable manifest records individual Smithers actions, one UTF-8 file each. Interactive Codex authored answers against the request packets after reading their upstream inputs. The session identity describes the authoring method. No provider attestation, model spend or interactive writing time is inferred from record durations. Source changes during development were tested before recording the selected answers. The records describe those answers and exclude development attempts. The two small builds have individual test and source records. The repository profiles include independently authored feature tests, local implementations and integration records. Replaying those records counts as reuse. The clean module proofs below do not use them. No client binaries or upstream repository source snapshots are bundled.\n\nTrust a reviewed Git revision. The adjacent digest detects corruption relative to that revision. A replacement manifest and digest from an untrusted source cannot authenticate themselves.\n\nThe module recipes target the public source format, documentation and behavior of the following MIT-licensed modules. The generators operate on local data and templates without fetching an implementation.\n\n[smithersai/smithers](https://github.com/smithersai/smithers/tree/6eb4db6bc9f0ca6011846e23a348ae5b4bd61c76)\n\n```\nMIT License\n\nCopyright (c) 2026 William Cory and the Smithers Flows contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n```\n"
     },
     {
       "path": "README.md",
-      "commit": "9d0ab521340dc31527f65d933c7be8acdec05ed6",
-      "bytes": 3884,
-      "text": "> Read [.agents/skills/smithers-factory/SKILL.md](.agents/skills/smithers-factory/SKILL.md). Build Smithers with deterministic serial scheduling. Run both examples, show what changed and verify the difference.\n\n# Smithers Factory\n\nA local file-backed workflow runner with dependency scheduling, crash recovery and verified reuse.\n\n## Run it\n\nUse Node 24 and Bun 1.4.5.\n\n```sh\nbun install --frozen-lockfile --ignore-scripts\nbun run compile\nbun run test\nnode factory.mjs start\nnode factory.mjs start --product products/serial.json\n```\n\nEach command after the tests builds in a fresh workspace, runs Smithers CI and prints a working example. Run the demo to see a diamond graph execute and then reuse four results. Change a task version whenever its implementation or external inputs change. The independent gate exercises a reverse-ordered 25-node graph, cache invalidation, cycle rejection and recovery after failure.\n\n| Profile | Actions | What is available |\n| --- | ---: | --- |\n| [Default](products/default.json) | 13 | Recorded and runnable offline |\n| [serial](products/serial.json) | 13 | Changes three actions and shares ten |\n| [smithers architecture](products/repository.json) | 79 | 25 independent test requests ready, 25 implementations to author |\n\nThe output is an educational single-writer runtime for local pure JSON tasks. The factory itself runs on actual Smithers. The generated example does not implement distributed scheduling, durable agents, contracts for external effects or the Smithers platform.\n\n## Explore both builds\n\n[Open the interactive comparison](https://factory.smithers.sh/#smithers). Choose a step to inspect its recorded output or compare the two integration files.\n\nAfter compiling, run `node tools/explorer.mjs` to regenerate the comparison locally. It runs both bundled profiles in new directories, requires passing CI for the corresponding builds, runs each example and checks every published file against its recorded SHA-256. The last line names the new `explorer.json`. Earlier runs stay under `.vibe`. A missing or changed output stops the export. Inspect the associated run and CI reports before publishing.\n\n## Build the wider architecture\n\n[Browse the source-linked modules](docs/architecture.md) and edit the [Markdown prompts](prompts). Inspect the work before dispatching any author.\n\n```sh\nnode factory.mjs build --product products/repository.json --interfaces\nnode factory.mjs plan --product products/repository.json --packets .vibe/requests\n```\n\nThe first command replays the tested interface in isolation. The second exports ready requests without invoking a model. Follow [the author guide](docs/author.md) to supply answers and record them. An unfinished build fails CI. No repository-wide parity is claimed.\n\n[Smithers graph](Factory.vibe) · [Acceptance checks](checks/accept.mjs) · [Provenance](NOTICE.md)\n\n## Check regeneration against upstream\n\nAfter installing dependencies and compiling the factory, point it at an existing [smithersai/smithers](https://github.com/smithersai/smithers) clone. Refresh the remote tracking branch first.\n\n```sh\ngit -C ../smithers fetch origin main\nnode tools/reproduce.mjs ../smithers\n```\n\nThis runs the recorded CI build twice in separate empty output directories. A changed, missing or additional generated source file fails the repeat check. The command saves both runs and a `comparison.json` in the printed evidence directory.\n\nThe report also compares exact relative paths and Git blob IDs against the fetched upstream commit. It includes recognized source and test extensions, excludes symlinks, dependency directories and local build caches, and lists every difference. Upstream code is never executed. Set `REQUIRE_SOURCE_PARITY=1` to exit with code 2 on any upstream source difference. Reproducing the recorded example alone does not establish full behavioral or source parity.\n"
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 6492,
+      "text": "> Read [.agents/skills/smithers-factory/SKILL.md](.agents/skills/smithers-factory/SKILL.md). Build Smithers with deterministic serial scheduling. Run both examples, show what changed and verify the difference.\n\n# Smithers Factory\n\nA local file-backed workflow runner with dependency scheduling, crash recovery and verified reuse.\n\n## Run it\n\nUse Node 24 and Bun 1.4.5.\n\n```sh\nbun install --frozen-lockfile --ignore-scripts\nbun run compile\nbun run test\nnode factory.mjs start\nnode factory.mjs start --product products/serial.json\n```\n\nEach command after the tests builds in a fresh workspace, runs Smithers CI and prints a working example. Run the demo to see a diamond graph execute and then reuse four results. Change a task version whenever its implementation or external inputs change. The independent gate exercises a reverse-ordered 25-node graph, cache invalidation, cycle rejection and recovery after failure.\n\n| Profile | Actions | What is available |\n| --- | ---: | --- |\n| [Default](products/default.json) | 13 | Recorded and runnable offline |\n| [serial](products/serial.json) | 13 | Changes three actions and shares ten |\n| [smithers architecture](products/repository.json) | 79 | Reviewed local modules, 79 reusable actions |\n\nThe output is an educational single-writer runtime for local pure JSON tasks. The factory itself runs on actual Smithers. The generated example does not implement distributed scheduling, durable agents, contracts for external effects or the Smithers platform.\n\n## Explore both builds\n\n[Open the interactive comparison](https://factory.smithers.sh/#smithers). Choose a step to inspect its recorded output or compare the two integration files.\n\nAfter compiling, run `node tools/explorer.mjs` to regenerate the comparison locally. It runs both bundled profiles in new directories, requires passing CI for the corresponding builds, runs each example and checks every published file against its recorded SHA-256. The last line names the new `explorer.json`. Earlier runs stay under `.vibe`. A missing or changed output stops the export. Inspect the associated run and CI reports before publishing.\n\n## Build the wider architecture\n\n[Browse the source-linked modules](docs/architecture.md) and edit the [Markdown prompts](prompts). Inspect the work before dispatching any author.\n\n```sh\nnode factory.mjs start --product products/repository.json\nnode tools/interfaces.mjs .vibe/interfaces\nnode factory.mjs plan --records .vibe/interfaces --product products/repository.json --packets .vibe/requests\n```\n\nThe start command materializes the reviewed modules, compiles the output, runs every module test and the independent acceptance gate, then executes the local demo. To replace the feature answers, the last two commands prepare a fresh contract-only baseline and export test requests without dispatching a model. Keep passing `--records .vibe/interfaces` through planning and recording. See the [author guide](docs/author.md) for the packet loop. An unfinished build fails CI.\n\n[Smithers graph](Factory.vibe) · [Acceptance checks](checks/accept.mjs) · [Provenance](NOTICE.md)\n\n## Prove a real module from scratch\n\nThe [capability recipe](recipes/capabilities.json) expands namespaces and retry rules into eight TypeScript modules. The checks exercise 21 actions, 30 selectors, rejected inputs, grant-store errors and the idempotency rule.\n\nRun these commands from the factory root after setup. Use fetched clones of the corresponding upstream repositories. A shallow clone with `--filter=blob:none --no-checkout` works.\n\n```sh\ngit -C ../smithers fetch origin main\nnode tools/prove.mjs default ../smithers\nnode tools/prove.mjs serial ../smithers\nnode tools/prove.mjs repository ../smithers\nnode tools/prove.mjs repository-replay ../smithers\n```\n\n| Profile | Scope | Exact source paths | Behavior on both runs |\n| --- | --- | ---: | --- |\n| [default](docs/regeneration/default.json) | recorded-example | 0 / 15,944 | Passed |\n| [serial](docs/regeneration/serial.json) | recorded-example | 0 / 15,944 | Passed |\n| [repository](docs/regeneration/repository.json) | module | 8 / 15,944 | Passed |\n| [repository-replay](docs/regeneration/repository-replay.json) | recorded-architecture | 0 / 15,944 | Passed |\n\nEach run writes two clean workspaces under `.vibe`. The module generator reads local rules and templates only. The recorded examples reuse the eight source and test files from their verified actions. The architecture replays validate the broader record sets independently. All paths run behavior checks before inspecting the upstream Git tree. No upstream files are copied or executed. Compiler products are listed separately.\n\nOpen `comparison.json` beside the printed summary for every path. Generated, reused and copied describe origin. Identical, divergent, additional and missing compare paths and Git blobs with the fetched revision. The compact summaries retain the missing count and SHA-256 of the sorted JSON path list. Tests check the published blob IDs offline. To refresh a summary, review the full comparison before replacing its file under `docs/regeneration`.\n\nExit 1 signals a failed check or unstable build. Exit 2 signals upstream drift in an emitted module, or any source difference when `REQUIRE_SOURCE_PARITY=1` is set. These module proofs cover selected files of the wider architecture. The recorded architecture modules use their own public contracts. Their replay is separate from exact upstream regeneration.\n\n## Check regeneration against upstream\n\nAfter installing dependencies and compiling the factory, point it at an existing [smithersai/smithers](https://github.com/smithersai/smithers) clone. Refresh the remote tracking branch first.\n\n```sh\ngit -C ../smithers fetch origin main\nnode tools/reproduce.mjs ../smithers\n```\n\nThis runs the recorded CI build twice in separate empty output directories. A changed, missing or additional generated source file fails the repeat check. The command saves both runs and a `comparison.json` in the printed evidence directory.\n\nThe report also compares exact relative paths and Git blob IDs against the fetched upstream commit. It includes recognized source and test extensions, excludes symlinks, dependency directories and local build caches, and lists every difference. Upstream code is never executed. Set `REQUIRE_SOURCE_PARITY=1` to exit with code 2 on any upstream source difference. Reproducing the recorded example alone does not establish full behavioral or source parity.\n"
     },
     {
       "path": "agent.json",
@@ -146,28 +161,56 @@
     },
     {
       "path": "docs",
-      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5"
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c"
     },
     {
       "path": "docs/architecture.md",
-      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
-      "bytes": 7056,
-      "text": "# Architecture and validation\n\nThe links pin the upstream responsibilities used to write the prompts. The assembly target is a modular reimplementation. It does not reproduce the upstream directory layout.\n\n## Required upstream comparisons\n\nValidate replay at every journal boundary. Check authorization before dispatch, failure and restart equivalence, overlapping independent tasks, conflict rejection, provenance tampering, resource lifecycle and isolation before using a host.\n\n## [smithers](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a)\n\nUse `node factory.mjs plan --product products/repository.json`. The contract covers the following additional modules. Each feature owns a Markdown brief, a test file and an implementation. The [contract](../prompts/choices/contracts-repository.md) is shared across these lanes. Integration reads the actual emitted modules.\n\n| Prompt | Responsibility | Source |\n| --- | --- | --- |\n| [canonical](../prompts/canonical.md) | Canonicalize supported inputs into stable content identities across host runtimes. | [packages/smithers/flows/canonical](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/canonical) |\n| [plan](../prompts/plan.md) | Compile action declarations, conditions, capabilities and file boundaries into a deterministic plan. | [packages/smithers/flows/plan](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/plan) |\n| [flow](../prompts/flow.md) | Expose typed actions and flows with explicit payloads, errors, captures and nested calls. | [packages/smithers/flows/flow](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/flow) |\n| [engine](../prompts/engine.md) | Implement durable scheduling, bounded concurrency, pause, recovery and retry classification. | [packages/smithers/flows/engine](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/engine) |\n| [store](../prompts/store.md) | Provide memory and transactional local stores with explicit migrations and atomic batch writes. | [packages/smithers/flows/database](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/database) |\n| [events](../prompts/events.md) | Append ordered run events and derive status and trace views by replaying a cursor. | [packages/smithers/flows/journal](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/journal) |\n| [artifacts](../prompts/artifacts.md) | Bind immutable bytes to digests and action provenance with independently checked reads. | [packages/smithers/flows/artifacts](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/artifacts) |\n| [cache](../prompts/cache.md) | Index reusable steps by semantic inputs, model, tools, file reads and output ownership. | [packages/smithers/flows/step-cache](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/step-cache) |\n| [capability](../prompts/capability.md) | Constrain permissions before dispatch and classify sealed, compensable and irreversible effects. | [packages/smithers/flows/capability](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/capability) |\n| [sandbox](../prompts/sandbox.md) | Model isolated execution with explicit mounts, resource limits and lifecycle. Deny unsupported providers. | [packages/smithers/flows/sandbox](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/sandbox) |\n| [sync](../prompts/sync.md) | Synchronize versioned local records through a host with per-replica cursors and private records. | [packages/smithers/flows/sync](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/sync) |\n| [branch](../prompts/branch.md) | Represent independent workspace changes, declared file ownership, merge conflict and rebase lineage. | [packages/smithers/flows/jj](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/jj) |\n| [queue](../prompts/queue.md) | Serialize publication decisions around a verified head and immutable check evidence. | [packages/smithers/flows/merge-queue](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/merge-queue) |\n| [model](../prompts/model.md) | Route model seats with explicit budgets, tool contracts and auditable usage. | [packages/smithers/agent/model](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/agent/model) |\n| [agent](../prompts/agent.md) | Expose one context-bound action loop with declared flow calls, limits and typed completion. | [packages/smithers/agent](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/agent) |\n| [triggers](../prompts/triggers.md) | Map durable event identities to workflow launches without duplicate side effects. | [packages/smithers/agent/triggers](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/agent/triggers) |\n| [build](../prompts/build.md) | Turn declared targets and their file inputs into hermetic checks and artifact exports. | [packages/smithers/build](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/build) |\n| [evals](../prompts/evals.md) | Score actual execution artifacts against independent checks, budgets and comparison baselines. | [packages/smithers/evals](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/evals) |\n| [control](../prompts/control.md) | Expose the same run, watch, inspect and cancel operations over CLI and service boundaries. | [packages/smithers/control](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/control) |\n| [mcp](../prompts/mcp.md) | Publish an authorized tool surface over the core with read-only diagnostics by default. | [packages/smithers/mcp](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/mcp) |\n| [ui](../prompts/ui.md) | Project workflow traces and safe interactive messages from core state. Preserve one view between chat and full screen. | [packages/smithers/ui](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/ui) |\n| [application](../prompts/application.md) | Compose workspace, conversation, local storage and agent services into one client with host adapters. | [apps/mvp](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/apps/mvp) |\n"
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 8164,
+      "text": "# Architecture and validation\n\nThe links pin the upstream responsibilities used to write the prompts. The assembly target is a modular reimplementation. It does not reproduce the upstream directory layout.\n\n## Required upstream comparisons\n\nValidate replay at every journal boundary. Check authorization before dispatch, failure and restart equivalence, overlapping independent tasks, conflict rejection, provenance tampering, resource lifecycle and isolation before using a host.\n\n## [smithers](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a)\n\nUse `node factory.mjs plan --product products/repository.json`. The contract covers the following additional modules. Each feature owns a Markdown brief, a test file and an implementation. The [contract](../prompts/choices/contracts-repository.md) is shared across these lanes. Integration reads the actual emitted modules.\n\n| Prompt | Responsibility | Source |\n| --- | --- | --- |\n| [canonical](../prompts/canonical.md) | Canonicalize supported inputs into stable content identities across host runtimes. | [packages/smithers/flows/canonical](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/canonical) |\n| [plan](../prompts/plan.md) | Compile action declarations, conditions, capabilities and file boundaries into a deterministic plan. | [packages/smithers/flows/plan](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/plan) |\n| [flow](../prompts/flow.md) | Expose typed actions and flows with explicit payloads, errors, captures and nested calls. | [packages/smithers/flows/flow](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/flow) |\n| [engine](../prompts/engine.md) | Implement durable scheduling, bounded concurrency, pause, recovery and retry classification. | [packages/smithers/flows/engine](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/engine) |\n| [store](../prompts/store.md) | Provide memory and transactional local stores with explicit migrations and atomic batch writes. | [packages/smithers/flows/database](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/database) |\n| [events](../prompts/events.md) | Append ordered run events and derive status and trace views by replaying a cursor. | [packages/smithers/flows/journal](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/journal) |\n| [artifacts](../prompts/artifacts.md) | Bind immutable bytes to digests and action provenance with independently checked reads. | [packages/smithers/flows/artifacts](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/artifacts) |\n| [cache](../prompts/cache.md) | Index reusable steps by semantic inputs, model, tools, file reads and output ownership. | [packages/smithers/flows/step-cache](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/step-cache) |\n| [capability](../prompts/capability.md) | Constrain permissions before dispatch and classify sealed, compensable and irreversible effects. | [packages/smithers/flows/capability](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/capability) |\n| [sandbox](../prompts/sandbox.md) | Model isolated execution with explicit mounts, resource limits and lifecycle. Deny unsupported providers. | [packages/smithers/flows/sandbox](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/sandbox) |\n| [sync](../prompts/sync.md) | Synchronize versioned local records through a host with per-replica cursors and private records. | [packages/smithers/flows/sync](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/sync) |\n| [branch](../prompts/branch.md) | Represent independent workspace changes, declared file ownership, merge conflict and rebase lineage. | [packages/smithers/flows/jj](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/jj) |\n| [queue](../prompts/queue.md) | Serialize publication decisions around a verified head and immutable check evidence. | [packages/smithers/flows/merge-queue](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/merge-queue) |\n| [model](../prompts/model.md) | Route model seats with explicit budgets, tool contracts and auditable usage. | [packages/smithers/agent/model](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/agent/model) |\n| [agent](../prompts/agent.md) | Expose one context-bound action loop with declared flow calls, limits and typed completion. | [packages/smithers/agent](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/agent) |\n| [triggers](../prompts/triggers.md) | Map durable event identities to workflow launches without duplicate side effects. | [packages/smithers/agent/triggers](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/agent/triggers) |\n| [build](../prompts/build.md) | Turn declared targets and their file inputs into hermetic checks and artifact exports. | [packages/smithers/build](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/build) |\n| [evals](../prompts/evals.md) | Score actual execution artifacts against independent checks, budgets and comparison baselines. | [packages/smithers/evals](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/evals) |\n| [control](../prompts/control.md) | Expose the same run, watch, inspect and cancel operations over CLI and service boundaries. | [packages/smithers/control](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/control) |\n| [mcp](../prompts/mcp.md) | Publish an authorized tool surface over the core with read-only diagnostics by default. | [packages/smithers/mcp](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/mcp) |\n| [ui](../prompts/ui.md) | Project workflow traces and safe interactive messages from core state. Preserve one view between chat and full screen. | [packages/smithers/ui](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/ui) |\n| [application](../prompts/application.md) | Compose workspace, conversation, local storage and agent services into one client with host adapters. | [apps/mvp](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/apps/mvp) |\n\n## Run the local architecture\n\nRun `node factory.mjs start --product products/repository.json` after compiling. In the printed run directory, the workspace contains public ESM files and a test per feature. Import `assemble` from `workspace/src/index.mjs` for the connected ports. [The cross-module test](../tests/architecture.test.mjs) takes a local build from plan to queued review.\n\nThe local engine supports bounded work and restart from injected state. The file store serializes transactions within one process. The agent accepts explicit tools and replays a supplied record. The sandbox port requires a host-supplied provider. Tests use an isolated fixture and never launch commands or grant network access. The UI port renders escaped markup and restores selection. These are local primitives. They do not provide a sandbox implementation, a distributed store, production authorization, an MCP transport or a browser shell. Use the standalone [module proof](regeneration/repository.json) for byte comparison and the [architecture replay](regeneration/repository-replay.json) for the recorded modules.\n"
     },
     {
       "path": "docs/author.md",
-      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
-      "bytes": 2868,
-      "text": "# Author a change\n\nUse Node 24 and Bun 1.4.5. Install with `bun install --frozen-lockfile --ignore-scripts` and run `bun run compile`. Work from a trusted checkout. Keep runs under .vibe in this checkout so the generated modules resolve pinned dependencies.\n\n1. Edit a product setting or a Markdown requirement. Specify behavior and failure cases in the test brief. Keep test authors independent of the candidate. Use a new run directory each time.\n2. Run `node factory.mjs plan --packets .vibe/q1`. A packet includes its system message, prompt, inputs, requested output and exact stepKey. Put just that file’s UTF-8 contents in `.vibe/answers/STEPKEY.txt` after creating the directory. No Markdown fences. Repeat `node factory.mjs plan --answers .vibe/answers --packets .vibe/q2` with fresh packet directories until nothing needs an author. Independent packets can be written concurrently. The shared contract unlocks tests. Each test unlocks its own implementation. Never supply a target tree as answers.\n3. Run `node factory.mjs record --answers .vibe/answers --out .vibe/candidate`. Inspect workspace, records, .sha256, .identity.json, run-report.json and store/factory.sqlite. Inspect generated code and tests before running them. Run `node factory.mjs ci --records .vibe/candidate/records --reviewed` in an isolated checkout without credentials or external services. Pass the same product and choices throughout. Compare behavior with independent cases. Keep failed reports. Never replace a failing test with a weaker one.\n4. Use `--cold` throughout plan and record for a new unseeded build. Use `--model NAME` to identify a different interactive author. A trusted local executable can instead receive one JSON packet on stdin per call and return raw file contents on stdout. Supply `--agent PATH --model NAME --limit 12 --jobs 4` on plan and record. The executable digest and model are part of the key. Count limits include failures. There is no automatic retry or dollar cap. Use a separately enforced budget before any paid authoring. A fresh directory and limited environment are not a sandbox. Replay never launches an author.\n\nThe Smithers graph in [Factory.vibe](../Factory.vibe) declares exact reads and writes. The selected product lists output files in order. The contracts and integration lanes are mandatory. Modules use only the shared interface by default. Set linkSources when integration needs the actual feature sources. Put runtime configuration in settings and read settings.json at execution. Put semantic decisions in prompts/choices and pass `--choice feature=decision`. To add a feature, add its file before integration, its three-part prompt, the relevant public interface, wiring and an independent gate. A changed signature requires updating the contract. Run `bun run compile` again after changing factory code, then `bun run test`.\n"
+      "commit": "d295ae9d75b7c46aaa470a8038359ea40949f77f",
+      "bytes": 3259,
+      "text": "# Author a change\n\nUse Node 24 and Bun 1.4.5. Install with `bun install --frozen-lockfile --ignore-scripts` and run `bun run compile`. Work from a trusted checkout. Keep runs under .vibe in this checkout so the generated modules resolve pinned dependencies.\n\n1. Edit a product setting or a Markdown requirement. Specify behavior and failure cases in the test brief. Keep test authors independent of the candidate. Use a new run directory each time.\n2. Run `node factory.mjs plan --packets .vibe/q1`. A packet includes its system message, prompt, inputs, requested output and exact stepKey. Put just that file’s UTF-8 contents in `.vibe/answers/STEPKEY.txt` after creating the directory. No Markdown fences. Repeat `node factory.mjs plan --answers .vibe/answers --packets .vibe/q2` with fresh packet directories until nothing needs an author. Independent packets can be written concurrently. The shared contract unlocks tests. Each test unlocks its own implementation. Never supply a target tree as answers.\n3. Run `node factory.mjs record --answers .vibe/answers --out .vibe/candidate`. Inspect workspace, records, .sha256, .identity.json, run-report.json and store/factory.sqlite. Inspect generated code and tests before running them. Run `node factory.mjs ci --records .vibe/candidate/records --reviewed` in an isolated checkout without credentials or external services. Pass the same product and choices throughout. Compare behavior with independent cases. Keep failed reports. Never replace a failing test with a weaker one.\n4. Use `--cold` throughout plan and record for a new unseeded build. Use `--model NAME` to identify a different interactive author. A trusted local executable can instead receive one JSON packet on stdin per call and return raw file contents on stdout. Supply `--agent PATH --model NAME --limit 12 --jobs 4` on plan and record. The executable digest and model are part of the key. Count limits include failures. There is no automatic retry or dollar cap. Use a separately enforced budget before any paid authoring. A fresh directory and limited environment are not a sandbox. Replay never launches an author.\n5. If recording fails after completing some steps, look for `Partial records` and the verified digest and identity files. Continue with `--records .vibe/candidate/records` and a fresh `--out` directory. Omit `--cold`. Keep the product and choices unchanged. Pass `--answers` again for interactive work, or supply the original `--agent` and `--model` with a new `--limit` for CLI authorship.\n\nThe Smithers graph in [Factory.vibe](../Factory.vibe) declares exact reads and writes. The selected product lists output files in order. The contracts and integration lanes are mandatory. Modules use only the shared interface by default. Set linkSources when integration needs the actual feature sources. Put runtime configuration in settings and read settings.json at execution. Put semantic decisions in prompts/choices and pass `--choice feature=decision`. To add a feature, add its file before integration, its three-part prompt, the relevant public interface, wiring and an independent gate. A changed signature requires updating the contract. Run `bun run compile` again after changing factory code, then `bun run test`.\n"
+    },
+    {
+      "path": "docs/regeneration",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c"
+    },
+    {
+      "path": "docs/regeneration/default.json",
+      "commit": "5afe1945ce0799b367376dc722399e69af732cb0",
+      "bytes": 2420,
+      "text": "{\n  \"schema\": \"smithers/regeneration/1\",\n  \"profile\": \"default\",\n  \"upstream\": \"smithersai/smithers\",\n  \"revision\": \"6eb4db6bc9f0ca6011846e23a348ae5b4bd61c76\",\n  \"scope\": \"recorded-example\",\n  \"counts\": {\n    \"upstream\": 15944,\n    \"output\": 8,\n    \"generated\": 0,\n    \"reused\": 8,\n    \"copied\": 0,\n    \"identical\": 0,\n    \"missing\": 15944,\n    \"divergent\": 0,\n    \"additional\": 8\n  },\n  \"generated\": [],\n  \"reused\": [\n    \"tests/contracts.test.mjs\",\n    \"src/contracts.mjs\",\n    \"tests/graph.test.mjs\",\n    \"src/graph.mjs\",\n    \"tests/journal.test.mjs\",\n    \"src/journal.mjs\",\n    \"tests/integration.test.mjs\",\n    \"src/index.mjs\"\n  ],\n  \"copied\": [],\n  \"identical\": [],\n  \"missing\": 15944,\n  \"divergent\": [],\n  \"additional\": [\n    \"src/contracts.mjs\",\n    \"src/graph.mjs\",\n    \"src/index.mjs\",\n    \"src/journal.mjs\",\n    \"tests/contracts.test.mjs\",\n    \"tests/graph.test.mjs\",\n    \"tests/integration.test.mjs\",\n    \"tests/journal.test.mjs\"\n  ],\n  \"compilerOutputs\": [],\n  \"blobs\": {\n    \"src/contracts.mjs\": {\n      \"output\": \"b9bdf4da720bf6698f6197ba63be83cab7edc888\",\n      \"upstream\": null\n    },\n    \"src/graph.mjs\": {\n      \"output\": \"a5df4be98c22dd27710dc362f7618d54d1ddfa3e\",\n      \"upstream\": null\n    },\n    \"src/index.mjs\": {\n      \"output\": \"eca1d10f5cd575ed0078e792f8ef8bfdfbf7fe1c\",\n      \"upstream\": null\n    },\n    \"src/journal.mjs\": {\n      \"output\": \"94dc8d0650d67dd9d9216de6f280ed4266008018\",\n      \"upstream\": null\n    },\n    \"tests/contracts.test.mjs\": {\n      \"output\": \"c16b8bb8242985b96dcac9b12885dd3f15b01f95\",\n      \"upstream\": null\n    },\n    \"tests/graph.test.mjs\": {\n      \"output\": \"fdaf8f3e6448d3bf1790ab80289ee7a14d9c047d\",\n      \"upstream\": null\n    },\n    \"tests/integration.test.mjs\": {\n      \"output\": \"dd793bfd6b6ec2d16b5e81f998aa2452f85d6ea7\",\n      \"upstream\": null\n    },\n    \"tests/journal.test.mjs\": {\n      \"output\": \"05b3f0921a78f97869d32553bf8c4f0afb8dd8bd\",\n      \"upstream\": null\n    }\n  },\n  \"repeat\": {\n    \"identical\": 8,\n    \"total\": 8,\n    \"missing\": [],\n    \"extra\": [],\n    \"changed\": [],\n    \"equal\": true,\n    \"passed\": true\n  },\n  \"behavior\": {\n    \"passed\": true,\n    \"first\": {\n      \"compile\": true,\n      \"acceptance\": true,\n      \"unit\": 4\n    },\n    \"second\": {\n      \"compile\": true,\n      \"acceptance\": true,\n      \"unit\": 4\n    }\n  },\n  \"sourceParity\": false,\n  \"missingPathsSha256\": \"947ac0f4b3a15eaeaa473d0e613fba96d6db9b7ff12edd06b60d025d8528e74a\"\n}\n"
+    },
+    {
+      "path": "docs/regeneration/repository-replay.json",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 9850,
+      "text": "{\n  \"schema\": \"smithers/regeneration/1\",\n  \"profile\": \"repository-replay\",\n  \"upstream\": \"smithersai/smithers\",\n  \"revision\": \"6eb4db6bc9f0ca6011846e23a348ae5b4bd61c76\",\n  \"scope\": \"recorded-architecture\",\n  \"counts\": {\n    \"upstream\": 15944,\n    \"output\": 52,\n    \"generated\": 0,\n    \"reused\": 52,\n    \"copied\": 0,\n    \"identical\": 0,\n    \"missing\": 15944,\n    \"divergent\": 0,\n    \"additional\": 52\n  },\n  \"generated\": [],\n  \"reused\": [\n    \"tests/contracts.test.mjs\",\n    \"src/contracts.mjs\",\n    \"tests/graph.test.mjs\",\n    \"src/graph.mjs\",\n    \"tests/journal.test.mjs\",\n    \"src/journal.mjs\",\n    \"tests/canonical.test.mjs\",\n    \"src/canonical.mjs\",\n    \"tests/plan.test.mjs\",\n    \"src/plan.mjs\",\n    \"tests/flow.test.mjs\",\n    \"src/flow.mjs\",\n    \"tests/engine.test.mjs\",\n    \"src/engine.mjs\",\n    \"tests/store.test.mjs\",\n    \"src/store.mjs\",\n    \"tests/events.test.mjs\",\n    \"src/events.mjs\",\n    \"tests/artifacts.test.mjs\",\n    \"src/artifacts.mjs\",\n    \"tests/cache.test.mjs\",\n    \"src/cache.mjs\",\n    \"tests/capability.test.mjs\",\n    \"src/capability.mjs\",\n    \"tests/sandbox.test.mjs\",\n    \"src/sandbox.mjs\",\n    \"tests/sync.test.mjs\",\n    \"src/sync.mjs\",\n    \"tests/branch.test.mjs\",\n    \"src/branch.mjs\",\n    \"tests/queue.test.mjs\",\n    \"src/queue.mjs\",\n    \"tests/model.test.mjs\",\n    \"src/model.mjs\",\n    \"tests/agent.test.mjs\",\n    \"src/agent.mjs\",\n    \"tests/triggers.test.mjs\",\n    \"src/triggers.mjs\",\n    \"tests/build.test.mjs\",\n    \"src/build.mjs\",\n    \"tests/evals.test.mjs\",\n    \"src/evals.mjs\",\n    \"tests/control.test.mjs\",\n    \"src/control.mjs\",\n    \"tests/mcp.test.mjs\",\n    \"src/mcp.mjs\",\n    \"tests/ui.test.mjs\",\n    \"src/ui.mjs\",\n    \"tests/application.test.mjs\",\n    \"src/application.mjs\",\n    \"tests/integration.test.mjs\",\n    \"src/index.mjs\"\n  ],\n  \"copied\": [],\n  \"identical\": [],\n  \"missing\": 15944,\n  \"divergent\": [],\n  \"additional\": [\n    \"src/agent.mjs\",\n    \"src/application.mjs\",\n    \"src/artifacts.mjs\",\n    \"src/branch.mjs\",\n    \"src/build.mjs\",\n    \"src/cache.mjs\",\n    \"src/canonical.mjs\",\n    \"src/capability.mjs\",\n    \"src/contracts.mjs\",\n    \"src/control.mjs\",\n    \"src/engine.mjs\",\n    \"src/evals.mjs\",\n    \"src/events.mjs\",\n    \"src/flow.mjs\",\n    \"src/graph.mjs\",\n    \"src/index.mjs\",\n    \"src/journal.mjs\",\n    \"src/mcp.mjs\",\n    \"src/model.mjs\",\n    \"src/plan.mjs\",\n    \"src/queue.mjs\",\n    \"src/sandbox.mjs\",\n    \"src/store.mjs\",\n    \"src/sync.mjs\",\n    \"src/triggers.mjs\",\n    \"src/ui.mjs\",\n    \"tests/agent.test.mjs\",\n    \"tests/application.test.mjs\",\n    \"tests/artifacts.test.mjs\",\n    \"tests/branch.test.mjs\",\n    \"tests/build.test.mjs\",\n    \"tests/cache.test.mjs\",\n    \"tests/canonical.test.mjs\",\n    \"tests/capability.test.mjs\",\n    \"tests/contracts.test.mjs\",\n    \"tests/control.test.mjs\",\n    \"tests/engine.test.mjs\",\n    \"tests/evals.test.mjs\",\n    \"tests/events.test.mjs\",\n    \"tests/flow.test.mjs\",\n    \"tests/graph.test.mjs\",\n    \"tests/integration.test.mjs\",\n    \"tests/journal.test.mjs\",\n    \"tests/mcp.test.mjs\",\n    \"tests/model.test.mjs\",\n    \"tests/plan.test.mjs\",\n    \"tests/queue.test.mjs\",\n    \"tests/sandbox.test.mjs\",\n    \"tests/store.test.mjs\",\n    \"tests/sync.test.mjs\",\n    \"tests/triggers.test.mjs\",\n    \"tests/ui.test.mjs\"\n  ],\n  \"compilerOutputs\": [],\n  \"blobs\": {\n    \"src/agent.mjs\": {\n      \"output\": \"a88873cb018d83140a7582dcd58f46fd620ae985\",\n      \"upstream\": null\n    },\n    \"src/application.mjs\": {\n      \"output\": \"7732bbace6c70fbc19f6405116f2c6c030207d13\",\n      \"upstream\": null\n    },\n    \"src/artifacts.mjs\": {\n      \"output\": \"2aa45747cf70a0ca3671e5fd9d0f9bdb0063f106\",\n      \"upstream\": null\n    },\n    \"src/branch.mjs\": {\n      \"output\": \"f859a26adb9df91b7ce0d402976ae4f6bf0db06f\",\n      \"upstream\": null\n    },\n    \"src/build.mjs\": {\n      \"output\": \"8f35ddc87088bbbcaa78b599c73ccdcaae10f7ad\",\n      \"upstream\": null\n    },\n    \"src/cache.mjs\": {\n      \"output\": \"4b60e21f6351a70da7d1fbdf3fd1a9259698aa13\",\n      \"upstream\": null\n    },\n    \"src/canonical.mjs\": {\n      \"output\": \"a15926e532df61279ca537a55c3a19e4a2c31c84\",\n      \"upstream\": null\n    },\n    \"src/capability.mjs\": {\n      \"output\": \"bf958ea3dec66afc9dae6bebeed9b8773ed75291\",\n      \"upstream\": null\n    },\n    \"src/contracts.mjs\": {\n      \"output\": \"69a4e8d402630c185ff52440499291c64b62bde5\",\n      \"upstream\": null\n    },\n    \"src/control.mjs\": {\n      \"output\": \"bbdeee58504c9cc2cc094290cf633009ab429837\",\n      \"upstream\": null\n    },\n    \"src/engine.mjs\": {\n      \"output\": \"f7240f399f856912579e0a4d673de1f8ecb80049\",\n      \"upstream\": null\n    },\n    \"src/evals.mjs\": {\n      \"output\": \"8d76dc0758e4e7668cae293abca0bf87b24781a2\",\n      \"upstream\": null\n    },\n    \"src/events.mjs\": {\n      \"output\": \"1b85d03fd86e12e4c4ec0db893de3d031dbfcad2\",\n      \"upstream\": null\n    },\n    \"src/flow.mjs\": {\n      \"output\": \"a3e545a77360343af3c2e9d0fe9031970f967b29\",\n      \"upstream\": null\n    },\n    \"src/graph.mjs\": {\n      \"output\": \"bbfab81e102bf9d7b2d8902c115da31a59681ae0\",\n      \"upstream\": null\n    },\n    \"src/index.mjs\": {\n      \"output\": \"99b23764f651b79403a3952818ef47cf79f1f4f6\",\n      \"upstream\": null\n    },\n    \"src/journal.mjs\": {\n      \"output\": \"576d79683d35c2f8e63179965d8394711a9ea1d8\",\n      \"upstream\": null\n    },\n    \"src/mcp.mjs\": {\n      \"output\": \"25a4a26722fb3af729443783d05d128d511a41cd\",\n      \"upstream\": null\n    },\n    \"src/model.mjs\": {\n      \"output\": \"e6e93669c8c4a3223634b49e5fc7c991eaa02f31\",\n      \"upstream\": null\n    },\n    \"src/plan.mjs\": {\n      \"output\": \"e4a63b8b5f511d24fe8735c66edfa2a156413ff6\",\n      \"upstream\": null\n    },\n    \"src/queue.mjs\": {\n      \"output\": \"04a27b7fd8216da49ea57c34b61328bec2106631\",\n      \"upstream\": null\n    },\n    \"src/sandbox.mjs\": {\n      \"output\": \"d66504951867991417a8f213f2e65ac1b0588d6f\",\n      \"upstream\": null\n    },\n    \"src/store.mjs\": {\n      \"output\": \"a0423183b8b2e51fd25fc32723105077af332995\",\n      \"upstream\": null\n    },\n    \"src/sync.mjs\": {\n      \"output\": \"fa5f196bef6ca84bcac0566218860c2935cdeee6\",\n      \"upstream\": null\n    },\n    \"src/triggers.mjs\": {\n      \"output\": \"047202008220f146df6b6e5a7938756580a84fd0\",\n      \"upstream\": null\n    },\n    \"src/ui.mjs\": {\n      \"output\": \"032c7c7166cb616266df9e50db0a7707da4d4eb2\",\n      \"upstream\": null\n    },\n    \"tests/agent.test.mjs\": {\n      \"output\": \"3552c8875b5dcc0ceee9f8d1857ca1ab698fad31\",\n      \"upstream\": null\n    },\n    \"tests/application.test.mjs\": {\n      \"output\": \"54e148a1c0f8679c1b3249a5a2d936ce1cf3ef14\",\n      \"upstream\": null\n    },\n    \"tests/artifacts.test.mjs\": {\n      \"output\": \"50381f2f345f735650149ed6741d0730d5803086\",\n      \"upstream\": null\n    },\n    \"tests/branch.test.mjs\": {\n      \"output\": \"2b12c0904d828f05ccfc03b5c62a64512c8abe62\",\n      \"upstream\": null\n    },\n    \"tests/build.test.mjs\": {\n      \"output\": \"603ab16cdd78f7da7fdb587f2ad9a3b7a3137261\",\n      \"upstream\": null\n    },\n    \"tests/cache.test.mjs\": {\n      \"output\": \"9ae468f2b27c00d579b9fb478c5692dd8f51b773\",\n      \"upstream\": null\n    },\n    \"tests/canonical.test.mjs\": {\n      \"output\": \"0ff00cf71417d6fd4ca22c769336cd739467aec9\",\n      \"upstream\": null\n    },\n    \"tests/capability.test.mjs\": {\n      \"output\": \"ca0425fd0ee9ed81dec3b1a64557b5e013d8f262\",\n      \"upstream\": null\n    },\n    \"tests/contracts.test.mjs\": {\n      \"output\": \"235c9dcede93c0539b24d0b515fe3fe5cd4fc3ee\",\n      \"upstream\": null\n    },\n    \"tests/control.test.mjs\": {\n      \"output\": \"4c7ec87d655c8fdaa76681a630bb9693c1ecf2ab\",\n      \"upstream\": null\n    },\n    \"tests/engine.test.mjs\": {\n      \"output\": \"36c3881e71e2fef200c0d9d5615fff88eff64a62\",\n      \"upstream\": null\n    },\n    \"tests/evals.test.mjs\": {\n      \"output\": \"d0dc7da4449e1166851869bfafd4c243701ab719\",\n      \"upstream\": null\n    },\n    \"tests/events.test.mjs\": {\n      \"output\": \"0cc067a4030d943b703ac21aca810637bf64eda6\",\n      \"upstream\": null\n    },\n    \"tests/flow.test.mjs\": {\n      \"output\": \"f0e222b63f69f23d3baab082e204c3baf1dfae9f\",\n      \"upstream\": null\n    },\n    \"tests/graph.test.mjs\": {\n      \"output\": \"5250865d4ef6ffed99d04ebdad66bd767e924c77\",\n      \"upstream\": null\n    },\n    \"tests/integration.test.mjs\": {\n      \"output\": \"9a267a46d2c090f085872149116ee40e63ef2f51\",\n      \"upstream\": null\n    },\n    \"tests/journal.test.mjs\": {\n      \"output\": \"3a5db7fa02fe24d8de92de9f892b2f5f8c65eae5\",\n      \"upstream\": null\n    },\n    \"tests/mcp.test.mjs\": {\n      \"output\": \"46e8b1d51abd3463cefdcf89b6009ab42f117911\",\n      \"upstream\": null\n    },\n    \"tests/model.test.mjs\": {\n      \"output\": \"7d256f26e1bafadca06add4c9d8f5e86d73aedcc\",\n      \"upstream\": null\n    },\n    \"tests/plan.test.mjs\": {\n      \"output\": \"75cd934f81bde132f517117fd6f4ba1a673d33c5\",\n      \"upstream\": null\n    },\n    \"tests/queue.test.mjs\": {\n      \"output\": \"bde4e633e76c8f399e8851cf269135ec65240966\",\n      \"upstream\": null\n    },\n    \"tests/sandbox.test.mjs\": {\n      \"output\": \"203352a3657c2538af393b5fe656cc860d28fd87\",\n      \"upstream\": null\n    },\n    \"tests/store.test.mjs\": {\n      \"output\": \"115b8185be930dbeea02e3b4b822c678100ff198\",\n      \"upstream\": null\n    },\n    \"tests/sync.test.mjs\": {\n      \"output\": \"78096dd98f3934a4598400e565cd4fc017f44d93\",\n      \"upstream\": null\n    },\n    \"tests/triggers.test.mjs\": {\n      \"output\": \"c054c352246b3d9c0972187fab73455291bdb00b\",\n      \"upstream\": null\n    },\n    \"tests/ui.test.mjs\": {\n      \"output\": \"8caba7f0202f013fd5f05b5930fe7889de59434c\",\n      \"upstream\": null\n    }\n  },\n  \"repeat\": {\n    \"identical\": 52,\n    \"total\": 52,\n    \"missing\": [],\n    \"extra\": [],\n    \"changed\": [],\n    \"equal\": true,\n    \"passed\": true\n  },\n  \"behavior\": {\n    \"passed\": true,\n    \"first\": {\n      \"compile\": true,\n      \"acceptance\": true,\n      \"unit\": 27\n    },\n    \"second\": {\n      \"compile\": true,\n      \"acceptance\": true,\n      \"unit\": 27\n    }\n  },\n  \"sourceParity\": false,\n  \"missingPathsSha256\": \"947ac0f4b3a15eaeaa473d0e613fba96d6db9b7ff12edd06b60d025d8528e74a\"\n}\n"
+    },
+    {
+      "path": "docs/regeneration/repository.json",
+      "commit": "5afe1945ce0799b367376dc722399e69af732cb0",
+      "bytes": 3804,
+      "text": "{\n  \"schema\": \"smithers/regeneration/1\",\n  \"profile\": \"repository\",\n  \"upstream\": \"smithersai/smithers\",\n  \"revision\": \"6eb4db6bc9f0ca6011846e23a348ae5b4bd61c76\",\n  \"scope\": \"module\",\n  \"counts\": {\n    \"upstream\": 15944,\n    \"output\": 8,\n    \"generated\": 8,\n    \"reused\": 0,\n    \"copied\": 0,\n    \"identical\": 8,\n    \"missing\": 15936,\n    \"divergent\": 0,\n    \"additional\": 0\n  },\n  \"generated\": [\n    \"packages/smithers/flows/capability/src/Action.ts\",\n    \"packages/smithers/flows/capability/src/EffectTier.ts\",\n    \"packages/smithers/flows/capability/src/GrantStoreErrorCode.ts\",\n    \"packages/smithers/flows/capability/src/PatternAction.ts\",\n    \"packages/smithers/flows/capability/src/RuleEffect.ts\",\n    \"packages/smithers/flows/capability/src/internal/isAction.ts\",\n    \"packages/smithers/flows/capability/src/internal/isPatternAction.ts\",\n    \"packages/smithers/flows/capability/src/requiresIdempotencyKey.ts\"\n  ],\n  \"reused\": [],\n  \"copied\": [],\n  \"identical\": [\n    \"packages/smithers/flows/capability/src/Action.ts\",\n    \"packages/smithers/flows/capability/src/EffectTier.ts\",\n    \"packages/smithers/flows/capability/src/GrantStoreErrorCode.ts\",\n    \"packages/smithers/flows/capability/src/PatternAction.ts\",\n    \"packages/smithers/flows/capability/src/RuleEffect.ts\",\n    \"packages/smithers/flows/capability/src/internal/isAction.ts\",\n    \"packages/smithers/flows/capability/src/internal/isPatternAction.ts\",\n    \"packages/smithers/flows/capability/src/requiresIdempotencyKey.ts\"\n  ],\n  \"missing\": 15936,\n  \"divergent\": [],\n  \"additional\": [],\n  \"compilerOutputs\": [],\n  \"blobs\": {\n    \"packages/smithers/flows/capability/src/Action.ts\": {\n      \"output\": \"2eb9663a9a832f54bc531845b0b4849029124c1e\",\n      \"upstream\": \"2eb9663a9a832f54bc531845b0b4849029124c1e\"\n    },\n    \"packages/smithers/flows/capability/src/EffectTier.ts\": {\n      \"output\": \"f1990564b11e06c3493b11fce15111364939de9d\",\n      \"upstream\": \"f1990564b11e06c3493b11fce15111364939de9d\"\n    },\n    \"packages/smithers/flows/capability/src/GrantStoreErrorCode.ts\": {\n      \"output\": \"36a7db419104c571d915c1197ee84a204fc1b776\",\n      \"upstream\": \"36a7db419104c571d915c1197ee84a204fc1b776\"\n    },\n    \"packages/smithers/flows/capability/src/PatternAction.ts\": {\n      \"output\": \"7caa1a588705b3117cd7362bbe7573c7f70d28b9\",\n      \"upstream\": \"7caa1a588705b3117cd7362bbe7573c7f70d28b9\"\n    },\n    \"packages/smithers/flows/capability/src/RuleEffect.ts\": {\n      \"output\": \"f1aeec040dabe48a2d2b1e617ae88fdfaa4511ac\",\n      \"upstream\": \"f1aeec040dabe48a2d2b1e617ae88fdfaa4511ac\"\n    },\n    \"packages/smithers/flows/capability/src/internal/isAction.ts\": {\n      \"output\": \"126409f8e3a1c7cafa8a418f4100b6d19aea998d\",\n      \"upstream\": \"126409f8e3a1c7cafa8a418f4100b6d19aea998d\"\n    },\n    \"packages/smithers/flows/capability/src/internal/isPatternAction.ts\": {\n      \"output\": \"4a9ad89b10d386cdc0782372f1abdfac5849d523\",\n      \"upstream\": \"4a9ad89b10d386cdc0782372f1abdfac5849d523\"\n    },\n    \"packages/smithers/flows/capability/src/requiresIdempotencyKey.ts\": {\n      \"output\": \"496cbee9f01365a6b77af7060c38567045524f90\",\n      \"upstream\": \"496cbee9f01365a6b77af7060c38567045524f90\"\n    }\n  },\n  \"repeat\": {\n    \"identical\": 8,\n    \"total\": 8,\n    \"missing\": [],\n    \"extra\": [],\n    \"changed\": [],\n    \"equal\": true,\n    \"passed\": true\n  },\n  \"behavior\": {\n    \"passed\": true,\n    \"first\": {\n      \"exactActions\": 21,\n      \"selectors\": 30,\n      \"invalidSelectors\": 5,\n      \"tiers\": 3,\n      \"ruleEffects\": 3,\n      \"grantStoreErrors\": 5\n    },\n    \"second\": {\n      \"exactActions\": 21,\n      \"selectors\": 30,\n      \"invalidSelectors\": 5,\n      \"tiers\": 3,\n      \"ruleEffects\": 3,\n      \"grantStoreErrors\": 5\n    }\n  },\n  \"sourceParity\": false,\n  \"missingPathsSha256\": \"730ce494c93f8700432a39a5c3e6c210fa71e678aad6d53b29f52b7c6b4d0201\"\n}\n"
+    },
+    {
+      "path": "docs/regeneration/serial.json",
+      "commit": "5afe1945ce0799b367376dc722399e69af732cb0",
+      "bytes": 2419,
+      "text": "{\n  \"schema\": \"smithers/regeneration/1\",\n  \"profile\": \"serial\",\n  \"upstream\": \"smithersai/smithers\",\n  \"revision\": \"6eb4db6bc9f0ca6011846e23a348ae5b4bd61c76\",\n  \"scope\": \"recorded-example\",\n  \"counts\": {\n    \"upstream\": 15944,\n    \"output\": 8,\n    \"generated\": 0,\n    \"reused\": 8,\n    \"copied\": 0,\n    \"identical\": 0,\n    \"missing\": 15944,\n    \"divergent\": 0,\n    \"additional\": 8\n  },\n  \"generated\": [],\n  \"reused\": [\n    \"tests/contracts.test.mjs\",\n    \"src/contracts.mjs\",\n    \"tests/graph.test.mjs\",\n    \"src/graph.mjs\",\n    \"tests/journal.test.mjs\",\n    \"src/journal.mjs\",\n    \"tests/integration.test.mjs\",\n    \"src/index.mjs\"\n  ],\n  \"copied\": [],\n  \"identical\": [],\n  \"missing\": 15944,\n  \"divergent\": [],\n  \"additional\": [\n    \"src/contracts.mjs\",\n    \"src/graph.mjs\",\n    \"src/index.mjs\",\n    \"src/journal.mjs\",\n    \"tests/contracts.test.mjs\",\n    \"tests/graph.test.mjs\",\n    \"tests/integration.test.mjs\",\n    \"tests/journal.test.mjs\"\n  ],\n  \"compilerOutputs\": [],\n  \"blobs\": {\n    \"src/contracts.mjs\": {\n      \"output\": \"b9bdf4da720bf6698f6197ba63be83cab7edc888\",\n      \"upstream\": null\n    },\n    \"src/graph.mjs\": {\n      \"output\": \"a5df4be98c22dd27710dc362f7618d54d1ddfa3e\",\n      \"upstream\": null\n    },\n    \"src/index.mjs\": {\n      \"output\": \"8b01d4f1ed94272f68b16f2193c73cd6e38491ef\",\n      \"upstream\": null\n    },\n    \"src/journal.mjs\": {\n      \"output\": \"94dc8d0650d67dd9d9216de6f280ed4266008018\",\n      \"upstream\": null\n    },\n    \"tests/contracts.test.mjs\": {\n      \"output\": \"c16b8bb8242985b96dcac9b12885dd3f15b01f95\",\n      \"upstream\": null\n    },\n    \"tests/graph.test.mjs\": {\n      \"output\": \"fdaf8f3e6448d3bf1790ab80289ee7a14d9c047d\",\n      \"upstream\": null\n    },\n    \"tests/integration.test.mjs\": {\n      \"output\": \"59e824f7c432552c290aecd2a872620644f856ae\",\n      \"upstream\": null\n    },\n    \"tests/journal.test.mjs\": {\n      \"output\": \"05b3f0921a78f97869d32553bf8c4f0afb8dd8bd\",\n      \"upstream\": null\n    }\n  },\n  \"repeat\": {\n    \"identical\": 8,\n    \"total\": 8,\n    \"missing\": [],\n    \"extra\": [],\n    \"changed\": [],\n    \"equal\": true,\n    \"passed\": true\n  },\n  \"behavior\": {\n    \"passed\": true,\n    \"first\": {\n      \"compile\": true,\n      \"acceptance\": true,\n      \"unit\": 5\n    },\n    \"second\": {\n      \"compile\": true,\n      \"acceptance\": true,\n      \"unit\": 5\n    }\n  },\n  \"sourceParity\": false,\n  \"missingPathsSha256\": \"947ac0f4b3a15eaeaa473d0e613fba96d6db9b7ff12edd06b60d025d8528e74a\"\n}\n"
     },
     {
       "path": "factory.mjs",
-      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
-      "bytes": 5576
+      "commit": "3222aa8187d1c5982b545dd714f38b53057c98bc",
+      "bytes": 5998
     },
     {
       "path": "factory",
-      "commit": "23e0a76d3e49a12ae979ded34244b594e46933ce"
+      "commit": "d295ae9d75b7c46aaa470a8038359ea40949f77f"
     },
     {
       "path": "factory/bundle.mjs",
@@ -181,8 +224,8 @@
     },
     {
       "path": "factory/ci.mjs",
-      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
-      "bytes": 2746
+      "commit": "d295ae9d75b7c46aaa470a8038359ea40949f77f",
+      "bytes": 2853
     },
     {
       "path": "factory/engine.mjs",
@@ -434,17 +477,31 @@
       "text": "# Ui\n\nProject workflow traces and safe interactive messages from core state. Preserve one view between chat and full screen.\n\n[Upstream responsibility](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/ui)\n\nExport create(dependencies) returning methods render, restore. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nVerify keyboard navigation, maximize, reload, restored focus, failure drilldown and untrusted text rendering in an isolated browser. Import the public API from ../src/ui.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/ui.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
     },
     {
+      "path": "recipes",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c"
+    },
+    {
+      "path": "recipes/capabilities.json",
+      "commit": "5afe1945ce0799b367376dc722399e69af732cb0",
+      "bytes": 601
+    },
+    {
+      "path": "recipes/modules.mjs",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 5735
+    },
+    {
       "path": "records.sha256",
-      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
       "bytes": 65
     },
     {
       "path": "records",
-      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5"
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c"
     },
     {
       "path": "records/blobs",
-      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5"
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c"
     },
     {
       "path": "records/blobs/012e3b19024771bfbfae00f07611548975ca6d397533e7ab4f908e97da1a6439",
@@ -452,9 +509,54 @@
       "bytes": 361
     },
     {
+      "path": "records/blobs/0704581d96e86023f3f7e947ca57c8791319b40a9712928241598fbb10d4e59e",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 656
+    },
+    {
+      "path": "records/blobs/0c957c79dd6c32714df9bbe4a82bfb19649c3e49c07b0f6926bcca009cd9675e",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 417
+    },
+    {
       "path": "records/blobs/0cef8a856bce67ebdba6ed4ff0443ca31cc57e7fa03c790c47ea92e37c477884",
       "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
       "bytes": 575
+    },
+    {
+      "path": "records/blobs/0cf7cc53ac36a73a8add78b6e88d5352528b4afc8d5b7861c9e8b6845c775881",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 549
+    },
+    {
+      "path": "records/blobs/0e04c36d761683b1d992c683e0bebe985dfcd4dbd3a6486d305d2bfd48759d7a",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 938
+    },
+    {
+      "path": "records/blobs/0ecf155487937473182ccc508c5e871597d4eb8bccb0c271ea62ee4978f620b9",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 712
+    },
+    {
+      "path": "records/blobs/1027f1e7d92a2b067a477076532b5dad8e2805c95034c5d6b1fbad14bd707aa9",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 400
+    },
+    {
+      "path": "records/blobs/118875d60ddbfa29c631b49202226cac034e06d16b986ce653006acfba70a7bd",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 403
+    },
+    {
+      "path": "records/blobs/126c9130cc560f80e0ea2d9a3c87469ac0502110d5e341e5cadbc87297f494a2",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 502
+    },
+    {
+      "path": "records/blobs/1dbbd019a18379104d2fc65ffcf635369d60bd18b1418c5d895c1003f9087b54",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 396
     },
     {
       "path": "records/blobs/284cb780602cef72149528f6e6a6167fdf116a2a703c8aa163a5d9ca0d68b728",
@@ -462,9 +564,44 @@
       "bytes": 445
     },
     {
+      "path": "records/blobs/2c897026abd8c7828b14ee02fba826263281aca806d0cf59a328fc2378ae37ac",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 1138
+    },
+    {
+      "path": "records/blobs/2e4b89f5d06c118a100fccc09961d27aaf982670f9bca93e2cd2e5f8eb22d935",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 416
+    },
+    {
+      "path": "records/blobs/3069d916eee9c24084a80c786f1dd2adb38c5656e529db5b4ae4402e24b32dec",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 3783
+    },
+    {
+      "path": "records/blobs/32f19de2cd63998952016577d5d25ef16da3ebeb37f977c8e7063ec5e95b026e",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 413
+    },
+    {
+      "path": "records/blobs/39abb960a23392a5de2612d391ec99b9ceed92e8ca4a29ded5fcfc5af5094720",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 639
+    },
+    {
       "path": "records/blobs/43ad0930686174ab08e1102715859e63bb95378c22aa2edaa7cd03a2a6865944",
       "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
       "bytes": 2201
+    },
+    {
+      "path": "records/blobs/44928b9e832cb41c0694138f1ccf2ec468a195c9bce56b5953244fc7edb8d237",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 737
+    },
+    {
+      "path": "records/blobs/491eefa89729cee58f176359cdac6b4bed9c7f7e85a7e05aa2a1d1852c7beb5c",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 986
     },
     {
       "path": "records/blobs/4beebe5c6b13c85720b8f2d5df2a854286857f9215206ececb5522f9c8f1b7e2",
@@ -472,9 +609,64 @@
       "bytes": 674
     },
     {
+      "path": "records/blobs/4ec9fbebeb8d911b61455ff999a2b8e8e3d1e2be65a5b038da730dcf7d8f20ab",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 402
+    },
+    {
+      "path": "records/blobs/4f91d98935797bb4693026fce497b8ad8a72f78cd34e7e163f5f03096e2ed9f2",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 1001
+    },
+    {
+      "path": "records/blobs/52bde910f9b95a0bb7f411f5a3603ca4169595627158e7fea10ff783e6523743",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 390
+    },
+    {
       "path": "records/blobs/53e0fb8a6d02202bd381e49b865c0bd5ad3c5e0dc60c3a96e18685d32f219f26",
       "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
       "bytes": 312
+    },
+    {
+      "path": "records/blobs/540610e612b85957a0492033e877c543640cfccf6ab38d33b29384203b241fcf",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 697
+    },
+    {
+      "path": "records/blobs/56e6e680a0e5b4ab1b52141c8acccbdf06fb41044bf314ab58129dd990c6471c",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 932
+    },
+    {
+      "path": "records/blobs/595902fbddab9aadfce4946899581b6ea2bc1d7c8095390c5a2cff45ee0460d8",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 386
+    },
+    {
+      "path": "records/blobs/5d7248b45b4a455a6dc81ee2f5e8f6ed5289e50de543d039053c70f2ae711ef7",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 775
+    },
+    {
+      "path": "records/blobs/60ae6640abee0a8e17120226d57fded5666c881a3e596c420c67536592d1ae50",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 456
+    },
+    {
+      "path": "records/blobs/62415736457bfc85ec443e73a16747da718f15826c5d9de4695f883c75e0302a",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 1750
+    },
+    {
+      "path": "records/blobs/64a164dc924916acc5949fd22c652313e02c88e771e9540f56f6cf43f38f8af3",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 621
+    },
+    {
+      "path": "records/blobs/6531bd6ab021d522708e8bce0121fe10788e994a3516877f426782a49f028a4a",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 611
     },
     {
       "path": "records/blobs/65ea96d0e2b7ae73e4463ae79aeed7a41ce3022389768654acbf43f9b537d1db",
@@ -482,9 +674,109 @@
       "bytes": 859
     },
     {
+      "path": "records/blobs/691f6965cc6c7434e9376470900b6b89ce53c2004f84ebf516cf46b370046494",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 678
+    },
+    {
+      "path": "records/blobs/6d0071f68434e9e266faa0e3a389674f4484f4f709e18853bd9fd33032cdd1d0",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 413
+    },
+    {
+      "path": "records/blobs/7147bf44a8376d624efb3ba208c2a6beacf9777a5f5301ae17468d69807f0c18",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 565
+    },
+    {
+      "path": "records/blobs/73af0d06a54e54653fe9432f51d06d4183f6ece54ecbb3448791cf359b985879",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 414
+    },
+    {
+      "path": "records/blobs/73b52fb145c037243abd70672a775416be18b9267bb4ae5b7744034ffafb6e68",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 640
+    },
+    {
+      "path": "records/blobs/73bfe58f7015d199dd9e2ae48c46e96e68c197ddb07a9a7b80e12df261b5613f",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 399
+    },
+    {
+      "path": "records/blobs/77e2693577a9d4ca0938c94f42c35512b2418703310adc12c4f152e0c38ebfa8",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 550
+    },
+    {
+      "path": "records/blobs/79e94097ccee251ef1af824895a4fcd2894d469c3b15457acc72025c428291fb",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 401
+    },
+    {
+      "path": "records/blobs/7bef4ebfa22f64b245c03204d1cce4a6216fd1485d56a474bcbc40aea72e64f3",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 935
+    },
+    {
+      "path": "records/blobs/7cd197c009259162bb9b6dec8e50a352837a2f06d7c0015057af00485b31b485",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 831
+    },
+    {
+      "path": "records/blobs/7fcbd827860210dce7f1df0fac2ae4bafae1f78ffc4a86ea838fda23d2027bf9",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 402
+    },
+    {
+      "path": "records/blobs/805243952d002e55dead3d23a058d5cda949abe3f564cb01898a1a245b8f0fc0",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 410
+    },
+    {
+      "path": "records/blobs/83651b2004c68647e8e7fdad8877993ac3ea4b6263f57042f07c9cf90293edea",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 414
+    },
+    {
+      "path": "records/blobs/83ae68ad48c6c1c676977ba1b4654e1d2dba7edeeb3d0af6953c06a5177df61f",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 542
+    },
+    {
+      "path": "records/blobs/8c2c4a493a1cf2ce107615567cf09090b141b61bdb1afeaeaf947c0d0bf235b0",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 610
+    },
+    {
+      "path": "records/blobs/8c4d68096d79eaf6987330f123fcf8096c7ff25b0dfc0e83bda9fe803a7189c1",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 508
+    },
+    {
+      "path": "records/blobs/904a59f26674c2c1f71f61c6115c8b2f8a012181acc4393bc3b9f7117b17859c",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 852
+    },
+    {
+      "path": "records/blobs/90bc986d92d60ac9f7afa85e2aeeba1593995be8b44a1dd41e26b03a0d725772",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 388
+    },
+    {
       "path": "records/blobs/92e8889fcd3cd46a1d7d7d596e2801c40c1f384199ea6d2ea8f87ab087b85e23",
       "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
       "bytes": 16
+    },
+    {
+      "path": "records/blobs/96c796c95483497b2611475d07257cb04759009a38bb7dd60eebd9e50744e2e5",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 493
+    },
+    {
+      "path": "records/blobs/9722cb99de96f4317032f511d369028a819b3223bd4c12c704303f0527d5f8c2",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 837
     },
     {
       "path": "records/blobs/995c168f7cd40e958e9e2c92ff15abc9ac84e714992ef07daa3d0499f77e9703",
@@ -492,9 +784,64 @@
       "bytes": 1329
     },
     {
+      "path": "records/blobs/9d648da3c759f1cb32b045658bb51adf87bf571b128a737c8dce0deb53fccdfe",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 598
+    },
+    {
+      "path": "records/blobs/9d92101035fcf55400ff5c06b4c0bda5392c40cd80d50d5787a2fb412dbc9058",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 1379
+    },
+    {
+      "path": "records/blobs/9ec84072626fc728dbb39b8c19f4dd7cd9ecfb0e827168731eb8338a55c76a65",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 401
+    },
+    {
+      "path": "records/blobs/9f887d7a3f328baa4f3b5a95020dace877eab864a0de0efe078f3323aa1b7b76",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 426
+    },
+    {
+      "path": "records/blobs/9ffd60a1da6bee23161c6fe61226061dcd1cba857b0bf0d86ca8eba0f9bc419f",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 607
+    },
+    {
+      "path": "records/blobs/a3f4993a5fc6845c5b7dba464b05221c38d7838b73c79cb5615fe6700051a5ff",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 1276
+    },
+    {
+      "path": "records/blobs/a5d48394311507b166e38ea567256b747556207c7515d9b9015c12e0ac7f4156",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 488
+    },
+    {
+      "path": "records/blobs/a5f9df76823e5569b4ebc49fa28a08007b2c770e76dbd0c75c384546c0a26c6d",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 421
+    },
+    {
+      "path": "records/blobs/aeb22b5e169b7ce392ca6f16acd6ba91fa2e86af7484c210e2a7a231ba817788",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 754
+    },
+    {
       "path": "records/blobs/b41f910741d086775928303a99220ade08b451a315bdbc04c281b1851cc3f212",
       "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
       "bytes": 1303
+    },
+    {
+      "path": "records/blobs/b9230fc6cf2288535b870c88c73e7c3e61ea0c1f240cc57cc5ecc9f95a11b33b",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 581
+    },
+    {
+      "path": "records/blobs/ba2219cd8d5c0a6a7b6efab62f0892bf33ed387b98759812aaa9a727b1756887",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 630
     },
     {
       "path": "records/blobs/c054d4cef308ffca5675bdde1bad9a17035ebf46a8fb478295678ec6828deebd",
@@ -502,9 +849,34 @@
       "bytes": 757
     },
     {
+      "path": "records/blobs/ca7b7e2fb561efeb9fb47ffd76effb9bc1735a407193908e3c5e84bc4a22a3e0",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 392
+    },
+    {
+      "path": "records/blobs/cb13eedffdeae76a0000eb74b9e7bcc44a4f2167a05b3a8f2df15f85e19a0535",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 426
+    },
+    {
+      "path": "records/blobs/cd32d2271c60c64be8b6c159d0da6007f92d9484685eed7b0d5eda9410ae6a4f",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 3838
+    },
+    {
       "path": "records/blobs/d2b4b610bf16dd0662a8bbd5c4c82101e289968b92bd6a645af793b6a89a1466",
       "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
       "bytes": 658
+    },
+    {
+      "path": "records/blobs/d32369bcd15264c79746d3fa2d5339ef5490d06fb9c9d01259acc9a2715db20d",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 538
+    },
+    {
+      "path": "records/blobs/d4b2384126016666e044221cd15fe302276c623ffec73bf738d4d851843a2792",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 661
     },
     {
       "path": "records/blobs/d4df175e8a89082c7feb6bbc106cd21965949d355c5ccca74c9a796bdc3e033f",
@@ -517,9 +889,39 @@
       "bytes": 1161
     },
     {
+      "path": "records/blobs/d6b99bd38b178c03e4df5d251331993c9b3301d98e395ab48e9be5b677dbfc7b",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 495
+    },
+    {
+      "path": "records/blobs/dd70aefc26657022e4b43004e8d229d9eabd4428b1761b291cb685e771f730c6",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 399
+    },
+    {
+      "path": "records/blobs/df4445d718e82c3ca4e7c7b45fa40ec56f6ed2825f0bd7ba014438bda2de2348",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 687
+    },
+    {
+      "path": "records/blobs/e02abd275889a17e6624ef9f8e1d1dcbaec7458e85f44f435a2055edeacb88c0",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 393
+    },
+    {
       "path": "records/blobs/e0e7d0f7e605ded915ab32d0ac2f473343b4189e4e76ceedf9e019c87aa2ca0e",
       "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
       "bytes": 889
+    },
+    {
+      "path": "records/blobs/e0f49a931bb20ba79675870dc3e80009671359bb1d10e7ccde9636e0ef6d4fa5",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 576
+    },
+    {
+      "path": "records/blobs/e472c210740bc88ec287914281f9bf48ff80b8fa5f95bf13b06deb2d58b7fc7b",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 556
     },
     {
       "path": "records/blobs/e95adaadc8f20a6b702cdaadfd8f140aa9f70ed864453aa8a9d6ae1b0947bee9",
@@ -527,9 +929,24 @@
       "bytes": 532
     },
     {
+      "path": "records/blobs/ea8fc7e98db6ed87ba06c2cb912b6df6fc5de205122463ab6bc3f30b717b51ab",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 129
+    },
+    {
       "path": "records/blobs/ee930fbd0da48bbf401d3ce94bb2846d4cfd554fb893c574fe482cacfbbd7225",
       "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
       "bytes": 660
+    },
+    {
+      "path": "records/blobs/ef2ee58c1f80e692beeb36aab72354cd654a03396bcc3139b0e1a40a83e1582b",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 526
+    },
+    {
+      "path": "records/blobs/f0093ec08d166db8e695120991d536b3ec5ca936b8b90ac96f317dcdeff078c6",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 393
     },
     {
       "path": "records/blobs/f24a104cccc3bae26e813babe00d60dfc5c0f2dde54b48c694aa9b86fd221d2f",
@@ -542,18 +959,28 @@
       "bytes": 4656
     },
     {
+      "path": "records/blobs/ff4a9c6a7219ffb4458e4792a5c3ad2690b7e32a5559044dfa78eb7048925ad1",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 685
+    },
+    {
       "path": "records/manifest.json",
-      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
-      "bytes": 81851
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 406708
     },
     {
       "path": "tests",
-      "commit": "9d0ab521340dc31527f65d933c7be8acdec05ed6"
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c"
+    },
+    {
+      "path": "tests/architecture.test.mjs",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 3724
     },
     {
       "path": "tests/behavior.test.mjs",
-      "commit": "d194feaa650b1a6dc9f0cee570a8b0f27ae0db7c",
-      "bytes": 17056
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 20840
     },
     {
       "path": "tests/explorer.test.mjs",
@@ -562,8 +989,13 @@
     },
     {
       "path": "tests/factory.test.mjs",
-      "commit": "8d5e25a268f78a97f54cba9dd9394501cd8bb3f5",
-      "bytes": 5175
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 6070
+    },
+    {
+      "path": "tests/prove.test.mjs",
+      "commit": "5afe1945ce0799b367376dc722399e69af732cb0",
+      "bytes": 2822
     },
     {
       "path": "tests/reproduce.test.mjs",
@@ -572,7 +1004,7 @@
     },
     {
       "path": "tools",
-      "commit": "9d0ab521340dc31527f65d933c7be8acdec05ed6"
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c"
     },
     {
       "path": "tools/explorer.mjs",
@@ -580,9 +1012,19 @@
       "bytes": 2768
     },
     {
+      "path": "tools/interfaces.mjs",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 1351
+    },
+    {
+      "path": "tools/prove.mjs",
+      "commit": "4443f3955721701f7db07ac9ab3947ca38e80f2c",
+      "bytes": 6432
+    },
+    {
       "path": "tools/reproduce.mjs",
-      "commit": "61eeea4672f058eacb14cf39753142317c8a09b7",
-      "bytes": 4227
+      "commit": "5afe1945ce0799b367376dc722399e69af732cb0",
+      "bytes": 4248
     },
     {
       "path": "tsconfig.json",

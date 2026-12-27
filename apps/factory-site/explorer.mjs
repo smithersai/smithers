@@ -1,3 +1,5 @@
+import { bundle } from "./workshop-build.mjs"
+import { discover } from "./discovery.mjs"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import assert from "node:assert/strict"
@@ -7,8 +9,8 @@ const read = (file) => readFileSync(new URL(file, import.meta.url), "utf8")
 const assets = "../mvp/scripts/factory/web/"
 const mark = "data:image/svg+xml;base64," + Buffer.from(read(assets + "mark.svg")).toString("base64")
 export const releases = {
-  tevm: ["evmts", "ecd1b06e4aadfff7f4d01a57e5344c48bab51a3d", "effect"],
-  smithers: ["smithersai", "9d0ab521340dc31527f65d933c7be8acdec05ed6", "serial"]
+  tevm: ["evmts", "20ec5313d2272defc115a0fdbe4cf93d1df8a688", "effect"],
+  smithers: ["smithersai", "4443f3955721701f7db07ac9ab3947ca38e80f2c", "serial"]
 }
 
 export function validate(product, recording) {
@@ -54,7 +56,7 @@ export function validate(product, recording) {
   return { owner, revision, variants, license: read("recordings/" + product + "-LICENSE.txt") }
 }
 
-export function explorer(defaultProject) {
+export async function explorer(defaultProject) {
   const trees = {}
   for (const [id, [, revision]] of Object.entries(releases)) {
     const tree = JSON.parse(read("recordings/" + id + "-tree.json"))
@@ -76,14 +78,35 @@ export function explorer(defaultProject) {
   const recordings = Object.fromEntries(
     Object.keys(releases).map((id) => [id, validate(id, JSON.parse(read("recordings/" + id + ".json")))])
   )
+  const refresh = {}
+  for (const [id, recording] of Object.entries(recordings)) {
+    const check = JSON.parse(read("refresh-" + id + ".json"))
+    assert.equal(check.revision, recording.revision)
+    assert.equal(
+      check.recordingSha256,
+      createHash("sha256")
+        .update(read("recordings/" + id + ".json"))
+        .digest("hex")
+    )
+    assert.equal(check.compared, 26)
+    assert.match(check.compare, /^https:\/\/github\.com\//)
+    assert.match(check.previousProof.recording, /^https:\/\/github\.com\//)
+    refresh[id] = check
+  }
   const style =
     read(assets + "style.css")
       .replace(/@font-face\s*\{[^}]+\}/g, "")
       .replaceAll(":root", ":host")
       .replaceAll("body.night", ":host(.night)")
-      .replace(/^body\s*\{/m, ":host {") + read("explorer.css")
+      .replace(/^body\s*\{/m, ":host {") +
+    read("explorer.css") +
+    read("discovery.css") +
+    read("workshop.css")
   // Keep the reviewer API and its session state entirely outside the public build.
   const payload = JSON.stringify({
+    refresh,
+    core: Buffer.from(await bundle(recordings)).toString("base64"),
+    cli: read("workshop-node.mjs"),
     defaultProject,
     trees,
     recordings,
@@ -94,6 +117,9 @@ export function explorer(defaultProject) {
   }).replaceAll("<", "\\u003c")
   return `<div id="projects" hidden></div><script>(() => {
     const archive = ${payload}
+    ${discover.toString()}
+    ${read("discovery.js")}
+    ${read("workshop.js")}
     ${read("repository.js")}
     ${read("explorer.js")}
   })()</script>`

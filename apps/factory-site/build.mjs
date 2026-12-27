@@ -496,7 +496,7 @@ for (const radio of options) radio.addEventListener("change", () => {
   history.replaceState(null, "", "#" + radio.id)
 })
 </script>
-${explorer(project)}
+${await explorer(project)}
 <script>document.body.classList.remove("loading")</script></body>
 </html>\n`
 }
