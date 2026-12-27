@@ -78,7 +78,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-672 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+677 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
@@ -118,6 +118,8 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **ci-site:** recognize the inventory command rendered as separate words ([7b9a237a8c](https://github.com/smithersai/smithers/commit/7b9a237a8c5cf25b66abc4656e5cc703fbb18c75))
+- **ci:** report the checkout credential setting generated for Actions ([cf40955bab](https://github.com/smithersai/smithers/commit/cf40955babd4b703707b3b77dcc549f830f73b62))
 - **ci:** bound migration retries and restore required suite coverage ([bbce352b95](https://github.com/smithersai/smithers/commit/bbce352b950ba36e08fe98996902e7ce61a5b9da))
 - **control:** give engine settlement precedence over saved run summaries ([3d61f79e72](https://github.com/smithersai/smithers/commit/3d61f79e72c0b1774ec988baf2350b983511eeea))
 - **ui:** distinguish form controls and inline links in Paper ([d6c556f081](https://github.com/smithersai/smithers/commit/d6c556f081ba59e67055fa1ecb134cfa59dd7ac1))
@@ -583,6 +585,9 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- **test:** cover package edge cases, errors and platform behavior ([91267ddeb2](https://github.com/smithersai/smithers/commit/91267ddeb2e7c45f84803cb45071a0f577087813))
+- Close workflow and VibeLang lint gaps and reject empty checks and malformed cache entries ([c8401ad2dd](https://github.com/smithersai/smithers/commit/c8401ad2dd3ee485371d3a06906dbc65290b3512))
+- **style(uphill):** match the flow formatter for benchmark receipts ([66d00faf1b](https://github.com/smithersai/smithers/commit/66d00faf1bd7aa02e6fa14d28d808d1aa5c71f82))
 - Test early signal delivery across child and parent database restarts ([365235f82e](https://github.com/smithersai/smithers/commit/365235f82ef61e3656038495ecdef855597b2c4b))
 - **test:** strengthen package invariants and Lean proofs ([5982cc6230](https://github.com/smithersai/smithers/commit/5982cc623001097f0a138be8fb4ac0b83fa60b49))
 - **test(targets):** check historical scheduling, graph and stream behavior against Lean ([b1c5a6f0ab](https://github.com/smithersai/smithers/commit/b1c5a6f0abb569813622605c9461a039d61a7e55))
