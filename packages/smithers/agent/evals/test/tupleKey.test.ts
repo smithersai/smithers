@@ -6,6 +6,10 @@ describe("tupleKey", () => {
     expect(tupleKey("a", "b")).toBe(tupleKey("a", "b"))
   })
 
+  it("distinguishes an empty tuple from a tuple containing one empty string", () => {
+    expect(tupleKey()).not.toBe(tupleKey(""))
+  })
+
   // The property every caller depends on: a component may hold any character,
   // including whatever a delimiter join would have used to separate them.
   it("gives distinct keys to tuples a delimiter join would collide", () => {

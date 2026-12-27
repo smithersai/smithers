@@ -18,19 +18,19 @@ const graph = new Map(readdirSync(src, { recursive: true, encoding: "utf8" })
 const importers = (target: string) => [...graph].filter(([, imports]) => imports.includes(target)).map(([file]) => file).sort();
 
 /** The first import cycle found, as the path that closes it, or null. */
-function findCycle(): string[] | null {
+function findCycle(modules: ReadonlyMap<string, readonly string[]> = graph): string[] | null {
   const acyclic = new Set<string>();
   const visit = (file: string, path: string[]): string[] | null => {
     if (path.includes(file)) return [...path.slice(path.indexOf(file)), file];
     if (acyclic.has(file)) return null;
-    for (const next of graph.get(file) ?? []) {
+    for (const next of modules.get(file) ?? []) {
       const cycle = visit(next, [...path, file]);
       if (cycle) return cycle;
     }
     acyclic.add(file);
     return null;
   };
-  for (const file of graph.keys()) {
+  for (const file of modules.keys()) {
     const cycle = visit(file, []);
     if (cycle) return cycle;
   }
@@ -44,5 +44,10 @@ describe("worker module graph", () => {
 
   test("has no import cycles", () => {
     expect(findCycle()).toBeNull();
+  });
+
+  test("returns the module twice for a self-import cycle", () => {
+    const modules = new Map([["self.ts", ["self.ts"]]]);
+    expect(findCycle(modules)).toEqual(["self.ts", "self.ts"]);
   });
 });
