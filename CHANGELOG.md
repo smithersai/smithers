@@ -78,10 +78,11 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-635 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+643 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
+- **research:** grow and synthesize research trees on Cloudflare cron ([7de31edadc](https://github.com/smithersai/smithers/commit/7de31edadcd4f299bd7a2e7c016b600057d71465))
 - **ci:** compare recorded Actions jobs and artifacts against cold and warm runs ([d3c3c45348](https://github.com/smithersai/smithers/commit/d3c3c4534838c3ccbe64571aa4c19cc6d304a6c7))
 - **flows:** trace planned inputs to recorded steps and generated source ([def0ae303a](https://github.com/smithersai/smithers/commit/def0ae303a66278a9f20a6925b354945e32da70f))
 - **factory:** show where costs first differ between passing runs ([f3eae4bb81](https://github.com/smithersai/smithers/commit/f3eae4bb81cefbe45ef611b5a8bd43f0ccdbac3d))
@@ -117,6 +118,9 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **build:** refresh scorer verification and site package inputs in the target index ([6ad8459fdf](https://github.com/smithersai/smithers/commit/6ad8459fdf91b9397b9ba4bc56e0ec297d6cb9ca))
+- **terminal-frame:** reconnect replacement windows and preserve wrapped links ([18f2b3e32a](https://github.com/smithersai/smithers/commit/18f2b3e32a0d20a451b4656c85b15a9a644a2255))
+- **agent:** keep failure records when a callback cannot be displayed ([d626b0d95d](https://github.com/smithersai/smithers/commit/d626b0d95d7f9585152ed39377b24f5a77dfcf5b))
 - **ci:** preserve the setup-zig compiler cache opt-out ([9fdfbbc23e](https://github.com/smithersai/smithers/commit/9fdfbbc23e94627aed72673d01040d63df93fc60))
 - **app-core:** reconcile reviewed declaration comments with the API baseline ([1db709e4d9](https://github.com/smithersai/smithers/commit/1db709e4d92545c2525ff556569b60285ba1678a))
 - **observability:** reconcile reviewed declaration comments with the API baseline ([aa26436808](https://github.com/smithersai/smithers/commit/aa2643680892d7a42ae40b500743ce9bf9e52767))
@@ -346,6 +350,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### ⚡ Performance
 
+- **cli:** skip the full command registry for local jj operations ([28243a04e9](https://github.com/smithersai/smithers/commit/28243a04e947e9f2f1a455a771057bc899a00889))
 - **build:** reuse Vitest transforms across CI file units ([8be9e8fb23](https://github.com/smithersai/smithers/commit/8be9e8fb23033e0b24621e8c31f3eed6caa1994e))
 - **build:** restore a single job machine file with one supervisor ([24730ec340](https://github.com/smithersai/smithers/commit/24730ec34088e95f3a675fc62a9eb2a41b8915e8))
 - **ci:** stage and batch npm dry runs for published docs ([0f9fde4e8b](https://github.com/smithersai/smithers/commit/0f9fde4e8b45cc2149c4cb59cf571ceb62ec05bd))
@@ -525,6 +530,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📝 Documentation
 
+- **step-cache:** import Effect in the API example and regenerate the reference ([e87ba4096b](https://github.com/smithersai/smithers/commit/e87ba4096b720c3a8437ce3030f0d3f57811b861))
 - **evals:** synchronize the generated full-text site reference ([e87c48832e](https://github.com/smithersai/smithers/commit/e87c48832e618cc1186ca31e8a8fbcb296a3aa27))
 - **fuzz:** record reviewed declaration comments after compatibility checks ([a38f3efbeb](https://github.com/smithersai/smithers/commit/a38f3efbeb3dfbc0e363ff9e20b8ece23ef915c1))
 - **site:** refresh generated API pages for seven packages ([6f97d988ee](https://github.com/smithersai/smithers/commit/6f97d988eef94aeb6a23fcaea1d9ddbb4d61a084))
@@ -560,6 +566,8 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- **test(scorers):** replay historical parser, persistence and redaction failures on SQLite and PostgreSQL ([5998225d4f](https://github.com/smithersai/smithers/commit/5998225d4f344de30f23a6740440d81de011b148))
+- **test(canonical):** prove residual admission bounds and check observable work in both distributions ([4f65879b6e](https://github.com/smithersai/smithers/commit/4f65879b6e55dc85f945339e17b610a6a9badaff))
 - **test(evidence):** compare queue, replay, retry and rollout decisions with Lean and loopback workflows ([b5137d3aa1](https://github.com/smithersai/smithers/commit/b5137d3aa1592c5667cdb6bb77004df66af65233))
 - **artifacts:** sync verified read-only blobs during deduplicated writes ([92998006a8](https://github.com/smithersai/smithers/commit/92998006a872d5134723f6ce61a4dcfaeb0f58bc))
 - **design:** unify Smithers navigation, agent setup and reading surfaces ([9cd1aa50d3](https://github.com/smithersai/smithers/commit/9cd1aa50d3d1e130643c1cf2a638c30000175301))
