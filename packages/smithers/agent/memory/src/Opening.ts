@@ -78,11 +78,11 @@ export const shortlist = (
   const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? []
   const terms = [...new Set(words(query))].filter((word) => !ignored.has(word))
   const capacity = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0
-  const ranked = candidates.map((item, index) => ({
-    item,
-    index,
-    score: terms.reduce((score, term) => score + Number(new Set(words(`${item.key} ${item.text}`)).has(term)), 0)
-  })).sort((a, b) => b.score - a.score || a.index - b.index)
+  const ranked = candidates.map((item, index) => {
+    if (terms.length === 0) return { item, index, score: 0 }
+    const present = new Set(words(`${item.key} ${item.text}`))
+    return { item, index, score: terms.reduce((score, term) => score + Number(present.has(term)), 0) }
+  }).sort((a, b) => b.score - a.score || a.index - b.index)
   // Reserve half the shortlist for each kind before filling spare slots, so
   // a busy memory bank cannot prevent every skill from reaching the judge.
   const reserve = Math.floor(capacity / 2)

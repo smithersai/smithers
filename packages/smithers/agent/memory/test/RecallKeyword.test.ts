@@ -89,6 +89,37 @@ describe("RecallKeyword", () => {
     }
   )
 
+  it.each(["same bank", "another bank", "another page"])(
+    "keeps a fitting match behind an oversized key in %s",
+    async (where) => {
+      const other = where === "another bank" ? "other" : "bank"
+      const rows = await withMemory(Effect.gen(function*() {
+        const store = yield* MemoryStore.MemoryStore
+        const put = (namespace: string, key: string, value: string) =>
+          store.putFact({ namespace, key, value, provenance: {} })
+        yield* put(other, "k", "release note")
+        yield* TestClock.setTime(1)
+        if (where === "another page") {
+          for (let index = 1; index < Keyword.pageSize; index++) yield* put("bank", String(index), "unrelated")
+        }
+        yield* TestClock.setTime(2)
+        yield* put("bank", "release-" + "x".repeat(400), "v")
+        return yield* Keyword.recall({ banks: ["bank", other], query: "release", maxTokens: 300 })
+      }))
+      expect(rows.map((row) => row.key)).toEqual(["k"])
+    }
+  )
+
+  it("retains a rank boundary even when the next bank offers a shorter match", async () => {
+    const rows = await withMemory(Effect.gen(function*() {
+      yield* note("bank", "a", "release one")
+      yield* note("bank", "b".repeat(120), "release two")
+      yield* note("other", "z", "release")
+      return yield* Keyword.recall({ banks: ["bank", "other"], query: "release", maxTokens: 220 })
+    }))
+    expect(rows.map((row) => row.key)).toEqual(["a"])
+  })
+
   it("keeps the same rows as an unbounded read when small rows fill the budget", async () => {
     const result = await Effect.runPromise(
       Effect.gen(function*() {

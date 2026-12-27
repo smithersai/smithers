@@ -706,7 +706,7 @@ describe("@smthrs/memory recall ranking", () => {
     ...(row.updatedAtMs === undefined ? {} : { updatedAtMs: row.updatedAtMs })
   })
 
-  it("Recall.compareResults is a strict weak order and capRecallResults a monotone, well-formed prefix", async () => {
+  it("Recall.compareResults is a strict weak order and the cap takes a well-formed prefix of eligible rows", async () => {
     const arb = Arbitrary.schema(Schema.Struct({
       rows: Schema.Array(ResultArb).pipe(Schema.check(Schema.isMinLength(1), Schema.isMaxLength(9))),
       rotate: intBetween(0, 8),
@@ -747,26 +747,47 @@ describe("@smthrs/memory recall ranking", () => {
             }
 
             const [small, large] = budgets[0] <= budgets[1] ? budgets : [budgets[1], budgets[0]]
+            const eligible = (budget: number) =>
+              ranked.filter((row) => utf8Length(JSON.stringify([{ ...row, text: [...row.text][0] }])) <= budget)
             const tight = Recall.capRecallResults(ranked, small)
             const loose = Recall.capRecallResults(ranked, large)
             for (const [capped, budget] of [[tight, small], [loose, large]] as const) {
               // The cap is a UTF-8 byte ceiling on the serialized selection.
               if (capped.length > 0 && utf8Length(JSON.stringify(capped)) > budget) return false
+              const candidates = eligible(budget)
+              if (capped.length > candidates.length) return false
               for (let index = 0; index < capped.length; index++) {
-                const source = ranked[index]!
+                const source = candidates[index]!
                 const row = capped[index]!
                 // Rows keep their rank; only the last may be cut, and never mid code point.
-                if (row.key !== source.key || row.bank !== source.bank || row.score !== source.score) return false
+                if (
+                  row.key !== source.key || row.bank !== source.bank || row.score !== source.score ||
+                  row.updatedAtMs !== source.updatedAtMs
+                ) return false
                 if (index < capped.length - 1 ? row.text !== source.text : !source.text.startsWith(row.text)) {
                   return false
                 }
                 if (row.text.length === 0 || !row.text.isWellFormed()) return false
               }
+              // Verify maximality independently by adding one code point at a time.
+              const expected: Array<Recall.Result> = []
+              for (const row of candidates) {
+                let text = ""
+                for (const character of row.text) {
+                  if (utf8Length(JSON.stringify([...expected, { ...row, text: text + character }])) > budget) break
+                  text += character
+                }
+                if (text.length > 0) expected.push({ ...row, text })
+                if (text !== row.text) break
+              }
+              if (JSON.stringify(capped) !== JSON.stringify(expected)) return false
             }
-            // A larger budget never recalls less.
-            if (tight.length > loose.length) return false
+            // More space can admit a higher-ranked row for the first time.
+            // With eligibility held fixed, a larger budget never recalls less.
+            const expanded = Recall.capRecallResults(eligible(small), large)
+            if (tight.length > expanded.length) return false
             const tightLast = tight.at(-1)
-            return tightLast === undefined || loose[tight.length - 1]!.text.startsWith(tightLast.text)
+            return tightLast === undefined || expanded[tight.length - 1]!.text.startsWith(tightLast.text)
           }),
         { seed: seed + 3, executions: pureExecutions }
       )

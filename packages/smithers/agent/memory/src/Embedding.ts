@@ -174,19 +174,24 @@ export const inProcessModel = "flows-embedding/in-process-v1"
 
 /**
  * Computes the deterministic local v1 vector: a character hash, so texts
- * rank close when they share characters, not meaning.
+ * rank close when they share characters. If all signed buckets cancel,
+ * use the unsigned counts so nonempty text still has a unit vector.
  *
  * @category constructors
  * @since 0.1.0
  */
 export const inProcessVector = (input: string): ReadonlyArray<number> => {
-  const vector = new Array<number>(64).fill(0)
-  const normalized = input.normalize("NFKC").toLowerCase()
-  for (const [index, character] of [...normalized].entries()) {
+  const signed = new Array<number>(64).fill(0)
+  const unsigned = new Array<number>(64).fill(0)
+  let index = 0
+  for (const character of input.normalize("NFKC").toLowerCase()) {
     const code = character.codePointAt(0)!
-    const bucket = Math.abs(Math.imul(code + index, 16777619)) % vector.length
-    vector[bucket] = vector[bucket]! + (index % 2 === 0 ? 1 : -1)
+    const bucket = Math.abs(Math.imul(code + index, 16777619)) % signed.length
+    signed[bucket] = signed[bucket]! + (index % 2 === 0 ? 1 : -1)
+    unsigned[bucket] = unsigned[bucket]! + 1
+    index++
   }
+  const vector = signed.some((value) => value !== 0) ? signed : unsigned
   const magnitude = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0))
   return magnitude === 0 ? vector : vector.map((value) => value / magnitude)
 }
