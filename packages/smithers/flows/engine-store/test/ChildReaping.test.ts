@@ -100,16 +100,27 @@ describe("test children do not outlive their teardown", () => {
 
   it("kills the whole process group of a child it kills on purpose", async () => {
     const filename = await scratch("reap-group-", "marker")
-    // The leader starts a grandchild in its group and exits; only a group kill reaches it.
-    const child = ChildProcesses.spawn("/bin/sh", ["-c", `sleep 600 & echo started; wait`, filename])
-    await new Promise<void>((resolve) => child.stdout.once("data", () => resolve()))
-    const grandchild = alive("sleep 600", "").filter((found) => found.args === "sleep 600").filter((found) => {
-      const ps = spawnSync("ps", ["-o", "pgid=", "-p", String(found.pid)], { encoding: "utf8" })
-      return Number(ps.stdout.trim()) === child.pid
-    })
-    expect(grandchild).toHaveLength(1)
-    await ChildProcesses.kill(child)
-    const left = alive("sleep 600", "").filter((found) => found.pid === grandchild[0]!.pid)
+    // The shell can print $! before its grandchild has exec'd sleep. Verify the
+    // actual sleeper and its group before testing that a single kill reaches both.
+    const child = ChildProcesses.spawn("/bin/sh", ["-c", "sleep 600 & echo \"$!\"; wait", filename])
+    let pid: number
+    try {
+      pid = Number(
+        await ChildProcesses.waitForLine(child, (line) => /^[1-9]\d*$/.test(line), {
+          timeoutMs: 2000,
+          description: "grandchild pid"
+        })
+      )
+      const sleepers = () =>
+        alive("sleep 600", "").filter((found) => found.args === "sleep 600").filter((found) => {
+          const ps = spawnSync("ps", ["-o", "pgid=", "-p", String(found.pid)], { encoding: "utf8" })
+          return Number(ps.stdout.trim()) === child.pid
+        }).map((found) => found.pid)
+      await expect.poll(sleepers, { interval: 20, timeout: 2000 }).toEqual([pid])
+    } finally {
+      await ChildProcesses.kill(child)
+    }
+    const left = alive("sleep 600", "").filter((found) => found.pid === pid)
     leaked.push(...left.map((found) => found.pid))
     expect(left).toEqual([])
     expect(ChildProcesses.pids()).toEqual([])
