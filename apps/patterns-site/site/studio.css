@@ -1,3 +1,4 @@
+@import "./step-picker.css";
 @import "./onboarding.css";
 @import "./modes.css";
 @import "./menu.css";
@@ -239,7 +240,6 @@ dialog {
 dialog::backdrop { background: var(--scrim); backdrop-filter: blur(3px) }
 dialog.preview { width: 710px }
 dialog.connect { width: 540px }
-dialog.picker { width: 330px }
 .options { gap: 9px }
 .options button { justify-content: flex-start; height: 45px; gap: 12px }
 .foot { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; align-items: center; margin-top: 18px }
@@ -488,7 +488,6 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--paper); 
 #total { color: var(--muted); font-variant-numeric: tabular-nums }
 .paths { display: grid; gap: 8px }
 .paths div { display: flex; gap: 4px }
-#popup > [data-action=patterns] { width: 100%; margin-top: 15px }
 @media (max-width: 1050px) {
   #guide .grid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
 }
@@ -1031,7 +1030,6 @@ dialog.child-editor { width: 490px; overflow-wrap: anywhere }
 .child-editor [data-summary] { background: var(--field); border-radius: 9px; padding: 14px; line-height: 1.7 }
 .child-editor section { display: grid; gap: 6px; overflow-wrap: anywhere }
 .child-editor [data-mapping] { display: grid; gap: 12px }
-#popup > [data-action=reuse-child] { width: 100%; margin-top: 12px }
 
 .film, .film-editor, .film-shots { display: grid; gap: 12px; min-width: 0 }
 .film { padding: 15px 0; grid-template-columns: minmax(0,1fr) }

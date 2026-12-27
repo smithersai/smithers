@@ -47,7 +47,8 @@ import { blockCanvas } from "./block-canvas.mjs"
 import { usesModel } from "./controls.mjs"
 import { draw } from "./canvas.mjs"
 import { icon } from "./icons.mjs"
-import { palette, picker, settings, syncConnector, skillPanel, savedPanel } from "./panels.mjs"
+import { stepPicker } from "./step-picker.mjs"
+import { palette, settings, syncConnector, skillPanel, savedPanel } from "./panels.mjs"
 
 const $ = selector => document.querySelector(selector)
 const studio = $("#studio"), libraryEl = $("#library")
@@ -519,7 +520,9 @@ function modal(html, css = "", preferredFocus) {
 
 function choose(slot) {
   target = slot
-  modal(picker() + (children.list().length ? '<button class="btn" data-action="reuse-child">Reuse subflow</button>' : ""), "picker")
+  const picker = stepPicker(slot, flow, view.nodes, children)
+  modal(picker.html, "picker")
+  picker.bind(popup)
 }
 
 function after(step) {

@@ -1,0 +1,85 @@
+/* The list scrolls independently so search and escape stay within reach. */
+#popup.picker[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  padding: 0; width: 668px; height: min(620px, 90dvh); overflow: hidden;
+  --edge: 20px;
+  .heading { padding: 16px var(--edge) 13px }
+  .heading > div { min-width: 0 }
+  .heading h2 { font-size: 20px }
+  .heading p { display: flex; gap: 5px; margin-top: 2px; color: var(--muted); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+  .heading p span { overflow: hidden; text-overflow: ellipsis }
+  .heading p span:nth-child(2):not(:last-child) { flex-shrink: 0; max-width: 40% }
+  .step-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .heading button { width: 36px; height: 36px; flex: none }
+  .step-search {
+    margin: 0 var(--edge) 16px; height: 42px; padding: 0 12px; display: flex; gap: 10px;
+    align-items: center; color: var(--muted); border-radius: 8px; border: 1px solid var(--line);
+  }
+  .step-search:focus-within { outline: 2px solid var(--sm-focus); outline-offset: 1px }
+  .step-search input { border: 0; width: 100%; min-width: 0; padding: 0; background: transparent; color: var(--ink); outline: none; font-size: 14px }
+  .step-search span { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums }
+  .step-browser { display: grid; grid-template-columns: 1fr 1fr; min-height: 0; border-block: 1px solid var(--line) }
+  #step-results { min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 12px; scrollbar-width: thin }
+  #step-results:has(.step-empty) { grid-column: 1 / -1; display: grid; place-items: center }
+  .step-empty { display: grid; justify-items: center; gap: 12px; color: var(--muted) }
+  .step-empty strong { color: var(--ink) }
+  section + section { margin-top: 16px }
+  h3 { margin: 0 8px 6px; font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted) }
+  .step-choice {
+    width: 100%; padding: 6px 10px 6px 8px; border-radius: 8px; justify-content: start; gap: 11px;
+    min-height: 44px; text-align: left; font-size: 14px; font-weight: 550; scroll-margin-block: 6px;
+  }
+  .step-choice span { overflow: hidden; text-overflow: ellipsis }
+  .step-choice i { width: 30px; height: 30px; display: grid; place-items: center; background: var(--tint); color: var(--text); border-radius: 7px }
+  .step-choice > svg { margin-left: auto; color: var(--muted) }
+  .step-choice[data-current] { background: var(--paper); box-shadow: inset 0 0 0 1px var(--line) }
+  .step-choice[data-current] > svg { color: var(--accent) }
+  .step-preview { display: grid; align-content: safe center; min-width: 0; gap: 22px; padding: 18px; border-left: 1px solid var(--line);
+    background: radial-gradient(var(--dots) 1px, transparent 1px) center/18px 18px var(--paper); overflow: auto }
+  .step-preview[hidden] { display: none }
+  .step-path { display: grid; justify-items: center; gap: 24px; min-width: 0 }
+  .step-neighbor, .step-sample { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; box-shadow: var(--shadow) }
+  .step-neighbor { background: var(--surface); color: var(--muted); font-size: 12px; border-radius: 7px; border: 1px solid var(--line); padding: 8px 12px }
+  .step-neighbor svg { color: var(--text) }
+  .step-end { width: 8px; height: 8px; border: 2px solid var(--wire); border-radius: 50% }
+  .step-sample { display: grid; grid-template-columns: auto minmax(0, 1fr); position: relative; width: 236px; padding: 13px; background: var(--tint); color: var(--ink);
+    border: 1.5px solid var(--stroke); border-radius: 12px; box-shadow: 0 2px var(--stroke), var(--shadow) }
+  .step-lanes { grid-column: 1 / -1; display: flex; gap: 8px; margin-top: 3px }
+  .step-sample .step-lanes b { display: block; white-space: normal; font-size: 11px; line-height: 1.3; margin-top: 3px; color: var(--ink) }
+  .step-lanes div { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 7px 3px; font-size: 12px; text-align: center; font-weight: 600;
+    color: var(--text); border: 1px dashed var(--stroke); border-radius: 7px; background: var(--surface) }
+  .step-sample small { grid-column: 1 / -1; text-align: center; color: var(--text); font-weight: 600 }
+  .step-sample b, .step-neighbor span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap }
+  .step-sample .glyph { width: 36px; height: 36px; border-radius: 8px }
+  .step-sample::before, .step-sample::after { content: ""; position: absolute; left: 50%; height: 24px; bottom: 100%; border-left: 1.5px solid var(--wire) }
+  .step-sample::after { top: 100% }
+  .step-explain { text-align: center; overflow-wrap: anywhere; min-width: 0 }
+  .step-explain p { color: var(--muted); font-size: 13px; margin: 5px auto 0; max-width: 32ch; text-wrap: balance }
+  .step-footer { display: flex; gap: 7px; align-items: center; padding: 12px var(--edge); flex-wrap: wrap }
+  .step-footer span { margin-left: auto; color: var(--muted); font-size: 12px }
+  .step-footer kbd { padding: 2px 5px; margin-right: 2px; border: 1px solid var(--line); border-radius: 4px }
+  .step-footer kbd:last-child { margin-left: 8px }
+  @media (prefers-reduced-motion: no-preference) {
+    .step-sample > * { animation: step-arrive .15s ease-out }
+  }
+  @media (max-width: 660px), (max-height: 540px) {
+    --edge: 14px;
+    .step-browser { grid-template-columns: minmax(0, 1fr) }
+    .step-preview, .step-footer span { display: none }
+    .step-search input { font-size: 16px }
+    .step-footer { padding-block: 8px }
+    .step-footer .btn { min-height: 44px; flex: 1; padding-inline: 6px }
+  }
+  @media (max-width: 480px) {
+    .step-search span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  }
+  @media (max-height: 450px) {
+    .heading { padding-block: 4px }
+    .heading h2 { font-size: 15px }
+    .heading p { margin: 0; font-size: 11px }
+    .step-search { margin-bottom: 8px; height: 36px }
+    .step-footer { padding-block: 3px }
+  }
+}
+@keyframes step-arrive { from { opacity: .6; transform: translateY(-3px) } }

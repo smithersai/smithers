@@ -193,7 +193,7 @@ node ${toolName} serve</pre>
       <p>Set FACTORY_AGENT to the assigned name on each MCP client. Have it call <code>factory_next</code>, do the work, then call <code>factory_report</code>. Refresh for reports. These are self-reported updates.</p></div></section>`
       : ""
     const edit = `<section class="box"><div class="bar"><b>${icon("issues")}New change</b><small>Based on v${revisions.length}</small></div>
-      <form id="proposal" class="draft"><label>What needs to change?<input required maxlength="240" name="reason" autocomplete="off"></label>
+      <form id="proposal" class="draft"><label>What needs to change?<textarea required rows="2" maxlength="240" name="reason" autocomplete="off"></textarea></label>
       <div class="fields"><label>Issue number <small>· optional</small><input name="issue" type="number" min="1" max="999999999" placeholder="GitHub #"></label><label>Owning rule<select name="key">${Object.entries(
         contract
       )
@@ -337,15 +337,24 @@ node ${toolName} serve</pre>
         value: value.valueAsNumber,
         ...(issue.value ? { issue: issue.valueAsNumber } : {})
       })
+      // Keep the file comparison open through partial input and validation.
+      let filesOpen = false
       function impact() {
         const div = qs("#impact")
+        filesOpen = div.querySelector("details")?.open ?? filesOpen
         try {
           const p = engine.preview(book, input())
           const shadow = active.filter((rule) => Object.hasOwn(rule.set, key.value)).at(-1)
-          div.innerHTML = `${issueLink(p.input.issue)} <b>${esc(contract[key.value][0])} · ${values[key.value]} → ${p.next[key.value]}</b>
+          div.removeAttribute("data-invalid")
+          div.innerHTML = `<div class="impact-line">${issueLink(p.input.issue)}<b>${esc(contract[key.value][0])}</b>
+          <span class="impact-values"><span>${values[key.value]}</span> → <strong>${p.next[key.value]}</strong></span></div>
           <p>${shadow ? "Supersedes decision #" + shadow.sources.join(", #") + ". " : ""}${p.reversal.length ? "An earlier decision will be reversed. " : ""}${p.patches.flat().length} changed files across two profiles.</p>
-          <details><summary>Preview affected files</summary>${p.patches.map((paths, i) => `<h4>${variants[i].profile}</h4><pre>${paths.join("\n") || "Identical output"}</pre>`).join("")}</details>`
+          <details${filesOpen ? " open" : ""}><summary>Preview affected files</summary>
+          <div class="impact-profiles">${p.patches.map((paths, i) =>
+            `<div><h4>${esc(variants[i].profile)} <span>${paths.length}</span></h4><pre>${esc(paths.join("\n") || "Identical output")}</pre></div>`
+          ).join("")}</div></details>`
         } catch (error) {
+          div.setAttribute("data-invalid", "")
           div.textContent = error.message
         }
       }

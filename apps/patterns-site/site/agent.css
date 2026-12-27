@@ -107,3 +107,59 @@ body[data-workspace=debug] #canvas { --agent-clear: calc(var(--timeline, 110px) 
   #agent-card:not([hidden]) { bottom: 58px; max-height: calc(100% - 70px) }
 }
 body:has(#playback[open]) :is(#agent-card, #agent-jump, .agent-badge, .agent-change, .agent-ghost) { display: none }
+
+/* Keep agent instructions readable without moving the canvas. */
+#agent-activity:not([hidden]) {
+  border: 1px solid #45465e;
+  padding-left: 14px;
+}
+#agent-activity::before {
+  content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%;
+  background: #5ad8c4; box-shadow: 0 0 0 3px #5ad8c41f; margin-right: 4px;
+}
+#agent-activity .read-activity {
+  width: 30px; height: 32px; color: #fff; background: #ffffff16; padding: 0;
+}
+#agent-activity.reading:not([hidden]) {
+  display: grid; z-index: 6; grid-template-columns: 1fr auto auto; width: min(470px, calc(100% - 24px));
+  padding: 12px; gap: 10px; align-items: start;
+}
+#agent-activity.reading::before { display: none }
+#agent-activity.reading span {
+  grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; line-height: 1.55;
+  max-height: 22dvh; overflow-y: auto; overscroll-behavior: contain;
+}
+#agent-activity:not(.reading) .read-activity svg,
+#agent-card.folded .fold-request svg { transform: rotate(180deg) }
+#agent-activity button:focus-visible { outline-color: #ffdc3d }
+#agent-activity .read-activity:hover, #agent-activity [data-follow]:hover { background: #ffffff29 }
+#agent-card[data-for=point]:not([hidden]) {
+  grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  border-top: 3px solid var(--agent); padding: 7px 12px 12px;
+}
+#agent-card[data-for=point] > div { grid-column: 1 / -1; min-width: 0 }
+#agent-card[data-for=point] .fold-request { width: 34px; height: 34px; color: var(--muted) }
+#agent-card[data-for=point].folded:not([hidden]) { width: fit-content; padding-block: 2px; max-height: none }
+#agent-card[data-for=point].folded > strong { font-size: 13px }
+#agent-card .agent-chips > span { background: color-mix(in srgb, var(--agent) 6%, var(--surface)) }
+#agent-card .agent-chips button:last-child { min-width: 28px }
+#agent-card textarea:focus-visible { outline: 2px solid var(--agent); outline-offset: 1px }
+@media (max-width: 600px) {
+  #agent-activity:not([hidden]) { font-size: 12px; padding: 4px }
+  #agent-activity::before { display: none }
+  #agent-activity span { margin: 0 2px 0 6px }
+  #agent-activity button, #agent-activity .read-activity { min-height: 40px; padding-inline: 7px }
+  #agent-activity.reading:not([hidden]) { padding: 10px }
+  #agent-activity:not([hidden]) ~ #agent-card[data-corner]:not([hidden]) {
+    --card-bottom: calc(72px + var(--activity-height, 50px) + var(--agent-clear, 0px));
+    top: auto; bottom: var(--card-bottom); max-height: min(46%, max(50px, 100% - var(--card-bottom) - 8px));
+  }
+  #agent-activity[hidden] ~ #agent-card[data-for=point] { bottom: 64px }
+  #agent-card[data-for=point] textarea { font-size: 16px }
+  #agent-card[data-for=point] .fold-request { width: 44px; height: 44px }
+  #agent-card[data-for=point].folded:not([hidden]) { right: auto }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #agent-card[data-for=point]:not([hidden]), #agent-activity.reading { animation: agent-enter .16s ease-out }
+}
+@keyframes agent-enter { from { opacity: .45; translate: 0 4px } }

@@ -397,3 +397,38 @@ test("a phone with reduced motion gets the same marks, status and card without a
   await page.locator('[data-node="1"]').click()
   assert.ok(await fits())
 })
+
+test("a folded request keeps the note and live selection without sharing it", async t => {
+  const { page, read } = await pair(t)
+  await page.click("#agent-point")
+  await page.click('[data-node="1"]')
+  await page.fill("[data-ask-note]", "Compare these instructions.")
+  await page.click(".fold-request")
+  assert.ok(await page.locator("[data-ask-note]").isHidden())
+  await page.click('[data-node="2"]', { modifiers: ["Shift"] })
+  assert.match(await card(page).innerText(), /2 selected/)
+  assert.equal((await read()).ui.agent.request, undefined)
+  await page.click(".fold-request")
+  assert.equal(await page.inputValue("[data-ask-note]"), "Compare these instructions.")
+})
+
+test("reading a long update on a phone keeps the camera and control state", async t => {
+  const { page, control } = await pair(t, { viewport: { width: 390, height: 760 }, hasTouch: true, reducedMotion: "reduce" })
+  const message = "Only request changes when the review finds an issue. Look at both paths before changing this rule."
+  await control({ action: "point_at", nodeIndex: 2, message })
+  const view = await camera(page)
+  const more = page.locator("#agent-activity .read-activity")
+  await more.tap()
+  const status = page.locator("#agent-activity [role=status]")
+  assert.ok((await status.innerText()).includes(message))
+  assert.ok(await status.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1))
+  await control({ action: "point_at", nodeIndex: 1, message: "Read this first. " + message })
+  assert.equal(await more.getAttribute("aria-expanded"), "true")
+  await page.tap("#agent-point")
+  await page.waitForFunction(() => document.querySelector("#agent-card").getBoundingClientRect().bottom <=
+    document.querySelector("#agent-activity").getBoundingClientRect().top)
+  await more.tap()
+  assert.equal(await more.getAttribute("aria-expanded"), "false")
+  assert.equal(await camera(page), view)
+  assert.equal(await page.getAttribute("#agent-activity [data-follow]", "aria-pressed"), "false")
+})

@@ -267,7 +267,7 @@ function render() {
   <main class="sheet">
     <div class="identity"><h1>${icon("repo")}<a href="https://smithers.sh/${owner}">${owner}</a><span>/</span><a href="${route("code")}">${id}-factory</a></h1>
     <a href="${pin}" class="rev" title="View the recorded revision on GitHub">Recorded · ${revision.slice(0, 8)} ↗</a>
-    <div class="edition-actions"><a class="primary" href="${route("workshop")}">${icon("branch")}Edit &amp; rebuild</a>
+    <div class="edition-actions">${view === "workshop" ? "" : `<a class="primary" href="${route("workshop")}">${icon("branch")}Edit &amp; rebuild</a>`}
     <button class="run-local" id="run-local">${icon("terminal")}Run locally</button></div></div>
     ${
       view === "workshop" || view === "issues"

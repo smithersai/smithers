@@ -110,6 +110,38 @@ test("exported code and new regression tests run from an empty directory", async
     }
   }
 })
+test("editing feedback keeps both file previews open through validation and resize", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1240, height: 882 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(6000)
+  const el = page.locator("#projects")
+  await page.goto(origin)
+  await el.getByText("Edit & rebuild").click()
+  await el.locator("#impact b").waitFor()
+  const previewFiles = el.locator("#impact details")
+  await previewFiles.locator("summary").click()
+  const reason = el.locator("#proposal textarea[name=reason]")
+  const value = el.locator("#proposal [name=value]")
+  const initial = await value.inputValue()
+  const feedback = await reason.inputValue()
+  await value.fill("")
+  await el.locator("#impact[data-invalid]").waitFor()
+  await value.fill(initial)
+  await reason.fill(feedback + "\nCheck the block count.")
+  assert.ok(await previewFiles.evaluate((element) => element.open))
+  assert.equal(await el.locator(".impact-profiles pre:visible").count(), 2)
+  assert.equal(await el.locator(".impact-values strong").textContent(), initial)
+  for (const width of [320, 390, 1024, 1240]) {
+    await page.setViewportSize({ width, height: 882 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    const fields = await el.locator(".fields input, .fields select").evaluateAll((inputs) =>
+      inputs.map((element) => Math.round(element.getBoundingClientRect().bottom)))
+    assert.equal(fields[1], fields[2])
+    if (width >= 1024) assert.equal(fields[0], fields[1])
+    assert.ok(await reason.evaluate((element) => element.scrollHeight <= element.clientHeight + 1))
+  }
+})
+
 test("browser builds and accepts, isolated MCP client resumes, only the unlocked reviewer can approve", async (t) => {
   const page = await browser.newPage({ viewport: { width: 1240, height: 882 } })
   page.setDefaultTimeout(6000)
@@ -120,6 +152,7 @@ test("browser builds and accepts, isolated MCP client resumes, only the unlocked
   await el.getByText("Edit & rebuild").click()
   await el.locator("#impact b").waitFor()
   if (process.env.WORKSHOP_SHOTS) await page.screenshot({ path: resolve(process.env.WORKSHOP_SHOTS, "workshop.png") })
+  await el.locator("textarea[name=reason]").fill("Review the batch.\nPreserve the block count.")
   await el.getByText("Assign a workflow").click()
   await el.locator("select[name=procedure]").selectOption("0")
   await el.locator("[data-action=edit]").selectOption("Gemini")

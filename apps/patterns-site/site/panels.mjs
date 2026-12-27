@@ -12,18 +12,18 @@ const button = (action, glyph, label, css = "btn") =>
 const heading = (name, action = "close") =>
   `<div class="heading"><h2>${name}</h2><button data-action="${action}" title="Close" aria-label="Close">${icon("close")}</button></div>`
 
-export function palette(query = "", stepsOnly = false) {
+export function palette(query = "") {
   const show = globalThis.document?.querySelector("[data-shelf][aria-pressed=true]")?.dataset.shelf ?? "all"
   const components = show === "all" || show === "components" ? shelf(query) : ""
   const normalize = value => value.toLowerCase().replace(/[- /]+/g, "")
   const groups = new Map()
   for (const [kind, { label, group }] of Object.entries(types)) {
-    if ((stepsOnly && isTrigger(kind)) || !normalize(group + label).includes(normalize(query))) continue
+    if (!normalize(group + label).includes(normalize(query))) continue
     if (show === "components" || (show === "evaluators") !== ["eval", "suite"].includes(kind) && show !== "all") continue
     if (!groups.has(group)) groups.set(group, [])
     groups.get(group).push(tile(kind))
   }
-  const checks = !stepsOnly && (show === "evaluators" || (query && show === "all")) && checkTiles(query)
+  const checks = (show === "evaluators" || (query && show === "all")) && checkTiles(query)
   if (checks) groups.set("Checks", [checks])
   return components + [...groups].map(([title, tiles]) => `<section><h3>${title}</h3>${tiles.join("")}</section>`).join("") ||
     (components ? "" : '<p class="muted">No matching blocks</p>')
@@ -121,10 +121,6 @@ function namedInputs(inputs) {
     </div>`).join("")}
     <small role="alert"></small>
   </section>`
-}
-
-export function picker() {
-  return heading("Insert step") + button("patterns", "book", "Insert pattern") + `<div class="choices">${palette("", true)}</div>`
 }
 
 export function savedPanel(variants) {
