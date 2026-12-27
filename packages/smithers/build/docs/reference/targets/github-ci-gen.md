@@ -235,7 +235,7 @@ writes made with read credentials.
 | `matrixNameSuffix` | `"os"`                  | optional                 | Append the generator-owned platform suffix to a named matrix job.                                                        |
 | `timeoutMinutes`   | `number`                | optional                 | A whole number from 1 to 360.                                                                                            |
 | `continueOnError`  | `boolean`               | optional                 | Advisory lane.                                                                                                           |
-| `rememberAttempts` | `boolean`               | `false`                  | Carry retry times across default-branch pushes on `ubuntu-latest` jobs using the default `.flows` directory.     |
+| `rememberAttempts` | `boolean` or `"testChanges"` | `false`                  | Carry retry times across default-branch pushes on `ubuntu-latest` jobs using the default `.flows` directory.     |
 | `shards`           | `number`                | optional                 | Split the job's target steps across this many machines, 2 to 256. See [Shards](#shards). Refused beside `matrix`.        |
 | `toolchain`        | `CiToolchain.Toolchain` | required                 | What the runner must provide before the first target runs. See [CiToolchain](#citoolchain).                              |
 | `steps`            | `Array<TargetStep>`     | required                 | The target invocations this job performs. A job with none is refused.                                                    |
@@ -287,8 +287,12 @@ attempt for up to 24 hours from the first failure. The full deciding run
 still executes. Required confinement is unchanged. A missing or stale hint
 leaves the ordinary attempt in place.
 
-Only the declaration hash, build hash and timestamp go into the Actions
-cache. The runner keeps logs, paths, permissions, recorder observations and
+With `true`, only the declaration hash, build hash and timestamp go into
+the Actions cache. Use `rememberAttempts: "testChanges"` to include the
+relative path hash and content hash of the first failing declared test when
+there were no denied reads. A change to that test triggers a new confined
+attempt before the delay expires. Older hints still honor the delay.
+The runner keeps logs, paths, permissions, recorder observations and
 test results out of the transfer. Pull requests and manual runs skip these
 steps. No Smithers cache write credential is needed.
 

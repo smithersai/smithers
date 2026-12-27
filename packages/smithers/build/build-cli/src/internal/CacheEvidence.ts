@@ -129,7 +129,7 @@ export const isEvidence = (decision: Evidence | { readonly reason: string }): de
  * declared inputs as written (a glob's pattern, never the files it matches),
  * dependencies, installed trees and the programs a suite declares it starts.
  * A confined attempt that failed is remembered under it, so adding a file
- * under a declared glob or editing a source does not try again, and declaring
+ * under a declared glob or editing an unrelated source does not retry, and declaring
  * the missing input or program does.
  *
  * @category attempts
@@ -171,10 +171,9 @@ export const declarationIdentity = (declaration: {
   ])).digest("hex")
 
 /**
- * How long a failed confined attempt is remembered. A suite that cannot run
- * confined pays for one extra run a day; one that failed by chance is tried
- * again the next day. Another build of Smithers build tries it again at once
- * ({@link Writer}).
+ * How long a failed confined attempt is remembered. A new declaration,
+ * a changed failing test without a denied read, or another build of
+ * Smithers build ({@link Writer}) can trigger an earlier attempt.
  *
  * @category constants
  * @since 1.0.0
@@ -210,6 +209,14 @@ export interface Writer {
 export const attemptPath = (root: string, cacheDirectory: string, identity: string): string =>
   NodePath.join(root, ...cacheDirectory.split("/"), "evidence", `${identity}.json`)
 
+/** The first failing test's package-relative path hash and planned content hash. */
+interface FailedTest {
+  readonly key: string
+  readonly digest: string
+}
+
+const isDigest = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)
+
 /**
  * When an attempt of this declaration made by `writer` failed, if it did
  * within {@link attemptMemoryMs}: the attempt is made again that long after
@@ -225,7 +232,7 @@ export const failedAttempt = async (
   identity: string,
   writer: Writer,
   now: number = Date.now()
-): Promise<{ readonly at: number; readonly missingGuard: boolean } | undefined> => {
+): Promise<{ readonly at: number; readonly missingGuard: boolean; readonly test?: FailedTest } | undefined> => {
   let parsed: unknown
   try {
     parsed = JSON.parse(await Fs.readFile(attemptPath(root, cacheDirectory, identity), "utf8"))
@@ -239,11 +246,21 @@ export const failedAttempt = async (
     readonly build?: unknown
     readonly recorder?: unknown
     readonly missingGuard?: unknown
+    readonly denied?: unknown
+    readonly test?: { readonly key?: unknown; readonly digest?: unknown } | null
   }
-  return record.format === format && typeof record.at === "number" && now >= record.at &&
-      now - record.at < attemptMemoryMs && record.build === writer.build && record.recorder === writer.recorder
-    ? { at: record.at, missingGuard: record.missingGuard === true }
-    : undefined
+  if (
+    record.format !== format || typeof record.at !== "number" || !Number.isFinite(now) || now < record.at ||
+    now - record.at >= attemptMemoryMs || record.build !== writer.build || record.recorder !== writer.recorder
+  ) return undefined
+  const result = { at: record.at, missingGuard: record.missingGuard === true }
+  const test = record.test
+  // An old or incomplete hint must preserve the original backoff.
+  if (
+    Array.isArray(record.denied) && record.denied.length === 0 &&
+    isDigest(test?.key) && isDigest(test?.digest)
+  ) return { ...result, test: { key: test.key, digest: test.digest } }
+  return result
 }
 
 /**
@@ -294,6 +311,7 @@ export const rememberFailedAttempt = async (
     readonly label: string
     readonly denied: ReadonlyArray<string>
     readonly missingGuard?: boolean
+    readonly test?: FailedTest
     readonly output: ReadonlyArray<string>
   },
   now: number = Date.now()

@@ -2175,7 +2175,7 @@ describe("a shard matrix", () => {
     "round trips only retry identities and original times on fresh runners",
     async () => {
       const job = { ...shardedJob, rememberAttempts: true }
-      const steps = Yaml.parse(render(withShardedJob(job))).jobs.test.steps as Array<
+      let steps = Yaml.parse(render(withShardedJob(job))).jobs.test.steps as Array<
         { name: string; run: string; env: Record<string, string> }
       >
       const root = await Fs.mkdtemp(NodePath.join(tmpdir(), "smithers-attempts-"))
@@ -2232,6 +2232,26 @@ describe("a shard matrix", () => {
         await seed(id, record)
         invoke("Apply")
         expect(JSON.parse(await Fs.readFile(NodePath.join(evidence, id + ".json"), "utf8"))).toEqual(record)
+        const test = { key: "1".repeat(64), digest: "2".repeat(64) }
+        await seed(id, { ...record, denied: [], test })
+        invoke("Collect")
+        expect(JSON.parse(await Fs.readFile(file, "utf8"))).toEqual([[id, build, at]])
+        steps = Yaml.parse(render(withShardedJob({ ...job, rememberAttempts: "testChanges" }))).jobs.test.steps
+        invoke("Collect")
+        expect(JSON.parse(await Fs.readFile(file, "utf8"))).toEqual([[id, build, at, test.key, test.digest]])
+        await Fs.rm(evidence, { recursive: true })
+        invoke("Apply")
+        const restored = JSON.parse(await Fs.readFile(NodePath.join(evidence, id + ".json"), "utf8"))
+        expect(restored).toMatchObject({ test, at, denied: [] })
+        expect(JSON.stringify(restored)).not.toContain("do-not-export")
+        await seed(id, { ...record, denied: ["private path"], test })
+        invoke("Collect")
+        expect(JSON.parse(await Fs.readFile(file, "utf8"))).toEqual([[id, build, at]])
+        await Fs.rm(evidence, { recursive: true })
+        await Fs.writeFile(file, JSON.stringify([[id, build, at, "raw path", test.digest], [id, build, at]]))
+        invoke("Apply")
+        expect(JSON.parse(await Fs.readFile(NodePath.join(evidence, id + ".json"), "utf8")))
+          .toEqual({ ...restored, test: undefined })
         await Fs.rm(evidence, { recursive: true })
         await Fs.symlink(root, evidence)
         invoke("Apply")

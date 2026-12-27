@@ -335,8 +335,8 @@ export const Job = Schema.Struct({
    * untrusted, writers are post-merge trunk jobs only. Absent means false.
    */
   publishesToCache: Schema.optional(Schema.Boolean),
-  /** Retain failed optional confinement attempt times on default-branch Linux jobs using .flows. */
-  rememberAttempts: Schema.optional(Schema.Boolean),
+  /** Retain retry times on default-branch Linux jobs. "testChanges" also carries two test hashes. */
+  rememberAttempts: Schema.optional(Schema.Union([Schema.Boolean, Schema.Literal("testChanges")])),
   /**
    * How many machines split this job's target steps. The job renders once as
    * a matrix over `shard: [0, …, shards - 1]`, and each target step passes
@@ -549,10 +549,10 @@ const attemptConditions = {
   save: `\${{ !cancelled() && steps.collect_attempts.conclusion == 'success' && ${attemptBranch} }}`
 } as const
 
-// Share only retry timing for the optional, failed first pass. The normal
+// Share only retry metadata for the optional, failed first pass. The normal
 // target still runs and its result cannot be published. Never transfer the
 // evidence directory: diagnostics, rights and recorder entries stay local.
-const attemptSteps = (save: boolean, sharded: boolean): ReadonlyArray<RenderedStep> => {
+const attemptSteps = (save: boolean, sharded: boolean, testChanges: boolean): ReadonlyArray<RenderedStep> => {
   const partition = sharded ? "${{ matrix.shard }}" : "single"
   const prefix = "smthrs-attempts-v1-${{ github.job }}-" + partition + "-"
   const key = prefix + "${{ github.run_id }}-${{ github.run_attempt }}"
@@ -588,13 +588,25 @@ const attemptSteps = (save: boolean, sharded: boolean): ReadonlyArray<RenderedSt
       ...(save ?
         [
           "const rows = []",
+          ...(testChanges ? ["let bytes = 2"] : []),
           "try {",
           "  if (fs.realpathSync(dir) === dir) for (const name of fs.readdirSync(dir)) {",
           "    if (rows.length >= 4096) break",
           "    if (!name.endsWith('.json') || !hex(name.slice(0, -5))) continue",
           "    const r = read(join(dir, name))",
           "    if (r?.format === format && r.recorder === undefined && hex(r.build) && fresh(r.at)) {",
-          "      rows.push([name.slice(0, -5), r.build, r.at])",
+          ...(testChanges ?
+            [
+              "      const row = [name.slice(0, -5), r.build, r.at]",
+              "      if (Array.isArray(r.denied) && !r.denied.length && hex(r.test?.key) && hex(r.test?.digest)) {",
+              "        row.push(r.test.key, r.test.digest)",
+              "      }",
+              // Match the reader's size bound even if every record has both hashes.
+              "      bytes += JSON.stringify(row).length + 1",
+              "      if (bytes > 1048576) break",
+              "      rows.push(row)"
+            ] :
+            ["      rows.push([name.slice(0, -5), r.build, r.at])"]),
           "    }",
           "  }",
           "} catch {}",
@@ -613,10 +625,20 @@ const attemptSteps = (save: boolean, sharded: boolean): ReadonlyArray<RenderedSt
           "    if (fs.realpathSync(dir) !== dir) process.exit(0)",
           "  } catch { process.exit(0) }",
           "  for (const row of rows) {",
-          "    if (!Array.isArray(row) || row.length !== 3) continue",
+          testChanges ?
+            "    if (!Array.isArray(row) || (row.length !== 3 && row.length !== 5)) continue" :
+            "    if (!Array.isArray(row) || row.length !== 3) continue",
           "    const [id, build, at] = row",
           "    if (!hex(id) || !hex(build) || !fresh(at)) continue",
           "    const hint = { format, build, at, denied: [], output: ['Prior CI attempt. Output retained only on its runner.'] }",
+          ...(testChanges ?
+            [
+              "    if (row.length === 5) {",
+              "      if (!hex(row[3]) || !hex(row[4])) continue",
+              "      hint.test = { key: row[3], digest: row[4] }",
+              "    }"
+            ] :
+            []),
           "    try {",
           "      fs.writeFileSync(join(dir, id + '.json'), JSON.stringify(hint), { flag: 'wx', mode: 0o600 })",
           "      count++",
@@ -2082,7 +2104,9 @@ export const render = (attrs: Attrs): string => {
     // when every setup step did: gates never run over a failed install. Every
     // job renders the same shape.
     rendered.push({ ...rendered.pop()!, id: "setup" })
-    if (job.rememberAttempts) rendered.push(...attemptSteps(false, job.shards !== undefined))
+    if (job.rememberAttempts) {
+      rendered.push(...attemptSteps(false, job.shards !== undefined, job.rememberAttempts === "testChanges"))
+    }
     for (const step of job.steps) {
       rendered.push({
         ...(step.name === undefined ? {} : { name: step.name }),
@@ -2102,7 +2126,9 @@ export const render = (attrs: Attrs): string => {
           : {})
       })
     }
-    if (job.rememberAttempts) rendered.push(...attemptSteps(true, job.shards !== undefined))
+    if (job.rememberAttempts) {
+      rendered.push(...attemptSteps(true, job.shards !== undefined, job.rememberAttempts === "testChanges"))
+    }
     if (job.toolchain.artifacts !== undefined) rendered.push(...artifactSteps(job.toolchain.artifacts))
     if (attrs.results === true) {
       rendered.push(resultsUpload(job.id, job.matrix !== undefined || job.shards !== undefined))

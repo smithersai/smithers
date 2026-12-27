@@ -723,6 +723,18 @@ export const refusedByProtection = (failure: unknown): boolean => {
   return protectionComplaint.test(output)
 }
 
+// Use only the planner's snapshot. Never read or resolve a path printed by a test.
+const failedTestDigest = (node: PackageNode, key: string): string | undefined => {
+  const prefix = node.packagePath === "" ? "" : node.packagePath + "/"
+  for (const input of node.declaredInputs) {
+    for (const file of input.files) {
+      if (file.digest === undefined || file.link !== undefined || !file.path.startsWith(prefix)) continue
+      if (Input.digestText(file.path.slice(prefix.length)) === key) return file.digest
+    }
+  }
+  return undefined
+}
+
 /**
  * The inputs, as written, of every file group a node reads through, directly
  * or through another dependency. They are part of what the node declares: a
@@ -2764,11 +2776,14 @@ const executeWith = (
         })
         const evidencePath = posix(NodePath.relative(root, CacheEvidence.attemptPath(root, cacheDirectory, identity)))
         const writer: CacheEvidence.Writer = { build: yield* joined(() => Planner.implementationFingerprint()) }
-        if (yield* joined(() => CacheEvidence.attemptFailed(root, cacheDirectory, identity, writer))) {
+        const previous = yield* joined(() => CacheEvidence.failedAttempt(root, cacheDirectory, identity, writer))
+        const current = previous?.test && failedTestDigest(node, previous.test.key)
+        if (previous && (current === undefined || current === previous.test?.digest)) {
           unstored(
             node,
             `${failedConfined}, on an earlier run`,
             `; it is tried again a day after that run, once its declaration changes, ` +
+              (previous.test ? "when the failing test changes, " : "") +
               `or by another build of Smithers build. The confined run's output is in ${evidencePath}`
           )
           return yield* unproven
@@ -2801,8 +2816,10 @@ const executeWith = (
               ...(discardedCase === undefined ? {} : { discardedCase })
             })
           }
+          const digest = key !== undefined && denied.length === 0 ? failedTestDigest(node, key) : undefined
           yield* joined(() =>
             CacheEvidence.rememberFailedAttempt(root, cacheDirectory, identity, writer, {
+              ...(key !== undefined && digest !== undefined ? { test: { key, digest } } : {}),
               label: node.label,
               denied,
               output: [failure.slice(-attemptOutputCharacters)]

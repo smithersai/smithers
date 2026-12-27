@@ -828,6 +828,38 @@ describe("a confined run", () => {
     expect(other.failedTestKey).toBeUndefined()
   })
 
+  confinedIt("retries a corrected failing test before the day's backoff expires", async () => {
+    const file = "test/input.test.ts"
+    const { attempts, inPackage, run, write } = await fixture({
+      data: [file],
+      behaviour: [
+        "case \" $* \" in *\" --bail=1 \"*)",
+        "  if ! /bin/grep -q fixed test/input.test.ts; then",
+        "    echo ' FAIL test/input.test.ts > check'; exit 1",
+        "  fi ;;",
+        "esac"
+      ].join("\n")
+    })
+    await write(inPackage(file), "broken\n")
+    expect(await run("test")).toEqual({ test: "ran" })
+    const [first] = await attempts()
+    expect(first).toMatchObject({ denied: [] })
+    // An unrelated edit still runs the complete fallback once, without retrying confinement.
+    await write(inPackage("source.ts"), "export const value = 2\n")
+    expect(await run("test")).toEqual({ test: "ran" })
+    expect(await attempts()).toEqual([first])
+    // A second failed attempt renews the backoff. Only a passing confined run can be reused.
+    await write(inPackage(file), "still broken\n")
+    expect(await run("test")).toEqual({ test: "ran" })
+    const [second] = await attempts()
+    expect(second).not.toEqual(first)
+    expect(await run("test")).toEqual({ test: "ran" })
+    expect(await attempts()).toEqual([second])
+    await write(inPackage(file), "fixed\n")
+    expect(await run("test")).toEqual({ test: "ran" })
+    expect(await run("test")).toEqual({ test: "hit" })
+  })
+
   confinedIt("keeps the failing test path when only the fallback succeeds", async () => {
     const { report, logs } = await fixture({
       behaviour: "if ! /bin/cat data.txt > /dev/null; then " +

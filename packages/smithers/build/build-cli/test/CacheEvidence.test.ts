@@ -215,6 +215,26 @@ describe("a remembered reach outside the run", () => {
 describe("a remembered failed attempt", () => {
   const build: CacheEvidence.Writer = { build: "build-1" }
 
+  it("only trusts a complete failed test hint without a denied read", async () => {
+    const root = await workspace()
+    const identity = "d".repeat(64)
+    const test = { key: "a".repeat(64), digest: "b".repeat(64) }
+    const record = { label: "//:test", denied: [], output: [], test }
+    await CacheEvidence.rememberFailedAttempt(root, ".flows", identity, build, record)
+    const read = () => CacheEvidence.failedAttempt(root, ".flows", identity, build)
+    expect((await read())?.test).toEqual(test)
+    for (
+      const change of [
+        { denied: ["file not declared"] },
+        { test: { ...test, key: "test/input.test.ts" } },
+        { test: { ...test, digest: "bad digest" } }
+      ]
+    ) {
+      await CacheEvidence.rememberFailedAttempt(root, ".flows", identity, build, { ...record, ...change })
+      expect(await read()).toEqual({ at: expect.any(Number), missingGuard: false })
+    }
+  })
+
   it("answers for a day and then lets the run be attempted again", async () => {
     const root = await workspace()
     const identity = "a".repeat(64)

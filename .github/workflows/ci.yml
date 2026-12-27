@@ -204,10 +204,14 @@ jobs:
               if (fs.realpathSync(dir) !== dir) process.exit(0)
             } catch { process.exit(0) }
             for (const row of rows) {
-              if (!Array.isArray(row) || row.length !== 3) continue
+              if (!Array.isArray(row) || (row.length !== 3 && row.length !== 5)) continue
               const [id, build, at] = row
               if (!hex(id) || !hex(build) || !fresh(at)) continue
               const hint = { format, build, at, denied: [], output: ['Prior CI attempt. Output retained only on its runner.'] }
+              if (row.length === 5) {
+                if (!hex(row[3]) || !hex(row[4])) continue
+                hint.test = { key: row[3], digest: row[4] }
+              }
               try {
                 fs.writeFileSync(join(dir, id + '.json'), JSON.stringify(hint), { flag: 'wx', mode: 0o600 })
                 count++
@@ -248,13 +252,20 @@ jobs:
             } catch {}
           }
           const rows = []
+          let bytes = 2
           try {
             if (fs.realpathSync(dir) === dir) for (const name of fs.readdirSync(dir)) {
               if (rows.length >= 4096) break
               if (!name.endsWith('.json') || !hex(name.slice(0, -5))) continue
               const r = read(join(dir, name))
               if (r?.format === format && r.recorder === undefined && hex(r.build) && fresh(r.at)) {
-                rows.push([name.slice(0, -5), r.build, r.at])
+                const row = [name.slice(0, -5), r.build, r.at]
+                if (Array.isArray(r.denied) && !r.denied.length && hex(r.test?.key) && hex(r.test?.digest)) {
+                  row.push(r.test.key, r.test.digest)
+                }
+                bytes += JSON.stringify(row).length + 1
+                if (bytes > 1048576) break
+                rows.push(row)
               }
             }
           } catch {}
@@ -683,10 +694,14 @@ jobs:
               if (fs.realpathSync(dir) !== dir) process.exit(0)
             } catch { process.exit(0) }
             for (const row of rows) {
-              if (!Array.isArray(row) || row.length !== 3) continue
+              if (!Array.isArray(row) || (row.length !== 3 && row.length !== 5)) continue
               const [id, build, at] = row
               if (!hex(id) || !hex(build) || !fresh(at)) continue
               const hint = { format, build, at, denied: [], output: ['Prior CI attempt. Output retained only on its runner.'] }
+              if (row.length === 5) {
+                if (!hex(row[3]) || !hex(row[4])) continue
+                hint.test = { key: row[3], digest: row[4] }
+              }
               try {
                 fs.writeFileSync(join(dir, id + '.json'), JSON.stringify(hint), { flag: 'wx', mode: 0o600 })
                 count++
@@ -862,13 +877,20 @@ jobs:
             } catch {}
           }
           const rows = []
+          let bytes = 2
           try {
             if (fs.realpathSync(dir) === dir) for (const name of fs.readdirSync(dir)) {
               if (rows.length >= 4096) break
               if (!name.endsWith('.json') || !hex(name.slice(0, -5))) continue
               const r = read(join(dir, name))
               if (r?.format === format && r.recorder === undefined && hex(r.build) && fresh(r.at)) {
-                rows.push([name.slice(0, -5), r.build, r.at])
+                const row = [name.slice(0, -5), r.build, r.at]
+                if (Array.isArray(r.denied) && !r.denied.length && hex(r.test?.key) && hex(r.test?.digest)) {
+                  row.push(r.test.key, r.test.digest)
+                }
+                bytes += JSON.stringify(row).length + 1
+                if (bytes > 1048576) break
+                rows.push(row)
               }
             }
           } catch {}
