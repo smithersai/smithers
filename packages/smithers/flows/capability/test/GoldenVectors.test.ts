@@ -28,6 +28,11 @@ describe("capability journal golden vectors", () => {
     expect(Schema.encodeUnknownSync(Rule)(rule)).toEqual(rulePayload)
     expect(Equal.equals(Schema.decodeUnknownSync(Rule)(rulePayload), rule)).toBe(true)
 
+    const denyRule = new Rule({ effect: "deny", pattern })
+    const denyRulePayload = { effect: "deny", pattern: patternPayload }
+    expect(Schema.encodeUnknownSync(Rule)(denyRule)).toEqual(denyRulePayload)
+    expect(Equal.equals(Schema.decodeUnknownSync(Rule)(denyRulePayload), denyRule)).toBe(true)
+
     const required = PermissionRequired.new({
       requestId: "r1",
       runId: "run1",

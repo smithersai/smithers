@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -49,6 +50,49 @@ test("standalone profiles retain their own deadline and take precedence", async 
   assert.equal(workerTimeout(), settings().timeoutMs)
   write(".smithers/affected.json", "{\"timeoutMs\":0}")
   assert.throws(workerTimeout, /positive timeoutMs .*affected.json/)
+})
+
+test("one-shot run reports an invalid worker deadline and cleans up its server", (t) => {
+  const { write } = checkout(t)
+  write("package.json", "{\"smithers\":{\"timeoutMs\":0}}")
+  const module = new URL("../run.mjs", import.meta.url).href
+  const inputs = new URL("../inputs.mjs", import.meta.url).href
+  const server = new URL("../server.mjs", import.meta.url).href
+  const result = spawnSync(process.execPath, [
+    "--input-type=module", "--eval", `
+import { createHash } from "node:crypto"
+import { mkdirSync, rmSync } from "node:fs"
+import { digest } from ${JSON.stringify(inputs)}
+
+const module = ${JSON.stringify(module)}
+const dir = "/tmp/smithers-" + process.getuid()
+mkdirSync(dir, { recursive: true, mode: 0o700 })
+const key = createHash("sha256").update(JSON.stringify([
+  process.cwd(), process.execPath, process.version, process.env.PATH, module,
+  ...["run", "inputs", "server", "check", "engine"].map((name) => digest(new URL("./" + name + ".mjs", module)))
+])).digest("hex")
+const socket = dir + "/" + key.slice(0, 40) + ".sock"
+process.argv[2] = socket
+try {
+  await import(${JSON.stringify(server)})
+  const { run } = await import(module)
+  await run(false)
+} finally {
+  try {
+    rmSync(socket, { force: true })
+  } catch (error) {
+    console.error(error)
+    process.exitCode = 1
+  }
+  process.exit()
+}
+`
+  ], { encoding: "utf8" })
+  assert.equal(result.error, undefined)
+  assert.equal(result.signal, null)
+  assert.equal(result.status, 1)
+  assert.equal(result.stdout, "")
+  assert.equal(result.stderr, "Expected a positive timeoutMs up to 2147483647 in package.json\n")
 })
 
 test("watch reports a persistent fingerprint failure once and rechecks after recovery", async (t) => {
