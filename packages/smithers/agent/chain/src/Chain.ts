@@ -32,8 +32,8 @@ import * as Steering from "./Steering.ts"
 /**
  * A chain that cannot proceed: a replayed link diverged from its journal,
  * the journal is not a valid chain history, the root scope id uses the
- * reserved child grammar, or a budget in {@link Options} is not a
- * non-negative integer.
+ * reserved child grammar, the envelope cannot be encoded as canonical
+ * JSON, or a budget in {@link Options} is not a non-negative integer.
  *
  * @category errors
  * @since 0.1.0
@@ -95,7 +95,8 @@ export interface Options {
    * `replay_divergence`. It is NOT a policy input — the {@link Authorize}
    * seam receives only the call's name, the capabilities its catalog entry
    * declares, and the call slot. It is journaled verbatim and never
-   * redacted, so keep secrets out of it.
+   * redacted, so keep secrets out of it. An envelope that cannot be
+   * encoded as canonical JSON fails with `invalid_journal` before any writes.
    */
   readonly envelope?: typeof Schema.Json.Type | undefined
   readonly prefix?: string | undefined
@@ -198,13 +199,16 @@ const decodeScript = Schema.decodeUnknownOption(Script.Script)
 // Total: a journal written before the boundary refused lone surrogates can
 // hold a value canonical JSON refuses, and that is a typed journal error,
 // never a defect.
-const canonicalJson = (value: typeof Schema.Json.Type): Effect.Effect<string, ChainError> =>
+const canonicalJson = (
+  value: typeof Schema.Json.Type,
+  source = "the journal"
+): Effect.Effect<string, ChainError> =>
   Effect.try({
     try: () => Digest.canonical(value),
     catch: (cause) =>
       new ChainError({
         code: "invalid_journal",
-        message: `the journal holds a value that is not canonical JSON: ${JsonBoundary.failureMessage(cause)}`
+        message: `${source} holds a value that is not canonical JSON: ${JsonBoundary.failureMessage(cause)}`
       })
   })
 
@@ -256,6 +260,27 @@ const inTree = (event: Event.Event, root: string): boolean => {
   return root === ""
     ? scope === "" || /^\d+\.\d+(\/|$)/.test(scope)
     : scope === root || scope.startsWith(`${root}/`)
+}
+
+// Keep this text stable. Journaled fuel observations distinguish a refused
+// harness payload (after admission) from a budget refusal only by message.
+const refusedHarnessPayload = "harness author payload exceeds the JSON boundary; cannot recover by authoring"
+
+const spentCalls = (events: ReadonlyArray<Event.Event>, root: string): number => {
+  const slots = new Set<string>()
+  for (const event of events) {
+    if (event._tag !== "CallSettled" && event._tag !== "GateRejected") continue
+    if (!inTree(event, root)) continue
+    if (event._tag === "GateRejected") {
+      const { kind, message } = event.observation
+      if (kind === "script_failed" || (kind === "fuel" && message !== refusedHarnessPayload)) continue
+    }
+    // An author shape rejection can have both events, or just the rejection
+    // if the process stopped between appends. Either way it spent one slot.
+    const ordinal = event._tag === "CallSettled" ? event.key.ordinal : event.ordinal
+    slots.add(JSON.stringify([event.chain ?? "", event.link, ordinal]))
+  }
+  return slots.size
 }
 
 /**
@@ -331,13 +356,13 @@ export const run = (options: Options): Effect.Effect<Outcome.RunResult, RunError
     const existing = Event.terminal(events, chainId)
 
     // One budget for the whole tree. A child spends its root's; a root
-    // starts from the settled calls the journal already holds for its tree,
+    // starts from the admitted calls the journal records for its tree,
     // so resuming never refills the budget.
     const tree: Tree = inherited ?? {
       authorize,
       fuel: {
         max: options.maxTotalCalls ?? maxLinks * maxCalls,
-        spent: initial.filter((event) => event._tag === "CallSettled" && inTree(event, chainId)).length
+        spent: spentCalls(initial, chainId)
       }
     }
 
@@ -391,11 +416,13 @@ export const run = (options: Options): Effect.Effect<Outcome.RunResult, RunError
     const started = events.find(
       (event): event is Event.ChainStarted => event._tag === "ChainStarted" && Event.inChain(event, chainId)
     )
+    const envelope = options.envelope ?? null
     if (started === undefined) {
-      yield* append({ _tag: "ChainStarted", goal: options.goal, envelope: options.envelope ?? null })
+      yield* canonicalJson(envelope, "the run envelope")
+      yield* append({ _tag: "ChainStarted", goal: options.goal, envelope })
     } else if (
       started.goal !== options.goal
-      || (yield* canonicalJson(started.envelope)) !== (yield* canonicalJson(options.envelope ?? null))
+      || (yield* canonicalJson(started.envelope)) !== (yield* canonicalJson(envelope, "the run envelope"))
     ) {
       return yield* new ChainError({
         code: "replay_divergence",
@@ -480,10 +507,7 @@ export const run = (options: Options): Effect.Effect<Outcome.RunResult, RunError
               return yield* reject(
                 ordinal,
                 origin === "harness"
-                  ? Observation.make(
-                    "fuel",
-                    "harness author payload exceeds the JSON boundary; cannot recover by authoring"
-                  )
+                  ? Observation.make("fuel", refusedHarnessPayload)
                   : Observation.make("call_failed", `"${name}" received input that is not JSON-serializable`)
               )
             }
@@ -655,9 +679,10 @@ export const run = (options: Options): Effect.Effect<Outcome.RunResult, RunError
                 return yield* restore(Fiber.join(fiber)).pipe(Effect.onInterrupt(() =>
                   Effect.sync(() => cancellation.abort()).pipe(
                     Effect.andThen(Fiber.join(fiber)),
-                    // A refused/interrupted binding has already journaled its
-                    // observation. Journal failures must still escape the join.
+                    // A refusal is journaled. A park leaves the slot open for
+                    // resume. Neither should turn interruption into a defect.
                     Effect.catchTag("/chain/Chain/LinkAborted", () => Effect.void),
+                    Effect.catchTag("/chain/Chain/ApprovalPark", () => Effect.void),
                     // Effect removes a typed failure from an interrupted
                     // fiber's cause when the unwind passes a recovery handler,
                     // and the runner's call loop has one. A defect is kept.

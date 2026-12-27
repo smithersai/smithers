@@ -9,9 +9,8 @@ import type * as Authorize from "../Authorize.ts"
 /**
  * What a root run shares with every chain it spawns: the authorization seam
  * the root runs under, and the one call budget the whole tree spends from.
- * `spent` counts the live calls the tree has admitted; it starts at the
- * count of settled calls the journal already holds for the tree, so a
- * resumed tree cannot spend its budget twice.
+ * `spent` counts the live calls the tree has admitted. It starts with
+ * settled slots and admitted rejections recorded anywhere in the tree.
  *
  * @private
  * @since 0.1.0

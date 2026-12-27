@@ -1,3 +1,4 @@
+import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
@@ -137,7 +138,7 @@ describe("Chain", () => {
     expect(events.find((event) => event._tag === "SteeringDrained")?.chain ?? "").toBe(chain)
   })
 
-  it.each(["success", "refusal", "journal-failure"])(
+  it.each(["success", "refusal", "journal-failure", "park"])(
     "signals a settling entry and awaits its durable receipt before interruption returns (%s)",
     async (outcome) => {
       let entered!: () => void
@@ -171,9 +172,15 @@ describe("Chain", () => {
                 resolve()
               }, { once: true })
             )
+            if (outcome === "park") {
+              receiptStarted()
+              await persistence
+            }
             return { written: true }
           }).pipe(Effect.flatMap((value) =>
-            outcome === "refusal"
+            outcome === "park"
+              ? Effect.fail(new Catalog.CallError({ name: "write", cause: "approval_required", message: "waiting" }))
+              : outcome === "refusal"
               ? Effect.fail(new Catalog.CallError({ name: "write", message: "cancelled" }))
               : Effect.succeed(value)
           ))
@@ -218,6 +225,11 @@ describe("Chain", () => {
         if (outcome === "success") {
           expect(settled).toMatchObject({ key, result: { written: true } })
           expect(await Effect.runPromise(program)).toEqual({ _tag: "Done", value: "ok" })
+        } else if (outcome === "park") {
+          const exit = await Effect.runPromise(Fiber.await(fiber))
+          expect(exit._tag === "Failure" && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+          expect(settled).toBeUndefined()
+          expect(events.some((event) => event._tag === "GateRejected")).toBe(false)
         } else if (outcome === "refusal") {
           expect(events.some((event) => event._tag === "GateRejected")).toBe(true)
         } else {
@@ -967,6 +979,48 @@ describe("Chain journal cost", () => {
     expect(refusals).toBe(1)
   })
 
+  it("refuses a noncanonical run envelope before writing the first event", async () => {
+    const journal = countingJournal()
+    const error = await runOn(
+      layersOver(journal.layer, Author.layerMock([doneScript]), Catalog.layer([])),
+      Effect.flip(Chain.run({ goal: "start", envelope: { id: "\uD800" } }))
+    )
+    expect(error).toMatchObject({ _tag: "/chain/ChainError", code: "invalid_journal" })
+    expect(journal.appends()).toBe(0)
+  })
+
+  it("retries a successful but unjournaled handler at the same slot after a crash", async () => {
+    const stored: Array<Event.Event> = []
+    const slots: Array<Catalog.CallSlot["key"]> = []
+    const entry: Catalog.Entry = {
+      name: "count",
+      description: "record a slot",
+      handler: (_, slot) =>
+        Effect.sync(() => {
+          slots.push(slot!.key)
+          return 1
+        })
+    }
+    const journal = Journal.layerNoop({
+      read: Effect.sync(() => stored.slice()),
+      append: (event) =>
+        event._tag === "CallSettled" && event.name === "count"
+          ? Effect.fail(new Journal.JournalError({ message: "crash before receipt" }))
+          : Effect.sync(() => {
+            stored.push(event)
+          })
+    })
+    const options = { goal: "resume", maxTotalCalls: 2 }
+    const author = Author.layerMock([flow(`return done(await ctx.call("count", {}))`)])
+    const failure = await runOn(layersOver(journal, author, Catalog.layer([entry])), Effect.flip(Chain.run(options)))
+    expect(failure.code).toBe("journal_unavailable")
+    expect(slots).toHaveLength(1)
+    const resumed = await runChain({ ...options, initial: stored, entries: [entry], author: Author.layerMock([]) })
+    expect(resumed.outcome).toEqual({ _tag: "Done", value: 1 })
+    expect(slots).toHaveLength(2)
+    expect(slots[1]).toEqual(slots[0])
+  })
+
   it("propagates an unavailable journal from a mid-run append", async () => {
     const stored: Array<Event.Event> = []
     const journal = Layer.succeed(Journal.Journal)(Journal.make({
@@ -992,6 +1046,63 @@ describe("Chain journal cost", () => {
 // crash between the two resumes through `rejectedPrior` rather than
 // replaying the marker as if it were a real author result.
 describe("Chain crash recovery", () => {
+  it("preserves spent call slots across every journal cut after a failed call", async () => {
+    const grep = countingEntry("grep", 1)
+    const entries = [failingEntry("fail", "stopped"), grep.entry]
+    const scripts = [flow(`await ctx.call("fail", {})`), flow(`return done(await ctx.call("grep", {}))`)]
+    const options = { entries, maxTotalCalls: 3 }
+    const first = await runChain({ ...options, author: Author.layerMock(scripts) })
+    expect(first.outcome).toMatchObject({ _tag: "Park", reason: { code: "quota" } })
+    const rejected = first.events.findIndex((event) => event._tag === "GateRejected")
+    expect(rejected).toBeGreaterThan(0)
+    for (let cut = rejected + 1; cut < first.events.length; cut++) {
+      const initial = first.events.slice(0, cut)
+      const authored = initial.filter((event) => event._tag === "CallSettled" && event.name === "author").length
+      const resumed = await runChain({ ...options, initial, author: Author.layerMock(scripts.slice(authored)) })
+      expect(resumed, `cut ${cut}`).toEqual(first)
+    }
+    expect(grep.count()).toBe(0)
+  })
+
+  it("counts a rejected and settled author slot once and does not charge a script failure", async () => {
+    const scripts = ["no flow", flow(`throw new Error("stop")`), doneScript]
+    const first = await runChain({ maxTotalCalls: 3, author: Author.layerMock(scripts) })
+    expect(first.outcome).toEqual({ _tag: "Done", value: "recovered" })
+    const scriptFailure = first.events.findIndex((event) =>
+      event._tag === "GateRejected" && event.observation.kind === "script_failed"
+    )
+    expect(scriptFailure).toBeGreaterThan(0)
+    const initial = first.events.slice(0, scriptFailure + 1)
+    const resumed = await runChain({ maxTotalCalls: 3, author: Author.layerMock([doneScript]), initial })
+    expect(resumed).toEqual(first)
+  })
+
+  it("counts only admitted rejections in the resumed tree", async () => {
+    const rejected = (chain: string, ordinal: number, message: string): Event.GateRejected => ({
+      _tag: "GateRejected",
+      chain,
+      link: 0,
+      ordinal,
+      observation: Observation.make("fuel", message)
+    })
+    const initial = [
+      rejected("root/1.0", 0, "link 0 exceeded its budget of 0 calls"),
+      rejected("root/1.1", 0, "harness author payload exceeds the JSON boundary; cannot recover by authoring"),
+      rejected("other/1.1", 0, "harness author payload exceeds the JSON boundary; cannot recover by authoring")
+    ]
+    const grep = countingEntry("grep", 1)
+    const result = await runChain({
+      chain: "root",
+      initial,
+      entries: [grep.entry],
+      maxTotalCalls: 2,
+      author: Author.layerMock([flow(`return done(await ctx.call("grep", {}))`)])
+    })
+    expect(result.outcome).toMatchObject({ _tag: "Park", reason: { code: "quota" } })
+    expect(result.events.filter((event) => event._tag === "CallSettled")).toHaveLength(1)
+    expect(grep.count()).toBe(0)
+  })
+
   it("resumes a link whose rejection was journaled without its settled marker", async () => {
     const seen: Array<Author.Input> = []
     const author = Author.layerFn((input) => {
@@ -1007,7 +1118,9 @@ describe("Chain crash recovery", () => {
         ordinal: 0
       }
     ]
-    const { events, outcome } = await runChain({ author, initial })
+    const exhausted = await runChain({ author: Author.layerMock([]), initial, maxTotalCalls: 1 })
+    expect(exhausted.outcome).toMatchObject({ _tag: "Park", reason: { code: "quota" } })
+    const { events, outcome } = await runChain({ author, initial, maxTotalCalls: 2 })
     expect(outcome).toEqual({ _tag: "Done", value: "recovered" })
     // Ordinal 0 replayed as the recorded rejection; the live author call is
     // ordinal 1, and it carries the crashed attempt's observation.
