@@ -32,6 +32,8 @@ import * as NotificationQueue from "../../../packages/smithers/notifications/src
 import { ModuleOwner } from "../../../packages/smithers/src/internal/ModuleOwner.ts"
 import { TodoBoundary, todoPauseLayer, TodoPauseRequested, todoResumeLayer } from "../coding/todo-pause.ts"
 
+// Resume and Done are human waits: the control service lets only an approver answer them.
+const operator = { id: "local", kind: "operator" }
 const database = Layer.mergeAll(
   SqlJournal.layer({ capacity: 1024, overflow: "reject" }),
   RunStore.layer,
@@ -47,7 +49,7 @@ const bridge = Layer.effect(ControlExecutor.ControlExecutor)(Effect.gen(function
   return ControlExecutor.makeNoop({ deliverSignal: (input) => Effect.provide(deliverSignal(input), services) })
 }))
 const plane = ControlLive.layer.pipe(Layer.provideMerge(Layer.mergeAll(
-  SqlControlRuntime.layer({}).pipe(Layer.orDie),
+  SqlControlRuntime.layer({ principal: operator }).pipe(Layer.orDie),
   NotificationQueue.layer,
   Registry.layerNoop(),
   bridge
@@ -113,6 +115,16 @@ for (const generation of [null, 1, 2]) {
               assert.equal(summary.pendingWaits?.[0]?.attempt, generation)
             }
             const control = yield* Control
+            if (name.startsWith("resume")) {
+              const refused: { readonly _tag: string } = yield* Effect.flip(control.signal({
+                runId: run,
+                signal: { name, payload: generation },
+                principal: { id: "worker", kind: "agent", stampedAt: 0 },
+                idempotencyKey: `${run}/${name}/agent`
+              }))
+              assert.equal(refused._tag, "/control/Unauthorized")
+              assert.equal((yield* (yield* ControlRuntime).getRun(run)).status, "waiting-approval")
+            }
             const receipt: { readonly _tag: string } = yield* control.signal({
               runId: run,
               signal: { name, payload: generation },
@@ -206,7 +218,7 @@ test(
         )
       ).pipe(
         Layer.provideMerge(Layer.succeed(ModuleOwner, { rootId: "cold-todo", flowId: "todo" })),
-        Layer.provideMerge(SqlControlRuntime.layer({}).pipe(Layer.orDie)),
+        Layer.provideMerge(SqlControlRuntime.layer({ principal: operator }).pipe(Layer.orDie)),
         Layer.provideMerge(Action.layerImplementations),
         Layer.provideMerge(
           EngineStore.layer({
@@ -491,7 +503,7 @@ test("Bring in parks the same TODO until its matching native completion", { time
     )
   ).pipe(
     Layer.provideMerge(Layer.succeed(ModuleOwner, { rootId: "bring-todo", flowId: "todo" })),
-    Layer.provideMerge(SqlControlRuntime.layer({}).pipe(Layer.orDie)),
+    Layer.provideMerge(SqlControlRuntime.layer({ principal: operator }).pipe(Layer.orDie)),
     Layer.provideMerge(Action.layerImplementations),
     Layer.provideMerge(EngineStore.layer({
       owner: { hostId: "bring-host" },

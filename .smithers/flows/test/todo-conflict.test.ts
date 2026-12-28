@@ -32,6 +32,9 @@ import * as CacheStore from "../../../packages/smithers/flows/step-cache/src/Cac
 import * as NotificationQueue from "../../../packages/smithers/notifications/src/NotificationQueue.ts"
 import { ConflictInput, Done, Repair, Resolved, TodoConflict, todoConflictDoneLayer } from "../coding/todo-conflict.ts"
 
+// Resume and Done are human waits: the control service lets only an approver answer them.
+const operator = { id: "local", kind: "operator" }
+
 // Agent and native observations are substituted only to exercise the durable
 // repair budget. The composed Go/native tests cover actual conflict inspection.
 for (
@@ -168,7 +171,7 @@ test("conflict Done survives a cold host restart without repeating the spent rep
         })
       )
     ).pipe(
-      Layer.provideMerge(SqlControlRuntime.layer({}).pipe(Layer.orDie)),
+      Layer.provideMerge(SqlControlRuntime.layer({ principal: operator }).pipe(Layer.orDie)),
       Layer.provideMerge(Action.layerImplementations),
       Layer.provideMerge(
         EngineStore.layer({
@@ -187,7 +190,7 @@ test("conflict Done survives a cold host restart without repeating the spent rep
     const plane = ControlLive.layer.pipe(
       Layer.provideMerge(
         Layer.mergeAll(
-          SqlControlRuntime.layer({}).pipe(Layer.orDie),
+          SqlControlRuntime.layer({ principal: operator }).pipe(Layer.orDie),
           NotificationQueue.layer,
           Registry.layerNoop(),
           bridge
