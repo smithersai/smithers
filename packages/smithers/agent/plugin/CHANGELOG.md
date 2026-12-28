@@ -29,6 +29,8 @@
 
 ### Fixed
 
+- `JsonSchema.resolve` preserves local `title` and `description` overrides
+  beside `$ref` and refuses non-string labels at their field paths.
 - A candidate refused at decode or at `requires.api` still holds its id, so a
   repository or personal plugin named like a built-in that stopped loading
   refuses `conflict` instead of taking the namespace.
