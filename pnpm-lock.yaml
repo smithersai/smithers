@@ -364,8 +364,8 @@ importers:
         specifier: 8.76.0
         version: 8.76.0
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       eslint:
         specifier: 9.39.5
         version: 9.39.5(jiti@2.7.0)(supports-color@10.2.2)
@@ -1225,8 +1225,8 @@ importers:
         specifier: ^1.4.5
         version: 1.4.5
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       eslint:
         specifier: 9.39.5
         version: 9.39.5(jiti@2.7.0)(supports-color@10.2.2)
@@ -1512,8 +1512,8 @@ importers:
         specifier: 10.7.0
         version: 10.7.0
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -1593,8 +1593,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -1681,8 +1681,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -1756,8 +1756,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -1823,8 +1823,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -1883,8 +1883,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -1993,8 +1993,8 @@ importers:
         specifier: 26.6.12
         version: 26.6.12
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       eslint:
         specifier: 9.39.1
         version: 9.39.1(jiti@2.7.0)(supports-color@10.2.2)
@@ -2228,8 +2228,8 @@ importers:
         specifier: 8.18.0
         version: 8.18.0
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -2376,8 +2376,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -2470,8 +2470,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -2540,8 +2540,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -2634,8 +2634,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -2752,8 +2752,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -2816,8 +2816,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -2877,8 +2877,8 @@ importers:
         specifier: 26.6.12
         version: 26.6.12
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       eslint:
         specifier: 9.39.5
         version: 9.39.5(jiti@2.7.0)(supports-color@10.2.2)
@@ -2962,8 +2962,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -3044,8 +3044,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -3129,8 +3129,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -3232,8 +3232,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -3299,8 +3299,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -3408,8 +3408,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -3557,8 +3557,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -3657,8 +3657,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -3739,8 +3739,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -3794,8 +3794,8 @@ importers:
         specifier: 26.6.12
         version: 26.6.12
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -3864,8 +3864,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -4009,8 +4009,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -4097,8 +4097,8 @@ importers:
         specifier: 1.0.20
         version: 1.0.20
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -4173,8 +4173,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -4285,8 +4285,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -4442,8 +4442,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -4512,8 +4512,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -4572,8 +4572,8 @@ importers:
         specifier: 26.6.12
         version: 26.6.12
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -4642,8 +4642,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -4730,8 +4730,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -4796,8 +4796,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -4874,8 +4874,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -4971,8 +4971,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -5098,8 +5098,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -5186,8 +5186,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -5262,8 +5262,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -5335,8 +5335,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -5423,8 +5423,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -5499,8 +5499,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -5578,8 +5578,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -5675,8 +5675,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -5745,8 +5745,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -5821,8 +5821,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -5900,8 +5900,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -6036,8 +6036,8 @@ importers:
         specifier: 2.9.0
         version: 2.9.0
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -6157,8 +6157,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -6278,8 +6278,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -6417,8 +6417,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -6502,8 +6502,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -6599,8 +6599,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -6662,8 +6662,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -6732,8 +6732,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -6820,8 +6820,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -6926,8 +6926,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -7047,8 +7047,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -7153,8 +7153,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -7241,8 +7241,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -7354,8 +7354,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -7712,8 +7712,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -7782,8 +7782,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -7882,8 +7882,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
       dprint:
-        specifier: 0.67.1
-        version: 0.67.1
+        specifier: 0.67.2
+        version: 0.67.2
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -9875,8 +9875,8 @@ packages:
     cpu: [arm64]
     os: [android]
 
-  '@dprint/android-arm64@0.67.1':
-    resolution: {integrity: sha512-T+Fc1lDec3JqA97p/xt50MZ4PlZXMHxF3nX+UPMhUqQavmR7R3CJcRcKnVr3FzbQTSqbkHkNkMQhZKnYqVOsbA==}
+  '@dprint/android-arm64@0.67.2':
+    resolution: {integrity: sha512-HSZBWn91ygBEbQlzNjwVeWM8zCME5lWeSfhQcoaaGcy6Y37AoLDvN3AuetYtX2o9mURCU4r/W8wpCf9BlEDr/A==}
     cpu: [arm64]
     os: [android]
 
@@ -9885,8 +9885,8 @@ packages:
     cpu: [x64]
     os: [android]
 
-  '@dprint/android-x64@0.67.1':
-    resolution: {integrity: sha512-345pH5LZlenGdoU8X/4ug4LOJs6zGKw59konmYJ91+/xqogGP5vtWh4e5RcMmfoKFUL12iU1lNBzGImsH3wxUQ==}
+  '@dprint/android-x64@0.67.2':
+    resolution: {integrity: sha512-XM0gJZU4+D8jKIOcs8JQEHzFg8LrIvV+DIMa649W2Fuakh18DxzLCfQzaQkWAfia1u43NkaJfwrk4QShazSbAg==}
     cpu: [x64]
     os: [android]
 
@@ -9895,8 +9895,8 @@ packages:
     cpu: [arm64]
     os: [darwin]
 
-  '@dprint/darwin-arm64@0.67.1':
-    resolution: {integrity: sha512-DAYcmqf10q6xjdJst9g0uO+hYTDQ9Q1GREg5kr+/CrXBd6Ur3A7oxt+1iqxttGNKPlntRPQow3V1vPLKeF4Phg==}
+  '@dprint/darwin-arm64@0.67.2':
+    resolution: {integrity: sha512-MYUJ69E8HaP9YyQ9lnztRbxpBHHeIYtOXcZWaf2h4S34wrIS/GgVPIvatFykESMClvqgJ9zrY2vDUzavM4WjOw==}
     cpu: [arm64]
     os: [darwin]
 
@@ -9905,8 +9905,8 @@ packages:
     cpu: [x64]
     os: [darwin]
 
-  '@dprint/darwin-x64@0.67.1':
-    resolution: {integrity: sha512-KmHWj5iRtn/N6BPPGysF8KhcVam2L/e4HhXnE2bhhmDZqD4hSLVUy5vBMprKOzdRCagHv3k0uoqRNTNQczH86Q==}
+  '@dprint/darwin-x64@0.67.2':
+    resolution: {integrity: sha512-lfzj5a82XU2pXihac6l2w8x5zf5A5ayXYxuH0ZKo93QAeJ3Mvfjq+L08NKZN8FUau2HQ7aVCuZJOwpMTHlQ7Kg==}
     cpu: [x64]
     os: [darwin]
 
@@ -9915,8 +9915,8 @@ packages:
     cpu: [arm64]
     os: [freebsd]
 
-  '@dprint/freebsd-arm64@0.67.1':
-    resolution: {integrity: sha512-T5C6HeyukNS/jc+hA1je99/NfWpXDI6aw94kmBQt57lrIb1kKq3i+smY/stffGTtQQJWn5/dZwyQH6ga5Ce2BQ==}
+  '@dprint/freebsd-arm64@0.67.2':
+    resolution: {integrity: sha512-S1paEP7jvERBYbELxNfiZigaS4q5LWTA6MlcMZbPi2eiZJc5XmHZXgllbbOc5bfNmx2GgeLbhung2Cc3KSU3xA==}
     cpu: [arm64]
     os: [freebsd]
 
@@ -9925,8 +9925,8 @@ packages:
     cpu: [x64]
     os: [freebsd]
 
-  '@dprint/freebsd-x64@0.67.1':
-    resolution: {integrity: sha512-Nh3lww/X52lnlwDCebL/DFPlmtpLeTASZGPz6du+2qZBhxofpK5GLjLw+q0H76CjqoPjsbUSa3iBnPRCebR8wQ==}
+  '@dprint/freebsd-x64@0.67.2':
+    resolution: {integrity: sha512-1lGopIYfynLCtsF5FbFw6IcsuoYqgpdIwZcvbz9RLxd77axLmGPzm35xAuPim1N9ULGARSXyvoqNfqCJxdvIHg==}
     cpu: [x64]
     os: [freebsd]
 
@@ -9936,8 +9936,8 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@dprint/linux-arm64-glibc@0.67.1':
-    resolution: {integrity: sha512-EEGumMnIuUV4V5oZEOKzeos3E7viI6j85HZRC7IcM1mzhZa8WX5euuIXeUqCanf4S54cxOx0XoJg5u9gUQqLdA==}
+  '@dprint/linux-arm64-glibc@0.67.2':
+    resolution: {integrity: sha512-dvLeZ59HC7rG7cpRK/KjCizQXdNfE7pdRaEzGFbDjS7RUchcYR37N7Ps7CVSmhppdAHmDFIe5hZ9rQiBMCVWGg==}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
@@ -9948,8 +9948,8 @@ packages:
     os: [linux]
     libc: [musl]
 
-  '@dprint/linux-arm64-musl@0.67.1':
-    resolution: {integrity: sha512-CCw4QdGOFLmYUJd8FnAc4gMz8xn3SBNB4W06icI+Jhf0cotEZPp9Eu1ZUV73wqjQYvZlbPPvxjWLUOjPaPRRJw==}
+  '@dprint/linux-arm64-musl@0.67.2':
+    resolution: {integrity: sha512-lx1QYAr35Rw6Lz5QbZ1cBigb+iCtRRx442Y1y3d3fFBeoBg3u7DTnqxBH+qeZpiz0jXUoZyY5wMDxxN3kIqCHA==}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
@@ -9960,8 +9960,8 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@dprint/linux-loong64-glibc@0.67.1':
-    resolution: {integrity: sha512-/7qj3rkKpH8Zc85fLA9SNI8YcMz4dnNRJ8xa6N6Yfu5qrafiEUSmAqqgOkgft+b6sFWYtpvWAJAxb3YSa88/PA==}
+  '@dprint/linux-loong64-glibc@0.67.2':
+    resolution: {integrity: sha512-FyeYAUuGy3dXVdg5NyyT+IzQHEbrjdwZXt1U1MA6CCpLK4TpmlynumZ1qPtsv/H6dk+TNwKT7MCVdz6ibhFJ9Q==}
     cpu: [loong64]
     os: [linux]
     libc: [glibc]
@@ -9972,8 +9972,8 @@ packages:
     os: [linux]
     libc: [musl]
 
-  '@dprint/linux-loong64-musl@0.67.1':
-    resolution: {integrity: sha512-KGIBjmJUMCMye3UsXa3mV/Kbkuzji51iLNx55XM9Moz+ZWY0e3008QnwpoQEjVx8DVwqYfrVXmXr5tKHQqGg3Q==}
+  '@dprint/linux-loong64-musl@0.67.2':
+    resolution: {integrity: sha512-n1tvf4N2/KV42r0TIfcT3uEPDyKZCTZjeHXUEG28cbZietynabNSVuU9KuS4naEgT1ET1DguWMdfnJwa+TRdtg==}
     cpu: [loong64]
     os: [linux]
     libc: [musl]
@@ -9984,8 +9984,8 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@dprint/linux-ppc64-glibc@0.67.1':
-    resolution: {integrity: sha512-js/uY13nJJ2NQlK200C7ib83cAxlkrRGoBy0M6XUzStYtVafxwuMRKes3Y6IAhHL8MtqDVkATGwsCMB9x0DrYQ==}
+  '@dprint/linux-ppc64-glibc@0.67.2':
+    resolution: {integrity: sha512-EFuS3dJJ3V1nq2fasiYY2V4hRf9SZ3RJTBhXlFKRsPqkD19vI3QISx7xHGzcEZyOSB1HPkrm+VF79o+rdgSBbQ==}
     cpu: [ppc64]
     os: [linux]
     libc: [glibc]
@@ -9996,8 +9996,8 @@ packages:
     os: [linux]
     libc: [musl]
 
-  '@dprint/linux-ppc64-musl@0.67.1':
-    resolution: {integrity: sha512-1XfhPWxfGfWm6bACQB89V0VdOfisc/ZOnMh8pUWy6UwslCr0JM+H5Qq6VPggR/RkYw5Z3Ma8qA+8DCvHi/UJGQ==}
+  '@dprint/linux-ppc64-musl@0.67.2':
+    resolution: {integrity: sha512-/YcZfJ0whvVdP8kGRH/UTfsYR52PsmFzp0BTxlSTlUdFXlNmPFrio5rOVKrG6+9BE4pvaE7QfFCOaBiJBzgH+g==}
     cpu: [ppc64]
     os: [linux]
     libc: [musl]
@@ -10008,8 +10008,8 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@dprint/linux-riscv64-glibc@0.67.1':
-    resolution: {integrity: sha512-nVq25T9KQr7ldFmWbcAgYKqJ8Zh2mkhAx3Mx34v5CF7iZ4U5vljDou9+Cs+qHxHFbQJc10lnudLY74A2OCzDyA==}
+  '@dprint/linux-riscv64-glibc@0.67.2':
+    resolution: {integrity: sha512-rZs5DhtbI4wffGgAqJexVCZ0SSKSJYbQob1kGoLVpdVdEg8gmLtg0BUskZUvkhihBbcfEnBl9EOAmGDvMmjgyQ==}
     cpu: [riscv64]
     os: [linux]
     libc: [glibc]
@@ -10020,8 +10020,8 @@ packages:
     os: [linux]
     libc: [musl]
 
-  '@dprint/linux-riscv64-musl@0.67.1':
-    resolution: {integrity: sha512-ccitzejzb1bNbbR0fWm3DI+gF9zBmV1G7DFwqs1jH3aGpHS6UEAY5bhIRDHDOXZIl73yl6omuVyhrGftP3Bx7Q==}
+  '@dprint/linux-riscv64-musl@0.67.2':
+    resolution: {integrity: sha512-KqaXdnQ/+4O6NVNv1OcvXa03E/oM4L24YFOAsnahKjMITzKvtf1L9hraOl3SD4qEnKwaTJOVIFslSnr9h+rssQ==}
     cpu: [riscv64]
     os: [linux]
     libc: [musl]
@@ -10032,8 +10032,8 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@dprint/linux-s390x-glibc@0.67.1':
-    resolution: {integrity: sha512-u/n5VW70k35Yr6+j4B2XfS7c0mUINXJuugdIyaxM4x5BKR2CP8BAAUQ81tLon7Vi2u10ouqVxEaF1GtZhLUAYw==}
+  '@dprint/linux-s390x-glibc@0.67.2':
+    resolution: {integrity: sha512-EQravQ7VCjucPLQtz/8z7hj3/KnMJtHjya7H0rGi/1oDcziuyBhJojdegL0d/RqZKjWGDSvWVXYMvEM4kokFhg==}
     cpu: [s390x]
     os: [linux]
     libc: [glibc]
@@ -10044,8 +10044,8 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@dprint/linux-x64-glibc@0.67.1':
-    resolution: {integrity: sha512-AV5k87oj+ntrRvPkJlAhjuUq25j7C9/0KKz//eoH/uG6HQHMK2th+XD6lkfbBeOY11Xx8+ZDKblEJmhNOZ7qSg==}
+  '@dprint/linux-x64-glibc@0.67.2':
+    resolution: {integrity: sha512-vvd613NDki6AuGB8deHBKkZ/TV6MCMZxi5MLqAd1exQqu0HFJZO5PPjnZ3QkWCGnPa4cpRdxozRV03y7hwAxfA==}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
@@ -10056,8 +10056,8 @@ packages:
     os: [linux]
     libc: [musl]
 
-  '@dprint/linux-x64-musl@0.67.1':
-    resolution: {integrity: sha512-O4PBHH22p36z69tOhWgBtI+xZIGI/yczTprbYXYWlXN0+pbTET+lJ4j5wTFzoddfzXPnYCH7lMNYR6osc3kAmg==}
+  '@dprint/linux-x64-musl@0.67.2':
+    resolution: {integrity: sha512-iiA4ocoG8iWiHy3+Uh3ReUmHHqgiEvk/XeEJgDQ7kXwMXYCsKgNmPTCKOZOE8jy9kHFJETFGp3JeE7RKvuiqVw==}
     cpu: [x64]
     os: [linux]
     libc: [musl]
@@ -10067,8 +10067,8 @@ packages:
     cpu: [arm64]
     os: [win32]
 
-  '@dprint/win32-arm64@0.67.1':
-    resolution: {integrity: sha512-qkKuSvEo+G4fLmxdbLveseM47VACqeXOkXu/qXFZCQeyW7HU71SAbmxYbJJR3PVzug2t4rYuZFYKbFXXvYuZUA==}
+  '@dprint/win32-arm64@0.67.2':
+    resolution: {integrity: sha512-GM6HV3SOPp15Pg0e/NNqmPSWyHn95pPy5lIVcmz5eSYbjiuo/rzEoSuhS1aiNxCcpulRh9/qbrPJil7mpOtehA==}
     cpu: [arm64]
     os: [win32]
 
@@ -10077,8 +10077,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@dprint/win32-x64@0.67.1':
-    resolution: {integrity: sha512-SwFstyrQc+m6UCr+jzv+noaBksdSaEVfv1eRzdpa1tGgsgFgbLo0i/ITBMMai/cIkQ3M8X56LjiNoknjFzQrFQ==}
+  '@dprint/win32-x64@0.67.2':
+    resolution: {integrity: sha512-fCZ77zXoTyx6fGjQ/x+v+i+X9YAaC5aQpeZXrF0KDSAvSR/D42KpxtZrcGDLMqt7RNiiXUHuKdyVjLtG/zQvTg==}
     cpu: [x64]
     os: [win32]
 
@@ -15397,8 +15397,8 @@ packages:
     resolution: {integrity: sha512-/ENhr1iBM1ZfDBdLRCwSuOZ6SCv6cN6Tl3xvtJDHJbFJYjiYy6AHrzPtU/FSCvEG16YTcCNqkO/xDBxaDHIh8w==}
     hasBin: true
 
-  dprint@0.67.1:
-    resolution: {integrity: sha512-xs37SMr5fUg7SUyma6O6s3IvGRJFPh77hWwXnDqNUPhxi3mfXzB3AhriEWeagHDagzhwPmutWUlk9L1hZYIlgg==}
+  dprint@0.67.2:
+    resolution: {integrity: sha512-xWthQhbV0mAruwPIMX0tlUUfTXLrQGagsYI6AbYAzybqnV9VY5u25v//jR9rLe7UDRDb/xoTJzLOat/HCvVjzQ==}
     hasBin: true
 
   dset@3.1.4:
@@ -22500,115 +22500,115 @@ snapshots:
   '@dprint/android-arm64@0.64.3':
     optional: true
 
-  '@dprint/android-arm64@0.67.1':
+  '@dprint/android-arm64@0.67.2':
     optional: true
 
   '@dprint/android-x64@0.64.3':
     optional: true
 
-  '@dprint/android-x64@0.67.1':
+  '@dprint/android-x64@0.67.2':
     optional: true
 
   '@dprint/darwin-arm64@0.64.3':
     optional: true
 
-  '@dprint/darwin-arm64@0.67.1':
+  '@dprint/darwin-arm64@0.67.2':
     optional: true
 
   '@dprint/darwin-x64@0.64.3':
     optional: true
 
-  '@dprint/darwin-x64@0.67.1':
+  '@dprint/darwin-x64@0.67.2':
     optional: true
 
   '@dprint/freebsd-arm64@0.64.3':
     optional: true
 
-  '@dprint/freebsd-arm64@0.67.1':
+  '@dprint/freebsd-arm64@0.67.2':
     optional: true
 
   '@dprint/freebsd-x64@0.64.3':
     optional: true
 
-  '@dprint/freebsd-x64@0.67.1':
+  '@dprint/freebsd-x64@0.67.2':
     optional: true
 
   '@dprint/linux-arm64-glibc@0.64.3':
     optional: true
 
-  '@dprint/linux-arm64-glibc@0.67.1':
+  '@dprint/linux-arm64-glibc@0.67.2':
     optional: true
 
   '@dprint/linux-arm64-musl@0.64.3':
     optional: true
 
-  '@dprint/linux-arm64-musl@0.67.1':
+  '@dprint/linux-arm64-musl@0.67.2':
     optional: true
 
   '@dprint/linux-loong64-glibc@0.64.3':
     optional: true
 
-  '@dprint/linux-loong64-glibc@0.67.1':
+  '@dprint/linux-loong64-glibc@0.67.2':
     optional: true
 
   '@dprint/linux-loong64-musl@0.64.3':
     optional: true
 
-  '@dprint/linux-loong64-musl@0.67.1':
+  '@dprint/linux-loong64-musl@0.67.2':
     optional: true
 
   '@dprint/linux-ppc64-glibc@0.64.3':
     optional: true
 
-  '@dprint/linux-ppc64-glibc@0.67.1':
+  '@dprint/linux-ppc64-glibc@0.67.2':
     optional: true
 
   '@dprint/linux-ppc64-musl@0.64.3':
     optional: true
 
-  '@dprint/linux-ppc64-musl@0.67.1':
+  '@dprint/linux-ppc64-musl@0.67.2':
     optional: true
 
   '@dprint/linux-riscv64-glibc@0.64.3':
     optional: true
 
-  '@dprint/linux-riscv64-glibc@0.67.1':
+  '@dprint/linux-riscv64-glibc@0.67.2':
     optional: true
 
   '@dprint/linux-riscv64-musl@0.64.3':
     optional: true
 
-  '@dprint/linux-riscv64-musl@0.67.1':
+  '@dprint/linux-riscv64-musl@0.67.2':
     optional: true
 
   '@dprint/linux-s390x-glibc@0.64.3':
     optional: true
 
-  '@dprint/linux-s390x-glibc@0.67.1':
+  '@dprint/linux-s390x-glibc@0.67.2':
     optional: true
 
   '@dprint/linux-x64-glibc@0.64.3':
     optional: true
 
-  '@dprint/linux-x64-glibc@0.67.1':
+  '@dprint/linux-x64-glibc@0.67.2':
     optional: true
 
   '@dprint/linux-x64-musl@0.64.3':
     optional: true
 
-  '@dprint/linux-x64-musl@0.67.1':
+  '@dprint/linux-x64-musl@0.67.2':
     optional: true
 
   '@dprint/win32-arm64@0.64.3':
     optional: true
 
-  '@dprint/win32-arm64@0.67.1':
+  '@dprint/win32-arm64@0.67.2':
     optional: true
 
   '@dprint/win32-x64@0.64.3':
     optional: true
 
-  '@dprint/win32-x64@0.67.1':
+  '@dprint/win32-x64@0.67.2':
     optional: true
 
   '@e18e/eslint-plugin@0.5.1(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))':
@@ -28160,27 +28160,27 @@ snapshots:
       '@dprint/win32-arm64': 0.64.3
       '@dprint/win32-x64': 0.64.3
 
-  dprint@0.67.1:
+  dprint@0.67.2:
     optionalDependencies:
-      '@dprint/android-arm64': 0.67.1
-      '@dprint/android-x64': 0.67.1
-      '@dprint/darwin-arm64': 0.67.1
-      '@dprint/darwin-x64': 0.67.1
-      '@dprint/freebsd-arm64': 0.67.1
-      '@dprint/freebsd-x64': 0.67.1
-      '@dprint/linux-arm64-glibc': 0.67.1
-      '@dprint/linux-arm64-musl': 0.67.1
-      '@dprint/linux-loong64-glibc': 0.67.1
-      '@dprint/linux-loong64-musl': 0.67.1
-      '@dprint/linux-ppc64-glibc': 0.67.1
-      '@dprint/linux-ppc64-musl': 0.67.1
-      '@dprint/linux-riscv64-glibc': 0.67.1
-      '@dprint/linux-riscv64-musl': 0.67.1
-      '@dprint/linux-s390x-glibc': 0.67.1
-      '@dprint/linux-x64-glibc': 0.67.1
-      '@dprint/linux-x64-musl': 0.67.1
-      '@dprint/win32-arm64': 0.67.1
-      '@dprint/win32-x64': 0.67.1
+      '@dprint/android-arm64': 0.67.2
+      '@dprint/android-x64': 0.67.2
+      '@dprint/darwin-arm64': 0.67.2
+      '@dprint/darwin-x64': 0.67.2
+      '@dprint/freebsd-arm64': 0.67.2
+      '@dprint/freebsd-x64': 0.67.2
+      '@dprint/linux-arm64-glibc': 0.67.2
+      '@dprint/linux-arm64-musl': 0.67.2
+      '@dprint/linux-loong64-glibc': 0.67.2
+      '@dprint/linux-loong64-musl': 0.67.2
+      '@dprint/linux-ppc64-glibc': 0.67.2
+      '@dprint/linux-ppc64-musl': 0.67.2
+      '@dprint/linux-riscv64-glibc': 0.67.2
+      '@dprint/linux-riscv64-musl': 0.67.2
+      '@dprint/linux-s390x-glibc': 0.67.2
+      '@dprint/linux-x64-glibc': 0.67.2
+      '@dprint/linux-x64-musl': 0.67.2
+      '@dprint/win32-arm64': 0.67.2
+      '@dprint/win32-x64': 0.67.2
 
   dset@3.1.4: {}
 

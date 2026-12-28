@@ -99,7 +99,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitest/coverage-v8": "5.0.0",
-    "dprint": "0.67.1",
+    "dprint": "0.67.2",
     "effect": "4.1.1",
     "esbuild": "0.28.2",
     "eslint": "9.39.5",

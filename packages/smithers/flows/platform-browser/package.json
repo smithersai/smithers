@@ -178,7 +178,7 @@
     "@types/ws": "8.18.2",
     "@vitest/coverage-v8": "5.0.0",
     "@zenfs/core": "2.9.0",
-    "dprint": "0.67.1",
+    "dprint": "0.67.2",
     "effect": "4.1.1",
     "esbuild": "0.28.2",
     "eslint": "9.39.5",
