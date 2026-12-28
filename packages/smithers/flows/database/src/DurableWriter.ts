@@ -322,6 +322,7 @@ export const make = (sql: SqlClient.SqlClient, options?: WriteRetryOptions | und
         const nested = Option.isSome(enclosing)
         const managed = !nested || CommitScope.matches(parent, sql.transactionService, enclosing.value)
         yield* Effect.annotateCurrentSpan({ nested, partitioned: partition !== undefined })
+        let publication: ReadonlyArray<Effect.Effect<void>> = []
         // Allocate inside the retry boundary. Each savepoint also owns a fresh
         // list so a failure caught by its parent cannot publish rolled-back data.
         const attempt = Effect.suspend(() => {
@@ -376,28 +377,24 @@ export const make = (sql: SqlClient.SqlClient, options?: WriteRetryOptions | und
                   : cause
               )
             ),
-            Effect.ensuring(Effect.sync(() => {
+            // An interruption masked through COMMIT or RELEASE can make the
+            // caller observe failure even though the database kept the write.
+            // Settle both sets of callbacks together, before leaving the attempt.
+            Effect.onExit((exit) => {
               if (scope !== undefined) scope.open = false
-            })),
-            // The attempt did not commit: its SQL rolled back, so the
-            // process-local state it changed is restored, newest change
-            // first, before a retry replays the body or the failure escapes.
-            // An interruption held through COMMIT or a savepoint's release
-            // lands after it. A committed attempt keeps its changes, and a
-            // released savepoint's undos still roll back with its parent.
-            // A body that succeeded ended synchronously in Effect SQL's
-            // finalizer, which commits or releases it.
-            Effect.onError((cause) => {
-              if (!Cause.hasInterruptsOnly(cause)) return runUndos(undos)
-              if (!nested && committed) return Effect.void
-              if (nested && bodySucceeded) {
-                return Effect.sync(() => {
-                  if (scope !== undefined) parent!.undos.push(...undos)
-                })
+              if (Exit.isFailure(exit)) {
+                const kept = Cause.hasInterruptsOnly(exit.cause) && (nested ? bodySucceeded : committed)
+                if (!kept) return runUndos(undos)
               }
-              return runUndos(undos)
-            }),
-            Effect.map((value) => ({ value, effects, undos }))
+              if (!nested) {
+                publication = effects
+              } else if (scope !== undefined) {
+                // A released savepoint still shares its parent's outcome.
+                parent!.effects.push(...effects)
+                parent!.undos.push(...undos)
+              }
+              return Effect.void
+            })
           )
         })
         return yield* Effect.uninterruptibleMask((restore) => {
@@ -413,20 +410,12 @@ export const make = (sql: SqlClient.SqlClient, options?: WriteRetryOptions | und
           )
           return transaction.pipe(
             Effect.catchCause((cause) => Effect.failCause(normalizeSqlErrors(cause))),
-            Effect.flatMap(({ value, effects, undos }) =>
-              (nested
-                ? Effect.sync(() => {
-                  // A released savepoint still rolls back with its parent.
-                  if (managed) {
-                    parent!.effects.push(...effects)
-                    parent!.undos.push(...undos)
-                  }
-                })
-                // A defective update must not suppress the other committed
-                // publications. Retain every failure, but never retry SQL.
-                : Effect.forEach(effects, (update) => Effect.exit(update)).pipe(
-                  Effect.flatMap((exits) => Exit.asVoidAll(exits))
-                )).pipe(Effect.as(value))
+            // Publish even on interruption, after the permit is free for a
+            // callback to write again. A defect must not suppress later updates.
+            Effect.onExit(() =>
+              Effect.forEach(publication, (update) => Effect.exit(update)).pipe(
+                Effect.flatMap((exits) => Exit.asVoidAll(exits))
+              )
             )
           )
         })

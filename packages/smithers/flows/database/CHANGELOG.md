@@ -40,6 +40,10 @@
 
 ### Fixed
 
+- `DurableWriter` keeps `afterCommit` updates when cancellation arrives
+  during a successful commit or savepoint release.
+- On a reserved connection, `Dialect.readTransaction` reports a rejected
+  commit as a typed `SqlError` and attempts rollback before releasing it.
 - Bun defers PostgreSQL selection and configuration defects until layer build.
 - Node SQLite and PostgreSQL drivers declare exact optional peer versions;
   Bun configuration uses local types and needs no Bun SQL peer.
