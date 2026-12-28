@@ -78,11 +78,27 @@ test("all documented CLI commands and arguments exist in the source CLI", async 
   })
   assert.equal(status, 0, output)
   assert.ok(output.includes(JSON.parse(read("packages/smithers/package.json")).version), output)
+  // `tui` stays out of the agent manifest. gen-cli-data.mjs captures its schema and checks it for drift.
+  const tui = JSON.parse(read("apps/site/src/data/cli-reference-extra.json")).find(({ name }) => name === "tui")
+  assert.ok(tui, "the CLI reference must capture the terminal agent")
   // --version ran above, so pages may document it like any shipped command.
-  const shipped = [...commands, { name: "--version" }]
+  const shipped = [...commands, tui, { name: "--version" }]
   validateCommands(installation, shipped)
   assert.ok(appPages.length > 0, "the app docs must have pages")
   for (const name of appPages) validateCommands(read(`apps/site/docs/app/pages/${name}`), shipped)
+})
+
+test("the advertised Node.js release opens the terminal agent without Bun", async () => {
+  const { installEffectResolution } = await import(join(root, "packages/smithers/build/build-cli/src/effect-resolution.js"))
+  installEffectResolution()
+  const { host, launch } = await import(join(root, "packages/smithers/src/commands/Tui.ts"))
+  const { node } = JSON.parse(read("apps/site/src/data/project.json")).install.terminal
+  // A clean npm install: no checkout, no compiled binary and no Bun.
+  const on = (version) => launch({}, new URL("file:///installed/cli/"), {
+    ...host, versions: { node: version }, exists: () => false, packageDirectory: () => undefined
+  })
+  assert.equal(on(node).runtime, "node")
+  assert.equal(on("22.19.0").runtime, undefined, "the CLI minimum cannot draw the terminal agent")
 })
 
 test("planning requires a flow name but accepts zero or more input fields", () => {

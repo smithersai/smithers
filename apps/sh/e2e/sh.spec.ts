@@ -38,6 +38,10 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     expect(raw).not.toContain('href="/app"')
     const projects = ["Smithers CI", "Smithers Flows", "VibeLang", "Smithers Agents", "Smithers Factory", "Open Source"]
     expect(Array.from(raw.matchAll(/<h3>([^<]+)<\/h3>/g), match => match[1])).toEqual(projects)
+    const commands = Array.from(raw.matchAll(/<code>([^<]+)<\/code>/g), match => match[1]!)
+    expect(commands[0]).toMatch(/^npm install -g @smthrs\/cli@\d+\.\d+\.\d+(-rc\.\d+)?$/)
+    expect(commands).toContain("smthrs tui")
+    expect(raw).not.toContain("{{")
 
     await page.goto("/", { waitUntil: "networkidle" })
     await expect(page).toHaveTitle("Smithers · Optimizing agentic workflows")
@@ -58,8 +62,13 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     await expect(main.getByRole("link", { name: "VibeLang" })).toHaveAttribute("href", "https://vibelang.sh/play")
     await expect(main.getByRole("link", { name: "Open Source" })).toHaveAttribute("href", "/open-source")
     await expect(page.locator('a[href^="/"]:not([href="/"], [href="/docs"], [href^="/docs/"], [href="/pricing"], [href="/open-source"], [href="/agents"])')).toHaveCount(0)
+    await expect(main.locator(".landing-local code")).toHaveText(commands)
+    await expect(main.getByRole("link", { name: "Sign-in options" })).toHaveAttribute("href", "/docs/local-quickstart/#connect-a-model")
     const feature = await ci.boundingBox()
-    const project = await main.getByRole("link").nth(1).boundingBox()
+    const project = await main.locator(".landing-project").first().boundingBox()
+    const local = await main.locator(".landing-local").boundingBox()
+    expect(local!.y, "the terminal path follows the featured CI card").toBeGreaterThanOrEqual(feature!.y + feature!.height)
+    expect(local!.y, "the terminal path starts on the first screen").toBeLessThan(800)
     expect(feature!.height).toBeGreaterThan(2 * project!.height)
     expect(feature!.width).toBeGreaterThan(2 * project!.width)
     await page.setViewportSize({ width: 360, height: 800 })
@@ -144,6 +153,44 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     await expect(prompt).toBeVisible()
     expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(await prompt.innerText())
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  })
+
+  test("each terminal step copies its own command from the keyboard", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"])
+    await page.goto("/")
+    const steps = page.locator(".landing-local li")
+    await expect(steps).toHaveCount(4)
+    for (const step of await steps.all()) {
+      const command = await step.locator("code").innerText()
+      await step.getByRole("button", { name: /^Copy / }).focus()
+      await page.keyboard.press("Enter")
+      await expect(step.getByRole("button", { name: /^Copied / })).toBeVisible()
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command)
+    }
+    await expect(steps.first().getByRole("button", { name: /^Copy / })).toBeVisible()
+  })
+
+  test("clipboard refusal selects a terminal command on a phone", async ({ page, context }) => {
+    await context.grantPermissions([])
+    await page.setViewportSize({ width: 320, height: 720 })
+    await page.goto("/")
+    const install = page.locator(".landing-local li").first()
+    const copy = install.getByRole("button")
+    expect((await copy.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await copy.click()
+    await expect(install.getByRole("button", { name: /^Selected / })).toBeVisible()
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(await install.locator("code").innerText())
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  })
+
+  test("the terminal path is complete and readable without scripts", async ({ browser, baseURL }) => {
+    const page = await browser.newPage({ baseURL: baseURL!, javaScriptEnabled: false, viewport: { width: 360, height: 800 } })
+    await page.goto("/")
+    const local = page.getByRole("region", { name: "Run an agent in your terminal" })
+    await expect(local.locator("li")).toHaveCount(4)
+    await expect(local.locator("code").first()).toHaveText(/^npm install -g @smthrs\/cli@\d/)
+    await expect(local.getByRole("button")).toHaveCount(0)
+    await page.close()
   })
 
   test("direct sandbox and repository routes keep their admission screens", async ({ page }) => {

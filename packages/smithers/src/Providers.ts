@@ -531,12 +531,16 @@ const signedOutTtl = 30_000
  *
  * In-flight and subscription statuses are shared per binary and login variables.
  * Other statuses expire after 30 seconds, so `claude auth login`
- * takes effect without a restart.
+ * takes effect without a restart. `recheck` asks again at once instead of
+ * repeating such a status, for a person who says they have just signed in.
  *
  * @category constructors
  * @since 1.0.0
  */
-export const claudeCodeLogin = (environment: Environment.Source): Promise<ClaudeCodeLogin | undefined> => {
+export const claudeCodeLogin = (
+  environment: Environment.Source,
+  options: { readonly recheck?: boolean | undefined } = {}
+): Promise<ClaudeCodeLogin | undefined> => {
   const executable = (Environment.read(environment, "PATH") ?? "").split(delimiter).filter((dir) => dir !== "")
     .map((dir) => join(dir, "claude")).find((file) => {
       try {
@@ -556,7 +560,11 @@ export const claudeCodeLogin = (environment: Environment.Source): Promise<Claude
     tokenLoginCache.set(environment, cache)
   }
   const known = cache.get(key)
-  if (known !== undefined && (known.expiresAt === undefined || known.expiresAt > Date.now())) return known.result
+  // An answer in flight has no expiry yet, and a subscription's never comes: a recheck shares both.
+  if (
+    known !== undefined && (known.expiresAt === undefined || known.expiresAt === Infinity ||
+      (options.recheck !== true && known.expiresAt > Date.now()))
+  ) return known.result
   const result = new Promise<ClaudeCodeLogin>((resolve) => {
     try {
       execFile(
@@ -682,6 +690,60 @@ export const claudeCode = async (host: Host): Promise<{
     reason: `Claude Code is signed in with a Claude ${login.subscriptionType ?? "subscription"}`,
     setupHint: "run `claude auth login`",
     executable: login.executable
+  }
+}
+
+/**
+ * What stands between this machine and seats on a ChatGPT subscription. The
+ * steps are separate: Codex is installed, a person signed in to it, and the
+ * operator told Smithers to use that login.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export interface CodexSubscription {
+  readonly installed: boolean
+  /** Codex saved a ChatGPT login here. Only a model call shows whether the provider still accepts it. */
+  readonly signedIn: boolean
+  /** `SMITHERS_OPENAI_AUTH=chatgpt` is set. It proves no login. */
+  readonly optedIn: boolean
+  /** Opted in, with a saved login or a model proxy to sign for it. */
+  readonly available: boolean
+  readonly reason: string
+  readonly setupHint: string
+}
+
+/**
+ * Which of the {@link CodexSubscription} steps are done. {@link detect} never
+ * opens the login file; this reads it, so call it when a person needs to know
+ * what is missing. No part of the login is returned.
+ *
+ * @category constructors
+ * @since 1.0.0
+ */
+export const codexSubscription = async (host: Host): Promise<CodexSubscription> => {
+  const CodexLogin = await import("./internal/CodexLogin.ts")
+  const installed = CodexLogin.executable(host.environment) !== undefined
+  const file = CodexLogin.locate(host.environment, host.homeDirectory)
+  const signedIn = CodexLogin.unusable(file, host.readFile(file)) === undefined
+  const optedIn = Environment.read(host.environment, "SMITHERS_OPENAI_AUTH") === "chatgpt"
+  const steps = [
+    ...(signedIn || installed ? [] : ["install Codex"]),
+    ...(signedIn ? [] : ["run `codex login --device-auth`"]),
+    ...(optedIn ? [] : ["set SMITHERS_OPENAI_AUTH=chatgpt"])
+  ]
+  const state = { installed, signedIn, optedIn, setupHint: steps.join(", then ") }
+  if (optedIn && Endpoint.proxyOrigin("chatgpt", host.environment) !== undefined) {
+    return { ...state, available: true, reason: "the model proxy serves ChatGPT seats", setupHint: "" }
+  }
+  return {
+    ...state,
+    available: signedIn && optedIn,
+    reason: signedIn
+      ? `Codex has a saved ChatGPT login${optedIn ? "" : ", and Smithers is not set to use it"}`
+      : installed
+      ? "Codex is not signed in to ChatGPT"
+      : "Codex is not installed"
   }
 }
 

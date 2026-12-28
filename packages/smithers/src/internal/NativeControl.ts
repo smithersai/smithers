@@ -146,6 +146,7 @@ import {
 } from "./NativeEquipment.ts"
 import * as NativeExecutionRead from "./NativeExecutionRead.ts"
 import * as NodeWorkspaceObservation from "./NodeWorkspaceObservation.ts"
+import * as PackRegistry from "./PackRegistry.ts"
 import * as RegistryWorkspace from "./RegistryWorkspace.ts"
 import * as ReleasedChildResume from "./ReleasedChildResume.ts"
 import * as RoleProfile from "./RoleProfile.ts"
@@ -813,7 +814,8 @@ export const make = (
    * operator's configured sources; discovery never imports a flow module.
    * Use the host filesystem so a scan does not spawn a guarded helper for every
    * probe. Body loading and executable flows still receive the guarded
-   * platform. The layer exports only the registry. A source root that
+   * platform. The layer exports only the registry. Packs the project keeps are
+   * scanned after its own flows, once their pins verify. A source root that
    * does not exist scans empty. An unreadable one dies rather than silently
    * discovering nothing.
    *
@@ -830,7 +832,7 @@ export const make = (
         Effect.provide(Layer.merge(layerHostPlatform, native.crypto)),
         Effect.orDie
       )
-      return Registry.layer({ sources: projectSources(root), snapshots }).pipe(
+      return PackRegistry.layer({ root, sources: projectSources(root), snapshots }).pipe(
         Layer.provide([discovery, layerGuardedPlatform(root)]),
         Layer.catch((error) => Layer.effect(Registry.Registry)(Effect.die(error)))
       )
@@ -1239,7 +1241,9 @@ export const make = (
                     ...discovered,
                     ...(host.catalog?.executables ?? []).map((entry) => entry.descriptor)
                       .filter((descriptor) =>
-                        !named.has(descriptor.name) && !scanned.has(resolve(descriptor.provenance.root))
+                        // Discovery scans every kept pack too, wherever its root is.
+                        !named.has(descriptor.name) && descriptor.provenance.pack === undefined &&
+                        !scanned.has(resolve(descriptor.provenance.root))
                       )
                   ].map((flow) => durableFlow(flow, root, host))
                 ]

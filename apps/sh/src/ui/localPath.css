@@ -1,0 +1,80 @@
+/* The published terminal path, between the featured CI card and the project directory. */
+.landing-local {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 24px clamp(24px, 4vw, 52px);
+  padding: 28px clamp(24px, 4vw, 52px);
+  border: 1px solid var(--landing-border);
+  border-radius: 14px;
+  background: var(--landing-surface);
+}
+
+.landing-local h2 {
+  margin: 8px 0 10px;
+  font-size: 28px;
+  line-height: 1.15;
+  letter-spacing: -.035em;
+  text-wrap: balance;
+}
+.local-intro p { line-height: 1.45; color: var(--landing-muted); text-wrap: pretty; }
+.landing .local-intro a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--sm-target);
+  color: var(--landing-brand);
+  font-weight: 550;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.landing .local-intro a:hover { color: var(--landing-brand-hover); }
+
+.local-steps { display: grid; gap: 14px; padding-left: 22px; }
+.local-steps li::marker { font: 600 13px var(--font-mono); color: var(--landing-brand); }
+.local-steps li > p { margin-bottom: 6px; font-weight: 550; }
+.local-steps small {
+  display: block;
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--landing-muted);
+}
+
+.local-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--landing-border);
+  border-radius: var(--sm-card);
+  background: var(--sm-wash);
+}
+.local-command code {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 0 10px 14px;
+  font: 13px/1.5 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+/* The static page has no Copy button beside the command. */
+.local-command code:last-child { padding-right: 14px; }
+.local-command button {
+  position: relative;
+  flex: none;
+  min-width: 84px;
+  min-height: var(--sm-target);
+  border: 0;
+  border-radius: calc(var(--sm-card) - 1px);
+  background: transparent;
+  color: var(--landing-brand);
+  font: 550 13px var(--font-ui);
+  cursor: pointer;
+}
+.local-command button:hover { background: var(--landing-brand-bg); }
+/* Names each Copy button for assistive technology without repeating the command on screen. */
+.local-copies { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+@media (max-width: 680px) {
+  .landing-local { grid-template-columns: minmax(0, 1fr); padding: 24px 20px; }
+  .landing-local h2 { font-size: 24px; }
+}

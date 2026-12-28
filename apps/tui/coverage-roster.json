@@ -65,6 +65,7 @@
   "src/scrubber.ts",
   "src/search.ts",
   "src/session.ts",
+  "src/setup.ts",
   "src/shell-output.ts",
   "src/shell.ts",
   "src/smithers.ts",

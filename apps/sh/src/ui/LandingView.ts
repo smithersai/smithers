@@ -1,3 +1,4 @@
+import { renderLocalPath } from "./LocalPath.ts"
 import { renderRepoPrompt } from "./RepoPrompt.ts"
 import { cloudSalesEnabled } from "../protocol/CloudAccess.ts"
 import { Html } from "@effect/ui/html"
@@ -77,6 +78,7 @@ export const renderLanding = <Msg>(h: Html.H<Msg>) =>
         h.p.children(CI_DESCRIPTION),
         h.span.class("landing-open").children("Explore Smithers CI"),
       ),
+      renderLocalPath(h),
       renderRepoPrompt(h),
       h.h2.class("landing-section").children("Smithers ecosystem"),
       PROJECTS.map(({ id, name, href, description, icon }) =>

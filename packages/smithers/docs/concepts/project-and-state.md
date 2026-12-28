@@ -34,6 +34,7 @@ climbing into the home directory, and rc.0 reads no global state at all.
 | Path | What it holds |
 | --- | --- |
 | `.smithers/flows/` | The flow sources this project discovers. One directory per flow. |
+| `.smithers/packs/` | The [packs](../packs.md) a person kept, each pinned to its reviewed digest. It anchors a project as `.smithers/flows/` does. |
 | `.flows/` | Everything Smithers writes. Add it to `.gitignore`; `smthrs init` does that for you in a repository. |
 | `.flows/control.db` | The control plane: runs, plans, approvals, memory, and the journal. |
 | `.flows/engine.db` | The durable engine: executions, attempts, cache entries, and wake state. |
@@ -70,9 +71,10 @@ command is acting on the project you think it is.
 
 ## Discovery
 
-`NodeControl.layerRegistry` discovers flows from one source: `.smithers/flows/`
-under the project root, named by path. A project with no `.smithers/flows/`
-directory simply has no flows, and `smthrs flow list` says so. Smithers never
+`NodeControl.layerRegistry` discovers flows from `.smithers/flows/` under the
+project root, named by path, then from the kept packs in `.smithers/packs/`
+whose files still match their pins. A project flow wins a shared name. A project
+with neither simply has no flows, and `smthrs flow list` says so. Smithers never
 reads a root `flows/`. If one still holds flow files, none of them load, and
 discovery reports one `retired_root` warning, which `smthrs flow list` prints:
 `Flows in flows/ are not loaded; move them to .smithers/flows/.` Any other discovery failure, such as an
@@ -127,6 +129,7 @@ Anything outside it is not read, including the 0.x `SMITHERS_HOME`,
 | `SMITHERS_REMOTE` | The control plane to act on. The environment form of `--remote`. |
 | `SMITHERS_TOKEN` | Session token override for the saved login. |
 | `SMITHERS_MCP_CONFIG` | Path to the `--mcp-config` server array. |
+| `SMITHERS_MCP_PROFILE` | `pi` limits `smthrs --mcp` to two tools that read this project's local runs. Unset serves the ordinary tools; any other value is refused. |
 | `SMITHERS_BACKEND` | Database backend. Only `sqlite` is supported. |
 | `SMITHERS_OPENAI_AUTH` | `api-key` or `chatgpt`, selecting whether `openai` seats sign with `OPENAI_API_KEY` or with the local Codex login. Explicit `api-key` selection takes precedence over a configured account pool. Explicit `codex:<model>` seats always use the login. Smithers reads its access token from `$CODEX_HOME/auth.json` and never writes the file; the Codex CLI refreshes it. |
 | `SMITHERS_SEATS` | A JSON object pinning each role seat a flow declares, such as `coding/review`, to a seat alias or an explicit `provider:model`: `{"coding/review":"sol","coding/implement":"opus"}`. The journaled seat keeps the role id. A role seat with no pin fails with `SeatUnresolved` naming this variable, and a malformed value refuses every seat. |

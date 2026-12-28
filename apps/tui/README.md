@@ -78,6 +78,14 @@ smthrs tui /path/to/project
 
 `--help` and `--print` do not load OpenTUI, so their success does not verify interactive startup. Launch without either flag in a terminal to check it.
 
+With no model connected, an interactive start shows a setup menu before the TUI
+opens. It lists what each sign-in still needs, runs a practice repair that needs
+no account, and checks again after you sign in from another terminal. If Codex
+has a saved ChatGPT login, the menu can use it for that session; set
+`SMITHERS_OPENAI_AUTH=chatgpt` to keep using it. The menu signs nobody in and
+writes no settings. Print mode prints what is missing and exits 1, and
+`--model` skips the menu.
+
 Interactive chat prefers `cerebras:qwen-3.8-27b` with low reasoning effort
 when `CEREBRAS_API_KEY` is configured, falling back to an available provider.
 `--model` or `SMITHERS_TUI_SEAT` overrides chat. Background workers use the

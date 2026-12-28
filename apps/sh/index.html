@@ -43,6 +43,35 @@
             <p>CI that optimizes itself to your codebase.</p>
             <span class="landing-open">Explore Smithers CI</span>
           </a>
+          <!-- vite.config.ts fills the commands from apps/site/src/data/project.json. -->
+          <section class="landing-local" aria-labelledby="local-title">
+            <div class="local-intro">
+              <span class="landing-label">Local</span>
+              <h2 id="local-title">Run an agent in your terminal</h2>
+              <p>Use your Codex or Claude Code login, or a provider API key.</p>
+              <a href="/docs/local-quickstart/#connect-a-model">Sign-in options</a>
+            </div>
+            <ol class="local-steps">
+              <li>
+                <p>Install with Node.js {{terminalNode}} or later</p>
+                <div class="local-command"><code>{{cliInstall}}</code></div>
+              </li>
+              <li>
+                <p>Opt in to your Codex login</p>
+                <div class="local-command"><code>{{openaiLogin}}</code></div>
+                <small>Claude Code logins need no opt-in.</small>
+              </li>
+              <li>
+                <p>Start in your repo</p>
+                <div class="local-command"><code>{{terminalStart}}</code></div>
+                <small>Add --approve ask to confirm each edit and command.</small>
+              </li>
+              <li>
+                <p>Ask for something you can check</p>
+                <div class="local-command"><code>{{terminalTask}}</code></div>
+              </li>
+            </ol>
+          </section>
           <details class="repo-prompt-static">
             <summary>How could Smithers help your repo? Preview prompt</summary>
             <p>How could Smithers help this repo?

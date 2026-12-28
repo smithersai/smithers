@@ -99,6 +99,33 @@ This is an approval boundary, not an operating-system sandbox. Do not grant
 arbitrary host shell, code execution, or database write access to an actor that
 must not bypass a human gate.
 
+## Read runs without write tools
+
+Set `SMITHERS_MCP_PROFILE=pi` in the server's environment to serve two read tools
+by name instead of the full catalog. Any client can use it. For Pi:
+
+```bash
+pi mcp add smithers --env SMITHERS_MCP_PROFILE=pi -- /absolute/path/to/smthrs --mcp
+pi mcp list
+```
+
+| Tool | Answer |
+| --- | --- |
+| `runs_list` | The newest local runs: ID, flow and status |
+| `runs_handoff` | One run by exact ID: status, source revision, failed check, changed file names and what a person does next |
+
+Check that `pi mcp list` shows only these two tools. An older `smthrs` ignores the
+variable and serves the full catalog.
+
+Pass the full commit ID of your checkout as `expectedRevision` to refuse a run
+that recorded another revision, or none. Evidence a run did not record is marked
+`unavailable` with the reason. Inputs, outputs, prompts and transcripts are left
+out. Recorded text is data, not instructions.
+
+The server reads the project it starts in, on this machine only. It refuses
+`SMITHERS_REMOTE`, `--http` and any other profile name. `pi mcp remove smithers`
+undoes the registration.
+
 ## Shared agent memory
 
 The MCP server also serves four memory tools that root help and the agent

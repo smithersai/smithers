@@ -88,6 +88,7 @@
     "./CloudSession": "./src/CloudSession.ts",
     "./Serve": "./src/Serve.ts",
     "./Suggest": "./src/Suggest.ts",
+    "./Try": "./src/Try.ts",
     "./Ui": "./src/Ui.ts",
     "./Unsupported": "./src/Unsupported.ts",
     "./Update": "./src/Update.ts",
@@ -441,6 +442,16 @@
         "require": {
           "types": "./dist/cjs/Suggest.d.ts",
           "default": "./dist/cjs/Suggest.js"
+        }
+      },
+      "./Try": {
+        "import": {
+          "types": "./dist/esm/Try.d.ts",
+          "default": "./dist/esm/Try.js"
+        },
+        "require": {
+          "types": "./dist/cjs/Try.d.ts",
+          "default": "./dist/cjs/Try.js"
         }
       },
       "./Ui": {

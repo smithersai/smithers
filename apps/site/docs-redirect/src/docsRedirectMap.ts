@@ -165,6 +165,7 @@ export const DOCS_PAGES: ReadonlyMap<string, ReadonlyMap<string, string>> = new 
     ["/guides/wire-the-mcp-server/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/guides/wire-the-mcp-server.md"],
     ["/installation/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/installation.md"],
     ["/migration/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/migration.md"],
+    ["/packs/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/packs.md"],
     ["/product-api-contracts/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/product-api-contracts.md"],
     ["/quickstart/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/quickstart.md"],
     ["/reference/api/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/api.md"],
@@ -174,6 +175,7 @@ export const DOCS_PAGES: ReadonlyMap<string, ReadonlyMap<string, string>> = new 
     ["/reference/cli/runner/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/reference/cli/runner.md"],
     ["/reference/cli/seats/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/reference/cli/seats.md"],
     ["/reference/cli/tui/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/reference/cli/tui.md"],
+    ["/save-as-flow/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/save-as-flow.md"],
     ["/troubleshooting/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/troubleshooting.md"],
   ])],
   ["control", new Map([

@@ -20,6 +20,7 @@ import { appendEstimates } from "./cli/EstimateCommand.ts"
 import * as Generate from "./cli/Generate.ts"
 import { createGenerateCli, initialize } from "./cli/Generate.ts"
 import { appendHistoryCommands } from "./cli/HistoryCommands.ts"
+import * as McpProfile from "./cli/McpProfile.ts"
 import * as Presentation from "./cli/Presentation.ts"
 import { appendRunTiming } from "./cli/RunTimingCommand.ts"
 import { createStepCacheCli } from "./cli/StepCacheCommands.ts"
@@ -30,6 +31,7 @@ import { registerAttach } from "./commands/AttachCommand.ts"
 import type * as Globals from "./commands/Globals.ts"
 import { createNodeCli } from "./commands/Node.ts"
 import { registerNode } from "./commands/NodeServe.ts"
+import { createPackCli } from "./commands/Packs.ts"
 import { createRunnerCli } from "./commands/Runner.ts"
 import * as Delegate from "./Delegate.ts"
 import { createEvalCli } from "./evaluation/EvalCli.ts"
@@ -452,6 +454,17 @@ export const makeCli = (
           return OpenCmd.open(OpenCmd.processHost(environment), c.args.directory)
         })
     })
+    .command("try", {
+      description: "Repair a practice bug in a scratch directory; needs no account or project",
+      mcp: false,
+      run: async (c) => {
+        const TryCmd = await import("./commands/Try.ts")
+        return Presentation.guardEffect(c, TryCmd.practice(environment), {
+          render: TryCmd.rendering,
+          signal: config.signal
+        })
+      }
+    })
     .command("tui", {
       description: "Open the terminal coding agent",
       mcp: false,
@@ -564,6 +577,7 @@ export const makeCli = (
           return Update.render(await Bridge.local(UpdateCmd.check(globalsOf()), c.options, config))
         })
     })
+    .command(createPackCli(config))
     .command("bug", {
       description: "Submit a redacted bug report to the configured endpoint",
       mcp: false,
@@ -711,6 +725,9 @@ export const makeCli = (
   let cachedMcpTree: CommandTree | undefined
   const getMcpTree = () => {
     if (cachedMcpTree === undefined) {
+      if (McpProfile.select(environment) === "pi") {
+        return cachedMcpTree = Cli.toCommands.get(McpProfile.createPiCli(config))!
+      }
       cachedMcpTree = new Map()
       project(Cli.toCommands.get(cli as never)!, cachedMcpTree, [], [
         ...doors,
@@ -882,6 +899,7 @@ export const makeCli = (
               input,
               output: stdio.output,
               version: packageVersion,
+              ...(McpProfile.select(environment) === "pi" ? McpProfile.piServing : {}),
               middlewares: [personOnly, (context, next) => Presentation.scope(context, config, next)]
             })
           )
@@ -908,6 +926,7 @@ export const makeCli = (
       )
       return
     }
+    if (argv.includes("--http")) McpProfile.refuseHttp(environment)
     if (argv.some((word) => word === "--mcp" || word === "--http")) return dispatch(serveOptions)
     return Invocation.present(dispatch, serveOptions)
   }

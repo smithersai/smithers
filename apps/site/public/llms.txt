@@ -18,7 +18,7 @@
 
 ## On your own Mac
 
-- [Run agents on your Mac](https://smithers.sh/docs/local-quickstart.md): Hands-on tutorial: install smthrs, let a coding agent build and test a feature on your Codex subscription, inspect the diff, and push it yourself.
+- [Run agents on your Mac](https://smithers.sh/docs/local-quickstart.md): Install smthrs and open a coding agent in your repository, then build, test and push a feature with a durable flow on your Codex subscription.
 - [Self-host Smithers](https://smithers.sh/docs/self-host.md): Run free self-hosted CI on Linux. The separate Mac team host is planned.
 
 ## Flows

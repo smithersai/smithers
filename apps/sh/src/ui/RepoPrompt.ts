@@ -6,6 +6,7 @@ import openai from "../../../../packages/ci/scripts/site/tools/openai.svg"
 import pi from "../../../../packages/ci/scripts/site/tools/pi.svg"
 import opencode from "../../../../packages/ci/scripts/site/tools/opencode.svg"
 import { question, REPO_PROMPT } from "../repoAdvice.ts"
+import { copyOnClick } from "./copyOnClick.ts"
 import "./repoPrompt.css"
 
 export { REPO_PROMPT }
@@ -19,8 +20,6 @@ export const CopyPrompt = Mount.make("CopyPrompt", {}, (root: HTMLDivElement) =>
     const hint = root.querySelector("summary")!
     const prompt = root.querySelector("p")!
     const excerpt = matchMedia("(hover: hover)").matches ? `“ ${question}… ”` : "Preview prompt"
-    let reset: number | undefined
-    let attempt = 0
     hint.textContent = excerpt
 
     function dismiss(event: KeyboardEvent) {
@@ -30,17 +29,7 @@ export const CopyPrompt = Mount.make("CopyPrompt", {}, (root: HTMLDivElement) =>
       }
     }
 
-    async function copy() {
-      const current = ++attempt
-      window.clearTimeout(reset)
-      let copied = false
-      try {
-        await navigator.clipboard.writeText(REPO_PROMPT)
-        copied = true
-      } catch {
-        // Browsers may deny clipboard permission or omit the API altogether.
-      }
-      if (current !== attempt) return
+    const stop = copyOnClick(button, REPO_PROMPT, copied => {
       if (!copied) {
         preview.open = true
         window.getSelection()?.selectAllChildren(prompt)
@@ -50,21 +39,17 @@ export const CopyPrompt = Mount.make("CopyPrompt", {}, (root: HTMLDivElement) =>
       hint.textContent = copied ? "✓ Paste into your coding agent" : "Preview prompt"
       status.textContent = copied ? "Copied" : "Selected · copy manually"
       window.dispatchEvent(new Event(copied ? "smithers:prompt_copy" : "smithers:copy_fallback"))
-      reset = window.setTimeout(() => {
-        button.classList.remove("manual")
-        hint.classList.remove("copied")
-        hint.textContent = excerpt
-        status.textContent = "Copy Prompt"
-      }, 2500)
-    }
+    }, () => {
+      button.classList.remove("manual")
+      hint.classList.remove("copied")
+      hint.textContent = excerpt
+      status.textContent = "Copy Prompt"
+    })
 
     root.addEventListener("keydown", dismiss)
-    button.addEventListener("click", copy)
     return Effect.sync(() => {
-      ++attempt
-      window.clearTimeout(reset)
+      stop()
       root.removeEventListener("keydown", dismiss)
-      button.removeEventListener("click", copy)
     })
   }))
 
