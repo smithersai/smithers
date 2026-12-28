@@ -1310,25 +1310,28 @@
   // Inline viewer for links (o) and repository paths in the context.
 
   async function openViewer(path, label) {
-    viewer.hidden = false
     const ext = extOf(path)
     const name = path.split("/").pop()
     const links = linkList()
     const counter = links.length > 1 && linkIndex >= 0 ? `<span class="q-range">${linkIndex + 1} / ${links.length} ${kbd("o")}</span>` : ""
-    viewer.innerHTML = `<div class="q-viewer-box" role="dialog" aria-label="${esc(label || name)}"><div class="q-file-head"><span class="q-path">${esc(label && label !== path ? `${label} · ${path}` : path)}</span>${counter}<span class="q-close">${kbd("Esc")}</span></div><div class="q-viewer-body"><div class="q-code loading">Loading…</div></div></div>`
+    viewer.setAttribute("aria-label", label || name)
+    viewer.innerHTML = `<div class="q-viewer-box"><div class="q-file-head"><span class="q-path">${esc(label && label !== path ? `${label} · ${path}` : path)}</span>${counter}<span class="q-close">${kbd("Esc")}</span></div><div class="q-viewer-body"><div class="q-code loading">Loading…</div></div></div>`
+    if (!viewer.open) viewer.showModal()
+    else viewer.focus()
     const body = viewer.querySelector(".q-viewer-body")
     if (ext === "html") body.innerHTML = `<iframe class="q-frame" sandbox="allow-scripts" src="${esc(frameUrl(path))}" title="${esc(name)}"></iframe>`
     else if (IMAGE.has(ext)) body.innerHTML = `<div class="q-media"><img class="q-img" src="${esc(fileUrl(path))}" alt="${esc(name)}"></div>`
     else {
       const result = await loadFile(path)
-      if (viewer.hidden) return
+      if (!body.isConnected) return
       body.innerHTML = result.ok ? `<div class="q-code">${codeHtml(result.text, path)}</div>` : `<p class="q-error">${esc(result.text)}</p>`
     }
   }
   function closeViewer() {
-    viewer.hidden = true
+    viewer.close()
     viewer.innerHTML = ""
   }
+  viewer.addEventListener("cancel", closeViewer)
   const linkList = () => {
     const source = sourceOf(current)
     return [...(source ? [{ label: "Source", path: source.path }] : []), ...(current?.links ?? [])]
@@ -1370,11 +1373,9 @@
     ["f", "Full screen"],
     ["?", "This sheet"],
   ]
-  function toggleSheet(force) {
-    const open = force ?? sheet.hidden
-    sheet.hidden = !open
-    if (open)
-      sheet.innerHTML = `<div class="q-sheet-box" role="dialog" aria-label="Keys"><h2>Keys</h2><dl>${SHEET.map(([key, label]) => `<div><dt>${key.split(/\s{2}/).map((part) => part.split(" ").map(kbd).join(" ")).join(" ")}</dt><dd>${esc(label)}</dd></div>`).join("")}</dl><p>With an empty box an action key sends at once. With text in the box it picks; ${kbd("⌘")} ${kbd("Enter")} sends.</p></div>`
+  function openSheet() {
+    sheet.innerHTML = `<div class="q-sheet-box" tabindex="-1"><h2>Keys</h2><dl>${SHEET.map(([key, label]) => `<div><dt>${key.split(/\s{2}/).map((part) => part.split(" ").map(kbd).join(" ")).join(" ")}</dt><dd>${esc(label)}</dd></div>`).join("")}</dl><p>With an empty box an action key sends at once. With text in the box it picks; ${kbd("⌘")} ${kbd("Enter")} sends.</p></div>`
+    sheet.showModal()
   }
 
   let toastTimer = null
@@ -1387,7 +1388,7 @@
   }
 
   const scroller = () => {
-    if (!viewer.hidden) return viewer.querySelector(".q-viewer-body")
+    if (viewer.open) return viewer.querySelector(".q-viewer-body")
     const code = card?.querySelector(".q-code-scroll") ?? card?.querySelector(".q-doc")
     if (code) return code
     return card?.querySelector(".q-subject") ?? card?.querySelector(".q-side")
@@ -1422,6 +1423,26 @@
   // Input.
 
   document.addEventListener("keydown", (event) => {
+    // showModal makes the card inert, but dialog keys still bubble to this document.
+    const send = event.key === "Enter" && (event.metaKey || event.ctrlKey)
+    if (sheet.open || viewer.open) {
+      // Only HTML attachments have interactive content to tab into.
+      if (send || (event.key === "Tab" && !viewer.querySelector("iframe"))) event.preventDefault()
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      if (sheet.open) {
+        if (event.key === "Escape" || event.key === "?") {
+          event.preventDefault()
+          sheet.close()
+        }
+        return
+      }
+      const handled = { Escape: closeViewer, o: cycleLink, j: () => scroll(3), k: () => scroll(-3), ArrowDown: () => scroll(3), ArrowUp: () => scroll(-3), f: fullScreen }[event.key]
+      if (handled) {
+        event.preventDefault()
+        handled()
+      }
+      return
+    }
     // The outline's filter: ↑ ↓ pick a symbol, Enter jumps to it and hands the keys back to the queue.
     if (event.target instanceof HTMLInputElement && event.target.classList.contains("q-outline-filter") && !event.metaKey && !event.ctrlKey && !event.altKey) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -1435,7 +1456,6 @@
       }
     }
     const typing = event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement
-    const send = event.key === "Enter" && (event.metaKey || event.ctrlKey)
     if (typing) {
       if (event.key === "Escape") {
         event.preventDefault()
@@ -1451,21 +1471,6 @@
       return sendWithText()
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return
-    if (!sheet.hidden) {
-      if (event.key === "Escape" || event.key === "?") {
-        event.preventDefault()
-        toggleSheet(false)
-      }
-      return
-    }
-    if (!viewer.hidden) {
-      const handled = { Escape: closeViewer, o: cycleLink, j: () => scroll(3), k: () => scroll(-3), ArrowDown: () => scroll(3), ArrowUp: () => scroll(-3), f: fullScreen }[event.key]
-      if (handled) {
-        event.preventDefault()
-        handled()
-      }
-      return
-    }
     const key = event.key
     if (Object.hasOwn(playerKeys, key) && activePlayer()) {
       event.preventDefault()
@@ -1494,7 +1499,7 @@
       g: toggleScope,
       b: cycleCompare,
       f: fullScreen,
-      "?": () => toggleSheet(true),
+      "?": openSheet,
       Escape: () => {
         if (picked) {
           picked = null
@@ -1517,7 +1522,7 @@
     const target = event.target instanceof Element ? event.target : null
     if (!target) return
     if (target === viewer) return closeViewer()
-    if (target === sheet || target.closest(".q-sheet")) return toggleSheet(false)
+    if (target === sheet || target.closest(".q-sheet")) return sheet.close()
     // The player: a chapter or tick seeks to its start, the bar to where it was clicked.
     if (activePlayer() && player.root.contains(target)) {
       const mark = target.closest("[data-t]")

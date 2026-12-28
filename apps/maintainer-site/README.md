@@ -12,6 +12,8 @@ node apps/maintainer-site/serve.mjs   # http://localhost:4747/queue
 
 One item fills the screen, highest priority first: a decision, a question, a code slice, a design, a flow GIF, or a fix to verify. Every action has a key; `?` lists them. With an empty box an action key sends at once; with text in the box it picks, and `⌘Enter` sends. Click a line number to start a note about that line (`L42: `). Drafts stay in the browser until they are sent.
 
+While the key sheet (`?`) or attachment viewer (`o`) is open, card shortcuts pause. Press `Esc` to return to the card with your draft and selection intact. Then `⌘Enter` or `Ctrl+Enter` sends the answer.
+
 A recording (`{ "type": "video", "path": "….mp4", "chapters": "….chapters.json" }`; the file is `apps/mvp`'s `{ title, feature, name, line, status, theme, chapters }`, with `chapters` `[{ "t": seconds, "label": "step" }]`, or that bare list) plays in the review player: a timeline with a tick and a label per chapter, the current one lit; click one to seek. `space` plays or pauses, `←` `→` skip 2 s, `,` `.` step a frame, `[` `]` jump between chapters, `<` `>` set the speed from 0.5× to 2×, `0` goes back to the start. Typing a note pauses the recording and starts the note with its moment, such as `[02:14 Save] `. GIFs play as before.
 
 A Markdown file in `media` (`.md`, or `"type": "md"`) reads like a README on GitHub: `markdown.mjs` renders it on the server, with links and images resolved beside the file through the file endpoint, and the page colours its code blocks. Links open in a new tab, `#anchors` scroll the page, `j` `k` scroll, and `o` shows the raw source. Attachment buttons open the selected file; `o` continues cycling through the source and attachments.
