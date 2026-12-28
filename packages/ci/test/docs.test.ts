@@ -267,7 +267,7 @@ const anchors = (markdown: string): ReadonlyArray<string> =>
 // A pinned registry example still has to match contract 7.
 const executableFlags: Readonly<Record<string, ReadonlyArray<string>>> = {
   compare: ["whatsabi", "evidence", "require-reuse", "require-change"],
-  setup: ["hosted", "check", "help"],
+  setup: ["hosted", "bun", "workflow", "check", "help"],
   reproduce: ["json", "help"],
   check: [
     "base",

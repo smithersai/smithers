@@ -33,7 +33,14 @@
  * @slop
  */
 export * from "./Canonical.ts"
-export { CanonicalError, canonicalize, isNativeUrl, nativeBrand, slotlessProxy } from "./Serializer.ts"
+export {
+  adoptTypePredicates,
+  CanonicalError,
+  canonicalize,
+  isNativeUrl,
+  nativeBrand,
+  slotlessProxy
+} from "./Serializer.ts"
 export type { CanonicalErrorCode, NativeBrand } from "./Serializer.ts"
 
 /**

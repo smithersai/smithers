@@ -11773,6 +11773,7 @@ The package provides canonical serialization, its schema and errors, collection 
 
 ```ts
 import {
+  adoptTypePredicates,
   Canonical,
   CanonicalError,
   canonicalize,
@@ -11788,7 +11789,7 @@ The schema is also importable as `@smthrs/canonical/Canonical`. The shape guard 
 blocked in the export map.
 
 `@smthrs/canonical/Serializer` exports the same `canonicalize`, `CanonicalError`,
-`CanonicalErrorCode`, `nativeBrand`, `NativeBrand`, `isNativeUrl` and `slotlessProxy` without loading Effect. Wire contracts can use that
+`CanonicalErrorCode`, `nativeBrand`, `NativeBrand`, `isNativeUrl`, `slotlessProxy` and `adoptTypePredicates` without loading Effect. Wire contracts can use that
 entry point while retaining identical canonical bytes and error identities.
 
 The behavior every entry below shares is on
@@ -11987,10 +11988,29 @@ nativeBrand(Object.setPrototypeOf(new ArrayBuffer(4), null)) // "ArrayBuffer"
 nativeBrand(Object.create(Number.prototype)) // undefined
 ```
 
-A host that publishes `node:util/types` (Node, Bun, Cloudflare Workers) answers
-from its slot predicates, so an ordinary object costs no thrown error. On any
-other host, a browser included, each slot an object lacks costs one caught
-`TypeError`, paid once per object.
+Each slot an object lacks costs one caught `TypeError`, paid once per object.
+After `adoptTypePredicates` an ordinary object costs none.
+
+## adoptTypePredicates
+
+```ts
+const adoptTypePredicates: (types: unknown) => boolean
+```
+
+`adoptTypePredicates(types)` hands over a host's `node:util/types`, which makes
+`canonicalize` about 40 times faster on objects it has not seen. This package
+binds no host, so it cannot fetch the module itself. `@smthrs/engine-store`
+calls it on Node, Bun and Cloudflare Workers. A program that uses
+`@smthrs/canonical` alone calls it once:
+
+```ts
+import * as types from "node:util/types"
+
+adoptTypePredicates(types) // true
+```
+
+It returns `false` and keeps the portable probes when a predicate is missing or
+wrong about a real built-in. It never changes canonical bytes.
 
 ## isNativeUrl
 

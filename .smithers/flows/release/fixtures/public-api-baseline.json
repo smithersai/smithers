@@ -1751,11 +1751,11 @@
         "IssuePath.d.ts": "abf6c7944033870a2ebc684091d1c9894038d3a8403a9f7b6b7733727d58d9a4",
         "ReadonlyMap.d.ts": "9f7dc4d5c42cb4e4fc4bafa972338fc992fcabe6b0f6445e04ea1f8905724c03",
         "Record.d.ts": "d12236d8f426629497623bd8914b7157d40a16bc7c8a04ebae4e57bd7346c2b8",
-        "Serializer.d.ts": "542868b7afe4f87ba3854c8193c8812ac169656ef03c68754a68d9dc8c0097a1",
-        "index.d.ts": "b5787e4cf12a472d593b2c4ee3b486cab513607616da0ef20b946d053fee53f2",
+        "Serializer.d.ts": "eeaea6fc2d6492464e07497e6e1b1815e713e278b09980d18a31b1ef0dd10692",
+        "index.d.ts": "53f1530f61a1ae07962411e39afaa6673bec4d069e8caca310c278da18aa95b3",
         "internal/canonicalize.d.ts": "eb755cfa36390472bc0465a371e857d0a67f598eb29d0c31231085a294dc2734",
         "internal/describe.d.ts": "90fc2496ba33d2ae683f8a64c43ca1f5bac9f28cd73dca19b1ce06fd140c131b",
-        "internal/nativeBrand.d.ts": "89e8cfe042928a24e1bcbc934bd5436373ad6052310a9deac710417744a10f90",
+        "internal/nativeBrand.d.ts": "6f7af26b81ccc71bd82b4719ef1983618cce365103dffbc54194df9c67c4facc",
         "internal/slotFailure.d.ts": "8d2de1950ae6b986e5e26383452d62fd973df35ac2c7342e05acc26868de40fb",
         "sortCollections.d.ts": "70aa20220e6679226e335a2995961bb9518cbc96939f0be81a0d7b1eba780b0e"
       }

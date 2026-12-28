@@ -196,13 +196,15 @@ records in fewer:
 
 The engine queues every node record but the plan record, which it reads back
 and repairs on conflict. The not-found clone's alarm now writes its 38
-entries in 14 transactions: admission, claim, activation, the resume, the
-plan record, then per step its heartbeat, its start, its pre-image anchor
-and its finish, and the settlement. Each of those orders a durable fact
+entries in 10 transactions: admission, claim, activation, the resume, the
+plan record, then per step its start and its finish, and the settlement. The
+pre-image anchor time travel needs commits with the start, so it is still
+durable before the body runs. A step that begins more than a second after the
+run's last heartbeat writes one more. Each of those orders a durable fact
 before an effect or a peer depends on it (the two-phase claim, the fence
 before a step reads its cache, the attempt row before the step's side
-effect, the anchor time travel needs before the body runs), so fusing them
-is a change to the engine's contract, not to its storage.
+effect), so fusing them is a change to the engine's contract, not to its
+storage.
 
 ## Resume recovery
 

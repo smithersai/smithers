@@ -54,17 +54,6 @@ const getter = (prototype: object, key: string): ((this: unknown) => unknown) | 
 export const missedProbes = { count: 0 }
 
 /**
- * The accessor Node (22.3), Bun (1.2) and Cloudflare Workers offer for a
- * built-in module. Typed structurally, so this package binds no host.
- *
- * @since 1.0.0
- * @private
- */
-export interface BuiltinSource {
-  readonly getBuiltinModule?: ((id: string) => unknown) | undefined
-}
-
-/**
  * The globals a brand reader consults for a built-in some hosts lack.
  *
  * @since 1.0.0
@@ -74,7 +63,6 @@ export interface OptionalIntrinsics {
   readonly Error?: { readonly isError?: ((value: unknown) => boolean) | undefined } | undefined
   readonly SharedArrayBuffer?: { readonly prototype: object } | undefined
   readonly URL?: { readonly prototype: object } | undefined
-  readonly process?: BuiltinSource | undefined
 }
 
 type Probe = readonly [NativeBrand, (value: object) => unknown]
@@ -118,20 +106,19 @@ const slotPredicates = [
 ] as const
 
 /**
- * Whether a value lacks every slot in {@link slotProbes}, answered by the
- * host's `node:util/types` without a thrown error. `undefined` on a host that
- * does not publish every predicate, or publishes one that misses a real
- * built-in: a wrong "no slots" would serialize that built-in as `{}`.
+ * Whether a value lacks every slot in {@link slotProbes}, answered by a host's
+ * `node:util/types` without a thrown error. `undefined` when `types` does not
+ * hold every predicate, or one of them misses a real built-in: a wrong "no
+ * slots" would serialize that built-in as `{}`.
  */
-const slotlessPredicate = (intrinsics: OptionalIntrinsics): ((value: object) => boolean) | undefined => {
+const slotlessPredicate = (
+  intrinsics: OptionalIntrinsics,
+  types: unknown
+): ((value: object) => boolean) | undefined => {
+  if (typeof types !== "object" || types === null) return undefined
   try {
-    const types = intrinsics.process?.getBuiltinModule?.("node:util/types") as
-      | Record<string, ((value: unknown) => unknown) | undefined>
-      | null
-      | undefined
-    if (typeof types !== "object" || types === null) return undefined
     const [isMap, isSet, isWeakMap, isWeakSet, isAnyArrayBuffer, isDate, isRegExp, isBoxedPrimitive] = slotPredicates
-      .map((name) => types[name]!)
+      .map((name) => (types as Record<string, ((value: unknown) => unknown) | undefined>)[name])
     const slotless = (value: object): boolean =>
       !(isMap!(value) || isSet!(value) || isWeakMap!(value) || isWeakSet!(value) || isAnyArrayBuffer!(value)
         || isDate!(value) || isRegExp!(value) || isBoxedPrimitive!(value))
@@ -170,15 +157,16 @@ export interface NativeBrands {
   readonly nativeBrand: (value: object) => NativeBrand | undefined
   readonly isNativeUrl: (value: object) => boolean
   readonly slotlessProxy: <T extends object>(target: T, handler: ProxyHandler<T>) => T
+  readonly adoptTypePredicates: (types: unknown) => boolean
 }
 
 /**
  * Builds the brand readers for a host.
  *
  * A brand is always named by an ECMAScript internal-slot probe. An ordinary
- * object would fail all of them, so a host that publishes `node:util/types`
- * rules it out first. On any other host the probes run, and a `WeakSet`
- * negative cache makes each ordinary object pay for them at most once.
+ * object would fail all of them, so once a host has handed over its
+ * `node:util/types` those rule it out first. Until then the probes run, and a
+ * `WeakSet` negative cache makes each ordinary object pay for them at most once.
  *
  * @param intrinsics - The host's globals. A host without `URL` or
  * `SharedArrayBuffer` has no such brand, and one without `Error.isError`
@@ -190,7 +178,7 @@ export const makeNativeBrands = (
   intrinsics: OptionalIntrinsics = globalThis as OptionalIntrinsics
 ): NativeBrands => {
   const probes = slotProbes(intrinsics.SharedArrayBuffer)
-  const slotless = slotlessPredicate(intrinsics)
+  let slotless: ((value: object) => boolean) | undefined
   const isError = intrinsics.Error?.isError
   const url = intrinsics.URL
   const urlHref = url === undefined ? undefined : getter(url.prototype, "href")
@@ -237,6 +225,11 @@ export const makeNativeBrands = (
       unbranded.add(proxy)
       notUrl.add(proxy)
       return proxy
+    },
+    adoptTypePredicates: (types) => {
+      const adopted = slotlessPredicate(intrinsics, types)
+      slotless ??= adopted
+      return adopted !== undefined
     }
   }
 }
@@ -251,9 +244,8 @@ const host = makeNativeBrands()
  * reports `undefined`. Failures other than a missing-slot `TypeError`, such
  * as stack exhaustion, propagate and are not cached.
  *
- * On a host that publishes `node:util/types` an ordinary object costs no thrown
- * error. On any other, each slot an object lacks costs one caught `TypeError`,
- * paid once per object.
+ * Each slot an object lacks costs one caught `TypeError`, paid once per object.
+ * After {@link adoptTypePredicates} an ordinary object costs none.
  *
  * @param value - Any object or function.
  * @returns The built-in brand, or `undefined` for an ordinary object.
@@ -293,3 +285,19 @@ export const isNativeUrl: (value: object) => boolean = host.isNativeUrl
  * @since 1.0.0
  */
 export const slotlessProxy: <T extends object>(target: T, handler: ProxyHandler<T>) => T = host.slotlessProxy
+
+/**
+ * Hands over a host's `node:util/types`, so {@link nativeBrand} rules out an
+ * ordinary object without a thrown error.
+ *
+ * This package binds no host, so a package that may reach one calls this. The
+ * predicates are first checked against one real value of every built-in, and
+ * refused when any is missing or wrong. They change what an answer costs and
+ * never the answer, so the call is safe at any time and from several packages.
+ *
+ * @param types - The host's `node:util/types` module, or `undefined`.
+ * @returns `true` when the predicates are complete and correct.
+ * @category configuration
+ * @since 1.0.0
+ */
+export const adoptTypePredicates: (types: unknown) => boolean = host.adoptTypePredicates

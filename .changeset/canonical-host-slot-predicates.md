@@ -1,5 +1,6 @@
 ---
-"@smthrs/canonical": patch
+"@smthrs/canonical": minor
+"@smthrs/engine-store": patch
 ---
 
-`nativeBrand` answers from `node:util/types` again on a host that publishes it, as its documentation says. An ordinary object no longer costs 13 caught `TypeError`s, so `canonicalize` serializes objects it has not seen before about 40 times faster. A host without those predicates, a browser included, still probes each object once.
+`adoptTypePredicates(types)` hands a host's `node:util/types` to `@smthrs/canonical`. An ordinary object then costs no caught `TypeError` instead of 13, so `canonicalize` serializes objects it has not seen before about 40 times faster. `@smthrs/engine-store` calls it on Node, Bun and Cloudflare Workers. Without it, and in a browser, each object is probed once. Canonical bytes do not change.

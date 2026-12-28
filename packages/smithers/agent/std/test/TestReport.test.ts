@@ -344,6 +344,13 @@ describe("TestReport", () => {
     expect(TestReport.attribute(report, report)).toBeUndefined()
   })
 
+  it("names same-named failures by their full path when the runner's directory is unknown", () => {
+    const report = TestReport.parse(
+      nodeRun(nodeFailure(1, "same", "/repo/a.test.mjs:3:1"), nodeFailure(2, "same", "/repo/b.test.mjs:3:1"))
+    )
+    expect(report).toMatchObject({ failed: ["same (/repo/a.test.mjs)", "same (/repo/b.test.mjs)"], parsed: false })
+  })
+
   it("does not blame a change when only one tree tells same-named tests apart", () => {
     const first = nodeFailure(1, "same", "/repo/a.test.mjs:3:1")
     const both = TestReport.parse(nodeRun(first, nodeFailure(2, "same", "/repo/b.test.mjs:3:1")), "/repo")

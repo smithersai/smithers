@@ -14,7 +14,6 @@ function renderInline(escaped: string, cite?: Cite): string {
     })
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/\*([^*]+)\*/g, "<em>$1</em>")
-    // eslint-disable-next-line no-control-regex
     .replace(/\0(\d+)\0/g, (_, index: string) => spans[Number(index)]!)
 }
 

@@ -330,6 +330,12 @@ describe("child-process containment conformance", () => {
       + "same build-planner boundary as `PackageTree.ts`)."
     ],
     [
+      "smithers/src/internal/WorktreeFiles.ts",
+      "Interactive `smthrs worktree` file cloner, outside flow execution: runs git, cp, mount helpers and a fixed "
+      + "perl clonefile script on the caller's own repository. Each process has a 15-minute SIGKILL deadline and "
+      + "a 1 GiB maxBuffer, and runs inside the new folder so the next command sees one that outlived its parent."
+    ],
+    [
       "smithers/src/node/Collectors.ts",
       "Read-only local node-daemon host collectors (`smthrs node serve`, 4s timeout, outside flow execution)."
     ]

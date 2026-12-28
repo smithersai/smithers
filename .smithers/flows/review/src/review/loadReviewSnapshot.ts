@@ -43,8 +43,8 @@ async function readRevision(
     // jj puts an all-zero root commit, which no remote holds, before the first real one.
     if (commit === null || /^0+$/.test(commit)) return { commit: "", url: "" }
     // Only a link is lost when a remote cannot be asked; the review still names the commit.
-    const repository = await revisions.publishedIn(commit).catch(() => "")
-    return { commit, url: githubFilesUrl(repository, commit) }
+    const repository = await revisions.publishedIn(commit).catch(() => undefined)
+    return { commit, url: repository === undefined ? "" : githubFilesUrl(repository, commit) }
   }
   const mode = reviewMode(input)
   if (mode === "range") {
