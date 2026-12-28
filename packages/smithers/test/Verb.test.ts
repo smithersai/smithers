@@ -178,7 +178,6 @@ describe("the removed surface", () => {
       "retry-task",
       "tree",
       "timeline",
-      "worktrees",
       "hijack",
       "gateway",
       "ui",
@@ -276,11 +275,11 @@ describe("the removed surface", () => {
   })
 
   it("names the sub-verb in a group's message and anchors on the group", () => {
-    const worktrees = Unsupported.removedVerbs.find((verb) => verb.name === "worktrees")!
+    const herdr = Unsupported.removedVerbs.find((verb) => verb.name === "herdr")!
 
-    expect(worktrees.subcommands).toEqual(["list", "prune"])
-    expect(Unsupported.verbError(worktrees, "prune").message).toContain("smthrs worktrees prune was removed")
-    expect(Unsupported.verbError(worktrees, "prune").message).toContain("#worktrees")
+    expect(herdr.subcommands).toEqual(["status", "attach", "open", "clean"])
+    expect(Unsupported.verbError(herdr, "attach").message).toContain("smthrs herdr attach was removed")
+    expect(Unsupported.verbError(herdr, "attach").message).toContain("#herdr")
   })
 
   it("keeps `ls` and `status` out of the removed set: they are real rc.0 verbs", () => {

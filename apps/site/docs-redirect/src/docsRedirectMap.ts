@@ -166,6 +166,7 @@ export const DOCS_PAGES: ReadonlyMap<string, ReadonlyMap<string, string>> = new 
     ["/guides/script-the-cli/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/guides/script-the-cli.md"],
     ["/guides/serve-the-workspace-gateway/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/guides/serve-the-workspace-gateway.md"],
     ["/guides/wire-the-mcp-server/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/guides/wire-the-mcp-server.md"],
+    ["/guides/worktrees/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/guides/worktrees.md"],
     ["/installation/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/installation.md"],
     ["/migration/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/migration.md"],
     ["/packs/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/packs.md"],
