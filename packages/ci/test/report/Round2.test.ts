@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest"
 import { comparisonOf, observedTimings, type ReplayCommit, ReplayReport } from "../../src/contract/ReplayReport.vibe"
 import { coverage, failedSteps } from "../../src/report/Format.vibe"
 import { html, text } from "../../src/report/index.vibe"
+import { recommendationOf } from "../../src/report/Timing.ts"
 
 const example: ReplayReport = Schema.decodeUnknownSync(ReplayReport)(
   JSON.parse(readFileSync(new URL("../fixtures/replay-report.example.json", import.meta.url), "utf8"))
@@ -42,6 +43,11 @@ describe("a report with no replayed commit", () => {
     expect(text(skipped).split("\n")).toEqual([
       "0 commits",
       "",
+      "Keep CI unchanged for now · insufficient evidence",
+      "No commits completed replay.",
+      "Check which jobs can run here with smithers-ci inventory.",
+      "Keep every required check enabled.",
+      "",
       "commits not replayed",
       "0123456  0 of 1 CI job can be reproduced on this machine",
       "fedcba9  te�st <b>"
@@ -59,7 +65,7 @@ describe("a report with no replayed commit", () => {
 
   it("says nothing of left-out commits when there is none", () => {
     for (const report of [none, { ...none, notReplayedCommits: [] }]) {
-      expect(text(report)).toBe("0 commits")
+      expect(text(report)).toContain("0 commits\n\nKeep CI unchanged for now · insufficient evidence")
       expect(html(report)).not.toContain("Commits not replayed")
     }
   })
@@ -406,6 +412,130 @@ describe("paired timing summaries", () => {
     for (const rendered of [text({ ...slower, toolVersions: [], withheld: [] }), html(slower)]) {
       expect(rendered).toContain("1.3× slower")
       expect(rendered).toContain("3 slower")
+    }
+  })
+})
+
+describe("recommendations for normal mode", () => {
+  const jobs = { replayed: 2, total: 2 }
+  const measured = (...times: ReadonlyArray<readonly [number, number]>): ReplayReport => ({
+    ...none,
+    jobs,
+    commits: times.map(([baseline, normal], index) => ({
+      commit: String(index + 1).padStart(40, "0"),
+      changedFiles: 1,
+      jobs,
+      mismatches: [],
+      baseline: { ...green.baseline, wallMs: baseline, workMs: 120000, cpuMs: 90000 },
+      normal: { ...green.normal, wallMs: normal, workMs: 60000, cpuMs: 100000 }
+    }))
+  })
+  const gain = measured([50000, 45000], [50000, 45000], [50000, 45000])
+  const first = gain.commits[0]!
+  const replaceFirst = (change: Partial<ReplayCommit>): ReplayReport => ({
+    ...gain,
+    commits: [{ ...first, ...change }, ...gain.commits.slice(1)]
+  })
+
+  it("counts elapsed time independently of parallel work and reports a CPU regression", () => {
+    const advice = recommendationOf(gain)
+    expect(advice).toMatchObject({ decision: "trial", wallSavedMs: 5000, workSavedMs: 60000, cpuSavedMs: -10000 })
+    expect(advice.next).toContain("apply --check")
+    const document = Schema.decodeUnknownSync(ReplayReport)({ ...gain, recommendation: advice })
+    expect(document.recommendation).toEqual(advice)
+    for (const render of [text, html]) {
+      const output = render(document)
+      expect(output).toContain("Try normal mode alongside CI")
+      expect(output).toContain("elapsed 5.0s less · summed target time 1m 00s less · CPU time 10.0s more")
+      expect(output).toContain("Keep every required check enabled.")
+    }
+    const native = { ...gain, targets: ["//:unit"] }
+    expect(recommendationOf(native).next).toContain("smithers-ci check")
+    expect(recommendationOf(native).next).not.toContain("apply")
+  })
+
+  it("shows extra summed work on a quicker run, without inventing missing CPU data", () => {
+    const { cpuMs: _cpu, ...totals } = first.normal
+    const trial = replaceFirst({ normal: { ...totals, workMs: 330000 } })
+    const advice = recommendationOf(trial)
+    expect(advice).toMatchObject({ decision: "trial", workSavedMs: -30000 })
+    expect(advice).not.toHaveProperty("cpuSavedMs")
+    expect(text(trial)).toContain("elapsed 5.0s less · summed target time 30.0s more")
+  })
+
+  it("recommends nothing when parallel work falls but the wait stays the same", () => {
+    const flat = measured([50000, 50000], [50000, 50000], [50000, 50000])
+    const stale = { ...flat, recommendation: recommendationOf(gain), comparison: comparisonOf(gain), speedup: 42 }
+    expect(recommendationOf(stale)).toMatchObject({ decision: "no-change", wallSavedMs: 0, workSavedMs: 60000 })
+    for (const render of [text, html]) {
+      const report = render(stale)
+      expect(report).toContain("Keep CI unchanged")
+      expect(report).toContain("elapsed unchanged")
+      expect(report).toContain("scheduling")
+      expect(report).toContain("critical path")
+      expect(report).not.toMatch(/insufficient evidence|1\.0× faster|apply --check/)
+    }
+  })
+
+  it("reports measured startup costs without blaming parallel scheduling on a short serial run", () => {
+    const short = measured([2000, 1990], [2000, 2000], [2000, 1980])
+    const serial = {
+      ...short,
+      commits: short.commits.map((pair) => ({
+        ...pair,
+        baseline: { ...pair.baseline, workMs: 1900 },
+        normal: { ...pair.normal, workMs: 500, parts: { ms: { start: 950 } } }
+      }))
+    }
+    expect(recommendationOf(serial).next).toContain("1.0s on startup")
+    const missing = {
+      ...serial,
+      commits: serial.commits.map((pair) => ({ ...pair, normal: { ...pair.normal, parts: { ms: {} } } }))
+    }
+    expect(recommendationOf(missing).next).toContain("outside the measured targets")
+  })
+
+  it("requires both thresholds on the mean and a strict majority of matched changes", () => {
+    for (
+      const report of [
+        measured([6000, 1001], [6000, 1001], [6000, 1001]),
+        measured([60000, 55000], [60000, 55000], [60000, 55000]),
+        measured([60000, 1000], [60000, 1000], [60000, 59999], [60000, 59999]),
+        measured([60000, 1000], [60000, 1000], [60000, 300000])
+      ]
+    ) expect(recommendationOf(report).decision).toBe("no-change")
+    const flat = replaceFirst({ normal: { ...first.normal, wallMs: 110000, workMs: 270000 } })
+    expect(recommendationOf(flat).next).toContain("Keep the current workflow")
+    expect(recommendationOf(measured([60000, 1000], [60000, 1000], [60000, 61000])).decision).toBe("trial")
+  })
+
+  it("does not turn missing evidence or a failed check into a measured no-change", () => {
+    for (
+      const report of [
+        none,
+        measured([10000, 1000]),
+        { ...gain, commits: [first, first, first] },
+        { ...gain, flaky: 1 },
+        { ...gain, mismatches: 1 },
+        { ...gain, stopped: "low disk" },
+        { ...gain, reruns: { count: 1, ms: 300 } },
+        { ...gain, fastNotMeasured: "unavailable" },
+        { ...gain, withheld: ["CACHE"] },
+        { ...gain, jobs: { replayed: 1, total: 2 } },
+        { ...gain, cold: "missing parent" },
+        replaceFirst({ normal: { ...first.normal, ok: false } }),
+        replaceFirst({ normal: { ...first.normal, wallMs: 0 } }),
+        replaceFirst({ normal: { ...first.normal, failures: [{ step: "test", reason: "failed" }] } }),
+        ...[{ failed: 1 }, { cancelled: 1 }, { skipped: 1 }, { hit: 0, ran: 0 }].map((counts) =>
+          replaceFirst({ normal: { ...first.normal, counts: { ...first.normal.counts, ...counts } } })
+        )
+      ]
+    ) {
+      const advice = recommendationOf(report)
+      expect(advice.decision).toBe("insufficient-evidence")
+      expect(advice).not.toHaveProperty("wallSavedMs")
+      expect(text(report)).toContain(advice.reason)
+      expect(html(report)).toContain(advice.reason)
     }
   })
 })

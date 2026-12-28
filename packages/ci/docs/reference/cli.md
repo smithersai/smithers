@@ -618,6 +618,41 @@ field alone cannot establish a speedup.
 durations. The separate `replayElapsedMs` measures the whole replay, including
 preparation and verification. It excludes CLI startup and inventory.
 
+### Decide whether to change CI
+
+On main, the terminal, HTML and JSON reports give the same advice for normal
+mode. In a trusted checkout, try `smithers-ci replay --commits 3 --json` with
+three representative changes and their parent available locally. Read
+`recommendation.decision`, `reason` and `next` together.
+
+- **Keep CI unchanged for now** (`insufficient-evidence`). A single pair can
+  show timings. A trial needs at least three distinct commits, complete
+  coverage, passing checks and positive elapsed times. Resolve missing
+  coverage, retries or mismatches before drawing conclusions.
+- **Keep CI unchanged** (`no-change`). The replay had enough evidence, but
+  normal mode did not consistently shorten the wait. For example, two
+  parallel checks take 60s each. Reducing one to 10s cuts 50s of work while
+  the other still takes 60s. Inspect dependencies and runner scheduling to
+  see which check holds up completion.
+- **Try normal mode alongside CI** (`trial`). Elapsed time fell by at least
+  five seconds and 10% both on average and on a strict majority of the paired
+  commits. These thresholds are a rule of thumb for starting a trial. Compare
+  both workflows on the same revisions and keep every required check enabled.
+
+For a complete sample, `wallSavedMs` measures elapsed time saved per commit
+and `workSavedMs` measures the sum of individual target times saved per commit.
+`cpuSavedMs` appears only when both modes recorded CPU time on every pair.
+Each value is the baseline mean minus the normal mean. A negative number
+means an increase. Replay measures the local run. Hosted runner queues,
+billing and approval time can differ.
+
+Existing version 1 reports still decode without `recommendation`. Call
+`recommendationOf(report)` from `smithers-ci` to recalculate the advice from the
+pairs. No migration is needed. The recommendation never changes a check,
+writes a workflow or changes the exit code.
+
+### Replay files and working tree
+
 A replay runs commits. When the working tree has changes that are not
 committed, standard error says first that they are not replayed. When this
 machine cannot record what a step reads, standard error says so once, with the

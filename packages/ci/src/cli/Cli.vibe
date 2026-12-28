@@ -46,6 +46,7 @@ import { comparisonOf, ReplayReport } from "../contract/ReplayReport.vibe"
 import { path as targetMapPath, TargetMap } from "../contract/TargetMap.vibe"
 import { shellQuote } from "../inventory/Values.vibe"
 import { Progress } from "../replay/index.vibe"
+import { recommendationOf } from "../report/Timing.ts"
 import { wakeAfter } from "./Signals.ts"
 import { replayClock } from "./Stage.vibe"
 import type { Mode } from "../contract/RunRecord.vibe"
@@ -710,7 +711,7 @@ function commandOf<R>(root: string, directory: string, parts: Parts<R>, status: 
     const elapsed = Math.max(0, (try Clock.currentTimeMillis) - start)
     // A malformed result must still reach the contract's own error channel.
     const report = Schema.is(ReplayReport)(raw)
-      ? { ...raw, comparison: comparisonOf(raw), replayElapsedMs: elapsed }
+      ? { ...raw, comparison: comparisonOf(raw), recommendation: recommendationOf(raw), replayElapsedMs: elapsed }
       : raw
     const document = try documentOf(ReplayReport, report, "replay")
     // The page is written after the report is printed, so the footer says where it will be before it is there: its

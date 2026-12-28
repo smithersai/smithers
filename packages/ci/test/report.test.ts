@@ -54,9 +54,18 @@ const normalOnly = (baselineWallMs = 1_320_000, normalWallMs = 240_000): ReplayR
 /** The page after its stylesheet. */
 const body = (page: string): string => page.slice(page.indexOf("<body>"))
 
+const noEvidence = [
+  "0 commits",
+  "",
+  "Keep CI unchanged for now · insufficient evidence",
+  "No commits completed replay.",
+  "Check which jobs can run here with smithers-ci inventory.",
+  "Keep every required check enabled."
+].join("\n")
+
 const empty: ReplayReport = {
   version: 1,
-  repository: "elizaOS/eliza",
+  repository: "example/empty",
   commits: [],
   baselineWallMs: 0,
   normalWallMs: 0,
@@ -126,6 +135,11 @@ describe("text", () => {
       "baseline  ████████████████████████  22m 00s",
       "normal    ████▍                      4m 00s",
       "fast      █▋                         1m 30s",
+      "",
+      "Keep CI unchanged for now · insufficient evidence",
+      "Check results disagree.",
+      "Resolve the mismatches before comparing times.",
+      "Keep every required check enabled.",
       "",
       "2 commits · 1 mismatch",
       "",
@@ -234,6 +248,11 @@ describe("text", () => {
       "baseline  ████████████████████████  22m 00s",
       "normal    ████▍                      4m 00s  5.5×",
       "",
+      "Keep CI unchanged for now · insufficient evidence",
+      "A trial needs at least three distinct commits.",
+      "Replay representative changes with smithers-ci replay --commits 3.",
+      "Keep every required check enabled.",
+      "",
       "1 commit · 0 mismatches",
       "",
       "baseline targets · 1 commit · 0 cache hits · 40 ran · 0 failed · 0 skipped",
@@ -244,12 +263,21 @@ describe("text", () => {
     ].join("\n"))
   })
 
-  it("says only that nothing was replayed for zero commits", () => {
-    expect(text(empty)).toBe("0 commits")
+  it("explains why zero commits cannot justify a trial", () => {
+    expect(text(empty)).toBe(noEvidence)
   })
 
   it("never hides a mismatch the report counts", () => {
-    expect(text({ ...empty, mismatches: 2 })).toBe("✗ 2 mismatches\n\n0 commits")
+    expect(text({ ...empty, mismatches: 2 })).toBe([
+      "✗ 2 mismatches",
+      "",
+      "0 commits",
+      "",
+      "Keep CI unchanged for now · insufficient evidence",
+      "Check results disagree.",
+      "Resolve the mismatches before comparing times.",
+      "Keep every required check enabled."
+    ].join("\n"))
     expect(text({ ...clean, mismatches: 1 }).split("\n")[0]).toBe("✗ 1 mismatch")
   })
 
@@ -651,9 +679,11 @@ describe("html", () => {
     expect(page).toContain("<p class=\"summary\">1 commit · 0 mismatches</p>")
   })
 
-  it("says only that nothing was replayed for zero commits", () => {
+  it("explains why zero commits cannot justify a trial", () => {
     const page = body(html(empty))
-    expect(page).toContain("<h1>elizaOS/eliza</h1>\n<p class=\"summary\">0 commits</p>\n</main>")
+    expect(page).toContain(
+      "<h1>example/empty</h1>\n<p class=\"summary\">0 commits</p>\n<h2>Keep CI unchanged for now · insufficient evidence</h2>"
+    )
     expect(page).not.toContain("hero")
     expect(page).not.toContain("<table")
   })
@@ -760,7 +790,7 @@ describe("a report whose fast mode could not be measured", () => {
 
   it("says so when no commit was replayed", () => {
     const empty = { ...report, commits: [] }
-    expect(text(empty)).toBe(`Fast mode was not measured. ${reason}\n\n0 commits`)
+    expect(text(empty)).toBe(`Fast mode was not measured. ${reason}\n\n${noEvidence}`)
     expect(html(empty)).toContain("Fast mode was not measured.")
   })
 

@@ -158,11 +158,11 @@ export const text: RenderReport = (report) => {
     "commits not replayed",
     ...commitsLeft.map((entry) => `${clean(shortCommit(entry.commit))}  ${clean(firstLine(entry.reason))}`.trimEnd())
   ]]
+  const { sample, speed, modes, limits, guidance } = timingOf(report)
   if (report.commits.length === 0) {
-    return [...sections, [count(0, "commit")], ...commitsLeftLines].map(paragraph).join("\n\n")
+    return [...sections, [count(0, "commit")], guidance, ...commitsLeftLines].map(paragraph).join("\n\n")
   }
   if (report.targets !== undefined) sections.push([clean(ownTargets(report.targets))])
-  const { sample, speed, modes, limits } = timingOf(report)
   if (sample !== null) {
     const scale = Math.max(sample.baselineMedianMs, sample.normalMedianMs)
     sections.push([
@@ -191,6 +191,7 @@ export const text: RenderReport = (report) => {
       ].join("  ")
     ))
   }
+  sections.push(guidance)
   const left = report.notReplayed ?? []
   const notRead = report.notRead ?? []
   sections.push([

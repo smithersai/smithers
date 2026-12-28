@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest"
 import { exitCodes } from "../../src/contract/Command.vibe"
 import { ReplayReport } from "../../src/contract/ReplayReport.vibe"
 import { commandFixture, decode } from "./commandFixture.ts"
+import { read } from "./repo.ts"
 
-const { flagsFor, repo, ways } = commandFixture()
+const { flagsFor, repo, scratch, ways } = commandFixture()
 
 describe.each(Object.entries(ways))("smithers-ci %s", (_way, exec) => {
   flagsFor("replay", exec)
@@ -13,7 +14,19 @@ describe.each(Object.entries(ways))("smithers-ci %s", (_way, exec) => {
       const outcome = await exec(["replay", "--commits", "1"], repo())
       expect(outcome.code, outcome.stderr).toBe(exitCodes.ok)
       expect(outcome.stdout).toContain("1 commit · 0 mismatches")
+      expect(outcome.stdout).toContain("Keep CI unchanged for now · insufficient evidence")
       expect(outcome.stdout).not.toContain("apply would write")
+    })
+
+    it("keeps a short CI unchanged in JSON and HTML even with a large speedup ratio", async () => {
+      const page = scratch() + "/report.html"
+      const outcome = await exec(["replay", "--commits", "3", "--json", "--out", page], repo())
+      expect(outcome.code, outcome.stderr).toBe(exitCodes.ok)
+      const report = decode(ReplayReport, outcome.stdout)
+      expect(report.speedup).toBeGreaterThan(1)
+      expect(report.recommendation?.decision).toBe("no-change")
+      expect(read(page)).toContain("<h2>Keep CI unchanged</h2>")
+      expect(read(page)).toContain(report.recommendation!.reason)
     })
 
     it("prints the document with --json and exits 1 on a mismatch", async () => {
@@ -21,6 +34,10 @@ describe.each(Object.entries(ways))("smithers-ci %s", (_way, exec) => {
       expect(outcome.code).toBe(exitCodes.mismatch)
       expect(decode(ReplayReport, outcome.stdout).mismatches).toBe(1)
       expect(decode(ReplayReport, outcome.stdout).comparison).toBeNull()
+      expect(decode(ReplayReport, outcome.stdout).recommendation).toMatchObject({
+        decision: "insufficient-evidence",
+        reason: "Check results disagree."
+      })
     })
   })
 })

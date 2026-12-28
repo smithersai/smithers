@@ -388,6 +388,10 @@ export type Asked = typeof Asked.Type
  * secret (`Inventory.withheldOf`): the baseline ran without the remote
  * build cache they open.
  *
+ * `recommendation` is advisory. The CLI recomputes it from the paired runs.
+ * Signed savings are mean baseline minus normal milliseconds per commit.
+ * Negative values are regressions. Older reports omit this field.
+ *
  * `model` is what asking fast mode's model cost over every replayed commit
  * (`ModelUse`), whether or not the wall times cover the commit. Each
  * commit's share is in its own `model` and in its fast-mode wall time.
@@ -458,6 +462,14 @@ export const ReplayReport = Schema.Struct({
   commits: Schema.Array(ReplayCommit),
   ...coverage,
   replayElapsedMs: Schema.optionalKey(elapsed),
+  recommendation: Schema.optionalKey(Schema.Struct({
+    decision: Schema.Literals(["insufficient-evidence", "no-change", "trial"]),
+    reason: Schema.NonEmptyString,
+    next: Schema.NonEmptyString,
+    wallSavedMs: Schema.optionalKey(Schema.Finite),
+    workSavedMs: Schema.optionalKey(Schema.Finite),
+    cpuSavedMs: Schema.optionalKey(Schema.Finite)
+  })),
   comparison: Schema.optionalKey(Schema.NullOr(Schema.Struct({
     commits: count,
     baselineMedianMs: elapsed,

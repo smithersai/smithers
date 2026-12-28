@@ -336,16 +336,21 @@ export const html: RenderReport = (report) => {
   if (report.stopped !== undefined) {
     body.push(`<p class="alert" role="alert">${escape(stoppedEarly(report.stopped))}</p>`)
   }
+  const { sample, speed, modes, limits, guidance } = timingOf(report)
+  const advice = [
+    `<h2>${escape(guidance[0]!)}</h2>`,
+    ...guidance.slice(1).map((line) => `<p class="summary">${escape(line)}</p>`)
+  ]
   const commitsLeft = report.notReplayedCommits ?? []
   if (report.commits.length === 0) {
     body.push(`<p class="summary">${count(0, "commit")}</p>`)
     // Why each commit was left out is told also when none was replayed: it is then all there is to read.
     if (commitsLeft.length > 0) body.push(commitsLeftTable(commitsLeft))
+    body.push(...advice)
   } else {
     if (report.targets !== undefined) {
       body.push(`<p class="summary"><code>${escape(ownTargets(report.targets))}</code></p>`)
     }
-    const { sample, speed, modes, limits } = timingOf(report)
     if (speedupCommits(report) === 0) {
       body.push(`<p class="alert" role="alert">${normalDiffers(report) ? noSpeedupMismatch : noSpeedup}</p>`)
     } else {
@@ -363,6 +368,7 @@ export const html: RenderReport = (report) => {
       }
       body.push(bars(modes))
     }
+    body.push(...advice)
     const left = report.notReplayed ?? []
     const notRead = report.notRead ?? []
     body.push(
