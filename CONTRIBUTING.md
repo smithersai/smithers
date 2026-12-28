@@ -125,26 +125,28 @@ what it should do — it cannot tell your deliberate change from a stray one.
 
 ### The target index
 
-`.smithers/target-index.json` carries one row per labeled target, and the
-planner fills those rows from every loaded `PACKAGE.ts`. So the file is keyed
-on the whole declaration set, not on the package you edited: adding a target,
-renaming one, or widening a glob so it reaches a new test file all re-key it,
-and none of them looks like touching a generated file.
+`.smithers/target-index.json` records one row per labeled target. The planner
+loads every `PACKAGE.ts` and expands file lists from the checkout. Adding,
+moving or removing a source file under `packages/` can change this index
+even when no declaration changes. For example, a new internal CLI module
+can become an input to both documentation reviews and `//:jsdocTree`.
 
-Regenerate it with one word and commit the result:
+After changing a target or its file list, run these commands from the
+repository root with the workspace dependencies installed.
 
 ```bash
 pnpm run target-index
+pnpm exec smthrs lint '//:targetIndex'
 ```
 
-That is `smthrs target '//:targetIndex' --write`. `smthrs lint '//:targetIndex'`
-is the check half, and it is what CI runs.
+The first command runs `pnpm exec smthrs target '//:targetIndex' --write`.
+The second checks the result without rewriting it. Review the changed
+target labels and paths, then commit the index with the files that changed
+it. If you rebase across other source additions, repeat both commands.
 
-Running the gate by hand does the repair for you:
-`bash .github/scripts/ci/cloud.sh target-index` regenerates and then verifies when it
-is not under an inherited `CI=true`, so the file is already in your working
-tree by the time the gate is green. Under inherited CI the same gate only
-checks, because repairing there would hide the stale commit it exists to catch.
+The local `bash .github/scripts/ci/cloud.sh target-index` gate also
+regenerates and verifies the index. With `CI=true` it only checks the
+committed result so a stale index fails the build.
 
 ## Root graph rationale
 
