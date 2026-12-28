@@ -68,7 +68,9 @@ const Classify = AgentAction.make("examples/ClassifyRefund", {
  *
  * `irreversible` says there is no undo. `idempotencyKey` says a repeat is safe,
  * which lets a new worker re-run an attempt whose worker died. `Action.once`
- * below is what makes that true.
+ * below finds a refund that is already recorded. It cannot see a request that is
+ * still on its way, so a real provider must also refuse a second refund for the
+ * same key.
  */
 const IssueRefund = Action.make("examples/IssueRefund", {
   payload: { orderId: Schema.String, amountCents: Schema.Number, reason: Schema.String },
@@ -98,8 +100,9 @@ const unavailable = (cause: unknown) => new ProviderUnavailable({ detail: String
 
 /**
  * `perform` stores a key on the refund and `find` looks it up. `Action.once`
- * derives that key from the execution and the dispatch. Only a 404 means "not made": any other answer
- * fails the lookup, so an outage is retried instead of paid for twice.
+ * derives that key from the execution and the dispatch. Only a 404 counts as "no
+ * refund recorded": any other answer fails the lookup, so an outage is retried
+ * instead of paid for twice.
  */
 const issueRefund = IssueRefund.toLayer((refund) =>
   Effect.gen(function*() {

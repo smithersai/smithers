@@ -48,6 +48,10 @@ To reuse the pattern for your own provider:
 
 - Put the key `Action.once` hands you on the object you create, and look the
   object up by that key alone. Two tickets here refund the same amount.
+- Also send that key as the provider's idempotency key. A lookup alone is not
+  enough: a request from the dead worker can arrive after the second worker looked
+  and found nothing, and then both refunds are paid. This example's provider does
+  not deduplicate, and the worker is killed only after its refund was recorded.
 - Make `find` fail when it cannot tell. Reading the 503 as "not made" would
   refund `order-1001` twice.
 - Keep the `idempotencyKey` on the action. Without it the second worker refuses
