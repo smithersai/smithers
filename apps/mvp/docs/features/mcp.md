@@ -10,6 +10,8 @@ For Antigravity CLI, open **Connect agent** on the repository, choose **Antigrav
 
 ## Routes
 
+The [terminal site](../../../sh/README.md#connect-an-agent-to-a-repository) reserves `/api/mcp` for Code Mode. Use `/<owner>/<repo>/mcp` for repository access on that site. Both sites use the same discovery and consent routes. A grant spanning repositories shows conditional permissions because the person’s role can differ on each one.
+
 The [site Worker](../../worker/index.ts) sends the two discovery paths to ChatApi unchanged and rewrites
 `/<owner>/<repo>/mcp` to `/api/repos/<owner>/<repo>/mcp`, keeping the method, query, headers and body.
 [The shared contract](../../src/features/mcp/contract.ts) names the routes and protocol versions.

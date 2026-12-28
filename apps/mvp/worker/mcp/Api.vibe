@@ -1,13 +1,9 @@
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import {
   MCP_MAX_REQUEST_BYTES,
-  MCP_OAUTH_AUTH_SERVER_ROUTE,
-  MCP_OAUTH_AUTHORIZE_ROUTE,
-  MCP_OAUTH_PROTECTED_RESOURCE_ROUTE,
-  MCP_OAUTH_REGISTER_ROUTE,
-  MCP_OAUTH_TOKEN_ROUTE,
   MCP_ROUTE,
-  MCP_TOKENS_ROUTE,
+  isRepositoryMcpRoute,
+  mcpRepoSegments,
 } from "../../src/features/mcp/contract.ts"
 import { isRepository, repoId } from "../../src/features/repo/contract.ts"
 import { readBounded } from "../Body.vibe"
@@ -29,42 +25,8 @@ import * as Protocol from "./Protocol.vibe"
 
 const noStore = { "cache-control": "no-store" }
 
-const OAUTH_ROUTES: ReadonlyArray<string> = [
-  MCP_OAUTH_REGISTER_ROUTE,
-  MCP_OAUTH_AUTHORIZE_ROUTE,
-  MCP_OAUTH_TOKEN_ROUTE,
-  MCP_TOKENS_ROUTE,
-]
-
-/** RFC 9728 and RFC 8414 metadata live at the well-known path or under it, suffixed by the resource's path. */
-const isWellKnown = (pathname: string) =>
-  [MCP_OAUTH_PROTECTED_RESOURCE_ROUTE, MCP_OAUTH_AUTH_SERVER_ROUTE].some(
-    (route) => pathname === route || pathname.startsWith(`${route}/`),
-  )
-
-/** The repository a `/api/repos/<owner>/<name>/mcp` path names, still percent-encoded; none for any other path. */
-const repoSegments = (pathname: string): { readonly owner: string; readonly name: string } | undefined => {
-  const parts = pathname.split("/")
-  if (parts.length !== 6 || parts[0] !== "" || parts[1] !== "api" || parts[2] !== "repos" || parts[5] !== "mcp") {
-    return undefined
-  }
-  const [, , , owner, name] = parts
-  return owner === "" || name === "" ? undefined : { owner, name }
-}
-
-const isTokenRoute = (pathname: string) => {
-  if (!pathname.startsWith(`${MCP_TOKENS_ROUTE}/`)) return false
-  const id = pathname.slice(MCP_TOKENS_ROUTE.length + 1)
-  return id !== "" && !id.includes("/")
-}
-
-/** Whether a path is one of MCP's routes: the endpoints, OAuth's and the token management routes. */
-export const handles = (pathname: string): boolean =>
-  pathname === MCP_ROUTE ||
-  repoSegments(pathname) !== undefined ||
-  isWellKnown(pathname) ||
-  OAUTH_ROUTES.includes(pathname) ||
-  isTokenRoute(pathname)
+/** ChatApi additionally serves the global, multi-repository endpoint. */
+export const handles = (pathname: string): boolean => pathname === MCP_ROUTE || isRepositoryMcpRoute(pathname)
 
 const decode = (segment: string): string | undefined => {
   try {
@@ -91,7 +53,7 @@ export const make = () => {
     const startedAt = try Clock.currentTimeMillis
     const pathname = request.url.split("?")[0]!
     const origin = originOf(request)
-    const repoPath = repoSegments(pathname)
+    const repoPath = mcpRepoSegments(pathname)
     const route = pathname === MCP_ROUTE ? "mcp" : repoPath !== undefined ? "repo_mcp" : "oauth"
     let outcome = "ok"
     const refuse = (status: number, code: string) => {

@@ -36,6 +36,46 @@ export const MCP_OAUTH_TOKEN_ROUTE = "/api/mcp/oauth/token"
 /** Person-only token management route: GET lists active tokens; DELETE <route>/<id> revokes one. */
 export const MCP_TOKENS_ROUTE = "/api/me/mcp-tokens"
 
+const OAUTH_ROUTES: ReadonlyArray<string> = [
+  MCP_OAUTH_REGISTER_ROUTE,
+  MCP_OAUTH_AUTHORIZE_ROUTE,
+  MCP_OAUTH_TOKEN_ROUTE,
+  MCP_TOKENS_ROUTE,
+]
+
+/** RFC 9728 and RFC 8414 metadata live at the well-known path or under it, suffixed by the resource's path. */
+export const isMcpDiscoveryPath = (pathname: string) =>
+  [MCP_OAUTH_PROTECTED_RESOURCE_ROUTE, MCP_OAUTH_AUTH_SERVER_ROUTE].some(
+    (route) => pathname === route || pathname.startsWith(`${route}/`),
+  )
+
+/** The repository a `/api/repos/<owner>/<name>/mcp` path names, still percent-encoded; none for any other path.
+ * @throws {never}
+ */
+export const mcpRepoSegments = (pathname: string): { readonly owner: string; readonly name: string } | undefined => {
+  const parts = pathname.split("/")
+  if (parts.length !== 6 || parts[0] !== "" || parts[1] !== "api" || parts[2] !== "repos" || parts[5] !== "mcp") {
+    return undefined
+  }
+  const [, , , owner, name] = parts
+  return !owner || !name ? undefined : { owner, name }
+}
+
+const isTokenRoute = (pathname: string) => {
+  if (!pathname.startsWith(`${MCP_TOKENS_ROUTE}/`)) return false
+  const id = pathname.slice(MCP_TOKENS_ROUTE.length + 1)
+  return id !== "" && !id.includes("/")
+}
+
+/** ChatApi routes shared with terminal sites, which reserve the global /api/mcp endpoint for their own tools.
+ * @throws {never}
+ */
+export const isRepositoryMcpRoute = (pathname: string): boolean =>
+  mcpRepoSegments(pathname) !== undefined ||
+  isMcpDiscoveryPath(pathname) ||
+  OAUTH_ROUTES.includes(pathname) ||
+  isTokenRoute(pathname)
+
 /** Browser OAuth consent screen path (TanStack Router). */
 export const MCP_CONSENT_PATH = "/app/mcp/authorize"
 
@@ -156,12 +196,12 @@ export const mcpClientSnippet = (
       return {
         label: "Streamable HTTP MCP 2025-11-25",
         command: `Endpoint:  ${url}\nDiscovery: ${cleanOrigin}${MCP_OAUTH_PROTECTED_RESOURCE_ROUTE}/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/mcp\nAuth:      OAuth 2.1 + PKCE (S256) + Dynamic Client Registration`,
-        note: `Multi-repository endpoint is also available at ${cleanOrigin}${MCP_ROUTE}.`,
+        note: "Use the repository endpoint for this connection. The terminal site reserves /api/mcp for Code Mode.",
       }
     case "stdio":
       return {
         label: "Fallback for stdio-only clients",
-        command: `npx @smthrs/cli mcp login --origin ${cleanOrigin}\nnpx @smthrs/cli mcp serve --repo ${owner}/${name}`,
+        command: `npx @smthrs/cli mcp login --origin ${cleanOrigin} --repo ${owner}/${name}\nnpx @smthrs/cli mcp serve --origin ${cleanOrigin} --repo ${owner}/${name}`,
         note: "Uses OAuth 2.1 + PKCE and bridges stdio MCP to Smithers with the same role and person-only guards.",
       }
   }
@@ -179,11 +219,14 @@ export const mcpPermissionsFor = (
   const hasRead = scopes.includes("mcp:read")
   const hasWrite = scopes.includes("mcp:write")
   const reads = hasRead ? ["Read repository files, refs, issues, pull requests, and workflows", "Run bug validation (issue/repro), PoC, and review flows locally"] : []
-  const writes = hasWrite ? ["Open issues and post comments attributed as your agent"] : []
+  const writes = hasWrite ? [
+    "Open issues and post comments attributed as your agent",
+    "Start manual workflows and retry eligible TODOs",
+  ] : []
   if (role === "admin" || role === "maintainer") {
     return {
       roleLabel: role === "admin" ? "Admin" : "Maintainer",
-      allowed: [...reads, ...writes, ...(hasWrite ? ["Post live work links"] : [])],
+      allowed: [...reads, ...writes, ...(hasWrite ? ["Post live work links", "Update the Plan Tree"] : [])],
       blocked: [
         "Merge pull requests or approve human gates (person-only)",
         "Override final issue triage or commitments (person-only)",
@@ -227,6 +270,10 @@ export const parsePublicRepoMcpPath = (
   if (owner === "api" || owner === "app" || owner === "assets" || owner === ".well-known") return null
   return { owner, name }
 }
+
+/** Keep the encoded segments intact. ChatApi decodes and validates each segment once. */
+export const publicRepoMcpApiPath = (repository: { readonly owner: string; readonly name: string }): string =>
+  `/api/repos/${repository.owner}/${repository.name}/mcp`
 
 // BYOA attach (decision 0173, worker/attach/LiveMount.ts): a person's own agent gets a grant for one conversation.
 

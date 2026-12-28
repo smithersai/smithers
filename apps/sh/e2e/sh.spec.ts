@@ -211,6 +211,22 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     }
   })
 
+  test("repository MCP discovery returns JSON from the bound ChatApi", async ({ request, baseURL }) => {
+    test.skip(!isProduction(baseURL), "Requires the deployed ChatApi binding")
+    const origin = new URL(baseURL!).origin
+    const repo = "/smithersai/smithers/mcp"
+    const resource = await request.get("/.well-known/oauth-protected-resource" + repo, { maxRedirects: 0 })
+    expect(resource.status()).toBe(200)
+    expect(resource.headers()["content-type"]).toContain("application/json")
+    expect(await resource.json()).toMatchObject({ resource: origin + repo, authorization_servers: [origin] })
+    const issuer = await request.get("/.well-known/oauth-authorization-server", { maxRedirects: 0 })
+    expect(issuer.status()).toBe(200)
+    expect(await issuer.json()).toMatchObject({ issuer: origin, authorization_endpoint: origin + "/api/mcp/oauth/authorize" })
+    const endpoint = await request.get(repo, { maxRedirects: 0 })
+    expect(endpoint.status()).toBe(405)
+    expect(endpoint.headers().allow).toBe("POST")
+  })
+
   test("public waitlist is reachable without submitting a hosting request", async ({ request, baseURL }) => {
     test.skip(!isProduction(baseURL) && process.env["E2E_WAITLIST_REAL_UPSTREAM"] !== "1", "Requires the bound waitlist service")
     const response = await request.head("/api/waitlist/join", { maxRedirects: 0 })

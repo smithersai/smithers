@@ -1,6 +1,7 @@
 import { Router } from "@effect/ui"
 import { BrowserHost, BrowserRouter } from "@effect/ui/html"
 import { Effect, Layer } from "effect"
+import { MCP_CONSENT_PATH } from "../../../mvp/src/features/mcp/contract.ts"
 import { HubClientLive } from "../client/HubClient.ts"
 import { ClipboardBrowser } from "../client/PairingCredential.ts"
 import { App, AppCommandsLayer } from "./App.ts"
@@ -33,7 +34,9 @@ const Main = BrowserHost.mount(App, Router.props(AppRoute), root).pipe(
   Layer.provide(Layer.merge(HubClientLive(), ClipboardBrowser)),
 )
 
-if (location.pathname === "/ci" || location.pathname === "/ci/") {
+if (location.pathname === MCP_CONSENT_PATH) {
+  void import("./McpConsentPage.ts").then(({ mountMcpConsent }) => mountMcpConsent(root))
+} else if (location.pathname === "/ci" || location.pathname === "/ci/") {
   void import("./CiPage.ts").then(({ mountCi }) => mountCi(root))
 } else if (location.pathname === "/cloud" || location.pathname === "/cloud/") {
   void import("./CloudPage.ts").then(({ mountCloud }) => mountCloud(root))

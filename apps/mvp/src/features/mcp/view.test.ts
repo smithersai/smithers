@@ -32,12 +32,12 @@ describe("connectDialogView: each client's snippet", () => {
     expect(command).toContain("https://smithers.sh/evmts/voltaire/mcp")
     expect(command).toContain("https://smithers.sh/.well-known/oauth-protected-resource")
     expect(command).toContain("PKCE (S256)")
-    expect(note).toContain("https://smithers.sh/api/mcp")
+    expect(note).toContain("reserves /api/mcp for Code Mode")
   })
 
   test("stdio: login, then serve this repository", () => {
     expect(dialog("stdio").snippet.command).toBe(
-      "npx @smthrs/cli mcp login --origin https://smithers.sh\nnpx @smthrs/cli mcp serve --repo evmts/voltaire",
+      "npx @smthrs/cli mcp login --origin https://smithers.sh --repo evmts/voltaire\nnpx @smthrs/cli mcp serve --origin https://smithers.sh --repo evmts/voltaire",
     )
   })
 
@@ -202,16 +202,26 @@ describe("consentView", () => {
     expect(view.blocked.join("\n")).toContain("person-only")
     expect(view).not.toHaveProperty("lifetime")
     const writeOnly = consentView(details({ scopes: ["mcp:write"] }))
-    expect(writeOnly.allowed).toEqual(["Open issues and post comments attributed as your agent", "Post live work links"])
+    expect(writeOnly.allowed).toEqual([
+      "Open issues and post comments attributed as your agent",
+      "Start manual workflows and retry eligible TODOs",
+      "Post live work links",
+      "Update the Plan Tree",
+    ])
     expect(view.summary).toBe("Claude Code · Acting as roninjin10 (agent) · evmts/voltaire · Read + Write · Maintainer")
   })
 
-  test("a Guest on every repository, read only", () => {
+  test("a global request follows each repository role instead of the deployment role", () => {
     const view = consentView(details({ effectiveRole: "guest", repoScope: null, scopes: ["mcp:read"] }))
-    expect(view.roleLabel).toBe("Contributor (Guest)")
+    expect(view.roleLabel).toBe("Varies by repository")
     expect(view.repoScope).toBe(ALL_REPOSITORIES)
     expect(view.scopes).toEqual(["Read"])
-    expect(view.blocked.join("\n")).toContain("Triage issues")
+    expect(view.blocked.join("\n")).toContain("person-only")
+    expect(view.allowed.join("\n")).not.toContain("start manual workflows")
+    const write = consentView(details({ effectiveRole: null, repoScope: null, scopes: ["mcp:write"] }))
+    expect(write.allowed.join("\n")).toContain("Members can start manual workflows")
+    expect(write.allowed.join("\n")).toContain("Maintainers can also post live work links")
+    expect(write.allowed.join("\n")).not.toContain("Read files")
   })
 
   test("no role on the repository reads as the public does; a native client's callback shows its scheme", () => {
