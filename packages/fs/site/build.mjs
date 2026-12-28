@@ -66,10 +66,10 @@ function landing(h) {
 }
 
 async function page(name, summary, view, surface = "home") {
-  const html = await renderView("SmithersFS", h => h.div.children(
+  const html = await renderView("SmithersTrees", h => h.div.children(
     h.a.class("skip").attr("href", "#main").children("Skip to content"),
     h.header.children(
-      h.a.class("logo").attr("href", "/").attr("aria-label", "Smithers FS home").children("{{mark}}", h.b.children("FS")),
+      h.a.class("logo").attr("href", "/").attr("aria-label", "Smithers Trees home").children("{{mark}}", h.b.children("Trees")),
       h.nav.attr("aria-label", "Resources").children(link(h, "/docs/", "Docs"), link(h, github, "GitHub"))
     ), view(h)
   ))
@@ -154,7 +154,7 @@ export async function build() {
   for (const [file] of guides) {
     const source = read("../docs/" + file)
     const name = source.match(/^# (.+)/m)?.[1] ?? "Docs"
-    pages.set(route(file), await page(name + " | Smithers FS docs", description, h => article(h, source, file, guides), "guide"))
+    pages.set(route(file), await page(name + " | Smithers Trees docs", description, h => article(h, source, file, guides), "guide"))
   }
   return pages
 }

@@ -8,6 +8,7 @@ const Products = Html.customElement({ tag: "smithers-products" })
 const SOURCE_URL = "https://github.com/smithersai/smithers"
 export const CI_URL = "https://ci.smithers.sh/"
 export const FLOWS_STUDIO_URL = "https://flows.smithers.sh/"
+export const TREES_URL = "https://trees.smithers.sh/"
 export const FLOWS_GUIDE_URL = "/docs/durable-flows/"
 
 export const LANDING_TAGLINE = "Optimizing agentic workflows"
@@ -42,6 +43,11 @@ export const PROJECTS = [
     id: "factory", name: "Smithers Factory", href: "https://factory.smithers.sh",
     description: "Build software from editable prompts.",
     icon: "M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
+  },
+  {
+    id: "trees", name: "Smithers Trees", href: TREES_URL,
+    description: "Give every branch or agent its own low-disk folder.",
+    icon: "M12 21V9m0 6l-5-4m5 1l5-4M12 9L8 5m4 4l4-4",
   },
   {
     id: "source", name: "Open Source", href: "/open-source",

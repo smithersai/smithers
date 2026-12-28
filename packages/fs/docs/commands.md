@@ -6,7 +6,7 @@ Most work needs no command: `mkdir` makes a branch, `cd` opens one, `git commit`
 
 ### `sfs`
 
-Starts Smithers FS if it is stopped. Shows the disk used, what is not committed, and any problem with the command that fixes it.
+Starts Smithers Trees (`sfs`) if it is stopped. Shows the disk used, what is not committed, and any problem with the command that fixes it.
 
 ### `sfs add <path or URL>`
 

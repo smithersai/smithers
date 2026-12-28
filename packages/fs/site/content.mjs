@@ -7,19 +7,19 @@ export const read = file => readFileSync(new URL(file, import.meta.url), "utf8")
 export const commit = "163ec0ac143a5d42fafadbe1744bb5b99c493934"
 export const prompt = read("prompt.txt").replaceAll("SFS_COMMIT", commit)
 
-export const title = "Smithers FS | Stop copying your repo for every agent"
-export const description = "Every branch is a folder on your Mac, and files that branches share are stored once. Free and open source."
+export const title = "Smithers Trees | Stop copying your repo for every agent"
+export const description = "Every branch is a folder on your machine, and files that branches share are stored once. Free and open source."
 export const headline = ["Stop copying your repo", "for every agent"]
-export const lead = "Every branch is a folder, and a file that branches share is stored once. Dependencies and build output too."
+export const lead = "Every branch is a folder, and files that branches share are stored once — locally with OS copy-on-write worktrees or across ~/s with shared dependencies."
 export const copyLabel = "Copy install prompt"
-export const promptNote = "Paste it into Claude Code or Codex, inside your repo. It installs sfs, then measures your repo both ways. No account, and nothing is uploaded."
+export const promptNote = "Paste it into Claude Code or Codex, inside your repo. It installs Smithers Trees (sfs), then measures your repo both ways. No account, and nothing is uploaded."
 
 // From smithersai/sfs, bench/results.md. Disk is in megabytes of distinct blocks for all three agents.
 export const proof = {
   title: "Disk used by three agents",
   rows: [
     { label: "git worktree, with install", megabytes: 3413 },
-    { label: "Smithers FS", megabytes: 1013 }
+    { label: "Smithers Trees (sfs)", megabytes: 1013 }
   ],
   note: "Three branches of hono, each with npm install, build and tests.",
   cost: "Installing took about twice as long.",
@@ -55,11 +55,11 @@ export const day = {
 }
 
 export const questions = [
-  ["Why not git worktree?", "A worktree copies every file and needs its own install. Three of them took 3.4 GB in our benchmark. Three Smithers FS branches took 1.0 GB."],
-  ["What gets slower?", "Work that touches many files. In our benchmark, installing took about twice as long, searching up to 1.6 times and building up to 1.5 times."],
-  ["Does my code leave my machine?", "No. `sfs` talks only to your repo's own `origin`, with your Git credentials."],
-  ["How does it mount without admin rights?", "`sfs` runs a small file server that only you can reach, and macOS mounts it like a network drive."],
-  ["Where does it run?", "On macOS. Linux, Git LFS, submodules and `jj` are not supported in branch folders yet."],
+  ["Why not git worktree?", "A plain worktree copies every file and needs its own install. Three of them took 3.4 GB in our benchmark. Three Smithers Trees (`sfs`) branches took 1.0 GB, and `smthrs worktrees` adds 55 MB on Linux XFS for three extra Smithers worktrees instead of 2 GB."],
+  ["What gets slower?", "With `sfs`, work that touches many files goes through a local file server: installing took about twice as long, searching up to 1.6 times and building up to 1.5 times. With `smthrs worktrees`, files sit directly on disk at normal speed, while each worktree runs its own install."],
+  ["Does my code leave my machine?", "No. `sfs` and `smthrs worktrees` talk only to your repo's own `origin`, with your Git credentials."],
+  ["How does it mount without admin rights?", "`sfs` runs a small file server that only you can reach, and macOS mounts it like a network drive. `smthrs worktrees` uses native APFS clones or Linux reflinks without a daemon."],
+  ["Where does it run?", "`sfs` branch folders (`~/s`) run on macOS. `smthrs worktrees` runs on macOS and Linux. Git LFS, submodules and `jj` are not supported in `~/s` branch folders yet."],
   ["What does it cost?", "Nothing. It is open source under the MIT license, and nothing is for sale."]
 ]
 

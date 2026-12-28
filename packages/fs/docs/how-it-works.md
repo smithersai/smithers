@@ -1,4 +1,4 @@
-# How Smithers FS works
+# How Smithers Trees works
 
 Every branch is a folder at `~/s/<project>/<branch>/`.
 
