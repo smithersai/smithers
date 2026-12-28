@@ -83,4 +83,14 @@ describe("failure logs", () => {
     expect(logged()).toEqual([{ event: "bug_report.failed", route: "POST /api/bugs", code: "storage_unavailable" }]);
   });
 
+  test("a limiter outage during the refund still answers one storage refusal", async () => {
+    const limiter = { getByName: () => ({ fetch: async (request: Request) => {
+      const body = await request.json() as { op?: string; hour: number };
+      if (body.op === "refund") throw new Error("limiter unavailable");
+      return Response.json({ allowed: true, hour: body.hour });
+    } }) };
+    const response = await answer(post("/api/bugs", { summary: "x" }), { BUGS: offline(), RATE_LIMITS: limiter, BUG_ADMIN_TOKEN: ADMIN });
+    expect(response.status).toBe(503);
+    expect(logged()).toEqual([{ event: "bug_report.failed", route: "POST /api/bugs", code: "storage_unavailable" }]);
+  });
 });

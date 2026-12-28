@@ -190,6 +190,8 @@ each one.
 | `PresenceRoom`     | The host side of a presence room, kept entirely in its sockets' attachments.                                    |
 | `PresenceSocket`   | The page's reconnecting socket to a presence room.                                                              |
 
+`SharedText` is published at the `@smthrs/sync/SharedText` subpath.
+
 Public test subpaths are `@smthrs/sync/test/TestSocket` (`FrameFilter`,
 `TestFaults`, `Pair`, `makePair`) and `@smthrs/sync/test/TestSync`
 (`layerTest`, `layerTrustAllAsOwner`, `layerNoop`, `connect`).

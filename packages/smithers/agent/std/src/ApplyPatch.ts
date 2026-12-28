@@ -444,7 +444,11 @@ export const run = Effect.fn("ApplyPatch.run")(function*(
           case "add":
             return mutationFailure("command_failed", `Failed to write file ${offendingPath}`, offendingPath)(error)
           case "delete":
-            return mutationFailure("not_found", `Failed to delete file ${offendingPath}`, offendingPath)(error)
+            return mutationFailure(
+              error.reason._tag === "NotFound" ? "not_found" : "command_failed",
+              `Failed to delete file ${offendingPath}`,
+              offendingPath
+            )(error)
           case "update":
             return error.reason.method === "chmod"
               ? mutationError(

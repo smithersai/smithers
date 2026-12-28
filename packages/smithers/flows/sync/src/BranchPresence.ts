@@ -402,6 +402,13 @@ const makeResolved = (
       if (detached.sessionId !== undefined && detached.sessionId.length === 0) {
         return yield* Effect.fail(new SyncError({ code: "invalid_request", message: "Invalid presence session" }))
       }
+      for (const field of ["watching", "for_member", "runId"] as const) {
+        if (detached[field] === "") {
+          return yield* Effect.fail(
+            new SyncError({ code: "invalid_request", message: `Presence ${field} must not be empty` })
+          )
+        }
+      }
       let cursor: Cursor | null = null
       if (detached.cursor !== null) {
         const { cardId, offset } = detached.cursor

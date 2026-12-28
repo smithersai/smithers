@@ -87,9 +87,14 @@ export async function receiveDemo(storage: Storage, env: BugWorkerEnv, submissio
     }
     if (receipt.digest !== digest) return reply({ status: "conflict" });
     if (receipt.phase === "stored") {
-      const replays = await storage.get<number>("replays") ?? 0;
-      if (replays >= RATE_LIMIT_PER_HOUR) return reply({ status: "client" });
-      await storage.put("replays", replays + 1);
+      // The replay budget is hourly and, like `RateLimiter`, only moves forward.
+      // A bare number is a lifetime count stored before the budget had an hour.
+      const previous = await storage.get<{ hour: number; count: number } | number>("replays");
+      const window = typeof previous === "object" ? previous : undefined;
+      const hour = Math.max(Math.floor(now / HOUR_MS), window?.hour ?? 0);
+      const count = window?.hour === hour ? window.count : 0;
+      if (count >= RATE_LIMIT_PER_HOUR) return reply({ status: "client" });
+      await storage.put("replays", { hour, count: count + 1 });
       return reply({ status: "replayed", id: receipt.id });
     }
     if (receipt.phase === "reserved") {

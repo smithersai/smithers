@@ -203,6 +203,9 @@ checks each saved script.
 - `run show` reads the first 500 journal events of a run.
 - `run cancel` and `run retry` work for runs whose revision this process has
   registered; a retry registers it first.
+- With no debugger serving, a shell command that starts, retries or cancels a
+  run first resumes unfinished runs in the data directory, even if another shell
+  command is still running them. Use `serve` to run several at once.
 - MCP tool discovery is Incur's progressive mode because `Incur.createCli`
   takes no Incur options.
 

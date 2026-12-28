@@ -86,6 +86,12 @@ export interface AwsSandboxCommonOptions {
  * @since 0.1.0
  */
 export interface AwsSandboxTaskDefinitionOptions extends AwsSandboxCommonOptions {
+  /**
+   * The definition to run. Name a revision (`family:3`, or its full ARN) so a
+   * task left by a crashed host can be adopted. A name without a revision can
+   * start a task, but while a leftover task for the same session key is live,
+   * acquisition is refused because the family may have moved to a new revision.
+   */
   readonly taskDefinition: string
   readonly image?: never
 }
@@ -244,17 +250,26 @@ const leftoverTasks = (
       const task = described.find((task) => task.taskArn === arn)
       if (task?.lastStatus === "STOPPED") continue
       const definition = options.taskDefinition
+      const unversioned = definition !== undefined && !/:\d+$/.test(definition)
       if (
         task === undefined || task.taskDefinitionArn === undefined || task.startedBy !== startedBy ||
         !task.tags?.some((tag) => tag.key === fingerprintTag && tag.value === fingerprint) ||
         (definition === undefined &&
           (!/:\d+$/.test(task.taskDefinitionArn) ||
             definitionFamilyOf(task.taskDefinitionArn) !== `smthrs-${startedBy}`)) ||
-        (definition !== undefined && (!/:\d+$/.test(definition) ||
+        (definition !== undefined && !unversioned &&
           !(task.taskDefinitionArn === definition ||
-            (!definition.startsWith("arn:") && task.taskDefinitionArn.endsWith(`/${definition}`)))))
+            (!definition.startsWith("arn:") && task.taskDefinitionArn.endsWith(`/${definition}`))))
       ) {
         return yield* Effect.fail(failure("unavailable", `${arn} does not match the requested configuration or owner`))
+      }
+      if (unversioned) {
+        return yield* Effect.fail(
+          failure(
+            "unavailable",
+            `${arn} cannot be adopted: taskDefinition ${definition} names no revision, so the running task cannot be matched to it; stop the task, then name a revision to allow recovery`
+          )
+        )
       }
       live.push({ taskArn: arn, taskDefinitionArn: task.taskDefinitionArn, ready: agentReady(task, container) })
     }
@@ -271,8 +286,8 @@ const defaultChunkBytes = 3072
 const maxChunkBytes = 64 * 1024
 
 /** Validate the loop increment before any file transfer can start. */
-const chunkBytesOf = (transport: ExecTransport): Effect.Effect<number, ProviderError> => {
-  const chunkBytes = transport.chunkBytes ?? defaultChunkBytes
+const chunkBytesOf = (transport: ExecTransport | undefined): Effect.Effect<number, ProviderError> => {
+  const chunkBytes = transport?.chunkBytes ?? defaultChunkBytes
   return Number.isSafeInteger(chunkBytes) && chunkBytes >= 1 && chunkBytes <= maxChunkBytes
     ? Effect.succeed(chunkBytes)
     : Effect.fail(
@@ -312,6 +327,7 @@ const deregisterStaleDefinitions = (
 ): Effect.Effect<void, ProviderError> =>
   Effect.gen(function*() {
     const family = `smthrs-${startedBy}`
+    const seen = new Set<string>()
     let nextToken: string | undefined
     do {
       const listed = yield* attempt(
@@ -330,6 +346,17 @@ const deregisterStaleDefinitions = (
         }
       }
       nextToken = listed.nextToken
+      if (nextToken !== undefined) {
+        if (seen.has(nextToken)) {
+          return yield* Effect.fail(
+            failure(
+              "unavailable",
+              `the task definition list for ${family} repeated a page token; it cannot be read to its end`
+            )
+          )
+        }
+        seen.add(nextToken)
+      }
     } while (nextToken !== undefined)
   })
 
@@ -637,6 +664,8 @@ export const make = (input: AwsSandboxOptions): Provider => {
             failure("spawn_error", "env overrides for a taskDefinition require a container name")
           )
         }
+        // A static configuration error must not cost a task launch.
+        const chunkBytes = yield* chunkBytesOf(options.exec)
         const workdir = options.workdir ?? "/workspace"
         const legacyStartedBy = startedByOf(sessionKey, legacySessionSlug)
         const { sdk: _sdk, exec: _exec, pollIntervalMs: _poll, maxPollAttempts: _attempts, ...configuration } = options
@@ -720,7 +749,6 @@ export const make = (input: AwsSandboxOptions): Provider => {
         }
 
         const program = transport.program ?? "aws"
-        const chunkBytes = yield* chunkBytesOf(transport)
         const cli = (remote: string, stdin?: Stream.Stream<Uint8Array>): ChildProcess.Command =>
           ChildProcess.make(program, [
             ...transport.globalArgs ?? [],

@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect"
 import * as Hex from "effect/encoding/Hex"
 import * as Layer from "effect/Layer"
 import * as PlatformError from "effect/PlatformError"
+import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { readFileSync } from "node:fs"
 import { expect, expectTypeOf, it } from "vitest"
@@ -56,3 +57,34 @@ it.each([
   )
   expect(schemaFailure.message).toContain(messages[1])
 })
+
+const refusals: ReadonlyArray<readonly [string, unknown]> = [
+  ["redacted value cannot be keyed", Redacted.make("x")],
+  ["invalid date", new Date(NaN)],
+  ["NaN cannot be keyed", NaN],
+  ["Infinity cannot be keyed", Infinity],
+  ["-Infinity cannot be keyed", -Infinity],
+  ["undefined cannot be keyed", undefined],
+  ["symbol cannot be keyed", Symbol("x")],
+  ["function cannot be keyed", () => 1],
+  ["unsupported collection cannot be keyed", Object.setPrototypeOf(new Map(), null)],
+  ["URL without a serializer cannot be keyed", Object.setPrototypeOf(new URL("https://example.test/a"), null)]
+]
+
+it.each(refusals)("documents the refusal message: %s", (message, material) => {
+  const failure = Effect.runSync(
+    deriveKey(material).pipe(Effect.flip, Effect.provideService(EffectDigest.Digest, syncCrypto))
+  )
+  expect(failure).toMatchObject({ code: "canonicalization_failed", message })
+  const section = api.split("### KeyDerivationError\n")[1]!.split("\n### ")[0]!
+  expect(section).toContain(`\`${message}\``)
+})
+
+it.each(["src/DerivedKey.ts", "src/KeyV1.ts", "src/deriveKey.ts", "examples/identities.ts"])(
+  "%s names Digest, not Crypto, as the required service",
+  (path) => {
+    const source = readFileSync(new URL(`../${path}`, import.meta.url), "utf8")
+    expect(source).toContain("Digest")
+    expect(source).not.toMatch(/\bCrypto\b/)
+  }
+)

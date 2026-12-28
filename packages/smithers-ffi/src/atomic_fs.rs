@@ -5,7 +5,7 @@ use super::atomic_protocol::{self, syscall, HARD_LIMIT};
 use base64::Engine as _;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::ffi::{CStr, CString, OsStr};
+use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
@@ -547,10 +547,10 @@ fn stat_json(stat: libc::stat, birthtime: Option<f64>) -> Value {
         "nlink":stat.st_nlink, "uid":stat.st_uid, "gid":stat.st_gid, "rdev":stat.st_rdev,
         "size":stat.st_size.to_string(), "blksize":stat.st_blksize.to_string(), "blocks":stat.st_blocks })
 }
-fn read_entries(dir: &File) -> io::Result<Vec<(String, libc::stat)>> {
+fn read_entries(dir: &File) -> io::Result<Vec<(OsString, libc::stat)>> {
     read_entries_bounded(dir, MAX_ENTRIES)
 }
-fn read_entries_bounded(dir: &File, limit: usize) -> io::Result<Vec<(String, libc::stat)>> {
+fn read_entries_bounded(dir: &File, limit: usize) -> io::Result<Vec<(OsString, libc::stat)>> {
     let fd = unsafe { libc::dup(dir.as_raw_fd()) };
     if fd < 0 {
         return Err(io::Error::last_os_error());
@@ -575,8 +575,16 @@ fn read_entries_bounded(dir: &File, limit: usize) -> io::Result<Vec<(String, lib
             return Err(error(libc::EFBIG, "directory listing too large"));
         }
         let name = OsStr::from_bytes(name.to_bytes());
-        let stat = lstat_at(dir, name)?;
-        out.push((name.to_string_lossy().into_owned(), stat));
+        let stat = match lstat_at(dir, name) {
+            Ok(stat) => stat,
+            // The entry was deleted after readdir returned it.
+            Err(e) if e.raw_os_error() == Some(libc::ENOENT) => continue,
+            Err(e) => {
+                unsafe { libc::closedir(stream) };
+                return Err(e);
+            }
+        };
+        out.push((name.to_owned(), stat));
     }
     unsafe { libc::closedir(stream) };
     out.sort_by(|a, b| a.0.cmp(&b.0));
@@ -593,10 +601,11 @@ fn listing(
         return Err(error(libc::EFBIG, "directory is too deep"));
     }
     for (name, stat) in read_entries(dir)? {
+        let label = name.to_string_lossy();
         let path = if prefix.is_empty() {
-            name.clone()
+            label.into_owned()
         } else {
-            format!("{prefix}/{name}")
+            format!("{prefix}/{label}")
         };
         out.push(path.clone());
         if out.len() > MAX_ENTRIES {
@@ -627,7 +636,12 @@ fn remove_at(dir: &File, name: &OsStr, recursive: bool, depth: usize) -> io::Res
             }
             let child = open_at(dir.as_raw_fd(), name, libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
             for (entry, _) in read_entries(&child)? {
-                remove_at(&child, OsStr::new(&entry), true, depth + 1)?;
+                // A child that is already gone needs no removal. Its absence
+                // must not be mistaken for the absence of the requested target.
+                match remove_at(&child, &entry, true, depth + 1) {
+                    Err(e) if e.raw_os_error() == Some(libc::ENOENT) => {}
+                    other => other?,
+                }
             }
         }
         if unsafe { libc::unlinkat(dir.as_raw_fd(), cname.as_ptr(), libc::AT_REMOVEDIR) } < 0 {
@@ -659,10 +673,11 @@ fn glob_walk(
     let entries = read_entries_bounded(dir, budget.remaining_entries())?;
     budget.visit_entries(entries.len());
     for (name, stat) in entries {
+        let label = name.to_string_lossy();
         let relative = if prefix.is_empty() {
-            name.clone()
+            label.into_owned()
         } else {
-            format!("{prefix}/{name}")
+            format!("{prefix}/{label}")
         };
         let is_directory = stat.st_mode & libc::S_IFMT == libc::S_IFDIR;
         if rules
@@ -673,7 +688,7 @@ fn glob_walk(
             continue;
         }
         if rules.selected.matches(&relative, is_directory) {
-            let path = format!("{}/{relative}", rules.base);
+            let path = format!("{}/{relative}", rules.base.trim_end_matches('/'));
             if !budget.select(&path, result.is_empty(), rules.response_limit)? {
                 return Err(error(libc::EFBIG, "glob listing exceeds response limit"));
             }
@@ -843,7 +858,7 @@ pub(super) fn run_observed(
             Ok(json!(if relative.is_empty() {
                 boundary.to_owned()
             } else {
-                format!("{boundary}/{relative}")
+                format!("{}/{relative}", boundary.trim_end_matches('/'))
             }))
         }
         "readFile" | "readFileString" => {
@@ -1179,13 +1194,39 @@ fn errno_name(code: i32) -> &'static str {
         libc::EFBIG => "EFBIG",
         libc::EISDIR => "EISDIR",
         libc::ELOOP => "ELOOP",
+        libc::ENAMETOOLONG => "ENAMETOOLONG",
         libc::ENOENT => "ENOENT",
+        libc::ENOSPC => "ENOSPC",
         libc::ENOTDIR => "ENOTDIR",
+        libc::ENOTEMPTY => "ENOTEMPTY",
+        libc::ENOTSUP => "ENOTSUP",
         libc::ENXIO => "ENXIO",
         libc::EPERM => "EPERM",
+        libc::EROFS => "EROFS",
+        libc::EXDEV => "EXDEV",
         libc::EINVAL => "EINVAL",
         _ => "EIO",
     }
+}
+/// Recovers the brace-limit diagnostic, which a raw OS error cannot carry, by
+/// compiling the request's patterns in the order `glob` does.
+fn glob_limit_message(request: &Value) -> Option<String> {
+    let base = request["root"].as_str().unwrap_or("");
+    let selected = request["pattern"].as_str().map(|pattern| (pattern, false));
+    let excluded = request["options"]["exclude"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|pattern| (pattern, true));
+    selected
+        .into_iter()
+        .chain(excluded)
+        .find_map(|(pattern, exclusion)| {
+            GlobRule::new(&relative_pattern(pattern, base, exclusion), !exclusion).err()
+        })
+        .map(|error| error.to_string())
+        .filter(|message| message == "glob pattern expands past 64 alternatives")
 }
 fn rejection(request: &Value, error: &io::Error) -> Value {
     let operation = request["operation"].as_str().unwrap_or("");
@@ -1195,24 +1236,12 @@ fn rejection(request: &Value, error: &io::Error) -> Value {
         && (operation == "glob"
             || ((operation == "writeFile" || operation == "writeFileString")
                 && !["r", "r+", "w", "w+", "wx", "wx+", "a", "a+", "ax", "ax+"].contains(&flag)));
-    let message = if operation == "glob"
-        && code == libc::EINVAL
-        && (request["pattern"]
-            .as_str()
-            .unwrap_or("")
-            .matches("{,a}")
-            .count()
-            > 64
-            || request["options"]["exclude"]
-                .as_array()
-                .is_some_and(|list| {
-                    list.iter()
-                        .any(|value| value.as_str().unwrap_or("").matches("{,a}").count() > 64)
-                })) {
-        "glob pattern expands past 64 alternatives".to_owned()
+    let limit_message = if operation == "glob" && code == libc::EINVAL {
+        glob_limit_message(request)
     } else {
-        error.to_string()
+        None
     };
+    let message = limit_message.unwrap_or_else(|| error.to_string());
     json!({"ok":false,"code":errno_name(code),"syscall":syscall(operation),"badArgument":bad_argument,"message":message})
 }
 pub fn serve() -> io::Result<()> {
@@ -1465,6 +1494,118 @@ mod tests {
                 "pattern {pattern:?} under root {base:?}"
             );
         }
+        for base in [&bare, &slashed] {
+            let mut glob = request(&root, "glob", &root);
+            glob["root"] = json!(base);
+            glob["pattern"] = json!("*.txt");
+            assert_eq!(
+                run(&glob, 1024, 1024).unwrap(),
+                json!([root.join("file.txt")]),
+                "descendants under root {base:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn real_path_joins_once_below_a_boundary_ending_in_a_separator() {
+        let dir = tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        let file = root.join("file.txt");
+        fs::write(&file, "").unwrap();
+        for boundary in ["/".to_owned(), format!("{}/", root.display())] {
+            let real = request(Path::new(&boundary), "realPath", &file);
+            assert_eq!(
+                run(&real, 1024, 1024).unwrap(),
+                json!(file),
+                "boundary {boundary:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejections_name_common_filesystem_errors() {
+        let dir = tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        let full = root.join("full");
+        fs::create_dir(&full).unwrap();
+        fs::write(full.join("file"), "").unwrap();
+        let mut remove = request(&root, "remove", &full);
+        remove["options"] = json!({"recursive":false});
+        let failure = run(&remove, 1024, 1024).unwrap_err();
+        assert_eq!(rejection(&remove, &failure)["code"], "ENOTEMPTY");
+        for (code, name) in [
+            (libc::ENAMETOOLONG, "ENAMETOOLONG"),
+            (libc::ENOSPC, "ENOSPC"),
+            (libc::ENOTSUP, "ENOTSUP"),
+            (libc::EROFS, "EROFS"),
+            (libc::EXDEV, "EXDEV"),
+            (libc::EIO, "EIO"),
+        ] {
+            assert_eq!(errno_name(code), name);
+        }
+    }
+
+    #[test]
+    fn glob_rejections_report_the_brace_limit_for_every_group_shape() {
+        let dir = tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        let limit = "glob pattern expands past 64 alternatives";
+        let wide = format!("{{{}}}", vec!["a"; 65].join(","));
+        let nested = "{,a}".repeat(65);
+        for (pattern, exclude, limited) in [
+            (wide.as_str(), "none", true),
+            ("*", wide.as_str(), true),
+            (nested.as_str(), "none", true),
+            ("{1..3}", "none", false),
+        ] {
+            let mut glob = request(&root, "glob", &root);
+            glob["root"] = json!(root);
+            glob["pattern"] = json!(pattern);
+            glob["options"] = json!({"exclude":[exclude]});
+            let failure = run(&glob, 1024, 1024).unwrap_err();
+            let rejected = rejection(&glob, &failure);
+            assert_eq!(rejected["code"], "EINVAL");
+            assert_eq!(rejected["message"] == limit, limited, "{pattern} {exclude}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn recursive_removal_deletes_entries_with_non_utf8_names() {
+        let dir = tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        let tree = root.join("tree");
+        for force in [true, false] {
+            fs::create_dir(&tree).unwrap();
+            fs::write(tree.join(OsStr::from_bytes(b"bad\xff")), "").unwrap();
+            let mut remove = request(&root, "remove", &tree);
+            remove["options"] = json!({"recursive":true,"force":force});
+            assert_eq!(run(&remove, 1024, 1024).unwrap(), Value::Null);
+            assert!(!tree.exists(), "force={force}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn recursive_walks_descend_into_non_utf8_directories() {
+        let dir = tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        let odd = root.join(OsStr::from_bytes(b"bad\xff"));
+        fs::create_dir(&odd).unwrap();
+        fs::write(odd.join("leaf.txt"), "").unwrap();
+        let mut list = request(&root, "readDirectory", &root);
+        list["options"] = json!({"recursive":true});
+        assert_eq!(
+            run(&list, 1024, 1024).unwrap(),
+            json!(["bad\u{FFFD}", "bad\u{FFFD}/leaf.txt"])
+        );
+        let mut glob = request(&root, "glob", &root);
+        glob["root"] = json!(root);
+        glob["pattern"] = json!("**/*.txt");
+        assert_eq!(
+            run(&glob, 1024, 1024).unwrap(),
+            json!([format!("{}/bad\u{FFFD}/leaf.txt", root.display())])
+        );
     }
 
     #[test]

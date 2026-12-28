@@ -95,6 +95,14 @@ const slotProbes = (sharedBuffer: OptionalIntrinsics["SharedArrayBuffer"]): Read
 ]
 
 /**
+ * Whether the intrinsic `toString` finds error state, for a host without
+ * `Error.isError`. A `Symbol.toStringTag` would replace that answer, so a value
+ * that has one is not asked. A Proxy's `has` and `get` traps run.
+ */
+const hasErrorSlot = (value: object): boolean =>
+  !(Symbol.toStringTag in value) && Object.prototype.toString.call(value) === "[object Error]"
+
+/**
  * The brand readers of one host.
  *
  * @since 1.0.0
@@ -115,7 +123,7 @@ export interface NativeBrands {
  *
  * @param intrinsics - The host's globals. A host without `URL` or
  * `SharedArrayBuffer` has no such brand, and one without `Error.isError`
- * reads an error from its prototype chain.
+ * reads an error from its prototype chain or its intrinsic `toString` tag.
  * @since 1.0.0
  * @private
  */
@@ -149,7 +157,7 @@ export const makeNativeBrands = (
     nativeBrand: (value) => {
       if (unbranded.has(value)) return undefined
       if (ArrayBuffer.isView(value)) return "ArrayBufferView"
-      if (isError === undefined ? value instanceof Error : isError(value)) return "Error"
+      if (isError === undefined ? value instanceof Error || hasErrorSlot(value) : isError(value)) return "Error"
       return probed(value)
     },
     isNativeUrl: (value) => {

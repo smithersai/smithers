@@ -75,7 +75,8 @@ title-only report.
   `bug_report.global_limit`. Each budget is an atomic
   `RateLimiter` Durable Object counter, so a concurrent burst cannot race past
   it. The all-clients cap is charged first, so its refusals spend no client's
-  budget; a client refusal refunds its cap admission. Each counter's storage
+  budget; a client refusal refunds its cap admission, and a report KV fails to
+  store refunds both. Each counter's storage
   is deleted by an alarm when its hour ends. A client is Cloudflare's `cf-connecting-ip` (`x-forwarded-for` is
   ignored), charged per /64 for IPv6.
   Stores `bug:<id>` and returns `{ id, url }`. No auth: reporting must be
@@ -83,7 +84,7 @@ title-only report.
 - `POST /api/demo-requests` — the `/demo` form's four required fields,
   `firstName`, `lastName`, `workEmail` and `message`, trimmed and bounded
   (200, 200, 320 and 5000 characters; the email must be valid). Unknown keys are
-  dropped. 16KB cap, rate limits of 20 valid requests/hour per client and
+  dropped. 36KB cap, rate limits of 20 valid requests/hour per client and
   200/hour across all clients, in buckets separate from bug reports; a 400 or
   413 never spends the budget, and an all-clients refusal logs
   `demo_request.global_limit`. The body also carries `submissionId`, an
@@ -91,7 +92,8 @@ title-only report.
   The submission's Durable Object binds the validated fields to a receipt for
   90 days. An hourly object charges both budgets in one transaction keyed by
   that receipt. After storing the lead in KV at `demo:<id>`, intake returns
-  `201 { id }`. An identical retry returns the same receipt. Reusing the key
+  `201 { id }`. An identical retry returns the same receipt, up to 20 times an
+  hour. Reusing the key
   with different fields returns `409`.
   `tests/demoRequests.test.ts` reads the endpoint and field names from
   `apps/site/src/pages/demo/index.astro` and posts that payload.

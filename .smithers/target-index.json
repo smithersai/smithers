@@ -55799,6 +55799,10 @@
       },
       {
         "kind": "file",
+        "path": "apps/bug-worker/src/README.md"
+      },
+      {
+        "kind": "file",
         "path": "apps/bug-worker/package.json"
       },
       {
@@ -55935,6 +55939,10 @@
       },
       {
         "kind": "file",
+        "path": "apps/bug-worker/src/README.md"
+      },
+      {
+        "kind": "file",
         "path": "apps/bug-worker/package.json"
       },
       {
@@ -55999,6 +56007,11 @@
       },
       {
         "kind": "glob",
+        "pattern": "apps/debugger/flows/**",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
         "pattern": "apps/debugger/test/**",
         "exclude": []
       },
@@ -56006,6 +56019,14 @@
         "kind": "glob",
         "pattern": "apps/debugger/bin/**",
         "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "apps/debugger/index.html"
+      },
+      {
+        "kind": "file",
+        "path": "apps/debugger/vite.config.ts"
       },
       {
         "kind": "file",
@@ -58429,16 +58450,23 @@
     "inputs": [
       {
         "kind": "glob",
-        "pattern": "apps/sh/src/canary/**/*.ts",
+        "pattern": "apps/sh/src/**/*",
         "exclude": []
       },
       {
-        "kind": "file",
-        "path": "apps/sh/worker/CanaryCore.ts"
+        "kind": "glob",
+        "pattern": "apps/sh/test/**/*",
+        "exclude": []
       },
       {
-        "kind": "file",
-        "path": "apps/sh/worker/CanaryWorker.ts"
+        "kind": "glob",
+        "pattern": "apps/sh/e2e/**/*",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/sh/worker/**/*",
+        "exclude": []
       },
       {
         "kind": "file",
@@ -58446,33 +58474,23 @@
       },
       {
         "kind": "file",
+        "path": "apps/sh/eslint.config.js"
+      },
+      {
+        "kind": "file",
+        "path": "apps/sh/package.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/sh/PACKAGE.ts"
+      },
+      {
+        "kind": "file",
         "path": "apps/sh/tsconfig.json"
       },
       {
         "kind": "file",
-        "path": "apps/sh/worker/tsconfig.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/sh/src/canary/previous-run.mjs"
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/sh/test/Canary*.test.ts",
-        "exclude": []
-      },
-      {
-        "kind": "glob",
-        "pattern": "apps/sh/test/Canary*.test.mjs",
-        "exclude": []
-      },
-      {
-        "kind": "file",
         "path": "apps/sh/vitest.canary.config.ts"
-      },
-      {
-        "kind": "file",
-        "path": "apps/sh/eslint.config.js"
       }
     ],
     "outputs": [],
@@ -137330,6 +137348,10 @@
       {
         "kind": "file",
         "path": "packages/smithers/flows/platform-cloudflare/PACKAGE.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/platform-cloudflare/README.md"
       },
       {
         "kind": "file",

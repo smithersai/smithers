@@ -296,6 +296,23 @@ it("rejects a missing job, a dropped target, a duplicate and a complete but unba
   expect(() => verify(testOnly)).toThrow(/test shards differ/)
 })
 
+it("holds multi-root bins to 48 target-minutes and any bin to 60", () => {
+  const paired = layoutWith([packageRoots[0]!, packageRoots[1]!])
+  const atPairedLimit = costsOf(paired, totals(48, 47))
+  const overPairedLimit = costsOf(paired, totals(48.1, 47))
+  expect(() => verify(relaid(paired), { all: atPairedLimit, tests: atPairedLimit })).not.toThrow()
+  expect(() => verify(relaid(paired), { all: overPairedLimit, tests: atPairedLimit }))
+    .toThrow(/^shard exceeds 48/)
+  expect(() => verify(relaid(paired), { all: atPairedLimit, tests: overPairedLimit }))
+    .toThrow(/^test shard exceeds 48/)
+  // A single package root may pass 48 target-minutes, but not 60.
+  const single = layoutWith([packageRoots[0]!])
+  const atSingleLimit = costsOf(single, totals(60, 47))
+  expect(() => verify(relaid(single), { all: atSingleLimit, tests: atSingleLimit })).not.toThrow()
+  expect(() => verify(relaid(single), { all: costsOf(single, totals(60.1, 47)), tests: atSingleLimit }))
+    .toThrow(/^a single package exceeds 60/)
+})
+
 it("excuses only an irreducible single-root heaviest shard from the spread bounds", () => {
   // One root alone outweighs every other shard by more than either bound
   // (4 and 4.5 target-minutes), and the other shards are even: no split can do better.

@@ -80,9 +80,16 @@ describe("deriveKey and a URL without its prototype (R2-Astra-D1-020)", () => {
     }
   })
 
-  it("refuses a null-prototype URL that gained an own key", () => {
-    const url = Object.assign(stripped("https://example.test/a", null), { note: 1 })
-    expect(refusal(url).message).toBe("URL without a serializer cannot be keyed")
+  it.each(
+    [
+      ["a null prototype", null],
+      ["Object.prototype", Object.prototype]
+    ] as const
+  )("refuses two different URLs under %s that gained an own key", (_name, prototype) => {
+    for (const address of ["https://example.test/a", "https://example.test/b"]) {
+      const url = Object.assign(stripped(address, prototype), { note: 1 })
+      expect(refusal(url).message).toBe("URL without a serializer cannot be keyed")
+    }
   })
 
   it("keeps empty records valid and distinct from a URL", () => {

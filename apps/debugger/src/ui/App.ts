@@ -97,6 +97,29 @@ export class LoadView extends Command.Service<LoadView>()("debugger/LoadView", {
   )
 }
 
+/** Opens a script's newest run when it is older than the loaded list of runs. */
+export class OpenNewestRun extends Command.Service<OpenNewestRun>()("debugger/OpenNewestRun", {
+  args: { scriptId: Schema.String },
+  success: Message,
+  mode: "switch"
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function*() {
+      const api = yield* Api
+      return ({ scriptId }) =>
+        api.newestRun(scriptId).pipe(
+          Effect.match({
+            onSuccess: ({ runs }) =>
+              runs[0] === undefined
+                ? Message.FailedStart({ message: `No run of "${scriptId}" was found` })
+                : Message.SelectedRun({ runId: runs[0].runId }),
+            onFailure: (error) => Message.FailedStart({ message: error.message })
+          })
+        )
+    })
+  )
+}
+
 export class StartRun extends Command.Service<StartRun>()("debugger/StartRun", {
   args: { scriptId: Schema.String, revision: Schema.Number, input: Schema.String },
   success: Message
@@ -115,7 +138,7 @@ export class StartRun extends Command.Service<StartRun>()("debugger/StartRun", {
   )
 }
 
-export const CommandsLayer = Layer.mergeAll(LoadLists.layer, LoadView.layer, StartRun.layer)
+export const CommandsLayer = Layer.mergeAll(LoadLists.layer, LoadView.layer, OpenNewestRun.layer, StartRun.layer)
 
 const Line = Html.ref("Debugger.line", "li")
 
@@ -232,6 +255,10 @@ export const App = Def.make({
     SelectedScript: ($, { scriptId }) => {
       // A script opens on its newest run, which is where its source is shown.
       const newest = $.model.runs.find((run) => run.scriptId === scriptId)
+      // The list holds only recent runs; an older script's newest run is looked up.
+      if (newest === undefined && $.model.scripts.some((script) => script.id === scriptId && script.runs > 0)) {
+        return $.run(OpenNewestRun.make({ scriptId }))
+      }
       return newest === undefined || newest.runId === $.model.frame
         ? $.model
         : $.evolve({ frame: newest.runId, view: null, viewError: null, step: 0, cameFrom: null, viewing: true }).run(LoadView.make({ runId: newest.runId }))

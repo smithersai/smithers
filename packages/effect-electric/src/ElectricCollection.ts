@@ -345,7 +345,7 @@ export function make<A extends Row<unknown>, E = never, R = never>(
         accepted = undefined
         yield* Metric.update(Metric.withAttributes(stops, { collection: kind, status }), 1)
         yield* Effect.logWarning("electric.shape.stopped").pipe(
-          Effect.annotateLogs({ collection: kind, status, error: nameOf(failure.cause as Error) })
+          Effect.annotateLogs({ collection: kind, status, error: nameOf(failure.cause) })
         )
         yield* publish({ _tag: "Stopped", error: failure })
         yield* ended.await.pipe(Effect.withSpan("electric.shape.stopped.wait"))
@@ -562,8 +562,11 @@ export const statusOf = (failure: unknown): Option.Option<number> => {
   return Option.none()
 }
 
-/** A failure's name: a tagged error's tag, else its name, never its message. */
-const nameOf = (cause: Error): string => "_tag" in cause ? String(cause._tag) : cause.name
+/** A failure's tag, else its name, else its type, since anything can be thrown; never its message. */
+const nameOf = (cause: unknown): string => {
+  const failure = Object(cause) as { readonly _tag?: unknown; readonly name?: unknown }
+  return String(failure._tag ?? failure.name ?? typeof cause)
+}
 
 const syncFailed = (cause: Error): SyncFailed =>
   new SyncFailed(cause instanceof FetchError ? { cause, status: cause.status } : { cause })

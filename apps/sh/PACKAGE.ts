@@ -24,6 +24,21 @@ const canaryTests = [
   Smithers.file("//apps/sh/eslint.config.js"),
 ]
 
+// The package typecheck script covers the whole app and Worker projects, so a
+// change outside the canary directory must also invalidate canaryCheck.
+const canaryCheckInputs = [
+  Smithers.glob("//apps/sh/src/**/*"),
+  Smithers.glob("//apps/sh/test/**/*"),
+  Smithers.glob("//apps/sh/e2e/**/*"),
+  Smithers.glob("//apps/sh/worker/**/*"),
+  Smithers.file("//apps/sh/alchemy.canary.run.ts"),
+  Smithers.file("//apps/sh/eslint.config.js"),
+  Smithers.file("//apps/sh/package.json"),
+  Smithers.file("//apps/sh/PACKAGE.ts"),
+  Smithers.file("//apps/sh/tsconfig.json"),
+  Smithers.file("//apps/sh/vitest.canary.config.ts"),
+]
+
 /**
  * Run the live Always-On Canary suite on demand (`smthrs target //apps/sh:canary`).
  * Declared as `ToolRun` so confined builds without external network never execute it automatically.
@@ -64,7 +79,7 @@ const canaryTest = Smithers.Vitest({
 const canaryCheck = Smithers.Shell.Test({
   summary: "Typecheck and ESLint-check the apps/sh canary pipeline with zero warnings.",
   shell: "cd apps/sh && pnpm run typecheck && pnpm run lint",
-  data: [...canarySources, ...canaryTests],
+  data: canaryCheckInputs,
   timeout: "5m",
 })
 

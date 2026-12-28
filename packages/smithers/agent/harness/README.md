@@ -28,7 +28,8 @@ it supports and its `effect` peer range.
 ## A working example
 
 This program opens a zembed realm, evaluates one cell that completes the run,
-and prints the outcome. It runs on Node with no other setup.
+and prints the outcome. It runs on Node 23.6 or later, the range zembed declares,
+with no other setup.
 
 ```ts
 import * as Cell from "@smthrs/harness/Cell"

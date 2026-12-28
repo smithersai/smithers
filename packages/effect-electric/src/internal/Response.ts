@@ -38,6 +38,17 @@ export type Reason =
  */
 export type Outcome = "complete" | "aborted" | "failed" | "superseded"
 
+/** Headers of Electric's connection to the proxy. The host's server frames its own response to the browser. */
+const hopByHop: ReadonlySet<string> = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-connection",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade"
+])
+
 /**
  * Electric's headers that aren't passed on: `fetch` has already decoded the
  * body, so its encoding and length no longer hold, and the proxy is the
@@ -45,7 +56,7 @@ export type Outcome = "complete" | "aborted" | "failed" | "superseded"
  * other sites.
  */
 const dropped = (name: string) =>
-  name === "content-encoding" || name === "content-length" || name.startsWith("access-control-")
+  hopByHop.has(name) || name === "content-encoding" || name === "content-length" || name.startsWith("access-control-")
 
 /** Electric's headers that let a browser or CDN keep or revalidate a response; a `"no-store"` shape drops them. */
 const caching: ReadonlySet<string> = new Set([

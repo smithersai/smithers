@@ -35,6 +35,9 @@ const stdio = argv.includes("--mcp")
 const serve = argv[0] === "serve"
 const note = (text: string) => process.stderr.write(`${text}\n`)
 
+/** The commands that start or change a run, and so need unfinished runs recovered first. */
+const drivesRuns: ReadonlySet<string> = new Set(["script/run", "script/skill/run", "run/cancel", "run/retry"])
+
 /** The data directory of the debugger serving `url`, or `undefined` when none answers there. */
 const serving = async (url: string): Promise<string | undefined> => {
   try {
@@ -58,7 +61,15 @@ if (host !== undefined && chosenData !== undefined && host !== dataDir) {
 if (host !== undefined) {
   // A debugger already hosts this port: be its client.
   const cli = await Catalog.make(Catalog.remote(url))
-  if (uiOn || uiOff) await Catalog.remote(url)("ui/set", { enabled: uiOn })
+  if (uiOn || uiOff) {
+    try {
+      await Catalog.remote(url)("ui/set", { enabled: uiOn })
+    } catch (error) {
+      // An MCP client needs the commands, not the UI.
+      if (!stdio) throw error
+      note(`smithers-debugger: the UI switch did not change (${error instanceof Error ? error.message : "error"}); continuing`)
+    }
+  }
   if (serve) {
     note(`smithers-debugger already serves ${url} (MCP ${url}/mcp)`)
   } else {
@@ -68,10 +79,12 @@ if (host !== undefined) {
 } else if (!serve && !stdio) {
   // One command with no host running: run it here, and let its runs finish before leaving.
   const core = Core.make({ dataDir, hostId: "smithers-debugger" })
-  await core.recover()
-  const cli = await Catalog.make((name, input) => {
+  // A command that only reads must not resume a run and then wait for it.
+  let recovered: Promise<number> | undefined
+  const cli = await Catalog.make(async (name, input) => {
     const command = core.commands[name]
     if (command === undefined) throw new Catalog.DispatchError("unknown_command", `No command "${name}"`)
+    if (drivesRuns.has(name)) await (recovered ??= core.recover())
     return command(input)
   })
   if (uiOn || uiOff) core.store.setConfig({ ui: uiOn })
@@ -94,10 +107,16 @@ if (host !== undefined) {
     }
   })
   if (uiOn || uiOff) core.store.setConfig({ ui: uiOn })
-  const resumed = await core.recover()
-  const cli = await Catalog.make((name, input) => {
+  // Runs are recovered only once this process holds the port. Commands that arrive before then
+  // wait, so none can register a revision ahead of an unfinished run's own.
+  let release!: () => void
+  const recovered = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const cli = await Catalog.make(async (name, input) => {
     const command = core.commands[name]
     if (command === undefined) throw new Catalog.DispatchError("unknown_command", `No command "${name}"`)
+    await recovered
     return command(input)
   })
   if (core.store.config().ui) {
@@ -114,6 +133,8 @@ if (host !== undefined) {
     await core.close()
     process.exit(1)
   }
+  const resumed = await core.recover()
+  release()
   note(`smithers-debugger serving ${server.url}`)
   note(`  MCP   ${server.url}/mcp`)
   note(`  UI    ${uiDir === undefined ? "off (ui set --enabled true)" : `${server.url}/`}`)

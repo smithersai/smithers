@@ -182,9 +182,19 @@ cause. The inherited `new KeyDerivationError({ code, message })` constructor
 accepts only the public fields and does not retain a cause.
 
 - `code`: stable, for control flow.
-- `message`: one of two fixed sentences,
-  `Key input could not be canonicalized` or
-  `Canonical key material could not be hashed`. It never contains the input.
+- `message`: a diagnostic sentence that never contains the input. Branch on
+  `code`, not on this text. A `digest_failed` error reads
+  `Canonical key material could not be hashed`. A `canonicalization_failed`
+  error names the reason when `deriveKey` itself refuses a value:
+  - `redacted value cannot be keyed`
+  - `invalid date`
+  - `NaN cannot be keyed`, `Infinity cannot be keyed`, `-Infinity cannot be keyed`
+  - `undefined cannot be keyed`, `symbol cannot be keyed`, `function cannot be keyed`
+  - `unsupported collection cannot be keyed`
+  - `URL without a serializer cannot be keyed`
+
+  Any other canonicalization failure reads
+  `Key input could not be canonicalized`.
 - `cause`: the original schema or crypto failure, retained in process for
   diagnostics. A canonicalization cause names the JSON path of the offending
   value, which includes object property names. `cause` is a non-enumerable

@@ -138,13 +138,14 @@ fuzz_target!(|steps: Vec<Step>| {
                 if snapshots.is_empty() {
                     continue;
                 }
-                let (from, _, _) = &snapshots[(from_idx as usize) % snapshots.len()];
-                let (to, _, _) = &snapshots[(to_idx as usize) % snapshots.len()];
+                let (from, _, from_model) = &snapshots[(from_idx as usize) % snapshots.len()];
+                let (to, _, to_model) = &snapshots[(to_idx as usize) % snapshots.len()];
                 let diff = flows_jj::ops::diff(&root, from, to)
                     .expect("diff between snapshots must succeed");
                 if from == to {
                     assert!(diff.is_empty(), "identical snapshot diff must be empty");
                 }
+                flows_jj_fuzz::assert_diff_matches_models(diff.is_empty(), from_model, to_model);
             }
             Step::Restore { snap_idx } => {
                 if snapshots.is_empty() {

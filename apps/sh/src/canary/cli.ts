@@ -10,7 +10,6 @@
 import { DatabaseSync } from "node:sqlite"
 import { appendFileSync, mkdirSync, writeFileSync, rmSync } from "node:fs"
 import { dirname } from "node:path"
-import { fileURLToPath } from "node:url"
 import { drainAlerts } from "./alerts.ts"
 import { formatCanaryMarkdown, formatCanaryText, runCanarySuite } from "./runner.ts"
 import { SqliteCanaryStore } from "./state.ts"
@@ -74,6 +73,11 @@ const parsePositiveInt = (raw: string | undefined, flag: string): number => {
   return n
 }
 
+const requireValue = (raw: string | undefined, flag: string): string => {
+  if (raw === undefined || raw.startsWith("--")) throw new Error(`${flag} requires a value`)
+  return raw
+}
+
 export const parseCliArgs = (argv: ReadonlyArray<string>): ParsedArgs => {
   let help = false
   let json = false
@@ -115,7 +119,7 @@ export const parseCliArgs = (argv: ReadonlyArray<string>): ParsedArgs => {
         break
       case "--group":
       case "--groups": {
-        const raw = argv[++i] ?? ""
+        const raw = requireValue(argv[++i], "--group")
         const items = raw.split(",").map((s) => s.trim()).filter(Boolean)
         for (const item of items) {
           if (!VALID_GROUPS.has(item as CanaryGroup)) {
@@ -127,7 +131,7 @@ export const parseCliArgs = (argv: ReadonlyArray<string>): ParsedArgs => {
       }
       case "--probe":
       case "--probes": {
-        const raw = argv[++i] ?? ""
+        const raw = requireValue(argv[++i], "--probe")
         probeIds = raw.split(",").map((s) => s.trim()).filter(Boolean)
         break
       }
@@ -138,16 +142,16 @@ export const parseCliArgs = (argv: ReadonlyArray<string>): ParsedArgs => {
         slaMs = parsePositiveInt(argv[++i], "--sla")
         break
       case "--out":
-        outPath = argv[++i]
+        outPath = requireValue(argv[++i], "--out")
         break
       case "--markdown":
-        markdownPath = argv[++i]
+        markdownPath = requireValue(argv[++i], "--markdown")
         break
       case "--state-file":
-        stateFile = argv[++i]
+        stateFile = requireValue(argv[++i], "--state-file")
         break
       case "--vantage":
-        vantage = argv[++i] || vantage
+        vantage = requireValue(argv[++i], "--vantage") || vantage
         break
       case "--fail-threshold":
         failThreshold = parsePositiveInt(argv[++i], "--fail-threshold")
@@ -203,7 +207,13 @@ export const runCli = async (argv: ReadonlyArray<string>): Promise<number> => {
     mkdirSync(dirname(args.stateFile), { recursive: true })
     const lock = `${args.stateFile}.lock`
     mkdirSync(lock) // Fail closed on concurrent invocations or an unreconciled crashed owner.
-    const db = new DatabaseSync(args.stateFile)
+    let db: DatabaseSync
+    try {
+      db = new DatabaseSync(args.stateFile)
+    } catch (error) {
+      rmSync(lock, { recursive: true })
+      throw error
+    }
     try {
       db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; BEGIN IMMEDIATE")
       const store = new SqliteCanaryStore({ exec(query, ...values) {
@@ -245,14 +255,16 @@ export const runCli = async (argv: ReadonlyArray<string>): Promise<number> => {
     console.log(JSON.stringify({ ...report, pendingAlertCount, alertDeliveries }, null, 2))
   } else {
     console.log(formatCanaryText(report))
+    if (pendingAlertCount > 0) {
+      console.error(`${pendingAlertCount} alert(s) pending delivery in ${args.stateFile}. Delivery needs --notify and a channel that accepts them.`)
+    }
   }
 
   if (args.advisoryExitZero) return 0
   return report.overall === "green" && pendingAlertCount === 0 && alertDeliveries.every((d) => d.ok) ? 0 : 1
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]
-if (isMain) {
+if (import.meta.main) {
   runCli(process.argv.slice(2))
     .then((code) => {
       process.exitCode = code

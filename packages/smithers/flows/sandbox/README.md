@@ -12,7 +12,7 @@ liveness for flows. A provider adapts its SDK session to one of two seams:
 `RemoteChildProcessSpawner.Provider`, which can only run a command line, or
 `Sandbox.Provider`, which owns a machine's whole lifecycle and its filesystem.
 This package derives Effect's host services, two conformance suites, health,
-and supervision from those seams, and ships eleven machine providers built on
+and supervision from those seams, and ships thirteen machine providers built on
 them.
 
 It implements no isolation of its own. What a sandbox does and does not prevent
@@ -51,6 +51,11 @@ Every namespace below is also its own import subpath.
 | `SandboxTools`              | `@smthrs/sandbox/SandboxTools`              | Typed tools on a working copy: run, read, write, list, git status and diff.   |
 | `NamedWorkspace`            | `@smthrs/sandbox/NamedWorkspace`            | Persistent editable views of a trusted local repository.                      |
 | `SandboxCommand`            | `@smthrs/sandbox/SandboxCommand`            | A command as durable external work: start once, probe, collect, cancel.       |
+| `CiJob`                     | `@smthrs/sandbox/CiJob`                     | A CI job on one machine: exact checkout, ordered steps, and an outcome.       |
+| `Remotes`                   | `@smthrs/sandbox/Remotes`                   | The machines a workspace declares, offered to a flow's actions by name.       |
+| `TerminalProtocol`          | `@smthrs/sandbox/TerminalProtocol`          | The wire protocol between a browser terminal and a sandbox shell's host.      |
+| `SfsWorkspace`              | `@smthrs/sandbox/SfsWorkspace`              | The SFS copy-on-write workspace service contract.                             |
+| `SfsWorkspaceSandbox`       | `@smthrs/sandbox/SfsWorkspaceSandbox`       | The SFS copy-on-write sandbox provider.                                       |
 
 For a `SandboxCommand` job, provide `job.toLayer(SandboxCommand.operations(reach))`.
 If the host resolves flows by tag, register all four declarations in

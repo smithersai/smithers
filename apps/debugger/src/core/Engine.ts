@@ -103,7 +103,11 @@ export const make = (store: Store, hostId: string): Engine => {
     for (const [runId, owner] of owners) {
       if (owner !== key) continue
       const view = await inspect(runId)
-      if (view === undefined) continue
+      if (view === undefined) {
+        // Not recorded yet, but still being admitted: its revision must stay registered.
+        if (active.has(runId)) return true
+        continue
+      }
       if (view.run.status === "running" || view.run.status === "pending" || view.run.status === "suspended") return true
       // A settled run never runs again under this id; stop asking about it.
       owners.delete(runId)
@@ -236,7 +240,12 @@ export const make = (store: Store, hostId: string): Engine => {
     },
     retryFrom: async (scriptId, revision, runId, step, executionId) => {
       const entry = await register(scriptId, revision)
-      const exit = await runtime.runPromiseExit(Effect.provide(entry.root.retryFrom(runId, { step, executionId }), entry.context))
+      const admission = runtime.runPromiseExit(Effect.provide(entry.root.retryFrom(runId, { step, executionId }), entry.context))
+      // Owned from the start, so another revision cannot replace this one during admission.
+      owners.set(executionId, keyOf(scriptId, revision))
+      active.set(executionId, admission)
+      const exit = await admission
+      active.delete(executionId)
       if (Exit.isFailure(exit)) throw new EngineError("retry_refused", messageOf(exit.cause))
       watch(entry, exit.value)
     },

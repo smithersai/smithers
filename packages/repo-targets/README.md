@@ -7,7 +7,7 @@ Private build defaults and AI review rules used by this repository’s `PACKAGE.
 | `BuildAndCheckTypeScriptPackage` | Build ESM and CommonJS, typecheck tests, run Vitest, ESLint, dprint, a README check, and the circular dependency script; expose documentation files as a file group. Defaults use this repository’s scripts and `eslint.jsdoc.js`. |
 | `CircularImports`                | Fail on a cycle of run-time imports among the package's own `.ts` and `.vibe` modules. See [Circular imports](#circular-imports).                                                                                                   |
 | `ReviewTagsMigrationsAndKeys`    | Ask Codex to check module-path tags, reject compatibility aliases, require new migrations for stored schema changes, and require an explanation for changed step, cache, or run keys.                                              |
-| `ReviewDocsAgainstCode`          | Ask Codex to compare changed public APIs with the package README, `docs/*.md`, and its matching site API reference page.                                                                                                                                                      |
+| `ReviewDocsAgainstCode`          | Ask Codex to compare changed public APIs with the package's `README.md`, `docs/*.md`, and `docs/reference/*.md`.                                                                                                                   |
 | `ReviewJsdocAgainstCode`         | Ask Codex to compare changed exports with their documented behavior, errors, defaults, and `@since` version.                                                                                                                       |
 | `ImportRules`                    | Check the package's sources against declared import and call rules, each with a `because`, without a model. See [Import rules](#import-rules).                                                                                     |
 | `JevRules`                       | Ask Jev one yes-or-no question per judgment rule about each covered file. See [Jev rules](#jev-rules).                                                                                                                            |
@@ -76,7 +76,7 @@ output hashes, and the contract checks real sockets and consumers in both
 
 `CircularImports({ cwd, sources })` declares the `test`-kind `NodeTest` target that `BuildAndCheckTypeScriptPackage` emits as `circular`; a package that declares its targets by hand calls it directly. Every package runs the one guard, `scripts/circular.mjs` in this package, and its `circular` package script runs the same file, for example `node ../repo-targets/scripts/circular.mjs` from `packages/errors`.
 
-The guard reads the module graph the VibeLang compiler resolves for the package's `tsconfig.json`: `projectImports` from `vibelang/project` lists the program and every import its files write, each with the file it resolved to, without type-checking. `.vibe` modules, and `.ts` modules that import them, are therefore in the graph, with the compiler's own resolution of `.vibe` specifiers and package exports. An import is an edge when it loads at run time, which `src/ImportAnalysis.ts` decides from the importing file's syntax: `import type`, `export type`, `import()` types and imports whose every reference is type-only are not edges. Files under `node_modules` and in nested packages are not nodes, so a cycle is one package's own. madge, which every package declares, finds the cycles. The target keys on `sources`, `tsconfig.json`, and the guard's modules.
+The guard reads the module graph the VibeLang compiler resolves for the package's `tsconfig.json`: `projectImports` from `vibelang/project` lists the program and every import its files write, each with the file it resolved to, without type-checking. `.vibe` modules, and `.ts` modules that import them, are therefore in the graph, with the compiler's own resolution of `.vibe` specifiers and package exports. An import is an edge when it loads at run time, which `src/ImportAnalysis.ts` decides from the importing file's syntax: `import type`, `export type`, `import()` types and imports whose every reference is type-only are not edges. Files under `node_modules` and in nested packages are not nodes, so a cycle is one package's own. madge finds the cycles. The target keys on `sources`, `tsconfig.json`, and the guard's modules.
 
 On a cycle the guard prints one line per cycle and exits 1:
 
@@ -241,7 +241,9 @@ Execution failures belong to the emitted targets. The [`@smthrs/targets` error t
 
 ## Bun tests in this repository
 
-Packages that must NOT declare this, and why:
+`BuildAndCheckTypeScriptPackage` returns a `bunTest` target that runs the
+package's suite under Bun. Packages that must NOT declare a Bun test target,
+and why:
 
 - `database`, `engine-store`, `flows`, `journal`, `kernel`, `plan`,
   `run-store`, `step-cache`, `sync`, `time-travel`, and `examples`: Bun's
@@ -305,6 +307,9 @@ package-lane work (its tests); `additionalPatterns` keeps each job in one graph
 plan. Nonrecursive `//package:*` selections preserve manual, exclusive and host
 filtering; prerequisites can run in more than one job. Coverage and known-red
 handling remain the package's own gates.
+A package whose test is an exclusive suite of parts is selected label by label
+instead, leaving out its exclusive targets; the package suites lane names only
+its test labels.
 
 `ci/timings.json` records the maximum completed per-target duration from run
 40929998769's `smthrs-results-test-0-1/__run_8.json` and run 41088937554's
@@ -322,13 +327,16 @@ and eight others) come from release dry run 43208913043, job 131160235998
 `//packages/smithers:*` alone holds 31.3 measured target-minutes (29.9 of
 tests), so it fills one bin; the other eight hold 27.7–30.4 target-minutes each
 before two-slot execution, 22.9–25.6 of them tests. `test/CiShards.test.ts`
-rejects missing/duplicate package ownership, a bin above 32 target-minutes, or a
-spread above three target-minutes. The conservative bound covers every measured
-kind; test roots also have their own 32-minute ceiling and four-minute spread.
+rejects missing/duplicate package ownership, a bin of several package roots above
+48 target-minutes, any bin above 60 target-minutes, or a spread above three
+target-minutes. The conservative bound covers every measured kind; bins of several
+roots also have a 48-minute test ceiling, and tests have a four-minute spread.
 A spread compares every bin, unless the heaviest bin holds a single package
 root: no split can lighten that bin, so the bound then compares the others.
 Each measure finds its own heaviest bin.
 These are workload bounds, not a hosted wall-time proof: setup, contention, dependency
-repetition and future suite growth still need a hosted run. Jobs have a
-40-minute ceiling, reduced from 90/180 minutes; the intended wall time is about
+repetition and future suite growth still need a hosted run. The workspace job has a
+90-minute timeout. Package jobs have 60 minutes, or 90 when they own
+`//packages/ci:testReplay`, `//packages/ci:testCli` or
+`//packages/smithers/build/build-cli:*`. The intended wall time is about
 35 minutes including setup. Release retains its complete workspace aggregate.

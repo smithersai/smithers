@@ -57,6 +57,9 @@ const rosterKey = (participants: ReadonlyArray<Participant>): string =>
       participant.where,
       participant.watching,
       participant.for_member,
+      participant.agentKind,
+      participant.via,
+      participant.runId,
       participant.leaseExpiresAtMs,
       participant.cursor === null ? null : [participant.cursor.cardId, participant.cursor.offset]
     ])

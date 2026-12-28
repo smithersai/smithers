@@ -1754,9 +1754,9 @@
         "index.d.ts": "b5787e4cf12a472d593b2c4ee3b486cab513607616da0ef20b946d053fee53f2",
         "internal/canonicalize.d.ts": "eb755cfa36390472bc0465a371e857d0a67f598eb29d0c31231085a294dc2734",
         "internal/describe.d.ts": "90fc2496ba33d2ae683f8a64c43ca1f5bac9f28cd73dca19b1ce06fd140c131b",
-        "internal/nativeBrand.d.ts": "8932347a1624526afcf82181ea85ea6e95aae879140bf481e0c134e4d0482812",
+        "internal/nativeBrand.d.ts": "c5af4ef31f9b001dae4fbac070fca88c7346f3e4b340aca23285acab40f815d9",
         "internal/slotFailure.d.ts": "8d2de1950ae6b986e5e26383452d62fd973df35ac2c7342e05acc26868de40fb",
-        "sortCollections.d.ts": "c4c95e7efdc0c8486633b072ac7292caa3d84f276eb8e8521f70fdedc53c0cfe"
+        "sortCollections.d.ts": "70aa20220e6679226e335a2995961bb9518cbc96939f0be81a0d7b1eba780b0e"
       }
     },
     "@smthrs/capability": {
@@ -5671,7 +5671,7 @@
       },
       "declarations": {
         "AgentEvent.d.ts": "7e8716e457affa9338025b4c923bb2f0951d2a7358a37a59d94a08b765f30d64",
-        "CallLedger.d.ts": "60099f36b7f42b072dd62804d8d793f1b196f9b1369c7afe918cc4657da4600a",
+        "CallLedger.d.ts": "d86068f5d1038365b778cca099a8028719d4fafc3926a010fed291ccbd8d9ed1",
         "Cell.d.ts": "63c1a967eba14be1ad939bc5c585d4580008ece3d61507e20bd1695ea820ed07",
         "CellCalls.d.ts": "020a5b2810219bcc67a9665dc677fff2f5ee9c6c56550fbc0088b0930bb7670c",
         "CellHistory.d.ts": "8735dbbe8ec73daa5cf3855c6d4393bec6fb901ab7f465f42ddd5e5293e197a0",
@@ -6874,12 +6874,12 @@
         }
       },
       "declarations": {
-        "DerivedKey.d.ts": "a46600402d42a2650d0ea598e0a1a6ddd07fd27b3acfadeeedaa002e74fcedeb",
+        "DerivedKey.d.ts": "42d73344b91c7117e1f0f7d82d82fdbb4c4cca259d0f24e543e05d83b7c1505b",
         "Key.d.ts": "c6350c9856070967ec4c49a8925a5efcb60741fc243d454480f92f937033bc7d",
         "KeyDerivationError.d.ts": "8b493f00469e74a45ba4dec81e872e52859fd4d65041aca8c0738a60d139d910",
-        "KeyV1.d.ts": "bf1980e347fd6ab6f6c59b99a46c384fe946ccf286b3d427065ca305ffe8b6c5",
+        "KeyV1.d.ts": "c25cc7a1d4b21d8b371ec26779e819b74cdf747f4f6ba503ea5954d4212c1f48",
         "StoredKey.d.ts": "9291d309c7fc974c8d156ecc8c5209b7b55631b2aa5da18deee1f2fbeba66b68",
-        "deriveKey.d.ts": "218785d13b181ecc41ecaf056863a7f62f0989bb543636d1def7f5e58c1ad45c",
+        "deriveKey.d.ts": "542c132bbf2d311c7d36bccc762a1b388b3b0c59103515d3db913521c2ed42d7",
         "digest.d.ts": "307db7f9faeda494148f379ac085d8da60fb1b406acb08577c2d4d23a6afdd56",
         "index.d.ts": "d392dbc302ef05ee4172a1b3b359f34c8111f97171bfcdae85449e0ee582f354"
       }
@@ -10384,7 +10384,7 @@
         "AwsSandbox/ExecTransport.d.ts": "3535d24e608e9e57807b8d8b323e0f33d4b50fe5b4cc797e4472379944b6f35e",
         "AwsSandbox/Sdk.d.ts": "1102de965333f870451757daafbbf6e7a1a66b5549983bcf7b5c125662623174",
         "AwsSandbox/index.d.ts": "af21c1a9a6709988c915dbc49706cbfd5b2b656bba589e12cb517fc012860c8f",
-        "AwsSandbox/make.d.ts": "eed68fa32de3c95d56ac0d8a3b27cd6506beefa4e3a7f3cb58d70e726b7dacf1",
+        "AwsSandbox/make.d.ts": "257ff44c625b1f34bc76e0aba46a1c5c8d5624569905ba6a52d7d9ac4603d174",
         "CiJob/index.d.ts": "f69af713c2a7f8e89b1a588476f38d75e4fd9732095f191e5c999facce2d9c11",
         "CloudflareSandbox/Sdk.d.ts": "3990eca4bd06a3da3ac3917a5a799c53b21d2ac59a404b84c520239bdbe8507e",
         "CloudflareSandbox/index.d.ts": "d11742a7327592870cb0d1e912ad1d5d3ed400b8ca59e6dfc693a60cbc204485",
@@ -11481,7 +11481,7 @@
         "BranchRpcs.d.ts": "7738430bb62c005ab55b66ebd8c331d2ec6f8f2405375b62114bf0be011439d2",
         "BranchServer.d.ts": "ce426e5b740af3d4ffd592551bfda5ad69d711732d925ba33d197a77b6251120",
         "BranchShare.d.ts": "dcd80b20c6d1549d538396287dbc3d648fe36e5d516d9ec192173752b5828bfc",
-        "PresenceProtocol.d.ts": "f7e4c50678acc36689c65ef23f725f7a4d8775ec11eb18683631719c36b4f608",
+        "PresenceProtocol.d.ts": "4d29ad729961e78bcc202d146ebff5b6cf93cfb327104571b2c95b50a818f712",
         "PresenceRoom.d.ts": "b6fd8ae4c64053db252e51f6d76803fb8971b38763fca7bea14ee8754c138a31",
         "PresenceSocket.d.ts": "55ab816d7ccfa22965a5ab40462816060c7a766e654a8b8cac907e307087ddca",
         "RunCatalog.d.ts": "0891642cb8bbecaf75b3820dbd74d1cf6d0e8380f7754cccb1656226875588e3",

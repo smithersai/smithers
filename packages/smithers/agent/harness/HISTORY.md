@@ -7,7 +7,7 @@ says WHY each control exists and what it cost when it was measured. It is not
 a release log: no entry here describes a published version, and several
 describe surfaces that later entries removed.
 
-Two things to know before reading:
+Three things to know before reading:
 
 - Entries cite wave reports and benchmark analysis files (`fullbench/reports/*`,
   `evals/swebench/fullbench/*`) that live outside this repository. The numbers
@@ -16,6 +16,11 @@ Two things to know before reading:
   `25a1c933...` over 9,193 characters. A test does pin both, and both numbers
   have moved since. Read `test/CellPrompt.test.ts` for the current values; the
   entry records what was measured at the time.
+- The "Removed" entry on the filing authoring surface says the old `state`,
+  `context`, `render` and `recall` transition fields survive as decode-only.
+  They are no longer in `src/Cell.ts`: `Cell.decodeTransition` refuses a record
+  carrying one with `engine_failed`, so r90 through r96 transitions that hold
+  them do not decode.
 
 ### Changed
 

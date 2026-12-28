@@ -11,7 +11,7 @@ const line = (max: number) => z.string().trim().min(1).max(max);
 export const demoRequestSchema = z.object({
   firstName: line(200),
   lastName: line(200),
-  workEmail: z.email().max(320),
+  workEmail: z.string().trim().pipe(z.email().max(320)),
   message: line(5000),
 });
 

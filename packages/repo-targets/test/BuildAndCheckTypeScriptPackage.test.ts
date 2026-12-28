@@ -1033,6 +1033,40 @@ it("emits a NodeBench target when benchProgram is declared, with and without pac
   expect(Target.metadata(withoutMgr.bench).target).toBe("NodeBench")
 })
 
+it("carries each VitestBench option into the bench target's attributes", () => {
+  const options = { packageManager, cwd: "packages/example" }
+  const standard = attrsOf(BuildAndCheckTypeScriptPackage(options).bench)
+  // Equal options give equal attributes, so each difference below comes from its option.
+  expect(attrsOf(BuildAndCheckTypeScriptPackage(options).bench)).toEqual(standard)
+  const config = (path: string) =>
+    attrsOf(BuildAndCheckTypeScriptPackage({ ...options, benchConfig: Input.file(path) }).bench)
+  expect(config("bench/a.config.ts")).not.toEqual(config("bench/b.config.ts"))
+  const timeout = (benchTimeoutMs: number) =>
+    attrsOf(BuildAndCheckTypeScriptPackage({ ...options, benchTimeoutMs }).bench)
+  expect(timeout(120_000)).not.toEqual(timeout(240_000))
+  const env = BuildAndCheckTypeScriptPackage({ ...options, benchEnv: { BENCH_MODE: "fast" } })
+  expect(attrsOf(env.bench)).not.toEqual(standard)
+  const data = BuildAndCheckTypeScriptPackage({ ...options, benchData: ["fixtures/**"] })
+  expect(attrsOf(data.bench)).not.toEqual(standard)
+  const tools = BuildAndCheckTypeScriptPackage({ ...options, benchTools: [{ _tag: "HostBin", name: "zig" }] })
+  expect(attrsOf(tools.bench)).not.toEqual(standard)
+})
+
+it("carries each NodeBench option into the bench target's attributes", () => {
+  const options = { packageManager, cwd: "packages/example", benchProgram: Input.file("bench/run.mjs") }
+  const standard = attrsOf(BuildAndCheckTypeScriptPackage(options).bench)
+  expect(attrsOf(BuildAndCheckTypeScriptPackage(options).bench)).toEqual(standard)
+  const timeout = (benchTimeoutMs: number) =>
+    attrsOf(BuildAndCheckTypeScriptPackage({ ...options, benchTimeoutMs }).bench)
+  expect(timeout(120_000)).not.toEqual(timeout(300_000))
+  const args = BuildAndCheckTypeScriptPackage({ ...options, benchArgs: ["--quick"] })
+  expect(attrsOf(args.bench)).not.toEqual(standard)
+  const env = BuildAndCheckTypeScriptPackage({ ...options, benchEnv: { BENCH_MODE: "quick" } })
+  expect(attrsOf(env.bench)).not.toEqual(standard)
+  const data = BuildAndCheckTypeScriptPackage({ ...options, benchData: ["fixtures/**"] })
+  expect(attrsOf(data.bench)).not.toEqual(standard)
+})
+
 it("forwards testEnv and testHosts when testProgram is declared", () => {
   const targets = BuildAndCheckTypeScriptPackage({
     packageManager,
@@ -1043,4 +1077,5 @@ it("forwards testEnv and testHosts when testProgram is declared", () => {
   })
   expect(Target.metadata(targets.test).target).toBe("NodeTest")
   expect(Target.metadata(targets.test).hosts).toEqual(["linux"])
+  expect(attrsOf<NodeTest.Attrs>(targets.test).env).toMatchObject({ MATRIX_MODE: "1" })
 })

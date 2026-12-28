@@ -65,7 +65,7 @@ describe("demo requests", () => {
 
   test("values are trimmed and keys the form does not send are dropped", async () => {
     const e = env();
-    const res = await worker.fetch(post({ ...formValues, firstName: "  Jane ", admin: true }), e);
+    const res = await worker.fetch(post({ ...formValues, firstName: "  Jane ", workEmail: " jane@example.com ", admin: true }), e);
     expect(res.status).toBe(201);
     const { id } = (await res.json()) as { id: string };
     expect(JSON.parse((await e.BUGS.get(`demo:${id}`))!).request).toEqual(formValues);
@@ -82,10 +82,24 @@ describe("demo requests", () => {
     expect(stored(e)).toEqual([]);
   });
 
-  test("a body over 16 KB is refused 413", async () => {
-    const res = await worker.fetch(post({ ...formValues, message: "x".repeat(16 * 1024) }), env());
+  test("a body over 36 KB is refused 413", async () => {
+    const res = await worker.fetch(post({ ...formValues, message: "x".repeat(36 * 1024) }), env());
     expect(res.status).toBe(413);
-    expect(await res.json()).toEqual({ error: "payload too large", maxBytes: 16 * 1024 });
+    expect(await res.json()).toEqual({ error: "payload too large", maxBytes: 36 * 1024 });
+  });
+
+  test("a multibyte form at every name and message limit fits the cap, raw or escaped", async () => {
+    const name = "日".repeat(200);
+    const form = { ...formValues, firstName: name, lastName: name, message: "日".repeat(5000) };
+    const raw = JSON.stringify({ ...form, submissionId: "s".repeat(128) });
+    const escaped = raw.replaceAll("日", "\\u65e5");
+    for (const body of [raw, escaped]) {
+      const e = env();
+      const res = await worker.fetch(post(body), e);
+      expect(res.status).toBe(201);
+      const { id } = (await res.json()) as { id: string };
+      expect(JSON.parse((await e.BUGS.get(`demo:${id}`))!).request).toEqual(form);
+    }
   });
 
   test("one client stores at most its hourly budget, and refusals spend none of it", async () => {
@@ -273,6 +287,7 @@ describe("demo requests", () => {
 
   test("caps repeated replays of the same submissionId without hitting KV", async () => {
     const kv = memoryKv();
+    const put = spyOn(kv, "put");
     let kvGets = 0;
     const countedKv = {
       ...kv,
@@ -285,6 +300,7 @@ describe("demo requests", () => {
     const body = { ...formValues, submissionId: submission() };
     const first = await worker.fetch(post(body), e);
     expect(first.status).toBe(201);
+    const { id } = (await first.json()) as { id: string };
     const getsAfterFirst = kvGets;
     for (let i = 0; i < RATE_LIMIT_PER_HOUR; i++) {
       const replay = await worker.fetch(post(body), e);
@@ -292,6 +308,11 @@ describe("demo requests", () => {
     }
     const capped = await worker.fetch(post(body), e);
     expect(capped.status).toBe(429);
+    const later = createBugWorker({ now: () => clock + 3_600_000 });
+    const nextHour = await later.fetch(post(body), e);
+    expect(nextHour.status).toBe(201);
+    expect(await nextHour.json()).toEqual({ id });
+    expect(put).toHaveBeenCalledTimes(1);
     expect(kvGets).toBe(getsAfterFirst);
   });
 });

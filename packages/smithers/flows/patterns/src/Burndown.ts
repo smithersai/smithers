@@ -1296,10 +1296,12 @@ export const round = <I, It extends Item, W, E = never, R = never, L = unknown>(
         })
       )))
     const each = { concurrency: "unbounded", discard: true } as const
+    // Each item lands at most once, so landers beyond the item count would only idle.
+    const landerCount = Math.min(landers, mine.length)
     yield* Effect.onExit(
       Effect.all([
         Effect.andThen(Effect.forEach(first, slot, each), Queue.end(landings)),
-        Effect.andThen(Effect.forEach(Array.from({ length: landers }), () => lander, each), Queue.end(releases)),
+        Effect.andThen(Effect.forEach(Array.from({ length: landerCount }), () => lander, each), Queue.end(releases)),
         Effect.forEach(first, () => releaser, each)
       ], each),
       (exit) =>

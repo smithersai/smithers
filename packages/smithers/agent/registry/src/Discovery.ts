@@ -649,8 +649,12 @@ export const make = (fs: FileSystem.FileSystem, path: Path.Path): Discovery =>
                 )
                 continue
               }
-              directoryOrigins.set(child.identity, child.location)
-              yield* visit(child.location, [...segments, child.name], directoryOrigins)
+              const childSegments = [...segments, child.name]
+              // A depth-refused directory is never read, so a shallower alias must still be able to reach it.
+              if (childSegments.length <= maximumTraversalDepth) {
+                directoryOrigins.set(child.identity, child.location)
+              }
+              yield* visit(child.location, childSegments, directoryOrigins)
             }
           })
 

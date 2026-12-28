@@ -146,15 +146,27 @@ export interface StrictOptions {
 }
 
 type Segment = string | number | { readonly key: number }
+/** A value's location, linked to its parent so each level costs one link. */
+interface PathLink {
+  readonly parent: PathLink | undefined
+  readonly segment: Segment
+}
 type WalkResult =
   | Extract<Result, { readonly ok: true }>
   | (Omit<Extract<Result, { readonly ok: false }>, "path"> & { readonly path: ReadonlyArray<Segment> })
 interface Request {
   readonly value: unknown
   readonly depth: number
-  readonly path: ReadonlyArray<Segment>
+  readonly path: PathLink | undefined
 }
 const reservedKeys = new Set(["__proto__", "constructor", "prototype"])
+
+/** Spells out a location, root first. Only a refusal needs one. */
+const segmentsOf = (path: PathLink | undefined): ReadonlyArray<Segment> => {
+  const segments: Array<Segment> = []
+  for (let link = path; link !== undefined; link = link.parent) segments.push(link.segment)
+  return segments.reverse()
+}
 
 const walk = (
   input: unknown,
@@ -176,11 +188,12 @@ const walk = (
   }
 
   function* visit({ value, depth, path }: Request): Generator<Request, WalkResult, WalkResult> {
+    const child = (segment: Segment): PathLink => ({ parent: path, segment })
     const refuse = (code: IssueCode, complaint: string, at = path): WalkResult => ({
       ok: false,
       code,
       complaint,
-      path: at
+      path: segmentsOf(at)
     })
     const byteFailure = () =>
       refuse("bytes", strict ? `exceeds the ${limits.maxBytes}-byte limit` : "exceeds the JSON byte limit")
@@ -223,7 +236,10 @@ const walk = (
       default:
         return refuse("value", strict ? "must contain only JSON values" : `contains a non-JSON ${typeof value}`)
     }
-    if (strict && depth >= limits.maxDepth) return refuse("depth", `exceeds the depth limit of ${limits.maxDepth}`)
+    const depthFailure = () => refuse("depth", `exceeds the depth limit of ${limits.maxDepth}`)
+    const tooDeep = strict !== undefined && depth >= limits.maxDepth
+    // At the limit, only an adapter can still admit the object, as a leaf.
+    if (tooDeep && strict?.native === undefined) return depthFailure()
     if (active.has(value)) {
       return refuse("cycle", strict ? "contains a cycle or repeated object reference" : "contains a cycle")
     }
@@ -235,6 +251,7 @@ const walk = (
     }
     try {
       if (Array.isArray(value)) {
+        if (tooDeep) return depthFailure()
         if (strict && Object.getPrototypeOf(value) !== Array.prototype) {
           return refuse("object", "must be an ordinary array")
         }
@@ -261,7 +278,7 @@ const walk = (
           for (let index = length - 1; index >= 0; index--) {
             const member = Object.getOwnPropertyDescriptor(value, String(index))
             if (member === undefined || !("value" in member) || !member.enumerable) {
-              return refuse("arrayMember", "must be an enumerable data property", [...path, index])
+              return refuse("arrayMember", "must be an enumerable data property", child(index))
             }
             inspected[index] = member.value
           }
@@ -269,9 +286,9 @@ const walk = (
         for (let index = 0; index < length; index++) {
           const member = strict ? { value: inspected[index] } : Object.getOwnPropertyDescriptor(value, String(index))
           if (member === undefined || !("value" in member)) {
-            return refuse("arrayMember", "contains a sparse or accessor array member", [...path, index])
+            return refuse("arrayMember", "contains a sparse or accessor array member", child(index))
           }
-          const admitted = yield { value: member.value, depth: depth + 1, path: [...path, index] }
+          const admitted = yield { value: member.value, depth: depth + 1, path: child(index) }
           if (!admitted.ok) return admitted
           output.push(admitted.value)
         }
@@ -289,7 +306,6 @@ const walk = (
         }
         return finish(output)
       }
-      const keys = strict ? Reflect.ownKeys(value) : undefined
       const recordPrototype = Object.getPrototypeOf(value)
       if (recordPrototype !== Object.prototype && recordPrototype !== null) {
         const native = strict?.native?.(value)
@@ -301,7 +317,8 @@ const walk = (
         }
         return refuse("object", strict ? "must be an ordinary record" : "contains a non-plain object")
       }
-      const ownKeys = keys ?? Reflect.ownKeys(value)
+      if (tooDeep) return depthFailure()
+      const ownKeys = Reflect.ownKeys(value)
       if (strict && ownKeys.some((key) => typeof key === "symbol")) {
         return refuse("symbol", "must not contain symbol keys")
       }
@@ -311,28 +328,28 @@ const walk = (
       for (let index = 0; index < ownKeys.length; index++) {
         const key = ownKeys[index]!
         if (strict && typeof key === "string") {
-          const at = [...path, strict.boundedText ? { key: index } : key]
+          const at = child(strict.boundedText ? { key: index } : key)
           if (strict.boundedText && key.length > limits.maxKeyBytes!) {
             return refuse("key", `exceeds the ${limits.maxKeyBytes}-byte key limit`, at)
           }
           const keyBytes = encodedStringBytes(key)
           if (keyBytes === undefined) return refuse("key", "has an ill-formed property name", at)
           if (!strict.boundedText && reservedKeys.has(key)) {
-            return refuse("key", "uses a reserved property name", [...path, key])
+            return refuse("key", "uses a reserved property name", child(key))
           }
           if (keyBytes > limits.maxKeyBytes!) {
             return refuse("key", `exceeds the ${limits.maxKeyBytes}-byte key limit`, at)
           }
-          if (reservedKeys.has(key)) return refuse("key", "uses a reserved property name", [...path, key])
+          if (reservedKeys.has(key)) return refuse("key", "uses a reserved property name", child(key))
           structuralBytes += keyBytes + 1
         }
         const descriptor = Object.getOwnPropertyDescriptor(value, key)
         if (strict && (descriptor === undefined || !("value" in descriptor) || !descriptor.enumerable)) {
-          return refuse("accessor", "must be an enumerable data property", [...path, String(key)])
+          return refuse("accessor", "must be an enumerable data property", child(String(key)))
         }
         if (descriptor === undefined || !descriptor.enumerable) continue
         if (typeof key !== "string") return refuse("symbol", "contains an enumerable symbol")
-        if (!("value" in descriptor)) return refuse("accessor", "contains an accessor", [...path, key])
+        if (!("value" in descriptor)) return refuse("accessor", "contains an accessor", child(key))
         const count = members.length + 1
         if (!strict && (count > limits.maxMembers || totalMembers + count > (limits.maxTotalMembers ?? Infinity))) {
           return memberFailure()
@@ -350,10 +367,10 @@ const walk = (
       for (const [key, member] of members) {
         if (!strict) {
           const size = encodedStringBytes(key, limits.maxKeyBytes)
-          if (size === undefined) return refuse("key", "contains an unbounded or ill-formed object key", [...path, key])
+          if (size === undefined) return refuse("key", "contains an unbounded or ill-formed object key", child(key))
           if (!add(size + 1)) return byteFailure()
         }
-        const admitted = yield { value: member, depth: depth + 1, path: [...path, key] }
+        const admitted = yield { value: member, depth: depth + 1, path: child(key) }
         if (!admitted.ok) return admitted
         Object.defineProperty(output, key, { value: admitted.value, enumerable: true })
       }
@@ -372,7 +389,7 @@ const walk = (
 
   // Resume parents explicitly so configured depth limits do not depend on the
   // JavaScript call stack. Each generator retains only one container's work.
-  const stack = [visit({ value: input, depth: 0, path: [] })]
+  const stack = [visit({ value: input, depth: 0, path: undefined })]
   let result: WalkResult = { ok: true, value: null, bytes: 0 }
   while (stack.length > 0) {
     const next = stack[stack.length - 1]!.next(result)

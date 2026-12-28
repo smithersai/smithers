@@ -722,7 +722,10 @@ export const run = <Settled, E1, R1, E2, R2, E3, R3, E4, R4, E5, R5, E6, R6>(
     }).pipe(
       Effect.catchIf(
         isPatternError,
-        (error) => Effect.fail(refuse("derisk_failed", error.message))
+        (error) =>
+          Effect.fail(
+            new DelegationError({ code: "derisk_failed", path: "root", message: error.message, cause: error })
+          )
       )
     )
     const exhausted = derisked._tag === "Exhausted"

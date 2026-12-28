@@ -159,6 +159,16 @@ each guarantee and what proves it.
 | `ContainerTerminal` | `ensureSession` and `attach`: a browser terminal over `@smthrs/sandbox`'s `TerminalProtocol`, one tmux session per terminal and one tmux client per WebSocket; readers' input is dropped.                                                                  |
 | `ContainerSession`  | `make(container, { id, workdir, user?, env? })`: the container as `@smthrs/sandbox`'s `Sandbox.Session`, so `SandboxTools` and `Sandbox.layerHost` run on it.                                                                                              |
 
+Two more modules use a Durable Object's own SQLite storage. `ObjectDatabase`'s
+`layer(ctx.storage)` provides the engine's `SqlClient` there, so a host needs no
+database server. It suits flows whose executions never read another object's
+store, which rules out child flows. `DoSqliteShard`'s
+`layer(ctx.storage, { shard })` sequences one shard of `@smthrs/sync`'s protocol
+v2 there.
+
+`ContainerTerminal` also takes `backend: "zmux"` in place of tmux, for an image
+that carries zmux and the `smithers-terminal-attach` helper.
+
 ## A terminal in a container
 
 A container Durable Object (a Cloudflare Container with

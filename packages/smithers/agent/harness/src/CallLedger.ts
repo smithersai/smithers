@@ -450,18 +450,19 @@ export interface Settlement {
  * @slop
  */
 export const entry = (ordinal: number, call: Settlement): Entry => {
-  // A call stopped at its time limit holds what it produced first under
-  // `error.output`; the line says so and how big each part is, as it does
-  // for a result, so the next frame reads the name instead of asking again.
-  const output = call.ok ? undefined : failureOutput(call.value ?? null)
-  const said = clip(call.message ?? "failed", width)
   // `?? null` because a host can settle a call with no value at all: the
   // contract says `Json`, an implementation that returns nothing says
   // `undefined`, and canonical JSON refuses it. The ledger reports what the
   // cell saw, which for such a call is `null`.
+  const value = call.value ?? null
+  // A call stopped at its time limit holds what it produced first under
+  // `error.output`; the line says so and how big each part is, as it does
+  // for a result, so the next frame reads the name instead of asking again.
+  const output = call.ok ? undefined : failureOutput(value)
+  const said = clip(call.message ?? "failed", width)
   const whole = CanonicalJson.stringify(
     call.ok
-      ? call.value ?? null
+      ? value
       : { failed: call.message ?? "failed", ...(output === undefined ? {} : { output }) }
   )
   const mutates = call.mutates === true
@@ -474,10 +475,10 @@ export const entry = (ordinal: number, call: Settlement): Entry => {
     // patch names one file per hunk header and every one of them is a target
     // this write has, so {@link sole} would refuse a two-file patch a name.
     subject: mutates
-      ? clip(target(call.input) ?? target(call.value) ?? CanonicalJson.stringify(call.input), width)
+      ? clip(target(call.input) ?? target(value) ?? CanonicalJson.stringify(call.input), width)
       : subject(call.input),
     ok: call.ok,
-    digest: call.ok ? digest(call.value) : output === undefined ? said : `${said} error.output: ${digest(output)}`,
+    digest: call.ok ? digest(value) : output === undefined ? said : `${said} error.output: ${digest(output)}`,
     bytes: encoder.encode(whole).byteLength,
     mutates,
     payloadBytes: mutates ? payload(call.input) : 0,
@@ -555,6 +556,8 @@ const oneLine = (text: string): string =>
  * `since` is the newest ordinal an earlier section in the window already
  * listed. The window keeps every frame's section (see `CellTurn`), so a later
  * section lists only the calls settled after it; zero lists the whole ledger.
+ * Calls settled after `since` that have aged out of the bound are counted in
+ * the heading.
  *
  * @category conversions
  * @since 0.1.0
@@ -565,8 +568,10 @@ export const render = (ledger: Ledger, since = 0): string | undefined => {
   if (listed.length === 0) return undefined
   const total = settled(ledger)
   const elided = total - ledger.length
+  const unlisted = listed[0]!.ordinal - since - 1
+  const aged = unlisted === 0 ? "" : `; the ${unlisted} oldest since that list are not listed`
   const heading = since > 0
-    ? `Calls this run has settled since the last list (${listed.length} of ${total}), oldest first. You have already asked these — read them here instead of asking again:`
+    ? `Calls this run has settled since the last list (${listed.length} of ${total}), oldest first${aged}. You have already asked these — read them here instead of asking again:`
     : elided === 0
     ? `Calls this run has settled (${total}), oldest first. You have already asked these — read them here instead of asking again:`
     : `Calls this run has settled (${total}), oldest first; the ${elided} oldest are not listed. You have already asked these — read them here instead of asking again:`

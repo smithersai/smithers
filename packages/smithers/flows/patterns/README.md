@@ -98,6 +98,9 @@ The root entry point exports every public module as a namespace; each is also im
 `@smthrs/patterns/package.json` is also exported. `internal/*` and nested
 `*/index` subpaths are not public.
 
+`CheckSuite` also exports the `CheckSuiteFlow` type, and `DelegationChain` the
+`DelegationChainFlow` type.
+
 ## Declaration size
 
 Every `make` expands its declared bounds eagerly into graph nodes. The options

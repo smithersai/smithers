@@ -16,6 +16,8 @@ export class ApiError extends Schema.TaggedError<ApiError>()("debugger/ApiError"
 export interface Shape {
   readonly scripts: Effect.Effect<typeof Schemas.ScriptList.Type, ApiError>
   readonly runs: Effect.Effect<typeof Schemas.RunList.Type, ApiError>
+  /** At most one run: the script's newest, however old it is. */
+  readonly newestRun: (scriptId: string) => Effect.Effect<typeof Schemas.RunList.Type, ApiError>
   readonly show: (runId: string) => Effect.Effect<typeof Schemas.RunView.Type, ApiError>
   readonly start: (scriptId: string, revision: number, input: string) => Effect.Effect<typeof Schemas.Started.Type, ApiError>
 }
@@ -46,6 +48,7 @@ const call = <S extends Schema.Top>(command: string, input: unknown, schema: S):
 export const layerHttp: Layer.Layer<Api> = Layer.succeed(Api, {
   scripts: call("script/list", {}, Schemas.ScriptList),
   runs: call("run/list", { limit: 100 }, Schemas.RunList),
+  newestRun: (script) => call("run/list", { script, limit: 1 }, Schemas.RunList),
   show: (run) => call("run/show", { run }, Schemas.RunView),
   start: (id, revision, input) => call("script/run", { id, revision, input }, Schemas.Started)
 })
