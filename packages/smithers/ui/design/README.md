@@ -96,6 +96,9 @@ shorter teeth at 16–24 px. Keep its square viewBox and transparent margin.
 The Agent site uses a static tab for its favicon and styles its mark in the
 external stylesheet to preserve its content security policy.
 
+[Download the primary and secondary artwork](logos/README.md) for light and dark
+backgrounds, including the compact icons and Smithers and Flows lettering.
+
 React hosts can render
 `<ProductMark label="Flows" src="/favicon.svg" />`. The icon is decorative.
 The defaults are Smithers and `/icon.svg`. Keep `Wordmark` for the six-line text artwork.

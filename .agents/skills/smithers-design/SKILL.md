@@ -15,6 +15,9 @@ spacing or hierarchy. Keep the Smithers identity unless the user asks to change 
 Use the [Double Take S](../../../apps/mvp/scripts/factory/web/mark.svg) beside one product name.
 Use the violet drawing on light surfaces, lavender on dark, and the shorter tab
 and socket at 16–24 px. The shared SVG handles these sizes and themes.
+Use the [primary and secondary exports](../../../packages/smithers/ui/design/logos/README.md)
+for fixed backgrounds. The secondary Signal version adds a yellow crossbar.
+Keep the primary Agent version beside yellow actions.
 React views can import `ProductMark` from `@smthrs/ui`. Supply a label and the path to the
 local mark if the defaults differ. Keep the six-line `WORDMARK` for monospaced output.
 Use [Paper roles and the asset sync](../../../packages/smithers/ui/design/README.md) for
