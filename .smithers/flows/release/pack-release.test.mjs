@@ -153,7 +153,8 @@ test("staged VibeLang modules share their ABI and the consumer's Effect across E
     const code = readFileSync(join(staged, "dist/vibe-core.js"), "utf8")
     assert.equal(code, readFileSync(join(other, "dist/vibe-core.js"), "utf8"))
     assert.ok(code.includes("MIT License") && code.includes("Copyright") && code.includes(installed))
-    assert.ok(!code.includes(repoRoot))
+    // Match the directory, not its name: a checkout at /work would match "/workflow".
+    assert.ok(!code.includes(join(repoRoot, "/")))
     assert.ok(!code.includes(directory))
     assert.doesNotMatch(code, /(?:from |require\()["']@effect\//)
     const cjs = require(join(staged, "dist/cjs/index.js"))

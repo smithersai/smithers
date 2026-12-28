@@ -1,5 +1,5 @@
 /**
- * The directory a confined run with too many declared files is given: what
+ * The directory a confined run with many declared files is given: what
  * it holds, how its files are made, and that it is removed however the run
  * ends. Real files throughout; a failing host operation is passed in.
  */
@@ -224,6 +224,43 @@ describe.skipIf(process.platform === "win32")("rendering a command", () => {
     expect(seen[1]).toEqual(rendered.prepared!.stage)
     expect(left()).toHaveLength(1)
     rendered.prepared!.release()
+    expect(left()).toEqual([])
+  })
+
+  /** A plan that declares `count` files beside the paths every run reads. */
+  const declaring = (count: number): ProcessSandbox.Plan => {
+    const plan = workspace(true)
+    const files = Array.from({ length: count }, (_, index) => NodePath.join(plan.workspaceRoot, `src/many/${index}.ts`))
+    NodeFs.mkdirSync(NodePath.join(plan.workspaceRoot, "src/many"))
+    for (const file of files) NodeFs.writeFileSync(file, NodePath.basename(file))
+    return { ...plan, reads: files }
+  }
+  const binds = (plan: ProcessSandbox.Plan) => ({ argv: plan.stage === undefined ? plan.reads : ["bwrap"] })
+
+  it("stages a command that fits once it would bind more than 256 paths, as the mounts cost more than the copies", () => {
+    const few = declaring(256)
+    expect(ExecStage.render(few, binds)).toEqual({ wrapped: { argv: few.reads } })
+    expect(left()).toEqual([])
+    NodeFs.rmSync(NodePath.join(temporary, "ws"), { recursive: true })
+    const many = declaring(257)
+    const { prepared, wrapped } = ExecStage.render(many, binds)
+    expect(wrapped.argv).toEqual(["bwrap"])
+    expect(prepared!.stage.files).toEqual(many.reads)
+    expect(NodeFs.readFileSync(inStage(prepared!, many, many.reads[256]!), "utf8")).toBe("256.ts")
+    prepared!.release()
+    expect(left()).toEqual([])
+  })
+
+  it("binds the files of a command that fits when no stage can be made, and still fails one that needs it", () => {
+    const full: ExecStage.Io = {
+      ...ExecStage.liveIo,
+      copy: () => {
+        throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" })
+      }
+    }
+    const plan = declaring(257)
+    expect(ExecStage.render(plan, binds, full)).toEqual({ wrapped: { argv: plan.reads } })
+    expect(() => ExecStage.render(plan, () => ({ argv: long }), full)).toThrow("no space left on device")
     expect(left()).toEqual([])
   })
 

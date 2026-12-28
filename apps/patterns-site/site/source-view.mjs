@@ -98,11 +98,11 @@ export function sourceView(panel, notify, current, commit) {
     const end = start + JSON.stringify(fields[index].step.text.trim()).length - 2
     raw.focus()
     raw.setSelectionRange(start, end)
-    reveal(start, end)
+    showSelection(start, end)
   }
   // setSelectionRange does not scroll. Show the start of the selection, with
   // extra context before it only where the selection leaves room.
-  function reveal(start, end) {
+  function showSelection(start, end) {
     const { font, lineHeight, paddingLeft, paddingTop } = getComputedStyle(raw)
     const pen = document.createElement("canvas").getContext("2d")
     pen.font = font
