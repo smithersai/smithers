@@ -12,7 +12,8 @@ import type {
 } from "./types.ts"
 
 const DEFAULT_CONCURRENCY = 6
-const PINNED_CLI_PATTERN = /smithers-ci@(\d+\.\d+\.\d+(?:-[\w-]+(?:\.[\w-]+)*)?)\s+--commits 10\b/
+// The visible starter command wraps each word in a span. Ignore package pins in scripts and prose.
+const PINNED_CLI_PATTERN = /<code>\s*npx\s+--yes\s+smithers-ci@(\d+\.\d+\.\d+(?:-[\w-]+(?:\.[\w-]+)*)?)\s+inventory\s*<\/code>/
 
 const PROXY_ERROR_TITLES = [
   "<title>502 bad gateway</title>",
@@ -430,10 +431,13 @@ export const executeProbe = async (
         }
         options.mutableBodiesByUrl.set(probe.url, html)
       }
-      const match = PINNED_CLI_PATTERN.exec(html)
+      const commands = html
+        .replace(/<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+        .replace(/<\/?span>/g, "")
+      const match = PINNED_CLI_PATTERN.exec(commands)
       if (!match?.[1]) {
         const durationMs = Math.max(0, Math.round(options.perfNow() - started))
-        return makeFailure(probe, durationMs, slaMs, "content_mismatch", "Homepage missing pinned `smithers-ci@<version> --commits 10` command", { status })
+        return makeFailure(probe, durationMs, slaMs, "content_mismatch", "Homepage missing pinned `npx --yes smithers-ci@<version> inventory` command", { status })
       }
       const pinnedVersion = match[1]
       const pkgUrl = `https://registry.npmjs.org/smithers-ci/${pinnedVersion}`
@@ -455,6 +459,10 @@ export const executeProbe = async (
         )
       }
       const doc = (await pkgRes.json()) as Record<string, unknown>
+      if (doc["name"] !== "smithers-ci" || doc["version"] !== pinnedVersion) {
+        const durationMs = Math.max(0, Math.round(options.perfNow() - started))
+        return makeFailure(probe, durationMs, slaMs, "npm_contract", `Expected smithers-ci@${pinnedVersion} from npm`, { status: 200 })
+      }
       const bin = typeof doc["bin"] === "object" && doc["bin"] !== null
         ? (doc["bin"] as Record<string, unknown>)["smithers-ci"]
         : undefined

@@ -75,6 +75,13 @@ const HOMEPAGE_PROBES: ReadonlyArray<ProbeDefinition> = [
     mustNotContain: ["{{"],
   }),
   makeHtmlProbe({
+    id: "homepage:agent",
+    name: "Smithers Agent",
+    group: "homepage",
+    url: "https://agent.smithers.sh/",
+    mustContain: ["<title>Smithers Agent", "<main", 'id="start"', "tui --approve ask"],
+  }),
+  makeHtmlProbe({
     id: "homepage:flows",
     name: "Flows Studio",
     group: "homepage",
@@ -348,8 +355,8 @@ const DOCS_PROBES: ReadonlyArray<ProbeDefinition> = [
       id: `docs-redirect:${slug}`,
       name: `Docs subdomain redirect (${slug}.smithers.sh)`,
       group: "docs",
-      // The Flows root serves Studio. Its docs folder still redirects to GitHub.
-      url: `https://${slug}.smithers.sh/${slug === "flows" ? "docs/" : ""}`,
+      // Agent and Flows serve homepages at the root and redirect their docs folders.
+      url: `https://${slug}.smithers.sh/${slug === "flows" || slug === "agent" ? "docs/" : ""}`,
       expectedStatus: [301, 302, 308],
       expectedRedirectLocation: location,
     })

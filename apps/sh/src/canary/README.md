@@ -10,6 +10,11 @@ Flows Studio serves the editor at `https://flows.smithers.sh/`. Check it with
 `homepage:flows`. The separate `docs-redirect:flows` probe checks that `/docs/`
 still redirects to the Flows documentation directory on GitHub.
 
+The Agent homepage and its GitHub documentation redirect are also independent
+checks at `/` and `/docs/`. On the CI homepage the monitor reads the version in
+`npx --yes smithers-ci@<version> inventory` and verifies the declared executable and
+tarball availability for that exact version. The registry tag checks run separately.
+
 Check authenticated `/history?limit=1` for `configuredChannelCount` and
 `pendingAlertCount`. Zero channels means there is no remote destination.
 The pending count covers the entire queue even when the response lists only
