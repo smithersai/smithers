@@ -815,6 +815,10 @@ const ci = Smithers.GithubCiGen({
       id: "apps-e2e",
       name: "apps e2e (TUI)",
       runsOn: ubuntu,
+      // Avoid repeating a failed optional confinement attempt on every push.
+      // Both the unit and end-to-end checks still have to pass.
+      rememberAttempts: true,
+      retryOnTestEdit: true,
       timeoutMinutes: 70,
       toolchain: deriveJobToolchain(appsE2eSteps, ciTools, {
         artifacts: Smithers.CiToolchain.Artifacts({

@@ -31,6 +31,13 @@ into scratch repositories. The end-to-end target tracks that tree so changes
 to the example invalidate cached results. Its sibling README stays outside
 the test inputs.
 
+On pushes to the default branch, the TUI job remembers failed optional
+confinement attempts for up to 24 hours. The history contains timestamps
+and hashes. It cannot mark a test as passed. A matching failure lets
+Smithers run the deciding check once without trying confinement first.
+A changed declaration or build resets the hint. When Smithers identifies
+a failing test, editing that file also triggers a fresh attempt.
+
 The tmux suite runs the production renderer in private servers with an empty
 configuration, explicit child environments, disposable projects, and private
 conversation storage. It sends raw key bytes, captures the visible pane, and
