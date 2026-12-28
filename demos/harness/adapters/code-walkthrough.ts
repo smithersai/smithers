@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { brandFontFaces, brandMark, paperDeclarations, settleBrandFonts } from "../brand.ts"
 import {
   type CodeHighlight,
   type CodeWalkthroughSpec,
@@ -157,9 +158,9 @@ export const highlightCodeLineHtml = (line: string): string => {
 }
 
 /**
- * Renders one 1920x1080 dark-studio engineering code-walkthrough slide as
+ * Renders one 1920x1080 Smithers Paper engineering code-walkthrough slide as
  * self-contained HTML/CSS (left: syntax-highlighted source with dimmed context
- * & glowing focus band; right: What & Why engineering cards; bottom: synced
+ * & focus band; right: What & Why engineering cards; bottom: synced
  * narrator caption bar).
  *
  * @since 1.0.0
@@ -200,13 +201,15 @@ export const renderWalkthroughSlideHtml = (input: {
 <head>
 <meta charset="utf-8" />
 <style>
+  ${brandFontFaces}
+  :root { ${paperDeclarations("dark")} }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     width: 1920px;
     height: 1080px;
-    background: radial-gradient(circle at 12% 10%, #151b2b 0%, #0b0e14 55%, #090b10 100%);
-    color: #e6edf3;
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Helvetica Neue", sans-serif;
+    background: var(--sm-paper);
+    color: var(--sm-ink);
+    font-family: var(--sm-sans);
     overflow: hidden;
   }
   .frame {
@@ -228,27 +231,22 @@ export const renderWalkthroughSlideHtml = (input: {
     gap: 4px;
   }
   .eyebrow {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-family: "Menlo", "SF Mono", monospace;
+    font-family: var(--sm-mono);
     font-size: 15px;
-    color: #7dd3fc;
+    color: var(--sm-brand);
     text-transform: uppercase;
     letter-spacing: 0.08em;
   }
-  .eyebrow .dot {
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: #38bdf8;
-    box-shadow: 0 0 12px rgba(56, 189, 248, 0.9);
+  .title-row {
+    display: flex;
+    align-items: center;
+    gap: 20px;
   }
+  .mark { display: block; flex-shrink: 0; }
   .headline {
     font-size: 32px;
     font-weight: 700;
-    letter-spacing: -0.02em;
-    color: #f8fafc;
+    letter-spacing: -0.03em;
   }
   .step-meta {
     display: flex;
@@ -263,14 +261,14 @@ export const renderWalkthroughSlideHtml = (input: {
     width: 28px;
     height: 6px;
     border-radius: 999px;
-    background: rgba(148, 163, 184, 0.22);
+    background: var(--sm-line);
   }
-  .pill.done { background: rgba(56, 189, 248, 0.55); }
-  .pill.current { width: 48px; background: #38bdf8; }
+  .pill.done { background: var(--sm-rule); }
+  .pill.current { width: 48px; background: var(--sm-brand); }
   .step-counter {
-    font-family: "Menlo", "SF Mono", monospace;
+    font-family: var(--sm-mono);
     font-size: 16px;
-    color: #94a3b8;
+    color: var(--sm-muted);
   }
   .body {
     flex: 1;
@@ -280,55 +278,42 @@ export const renderWalkthroughSlideHtml = (input: {
     min-height: 0;
   }
   .editor {
-    background: #0f141d;
-    border: 1px solid rgba(148, 163, 184, 0.2);
-    border-radius: 16px;
+    background: var(--sm-surface);
+    border: 1px solid var(--sm-line);
+    border-radius: var(--sm-card);
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
   }
   .editor-bar {
     height: 48px;
     padding: 0 20px;
-    background: #141a26;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+    background: var(--sm-wash);
+    border-bottom: 1px solid var(--sm-line);
     display: flex;
     align-items: center;
     justify-content: space-between;
   }
-  .traffic {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-  }
-  .traffic span {
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-  }
-  .traffic .r { background: #f87171; }
-  .traffic .y { background: #fbbf24; }
-  .traffic .g { background: #34d399; }
   .filepath {
-    font-family: "Menlo", "SF Mono", monospace;
+    font-family: var(--sm-mono);
     font-size: 16px;
-    color: #e2e8f0;
   }
   .lines-badge {
-    font-family: "Menlo", "SF Mono", monospace;
+    font-family: var(--sm-mono);
     font-size: 14px;
     padding: 4px 10px;
-    border-radius: 8px;
-    background: rgba(56, 189, 248, 0.14);
-    border: 1px solid rgba(56, 189, 248, 0.35);
-    color: #7dd3fc;
+    border-radius: var(--sm-control);
+    background: var(--sm-surface);
+    border: 1px solid var(--sm-line);
+    color: var(--sm-muted);
   }
   .code-pane {
     padding: 14px 0;
-    font-family: "Menlo", "SF Mono", monospace;
+    font-family: var(--sm-mono);
     font-size: ${codeFontSize}px;
     line-height: ${codeLineHeight};
+    /* Geist Mono draws === and => over the letters beside them. */
+    font-variant-ligatures: none;
     overflow: hidden;
   }
   .code-row {
@@ -341,104 +326,99 @@ export const renderWalkthroughSlideHtml = (input: {
     opacity: 0.34;
   }
   .code-row.active {
-    background: rgba(56, 189, 248, 0.11);
-    border-left-color: #38bdf8;
+    background: color-mix(in srgb, var(--sm-brand) 12%, transparent);
+    border-left-color: var(--sm-signal);
     opacity: 1;
   }
   .ln {
     width: 68px;
     text-align: right;
     padding-right: 20px;
-    color: #64748b;
+    color: var(--sm-muted);
     user-select: none;
     flex-shrink: 0;
   }
   .code-row.active .ln {
-    color: #7dd3fc;
+    color: var(--sm-ink);
     font-weight: 600;
   }
-  .src { color: #e6edf3; }
-  .tok-keyword { color: #c084fc; font-weight: 600; }
-  .tok-type { color: #60a5fa; }
-  .tok-string { color: #86efac; }
-  .tok-comment { color: #64748b; font-style: italic; }
-  .tok-number { color: #fbbf24; }
+  .tok-keyword { color: var(--sm-run); font-weight: 600; }
+  .tok-type { color: var(--sm-ran); }
+  .tok-string { color: var(--sm-success); }
+  .tok-comment { color: var(--sm-muted); font-style: italic; }
+  .tok-number { color: var(--sm-warning); }
   .sidebar {
     display: flex;
     flex-direction: column;
     gap: 20px;
   }
   .card {
-    background: rgba(18, 24, 36, 0.92);
-    border: 1px solid rgba(148, 163, 184, 0.2);
-    border-radius: 16px;
+    background: var(--sm-surface);
+    border: 1px solid var(--sm-line);
+    border-radius: var(--sm-card);
     padding: 26px 28px;
     display: flex;
     flex-direction: column;
     gap: 12px;
   }
-  .card.why {
-    border-color: rgba(129, 140, 248, 0.38);
-    background: rgba(24, 28, 48, 0.92);
-  }
+  .card.why { background: var(--sm-wash); }
   .card-label {
-    font-family: "Menlo", "SF Mono", monospace;
+    font-family: var(--sm-mono);
     font-size: 14px;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: #38bdf8;
+    color: var(--sm-brand);
   }
-  .card.why .card-label { color: #a5b4fc; }
   .card-title {
     font-size: 25px;
     font-weight: 700;
-    color: #f8fafc;
     line-height: 1.25;
   }
   .card-body {
     font-size: 20px;
     line-height: 1.5;
-    color: #cbd5e1;
+    color: var(--sm-muted);
   }
   .badge-pill {
     align-self: flex-start;
-    font-family: "Menlo", "SF Mono", monospace;
+    font-family: var(--sm-mono);
     font-size: 13px;
     padding: 4px 10px;
     border-radius: 999px;
-    background: rgba(52, 211, 153, 0.14);
-    border: 1px solid rgba(52, 211, 153, 0.35);
-    color: #6ee7b7;
+    border: 1px solid var(--sm-rule);
+    color: var(--sm-ink);
   }
   .caption-bar {
-    background: rgba(15, 19, 28, 0.95);
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    border-radius: 14px;
+    background: var(--sm-surface);
+    border: 1px solid var(--sm-line);
+    border-radius: var(--sm-card);
     padding: 18px 28px;
     font-size: 25px;
     line-height: 1.38;
-    color: #f8fafc;
     text-align: center;
   }
   .progress {
     height: 4px;
     border-radius: 999px;
-    background: rgba(148, 163, 184, 0.16);
+    background: var(--sm-line);
     overflow: hidden;
   }
   .progress-fill {
     width: ${pct}%;
     height: 100%;
-    background: linear-gradient(90deg, #38bdf8, #818cf8);
+    background: var(--sm-brand);
   }
 </style>
 </head>
 <body>
   <div class="frame">
     <div class="header">
-      <div class="title-group">
-        <div class="eyebrow"><span class="dot"></span><span>Code Walkthrough · ${escapeHtml(input.lane)}</span></div>
-        <div class="headline">${escapeHtml(input.demoTitle)}</div>
+      <div class="title-row">
+        ${brandMark("dark", 60)}
+        <div class="title-group">
+          <div class="eyebrow">Code Walkthrough · ${escapeHtml(input.lane)}</div>
+          <div class="headline">${escapeHtml(input.demoTitle)}</div>
+        </div>
       </div>
       <div class="step-meta">
         <div class="step-pills">${stepDots}</div>
@@ -448,7 +428,6 @@ export const renderWalkthroughSlideHtml = (input: {
     <div class="body">
       <div class="editor">
         <div class="editor-bar">
-          <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
           <div class="filepath">${escapeHtml(input.step.file)}</div>
           <div class="lines-badge">L${input.step.startLine}–L${input.step.endLine}</div>
         </div>
@@ -539,6 +518,7 @@ export const recordCodeWalkthroughAdapter = async (
       })
       const pngPath = join(slidesDir, `slide-${String(i).padStart(2, "0")}.png`)
       await page.setContent(html)
+      await settleBrandFonts(page)
       await page.screenshot({ path: pngPath })
       renderedSlides.push({ pngPath, durationSeconds })
     }

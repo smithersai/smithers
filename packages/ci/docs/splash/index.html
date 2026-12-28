@@ -6,14 +6,20 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20viewBox%3D%220%200%2064%2064%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22%236146ca%22%3E%0A%20%20%3Ctitle%3ESmithers%3C%2Ftitle%3E%0A%20%20%3Cstyle%3E%0A%20%20%20%20%40media%20(prefers-color-scheme%3A%20dark)%20%7B%0A%20%20%20%20%20%20%3Aroot%3Anot(%5Bdata-theme%3D%22light%22%5D)%20.smithers-s%20%7B%20fill%3A%20%23bdaaff%20%7D%0A%20%20%20%20%7D%0A%20%20%20%20%3Aroot%5Bdata-theme%3D%22dark%22%5D%20.smithers-s%20%7B%20fill%3A%20%23bdaaff%20%7D%0A%20%20%20%20%40media%20(max-width%3A%2024px)%20%7B%0A%20%20%20%20%20%20.smithers-s%20.full%20%7B%20display%3A%20none%20%7D%0A%20%20%20%20%20%20.smithers-s%20.tab%20%7B%20display%3A%20inline%20%7D%0A%20%20%20%20%7D%0A%20%20%3C%2Fstyle%3E%0A%20%20%3Cg%20class%3D%22smithers-s%22%3E%0A%20%20%20%20%3Cpath%20class%3D%22full%22%20d%3D%22M60%204H24C12%204%204%2012%204%2023C4%2031%208%2037%2014%2039L19%2034H27L32%2039H41C47%2039%2047%2048%2041%2048H32L27%2043H19L14%2048H7L4%2060H40C52%2060%2060%2052%2060%2041C60%2033%2056%2027%2050%2025L45%2030H37L32%2025H23C17%2025%2017%2016%2023%2016H32L37%2021H45L50%2016H57Z%22%2F%3E%0A%20%20%20%20%3Cpath%20class%3D%22tab%22%20display%3D%22none%22%20fill-rule%3D%22evenodd%22%20d%3D%22M60%204H24C12%204%204%2012%204%2023C4%2032%209%2038%2016%2039L20%2035.5H28L32%2039H41C47%2039%2047%2048%2041%2048H32L28%2044.5H20L16%2048H8L4%2060H40C52%2060%2060%2052%2060%2041C60%2032%2055%2026%2048%2025L44%2028.5H36L32%2025H23C17%2025%2017%2016%2023%2016H32L36%2019.5H44L48%2016H56Z%22%2F%3E%0A%20%20%3C%2Fg%3E%0A%3C%2Fsvg%3E">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141521">
 <meta name="description" content="Optimize your TypeScript build graph and measure how much work CI can reuse.">
 <meta property="og:title" content="Smithers CI · Fail fast. Reuse work.">
 <meta property="og:description" content="Optimize your TypeScript build graph and measure how much work CI can reuse.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://ci.smithers.sh/">
-<meta property="og:image" content="https://ci.smithers.sh/blog/media/schedule.png">
-<meta property="og:image:alt" content="Vite job order simulation. The same Windows job failed at 2:06 with Smithers and 4:19 in the usual order.">
+<meta property="og:image" content="https://smithers.sh/brand-assets/smithers-ci.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Smithers CI · Reuse passing checks across pull requests and agent runs.">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://smithers.sh/brand-assets/smithers-ci.png">
+<meta name="twitter:image:alt" content="Smithers CI · Reuse passing checks across pull requests and agent runs.">
 <link rel="canonical" href="https://ci.smithers.sh/">
 <title>Smithers CI · Fail fast. Reuse work.</title>
 <style>
@@ -67,19 +73,22 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 a, summary { color: var(--accent); text-underline-offset: 4px }
-header, nav, footer, .logo, button:not([hidden], .action) {
+header, nav, footer, button:not([hidden], .action) {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
-header { padding: 14px 0; min-height: 64px; border-bottom: 1px solid var(--line) }
-/* One lockup everywhere: Double Take, then the product name. */
-.logo { gap: 9px; text-decoration: none; color: var(--ink) }
-.logo b { font: 700 20px/1 var(--sans); letter-spacing: -.045em }
-.logo .product-symbol { display: block; width: 34px; height: 34px; flex: none }
-nav { gap: 24px; font-size: 14px; font-weight: 500 }
+header { padding: 10px 0; min-height: 64px; border-bottom: 1px solid var(--line) }
+nav { gap: clamp(16px, 2.3vw, 24px); font-size: 14px; font-weight: 500 }
 nav a { text-decoration: none }
 nav a:hover { text-decoration: underline }
+header nav { color: var(--lead) }
+header nav a, footer a {
+  display: inline-flex; align-items: center; min-height: var(--target);
+  color: inherit; font-weight: 540; text-decoration: none
+}
+header nav a:last-child { color: var(--ink); font-weight: 560 }
+header nav a:hover, footer a:hover { color: var(--accent); text-decoration: underline }
 h1, h2 { font-weight: 660; margin: 0; text-wrap: balance }
 h1 { font-size: clamp(34px, 5vw, 54px); line-height: 1.08; letter-spacing: -.045em; margin-bottom: 20px }
 h2 { font-size: 24px; line-height: 1.2; letter-spacing: -.03em; margin-bottom: 12px }
@@ -94,18 +103,26 @@ th { font-size: 14px; font-weight: 500; color: var(--muted) }
 tbody th { font-size: inherit; color: inherit }
 th:first-child { text-align: left }
 td:last-child { font-weight: bold }
-footer { padding: 24px 0 40px }
+footer { padding: 16px 0 32px; border-top: 1px solid var(--line); flex-wrap: wrap; gap: 0 var(--space-5) }
 details { margin-top: 12px }
 summary { cursor: pointer; padding: 8px 0 }
 code { font: .88em var(--mono); overflow-wrap: anywhere }
 @media (max-width: 600px) {
-  nav { gap: 14px }
+  header { padding: 6px 0; min-height: 58px }
+  header nav { font-size: 13px }
   table, th { font-size: 13px }
 }
 header > smithers-products { margin: 0 auto 0 16px }
 @media (max-width: 420px) {
   header > smithers-products { margin-left: 10px }
 }
+/* Keep a quarter of the 34px symbol clear on each side. */
+.logo {
+  display: inline-flex; align-items: center; gap: 10px; min-height: var(--target);
+  text-decoration: none; color: var(--ink)
+}
+.logo b { font: 720 21px/1 var(--sans); letter-spacing: -.045em }
+.logo .product-symbol { display: block; width: 34px; height: 34px; flex: none }
 /* Native controls keep their keyboard, validation and no-script behavior. */
 .action:not([hidden]) {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
@@ -245,33 +262,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 .home :is(section, main, .dock) { scroll-margin-top: 32px }
 .home .skip { position: absolute; left: 12px; top: -100px; padding: 12px; z-index: 4; background: var(--paper) }
 .home .skip:focus-visible { top: 12px }
-.home header, .home footer { padding: 10px 0; border-color: var(--line); min-height: 64px }
 .home header:has(+ .hero) { border-bottom: 0 }
-.home .logo { min-height: var(--target) }
-.home nav { gap: 24px; color: var(--lead); font-size: 14px; font-weight: 500 }
-.home nav a, .home footer a { display: inline-flex; align-items: center; min-height: var(--target) }
-.home nav a:hover, .home footer a:hover { color: var(--ink) }
-.home nav a:last-child { color: var(--ink); font-weight: 560 }
-.home footer { font-size: 14px; color: var(--muted); padding-block: 24px }
-.home footer.home-footer { justify-content: center; gap: var(--space-5) }
-.home footer.home-footer a { font-weight: 500; color: var(--muted) }
-.home footer.home-footer a:hover { color: var(--ink) }
+.home-footer { justify-content: center }
 .home .invite a { color: var(--accent); text-decoration: underline; font-weight: 550 }
-@media(max-width:960px) {
-  .home { width: calc(100% - 48px) }
-  .home nav { gap: 20px }
-}
 @media(max-width:760px) {
   .home { width: calc(100% - 32px) }
-  .home nav { gap: 18px }
-}
-@media(max-width:650px) {
-  .home footer { flex-wrap: wrap; gap: 8px; font-size: 12px }
 }
 @media(max-width:560px) {
   .home { width: calc(100% - 24px); --gutter: 18px }
-  .home header { padding: 6px 4px; min-height: 58px }
-  .home nav { gap: 16px; font-size: 13px }
+  .home header { padding-inline: 4px }
 }
 #cloud { scroll-margin-top: 24px }
 @media (prefers-reduced-motion: no-preference) {
@@ -281,9 +280,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 .hero h1 { margin: 0 auto 22px; font-size: clamp(50px, 6.7vw, 86px); font-weight: 700; line-height: 1.08; letter-spacing: -.056em; word-spacing: .035em }
 .hero h1 em, .hero h1 span { display: inline-block; white-space: nowrap }
 .hero h1 em { font-style: italic; padding-right: .16em }
-/* The hand-drawn underline is the Factory headline's. */
-.hero h1 span {
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 14' preserveAspectRatio='none'%3E%3Cpath d='M2 9Q72 0 198 4Q92 5 24 13Q12 14 2 9Z' fill='%23ffc821'/%3E%3C/svg%3E") 0 100% / 100% .17em no-repeat
+/* Keep the hand-drawn line on the text. Signal belongs to Copy Prompt. */
+.hero h1 span { position: relative; width: fit-content; margin-inline: auto }
+.hero h1 span::after {
+  content: ""; position: absolute; inset: auto 0 0; height: .17em; background: var(--accent);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 14' preserveAspectRatio='none'%3E%3Cpath d='M2 9Q72 0 198 4Q92 5 24 13Q12 14 2 9Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat
 }
 .home .lead { font-size: 18px; line-height: 1.6; color: var(--lead); text-wrap: pretty }
 .pitch .lead { margin: auto; max-width: 31em; text-wrap: balance }
@@ -834,10 +835,10 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
 - [Local and Cloud access](https://ci.smithers.sh/pricing): Run Smithers CI for free on your own machines or join the private waitlist for Smithers Cloud.
 </p></details></div><a class="preview-link action" href="/docs/getting-started/quickstart">Quickstart</a><a class="preview-link action" href="#cloud">Smithers Cloud</a></div></div></div></div><div class="demo" id="demo"><div class="circuit" role="group" aria-label="Example of affected checks"><div class="wires" aria-hidden="true"><svg viewBox="0 0 1200 310" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" fill="none" aria-hidden="true">
   <defs>
-    <!-- Hard stops give each plate the two flat sides of the Factory drawings. -->
-    <linearGradient id="plate-cream"><stop offset=".5" stop-color="#e1dfd1"/><stop offset=".5" stop-color="#c5c6b9"/></linearGradient>
-    <linearGradient id="plate-signal"><stop offset=".5" stop-color="#ffd735"/><stop offset=".5" stop-color="#f4a638"/></linearGradient>
-    <linearGradient id="plate-violet"><stop offset=".5" stop-color="#aaa0ef"/><stop offset=".5" stop-color="#8273c7"/></linearGradient>
+    <!-- The processor has a fixed light face, even on a dark canvas. -->
+    <linearGradient id="plate-paper"><stop offset=".5" stop-color="#f8f9fc"/><stop offset=".5" stop-color="#dcdfe8"/></linearGradient>
+    <linearGradient id="plate-lavender"><stop offset=".5" stop-color="#e1dbff"/><stop offset=".5" stop-color="#bdaaff"/></linearGradient>
+    <linearGradient id="plate-violet"><stop offset=".5" stop-color="#856de3"/><stop offset=".5" stop-color="#6146ca"/></linearGradient>
     <linearGradient id="wire">
       <stop stop-color="var(--rule)" stop-opacity=".1"/><stop offset=".62" stop-color="var(--rule)" stop-opacity=".7"/><stop offset="1" stop-color="var(--rule)"/>
     </linearGradient>
@@ -872,15 +873,15 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
     <path class="output-wire" d="M600 210V310" stroke="var(--fill)"/>
   </g>
   <use class="wave" href="#tile" stroke="var(--accent)" stroke-width="2" opacity="0"/>
-  <path d="M452 182 600 97 748 182 600 267Z" fill="#282540" opacity=".09"/>
-  <g stroke="#282540" stroke-width="2" stroke-linejoin="round">
-    <use href="#slab" y="38" fill="url(#plate-violet)"/><use href="#tile" y="38" fill="#e1dffe"/>
+  <path d="M452 182 600 97 748 182 600 267Z" fill="#181929" opacity=".09"/>
+  <g stroke="#181929" stroke-width="2" stroke-linejoin="round">
+    <use href="#slab" y="38" fill="url(#plate-violet)"/><use href="#tile" y="38" fill="#bdaaff"/>
     <path d="M484 183l13 7.5m7 4 7 4" stroke-linecap="round"/>
-    <use href="#slab" y="19" fill="url(#plate-signal)"/><use href="#tile" y="19" fill="#fff194"/>
+    <use href="#slab" y="19" fill="url(#plate-lavender)"/><use href="#tile" y="19" fill="#f5f4ff"/>
   </g>
-  <g class="processor" stroke="#282540" stroke-width="2" stroke-linejoin="round">
-    <use href="#slab" fill="url(#plate-cream)"/><use href="#tile" fill="#fffef4"/>
-    <use href="#tile" transform="translate(600 130) scale(.86) translate(-600 -130)" stroke="#c5c6b9" stroke-width="1.4"/>
+  <g class="processor" stroke="#181929" stroke-width="2" stroke-linejoin="round">
+    <use href="#slab" fill="url(#plate-paper)"/><use href="#tile" fill="#ffffff"/>
+    <use href="#tile" transform="translate(600 130) scale(.86) translate(-600 -130)" stroke="#dcdfe8" stroke-width="1.4"/>
     <!-- Double Take -->
     <path transform="translate(556 86) scale(1.375)" fill="#6146ca" stroke="none" d="M60 4H24C12 4 4 12 4 23C4 31 8 37 14 39L19 34H27L32 39H41C47 39 47 48 41 48H32L27 43H19L14 48H7L4 60H40C52 60 60 52 60 41C60 33 56 27 50 25L45 30H37L32 25H23C17 25 17 16 23 16H32L37 21H45L50 16H57Z"/>
     <!-- End mark -->
@@ -1387,7 +1388,7 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
     <text x="59" y="232">Tests reused</text>
     <text x="295" y="232">Tests reused</text>
   </g>
-</svg></div></section></main><footer class="home-footer"><a href="/blog/launch">Launch</a><a href="#top">Back to top ↑</a></footer></div><!--]/SmithersCI-->
+</svg></div></section></main><footer class="home-footer"><a href="/blog/launch">Launch</a><a href="https://smithers.sh/brand">Brand</a><a href="#top">Back to top ↑</a></footer></div><!--]/SmithersCI-->
 <script>
 // Same control in the Effect shell, Starlight and the self-contained sites.
 // The list is static. No session data, storage or network requests on open.
@@ -1641,10 +1642,7 @@ for (const circuit of document.querySelectorAll(".circuit")) {
     signal(input, "var(--accent)", 0)
     play(
       circuit.querySelector(".processor"),
-      {
-        transform: ["translateY(0)", "translateY(6px)", "translateY(-9px)", "translateY(0)"],
-        filter: ["brightness(1)", "brightness(1.6)", "brightness(1)"]
-      },
+      { transform: ["translateY(0)", "translateY(6px)", "translateY(-9px)", "translateY(0)"] },
       400,
       165
     )

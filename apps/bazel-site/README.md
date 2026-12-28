@@ -31,4 +31,4 @@ node --test apps/bazel-site/links.test.mjs
 python3 -m http.server 5150 --bind 127.0.0.1 --directory apps/bazel-site/site
 ```
 
-Open `http://127.0.0.1:5150/` and start with **How the concepts map**. Edit [the page](site/index.html) directly. The [Worker](alchemy.run.ts) serves the files in `site/`.
+Open `http://127.0.0.1:5150/` and start with **How the concepts map**. Edit [the page](site/index.html) directly. Run `node apps/bazel-site/sync-paper.mjs` after changes to the shared Paper styles, product menu or Geist fonts. The page embeds both typefaces and their OFL license for offline reading. The [Worker](alchemy.run.ts) serves the files in `site/`.

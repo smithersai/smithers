@@ -48,7 +48,11 @@ The report eval intercepts all browser requests and uses the production
 bug handler with in-memory storage. It never sends a live report.
 Release from a clean checkout to avoid stale assets.
 
-The landing, invitation and contact pages embed [Geist and Geist Mono](https://github.com/vercel/geist-font/tree/d07fbc10040381664adb11ca590ba9402ee1914c) with their OFL license.
+All static pages embed [Geist and Geist Mono](https://github.com/vercel/geist-font/tree/d07fbc10040381664adb11ca590ba9402ee1914c)
+with their OFL license. The [site shell](../../packages/ci/scripts/site/shell.mjs)
+uses [Smithers Paper](../../packages/smithers/ui/design/README.md) from `@smthrs/ui`,
+the shared Double Take symbol and the [CI preview card](https://smithers.sh/brand-assets/smithers-ci.png).
+Check the [brand guide](https://smithers.sh/brand) before changing these assets.
 
 ## Component playground
 

@@ -1,9 +1,9 @@
 <svg viewBox="0 0 1200 310" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" fill="none" aria-hidden="true">
   <defs>
-    <!-- Hard stops give each plate the two flat sides of the Factory drawings. -->
-    <linearGradient id="plate-cream"><stop offset=".5" stop-color="#e1dfd1"/><stop offset=".5" stop-color="#c5c6b9"/></linearGradient>
-    <linearGradient id="plate-signal"><stop offset=".5" stop-color="#ffd735"/><stop offset=".5" stop-color="#f4a638"/></linearGradient>
-    <linearGradient id="plate-violet"><stop offset=".5" stop-color="#aaa0ef"/><stop offset=".5" stop-color="#8273c7"/></linearGradient>
+    <!-- The processor has a fixed light face, even on a dark canvas. -->
+    <linearGradient id="plate-paper"><stop offset=".5" stop-color="#f8f9fc"/><stop offset=".5" stop-color="#dcdfe8"/></linearGradient>
+    <linearGradient id="plate-lavender"><stop offset=".5" stop-color="#e1dbff"/><stop offset=".5" stop-color="#bdaaff"/></linearGradient>
+    <linearGradient id="plate-violet"><stop offset=".5" stop-color="#856de3"/><stop offset=".5" stop-color="#6146ca"/></linearGradient>
     <linearGradient id="wire">
       <stop stop-color="var(--rule)" stop-opacity=".1"/><stop offset=".62" stop-color="var(--rule)" stop-opacity=".7"/><stop offset="1" stop-color="var(--rule)"/>
     </linearGradient>
@@ -38,15 +38,15 @@
     <path class="output-wire" d="M600 210V310" stroke="var(--fill)"/>
   </g>
   <use class="wave" href="#tile" stroke="var(--accent)" stroke-width="2" opacity="0"/>
-  <path d="M452 182 600 97 748 182 600 267Z" fill="#282540" opacity=".09"/>
-  <g stroke="#282540" stroke-width="2" stroke-linejoin="round">
-    <use href="#slab" y="38" fill="url(#plate-violet)"/><use href="#tile" y="38" fill="#e1dffe"/>
+  <path d="M452 182 600 97 748 182 600 267Z" fill="#181929" opacity=".09"/>
+  <g stroke="#181929" stroke-width="2" stroke-linejoin="round">
+    <use href="#slab" y="38" fill="url(#plate-violet)"/><use href="#tile" y="38" fill="#bdaaff"/>
     <path d="M484 183l13 7.5m7 4 7 4" stroke-linecap="round"/>
-    <use href="#slab" y="19" fill="url(#plate-signal)"/><use href="#tile" y="19" fill="#fff194"/>
+    <use href="#slab" y="19" fill="url(#plate-lavender)"/><use href="#tile" y="19" fill="#f5f4ff"/>
   </g>
-  <g class="processor" stroke="#282540" stroke-width="2" stroke-linejoin="round">
-    <use href="#slab" fill="url(#plate-cream)"/><use href="#tile" fill="#fffef4"/>
-    <use href="#tile" transform="translate(600 130) scale(.86) translate(-600 -130)" stroke="#c5c6b9" stroke-width="1.4"/>
+  <g class="processor" stroke="#181929" stroke-width="2" stroke-linejoin="round">
+    <use href="#slab" fill="url(#plate-paper)"/><use href="#tile" fill="#ffffff"/>
+    <use href="#tile" transform="translate(600 130) scale(.86) translate(-600 -130)" stroke="#dcdfe8" stroke-width="1.4"/>
     <!-- Double Take -->
     <path transform="translate(556 86) scale(1.375)" fill="#6146ca" stroke="none" d="M60 4H24C12 4 4 12 4 23C4 31 8 37 14 39L19 34H27L32 39H41C47 39 47 48 41 48H32L27 43H19L14 48H7L4 60H40C52 60 60 52 60 41C60 33 56 27 50 25L45 30H37L32 25H23C17 25 17 16 23 16H32L37 21H45L50 16H57Z"/>
     <!-- End mark -->

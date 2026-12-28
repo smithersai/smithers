@@ -63495,7 +63495,7 @@
       },
       {
         "kind": "glob",
-        "pattern": "demos/test/**/*.test.ts",
+        "pattern": "demos/test/**/*.ts",
         "exclude": []
       },
       {
@@ -63535,6 +63535,26 @@
     "inputs": [
       {
         "kind": "file",
+        "path": "packages/smithers/ui/src/design/tokens.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-light.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-dark.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
+      },
+      {
+        "kind": "file",
         "path": "packages/ci/bin/smithers-ci.mjs"
       },
       {
@@ -63562,6 +63582,26 @@
     "inputs": [
       {
         "kind": "file",
+        "path": "packages/smithers/ui/src/design/tokens.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-light.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-dark.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
+      },
+      {
+        "kind": "file",
         "path": "packages/ci/bin/smithers-ci.mjs"
       }
     ],
@@ -63583,6 +63623,26 @@
     "exclusive": true,
     "cacheable": false,
     "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/src/design/tokens.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-light.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-dark.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
+      },
       {
         "kind": "file",
         "path": "packages/smithers/build/targets/src/SafeFs.ts"
@@ -63622,6 +63682,26 @@
     "exclusive": true,
     "cacheable": false,
     "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/src/design/tokens.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-light.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-dark.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
+      },
       {
         "kind": "file",
         "path": "apps/debugger/bin/smithers-debugger.mjs"
@@ -63667,6 +63747,26 @@
     "inputs": [
       {
         "kind": "file",
+        "path": "packages/smithers/ui/src/design/tokens.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-light.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-dark.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
+      },
+      {
+        "kind": "file",
         "path": "packages/ci/src/decompose/Plan.vibe"
       },
       {
@@ -63704,6 +63804,26 @@
     "exclusive": true,
     "cacheable": false,
     "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/src/design/tokens.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-light.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-dark.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
+      },
       {
         "kind": "file",
         "path": "packages/smithers/flows/engine/src/FlowProxy.ts"
@@ -63749,6 +63869,26 @@
     "inputs": [
       {
         "kind": "file",
+        "path": "packages/smithers/ui/src/design/tokens.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-light.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-dark.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
+      },
+      {
+        "kind": "file",
         "path": "apps/sh/spec/lean/cloud_gifts/CloudGifts.lean"
       },
       {
@@ -63789,7 +63929,7 @@
       },
       {
         "kind": "glob",
-        "pattern": "demos/test/**/*.test.ts",
+        "pattern": "demos/test/**/*.ts",
         "exclude": []
       },
       {
@@ -63827,6 +63967,26 @@
     "exclusive": true,
     "cacheable": false,
     "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/src/design/tokens.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-light.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-dark.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
+      },
       {
         "kind": "file",
         "path": "packages/ci/bin/smithers-ci.mjs"
@@ -63872,6 +64032,26 @@
     "inputs": [
       {
         "kind": "file",
+        "path": "packages/smithers/ui/src/design/tokens.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-light.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-dark.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
+      },
+      {
+        "kind": "file",
         "path": "lean/smithers-state/SmithersState/Sync.lean"
       },
       {
@@ -63909,6 +64089,26 @@
     "exclusive": true,
     "cacheable": false,
     "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/src/design/tokens.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-light.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-dark.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
+      },
       {
         "kind": "file",
         "path": "apps/sh/index.html"
@@ -63952,6 +64152,26 @@
     "exclusive": true,
     "cacheable": false,
     "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/src/design/tokens.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-light.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-dark.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
+      },
       {
         "kind": "file",
         "path": "packages/ci/src/predictive/Gbdt.ts"
@@ -64000,7 +64220,28 @@
     ],
     "summary": "Build self-contained Smithers Release Review Studio app (demos/out/review-app/index.html).",
     "cacheable": false,
-    "inputs": [],
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/src/design/tokens.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-light.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-dark.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
+      }
+    ],
     "outputs": [],
     "dependencies": [
       "//demos:r2Manifest",
@@ -64022,6 +64263,26 @@
     "exclusive": true,
     "cacheable": false,
     "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/src/design/tokens.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-light.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-dark.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
+      },
       {
         "kind": "file",
         "path": "apps/sh/index.html"
@@ -64073,6 +64334,26 @@
     "exclusive": true,
     "cacheable": false,
     "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/src/design/tokens.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-light.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-dark.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
+      },
       {
         "kind": "file",
         "path": "packages/smithers/bin/smithers.mjs"
@@ -64155,8 +64436,28 @@
       },
       {
         "kind": "glob",
-        "pattern": "demos/test/**/*.test.ts",
+        "pattern": "demos/test/**/*.ts",
         "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/src/design/tokens.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-light.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-dark.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
       },
       {
         "kind": "file",
@@ -64181,6 +64482,26 @@
     "exclusive": true,
     "cacheable": false,
     "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/src/design/tokens.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-light.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/logos/primary/mark-dark.svg"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
+      },
       {
         "kind": "file",
         "path": "apps/tui/src/app.tsx"

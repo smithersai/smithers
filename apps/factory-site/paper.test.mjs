@@ -8,6 +8,10 @@ test("Factory ships Paper, Newsreader and all four Apron comparisons offline", a
   const paper = readFileSync(new URL("../../packages/smithers/ui/design/paper.css", import.meta.url), "utf8")
   assert.match(html, /<html [^>]*class="sm-paper"/)
   assert.match(html, /<smithers-products current="factory"><\/smithers-products>/)
+  const image = "https://smithers.sh/brand-assets/smithers-factory.png"
+  assert.ok(html.includes(`<meta property="og:image" content="${image}">`))
+  assert.ok(html.includes(`<meta name="twitter:image" content="${image}">`))
+  assert.match(html, /<meta name="twitter:card" content="summary_large_image">/)
   assert.equal(html.split(paper).length, 2)
   assert.match(html, /@font-face\{font-family:Newsreader/)
   assert.doesNotMatch(html, /<link[^>]*rel="stylesheet"|@import|<script[^>]+src=/)

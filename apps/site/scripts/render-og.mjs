@@ -1,68 +1,73 @@
-/**
- * Renders public/media/og.png, the 1200x630 social card that Base.astro
- * references from og:image and twitter:image. The card uses the site's dark
- * palette from src/styles/site.css so it reads as the same brand as the page.
- * Playwright's Chromium comes from apps/mvp's own @playwright/test dependency.
- *
- * Usage: node scripts/render-og.mjs
- */
+// From the repo root, run node apps/site/scripts/render-og.mjs to refresh
+// the published PNGs. Use --cover for a single private slide or social card.
 import { createRequire } from "node:module"
-import { readFileSync, statSync } from "node:fs"
-import { fileURLToPath } from "node:url"
+import { readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { cards, coverArtwork, socialCard } from "../../../packages/smithers/ui/design/marketing.mjs"
+import { paperTokens } from "../../../packages/smithers/ui/src/design/tokens.ts"
 
-const here = fileURLToPath(new URL(".", import.meta.url))
-const root = resolve(here, "../../..")
-const mvpRequire = createRequire(resolve(root, "apps/mvp/package.json"))
-const { chromium } = mvpRequire("@playwright/test")
+const args = process.argv.slice(2)
+const [flag, format, mode, title, description, output] = args
+if (args.length && (args.length !== 6 || flag !== "--cover" || !["slide", "social"].includes(format) ||
+  !["light", "dark"].includes(mode) || !title.trim() || !output.endsWith(".png"))) {
+  throw Error("Usage: --cover slide|social light|dark 'Title' 'Subtitle' path.png")
+}
 
-const OUT = resolve(here, "../public/media/og.png")
-const SIZE = { width: 1200, height: 630 }
-const MAX_BYTES = 300 * 1024
-const icon = readFileSync(resolve(here, "../public/favicon.svg")).toString("base64")
-
-const geist = readFileSync(resolve(root, "packages/ci/scripts/site/fonts/Geist.woff2")).toString("base64")
-const html = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<style>
-  @font-face { font-family: Geist; src: url(data:font/woff2;base64,${geist}); font-weight:100 900; }
-  html, body { margin: 0; width: ${SIZE.width}px; height: ${SIZE.height}px; }
-  body {
-    background: #141521;
-    color: #f5f4ff;
-    font-family: Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-    -webkit-font-smoothing: antialiased;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    padding: 72px 84px;
-    box-sizing: border-box;
-  }
-  .mark { display: flex; align-items: center; gap: 20px; font-size: 40px; font-weight: 600; letter-spacing: -0.01em; }
-  .mark img { width: 56px; height: 56px;  }
-  h1 { margin: 0; font-size: 104px; line-height: 1.02; letter-spacing: -0.035em; font-weight: 700; }
-  h1 em { font-style: normal; color: #ffdc3d; }
-  .domain { font-family: Geist, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 34px; font-weight: 500; color: #8badc1; }
-</style>
-</head>
-<body>
-  <div class="mark"><img src="data:image/svg+xml;base64,${icon}" alt="" /> Smithers</div>
-  <h1>Build <em>durable</em> flows</h1>
-  <div class="domain">smithers.sh</div>
-</body>
-</html>`
+const root = resolve(import.meta.dirname, "../../..")
+const { chromium } = createRequire(resolve(root, "apps/sh/package.json"))("@playwright/test")
+const face = name => {
+  const font = readFileSync(resolve(root, "packages/ci/scripts/site/fonts", name + ".woff2")).toString("base64")
+  return `@font-face{font-family:${name};src:url(data:font/woff2;base64,${font});font-weight:100 900}`
+}
+const fonts = face("Geist") + face("GeistMono")
 
 const browser = await chromium.launch()
 try {
-  const page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 1, colorScheme: "dark" })
-  await page.setContent(html, { waitUntil: "load" })
-  await page.evaluate(() => document.fonts.ready)
-  await page.screenshot({ path: OUT, type: "png", clip: { x: 0, y: 0, ...SIZE } })
+  async function render(copy, mode = "dark", slide = false) {
+    const width = slide ? 1920 : 1200
+    const height = slide ? 1080 : 630
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
+    const p = paperTokens[mode]
+    await page.setContent(`<!doctype html><meta charset="utf-8"><style>
+      ${fonts}
+      body{margin:0;background:${p.paper};color:${p.ink};font-family:Geist,sans-serif}
+      main{position:absolute;top:0;height:${slide ? 675 : 630}px;width:1200px;transform-origin:0 0;transform:scale(${width / 1200})}
+      svg{display:block}
+      section{position:absolute;top:${slide ? 196 : 174}px;left:70px;width:540px;height:290px;display:grid;align-content:center;gap:22px}
+      h1,p{margin:0;text-wrap:balance;overflow-wrap:anywhere}
+      h1{font-size:90px;letter-spacing:-.06em;line-height:1.03;font-weight:690}
+      p{font-size:35px;letter-spacing:-.03em;line-height:1.22;color:${p.muted};font-weight:450}
+      footer{position:absolute;left:72px;bottom:62px;font:500 22px GeistMono,monospace;color:${p.brand}}
+    </style><main>${copy ? coverArtwork(mode, slide ? 675 : 630) + "<section><h1></h1><p></p></section><footer></footer>" : socialCard()}</main>`)
+    // User copy always stays plain text, including angle brackets and quotes.
+    if (copy) await page.evaluate(async ([title, description, domain]) => {
+      const heading = document.querySelector("h1")
+      heading.textContent = title
+      document.querySelector("p").textContent = description
+      document.querySelector("footer").textContent = domain
+      await document.fonts.ready
+      if (Array.from(document.fonts).some(face => face.status !== "loaded")) throw Error("Missing brand font")
+      const section = document.querySelector("section")
+      const fits = () => section.scrollHeight <= section.clientHeight &&
+        heading.scrollHeight <= 2.1 * parseFloat(getComputedStyle(heading).fontSize)
+      for (let size = 88; !fits() && size >= 56; size -= 2) heading.style.fontSize = size + "px"
+      if (!fits()) throw Error("Shorten the cover text")
+    }, copy)
+    const png = await page.screenshot({ animations: "disabled" })
+    await page.close()
+    if (!slide && png.length > 300 * 1024) throw Error("Social card exceeds 300 KiB")
+    return png
+  }
+  if (args.length) {
+    writeFileSync(output, await render([title, description, "smithers.sh"], mode, format === "slide"))
+  } else {
+    const logo = await render()
+    for (const app of ["mvp", "sh"]) writeFileSync(resolve(root, "apps", app, "public/social-card.png"), logo)
+    for (const [name, copy] of Object.entries(cards)) {
+      const path = name === "docs" ? "site/public/media/og.png" : "sh/public/brand-assets/smithers-" + name + ".png"
+      writeFileSync(resolve(root, "apps", path), await render(copy))
+    }
+  }
 } finally {
   await browser.close()
 }
-const bytes = statSync(OUT).size
-if (bytes > MAX_BYTES) throw new Error(`${OUT} is ${bytes} bytes, above the ${MAX_BYTES} byte budget`)
-console.log(`render-og: wrote ${OUT} (${SIZE.width}x${SIZE.height}, ${bytes} bytes)`)

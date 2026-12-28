@@ -21,13 +21,15 @@ const visibleText = html
   .replace(/<script[\s\S]*?<\/script>/g, " ")
   .replace(/<[^>]+>/g, " ")
 
-test("the marketing page stays unlisted and uses local preview assets", () => {
+test("the marketing page stays unlisted and shares its Smithers preview card", () => {
   assert.match(html, /<title>[^<]+<\/title>/)
   assert.match(html, /<meta name="robots" content="noindex, nofollow">/)
   assert.match(readFileSync(join(siteDir, "_headers"), "utf8"), /^\/\*\n  X-Robots-Tag: noindex, nofollow$/m)
   assert.doesNotMatch(html, /rel="canonical"|property="og:url"|\["bazel",/)
-  assert.match(html, /<meta property="og:image" content="\/og\.png">/)
-  assert.match(html, /<meta name="twitter:image" content="\/og\.png">/)
+  const image = "https://smithers.sh/brand-assets/smithers-bazel.png"
+  assert.ok(html.includes(`<meta property="og:image" content="${image}">`))
+  assert.ok(html.includes(`<meta name="twitter:image" content="${image}">`))
+  assert.match(html, /<footer>[^]*href="https:\/\/smithers\.sh\/brand">Brand<\/a>/)
   assert.match(html, /<meta name="twitter:card" content="summary_large_image">/)
 })
 
@@ -55,7 +57,8 @@ test("every local asset referenced by index.html exists in site/", () => {
     ...extractAttrs(html, "href").filter((v) => v.startsWith("/") && v !== "/"),
     ...extractAttrs(html, "content").filter((v) => v.startsWith("/"))
   ]
-  assert.ok(localRefs.length >= 2, "expected favicon.svg and og.png references")
+  assert.ok(localRefs.includes("/favicon.svg"))
+  assert.ok(existsSync(join(siteDir, "og.png")), "keep the original preview URL working")
   for (const ref of localRefs) {
     const target = join(siteDir, ref.slice(1))
     assert.ok(existsSync(target), `missing local asset ${ref} (${target})`)

@@ -53,6 +53,16 @@ export const html = `<!doctype html>
 <title>Smithers Agent · Review code and its checks</title>
 <meta name="description" content="A terminal coding agent and TypeScript SDK. Review edits and commands, revisit the evidence, and continue where you stopped. Try a CSV repair in your browser.">
 <link rel="canonical" href="https://agent.smithers.sh/">
+<meta property="og:title" content="Smithers Agent">
+<meta property="og:description" content="Review edits and commands, revisit the evidence, and continue where you stopped.">
+<meta property="og:url" content="https://agent.smithers.sh/">
+<meta property="og:image" content="https://smithers.sh/brand-assets/smithers-agent.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Smithers Agent">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://smithers.sh/brand-assets/smithers-agent.png">
+<meta name="twitter:image:alt" content="Smithers Agent">
 <link rel="icon" type="image/svg+xml" href="/agent.svg">
 <link rel="stylesheet" href="/agent.css">
 <script type="module" src="/agent.mjs"></script></head>
@@ -119,7 +129,7 @@ export const html = `<!doctype html>
   </section>
 </main>
 <footer><a class="brand" href="https://smithers.sh/">${mark}Smithers</a>
-<a href="${docs}">Agent docs</a><a href="${repo}/tree/main/packages/smithers/agent">Source</a></footer>
+<a href="${docs}">Agent docs</a><a href="${repo}/tree/main/packages/smithers/agent">Source</a><a href="https://smithers.sh/brand">Brand</a></footer>
 </body></html>`
 
 export const text = `# Smithers Agent

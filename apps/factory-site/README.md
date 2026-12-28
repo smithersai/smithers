@@ -47,7 +47,7 @@ In a clean, trusted checkout of [tevm-factory](https://github.com/evmts/tevm-fac
 
 Refresh the matching Git tree from the same reviewed full clone. From `apps/factory-site`, run `node snapshot.mjs tevm /path/to/tevm-factory` or `node snapshot.mjs smithers /path/to/smithers-factory`. Review the generated `recordings/*-tree.json` before publishing. The generator reads committed objects at the configured revision. It never copies working tree edits.
 
-The explorer uses the local review app’s mark, illustrations and stylesheet in an isolated shadow root. The original #tevm and #smithers links still open Code. Tabs and paths are shareable fragments. With scripts disabled the Apron walkthrough and documentation remain available.
+The explorer uses the local review app’s mark, illustrations and stylesheet in an isolated shadow root. The explorer and Apron walkthrough share the Paper theme, including a reader’s manual choice. Orange tracks regenerated files on the punched cards. Yellow identifies the main action. The original #tevm and #smithers links still open Code. Tabs and paths are shareable fragments. With scripts disabled the Apron walkthrough and documentation remain available.
 
 ## Build the site
 

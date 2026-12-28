@@ -98,6 +98,23 @@ export const demoHarnessSources = Smithers.Filegroup({
 })
 
 /**
+ * Palette, artwork and fonts embedded in slides, captions and the Review App.
+ * Changing the brand re-records every demo that shows it.
+ *
+ * @since 1.0.0
+ */
+export const demoBrandFiles: ReadonlyArray<string> = [
+  "packages/smithers/ui/src/design/tokens.ts",
+  "packages/smithers/ui/design/logos/primary/mark-light.svg",
+  "packages/smithers/ui/design/logos/primary/mark-dark.svg",
+  "packages/ci/scripts/site/fonts/Geist.woff2",
+  "packages/ci/scripts/site/fonts/GeistMono.woff2"
+]
+
+/** The same files as Smithers target inputs. */
+export const demoBrandInputs = demoBrandFiles.map((path) => Smithers.file(`//${path}`))
+
+/**
  * Computes the canonical output file paths (relative to `demos/`) produced
  * by a {@link SmithersDemo} target.
  *
@@ -138,7 +155,7 @@ export const SmithersDemo = (options: SmithersDemoOptions) => {
   return Smithers.Shell.Build({
     summary: options.summary,
     shell: `node --experimental-strip-types demos/harness/record.ts --demo ${options.id}`,
-    data: [demoHarnessSources, demoDirFiles, ...featureInputs, ...extraInputs, ...depTargets],
+    data: [demoHarnessSources, ...demoBrandInputs, demoDirFiles, ...featureInputs, ...extraInputs, ...depTargets],
     outFiles: [...demoOutputFiles(options.id)],
     env: defaultDemoEnv,
     inheritEnv: ["OPENAI_API_KEY", "DEMO_TTS_PROVIDER", "DEMO_TTS_VOICE", "DEMO_TTS_MODEL"],
@@ -252,7 +269,7 @@ export const SmithersReviewApp = (options: {
   return Smithers.Shell.Build({
     summary: "Build self-contained Smithers Release Review Studio app (demos/out/review-app/index.html).",
     shell: "node --experimental-strip-types demos/review-app/build.ts --out demos/out/review-app",
-    data: [demoHarnessSources, reviewAppSources, options.verificationMatrix, ...extraDeps],
+    data: [demoHarnessSources, ...demoBrandInputs, reviewAppSources, options.verificationMatrix, ...extraDeps],
     outFiles: [
       "out/review-app/index.html",
       "out/review-app/catalog.json",

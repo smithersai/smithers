@@ -215,7 +215,7 @@ function plateStyles() {
         id +
         "{display:block}" +
         (active
-          ? current + ":is(" + active + "){--stock:var(--signal);--generated:inline;--cached:none;color:var(--accent);font-weight:640}"
+          ? current + ":is(" + active + "){--stock:var(--signal);--generated:inline;--cached:none;color:var(--generated-ink);font-weight:640}"
           : "") +
         (id === "language" || id === "fix"
           ? current + ".swift{display:none}" + current + ".rust{display:inline}"
@@ -385,6 +385,7 @@ function view(h) {
     h.footer.children(
       h.a.attr("href", "https://smithers.sh").children("Smithers ↗"),
       h.a.attr("href", dashboard).children("VibeLang factory ↗"),
+      h.a.attr("href", "https://smithers.sh/brand").children("Brand"),
       h.a.class("home-only").attr("href", "#top").children("Back to top ↑"),
       h.a.class("docs-only").attr("href", docs).children("Back to top ↑")
     )
@@ -446,6 +447,7 @@ function readingFont() {
 export async function build(project = "tevm") {
   const name = project === "smithers" ? "Smithers" : "TEVM"
   const pageTitle = name + " Factory · Code · Smithers"
+  const image = "https://smithers.sh/brand-assets/smithers-factory.png"
   const description = "Browse " + name + " Factory source, explore mythical history and compare two recorded builds."
   const html = await renderView("SmithersFactory", view)
   const { content, index, mobile } = guideHtml()
@@ -468,9 +470,19 @@ export async function build(project = "tevm") {
 <meta name="theme-color" content="${paperTokens.dark.paper}" media="(prefers-color-scheme: dark)">
 <title>${pageTitle}</title>
 <meta name="description" content="${description}">
+<meta property="og:type" content="website">
 <meta property="og:title" content="${pageTitle}">
 <meta property="og:description" content="${description}">
 <meta property="og:url" content="https://factory.smithers.sh/${project}">
+<meta property="og:image" content="${image}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Smithers Factory">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${pageTitle}">
+<meta name="twitter:description" content="${description}">
+<meta name="twitter:image" content="${image}">
+<meta name="twitter:image:alt" content="Smithers Factory">
 <link rel="canonical" href="https://factory.smithers.sh/${project}">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(symbol)}">
 <style>${typography()}\n${readingFont()}\n${paper}\n${css}\n${plateStyles()}

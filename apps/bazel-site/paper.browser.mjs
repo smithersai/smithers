@@ -11,7 +11,16 @@ test("Bazel follows the OS and Starlight follows the reader", async t => {
   t.after(() => browser.close())
   for (const colorScheme of ["dark", "light"]) {
     const page = await browser.newPage({ offline: true, colorScheme })
-    await page.setContent(read("./site/index.html"))
+    const policy = read("./site/_headers").match(/Content-Security-Policy: (.+)/)[1]
+    await page.setContent(read("./site/index.html").replace("<head>",
+      `<head><meta http-equiv="Content-Security-Policy" content="${policy}">`))
+    const fonts = await page.evaluate(async () => {
+      await document.fonts.ready
+      return [...document.fonts].filter(face => face.status === "loaded").map(face => face.family)
+    })
+    assert.deepEqual(fonts.sort(), ["Geist", "GeistMono"])
+    const action = await page.locator(".nav .manual").evaluate(a => getComputedStyle(a).backgroundColor)
+    assert.equal(action, "rgb(255, 220, 61)")
     for (const width of [320, 768, 1280]) {
       await page.setViewportSize({ width, height: 800 })
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)

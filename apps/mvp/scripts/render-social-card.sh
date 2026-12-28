@@ -1,6 +1,6 @@
 #!/bin/sh
-# Requires librsvg (rsvg-convert); run from any directory.
+# Keep the hosted apps, product pages and documentation on the same templates.
 set -eu
-cd "$(dirname "$0")/.."
-rsvg-convert --width 1200 --height 630 public/social-card.svg --output public/social-card.png
-cp public/social-card.png ../sh/public/social-card.png
+cd "$(dirname "$0")/../../.."
+node packages/smithers/ui/design/sync-identity.mjs
+exec node apps/site/scripts/render-og.mjs

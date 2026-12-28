@@ -484,6 +484,27 @@ test("a returning dashboard visitor escapes the old cached home page on both pro
   }
 })
 
+test("Factory keeps the chosen Paper theme and a single yellow action across the explorer and guide", async t => {
+  const page = await browser.newPage({ colorScheme: "light" })
+  t.after(() => page.close())
+  await page.goto(origin + "/smithers")
+  const color = locator => page.locator(locator).evaluate(el => getComputedStyle(el).backgroundColor)
+  const brand = page.getByRole("link", { name: "Brand", exact: true })
+  assert.equal(await brand.getAttribute("href"), "https://smithers.sh/brand")
+  assert.equal(await color(".edition-actions .primary"), "rgb(255, 220, 61)")
+  assert.notEqual(await color(".source-tools .clone summary"), await color(".edition-actions .primary"))
+  await page.locator('[data-focus="theme"]').click()
+  const night = await color("#projects")
+  assert.equal(night, "rgb(20, 21, 33)")
+  await page.getByRole("link", { name: "Apron walkthrough" }).click()
+  assert.equal(await color("html"), night)
+  assert.equal(await brand.getAttribute("href"), "https://smithers.sh/brand")
+  assert.equal(await color(".links .sui-button-solid"), "rgb(255, 220, 61)")
+  assert.equal(await page.locator(".brand .smithers-s").evaluate(el => getComputedStyle(el).fill), "rgb(189, 170, 255)")
+  await page.reload()
+  assert.equal(await color("html"), night)
+})
+
 test("the explorer and guide share a keyboard accessible product menu", async t => {
   const page = await browser.newPage({ hasTouch: true, colorScheme: "dark" })
   t.after(() => page.close())

@@ -8,6 +8,7 @@ import {
   renderWalkthroughSlideHtml,
   sliceCodeLines
 } from "../harness/adapters/code-walkthrough.ts"
+import { assertBranded } from "./brand.ts"
 
 describe("code-walkthrough & api adapters", () => {
   it("slices exact highlighted lines with dimmed surrounding context", () => {
@@ -59,6 +60,7 @@ describe("code-walkthrough & api adapters", () => {
     assert.match(html, /Why It Is Designed This Way/)
     assert.match(html, /L27–L31/)
     assert.match(html, /code-row active/)
+    assertBranded(html)
   })
 
   it("loads all checked-in walkthrough specs and extracts codeHighlights", () => {

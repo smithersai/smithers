@@ -135,10 +135,7 @@ test("Effect UI renders the public docs, matching copy and reachable local links
     assert.doesNotMatch(doc, /(?:works with|keep using) any CI/i)
   }
   assert.ok(page.replaceAll(/<\/?span>/g, "").includes("<code>npx --yes " + manual + " inventory</code>"))
-  for (const html of [page, launch]) {
-    assert.ok(html.includes('property="og:image" content="https://ci.smithers.sh/blog/media/schedule.png"'))
-    assert.match(html, /property="og:image:alt" content="Vite job order simulation/)
-  }
+  assert.ok(launch.includes('src="/blog/media/schedule.png"'))
   const pairs = JSON.parse(await readFile(new URL("../benchmarks/results/2026-12-15/failure-times.json", import.meta.url), "utf8"))
   const times = Object.values(pairs).flatMap(repo => repo["4"])
   const count = sign => times.filter(([before, after]) => Math.sign(after - before) === sign).length
@@ -163,6 +160,16 @@ test("Effect UI renders the public docs, matching copy and reachable local links
   for (const [name, html] of pages) {
     const absolute = "https://ci.smithers.sh" + (name === "index.html" ? "/" : "/" + name.slice(0, -5))
     assert.ok(html.includes('<link rel="canonical" href="' + absolute + '">'))
+    assert.ok(html.includes('<meta property="og:url" content="' + absolute + '">'), name)
+    assert.doesNotMatch(html, /(?:<title>|property="og:title" content=")Smithers CI · Smithers CI/, name)
+    const card = "https://smithers.sh/brand-assets/smithers-ci.png"
+    for (const tag of ['property="og:image"', 'name="twitter:image"']) {
+      assert.ok(html.includes('<meta ' + tag + ' content="' + card + '">'), name)
+    }
+    assert.match(html, /property="og:image:alt" content="Smithers CI/, name)
+    assert.match(html, /name="twitter:card" content="summary_large_image"/, name)
+    assert.match(html, /<link rel="icon" href="data:image\/svg\+xml,/, name)
+    assert.match(html, /<a [^>]*href="https:\/\/smithers\.sh\/brand">Brand<\/a>/, name)
     assert.doesNotMatch(html, /opt-in preview|source preview|predictive preview/i)
     if (name === "playground.html") continue // Its hash routes are exercised in playground.browser.mjs
     if (name !== "contact.html" && name !== "invite.html") {
@@ -238,6 +245,7 @@ test("Smithers CI landing page works with a keyboard, denied clipboard access an
     await page.emulateMedia({ colorScheme })
     assert.equal(await symbol.evaluate(el => getComputedStyle(el).fill), color)
     assert.equal(await processor.evaluate(el => getComputedStyle(el).fill), "rgb(97, 70, 202)")
+    assert.equal(await page.locator("#benchmark .primary").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(255, 220, 61)")
   }
   assert.equal(await page.locator(".logo b").innerText(), "CI")
   assert.equal(await page.locator(".pipeline, #demo h2, .instrument, form, .measurement").count(), 0)
@@ -580,6 +588,12 @@ test("Smithers CI landing page works with a keyboard, denied clipboard access an
     if (path === "index.html" || !path.endsWith(".html")) continue
     await page.goto(origin + "/" + path.slice(0, -5))
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320, path)
+    assert.ok(await page.locator("header .product-symbol").evaluate(svg =>
+      getComputedStyle(svg).filter === "none" && svg.clientWidth === 34 && svg.clientHeight === 34
+    ), path)
+    assert.ok(await page.locator("header > a, header > nav > a, footer > a").evaluateAll(links =>
+      links.every(link => link.clientHeight >= 44 && link.scrollWidth <= link.clientWidth)
+    ), path)
     if (path === "playground.html" || path === "contact.html" || path === "invite.html") continue
     const mobile = page.locator(".jump")
     await mobile.locator("summary").click()

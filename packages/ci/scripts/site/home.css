@@ -6,9 +6,11 @@
 .hero h1 { margin: 0 auto 22px; font-size: clamp(50px, 6.7vw, 86px); font-weight: 700; line-height: 1.08; letter-spacing: -.056em; word-spacing: .035em }
 .hero h1 em, .hero h1 span { display: inline-block; white-space: nowrap }
 .hero h1 em { font-style: italic; padding-right: .16em }
-/* The hand-drawn underline is the Factory headline's. */
-.hero h1 span {
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 14' preserveAspectRatio='none'%3E%3Cpath d='M2 9Q72 0 198 4Q92 5 24 13Q12 14 2 9Z' fill='%23ffc821'/%3E%3C/svg%3E") 0 100% / 100% .17em no-repeat
+/* Keep the hand-drawn line on the text. Signal belongs to Copy Prompt. */
+.hero h1 span { position: relative; width: fit-content; margin-inline: auto }
+.hero h1 span::after {
+  content: ""; position: absolute; inset: auto 0 0; height: .17em; background: var(--accent);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 14' preserveAspectRatio='none'%3E%3Cpath d='M2 9Q72 0 198 4Q92 5 24 13Q12 14 2 9Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat
 }
 .home .lead { font-size: 18px; line-height: 1.6; color: var(--lead); text-wrap: pretty }
 .pitch .lead { margin: auto; max-width: 31em; text-wrap: balance }

@@ -69,6 +69,7 @@ try {
 // Preserve the current dialog, selection and scroll position when the OS changes.
 function setDark(value) {
   dark = value
+  document.documentElement.dataset.theme = dark ? "dark" : "light"
   host.classList.toggle("night", dark)
   const toggle = get('[data-focus="theme"]')
   if (toggle) {
@@ -76,6 +77,7 @@ function setDark(value) {
     toggle.innerHTML = icon(dark ? "sun" : "moon")
   }
 }
+setDark(dark)
 systemTheme.addEventListener("change", (event) => {
   if (followSystem) setDark(event.matches)
 })
@@ -203,7 +205,6 @@ function render() {
   const { a, b } = current
   const patch = view === "code" ? null : diff(a.text, b.text)
   document.title = product.name + " Factory · " + tabs[view] + " · Smithers"
-  host.classList.toggle("night", dark)
   const checks = variants
     .map(
       ({ demo: result, checks, profile }, i) => `
@@ -241,7 +242,7 @@ function render() {
 `
   root.innerHTML = `<style>${style}</style>
   <header class="repohead"><div class="mast">
-    <a href="https://smithers.sh" class="word"><img src="${logo}" alt="Smithers" width="36" height="36">Factory</a>
+    <a href="https://smithers.sh" class="word"><img src="${logo}" alt="Smithers" width="34" height="34">Factory</a>
     <smithers-products current="factory"></smithers-products>
     <div class="chooser" aria-label="Factories">${Object.entries(products)
       .map(
@@ -291,7 +292,7 @@ function render() {
     ${view === "history" ? history : view === "checks" ? '<div class="results">' + checks + "</div>" : files()}
 `
     }
-    ${proofPanel(id)}<div class="credits"><span>Recorded examples · Each profile replayed ${count} steps from saved outputs. <a href="${url}/blob/${revision}/README.md">Scope ↗</a></span><a href="#main">Apron walkthrough</a><a href="#docs">Documentation</a><a href="https://factory.smithers.sh/smithersai/vibelang/-/factory">VibeLang dashboard ↗</a></div>
+    ${proofPanel(id)}<div class="credits"><span>Recorded examples · Each profile replayed ${count} steps from saved outputs. <a href="${url}/blob/${revision}/README.md">Scope ↗</a></span><a href="#main">Apron walkthrough</a><a href="#docs">Documentation</a><a href="https://factory.smithers.sh/smithersai/vibelang/-/factory">VibeLang dashboard ↗</a><a href="https://smithers.sh/brand">Brand</a></div>
   `}
   </main>
   <dialog id="local" aria-labelledby="local-title"><div class="bar"><b id="local-title">Rebuild ${product.name} locally</b><button class="outline" id="dismiss">Close</button></div>
