@@ -39,11 +39,13 @@ never resolves a credential path against the current directory.
   control characters stripped and is at most `VERSION_MAX_LENGTH` (64)
   characters, so a hostile binary cannot drive the terminal that renders it.
   A probe that throws or rejects leaves that version `null`; other rows remain available.
+  Rows that share a binary, such as OpenCode's three, share one probe.
 - **The account.** Per vendor, off this user's own files: `.claude.json`'s (only in an absolute `CLAUDE_CONFIG_DIR` when set, otherwise `~`)
   `oauthAccount` then `.credentials.json`, the Codex `auth.json` `id_token`'s
   `email` claim (decoded, never verified, never returned), the OpenCode
   `auth.json` providers, and so on, with the vendor's API-key environment
-  variable as the last signal. OpenCode's three rows and Crush's `providers.json`
+  variable as the last signal. Crush, Amp and Cursor Agent check their variables
+  first. Kimi, Hermes and Pi check none. OpenCode's three rows and Crush's `providers.json`
   honor `XDG_DATA_HOME`; Crush's `crush.json` and Amp's `secrets.json` honor
   `XDG_CONFIG_HOME`. OpenCode also recognizes `CEREBRAS_API_KEY` and
   `OPENROUTER_API_KEY`, using the same credential keys as its model listing. The status is one of `signed-in`, `api-key`,
@@ -197,8 +199,10 @@ Anything else — `SMITHERS_CLOUD_TOKEN`, `GITHUB_TOKEN`, every provider API
 key — is dropped, because a process that only prints its version has no
 business holding a credential. `probeEnv` also drops relative `PATH` entries,
 so a probed script's `#!/usr/bin/env node` cannot resolve an interpreter out
-of the cwd. `probeEnv(source, platform?)` defaults to the native platform;
-an explicit platform selects its path separators and absolute-path rules.
+of the cwd. `probeEnv(source, platform?)` uses Windows path rules when `source`
+has `OS=Windows_NT`, which Windows always sets, and POSIX rules otherwise. If you
+pass a filtered environment on Windows, keep `OS` or pass `platform`.
+`modelProbeEnv` has no `platform` parameter, so it needs `OS`.
 On Windows, a copied `Path` (or any casing) is forwarded as `PATH`.
 
 A model-list probe uses `modelProbeEnv(id, source)` instead: `probeEnv` plus

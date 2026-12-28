@@ -25,7 +25,7 @@ const readSignal = (detector: Detector, host: HarnessHost): Signal => {
  * A row with no binary is `unavailable` and is never probed, even when its
  * credentials are on disk. Version probes for the installed binaries run in
  * parallel, so a caller waits for the slowest CLI once rather than for the
- * sum of them.
+ * sum of them. Rows that share a binary share one probe.
  * Returned versions are parsed, stripped of controls and bounded even when
  * the host supplies raw probe output. A failed version probe returns a null
  * version; a failed credential read leaves that row binary-only. Neither
@@ -43,23 +43,26 @@ export const detectHarnessesWith = async (
   if (detectors.length === 0) return []
   const signalHost = isAbsoluteHostPath(host, host.home) ? host : { ...host, isFile: () => false, readText: () => null }
   const found = detectors.map((detector) => ({ detector, binary: findBinary(detector.binary, host) }))
-  const versions = await Promise.all(
-    found.map(async ({ binary }) => {
-      if (binary === null) return null
-      try {
-        return await host.version(binary)
-      } catch {
-        return null
-      }
-    })
+  const binaries = [...new Set(found.flatMap(({ binary }) => binary === null ? [] : [binary]))]
+  const versions = new Map(
+    await Promise.all(
+      binaries.map(async (binary): Promise<[string, string | null]> => {
+        try {
+          return [binary, await host.version(binary)]
+        } catch {
+          return [binary, null]
+        }
+      })
+    )
   )
-  return found.map(({ binary, detector }, index) => {
+  return found.map(({ binary, detector }) => {
+    const version = binary === null ? null : versions.get(binary) ?? null
     const signal = binary === null ? null : readSignal(detector, signalHost)
     return {
       id: detector.id,
       displayName: detector.displayName,
       binary,
-      version: versions[index] == null ? null : parseVersionLine(versions[index]),
+      version: version === null ? null : parseVersionLine(version),
       status: signal === null ? "unavailable" : signal.status,
       account: signal === null ? null : signal.account,
       launch: { argv: [...detector.launch] },
