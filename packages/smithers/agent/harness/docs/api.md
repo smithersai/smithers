@@ -316,15 +316,19 @@ The first such reading is asked about every
 segment so far. Marking changes nothing the model is sent: the prefix a
 request is sent stays byte-stable until a compaction.
 
-A frame compacts for one of two reasons. The window crossed its budget
+A frame compacts for one of three reasons. The window crossed its budget
 (`Compaction.shouldCompact` and `selectPrefix` at their defaults): this
 applies at any size, judged or not, because a context within the reserve of
 its window cannot send another call. Or the boundary before it took a
 supervisor reading, of a context above `Compaction.judgedAbove`, that fired
 `outdated_context` or `irrelevant_context` (`Steering.DrainRecord.compact`,
 carried on `State.compactionDue` for that frame alone). A model whose window
-is under `judgedAbove` plus the reserve compacts on its budget only. A
-judged run then marks each prefix segment `keep`, `squash` or `remove`. Pins, read
+is under `judgedAbove` plus the reserve compacts on its budget only. Or the
+provider refused the frame's request as too long (`context_overflow`), whatever
+window the host declared: the frame compacts, keeping about half of its
+transcript whole at most and nothing on the judge's word, then asks once more. A second
+refusal, or a window with nothing to give up, fails the run. A
+judged run otherwise marks each prefix segment `keep`, `squash` or `remove`. Pins, read
 from `State.segmentFacts` and the still-failing checks, fix what must
 survive: a summary is squashed; steering, the person's segments and the
 newest segment that ran each still-failing check are kept; a segment that

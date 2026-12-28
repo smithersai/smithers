@@ -2641,6 +2641,11 @@ interface FrameClock {
   judgeMs: number
   compactionMs: number
   /**
+   * How many model calls of each purpose the frame has made, which numbers the
+   * next: a frame that asks again after a refusal opens no second call one.
+   */
+  readonly calls: { frame: number; compaction: number }
+  /**
    * Ends the record of the model call the frame is waiting on, when it is
    * waiting on one: what the run's own interruption handler calls, so a call
    * the run was interrupted in is recorded as one that did not settle.
@@ -2808,12 +2813,13 @@ const summarized = (
       toolChoice: "none",
       params: summaryRequest.params
     })
-    yield* requested(state, engine, request, "compaction", 1, emit)
+    const attempt = ++spent.calls.compaction
+    yield* requested(state, engine, request, "compaction", attempt, emit)
     const startedAt = yield* Clock.currentTimeMillis
     const reached = staged(startedAt)
     const { failing, hearing, settled: ended } = unsettled(
       state,
-      { attempt: 1, purpose: "compaction" },
+      { attempt, purpose: "compaction" },
       startedAt,
       reached,
       emit,
@@ -2958,7 +2964,7 @@ const MarksRecord = Schema.Array(compactionMarks.Marked)
  * first, then the answers the run stored for what they leave open, resolved
  * against the window. What is still unmarked is asked in one reading,
  * recorded under the prefix it marks, so a replay re-keys the same summary;
- * with nothing unmarked nothing is asked, and the stored answers, which
+ * with nothing unmarked, or after a refusal, nothing is asked, and the stored answers, which
  * each recorded drain rebuilds, resolve the same marks on replay. Undefined,
  * and every segment squashed, when that reading could not be judged, which
  * journals `decision-unjudged`.
@@ -2969,7 +2975,8 @@ const marked = (
   prefixLength: number,
   engine: EngineLike.EngineLike,
   emit: (event: AgentEvent.AgentEvent) => Effect.Effect<void>,
-  taskOf: (window: ContextWindow.ContextWindow) => string
+  taskOf: (window: ContextWindow.ContextWindow) => string,
+  overflowed: boolean
 ): Effect.Effect<
   {
     readonly marks: ReadonlyArray<compactionMarks.Marked> | undefined
@@ -2983,7 +2990,7 @@ const marked = (
     const failing = state.checks.filter((check) => check.failing).map((check) => check.label)
     const pinned = compactionMarks.pins(segments, prefixLength, facts, failing)
     const open = compactionMarks.unpinned(pinned)
-    const missing = open.filter((index) => facts[index]?.answer === undefined)
+    const missing = overflowed ? [] : open.filter((index) => facts[index]?.answer === undefined)
     const budget: compactionMarks.Budget = {
       contextWindow: state.contextWindowTokens,
       reserve: defaultReserve,
@@ -2997,7 +3004,9 @@ const marked = (
         Effect.orDie
       )
     const stored = new Map(open.flatMap((index) => {
-      const answer = facts[index]?.answer
+      // Keeping what is only useful is weighed against the declared size, which
+      // the provider has just refused: after a refusal only a pin keeps.
+      const answer = overflowed ? { remove: 0, keep: 0 } : facts[index]?.answer
       return answer === undefined ? [] : [[index, answer] as const]
     }))
     if (missing.length === 0) return { marks: yield* resolved(stored) }
@@ -3081,11 +3090,13 @@ const compacted = (
   emit: (event: AgentEvent.AgentEvent) => Effect.Effect<void>,
   judged: boolean,
   taskOf: (window: ContextWindow.ContextWindow) => string,
-  spent: FrameClock
+  spent: FrameClock,
+  /** The provider refused this window as too long, whatever size the host declared. */
+  overflowed = false
 ): Effect.Effect<State, HarnessError | Model.ModelFailure> =>
   Effect.gen(function*() {
     const startedAt = yield* Clock.currentTimeMillis
-    const over = Compaction.shouldCompact({
+    const over = overflowed || Compaction.shouldCompact({
       total: state.contextWindow.tokens.total,
       contextWindow: state.contextWindowTokens
     })
@@ -3093,17 +3104,35 @@ const compacted = (
     // A due compaction is this frame's alone, taken or not.
     const opened = due.length === 0 ? state : advance(state, { compactionDue: [] })
     if (!over && due.length === 0) return opened
-    const prefixLength = Compaction.selectPrefix(state.contextWindow)
+    // A refused window may hold less than a compaction usually keeps whole, so
+    // about half of it is kept at most.
+    const prefixLength = Compaction.selectPrefix(state.contextWindow, {
+      keepRecent: overflowed
+        ? Math.min(
+          defaultKeepRecent,
+          compactable(state.contextWindow.segments).reduce((sum, segment) => sum + segment.tokens.value, 0) / 2
+        )
+        : defaultKeepRecent
+    })
     // Nothing compactable is not a failure: a window that is all prefix has
     // already given up everything it can, and the frame proceeds as declared.
     if (prefixLength === 0) return opened
     const causes: ReadonlyArray<typeof AgentEvent.CompactionCause.Type> = [...(over ? ["budget" as const] : []), ...due]
     const facts = judged ? alignedFacts(state, compactable(state.contextWindow.segments)) : undefined
     const unaligned = judged && facts === undefined
-    const reading = facts === undefined ? undefined : yield* marked(state, facts, prefixLength, engine, emit, taskOf)
+    const reading = facts === undefined ? undefined : yield* marked(
+      state,
+      facts,
+      prefixLength,
+      engine,
+      emit,
+      taskOf,
+      overflowed
+    )
     const marks = reading?.marks
-    // An early compaction that would keep every segment gives nothing up.
-    if (!over && marks !== undefined && marks.every((mark) => mark.mark === "keep")) return opened
+    // An early compaction that would keep every segment gives nothing up, and
+    // after a refusal the provider would refuse the same window again.
+    if ((!over || overflowed) && marks !== undefined && marks.every((mark) => mark.mark === "keep")) return opened
     // `InvalidStep` is discharged as a defect, not surfaced as a typed failure.
     // Every call below receives the same immutable window, `selectPrefix`'s
     // own output, marks resolved one per prefix segment, and the state's
@@ -3159,6 +3188,17 @@ const compacted = (
       segmentFacts: factsAfter(state, prefixLength, marks?.map((mark) => mark.mark))
     })
   })
+
+/** Whether a sealed step failed because the provider could not fit the request in the model's window. */
+const contextOverflowed = (error: HarnessError | Model.ModelFailure): boolean => {
+  let current: unknown = error
+  // A host may hand the refusal on inside its own error.
+  for (let depth = 0; depth < 8 && current instanceof Error; depth++) {
+    if (current instanceof ModelError.ModelError) return current.code === "context_overflow"
+    current = current.cause
+  }
+  return false
+}
 
 /**
  * The step the controller takes after one frame settles.
@@ -3235,9 +3275,11 @@ const seal = (
 ): Effect.Effect<Sealed, HarnessError | Model.ModelFailure> =>
   Effect.gen(function*() {
     let contextWindow = state.contextWindow
+    const refused = spent.calls.frame
     // The refusal the attempt before this one met, which is why this one asks.
     let reask: Cell.RejectionCode | undefined
-    for (let attempt = 0;; attempt++) {
+    for (let attempt = refused;; attempt++) {
+      spent.calls.frame = attempt + 1
       const request = yield* Effect.fromResult(requestFrom(state, contextWindow))
       yield* requested(state, engine, request, "frame", attempt + 1, emit, reask)
       // Timed on the injected clock, never on ambient wall time, so a test that
@@ -3314,7 +3356,7 @@ const seal = (
           boundary: "workspace-program:" + attempt
         })
       }
-      if (cell._tag === "Success" || attempt >= state.revalidations) {
+      if (cell._tag === "Success" || attempt - refused >= state.revalidations) {
         return { contextWindow, answer: settled.message, cell }
       }
       reask = cell.failure.code
@@ -3910,7 +3952,7 @@ const frame = (
     // `State.segmentFacts` too.
     const opening = (window: ContextWindow.ContextWindow): number =>
       window.segments.filter((segment) => segment.kind === "transcript").length
-    const state = sectioned._tag === "Success"
+    const unsealed = sectioned._tag === "Success"
       ? advance(compactedState, {
         contextWindow: sectioned.success,
         sectioned: true,
@@ -3926,15 +3968,32 @@ const frame = (
     yield* emit(
       new AgentEvent.TurnOpened({
         eventType: eventType.turnOpened,
-        seat: state.seat,
-        modelParams: state.modelParams,
+        seat: unsealed.seat,
+        modelParams: unsealed.modelParams,
         activeToolNames: [],
-        contextDigest: state.contextWindow.digest
+        contextDigest: unsealed.contextWindow.digest
       })
     )
     if (sectioned._tag === "Failure") return yield* Effect.fail(sectioned.failure)
 
-    const { answer, cell: sealed, contextWindow } = yield* seal(input, sandbox, state, engine, emit, spent)
+    // The provider's own refusal is the last word on a window's size: a local
+    // server, or a model the catalog has not met, can hold less than the host
+    // declared. The frame compacts once and asks again. A window with nothing
+    // left to give up, or one refused a second time, fails as it did.
+    const { state, step } = yield* seal(input, sandbox, unsealed, engine, emit, spent).pipe(
+      Effect.map((step) => ({ state: unsealed, step })),
+      Effect.catchIf(contextOverflowed, (refusal) =>
+        Effect.gen(function*() {
+          const smaller = yield* timedAs(
+            spent,
+            "compactionMs",
+            compacted(unsealed, engine, emit, input.judged ?? false, taskOf, spent, true)
+          )
+          if (smaller.contextWindow.digest === unsealed.contextWindow.digest) return yield* Effect.fail(refusal)
+          return { state: smaller, step: yield* seal(input, sandbox, smaller, engine, emit, spent) }
+        }))
+    )
+    const { answer, cell: sealed, contextWindow } = step
     const settling = (
       boundary: string,
       printed: string,
@@ -3956,7 +4015,7 @@ const frame = (
       printed,
       facts,
       written,
-      compacted: compactedState.contextWindow.digest !== input.state.contextWindow.digest,
+      compacted: compactedState.contextWindow.digest !== input.state.contextWindow.digest || state !== unsealed,
       spent
     })
 
@@ -4898,7 +4957,8 @@ export const run = (
           modelMs: 0,
           cellMs: 0,
           judgeMs: 0,
-          compactionMs: 0
+          compactionMs: 0,
+          calls: { frame: 0, compaction: 0 }
         }
         active = { frame: current.frame, spent }
         const catalog = input.refreshFlows === undefined ? input.flows : yield* engine.record({

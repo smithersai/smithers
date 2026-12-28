@@ -3753,6 +3753,90 @@ describe("CellTurn compaction", () => {
     expect(of(events, "compaction-settled")).toHaveLength(0)
     expect(of(events, "resolved")).toHaveLength(1)
   })
+
+  const overflow: ScriptedModel.Step = {
+    events: [],
+    failure: new ModelError.ModelError({ code: "context_overflow", message: "too long", httpStatus: 400 })
+  }
+  const unbudgeted = (contextWindow: ContextWindow.ContextWindow) =>
+    CellTurn.make({
+      session: "session-1",
+      seat: "anthropic:test-model",
+      modelParams: ModelRequest.GenerationParams.make(),
+      layers: ["layer-a"],
+      capabilityEnvelope: [],
+      placement: Option.none(),
+      contextWindow,
+      // Far above what the provider turns out to hold.
+      contextWindowTokens: 1_000_000,
+      maxFrames: 2
+    })
+
+  it("compacts and asks again in the same frame when the provider refuses the window as too long", async () => {
+    const { events, failure, model } = await run({
+      script: [overflow, prose("the compacted summary"), emits(`ctx.done("done")`)],
+      state: unbudgeted(crowded),
+      flows: []
+    })
+
+    expect(failure).toBeUndefined()
+    expect(of(events, "model-failed")).toMatchObject([{ frame: 0, purpose: "frame", code: "context_overflow" }])
+    expect(of(events, "compaction-settled")).toMatchObject([{ frame: 0, causes: ["budget"] }])
+    expect(of(events, "turn-opened")).toHaveLength(1)
+    expect(of(events, "resolved")).toHaveLength(1)
+    const [refused, , asked] = model.recorder.requests
+    expect(JSON.stringify(asked!.messages).length).toBeLessThan(JSON.stringify(refused!.messages).length)
+    expect(JSON.stringify(asked!.messages)).toContain("the compacted summary")
+  })
+
+  it("fails with the refusal when the compacted window is refused too, or nothing can be given up", async () => {
+    const twice = await run({
+      script: [overflow, prose("the compacted summary"), overflow],
+      state: unbudgeted(crowded),
+      flows: []
+    })
+    expect(JSON.stringify(twice.failure)).toContain("context_overflow")
+    expect(of(twice.events, "compaction-settled")).toHaveLength(1)
+
+    const small = await run({ script: [overflow], state: unbudgeted(window), flows: [] })
+    expect(JSON.stringify(small.failure)).toContain("context_overflow")
+    expect(of(small.events, "compaction-settled")).toEqual([])
+  })
+
+  it("compacts a refused window smaller than what a compaction usually keeps whole", async () => {
+    const little = ContextWindow.make({
+      modelId: "test-model",
+      segments: [crowded.segments[0]!, ...["one", "two", "three", "four"].map((label) => bulk(label, 1_000))]
+    })
+    expect(Compaction.selectPrefix(little)).toBe(0)
+    const { events, failure, model } = await run({
+      script: [overflow, prose("the compacted summary"), emits(`ctx.done("done")`)],
+      state: unbudgeted(little),
+      flows: []
+    })
+    expect(failure).toBeUndefined()
+    expect(of(events, "compaction-settled")).toHaveLength(1)
+    const asked = JSON.stringify(model.recorder.requests[2]!.messages)
+    expect(asked).toContain("the compacted summary")
+    expect(asked).not.toContain("one: detail")
+    expect(asked).toContain("four: detail")
+  })
+
+  it("numbers the calls of a refused frame on from the ones before the refusal", async () => {
+    const { events, failure } = await run({
+      script: [prose("no cell here"), overflow, prose("the compacted summary"), emits(`ctx.done("done")`)],
+      state: unbudgeted(crowded),
+      flows: []
+    })
+    expect(failure).toBeUndefined()
+    expect(of(events, "model-requested").map(({ attempt, purpose }) => [purpose, attempt])).toEqual([
+      ["frame", 1],
+      ["frame", 2],
+      ["compaction", 1],
+      ["frame", 3]
+    ])
+    expect(of(events, "model-settled").map(({ attempt }) => attempt)).toEqual([1, 3])
+  })
 })
 
 /** A compaction-ready state over `contextWindow`, with every demand disarmed. */
@@ -4029,6 +4113,31 @@ describe("CellTurn compaction cost", () => {
 })
 
 describe("CellTurn judged compaction, as its records tell it", () => {
+  it("keeps nothing on a judge's word once the provider has refused the window, and asks it nothing", async () => {
+    // Keeping everything fits the declared window, and would send the refused request again.
+    const judge = marksJudge(() => ({ remove: 0.05, keep: 0.95 }))
+    const { events, failure, model } = await run({
+      script: [
+        {
+          events: [],
+          failure: new ModelError.ModelError({ code: "context_overflow", message: "too long", httpStatus: 400 })
+        },
+        prose("the compacted summary"),
+        emits(`ctx.done("done")`)
+      ],
+      state: compactionState(crowded, 1_000_000),
+      flows: [],
+      evaluator: judge.layer,
+      judged: true
+    })
+    expect(failure).toBeUndefined()
+    expect(judge.asked).toEqual([])
+    const [settled] = of(events, "compaction-settled")
+    expect(settled!.marks!.map(({ mark }) => mark)).toEqual(settled!.marks!.map(() => "squash"))
+    expect(settled!.context!.after).toBeLessThan(settled!.context!.before / 2)
+    expect(JSON.stringify(model.recorder.requests[2]!.messages)).toContain("the compacted summary")
+  })
+
   it("names the trigger on the reading, the boundary that took it, and the compaction it caused", async () => {
     const judge = marksJudge(
       () => ({ remove: 0.95, keep: 0.05 }),
