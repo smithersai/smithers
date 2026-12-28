@@ -57,6 +57,26 @@ test("the support reference states every released Node engine range and current 
   }
 })
 
+test("the support matrix links to the current release, browser and fault evidence", () => {
+  const page = read("apps/site/docs/reference/support-matrix.md")
+  const paths = [...page.matchAll(/\]\(https:\/\/github\.com\/smithersai\/smithers\/blob\/main\/([^#)]+)/g)]
+    .map(([, path]) => path)
+  for (const source of [
+    ".smithers/flows/release/pack-release.mjs",
+    ".smithers/flows/release/smoke-release.mjs",
+    "packages/repo-targets/browser/browser-contract.mjs",
+    "packages/repo-targets/contracts/fault-gaps.md"
+  ]) {
+    assert.ok(paths.includes(source), `missing citation: ${source}`)
+    assert.ok(read(source).length > 0, source)
+  }
+  assert.deepEqual(paths.filter((path) => path.startsWith("scripts/")), [])
+  // The public route redirects to the Markdown on GitHub, where /docs points to github.com.
+  assert.doesNotMatch(page, /\]\(\//)
+  assert.ok(page.includes("https://smithers.sh/migration/1.0/#run-data"))
+  assert.ok(page.includes("https://smithers.sh/docs/reference/http-api/#worker-relay-status"))
+})
+
 test("the release smoke row names the exact runtimes that certify the candidate tarballs", () => {
   const workflow = parseWorkflow(read(".github/workflows/release.yml"))
   // The publish job runs the smoke through pack-gates.mjs, on the node its step asserts.

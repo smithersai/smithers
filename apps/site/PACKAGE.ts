@@ -371,6 +371,7 @@ const docsTextTest = Smithers.Shell.Test({
     Smithers.file("//.node-version"),
     Smithers.file("src/data/project.json"),
     Smithers.file("scripts/built-site.test.mjs"),
+    Smithers.file("astro.config.mjs"),
     Smithers.file("//apps/sh/vite.config.ts"),
     Smithers.file("//apps/sh/open-source.html"),
     Smithers.file("//apps/mvp/src/router.tsx"),
@@ -538,6 +539,9 @@ const supportMatrixTest = Smithers.Shell.Test({
   shell: "node --test --test-concurrency=1 apps/site/scripts/support-matrix.test.mjs",
   data: [
     Smithers.file("scripts/support-matrix.test.mjs"),
+    Smithers.file("//.smithers/flows/release/smoke-release.mjs"),
+    Smithers.file("//packages/repo-targets/browser/browser-contract.mjs"),
+    Smithers.file("//packages/repo-targets/contracts/fault-gaps.md"),
     Smithers.file("src/data/versions.json"),
     Smithers.file("scripts/sync-support-docs.mjs"),
     Smithers.glob("docs/**/*"),
