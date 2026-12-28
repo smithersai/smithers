@@ -33,11 +33,12 @@ describe("effect-code-storage hot paths", () => {
   })
 
   test("scopedGit pkt-line framing and negotiation check", async ({ bench }) => {
-    expect(scopedGit.negotiation(negotiationPayload, tipSha)).toBe(want + done)
-    await bench("validate branch + frame pkt-line + inspect upload-pack negotiation", () => {
+    const negotiate = scopedGit.negotiation(Stream.make(negotiationPayload), tipSha, [])
+    expect(await Effect.runPromise(negotiate)).toBe(want + done)
+    await bench("validate branch + frame pkt-line + inspect upload-pack negotiation", async () => {
       scopedGit.validBranch("feat/incremental-bench-targets")
       scopedGit.packet(`want ${tipSha}\n`)
-      scopedGit.negotiation(negotiationPayload, tipSha)
+      await Effect.runPromise(negotiate)
     }).run({ time: 120, warmupTime: 30 })
   })
 

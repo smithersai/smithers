@@ -3,10 +3,12 @@ import * as Base64 from "effect/encoding/Base64"
 import * as Base64Url from "effect/encoding/Base64Url"
 import { FetchHttpClient } from "effect/http"
 import * as Result from "effect/Result"
+import { operation, requestViolations, violations } from "./contract/contract.ts"
 
 // A scripted Code Storage: the third-party provider these suites stand in for, scripted at the network (`fetch`) the
-// way the app scripts its model. It keeps repositories in memory, answers the documented routes with the documented
-// bodies (code.storage/docs/openapi.json, 2026-10-19), and checks every request's JWT exactly as the real service
+// way the app scripts its model. It keeps repositories in memory and answers the documented routes. Every request, and
+// every answer of its own, is held to the pinned contract (`contract/code-storage.json`): a request that breaks it is
+// 400 `bad_request`, as from the real service, and an answer that breaks it throws. It also checks every request's JWT exactly as the real service
 // would: an ES256 signature from the organization's public key, `iss`, `repo`, the scope the route requires, and a
 // lifetime of at most an hour. Faults are injected per request.
 
@@ -93,9 +95,7 @@ export const codeStorage = (publicKey: CryptoKey) => {
     return claims
   }
 
-  const fetch: typeof globalThis.fetch = async (input, init) => {
-    const request = input instanceof Request ? input : new Request(input, init)
-    const url = new URL(request.url)
+  const answer = async (request: Request, url: URL): Promise<Response> => {
     const text = request.method === "POST" ? await request.text() : ""
     const body = text === "" ? undefined : JSON.parse(text)
     const authorization = request.headers.get("authorization")
@@ -105,9 +105,9 @@ export const codeStorage = (publicKey: CryptoKey) => {
     const fault = faults.shift()
     if (fault !== undefined) {
       record(authorization === null ? undefined : decodeClaims(authorization.slice(7)))
-      const answer = typeof fault === "function" ? await fault(request) : fault
-      if (answer === "throw") throw new TypeError("fetch failed")
-      return answer
+      const armed = typeof fault === "function" ? await fault(request) : fault
+      if (armed === "throw") throw new TypeError("fetch failed")
+      return armed
     }
 
     const route =
@@ -121,17 +121,23 @@ export const codeStorage = (publicKey: CryptoKey) => {
     }
     const name = route[1] === undefined ? (body as { repo_name: string }).repo_name : decodeURIComponent(route[1])
     const action = route[2] ?? ""
-    const scope = action === ""
-      ? "repo:write"
-      : action === "/upstream/pull" || action === "/branches/create"
-      ? "git:write"
-      : "git:read"
-    const verified = await verify(authorization, name, scope)
+    const documented = operation(
+      request.method,
+      route[1] === undefined ? "/api/repos" : `/api/repos/{repo_name}${action}`
+    )
+    const verified = await verify(authorization, name, documented.scopes[0]!)
     if (verified instanceof Response) {
       record(undefined)
       return verified
     }
     record(verified)
+    const broken = requestViolations(documented, url, body)
+    if (broken.length > 0) return problem(400, "bad_request", broken.join("; "))
+    const checked = (json: unknown, init?: ResponseInit) => {
+      const wrong = violations(documented.responses[String(init?.status ?? 200)]!, json)
+      if (wrong.length > 0) throw new Error(`The scripted ${request.method} ${action} answer: ${wrong.join("; ")}`)
+      return Response.json(json, init)
+    }
 
     if (request.method === "POST" && action === "") {
       const { upstream, default_branch } = body as {
@@ -143,7 +149,7 @@ export const codeStorage = (publicKey: CryptoKey) => {
         if (existing.upstream?.owner !== upstream?.owner || existing.upstream?.name !== upstream?.name) {
           return problem(409, "conflict", `Repository ${name} exists with another upstream`)
         }
-        return Response.json({ repo_id: "r", repo_name: name, http_url: name, message: "exists" }, { status: 200 })
+        return checked({ repo_id: "r", repo_name: name, http_url: name, message: "exists" }, { status: 200 })
       }
       repos.set(name, {
         upstream: upstream === undefined ? undefined : { owner: upstream.owner, name: upstream.name },
@@ -154,7 +160,7 @@ export const codeStorage = (publicKey: CryptoKey) => {
         branches: [],
         tags: []
       })
-      return Response.json({ repo_id: "r", repo_name: name, http_url: name, message: "created" }, { status: 201 })
+      return checked({ repo_id: "r", repo_name: name, http_url: name, message: "created" }, { status: 201 })
     }
     const repo = repos.get(name)
     if (repo === undefined) return problem(404, "repository_not_found")
@@ -163,22 +169,29 @@ export const codeStorage = (publicKey: CryptoKey) => {
       return problem(409, "sync_in_progress", "repository sync in progress. please retry shortly")
     }
     if (request.method === "POST" && action === "/upstream/pull") {
-      return Response.json({ message: "queued" }, { status: 202 })
+      return checked({ message: "queued" }, { status: 202 })
     }
     if (request.method === "POST" && action === "/branches/create") {
-      const { base_ref, target_branch, force } = body as { base_ref: string; target_branch: string; force?: boolean }
+      const { base_ref, expected_target_sha, target_branch } = body as {
+        base_ref: string
+        expected_target_sha?: string
+        target_branch: string
+      }
       // A ref is a branch's name, or a commit some branch is at.
       const base = repo.branches.find((branch) => branch.name === base_ref) ??
         repo.branches.find((branch) => branch.head_sha === base_ref)
       if (base === undefined) return problem(404, "ref_not_found")
       const existing = repo.branches.findIndex((branch) => branch.name === target_branch)
-      if (existing >= 0 && force !== true) {
-        return problem(409, "conflict", `Branch ${target_branch} exists`)
+      // The branch guide's rule: a guard is checked only when it's sent, with or without `force`, and zeros mean the
+      // branch must not exist. With none, a branch that exists moves.
+      const at = repo.branches[existing]?.head_sha ?? "0".repeat(40)
+      if (expected_target_sha !== undefined && expected_target_sha !== at) {
+        return problem(409, "conflict", `Branch ${target_branch} is at ${at}`)
       }
       const made = { name: target_branch, head_sha: base.head_sha, created_at: "2026-10-20T18:00:00Z" }
       if (existing >= 0) repo.branches[existing] = made
       else repo.branches.push(made)
-      return Response.json({
+      return checked({
         message: "created",
         target_branch,
         target_is_ephemeral: false,
@@ -188,10 +201,11 @@ export const codeStorage = (publicKey: CryptoKey) => {
     if (action === "/files") {
       const all = Object.keys(repo.files).sort()
       const start = Number(url.searchParams.get("cursor") ?? "0")
-      const limit = Number(url.searchParams.get("limit") ?? "1000")
+      // No limit, or zero, is every path at once; a cursor alone gets pages of 1,000.
+      const limit = Number(url.searchParams.get("limit") ?? "0") || (url.searchParams.has("cursor") ? 1_000 : Infinity)
       const page = all.slice(start, start + limit)
       const more = start + limit < all.length
-      return Response.json({
+      return checked({
         paths: page,
         ref: url.searchParams.get("ref") ?? repo.defaultBranch,
         entries: page.map((path) => ({ path, type: "blob", mode: "100644" })),
@@ -216,13 +230,17 @@ export const codeStorage = (publicKey: CryptoKey) => {
       const limit = Number(url.searchParams.get("limit") ?? "20")
       const page = all.slice(start, start + limit).map((ref, index) => ({ ...ref, cursor: String(start + index) }))
       const more = start + limit < all.length
-      return Response.json({
+      return checked({
         [action === "/branches" ? "branches" : "tags"]: page,
         has_more: more,
         ...(more ? { next_cursor: String(start + limit) } : {})
       })
     }
-    return Response.json({ commits: repo.commits, has_more: false })
+    return checked({ commits: repo.commits, has_more: false })
+  }
+  const fetch: typeof globalThis.fetch = (input, init) => {
+    const request = input instanceof Request ? input : new Request(input, init)
+    return answer(request, new URL(request.url))
   }
 
   return { fetch, repos, seen, faults }

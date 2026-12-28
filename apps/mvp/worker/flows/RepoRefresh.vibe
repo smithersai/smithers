@@ -74,7 +74,7 @@ export const steps = <E, R>(services: Pick<Services<E, R>, "database" | "upstrea
     const sql = try SqlClient.SqlClient
     // An older execution must not overwrite a newer refresh (including after a force push).
     const updated = try sql`UPDATE repositories SET default_branch = ${upstream.branch}, head_sha = ${head.sha},
-      head_message = ${head.message}, head_author = ${head.authorName}, head_at = ${head.date}::timestamptz,
+      head_message = ${head.message}, head_author = ${head.authorName}, head_at = ${head.date ?? null}::timestamptz,
       refs_changed_at = now()
       WHERE id = ${target.id} AND status = 'ready' AND head_sha = ${current.value.sha} RETURNING id`
     if (updated.length === 0) throw new CloneUnavailable()

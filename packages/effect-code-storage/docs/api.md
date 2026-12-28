@@ -22,6 +22,8 @@ class CodeStorage extends Context.Service<CodeStorage, Client>() {
 
 The client as a service. `layer` imports the key once; a key that doesn't
 import fails the layer with `{ operation: "configure", code: "invalid_key" }`.
+An `apiUrl` or `gitUrl` no request can be built on fails it with
+`invalid_api_url` or `invalid_git_url`.
 `layerConfig` reads its credentials with `config`.
 
 ### `CodeStorage.Client`
@@ -87,10 +89,19 @@ interface Client {
   names (a branch, tag or commit) with a `git:write` token, through
   `POST /api/repos/<repo>/branches/create`: no clone, no push. It answers
   `{ branch, sha }`, `sha` the commit Code Storage reports, `undefined` when it
-  doesn't. A branch that exists fails `conflict`; a `from` it can't resolve,
-  `ref_not_found`. `force: true` moves a branch that exists to `from` instead,
-  fast-forward or not (the provider's `force`); moving it to where it is
-  changes nothing.
+  doesn't. A `from` it can't resolve fails `ref_not_found`. What happens to a
+  branch that exists depends on two options:
+
+  | `force`    | `expectedSha` | A branch that exists                                                                                                    |
+  | ---------- | ------------- | ----------------------------------------------------------------------------------------------------------------------- |
+  | not `true` | none          | Stays, and the call fails `conflict`                                                                                    |
+  | not `true` | a commit      | Fast-forwards from that commit. Anywhere else it stays, and fails `conflict`; not a fast-forward, `precondition_failed` |
+  | `true`     | a commit      | Moves from that commit, fast-forward or not. Anywhere else it stays, and fails `conflict`                               |
+  | `true`     | none          | Moves from wherever it is                                                                                               |
+
+  `expectedSha` must be a full commit ID. A `transport` failure or a 502 can
+  hide a branch that was created or moved. Read it with `GitRemote.ref` before
+  you decide: sent again, the same call then fails `conflict`.
 
 Every API operation rejects a malformed repository name with
 `invalid_argument` before it signs a token or sends HTTP: a name containing an
@@ -100,6 +111,9 @@ resolves those segments, so the request would reach another route.
 `gitRemote` keeps its infallible public type: the same names are a defect,
 `CodeStorage.CodeStorageInvalidRepository`, which carries no part of the name,
 and no token is signed.
+
+No call has a deadline. Wrap one that must end in `Effect.timeout`, which
+cancels its request.
 
 No call follows a redirect. Each request carries a signed token, and a
 followed 3xx would send it to an origin the host never named, so the client
@@ -122,7 +136,8 @@ const config: Config.Config<Credentials>
 `\n`, as an environment variable often carries them, work too. `apiUrl`
 defaults to `https://api.<org>.code.storage`. `gitUrl`, the origin
 `gitRemote` builds its URL on, defaults to `https://<org>.code.storage`. Each
-defaults on its own, so a host that points `apiUrl` at another deployment,
+must be an absolute `http` or `https` URL with no credential, query or
+fragment; a trailing slash is ignored. Each defaults on its own, so a host that points `apiUrl` at another deployment,
 such as staging, sets `gitUrl` too; otherwise `gitRemote` hands out a
 production URL. `config` reads `CODE_STORAGE_ORG`, `CODE_STORAGE_KEY`
 (redacted) and the optional `CODE_STORAGE_API_URL` and `CODE_STORAGE_GIT_URL`.
@@ -144,8 +159,11 @@ interface CreatedRepo {
   readonly created: boolean
 }
 
+type RefNamespace = "default" | "ephemeral"
+
 interface ListFilesOptions {
   readonly ref?: string | undefined
+  readonly namespace?: RefNamespace | undefined
   readonly path?: string | undefined
   readonly recursive?: boolean | undefined
   readonly cursor?: string | undefined
@@ -167,6 +185,7 @@ interface FilesPage {
 interface ReadFileOptions {
   readonly path: string
   readonly ref?: string | undefined
+  readonly namespace?: RefNamespace | undefined
   readonly maxBytes: number
 }
 interface FileContents {
@@ -176,6 +195,7 @@ interface FileContents {
 
 interface ListCommitsOptions {
   readonly ref?: string | undefined
+  readonly namespace?: RefNamespace | undefined
   readonly path?: string | undefined
   readonly cursor?: string | undefined
   readonly limit?: number | undefined
@@ -186,7 +206,7 @@ interface Commit {
   readonly message: string
   readonly authorName: string
   readonly authorEmail: string
-  readonly date: string
+  readonly date: string | undefined
 }
 interface CommitsPage {
   readonly commits: ReadonlyArray<Commit>
@@ -197,6 +217,9 @@ interface CommitsPage {
 interface ListRefsOptions {
   readonly cursor?: string | undefined
   readonly limit?: number | undefined
+}
+interface ListBranchesOptions extends ListRefsOptions {
+  readonly namespace?: RefNamespace | undefined
 }
 interface Branch {
   readonly name: string
@@ -217,6 +240,19 @@ interface TagsPage {
   readonly nextCursor: string | undefined
   readonly bytesRead: number
 }
+
+interface CreateBranchOptions {
+  readonly branch: string
+  readonly from: string
+  readonly fromNamespace?: RefNamespace | undefined
+  readonly namespace?: RefNamespace | undefined
+  readonly force?: boolean | undefined
+  readonly expectedSha?: string | undefined
+}
+interface CreatedBranch {
+  readonly branch: string
+  readonly sha: string | undefined
+}
 ```
 
 - A `ref` is a branch, a tag or a commit SHA, and defaults to the repository's
@@ -224,15 +260,25 @@ interface TagsPage {
 - `listBranches` and `listTags` send only the options given; Code Storage's
   `limit` defaults to 20. A branch's `sha` is its head commit, Code Storage's
   `head_sha`.
-- `listFiles` sends only the options given. Code Storage's `limit` defaults to
-  1,000 and allows up to 5,000. `paths` lists blobs only; `entries` also has
-  trees, symlinks and submodules, with `type` and git's six-digit `mode`.
+- Without a `defaultBranch`, Code Storage takes the GitHub repository's own for
+  a mirror, and `main` for any other repository.
+- `listFiles` sends a `limit` of 1,000 when you give none, or zero. Code Storage
+  allows up to 5,000, and with no `limit` would answer every path at once. It
+  lists all descendants of `path` unless `recursive` is `false`. `paths` lists
+  blobs only; `entries` also has trees, symlinks and submodules, with `type`
+  and git's six-digit `mode`.
+- A commit's `message` is its subject line: Code Storage lists no bodies.
+- A commit's `date` is RFC 3339, from the author's own clock. A zone past
+  `23:59`, which git keeps, becomes the same instant in UTC:
+  `2011-09-08T02:38:50+518:00` is `2011-08-17T12:38:50.000Z`. A date that still
+  names no instant between the years 0000 and 9999 is `undefined`.
 - When a listing advertises another page, it must supply a cursor different
   from the one requested. Empty pages can advance.
 - Commit IDs, parent IDs, branch heads and tag targets must be nonzero
   lowercase hexadecimal Git IDs of 40 or 64 digits. A branch creation
-  response may omit `commit_sha`. Commit and branch timestamps include a
-  calendar date, time with seconds and a UTC designator or numeric offset.
+  response may omit `commit_sha`. A branch's `createdAt` includes a calendar
+  date, time with seconds and a UTC designator or numeric offset. Anything else
+  fails the page with `invalid_response`.
 - Both file methods require a complete HTTP 200 response without
   `Content-Range`. A partial response fails with `invalid_response`.
   For uncompressed responses, a declared length above `maxBytes` makes
@@ -263,7 +309,8 @@ const isTransient: (error: CodeStorageError) => boolean
 - **`code`** comes from one of three places:
   - Code Storage's own code, when its problem body carries one the docs list,
     such as `sync_in_progress`, `repository_not_found` or
-    `insufficient_scope`.
+    `insufficient_scope`. Its `ref_guard_failed` is `conflict`, the other name
+    its docs give a failed branch guard.
   - The status's generic code otherwise, such as `bad_request`, `not_found`,
     `rate_limited` or `service_unavailable`. That includes a code the docs
     don't list, which they say to treat as the status's generic code. On a
@@ -272,14 +319,17 @@ const isTransient: (error: CodeStorageError) => boolean
     `http_<status>` without one.
   - One of the client's own:
     - `transport`: no answer, or a body that broke off;
-    - `invalid_response` covers JSON over 8 MiB, malformed UTF-8 or JSON,
-      invalid metadata, a missing or repeated continuation cursor and partial file responses.
+    - `invalid_response` covers malformed UTF-8 or JSON, invalid metadata,
+      a missing or repeated continuation cursor and partial file responses.
     - `redirect` indicates a 3xx answer or opaque redirect (status 0).
-    - `too_large`;
+    - `too_large`: a file over `maxBytes`, or a JSON answer over 8 MiB, which a
+      smaller `limit` avoids;
     - `invalid_argument`: a malformed repository name (an unpaired surrogate,
-      or an empty, `.` or `..` segment) or invalid `readFile` `maxBytes` (not
-      a finite, non-negative safe integer);
-    - `invalid_key`.
+      or an empty, `.` or `..` segment), invalid `readFile` `maxBytes` (not
+      a finite, non-negative safe integer) or an `expectedSha` that isn't a full
+      commit ID;
+    - `invalid_key`, `invalid_api_url` and `invalid_git_url`, from building the
+      layer.
 - **`retryAfterMillis`** is the server's `Retry-After` in milliseconds, from
   delta-seconds or an HTTP date. For a retry, `@smthrs/flow`'s `RetryPolicy`
   takes the larger of its backoff and the hint, then caps the delay at
@@ -321,7 +371,7 @@ the file, even when another context reads it.
 const bytesRead: Metric.Counter<number>
 ```
 
-`code_storage_bytes_read`: response body bytes received, by `operation`, counted as each chunk arrives. It includes an error's problem body and a body cut at its cap or broken off. A file refused by its declared size counts nothing. It is the proxy for Code Storage's outbound transfer charge.
+`code_storage_bytes_read`: response body bytes received, by `operation`, counted as each chunk arrives. It includes an error's problem body and a body cut at its cap or broken off. A file refused by its declared size counts nothing. Add [`GitProxy.bytesRead`](#gitproxybytesread) for what clones and fetches download: together they estimate Code Storage's outbound transfer charge.
 
 ### `CodeStorage.Operation`
 
@@ -390,9 +440,11 @@ const ref: (upstream: Upstream, branch: string) => Effect.Effect<string, GitRemo
 - Both Git readers expect HTTP 200 and the exact upload-pack media type,
   ignoring case and media type parameters. Discovery requires the exact
   upload-pack service line. A null object ID in a ref listing is invalid.
-- **Redirects** with a credential are never followed. A 3xx or opaque
-  redirect (status 0) is `unavailable`. `head` of a plain URL, with no credential, leaves
-  redirects to the transport, as `git clone` follows a renamed repository.
+- **Redirects:** `ref` never follows one, and `head` doesn't when it has a
+  credential. A 3xx or opaque redirect (status 0) is then `unavailable`. `head`
+  with no credential leaves redirects to the transport, as `git clone` follows
+  a renamed repository. Use the new URL for `ref`: a followed 301 would turn
+  its POST into a GET.
 
 ### `GitRemote.GitRemoteError`
 
@@ -400,6 +452,7 @@ const ref: (upstream: Upstream, branch: string) => Effect.Effect<string, GitRemo
 class GitRemoteError extends Schema.TaggedError<GitRemoteError>()("@smthrs/effect-code-storage/GitRemoteError", {
   code:
     | "not_found"
+    | "unauthorized"
     | "empty"
     | "ref_not_found"
     | "unavailable"
@@ -407,20 +460,25 @@ class GitRemoteError extends Schema.TaggedError<GitRemoteError>()("@smthrs/effec
     | "too_large"
     | "invalid_response"
     | "invalid_argument",
-  status?: number
+  status?: number,
+  retryAfterMillis?: number
 })
 ```
 
-| `code`             | Meaning                                                                                                     |
-| ------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `not_found`        | The remote answered 401, 403 or 404. That is how GitHub answers for a repository that is missing or private |
-| `empty`            | The remote has no HEAD: no commits, or refs but no HEAD                                                     |
-| `ref_not_found`    | `ref` only: the remote has no such branch                                                                   |
-| `unavailable`      | Any other failing status, in `status`                                                                       |
-| `transport`        | No answer, or the answer broke off                                                                          |
-| `too_large`        | The answer reached the read's cap (64 KiB for `head`, 1 MiB for `ref`) before it said what was asked        |
-| `invalid_response` | Not an upload-pack advertisement or `ls-refs` answer, malformed, or a line it needed isn't UTF-8            |
-| `invalid_argument` | `ref` only: the branch is too long for one pkt-line. Nothing is sent                                        |
+`retryAfterMillis` is the remote's `Retry-After` in milliseconds, when it sent
+one with a failing status.
+
+| `code`             | Meaning                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------- |
+| `not_found`        | The remote answered 404, or 401 or 403 with no credential sent, as GitHub does for a private repository |
+| `unauthorized`     | The remote refused the credential it was sent, with 401 or 403. The repository may well exist           |
+| `empty`            | The remote has no HEAD: no commits, or refs but no HEAD                                                 |
+| `ref_not_found`    | `ref` only: the remote has no such branch                                                               |
+| `unavailable`      | Any other failing status, in `status`                                                                   |
+| `transport`        | No answer, or the answer broke off                                                                      |
+| `too_large`        | The answer reached the read's cap (64 KiB for `head`, 1 MiB for `ref`) before it said what was asked    |
+| `invalid_response` | Not an upload-pack advertisement or `ls-refs` answer, malformed, or a line it needed isn't UTF-8        |
+| `invalid_argument` | `ref` only: the branch is too long for one pkt-line. Nothing is sent                                    |
 
 ### `GitRemote.requests`
 
@@ -447,6 +505,8 @@ interface Observation {
 interface UploadPackOptions {
   readonly responseScope?: Scope.Scope | undefined
   readonly onResponse?: ((observation: Observation) => void) | undefined
+  readonly servedTips?: ReadonlyArray<string> | undefined
+  readonly onAdvertise?: ((tip: string) => void) | undefined
 }
 
 const uploadPack: (
@@ -463,11 +523,13 @@ const uploadPack: (
   nothing is sent.
 - **What it sends:** the same request to `upstream.url`, with only the guest's
   `Content-Type`, `Content-Encoding`, `Accept` and `Git-Protocol` headers and
-  the upstream's `Authorization`. The request body streams through.
+  the upstream's `Authorization`. It adds `Accept-Encoding: identity`, and no
+  trace headers. The request body streams through.
 - **What it answers:** the upstream's status and body, with only its
   `Content-Type` and `Cache-Control`. It asks for `Accept-Encoding: identity`
   and never passes `Content-Encoding` on: the host's `fetch` decodes a
-  compressed answer (GitHub gzips `info/refs`). No answer is 502.
+  compressed answer (GitHub gzips `info/refs`). No answer is 502. It waits as
+  long as the upstream does; the host sets any deadline.
 - **Redirects:** it never follows one, which would carry the credential to an
   origin the host never chose. An upstream that answers 3xx is a bodyless 502
   to the guest.
@@ -498,17 +560,41 @@ const requests: Metric.Counter<number>
 ```
 
 `git_proxy_requests`: one count per request, by `service` (`info-refs`,
-`upload-pack` or `refused`) and `outcome` (`ok`, `refused`, the upstream's
-status class such as `4xx`, `transport`, `unsupported_format` for a scoped SHA-256 tip,
-`redirect` for a redirect it refused to follow, or `broken` for an interrupted
-or discarded answer). A scoped branch lookup failure records its
+`upload-pack` or `refused`) and `outcome`:
+
+| `outcome`            | The request                                                                                  |
+| -------------------- | -------------------------------------------------------------------------------------------- |
+| `ok`                 | Was answered in full                                                                         |
+| `refused`            | Asked for something the proxy never allows                                                   |
+| `4xx`, `5xx`         | Got that class of status from the upstream                                                   |
+| `transport`          | Got no answer from the upstream                                                              |
+| `redirect`           | Got a redirect, which isn't followed                                                         |
+| `broken`             | Got an answer that broke off, or that the guest stopped reading or never read                |
+| `interrupted`        | Ended when the guest left, before there was an answer                                        |
+| `defect`             | Died of a bug                                                                                |
+| `not_advertised`     | Scoped: wanted a commit that isn't the branch's tip. The branch moved, or someone is probing |
+| `too_large`          | Scoped: sent a negotiation past its limit                                                    |
+| `unsupported_format` | Scoped: named a branch with a SHA-256 tip                                                    |
+
+A scoped branch lookup failure records its
 `GitRemoteError` code, such as `ref_not_found` or `unavailable`, while the
 guest still receives HTTP 502. The count and the log line run with the request's services,
 whichever services the server streams the body with. Each request is also one span,
 `GitProxy.uploadPack`, annotated with `git.proxy.service` and
 `http.response.status_code` before the headers are returned. The span ends at
-the headers; one log line, `git.proxy`, records the service, outcome, status and
-duration through the end of the body.
+the headers; one log line, `git.proxy`, records the service, outcome, status,
+upstream `bytes` and duration through the end of the body. A request that is
+`interrupted` or a `defect` has no status.
+
+### `GitProxy.bytesRead`
+
+```ts
+const bytesRead: Metric.Counter<number>
+```
+
+`git_proxy_bytes_read`: upstream response body bytes received, by `service`,
+counted as each chunk arrives, so a transfer that breaks off counts what came.
+The one-line branch lookup of a scoped request isn't counted.
 
 ### Ref namespaces
 
@@ -540,12 +626,42 @@ does not negotiate SHA-256 with the upstream.
 
 Scoped upload-pack accepts protocol-v0 pkt-lines with or without a terminal
 LF on each text packet, uncompressed or with
-`Content-Encoding: gzip` or `x-gzip`. The 1 MiB limit applies to the decoded
-bytes; malformed gzip and larger decoded bodies return 403.
-Every want must equal the selected branch's current tip. Have lines are
-removed, preventing private-object ACK probes; side-band-64k and ofs-delta are
-the only accepted capabilities. Unknown commands, v2 command bodies, malformed frames,
-trailing bytes, shallow/filter requests and unsupported content encodings return 403.
-The proxy therefore supports complete clone/fetch, with potentially larger
-packs; shallow and partial clones are unsupported. A failed host ref lookup
-returns 502, and an invalid branch name is refused before any upstream call.
+`Content-Encoding: gzip` or `x-gzip`. The request is checked as it streams: at
+most 32 MiB of decoded bytes, enough for a branch of about 7 million commits,
+and at most 1 MiB of it sent on. A larger one returns 413; malformed gzip, 403.
+The proxy itself answers the lone flush git probes with before a request over
+its `http.postBuffer`.
+Every want must equal the selected branch's current tip, or be one of
+`servedTips`. Have lines are removed unless the host served them, preventing
+private-object ACK probes. The accepted capabilities are side-band-64k,
+ofs-delta and, for a guest with `servedTips`, multi_ack_detailed. Unknown
+commands, v2 command bodies, malformed frames, trailing bytes, shallow/filter
+requests and unsupported content encodings return 403. Shallow and partial
+clones are unsupported. A failed host ref lookup returns 502, and an invalid
+branch name is refused before any upstream call.
+
+### Incremental fetches
+
+Without `servedTips`, the upstream never learns what the guest already has:
+
+- each `git fetch` that finds a new commit downloads the whole branch again;
+- a clone or fetch whose branch moves between its two requests fails with 403,
+  counted as `not_advertised`. Running it again works.
+
+To avoid both, keep each tip `onAdvertise` reports, for that guest and that
+branch, and pass them back:
+
+```ts
+const response = GitProxy.uploadPack(request, upstream, branch, {
+  servedTips: await tips.of(guest, branch),
+  onAdvertise: (tip) => tips.add(guest, branch, tip)
+})
+```
+
+Discovery then offers `multi_ack_detailed`, and the upstream sees the haves in
+`servedTips`, so it packs only what is new. Pass only tips you served to that
+same guest on that same branch. The upstream's answer tells the guest whether it
+has each one, and the guest may fetch any of them, even after a force push
+removed it from the branch. The upstream must support `multi_ack_detailed`, as
+`git upload-pack` does. Code Storage's support hasn't been checked: run
+`test/Live.test.ts` with an organization's key first.

@@ -1,4 +1,5 @@
 import { Effect, Fiber, Redacted } from "effect"
+import type { HttpClient } from "effect/http"
 import * as Result from "effect/Result"
 import { describe, expect, test } from "vitest"
 import { GitRemote } from "../src/index.ts"
@@ -530,6 +531,45 @@ describe("GitRemote.head with an upstream", () => {
   })
 })
 
+describe("refusals", () => {
+  const url = "https://acme.code.storage/r.git"
+  const upstream = { url, authorization: Redacted.make("Basic eDp5") }
+  const refused = async (
+    read: Effect.Effect<unknown, GitRemote.GitRemoteError, HttpClient.HttpClient>,
+    answer: Response
+  ) => {
+    const recorded = telemetry()
+    const error = await Effect.runPromise(
+      recorded.provide(Effect.flip(read).pipe(Effect.provide(httpClient(async () => answer))))
+    )
+    expect(recorded.count(GitRemote.requests, { outcome: error.code })).toBe(1)
+    return error
+  }
+
+  test.each([
+    [401, "unauthorized", "not_found"],
+    [403, "unauthorized", "not_found"],
+    [404, "not_found", "not_found"]
+  ])("a %i is %s with a credential, and %s without", async (status, credentialed, anonymous) => {
+    for (const read of [GitRemote.head, (remote: GitRemote.Upstream) => GitRemote.ref(remote, "main")]) {
+      const no = () => new Response("no", { status })
+      expect(await refused(read(upstream), no())).toMatchObject({ code: credentialed, status })
+      expect(await refused(read({ url }), no())).toMatchObject({ code: anonymous, status })
+    }
+  })
+
+  test.each([[429, "7", 7_000], [503, "0", 0], [429, "soon", undefined], [503, undefined, undefined]])(
+    "a %i with Retry-After %s says to wait %s ms",
+    async (status, retryAfter, retryAfterMillis) => {
+      const headers = new Headers(retryAfter === undefined ? {} : { "retry-after": retryAfter })
+      const error = await refused(GitRemote.ref(upstream, "main"), new Response("busy", { status, headers }))
+      expect(error).toMatchObject({ code: "unavailable", status })
+      expect(error.retryAfterMillis).toBe(retryAfterMillis)
+      expect("retryAfterMillis" in error).toBe(retryAfterMillis !== undefined)
+    }
+  )
+})
+
 describe("redirects", () => {
   const moved = () => new Response(null, { status: 302, headers: { location: "https://elsewhere.example/r.git" } })
   /** A host that answers every request with a redirect, and the fetch options each request arrived with. */
@@ -602,6 +642,22 @@ describe("redirects", () => {
     expect(seen[0]!.redirect).toBe("manual")
     expect(new URL(seen[0]!.url).origin).toBe("https://acme.code.storage")
   })
+
+  test.each([301, 302, 303, 307, 308])(
+    "ref with no credential doesn't follow a %i either, which would turn its POST into a GET",
+    async (status) => {
+      const redirects: Array<RequestRedirect | undefined> = []
+      const fetch: typeof globalThis.fetch = async (_input, init) => {
+        redirects.push(init?.redirect)
+        return new Response(null, { status, headers: { location: "https://git.example/renamed.git" } })
+      }
+      const error = await Effect.runPromise(
+        Effect.flip(GitRemote.ref({ url: "https://git.example/r.git" }, "main")).pipe(Effect.provide(httpClient(fetch)))
+      )
+      expect(error).toMatchObject({ code: "unavailable", status })
+      expect(redirects).toEqual(["manual"])
+    }
+  )
 
   test("head without a credential leaves redirects to the transport, as git clone follows a renamed repository", async () => {
     const { fetch, seen } = redirecting()

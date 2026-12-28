@@ -18,6 +18,7 @@
  */
 
 import * as Cause from "effect/Cause"
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as HttpClient from "effect/http/HttpClient"
@@ -29,15 +30,20 @@ import * as Schema from "effect/Schema"
 import { readPackets } from "./internal/bounded.ts"
 import { isRedirect, withoutRedirects } from "./internal/redirects.ts"
 import { execute } from "./internal/response.ts"
+import { retryAfterMillis } from "./internal/timestamp.ts"
 
 /**
  * Why a remote's HEAD couldn't be read:
  *
- * - `not_found`: the remote answered 401, 403 or 404, which is how GitHub
- *   answers for a repository that is missing or private;
+ * - `not_found`: the remote answered 404, or 401 or 403 to a read with no
+ *   credential, which is how GitHub answers for a repository that is missing or
+ *   private;
+ * - `unauthorized`: the remote answered 401 or 403 to the credential the host
+ *   sent. The key, its scope or the clock is wrong, and the repository may exist;
  * - `empty`: the remote has no HEAD, as a repository with no commits;
  * - `ref_not_found`: the remote has no such branch ({@link ref});
- * - `unavailable`: any other failing status, in `status`;
+ * - `unavailable`: any other failing status, in `status`, a redirect that
+ *   isn't followed included;
  * - `transport`: no answer, or the answer broke off;
  * - `too_large`: the answer reached the read's cap (64 KiB for {@link head},
  *   1 MiB for {@link ref}) before it said what was asked;
@@ -45,6 +51,9 @@ import { execute } from "./internal/response.ts"
  *   or `ls-refs` answer, or whose lines it needed aren't UTF-8;
  * - `invalid_argument`: a branch ({@link ref}) whose `ls-refs` request can't
  *   be framed, because its line passes git's pkt-line maximum. Nothing is sent.
+ *
+ * `retryAfterMillis` is the remote's `Retry-After` in milliseconds, when it
+ * sent one with a failing status.
  *
  * @category errors
  * @since 0.1.0
@@ -54,6 +63,7 @@ export class GitRemoteError extends Schema.TaggedError<GitRemoteError>()(
   {
     code: Schema.Literals([
       "not_found",
+      "unauthorized",
       "empty",
       "ref_not_found",
       "unavailable",
@@ -62,7 +72,8 @@ export class GitRemoteError extends Schema.TaggedError<GitRemoteError>()(
       "invalid_response",
       "invalid_argument"
     ]),
-    status: Schema.optional(Schema.Number)
+    status: Schema.optional(Schema.Number),
+    retryAfterMillis: Schema.optional(Schema.Number)
   }
 ) {
   /**
@@ -196,9 +207,9 @@ const withCredential = (request: HttpClientRequest.HttpClientRequest, upstream: 
     : HttpClientRequest.setHeader(request, "authorization", Redacted.value(upstream.authorization))
 
 /**
- * Sends `request` to `upstream`. With a credential, a redirect is never followed, so the credential reaches only the
- * remote the host named; the 3xx is then `unavailable`. Without one, the transport follows redirects as `git clone`
- * does, which is how a renamed public repository still answers.
+ * Sends `request` to `upstream`. Only discovery with no credential follows a redirect, as `git clone` does for a
+ * renamed public repository. A credential reaches only the remote the host named, and a POST that follows a 301 turns
+ * into a GET, whose answer would say the repository is missing. A redirect that isn't followed is `unavailable`.
  */
 const uploadPackResponse = (
   client: HttpClient.HttpClient,
@@ -208,12 +219,18 @@ const uploadPackResponse = (
 ) =>
   Effect.gen(function*() {
     const sent = execute(client, request).pipe(Effect.mapError(() => new GitRemoteError({ code: "transport" })))
-    const response = yield* (upstream.authorization === undefined ? sent : withoutRedirects(sent))
+    const anonymous = upstream.authorization === undefined
+    const response = yield* (anonymous && kind === "advertisement" ? sent : withoutRedirects(sent))
     const { status } = response
-    if (status === 401 || status === 403 || status === 404) {
-      return yield* new GitRemoteError({ code: "not_found", status })
+    if (isRedirect(status) || status >= 400) {
+      const refused = status === 401 || status === 403
+      const wait = retryAfterMillis(response.headers["retry-after"], yield* Clock.currentTimeMillis)
+      return yield* new GitRemoteError({
+        code: status === 404 || (refused && anonymous) ? "not_found" : refused ? "unauthorized" : "unavailable",
+        status,
+        ...(wait === undefined ? {} : { retryAfterMillis: wait })
+      })
     }
-    if (isRedirect(status) || status >= 400) return yield* new GitRemoteError({ code: "unavailable", status })
     const mediaType = response.headers["content-type"]?.split(";", 1)[0]!.trim().toLowerCase()
     if (status !== 200 || mediaType !== `application/x-git-upload-pack-${kind}`) {
       return yield* new GitRemoteError({ code: "invalid_response", status })

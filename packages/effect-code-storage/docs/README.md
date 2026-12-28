@@ -42,7 +42,14 @@ what a host needs to import one and browse it.
   `bytesRead`. Code Storage bills outbound transfer but has no usage API, so
   this is how a host keeps a spend budget.
 - **Platform neutral.** It uses Effect's `HttpClient`, WebCrypto and
-  `TextDecoder`, and imports no Node built-in.
+  `TextDecoder`, and imports no Node built-in. Running in a browser isn't
+  permission to put the key there: it reads and writes every repository of the
+  organization, so only a host you control may build `CodeStorage`.
+- **No trace ids leave the host.** Every request goes to another company's
+  server, so none carries `traceparent` or `b3`. Your own spans still record it.
+
+No call has a deadline. A server that accepts a request and never answers holds
+it open, so give a call that must end an `Effect.timeout`, which cancels it.
 
 ## Importing a public GitHub repository
 
@@ -58,7 +65,8 @@ upstream to stay public. It does not support Git LFS.
 2. `createRepo({ name, defaultBranch: head.branch, github: { owner, name } })`
    creates the mirror. Creating is idempotent by name: a second call answers
    `created: false`, and the same name with another upstream fails `conflict`.
-   Name the default branch: Code Storage defaults to `main`.
+   Without a `defaultBranch`, a mirror takes the GitHub repository's own. Name
+   it anyway, and the branch you read in step 4 is the one you checked in step 1.
 3. `pullUpstream(name)` starts the sync. Until the first sync finishes, calls
    on the repository fail `sync_in_progress`, which is transient.
 4. `listCommits(name, { ref: branch, limit: 1 })` succeeds once the sync is
@@ -117,7 +125,8 @@ enters the box:
    any compressed answer. The repository named in the guest's
    path is ignored: the host's upstream decides it.
 4. Each request is one span, `GitProxy.uploadPack`, one log line `git.proxy`
-   and one count on `git_proxy_requests` by `service` and `outcome`. The span
+   and one count on `git_proxy_requests` by `service` and `outcome`, however it
+   ends. `git_proxy_bytes_read` counts what it downloaded. The span
    records `git.proxy.service` and `http.response.status_code` and ends when
    headers are ready; the count and log cover the body transfer. None carries
    the credential, a path or any bytes.
@@ -136,13 +145,16 @@ never forwarded.
 
 ## Code Storage facts it relies on
 
-From `https://code.storage/docs/openapi.json`, read 2026-10-19:
+From `https://code.storage/docs/openapi.json`, read 2026-12-28. The tests hold
+every request and scripted answer to a pinned copy of it,
+`test/contract/code-storage.json`; `node test/contract/pin.mjs` reads it again.
 
 | Call           | Route                                                            | Scope        |
 | -------------- | ---------------------------------------------------------------- | ------------ |
 | `createRepo`   | `POST /api/repos` with `repo_name`, `default_branch`, `upstream` | `repo:write` |
-| `deleteRepo`   | `DELETE /api/repos/{repo}` (verified 2026-10-23)                 | `repo:write` |
+| `deleteRepo`   | `DELETE /api/repos/{repo}`                                       | `repo:write` |
 | `pullUpstream` | `POST /api/repos/{repo}/upstream/pull`                           | `git:write`  |
+| `createBranch` | `POST /api/repos/{repo}/branches/create`                         | `git:write`  |
 | `listFiles`    | `GET /api/repos/{repo}/files`                                    | `git:read`   |
 | `readFile`     | `GET /api/repos/{repo}/file`                                     | `git:read`   |
 | `listCommits`  | `GET /api/repos/{repo}/commits`                                  | `git:read`   |
@@ -156,6 +168,18 @@ before sending HTTP; for `gitRemote` such a name is a defect. The
 organization's API origin is `https://api.<org>.code.storage` and its git
 origin `https://<org>.code.storage`; `apiUrl` and `gitUrl` override each.
 No request that carries a token or credential follows a redirect.
+
+Four facts there shape the client:
+
+- **A branch is guarded only when the request says so.** Without
+  `expected_target_sha`, creating a branch that exists can move it. The client
+  always sends a guard unless `force` is set with no `expectedSha`.
+- **`GET …/files` with no `limit` answers every path at once.** The client sends
+  1,000 when you give none.
+- **A listed commit's `message` is its subject line.**
+- **A commit's `date` is whatever its author's machine said.** One in
+  `psf/requests` has the zone `+518:00`. `date` is `undefined` when no instant
+  can be read from it, so one bad commit never fails a page.
 
 ### Capacity and spend
 
@@ -184,6 +208,11 @@ Smithers-local ref from an ordinary ref on the same repository, including a
 GitHub-synced mirror. It does not create a GitHub branch. Set `fromNamespace`
 when the source is ephemeral too. Both options default to `"default"`.
 
+A branch that exists fails `conflict`. To move one, pass `expectedSha`, the
+commit you last saw it at: if another writer got there first, the move fails
+`conflict` and the branch stays. `force: true` with no `expectedSha` moves it
+from wherever it is, over anyone's work.
+
 Pass the stored `namespace` to `listBranches`, `listFiles`, `readFile`, and
 `listCommits`; use `gitRemote(repo, namespace)` for smart HTTP reads and clones.
 Ephemeral remotes end in `+ephemeral.git`; their token still names the original
@@ -201,3 +230,8 @@ For a sandbox that may read only one ephemeral branch in a SHA-1 repository, use
 An ephemeral namespace alone is not an access boundary: it can contain other
 conversations' refs. The scoped proxy synthesizes a one-branch v0 advertisement
 and validates every upload-pack want. See [the API contract](api.md#branch-scoped-sandbox-access).
+
+By default each scoped `git fetch` downloads the whole branch again, and a clone
+fails if the branch moves between its two requests. Both end when the host keeps
+the tips it advertised to a guest and passes them back as `servedTips`. See
+[incremental fetches](api.md#incremental-fetches).

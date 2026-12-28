@@ -1,0 +1,833 @@
+{
+  "source": "https://code.storage/docs/openapi.json",
+  "read": "2026-12-28",
+  "paths": {
+    "/api/repos": {
+      "post": {
+        "scopes": [
+          "repo:write"
+        ],
+        "query": {
+          "default_branch": {
+            "type": "string",
+            "description": "Deprecated: use the default_branch body field instead. Default branch for the new repository. When the body also has default_branch, the body value wins."
+          }
+        },
+        "body": {
+          "$ref": "#/components/schemas/ReposCreateRequest"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/schemas/ReposCreateResponse"
+          },
+          "201": {
+            "$ref": "#/components/schemas/ReposCreateResponse"
+          }
+        }
+      }
+    },
+    "/api/repos/{repo_name}": {
+      "delete": {
+        "scopes": [
+          "repo:write"
+        ],
+        "query": {},
+        "responses": {
+          "200": {
+            "$ref": "#/components/schemas/ReposDeleteResponse"
+          }
+        }
+      }
+    },
+    "/api/repos/{repo_name}/branches": {
+      "get": {
+        "scopes": [
+          "git:read"
+        ],
+        "query": {
+          "cursor": {
+            "type": "string",
+            "description": "Pagination cursor returned by a previous `list_branches` response."
+          },
+          "limit": {
+            "default": 20,
+            "type": "integer",
+            "description": "Maximum number of branches to return. Defaults to 20."
+          },
+          "ephemeral": {
+            "type": "boolean",
+            "description": "When true, list branches under the ephemeral namespace instead of regular branches."
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/schemas/ReposBranchesListResponse"
+          }
+        }
+      }
+    },
+    "/api/repos/{repo_name}/branches/create": {
+      "post": {
+        "scopes": [
+          "git:write"
+        ],
+        "query": {},
+        "body": {
+          "$ref": "#/components/schemas/ReposBranchesCreateRequest"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/schemas/ReposBranchesCreateResponse"
+          }
+        }
+      }
+    },
+    "/api/repos/{repo_name}/commits": {
+      "get": {
+        "scopes": [
+          "git:read"
+        ],
+        "query": {
+          "ref": {
+            "type": "string",
+            "description": "Optional branch, tag, or commit to list commits from. When omitted, the repository default branch is used. Provide `ref` or the deprecated `branch`."
+          },
+          "branch": {
+            "type": "string",
+            "description": "Deprecated: use ref instead. Optional branch name to list commits from. When omitted, the repository default branch is used."
+          },
+          "path": {
+            "type": "string",
+            "description": "Optional repository-relative path to scope the history to commits that touched that path."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Pagination cursor returned by a previous `list_commits` response."
+          },
+          "limit": {
+            "default": 20,
+            "type": "integer",
+            "description": "Maximum number of commits to return. Defaults to 20."
+          },
+          "ephemeral": {
+            "type": "boolean",
+            "description": "Whether `ref` should be resolved from the ephemeral namespace."
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/schemas/ReposCommitsListResponse"
+          }
+        }
+      }
+    },
+    "/api/repos/{repo_name}/file": {
+      "get": {
+        "scopes": [
+          "git:read"
+        ],
+        "query": {
+          "path": {
+            "type": "string",
+            "description": "Repository-relative file path to fetch."
+          },
+          "ref": {
+            "type": "string",
+            "description": "Optional branch, tag, or commit SHA to read from. When omitted, the repository default branch is used."
+          },
+          "ephemeral": {
+            "type": "boolean",
+            "description": "Whether `ref` should be resolved from the ephemeral namespace."
+          }
+        },
+        "responses": {
+          "200": {},
+          "206": {}
+        }
+      }
+    },
+    "/api/repos/{repo_name}/files": {
+      "get": {
+        "scopes": [
+          "git:read"
+        ],
+        "query": {
+          "ref": {
+            "type": "string",
+            "description": "Optional branch, tag, or commit SHA to list from. When omitted, the repository default branch is used."
+          },
+          "path": {
+            "type": "string",
+            "description": "Optional repository-relative subtree to list. Empty means the repository root."
+          },
+          "recursive": {
+            "default": true,
+            "type": "boolean",
+            "description": "When true, include descendants recursively. When false, only direct children are returned. Defaults to true."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Pagination cursor returned by a previous `list_files` response."
+          },
+          "limit": {
+            "maximum": 5000,
+            "minimum": 0,
+            "type": "integer",
+            "description": "Maximum number of paths to return. A call with no `limit` and no `cursor` returns every path in one response, with `has_more` false. A `limit` of 0 is the same as no `limit`. A call with a `cursor` and no `limit` returns up to 1000 paths."
+          },
+          "ephemeral": {
+            "type": "boolean",
+            "description": "Whether `ref` should be resolved from the ephemeral namespace."
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/schemas/ReposFilesListResponse"
+          }
+        }
+      }
+    },
+    "/api/repos/{repo_name}/tags": {
+      "get": {
+        "scopes": [
+          "git:read"
+        ],
+        "query": {
+          "cursor": {
+            "type": "string",
+            "description": "Pagination cursor returned by a previous `list_tags` response."
+          },
+          "limit": {
+            "default": 20,
+            "type": "integer",
+            "description": "Maximum number of tags to return. Defaults to 20."
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/schemas/ReposTagsListResponse"
+          }
+        }
+      }
+    },
+    "/api/repos/{repo_name}/upstream/pull": {
+      "post": {
+        "scopes": [
+          "git:write"
+        ],
+        "query": {},
+        "body": {
+          "$ref": "#/components/schemas/ReposUpstreamPullRequest"
+        },
+        "responses": {
+          "202": {
+            "$ref": "#/components/schemas/ReposUpstreamPullResponse"
+          }
+        }
+      }
+    }
+  },
+  "schemas": {
+    "BaseRepo": {
+      "additionalProperties": false,
+      "description": "Code Storage repository that a new repository copies once. The deprecated form, with provider and operation, also describes a sync or a fork.",
+      "properties": {
+        "auth": {
+          "$ref": "#/components/schemas/BaseRepoAuth",
+          "description": "Authentication for the source repository. A copy requires auth.token."
+        },
+        "default_branch": {
+          "deprecated": true,
+          "description": "Deprecated: use the top-level default_branch for a copy or a sync.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name of the Code Storage repository to copy. In the deprecated form, the repository name on the provider.",
+          "type": "string"
+        },
+        "operation": {
+          "default": "sync",
+          "deprecated": true,
+          "description": "Deprecated: base_repo without provider is a copy, and upstream is a sync. In the deprecated form, sync (the default) or fork.",
+          "enum": [
+            "sync",
+            "fork"
+          ],
+          "type": "string"
+        },
+        "owner": {
+          "deprecated": true,
+          "description": "Deprecated: omit it for a copy, and use upstream.owner for a sync.",
+          "type": "string"
+        },
+        "provider": {
+          "deprecated": true,
+          "description": "Deprecated: omit it for a copy, and use upstream for a sync. In the deprecated form, the provider of the source.",
+          "enum": [
+            "github",
+            "gitlab",
+            "bitbucket",
+            "gitea",
+            "forgejo",
+            "codeberg",
+            "sr.ht",
+            "sourcehut",
+            "code.storage"
+          ],
+          "type": "string"
+        },
+        "ref": {
+          "description": "Branch, tag, or commit SHA to copy. It defaults to the HEAD of the source repository.",
+          "type": "string"
+        },
+        "sha": {
+          "deprecated": true,
+          "description": "Deprecated: use ref, which accepts a commit SHA.",
+          "type": "string"
+        },
+        "upstream_host": {
+          "deprecated": true,
+          "description": "Deprecated: use upstream.host.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "BaseRepoAuth": {
+      "additionalProperties": false,
+      "description": "Authentication used to access the base repository for sync or fork operations.",
+      "properties": {
+        "auth_type": {
+          "deprecated": true,
+          "description": "Deprecated: use upstream.access for a public GitHub sync. A copy needs no auth_type.",
+          "enum": [
+            "public",
+            "jwt"
+          ],
+          "type": "string"
+        },
+        "token": {
+          "description": "JWT with git:read on the source repository. A copy requires it.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Branch": {
+      "description": "A branch.",
+      "properties": {
+        "created_at": {
+          "description": "ISO 8601 creation timestamp.",
+          "type": "string"
+        },
+        "head_sha": {
+          "description": "HEAD commit SHA for the branch.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Branch name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "head_sha",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "BranchListItem": {
+      "allOf": [
+        {
+          "$ref": "#/components/schemas/Branch"
+        },
+        {
+          "properties": {
+            "cursor": {
+              "description": "Opaque pagination token for this branch entry.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cursor"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "A branch in a list, with its pagination cursor.",
+      "type": "object"
+    },
+    "Commit": {
+      "additionalProperties": false,
+      "description": "Commit metadata. For a signed commit, repos.commits.get also returns the armored signature and the signed payload.",
+      "properties": {
+        "author_email": {
+          "description": "Commit author email.",
+          "type": "string"
+        },
+        "author_name": {
+          "description": "Commit author name.",
+          "type": "string"
+        },
+        "committer_date": {
+          "description": "Commit committer timestamp in RFC 3339 format. A rebase or cherry-pick sets it to a later time than the author timestamp.",
+          "type": "string"
+        },
+        "committer_email": {
+          "description": "Commit committer email.",
+          "type": "string"
+        },
+        "committer_name": {
+          "description": "Commit committer name.",
+          "type": "string"
+        },
+        "date": {
+          "description": "Commit author timestamp in RFC 3339 format.",
+          "type": "string"
+        },
+        "message": {
+          "description": "The commit message. In repos.commits.get responses, the full message. In repos.commits.list responses, only the subject line: the first paragraph of the message as one line, without the body and the trailers.",
+          "type": "string"
+        },
+        "parent_shas": {
+          "description": "Parent commit SHAs in Git parent order. Empty for root commits.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "payload": {
+          "description": "The signed payload: the raw commit object with the gpgsig header removed. This is the exact data the signature is computed over. Present in repos.commits.get responses when the commit is signed.",
+          "type": "string"
+        },
+        "sha": {
+          "description": "The commit SHA.",
+          "type": "string"
+        },
+        "signature": {
+          "description": "Armored signature from the commit's gpgsig header (OpenPGP or SSH). Present in repos.commits.get responses when the commit is signed.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha",
+        "parent_shas",
+        "message",
+        "author_name",
+        "author_email",
+        "committer_name",
+        "committer_email",
+        "date"
+      ],
+      "type": "object"
+    },
+    "FileEntry": {
+      "additionalProperties": false,
+      "description": "Tree entry in a list-files response, including the repository-rooted path, six-digit Git mode, and derived type.",
+      "properties": {
+        "mode": {
+          "description": "Six-digit Git mode for the entry.",
+          "type": "string"
+        },
+        "path": {
+          "description": "Repository-rooted path.",
+          "type": "string"
+        },
+        "type": {
+          "description": "Entry type: blob, tree, symlink, or submodule.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "type",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "ReposBranchesCreateRequest": {
+      "additionalProperties": false,
+      "description": "Create-branch request body describing the new branch and its base ref.",
+      "properties": {
+        "base_branch": {
+          "deprecated": true,
+          "description": "Deprecated: use base_ref. Preferred source branch name.",
+          "type": "string"
+        },
+        "base_is_ephemeral": {
+          "description": "Whether the base branch should be resolved from the ephemeral namespace.",
+          "type": "boolean"
+        },
+        "base_ref": {
+          "description": "Optional source ref or revision. Provide base_ref or the deprecated base_branch.",
+          "type": "string"
+        },
+        "expected_target_sha": {
+          "description": "Optional full commit SHA that must match the target branch tip. Set to a full-width zero object ID (40 zeros also works) to require a new branch. A non-zero guard requires target_branch. Empty means no guard. Applies with or without force.",
+          "type": "string"
+        },
+        "force": {
+          "description": "Allow non-fast-forward updates when recreating an existing named branch. Requires target_branch.",
+          "type": "boolean"
+        },
+        "preferred_base": {
+          "description": "Optional pack hint. A branch name the backend prefers as the delta base when it builds the thin pack. It does not change the source or the result.",
+          "type": "string"
+        },
+        "target_branch": {
+          "description": "Optional destination branch name. Omit it to let the server allocate a name.",
+          "type": "string"
+        },
+        "target_is_ephemeral": {
+          "description": "Whether the new branch should be created in the ephemeral namespace.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "ReposBranchesCreateResponse": {
+      "additionalProperties": false,
+      "description": "Result of creating a branch, including the resulting ref state.",
+      "properties": {
+        "commit_sha": {
+          "description": "Resolved commit SHA at the new branch tip.",
+          "type": "string"
+        },
+        "message": {
+          "description": "Human-readable result message.",
+          "type": "string"
+        },
+        "target_branch": {
+          "description": "Destination branch name.",
+          "type": "string"
+        },
+        "target_is_ephemeral": {
+          "description": "Whether the created branch is ephemeral.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "message",
+        "target_branch",
+        "target_is_ephemeral"
+      ],
+      "type": "object"
+    },
+    "ReposBranchesListResponse": {
+      "additionalProperties": false,
+      "description": "Paginated list of branches for the repository.",
+      "properties": {
+        "branches": {
+          "description": "List of branch objects.",
+          "items": {
+            "$ref": "#/components/schemas/BranchListItem"
+          },
+          "type": "array"
+        },
+        "has_more": {
+          "description": "Whether another page is available.",
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "description": "Opaque cursor for the next page. Pass it as `cursor` to read the next page. Absent when there are no more results.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "branches",
+        "has_more"
+      ],
+      "type": "object"
+    },
+    "ReposCommitsListResponse": {
+      "additionalProperties": false,
+      "description": "Paginated commit history for the repository, optionally filtered by branch.",
+      "properties": {
+        "commits": {
+          "description": "List of commit objects.",
+          "items": {
+            "$ref": "#/components/schemas/Commit"
+          },
+          "type": "array"
+        },
+        "has_more": {
+          "description": "Whether another page is available.",
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "description": "Opaque cursor for the next page. Pass it as `cursor` to read the next page. Absent when there are no more results.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commits",
+        "has_more"
+      ],
+      "type": "object"
+    },
+    "ReposCreateRequest": {
+      "additionalProperties": false,
+      "description": "Create-repository request body. It supplies the optional repository name, default branch, and Git Sync or fork configuration.",
+      "properties": {
+        "base_repo": {
+          "$ref": "#/components/schemas/BaseRepo",
+          "description": "Code Storage repository to copy once. The new repository keeps no link to it. Do not set it together with upstream."
+        },
+        "default_branch": {
+          "description": "Default branch for the new repository. When omitted, a copy takes the default branch of the source, a sync from GitHub takes the default branch of the GitHub repository, and any other repository uses main. An empty repository has no branch until its first commit, and a commit to this name creates the default branch.",
+          "type": "string"
+        },
+        "repo_name": {
+          "description": "Name of the new repository. It can contain a slash.",
+          "type": "string"
+        },
+        "upstream": {
+          "$ref": "#/components/schemas/UpstreamConfig",
+          "description": "External Git host to keep syncing from. The link lasts, and the repository can sync again. Do not set it together with base_repo."
+        }
+      },
+      "type": "object"
+    },
+    "ReposCreateResponse": {
+      "additionalProperties": false,
+      "description": "Result of creating a repository, including its repository name.",
+      "properties": {
+        "http_url": {
+          "deprecated": true,
+          "description": "Deprecated: use repo_name. Repository name or path, not a full URL.",
+          "type": "string"
+        },
+        "message": {
+          "description": "Human-readable result: the repository was created, or it already exists. The status gives the same result: 201 or 200.",
+          "type": "string"
+        },
+        "repo_id": {
+          "deprecated": true,
+          "description": "Deprecated: use repo_name. Stable repository identifier.",
+          "type": "string"
+        },
+        "repo_name": {
+          "description": "Repository name or path. It can contain a slash. It matches the JWT repo claim.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo_id",
+        "repo_name",
+        "http_url",
+        "message"
+      ],
+      "type": "object"
+    },
+    "ReposDeleteResponse": {
+      "additionalProperties": false,
+      "description": "Confirmation that the repository deletion has been accepted.",
+      "properties": {
+        "message": {
+          "description": "Human-readable deletion status message.",
+          "type": "string"
+        },
+        "repo_id": {
+          "deprecated": true,
+          "description": "Deprecated: use repo_name. Stable repository identifier.",
+          "type": "string"
+        },
+        "repo_name": {
+          "description": "Repository name or path. It can contain a slash. It matches the JWT repo claim.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo_name",
+        "repo_id",
+        "message"
+      ],
+      "type": "object"
+    },
+    "ReposFilesListResponse": {
+      "additionalProperties": false,
+      "description": "Paginated tree entries in the repository at the resolved revision.",
+      "properties": {
+        "entries": {
+          "description": "Tree entries for the resolved revision.",
+          "items": {
+            "$ref": "#/components/schemas/FileEntry"
+          },
+          "type": "array"
+        },
+        "has_more": {
+          "description": "Whether another page is available.",
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "description": "Opaque cursor for the next page. Pass it as `cursor` to read the next page. Absent when there are no more results.",
+          "type": "string"
+        },
+        "paths": {
+          "description": "Flat blob-only path list. Mirrors the path of every entry whose type is \"blob\". Convenience shape for callers that just want file paths; use entries when you need type/mode.",
+          "items": {
+            "description": "Repository-relative path used to scope the operation.",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ref": {
+          "description": "The resolved reference (branch name or commit SHA) that was used.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entries",
+        "paths",
+        "ref",
+        "has_more"
+      ],
+      "type": "object"
+    },
+    "ReposTagsListResponse": {
+      "additionalProperties": false,
+      "description": "Paginated list of tags for the repository.",
+      "properties": {
+        "has_more": {
+          "description": "Whether another page is available.",
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "description": "Opaque cursor for the next page. Pass it as `cursor` to read the next page. Absent when there are no more results.",
+          "type": "string"
+        },
+        "tags": {
+          "description": "List of tag objects.",
+          "items": {
+            "$ref": "#/components/schemas/TagListItem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "tags",
+        "has_more"
+      ],
+      "type": "object"
+    },
+    "ReposUpstreamPullRequest": {
+      "additionalProperties": false,
+      "description": "Deprecated upstream pull body. Its fields have no effect, so send no body.",
+      "properties": {
+        "after": {
+          "deprecated": true,
+          "description": "Deprecated: omit it. The field has no effect, and no response returns a token for it. A pull syncs every branch and tag of the upstream.",
+          "type": "string"
+        },
+        "ref": {
+          "deprecated": true,
+          "description": "Deprecated: omit it. The field has no effect: a pull syncs every branch and tag of the upstream.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ReposUpstreamPullResponse": {
+      "additionalProperties": false,
+      "description": "Acknowledgement that an upstream sync has been initiated; the sync itself runs asynchronously.",
+      "properties": {
+        "message": {
+          "description": "Human-readable status message.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
+    "Tag": {
+      "description": "A tag.",
+      "properties": {
+        "name": {
+          "description": "Tag name.",
+          "type": "string"
+        },
+        "sha": {
+          "description": "Dereferenced commit SHA for the tag.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "sha"
+      ],
+      "type": "object"
+    },
+    "TagListItem": {
+      "allOf": [
+        {
+          "$ref": "#/components/schemas/Tag"
+        },
+        {
+          "properties": {
+            "cursor": {
+              "description": "Opaque pagination token for this tag entry.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cursor"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "A tag in a list, with its pagination cursor.",
+      "type": "object"
+    },
+    "UpstreamConfig": {
+      "additionalProperties": false,
+      "description": "External Git host that a new repository keeps syncing from.",
+      "properties": {
+        "access": {
+          "description": "GitHub only. app (the default) reads through the GitHub App installation of the organization. public mirrors a public repository without an installation, and syncs only on request.",
+          "enum": [
+            "app",
+            "public"
+          ],
+          "type": "string"
+        },
+        "host": {
+          "description": "Bare hostname of a self-hosted provider, such as gitlab.example.com. It defaults to the public host of the provider.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Repository name on the upstream provider.",
+          "type": "string"
+        },
+        "owner": {
+          "description": "Repository owner or namespace on the upstream provider.",
+          "type": "string"
+        },
+        "provider": {
+          "description": "External Git host of the upstream repository.",
+          "enum": [
+            "github",
+            "gitlab",
+            "bitbucket",
+            "gitea",
+            "forgejo",
+            "codeberg",
+            "sr.ht",
+            "sourcehut"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "owner",
+        "name"
+      ],
+      "type": "object"
+    }
+  }
+}

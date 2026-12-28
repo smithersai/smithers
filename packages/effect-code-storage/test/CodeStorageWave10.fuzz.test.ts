@@ -125,7 +125,7 @@ describe("@smthrs/effect-code-storage Wave 10 deep fuzz", () => {
         Fuzz.run(
           negArb,
           ({ variant }) =>
-            Effect.sync(() => {
+            Effect.gen(function*() {
               const want1 = pkt(`want ${shaA} side-band-64k ofs-delta\n`)
               const want2 = pkt(`want ${shaA}\n`)
               const have1 = pkt(`have ${shaB}\n`)
@@ -159,7 +159,7 @@ describe("@smthrs/effect-code-storage Wave 10 deep fuzz", () => {
                   bytes = enc.encode("0010short")
                   break
                 case "flushBeforeWant":
-                  bytes = enc.encode("0000")
+                  bytes = enc.encode(`0000${want1}0000${done}`)
                   break
                 case "badUtf8": {
                   const body = new Uint8Array([0x30, 0x30, 0x30, 0x36, 0xff, 0xfe])
@@ -182,13 +182,10 @@ describe("@smthrs/effect-code-storage Wave 10 deep fuzz", () => {
                   bytes = enc.encode(`${want1}0000`)
                   break
               }
-              const out = ScopedGit.negotiation(bytes, shaA)
-              if (expectValid) {
-                if (out === undefined) return false
-                if (variant === "validHavesStripped" && out.includes("have ")) return false
-                return true
-              }
-              return out === undefined
+              const out = yield* Effect.result(ScopedGit.negotiation(Stream.make(bytes), shaA, []))
+              return expectValid
+                ? Result.isSuccess(out) && !out.success.includes("have ")
+                : Result.isFailure(out) && out.failure === (variant === "wrongTip" ? "not_advertised" : "refused")
             }),
           { seed: seed + 1, executions }
         )

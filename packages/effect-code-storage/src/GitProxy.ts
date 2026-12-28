@@ -29,11 +29,14 @@
  * Each request is one span, `GitProxy.uploadPack`, with its service and status,
  * ending when the response headers are ready. One count on `git_proxy_requests`
  * by `service` and `outcome` and one log record the full body transfer, so a pack
- * that breaks off counts as `broken`. None carries a credential, a path or bytes.
+ * that breaks off counts as `broken`. Every upstream body byte counts on
+ * `git_proxy_bytes_read`, and the log names the request's total. None carries a
+ * credential, a path or content.
  *
  * @since 0.2.0
  */
 
+import * as Cause from "effect/Cause"
 import * as Channel from "effect/Channel"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
@@ -49,7 +52,6 @@ import * as Result from "effect/Result"
 import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 import * as GitRemote from "./GitRemote.ts"
-import { readAtMost } from "./internal/bounded.ts"
 import { isRedirect, withoutRedirects } from "./internal/redirects.ts"
 import { execute, openStream, ownBody } from "./internal/response.ts"
 import { negotiation, packet, validBranch } from "./internal/scopedGit.ts"
@@ -106,6 +108,20 @@ export interface UploadPackOptions {
    * response to the guest). Observer failures are ignored.
    */
   readonly onResponse?: ((observation: Observation) => void) | undefined
+  /**
+   * Scoped requests only: commits this proxy has already advertised to this
+   * guest as the branch's tip. A fetch then downloads only what is new, and a
+   * clone survives the branch moving after discovery. Pass only tips
+   * {@link UploadPackOptions.onAdvertise} reported for the same guest and
+   * branch: the guest learns whether the upstream still has each one.
+   */
+  readonly servedTips?: ReadonlyArray<string> | undefined
+  /**
+   * Scoped requests only: invoked with the tip each time discovery advertises
+   * it, for the host to keep and pass back as `servedTips`. Its failures are
+   * ignored.
+   */
+  readonly onAdvertise?: ((tip: string) => void) | undefined
 }
 
 /**
@@ -114,14 +130,31 @@ export interface UploadPackOptions {
  * `refused`) and `outcome` (`ok`, `refused`, the upstream's status class
  * such as `4xx`, `transport` when it didn't answer, `redirect` when it
  * answered with a redirect, `unsupported_format` for a scoped SHA-256 tip,
- * the remote error code for a failed branch lookup, or `broken` when the
- * answer broke off or was discarded), once the answer's body has ended.
+ * `not_advertised` for a scoped guest that wants another commit than the
+ * branch's tip, `too_large` for a scoped negotiation past its limit, the
+ * remote error code for a failed branch lookup, or `broken` when the answer
+ * broke off or was discarded), once the answer's body has ended. A request that
+ * ends before its answer is `interrupted`, when the guest left, or `defect`.
  *
  * @category observability
  * @since 0.2.0
  */
 export const requests: Metric.Counter<number> = Metric.counter("git_proxy_requests", {
   description: "Requests through the read-only git proxy, by service and outcome",
+  incremental: true
+})
+
+/**
+ * The counter of upstream body bytes {@link uploadPack} received:
+ * `git_proxy_bytes_read`, by `service`, counted as each chunk arrives. With
+ * `CodeStorage.bytesRead` it is the outbound transfer a host pays for. A scoped
+ * request's branch lookup, one line, isn't counted.
+ *
+ * @category observability
+ * @since 0.2.0
+ */
+export const bytesRead: Metric.Counter<number> = Metric.counter("git_proxy_bytes_read", {
+  description: "Upstream response body bytes through the read-only git proxy, by service",
   incremental: true
 })
 
@@ -155,30 +188,45 @@ export const classify = (method: string, url: string): Service | undefined => {
 
 const statusClass = (status: number) => `${Math.floor(status / 100)}xx`
 
-/**
- * Answers one request from a guest by sending it to `upstream` with its
- * credential, or refuses it with 403. An optional `branch` confines the guest
- * to that branch: discovery negotiates protocol v0 and synthesizes HEAD and
- * that ref only. Fetch permits only its current tip. Scoped access requires
- * a SHA-1 repository. Scoped requests are
- * bounded to 1 MiB after gzip decoding, accept protocol v0 only, and strip haves to
- * avoid exposing other objects through ACKs. Shallow, partial, and thin packs
- * and arbitrary capabilities are refused. A failed scoped ref read is 502.
- * Unscoped upstream failures come back as their
- * status; no answer at all, or a redirect, is 502. Requires the host's `HttpClient`.
- *
- * @category proxy
- * @since 0.2.0
- */
-export const uploadPack = (
+/** One request's records: its upstream bytes as they arrive, then one count and one log line. */
+const recorder = (service: Service | "refused") =>
+  Effect.map(Clock.currentTimeMillis, (startedAt) => {
+    let bytes = 0
+    let recorded = false
+    const record = (outcome: string, status?: number) =>
+      Effect.uninterruptible(Effect.gen(function*() {
+        recorded = true
+        const durationMs = (yield* Clock.currentTimeMillis) - startedAt
+        yield* Metric.update(Metric.withAttributes(requests, { service, outcome }), 1)
+        yield* Effect.logWithLevel(outcome === "ok" ? "Info" : "Warn")("git.proxy").pipe(
+          Effect.annotateLogs({ service, outcome, ...(status === undefined ? {} : { status }), bytes, durationMs })
+        )
+      }))
+    return {
+      record,
+      receive: (chunk: Uint8Array) => {
+        bytes += chunk.length
+        return Metric.update(Metric.withAttributes(bytesRead, { service }), chunk.length)
+      },
+      /** A request that ended with no answer: its guest left, or something died. */
+      unanswered: (exit: Exit.Exit<unknown>) =>
+        Exit.isSuccess(exit) || recorded
+          ? Effect.void
+          : record(Cause.hasDies(exit.cause) ? "defect" : "interrupted")
+    }
+  })
+
+type Records = Effect.Success<ReturnType<typeof recorder>>
+
+const exchange = (
   request: HttpServerRequest.HttpServerRequest,
   upstream: GitRemote.Upstream,
-  branch?: string,
-  options?: UploadPackOptions
+  branch: string | undefined,
+  options: UploadPackOptions | undefined,
+  service: Service | undefined,
+  { receive, record }: Records
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, never, HttpClient.HttpClient> =>
   Effect.gen(function*() {
-    const startedAt = yield* Clock.currentTimeMillis
-    const service = classify(request.method, request.url)
     const onResponse = options?.onResponse
     const observe = (source: Source, outcome: string, status: number) =>
       onResponse === undefined
@@ -194,14 +242,6 @@ export const uploadPack = (
       Effect.annotateCurrentSpan({
         "git.proxy.service": service ?? "refused",
         "http.response.status_code": status
-      })
-    const record = (outcome: string, status: number) =>
-      Effect.gen(function*() {
-        const durationMs = (yield* Clock.currentTimeMillis) - startedAt
-        yield* Metric.update(Metric.withAttributes(requests, { service: service ?? "refused", outcome }), 1)
-        yield* Effect.logWithLevel(outcome === "ok" ? "Info" : "Warn")("git.proxy").pipe(
-          Effect.annotateLogs({ service: service ?? "refused", outcome, status, durationMs })
-        )
       })
     const done = (outcome: string, status: number) =>
       observe("proxy", outcome, status).pipe(Effect.andThen(annotate(status)), Effect.andThen(record(outcome, status)))
@@ -233,11 +273,21 @@ export const uploadPack = (
         yield* done("unsupported_format", 502)
         return HttpServerResponse.empty({ status: 502 })
       }
+      const servedTips = options?.servedTips ?? []
       if (service === "info-refs") {
+        yield* Effect.sync(() => {
+          try {
+            options?.onAdvertise?.(tip.value)
+          } catch {
+            // A host that can't keep the tip serves this guest's next fetch whole.
+          }
+        })
         yield* done("ok", 200)
+        // Git's stateless fetch acts on an ACK only in this mode, and a guest never served before has none coming.
+        const acks = servedTips.length === 0 ? "" : "multi_ack_detailed "
         return HttpServerResponse.text(
           packet("# service=git-upload-pack\n") + "0000" +
-            packet(`${tip.value} HEAD\0side-band-64k ofs-delta symref=HEAD:refs/heads/${branch}\n`) +
+            packet(`${tip.value} HEAD\0${acks}side-band-64k ofs-delta symref=HEAD:refs/heads/${branch}\n`) +
             packet(`${tip.value} refs/heads/${branch}\n`) + "0000",
           { headers: { "content-type": "application/x-git-upload-pack-advertisement", "cache-control": "no-store" } }
         )
@@ -251,13 +301,20 @@ export const uploadPack = (
           }))
         )
         : request.stream
-      const body = yield* readAtMost(decoded, 1024 * 1024).pipe(Effect.option)
-      scopedBody = body._tag === "Some" && !body.value.truncated
-        ? negotiation(body.value.bytes, tip.value)
-        : undefined
-      if (scopedBody === undefined) {
-        yield* done("refused", 403)
-        return HttpServerResponse.empty({ status: 403 })
+      const negotiated = yield* negotiation(decoded, tip.value, servedTips).pipe(Effect.result)
+      if (Result.isFailure(negotiated)) {
+        const status = negotiated.failure === "too_large" ? 413 : 403
+        yield* done(negotiated.failure, status)
+        return HttpServerResponse.empty({ status })
+      }
+      scopedBody = negotiated.success
+      // Git's probe before a large request. The upstream has nothing to add, so it isn't asked.
+      if (scopedBody === "") {
+        yield* done("ok", 200)
+        return HttpServerResponse.empty({
+          headers: { "content-type": "application/x-git-upload-pack-result" },
+          status: 200
+        })
       }
     }
     const base = upstream.url.replace(/\/+$/, "")
@@ -302,11 +359,18 @@ export const uploadPack = (
     const outcome = answer.status < 300 ? "ok" : statusClass(answer.status)
     // Observed before headers return to the guest so callers see the upstream status without racing body close.
     yield* observe("upstream", outcome, answer.status)
+    // A server sends these with no body, so its stream would never run: neither recorded nor released.
+    if (answer.status === 204 || answer.status === 205) {
+      yield* answer.release
+      yield* record(outcome, answer.status)
+      return HttpServerResponse.empty({ status: answer.status, headers })
+    }
     // The server streams the body after this handler has returned, with its own services: the record runs with the
     // request's, so it reaches the logger, metric registry and clock the request ran with.
     const context = yield* Effect.context<never>()
     // Recorded once the body has ended, the way the guest saw it: whole, or broken off.
     const body = answer.stream.pipe(
+      Stream.tap((chunk) => receive(chunk).pipe(Effect.provideContext(context))),
       Stream.onExit((exit) =>
         record(Exit.isSuccess(exit) ? outcome : "broken", answer.status).pipe(Effect.provideContext(context))
       )
@@ -321,4 +385,36 @@ export const uploadPack = (
     )
     yield* Scope.addFinalizer(options.responseScope, owned.release)
     return HttpServerResponse.stream(owned.stream, { status: answer.status, headers })
-  }).pipe(Effect.withSpan("GitProxy.uploadPack", { kind: "server" }))
+  })
+
+/**
+ * Answers one request from a guest by sending it to `upstream` with its
+ * credential, or refuses it with 403. An optional `branch` confines the guest
+ * to that branch: discovery negotiates protocol v0 and synthesizes HEAD and
+ * that ref only. Fetch permits only its current tip, and the tips in
+ * `options.servedTips`. Scoped access requires a SHA-1 repository. Scoped
+ * requests are read as a stream, at most 32 MiB after gzip decoding, accept
+ * protocol v0 only, and lose every have the host didn't serve, to avoid exposing
+ * other objects through ACKs; one past a limit is 413, and the lone flush git
+ * probes with before a large one is an empty 200. Shallow, partial, and
+ * thin packs and arbitrary capabilities are refused. A failed scoped ref read is
+ * 502.
+ * Unscoped upstream failures come back as their
+ * status; no answer at all, or a redirect, is 502. Requires the host's `HttpClient`.
+ *
+ * @category proxy
+ * @since 0.2.0
+ */
+export const uploadPack = (
+  request: HttpServerRequest.HttpServerRequest,
+  upstream: GitRemote.Upstream,
+  branch?: string,
+  options?: UploadPackOptions
+): Effect.Effect<HttpServerResponse.HttpServerResponse, never, HttpClient.HttpClient> => {
+  const service = classify(request.method, request.url)
+  return Effect.flatMap(recorder(service ?? "refused"), (records) =>
+    Effect.onExit(
+      exchange(request, upstream, branch, options, service, records),
+      (exit) => records.unanswered(exit)
+    )).pipe(Effect.withSpan("GitProxy.uploadPack", { kind: "server" }))
+}

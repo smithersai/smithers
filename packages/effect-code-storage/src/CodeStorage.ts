@@ -18,12 +18,17 @@
  *   caller's choice, for example a durable flow's `RetryPolicy`.
  * - Buffered body reads are bounded; original-file streams consume chunks on demand.
  * - Each call is one span, `CodeStorage.<operation>`, and one count on
- *   `code_storage_requests` by `operation` and `outcome`. Every body byte it
+ *   `code_storage_requests` by `operation` and `outcome`. Every API body byte it
  *   receives counts on `code_storage_bytes_read` by `operation`: Code Storage
  *   bills outbound transfer, so this is the spend to watch.
  *
  * It uses Effect's `HttpClient`, so it runs wherever the host provides one: a
- * browser, a Worker, Node or Bun.
+ * Worker, Node, Bun or a browser. Only a trusted host may build the client: it
+ * holds the organization's signing key, which reads and writes every
+ * repository, so never send that key to someone else's browser.
+ *
+ * No call has a deadline of its own. Give one that must end an
+ * `Effect.timeout`, which cancels its request.
  *
  * @since 0.1.0
  */
@@ -48,11 +53,12 @@ import type * as GitRemote from "./GitRemote.ts"
 import { isReadLimit, readAtMost } from "./internal/bounded.ts"
 import { isRedirect, withoutRedirects } from "./internal/redirects.ts"
 import { execute, fileDownload, openStream } from "./internal/response.ts"
+import { authorDate, isTimestamp, retryAfterMillis } from "./internal/timestamp.ts"
 import * as Token from "./internal/token.ts"
 
 /**
  * What a call was doing when it failed. `configure` is building the layer:
- * importing the key.
+ * importing the key and reading the origins.
  *
  * @category models
  * @since 0.1.0
@@ -78,9 +84,11 @@ export type Operation =
  *   this client's: `transport` (no answer), `invalid_response` (an answer it
  *   couldn't read), `redirect` (a 3xx answer, which the client never follows:
  *   following would send the token to an origin the host never named),
- *   `too_large` (a file over `maxBytes`), `invalid_argument` (a malformed
- *   repository name or invalid read limit) and `invalid_key` (the key didn't
- *   import). A code the docs don't list becomes the status's generic code, as
+ *   `too_large` (a file over `maxBytes`, or a JSON answer over 8 MiB),
+ *   `invalid_argument` (a malformed repository name, an invalid read limit or an
+ *   `expectedSha` that isn't a full commit id), `invalid_key` (the key didn't
+ *   import), and `invalid_api_url` and `invalid_git_url` (not an absolute http
+ *   or https URL, or one with a credential, query or fragment). A code the docs don't list becomes the status's generic code, as
  *   the docs say to treat it.
  * - `unknownCode` is that undocumented code, kept for diagnosis only. Messages
  *   include it only as a lowercase identifier of at most 64 characters. Branch
@@ -232,8 +240,9 @@ export interface GitHubUpstream {
 }
 
 /**
- * A repository to create. `name` may contain `/`. `defaultBranch` defaults to
- * `main` on Code Storage's side; a mirror should name the upstream's.
+ * A repository to create. `name` may contain `/`. Without a `defaultBranch`,
+ * Code Storage takes the GitHub repository's own for a mirror, and `main` for
+ * any other repository.
  *
  * @category models
  * @since 0.1.0
@@ -276,8 +285,8 @@ export interface ListBranchesOptions extends ListRefsOptions {
 
 /**
  * Which files to list: at `ref` (default: the default branch), under `path`,
- * all descendants when `recursive`, one page of at most `limit` (Code Storage
- * allows up to 5,000), from `cursor`.
+ * all descendants unless `recursive` is `false`, one page of at most `limit`
+ * (default 1,000; Code Storage allows up to 5,000), from `cursor`.
  *
  * @category models
  * @since 0.1.0
@@ -366,8 +375,11 @@ export interface ListCommitsOptions {
 }
 
 /**
- * A commit: its id, parents, whole message, author and the author's
- * timestamp (RFC 3339).
+ * A commit: its id, parents, subject line (Code Storage lists no message
+ * bodies), author and the author's timestamp. `date` is RFC 3339, or
+ * `undefined` for a clock that names no such instant: git keeps whatever date
+ * and zone the author's machine had. A zone past 23:59, such as `+518:00`, is
+ * given as the same instant in UTC.
  *
  * @category models
  * @since 0.1.0
@@ -378,7 +390,7 @@ export interface Commit {
   readonly message: string
   readonly authorName: string
   readonly authorEmail: string
-  readonly date: string
+  readonly date: string | undefined
 }
 
 /**
@@ -478,6 +490,14 @@ export interface CreateBranchOptions {
    * @since 0.2.0
    */
   readonly force?: boolean | undefined
+  /**
+   * The full commit `branch` must be at, for a move no other writer can cross:
+   * anywhere else, or missing, it fails `conflict` and stays. Without `force`
+   * the move must be a fast-forward, else it fails `precondition_failed`.
+   *
+   * @since 0.2.0
+   */
+  readonly expectedSha?: string | undefined
 }
 
 /**
@@ -507,7 +527,9 @@ export interface CreatedBranch {
  *   reads, as their options say.
  * - `createBranch`: creates a branch at the commit another ref names, with no
  *   clone and no push. A branch that exists fails with `conflict`, unless
- *   `force` moves it there.
+ *   `force` or `expectedSha` moves it there. A create or a guarded move sent
+ *   again after a lost answer also fails with `conflict` if the first one
+ *   landed.
  *
  * @category services
  * @since 0.1.0
@@ -606,6 +628,14 @@ const maxJsonBytes = 8 * 1024 * 1024
 /** The most of an error body read for its code. */
 const maxProblemBytes = 16 * 1024
 
+/**
+ * The most paths a page lists when the caller doesn't say. With no limit Code Storage answers every path at once,
+ * which passes {@link maxJsonBytes} on a repository of some 60,000 files.
+ */
+const defaultFilesLimit = 1_000
+/** `expected_target_sha` for a branch that must not exist yet (code.storage/docs/api/repos/branch-create). */
+const absentSha = "0".repeat(40)
+
 const genericCodes: Readonly<Record<number, string>> = {
   400: "bad_request",
   401: "unauthorized",
@@ -664,6 +694,8 @@ const documentedCodes: ReadonlySet<string> = new Set([...specificCodes, ...Objec
  */
 const classify = (status: number, sent: string | undefined): { code: string; unknownCode?: string } => {
   const generic = genericCodes[status]
+  // Code Storage names a failed `expected_target_sha` both ways: `conflict` in the branch guide, this in its code list.
+  if (sent === "ref_guard_failed") return { code: "conflict" }
   if (sent === undefined) return { code: generic ?? `http_${status}` }
   if (generic === undefined || documentedCodes.has(sent)) return { code: sent }
   return { code: generic, unknownCode: sent }
@@ -678,14 +710,6 @@ const problemCode = (text: string): string | undefined =>
     onNone: () => undefined,
     onSome: ({ code }) => (/^[a-z][a-z0-9_]{0,63}$/.test(code) ? code : undefined)
   })
-
-/** `Retry-After` as milliseconds from now: delta-seconds or an HTTP date. */
-const retryAfterMillis = (value: string | undefined, now: number): number | undefined => {
-  if (value === undefined) return undefined
-  if (/^\d+$/.test(value.trim())) return Number(value.trim()) * 1000
-  const at = Date.parse(value)
-  return Number.isNaN(at) ? undefined : Math.max(0, at - now)
-}
 
 const decoder = new TextDecoder("utf-8", { fatal: true })
 
@@ -728,14 +752,7 @@ const FilesJson = Schema.fromJsonString(Schema.Struct({
 }))
 const ObjectId = Schema.String.check(Schema.isPattern(/^(?!0+$)(?:[0-9a-f]{40}|[0-9a-f]{64})$/))
 
-// Require a zoned timestamp. Check the calendar separately since Date.parse normalizes e.g. February 30.
-const Timestamp = Schema.String.check(Schema.makeFilter((value: string) => {
-  const match = /^(\d{4}-\d\d-\d\d)T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i
-    .exec(value)
-  if (match === null) return false
-  const day = new Date(`${match[1]}T00:00:00Z`)
-  return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === match[1]
-}))
+const Timestamp = Schema.String.check(Schema.makeFilter(isTimestamp))
 
 const CommitsJson = Schema.fromJsonString(Schema.Struct({
   commits: Schema.Array(Schema.Struct({
@@ -744,7 +761,8 @@ const CommitsJson = Schema.fromJsonString(Schema.Struct({
     message: Schema.String,
     author_name: Schema.String,
     author_email: Schema.String,
-    date: Timestamp
+    // The author's own clock, which Code Storage didn't set: `authorDate` reads it, and never fails the page.
+    date: Schema.String
   })),
   has_more: Schema.Boolean,
   next_cursor: Schema.optional(Schema.String)
@@ -765,13 +783,24 @@ const TagsJson = Schema.fromJsonString(Schema.Struct({
   next_cursor: Schema.optional(Schema.String)
 }))
 
+/** A configured origin without its trailing slashes, or a failure to build the layer when no request can be built on it. */
+const origin = (value: string, code: "invalid_api_url" | "invalid_git_url") =>
+  Effect.suspend(() => {
+    const url = URL.canParse(value) ? new URL(value) : undefined
+    // `origin` and `pathname` leave out a credential, a query and a fragment, and `localhost:8080` has no origin.
+    return url !== undefined && /^https?:$/.test(url.protocol) && url.href === url.origin + url.pathname
+      ? Effect.succeed(url.href.replace(/\/+$/, ""))
+      : Effect.fail(new CodeStorageError({ operation: "configure", code }))
+  })
+
 const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError, HttpClient.HttpClient> =>
   Effect.gen(function*() {
     const key = yield* Token.importKey(Redacted.value(credentials.key)).pipe(
       Effect.mapError(() => new CodeStorageError({ operation: "configure", code: "invalid_key" }))
     )
     const client = yield* HttpClient.HttpClient
-    const base = (credentials.apiUrl ?? `https://api.${credentials.org}.code.storage`).replace(/\/+$/, "")
+    const base = yield* origin(credentials.apiUrl ?? `https://api.${credentials.org}.code.storage`, "invalid_api_url")
+    const gitBase = yield* origin(credentials.gitUrl ?? `https://${credentials.org}.code.storage`, "invalid_git_url")
     const collection = `${base}/api/repos`
     /** A repository's route. `observe` has checked the name, so it is one path segment here. */
     const url = (repo: string, path = "") => `${collection}/${encodeURIComponent(repo)}${path}`
@@ -847,7 +876,7 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
         Effect.mapError(() => new CodeStorageError({ operation, code: "transport", status: response.status })),
         Effect.flatMap(({ bytes, truncated }) =>
           truncated ?
-            Effect.fail(new CodeStorageError({ operation, code: "invalid_response", status: response.status })) :
+            Effect.fail(new CodeStorageError({ operation, code: "too_large", status: response.status })) :
             decodeText(bytes).pipe(
               Effect.flatMap(Schema.decodeUnknownEffect(schema)),
               Effect.map((body) => ({ body, bytesRead: bytes.length })),
@@ -916,8 +945,6 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
         }
         return response
       })
-
-    const gitBase = (credentials.gitUrl ?? `https://${credentials.org}.code.storage`).replace(/\/+$/, "")
 
     return {
       gitRemote: (repo, namespace = "default") =>
@@ -990,6 +1017,12 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
           "createBranch",
           repo,
           Effect.gen(function*() {
+            const { expectedSha } = options
+            // An empty or abbreviated guard would be no guard: Code Storage reads empty as none.
+            if (expectedSha !== undefined && !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(expectedSha)) {
+              return yield* new CodeStorageError({ operation: "createBranch", code: "invalid_argument" })
+            }
+            const guard = expectedSha ?? (options.force === true ? undefined : absentSha)
             const request = HttpClientRequest.post(url(repo, "/branches/create")).pipe(
               HttpClientRequest.bodyJsonUnsafe({
                 base_ref: options.from,
@@ -998,7 +1031,8 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
                   ? {}
                   : { base_is_ephemeral: options.fromNamespace === "ephemeral" }),
                 ...(options.namespace === undefined ? {} : { target_is_ephemeral: options.namespace === "ephemeral" }),
-                ...(options.force === true ? { force: true } : {})
+                ...(options.force === true ? { force: true } : {}),
+                ...(guard === undefined ? {} : { expected_target_sha: guard })
               })
             )
             const response = yield* send("createBranch", repo, ["git:write"], request)
@@ -1019,7 +1053,8 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
                 path: options.path,
                 recursive: options.recursive,
                 cursor: options.cursor,
-                limit: options.limit
+                // Zero is the same as no limit there.
+                limit: options.limit || defaultFilesLimit
               }))
             )
             const response = yield* send("listFiles", repo, ["git:read"], request)
@@ -1105,7 +1140,7 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
                 message: commit.message,
                 authorName: commit.author_name,
                 authorEmail: commit.author_email,
-                date: commit.date
+                date: authorDate(commit.date)
               })),
               nextCursor: yield* nextCursor("listCommits", response.status, page, options.cursor),
               bytesRead
@@ -1171,7 +1206,8 @@ export class CodeStorage extends Context.Service<CodeStorage, Client>()("@smthrs
   /**
    * Provides the client for `credentials`, over the host's `HttpClient`. The
    * key is imported once, here; a key that doesn't import fails the layer
-   * with `invalid_key`.
+   * with `invalid_key`, and an origin no request can be built on with
+   * `invalid_api_url` or `invalid_git_url`.
    *
    * @category layers
    * @since 0.1.0

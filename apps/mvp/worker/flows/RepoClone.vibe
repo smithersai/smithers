@@ -90,8 +90,8 @@ export const Inspection = Schema.Struct({
 })
 export type Inspection = typeof Inspection.Type
 
-/** The default branch's head commit, once synced. */
-export const Head = Schema.Struct({ sha: Schema.String, message: Schema.String, author: Schema.String, at: Schema.String })
+/** The default branch's head commit, once synced. `at` is null for an author date that names no real time. */
+export const Head = Schema.Struct({ sha: Schema.String, message: Schema.String, author: Schema.String, at: Schema.NullOr(Schema.String) })
 
 /** How the sync went after admission: `ready` with the head, or why not; `skipped` when nothing was imported. */
 export const Synced = Schema.Struct({
@@ -343,7 +343,7 @@ export const steps = <E, R>(services: Services<E, R>) => {
       const commit = listed._tag === "Success" ? listed.success.commits[0] : undefined
       if (commit !== undefined) {
         try record("await_sync", { id: payload.id, outcome: "ready" })
-        const head = { sha: commit.sha, message: commit.message, author: commit.authorName, at: commit.date }
+        const head = { sha: commit.sha, message: commit.message, author: commit.authorName, at: commit.date ?? null }
         return { status: "ready", head } satisfies Synced
       }
       if (listed._tag === "Failure" && !NOT_YET.has(listed.failure.code)) {

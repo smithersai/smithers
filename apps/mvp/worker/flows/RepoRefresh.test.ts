@@ -149,6 +149,19 @@ test("settlement follows current GitHub after a newer push, rejects an empty mir
 })
 
 
+test("a new head whose author date names no real time is published with no date, not the old head's", async () => {
+  const { h, steps } = await setup()
+  expect(await sql(`SELECT head_at IS NULL AS dateless FROM repositories WHERE id = '${id}'`)).toEqual([{ dateless: false }])
+  const target = await Effect.runPromise(steps.inspect(repo))
+  h.scripted.publish(repo.owner, repo.name, fixture({ commit: { ...newer.commit, date: undefined } }))
+  h.scripted.syncPolls = 0
+  await Effect.runPromise(steps.pull(target))
+  await Effect.runPromise(steps.settle(target))
+  expect(await sql(`SELECT head_sha, head_at FROM repositories WHERE id = '${id}'`)).toEqual([
+    { head_sha: newer.commit.sha, head_at: null },
+  ])
+})
+
 test("database failures cannot publish a refresh, and read classification fails closed", async () => {
   const { h, services, steps } = await setup()
   const target = await Effect.runPromise(steps.inspect(repo))

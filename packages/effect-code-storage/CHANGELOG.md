@@ -4,6 +4,30 @@
 
 ### Fixed
 
+- `createBranch` guards the branch with `expected_target_sha`, so one that
+  exists always fails `conflict`. Without the guard Code Storage could move it
+  and answer success.
+- One commit whose author date has an impossible zone, such as `+518:00`, no
+  longer fails its whole page. `Commit.date` is that instant in UTC, or
+  `undefined` when there is none.
+- `listFiles` with no `limit` asks for 1,000 paths, as documented, instead of
+  every path at once. JSON over 8 MiB is `too_large`, no longer
+  `invalid_response`.
+- A remote that refuses the credential it was sent is `unauthorized`, no longer
+  `not_found`. `GitRemoteError` carries `retryAfterMillis`.
+- `GitRemote.ref` with no credential never follows a redirect, which turned its
+  POST into a GET.
+- An `apiUrl` or `gitUrl` no request can be built on fails the layer with
+  `invalid_api_url` or `invalid_git_url`. It used to fail every call with the
+  transient `transport`.
+- `GitProxy.uploadPack` counts and logs a request that ends before its answer,
+  as `interrupted` or `defect`, and an upstream 204 or 205, whose connection it
+  now releases.
+- The scoped proxy checks a negotiation as it streams, up to 32 MiB, and answers
+  the flush git probes with before a request over 1 MiB. A fetch on a branch of
+  more than some 200,000 commits no longer fails. One past the limit is 413 and
+  `too_large`.
+- No request carries `traceparent` or `b3` to Code Storage or a git remote.
 - File downloads expose `release` to discard unstarted bodies. Proxy hosts can
   supply `responseScope` for responses they might discard. Scoped branch
   lookup failures report their remote error code while preserving HTTP 502.
@@ -40,6 +64,13 @@
 
 ### Added
 
+- `CreateBranchOptions.expectedSha` moves a branch only from the commit you last
+  saw it at.
+- `UploadPackOptions.servedTips` and `onAdvertise` make a scoped guest's fetch
+  incremental, and let its clone survive the branch moving. A want that isn't
+  the tip counts as `not_advertised`.
+- `git_proxy_bytes_read` counts what the proxy downloads, and its log line
+  names each request's `bytes`.
 - `CodeStorage.CodeStorage`: the Code Storage client as a service, with
   `layer(credentials)` and `layerConfig` (`CODE_STORAGE_ORG`,
   `CODE_STORAGE_KEY`, `CODE_STORAGE_API_URL`).

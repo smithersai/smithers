@@ -4,6 +4,10 @@
  * @since 0.2.0
  */
 
+import * as Effect from "effect/Effect"
+import * as Stream from "effect/Stream"
+import { readPackets } from "./bounded.ts"
+
 const encoder = new TextEncoder()
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
@@ -25,45 +29,108 @@ export const validBranch = (branch: string): boolean =>
   !branch.startsWith("-") && !branch.startsWith("/") && !branch.endsWith("/") && !branch.endsWith(".") &&
   branch.split("/").every((part) => !part.startsWith(".") && !part.endsWith(".lock"))
 
-/** Validates every byte; strips haves so arbitrary private object IDs cannot become an ACK oracle.
+/**
+ * Why a guest's negotiation goes no further:
+ *
+ * - `refused`: malformed, or it asks for something a scoped guest can't have;
+ * - `not_advertised`: well formed, but it wants a commit that is neither the branch's tip nor one the host says it
+ *   served. The branch moved after discovery, or the guest is probing;
+ * - `too_large`: past {@link maxNegotiationBytes}, or {@link maxForwardedBytes} of it to send on.
+ *
  * @private
  * @since 0.2.0
  */
-export const negotiation = (bytes: Uint8Array, tip: string): string | undefined => {
-  let offset = 0
-  let phase: "want" | "have" | "end" = "want"
-  let wants = 0
-  let result = ""
-  while (offset < bytes.length) {
-    const header = String.fromCharCode(...bytes.subarray(offset, offset + 4))
-    if (!/^[0-9a-f]{4}$/.test(header)) return undefined
-    const size = Number.parseInt(header, 16)
-    if (phase === "end" || (size > 0 && size < 5) || offset + size > bytes.length) return undefined
-    offset += 4
-    if (size === 0) {
-      if (wants === 0) return undefined
-      phase = phase === "want" ? "have" : "end"
-      result += "0000"
-      continue
+export type Refusal = "refused" | "not_advertised" | "too_large"
+
+/**
+ * The most decoded bytes one request may send. Past 16,384 haves, git sends about an eleventh of the history per
+ * request, 50 bytes a commit, so this admits a branch of about 7 million commits.
+ */
+const maxNegotiationBytes = 32 * 1024 * 1024
+
+/** The most of a request that is kept and sent on: its wants, and the haves that survive. */
+const maxForwardedBytes = 1024 * 1024
+
+/**
+ * Validates every byte of a guest's negotiation as it arrives, and answers what to send upstream. `served` holds the
+ * tips the host has already let this guest read. Every other `have` is dropped as it is read: the upstream's ACK would
+ * tell the guest which private objects exist, and keeping them would grow with the history.
+ *
+ * A lone flush asks for nothing, and answers the empty string. Git sends one before each request larger than its
+ * `http.postBuffer`, 1 MiB by default, to learn whether the server would take that request.
+ *
+ * @private
+ * @since 0.2.0
+ */
+export const negotiation = <E>(
+  stream: Stream.Stream<Uint8Array, E>,
+  tip: string,
+  served: ReadonlyArray<string>
+): Effect.Effect<string, Refusal> =>
+  Effect.suspend(() => {
+    const known = new Set(served.length === 0 ? [] : [tip, ...served])
+    let phase: "want" | "have" | "end" = "want"
+    let wants = 0
+    let result = ""
+    let refusal: Refusal | undefined
+    let received = 0
+    let framed = 0
+    const refuse = (reason: Refusal = "refused") => {
+      refusal = reason
+      return false
     }
-    let line: string
-    try {
-      line = decoder.decode(bytes.subarray(offset, offset + size - 4)).replace(/\n$/, "")
-    } catch {
-      return undefined
+    const keep = (line: string) => {
+      result += line
+      return result.length <= maxForwardedBytes || refuse("too_large")
     }
-    offset += size - 4
-    if (phase === "want") {
-      const match = /^want ([0-9a-f]{40})((?: (?:side-band-64k|ofs-delta))*)$/.exec(line)
-      if (match === null || match[1] !== tip || (wants > 0 && match[2] !== "")) return undefined
-      wants++
-      result += packet(`${line}\n`)
-    } else if (line === "done") {
-      phase = "end"
-      result += packet("done\n")
-    } else if (!/^have [0-9a-f]{40}$/.test(line)) {
-      return undefined
+    const onPacket = (payload: Uint8Array | null): boolean => {
+      framed += 4 + (payload?.length ?? 0)
+      if (phase === "end") return refuse()
+      if (payload === null) {
+        if (wants === 0) {
+          phase = "end"
+          return true
+        }
+        phase = phase === "want" ? "have" : "end"
+        return keep("0000")
+      }
+      let line: string
+      try {
+        line = decoder.decode(payload).replace(/\n$/, "")
+      } catch {
+        return refuse()
+      }
+      if (phase === "want") {
+        const match = /^want ([0-9a-f]{40})((?: (?:multi_ack_detailed|side-band-64k|ofs-delta))*)$/.exec(line)
+        if (match === null || (wants > 0 && match[2] !== "")) return refuse()
+        // Only a guest the host has served before was offered it, and only its ACKs are safe to pass back.
+        if (known.size === 0 && match[2]!.includes("multi_ack_detailed")) return refuse()
+        if (match[1] !== tip && !known.has(match[1]!)) return refuse("not_advertised")
+        wants++
+        return keep(packet(`${line}\n`))
+      }
+      if (line === "done") {
+        phase = "end"
+        return keep(packet("done\n"))
+      }
+      const have = /^have ([0-9a-f]{40})$/.exec(line)?.[1]
+      if (have === undefined) return refuse()
+      return known.has(have) ? keep(packet(`${line}\n`)) : true
     }
-  }
-  return phase === "end" ? result : undefined
-}
+    return readPackets(
+      Stream.tap(stream, (chunk) =>
+        Effect.sync(() => {
+          received += chunk.length
+        })),
+      maxNegotiationBytes,
+      onPacket
+    ).pipe(
+      Effect.mapError((): Refusal => "refused"),
+      Effect.flatMap(({ truncated }) => {
+        if (truncated) return Effect.fail<Refusal>("too_large")
+        if (refusal !== undefined) return Effect.fail(refusal)
+        // A stream that ends inside a packet, or in a malformed one, leaves bytes no packet accounts for.
+        return phase === "end" && received === framed ? Effect.succeed(result) : Effect.fail<Refusal>("refused")
+      })
+    )
+  })

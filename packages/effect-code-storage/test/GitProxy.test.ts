@@ -1,5 +1,5 @@
-import { Effect, Redacted } from "effect"
-import { FetchHttpClient, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { Cause, Effect, Exit, Fiber, Logger, Redacted } from "effect"
+import { FetchHttpClient, HttpClient, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { gzipSync } from "node:zlib"
@@ -33,7 +33,8 @@ const proxy = async (
       }
     }),
   upstream: typeof UPSTREAM | { readonly url: string } = UPSTREAM,
-  branch?: string
+  branch?: string,
+  options?: GitProxy.UploadPackOptions
 ) => {
   const seen: Array<Seen> = []
   const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -53,7 +54,7 @@ const proxy = async (
   const { response, context } = await Effect.runPromise(
     recorded.provide(
       Effect.all({
-        response: GitProxy.uploadPack(HttpServerRequest.fromWeb(request), upstream, branch),
+        response: GitProxy.uploadPack(HttpServerRequest.fromWeb(request), upstream, branch, options),
         context: Effect.context<never>()
       }).pipe(Effect.provide(httpClient(fetch)))
     )
@@ -171,6 +172,8 @@ describe("GitProxy.uploadPack", () => {
     expect(recorded.count(GitProxy.requests, { service: "info-refs", outcome: "ok" })).toBe(1)
     expect(recorded.recorded()).not.toContain("dDpzZWNyZXQ")
     expect(recorded.recorded()).not.toContain("Z3Vlc3Q")
+    // Nothing else goes to another company's server: no trace ids, though the request ran in a span.
+    expect([...seen[0]!.headers.keys()].sort()).toEqual(["accept", "accept-encoding", "authorization", "git-protocol"])
   })
 
   test("streams the negotiation body to the upstream and the pack back", async () => {
@@ -213,6 +216,104 @@ describe("GitProxy.uploadPack", () => {
     await expect(HttpServerResponse.toWeb(response, { context }).text()).rejects.toThrow()
     expect(recorded.count(GitProxy.requests, { service: "upload-pack", outcome: "broken" })).toBe(1)
     expect(recorded.count(GitProxy.requests, { service: "upload-pack", outcome: "ok" })).toBe(0)
+    // What did arrive was still paid for.
+    expect(recorded.count(GitProxy.bytesRead, { service: "upload-pack" })).toBe(4)
+    expect(recorded.logs[0]!.annotations).toMatchObject({ outcome: "broken", bytes: 4 })
+  })
+
+  test("counts each upstream body byte by service, and logs the request's total", async () => {
+    const pack = new Uint8Array(200_000).fill(7)
+    const { recorded } = await proxy(
+      new Request(`${GUEST}/git-upload-pack`, { method: "POST", body: "0000" }),
+      () => new Response(new Blob([pack, "é"]).stream(), { status: 200 })
+    )
+    expect(recorded.count(GitProxy.bytesRead, { service: "upload-pack" })).toBe(200_002)
+    expect(recorded.count(GitProxy.bytesRead, { service: "info-refs" })).toBe(0)
+    expect(recorded.logs[0]!.annotations).toMatchObject({ outcome: "ok", bytes: 200_002 })
+  })
+
+  /** Starts a request whose guest may leave before its answer. */
+  const begin = (request: Request, fetch: typeof globalThis.fetch, branch?: string) => {
+    const recorded = telemetry()
+    const fiber = Effect.runFork(recorded.provide(
+      GitProxy.uploadPack(HttpServerRequest.fromWeb(request), UPSTREAM, branch).pipe(Effect.provide(httpClient(fetch)))
+    ))
+    return { fiber, recorded }
+  }
+
+  test.each([undefined, "conversation"])(
+    "a guest that leaves before the upstream answers is counted and logged once, as interrupted (branch %s)",
+    async (branch) => {
+      let ask = (_signal: AbortSignal) => {}
+      const asked = new Promise<AbortSignal>((resolve) => {
+        ask = resolve
+      })
+      const { fiber, recorded } = begin(
+        new Request(`${GUEST}/info/refs?service=git-upload-pack`),
+        (_input, init) => {
+          ask(init!.signal!)
+          return new Promise(() => {})
+        },
+        branch
+      )
+      const signal = await asked
+      await Effect.runPromise(Fiber.interrupt(fiber))
+      expect(signal.aborted).toBe(true)
+      expect(recorded.count(GitProxy.requests, { service: "info-refs", outcome: "interrupted" })).toBe(1)
+      expect(recorded.logs).toEqual([{
+        message: ["git.proxy"],
+        annotations: { service: "info-refs", outcome: "interrupted", bytes: 0, durationMs: expect.any(Number) }
+      }])
+    }
+  )
+
+  test("a guest that leaves while its refusal is being logged is counted once, as that refusal", async () => {
+    const recorded = telemetry()
+    const leaving = Logger.make(({ fiber }) => fiber.interruptUnsafe())
+    const exit = await Effect.runPromiseExit(recorded.provide(
+      GitProxy.uploadPack(
+        HttpServerRequest.fromWeb(new Request(`${GUEST}/git-receive-pack`, { method: "POST", body: "0000" })),
+        UPSTREAM
+      ).pipe(Effect.provide([httpClient(() => Promise.reject(new Error("unused"))), Logger.layer([leaving])]))
+    ))
+    expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(true)
+    expect(recorded.count(GitProxy.requests, { service: "refused", outcome: "refused" })).toBe(1)
+    expect(recorded.count(GitProxy.requests, { service: "refused", outcome: "interrupted" })).toBe(0)
+  })
+
+  test("a request that dies is counted and logged once, as a defect", async () => {
+    const recorded = telemetry()
+    const exit = await Effect.runPromiseExit(recorded.provide(
+      GitProxy.uploadPack(
+        HttpServerRequest.fromWeb(new Request(`${GUEST}/info/refs?service=git-upload-pack`)),
+        UPSTREAM
+      ).pipe(Effect.provideService(HttpClient.HttpClient, HttpClient.make(() => Effect.die(new Error("boom")))))
+    ))
+    expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true)
+    expect(recorded.count(GitProxy.requests, { service: "info-refs", outcome: "defect" })).toBe(1)
+    expect(recorded.logs.map(({ annotations }) => annotations.outcome)).toEqual(["defect"])
+  })
+
+  test.each([204, 205])("an upstream %i, which no server streams, is recorded and released at once", async (status) => {
+    const signals: Array<AbortSignal> = []
+    const recorded = telemetry()
+    const response = await Effect.runPromise(recorded.provide(
+      GitProxy.uploadPack(
+        HttpServerRequest.fromWeb(new Request(`${GUEST}/git-upload-pack`, { method: "POST", body: "0000" })),
+        UPSTREAM
+      ).pipe(Effect.provide(httpClient(async (_input, init) => {
+        signals.push(init!.signal!)
+        return new Response(null, { status, headers: { "cache-control": "no-cache", "set-cookie": "upstream=1" } })
+      })))
+    ))
+    const web = HttpServerResponse.toWeb(response)
+    expect(web.status).toBe(status)
+    expect(web.body).toBeNull()
+    expect(web.headers.get("cache-control")).toBe("no-cache")
+    expect(web.headers.get("set-cookie")).toBeNull()
+    expect(recorded.count(GitProxy.requests, { service: "upload-pack", outcome: "ok" })).toBe(1)
+    expect(recorded.logs).toHaveLength(1)
+    expect(signals.map((signal) => signal.aborted)).toEqual([true])
   })
 
   test("a gzipping upstream behind a real fetch: the guest gets the decoded bytes and no Content-Encoding", async () => {
@@ -418,9 +519,16 @@ describe("branch scoped proxy", () => {
       "conversation"
     )
     expect(result.response.status).toBe(200)
-    expect(result.body).toContain(`${tip} refs/heads/conversation`)
-    expect(result.body).not.toContain("private")
-    expect(result.body).not.toContain("version 2")
+    expect(result.body).toBe(
+      pkt("# service=git-upload-pack\n") + "0000" +
+        pkt(`${tip} HEAD\0side-band-64k ofs-delta symref=HEAD:refs/heads/conversation\n`) +
+        pkt(`${tip} refs/heads/conversation\n`) + "0000"
+    )
+    // The tip moves, so a cache between the guest and the host may not keep it.
+    expect(Object.fromEntries(result.response.headers)).toMatchObject({
+      "cache-control": "no-store",
+      "content-type": "application/x-git-upload-pack-advertisement"
+    })
   })
 
   test("allows the exact tip, strips have probes, and forwards only validated v0 negotiation", async () => {
@@ -460,10 +568,10 @@ describe("branch scoped proxy", () => {
   })
 
   test.each([
-    new Uint8Array([1, 2, 3]),
-    gzipSync(pkt(`want ${tip}\n`) + "0000" + pkt("done\n")).subarray(0, -1),
-    gzipSync(pkt(`want ${other}\n`) + "0000" + pkt("done\n"))
-  ])("refuses malformed gzip or compressed private wants without forwarding a pack request", async (body) => {
+    ["a body that isn't gzip", "refused", new Uint8Array([1, 2, 3])],
+    ["cut off gzip", "refused", gzipSync(pkt(`want ${tip}\n`) + "0000" + pkt("done\n")).subarray(0, -1)],
+    ["a compressed private want", "not_advertised", gzipSync(pkt(`want ${other}\n`) + "0000" + pkt("done\n"))]
+  ])("refuses %s as %s without forwarding a pack request", async (_name, outcome, body) => {
     const result = await proxy(
       new Request(`${GUEST}/git-upload-pack`, { method: "POST", body, headers: { "content-encoding": "gzip" } }),
       listing,
@@ -473,10 +581,10 @@ describe("branch scoped proxy", () => {
     expect(result.response.status).toBe(403)
     expect(result.seen).toHaveLength(1)
     expect(result.seen[0]!.headers.get("git-protocol")).toBe("version=2")
-    expect(result.recorded.count(GitProxy.requests, { service: "upload-pack", outcome: "refused" })).toBe(1)
+    expect(result.recorded.count(GitProxy.requests, { service: "upload-pack", outcome })).toBe(1)
   })
 
-  test.each([20_971, 20_972])("caps decoded gzip bytes rather than compressed bytes: %i wants", async (wants) => {
+  test.each([20_971, 20_972])("caps what it sends upstream at 1 MiB of decoded bytes: %i wants", async (wants) => {
     const input = pkt(`want ${tip}\n`).repeat(wants) + "0000" + pkt("done\n")
     const body = gzipSync(input)
     expect(body.length).toBeLessThan(1024 * 1024)
@@ -487,9 +595,128 @@ describe("branch scoped proxy", () => {
       UPSTREAM,
       "conversation"
     )
-    expect(result.response.status).toBe(allowed ? 200 : 403)
+    expect(result.response.status).toBe(allowed ? 200 : 413)
     expect(result.seen).toHaveLength(allowed ? 2 : 1)
     if (allowed) expect(result.seen.at(-1)!.body).toBe(input)
+    expect(result.recorded.count(GitProxy.requests, { service: "upload-pack", outcome: "too_large" })).toBe(
+      allowed ? 0 : 1
+    )
+  })
+
+  test.each(["0000", gzipSync("0000")])(
+    "answers the lone flush git probes with before a large request, without asking the upstream (%#)",
+    async (body) => {
+      const headers: Record<string, string> = typeof body === "string" ? {} : { "content-encoding": "gzip" }
+      const result = await proxy(
+        new Request(`${GUEST}/git-upload-pack`, { method: "POST", body, headers }),
+        listing,
+        UPSTREAM,
+        "conversation"
+      )
+      expect(result.response.status).toBe(200)
+      expect(result.response.headers.get("content-type")).toBe("application/x-git-upload-pack-result")
+      expect(result.body).toBe("")
+      expect(result.seen.map((request) => request.headers.get("git-protocol"))).toEqual(["version=2"])
+      expect(result.recorded.count(GitProxy.requests, { service: "upload-pack", outcome: "ok" })).toBe(1)
+    }
+  )
+
+  /** 21,000 haves, 1,050,000 bytes: past 16,384, git sends an eleventh of its history in one request. */
+  const haves = new TextEncoder().encode(
+    Array.from({ length: 21_000 }, (_, index) => pkt(`have ${index.toString(16).padStart(40, "0")}\n`)).join("")
+  )
+
+  test.each([[1, 200], [31, 200], [32, 413]])(
+    "reads a long history's negotiation as it arrives, up to 32 MiB: %i times 21,000 haves is %i",
+    async (times, status) => {
+      const wanted = pkt(`want ${tip} side-band-64k ofs-delta\n`) + "0000"
+      const result = await proxy(
+        new Request(`${GUEST}/git-upload-pack`, {
+          method: "POST",
+          body: new Blob([wanted, ...Array.from({ length: times }, () => haves), pkt("done\n")])
+        }),
+        (request) => request.headers.get("git-protocol") === "version=2" ? listing() : new Response("PACK"),
+        UPSTREAM,
+        "conversation"
+      )
+      expect(result.response.status).toBe(status)
+      expect(result.seen.slice(1).map(({ body }) => body)).toEqual(status === 200 ? [wanted + pkt("done\n")] : [])
+      const outcome = status === 200 ? "ok" : "too_large"
+      expect(result.recorded.count(GitProxy.requests, { service: "upload-pack", outcome })).toBe(1)
+    }
+  )
+
+  describe("a guest the host has served before", () => {
+    const served = "c".repeat(40)
+    const scripted = (request: Request) =>
+      request.headers.get("git-protocol") === "version=2" ? listing() : new Response("PACK")
+    const discovery = () => new Request(`${GUEST}/info/refs?service=git-upload-pack`)
+    const fetchPack = (body: string) => new Request(`${GUEST}/git-upload-pack`, { method: "POST", body })
+
+    test("discovery reports the tip it advertised, and offers negotiation only once one was served", async () => {
+      const advertised: Array<string> = []
+      const onAdvertise = (sha: string) => void advertised.push(sha)
+      const ask = (options: GitProxy.UploadPackOptions) =>
+        proxy(discovery(), scripted, UPSTREAM, "conversation", options)
+      expect((await ask({ onAdvertise })).body).not.toContain("multi_ack")
+      expect((await ask({ onAdvertise, servedTips: [] })).body).not.toContain("multi_ack")
+      expect((await ask({ onAdvertise, servedTips: [served] })).body).toContain(
+        `${tip} HEAD\0multi_ack_detailed side-band-64k ofs-delta symref=HEAD:refs/heads/conversation\n`
+      )
+      expect(advertised).toEqual([tip, tip, tip])
+    })
+
+    test("a pack request or a refused branch advertises nothing", async () => {
+      const onAdvertise = () => expect.unreachable("nothing was advertised")
+      const pack = fetchPack(pkt(`want ${tip}\n`) + "0000" + pkt("done\n"))
+      expect((await proxy(pack, scripted, UPSTREAM, "conversation", { onAdvertise })).response.status).toBe(200)
+      expect((await proxy(discovery(), scripted, UPSTREAM, "a b", { onAdvertise })).response.status).toBe(403)
+    })
+
+    test("a host that fails to keep the tip still serves the guest", async () => {
+      const onAdvertise = () => {
+        throw new Error("the host's store is down")
+      }
+      const { body, response } = await proxy(discovery(), scripted, UPSTREAM, "conversation", { onAdvertise })
+      expect(response.status).toBe(200)
+      expect(body).toContain(`${tip} refs/heads/conversation`)
+    })
+
+    test("only the haves it was served reach the upstream, so an ACK never names another object", async () => {
+      const wanted = pkt(`want ${tip} multi_ack_detailed side-band-64k ofs-delta\n`) + "0000"
+      const { response, seen } = await proxy(
+        fetchPack(
+          wanted + pkt(`have ${other}\n`) + pkt(`have ${served}\n`) + pkt(`have ${tip}\n`) +
+            pkt(`have ${"d".repeat(40)}\n`) + pkt("done\n")
+        ),
+        scripted,
+        UPSTREAM,
+        "conversation",
+        { servedTips: [served] }
+      )
+      expect(response.status).toBe(200)
+      expect(seen[1]!.body).toBe(wanted + pkt(`have ${served}\n`) + pkt(`have ${tip}\n`) + pkt("done\n"))
+    })
+
+    test.each([[[served], 200, "ok"], [[], 403, "not_advertised"], [undefined, 403, "not_advertised"]] as const)(
+      "a clone whose branch moved after discovery, with served tips %j, is %i and %s",
+      async (servedTips, status, outcome) => {
+        const body = pkt(`want ${served} side-band-64k ofs-delta\n`) + "0000" + pkt("done\n")
+        const result = await proxy(fetchPack(body), scripted, UPSTREAM, "conversation", { servedTips })
+        expect(result.response.status).toBe(status)
+        expect(result.seen.slice(1).map((request) => request.body)).toEqual(status === 200 ? [body] : [])
+        expect(result.recorded.count(GitProxy.requests, { service: "upload-pack", outcome })).toBe(1)
+      }
+    )
+
+    test("a commit the guest was never served stays not_advertised", async () => {
+      const body = pkt(`want ${other}\n`) + "0000" + pkt("done\n")
+      const { response, seen } = await proxy(fetchPack(body), scripted, UPSTREAM, "conversation", {
+        servedTips: [served]
+      })
+      expect(response.status).toBe(403)
+      expect(seen).toHaveLength(1)
+    })
   })
 
   test.each([
@@ -510,7 +737,7 @@ describe("branch scoped proxy", () => {
     "0001",
     "ffffwant",
     "00000000",
-    "0000",
+    "",
     "z000",
     "0005\ufffd"
   ])("refuses unsafe negotiation %s", async (body) => {
@@ -555,8 +782,11 @@ test("scoped discovery fails closed when its branch cannot be read", async () =>
   expect(result.recorded.count(GitProxy.requests, { service: "info-refs", outcome: "transport" })).toBe(1)
 })
 
-test.each(["", "a\nb", "a..b", "a@{b", "a//b", "-b", "/b", "b/", "b.", ".b", "a/.b", "a.lock", "a".repeat(256)])(
-  "invalid scoped branch %s is refused before any provider request",
+test.each([
+  ...["", "a\nb", "a..b", "a@{b", "a//b", "-b", "/b", "b/", "b.", ".b", "a/.b", "a.lock", "a".repeat(256)],
+  ...["a b", "a\x7fb", "a~b", "a^b", "a:b", "a?b", "a*b", "a[b", "a\\b"]
+])(
+  "invalid scoped branch %j is refused before any provider request",
   async (branch) => {
     const result = await proxy(new Request(`${GUEST}/info/refs?service=git-upload-pack`), listing, UPSTREAM, branch)
     expect(result.response.status).toBe(403)
@@ -576,7 +806,7 @@ test("unsupported discovery protocol is refused", async () => {
 })
 
 test.each([new Uint8Array([48, 48, 48, 53, 255]), new Uint8Array(1024 * 1024 + 1)])(
-  "invalid UTF-8 or oversized scoped bodies never reach upload-pack",
+  "invalid UTF-8 or unframed scoped bodies never reach upload-pack",
   async (body) => {
     const result = await proxy(
       new Request(`${GUEST}/git-upload-pack`, { method: "POST", body }),

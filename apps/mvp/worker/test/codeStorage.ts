@@ -10,7 +10,7 @@ import { RepoUpstream, UpstreamUnavailable } from "../RepoUpstream.vibe"
 /** A repository on the scripted GitHub: its default branch, head commit and files. */
 export interface GitHubRepository {
   readonly branch: string | undefined
-  readonly commit: { readonly sha: string; readonly message: string; readonly author: string; readonly date: string }
+  readonly commit: { readonly sha: string; readonly message: string; readonly author: string; readonly date: string | undefined }
   readonly files: Readonly<Record<string, string | Uint8Array>>
   /** GitHub's `size`, in KiB. */
   readonly sizeKb: number

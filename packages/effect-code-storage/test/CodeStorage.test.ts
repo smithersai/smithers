@@ -158,11 +158,20 @@ describe("listFiles", () => {
     expect(h.seen[2]!.url.searchParams.get("cursor")).toBe("2")
   })
 
-  test("with no options it sends no query", async () => {
-    const h = await seeded()
-    await h.run((client) => client.listFiles("r"))
-    expect(h.seen[1]!.url.search).toBe("")
-  })
+  test.each([undefined, {}, { limit: 0 }])(
+    "with no limit (%j) it reads a page of 1,000, never the whole tree",
+    async (options) => {
+      const h = await seeded()
+      h.repos.get("r")!.files = Object.fromEntries(
+        Array.from({ length: 1_001 }, (_, index) => [`f${String(index).padStart(4, "0")}`, README])
+      )
+      const first = await h.run((client) => client.listFiles("r", options))
+      expect(first.paths).toHaveLength(1_000)
+      expect(h.seen[1]!.url.search).toBe("?limit=1000")
+      const rest = await h.run((client) => client.listFiles("r", { ...options, cursor: first.nextCursor }))
+      expect(rest).toMatchObject({ paths: ["f1000"], nextCursor: undefined })
+    }
+  )
 
   test("more pages with no cursor, a body that isn't the schema, and a body that isn't JSON are invalid_response", async () => {
     const h = await seeded()
@@ -174,10 +183,12 @@ describe("listFiles", () => {
     }
   })
 
-  test("an answer over 8 MiB is not read past the cap and is invalid_response", async () => {
+  test("an answer over 8 MiB is not read past the cap and is too_large, which isn't transient", async () => {
     const h = await seeded()
     h.faults.push(new Response(longBody(8 * 1024 * 1024 + 1)))
-    expect(await h.fail((client) => client.listFiles("r"))).toMatchObject({ code: "invalid_response" })
+    const error = await h.fail((client) => client.listFiles("r"))
+    expect(error).toMatchObject({ code: "too_large", status: 200 })
+    expect(CodeStorage.isTransient(error)).toBe(false)
   })
 
   test("an answer that breaks off is transport", async () => {
@@ -256,15 +267,40 @@ describe("listing responses", () => {
     "2024-01-01T00:00:00",
     "2024-01-01T24:00:00Z",
     "2024-01-01T10:10:10+08:60"
-  ])("rejects malformed commit and branch timestamps %s", async (date) => {
+  ])("rejects a malformed branch timestamp %s, which Code Storage's own clock sets", async (date) => {
     const h = harness()
     h.faults.push(
-      Response.json({ commits: [{ ...validCommit, date }], has_more: false }),
       Response.json({ branches: [{ name: "main", head_sha: validCommit.sha, created_at: date }], has_more: false })
     )
-    const invalid = { code: "invalid_response", status: 200 }
-    expect(await h.fail((client) => client.listCommits("r"))).toMatchObject(invalid)
-    expect(await h.fail((client) => client.listBranches("r"))).toMatchObject(invalid)
+    expect(await h.fail((client) => client.listBranches("r"))).toMatchObject({ code: "invalid_response", status: 200 })
+  })
+
+  // Git keeps whatever the author's machine said. The first is what git prints for psf/requests' 5e6ecdad, whose author
+  // zone is `+051800`: `git log -1 --format=%aI 5e6ecdad9f69b1ff789a17733b8edc6fd7091bd8`.
+  test.each([
+    ["2011-09-08T02:38:50+518:00", "2011-08-17T12:38:50.000Z"],
+    ["2012-09-25T00:00:00+35:00", "2012-09-23T13:00:00.000Z"],
+    ["2012-09-25T00:00:00.5-70:00", "2012-09-27T22:00:00.500Z"],
+    ["2024-01-01T10:10:10+08:60", "2024-01-01T01:10:10.000Z"],
+    ["10000-01-01T00:00:00Z", undefined],
+    ["9999-12-31T00:00:00-99:00", undefined],
+    ["2012-09-25T00:00:00+99999999999999:00", undefined],
+    ["2012-02-30T00:00:00+35:00", undefined],
+    ["2016-12-31T23:59:60Z", undefined],
+    ["not a date", undefined],
+    ["", undefined]
+  ])("one author's date %j never fails the page, and reads as %j", async (sent, date) => {
+    const h = harness()
+    const page = { commits: [validCommit, { ...validCommit, date: sent }, validCommit], has_more: false }
+    h.faults.push(Response.json(page))
+    const { commits } = await h.run((client) => client.listCommits("r"))
+    expect(commits.map((commit) => commit.date)).toEqual([validCommit.date, date, validCommit.date])
+  })
+
+  test("a commit with no date at all is still invalid_response", async () => {
+    const h = harness()
+    h.faults.push(Response.json({ commits: [{ ...validCommit, date: null }], has_more: false }))
+    expect(await h.fail((client) => client.listCommits("r"))).toMatchObject({ code: "invalid_response", status: 200 })
   })
 
   test("preserves SHA-256 ids, fractional seconds and time zone offsets", async () => {
@@ -500,7 +536,7 @@ describe("listCommits", () => {
     h.repos.get("r")!.commits = [{
       sha: "a".repeat(40),
       parent_shas: ["c".repeat(40)],
-      message: "fix: preserve response headers\n\nbody",
+      message: "fix: preserve response headers",
       author_name: "Cora",
       author_email: "cora@example.com",
       committer_name: "Cora",
@@ -512,7 +548,7 @@ describe("listCommits", () => {
       commits: [{
         sha: "a".repeat(40),
         parentShas: ["c".repeat(40)],
-        message: "fix: preserve response headers\n\nbody",
+        message: "fix: preserve response headers",
         authorName: "Cora",
         authorEmail: "cora@example.com",
         date: "2026-10-18T10:00:00Z"
@@ -541,7 +577,11 @@ describe("createBranch", () => {
     expect(created).toEqual({ branch: "maya/k3f9q2", sha: "a".repeat(40) })
     const request = h.seen[1]!
     expect([request.method, request.url.pathname]).toEqual(["POST", "/api/repos/acme%2Fr/branches/create"])
-    expect(request.body).toEqual({ base_ref: "main", target_branch: "maya/k3f9q2" })
+    expect(request.body).toEqual({
+      base_ref: "main",
+      target_branch: "maya/k3f9q2",
+      expected_target_sha: "0".repeat(40)
+    })
     expect(request.claims).toMatchObject({ repo: "acme/r", scopes: ["git:write"] })
     expect(h.repos.get("acme/r")!.branches.map((branch) => branch.name)).toEqual(["main", "maya/k3f9q2"])
     expect(h.count(CodeStorage.requests, { operation: "createBranch", outcome: "ok" })).toBe(1)
@@ -601,7 +641,86 @@ describe("createBranch", () => {
     // `force: false` is the default: a branch that exists is conflict.
     expect(await h.fail((client) => client.createBranch("acme/r", { branch: "try-1", from: "main", force: false })))
       .toMatchObject({ code: "conflict" })
-    expect(h.seen.at(-1)!.body).toEqual({ base_ref: "main", target_branch: "try-1" })
+    expect(h.seen.at(-1)!.body).toEqual({
+      base_ref: "main",
+      target_branch: "try-1",
+      expected_target_sha: "0".repeat(40)
+    })
+  })
+
+  const [first, second, third] = ["a".repeat(40), "b".repeat(40), "c".repeat(40)] as const
+  /** A repository whose `main` is at `second` and whose `taken`, which it could fast-forward, is at `first`. */
+  const taken = async () => {
+    const h = harness()
+    await h.run((client) => client.createRepo({ name: "r" }))
+    h.repos.get("r")!.branches = [
+      { name: "main", head_sha: second, created_at: "2026-10-18T10:00:00Z" },
+      { name: "taken", head_sha: first, created_at: "2026-10-18T10:00:00Z" }
+    ]
+    const at = () => h.repos.get("r")!.branches.find((branch) => branch.name === "taken")!.head_sha
+    return { ...h, at }
+  }
+
+  test("a name that is taken is conflict and its branch stays, even where main could fast-forward it", async () => {
+    const h = await taken()
+    const error = await h.fail((client) => client.createBranch("r", { branch: "taken", from: "main" }))
+    expect(error).toMatchObject({ code: "conflict", status: 409 })
+    expect(CodeStorage.isTransient(error)).toBe(false)
+    expect(h.at()).toBe(first)
+  })
+
+  test.each([true, undefined])("expectedSha moves a branch only from that commit (force: %s)", async (force) => {
+    const h = await taken()
+    const move = (expectedSha: string, from: string) =>
+      ({ branch: "taken", from, expectedSha, force }) satisfies CodeStorage.CreateBranchOptions
+    expect(await h.fail((client) => client.createBranch("r", move(third, second)))).toMatchObject({ code: "conflict" })
+    expect(h.at()).toBe(first)
+    expect(await h.run((client) => client.createBranch("r", move(first, second)))).toEqual({
+      branch: "taken",
+      sha: second
+    })
+    expect(h.seen.at(-1)!.body).toEqual({
+      base_ref: second,
+      target_branch: "taken",
+      expected_target_sha: first,
+      ...(force === true ? { force: true } : {})
+    })
+    // A second writer that also started from `first` loses, and learns it.
+    expect(await h.fail((client) => client.createBranch("r", move(first, second)))).toMatchObject({ code: "conflict" })
+    expect(h.at()).toBe(second)
+  })
+
+  test.each(["", "main", "abc1234", "A".repeat(40), "a".repeat(41), "0x" + "a".repeat(38)])(
+    "an expectedSha that isn't a full commit id (%j) is invalid_argument, and nothing is sent",
+    async (expectedSha) => {
+      const h = await taken()
+      const sent = h.seen.length
+      const options = { branch: "taken", from: "main", force: true, expectedSha }
+      expect(await h.fail((client) => client.createBranch("r", options))).toMatchObject({
+        operation: "createBranch",
+        code: "invalid_argument"
+      })
+      expect(h.seen).toHaveLength(sent)
+      expect(h.at()).toBe(first)
+    }
+  )
+
+  test("a SHA-256 commit guards a move too", async () => {
+    const h = harness()
+    const sha = "d".repeat(64)
+    h.faults.push(Response.json({ target_branch: "b", commit_sha: sha }))
+    await h.run((client) => client.createBranch("r", { branch: "b", from: "main", expectedSha: sha }))
+    expect(h.seen[0]!.body).toMatchObject({ expected_target_sha: sha })
+  })
+
+  test("a failed guard is conflict whichever of Code Storage's two names it answers with", async () => {
+    const h = harness()
+    for (const code of ["conflict", "ref_guard_failed"]) {
+      h.faults.push(Response.json({ code, guard: "expected_target_sha", current_sha: first }, { status: 409 }))
+      const error = await h.fail((client) => client.createBranch("r", { branch: "taken", from: "main" }))
+      expect(error).toMatchObject({ code: "conflict", status: 409 })
+      expect(error.unknownCode).toBeUndefined()
+    }
   })
 })
 
@@ -938,6 +1057,37 @@ describe("layers", () => {
     expect(exit).toEqual(Exit.fail(new CodeStorage.CodeStorageError({ operation: "configure", code: "invalid_key" })))
   })
 
+  test.each([
+    "api.acme.code.storage",
+    "localhost:8787",
+    "//api.acme.code.storage",
+    "ftp://api.acme.code.storage",
+    "wss://api.acme.code.storage",
+    "https://",
+    "https://user:secret@api.acme.code.storage",
+    "https://api.acme.code.storage/?region=us",
+    "https://api.acme.code.storage/?",
+    "https://api.acme.code.storage/#x"
+  ])(
+    "an origin no request can be built on (%s) fails the layer, is not transient, and names its setting",
+    async (url) => {
+      for (const [setting, code] of [["apiUrl", "invalid_api_url"], ["gitUrl", "invalid_git_url"]] as const) {
+        const exit = await Effect.runPromiseExit(
+          Effect.provide(
+            CodeStorage.CodeStorage,
+            CodeStorage.CodeStorage.layer({ org: ORG, key: Redacted.make(pem), [setting]: url }).pipe(
+              Layer.provide(httpClient(() => Promise.reject(new Error("nothing may be sent"))))
+            )
+          )
+        )
+        const error = new CodeStorage.CodeStorageError({ operation: "configure", code })
+        expect(exit).toEqual(Exit.fail(error))
+        expect(CodeStorage.isTransient(error)).toBe(false)
+        expect(error.message).toBe(`Code Storage configure failed: ${code}`)
+      }
+    }
+  )
+
   test("layerConfig reads the organization, the key with escaped newlines, and the API origin", async () => {
     const service = codeStorage(publicKey)
     const provider = ConfigProvider.fromUnknown({
@@ -1120,6 +1270,11 @@ describe("confirmed safety regressions", () => {
         unknownCode: "future_code"
       }).message
     ).toContain("unknown code future_code")
+  })
+  test.each([500, 502, 503, 504])("a server fault, HTTP %i, may succeed on another try", (status) => {
+    expect(
+      CodeStorage.isTransient(new CodeStorage.CodeStorageError({ operation: "readFile", code: "http_error", status }))
+    ).toBe(true)
   })
   test.each([501, 505, 506, 507, 508, 510, 511, 600])("does not retry permanent HTTP %i", (status) => {
     expect(

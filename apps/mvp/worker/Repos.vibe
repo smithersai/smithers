@@ -328,7 +328,8 @@ export interface Head {
   readonly sha: string
   readonly message: string
   readonly author: string
-  readonly at: string
+  /** The author's date, or null when it names no real time. */
+  readonly at: string | null
 }
 
 /** How a clone ended, as `repo/Settle` writes it. */

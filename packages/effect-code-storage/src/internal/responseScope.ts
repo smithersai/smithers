@@ -17,11 +17,16 @@ import * as Stream from "effect/Stream"
  * Abort the transport at scope close. Also cancel an unread Web body directly,
  * since an injected fetch can return a stream independent of the abort signal.
  *
+ * Every request here leaves for another company's server, so it carries no
+ * trace context: `traceparent` and `b3` would give away the host's trace ids,
+ * and a browser's preflight fails on headers the server doesn't list.
+ *
  * @private
  * @since 0.2.0
  */
 export const execute = (client: HttpClient.HttpClient, request: HttpClientRequest.HttpClientRequest) =>
   HttpClient.withScope(client).execute(request).pipe(
+    Effect.provideService(HttpClient.TracerPropagationEnabled, false),
     Effect.tap((response) =>
       Effect.addFinalizer(() =>
         Effect.sync(() => {

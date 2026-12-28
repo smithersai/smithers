@@ -167,8 +167,9 @@ export type GitHost = ReturnType<typeof gitHost>
  * Code Storage as a branch's forge sees it, scripted over the git host `github` (a third-party service, scripted like
  * the model): each repository's mirror `github/<owner>/<name>` serves git from GitHub's copy at
  * `https://<org>.code.storage/github/<owner>/<name>.git`, and `POST https://api.<org>.code.storage/api/repos/<repo>/
- * branches/create` makes a branch there at the commit `base_ref` names, as Code Storage does: `409 conflict` when it
- * exists, `404 ref_not_found` for a start it doesn't have, `404 repository_not_found` for no mirror. `fail` answers the
+ * branches/create` makes a branch there at the commit `base_ref` names, as Code Storage does: `409 conflict` when
+ * `expected_target_sha` isn't where the branch is (zeros for no branch), and with no guard an existing branch moves;
+ * `404 ref_not_found` for a start it doesn't have, `404 repository_not_found` for no mirror. `fail` answers the
  * next create with a `Response` instead. Every create it took is in `created`. Ephemeral refs live in their own
  * namespace, served at the `+ephemeral` remote, and never alter the GitHub source.
  */
@@ -195,8 +196,8 @@ export const codeStorageGit = (github: GitHost) => {
       const fault = faults.shift()
       if (fault !== undefined) return fault
       const repo = decodeURIComponent(route[1]!)
-      const { base_ref, target_branch, base_is_ephemeral = false, target_is_ephemeral = false } = (await request.json()) as {
-        base_ref: string; target_branch: string; base_is_ephemeral?: boolean; target_is_ephemeral?: boolean
+      const { base_ref, target_branch, expected_target_sha, base_is_ephemeral = false, target_is_ephemeral = false } = (await request.json()) as {
+        base_ref: string; target_branch: string; expected_target_sha?: string; base_is_ephemeral?: boolean; target_is_ephemeral?: boolean
       }
       const [, owner = "", name = ""] = repo.split("/")
       const repository = github.repository(owner, name)
@@ -205,7 +206,8 @@ export const codeStorageGit = (github: GitHost) => {
       if (sha === undefined) return problem(404, "ref_not_found")
       const target = target_is_ephemeral ? ephemeral : github
       const previous = target.repository(owner, name)
-      if (previous?.branches[target_branch] !== undefined) return problem(409, "conflict")
+      const at = previous?.branches[target_branch] ?? "0".repeat(40)
+      if (expected_target_sha !== undefined && expected_target_sha !== at) return problem(409, "conflict")
       target.publish(owner, name, { ...repository, branches: { ...(previous?.branches ?? {}), [target_branch]: sha } })
       created.push({ repo, from: base_ref, branch: target_branch })
       return Response.json({ message: "created", target_branch, target_is_ephemeral, commit_sha: sha })

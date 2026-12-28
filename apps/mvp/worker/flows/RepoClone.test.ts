@@ -127,6 +127,16 @@ describe("repo/Clone on the Node host", () => {
     expect((await usageRow(runtime))!.imported).toBe(640 * 1024)
   })
 
+  test("a head commit whose author date names no real time still clones to ready, with no date", async () => {
+    const provider = scripted({ syncPolls: 0 })
+    provider.publish("octocat", "Spoon-Knife", fixture({ commit: { ...fixture().commit, date: undefined } }))
+    const payload = await request("octocat", "Spoon-Knife")
+    const ran = await clone(provider, payload)
+    expect(ran.exit).toEqual(Exit.succeed({ status: "ready", settled: true }))
+    expect(await repositoryRow(runtime, payload.id)).toMatchObject({ status: "ready", headSha: fixture().commit.sha })
+    expect(await sql(`SELECT head_at FROM repositories WHERE id = '${payload.id}'`)).toEqual([{ head_at: null }])
+  })
+
   test("the person who asked sees the clone in their feed: requested, fetching with its size, indexing, then done", async () => {
     const provider = scripted({ syncPolls: 0 })
     provider.publish("octocat", "Spoon-Knife")

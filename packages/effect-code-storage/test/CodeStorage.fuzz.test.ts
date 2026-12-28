@@ -188,11 +188,21 @@ describe("@smthrs/effect-code-storage comprehensive fuzz security invariants", (
             const res = yield* Effect.result(
               eff.pipe(Effect.provide(Layer.mergeAll(Layer.succeed(HttpClient.HttpClient, fakeClient), silentLogger)))
             )
-            if (Result.isFailure(res)) {
-              return res.failure._tag === "@smthrs/effect-code-storage/GitRemoteError"
+            const expectedType = `application/x-git-upload-pack-${op === "head" ? "advertisement" : "result"}`
+            if (status === 200 && contentType === expectedType && payloadKind === "valid") {
+              if (Result.isFailure(res)) return false
+              const found = res.success
+              return typeof found === "string" ? found === validSha : found.sha === validSha && found.branch === "main"
             }
-            const sha = typeof res.success === "string" ? res.success : res.success.sha
-            return /^[0-9a-f]{40}$/i.test(sha)
+            const code = status === 401 || status === 403 || status === 404
+              ? "not_found"
+              : status !== 200
+              ? "unavailable"
+              // A flush ends the listing with no such ref. Before HEAD's service line, it is out of place.
+              : contentType === expectedType && op === "ref" && payload.startsWith("0000")
+              ? "ref_not_found"
+              : "invalid_response"
+            return Result.isFailure(res) && res.failure.code === code && res.failure.status === status
           }),
         { seed: seed + 1, executions }
       )
@@ -209,6 +219,42 @@ import { CodeStorage } from "../src/index.ts"
 const testPem = NodeCrypto.generateKeyPairSync("ec", { namedCurve: "P-256" })
   .privateKey.export({ type: "pkcs8", format: "pem" })
   .toString()
+
+/** What each failing status means when Code Storage sends no code of its own (code.storage/docs/api/overview). */
+const genericCodes: Readonly<Record<number, string>> = {
+  400: "bad_request",
+  401: "unauthorized",
+  403: "forbidden",
+  404: "not_found",
+  409: "conflict",
+  413: "payload_too_large",
+  429: "rate_limited",
+  500: "internal_error",
+  503: "service_unavailable"
+}
+
+const commit = {
+  sha: "a".repeat(40),
+  parent_shas: [],
+  message: "init",
+  author_name: "a",
+  author_email: "a@b.c",
+  date: "2026-01-01T00:00:00Z"
+}
+
+/** What each call answers when Code Storage does what it was asked. */
+const answers = (repo: string, status: number): Readonly<Record<string, unknown>> => ({
+  createRepo: { name: repo, created: status !== 200 },
+  deleteRepo: undefined,
+  pullUpstream: undefined,
+  listFiles: { ref: "main", paths: ["README.md"], nextCursor: undefined },
+  readFile: { bytes: new TextEncoder().encode("hello world"), blobSha: "b".repeat(40) },
+  streamFile: { text: "hello world", blobSha: "b".repeat(40) },
+  listCommits: { commits: [{ sha: commit.sha, parents: [], message: "init", authorName: "a", date: commit.date }] },
+  listBranches: { branches: [{ name: "main", sha: commit.sha }] },
+  listTags: { tags: [{ name: "v1.0.0", sha: commit.sha }] },
+  createBranch: { branch: "feat", sha: commit.sha }
+})
 
 describe("@smthrs/effect-code-storage CodeStorage ES256 client fuzz invariants", () => {
   it("CodeStorage exercises createRepo, deleteRepo, pullUpstream, listFiles, readFile, streamFile, listCommits, listBranches, listTags, createBranch, gitRemote & error mapping", async () => {
@@ -228,14 +274,15 @@ describe("@smthrs/effect-code-storage CodeStorage ES256 client fuzz invariants",
           "gitRemote"
         ]),
         status: Schema.Literals([200, 201, 204, 400, 401, 403, 404, 409, 413, 429, 500, 503]),
-        retryAfter: Schema.Literals(["", "5", "Wed, 21 Oct 2099 07:28:00 GMT", "bad"]),
+        retryAfter: Schema.Literals(["", "5", "Thu, 01 Jan 1970 00:00:00 GMT", "bad"]),
+        problem: Schema.Literals(["", "repository_not_found", "ref_guard_failed", "made_up"]),
         repo: Schema.Literals(["org/alpha", "org/beta"])
       })
     )
     const report = await Effect.runPromise(
       Fuzz.run(
         arb,
-        ({ op, status, retryAfter, repo }) =>
+        ({ op, status, retryAfter, problem, repo }) =>
           Effect.gen(function*() {
             let sawBearer = false
             const fakeHttp = HttpClient.make((req) => {
@@ -247,7 +294,10 @@ describe("@smthrs/effect-code-storage CodeStorage ES256 client fuzz invariants",
                 return Effect.succeed(
                   HttpClientResponse.fromWeb(
                     req,
-                    new Response(JSON.stringify({ code: "repository_not_found", error: "fail" }), { status, headers })
+                    new Response(problem === "" ? "" : JSON.stringify({ code: problem, error: "fail" }), {
+                      status,
+                      headers
+                    })
                   )
                 )
               }
@@ -273,7 +323,7 @@ describe("@smthrs/effect-code-storage CodeStorage ES256 client fuzz invariants",
                       JSON.stringify({
                         ref: "main",
                         paths: ["README.md"],
-                        entries: [{ path: "README.md", type: "file", mode: "100644" }],
+                        entries: [{ path: "README.md", type: "blob", mode: "100644" }],
                         has_more: false
                       }),
                       { status: 200, headers }
@@ -285,7 +335,7 @@ describe("@smthrs/effect-code-storage CodeStorage ES256 client fuzz invariants",
                 return Effect.succeed(
                   HttpClientResponse.fromWeb(
                     req,
-                    new Response("hello world", { status: 200, headers: { "x-git-blob-sha": "a".repeat(40) } })
+                    new Response("hello world", { status: 200, headers: { "x-blob-sha": "b".repeat(40) } })
                   )
                 )
               }
@@ -295,16 +345,7 @@ describe("@smthrs/effect-code-storage CodeStorage ES256 client fuzz invariants",
                     req,
                     new Response(
                       JSON.stringify({
-                        commits: [
-                          {
-                            sha: "a".repeat(40),
-                            parent_shas: [],
-                            message: "init",
-                            author_name: "a",
-                            author_email: "a@b.c",
-                            date: "2026-01-01T00:00:00Z"
-                          }
-                        ],
+                        commits: [commit],
                         has_more: false
                       }),
                       { status: 200, headers }
@@ -377,7 +418,9 @@ describe("@smthrs/effect-code-storage CodeStorage ES256 client fuzz invariants",
                 ? cs.readFile(repo, { path: "README.md", maxBytes: 1024 })
                 : op === "streamFile"
                 ? cs.streamFile(repo, { path: "README.md" }).pipe(
-                  Effect.flatMap((s) => Stream.runDrain(s.stream))
+                  Effect.flatMap(({ blobSha, stream }) =>
+                    Effect.map(Stream.mkString(Stream.decodeText(stream)), (text) => ({ text, blobSha }))
+                  )
                 )
                 : op === "listCommits"
                 ? cs.listCommits(repo, { ref: "main", limit: 10 })
@@ -389,10 +432,25 @@ describe("@smthrs/effect-code-storage CodeStorage ES256 client fuzz invariants",
 
               const res = yield* Effect.result(call)
               if (!sawBearer) return false
-              if (status >= 400) {
-                return Result.isFailure(res) && res.failure._tag === "@smthrs/effect-code-storage/CodeStorageError"
+              if (status < 400) {
+                if (Result.isFailure(res)) return false
+                expect(res.success).toEqual(
+                  typeof res.success === "object" ? expect.objectContaining(answers(repo, status)[op]) : undefined
+                )
+                return true
               }
-              return Result.isSuccess(res)
+              if (Result.isSuccess(res)) return false
+              const code = problem === "repository_not_found"
+                ? problem
+                : problem === "ref_guard_failed"
+                ? "conflict"
+                : genericCodes[status]
+              return res.failure.code === code &&
+                res.failure.status === status &&
+                res.failure.unknownCode === (problem === "made_up" ? problem : undefined) &&
+                res.failure.operation === (op === "streamFile" ? "readFile" : op) &&
+                res.failure.retryAfterMillis ===
+                  (retryAfter === "5" ? 5_000 : retryAfter.endsWith("GMT") ? 0 : undefined)
             })
 
             return yield* program.pipe(Effect.provide(Layer.merge(layer, silentLogger)))

@@ -10,7 +10,10 @@ nothing the server says in free text reaches your errors or telemetry.
 HTTP with no credential, which is what you need to know before you import.
 
 It uses Effect's `HttpClient` and imports no Node built-in, so it runs in a
-browser, a Worker, Node and Bun.
+Worker, Node, Bun and a browser. `CodeStorage` needs your organization's
+private signing key, which reads and writes every repository you have. Build
+it only on a host you control, and never ship the key to someone else's
+browser.
 
 **Documentation:** [`docs/`](docs/README.md)
 

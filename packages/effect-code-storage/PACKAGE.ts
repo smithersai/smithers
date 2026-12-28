@@ -52,9 +52,40 @@ const securityReview = Smithers.SecurityReview({
       threat: "A huge or endless response exhausts a Worker's memory.",
       lookFor: [
         "readFile reading past maxBytes, or trusting a missing Content-Length.",
-        "GitRemote.head reading the whole ref advertisement instead of stopping after the first ref line and a fixed byte cap."
+        "GitRemote.head reading the whole ref advertisement instead of stopping after the first ref line and a fixed byte cap.",
+        "A guest's negotiation collected before it is checked, or kept past its byte cap after gzip decoding."
       ],
-      paths: ["src/CodeStorage.ts", "src/GitRemote.ts"]
+      paths: ["src/CodeStorage.ts", "src/GitRemote.ts", "src/internal/bounded.ts", "src/internal/scopedGit.ts"]
+    },
+    {
+      id: "guest-isolation",
+      title: "A guest of the git proxy only reads, and only the branch its host scoped it to",
+      threat: "Untrusted code in a sandbox pushes, or learns of or downloads another conversation's private commits.",
+      lookFor: [
+        "A request other than upload-pack's discovery and negotiation that reaches the upstream.",
+        "A scoped want that is neither the branch's tip nor in servedTips, or a have outside them, that reaches the upstream.",
+        "A branch name that can add a line or a capability to the synthesized advertisement."
+      ],
+      paths: ["src/GitProxy.ts", "src/internal/scopedGit.ts"]
+    },
+    {
+      id: "credential-forwarding",
+      title:
+        "A credential goes only to the origin the host named, and nothing of the host's or the guest's goes with it",
+      threat:
+        "A redirect or a forwarded header hands a live token, a guest's own credential or the host's trace ids to another server.",
+      lookFor: [
+        "A request with a credential that follows a redirect.",
+        "A guest header outside the forwarded list sent upstream, or an upstream header outside its list sent back.",
+        "Trace context headers on a request to Code Storage or a git remote."
+      ],
+      paths: [
+        "src/GitProxy.ts",
+        "src/GitRemote.ts",
+        "src/CodeStorage.ts",
+        "src/internal/redirects.ts",
+        "src/internal/responseScope.ts"
+      ]
     }
   ]
 })

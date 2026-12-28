@@ -37,6 +37,7 @@ test.each(["default", "ephemeral"] as const)("creation selects both namespaces: 
   expect(await sent.json()).toEqual({
     base_ref: "main",
     target_branch: "conversation",
+    expected_target_sha: "0".repeat(40),
     base_is_ephemeral: namespace === "ephemeral",
     target_is_ephemeral: namespace === "ephemeral"
   })
