@@ -134,7 +134,7 @@ export function MockActions(principal: Principal) {
         const person = try authorize(name)
         const owner = invocations.get(id)!.owner
         if (ownerRefused(registration(name).least, owner, person.id)) throw new ActionFailure({ code: "forbidden" })
-        return try execute(engine, try prepare(name, payload as Schema.Json, id), id)
+        return try execute(engine, try prepare(name, payload as Schema.Json, id, principal.conversation), id)
       }
       const origin = try orDie(Effect.try(() => RunMetrics.withOrigin({ door, actor: actionActor(door, principal.actor) })))
       const result = try exit(program
@@ -152,7 +152,7 @@ export function MockActions(principal: Principal) {
       if (scope.state._tag === "Closed") throw new ActionFailure({ code: "closed" })
       const next = try Ref.updateAndGet(ids, (id) => id + 1)
       const id = `a${next}`
-      try prepare(name, input, id)
+      try prepare(name, input, id, principal.conversation)
       const payload = input !== null && typeof input === "object" && !Array.isArray(input) ? input : {}
       invocations.set(id, { input, flow: name, owner: person.id, conversation: (principal.conversation ?? `action-${id}`) })
       // The run waits until its request is recorded.

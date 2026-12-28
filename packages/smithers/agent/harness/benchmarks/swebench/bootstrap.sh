@@ -41,12 +41,17 @@ if [ -s "$DATASET" ]; then
   echo "   $DATASET already present ($(wc -c < "$DATASET" | tr -d ' ') bytes)"
 else
   "$VENV/bin/python" - "$DATASET" <<'PY' || exit 1
-import json, sys
+import json, os, sys
 from datasets import load_dataset
 
 rows = [dict(row) for row in load_dataset("princeton-nlp/SWE-bench_Verified", split="test")]
-with open(sys.argv[1], "w") as handle:
+if len(rows) != 500:
+    sys.exit(f"   expected 500 instances, got {len(rows)}")
+# Renamed only once complete: a rerun takes any non-empty dataset as downloaded.
+partial = sys.argv[1] + ".partial"
+with open(partial, "w") as handle:
     json.dump(rows, handle)
+os.replace(partial, sys.argv[1])
 print(f"   downloaded {len(rows)} instances")
 PY
 fi

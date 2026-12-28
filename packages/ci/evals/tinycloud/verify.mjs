@@ -7,7 +7,10 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parse } from "yaml"
 
-const base = "2b3ab5db2991aff5047ebde455620db565223b6f"
+const { current, revisions } = JSON.parse(readFileSync(new URL("revisions.json", import.meta.url), "utf8"))
+const base = process.env.TINYCLOUD_BASE ?? current
+const counts = revisions[base]
+assert.ok(counts, "Unknown base " + base)
 const source = resolve(process.argv[2] ?? ".")
 const setup = fileURLToPath(new URL("setup.mjs", import.meta.url))
 const run = (cwd, bin, ...args) => execFileSync(bin, args, {
@@ -25,8 +28,13 @@ const clone = name => {
   return dir
 }
 
+/** The tasks a script plans, without the groups of files they read. */
 function plan(dir, script) {
-  return JSON.parse(bun(dir, "run", script, "--plan", "--format", "json"))
+  const planned = JSON.parse(bun(dir, "run", script, "--plan", "--format", "json"))
+  const groups = new Set(planned.targets.filter(t => t.rule === "Filegroup").map(t => t.label))
+  const targets = planned.targets.filter(t => !groups.has(t.label))
+    .map(t => ({ ...t, dependencies: t.dependencies.filter(label => !groups.has(label)) }))
+  return { ...planned, targets }
 }
 
 function compare(original, next, script, task, ...filters) {
@@ -57,7 +65,9 @@ function actions(original, next) {
       const { steps, ...settings } = job
       const { steps: after, ...updated } = b.jobs[name]
       assert.deepEqual(updated, settings)
-      if (file === "workspace" || file === "web-sdk-tests") {
+      // Only the job named after its file moves to Smithers. Every other job keeps the steps it had.
+      if (name !== file && file !== "changesets" && file !== "courier-stable-stage") assert.deepEqual(after, steps, name)
+      if (name === file && (file === "workspace" || file === "web-sdk-tests")) {
         assert.ok(after.some(step => step.uses === "./.github/actions/setup-smithers"))
         for (const cmd of file === "workspace"
           ? ["bun run check:workspace", "bun run smoke:cli-node20"]
@@ -67,6 +77,24 @@ function actions(original, next) {
       }
     }
   }
+}
+
+/** Both release builds install `.smithers` first, and no job keeps a Bun version apart from its archive. */
+function release(next) {
+  const { jobs } = parse(read(next, ".github/workflows/changesets.yml"))
+  const steps = Object.values(jobs).flatMap(job => job.steps ?? [])
+  const builds = steps.filter(step => step.run?.includes("bun run build:release"))
+  assert.equal(builds.length, 2)
+  for (const { run: script } of builds) {
+    assert.ok(script.indexOf("bun install --cwd .smithers --frozen-lockfile") >= 0)
+    assert.ok(script.indexOf("--cwd .smithers") < script.indexOf("bun run build:release"))
+  }
+  for (const step of steps.filter(step => step.with?.["bun-version"])) {
+    assert.equal(step.with["bun-version"], "1.4.5")
+    const archive = step.with["bun-download-url"]
+    if (archive !== undefined) assert.match(archive, /bun-v1\.4\.5\//)
+  }
+  assert.ok(!steps.some(step => step.run?.includes("9fd36f87e4b9")), "checksum of the former Bun")
 }
 
 try {
@@ -87,21 +115,24 @@ try {
   assert.doesNotMatch(JSON.stringify(pkg) + read(next,"bun.lock") + read(next,".smithers/bun.lock"), /turbo|codeload\.github\.com/)
   assert.match(read(next,".smithers/README.md"), /cheat sheet/i)
   actions(original, next)
+  release(next)
   bun(original, "install", "--ignore-scripts", "--frozen-lockfile")
   bun(next, "install", "--ignore-scripts", "--frozen-lockfile")
   bun(next, "install", "--cwd", ".smithers", "--ignore-scripts", "--frozen-lockfile")
   for (const task of ["build", "lint", "test", "dev", "doc"]) compare(original, next, task, task)
   const combined = plan(next, "check:workspace")
   assert.deepEqual(combined.roots.sort(), ["//.smithers:build", "//.smithers:lint"])
-  assert.equal(combined.targets.filter(t => t.argv?.at(-1) === "build").length, 19)
-  assert.equal(combined.targets.filter(t => t.argv?.at(-1) === "lint").length, 1)
+  assert.equal(combined.targets.filter(t => t.argv?.at(-1) === "build").length, counts.builds)
+  assert.equal(combined.targets.filter(t => t.argv?.at(-1) === "lint").length, counts.lints)
   assert.equal(new Set(combined.targets.map(t => t.label)).size, combined.targets.length)
+  // Turbo reuses a passing lint, so the migrated one is a check Smithers can reuse. No other package task is.
+  for (const t of combined.targets.filter(t => t.argv?.at(-1) === "lint")) assert.equal(t.rule, "Shell.Test", t.label)
   compare(original, next, "docs:generate-api", "doc:documenter")
   compare(original, next, "build:web", "build", "--filter=@tinycloud/web-sdk...")
   const files = plan(next, "test:web").targets.filter(t => t.rule === "Shell.Test")
   const ci = read(original, ".github/workflows/web-sdk-tests.yml").match(/for file in ([^;]+); do/)[1]
   const expected = run(join(original, "packages/web-sdk"), "git", "ls-files", "--", ...ci.split(" ").map(x => ":(glob)" + x)).split("\n")
-  assert.equal(expected.length, 154)
+  assert.equal(expected.length, counts.webTests)
   assert.deepEqual(files.map(t => t.argv.at(-1)).sort(), expected.sort())
   git(next, "-c", "user.name=Eval", "-c", "user.email=eval@example.invalid", "commit", "-qm", "Local test baseline")
   const file = join(next, "packages/web-sdk/tests/BrowserWalletSigner.test.ts")
@@ -117,14 +148,25 @@ try {
   writeFileSync(file, clean + "\n// repair\n")
   assert.ok(affected().ok)
   writeFileSync(file, clean)
-  assert.equal(affected("--list","--files","packages/web-sdk/src/index.ts").targets.length,154)
-  const build = () => JSON.parse(bun(next,"run","all","build","//.smithers:build_packages_bootstrap","--format","json"))
-  assert.equal(build().counts.ran, 1)
+  assert.equal(affected("--list","--files","packages/web-sdk/src/index.ts").targets.length, counts.webTests)
+  const bootstrap = "//.smithers:build_packages_bootstrap"
+  const build = () => JSON.parse(bun(next,"run","all","build",bootstrap,"--format","json")).results.find(r => r.label === bootstrap).status
+  assert.equal(build(), "ran")
   rmSync(join(next, "packages/bootstrap/dist"), {recursive:true})
-  assert.equal(build().counts.hit, 1)
+  assert.equal(build(), "hit")
   assert.ok(read(next,"packages/bootstrap/dist/index.js").length)
+  // A source edit reaches the key of its build and of every Web SDK test.
+  const entry = join(next, "packages/bootstrap/src/index.ts"), before = readFileSync(entry, "utf8")
+  const keys = () => plan(next, "test:web").targets.filter(t => t.rule === "Shell.Test").map(t => t.key)
+  const unedited = keys()
+  assert.ok(unedited.every(Boolean))
+  appendFileSync(entry, "\n// edit\n")
+  assert.equal(build(), "ran")
+  assert.ok(keys().every((key, at) => key !== unedited[at]))
+  writeFileSync(entry, before)
+  assert.equal(build(), "hit")
   assert.equal(git(next,"status","--porcelain"), "")
-  console.log("PASS GitHub gates, 154 Web SDK files, edit, failure, repair, shared change, cache restoration")
+  console.log("PASS GitHub gates, " + counts.webTests + " Web SDK files, edit, failure, repair, shared change, cache restoration")
 } finally {
   rmSync(temp, {recursive:true,force:true})
 }

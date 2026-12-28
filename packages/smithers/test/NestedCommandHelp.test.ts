@@ -51,7 +51,9 @@ describe("supported nested command help", () => {
         "inspect",
         "effects",
         "replay",
-        "verify"
+        "verify",
+        "export",
+        "import"
       ]],
       ["flow", [
         "list",

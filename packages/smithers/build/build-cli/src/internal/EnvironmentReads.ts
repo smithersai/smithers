@@ -358,6 +358,63 @@ const reads = (source: ts.SourceFile, add: (name: string) => void, uncertain: ()
 }
 
 /**
+ * The variables GitHub gives another value for every run or commit. A record
+ * that holds one of them answers no later run. `debug`, `esbuild`,
+ * `cross-spawn` and Vite go through the whole environment whenever they load,
+ * which names none of these. Of a recorded run it is a use only where a file
+ * the run read also spells the variable's name, or the start of it that a
+ * computed name is made from. The value itself is looked for in what the run
+ * printed, passed to a program and left.
+ *
+ * @private
+ * @since 1.0.0
+ */
+export const perRun: ReadonlyArray<string> = [
+  "GITHUB_RUN_ATTEMPT",
+  "GITHUB_RUN_ID",
+  "GITHUB_RUN_NUMBER",
+  "GITHUB_SHA",
+  "GITHUB_WORKFLOW_SHA"
+]
+
+/**
+ * Where Vitest takes the commit as it loads, for the links to flaky tests in
+ * the job summary, which is no part of a step's result. Without this no Vitest
+ * run is answered at another commit. Any other mention of the commit in its
+ * files counts, as one in a configuration or a reporter does, and so does the
+ * value wherever it shows.
+ */
+const vitestFile = /\/node_modules\/vitest\/dist\//
+const vitestLink = /\bcommitHash: ?process\.env\.GITHUB_SHA\b/g
+
+/** A declaration file runs nothing. */
+const declares = /\.d\.(?:[cm]?ts|vibe)$/i
+
+/**
+ * Finds which of some names a text spells: the whole name, or a start of it
+ * with no more of a name after it, as in `process.env[`GITHUB_${key}`]` and
+ * `"GITHUB" + suffix`. The text goes on in the next one, so a name at its end
+ * is left to that.
+ */
+const spelledIn = (names: ReadonlyArray<string>) => {
+  const forms = names.map((name) => {
+    const [first = name] = name.split("_", 1)
+    const starts = [...name.matchAll(/_/g)].map((match) => name.slice(0, match.index + 1))
+    return [name, new RegExp(`(?:${[first, ...starts, name].join("|")})[^A-Za-z0-9_]`)] as const
+  })
+  const roots = [...new Set(names.map((name) => name.split("_", 1)[0]!))]
+  return {
+    /** The most characters of a text that a name can begin in and not end in. */
+    overlap: names.reduce((length, name) => Math.max(length, name.length), 0),
+    in: (bytes: Buffer): ReadonlyArray<string> => {
+      if (!roots.some((root) => bytes.includes(root))) return []
+      const text = bytes.toString("latin1")
+      return forms.filter(([, pattern]) => pattern.test(text)).map(([name]) => name)
+    }
+  }
+}
+
+/**
  * Maximum source bytes in one batch for the native parser.
  *
  * @private
@@ -422,15 +479,33 @@ const mayReadEnvironment = (bytes: Buffer): boolean =>
 
 /**
  * Collect the supplied names read by a group of modules. Keep all names if
- * the compiler fails or a source exceeds the batch limit.
+ * a module may read any of them, if the compiler fails or if a source exceeds
+ * the batch limit, except those of `changing` that no file spells. Only a
+ * caller that also looks for a value in what a run did may give `changing`
+ * ({@link perRun}).
  *
  * @private
  * @since 1.0.0
  */
-export const collect = (names: ReadonlyArray<string>, parse = parseModules) => {
+export const collect = (
+  names: ReadonlyArray<string>,
+  parse = parseModules,
+  changing: ReadonlyArray<string> = []
+) => {
   const useCache = parse === parseModules
   const candidates = new Set(names)
   const found = new Set<string>()
+  const sought = changing.filter((name) => candidates.has(name))
+  const spelling = spelledIn(sought)
+  const spelled = new Set<string>()
+  // Once a source may read any name, only what the files spell is left to find: no more of them are parsed.
+  let anyName = false
+  const spells = (bytes: Buffer) => {
+    for (const name of spelling.in(bytes)) {
+      spelled.add(name)
+      if (anyName) found.add(name)
+    }
+  }
   const pending: Array<{ readonly path: string; readonly text: string }> = []
   const pendingKeys: Array<string> = []
   const queued = new Set<string>()
@@ -442,13 +517,20 @@ export const collect = (names: ReadonlyArray<string>, parse = parseModules) => {
     queued.clear()
     size = 0
   }
+  /** A caller that could not read a source keeps every name. */
   const uncertain = () => {
     for (const name of candidates) found.add(name)
     clearPending()
   }
+  const settled = () => anyName || complete()
+  const dynamic = () => {
+    anyName = true
+    for (const name of candidates) if (!sought.includes(name) || spelled.has(name)) found.add(name)
+    clearPending()
+  }
   const apply = (analysis: ModuleAnalysis) => {
     if (analysis === "uncertain") {
-      uncertain()
+      dynamic()
       return
     }
     for (const name of analysis) {
@@ -470,8 +552,8 @@ export const collect = (names: ReadonlyArray<string>, parse = parseModules) => {
             (name) => {
               if (candidates.has(name)) found.add(name)
             },
-            uncertain,
-            complete
+            dynamic,
+            settled
           )
         } else {
           let fileUncertain = false
@@ -485,11 +567,11 @@ export const collect = (names: ReadonlyArray<string>, parse = parseModules) => {
             },
             () => {
               fileUncertain = true
-              uncertain()
+              dynamic()
             },
             () => {
               if (fileUncertain) return true
-              if (complete()) {
+              if (settled()) {
                 walkedCompletely = false
                 return true
               }
@@ -502,21 +584,57 @@ export const collect = (names: ReadonlyArray<string>, parse = parseModules) => {
             writeCache(keys[index]!, Object.freeze([...fileNames]))
           }
         }
-        if (complete()) break
+        if (settled()) break
       }
     } catch {
-      uncertain()
+      dynamic()
     }
   }
+  /** The end of a text, with what shows a name there is whole. */
+  const ending = (bytes: Buffer) => Buffer.concat([bytes.subarray(-spelling.overlap), Buffer.from("\n")])
+  /**
+   * Looks for what a file spells as its blocks go by, for a file that is not held whole; `undefined` when nothing is
+   * left to look for. `source` looks for itself. The last call gives no block.
+   */
+  const seeker = (path: string): ((block?: Buffer) => void) | undefined => {
+    if (sought.every((name) => found.has(name)) || declares.test(path) || vitestFile.test(path)) return undefined
+    let tail = Buffer.alloc(0)
+    return (block) => {
+      if (block === undefined) return spells(ending(tail))
+      // A name that begins in one block and ends in the next, then the names whole in this one.
+      spells(Buffer.concat([tail, block.subarray(0, spelling.overlap + 1)]))
+      spells(block)
+      tail = Buffer.from(
+        block.length < spelling.overlap
+          ? Buffer.concat([tail, block]).subarray(-spelling.overlap)
+          : block.subarray(-spelling.overlap)
+      )
+    }
+  }
+  /** Whether `source` has a use for a module: not once only what the files spell is left, but for Vitest's own. */
+  const wants = (path: string) => !complete() && (!anyName || vitestFile.test(path))
   /** `digest` is the SHA-256 of `bytes` in hex, from a caller that already took it over these same bytes. */
   const source = (path: string, bytes: Buffer, digest?: string) => {
-    if (complete() || /\.d\.(?:[cm]?ts|vibe)$/i.test(path)) return
+    if (complete() || declares.test(path)) return
+    if (sought.includes("GITHUB_SHA") && vitestFile.test(path)) {
+      const text = bytes.toString("latin1")
+      const other = text.replaceAll(vitestLink, "commitHash: undefined")
+      if (other !== text) {
+        bytes = Buffer.from(other, "latin1")
+        digest = undefined
+      }
+    }
+    if (sought.length > 0) {
+      spells(bytes)
+      spells(ending(bytes))
+    }
+    if (anyName) return
     if (
       !bytes.includes("env") && !bytes.includes("\\u") && !bytes.includes("\\x") &&
       !bytes.includes("process") && !bytes.includes("Bun") && !bytes.includes("import.meta") &&
       !bytes.includes("globalThis")
     ) return
-    if (bytes.length > sourceLimit) return uncertain()
+    if (bytes.length > sourceLimit) return dynamic()
     if (!mayReadEnvironment(bytes)) return
     let key: string | undefined
     if (useCache) {
@@ -529,7 +647,7 @@ export const collect = (names: ReadonlyArray<string>, parse = parseModules) => {
       if (queued.has(key)) return
     }
     if (size + bytes.length > sourceLimit || pending.length >= 128) flush()
-    if (complete()) return
+    if (settled()) return
     size += bytes.length
     pending.push({ path, text: bytes.toString("utf8") })
     if (key !== undefined) {
@@ -541,5 +659,5 @@ export const collect = (names: ReadonlyArray<string>, parse = parseModules) => {
     flush()
     return found
   }
-  return { source, uncertain, finish, complete }
+  return { source, seeker, wants, tooLarge: dynamic, uncertain, finish, complete, anyName: () => anyName }
 }

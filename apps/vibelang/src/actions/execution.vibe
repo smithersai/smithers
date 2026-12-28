@@ -16,7 +16,11 @@ effect function decode<A, I>(schema: Schema.Codec<A, I>, input: unknown) {
 }
 /** The tags of the flows an action can run (actionHostDecision invocationKind, proved). */
 const TAGS: InvocationTags = { post: Post._tag, tour: Tour._tag, show: Show._tag, plan: Plan._tag, start: Start._tag, note: Note._tag, sandboxStart: SandboxStart._tag, sandboxStop: SandboxStop._tag, sandboxCommand: SandboxCommand._tag }
-export effect function prepare(name: string, input: Schema.Json, id: string) {
+/**
+ * Decodes a flow's payload. A sandbox action runs in the conversation its input names, else in the host's
+ * `conversation`, else in `home`.
+ */
+export effect function prepare(name: string, input: Schema.Json, id: string, conversation: string = "home") {
   const raw: Readonly<Record<string, Schema.Json>> = input !== null && typeof input === "object" && !Array.isArray(input) ? input as Readonly<Record<string, Schema.Json>> : {}
   switch (invocationKind(name, TAGS)) {
     case "post": return { kind: "post" as const, payload: try decode(Post.payloadSchema, { clientId: id, name: "Guest", text: raw.text ?? "" }) }
@@ -25,9 +29,9 @@ export effect function prepare(name: string, input: Schema.Json, id: string) {
     case "plan": return { kind: "plan" as const, payload: try decode(Plan.payloadSchema, input) }
     case "start": return { kind: "start" as const, payload: try decode(Start.payloadSchema, input) }
     case "note": return { kind: "note" as const, payload: try decode(Note.payloadSchema, input) }
-    case "sandbox-start": return { kind: "sandbox-start" as const, payload: try decode(SandboxStart.payloadSchema, { ...raw, conversation: raw.conversation ?? "home", operationId: id }) }
-    case "sandbox-stop": return { kind: "sandbox-stop" as const, payload: try decode(SandboxStop.payloadSchema, { ...raw, conversation: raw.conversation ?? "home", operationId: id }) }
-    case "sandbox-command": return { kind: "sandbox-command" as const, payload: try decode(SandboxCommand.payloadSchema, { ...raw, conversation: raw.conversation ?? "home", operationId: id }) }
+    case "sandbox-start": return { kind: "sandbox-start" as const, payload: try decode(SandboxStart.payloadSchema, { ...raw, conversation: raw.conversation ?? conversation, operationId: id }) }
+    case "sandbox-stop": return { kind: "sandbox-stop" as const, payload: try decode(SandboxStop.payloadSchema, { ...raw, conversation: raw.conversation ?? conversation, operationId: id }) }
+    case "sandbox-command": return { kind: "sandbox-command" as const, payload: try decode(SandboxCommand.payloadSchema, { ...raw, conversation: raw.conversation ?? conversation, operationId: id }) }
     case "not-found": throw new ActionFailure({ code: "not-found" })
   }
 }

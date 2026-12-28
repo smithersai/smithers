@@ -111,6 +111,14 @@ environment:
 ANTHROPIC_API_KEY=... smithers-migrate --apply --seat anthropic:<model>
 ```
 
+This table is the whole list for `smithers-migrate`. `smthrs migrate` runs the
+same migration with the CLI's seat resolver, so it also takes a signed-in
+subscription and needs no key for it:
+
+```bash
+smthrs migrate --apply --seat claude-code:opus
+```
+
 No model id is hard coded anywhere in this package, so the seat resolver
 refuses by name rather than guessing: with a key but no `--seat` it names the
 provider it found a key for, and with neither it names the three variables.

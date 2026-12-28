@@ -27,6 +27,7 @@ import { createStepCacheCli } from "./cli/StepCacheCommands.ts"
 import { createTokenCli } from "./cli/TokenCommands.ts"
 import { registerTuiCommands } from "./cli/TuiCommand.ts"
 import { appendWhyCommand } from "./cli/WhyCommand.ts"
+import { createWorktreesCli } from "./cli/WorktreeCommands.ts"
 import * as CliError from "./CliError.ts"
 import { registerAttach } from "./commands/AttachCommand.ts"
 import type * as Globals from "./commands/Globals.ts"
@@ -319,6 +320,7 @@ export const makeCli = (
     .command(createTriggersCli(config))
     .command(createIntegrationsCli())
     .command(createEnvironmentCli(config))
+    .command(createWorktreesCli(config))
     .command(createEvalCli(config))
     .command("init", {
       description: "Initialize workspace and target declarations plus a starter flow, preserving existing files",

@@ -441,6 +441,23 @@ describe("Predictive CI 3-way calibration, drift monitoring and zero-live-skip p
     )
     expect(staleWithFail.observedChangeRecall).toBe(1)
 
+    const missed = { ...ignoredRecords[0]!, modelDigest: digest, at: now, runId: "first" }
+    const caught = { ...missed, runId: "second", shadowDecision: "run" as const }
+    const drift = (rows: ReadonlyArray<VerificationRecord>) =>
+      evaluateDrift(model, rows.flatMap((row) => [row, { ...row, target: "//:other", failed: false }]), "pr", now)
+    expect(drift([missed, caught])).toMatchObject({
+      observedChanges: 2,
+      observedFailedChanges: 2,
+      missedFailedChanges: 1,
+      observedChangeRecall: 0.5,
+      status: "drifted"
+    })
+    // Older records carry no run id and still group by commit.
+    expect(drift([missed, caught].map((row) => ({ ...row, runId: undefined })))).toMatchObject({
+      observedChanges: 1,
+      missedFailedChanges: 0
+    })
+
     const recallDrifted = evaluateDrift(
       model,
       [

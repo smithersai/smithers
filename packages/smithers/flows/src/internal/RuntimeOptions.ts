@@ -258,7 +258,13 @@ export const validate = (options: Options, label = "Runtime"): Options => {
   if (privilegedJj !== undefined && !Layer.isLayer(privilegedJj)) {
     throw invalidConfiguration("privilegedJj", `${label} privilegedJj must be a Layer when supplied`)
   }
-  const sweep = decodeField("sweep", Sweep, options.sweep, "must be \"process\" or { host: <execution id> }", label)
+  const sweep = decodeField(
+    "sweep",
+    Sweep,
+    options.sweep,
+    "must be \"process\" or { host: <execution id>, flow?: <non-empty flow name> }",
+    label
+  )
   const placement = options.placement === undefined
     ? undefined
     : decodeField("placement", Schema.NonEmptyString, options.placement, nonEmpty, label)

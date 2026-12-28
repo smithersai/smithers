@@ -25,10 +25,10 @@ describe("removed verbs and flags at the process boundary", processBudget, () =>
   })
 
   it("names the sub-verb when a removed group is called with one", () => {
-    const result = migration(["worktrees", "prune"])
+    const result = migration(["herdr", "attach"])
 
     expect(result.status).toBe(1)
-    expect(result.stderr).toContain("smthrs worktrees prune was removed in 1.0.0-rc.0")
+    expect(result.stderr).toContain("smthrs herdr attach was removed in 1.0.0-rc.0")
   })
 
   it("refuses a removed flag with exit 1 rather than the parser's exit 2", () => {

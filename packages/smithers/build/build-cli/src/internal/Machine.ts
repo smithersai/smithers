@@ -188,9 +188,18 @@ const homeOf = (environment: Readonly<Record<string, string | undefined>>): stri
   return NodeOs.tmpdir()
 }
 
+/**
+ * Eight characters that stand for `text` in the path of a machine. A Unix
+ * socket path holds at most 107 bytes, and a program puts its own names after
+ * the machine's temporary directory: Chrome adds 41, and ends at start when
+ * they do not fit. Keep this in sync with `shortName` in Smithers
+ * CI's `Names.ts`.
+ */
+const shortName = (text: string): string =>
+  BigInt(`0x${createHash("sha256").update(text).digest("hex").slice(0, 16)}`).toString(36).padStart(13, "0").slice(-8)
+
 /** The directory inside `base`, named by the workspace's path, that holds the workspace's machines. */
-const forWorkspace = (base: string, root: string): string =>
-  NodePath.join(base, createHash("sha256").update(root).digest("hex").slice(0, 16))
+const forWorkspace = (base: string, root: string): string => NodePath.join(base, shortName(root))
 
 /**
  * Where the machines of the workspace at `root` are kept: one directory for
@@ -621,12 +630,7 @@ const held = (server: Net.Server): Held => {
  * @since 1.0.0
  */
 export const named = (kept: string, root: string, name: string): Machine => {
-  // Keep this in sync with Summary.machinePaths. A long matrix name can exhaust the Unix socket
-  // path limit before a job even appends its socket filename to TMPDIR.
-  const readable = name.replaceAll(/[^A-Za-z0-9._-]+/g, "-")
-  const hash = createHash("sha256").update(name).digest("hex")
-  const leaf = readable.length <= 7 ? `${readable}-${hash.slice(0, 8)}` : hash.slice(0, 16)
-  const directory = NodePath.join(kept, leaf)
+  const directory = NodePath.join(kept, shortName(name))
   return {
     name,
     directory,
@@ -1619,6 +1623,49 @@ export const actual = (machine: Machine) => (path: string): string =>
     : path
 
 /**
+ * What a build puts beside its machines: another workspace's directory ({@link shortName}, or the sixteen characters
+ * it was named by before), the hold on one, and one set aside.
+ */
+const besideMachines = /^(?:[0-9a-z]{8}|[0-9a-f]{16})(?:\.lock|\.gone-[0-9]+-[0-9a-f]{8})?$/
+
+/**
+ * The directory in a machine's own that its job's keeper runs in, made when
+ * the machine's first target runs. No target is given its path.
+ *
+ * @category constants
+ * @since 1.0.0
+ */
+export const jobDirectory = "job"
+
+/**
+ * Reads whose listings leave out the names builds put in a machine's own
+ * directory, in the directory machines are kept in, `kept`, and in the one
+ * above it. A resolver that walks up from a job's checkout lists all three, as
+ * esbuild does for every bundle. The first holds the keeper's directory once a
+ * target ran ({@link jobDirectory}). The second holds a directory for each
+ * machine made so far, and none when a record is checked before any is. The
+ * third changes with every other build on the host. None says anything about
+ * the job, so a record that held them would never answer. Any other name there
+ * still counts.
+ *
+ * @category rendering
+ * @since 1.0.0
+ */
+export const unlisted = (kept: string, io: ObservedReads.Io = ObservedReads.defaultIo): ObservedReads.Io => {
+  const beside = NodePath.dirname(kept)
+  return {
+    ...io,
+    readdir: (path) => {
+      // Only a build writes in `kept`, which it empties before its first target ({@link prepare}).
+      if (path === kept) return []
+      const names = io.readdir(path)
+      if (path === beside) return names.filter((name) => !besideMachines.test(name))
+      return NodePath.dirname(path) === kept ? names.filter((name) => name !== jobDirectory) : names
+    }
+  }
+}
+
+/**
  * Reads that take each path through `place` first.
  *
  * @category rendering
@@ -1642,7 +1689,7 @@ export const through = (
   },
   lstat: (path) => io.lstat(place(path)),
   readlink: (path) => io.readlink(place(path)),
-  readdir: (path) => io.readdir(place(path)),
+  readdir: (path) => unlisted(place(holder), io).readdir(place(path)),
   readFile: (path) => io.readFile(place(path)),
   head: (path, length) => io.head(place(path), length),
   // A file of any size, as the reads given digest one: never held whole where they do not hold it.

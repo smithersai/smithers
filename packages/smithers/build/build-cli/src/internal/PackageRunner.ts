@@ -109,6 +109,7 @@ import * as Path from "./Path.ts"
 import * as PathTools from "./PathTools.ts"
 import * as PeerCache from "./PeerCache.ts"
 import * as RecordStore from "./RecordStore.ts"
+import * as RerunReason from "./RerunReason.ts"
 import * as RulePolicy from "./RulePolicy.ts"
 import * as NativeRules from "./rules/NativeRules.ts"
 import * as RunPinned from "./RunPinned.ts"
@@ -280,6 +281,14 @@ const treeValues: ReadonlySet<string> = new Set(["Filegroup", "Cargo.AppSet", "G
 
 /** Rules whose green target ran no process and wrote nothing: the tree values, and the groups of other targets. */
 const writesNothing: ReadonlySet<string> = new Set([...treeValues, "Suite", "Alias"])
+
+/**
+ * Whether the target reads nothing another left in the tree: a group of others, also one whose whole command is the
+ * shell's `:`, which is how a build names several builds and checks at once.
+ */
+const readsNoTree = (node: PackageNode): boolean =>
+  writesNothing.has(node.rule) ||
+  (node.rule === "Shell.Build" && node.argv?.length === 3 && node.argv[1] === "-c" && node.argv[2] === ":")
 
 /** Whether `path` is `directory` or a path under it; the workspace root holds every path. */
 const within = (path: string, directory: string): boolean =>
@@ -1070,7 +1079,7 @@ const executeWith = (
       }
     }
     const slowTests = new Map<string, { readonly key: string; readonly ms: number }>()
-    /** Label → what a stored result's run read that is no longer the same, where that is why the target ran again. */
+    /** Label → what differs from the last result of a target, where that is why it ran again. */
     const unreusedReasons = new Map<string, string>()
     /** Why each green result that was not stored was not, one entry a result. */
     const notStoredReasons: Array<string> = []
@@ -1369,7 +1378,7 @@ const executeWith = (
       const started = machineJobs.get(machine.name)
       if (started !== undefined) return started
       const starting = (async (): Promise<MachineJob | undefined> => {
-        const directory = NodePath.join(machine.directory, "job")
+        const directory = NodePath.join(machine.directory, Machine.jobDirectory)
         await Fs.mkdir(directory, { recursive: true })
         const argv = JobKeeper.namespaced(
           bwrap,
@@ -2207,7 +2216,7 @@ const executeWith = (
       // on a machine, only the targets of that machine see.
       const waiting = proven ? undefined : [...dependentsOf(whole.label)].find((label) => {
         const other = byLabel.get(label)!
-        return !writesNothing.has(other.rule) && (whole.machine === undefined || whole.machine === other.machine)
+        return !readsNoTree(other) && (whole.machine === undefined || whole.machine === other.machine)
       })
       unproven.set(whole.label, waiting)
       if (waiting !== undefined) {
@@ -2328,6 +2337,55 @@ const executeWith = (
         return { output: cached.output, verified: verified === cached }
       })
 
+    /** Each file `node` reads, with the members of each group of files it reads through. */
+    const sourcesOf = (node: PackageNode): ReturnType<RerunReason.Measured["sources"]> => {
+      const groups = new Set<string>()
+      const files = [...node.declaredInputs]
+      const waiting = [...node.dependencies]
+      for (let label = waiting.pop(); label !== undefined; label = waiting.pop()) {
+        const group = byLabel.get(label)
+        if (group === undefined || group.rule !== "Filegroup" || groups.has(label)) continue
+        groups.add(label)
+        files.push(...group.declaredInputs)
+        waiting.push(...group.dependencies)
+      }
+      return { files: files.flatMap((input) => input.files).filter((file) => !writesItself(node, file.path)), groups }
+    }
+    const measuredInputs = (node: PackageNode): RerunReason.Measured => ({
+      label: node.label,
+      key: node.keyPreview,
+      keyMaterial: node.keyMaterial,
+      sources: () => sourcesOf(node)
+    })
+
+    /**
+     * An observed target says what its run read that changed, and a group of
+     * files is named by the targets that read it, so neither is asked here.
+     */
+    const explained = (node: PackageNode): boolean => node.observed === undefined && node.rule !== "Filegroup"
+
+    /** Says which input a target with an earlier result runs again for. The words are a courtesy: no failure to find them stops a run. */
+    const explainMiss = (node: PackageNode): Effect.Effect<void, unknown> =>
+      Effect.gen(function*() {
+        if (
+          !readCache || !node.cacheable || !explained(node) || heldBack(node) !== undefined ||
+          unreusedReasons.has(node.label)
+        ) return
+        const why = yield* joined(() => RerunReason.explain(root, cacheDirectory, measuredInputs(node)))
+        if (why === undefined) return
+        unreusedReasons.set(node.label, why)
+        // A shard has no row of its own: the suite it was cut from carries its reason.
+        const suite = node.label.slice(0, node.label.lastIndexOf("#"))
+        if (byLabel.has(suite) && !unreusedReasons.has(suite)) unreusedReasons.set(suite, why)
+        log(`${node.label}  runs again: ${why}`)
+      })
+
+    /** Keeps what a stored or replayed result was made from, for the next miss to be compared with. */
+    const rememberInputs = (node: PackageNode): Effect.Effect<void, unknown> =>
+      explained(node)
+        ? joined(() => RerunReason.remember(root, cacheDirectory, measuredInputs(node)).catch(() => undefined))
+        : Effect.void
+
     const cacheGet = (
       node: PackageNode,
       key: string = node.keyPreview
@@ -2336,7 +2394,10 @@ const executeWith = (
         // A run this invocation holds the cobuild decision for already looked, and started then.
         if (activeCobuilds.has(node.label)) return undefined
         const found = yield* cacheLookup(node, key)
-        if (found === undefined) executionStarts.set(node.label, performance.now())
+        if (found === undefined) {
+          yield* explainMiss(node)
+          executionStarts.set(node.label, performance.now())
+        } else yield* rememberInputs(node)
         return found
       })
 
@@ -2595,6 +2656,7 @@ const executeWith = (
             if (cobuildTracked && stored) active.localStored = true
           }))
         )
+        if (stored) yield* rememberInputs(node)
       })
 
     /**
@@ -4016,16 +4078,16 @@ const executeWith = (
       node: PackageNode
     ): {
       readonly measured: (path: string) => string
-      readonly io: ObservedReads.Io | undefined
+      readonly io: ObservedReads.Io
       readonly place: (path: string) => string
     } => {
-      if (node.machine === undefined) return { measured: stateOf, io: undefined, place: (path) => path }
+      if (node.machine === undefined) return { measured: stateOf, io: hostIo(), place: (path) => path }
       const made = machineOf(node)
       const place = Machine.actual(made ?? Machine.named(machinesKept!, NodeFs.realpathSync(root), node.machine))
       const measured = made === undefined ? unmade!.measured : stateOf
       return {
         measured: (path) => measured(place(path)),
-        io: Machine.through(place, made === undefined ? unmade!.io : undefined),
+        io: Machine.through(place, made === undefined ? unmade!.io : hostIo()),
         place
       }
     }
@@ -4045,7 +4107,7 @@ const executeWith = (
       const found = new Map<string, string>()
       const measurePreimage = (raw: string): void => {
         const path = raw.startsWith("/") ? raw : NodePath.join(real, raw)
-        const state = seen.measured(path)
+        const state = ObservedReads.foundAs(path, seen.measured, seen.io)
         // Keep absence too: an open with O_CREAT followed by a lookup cannot by itself
         // distinguish a new file from an existing input. Never infer absence from Git.
         found.set(seen.place(path), state)
@@ -4104,6 +4166,56 @@ const executeWith = (
     const keptPath = (real: string, path: string): string =>
       path === real ? "." : path.startsWith(`${real}/`) ? path.slice(real.length + 1) : path
     const fromKept = (real: string, name: string): string => name.startsWith("/") ? name : NodePath.join(real, name)
+    const manifestCache = new Map<string, ObservedManifest.Manifest | undefined>()
+    /** The manifest of what a record's run left, or `undefined` where none is kept. */
+    const manifestOf = async (
+      node: PackageNode,
+      record: ObservedReads.Record
+    ): Promise<ObservedManifest.Manifest | undefined> => {
+      const ref = record.kept?.manifest
+      if (ref === undefined || record.kept === undefined) return undefined
+      const machine = node.machine !== undefined
+      const temp = temporary()
+      const cacheKey = [
+        ref.digest,
+        record.kept.archive,
+        machine ? "1" : "0",
+        ...record.kept.gone
+      ].join("\0")
+      if (manifestCache.has(cacheKey)) return manifestCache.get(cacheKey)
+      const loaded = await ObservedManifest.read(recordStore, ref, {
+        archive: record.kept.archive,
+        gone: record.kept.gone,
+        allowPath: (name) => ObservedReads.keptName(name, temp) || (machine && Machine.own(name))
+      })
+      manifestCache.set(cacheKey, loaded)
+      return loaded
+    }
+    /**
+     * How many names each file put back from an archive had when its step left it, and the change time of the last
+     * file put back with it, on the file system's clock. A recorded run starts later on that clock
+     * ({@link ObservedReads.markStart}).
+     */
+    const namesLeft = new Map<string, readonly [links: number, untilMs: number]>()
+    /**
+     * The host's reads, with the link count its step left for a file put back from an archive. pnpm links each file
+     * it installs to its store, and an archive holds only the name in the tree: the count on disk is then one no
+     * run of the job ever saw. A file linked, replaced or written since has a later change time and its own count.
+     */
+    const withNamesLeft = (path: string, stats: NodeFs.Stats): NodeFs.Stats => {
+      const left = namesLeft.get(path)
+      if (left !== undefined && stats.isFile() && stats.ctimeMs <= left[1]) stats.nlink = left[0]
+      return stats
+    }
+    const asLeft: ObservedReads.Io = {
+      ...ObservedReads.defaultIo,
+      lstat: (path) => withNamesLeft(path, ObservedReads.defaultIo.lstat(path))
+    }
+    ObservedReads.withoutError.set(asLeft.lstat, (path) => {
+      const stats = NodeFs.lstatSync(path, { throwIfNoEntry: false })
+      return stats === undefined ? undefined : withNamesLeft(path, stats)
+    })
+    const hostIo = (): ObservedReads.Io => namesLeft.size === 0 ? ObservedReads.defaultIo : asLeft
     /**
      * Why what a record's run left cannot be put back, or `undefined` when it can: its kept files are there, and
      * what the run left outside the workspace is still as it left it.
@@ -4487,12 +4599,19 @@ const executeWith = (
             const times = ObservedReads.putBackTimes(held.map(([, time]) => time), began, now)
             const seconds = (time: bigint): number => Number(time) / 1e9
             held.forEach(([path], index) => NodeFs.lutimesSync(path, seconds(now), seconds(times[index]!)))
-            return true
+            const last = held.at(-1)
+            return last === undefined ? 0 : NodeFs.lstatSync(last[0]).ctimeMs
           } catch {
-            return false
+            return undefined
           }
         })
-        if (!timed) return false
+        if (timed === undefined) return false
+        const manifest = yield* joined(() => manifestOf(node, stored))
+        for (const [name, [, links]] of manifest?.stats ?? []) {
+          const path = found(fromKept(real, name))
+          if (links > 1) namesLeft.set(path, [links, timed])
+          else namesLeft.delete(path)
+        }
         wroteHere.set(node.label, { label: node.label, id: stored.id!, made: wrote.made, touched: wrote.touched })
         // The tree holds other files than the plan measured: a target that waits for this one is measured again.
         wroteBy.set(node.label, ++writes)
@@ -4662,30 +4781,6 @@ const executeWith = (
         }
         /** A dependency that runs nothing, as a group of files does, holds nobody back. */
         const still = (label: string): boolean => kept.has(label) || byLabel.get(label)?.rule === "Filegroup"
-        const manifestCache = new Map<string, ObservedManifest.Manifest | undefined>()
-        const loadManifest = async (
-          node: PackageNode,
-          record: ObservedReads.Record
-        ): Promise<ObservedManifest.Manifest | undefined> => {
-          const ref = record.kept?.manifest
-          if (ref === undefined || record.kept === undefined) return undefined
-          const machine = node.machine !== undefined
-          const temp = temporary()
-          const cacheKey = [
-            ref.digest,
-            record.kept.archive,
-            machine ? "1" : "0",
-            ...record.kept.gone
-          ].join("\0")
-          if (manifestCache.has(cacheKey)) return manifestCache.get(cacheKey)
-          const loaded = await ObservedManifest.read(recordStore, ref, {
-            archive: record.kept.archive,
-            gone: record.kept.gone,
-            allowPath: (name) => ObservedReads.keptName(name, temp) || (machine && Machine.own(name))
-          })
-          manifestCache.set(cacheKey, loaded)
-          return loaded
-        }
         const overlayFor = async (node: PackageNode): Promise<ObservedOverlay.Overlay | undefined> => {
           const before = dependenciesOf(node.label)
           const upstream = inOrder.filter((earlier) =>
@@ -4717,7 +4812,7 @@ const executeWith = (
               }
               if (record.kept?.manifest === undefined) return undefined
               if (!ObservedReads.outsideHolds(record, seenBy(producer).measured)) return undefined
-              const manifest = await loadManifest(producer, record)
+              const manifest = await manifestOf(producer, record)
               if (manifest === undefined) return undefined
               const key = record.kept.manifest.digest
               if (agreedKey !== undefined && agreedKey !== key) return undefined
@@ -4731,7 +4826,7 @@ const executeWith = (
               if (record.left !== true) {
                 previousByRecord.set(`${producer.label}\0${record.id!}`, ObservedManifest.empty(record.id!))
               } else if (record.kept?.manifest !== undefined) {
-                const manifest = await loadManifest(producer, record)
+                const manifest = await manifestOf(producer, record)
                 if (manifest !== undefined) previousByRecord.set(`${producer.label}\0${record.id!}`, manifest)
               }
             }
@@ -4842,6 +4937,7 @@ const executeWith = (
           byValue: observed.byValue
         },
         root: realPlace,
+        io: machine === undefined ? hostIo() : Machine.unlisted(NodePath.dirname(machine.directory), hostIo()),
         held: commitHolds,
         ignore: [
           ...ObservedReads.ignored(
@@ -7829,7 +7925,8 @@ const executeWith = (
           ...discarded,
           ...(slowestTest === undefined ? {} : { slowestTest }),
           ...(rightsLost.has(label) ? { rights: rightsLost.get(label) } : {}),
-          ...(unreusedReasons.has(label) ? { notReused: unreusedReasons.get(label) } : {}),
+          // Another runner can store the result after the first look missed: then the target is reused after all.
+          ...(outcome.status !== "hit" && unreusedReasons.has(label) ? { notReused: unreusedReasons.get(label) } : {}),
           ...(parts.of(label) === undefined ? {} : { parts: parts.of(label) }),
           ...(outcome.benchmarks === undefined ? {} : { benchmarks: outcome.benchmarks })
         })

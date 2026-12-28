@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { execFileSync } from "node:child_process"
+import { rmSync } from "node:fs"
 import { beforeAll, describe, expect, it } from "vitest"
 import type { RunReplay } from "../../src/contract/Parts.vibe"
 import { type ReplayCommit, ReplayReport } from "../../src/contract/ReplayReport.vibe"
@@ -172,6 +173,16 @@ describe("the replay part for any repository", { timeout: 120_000 }, () => {
       expect(await onNode(committedWorkspace(root))).toBeUndefined()
       expect((await onNode(run(generic)(request(root, { commits: 4 }), partsFor("none")))).repository).toBe("generic 4")
     }
+  })
+
+  it("refuses job selection even after an uncommitted workspace deletion", async () => {
+    const root = keep(makeOwnWith("true"))
+    rmSync(`${root}/WORKSPACE.ts`)
+    const selection = request(root, { only: ["ci.yml:test"] })
+    expect(await failureOf(onNode(run(neverGeneric)(selection, partsFor("none"))))).toMatchObject({
+      code: "unsupported",
+      message: "--job requires imported CI jobs. This commit has its own workspace."
+    })
   })
 
   it("refuses an imported matrix variant when the commit has its own workspace", async () => {

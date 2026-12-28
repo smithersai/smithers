@@ -17,12 +17,11 @@ import type { Failure, ReplayParts, ReplayRequest, RunReplay } from "../contract
 import type { FirstRun, NotReplayedCommit, ReplayCommit, ReplayReport } from "../contract/ReplayReport.vibe"
 import { type Recorder, RunRecord, type TargetResult } from "../contract/RunRecord.vibe"
 import { defaultSettings, type Row } from "../contract/Selection.vibe"
-import { type Confined, confine, discard, held, jobHomes, reading, sourceDirectory, type Places, type Way, withVisible } from "../replay/Confine.vibe"
+import { type Confined, confine, configurationOf, discard, held, jobHomes, reading, sourceDirectory, type Places, type Way, withVisible } from "../replay/Confine.vibe"
 import { addTo, type Count, type CpuBucket, uncounted, usedBy } from "../replay/Cpu.ts"
 import { cpuWatch } from "../replay/CpuWatch.vibe"
 import {
   ambientEnvironment,
-  gitConfig,
   pushesGoNowhere,
   recorderOf,
   searchPath,
@@ -77,6 +76,7 @@ import {
   type Gathered,
   flakyOf,
   mismatchesOf,
+  nativeSelection,
   noCiBefore,
   noCommitBefore,
   planOfPrinted,
@@ -410,7 +410,7 @@ const replayIn = <R>(
     // A target of the repository's own gets its way's home and none of the variables that refuse a push.
     for (const place of Object.values(places)) {
       try orFail(
-        fs.writeFileString(path.join(place.home, ".gitconfig"), gitConfig(place.hooks) + pushesGoNowhere),
+        fs.writeFileString(path.join(place.home, ".gitconfig"), configurationOf(place) + (place.jail === undefined ? pushesGoNowhere : "")),
         "could not make the homes of the runs"
       )
     }
@@ -940,12 +940,8 @@ const replayIn = <R>(
         } else {
           const choice = choose(answered?.scores ?? [], request.settings ?? defaultSettings)
           // Only a target the patterns select can be named to `smthrs ci`; what it depends on runs with it.
-          const named = plan === undefined ? undefined : new Set(plan.roots)
-          const labels = named === undefined
-            ? undefined
-            : normal.results.map((result) => result.label).filter((label) =>
-              named.has(label) && !choice.skipped.has(label)
-            )
+          const effective = plan === undefined ? undefined : nativeSelection(plan, normal.results, choice.skipped)
+          const labels = effective?.roots
           const fast = try measure(`${at} fast`, fastCopy, commit, true, labels, "fast", ci)
           try cleanCopy(fastCopy, [cacheDirectory], places.fast)
           const run = fastRunOf(
@@ -959,13 +955,16 @@ const replayIn = <R>(
             undefined,
             fast.cpuMs,
             answered,
-            choice.skipped
+            effective?.predicted ?? choice.skipped,
+            effective?.unnecessary
           )
           fastPart = run.part
           fastMismatches = run.mismatches
           fastFlaky += run.flaky
           allRows.push(...rows)
-          selected.set(commit, choice.selected)
+          selected.set(commit, fast.results.filter((item) =>
+            item.status === "ran" || item.status === "failed"
+          ).map((item) => item.label))
         }
       }
       replayed.push({
@@ -1002,6 +1001,9 @@ export const run = <R>(generic: RunReplay<R>) =>
     const file = try committedWorkspace(request.root)
     if (file !== undefined && request.variant !== undefined) {
       throw failure("unsupported", "--variant requires imported CI jobs. This commit has its own workspace.")
+    }
+    if (file !== undefined && request.only !== undefined) {
+      throw failure("unsupported", "--job requires imported CI jobs. This commit has its own workspace.")
     }
     if (file !== undefined) return try own(request, parts, file)
     if (request.targets !== undefined) throw failure("unsupported", noWorkspace)

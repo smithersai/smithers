@@ -2810,6 +2810,77 @@ describe("a path a record cannot hold as the run found it", () => {
     expect(ObservedReads.changed(known, root)).toBe("src/a.txt changed")
   })
 
+  // `rm -rf dist && tsc`, after a step that leaves the same `dist` each time.
+  it("holds a directory it removed name by name as the names and files it held", async () => {
+    const { recorded, root } = await fixture()
+    const dist = Path.join(root, "dist")
+    const [file, inner, deep] = ["a.js", "lib", "lib/b.js"].map((name) => Path.join(dist, name)) as [
+      string,
+      string,
+      string
+    ]
+    const leave = async (a: string, more: ReadonlyArray<string> = []) => {
+      await Fs.rm(dist, { recursive: true, force: true })
+      await Fs.mkdir(inner, { recursive: true })
+      await Fs.writeFile(file, a)
+      await Fs.writeFile(deep, "b")
+      for (const name of more) await Fs.writeFile(Path.join(dist, name), "")
+    }
+    const before = () =>
+      new Map([dist, file, inner, deep].map((path) => [path, ObservedReads.foundAs(path, ObservedReads.measure)]))
+    const list = (path: string) => [
+      `100 openat(AT_FDCWD<${root}>, "${path}", O_RDONLY|O_DIRECTORY) = 3<${path}>`,
+      `100 getdents64(3<${path}>, 0x55 /* 4 entries */, 32768) = 104`
+    ]
+    const write = (path: string) =>
+      `100 openat(AT_FDCWD<${root}>, "${path}", O_WRONLY|O_CREAT|O_TRUNC, 0666) = 4<${path}>`
+    const remade = [`100 mkdir("${dist}", 0777) = 0`, write(file), `100 mkdir("${inner}", 0777) = 0`, write(deep)]
+    const removed = [
+      ...list(dist),
+      `100 unlink("${file}") = 0`,
+      ...list(inner),
+      `100 unlink("${deep}") = 0`,
+      `100 rmdir("${inner}") = 0`,
+      `100 rmdir("${dist}") = 0`
+    ]
+    await leave("a, as the step before left it")
+    const found = before()
+    await leave("a, as the run left it")
+    // Nothing says what was there when no earlier run marked it to be measured.
+    expect(recorded([...removed, ...remade]).reads).toContainEqual(["dist", "d", "?"])
+    const stored = recorded([...removed, ...remade], { found })
+    await leave("a, as the step before left it")
+    expect(ObservedReads.changed(stored, root)).toBeUndefined()
+    await leave("a, edited")
+    expect(ObservedReads.changed(stored, root)).toBe("dist/a.js changed")
+    await leave("a, as the step before left it", ["more.js"])
+    expect(ObservedReads.changed(stored, root)).toBe("dist changed")
+    await Fs.rm(dist, { recursive: true })
+    expect(ObservedReads.changed(stored, root)).toContain("is gone")
+    // Moved away, it keeps what no row names; emptied after something was moved there, it is another directory. Such
+    // a run stores nothing, or a row nothing matches.
+    const prior = (lines: ReadonlyArray<string>): string | undefined => {
+      const value = ObservedReads.record(ObservedReads.read(() => lines, root), {
+        root,
+        ignore: [],
+        startedMs: Date.now() + 60_000,
+        found
+      })
+      return "refusal" in value ? "?" : value.reads.find(([path]) => path === "dist")?.[2]
+    }
+    await leave("a, as the run left it")
+    expect(prior([...removed, ...remade])).toMatch(/^d:/)
+    await Fs.mkdir(Path.join(root, "old"))
+    const move = (from: string, to: string, flags = "0") =>
+      `100 renameat2(AT_FDCWD<${root}>, "${from}", AT_FDCWD<${root}>, "${to}", ${flags}) = 0`
+    const made = `100 mkdir("${dist}", 0777) = 0`
+    const gone = `100 rmdir("${dist}") = 0`
+    expect(prior([...list(dist), move("dist", "old"), ...remade])).toBe("?")
+    expect(prior([move("dist", "old"), made])).toBe("?")
+    expect(prior([...list(dist), move("dist", "old", "RENAME_EXCHANGE"), gone, made])).toBe("?")
+    expect(prior([...list(dist), move("dist", "away"), move("old", "dist"), gone, made])).toBe("?")
+  })
+
   it("requires an existing file for truncation without creation and rename over a tracked file", async () => {
     const { recorded, root } = await fixture()
     const name = "src/a.txt"
@@ -3918,22 +3989,118 @@ describe("what a run left behind", () => {
       expect(observed.record.reads.map(([path]) => path)).toEqual(["cache/index.js", "packages/core/package.json"])
     })
 
-    it("refuses when it read through a link and then pointed it elsewhere", async () => {
-      const { made, observe, root, write } = await places()
+    it("reads where each link led while it was there, also once it leads elsewhere or is gone", async () => {
+      const { made, observe, root, temp, write } = await places()
       await write(Path.join(root, "a.txt"), "a")
       await write(Path.join(root, "b.txt"), "b")
       await Fs.mkdir(Path.join(root, "out"))
       await Fs.symlink("../b.txt", Path.join(root, "out/current"))
-      expect(() =>
-        observe([
-          made(`${root}/out`),
-          link(root, "../a.txt", "out/current"),
-          reads(root, "out/current"),
-          `100 unlink("${root}/out/current") = 0`,
-          link(root, "../b.txt", "out/current"),
-          reads(root, "out/current")
-        ])
-      ).toThrow(`${root}/out/current was replaced while it was used`)
+      const again = observe([
+        made(`${root}/out`),
+        link(root, "../a.txt", "out/current"),
+        reads(root, "out/current"),
+        `100 unlink("${root}/out/current") = 0`,
+        link(root, "../b.txt", "out/current"),
+        reads(root, "out/current")
+      ])
+      expect(again.record.reads.map(([path]) => path)).toEqual(["a.txt", "b.txt"])
+      // A test suite copies a fixture that links to the project's dependencies, reads through it and removes it.
+      await write(Path.join(root, "deps/lib/index.js"), "one")
+      const copy = Path.join(temp, "copy")
+      const copied = observe([
+        made(copy),
+        made(`${copy}/node_modules`),
+        `100 symlink("${root}/deps/lib", "${copy}/node_modules/lib") = 0`,
+        reads(copy, "node_modules/lib/index.js"),
+        `100 openat(AT_FDCWD<${copy}>, "node_modules/lib/none.js", O_RDONLY) = -1 ENOENT (No such file or directory)`,
+        `100 chdir("${copy}/node_modules/lib") = 0`,
+        `100 unlink("${copy}/node_modules/lib") = 0`,
+        `100 rmdir("${copy}/node_modules") = 0`,
+        `100 rmdir("${copy}") = 0`
+      ])
+      expect(copied.record.reads.map(([path]) => path)).toEqual([
+        "deps/lib",
+        "deps/lib/index.js",
+        "deps/lib/none.js"
+      ])
+      await write(Path.join(root, "deps/lib/index.js"), "two")
+      expect(ObservedReads.changed(copied.record, root)).toBe("deps/lib/index.js changed")
+      // smthrs-observe names an open directory by the path that opened it, through the link.
+      const held = `0<${copy}/node_modules/lib>`
+      const listed = observe([
+        "100 +++ smthrs-observe 1 +++",
+        made(copy),
+        made(`${copy}/node_modules`),
+        `100 symlink("${root}/deps/lib", "${copy}/node_modules/lib") = 0`,
+        `100 openat(AT_FDCWD, "${copy}/node_modules/lib", O_RDONLY|O_DIRECTORY) = 0`,
+        `100 getdents64(${held}, {...}, 32768) = 0`,
+        `100 openat(${held}, "index.js", O_RDONLY) = 0`,
+        `100 unlink("${copy}/node_modules/lib") = 0`,
+        "100 +++ complete +++"
+      ])
+      expect(listed.record.reads.map(([path]) => path)).toContain("deps/lib/index.js")
+      expect(ObservedReads.changed(listed.record, root)).toBeUndefined()
+      await write(Path.join(root, "deps/lib/more.js"))
+      expect(ObservedReads.changed(listed.record, root)).toContain("deps/lib")
+    })
+
+    it("refuses a read that a change of the link overlapped, and a link in a directory that was there", async () => {
+      const { made, observe, root, temp, write } = await places()
+      await write(Path.join(root, "deps/index.js"), "one")
+      const copy = Path.join(temp, "copy")
+      const linking = `100 symlink("${root}/deps", "${copy}/deps") = 0`
+      const read = `openat(AT_FDCWD<${copy}>, "deps/index.js", O_RDONLY`
+      const removing = `unlink("${copy}/deps"`
+      const refusal = `${copy}/deps was replaced while it was used`
+      for (
+        const lines of [
+          // The read began before the link was gone and ended after, or the other way around.
+          [
+            made(copy),
+            linking,
+            `100 ${read} <unfinished ...>`,
+            `101 ${removing}) = 0`,
+            "100 <... openat resumed>) = 3"
+          ],
+          [
+            made(copy),
+            linking,
+            `101 ${removing} <unfinished ...>`,
+            `100 ${read}) = 3`,
+            "101 <... unlink resumed>) = 0"
+          ],
+          // The link may have been made after the read looked.
+          [
+            made(copy),
+            `100 ${read} <unfinished ...>`,
+            linking.replace("100", "101"),
+            "100 <... openat resumed>) = 3",
+            `101 ${removing}) = 0`
+          ],
+          // The directory was opened where the link led before, and is named as if it led there still.
+          [
+            "100 +++ smthrs-observe 1 +++",
+            made(copy),
+            linking,
+            `100 openat(AT_FDCWD, "${copy}/deps", O_RDONLY|O_DIRECTORY) = 0`,
+            `100 ${removing}) = 0`,
+            `100 symlink("${root}/other", "${copy}/deps") = 0`,
+            `100 openat(0<${copy}/deps>, "index.js", O_RDONLY) = 0`,
+            `100 ${removing}) = 0`,
+            "100 +++ complete +++"
+          ],
+          // Something else may have put a link of its own there before.
+          [linking, `100 ${read}) = 3`, `100 ${removing}) = 0`],
+          // Another directory took the place of the one the run made.
+          [
+            made(copy),
+            linking,
+            `100 rename("${temp}/other", "${copy}") = 0`,
+            `100 ${read}) = 3`,
+            `100 ${removing}) = 0`
+          ]
+        ]
+      ) expect(() => observe(lines), lines.join("\n")).toThrow(refusal)
     })
 
     it("reads what a link it made there leads to outside the workspace", async () => {

@@ -281,8 +281,9 @@ export function componentStudio(host) {
     leave()
     try {
       const out = applyForkComponent(state().flow, { nodeIndex: index }, children)
-      host.commit(out.flow, index)
+      const refused = host.commit(out.flow, index)
       host.shelve()
+      if (refused) return
       if (thenEdit) edit(false)
       else notify("Forked to Mine. This block now uses your copy.")
     } catch (error) { report(error) }
@@ -323,9 +324,10 @@ export function componentStudio(host) {
       return
     }
     leave()
-    if (next !== parent.flow) host.commit(next, index)
+    const refused = next !== parent.flow && host.commit(next, index)
     host.shelve()
-    notify(note)
+    // A refused edit has already said why. The saved version stays in the library.
+    if (!refused) notify(note)
   }
 
   // Definition interface

@@ -16,6 +16,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
+import { DatabaseSync } from "node:sqlite"
 import { pathToFileURL } from "node:url"
 import * as Detect from "../src/Detect.ts"
 import * as RunState from "../src/RunState.ts"
@@ -127,6 +128,32 @@ describe("RunState.scan", () => {
         RunState.instructionText.parked,
         RunState.instructionText.archive
       ])
+    }))
+
+  it.effect("reads the runs of an early 0.x database, which recorded no heartbeat or owner", () =>
+    Effect.gen(function*() {
+      const root = copyFixture("persisted-db")
+      mkdirSync(join(root, ".smithers"), { recursive: true })
+      const database = new DatabaseSync(join(root, ".smithers", "smithers.db"))
+      // The schema of KasarLabs/cairo-coder's committed run database.
+      database.exec(`
+        CREATE TABLE _smithers_runs (
+          run_id TEXT PRIMARY KEY, workflow_name TEXT NOT NULL, workflow_path TEXT, status TEXT NOT NULL,
+          created_at_ms INTEGER NOT NULL, started_at_ms INTEGER, finished_at_ms INTEGER, error_json TEXT,
+          config_json TEXT
+        );
+        INSERT INTO _smithers_runs (run_id, workflow_name, status, created_at_ms) VALUES
+          ('run-early', 'review', 'running', 1), ('run-done', 'review', 'finished', 1);
+      `)
+      database.close()
+      const result = yield* report(root)
+
+      expect(result.databases[0]).toMatchObject({ readable: true, live: [] })
+      expect(result.databases[0]?.parked.map((row) => [row.runId, row.status, row.heartbeatAtMs])).toEqual([
+        ["run-early", "running", undefined]
+      ])
+      expect(result.verdict).toBe("blocked")
+      expect(result.instructions).toEqual([RunState.instructionText.parked, RunState.instructionText.archive])
     }))
 
   it.effect("moves the live run to parked once its heartbeat falls outside the window", () =>
@@ -329,6 +356,17 @@ describe("RunState.scan", () => {
       expect(result.databases.map((database) => database.path)).toEqual([".smithers/smithers.db", "smithers.db"])
     }))
 
+  it.effect("tells the operator to archive the database the project names, not the default path", () =>
+    Effect.gen(function*() {
+      const root = copyFixture("persisted-db")
+      mkdirSync(join(root, "run data"), { recursive: true })
+      for (const file of ["workflow.db", "run data/old.db"]) new DatabaseSync(join(root, file)).close()
+      writeFileSync(join(root, "one.ts"), "export const one = { dbPath: \"workflow.db\" }\n")
+      writeFileSync(join(root, "two.ts"), "export const two = { dbPath: \"run data/old.db\" }\n")
+      const [archive] = (yield* report(root)).instructions
+      expect(archive).toContain("&& mv 'run data/old.db'* workflow.db* .smithers-migrate/archive/`")
+    }))
+
   it.effect("records a database that resolves outside the project as external, and blocks on it", () =>
     Effect.gen(function*() {
       // Every consumer of a `DatabaseFinding.path` joins it onto the root: the
@@ -452,7 +490,9 @@ describe("RunState.scan without a working SQLite engine", () => {
         siblings: []
       }])
       expect(result.verdict).toBe("blocked")
-      expect(result.instructions[0]).toContain(".smithers/smithers.db could not be opened read only")
+      expect(result.instructions[0]).toContain(
+        ".smithers/smithers.db could not be opened read only (Error: disk I/O error)"
+      )
       expect(hashTree(root)).toEqual(before)
     }))
 

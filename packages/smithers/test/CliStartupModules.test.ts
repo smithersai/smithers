@@ -45,7 +45,7 @@ process.on("exit", () => writeFileSync(${JSON.stringify(receipt)}, JSON.stringif
 it.each([
   { argv: ["--version"], status: 0, message: "" },
   { argv: ["rewind", "run-1"], status: 1, message: "smthrs rewind was removed in 1.0.0-rc.0" },
-  { argv: ["worktrees", "prune"], status: 1, message: "smthrs worktrees prune was removed in 1.0.0-rc.0" }
+  { argv: ["herdr", "attach"], status: 1, message: "smthrs herdr attach was removed in 1.0.0-rc.0" }
 ])("answers $argv without loading a command", ({ argv, message, status }) => {
   const root = mkdtempSync(join(tmpdir(), "smthrs-startup-version-"))
   const receipt = join(root, "modules.json")

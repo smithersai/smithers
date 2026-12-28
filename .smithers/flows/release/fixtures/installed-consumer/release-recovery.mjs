@@ -2,11 +2,12 @@
  * Exercise the installed CLI over a local SQLite journal. Each invocation is a
  * new OS process. Third loses its host before or after the write, or parks
  * before or after the write until cancelled. Each recovery decision must
- * preserve both the action attempts and the observed effects.
+ * preserve both the action attempts and the observed effects. A crashed run is
+ * also carried to a second checkout and finished there instead.
  */
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 
@@ -99,7 +100,7 @@ const verify = async (scenario) => {
     mkdirSync(flow, { recursive: true })
     writeFileSync(join(root, "package.json"), '{"private":true}')
     assert.equal(spawnSync("git", ["init", "-q"], { cwd: root, env }).status, 0)
-    if (scenario !== "crash") writeFileSync(join(root, scenario), "")
+    if (scenario !== "crash" && scenario !== "move") writeFileSync(join(root, scenario), "")
     const helper = join(flow, "helper.ts")
     writeFileSync(helper, 'export const value = "Third"')
     writeFileSync(join(flow, "flow.ts"), source)
@@ -170,6 +171,44 @@ const verify = async (scenario) => {
     assert.equal(repeated.executionDigest, unchanged.executionDigest)
     assert.ok(edited.executionDigest)
     assert.notEqual(edited.executionDigest, unchanged.executionDigest)
+    if (scenario === "move") {
+      // A second checkout stands for the other machine: its own root, home and
+      // effect log, and no file of this one but the export.
+      writeFileSync(helper, 'export const value = "Third"')
+      const bundle = join(root, "bundle")
+      assert.deepEqual(cli(["runs", "export", bundle]).unfinished, [{ runId, status: "running" }])
+      const other = mkdtempSync(join(process.cwd(), "recovery-"))
+      try {
+        const there = (...args) => {
+          const run = spawnSync(join(process.cwd(), "node_modules/.bin/smthrs"), [...args, "--json", "--root", other], {
+            cwd: other,
+            env: { ...env, HOME: other, SMITHERS_HOME: join(other, "home") },
+            timeout: 120_000,
+            encoding: "utf8"
+          })
+          assert.ifError(run.error)
+          assert.equal(run.status, 0, args.join(" ") + "\n" + run.stderr + run.stdout)
+          return JSON.parse(run.stdout)
+        }
+        const written = (name) => readFileSync(join(other, name), "utf8").trim().split("\n")
+        cpSync(join(root, ".smithers"), join(other, ".smithers"), { recursive: true })
+        writeFileSync(join(other, "package.json"), '{"private":true}')
+        writeFileSync(join(other, "release"), "")
+        assert.equal(spawnSync("git", ["init", "-q"], { cwd: other, env }).status, 0)
+        assert.deepEqual(there("runs", "import", bundle).unfinished, [{ runId, status: "running" }])
+        assert.equal(there("runs", "resume", runId).status, "completed")
+        assert.equal(there("runs", "show", runId).executionDigest, recorded.executionDigest)
+        // Only the interrupted step ran here, and nothing more ran there.
+        assert.deepEqual(written("attempts"), ["Third"])
+        assert.deepEqual(written("effects"), ["Third"])
+        assert.deepEqual(lines("attempts"), all)
+        assert.deepEqual(lines("effects"), finished)
+      } finally {
+        rmSync(other, { recursive: true, force: true })
+      }
+      cli(["cancel", runId])
+      return
+    }
     writeFileSync(join(root, "release"), "")
     const receipt = cli(["runs", "resume", runId])
     assert.equal(receipt.runId, runId)
@@ -185,7 +224,7 @@ const verify = async (scenario) => {
   }
 }
 
-for (const scenario of ["crash", "cancel-before-write", "cancel", "lost-receipt"]) {
+for (const scenario of ["crash", "move", "cancel-before-write", "cancel", "lost-receipt"]) {
   try {
     await verify(scenario)
     console.log("CLI recovery ok", scenario)

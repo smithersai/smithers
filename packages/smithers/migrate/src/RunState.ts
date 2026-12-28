@@ -251,6 +251,18 @@ export const instructionText = {
     "export any needed 0.x history with the 0.x CLI and archive it separately; 1.0 does not import it. New PostgreSQL state is supported with `@effect/sql-pg` and `SMITHERS_POSTGRES_URL` (or `SMITHERS_BACKEND=postgres` with `DATABASE_URL`); PGlite is unsupported. Remove PGlite settings, review legacy backend settings and `--backend` flags, then rerun with `--acknowledge-run-state` after handling the 0.x state"
 } as const
 
+/** Quoted only when a shell would split or expand the path. */
+const shellPath = (path: string): string => /^[\w./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`
+
+/** The archive instruction for the databases this project has, wherever its configuration put them. */
+const archiveInstruction = (paths: ReadonlyArray<string>): string =>
+  paths.length === 0
+    ? instructionText.archive
+    : instructionText.archive.replace(
+      ".smithers/smithers.db*",
+      () => paths.map((path) => `${shellPath(path)}*`).join(" ")
+    )
+
 const stateDirectories = [
   ".smithers/executions",
   ".smithers/runs",
@@ -319,9 +331,9 @@ export const readDatabase = (
       const placeholders = terminalStatuses.map(() => "?").join(", ")
       const nonTerminal = hasRuns
         ? query(
-          `SELECT run_id, workflow_name, workflow_path, status, heartbeat_at_ms, runtime_owner_id,
-                  parent_run_id, pause_requested_at_ms, cancel_requested_at_ms
-             FROM _smithers_runs WHERE status NOT IN (${placeholders}) ORDER BY run_id`,
+          // Every column, because early 0.x releases recorded no heartbeat,
+          // owner, or parent. Naming one would refuse their whole database.
+          `SELECT * FROM _smithers_runs WHERE status NOT IN (${placeholders}) ORDER BY run_id`,
           ...terminalStatuses
         ).map((row): RunRow => ({
           runId: stringOr(row["run_id"]) ?? "",
@@ -620,9 +632,9 @@ export const scan = (
     }
     if (unreadable.length > 0) {
       instructions.push(
-        `${
-          unreadable.map((database) => database.path).join(", ")
-        } could not be opened read only; close whatever holds it, then rerun the scan`
+        `${unreadable.map((database) => database.path).join(", ")} could not be opened read only (${
+          unreadable.map((database) => database.unreadableReason).join("; ")
+        }); close whatever holds it, then rerun the scan`
       )
     }
     for (const entry of external) {
@@ -630,7 +642,11 @@ export const scan = (
         `${entry.declared} names a 0.x database at ${entry.resolved}, outside this project; the migration cannot protect a file it cannot reach, so archive it and remove the setting before migrating`
       )
     }
-    if (history) instructions.push(instructionText.archive)
+    if (history) {
+      instructions.push(
+        archiveInstruction(databases.filter((database) => database.readable).map((database) => database.path))
+      )
+    }
     if (postgres !== undefined || pglite !== undefined) instructions.push(instructionText.backend)
     if (gatewayState.length > 0) {
       instructions.push(

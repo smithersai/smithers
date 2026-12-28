@@ -118,7 +118,7 @@ Installing `@smthrs/cli` installs the full stack below. Import any package direc
 
 - [Installation](./installation.md) and [Quickstart](./quickstart.md)
 - Concepts: [command surface](./concepts/command-surface.md), [project and state](./concepts/project-and-state.md), [local and remote](./concepts/local-and-remote.md), [output and exit codes](./concepts/output-and-exit-codes.md)
-- Guides: [script the CLI](./guides/script-the-cli.md), [launch a detached run](./guides/launch-a-detached-run.md), [diagnose a run](./guides/diagnose-a-run.md), [serve the workspace gateway](./guides/serve-the-workspace-gateway.md), [wire the MCP server](./guides/wire-the-mcp-server.md), [save a run as a flow](./save-as-flow.md), [share a flow as a pack](./packs.md), [embed the command tree](./guides/embed-the-command-tree.md)
+- Guides: [script the CLI](./guides/script-the-cli.md), [launch a detached run](./guides/launch-a-detached-run.md), [give each agent its own worktree](./guides/worktrees.md), [diagnose a run](./guides/diagnose-a-run.md), [move a run to another machine](./guides/move-a-run-to-another-machine.md), [serve the workspace gateway](./guides/serve-the-workspace-gateway.md), [wire the MCP server](./guides/wire-the-mcp-server.md), [save a run as a flow](./save-as-flow.md), [share a flow as a pack](./packs.md), [embed the command tree](./guides/embed-the-command-tree.md)
 - Reference: [CLI reference](./reference/cli/README.md) and [Troubleshooting](./troubleshooting.md)
 
 ### Legacy Claude mirror subscriptions

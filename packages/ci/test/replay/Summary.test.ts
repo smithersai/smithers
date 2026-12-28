@@ -26,6 +26,7 @@ import {
   maxReruns,
   mismatchesOf,
   modelOf,
+  nativeSelection,
   noCiBefore,
   noCommitBefore,
   nothingToReplay,
@@ -303,10 +304,11 @@ describe("replayable", () => {
     const name = "package-manager-ci.yml:pnpm node-version=24 os=ubuntu-latest pnpm-version=10"
     const machines = "/tmp/smithers-ci-replay-123456/machines"
     const paths = machinePaths(machines, "/work/repo", name)
-    expect(paths.tmp).toBe(`${machines}/ddc5e473a09bd156/2f7ac5e53a5789d8/tmp`)
+    expect(paths.tmp).toBe(`${machines}/o3k907yu/152u9l94/tmp`)
     expect(`${paths.tmp}/fastify-server.socket`.length).toBeLessThan(104)
     expect(machinePaths(machines, "/work/repo", name + "0").tmp).not.toBe(paths.tmp)
-    expect(machinePaths(machines, "/work/repo", "test").tmp).toMatch(/\/test-[0-9a-f]{8}\/tmp$/)
+    // Chrome ends at start when its own socket does not fit.
+    expect(`${paths.tmp}/com.google.Chrome.XXXXXX/SingletonSocket`.length).toBeLessThanOrEqual(107)
   })
 
   it("names each run's machine the same at every commit, and apart from every other run", () => {
@@ -1309,6 +1311,52 @@ describe("fast mode's run of one commit", () => {
       { label: "//:c", skipReason: "predicted-safe", score: 0.01 }
     ])
     expect(run.part.model).toEqual(model)
+  })
+
+  it("keeps transitive and shared prerequisites of retained roots even if scored safe", () => {
+    const target = (label: string, dependencies: string[]) => ({
+      label,
+      dependencies,
+      target: "ToolBuild",
+      cacheable: true
+    })
+    const plan = planOfPrinted({
+      verb: "ci",
+      pattern: "//...",
+      roots: ["//:keep", "//:skip", "//:left"],
+      targets: [
+        target("//:keep", ["//:middle"]),
+        target("//:middle", ["//:shared"]),
+        target("//:skip", ["//:shared", "//:unique"]),
+        target("//:shared", []),
+        target("//:unique", []),
+        target("//:left", [])
+      ]
+    })
+    const results = plan.targets.filter((t) => t.label !== "//:left").map((t) => ran(t.label))
+    expect(nativeSelection(plan, results, new Set(["//:skip", "//:shared"]))).toEqual({
+      roots: ["//:keep"],
+      predicted: new Set(["//:skip"]),
+      unnecessary: new Set(["//:unique"])
+    })
+  })
+
+  it("keeps missing required prerequisites and unnecessary but failing targets red", () => {
+    const run = fastRunOf(
+      normal,
+      [],
+      "c",
+      1,
+      baseline,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      new Set(),
+      new Set(["//:b", "//:c"])
+    )
+    expect(run.mismatches.map((entry) => entry.label)).toEqual(["//:a", "//:c"])
   })
 
   it("accounts for recorded dependencies, model skips, and a selected target missing from the record", () => {

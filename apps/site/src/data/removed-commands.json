@@ -125,21 +125,6 @@
     },
     {
       "kind": "verb",
-      "anchor": "worktrees",
-      "name": "worktrees",
-      "group": "Time travel and checkpoints",
-      "reason": "use `smthrs runs inspect|replay` for current execution history",
-      "subcommands": [
-        "list",
-        "prune"
-      ],
-      "spellings": [
-        "smthrs worktrees list",
-        "smthrs worktrees prune"
-      ]
-    },
-    {
-      "kind": "verb",
       "anchor": "hijack",
       "name": "hijack",
       "group": "Run control",
@@ -906,8 +891,7 @@
     "usage",
     "what",
     "workflow",
-    "workflows",
-    "worktrees"
+    "workflows"
   ],
   "removedAnchors": [
     "replay",
@@ -921,7 +905,6 @@
     "retry-task",
     "tree",
     "timeline",
-    "worktrees",
     "hijack",
     "gateway",
     "ui",

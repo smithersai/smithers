@@ -421,6 +421,81 @@ test("invalid mutations and missing template dependencies leave durable state un
   }
 })
 
+test("capture a helper-import rule from the CLI and MCP, prove direct imports miss a file, then index it", { timeout: 150000 }, async (t) => {
+  const f = fixture(t, [])
+  writeFileSync(join(f.dir, "src/dep.ts"), 'export { value } from "./deep.ts"\n')
+  writeFileSync(join(f.dir, "src/deep.ts"), "export const value = 42\n")
+  writeFileSync(join(f.dir, "inputs.json"), '{ "check": ["//src/deep.ts", "//src/dep.ts"] }\n')
+  f.jj("describe", "-m", "Add a deep helper")
+  f.jj("new")
+  const app = await open(t, f)
+  const rule = {
+    id: "inputs",
+    title: "Follow helper imports",
+    output: "inputs/check.json",
+    spec: "collect direct",
+    sources: "src/main.ts",
+    scope: "src/",
+    target: "//:check",
+    witness: "inputs.json",
+    start: '"check": [',
+    end: "]"
+  }
+  const before = app.snapshot()
+  for (const [change, message] of [
+    [{ sources: undefined }, /sources/],
+    [{ sources: "../secret" }, /sources/],
+    [{ target: "check" }, /target/],
+    [{ end: undefined }, /witness, start and end/],
+    [{ contains: "x" }, /contains/],
+    [{ needs: "x" }, /needs/],
+    [{ spec: "collect everything" }, /collect or index rule/],
+    [{ spec: "emit\nx" }, /takes no sources/]
+  ]) {
+    const fields = Object.fromEntries(Object.entries({ ...rule, ...change }).filter(([, value]) => value !== undefined))
+    const refused = await cli(app, "create", fields)
+    assert.notEqual(refused.exitCode, 0, JSON.stringify(change))
+    assert.match(refused.stderr, message)
+    assert.deepEqual(app.snapshot(), before)
+  }
+  await goodCli(app, "create", rule)
+  const direct = await build(app, "direct")
+  assert.equal(direct.state, "Failed")
+  assert.match(direct.error, /missing 1, extra 0 · src\/deep\.ts/)
+  const amended = await tool(app, "amend", { id: "inputs", rev: "1", spec: "collect transitive" })
+  assert.equal(amended.result.isError, undefined, JSON.stringify(amended))
+  const indexed = await tool(app, "create", { id: "map", title: "Index", output: "map.mjs", spec: "index by path", needs: "inputs" })
+  assert.equal(indexed.result.isError, undefined, JSON.stringify(indexed))
+  const orphan = await tool(app, "create", { id: "none", title: "Index", output: "none.mjs", spec: "index by path", needs: "map" })
+  assert.ok(orphan.error || orphan.result.isError)
+  const run = await build(app, "transitive")
+  passed(run)
+  assert.deepEqual(JSON.parse(run.rows[0].body).paths, ["src/deep.ts", "src/dep.ts"])
+  assert.equal(run.rows[0].why, "The rule changed, src/deep.ts added since run direct")
+  assert.equal(run.rows[1].why, "No earlier result to compare")
+})
+
+test("every step says which inputs it reused or why it ran again", { timeout: 150000 }, async (t) => {
+  const f = fixture(t)
+  const app = await open(t, f)
+  const first = await build(app, "first")
+  assert.ok(first.rows.every((row) => row.why === "No earlier result to compare"))
+  const second = await build(app, "second")
+  assert.deepEqual(second.rows.map((row) => [row.reused, row.why, row.changed]), Array(3).fill([true, "Same inputs as run first", []]))
+  writeFileSync(join(f.dir, "src/dep.ts"), "export const value = 43\n")
+  f.jj("describe", "-m", "Edit a helper")
+  f.jj("new")
+  const third = await build(app, "third")
+  passed(third)
+  assert.equal(third.rows[0].why, "src/dep.ts changed since run second")
+  assert.deepEqual(third.rows[0].changed, [{ input: "src/dep.ts", state: "changed" }])
+  // The helper changed and the collected paths did not, so later outputs stay.
+  assert.deepEqual(third.rows.slice(1).map((row) => row.why), Array(2).fill("Same inputs as run second"))
+  const shown = (await goodCli(app, "runs")).rows.find((row) => row.request === "third")
+  assert.equal(shown.steps[0].why, third.rows[0].why)
+  assert.equal(shown.steps[0].inputs, undefined)
+})
+
 test("tracked HEAD movement changes edition and invalidates an earlier read", async (t) => {
   const f = fixture(t),
     app = await open(t, f)

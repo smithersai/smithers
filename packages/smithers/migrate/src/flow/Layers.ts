@@ -63,6 +63,7 @@ import * as Layer from "effect/Layer"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as Redacted from "effect/Redacted"
 import type * as Result from "effect/Result"
+import type * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 import { isAbsolute, posix, resolve, sep, win32 } from "node:path"
 import { make, type MigrateError } from "../MigrateError.ts"
@@ -198,6 +199,40 @@ export const seatResolver = (options: {
           : seatOf(Route.openai({ apiKey: redacted }), options.executor, chosen, modelId)
       })
   })
+
+/**
+ * How a host that already routes model seats lends that routing to a
+ * migration. It is handed the migration's own guarded request executor and is
+ * bound to the run's scope, so a seat that keeps a session open closes it when
+ * the migration ends.
+ *
+ * `smthrs migrate` passes the CLI's resolver here. That is what lets an
+ * operator migrate on a subscription seat (`claude-code:<model>`,
+ * `codex:<model>`), which {@link seatResolver} cannot route: this package
+ * depends on no vendor login.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export type HostSeats = (
+  executor: RequestExecutor.RequestExecutor
+) => Effect.Effect<SeatResolver.Service, never, Scope.Scope>
+
+/**
+ * The resolver one composition runs on: the host's when it lends one, and
+ * {@link seatResolver} otherwise. The operator's `--seat` overrides whatever a
+ * unit declares either way, and a run that names no seat gets
+ * {@link seatResolver}'s refusal rather than a host default nobody chose.
+ */
+const seatsFor = (
+  config: ValidatedConfig,
+  executor: RequestExecutor.RequestExecutor
+): Effect.Effect<SeatResolver.Service, never, Scope.Scope> => {
+  const { seat, seats } = config
+  return seats === undefined || seat === undefined || seat.length === 0
+    ? Effect.succeed(seatResolver({ environment: config.environment ?? {}, seat, executor }))
+    : Effect.map(seats(executor), (host) => SeatResolver.make({ resolve: () => host.resolve(seat) }))
+}
 
 const verificationList = (
   commands: Contract.Commands,
@@ -575,6 +610,8 @@ export interface NodeConfig {
   readonly reportDir?: string | undefined
   readonly environment?: Readonly<Record<string, string | undefined>> | undefined
   readonly seat?: string | undefined
+  /** The host's own seat routing; see {@link HostSeats}. */
+  readonly seats?: HostSeats | undefined
   /** `--verify-read`; see {@link VerificationConfig}. */
   readonly verifyRead?: ReadonlyArray<string> | undefined
   /** `--verify-unconfined`; see {@link VerificationConfig}. */
@@ -656,17 +693,17 @@ const evaluatorFor = (
     evaluate: (request) =>
       Effect.gen(function*() {
         const executor = yield* RequestExecutor.RequestExecutor
-        const seat = yield* seatResolver({ environment: config.environment ?? {}, seat: config.seat, executor })
-          .resolve("migrate").pipe(Effect.mapError(() =>
-            new Evaluator.EvaluatorError({
-              code: "unreachable",
-              message: "Connect a model seat to judge this migration."
-            })
-          ))
+        const resolver = yield* seatsFor(config, executor)
+        const seat = yield* resolver.resolve("migrate").pipe(Effect.mapError(() =>
+          new Evaluator.EvaluatorError({
+            code: "unreachable",
+            message: "Connect a model seat to judge this migration."
+          })
+        ))
         return yield* Effect.flatMap(Evaluator.Evaluator, (judge) => judge.evaluate(request)).pipe(
           Effect.provide(Evaluator.layerFromSeat(seat))
         )
-      }).pipe(Effect.provide(executorFor(config)))
+      }).pipe(Effect.scoped, Effect.provide(executorFor(config)))
   })
 
 // The credentialed half answers to the same store as the filesystem,
@@ -712,12 +749,7 @@ export const layerNode = (config: NodeConfig) => {
     const validated: ValidatedConfig = { ...config, root: yield* migrationRoot(config.root) }
     const seats = Layer.effect(
       SeatResolver.SeatResolver,
-      Effect.map(RequestExecutor.RequestExecutor, (request) =>
-        seatResolver({
-          environment: config.environment ?? {},
-          seat: config.seat,
-          executor: request
-        }))
+      Effect.flatMap(RequestExecutor.RequestExecutor, (request) => seatsFor(validated, request))
     ).pipe(Layer.provide(executorFor(validated)))
     return MigrateFlow.layer.pipe(
       Layer.provideMerge(Layer.mergeAll(hostFor(validated), seats, catalogFor(seats), Agent.layer)),
@@ -747,6 +779,8 @@ export interface ScannedConfig {
   readonly root: string
   readonly environment?: Readonly<Record<string, string | undefined>> | undefined
   readonly seat?: string | undefined
+  /** The host's own seat routing; see {@link HostSeats}. */
+  readonly seats?: HostSeats | undefined
   /** `--verify-read`; see {@link VerificationConfig}. */
   readonly verifyRead?: ReadonlyArray<string> | undefined
   /** `--verify-unconfined`; see {@link VerificationConfig}. */
@@ -823,6 +857,7 @@ export const layerNodeScanned = (config: ScannedConfig) => {
         evaluator: config.evaluator,
         ...(config.environment === undefined ? {} : { environment: config.environment }),
         ...(config.seat === undefined ? {} : { seat: config.seat }),
+        ...(config.seats === undefined ? {} : { seats: config.seats }),
         ...(config.verifyRead === undefined ? {} : { verifyRead: config.verifyRead }),
         ...(config.verifyUnconfined === undefined ? {} : { verifyUnconfined: config.verifyUnconfined }),
         runStatePaths: Transform.runStatePaths(result),

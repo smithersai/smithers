@@ -18,7 +18,7 @@ npm install @smthrs/crypto@next effect
 ```
 
 `effect` is the only runtime dependency.
-`digest` additionally needs an Effect `Crypto` service. `WebCrypto.layer` from
+`digest` additionally needs an Effect `Digest` service. `WebCrypto.layer` from
 this package provides one on any host with the global WebCrypto, and
 `@effect/platform-node`, `@effect/platform-bun`, and `@effect/platform-browser`
 each provide one as a layer. The package requires Node.js 22.19.0 or later, and it
@@ -46,15 +46,26 @@ const synchronous = digestSync("hello")
   `EffectDigest.Digest` service and fails with `Sha256Error`.
 - `digestSync(input)` is the explicit synchronous API for pure plan and
   identity construction. It uses the package-owned FIPS 180-4 implementation.
+- `digestStream(chunks)` hashes an Effect `Stream` of `Uint8Array` chunks with
+  the same implementation, holding one chunk at a time. It needs no service and
+  fails with `Sha256Error` or the stream's own error.
+- `makeDigestPartsSync()` returns a synchronous hasher for an array of text
+  fragments. It reuses the prefixes it shares with the previous call.
 - `Digest` validates an existing digest without hashing it.
 - `Sha256` is the one-way schema adapter. `Sha256.Digest`, `Sha256.digest`, and
   `Sha256.digestSync` remain attached for compatibility.
 - `syncCrypto` adapts the synchronous implementation to Effect `Digest`. It
   exposes only `digest` and `digestHex`, accepting only `EffectDigest.sha256`.
   Randomness belongs to the separate `SecureRandom` service.
-- `WebCrypto.layer` and `WebCrypto.make()` provide Effect `Crypto` over the
+- `WebCrypto.layer` and `WebCrypto.make()` provide the Effect `Digest` and
+  `SecureRandom` services over the
   global WebCrypto in Node, Bun, a browser, or a Cloudflare Worker. Randomness
   is filled in chunks of at most 65,536 bytes and read only on demand.
+- `Identity` digests a function from its source and the values declared with
+  `Identity.capture`.
+- `Uuid.v5(namespace, name)` derives a name-based UUID with the injected
+  `Digest` service, and `Uuid.isUuid(value)` checks the canonical form.
+- `Sha256ErrorCode` is the schema of the codes `Sha256Error` carries.
 
 ## What SHA-256 gives you here, and what it does not
 
@@ -85,9 +96,10 @@ copied and must contain exactly 32 bytes. `Buffer` works because it is a
 `Uint8Array`; `ArrayBuffer`, `DataView`, other typed arrays, iterables, and
 streams are rejected.
 
-This is intentionally a one-shot, whole-buffer API. It does not provide
-incremental or streaming hashing, so callers must hold the complete input and
-the snapshot in memory.
+`digest` and `digestSync` are one-shot, so callers must hold the complete input
+and the snapshot in memory. For larger input, `digestStream` accepts a `Stream`
+of `Uint8Array` chunks and holds one chunk at a time. Chunk boundaries do not
+affect the digest.
 
 ## Failure contract
 
@@ -106,7 +118,7 @@ error, and only the first three codes, because it consults no host. Invalid
 values passed to `Digest` and unsupported values passed through the `Sha256`
 input schema are ordinary `SchemaError` validation failures. Operational
 failures preserve their original `cause`, use input-safe messages, and do not
-attach the value being hashed to schema diagnostics. A missing `Crypto` service
+attach the value being hashed to schema diagnostics. A missing `Digest` service
 is an unsatisfied Effect requirement and therefore a configuration defect, not a
 `Sha256Error`. Encoding `Sha256` in reverse fails with
 `A digest cannot be converted back into its source bytes`.

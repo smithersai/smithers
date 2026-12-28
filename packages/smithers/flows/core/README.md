@@ -35,6 +35,8 @@ The root entry point exports these namespaces; each is also importable from `@sm
 | `Node`        | `maximumArmDepth`, `TypeId`, `Ast`, `Node`, `Any`, `Success`, `Error`, `CallMode`, `isNode`, `succeed`, `fail`, `all`, `race`, `any`, `quorum`, `map`, `andThen`, `branch`, `catch`, `capture`, `priority`, `declaredPriority`, `bindPlanned`, `plannedReference`, `branchSubject`, `catchSubject`, `catchFilter`, `continuation`, `mapper`, `predicate`, `declaration`, `flowCall`, `actionCall`, `functionIdentity`, `schemaIdentity`, `representationIdentity`, `representationIdentityVersions`, `SchemaIdentityError` | `@smthrs/plan`'s inert, pipeable plan AST, re-exported.                            |
 | `Placement`   | `Options`, `Placement`, `local`, `client`, `sandbox`, `remote`                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Creates serializable host-placement declarations.                                  |
 
+`Effects` also exports the `MakeOptions` type, the input `Effects.make` accepts.
+
 ```ts
 import { Graph, Node, Placement } from "@smthrs/core"
 import { Flow } from "@smthrs/flow"
@@ -100,6 +102,8 @@ Construction failures throw; declaration failures are recorded.
 | `Markdown.lowerMarkdown` on invalid placement, effects or limits                  | throws `RangeError` naming the flow and field, including unknown keys in `effects`, `budget`, or `sandbox`, a budget without a ceiling, and a sandbox selection with a conflicting placement                                                                                                                                      |
 
 `Markdown.parseSkill` enforces the intrinsic rules of the Agent Skills specification: a `name` of 1 to 64 lowercase ASCII letters, digits, or single hyphens that does not start or end with a hyphen, a `description` of 1 to 1024 characters counted in code points, a scalar `allowed-tools`, a scalar `license`, a `compatibility` of 1 to 500 characters, and `metadata` mapping string keys to scalar values. `Markdown.validateSkillFrontmatter` applies the same rules to already-parsed frontmatter. The rule that `name` equals the skill directory name needs the file system and stays with `@smthrs/registry`.
+
+Unlike the skill functions, `Markdown.lowerMarkdown` throws. An invalid `placement`, `effects`, `budget`, or `sandbox` field, an undeclared key in `effects` or `sandbox`, a budget without a ceiling, or a sandbox selection beside another placement throws a `RangeError` naming the flow and the field.
 
 ## Mutability
 

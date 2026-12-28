@@ -1,7 +1,8 @@
 // Portable Patterns live studio session state machine.
 // Runs inside the Cloudflare Durable Object (session.ts) and local test harnesses.
 import { catalog } from "./catalog-data.mjs"
-import { applyComponentCommand, isComponentCommand } from "./site/component-ops.mjs"
+import { carryCode } from "./site/codegen.mjs"
+import { applyComponentCommand, expandStandard, isComponentCommand } from "./site/component-ops.mjs"
 import { readDraft, templates } from "./site/flow.mjs"
 import {
   applyAddBlock,
@@ -14,6 +15,7 @@ import {
   applyRenameWorkflow,
   applySetTrigger,
   applyUpdateBlock,
+  keepCode,
   normalizeFlow,
   summarizeFlow
 } from "./site/workflow-ops.mjs"
@@ -21,6 +23,8 @@ import {
 export const SESSION_TTL_MS = 24 * 60 * 60 * 1000
 export const COMMAND_TIMEOUT_MS = 12_000
 const MAX_HISTORY = 40
+// The session is one stored value. Custom code makes each remembered flow larger.
+const MAX_HISTORY_BYTES = 1024 * 1024
 const MAX_STATE_BYTES = 512 * 1024
 
 const allCards = catalog.sections.flatMap(section =>
@@ -448,6 +452,7 @@ export class SessionCore {
     const snapshot = () => {
       record.past.push(JSON.stringify(record.flow))
       if (record.past.length > MAX_HISTORY) record.past.shift()
+      while (record.past.length > 1 && JSON.stringify(record.past).length > MAX_HISTORY_BYTES) record.past.shift()
       record.future.length = 0
     }
     const buildState = () => ({
@@ -512,10 +517,16 @@ export class SessionCore {
       )
     }
 
+    // Added code survives every edit or the edit is refused. See site/code-merge.mjs.
+    const fits = flow => {
+      const issue = carryCode(record.flow, flow, expandStandard)
+      if (issue) throw makeError("code_conflict", issue)
+    }
     let outcome
     switch (command) {
       case "set_workflow": {
-        const flow = normalizeFlow(args.flow)
+        const flow = keepCode(normalizeFlow(args.flow), record.flow)
+        fits(flow)
         snapshot()
         record.flow = flow
         record.selectedNodeIndex = null
@@ -560,6 +571,7 @@ export class SessionCore {
         }
         throw makeError("unknown_command", `Unknown studio command "${command}".`)
     }
+    fits(outcome.flow)
     snapshot()
     record.flow = outcome.flow
     record.selectedNodeIndex = outcome.selectedNodeIndex

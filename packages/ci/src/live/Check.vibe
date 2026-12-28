@@ -9,6 +9,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { countsOf } from "@smthrs/targets/Execution"
 import { FetchHttpClient } from "effect/http"
+import { historyWrite } from "../cli/HistoryWrite.vibe"
 import { checkoutOf, nodeProgram, smthrsCommand } from "../cli/Install.ts"
 import { type Environment, split } from "../cli/Restart.ts"
 import { saveLocalRunReport } from "../cli/Saved.ts"
@@ -29,7 +30,7 @@ import { attemptOutcomes, canPassLabels, fingerprint, packPriorityEnv, parse, pl
 import { cachePipe, eligible, githubRepository } from "./Cache.ts"
 import { rememberFailure, reproduceTargets } from "./Reproduction.vibe"
 import * as Processes from "./Progress.vibe"
-import { type Observations, priority, readHistory, selected, selectedLabels, verified } from "./Selection.vibe"
+import { changedFilesFrom, diffArguments, type Observations, priority, readHistory, selected, selectedLabels, verified } from "./Selection.vibe"
 
 const usage =
   "smithers-ci check [--base REF] [--jobs N] [--fast] [--predict] [--shadow] [--stage STAGE] [--remote POOL [--workers N]] [--output-machine NAME --output-root DIR] [--no-cache] [--json]"
@@ -41,17 +42,23 @@ const json = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
 
 effect function historyAt(file: string) {
   const fs = try FileSystem.FileSystem
-  return try readHistory(try json(try fs.readFileString(file)))
+  const text = fs.readFileString(file) catch effect (error) => {
+    if (error.reason._tag === "NotFound") return undefined
+    throw error
+  }
+  return text === undefined ? [] : try readHistory(try json(text))
 }
 
 effect function save(directory: string, file: string, items: Observations[number]) {
   const fs = try FileSystem.FileSystem
   try fs.makeDirectory(directory, { recursive: true, mode: 0o700 })
-  const prior = historyAt(file) catch () => []
-  const data = [...prior.slice(-19), items.map(({ label, status, durationMs }) => ({ label, status, durationMs }))]
-  const staging = try fs.makeTempFileScoped({ directory, prefix: "history-" })
-  try fs.writeFileString(staging, try Effect.try(() => JSON.stringify(data)))
-  try fs.rename(staging, file)
+  try historyWrite(file, effect {
+    const prior = try historyAt(file)
+    const data = [...prior.slice(-19), items.map(({ label, status, durationMs }) => ({ label, status, durationMs }))]
+    const staging = try fs.makeTempFileScoped({ directory, prefix: "history-" })
+    try fs.writeFileString(staging, try Effect.try(() => JSON.stringify(data)))
+    try fs.rename(staging, file)
+  })
 }
 
 effect function receiptAt(file: string) {
@@ -68,17 +75,13 @@ effect function receiptAt(file: string) {
   return { ...receipt, peerCache: receipt.peerCache, ...(required === undefined ? {} : { selected: required }) }
 }
 
-const changedFilesFrom = (statusRaw: string, diffRaw: string): ReadonlyArray<string> => {
-  const dirty = statusRaw.split("\0").filter((entry) => entry.length > 3).map((entry) => entry.slice(3))
-  const committed = diffRaw.split("\n").map((line) => line.trim()).filter((line) => line !== "")
-  return [...new Set([...committed, ...dirty])]
-}
-
 effect function recordPredictive(
   predictiveDir: string,
   revision: string,
   baseCommit: string | undefined,
   at: number,
+  runId: string,
+  diffUnknown: boolean,
   files: ReadonlyArray<string>,
   changedLines: number,
   results: RunRecord["results"],
@@ -96,7 +99,8 @@ effect function recordPredictive(
       const testCount = cand?.testCount ?? item.tests
       observations.push({
         commit: revision,
-        runId: String(at),
+        runId,
+        ...(diffUnknown ? { diffUnknown: true } : {}),
         ...(baseCommit === undefined ? {} : { baseCommit }),
         completedAt,
         at,
@@ -131,6 +135,7 @@ effect function recordPredictive(
         if (decision === undefined) continue
         verifications.push({
           commit: revision,
+          runId,
           at: completedAt,
           stage: plan.stage,
           modelDigest: plan.modelDigest,
@@ -180,13 +185,16 @@ effect function verify(args: ReadonlyArray<string>, directory: string, environme
   effect function git(...params: Array<string>) {
     return (try capture("git", gitArguments(params), cwd, env)).trim()
   }
-  const status = () => capture("git", gitArguments(["status", "--porcelain=v1", "--no-renames", "-z", "-uall"]), cwd, env)
+  const status = () => capture("git", gitArguments(["status", "--porcelain=v1", "--ignore-submodules=none", "--no-renames", "-z", "-uall"]), cwd, env)
   const [revision, changes, gitDir] = try all([
     git("rev-parse", "--verify", "HEAD"),
     status(),
     git("rev-parse", "--absolute-git-dir")
   ], { concurrency: "unbounded" })
-  const before = try tryPromise(() => fingerprint(cwd, changes))
+  const before = try tryPromise({
+    try: () => fingerprint(cwd, changes),
+    catch: () => new CheckFailed({ message: "Cannot identify changed files. Check for dirty submodules or unreadable files." })
+  })
   const state = path.join(gitDir, "smithers-ci")
   const runtime = try sync(runtimeIdentity)
   const replayLabels = replay ? try reproduceTargets(state, revision, before, runtime, replay.revision, !!changes) : undefined
@@ -226,9 +234,7 @@ effect function verify(args: ReadonlyArray<string>, directory: string, environme
   const affected = base && !replay && root === undefined ? ["affected", "ci", "//...", "--base", base] : undefined
   effect function readDiff() {
     if (!usePredictive) return undefined
-    return base !== undefined
-      ? capture("git", gitArguments(["diff", "--name-only", base, "--"]), cwd, env) catch () => undefined
-      : capture("git", gitArguments(["diff", "--name-only", "HEAD~1", "HEAD", "--"]), cwd, env) catch () => undefined
+    return capture("git", gitArguments(diffArguments(base)), cwd, env) catch () => undefined
   }
   effect function readFullPlan() {
     return capture(exe, [...prefix, "ci", "//...", "--plan", "--format", "json"], cwd, env) catch () => undefined
@@ -236,7 +242,7 @@ effect function verify(args: ReadonlyArray<string>, directory: string, environme
   let labels: Array<string> | undefined = replayLabels
   let parsedPlanDoc: unknown
   let diffRaw: string | undefined
-  let execution = affected ?? ["ci", ...(replayLabels ?? ["//..."])]
+  let execution = affected ? [...affected] : ["ci", ...(replayLabels ?? ["//..."])]
   if (affected && (usePredictive || opts.remote !== undefined)) {
     // Only pre-list affected targets when remote dispatch or predictive scoring needs them before execution;
     // then reuse those validated exact labels directly in `ci` to avoid re-running affected discovery.
@@ -381,7 +387,8 @@ effect function verify(args: ReadonlyArray<string>, directory: string, environme
     status(),
     git("rev-parse", "--verify", "HEAD")
   ], { concurrency: "unbounded" })
-  const stale = before !== (try tryPromise(() => fingerprint(cwd, after))) || afterRevision !== revision
+  const afterFingerprint = tryPromise(() => fingerprint(cwd, after)) catch () => undefined
+  const stale = before !== afterFingerprint || afterRevision !== revision
   const passed = !stale && verified(code, record, labels)
   const files = passed && root !== undefined
     ? tryPromise(() => publishOutput(kept, cwd, root)) catch () => 0
@@ -456,6 +463,8 @@ effect function verify(args: ReadonlyArray<string>, directory: string, environme
         revision,
         base,
         start,
+        String(start) + "-" + path.basename(temp),
+        diffUnknown,
         changedFiles,
         totalChangedLines,
         record.results,

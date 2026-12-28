@@ -78,6 +78,8 @@ export type Operation = typeof Operation.Type
 /**
  * A command's output and exit code. Each failed stream keeps the text
  * emitted before its failure and the error's tag, independently of exit.
+ * `stdoutEmpty` and `stderrEmpty` mark a stream the options did not mention
+ * that the live command had and that carried no text, so replay offers it.
  *
  * @category models
  * @since 1.0.0
@@ -87,6 +89,8 @@ export interface ExecAnswer {
   readonly stderr: string
   readonly stdoutFailure?: string | undefined
   readonly stderrFailure?: string | undefined
+  readonly stdoutEmpty?: boolean | undefined
+  readonly stderrEmpty?: boolean | undefined
   readonly exitCode?: number | undefined
   readonly exitFailure?: string | undefined
 }
@@ -308,7 +312,7 @@ export interface RecordOptions {
  * so far in the order they began; a command's call is complete once its
  * scope closes. Every member it does not record (`monitor`, `signal`, a
  * method Alchemy's handle sends to the container's own server) is the live
- * handle's, unchanged.
+ * handle's; a method runs with the live handle as its `this`.
  *
  * @throws {never}
  * @category constructors
@@ -349,11 +353,20 @@ export const record = <C extends Container<any, any>>(
           Stream.tap((chunk) => Effect.sync(() => chunks[name].push(chunk.slice()))),
           Stream.tapError((error) => Effect.sync(() => (answer[`${name}Failure` as const] = tagOf(error))))
         )
+      // Text proves a stream was there; one the options did not mention that carried none needs a marker.
+      const empty = (name: "stdout" | "stderr"): boolean =>
+        execOptions[name] === undefined && process[name] !== undefined && text(chunks[name]) === ""
       yield* Effect.addFinalizer(() =>
         settle(index, {
           operation: "exec",
           input,
-          output: { stdout: text(chunks.stdout), stderr: text(chunks.stderr), ...answer } satisfies ExecAnswer
+          output: {
+            stdout: text(chunks.stdout),
+            stderr: text(chunks.stderr),
+            ...(empty("stdout") ? { stdoutEmpty: true } : {}),
+            ...(empty("stderr") ? { stderrEmpty: true } : {}),
+            ...answer
+          } satisfies ExecAnswer
         })
       )
       const captured: Record<PropertyKey, unknown> = {
@@ -392,8 +405,21 @@ export const record = <C extends Container<any, any>>(
   }
   // A Proxy, not a spread: a spread drops what the live handle answers by dispatch rather than as an own member. A
   // spread of this Proxy (`{ ...box, start }`) reads each member through `get`, so it still records.
-  const container = new Proxy(live, {
-    get: (target, prop) => Object.hasOwn(own, prop) ? own[prop] : Reflect.get(target, prop)
+  // The target inherits from the live handle instead of being it: a proxy must answer a frozen target's members
+  // as they are, which would forbid the recorded ones.
+  const container = new Proxy(Object.create(live) as C, {
+    get(_target, prop) {
+      if (Object.hasOwn(own, prop)) return own[prop]
+      // Getters and methods may read private fields on the live handle.
+      const value: unknown = Reflect.get(live, prop)
+      return typeof value === "function" ? value.bind(live) : value
+    },
+    set: (_target, prop, value) => Reflect.set(live, prop, value),
+    ownKeys: () => Reflect.ownKeys(live),
+    getOwnPropertyDescriptor(_target, prop) {
+      const descriptor = Reflect.getOwnPropertyDescriptor(live, prop)
+      return descriptor && { ...descriptor, configurable: true }
+    }
   })
   return { container, calls: () => slots.filter((call): call is Call => call !== undefined) }
 }
@@ -485,14 +511,22 @@ export const replay = <C extends Container<any, any>>(
     const failed = Stream.fail(new ReplayedFailure(failure, "exec"))
     return output === "" ? failed : Stream.concat(bytes, failed)
   }
+  const replayStream = (name: "stdout" | "stderr", execOptions: ExecOptions, answer: ExecAnswer) => {
+    const option = execOptions[name]
+    const failure = answer[`${name}Failure` as const]
+    // With the option omitted, the recording says whether the live command had the stream.
+    const present = option === "pipe" ||
+      (option === undefined && Boolean(answer[name] || failure || answer[`${name}Empty` as const]))
+    return present ? replayOutput(answer[name], failure) : undefined
+  }
   const exec = (argv: Array<string>, execOptions: ExecOptions) =>
     Effect.flatMap(
       answered("exec", execInput(argv, execOptions), (output) => output as ExecAnswer),
       (answer) =>
         Effect.succeed({
           stdin: execOptions.stdin === "pipe" ? Sink.drain : undefined,
-          stdout: execOptions.stdout === "pipe" ? replayOutput(answer.stdout, answer.stdoutFailure) : undefined,
-          stderr: execOptions.stderr === "pipe" ? replayOutput(answer.stderr, answer.stderrFailure) : undefined,
+          stdout: replayStream("stdout", execOptions, answer),
+          stderr: replayStream("stderr", execOptions, answer),
           // A recorded command whose exit nobody read has no exit code to give.
           exitCode: answer.exitFailure !== undefined
             ? Effect.fail(new ReplayedFailure(answer.exitFailure, "exec"))

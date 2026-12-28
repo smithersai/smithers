@@ -423,6 +423,17 @@ string constants. A comment or string containing a name does not count as
 an access in JS or TS. A static read can count even in a branch that never
 executes. If the compiler is unavailable or a source exceeds the 8 MiB
 analysis limit, Smithers conservatively includes all candidate variables.
+It does the same when a source goes through the whole environment, as `debug`,
+esbuild and Vite do when they load.
+
+The commit SHA, the run ID, the run number and the attempt are the exception,
+since a result that depended on them would never be reused. For these, such a
+source counts only when a file the step read in the repository, an installed
+one included, also contains the variable's name or the start of it, such as
+`GITHUB_` in ``process.env[`GITHUB_${key}`]``. It also counts when the value of
+one of them shows, since a copy of the whole environment holds them all. Vitest
+reads the commit SHA for links in its job summary, which is not part of a
+step's result, so that read does not count.
 
 For other file types, names in tracked inputs can count. The recorder also
 checks values in output, files left behind and child process arguments.

@@ -4,7 +4,7 @@
  * Launch line, from the repository root:
  *
  * ```bash
- * node .smithers/flows/review/seeded-bugs/run.ts
+ * bun .smithers/flows/review/seeded-bugs/run.ts
  * ```
  *
  * The default run is offline and deterministic: every fixture is materialized
@@ -24,7 +24,8 @@
  * score moved for a reason you can name.
  *
  * Exit codes: `0` every fixture matched the baseline, `1` the run disagrees
- * with it, `2` the harness could not decide.
+ * with it, `2` the harness could not decide. A `--live` run exits `0` when
+ * every fixture was reviewed and `2` when any review `failed` or was `skipped`.
  *
  * @since 1.0.0
  */
@@ -43,7 +44,7 @@ const liveSeats = () => NativeEquipment.layerSeatResolver(process.env).pipe(
 );
 import Review from "../flow.ts";
 import { layerMemory } from "./host.ts";
-import { type Baseline, baselineFrom, drift, type FixtureOutcome } from "./baseline.ts";
+import { type Baseline, baselineFrom, drift, type FixtureOutcome, parseBaseline } from "./baseline.ts";
 import { answerReview } from "./deterministicReviewer.ts";
 import { materializeFixture } from "./fixtureRepo.ts";
 import { loadCorpus, type PlantedBugLabel } from "./labels.ts";
@@ -140,6 +141,55 @@ function renderScorecard(labels: readonly PlantedBugLabel[], score: CorpusScore,
   return lines.join("\n");
 }
 
+/** Reviews every labelled fixture and scores the findings. */
+async function runSuite(labels: readonly PlantedBugLabel[], layer: ReturnType<typeof layerMemory>) {
+  const runs: FixtureRun[] = [];
+  const findingsByFixture: Record<string, ReviewFinding[]> = {};
+  for (const label of labels) {
+    const fixtureRun = await runFixture(label, layer);
+    runs.push(fixtureRun);
+    findingsByFixture[label.fixture] = fixtureRun.findings;
+  }
+  const score = scoreCorpus(labels, findingsByFixture);
+  const generatedAt = new Date().toISOString();
+  const scorecard = renderScorecard(labels, score, generatedAt);
+  return { runs, findingsByFixture, score, generatedAt, scorecard };
+}
+
+/**
+ * Runs the suite against `layer` and writes the report under `reportRoot`.
+ *
+ * A review that ended `failed` or `skipped` reviewed nothing, and its empty
+ * findings would score a clean control perfectly. Such fixtures are named in
+ * the report and on stderr, and the exit code is `2`.
+ *
+ * @since 1.0.0
+ * @category constructors
+ */
+export async function runLive(
+  labels: readonly PlantedBugLabel[],
+  layer: ReturnType<typeof layerMemory>,
+  reportRoot: string,
+): Promise<number> {
+  const { runs, findingsByFixture, score, generatedAt, scorecard: scored } = await runSuite(labels, layer);
+  const unreviewed = runs
+    .filter((run) => run.status === "failed" || run.status === "skipped")
+    .map((run) => `- ${run.fixture}: ${run.status}`);
+  const scorecard = unreviewed.length === 0 ? scored : `${scored}\n## Not reviewed\n\nThe scores above are not valid:\n\n${unreviewed.join("\n")}\n`;
+  const stamp = generatedAt.replaceAll(":", "-").replaceAll(".", "-");
+  const reportDir = join(reportRoot, stamp);
+  mkdirSync(reportDir, { recursive: true });
+  writeFileSync(
+    join(reportDir, "report.json"),
+    JSON.stringify({ generatedAt, labels, runs, findingsByFixture, score }, null, 2),
+  );
+  writeFileSync(join(reportDir, "SCORECARD.md"), scorecard);
+  process.stdout.write(`${scorecard}\nreport: ${reportDir}\n`);
+  if (unreviewed.length === 0) return 0;
+  process.stderr.write(`review-seeded-bugs: ${unreviewed.length} fixture(s) not reviewed\n${unreviewed.join("\n")}\n`);
+  return 2;
+}
+
 /**
  * Runs the suite. Returns the process exit code.
  *
@@ -153,30 +203,9 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   const seats = live ? liveSeats() : scriptedSeats(answerReview);
   const layer = live ? layerMemory(seats) : layerMemory(seats, {});
   const labels = loadCorpus();
+  if (live) return runLive(labels, layer, join(import.meta.dirname, ".report"));
 
-  const runs: FixtureRun[] = [];
-  const findingsByFixture: Record<string, ReviewFinding[]> = {};
-  for (const label of labels) {
-    const fixtureRun = await runFixture(label, layer);
-    runs.push(fixtureRun);
-    findingsByFixture[label.fixture] = fixtureRun.findings;
-  }
-  const score = scoreCorpus(labels, findingsByFixture);
-  const generatedAt = new Date().toISOString();
-  const scorecard = renderScorecard(labels, score, generatedAt);
-
-  if (live) {
-    const stamp = generatedAt.replaceAll(":", "-").replaceAll(".", "-");
-    const reportDir = join(import.meta.dirname, ".report", stamp);
-    mkdirSync(reportDir, { recursive: true });
-    writeFileSync(
-      join(reportDir, "report.json"),
-      JSON.stringify({ generatedAt, labels, runs, findingsByFixture, score }, null, 2),
-    );
-    writeFileSync(join(reportDir, "SCORECARD.md"), scorecard);
-    process.stdout.write(`${scorecard}\nreport: ${reportDir}\n`);
-    return 0;
-  }
+  const { runs, score, scorecard } = await runSuite(labels, layer);
 
   const current = baselineFrom(labels, runs, score);
   if (update) {
@@ -187,7 +216,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
 
   let baseline: Baseline;
   try {
-    baseline = JSON.parse(readFileSync(baselinePath, "utf8")) as Baseline;
+    baseline = parseBaseline(readFileSync(baselinePath, "utf8"));
   } catch (error) {
     process.stderr.write(`could not read ${baselinePath}: ${(error as Error).message}\n`);
     return 2;
@@ -201,11 +230,14 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   process.stdout.write(`\n${disagreements.map((line) => `  ${line}`).join("\n")}\n`);
   process.stdout.write(
     `\nreview-seeded-bugs: ${disagreements.length} disagreement(s) with ${baselinePath}\n` +
-      "re-record with `node .smithers/flows/review/seeded-bugs/run.ts --update` only when the change is intended\n",
+      "re-record with `bun .smithers/flows/review/seeded-bugs/run.ts --update` only when the change is intended\n",
   );
   return 1;
 }
 
-if (process.argv[1] !== undefined && import.meta.filename === process.argv[1]) {
-  process.exitCode = await main();
+if (import.meta.main) {
+  process.exitCode = await main().catch((error: unknown) => {
+    process.stderr.write(`review-seeded-bugs: ${error instanceof Error ? error.stack ?? error.message : String(error)}\n`);
+    return 2;
+  });
 }

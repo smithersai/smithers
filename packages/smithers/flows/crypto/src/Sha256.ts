@@ -272,8 +272,11 @@ export const digestStream = <E, R>(
     const state = new Sha256Prefix()
     const absorb = (chunk: unknown): Effect.Effect<void, Sha256Error> =>
       chunk instanceof Uint8Array
-        ? Effect.sync(() => {
-          state.update(chunk)
+        ? Effect.try({
+          try: () => {
+            state.update(chunk)
+          },
+          catch: (cause) => failure("invalid_input", "SHA-256 stream chunk could not be copied", cause)
         })
         : Effect.fail(failure("invalid_input", "SHA-256 stream chunks must be Uint8Array"))
     return Stream.runForEach(chunks, absorb).pipe(Effect.map(() => encodeHex(state.finish()) as Digest))

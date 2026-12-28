@@ -49,7 +49,8 @@ Postgres and PGlite are recorded from settings alone, never by connecting:
 ## Act on the instructions, in order
 
 The report prints these in the order you have to act on them, and the tool
-prints the same texts on stderr when it refuses:
+prints the same texts on stderr when it refuses. When your project keeps its
+database somewhere else, the archive command names that file:
 
 | Case               | What to do                                                                                                                                       |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |

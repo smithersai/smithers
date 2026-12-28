@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "research": "node --import vibelang/register local/cli.ts",
     "check": "vibelang -p tsconfig.json --noEmit",
     "test": "node --import vibelang/register --test test/*.test.ts",
     "plan": "alchemy deploy --dry-run --stage \"${ALCHEMY_STAGE:?set ALCHEMY_STAGE}\"",

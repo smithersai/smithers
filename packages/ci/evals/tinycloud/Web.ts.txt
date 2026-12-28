@@ -18,7 +18,9 @@ const bundles = globSync(["packages/*/dist/**/*", "packages/sdk-rs/packages/*/di
   .map((entry) => relative(root, join(entry.parentPath, entry.name)))
   .sort();
 
+// Its globs name files of other packages, so it reads from the workspace root.
 const shared = S.Filegroup({
+  cwd: "//",
   srcs: [
     S.file("//package.json"),
     S.file("//bun.lock"),

@@ -203,3 +203,28 @@ test("a rebuilt old journal cannot silently replace a newer tracked recipe", asy
   const pin = await build(app, "new-base")
   assert.throws(() => proposal(app, pin), /tracked recipe changed/)
 })
+
+test("a second change follows the first one landed from the same workspace", { timeout: 180000 }, async (t) => {
+  const { app, git, repo, save, commit } = fixture(t)
+  const land = async (request, body) => {
+    const [{ id, rev }] = app.snapshot().changes
+    await agent(app, "amend", { id, rev: String(rev), spec: "emit\n" + body })
+    const pin = await build(app, request)
+    const [{ seal }] = app.snapshot().artifacts
+    await app.gui("approve", { id, seal })
+    const { patch } = proposal(app, proposal(app, pin), true)
+    execFileSync("git", ["apply"], { cwd: repo, input: patch })
+    commit()
+  }
+  await land("first", "One")
+  await land("second", "Two")
+  const landed = JSON.parse(git(repo, "show", "HEAD:" + stackPath))
+  assert.equal(landed.changes[0].spec, "emit\nTwo")
+  assert.equal(landed.note, "keep")
+
+  // Someone else's change to the recipe is still not this workspace's to replace.
+  save({ ...landed, changes: [{ ...landed.changes[0], spec: "emit\nTheirs" }] })
+  commit()
+  const pin = await build(app, "third")
+  assert.throws(() => proposal(app, pin), /tracked recipe changed/)
+})

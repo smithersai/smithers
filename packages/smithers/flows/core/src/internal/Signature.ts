@@ -426,9 +426,14 @@ export const annotate: {
   value: S
 ): Flow<I, O, Err, Requires> => {
   const options = optionsOf(self)
+  // The capability ceiling is part of the signature, so a later edit to the
+  // caller's array must not reach it or a signature rebuilt from it.
+  const annotation = key.key === Durable.Capabilities.key
+    ? [...(value as unknown as ReadonlyArray<string>)] as unknown as S
+    : value
   return build<I, O, Err, Requires>({
     ...options,
-    annotations: Annotations.add(options.annotations, key, value)
+    annotations: Annotations.add(options.annotations, key, annotation)
   })
 })
 

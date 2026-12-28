@@ -270,6 +270,7 @@ const keyword = (walk: Walk, key: string, value: Json, path: string): unknown =>
 
 /**
  * Admits a schema in the closed subset and inlines every `$ref` from `defs`.
+ * A `title` or `description` beside a `$ref` replaces the definition's.
  *
  * Refuses `schema_unresolved` for a keyword outside the subset, a URL or
  * unknown ref, or a ref cycle; `secret_field` for a `password` format,

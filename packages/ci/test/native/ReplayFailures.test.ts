@@ -67,6 +67,8 @@ describe("replaying a repository's own targets", { timeout: 300_000 }, () => {
   })
 
   it.each([
+    { flag: "--shard 0/2", program: "true", reason: "incomplete shard set" },
+    { flag: "--known-red .github/red.json", program: "true", reason: "--known-red" },
     { flag: "--unknown-option", program: "true", reason: "cannot reproduce" },
     { flag: "--include-exclusive", program: "true", reason: "no target selection plan" },
     { flag: "--include-exclusive", program: "empty", reason: "selected no targets" },

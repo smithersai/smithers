@@ -39,7 +39,7 @@ import {
   unwrapVendoredAction,
   writePermission
 } from "../contract/Inventory.vibe"
-import { cacheActions, checkoutNotes, checkoutProblems, parseYaml, readAction, setupVariables } from "./Actions.vibe"
+import { cacheActions, checkoutNotes, checkoutProblems, parseYaml, readAction, setupExports, setupVariables } from "./Actions.vibe"
 import {
   type CacheUse,
   cacheUse,
@@ -201,6 +201,8 @@ interface JobState extends Shape {
   readonly checkouts: Array<{ where: string; inputs: unknown; full: boolean }>
   /** Variables a setup action that ran would have set. */
   readonly setupNames: Set<string>
+  /** Those a step of the generated workflow is given, because that workflow runs this job's own setup action. */
+  readonly exportedNames: Set<string>
   /** Whether setup-zig set both cache paths relative to this job's checkout. */
   zigCacheDirs: boolean
   /** True once a step of the job set Python up: the steps after it find `python` and `pip` (`Runner.StepFacts`). */
@@ -340,6 +342,8 @@ const envContext = (state: JobState, env: Env): Context =>
     const text = entry === undefined ? undefined : textOf(entry)
     // A value written out under a name that says it is a secret is one: only its name is kept.
     if (text !== undefined && isLiteralSecret(name, text)) return { kind: "secret", name }
+    // The step's own environment holds what the generated workflow's setup action exported.
+    if (entry === undefined && state.exportedNames.has(name)) return variable(`process:${name}`, `env.${name}`)
     if (entry === undefined && state.setupNames.has(name)) {
       return unknown(`env.${name} is set by a setup action, which a replay does not run`)
     }
@@ -747,7 +751,7 @@ const addRun = (
   // A variable a setup action sets on GitHub, such as GOROOT, is not set here. One a runner has anyway, such as
   // JAVA_HOME, is this machine's (`Inventory.runnerSoftware`).
   const unset = [...state.setupNames].filter((name) =>
-    !runnerSoftware.includes(name) && !env.entries.has(name) && new RegExp(`\\$\\{?${name}\\b`).test(command)
+    !runnerSoftware.includes(name) && !state.exportedNames.has(name) && !env.entries.has(name) && new RegExp(`\\$\\{?${name}\\b`).test(command)
   )
   if (unset.length > 0) {
     return note(job, "runner-variable", `${where} reads ${unset.join(", ")}, which a setup action sets on GitHub`)
@@ -1504,6 +1508,10 @@ const readUses = (context: StepContext, raw: Record<string, unknown>, uses: stri
     if (setup.problem !== undefined) note(job, "uses", `${uses} ${setup.problem} (${where})`)
     for (const entry of setup.tools) {
       for (const name of setupVariables.get(entry.name) ?? []) state.setupNames.add(name)
+      for (const name of setupExports.get(entry.name) ?? []) {
+        state.setupNames.add(name)
+        if (state.facts.applied) state.exportedNames.add(name)
+      }
     }
     // "Caching packages data": a setup action may keep its package manager's cache, as a cache step does.
     const cache = setupCache(uses, resolvedWith, (text) => resolveStaticInput(text, reads))
@@ -2221,6 +2229,7 @@ const readJob = (workflow: WorkflowContext, key: string, raw: unknown): Readonly
     told: [],
     outcomes: new Set(),
     setupNames: new Set(),
+    exportedNames: new Set(),
     zigCacheDirs: false,
     python: false,
     keeps: [],

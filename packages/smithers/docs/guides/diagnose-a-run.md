@@ -362,6 +362,8 @@ Reports go to `https://bug.smithers.sh/api/bugs` unless
 - [Output and exit codes](../concepts/output-and-exit-codes.md): the status
   each of these commands exits on.
 - [Script the CLI](./script-the-cli.md): answering a park from a script.
+- [Move a run to another machine](./move-a-run-to-another-machine.md): finish a
+  stopped run in another checkout.
 - [CLI reference](../reference/cli/README.md): `smthrs runs` and `smthrs doctor`.
 
 A terminal root is readable after its native result has been copied into the control journal. A detached child does not hold that read open; its later events keep flowing until it finishes. Rewinding the root requires fresh evidence from the new journal generation.

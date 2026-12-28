@@ -1,10 +1,13 @@
+import { spawnSync } from "node:child_process"
 import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { parse } from "yaml"
 import { bunFiles } from "../../src/live/BunSetup.ts"
 import { setup } from "../../src/live/Setup.vibe"
-import { git, repository } from "../native/repo.ts"
+import { smthrs } from "../native/own.ts"
+import { git, repository, temporary } from "../native/repo.ts"
+import { linkTargets } from "../replay/fixture.ts"
 
 const roots: string[] = []
 const env = { PATH: process.env.PATH }
@@ -118,6 +121,120 @@ describe("setup --bun", () => {
   })
 })
 
+// The generated workspace reads the packages with the repository's own Bun.
+describe.skipIf(spawnSync("bun", ["--version"]).status !== 0)("the tasks setup --bun writes", () => {
+  it(
+    "answer a lint the project calls reusable until an input changes, never a failing one, and rerun any other",
+    async () => {
+      const log = join(temporary("lint"), "runs")
+      const lint = `import { appendFileSync, readFileSync } from "node:fs"
+appendFileSync(${JSON.stringify(log)}, "x")
+if (readFileSync("src/a.js", "utf8").includes("bad")) process.exit(1)
+`
+      const root = project({
+        ".gitignore": ".flows\nnode_modules\n",
+        ".lintrc": "{}\n",
+        ".smithers/build.json": JSON.stringify({ inputs: [".lintrc"], reusable: ["lint"] }),
+        "package.json": JSON.stringify({ private: true, workspaces: ["packages/*"] }),
+        "packages/a/package.json": JSON.stringify({ name: "a", scripts: { lint: "node lint.mjs" } }),
+        "packages/a/lint.mjs": lint,
+        "packages/a/src/a.js": "good\n"
+      })
+      expect(await setup(["--bun"], root, env)).toBe(0)
+      writeFileSync(join(root, ".smithers/bun.lock"), "{}")
+      linkTargets(root)
+      const run = () => {
+        const before = existsSync(log) ? readFileSync(log, "utf8").length : 0
+        const { status, stderr, stdout } = spawnSync(smthrs, ["build", "//.smithers:lint", "--ui", "plain"], {
+          cwd: root,
+          encoding: "utf8",
+          env: { ...process.env, HOME: root }
+        })
+        return {
+          status,
+          ran: (existsSync(log) ? readFileSync(log, "utf8").length : 0) - before,
+          output: stderr + stdout
+        }
+      }
+      const first = run()
+      expect(first, first.output).toMatchObject({ status: 0, ran: 1 })
+      // Every key holds the bytes of this checkout's own sources, and the test files that start with this one compile
+      // some of them: until they are done, a run finds a changed key.
+      let second = run()
+      for (let more = 0; more < 5 && second.ran > 0; more++) second = run()
+      expect(second, second.output).toMatchObject({ status: 0, ran: 0 })
+      writeFileSync(join(root, "packages/a/src/a.js"), "good, edited\n")
+      expect(run()).toMatchObject({ status: 0, ran: 1 })
+      writeFileSync(join(root, ".lintrc"), "{ }\n")
+      expect(run()).toMatchObject({ status: 0, ran: 1 })
+      writeFileSync(join(root, "packages/a/src/a.js"), "bad\n")
+      expect(run()).toMatchObject({ status: 1, ran: 1 })
+      expect(run()).toMatchObject({ status: 1, ran: 1 })
+      // Said of no task, nothing is answered.
+      writeFileSync(join(root, "packages/a/src/a.js"), "good\n")
+      writeFileSync(join(root, ".smithers/build.json"), JSON.stringify({ inputs: [".lintrc"] }))
+      expect(run()).toMatchObject({ status: 0, ran: 1 })
+      expect(run()).toMatchObject({ status: 0, ran: 1 })
+      // A build has files to put back, and names them.
+      writeFileSync(join(root, ".smithers/build.json"), JSON.stringify({ reusable: ["build"] }))
+      const refused = run()
+      expect(refused.status).not.toBe(0)
+      expect(refused.ran).toBe(0)
+      expect(refused.output).toContain("Only lint and test can be reusable")
+    },
+    300_000
+  )
+})
+
+describe.skipIf(spawnSync("bun", ["--version"]).status !== 0)("the builds setup --bun writes", () => {
+  it("restore an unchanged build, and run it again when a file of its package or of one it uses changed", async () => {
+    const script = (name: string) =>
+      `import { appendFileSync, mkdirSync, writeFileSync } from "node:fs"
+appendFileSync(process.env.HOME + "/runs", "${name}")
+mkdirSync("dist", { recursive: true })
+writeFileSync("dist/out.js", "${name}")
+`
+    const root = project({
+      ".gitignore": ".flows\nnode_modules\ndist\nruns\n",
+      ".smithers/build.json": JSON.stringify({ outputs: { "packages/a": ["dist"], "packages/b": ["dist"] } }),
+      "package.json": JSON.stringify({ private: true, workspaces: ["packages/*"] }),
+      "packages/a/package.json": JSON.stringify({ name: "a", scripts: { build: "node build.mjs" } }),
+      "packages/a/build.mjs": script("a"),
+      "packages/a/src/a.js": "one\n",
+      "packages/b/package.json": JSON.stringify({
+        name: "b",
+        dependencies: { a: "workspace:*" },
+        scripts: { build: "node build.mjs" }
+      }),
+      "packages/b/build.mjs": script("b")
+    })
+    expect(await setup(["--bun"], root, env)).toBe(0)
+    writeFileSync(join(root, ".smithers/bun.lock"), "{}")
+    linkTargets(root)
+    const run = (label: string) => {
+      rmSync(join(root, "runs"), { force: true })
+      const { status, stderr } = spawnSync(smthrs, ["build", `//.smithers:${label}`, "--ui", "plain"], {
+        cwd: root,
+        encoding: "utf8",
+        env: { ...process.env, HOME: root }
+      })
+      expect(status, stderr).toBe(0)
+      return existsSync(join(root, "runs")) ? readFileSync(join(root, "runs"), "utf8") : ""
+    }
+    expect(run("build_packages_a")).toBe("a")
+    rmSync(join(root, "packages/a/dist"), { recursive: true })
+    expect(run("build_packages_a")).toBe("")
+    expect(readFileSync(join(root, "packages/a/dist/out.js"), "utf8")).toBe("a")
+    writeFileSync(join(root, "packages/a/src/a.js"), "two\n")
+    expect(run("build_packages_a")).toBe("a")
+    // What nothing confines runs while a build waits for it; the one nothing waits for is answered.
+    expect(run("build")).toBe("ab")
+    expect(run("build")).toBe("a")
+    writeFileSync(join(root, "packages/a/src/a.js"), "three\n")
+    expect(run("build")).toBe("ab")
+  }, 300_000)
+})
+
 describe("explicit Bun workflow wiring", () => {
   const path = ".github/workflows/check.yml"
   const job = `on: [pull_request]
@@ -157,6 +274,8 @@ jobs:
         job.replace("pull_request", "pull_request_target"),
         job.replace("1.3.14", "latest"),
         job.replace("actions/checkout", "other/checkout"),
+        job.replace("checkout@v4", "checkout@v4\n        with:\n          path: source"),
+        job.replace("checkout@v4", "checkout@v4\n        with:\n          path: $PATH"),
         job.replace("1.3.14", "1.3.14\n          no-cache: true"),
         job.replace("oven-sh/setup-bun", "other/action"),
         job.replace("@v2", "@v2 # keep")
