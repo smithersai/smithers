@@ -188,9 +188,18 @@ const homeOf = (environment: Readonly<Record<string, string | undefined>>): stri
   return NodeOs.tmpdir()
 }
 
+/**
+ * Eight characters that stand for `text` in the path of a machine. A Unix
+ * socket path holds at most 107 bytes, and a program puts its own names after
+ * the machine's temporary directory: Chrome adds 41, and ends at start when
+ * they do not fit. Keep this in sync with `shortName` in Smithers
+ * CI's `Names.ts`.
+ */
+const shortName = (text: string): string =>
+  BigInt(`0x${createHash("sha256").update(text).digest("hex").slice(0, 16)}`).toString(36).padStart(13, "0").slice(-8)
+
 /** The directory inside `base`, named by the workspace's path, that holds the workspace's machines. */
-const forWorkspace = (base: string, root: string): string =>
-  NodePath.join(base, createHash("sha256").update(root).digest("hex").slice(0, 16))
+const forWorkspace = (base: string, root: string): string => NodePath.join(base, shortName(root))
 
 /**
  * Where the machines of the workspace at `root` are kept: one directory for
@@ -621,12 +630,7 @@ const held = (server: Net.Server): Held => {
  * @since 1.0.0
  */
 export const named = (kept: string, root: string, name: string): Machine => {
-  // Keep this in sync with Summary.machinePaths. A long matrix name can exhaust the Unix socket
-  // path limit before a job even appends its socket filename to TMPDIR.
-  const readable = name.replaceAll(/[^A-Za-z0-9._-]+/g, "-")
-  const hash = createHash("sha256").update(name).digest("hex")
-  const leaf = readable.length <= 7 ? `${readable}-${hash.slice(0, 8)}` : hash.slice(0, 16)
-  const directory = NodePath.join(kept, leaf)
+  const directory = NodePath.join(kept, shortName(name))
   return {
     name,
     directory,
@@ -1618,8 +1622,11 @@ export const actual = (machine: Machine) => (path: string): string =>
     ? NodePath.dirname(machine.directory)
     : path
 
-/** What a build puts beside its machines: another workspace's directory, the hold on one, and one set aside. */
-const besideMachines = /^[0-9a-f]{16}(?:\.lock|\.gone-[0-9]+-[0-9a-f]{8})?$/
+/**
+ * What a build puts beside its machines: another workspace's directory ({@link shortName}, or the sixteen characters
+ * it was named by before), the hold on one, and one set aside.
+ */
+const besideMachines = /^(?:[0-9a-z]{8}|[0-9a-f]{16})(?:\.lock|\.gone-[0-9]+-[0-9a-f]{8})?$/
 
 /**
  * The directory in a machine's own that its job's keeper runs in, made when

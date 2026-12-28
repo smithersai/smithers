@@ -14,6 +14,8 @@ import {
   guardedPath,
   guardedPrograms,
   guardScript,
+  jailedGitConfig,
+  jailedPushRefusal,
   noPushUrl,
   placeEnvironment,
   prePush,
@@ -202,6 +204,45 @@ describe("stepEnvironment", () => {
       expect(environment).toMatchObject({ HOME: "/replay/home", XDG_CACHE_HOME: "/replay/home/.cache" })
       expect(Object.hasOwn(environment, "GIT_CONFIG_PARAMETERS")).toBe(false)
       expect(Object.values(environment)).not.toContain(homedir())
+    }
+  })
+
+  // Lefthook's `install` ends with "core.hooksPath is set globally" and pre-commit "cowardly" refuses, so the `prepare`
+  // of react-toastify failed in every replay and its browser tests never started.
+  it("refuses every push of a jailed step, `--no-verify` too, and leaves the hooks to a hook manager", () => {
+    const directory = track(makeEmptyDirectory())
+    const remote = join(directory, "remote.git")
+    const copy = join(directory, "copy")
+    const at = { home: join(directory, "home"), tmp: join(directory, "tmp"), guard: join(directory, "guard"), jail: {} }
+    mkdirSync(at.home)
+    writeFileSync(join(at.home, ".gitconfig"), jailedGitConfig)
+    const told = stepEnvironment({ GIT_CONFIG_COUNT: "0", GIT_CONFIG_PARAMETERS: "'credential.helper=store'" }, at)
+    expect(told).toMatchObject(jailedPushRefusal)
+    expect(Object.keys(jailedPushRefusal).sort()).toEqual([...Object.keys(pushRefusal), "GIT_CONFIG_VALUE_0"].sort())
+    // A tool can start git with an environment of its own: the home then says the same.
+    for (const environment of [told, { PATH: process.env["PATH"], HOME: at.home }]) {
+      const asStep = (cwd: string, ...args: Array<string>) =>
+        spawnSync("git", args, { cwd, env: environment, encoding: "utf8" })
+      rmSync(remote, { recursive: true, force: true })
+      rmSync(copy, { recursive: true, force: true })
+      expect(asStep(directory, "init", "--bare", "--quiet", remote).status).toBe(0)
+      expect(asStep(directory, "init", "--quiet", copy).status).toBe(0)
+      const as = ["-c", "user.name=a", "-c", "user.email=a@example.com"]
+      expect(asStep(copy, ...as, "commit", "--allow-empty", "--quiet", "-m", "one").status).toBe(0)
+      expect(asStep(copy, "remote", "add", "up", remote).status).toBe(0)
+      for (
+        const push of [["push", remote], ["push", "--no-verify", `file://${remote}`], ["push", "--no-verify", "up"]]
+      ) {
+        const pushed = asStep(copy, ...push, "HEAD:refs/heads/main")
+        expect(pushed.status, push.join(" ")).not.toBe(0)
+        expect(pushed.stderr).toContain("smithers-ci-replay-copies-do-not-push")
+      }
+      expect(asStep(remote, "rev-parse", "--verify", "--quiet", "refs/heads/main").status).not.toBe(0)
+      // A step still reads a remote, and finds no hooks directory but the repository's own.
+      expect(asStep(copy, "ls-remote", remote).status).toBe(0)
+      expect(asStep(copy, "config", "core.hooksPath").status).toBe(1)
+      expect(asStep(copy, "config", "--global", "core.hooksPath").status).toBe(1)
+      expect(asStep(copy, "rev-parse", "--git-path", "hooks").stdout.trim()).toBe(".git/hooks")
     }
   })
 

@@ -92,3 +92,16 @@ export const unreadableName = (shown: string, commit: string): string =>
  * @since 0.1.0
  */
 export const sha256 = (text: string): string => digestSync(text)
+
+/**
+ * Eight characters that stand for `text` in the path of a job's machine. A
+ * Unix socket path holds at most 107 bytes, and a program such as Chrome puts
+ * its own names after the machine's temporary directory. Keep this in sync
+ * with `shortName` in Smithers build's `Machine.ts`.
+ *
+ * @category names
+ * @since 0.1.0
+ * @throws {never}
+ */
+export const shortName = (text: string): string =>
+  BigInt(`0x${sha256(text).slice(0, 16)}`).toString(36).padStart(13, "0").slice(-8)

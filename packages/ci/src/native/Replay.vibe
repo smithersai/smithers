@@ -17,12 +17,11 @@ import type { Failure, ReplayParts, ReplayRequest, RunReplay } from "../contract
 import type { FirstRun, NotReplayedCommit, ReplayCommit, ReplayReport } from "../contract/ReplayReport.vibe"
 import { type Recorder, RunRecord, type TargetResult } from "../contract/RunRecord.vibe"
 import { defaultSettings, type Row } from "../contract/Selection.vibe"
-import { type Confined, confine, discard, held, jobHomes, reading, sourceDirectory, type Places, type Way, withVisible } from "../replay/Confine.vibe"
+import { type Confined, confine, configurationOf, discard, held, jobHomes, reading, sourceDirectory, type Places, type Way, withVisible } from "../replay/Confine.vibe"
 import { addTo, type Count, type CpuBucket, uncounted, usedBy } from "../replay/Cpu.ts"
 import { cpuWatch } from "../replay/CpuWatch.vibe"
 import {
   ambientEnvironment,
-  gitConfig,
   pushesGoNowhere,
   recorderOf,
   searchPath,
@@ -410,7 +409,7 @@ const replayIn = <R>(
     // A target of the repository's own gets its way's home and none of the variables that refuse a push.
     for (const place of Object.values(places)) {
       try orFail(
-        fs.writeFileString(path.join(place.home, ".gitconfig"), gitConfig(place.hooks) + pushesGoNowhere),
+        fs.writeFileString(path.join(place.home, ".gitconfig"), configurationOf(place) + (place.jail === undefined ? pushesGoNowhere : "")),
         "could not make the homes of the runs"
       )
     }
