@@ -558,7 +558,7 @@ export const lockfileName = (declared: PackageManager | undefined): string => {
  * @category constructors
  * @since 0.1.0
  */
-export const exec = (declared: PackageManager | undefined, argv: ReadonlyArray<string>): Array<string> => {
+export const exec = (declared: PackageManager | undefined, argv: ReadonlyArray<string>): [string, ...Array<string>] => {
   const manager = required(declared)
   switch (manager.name) {
     case "pnpm":
