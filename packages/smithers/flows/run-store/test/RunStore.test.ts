@@ -653,9 +653,9 @@ describe("RunStore", () => {
           "stale-claim",
           ownerA,
           0,
-          ownerB,
+          ownerC,
           0,
-          staleEvidence(ownerA, ownerB, 0)
+          staleEvidence(ownerA, ownerC, 0)
         )
         yield* TestClock.adjust(Duration.seconds(31))
         const nowMs = yield* Clock.currentTimeMillis
@@ -1440,9 +1440,9 @@ describe("RunStore ownership evidence boundaries", () => {
                 claimRunId,
                 ownerA,
                 0,
-                ownerB,
+                ownerC,
                 nowMs,
-                staleEvidence(ownerA, ownerB, nowMs)
+                staleEvidence(ownerA, ownerC, nowMs)
               ))._tag,
               steal: (yield* store.steal(
                 running.runId,
@@ -1467,7 +1467,7 @@ describe("RunStore ownership evidence boundaries", () => {
       })
     }))
 
-  it.effect("takes a fresh lease at once on a same-host probe that proves another pid gone (#3897)", () =>
+  it.effect("takes a fresh lease or claim at once on a same-host probe that proves another pid gone (#3897)", () =>
     Effect.gen(function*() {
       const outcomes = yield* migrated(Effect.gen(function*() {
         const store = yield* RunStore
@@ -1492,7 +1492,15 @@ describe("RunStore ownership evidence boundaries", () => {
           )
         yield* activateNew(store, "dead-pid-steal", ownerA)
         yield* activateNew(store, "dead-pid-own", ownerA)
+        yield* store.create("dead-pid-claim", "{}")
+        yield* store.claim("dead-pid-claim", expected, ownerA, nowMs)
+        const recover = (claimant: OwnerId) =>
+          store.recoverClaim("dead-pid-claim", ownerA, nowMs, claimant, nowMs, dead(claimant))
         return {
+          crossHostRecover: yield* recover(ownerC),
+          samePidRecover: yield* recover(samePid),
+          recover: yield* recover(ownerB),
+          delayedActivation: yield* store.activate("dead-pid-claim", ownerA, nowMs, expected),
           crossHostSteal: yield* steal("dead-pid-steal", ownerC),
           samePidSteal: yield* steal("dead-pid-steal", samePid),
           steal: yield* steal("dead-pid-steal", ownerB),
@@ -1504,6 +1512,10 @@ describe("RunStore ownership evidence boundaries", () => {
       }))
 
       expect(outcomes).toEqual({
+        crossHostRecover: { _tag: "ClaimFresh" },
+        samePidRecover: { _tag: "ClaimFresh" },
+        recover: { _tag: "Recovered" },
+        delayedActivation: { _tag: "ClaimLost" },
         crossHostSteal: { _tag: "HeartbeatFresh" },
         samePidSteal: { _tag: "HeartbeatFresh" },
         steal: { _tag: "Claimed", claimedAtMs: 0 },

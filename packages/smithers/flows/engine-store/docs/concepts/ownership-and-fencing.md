@@ -91,7 +91,8 @@ A supplied check also takes a run sooner. While the lease is still fresh, the
 store asks it about an owner on this host whose pid is not this process's
 own. Answering `false` there means the process is gone, and the run is taken at
 once with `same-host-pid-dead` evidence instead of waiting out the lease. That
-is what lets a rerun after `kill -9` resume immediately. An owner on another
+is what lets a rerun after `kill -9` resume immediately. The same answer
+releases the claim of a process that died before it activated the run. An owner on another
 host, an owner with this process's pid, or a check that answers `true` keeps
 the wait, and a pid the system reused for a live process answers `true`.
 

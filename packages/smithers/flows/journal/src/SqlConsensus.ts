@@ -345,7 +345,7 @@ export const make: Effect.Effect<Service, never, DurableWriter | SqlClient.SqlCl
             AND claim_pid = ${staleClaimant.pid}
             AND claim_nonce = ${staleClaimant.nonce}
             AND claimed_at_ms = ${grantedAtMs}
-            AND claimed_at_ms < ${nowMs - staleAfterMs}
+            AND ${provesDeath(evidence, observer) ? sql`TRUE` : sql`claimed_at_ms < ${nowMs - staleAfterMs}`}
           RETURNING run_id
         `
           if (rows.length > 0) {

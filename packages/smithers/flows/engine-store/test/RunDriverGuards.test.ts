@@ -84,10 +84,11 @@ const decisionsFor = (runId: string) =>
 const origin = { door: "flow", actor: "unknown", admittedAtMs: 0 }
 
 describe("RunDriver guards", () => {
-  it.effect("asks the liveness check nothing about a claim still inside its lease", () =>
+  it.effect("asks the liveness check nothing about a fresh claim it cannot judge", () =>
     Effect.gen(function*() {
       const asked: Array<Ownership.OwnerId> = []
-      const crashed = { hostId: owner.hostId, pid: 404, nonce: "crashed" }
+      // A probe of this host's pids says nothing about a process on another host.
+      const crashed = { hostId: "another-host", pid: 404, nonce: "crashed" }
       const row = yield* withCrypto(provideStores(Effect.gen(function*() {
         const store = yield* RunStore.RunStore
         // A probe that would give up any claimant it is asked about.

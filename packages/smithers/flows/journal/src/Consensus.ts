@@ -122,7 +122,7 @@ const staleAfterMs = Duration.toMillis(heartbeatStaleAfter)
  * any lease whose heartbeat is still inside the window. It is therefore
  * accepted from a claimant on any host, while the other two stay bound to the
  * host relation that makes them meaningful. `same-host-pid-dead` alone also
- * admits a steal inside the window; see {@link provesDeath}. The observation must carry the
+ * admits a steal or a recovery inside the window; see {@link provesDeath}. The observation must carry the
  * exact instant supplied to the consuming operation: `checkedAtMs` must equal
  * that operation's `nowMs`. A caller that probes at T and calls at T+1 is
  * refused and must build fresh evidence.
@@ -189,7 +189,7 @@ export const matchesEvidence = (
 
 /**
  * Whether evidence proves the owner gone, so a steal need not wait for its
- * lease to go stale.
+ * lease to go stale, and a recovery need not wait for its claim to.
  *
  * The lease stands in for a question a peer cannot ask directly: is the owner
  * still running? A `same-host-pid-dead` probe asks it. The claimant read its
@@ -197,7 +197,8 @@ export const matchesEvidence = (
  * process that does not exist renews no lease and writes nothing, so waiting
  * out `heartbeatStaleAfter` adds no safety. A run whose owner was killed with
  * `SIGKILL` is therefore reclaimed by the next process on the same host at
- * once.
+ * once. A claimant killed between its claim and its activation is the same
+ * case: it can never present its grant, so its claim is released at once.
  *
  * The evidence must still pass {@link matchesEvidence}, which binds the kind
  * to the same host. One more case is excluded here: an owner recorded with the
@@ -438,8 +439,9 @@ export class ConsensusError extends Schema.TaggedError<ConsensusError>()("@smthr
  * Given the claim's grant timestamp, `release` clears only that claim: an
  * owner that claimed its own stale run keeps its ownership when it drops the
  * claim.
- * `recover` clears a *third party's* stale claim after its claimant was proven
- * dead — the relocated `recoverClaim` mechanic. `guard` is the commit-time
+ * `recover` clears a *third party's* claim after its claimant was proven dead,
+ * once the claim is stale or at once when {@link provesDeath} holds — the
+ * relocated `recoverClaim` mechanic. `guard` is the commit-time
  * admission check (R3) `Journal.emitDurable`, `checkpoint`, and `compact`
  * join: it succeeds while the owner holds the run and fails with `fence_lost`
  * otherwise.
@@ -745,7 +747,9 @@ export const makeLocal: Effect.Effect<Service> = Effect.sync(() => {
         ) {
           return rejected("claim_changed")
         }
-        if (lease.claim.claimedAtMs >= nowMs - staleAfterMs) return rejected("claim_fresh")
+        if (!provesDeath(evidence, observer) && lease.claim.claimedAtMs >= nowMs - staleAfterMs) {
+          return rejected("claim_fresh")
+        }
         lease.claim = undefined
         prune(runId, lease)
         return recovered
@@ -854,7 +858,7 @@ export const resourcePermit = <A, E, R>(
               : { id: lease.claim.id, heartbeatAtMs: lease.claim.claimedAtMs }
             if (held === undefined) return false
             const expired = held.heartbeatAtMs < nowMs - staleAfterMs
-            const localPeer = lease?.claim === undefined && held.id.hostId === owner.hostId && held.id.pid !== owner.pid
+            const localPeer = held.id.hostId === owner.hostId && held.id.pid !== owner.pid
             if (
               (expired || localPeer) &&
               !(yield* restore(isAlive(held.id, { claimant: owner, heartbeatAtMs: held.heartbeatAtMs, nowMs })))
