@@ -624,8 +624,8 @@ theorem kept_plan {p : Tree} {s : State} (on : s.onPrefix p) (cfg : Config) :
     plan cfg (s.kept p.length) = plan cfg s := by
   rw [State.kept, pruned_plan, cut_plan on]
 
-/-- **One event on the kept state is what is kept of that event on the full
-state.** -/
+/-- **A fresh event on the kept state agrees with the full state** after
+pruning, provided the changes have distinct ids. -/
 theorem kept_step {p : Tree} {s : State} (on : s.onPrefix p) (cfg : Config) (e : Event)
     (ids : (s.changes.map (·.id)).Nodup) (fresh : e.fresh s = true) :
     (step cfg (s.kept p.length) e).pruned = (step cfg s e).kept p.length := by
@@ -634,8 +634,7 @@ theorem kept_step {p : Tree} {s : State} (on : s.onPrefix p) (cfg : Config) (e :
   rfl
 
 /-- **A whole round on the kept state is what is kept of that round on the
-full state**: fold the events the world reported, pruning after each, then
-let the policy settle. -/
+full state** when the reported events form a fresh trace. -/
 theorem kept_round {p : Tree} (cfg : Config) (fuel : Nat) {s : State} (reach : Reachable cfg s)
     (on : s.onPrefix p) (events : List Event) (fresh : freshTrace cfg s events) :
     settlePruned cfg fuel (runPruned cfg (s.kept p.length) events)

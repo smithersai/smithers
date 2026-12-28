@@ -3,9 +3,10 @@ import MergeQueue.Lemmas
 /-!
 # Delivering an event twice
 
-After a crash the driver cannot know whether its last event was recorded, so it
-delivers it again. That is safe: applying any event a second time changes
-nothing.
+Two consecutive applications of `step` with the same event give the same
+state as one. Pruning between deliveries can forget an ended id. In
+particular, the driver must deduplicate `foreign` retries across restarts
+because a foreign change ends as soon as it arrives.
 -/
 
 namespace MergeQueue
@@ -176,7 +177,7 @@ theorem State.probe_twice (cfg : Config) (s : State) (id : ChangeId) :
     right
     simp [Run.tree]
 
-/-- **Delivering any event twice is the same as delivering it once.** -/
+/-- **An immediate repeat on the state returned by `step` changes nothing.** -/
 theorem step_idempotent (cfg : Config) (s : State) (e : Event) : step cfg (step cfg s e) e = step cfg s e := by
   cases e with
   | enqueue id priority => exact s.enqueue_twice id priority
