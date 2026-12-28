@@ -1,10 +1,12 @@
 /**
  * A confined run's declared files gathered into one private directory.
  *
- * Bubblewrap binds each declared path with three arguments and refuses more
- * than {@link ProcessSandbox.bubblewrapArgumentLimit} in all, so a target that
- * declares a few thousand files cannot run confined one bind at a time. Such a
- * run is given a directory instead, made in the host's temporary directory,
+ * Bubblewrap reads the whole mount table again after each path it binds, so
+ * the time it takes to start grows with the square of the declared files: 1.7
+ * seconds for 1,000 and 14 for 3,000. It also refuses more than
+ * {@link ProcessSandbox.bubblewrapArgumentLimit} arguments, three for each
+ * bind. A run that declares more than a few hundred files is given a directory
+ * instead, made in the host's temporary directory,
  * holding each of its declared files at its own path, and mounted at the
  * workspace root. The run sees exactly what the binds would have shown it.
  *
@@ -189,10 +191,19 @@ export const prepare = (plan: ProcessSandbox.Plan, io: Io = liveIo): Prepared =>
 }
 
 /**
+ * The most declared paths a run binds one at a time. Measured on bubblewrap
+ * 0.12.0, 250 binds take 0.14 seconds to mount and a stage of the same files
+ * takes 0.03 to make; at 1,000 it is 1.7 seconds against 0.08.
+ */
+const bindsBeforeStaging = 256
+
+/**
  * Renders a plan's command, staging its declared files first when the command
- * would be too long to start. The answer's `prepared`, when there is one, is
- * the caller's to release once the run ends. A command still too long once
- * staged (its remaining binds are directories and other grants) is refused.
+ * would be too long to start, or slow to start because it binds more than a
+ * few hundred paths. The answer's `prepared`, when there is one, is the
+ * caller's to release once the run ends. A command still too long once staged
+ * (its remaining binds are directories and other grants) is refused. A stage
+ * made only for speed that cannot be made leaves the run its binds.
  *
  * @category constructors
  * @since 1.0.0
@@ -203,8 +214,16 @@ export const render = <W extends { readonly argv: ReadonlyArray<string> }>(
   io: Io = liveIo
 ): { readonly wrapped: W; readonly prepared?: Prepared } => {
   const wrapped = wrap(plan)
-  if (plan.mechanism._tag !== "bubblewrap" || !exceeds(wrapped.argv)) return { wrapped }
-  const prepared = prepare(plan, io)
+  if (plan.mechanism._tag !== "bubblewrap") return { wrapped }
+  const required = exceeds(wrapped.argv)
+  if (!required && plan.reads.length <= bindsBeforeStaging) return { wrapped }
+  let prepared: Prepared
+  try {
+    prepared = prepare(plan, io)
+  } catch (cause) {
+    if (required) throw cause
+    return { wrapped }
+  }
   try {
     const staged = wrap({ ...plan, stage: prepared.stage })
     if (exceeds(staged.argv)) {
