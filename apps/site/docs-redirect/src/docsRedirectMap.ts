@@ -158,6 +158,7 @@ export const DOCS_PAGES: ReadonlyMap<string, ReadonlyMap<string, string>> = new 
     ["/guides/embed-the-command-tree/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/guides/embed-the-command-tree.md"],
     ["/guides/installer-releases/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/guides/installer-releases.md"],
     ["/guides/launch-a-detached-run/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/guides/launch-a-detached-run.md"],
+    ["/guides/move-a-run-to-another-machine/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/guides/move-a-run-to-another-machine.md"],
     ["/guides/native-module-host/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/guides/native-module-host.md"],
     ["/guides/page-a-person-from-a-probe/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/guides/page-a-person-from-a-probe.md"],
     ["/guides/pinned-execution-source/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/guides/pinned-execution-source.md"],

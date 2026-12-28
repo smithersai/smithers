@@ -116,12 +116,12 @@ time travel never read a hole. No local transaction makes a remote effect
 atomic, so external effects still need idempotency keys, fencing, or
 compensation.
 
-Restore fencing is an exception to lifecycle journaling.
+Restore fencing is an exception to execution facts.
 `DisasterRecovery.fence` clears claims and consensus leases, suspends running
 rows with `waiting_reason = 'released'`, and rotates the change-feed source in
-one transaction. It does not append a run decision, ownership event, or
-execution fact, so the restored journal has no release cause and may still show
-the pre-backup owner running. A mismatching lifecycle view remains an
+one transaction. It journals an `interrupt-released` run decision for each
+suspended engine run, so an explicit resume can grant its retry. It does not
+append an ownership event or execution fact. A mismatching lifecycle view remains an
 `unverified-observation` until a later native fact matches the row. Read the
 restored rows and rebuild change-feed projections against the new source; see
 [Back up and restore the store](docs/guides/back-up-and-restore.md).

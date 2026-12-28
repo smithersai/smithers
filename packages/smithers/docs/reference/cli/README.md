@@ -30,6 +30,7 @@ run-kind targets; `flow start` starts durable flows.
 | `flow draft/save/test/skill` | [Save a terminal conversation, a repeated instruction or a completed agent run](../../save-as-flow.md) as a reusable Markdown flow, check it offline, or export it as a skill. |
 | `pack list/inspect/try/keep/share/remove` | Try, keep and share Markdown flows as one local file ([packs](../../packs.md)). |
 | `runs list/show/logs/output/cancel/cancel-all/resume/retry/signal/steer` | Inspect and operate durable runs. |
+| `runs export/import <directory>` | [Move unfinished runs to another machine](../../guides/move-a-run-to-another-machine.md) and finish them there. |
 | `runs inspect/replay/fork/rewind` | Read frames, branch history, or restore an earlier frame. |
 | `runs effects <run>` | List what a run changed outside Smithers: what ran, what is unknown, and what to check. |
 | `approvals list/approve/deny/grant` | Inspect pending decisions, answer them, or grant a build target's revision. |

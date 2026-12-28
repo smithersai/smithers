@@ -37,9 +37,9 @@ commit cannot undo either committed boundary.
 Restore fencing is outside this producer contract.
 `DisasterRecovery.fence` clears claims and consensus leases, suspends running
 rows with `waiting_reason = 'released'`, and rotates the change-feed source in
-one transaction. It does not append a run decision, ownership event, or
-execution fact. The restored journal therefore has no release cause and can
-still describe the pre-backup owner running. A mismatch with the restored row
+one transaction. It journals an `interrupt-released` run decision for each
+suspended engine run. It does not append an ownership event or execution fact,
+so the last fact can still describe the pre-backup owner running. A mismatch with the restored row
 keeps the lifecycle view an `unverified-observation` until a later native fact
 matches; rebuilding the change-feed projection does not invent the missing
 fact. See [Back up and restore the store](../guides/back-up-and-restore.md).

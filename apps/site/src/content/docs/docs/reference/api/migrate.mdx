@@ -794,7 +794,8 @@ The verdict is `clean`, `history-only`, or `blocked`, and the instructions come
 back in the order the operator has to act on them: live runs first, then parked
 runs, then the archive, then the backend, then a gateway that still names this
 workspace. The texts are in `RunState.instructionText`, and they are rendered
-verbatim into the report and onto stderr:
+verbatim into the report and onto stderr, except that the archive text names the
+databases the scan found:
 
 | Case               | Instruction                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

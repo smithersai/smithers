@@ -43,14 +43,20 @@ import * as ArtifactBackupLease from "@smthrs/artifacts/ArtifactBackupLease"
 import { digestStream, Sha256 } from "@smthrs/crypto"
 import * as Dialect from "@smthrs/database/Dialect"
 import { DurableWriter } from "@smthrs/database/DurableWriter"
+import { FlowEngine } from "@smthrs/engine"
+import * as SqlConsensus from "@smthrs/journal/SqlConsensus"
+import * as SqlJournal from "@smthrs/journal/SqlJournal"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import type * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as SqlClient from "effect/sql/SqlClient"
 import * as Stream from "effect/Stream"
 import * as ArtifactRoots from "./internal/ArtifactRoots.ts"
+import * as JournalRecords from "./internal/JournalRecords.ts"
+import { type ReleaseCause, RunState } from "./RunState.ts"
 
 /**
  * The database file name inside a backup directory and a restored store
@@ -846,6 +852,16 @@ export const restore = Effect.fn("DisasterRecovery.restore")(function*(options: 
   )
 })
 
+interface OwnedRun {
+  readonly run_id: string
+  readonly owner_host_id: string | null
+  readonly owner_pid: number | null
+  readonly owner_nonce: string | null
+  readonly state_json: string
+}
+
+const decodeRunState = Schema.decodeUnknownOption(Schema.fromJsonString(RunState))
+
 /**
  * Bumps the restored store's fencing epoch so pre-backup owners are fenced
  * out.
@@ -871,6 +887,11 @@ export const restore = Effect.fn("DisasterRecovery.restore")(function*(options: 
  * the current database layer applies them on open. A missing or renamed
  * historical entry fails `schema_mismatch` before ownership is cleared.
  *
+ * Each suspended engine run also journals the `interrupt-released` decision a
+ * live driver writes when it lets a run go. An explicit resume grants a retry
+ * against that decision, so without it a run that stopped inside an unkeyed
+ * action could never be resumed from the restored store.
+ *
  * In-flight attempt rows are deliberately untouched: attempt writes are
  * fenced on the run row's ownership, and the resuming engine adopts or
  * retries them under its own fresh owner.
@@ -879,6 +900,10 @@ export const restore = Effect.fn("DisasterRecovery.restore")(function*(options: 
  * @category operations
  */
 export const fence = Effect.fn("DisasterRecovery.fence")(function*(manifest: BackupManifest) {
+  return yield* Effect.scoped(fenceStore(manifest))
+})
+
+const fenceStore = Effect.fnUntraced(function*(manifest: BackupManifest) {
   const sql = yield* Effect.service(SqlClient.SqlClient)
   const writer = yield* DurableWriter
   const applied = yield* appliedMigrations(sql, "fence")
@@ -899,8 +924,16 @@ export const fence = Effect.fn("DisasterRecovery.fence")(function*(manifest: Bac
       )
     )
   }
+  const journal = yield* SqlJournal.make({ capacity: 1024, overflow: "reject" }).pipe(
+    Effect.provide(SqlConsensus.layer),
+    Effect.mapError(sqlFailure("fence", "opening the restored journal"))
+  )
   return yield* writer.write(
     Effect.gen(function*() {
+      const owned = yield* sql<OwnedRun>`
+        SELECT run_id, owner_host_id, owner_pid, owner_nonce, state_json
+        FROM flows_runs WHERE status = 'running' ORDER BY run_id
+      `.withoutTransform
       const claims = yield* sql<{ readonly run_id: string }>`
         UPDATE flows_runs
         SET
@@ -925,6 +958,23 @@ export const fence = Effect.fn("DisasterRecovery.fence")(function*(manifest: Bac
         WHERE status = 'running'
         RETURNING run_id
       `.withoutTransform
+      for (const run of owned) {
+        // The control plane keeps its own summaries in the same table. Only an
+        // engine row has a driver whose release a resume looks for.
+        const state = decodeRunState(run.state_json)
+        if (Option.isNone(state)) continue
+        const { result: _, ...unsettled } = state.value
+        yield* journal.emitDurableUnfenced(JournalRecords.runDecision({
+          runId: run.run_id,
+          lineageId: FlowEngine.Lineage.root(run.run_id),
+          sourceId: "flows.engine.fence"
+        }, {
+          decision: "interrupt-released",
+          owner: { hostId: run.owner_host_id, pid: run.owner_pid, nonce: run.owner_nonce },
+          cause: { kind: "interrupted" } satisfies ReleaseCause,
+          state: unsettled
+        }))
+      }
       yield* sql`DELETE FROM flows_consensus_leases`.withoutTransform
       // A snapshot taken before run-store migration 1003 has no source table.
       const tables = yield* Dialect.tables(sql)

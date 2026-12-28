@@ -30,13 +30,11 @@ describe("documentation contracts", () => {
     "../README.md",
     "concepts/execution-facts.md",
     "guides/back-up-and-restore.md"
-  ])("documents restore fencing's journal exception in %s", (path) => {
+  ])("documents what restore fencing journals in %s", (path) => {
     const doc = readDoc(path).replace(/\s+/g, " ")
     expect(doc).toContain("`DisasterRecovery.fence`")
-    expect(doc).toContain("does not append")
-    expect(doc).toContain("run decision")
-    expect(doc).toContain("ownership event")
-    expect(doc).toContain("execution fact")
+    expect(doc).toContain("journals an `interrupt-released` run decision")
+    expect(doc).toContain("does not append an ownership event or execution fact")
     expect(doc).toContain("unverified-observation")
   })
 

@@ -3,10 +3,13 @@
  * @since 1.0.0
  */
 
+import { Effect } from "effect"
 import { type Cli, z } from "incur"
+import { resolve } from "node:path"
 import * as Environment from "../Environment.ts"
 import * as Effects from "../history/Effects.ts"
 import * as History from "../history/History.ts"
+import * as Transfer from "../history/Transfer.ts"
 import * as Verify from "../history/Verify.ts"
 import * as Project from "../Project.ts"
 import * as Bridge from "./ControlBridge.ts"
@@ -25,6 +28,14 @@ const verifyOptions = Bridge.connectionOptions.extend({
   against: z.string().min(1).optional().describe(
     "Engine store to verify, with the control.db beside it; defaults to the project's .flows/engine.db"
   )
+})
+const transferArgs = z.object({ directory: z.string().min(1).describe("Directory that holds the exported runs") })
+const transferred = (report: Transfer.Report) => ({
+  human: [
+    `${report.unfinished.length} unfinished ${report.unfinished.length === 1 ? "run" : "runs"} in ${report.directory}`,
+    ...report.unfinished.map((run) => `  ${run.runId}  ${run.status}`),
+    report.next
+  ].join("\n")
 })
 const parameters = (parsed: z.output<typeof options>): History.Options => ({ ...parsed, sequence: parsed.at })
 
@@ -113,6 +124,38 @@ export const appendHistoryCommands = (cli: Cli.Cli, runtime: Bridge.Runtime = {}
           if (report.verdict === "divergent") throw Verify.divergence(report)
           return report
         })
+      }
+    })
+    .command("export", {
+      description: "Copy this project's runs into a directory, to finish them on another machine",
+      mcp: false,
+      args: transferArgs,
+      options: Bridge.connectionOptions,
+      run(c) {
+        return Presentation.guard(c, () =>
+          Effect.runPromise(
+            Transfer.exportRuns(
+              Project.localRoot(c.options, runtime.environment ?? process.env),
+              resolve(c.args.directory)
+            ),
+            { signal: runtime.signal }
+          ), { next: [], render: transferred })
+      }
+    })
+    .command("import", {
+      description: "Restore exported runs into this checkout, released from the machine that ran them",
+      mcp: false,
+      args: transferArgs,
+      options: Bridge.connectionOptions,
+      run(c) {
+        return Presentation.guard(c, () =>
+          Effect.runPromise(
+            Transfer.importRuns(
+              Project.localRoot(c.options, runtime.environment ?? process.env),
+              resolve(c.args.directory)
+            ),
+            { signal: runtime.signal }
+          ), { next: [], render: transferred })
       }
     })
 
