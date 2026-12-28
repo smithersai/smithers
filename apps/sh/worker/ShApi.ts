@@ -87,6 +87,9 @@ export class SessionSecret extends Context.Service<
 
 export class DevelopmentLogin extends Context.Service<DevelopmentLogin, { readonly enabled: boolean }>()("@smthrs/sh/DevelopmentLogin") { }
 
+/** GitHub logins with the hosted maintainer role, beyond the role GitHub gives them on the deployment's repository. */
+export class Maintainers extends Context.Service<Maintainers, { readonly logins: string }>()("@smthrs/sh/Maintainers") { }
+
 export class ChatApiService extends Context.Service<
   ChatApiService,
   { readonly service: string }
@@ -1255,6 +1258,8 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
     const self = yield* Cloudflare.Worker
     const development = yield* Effect.serviceOption(DevelopmentLogin)
     yield* Output.named(Output.literal(Option.isSome(development) && development.value.enabled ? "true" : "false"), "AUTH_DEV_MODE")
+    const maintainers = yield* Effect.serviceOption(Maintainers)
+    yield* Output.named(Output.literal(Option.isSome(maintainers) ? maintainers.value.logins : ""), "MAINTAINER_LOGINS")
     const hosting = yield* Effect.serviceOption(PublicRepositoryHosting)
     yield* Output.named(Output.literal(Option.isSome(hosting) ? hosting.value.slugs : ""), "SH_PUBLIC_APPROVED_REPOSITORIES")
     yield* Output.named(Output.literal(Option.isSome(hosting) ? hosting.value.provisioners : ""), "SH_REPOSITORY_PROVISIONERS")

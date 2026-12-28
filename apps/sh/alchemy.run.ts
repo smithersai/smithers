@@ -13,7 +13,7 @@ import * as Alchemy from "alchemy"
 import { Config, Effect, Layer, Option } from "effect"
 import { deploymentSales } from "./infra/CloudSales.ts"
 import { shWorkerDomain } from "./infra/Domain.ts"
-import ShApi, { ChatApiService, CloudSales, DevelopmentLogin, PublicRepositoryHosting, SessionSecret } from "./worker/ShApi.ts"
+import ShApi, { ChatApiService, CloudSales, DevelopmentLogin, Maintainers, PublicRepositoryHosting, SessionSecret } from "./worker/ShApi.ts"
 
 const ShSessionSecret = Alchemy.Random("ShSessionSecret")
 
@@ -46,10 +46,12 @@ export default Alchemy.Stack(
     const sales = deploymentSales(configuredSales, process.env.SH_CLOUD_SALES, siteOnly)
     const publicApprovedSlugs = yield* Config.String("SH_PUBLIC_APPROVED_REPOSITORIES").pipe(Config.withDefault(""), Effect.orDie)
     const provisioners = yield* Config.String("SH_REPOSITORY_PROVISIONERS").pipe(Config.withDefault(""), Effect.orDie)
+    const maintainers = yield* Config.String("MAINTAINER_LOGINS").pipe(Config.withDefault(""), Effect.orDie)
     const shApiBase = ShApi.pipe(
       Effect.provideService(SessionSecret, sessionSecret),
       Effect.provideService(CloudSales, { policy: sales }),
       Effect.provideService(DevelopmentLogin, { enabled: dev }),
+      Effect.provideService(Maintainers, { logins: maintainers }),
       Effect.provideService(PublicRepositoryHosting, { slugs: publicApprovedSlugs, provisioners }),
     )
     // A site-only deploy must bind the last deployed API, never publish a new

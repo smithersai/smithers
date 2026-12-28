@@ -141,6 +141,10 @@ Open `/<owner>/<repo>` for **Code**, **Factory** and **Terminal**. The same link
 
 Run `pnpm --filter @smthrs/sh e2e --grep "same recording|real public owner"` to exercise the public links, narrow viewport and pagination with live GitHub reads.
 
+## Maintainers
+
+A signed-in person is a hosted maintainer when GitHub confirms their admin or maintainer role on the deployment's own repository, or when `MAINTAINER_LOGINS` names their GitHub login. Set it as a comma-separated list for `alchemy:deploy`. Unset or blank names nobody. A maintainer can run commands in any person's sandbox, and only a login in `MAINTAINER_LOGINS` can activate a sponsored gift early, so list only accounts the team controls. Remove a login before its GitHub account is renamed or deleted, because someone else can then register it.
+
 ## Repository hosting requests
 
 Visitors and signed-in people can open **Host a repo** at `/host`. Enter `owner/repo` or a GitHub repository URL and choose **Continue** to see the repository's existing hosting state. An unapproved repository offers **Request to add repo**. An approved repository awaiting installation offers **Add repo** to its hosting operator. A GitHub owner whose name is also a reserved site path, such as `docs`, opens under `/app/repos/docs/<repo>`.
