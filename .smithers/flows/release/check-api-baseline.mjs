@@ -139,13 +139,36 @@ export const apiSurface = (root = repoRoot, declarationRoot = root) =>
     }).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
   )
 
+// Keep the serialized package comparison authoritative. These details only
+// explain a failure so a reviewer can locate the changed files in one run.
+const describeDrift = (before, after) => {
+  if (before === undefined) return "added package"
+  if (after === undefined) return "removed package"
+  const changes = []
+  if (JSON.stringify(before?.exports) !== JSON.stringify(after?.exports)) changes.push("changed package exports")
+  const previous = before?.declarations ?? {}
+  const current = after?.declarations ?? {}
+  const files = new Set([...Object.keys(previous), ...Object.keys(current)])
+  for (const file of [...files].sort()) {
+    if (previous[file] === current[file]) continue
+    const action = !Object.hasOwn(previous, file) ? "added" : !Object.hasOwn(current, file) ? "removed" : "changed"
+    changes.push(`${action} ${JSON.stringify(file)}`)
+  }
+  if (changes.length === 0) return "changed package metadata or key order"
+  const limit = 10
+  const shown = changes.slice(0, limit)
+  if (changes.length > limit) shown.push(`and ${changes.length - limit} more`)
+  return shown.join("\n    ")
+}
+
 export const assertApiBaseline = (expected, actual) => {
   const changed = [...new Set([...Object.keys(expected), ...Object.keys(actual)])].filter((name) =>
     JSON.stringify(expected[name]) !== JSON.stringify(actual[name])
   )
   if (changed.length > 0) {
+    const details = changed.map((name) => `  ${name}\n    ${describeDrift(expected[name], actual[name])}`)
     throw new Error(
-      `Declaration/API drift requires compatibility review:\n${changed.map((name) => `  ${name}`).join("\n")}\n` +
+      `Declaration/API drift requires compatibility review:\n${details.join("\n")}\n` +
         "Review declaration diffs, consumer type tests and release notes before explicitly updating the baseline.\n" +
         "Record reviewed declarations with: node .smithers/flows/release/check-api-baseline.mjs --build-declarations --update"
     )

@@ -4,6 +4,12 @@
 
 ### Added
 
+- Use `smthrs code` or `smthrs tui` with `--record` to print the latest
+  session's change record as a single JSON document without a model call.
+  The launcher accepts an optional `record` flag. Existing callers can
+  omit it. Call `stdoutHandled()` from `@smthrs/cli/cli/Presentation` when a
+  child has written the full response to prevent a second JSON document.
+
 - Hosts can supply an optional `planIndex` to reuse package declarations for
   read-only plans from the same checkout. Refresh the index after edits.
 
