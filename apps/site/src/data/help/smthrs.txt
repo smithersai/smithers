@@ -9,6 +9,7 @@ Commands:
   branch     Branches and machines
   branches   List branches with presence
   change     Inspect local jj changes
+  code       Start Smithers Agent in the terminal
   cp         Copy files or directories between the local machine and a workspace
   diff       Show a branch's changes
   doctor     Check project discovery, providers, tools, and durable-state compatibility

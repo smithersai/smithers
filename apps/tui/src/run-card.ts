@@ -1,6 +1,8 @@
 /** Host-owned run cards: worker and flow receipts use one projection. */
+import * as Redaction from "@smthrs/journal/Redaction"
 import * as SubagentCard from "@smthrs/rpc/SubagentCard"
 import stringWidth from "string-width"
+import * as Change from "./change-record.ts"
 import type { Run } from "./flows.ts"
 import * as Lifecycle from "./lifecycle.ts"
 import * as Subagents from "./subagents.ts"
@@ -23,6 +25,7 @@ export interface Card {
   readonly result?: string
   readonly steps: ReadonlyArray<string>
   readonly receipts: ReadonlyArray<string>
+  readonly evidence?: string
   readonly diff: boolean
   readonly undo: boolean
   readonly undone: boolean
@@ -92,8 +95,19 @@ export const worker = (
   const cells = Undo.run(transcript)
   const calls = cells.flatMap((cell) => cell.calls)
   const files = Undo.changes(cells)
-  const command = Subagents.result(transcript).check
+  const command = calls.findLast(Subagents.checksWork)
   const settled = Lifecycle.settled(tab.status)
+  const commands = settled ? Change.turns(transcript.items).flatMap((turn) => turn.commands) : []
+  const last = commands.findLast((entry) => entry.outcome !== "denied") ?? commands.at(-1)
+  const uncertain = last !== undefined && last.outcome !== "exited"
+  const shown = uncertain ? last : command === undefined ?
+    undefined :
+    commands.findLast((entry) => Change.belongsTo(entry, command))
+  const evidence = shown === undefined
+    ? settled && files.length > 0 ? "checks not run" : undefined
+    : shown.outcome !== "exited" ?
+    `${shown.command} · ${Change.evidence(shown)}`
+    : Change.evidence(shown)
   const outcome = tab.status === "requested" || tab.status === "queued"
     ? tab.status
     : !settled && calls.some((call) => call.flow === "ask" && call.status === "running")
@@ -116,9 +130,12 @@ export const worker = (
     ...(transcript.modelSwitch === undefined ? {} : { modelSwitch: transcript.modelSwitch }),
     ...(settled && tab.answer !== undefined ? { answer: tab.answer } : {}),
     steps: settled ? [] : calls.slice(-3).map(step),
+    ...(evidence === undefined ? {} : { evidence }),
     receipts: [
       ...files.map((file) => `${file.path} ${file.undone ? "undone" : Undo.counts(file)}`.trim()),
-      ...(command?.exit === undefined ? [] : [`${command.command} exit ${command.exit}`])
+      ...(command?.exit === undefined || uncertain
+        ? []
+        : [`${Redaction.redactDiagnostic(Subagents.oneLine(command.subject))} exit ${command.exit}`])
     ],
     diff: settled && files.length > 0,
     undo: settled && availability.undo !== false && Undo.possible(cells),

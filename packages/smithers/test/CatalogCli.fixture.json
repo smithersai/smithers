@@ -786,6 +786,7 @@
     "host upgrade",
     "host backup",
     "host restore",
+    "code",
     "generate flow",
     "flow start",
     "runs resume",

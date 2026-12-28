@@ -1,3 +1,21 @@
+### Smithers Agent
+
+`smthrs code [directory]` opens Smithers Agent in the current directory or the
+one you name. It asks before consequential calls. Use `-p` to give it a prompt
+and print one answer. Print mode denies consequential calls by default.
+An explicit `--approve` overrides these defaults. Only interactive sessions
+accept `--approve ask`.
+
+```sh
+smthrs code
+smthrs code ./project -p "Explain the test setup"
+smthrs code ./project --record
+```
+
+`--record` prints the latest session's change record for that directory as
+JSON without calling a model. Both commands support the same flags, including
+`--environment`. `smthrs tui` keeps its existing approval settings.
+
 ### Token budgets
 
 `smthrs tui [directory]` opens the terminal coding agent. `--model provider:model` selects the chat model; `--continue` continues the latest session, `--resume` picks one, and `--print <prompt>` answers once and exits. `--environment <name>` runs the TUI in a saved execution environment.

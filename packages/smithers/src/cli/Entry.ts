@@ -105,7 +105,7 @@ const runMain = async (
     queueMicrotask(() => host.removeListener(signal, listener))
   }
   const onSigint = () => {
-    // Interactive TUI handles Ctrl+C itself; print mode remains cancellable.
+    // Interactive sessions own Ctrl+C. Print and record mode remain cancellable.
     const parsed = Argv.parse(normalizeArguments(host.argv))
     let offset = 0
     while (parsed.rest[offset]?.startsWith("-") && parsed.rest[offset] !== "--") {
@@ -115,8 +115,8 @@ const runMain = async (
     }
     const args = parsed.rest.slice(offset)
     if (
-      !mcp && args[0] === "tui" &&
-      !args.some((arg) => arg === "-p" || arg === "--print" || arg.startsWith("--print=") || /^-p.+/.test(arg))
+      !mcp && (args[0] === "tui" || args[0] === "code") &&
+      !args.some((arg) => arg === "--record" || arg === "--print" || arg.startsWith("--print=") || arg.startsWith("-p"))
     ) return
     interrupt("SIGINT", onSigint)
   }

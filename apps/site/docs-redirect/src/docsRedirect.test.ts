@@ -356,3 +356,31 @@ test("Flows forwards a Cloud run POST with its body intact", async () => {
   expect(response.headers.get("x-received-url")).toBe(url)
   expect(await response.text()).toBe(body)
 })
+
+describe("Smithers Agent", () => {
+  test("serves only the product paths on the configured agent host", async () => {
+    for (const [path, contentType] of [
+      ["/", "text/html"], ["/index.html", "text/html"], ["/agent.svg", "image/svg+xml"],
+      ["/agent.css", "text/css"], ["/agent.mjs", "text/javascript"], ["/llms.txt", "text/plain"],
+      ["/import.test.mjs", "text/javascript"]
+    ] as const) {
+      const url = "https://agent.example.org" + path + "?test=NEVER_REFLECT"
+      const env = { DOCS_REDIRECT_ZONE: "example.org" }
+      const { response, seen } = await run(new Request(url), env)
+      expect(seen).toEqual([])
+      expect(response.status).toBe(200)
+      expect(response.headers.get("content-type")).toStartWith(contentType)
+      expect(response.headers.get("content-security-policy")).toContain("default-src 'none'")
+      expect(await response.text()).not.toContain("NEVER_REFLECT")
+      const { response: head } = await run(new Request(url, { method: "HEAD" }), env)
+      expect(head.status).toBe(200)
+      expect(await head.text()).toBe("")
+    }
+    const { response } = await run(new Request("https://agent.smithers.sh/", { method: "POST" }), OFF)
+    expect(response.status).toBe(405)
+    expect(response.headers.get("allow")).toBe("GET, HEAD")
+    expect(await locationOf("https://agent.smithers.sh/quickstart/")).toBe(DOCS_PAGES.get("agent")!.get("/quickstart/")!)
+    expect(await locationOf("https://agent.smithers.sh/unknown")).toBe(DOCS_REDIRECTS.get("agent")!)
+    expect(await locationOf("https://flow.smithers.sh/agent.mjs")).toBe(DOCS_REDIRECTS.get("flow")!)
+  })
+})

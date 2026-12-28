@@ -76,6 +76,16 @@
             "default": "./dist/cjs/CellPlugin.js"
           }
         },
+        "./ChangeRecord": {
+          "import": {
+            "types": "./dist/esm/ChangeRecord.d.ts",
+            "default": "./dist/esm/ChangeRecord.js"
+          },
+          "require": {
+            "types": "./dist/cjs/ChangeRecord.d.ts",
+            "default": "./dist/cjs/ChangeRecord.js"
+          }
+        },
         "./Checkpointed": {
           "import": {
             "types": "./dist/esm/Checkpointed.d.ts",
@@ -94,6 +104,16 @@
           "require": {
             "types": "./dist/cjs/ChildFlows.d.ts",
             "default": "./dist/cjs/ChildFlows.js"
+          }
+        },
+        "./CodingAgent": {
+          "import": {
+            "types": "./dist/esm/CodingAgent.d.ts",
+            "default": "./dist/esm/CodingAgent.js"
+          },
+          "require": {
+            "types": "./dist/cjs/CodingAgent.d.ts",
+            "default": "./dist/cjs/CodingAgent.js"
           }
         },
         "./EngineChildren": {
@@ -416,8 +436,10 @@
         "AgentSession.d.ts": "ad20dd2745061da914401b3eeb67a57dcc174defaa1a23109e7268a016376b8f",
         "Budget.d.ts": "6133c9cb1b5e51d6bd485404fa92593aa0480bb049b216112e1a35dbe7b6593b",
         "CellPlugin.d.ts": "318db00f2f1d0034818f1c3abe9544a2905f6bafa10d7afbd88c378c80c62ce6",
+        "ChangeRecord.d.ts": "634fa62b09b9e3ae914dfcb0332c21ee8ec6f9424bc702bf99d3e8b8013aa31b",
         "Checkpointed.d.ts": "dd5b48ea7c34ca25c275e1eabed14ce9c2bfb5dd4efbcfb8f37f96d09eda72f2",
         "ChildFlows.d.ts": "c2be47c68abf4b39752bce205df5246b2eed18fc73395d63b19d5454a18805dc",
+        "CodingAgent.d.ts": "8197693615db2d3b2130298cc2cb92391f5403d194ceaabda649207999019893",
         "EngineChildren.d.ts": "c754a47aafbf7374a34ee59f6279696eb58385ad2159cf0bbed5fac2fb2dc434",
         "Estimate.d.ts": "11202fcb0b148f6255c1d9b522baf573b3eb36b597cca15477c0c53621b55327",
         "EstimateMonitor.d.ts": "3d14c2783fbe423dae1074d866c43fe89e7372b9211af09a9a43ac1822f1f210",
@@ -447,7 +469,7 @@
         "Transcript.d.ts": "614735b8c180e236cd4cc12dd040483e53728b89794623c6b8c9be16c5cfdf12",
         "WorkspaceObservation.d.ts": "b3869cb4116ddb1387f307173b73ef8ffa73302bef852a13267b14f9a2e85293",
         "WorkspaceSandbox.d.ts": "b41f75f68889108f82660ef6ed2940c0470241ea87c8af2a1d5e34fa945614ad",
-        "index.d.ts": "75730a9981aafee02c0880f86a432d2b8ebf1926fce3eb6768b43ee8ea19da09",
+        "index.d.ts": "c8fc1ceeec0b4ca0450aff098cd7adb85916316482c8c3600630918ba922d66e",
         "internal/AgentOutcome.d.ts": "b1dc9f7d0759a9402f8fba6cd58eeaa71a8cf15b9117c10425556c8c21e3a718",
         "internal/AgentTerminal.d.ts": "01c9cd9aae5c2e78f028fba869a68eb8e8bd1a4d6281b1e7556d1e594165b15e",
         "internal/AgentTerminalCommand.d.ts": "a80f1e3bc314087f0891045a962108329f89dae1f97ed9e0cc212842fd59751a",

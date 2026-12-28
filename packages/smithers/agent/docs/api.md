@@ -3,7 +3,7 @@ title: "API reference"
 description: "Every public export of @smthrs/agent: the Agent service, the AgentSession and AgentAction adapters, seats, the quota and budget policies, the capability catalog, and the durable engine port."
 ---
 
-`@smthrs/agent` exports thirty-eight modules from its root entry point, and each is
+`@smthrs/agent` exports forty modules from its root entry point, and each is
 also importable from `@smthrs/agent/<Module>`:
 
 ```ts
@@ -21,6 +21,22 @@ flows, actions, and interpreters, see the
 [`@smthrs/flow` reference](/api/flow). For the cell contract, the controller,
 and the sandbox vocabulary the loop runs on, see the
 [`@smthrs/harness` reference](/api/harness).
+
+## CodingAgent
+
+`CodingAgent.make(name, options)` defines a typed coding task over the durable
+agent loop. The caller selects a named seat, supplies the host and can observe
+the run. See [Embed a coding agent](./guides/coding-agent.md) for the host
+layers, event handling and how to rejoin a request by execution ID.
+
+## ChangeRecord
+
+`ChangeRecord.evaluate(attempt, current)` returns a status and a reason for
+one check. It distinguishes `not-run`, `unknown`, `stale`, `failed`, `passed` and
+`reused`. `ChangeRecord.assess(required)` returns a versioned list of those
+verdicts and marks it verified only when every required check has a distinct
+nonempty name and a current success. The empty list stays unverified.
+The [change review guide](./guides/change-record.md) explains the input contract.
 
 ## AgentFiles
 

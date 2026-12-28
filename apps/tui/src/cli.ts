@@ -11,6 +11,7 @@ export const usage = `Usage: smithers-tui [directory] [options]
   -c, --continue             Continue the latest session
   -r, --resume               Choose a session
   -p, --print <prompt>       Print one answer and exit
+      --record               Print the latest session's change record as JSON
       --approve <mode>       all (default), ask, or deny
       --budget-tokens <n>    Token cap per turn and worker (default 200M; 0 or none disables)
       --budget-daily-tokens <n>  Token cap per UTC day on this machine (default 2B; 0 or none disables)
@@ -25,6 +26,7 @@ const options = {
   continue: { type: "boolean", short: "c" },
   resume: { type: "boolean", short: "r" },
   print: { type: "string", short: "p" },
+  record: { type: "boolean" },
   approve: { type: "string" },
   "budget-tokens": { type: "string" },
   "budget-daily-tokens": { type: "string" },
@@ -62,6 +64,10 @@ export const parse = (args: ReadonlyArray<string>, cwd: string) => {
     const { values, positionals } = parseArgs({ args: [...args], options, allowPositionals: true })
     if (values.help === true) return { help: true } as const
     if (positionals.length > 1) return { error: "Expected one directory" } as const
+    if (values.record) {
+      const conflict = Object.keys(values).find((name) => name !== "record" && name !== "approve")
+      if (conflict !== undefined) return { error: `--record cannot be used with --${conflict}` } as const
+    }
     if (values.continue && values.resume) return { error: "Choose --continue or --resume" } as const
     if (values.print !== undefined && (values.continue || values.resume)) {
       return { error: "--print cannot resume an interactive conversation" } as const
@@ -90,6 +96,12 @@ export const configure = (
   terminal: boolean
 ) => {
   const { values } = parsed
+  if (values.record) {
+    // The launcher can supply an approval default. Inspection runs no actions.
+    const mode = ApprovalMode.mode({}, { print: false, flag: values.approve })
+    if (typeof mode === "object") return mode
+    return { record: parsed.cwd } as const
+  }
   const box = values.box ?? (env.SMITHERS_BOX || undefined)
   if (box !== undefined && !validBox(box)) return { error: "SMITHERS_BOX needs owner/repo/workspace-id" } as const
   const approvals = ApprovalMode.mode(env, { print: values.print !== undefined, flag: values.approve })

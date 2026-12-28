@@ -133,6 +133,18 @@ export * as InMemoryWorkspaceSandbox from "./InMemoryWorkspaceSandbox.ts"
 export * as AgentAction from "./AgentAction.ts"
 
 /**
+ * @category evidence
+ * @since 1.0.0
+ */
+export * as ChangeRecord from "./ChangeRecord.ts"
+
+/**
+ * @category execution
+ * @since 1.0.0
+ */
+export * as CodingAgent from "./CodingAgent.ts"
+
+/**
  * @category services
  * @since 0.1.0
  */

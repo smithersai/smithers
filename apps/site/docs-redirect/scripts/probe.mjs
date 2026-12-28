@@ -13,6 +13,8 @@ import { expectedLocation } from "../../../../.smithers/flows/docs-sync/package-
 
 /** [URL, slug (null: not a retired site), page path it names (null: none, so the docs folder)] */
 const cases = [
+  ["https://agent.smithers.sh/", "agent", "/"],
+  ["https://agent.smithers.sh/quickstart/", "agent", "/quickstart/"],
   ["https://flow.smithers.sh/", "flow", "/"],
   ["https://flows.smithers.sh/", "flows", "/"],
   ["https://flows.smithers.sh/quickstart/", "flows", "/quickstart/"],
@@ -30,6 +32,12 @@ let failures = 0
 for (const [url, slug, path] of cases) {
   try {
     const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(15000) })
+    if (slug === "agent" && path === "/") {
+      assert.equal(response.status, 200)
+      assert.match(await response.text(), /<title>Smithers Agent/)
+      console.log(`PASS ${url} -> Smithers Agent`)
+      continue
+    }
     if (slug === "flows" && path === "/" && process.env.FLOWS_STUDIO_ENABLED === "true") {
       assert.equal(response.status, 200)
       assert.match(await response.text(), /<title>Smithers Flows/)

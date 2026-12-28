@@ -1,4 +1,5 @@
 /** Evidence-first summary, projected onto exactly the same panel contract agents publish. */
+import * as Change from "./change-record.ts"
 import type * as Panels from "./panels.ts"
 import * as Runtime from "./runtime.ts"
 import * as Transcript from "./transcript.ts"
@@ -81,6 +82,7 @@ const cellLabel = (cell: Extract<Transcript.Item, { kind: "cell" }>): string => 
 }
 export const panel = (transcript: Transcript.Transcript, id = "summary", title = "Summary"): Panels.Panel => {
   const rows: Array<Panels.Row> = []
+  const turns = new Map(Change.turns(transcript.items).map((turn) => [turn.anchor, turn]))
   for (const item of transcript.items) {
     if (item.kind === "cell") {
       const diffs = item.calls.flatMap((call): Array<Panels.Block> =>
@@ -124,7 +126,18 @@ export const panel = (transcript: Transcript.Transcript, id = "summary", title =
         ]
       })
     } else if (item.kind === "user") {
-      rows.push({ id: item.id, label: `Asked: ${sentence(item.text)}`, details: [{ kind: "text", text: item.text }] })
+      const turn = turns.get(item.id)
+      const show = turn !== undefined && (turn.files.length > 0 || turn.commands.length > 0)
+      const count = !show || turn.files.length === 0 ? "" :
+        `${turn.files.length} ${turn.files.length === 1 ? "file" : "files"} · `
+      rows.push({
+        id: item.id,
+        label: show ? `${count}${Change.headline(turn)} · ${sentence(item.text)}` : `Asked: ${sentence(item.text)}`,
+        details: [
+          ...(show ? [{ kind: "text" as const, text: Change.details(turn) }] : []),
+          { kind: "text", text: item.text }
+        ]
+      })
     } else if (item.kind === "answer") {
       rows.push({
         id: item.id,

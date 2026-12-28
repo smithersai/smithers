@@ -1,5 +1,15 @@
 # `smithers-docs-redirect`: the retired library docs sites
 
+The agent host serves [Smithers Agent](https://agent.smithers.sh/) at
+`/` and `/index.html`. Its script, style, icon, downloadable Node tests and
+`llms.txt` use the exact paths in `src/agent/Home.ts`. All other agent paths
+keep their documentation redirects. No provider handles the sample rows.
+
+Run `bun scripts/agent-browser.mjs` with Playwright Chromium installed to
+exercise keyboard navigation, both color schemes, narrow and wide screens,
+the failing and passing checks, and all three downloadable test revisions.
+
+
 T-DOC-04 ([#3510](https://github.com/smithersai/smithers/issues/3510)) retires the 48
 generated `<slug>.smithers.sh` library sites. A small separate Worker answers their
 hostnames with a 301 to the same page in the package's colocated `docs/` folder on
@@ -142,8 +152,8 @@ done
 
 ## Deploy
 
-Deploying the Worker from pushed `main` is routine and needs no approval
-(`AGENTS.md`, Maintainer workflow). Destroying a Worker or a DNS record is not
+Use the [deployment PR controller](../../../.smithers/flows/rollout/delivery.md)
+for production. The following operations describe the underlying stack. Destroying a Worker or a DNS record is not
 routine; ask the owner first. With a token that has Workers Scripts and Workers
 Routes edit on the account that holds the `smithers.sh` zone, run from a clean
 `apps/site/docs-redirect` checkout of origin/main:

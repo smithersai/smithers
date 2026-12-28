@@ -12,6 +12,7 @@
 <p align="center"><strong>Inspect each flow call without leaving the terminal.</strong></p>
 
 <p align="center">
+  <a href="https://agent.smithers.sh/">Try Smithers Agent</a> ·
   <a href="https://smithers.sh/docs/installation/">Installation</a> ·
   <a href="#keys">Keys</a> ·
   <a href="#commands">Commands</a> ·
@@ -39,6 +40,7 @@ bun run tui --help              # command-line options
 bun run tui -c                   # continue the latest conversation here
 bun run tui -r                   # pick a conversation
 bun run tui -p "prompt"          # print one answer and exit
+bun run tui --record             # latest saved conversation and its workers as JSON
 bun run tui --model openai:gpt-6.1-sol
 ```
 
@@ -113,7 +115,12 @@ worker, and an ask that reaches the person fails, since nobody is at the
 terminal. A failure prints its headline and what to do, such as the key to set,
 which the interactive card keeps under Ctrl+O.
 
-Edits, shell commands, and network calls run without asking. `--approve ask`
+With `smthrs code`, an existing `SMITHERS_TUI_APPROVE=deny` remains in force.
+An explicit `--approve` takes precedence. In a saved record, a positive
+`workersWithoutHistory` counts failed workers with no readable history file.
+Inspect their failures before assuming the record covers every action.
+
+The original `smthrs tui` entry runs edits, shell commands and network calls without asking by default. `--approve ask`
 (or `SMITHERS_TUI_APPROVE=ask`) makes each wait for **y**/**n** (**Alt+Y**/**Alt+N** in agent tabs); `deny` refuses
 them. The flag wins over the variable, and `-p` cannot `ask`. Under `ask`, an
 edit's row shows the lines it changes and a command reads `? run <command>`.
@@ -324,6 +331,26 @@ A worker whose completion no judge could check settles `done · unchecked`
 (dim) with its answer, never failed and never under Needs you.
 
 ## Review and undo
+
+Press **Ctrl+S** to review changes. A worker card shows the last command’s
+exit and whether a file changed afterward. In Chat’s review, expand a prompt
+with **Enter** for that turn’s files, line counts and command history.
+**Checks not run** means no attempt was recorded after the last edit.
+An exit is historical when the command’s inputs are unverified. A stale
+input names a file that changed during or after the command.
+
+`smthrs tui --record [directory]` prints one version 1 JSON object with
+`turns`. Each turn lists `files`, `commands` and `checks`. Commands keep
+their recorded `exitCode` separately from the verdict. An unfinished command
+has no confirmed exit. The record omits prompts, output and patches.
+Reading it never resumes work or reruns a command.
+
+For local commands declaring up to 16 reads, Smithers compares named regular
+files up to 128 KiB each before and after the call. The journal keeps the
+paths and whether their bytes changed. Globs, directories and symlinks are
+skipped. The shell can read other inputs, so even exit 0 with unchanged
+files leaves the check unverified. Later edits come from recorded changes
+and undos in the selected history.
 
 On a settled worker, from its chat card, its Summary row or its tab, **d**
 opens the run's combined captured diff full height (`Fix add  2 files +2 −1`,

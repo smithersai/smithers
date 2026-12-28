@@ -26,6 +26,7 @@ For the published preview and its prerequisites, see [Install Smithers](/docs/in
 | [`branch`](#branch) | Branches and machines |
 | [`branches`](#branches) | List branches with presence |
 | [`change`](#change) | Inspect local jj changes |
+| [`code`](#code) | Start Smithers Agent in the terminal |
 | [`cp`](#cp) | Copy files or directories between the local machine and a workspace |
 | [`diff`](#diff) | Show a branch's changes |
 | [`doctor`](#doctor) | Check project discovery, providers, tools, and durable-state compatibility |
@@ -329,6 +330,32 @@ smthrs change conflicts <id> [options]
 | Option | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--repo`, `-R` | string |  | no | Repository (OWNER/REPO) |
+| `--verbose` | boolean | `false` | no | Show redacted diagnostic details |
+
+## `code`
+
+Start Smithers Agent in the terminal
+
+```text
+smthrs code [directory] [options]
+```
+
+| Argument | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `directory` | string |  | no | Working directory (defaults to cwd) |
+
+| Option | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--model`, `-m` | string |  | no | Chat model as provider:model |
+| `--continue`, `-c` | boolean | `false` | no | Continue the latest session in the directory |
+| `--resume`, `-r` | boolean | `false` | no | Pick a session to continue |
+| `--print`, `-p` | string |  | no | Answer one prompt, print it, and exit |
+| `--record` | boolean |  | no | Print the latest session's change record as JSON without a model call |
+| `--approve` | one of `all`, `ask`, `deny` |  | no | Defaults to `--approve` ask interactively and `--approve` deny with `--print` |
+| `--budget-tokens` | string |  | no | Token cap per turn and worker (default 200M, 0 or none disables) |
+| `--budget-daily-tokens` | string |  | no | Token cap per UTC day on this machine (default 2B, 0 or none disables) |
+| `--box` | string |  | no | Run worker tools in a Smithers Cloud workspace (owner/repo/id) |
+| `--environment` | string |  | no | Run in a saved execution environment |
 | `--verbose` | boolean | `false` | no | Show redacted diagnostic details |
 
 ## `cp`
@@ -1437,20 +1464,39 @@ smthrs tui [directory] [options]
 
 | Argument | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `directory` | string |  | no | Working directory; defaults to cwd |
+| `directory` | string |  | no | Working directory (defaults to cwd) |
 
 | Option | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--model`, `-m` | string |  | no | Chat seat as provider:model |
+| `--model`, `-m` | string |  | no | Chat model as provider:model |
 | `--continue`, `-c` | boolean | `false` | no | Continue the latest session in the directory |
 | `--resume`, `-r` | boolean | `false` | no | Pick a session to continue |
 | `--print`, `-p` | string |  | no | Answer one prompt, print it, and exit |
-| `--approve` | one of `all`, `ask`, `deny` |  | no | Consequential calls: all, ask, or deny |
-| `--budget-tokens` | string |  | no | Token cap per turn and worker (default 200M; 0 or none disables) |
-| `--budget-daily-tokens` | string |  | no | Token cap per UTC day on this machine (default 2B; 0 or none disables) |
-| `--box` | string |  | no | Run worker tools in a Smithers Cloud workspace: owner/repo/id |
-| `--environment` | string |  | no | Run the TUI app in a saved execution environment |
+| `--record` | boolean |  | no | Print the latest session's change record as JSON without a model call |
+| `--approve` | one of `all`, `ask`, `deny` |  | no | Approval mode for consequential calls |
+| `--budget-tokens` | string |  | no | Token cap per turn and worker (default 200M, 0 or none disables) |
+| `--budget-daily-tokens` | string |  | no | Token cap per UTC day on this machine (default 2B, 0 or none disables) |
+| `--box` | string |  | no | Run worker tools in a Smithers Cloud workspace (owner/repo/id) |
+| `--environment` | string |  | no | Run in a saved execution environment |
 | `--verbose` | boolean | `false` | no | Show redacted diagnostic details |
+
+### Smithers Agent
+
+`smthrs code [directory]` opens Smithers Agent in the current directory or the
+one you name. It asks before consequential calls. Use `-p` to give it a prompt
+and print one answer. Print mode denies consequential calls by default.
+An explicit `--approve` overrides these defaults. Only interactive sessions
+accept `--approve ask`.
+
+```sh
+smthrs code
+smthrs code ./project -p "Explain the test setup"
+smthrs code ./project --record
+```
+
+`--record` prints the latest session's change record for that directory as
+JSON without calling a model. Both commands support the same flags, including
+`--environment`. `smthrs tui` keeps its existing approval settings.
 
 ### Token budgets
 

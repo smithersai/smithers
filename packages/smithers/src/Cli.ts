@@ -25,6 +25,7 @@ import * as Presentation from "./cli/Presentation.ts"
 import { appendRunTiming } from "./cli/RunTimingCommand.ts"
 import { createStepCacheCli } from "./cli/StepCacheCommands.ts"
 import { createTokenCli } from "./cli/TokenCommands.ts"
+import { registerTuiCommands } from "./cli/TuiCommand.ts"
 import { appendWhyCommand } from "./cli/WhyCommand.ts"
 import * as CliError from "./CliError.ts"
 import { registerAttach } from "./commands/AttachCommand.ts"
@@ -288,6 +289,7 @@ export const makeCli = (
   })
   cli.use(personOnly)
   cli.use((context, next) => Presentation.scope(context, config, next))
+  registerTuiCommands(cli, config)
   cli
     .command(createFlowCli(config))
     .command(
@@ -465,41 +467,6 @@ export const makeCli = (
         })
       }
     })
-    .command("tui", {
-      description: "Open the terminal coding agent",
-      mcp: false,
-      args: z.object({ directory: z.string().optional().describe("Working directory; defaults to cwd") }),
-      options: z.object({
-        model: z.string().optional().describe("Chat seat as provider:model"),
-        continue: z.boolean().default(false).describe("Continue the latest session in the directory"),
-        resume: z.boolean().default(false).describe("Pick a session to continue"),
-        print: z.string().optional().describe("Answer one prompt, print it, and exit"),
-        approve: z.enum(["all", "ask", "deny"]).optional().describe("Consequential calls: all, ask, or deny"),
-        budgetTokens: z.string().optional().describe(
-          "Token cap per turn and worker (default 200M; 0 or none disables)"
-        ),
-        budgetDailyTokens: z.string().optional().describe(
-          "Token cap per UTC day on this machine (default 2B; 0 or none disables)"
-        ),
-        box: z.string().optional().describe("Run worker tools in a Smithers Cloud workspace: owner/repo/id"),
-        environment: z.string().optional().describe("Run the TUI app in a saved execution environment")
-      }),
-      alias: { model: "m", continue: "c", resume: "r", print: "p" },
-      run: (c) =>
-        Presentation.guard(c, async () => {
-          const TuiCmd = await import("./commands/Tui.ts")
-          config.exit?.(
-            await TuiCmd.run(
-              { ...c.options, directory: c.args.directory },
-              environment,
-              undefined,
-              undefined,
-              config.signal
-            )
-          )
-          return undefined
-        })
-    })
     .command("migrate", {
       description: "Inventory, plan, or apply the 0.x-to-1.x source migration",
       mcp: { annotations: { readOnlyHint: false } },
@@ -675,6 +642,7 @@ export const makeCli = (
   // commands remain callable, but do not enter root help, skills or MCP.
   const doors = [
     // CEO a-4mfsx0: the documented local coding path.
+    "code",
     "generate flow",
     "flow start",
     "runs resume",
