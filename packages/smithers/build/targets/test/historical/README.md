@@ -56,3 +56,7 @@ The tests count filesystem operations at the injected I/O boundary. They use a c
 | d56d820f9ccc369d7af8c63466fdda4f84d68103 | Expand a Bun suite's workspace setup file, 16 helper fixtures and tsconfig. Mutate each separately and check that only its input digest changes. A nonmatching file must change none. |
 
 The listing test temporarily instruments Node built-ins in a separate test process. It checks calls to setImmediate, without measuring wall-clock delay. Wide.lean proves a bound on read batches and specifies which manifest entry a single edit affects. The suite probe stops at digest material. It does not run Bun or check executor cache hits.
+
+## Declaration guidance
+
+For ff58cf0054e3fc97574bac1b9e649328e08fcd1c, the Filegroup test checks the public error text. Strict nested Effect schemas exercise ties, capitalization, unrelated keys and both listing limits. A full edit matrix on short ASCII keys supplies the eligible candidates. Guidance.lean proves that selection from this list returns a candidate of minimum cost and that pairwise ties favor the earlier key. The proof assumes the eligibility calculation. It does not model normalization or the schema parser.

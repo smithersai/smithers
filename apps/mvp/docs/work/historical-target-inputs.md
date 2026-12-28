@@ -15,3 +15,5 @@ Check the ESLint source and config paths in nested workspaces. Exercise the inte
 Measure digest read buffers, repeated file lookups, directory resolution and retry behavior.
 
 Verify directory yield boundaries and the extra files a Bun suite declares.
+
+Check the keys and suggestions shown for invalid target declarations.
