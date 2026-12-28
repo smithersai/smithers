@@ -1,6 +1,7 @@
 import { assert, describe, expect, it } from "vitest"
 import { parse } from "yaml"
 import { ci } from "../../src/contract/Inventory.vibe"
+import { variantsOf } from "../../src/generate/Expressions.vibe"
 import { renderFiles, workflowPath } from "../../src/generate/Render.ts"
 import { planSteps } from "../../src/generate/Steps.vibe"
 import { assemble } from "../../src/inventory/Draft.vibe"
@@ -8,6 +9,7 @@ import { readWorkflow } from "../../src/inventory/GithubActions.vibe"
 
 interface SetupStep {
   readonly uses: string
+  readonly env?: Record<string, string>
   readonly with?: Record<string, unknown>
 }
 
@@ -88,10 +90,9 @@ describe("named setup actions in generated workflows", () => {
   const unsafe: Array<{ readonly reason: string; readonly setup: SetupStep }> = [
     { reason: "PHP without an explicit version", setup: { uses: php.uses } },
     { reason: "PHP runtime version expression", setup: { ...php, with: { "php-version": "${{ github.ref }}" } } },
-    { reason: "PHP extensions", setup: { ...php, with: { ...php.with, extensions: "redis" } } },
-    { reason: "additional PHP tools", setup: { ...php, with: { ...php.with, tools: "composer, phpunit" } } },
-    { reason: "PHP coverage", setup: { ...php, with: { ...php.with, coverage: "xdebug" } } },
-    { reason: "PHP ini settings", setup: { ...php, with: { ...php.with, "ini-values": "memory_limit=512M" } } },
+    { reason: "PHP extensions", setup: { ...php, with: { ...php.with, extensions: "${{ github.ref }}" } } },
+    { reason: "additional PHP tools", setup: { ...php, with: { ...php.with, tools: "composer, $(id)" } } },
+    { reason: "PHP coverage", setup: { ...php, with: { ...php.with, coverage: "phpdbg" } } },
     { reason: "BEAM without OTP", setup: { ...beam, with: { "elixir-version": "1.17" } } },
 
     {
@@ -103,7 +104,7 @@ describe("named setup actions in generated workflows", () => {
       setup: { ...beam, with: { ...beam.with, "elixir-version": "${{ github.ref }}" } }
     },
     { reason: "BEAM version file", setup: { ...beam, with: { ...beam.with, "version-file": ".tool-versions" } } },
-    { reason: "BEAM extra tool", setup: { ...beam, with: { ...beam.with, "rebar3-version": "3.24" } } },
+    { reason: "BEAM extra tool", setup: { ...beam, with: { ...beam.with, "rebar3-version": "nightly" } } },
     { reason: "Nix configuration", setup: { ...nix, with: { extra_nix_config: "experimental-features = flakes" } } },
     { reason: "Nix custom installer", setup: { ...nix, with: { install_url: "https://example.invalid/install" } } },
     { reason: "Nix installer options", setup: { ...nix, with: { install_options: "--daemon" } } }
@@ -132,11 +133,13 @@ describe("setup selections across jobs", () => {
       assert(plan._tag === "Success")
       return plan.success.targets[0]?.script
     }
+    const threadSafe = script({ ...php, env: { phpts: "zts" } })
+    expect(threadSafe).toContain("env.phpts=zts")
     const composer = script({ ...php, with: { ...php.with, tools: "composer" } })
     const coverage = script({ ...php, with: { ...php.with, coverage: "none" } })
     expect(composer).toContain("tools=composer")
     expect(coverage).toContain("coverage=none")
-    expect(new Set([script(php), composer, coverage]).size).toBe(3)
+    expect(new Set([script(php), composer, coverage, threadSafe]).size).toBe(4)
   })
 
   it("keeps PHP setup options on their own legs even at the same PHP version", () => {
@@ -201,6 +204,12 @@ describe("setup selections across jobs", () => {
     }
   })
 
+  it("keeps a matrix axis named after an input that only reads like a secret", () => {
+    const steps = { "runs-on": "ubuntu-latest", steps: [{ run: "make test" }] }
+    const inventory = select({ test: { ...steps, strategy: { matrix: { "persist-credentials": [true, false] } } } })
+    expect(inventory.jobs.map((entry) => variantsOf(entry).length)).toEqual([2])
+  })
+
   it("accepts OTP alone without adding Elixir", () => {
     const otp = { uses: beam.uses, with: { "otp-version": "26" } }
     expect(emittedSetup(generate([otp]), otp)).toEqual([{ uses: beam.uses, with: { "otp-version": 26 } }])
@@ -213,21 +222,129 @@ describe("setup selections across jobs", () => {
     expect(plan.success.legs.map((leg) => leg.toolchains[0]?.action ?? "").sort()).toEqual(["", pin, nix.uses])
   })
 
-  it("rejects repeated or reordered setup, extra environment, invalid matrix cells and mismatched OTP", () => {
+  it("rejects repeated or reordered setup, invalid matrix cells and mismatched OTP", () => {
     const matrix = { ...php, with: { "php-version": "${{ matrix.php }}" } }
     expect(
       select({
         repeated: job([php, php]),
         late: job([{ run: "echo first" }, php]),
-        environ: job([{ ...php, env: { flag: "true" } }]),
         bad: job([matrix], { php: ["8.3", "invalid"] }),
         absent: job([matrix]),
         missingCell: job([matrix], { include: [{ php: "8.3" }, { other: "8.4" }] }),
         emptyCell: job([matrix], { php: ["8.3", ""] }),
         objectCell: job([matrix], { php: [{ version: "8.3" }] }),
+        nestedCell: job([{ uses: beam.uses, with: { "otp-version": "${{ matrix.pair.otp }}" } }], {
+          pair: [{ otp: "27" }, { elixir: "1.17" }]
+        }),
         mismatched: job([{ uses: beam.uses, with: { "otp-version": "26", "elixir-version": "1.17-otp-27" } }])
       }).jobs
     ).toEqual([])
+  })
+})
+
+describe("setup steps repeated from the repository", () => {
+  it("names a tool one job sets up twice with different inputs", () => {
+    const plan = planSteps(select({
+      test: job([java("21"), { ...java("21"), with: { ...java("21").with, cache: "maven" } }])
+    }))
+    assert(plan._tag === "Success")
+    expect(plan.success.toolchains.find((tool) => tool.name === "java")?.setup).toBeUndefined()
+    expect(plan.success.notes.join("\n")).toContain("java is not installed by the generated workflow")
+  })
+
+  const java = (version: unknown, distribution = "temurin", ref = "v5") => ({
+    uses: `actions/setup-java@${ref}`,
+    with: { "java-version": version, distribution }
+  })
+  const workflowOf = (inventory: ReturnType<typeof select>) => {
+    const plan = planSteps(inventory)
+    assert(plan._tag === "Success")
+    const output = renderFiles(inventory, plan.success, {}, () => planSteps(inventory, false))
+    assert(output._tag === "Success")
+    const file = output.success.find((item) => item.path === workflowPath)
+    assert(file)
+    return { text: file.content, notes: plan.success.notes, workflow: parse(file.content) as Workflow }
+  }
+
+  it("installs the Java, Ruby, uv, sbt and Flutter releases the jobs ask for, with their own inputs", () => {
+    const { text, workflow } = workflowOf(select({
+      jvm: job([java("21"), { uses: "sbt/setup-sbt@v1" }]),
+      ruby: job([{ uses: "ruby/setup-ruby@v1", with: { "ruby-version": "3.4", "bundler-cache": true } }]),
+      python: job([
+        { uses: "astral-sh/setup-uv@v6", with: { version: "0.9.1", "python-version": "3.13", "enable-cache": true } }
+      ]),
+      mobile: job([{ uses: "subosito/flutter-action@v2", with: { "flutter-version": "3.35.0", channel: "beta" } }])
+    }))
+    const steps = workflow.jobs.ci!.steps.filter((step) => /setup-(?!node)|flutter/.test(String(step.uses)))
+    expect(steps).toEqual([
+      { uses: "actions/setup-python@v5", with: { "python-version": "3.13" } },
+      { uses: "subosito/flutter-action@v2", with: { "flutter-version": "3.35.0", channel: "beta" } },
+      { uses: "actions/setup-java@v5", with: { "java-version": 21, distribution: "temurin" } },
+      { uses: "ruby/setup-ruby@v1", with: { "ruby-version": "3.4" } },
+      { uses: "sbt/setup-sbt@v1" },
+      { uses: "astral-sh/setup-uv@v6", with: { version: "0.9.1", "enable-cache": "true" } }
+    ])
+    expect(text).not.toContain("has no known setup action")
+  })
+
+  it("gives each matrix leg its own release through one step", () => {
+    const { workflow } = workflowOf(select({ test: job([java("${{ matrix.java }}")], { java: ["17", "21"] }) }))
+    expect(emittedSetup(workflow.jobs.ci!.steps, java(""))).toEqual([
+      { uses: "actions/setup-java@v5", with: { "java-version": "${{ matrix.version-java }}", distribution: "temurin" } }
+    ])
+  })
+
+  it("says so, and installs nothing, when the jobs disagree or an input is worked out by the workflow", () => {
+    for (
+      const jobs of [
+        { a: job([java("21")]), b: job([java("21", "zulu")]) },
+        { a: job([java("21", "${{ matrix.dist }}")], { dist: ["zulu", "temurin"] }) }
+      ]
+    ) {
+      const { notes, text, workflow } = workflowOf(select(jobs))
+      expect(emittedSetup(workflow.jobs.ci!.steps, java(""))).toEqual([])
+      expect(text).toContain("has no known setup action")
+      expect(notes.some((note) => note.startsWith("java is not installed by the generated workflow"))).toBe(true)
+    }
+  })
+})
+
+describe("setup requests a local replay cannot check", () => {
+  const read = (applied: boolean, step: unknown) =>
+    ci(assemble("org/project", "a".repeat(40), [
+      readWorkflow(".github/workflows/ci.yml", JSON.stringify({ on: "push", jobs: { test: job([step]) } }), { applied })
+    ])).jobs.length
+
+  it("generates PHP extensions but leaves the job out of a replay", () => {
+    const setup = { ...php, with: { ...php.with, tools: "composer:v2", coverage: "none", extensions: "intl, redis" } }
+    expect(emittedSetup(generate([setup]), setup)).toEqual([setup])
+    expect(read(true, setup)).toBe(1)
+    expect(read(false, setup)).toBe(0)
+    expect(read(false, { ...php, with: { ...php.with, tools: "composer:v2", coverage: "none" } })).toBe(1)
+  })
+
+  it("runs a job past harden-runner only when it audits and blocks nothing", () => {
+    const harden = (inputs?: unknown) => ({
+      uses: "step-security/harden-runner@v2",
+      ...(inputs === undefined ? {} : { with: inputs })
+    })
+    for (const applied of [true, false]) {
+      expect(read(applied, harden({ "egress-policy": "audit" }))).toBe(1)
+      expect(read(applied, harden({ "egress-policy": "audit", "disable-sudo": false, "disable-telemetry": true })))
+        .toBe(1)
+      for (
+        const inputs of [
+          undefined,
+          {},
+          { "egress-policy": "block", "allowed-endpoints": "github.com:443" },
+          { "egress-policy": "${{ vars.POLICY }}" },
+          { "egress-policy": "audit", "disable-sudo": true },
+          { "egress-policy": "audit", "disable-sudo-and-containers": "true" },
+          { "egress-policy": "audit", "secure-registry": true },
+          { "egress-policy": "audit", "EGRESS-POLICY": "block" }
+        ]
+      ) expect(read(applied, harden(inputs))).toBe(0)
+    }
   })
 })
 
@@ -246,26 +363,107 @@ describe("runner setup boundaries", () => {
     }
   })
 
-  it("rejects inherited setup settings and timeouts but keeps command-local settings", () => {
-    const parsed = readWorkflow(
-      ".github/workflows/ci.yml",
-      JSON.stringify({
-        on: "push",
-        env: { PHP_INI_SCAN_DIR: "/tmp/config" },
-        jobs: { test: job([php]) }
-      }),
-      { applied: true }
-    )
-    expect(ci(assemble("o/r", "a".repeat(40), [parsed])).jobs).toEqual([])
+  it("gives each setup the variables of its workflow, job and step", () => {
+    const read = (applied: boolean, jobs: Record<string, unknown>) =>
+      ci(assemble("o/r", "a".repeat(40), [
+        readWorkflow(
+          ".github/workflows/ci.yml",
+          JSON.stringify({ on: "push", env: { MIX_ENV: "test", LEVEL: "workflow" }, jobs }),
+          { applied }
+        )
+      ]))
+    const pairs = {
+      include: [{ pair: { otp: "26.x", elixir: "1.16.x" } }, { pair: { otp: "27.x", elixir: "1.17.x" } }]
+    }
+    const nested = {
+      uses: beam.uses,
+      with: { "otp-version": "${{ matrix.pair.otp }}", "elixir-version": "${{ matrix.pair.elixir }}" }
+    }
+    const inventory = read(true, {
+      elixir: {
+        ...job([{ ...nested, env: { LEVEL: "step" } }], pairs),
+        env: { MIX_ENV: "prod" },
+        "timeout-minutes": 10
+      },
+      php: job([{ ...php, env: { update: "true" } }]),
+      nix: job([nix])
+    })
+    const plan = planSteps(inventory)
+    assert(plan._tag === "Success")
+    const output = renderFiles(inventory, plan.success, {}, () => planSteps(inventory, false))
+    assert(output._tag === "Success")
+    const steps = (parse(output.success.find((file) => file.path === workflowPath)!.content) as Workflow).jobs.ci!.steps
+    expect(emittedSetup(steps, beam).map(({ if: _leg, ...step }) => step)).toEqual([
+      {
+        uses: beam.uses,
+        with: { "otp-version": "26.x", "elixir-version": "1.16.x" },
+        env: { LEVEL: "step", MIX_ENV: "prod" }
+      },
+      {
+        uses: beam.uses,
+        with: { "otp-version": "27.x", "elixir-version": "1.17.x" },
+        env: { LEVEL: "step", MIX_ENV: "prod" }
+      }
+    ])
+    expect(emittedSetup(steps, php)[0]?.env).toEqual({ LEVEL: "workflow", MIX_ENV: "test", update: "true" })
+    expect(emittedSetup(steps, nix)[0]?.env).toEqual({ LEVEL: "workflow", MIX_ENV: "test" })
+    // A replay finds PHP by its version, which a thread-safe or debug build shares.
+    const builds = { zts: job([{ ...php, env: { phpts: "zts" } }]), plain: job([php]) }
+    expect(read(false, builds).jobs.map((entry) => entry.name)).toEqual(["plain"])
+    expect(read(true, builds).jobs).toHaveLength(2)
+  })
+
+  it("keeps setups of one version apart when their variables differ", () => {
+    const plan = planSteps(select({
+      test: { ...job([beam]), env: { MIX_ENV: "test" } },
+      same: { ...job([beam]), env: { MIX_ENV: "test" } },
+      docs: { ...job([beam]), env: { MIX_ENV: "docs" } }
+    }))
+    assert(plan._tag === "Success")
+    expect(
+      plan.success.legs.map((leg) => leg.toolchains.find((tool) => tool.name === "beam")?.env).sort((left, right) =>
+        String(left?.MIX_ENV) < String(right?.MIX_ENV) ? -1 : 1
+      )
+    ).toEqual([{ MIX_ENV: "docs" }, { MIX_ENV: "test" }])
+  })
+
+  it("keeps one variable that reads like two apart from the two", () => {
+    const plan = planSteps(select({
+      one: job([{ ...beam, env: { A: "1 env.B=2" } }]),
+      two: job([{ ...beam, env: { A: "1", B: "2" } }])
+    }))
+    assert(plan._tag === "Success")
+    expect(plan.success.legs).toHaveLength(2)
+  })
+
+  it("rejects setups with a secret or run-time variable, or a timeout of their own", () => {
+    const token = "ghp_" + "a".repeat(36)
     expect(
       select({
-        nixEnv: { ...job([nix]), env: { NIX_CONFIG: "sandbox = true" } },
         secret: { ...job([php]), env: { TEST: "${{ secrets.TEST }}" } },
-        beamLimit: { ...job([beam]), "timeout-minutes": 10 },
-        phpLimit: job([{ ...php, "timeout-minutes": 5 }])
+        joined: { ...job([php]), env: { TEST: "x ${{ secrets.TEST }}" } },
+        literal: { ...job([php]), env: { TEST: token } },
+        ownToken: job([{ ...php, env: { TEST: token } }]),
+        ownName: job([{ ...php, env: { COMPOSER_TOKEN: "abc123def456" } }]),
+        runtime: job([{ ...php, env: { TEST: "${{ github.run_id }}" } }]),
+        limit: job([{ ...php, "timeout-minutes": 5 }])
       }).jobs
     ).toEqual([])
     expect(select({ test: job([php, { run: "echo ok", env: { TEST: "1" } }]) }).jobs).toHaveLength(1)
+  })
+
+  it("rejects a setup whose limit comes from the composite step that runs it", () => {
+    const action = JSON.stringify({ runs: { using: "composite", steps: [php] } })
+    const read = (step: object) =>
+      readWorkflow(
+        ".github/workflows/ci.yml",
+        JSON.stringify({ on: "push", jobs: { test: job([{ uses: "./.github/actions/php", ...step }]) } }),
+        { applied: true, read: (path) => path === ".github/actions/php/action.yml" ? action : undefined }
+      ).jobs[0]!.unsupported.map((entry) => entry.detail).filter((detail) => detail.includes("timeout"))
+    expect(read({ "timeout-minutes": 5 })).toEqual([
+      expect.stringContaining("cannot preserve a timeout during setup")
+    ])
+    expect(read({})).toEqual([])
   })
 
   it("overrides the repository default only for the job with explicit setup", () => {
@@ -306,7 +504,7 @@ describe("runner setup boundaries", () => {
       const toolchains of [
         [otp, { ...elixir, version: "1.17-otp-26" }],
         [otp, missing],
-        [{ ...otp, phpComposer: true as const }],
+        [{ ...otp, with: { tools: "composer" } }],
         [{ ...otp, version: "${{ matrix.otp }}" }],
         [{ ...otp, action: php.uses }],
         [{ ...otp, name: "node" }],
@@ -320,6 +518,17 @@ describe("runner setup boundaries", () => {
         }],
         [otp, { name: "beam", source: ".tool-versions", version: "26" }],
         [elixir],
+        [otp, { ...elixir, with: { "version-type": "strict" } }],
+        [otp, { ...elixir, env: { MIX_ENV: "test" } }],
+        [{ ...otp, env: { MIX_ENV: "${{ secrets.TEST }}" } }],
+        [{ ...otp, env: { "MIX ENV": "test" } }],
+        [{ name: "node", source: "ci.yml", env: { CI: "1" } }],
+        [{ name: "java", source: "ci.yml", with: { distribution: "zulu" } }],
+        [{ name: "java", source: "ci.yml", setup: "ruby/setup-ruby@v1" }],
+        [{ name: "node", source: "ci.yml", setup: "actions/setup-node@v5" }],
+        [{ name: "java", source: "ci.yml", setup: "actions/setup-java@v5", action: "actions/setup-java@v5" }],
+        [{ name: "java", source: "ci.yml", setup: "actions/setup-java@v5", with: { distribution: "${{ matrix.d }}" } }],
+        [{ name: "sbt", source: "ci.yml", setup: "sbt/setup-sbt@v1", with: { unknown: "true" } }],
         [otp, { ...elixir, action: "erlef/setup-beam@v1.2" }],
         [{ ...otp, name: "nix", action: nix.uses }]
       ]

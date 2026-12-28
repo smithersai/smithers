@@ -257,10 +257,12 @@ export const Toolchain = Schema.Struct({
   version: Schema.optionalKey(Schema.String),
   job: Schema.optionalKey(Schema.NonEmptyString),
   action: Schema.optionalKey(Schema.NonEmptyString),
-  /** A setup-php step explicitly requested Composer. */
-  phpComposer: Schema.optionalKey(Schema.Literal(true)),
-  /** A setup-php step explicitly disabled coverage extensions. */
-  phpCoverageNone: Schema.optionalKey(Schema.Literal(true)),
+  /** The inputs its setup step gives besides the version, such as a Java `distribution` or PHP `extensions`. */
+  with: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  /** The literal variables a setup step tied to one job runs with, from its workflow, job and step. */
+  env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  /** Of a tool the generated workflow installs for every job: the repository's own setup action it repeats. */
+  setup: Schema.optionalKey(Schema.NonEmptyString),
   /** A job explicitly turned off the compiler cache in mlugg/setup-zig. */
   disableZigCache: Schema.optionalKey(Schema.Literal(true)),
   /** A verified matrix setup guard. Skip this request only when the named version axis is empty. */
@@ -1727,6 +1729,22 @@ const everyJobElsewhere = (inventory: Inventory, left: ReadonlyArray<NotReplayed
 }
 
 /**
+ * What to add to a repository with no CI: a `ci` entry in its first root file that already has a check to run.
+ * Nothing is run in its place. Which checks are the repository's CI is for the repository to say.
+ */
+const ciEntryAdvice = (inventory: Inventory): string => {
+  const checks = inventory.jobs.filter((job) =>
+    ["package-json", "justfile", "makefile"].includes(job.source) && !job.file.includes("/") &&
+    fallbackVerificationNames.has(job.name) && blockers(job).length === 0
+  )
+  const file = checks[0]?.file
+  if (file === undefined) return ""
+  const names = checks.filter((job) => job.file === file).map((job) => `\`${job.name}\``).join(", ")
+  const kind = checks[0]?.source === "package-json" ? "script" : "recipe"
+  return `. Its ${file} has ${names}: add a \`ci\` ${kind} that runs the ones a change must pass, commit it and run again`
+}
+
+/**
  * Why nothing of this CI can be run, or `undefined` when `ci` keeps a job.
  * The replay and `apply` refuse with this text, so a repository reads one
  * answer: it has no CI, every job of it runs on another operating system
@@ -1740,7 +1758,8 @@ export const refusal = (inventory: Inventory): string | undefined => {
   const { kept, left } = sort(inventory)
   if (kept.length > 0) return undefined
   if (left.length === 0) {
-    return "no job runs on a push or a pull request, and the repository root has no `ci` recipe or script"
+    return "no job runs on a push or a pull request, and the repository root has no `ci` recipe or script" +
+      ciEntryAdvice(inventory)
   }
   const elsewhere = everyJobElsewhere(inventory, left)
   if (elsewhere !== undefined) return elsewhere

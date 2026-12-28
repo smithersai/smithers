@@ -581,12 +581,17 @@ const runsOnOf = (job: Job, variant: Variant): string | undefined => {
 }
 
 // The versions a target runs under, as a person reads them.
+// The text tells legs apart, so a value with a space is quoted: two variables never read as one.
+const givenText = (name: string, held: string): string => `${name}=${/[\s"]/.test(held) ? JSON.stringify(held) : held}`
+
 const versionsText = (tools: ReadonlyArray<Toolchain>): string =>
   tools.flatMap((tool) => {
     if (tool.action !== undefined) {
       const version = tool.version === undefined ? tool.action : `${tool.action} ${tool.name} ${tool.version}`
       // Different PHP environments must not share a matrix leg or target key.
-      return [version + (tool.phpComposer ? " tools=composer" : "") + (tool.phpCoverageNone ? " coverage=none" : "")]
+      const given = Object.entries(tool.with ?? {}).map(([name, held]) => givenText(name, held))
+      const variables = Object.entries(tool.env ?? {}).map(([name, held]) => givenText(`env.${name}`, held))
+      return [[version, ...given, ...variables].join(" ")]
     }
     return tool.version === undefined ? [] : [`${tool.name} ${tool.version}`]
   }).join(", ")
@@ -998,7 +1003,10 @@ export const planSteps = (
   const sets = new Map(running.map((draft) => [draft.versions, draft.installs]))
   const apart = sets.size > 1
   // The line changes nothing the script does; it puts the versions in the target's text, and so in its key.
-  const keyed = apart || running.some((draft) => draft.installs.some((tool) => tool.phpComposer || tool.phpCoverageNone))
+  const keyed = apart ||
+    running.some(({ installs }) =>
+      installs.some((tool) => tool.action !== undefined && (tool.with !== undefined || tool.env !== undefined))
+    )
   const underVersions = (versions: string, script: string): string =>
     keyed ? `# Runs under ${versions.replace(/[\r\n\u2028\u2029]+/g, " ")}.\n${script}` : script
 

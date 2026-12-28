@@ -315,31 +315,58 @@ the software and set its variable, then run again.
 | A local workflow, `./.github/workflows/x.yml`, called by a job               | Its jobs, with its `inputs`. The calling job waits for all of them. A matrix of calls is not read, and its job is left out.                                            |
 | Any other action, `actions/download-artifact` included                       | Nothing: the job is left out.                                                                                                                                          |
 
-For `actions/setup-go` v5, Smithers CI can read
-`go-version-file: go.mod` after checkout and before any command runs.
-Use a regular file at the repository root with one exact Go release from 1.21 onward, such as
-`go 1.27.3`. The only other supported input for this form is `cache: true`.
-If the file names a toolchain or gives only a minor version, keep the original
-job or specify an exact `go-version` in the workflow.
+For `actions/setup-go` v4, v5, v6 or a full commit SHA of one, Smithers CI can read
+`go-version-file` after checkout and before any command runs. Name a `go.mod`
+in the repository, such as `go.mod` or `tools/relay/go.mod`, with one `go` line
+such as `go 1.27.3` or `go 1.27`. The step can also set `cache` and
+`cache-dependency-path`. If the file has a `toolchain` line, keep the original
+job or give `go-version` in the workflow.
+
+The generated workflow installs Java, .NET, Ruby, uv, Poetry, sbt, Gradle,
+Terraform, Flutter, Buf and R with your own setup action, at the version each
+matrix variant asks for and with your other inputs, such as a Java
+`distribution`. One step serves every job. When jobs give inputs that differ,
+or an input only the original workflow can fill in, the generated workflow
+leaves the tool out and `NOT-REPRODUCED.txt` says so.
+
+`step-security/harden-runner` with a literal `egress-policy: audit` only
+records traffic, so the job's other steps run without it and the report lists
+it as left out. A job that blocks traffic, removes `sudo` or leaves the policy
+out, which blocks by default, stays in its original workflow.
+
+A step with `background`, `wait`, `wait-all`, `cancel` or `parallel` runs at the
+same time as other steps. A replay runs one step after another, and a server it
+waited for would never end, so the job stays in its original workflow.
+
+A reusable workflow may be called with an input GitHub knows only while the
+workflow runs, such as `${{ vars.LABEL }}`. Only the called jobs that read that
+input stay in the original workflow.
 
 For the following setup steps, the generated workflow keeps the original
 action reference on the runner that needs it. A full commit SHA also works
 in place of the release tag.
 
-- `shivammathur/setup-php@v2` takes a numeric `php-version`, such as `8.3`.
-  You can also request `tools: composer`, `coverage: none`, or both.
-  Smithers keeps each request on its own PHP matrix leg. For local replay,
-  install Composer and disable coverage extensions when the job requires it.
-- `erlef/setup-beam@v1` takes `otp-version` and optionally `elixir-version`.
-  An Elixir build such as `1.17.3-otp-27` needs OTP 27.
+- `shivammathur/setup-php@v2` takes a `php-version` such as `8.3` or `8.x`.
+  It can also give literal `extensions`, `ini-values`, `ini-file`, `coverage`
+  (`none`, `xdebug` or `pcov`) and `tools`, such as `composer:v2`.
+  Smithers keeps each request on its own PHP matrix leg. A local replay runs the
+  job only when the step asks for no more than Composer and `coverage: none`,
+  because it cannot tell which extensions your PHP has.
+- `erlef/setup-beam@v1` takes `otp-version` and optionally `elixir-version`,
+  as numbers such as `27.3` or as a series such as `27.x`.
+  An Elixir build such as `1.17.3-otp-27` needs OTP 27. It can also give
+  `version-type`, and numeric `rebar3-version` and `gleam-version`, which only
+  the generated workflow installs.
 - `cachix/install-nix-action` accepts tags from `v20` through `v99` without inputs.
 
-A version can come from a single matrix variable. Use one unconditional
-setup per tool before commands run. Extra inputs, such as PHP extensions
-or Nix configuration, leave the job out. These setup actions also require
-a workflow and job without environment overrides, and a job and setup
-step without explicit timeouts. Set variables on the commands that need
-them when the setup action itself does not use them.
+A version can come from a single matrix value, such as `matrix.php` or
+`matrix.pair.otp`. Use one unconditional setup per tool before commands run.
+Extra inputs, such as a PHP version file or Nix configuration, leave the job
+out. The generated step sets the literal variables of your workflow, job and
+step. A variable that holds a secret or a value known only while the workflow
+runs leaves the job out, and so does a `timeout-minutes` on the setup step or on
+the composite action that runs it. A job's own `timeout-minutes` limits each of
+its commands, not the setup.
 Local replay still needs the tools on your machine.
 
 The [Markdown lint problem matcher](https://github.com/xt0rted/markdownlint-problem-matcher/blob/1a5fabfb577370cfdf5af944d418e4be3ea06f27/action.yml)

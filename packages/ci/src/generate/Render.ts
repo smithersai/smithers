@@ -10,7 +10,7 @@ import { commitQuestion, hostOf, type Inventory, stepTimeoutHours, type Toolchai
 import type { Failure, GeneratedFile, GenerateOptions } from "../contract/Parts.vibe"
 import { reasonsSentence } from "../contract/Reasons.vibe"
 import { path as targetMapPath, type TargetMap } from "../contract/TargetMap.vibe"
-import { readSetup } from "../inventory/Setup.vibe"
+import { type CarriedSetup, carriedSetup, isSetupVariable, readSetup } from "../inventory/Setup.vibe"
 import { actionStore } from "./ActionStore.ts"
 import { keepValue, keepVariable, keptNotes, type KeptRun, keptRuns, keptSteps } from "./Kept.vibe"
 import { lazySteps } from "./LazyArchives.ts"
@@ -725,20 +725,31 @@ const pinned = (uses: string, refs: ReadonlyMap<string, string>): string => {
   return ref === undefined ? uses : `${name}@${ref}`
 }
 
+// The generator's own setup step of a tool, or the repository's step it repeats.
+const setupActionOf = (toolchain: Toolchain): { readonly uses: string; readonly input: string } | undefined => {
+  const own = setupActions.get(toolchain.name)
+  if (own !== undefined || toolchain.setup === undefined) return own
+  // `validSetupPlan` refused every plan whose carried action sets up another tool.
+  return { uses: toolchain.setup, input: (carriedSetup(toolchain.setup) as CarriedSetup).input }
+}
+
 // The setup step of a tool, or the comment that says it has no known setup action.
 const renderSetup = (
   toolchain: Toolchain,
   varying: ReadonlySet<string>,
   refs: ReadonlyMap<string, string>
 ): Yaml.Item | string => {
-  const action = setupActions.get(toolchain.name)
+  const action = setupActionOf(toolchain)
   if (action === undefined) return `${toolchain.name} (${toolchain.source}) has no known setup action.`
   const version = varying.has(toolchain.name)
     ? `\${{ matrix.${versionKey(toolchain.name)} }}`
     : toolchain.version
   const inputs = [
     ...(version === undefined ? [] : [Yaml.entry(action.input, githubText(version))]),
-    ...(toolchain.name === "zig" && toolchain.disableZigCache ? [Yaml.entry("use-cache", false)] : [])
+    ...(toolchain.name === "zig" && toolchain.disableZigCache ? [Yaml.entry("use-cache", false)] : []),
+    ...(setupActions.has(toolchain.name)
+      ? []
+      : Object.entries(toolchain.with ?? {}).map(([name, held]) => Yaml.entry(name, githubText(held))))
   ]
   return step([
     Yaml.entry("uses", pinned(action.uses, refs)),
@@ -758,8 +769,20 @@ const validSetupPlan = (plan: StepPlan): boolean => {
     return toolchains.every((tool) => {
       if (names.has(tool.name)) return false
       names.add(tool.name)
-      if ((tool.phpComposer || tool.phpCoverageNone) && (tool.name !== "php" || tool.action === undefined)) return false
-      if (tool.action === undefined) return true
+      if (
+        tool.env !== undefined && (tool.action === undefined || tool.setup !== undefined || tool.name === "elixir" ||
+          !Object.entries(tool.env).every(([name, held]) => isSetupVariable(name, held)))
+      ) return false
+      if (tool.setup !== undefined) {
+        const carried = carriedSetup(tool.setup)
+        return tool.action === undefined && carried?.tool === tool.name &&
+          Object.values(tool.with ?? {}).every((held) => !held.includes("${{")) &&
+          readSetup(tool.setup, {
+              ...tool.with,
+              ...(tool.version === undefined ? {} : { [carried.input]: tool.version })
+            })?.problem === undefined
+      }
+      if (tool.action === undefined) return tool.with === undefined
       if (!/^[1-9]\d*$/.test(id)) return false
       const name = tool.action.split("@")[0]?.toLowerCase()
       if (tool.name === "nix") {
@@ -769,15 +792,17 @@ const validSetupPlan = (plan: StepPlan): boolean => {
       if (!tool.version || tool.version.includes("${{")) return false
       if (tool.name === "php") {
         return name === "shivammathur/setup-php" &&
-          readSetup(tool.action, { "php-version": tool.version })?.tools.length === 1
+          readSetup(tool.action, { ...tool.with, "php-version": tool.version })?.tools.length === 1
       }
       if (name !== "erlef/setup-beam") return false
       if (tool.name === "elixir") {
-        return toolchains.some((other) => other.name === "beam" && other.action === tool.action)
+        return tool.with === undefined &&
+          toolchains.some((other) => other.name === "beam" && other.action === tool.action)
       }
       if (tool.name !== "beam") return false
       const elixir = toolchains.find((other) => other.name === "elixir" && other.action === tool.action)
       const setup = readSetup(tool.action, {
+        ...tool.with,
         "otp-version": tool.version,
         ...(elixir === undefined ? {} : { "elixir-version": elixir.version })
       })
@@ -793,25 +818,30 @@ const languageSteps = (tools: ReadonlyArray<Toolchain>, leg?: string): Array<Yam
     const elixir = tools.find((other) => other.name === "elixir" && other.action === tool.action)
     const inputs = tool.name === "nix" ? [] : [
       Yaml.entry(tool.name === "php" ? "php-version" : "otp-version", githubText(tool.version as string)),
-      ...(tool.phpComposer ? [Yaml.entry("tools", "composer")] : []),
-      ...(tool.phpCoverageNone ? [Yaml.entry("coverage", "none")] : []),
+      ...Object.entries(tool.with ?? {}).map(([name, held]) => Yaml.entry(name, githubText(held))),
       ...(elixir?.version === undefined ? [] : [Yaml.entry("elixir-version", githubText(elixir.version))])
     ]
     return [step([
       ...(leg === undefined ? [] : [Yaml.entry("if", `matrix.leg == ${leg}`)]),
       Yaml.entry("uses", tool.action),
-      ...(inputs.length === 0 ? [] : [Yaml.entry("with", Yaml.mapping(inputs))])
+      ...(inputs.length === 0 ? [] : [Yaml.entry("with", Yaml.mapping(inputs))]),
+      ...(tool.env === undefined
+        ? []
+        : [Yaml.entry("env", Yaml.mapping(Object.entries(tool.env).map(([name, held]) => Yaml.entry(name, held))))])
     ])]
   })
 
 // The tools with a known setup action whose version differs between machines.
 const varyingTools = (legs: ReadonlyArray<Leg>): ReadonlySet<string> => {
   const versions = new Map<string, Set<string | undefined>>()
+  const installed = new Set(
+    legs.flatMap((leg) => leg.toolchains).filter((tool) => setupActionOf(tool) !== undefined).map((tool) => tool.name)
+  )
   for (const toolchain of legs.flatMap((leg) => leg.toolchains)) {
     versions.set(toolchain.name, (versions.get(toolchain.name) ?? new Set()).add(toolchain.version))
   }
   return new Set(
-    [...versions].filter(([name, values]) => values.size > 1 && setupActions.has(name)).map(([name]) => name)
+    [...versions].filter(([name, values]) => values.size > 1 && installed.has(name)).map(([name]) => name)
   )
 }
 
@@ -1407,8 +1437,11 @@ const renderWorkflow = (
     Yaml.entry("SMITHERS_COBUILD_CONTEXT", ""),
     Yaml.entry("SMITHERS_COBUILD_DOMAIN", "")
   ])
+  const shared = plan.toolchains.filter((tool) => tool.action === undefined)
   const tools = [
-    ...plan.toolchains.filter((tool) => tool.action === undefined).map((tool) => renderSetup(tool, varying, refs)),
+    // A repeated step can need a tool the generator installs: Poetry is installed by the Python on the path.
+    ...[...shared.filter((tool) => tool.setup === undefined), ...shared.filter((tool) => tool.setup !== undefined)]
+      .map((tool) => renderSetup(tool, varying, refs)),
     ...(apart
       ? plan.legs.flatMap((leg) => languageSteps(leg.toolchains, leg.id))
       : languageSteps(plan.toolchains))

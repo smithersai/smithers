@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { projectNodePin, readSetup } from "../../src/inventory/Setup.vibe"
+import { carriedInputs, projectNodePin, readSetup } from "../../src/inventory/Setup.vibe"
 
 const toolOf = (uses: string, inputs?: unknown) => readSetup(uses, inputs)?.tools
 
@@ -17,7 +17,7 @@ describe("readSetup", () => {
     expect(readSetup("PNPM/action-setup@v4", { RUN_INSTALL: true })?.command).toBe("pnpm install")
   })
 
-  it("reads one exact Go release from a fresh root module without toolchain overrides", () => {
+  it("reads the Go release of a checked-out module without toolchain overrides", () => {
     const uses = "actions/setup-go@v5"
     const pin = { "go-version-file": "go.mod" }
     const read = (path: string) => path === "go.mod" ? "module example.org/test\r\n\r\ngo 1.27.3\r\n" : undefined
@@ -27,15 +27,23 @@ describe("readSetup", () => {
     expect(readSetup("actions/setup-go@v5.2.0", { ...pin, cache: true }, read)).toEqual(expected)
     expect(readSetup("actions/setup-go@v5", { "go-version-file": "./go.mod" }, read)).toEqual(expected)
     expect(readSetup(uses, pin)?.problem).toContain("go-version-file")
-    for (const ref of ["main", "v4", "v6", "v7"]) {
+    for (const ref of ["v4", "v6.1.0", "0123456789abcdef0123456789abcdef01234567"]) {
+      expect(readSetup(`actions/setup-go@${ref}`, pin, read)).toEqual(expected)
+    }
+    expect(readSetup(uses, { ...pin, cache: false }, read)).toEqual(expected)
+    // setup-go takes a minor version from the file as it takes one from `go-version`.
+    expect(readSetup(uses, pin, () => "go 1.23")).toEqual({ tools: [{ name: "go", version: "1.23" }] })
+    expect(readSetup(uses, pin, () => "go 1.20 // oldest")).toEqual({ tools: [{ name: "go", version: "1.20" }] })
+    const nested = { "go-version-file": "./tools/relay/go.mod", "cache-dependency-path": "tools/relay/go.sum" }
+    expect(readSetup(uses, nested, (path) => path === "tools/relay/go.mod" ? "go 1.27.3" : undefined)).toEqual(expected)
+    for (const ref of ["main", "v3", "v7"]) {
       expect(readSetup(`actions/setup-go@${ref}`, pin, read)?.problem).toContain("go-version-file")
     }
     for (
       const text of [
         undefined,
-        "go 1.23",
-        "go 1.20.0",
         "go 1.02.3",
+        "go 1",
         "go 1.23.4rc1",
         "go 1.23.4\ngo 1.23.5",
         "go 1.23.4\ntoolchain go1.24.0",
@@ -47,10 +55,14 @@ describe("readSetup", () => {
     }
     for (
       const input of [
-        { "go-version-file": "sub/go.mod" },
         { "go-version-file": "../go.mod" },
+        { "go-version-file": "/go.mod" },
+        { "go-version-file": "sub/../go.mod" },
+        { "go-version-file": "a/".repeat(9) + "go.mod" },
+        { "go-version-file": "go.work" },
+        { ...pin, cache: "maybe" },
+        { ...pin, "cache-dependency-path": ["go.sum"] },
         { ...pin, "GO-VERSION-FILE": "go.mod" },
-        { ...pin, cache: false },
         { ...pin, "check-latest": true }
       ]
     ) {
@@ -719,5 +731,40 @@ describe("readSetup", () => {
       command: "pnpm install",
       composite: true
     })
+  })
+})
+
+describe("setup steps the generated workflow repeats", () => {
+  it("reads the sbt launcher with only its reviewed options", () => {
+    expect(readSetup("sbt/setup-sbt@v1", undefined)).toEqual({ tools: [{ name: "sbt" }] })
+    expect(readSetup("sbt/setup-sbt@v1", { "sbt-runner-version": "1.10.7", "disk-cache": false })).toEqual({
+      tools: [{ name: "sbt", version: "1.10.7" }]
+    })
+    expect(readSetup("sbt/setup-sbt@v1", { "sbt-version": "1.10.7" })?.problem).toContain("setup-sbt options")
+  })
+
+  it("keeps every input but the version and the ones another step answers", () => {
+    expect(carriedInputs("actions/setup-java@v5", { "java-version": 21, Distribution: "zulu", cache: "gradle" }))
+      .toEqual({ cache: "gradle", distribution: "zulu" })
+    expect(carriedInputs("ruby/setup-ruby@v1", { "ruby-version": "3.4", "bundler-cache": true })).toBeUndefined()
+    expect(carriedInputs("astral-sh/setup-uv@v6", { "python-version": "3.13", "enable-cache": true }))
+      .toEqual({ "enable-cache": "true" })
+    expect(carriedInputs("actions/setup-node@v5", { cache: "npm" })).toBeUndefined()
+  })
+
+  it("never writes out an input that is no text or looks like a secret", () => {
+    expect(carriedInputs("actions/setup-java@v5", { distribution: ["zulu"], "server-password": "hunter2hunter2" }))
+      .toEqual({ distribution: "${{ withheld }}", "server-password": "${{ withheld }}" })
+    expect(carriedInputs("astral-sh/setup-uv@v6", { "api-key": "HUNTER_KEY", "cache-key": "abc" }))
+      .toEqual({ "api-key": "${{ withheld }}", "cache-key": "abc" })
+  })
+
+  it("keeps the names of the variables setup-java writes into Maven's settings", () => {
+    const names = { "gpg-passphrase": "GPG_PASS", "server-password": "MAVEN_PASSWORD", "server-username": "MAVEN_USER" }
+    expect(carriedInputs("actions/setup-java@v5", { "java-version": 21, ...names })).toEqual(names)
+    expect(carriedInputs("actions/setup-java@v5", { "server-password-env-var": "MAVEN_PASSWORD" }))
+      .toEqual({ "server-password-env-var": "MAVEN_PASSWORD" })
+    expect(carriedInputs("actions/setup-java@v5", { "server-password": "ghp_" + "a".repeat(36) }))
+      .toEqual({ "server-password": "${{ withheld }}" })
   })
 })

@@ -19,6 +19,7 @@ import {
   type Toolchain,
   treeOf
 } from "../contract/Inventory.vibe"
+import { carriedSetup } from "../inventory/Setup.vibe"
 import { type Variant, variantsOf } from "./Expressions.vibe"
 
 /**
@@ -117,15 +118,28 @@ export const chooseToolchains = (inventory: Ci): Choice => {
   // off, even if its version comes from a different job or from build.zig.zon.
   const zig = own.filter((tool) => tool.name === "zig" && ownerOf(tool) !== undefined)
   const disabled = zig.some((tool) => tool.disableZigCache === true)
+  // A tool with no setup step of the generator's own is installed as the repository's jobs install it. One step
+  // serves every job, so they must agree on everything but the version, in text the generated workflow can hold.
+  const setupOf = (name: string): Pick<Toolchain, "setup" | "with"> | "differs" | undefined => {
+    const steps = own.filter((tool) => tool.name === name && ownerOf(tool) !== undefined)
+    const [first] = steps
+    if (first?.action === undefined || carriedSetup(first.action)?.tool !== name) return undefined
+    const stepKey = (tool: Toolchain): string =>
+      JSON.stringify([tool.action?.split("@")[0]?.toLowerCase(), tool.with ?? {}])
+    if (steps.some((tool) => stepKey(tool) !== stepKey(first)) || stepKey(first).includes("${{")) return "differs"
+    return { setup: first.action, ...(first.with === undefined ? {} : { with: first.with }) }
+  }
   const repository = [...chosen.values()]
     .sort((left, right) => left.name < right.name ? -1 : 1)
     .map((toolchain): Toolchain => {
       const version = literalOf(toolchain) ?? fallbackOf(toolchain.name)
+      const setup = setupOf(toolchain.name)
       return {
         name: toolchain.name,
         source: toolchain.source,
         ...(version === undefined ? {} : { version }),
-        ...(toolchain.name === "zig" && disabled ? { disableZigCache: true } : {})
+        ...(toolchain.name === "zig" && disabled ? { disableZigCache: true } : {}),
+        ...(setup === "differs" ? {} : setup)
       }
     })
   const toolsOf = (job: Job, variant: Variant): ReadonlyArray<Toolchain> => {
@@ -144,7 +158,10 @@ export const chooseToolchains = (inventory: Ci): Choice => {
     )]
   }
 
-  const notes: Array<string> = []
+  const notes: Array<string> = repository.filter((tool) => setupOf(tool.name) === "differs").map((tool) =>
+    `${tool.name} is not installed by the generated workflow: its jobs set it up with inputs that differ or that ` +
+    `only the original workflow can fill in, so its steps run with what the runner has.`
+  )
   if (disabled && zig.some((tool) => !tool.disableZigCache)) {
     notes.push("Zig setup shares one cache setting across jobs. A job turned caching off, so it stays off for all.")
   }

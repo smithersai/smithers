@@ -750,6 +750,7 @@ what the job names.
 | `changes-machine`      | changes the machine it runs on: WHAT                                                                                                     |
 | `checkout`             | requests WHAT from actions/checkout, which this replay cannot reproduce                                                                  |
 | `computed-name`        | sets a Make variable whose name is computed                                                                                              |
+| `concurrent-steps`     | runs steps at the same time, and a replay runs them one after another; the job stays in your CI as it is                                 |
 | `condition`            | runs only when a condition holds that a replay cannot check                                                                              |
 | `condition-false`      | does not run on this kind of change                                                                                                      |
 | `conditional`          | depends on a Make conditional                                                                                                            |

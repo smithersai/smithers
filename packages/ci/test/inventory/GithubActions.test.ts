@@ -285,6 +285,38 @@ describe("readWorkflow steps", () => {
     expect(details(job)[1]).toBe(`${file}: test step 2 (Nothing) has neither run nor uses`)
   })
 
+  it("leaves out a job whose steps run at the same time", () => {
+    for (
+      const [key, step] of [
+        ["background", "{ id: server, run: bun serve, background: true }"],
+        ["background", "{ uses: actions/setup-node@v4, background: \"${{ true }}\" }"],
+        ["background", "{ uses: actions/upload-artifact@v4, with: { path: dist }, background: true }"],
+        ["wait", "{ wait: server }"],
+        ["wait-all", "{ wait-all: }"],
+        ["cancel", "{ cancel: server }"],
+        ["parallel", "{ parallel: [{ run: bun lint }, { run: bun test }] }"]
+      ] as const
+    ) {
+      const job = jobOf(withSteps(`\n      - ${step}\n`))
+      expect(job.steps).toEqual([])
+      expect(job.unsupported).toEqual([
+        {
+          feature: "concurrent-steps",
+          detail: `${file}: test step 1 uses \`${key}\`, which runs steps at the same time`
+        }
+      ])
+    }
+    const inOrder = jobOf(withSteps(`
+      - run: bun test
+        background: false
+      - run: bun serve
+        background: true
+        if: false
+`))
+    expect(inOrder.steps.map((step) => step.command)).toEqual(["bun test"])
+    expect(features(inOrder)).toEqual(["condition-false"])
+  })
+
   it("reports a step allowed to fail, and keeps the command", () => {
     const job = jobOf(withSteps(`
       - run: bun test

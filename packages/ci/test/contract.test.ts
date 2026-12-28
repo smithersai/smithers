@@ -1455,9 +1455,31 @@ describe("contract changes, sixth round: a job that cannot be reproduced is neve
         "  ci.yml:e2e     needs service containers, which only GitHub starts; the job stays in your CI as it is"
       ].join("\n")
     )
-    expect(Inventory.refusal(decode({ ...inventory, jobs: [] }))).toBe(
-      "no job runs on a push or a pull request, and the repository root has no `ci` recipe or script"
+    const none = "no job runs on a push or a pull request, and the repository root has no `ci` recipe or script"
+    expect(Inventory.refusal(decode({ ...inventory, jobs: [] }))).toBe(none)
+    // It names the checks the repository has, and runs none of them unasked.
+    const check = (source: string, file: string, name: string) => ({
+      id: `${file}:${name}`,
+      source,
+      file,
+      name,
+      needs: [],
+      matrix: [],
+      steps: [],
+      triggers: [],
+      unsupported: []
+    })
+    const manifest = [check("package-json", "package.json", "lint"), check("package-json", "package.json", "test")]
+    expect(Inventory.refusal(decode({
+      ...inventory,
+      jobs: [...manifest, check("package-json", "package.json", "deploy"), check("makefile", "Makefile", "test")]
+    }))).toBe(
+      `${none}. Its package.json has \`lint\`, \`test\`: ` +
+        "add a `ci` script that runs the ones a change must pass, commit it and run again"
     )
+    expect(Inventory.refusal(decode({ ...inventory, jobs: [check("makefile", "Makefile", "test")] })))
+      .toContain("Its Makefile has `test`: add a `ci` recipe")
+    expect(Inventory.refusal(decode({ ...inventory, jobs: [check("makefile", "docs/Makefile", "test")] }))).toBe(none)
   })
 
   it("lists every CI job it leaves out, with the reasons", () => {
