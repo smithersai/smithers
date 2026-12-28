@@ -1,6 +1,6 @@
 import { copyFileSync, globSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, posix } from "node:path"
-import { fontFamilies, illustrations, layers, Markdown, MarkdownParser, renderView, sheet, typography } from "../../ci/scripts/site/shell.mjs"
+import { deviceHead, fontFamilies, illustrations, layers, Markdown, MarkdownParser, renderView, sheet, typography } from "../../ci/scripts/site/shell.mjs"
 import { slugify } from "../../ci/scripts/site/components.mjs"
 import { close, copyLabel, day, description, headline, installs, lead, prompt, promptNote, proof, questions, read, shared, title } from "./content.mjs"
 
@@ -83,7 +83,7 @@ async function page(name, summary, view, surface = "home") {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
+${deviceHead}
 <meta name="description" content="${escape(summary)}">
 ${fontFamilies.map(family => `<link rel="preload" as="font" type="font/woff2" href="/fonts/${family}.woff2" crossorigin>`).join("\n")}
 <link rel="icon" href="/favicon.svg">

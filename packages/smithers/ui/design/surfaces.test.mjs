@@ -54,6 +54,11 @@ test("home screen icons are opaque, so iOS doesn't put the violet mark on black"
   assert.match(read("apps/site/docs-redirect/src/agent/Page.ts"), /<link rel="apple-touch-icon" href="\/apple-touch-icon\.png"/)
 })
 
+test("the FS site takes its toolbar colors, icon and palette from the CI shell", () => {
+  assert.match(read("packages/fs/site/build.mjs"), /^\$\{deviceHead\}$/m)
+  assert.doesNotMatch(read("packages/fs/site/fs.css"), /#[\da-f]{3,8}\b(?=[;\s)])/i)
+})
+
 test("the Agent stylesheet uses Paper colors and Geist", () => {
   const css = read("apps/site/docs-redirect/src/agent/Style.ts")
   const [night, day] = css.split("export const css")

@@ -27,6 +27,8 @@ site with that site's next release.
   opaque home screen icon.
 - Bazel's first preview image shows the current card, and its code blocks scroll
   from the keyboard.
+- The Smithers FS page takes its toolbar colors, icon and prompt color from the CI
+  shell. It has no address yet, so it has no preview card.
 - Docs diagrams use Paper colors when GitHub shows them without the site's styles.
 
 `packages/smithers/ui/design/surfaces.test.mjs` checks each copied color against

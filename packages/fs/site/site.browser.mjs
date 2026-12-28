@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { after, before, test } from "node:test"
 import { chromium } from "playwright"
 import { build } from "./build.mjs"
+import { paperTokens } from "@smthrs/ui/design"
 import { commit, prompt, proof, read } from "./content.mjs"
 
 const dir = import.meta.dirname
@@ -114,6 +115,23 @@ test("a refused clipboard selects the prompt and never says that it copied", asy
   await p.getByText("Press ⌘C to copy").waitFor()
   assert.equal(await p.evaluate(() => getSelection().toString()), prompt)
   assert.equal(await p.getByText("Copied").count(), 0)
+})
+
+test("every page has the Smithers toolbar colors and icon, and code shows every character", async t => {
+  const p = await open(t)
+  for (const path of [...files.keys()].filter(path => path.endsWith("/"))) {
+    await p.goto(origin + path)
+    for (const scheme of ["light", "dark"]) {
+      assert.equal(await p.locator(`meta[name=theme-color][media*=${scheme}]`).getAttribute("content"), paperTokens[scheme].paper, path)
+    }
+    assert.equal(await p.locator("link[rel=apple-touch-icon]").count(), 1, path)
+    // Geist Mono joins -- and // unless ligatures are off or letters are spaced.
+    const joined = await p.locator("pre, code").evaluateAll(nodes => nodes.filter(node => {
+      const style = getComputedStyle(node)
+      return style.fontVariantLigatures !== "none" && ["normal", "0px"].includes(style.letterSpacing)
+    }).map(node => node.textContent))
+    assert.deepEqual(joined, [], path)
+  }
 })
 
 test("docs preserve every code example, table row, current page and mobile navigation", async t => {

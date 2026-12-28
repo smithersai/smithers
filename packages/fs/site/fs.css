@@ -68,7 +68,7 @@
 .fs .docs pre code { font-size: inherit; letter-spacing: -.02em }
 .fs .docs .line { display: inline-block; vertical-align: top; width: 100% }
 .fs .docs .sh .line { padding-left: 2ch }
-.fs .docs .sh .line:not(.comment)::before { content: "$ "; color: #6fe6be; margin-left: -2ch }
+.fs .docs .sh .line:not(.comment)::before { content: "$ "; color: var(--panel-prompt); margin-left: -2ch }
 .fs .docs pre .word { display: inline-block; max-width: 100% }
 .fs .docs .tree .line { padding-left: 4ch; text-indent: -4ch }
 .fs .docs .tree .word { text-indent: 0 }
