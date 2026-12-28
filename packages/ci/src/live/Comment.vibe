@@ -3,7 +3,7 @@
  * @since 1.0.0
  */
 
-import { GitHub } from "@smthrs/integrations"
+import { Core, GitHub } from "@smthrs/integrations"
 import type { feedback } from "./Feedback.vibe"
 
 const marker = "<!-- smithers-ci:check:v1 -->"
@@ -18,6 +18,7 @@ const pullSchema = Schema.Struct({
   base: Schema.Struct({ repo: Repo }),
   merge_commit_sha: Schema.NullOr(Schema.String)
 })
+const mergeCommit = Schema.Struct({ parents: Schema.Array(Schema.Struct({ sha: Schema.String })) })
 const comments = Schema.Array(Schema.Struct({
   id: positive,
   body: Schema.NullOr(Schema.String),
@@ -66,8 +67,22 @@ export effect function record(channel: "comment" | "checks" | "report", outcome:
   try logDebug("Smithers CI · GitHub " + channel + " · " + outcome)
 }
 
+// A lost reply or a server failure may hide a write GitHub applied. A refusal is
+// final, and a rate limit outlasts the seconds this report may wait.
+const unsettled = (cause: Cause.Cause<unknown>) => {
+  const error = Cause.squash(cause)
+  if (!Core.IntegrationError.isIntegrationError(error) || error.details?.["rateLimited"] === true) return false
+  return error.details?.["outcomeUnknown"] === true || error.details?.["retryable"] === true
+}
+
+const missing = (cause: Cause.Cause<unknown>) => {
+  const error = Cause.squash(cause)
+  return Core.IntegrationError.isIntegrationError(error) && error.details?.["status"] === 404
+}
+
 /** Update only the current pull request. The Actions workflow serializes competing
  * runs. A replay of an attempt cannot append more annotations or reopen its check.
+ * A result whose reply was lost is read back before it is sent again.
  * @category reporting
  * @since 1.0.0
  */
@@ -85,8 +100,21 @@ export effect function updateComment(report: Report, apiBaseUrl = "https://api.g
   effect function current() {
     const pull = try client.request("GET", path + "/pulls/" + report.number, undefined, { schema: pullSchema })
     if (String(pull.number) !== report.number || pull.head.repo?.full_name !== name || pull.base.repo.full_name !== name) return "foreign"
+    if (pull.state !== "open") return "stale"
     const matches = (sha: string) => sha === pull.head.sha || (!report.headOnly && sha === pull.merge_commit_sha)
-    return pull.state === "open" && matches(report.eventSha) && matches(report.revision) ? "current" : "stale"
+    if (matches(report.eventSha) && matches(report.revision)) return "current"
+    // GitHub rebuilds the test merge when the base branch moves, but starts no
+    // new run for it. The tested merge still owes its result while its second
+    // parent is the current head. That result names only the tested revision.
+    if (report.headOnly || (report.revision !== report.eventSha && report.revision !== pull.head.sha)) return "stale"
+    const tested = try exit(client.request("GET", path + "/git/commits/" + report.eventSha, undefined, { schema: mergeCommit }))
+    if (Exit.isFailure(tested)) {
+      // Stale cancels the check for good, so only a missing commit may say it.
+      if (missing(tested.cause)) return "stale"
+      return try failCause(tested.cause)
+    }
+    const parents = tested.value.parents
+    return parents.length === 2 && parents[1]!.sha === pull.head.sha ? "current" : "stale"
   }
 
   // The SDK's durable CheckRun action does not model diagnostic annotations.
@@ -100,14 +128,12 @@ export effect function updateComment(report: Report, apiBaseUrl = "https://api.g
   }
 
   // Finish both scans before validating the head. Share that validation
-  // only within this update and keep either channel usable if the other fails.
-  const [threadRead, checksRead] = try Effect.all([
-    exit(client.paginate(thread)), exit(readChecks())
-  ], { concurrency: 2 })
-  const head = try Effect.cached(current())
-  effect function check() {
-    if (Exit.isFailure(checksRead)) return try failCause(checksRead.cause)
-    const page = checksRead.value
+  // only within one round and keep either channel usable if the other fails.
+  type Read<A> = Exit.Exit<A, unknown>
+  type Head = ("foreign" | "current" | "stale")!unknown
+  effect function check(read: Read<typeof checks.Type | undefined>, head: Head) {
+    if (Exit.isFailure(read)) return try failCause(read.cause)
+    const page = read.value
     if (!page || !output || !url || !run) return
     const matches = page.check_runs.filter((row) => row.app?.slug === "github-actions" &&
       row.name === checkName && row.external_id === run && row.head_sha === report.revision)
@@ -137,9 +163,9 @@ export effect function updateComment(report: Report, apiBaseUrl = "https://api.g
     try record("checks", own ? "updated" : "created")
   }
 
-  effect function comment() {
-    if (Exit.isFailure(threadRead)) return try failCause(threadRead.cause)
-    const page = threadRead.value
+  effect function comment(read: Read<{ readonly items: ReadonlyArray<unknown>; readonly truncated: boolean }>, head: Head) {
+    if (Exit.isFailure(read)) return try failCause(read.cause)
+    const page = read.value
     // A partial list could hide our earlier write.
     if (page.truncated) return try record("comment", "truncated")
     const rows = try Schema.decodeUnknownEffect(comments)(page.items)
@@ -164,10 +190,31 @@ export effect function updateComment(report: Report, apiBaseUrl = "https://api.g
     try record("comment", own ? "updated" : "created")
   }
 
-  const [message, result] = try Effect.all([exit(comment()), exit(check())], { concurrency: 2 })
-  if (Exit.isFailure(result)) {
+  // Later progress replaces a lost progress update. Nothing replaces a lost result.
+  const rounds = output?.conclusion ? 3 : 1
+  let message: Exit.Exit<void, unknown> | undefined
+  let result: Exit.Exit<void, unknown> | undefined
+  for (let round = 1; round <= rounds; round++) {
+    const again = (last: typeof message) => !last || (Exit.isFailure(last) && unsettled(last.cause))
+    const sendMessage = again(message)
+    const sendResult = again(result)
+    if (!sendMessage && !sendResult) break
+    if (round > 1) try sleep((round - 1) * 500)
+    const [threadRead, checksRead] = try Effect.all([
+      sendMessage ? exit(client.paginate(thread)) : succeed(undefined),
+      sendResult ? exit(readChecks()) : succeed(undefined)
+    ], { concurrency: 2 })
+    const head = try Effect.cached(current())
+    const [nextMessage, nextResult] = try Effect.all([
+      threadRead ? exit(comment(threadRead, head)) : succeed(message),
+      checksRead ? exit(check(checksRead, head)) : succeed(result)
+    ], { concurrency: 2 })
+    message = nextMessage
+    result = nextResult
+  }
+  if (result && Exit.isFailure(result)) {
     try record("checks", "unavailable")
     try Console.error("Smithers CI could not update Checks. Verify checks write access.")
   }
-  if (Exit.isFailure(message)) try failCause(message.cause)
+  if (message && Exit.isFailure(message)) try failCause(message.cause)
 }

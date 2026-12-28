@@ -30,7 +30,9 @@ effect function send(revision: string, env: Environment, update: Update, origin?
   if (!target) return
   const output = feedback(revision, update)
   const write = updateComment({ ...target, output, markdown: output.markdown }, origin)
-  withSpan(timeout(write, "6 seconds"), "smithers.ci.github", { attributes: { phase: update.phase } }) catch effect () => {
+  // A result has no later update to replace it, so leave time to read back a lost reply.
+  const limit = output.conclusion ? "15 seconds" : "6 seconds"
+  withSpan(timeout(write, limit), "smithers.ci.github", { attributes: { phase: update.phase } }) catch effect () => {
     try record("report", "unavailable")
     try Console.error("Smithers CI could not publish all GitHub feedback. See the job summary.")
   }
