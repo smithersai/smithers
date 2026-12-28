@@ -20,6 +20,14 @@ const apiDoc = read("docs/api.md");
 const barrelSource = read("src/index.ts");
 
 describe("consumer theming guides", () => {
+  test("both READMEs describe the generated Paper theme", () => {
+    for (const path of ["README.md", "src/README.md"]) {
+      const guide = read(path).replace(/\s+/g, " ");
+      expect(guide, path).toContain("src/themes/paper.ts");
+      expect(guide, path).not.toMatch(/16 variants|fucory\.ts|data-palette/);
+    }
+  });
+
   test("contrast guidance describes retained Paper variants and fixed token inputs", () => {
     const guide = read("docs/concepts/contrast-budget.md").replace(/\s+/g, " ");
     expect(guide).toContain("Paper light and dark");

@@ -32,10 +32,11 @@ type Element = { classes: readonly string[]; states: readonly string[] };
 
 /** True when every simple part of one compound selector applies to `element`. */
 function matches(compound: string, element: Element): boolean {
-  const parts = compound.trim().match(/\.[\w-]+|:not\([^)]*\)|::?[\w-]+|\[[^\]]*\]|^\*$|^[a-z]+/g);
+  const parts = compound.trim().match(/\.[\w-]+|:(?:not|where)\([^)]*\)|::?[\w-]+|\[[^\]]*\]|^\*$|^[a-z]+/g);
   if (parts === null || compound.includes(" ") || compound.includes(",")) return false;
   return parts.every((part) => {
     if (part.startsWith(".")) return element.classes.includes(part.slice(1));
+    if (part.startsWith(":where(")) return matches(part.slice(7, -1), element);
     if (part.startsWith(":not(")) {
       const inner = part.slice(5, -1);
       return !matches(inner, element);
@@ -48,10 +49,10 @@ function matches(compound: string, element: Element): boolean {
 
 /** CSS specificity of one compound selector as (classes+attributes+pseudo-classes, elements). */
 function specificity(compound: string): number {
-  const parts = compound.trim().match(/\.[\w-]+|:not\([^)]*\)|::?[\w-]+|\[[^\]]*\]/g) ?? [];
+  const parts = compound.trim().match(/\.[\w-]+|:(?:not|where)\([^)]*\)|::?[\w-]+|\[[^\]]*\]/g) ?? [];
   return parts.reduce((total, part) => {
     if (part.startsWith(":not(")) return total + specificity(part.slice(5, -1));
-    if (part.startsWith("::")) return total;
+    if (part.startsWith("::") || part.startsWith(":where(")) return total;
     return total + 1;
   }, 0);
 }
@@ -152,7 +153,9 @@ describe("the resolved fill on a tinted button", () => {
   test("the resolver is load bearing: it sees the generic rules that also match", () => {
     // Guards the test itself. If `matches` stopped matching `.button:hover`
     // against `.button.primary`, every assertion above would pass vacuously.
-    expect(matches(".button:hover", { classes: ["button", "primary"], states: ["hover"] })).toBe(true);
+    const hover = ".button:where(:hover):not(:disabled)";
+    expect(matches(hover, { classes: ["button", "primary"], states: ["hover"] })).toBe(true);
+    expect(specificity(hover)).toBe(2);
     expect(matches(".primary:active:not(:disabled)", { classes: ["button", "primary"], states: ["active"] })).toBe(true);
     expect(specificity(".button:active:not(:disabled)")).toBe(3);
     expect(specificity(".button.primary,.primary".split(",")[0]!)).toBe(2);
