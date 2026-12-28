@@ -93,6 +93,13 @@ fn fuzz_abi_arbitrary_bytes_never_panic() {
     let mut rng = Rng::new(fuzz_seed());
     let iters = fuzz_iters(2_000);
 
+    // Repository requests stay inside this directory. `not-a-directory` is a
+    // file, so even `init` fails below it without creating anything.
+    let sandbox = TempDir::new().unwrap();
+    let blocked = sandbox.path().join("not-a-directory");
+    fs::write(&blocked, b"").unwrap();
+    let no_repo = sandbox.path().join("no-repo");
+
     // Seed corpus of adversarial JSON/non-JSON frames
     let seeds: &[&[u8]] = &[
         b"",
@@ -102,15 +109,22 @@ fn fuzz_abi_arbitrary_bytes_never_panic() {
         b"{\"op\":\"unknown\"}",
         b"{\"op\":\"init\",\"root\":\"\"}",
         b"{\"op\":\"init\",\"root\":\"/nonexistent/path/\x00\"}",
-        b"{\"op\":\"snapshot\",\"root\":\"/tmp\",\"message\":null}",
-        b"{\"op\":\"restore\",\"root\":\"/tmp\",\"changeId\":\"../../../../etc/passwd\"}",
-        b"{\"op\":\"diff\",\"root\":\"/tmp\",\"from\":\"\",\"to\":\"\"}",
-        b"{\"op\":\"workspaceAdd\",\"root\":\"/tmp\",\"name\":\"\",\"path\":\"\"}",
-        b"{\"op\":\"workspaceForget\",\"root\":\"/tmp\",\"name\":\"default\"}",
-        b"{\"op\":\"opRestore\",\"root\":\"/tmp\",\"operationId\":\"zzzz\"}",
         &[0xff, 0xfe, 0x00, 0x80, 0xc0, 0xaf],
     ];
-    for (i, seed) in seeds.iter().enumerate() {
+    let repo_seeds = [
+        json!({"op": "snapshot", "root": no_repo, "message": null}),
+        json!({"op": "restore", "root": no_repo, "changeId": "../../../../etc/passwd"}),
+        json!({"op": "diff", "root": no_repo, "from": "", "to": ""}),
+        json!({"op": "workspaceAdd", "root": no_repo, "name": "", "path": ""}),
+        json!({"op": "workspaceForget", "root": no_repo, "name": "default"}),
+        json!({"op": "opRestore", "root": no_repo, "operationId": "zzzz"}),
+    ]
+    .map(|request| serde_json::to_vec(&request).unwrap());
+    let seeds = seeds
+        .iter()
+        .copied()
+        .chain(repo_seeds.iter().map(Vec::as_slice));
+    for (i, seed) in seeds.enumerate() {
         let resp = abi::call_json(seed);
         assert_valid_abi_envelope(&resp, &format!("seed[{i}]"));
     }
@@ -131,9 +145,10 @@ fn fuzz_abi_arbitrary_bytes_never_panic() {
                 "bogus",
             ];
             let op = ops_names[rng.usize(ops_names.len())];
+            let suffix = rng.ascii_or_control(24).replace(['/', '\\'], "_");
             let req = json!({
                 "op": op,
-                "root": format!("/nonexistent-fuzz-root-{}", rng.ascii_or_control(24)),
+                "root": blocked.join(format!("root-{suffix}")),
                 "message": rng.ascii_or_control(32),
                 "changeId": rng.ascii_or_control(24),
                 "from": rng.ascii_or_control(16),
@@ -147,6 +162,12 @@ fn fuzz_abi_arbitrary_bytes_never_panic() {
         let resp = abi::call_json(&payload);
         assert_valid_abi_envelope(&resp, &format!("iter[{i}]"));
     }
+
+    let entries: Vec<_> = fs::read_dir(sandbox.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(entries, ["not-a-directory"]);
 }
 
 #[test]

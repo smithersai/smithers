@@ -2,7 +2,7 @@
 //!
 //! One op per call. The request/response shapes are FROZEN — they are the
 //! contract between this crate and the TypeScript bridge in
-//! `packages/jj/src/browser/`. `root` is an absolute path inside the WASI
+//! `packages/smithers/flows/jj/src/browser/`. `root` is an absolute path inside the WASI
 //! namespace: the jj workspace root.
 
 use serde::Deserialize;
