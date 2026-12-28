@@ -36,8 +36,19 @@ try {
   run('leanc', ['-c', join(build, 'retention.c'), '-o', join(build, 'retention.o')])
   // Dynamic linking keeps the entire isolated build well below the disk budget.
   const executable = join(build, 'retention-reference')
-  run('leanc', ['-leanshared', join(build, 'retention.o'), `-Wl,-rpath,${library}`, '-o', executable])
-  run(process.execPath, ['--experimental-strip-types', join(directory, 'check.mjs'), executable])
+  // Lean 4.32's Linux driver consumes -leanshared without linking the Lean
+  // runtime. Name the shared libraries shipped with the pinned toolchain.
+  const object = join(build, 'retention.o')
+  const inputs = process.platform === 'linux'
+    ? [object, '-lInit_shared', '-lleanshared_1', '-lleanshared_2', '-lleanshared']
+    : ['-leanshared', object]
+  run('leanc', [...inputs, `-Wl,-rpath,${library}`, '-o', executable])
+  // The production history code imports .vibe modules. Resolve the loader
+  // from the package because the reference process starts in a temporary tree.
+  run(process.execPath, [
+    '--import', import.meta.resolve('vibelang/register'),
+    '--experimental-strip-types', join(directory, 'check.mjs'), executable
+  ])
 } finally {
   rmSync(build, { recursive: true, force: true })
 }

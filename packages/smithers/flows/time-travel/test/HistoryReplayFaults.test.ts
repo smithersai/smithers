@@ -1,10 +1,10 @@
 /** Unhappy paths deliberately inject faulty Effect journal services. Happy
  * persistence transport replay is in HistoryPersistence; no mock happy path. */
 import * as Journal from "@smthrs/journal/Journal"
+import * as Event from "@smthrs/journal/JournalEvent"
 import * as CacheStore from "@smthrs/step-cache/CacheStore"
 import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import * as Event from "@smthrs/journal/JournalEvent"
 import * as Replay from "../src/internal/Replay.ts"
 
 const countEntries = { initial: 0, reduce: (n: number) => n + 1 }
@@ -35,10 +35,11 @@ const refuse = async (pages: ReadonlyArray<Journal.EntriesPage>, maxEntries = 10
       })
   })
   const result = await Effect.runPromise(
-    Effect.flip(Replay.rederive({ lineageId: "lineage", seq: 100 }, countEntries, { runId: "fault-run", maxEntries })).pipe(
-      Effect.provideService(Journal.Journal, journal),
-      Effect.provideService(CacheStore.CacheStore, CacheStore.makeNoop())
-    )
+    Effect.flip(Replay.rederive({ lineageId: "lineage", seq: 100 }, countEntries, { runId: "fault-run", maxEntries }))
+      .pipe(
+        Effect.provideService(Journal.Journal, journal),
+        Effect.provideService(CacheStore.CacheStore, CacheStore.makeNoop())
+      )
   )
   return { result, calls, cursors }
 }

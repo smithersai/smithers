@@ -44,10 +44,13 @@ describe("c5f34c0eebc71f5694904071641b452b9a9a6065 strict history budgets", () =
 
   it("propagates upstream faults and stops demand at the first rejected record", async () => {
     let evaluated = 0
-    const stream = Stream.fromIterable([1, 2, 3, 4]).pipe(Stream.rechunk(1), Stream.map((value) => {
-      evaluated++
-      return value
-    }))
+    const stream = Stream.fromIterable([1, 2, 3, 4]).pipe(
+      Stream.rechunk(1),
+      Stream.map((value) => {
+        evaluated++
+        return value
+      })
+    )
     const error = await Effect.runPromise(
       Effect.flip(Bounded.collect(stream, context, { maxEvents: 1, maxBytes: 100, maxEventBytes: 100 }))
     )

@@ -59,7 +59,9 @@ test("one-shot run reports an invalid worker deadline and cleans up its server",
   const inputs = new URL("../inputs.mjs", import.meta.url).href
   const server = new URL("../server.mjs", import.meta.url).href
   const result = spawnSync(process.execPath, [
-    "--input-type=module", "--eval", `
+    "--input-type=module",
+    "--eval",
+    `
 import { createHash } from "node:crypto"
 import { mkdirSync, rmSync } from "node:fs"
 import { digest } from ${JSON.stringify(inputs)}

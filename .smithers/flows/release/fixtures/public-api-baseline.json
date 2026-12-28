@@ -458,7 +458,7 @@
         "internal/ModelStep.d.ts": "847769731252da1cb6e44eb67b679b7543971c7063967c58994bd4cc50e6051e",
         "internal/PendingApproval.d.ts": "455ba27c8af497bdc77807cdca1d1482f8dcb2dd79249f18e50ef8a593122b39",
         "internal/PromptChild.d.ts": "a831f9622b371d29c1bf2debcc268d2e4409f46db2e5aa9e92686ef0e1b2bc5b",
-        "internal/RetryStep.d.ts": "87c1dcf0a5d859bb666fe487476290dc88eb177ced1b85a2f399cbc91beada40",
+        "internal/RetryStep.d.ts": "63de4ce183ee2b0698e504a2b393a57ade5ff04c15047819714f58409ad73e9f",
         "internal/StepTrace.d.ts": "608b73af8ee1070c6fb78834a4120a70a888b43e1f07533298a858e133113ee5",
         "internal/TraceOrder.d.ts": "08f1ad263275343d41f439cb9f7d7832ec408c9b1d47135905473db8e6b9b3ff",
         "internal/Truncate.d.ts": "1bb83f0835586bfc67d90e70c165038c266190a0dd2a3c8d9843cc1a336c9942",
@@ -1450,7 +1450,7 @@
         "internal/HostTools.d.ts": "b085bef82da0e36d718653d7c9b7fe572c9bbb0c4556758df272c6c1b93f70fd",
         "internal/InputPackage.d.ts": "b655e444fd6cb4ded8d62fbe734260896886dec59b28322d156a11e2dc281651",
         "internal/InstalledTree.d.ts": "8cb16bbc46fe6c9b9992735832c4b838fa6808f09b53a0480e69c82e3051a98e",
-        "internal/KeptCheckout.d.ts": "5c17112b75ffa65dcd1ca685ab349740a5b425e9996274ed5505a8ee002685bc",
+        "internal/KeptCheckout.d.ts": "93a6d6898a95ec56f8d8503f08b6a0a9ccf424f88554637c63596f9ef9088397",
         "internal/Machine.d.ts": "94530adcfd01e03c20a5fdc86de613354796e371661319998a66396be7672378",
         "internal/MissingTool.d.ts": "da6565584fabe84a221eb9b1ba16d4c5dfa78b22415aab6e8f48978442cc5387",
         "internal/ModuleEvidence.d.ts": "c9a4f4e065073d790648b0097858a685461387a88d6147ce7b875c23c421cf77",
@@ -3302,7 +3302,7 @@
         "Migrations.d.ts": "4baaa25b2525b029e5855c3254b3edcb0b2b42f3c1dd369769ada75cfa72d137",
         "Monitor.d.ts": "0ac9c20af854d5e51cec3874c4633e2642f3505ac951b942de3c313f69b9b97f",
         "ScopedToken.d.ts": "a6b083bff898b6f12d8fd6d52faf7685d46f6654dc7068821cb3d30dc80feb53",
-        "SqlControlRuntime.d.ts": "9498cc7ddf462d911a2758df7d1d7c028823743cb92a5775bc7b2ebea34d1d2f",
+        "SqlControlRuntime.d.ts": "03a765ac38364ff218893ca04a7c2675c5b736e979757825f89aa65f438cc03c",
         "SqlCredentialStore.d.ts": "b487564c51388e781ed8eacf63790947fcc93191aba9a30c28b243a44f18a9ad",
         "Steering.d.ts": "c2822f7555b80ed4a6054393bef9c8da5e0afa30aaf3aaee2e9aa786c93e170e",
         "SystemFlows.d.ts": "db1a4e42f5fa322a757fb22eb3be2a53d55b1f540fb7a67dc7b12669e6543b36",
@@ -4284,9 +4284,9 @@
       },
       "declarations": {
         "ErrorCode.d.ts": "642bca9428483ca4e6c19002a636af01da79892d3483b23cc51b596f0820095d",
-        "ErrorShape.d.ts": "7257cdbba5d13523fbb2ddca8b74e1f3c269233b95a2bedbe527d607d0611c3b",
-        "SmithersError.d.ts": "cb1d4d6aee0e5ab831b1947f62a4eafa753cc24c2b6ce6caf3bee0a9766d0a46",
-        "index.d.ts": "0b302283ef1214090a832a1c06664a2ac7ef0c3ce47cb1ebcf461d892ea32a86"
+        "ErrorShape.d.ts": "2f118fe56a26baf56fd8bcff2079cfea9faf1b78379d0acea6457e55bdbf3f4f",
+        "SmithersError.d.ts": "c19efe37f561c09b46c7c7de674b4192bd7dd6c0b3897e47444b19e7b7d15e82",
+        "index.d.ts": "17c8cb175806580f76037e411c5e6ca48a9e10d7c13a3d9407d15c7b76272e8d"
       }
     },
     "@smthrs/evals": {
@@ -8229,8 +8229,8 @@
         "Resource.d.ts": "0aac1e7a9bfb28b241b0030c51be8c9b5ab70c8a3851d3b70334960ba7453ae8",
         "index.d.ts": "f9c6034537e455331e92423565f419442182a8505c54d4c7669d4feac7333e90",
         "internal/exportRedaction.d.ts": "2e7b55cf1ff5796a467dc88d7222fc61e0ee3179ba9181d4a49c1309fa9db5e7",
-        "internal/otlpJson.d.ts": "950983eaa0ef540d1414159e8f9d265d81b874bb4bbef2f0de0c473c9737ba2d",
-        "internal/otlpResponse.d.ts": "c643e3c9a3c5c25109947d771cd21ce4404430751b955780b0ca7a058f6093a9",
+        "internal/otlpJson.d.ts": "aae21be55494324fa2149881440e601f0ab75b89e052c3752edfa187ecd9f026",
+        "internal/otlpResponse.d.ts": "d3e24d087852f0f589ab4fca6b46fba3051ca692237b34c77c118862f79cec33",
         "internal/schemaIssuePath.d.ts": "d1121b36495f65d0503eceb0170cee739e9ebdfdab2f0aed169c7f0083f21f4d",
         "internal/split.d.ts": "e2271f312cd9f0299611ce2bda52933bb84965b2e9587f0d37df4f582e32bb54"
       }
@@ -8508,7 +8508,7 @@
       },
       "declarations": {
         "Bounded.d.ts": "c883a6da7903ca9f2167817081837c45816704a4796462d1aa45ea1356f65ab0",
-        "Burndown.d.ts": "5b8a5cd95642f8171a2ab60125c2822513f84e5af006d6320c55f9a8b8f6357d",
+        "Burndown.d.ts": "2b5c9a693ddd0a1b00641126632de00df6ceb6018f02217163319a9c0b7bec2a",
         "CheckSuite.d.ts": "5ae4a2a9bf58e4019c7f14f4fb2688a6e66bf0b6ecee61ba94b9e043eb97f5a2",
         "Debate.d.ts": "4144f45052374b4dda6081d3c0a2396bdd58f70c65e4a6562c18e425df9e45de",
         "DelegationChain.d.ts": "1e0f2329a42f841e1026f729594191a34fa721c92efdc863958f61f00b961720",
@@ -8734,7 +8734,7 @@
         "Node.d.ts": "0e29c36cc8639c8326424da81a9dddcbbb4ceb8b7d8e61fcf914b4bfe5054c16",
         "Placement.d.ts": "9914b18e1ae13b690f4e0a91536bd7c6b3a4f4d627710159a84b4930b982c6f8",
         "Plan.d.ts": "dfc94d6be4690d1d81d83479b95279e6a15e279815bbfda739ea348cab01cb11",
-        "PlanDiff.d.ts": "c822a9bb487c2dacee7afa41770e4aff71acd80231d64b26777dd9d796a4eca3",
+        "PlanDiff.d.ts": "48481706c099d9f9d5f677697fe1905119a6dfcf10f91d55740152fcb8d121a6",
         "Planned.d.ts": "ed99b5e12c6608496d894364ae9b1842c06e57ca773ce2133d5fa862d59c7416",
         "Repetition.d.ts": "db354cb2f7738e5cb962ef899898b4a35866a3f69fb023269675bfd4a5b368b3",
         "Scheduling.d.ts": "cddd3262a496e542b8693dc241eebdbc877698df53ddfc28138313af78d9d880",
@@ -11012,7 +11012,7 @@
         "SearchContract.d.ts": "17419adfefe216d5e54e12253df6d2472b9cb7c5465922fd2ea5b4b841c628e7",
         "ShellCommand.d.ts": "57b2b99ef3776341dabd29afad5ab5551bddd7435078fa0431b21baec72be73e",
         "StdError.d.ts": "42d99a2af4394b90a71000ac95c6d9639b1bbe21c37c9f84b66171ecbb869dad",
-        "TestRun.d.ts": "79789378498d8c4bc28863db0798810def7dae7af51e9951aa9822e1d6a0fd91",
+        "TestRun.d.ts": "7fc665ca0da4730e7eb021860250bd8865d9a09e680c055b2eb5edeb0343acea",
         "TestRunner.d.ts": "19c3a57e1e42a410d118d6456fb978d4f140af251de04007f52a147e27ba1d53",
         "TreeFingerprint.d.ts": "2cc87ccd25d513558aa24896f8f10653cca8d68576f27a947d56ccab1640fb74",
         "UpdatePlan.d.ts": "0261736b4329c97a0dc8375479e1923d1f586ef581d62cfe51558013bfccb8ea",
@@ -11045,7 +11045,7 @@
         "internal/SearchContract.d.ts": "4777b02cf90ca990449b74b798ae674da3e7849ea52f1eb66d4a86b0805b0365",
         "internal/Symbols.d.ts": "1dfec34a341ccd38762cfc3b53bf3f00ab140f761597091cb3b089b4e5b0d810",
         "internal/Tar.d.ts": "fbfe9662b04e3907506a196ec757ae704c8fbe7dc23af7a66fa300d871314126",
-        "internal/TestReport.d.ts": "a080529613fbb62797ba701eaf2ce6424a4dd2fcf63580f2b2830d7b40684eb2",
+        "internal/TestReport.d.ts": "f2f499c626769b40f52fbb7a7d73bb1a7245dee009f0bf834d2adf4d47d737f0",
         "internal/Text.d.ts": "31d1821ee728629be98e17a39da0e743d8f57e8c99b794aad3c25246f66ff802",
         "internal/TimeoutMs.d.ts": "392f0c48cf2204fae0ec42fd6189bdfb43f245d818943058a88f035de032ac45",
         "internal/Url.d.ts": "6f365602e57f82f20b42b232a66cc8c702f3ff3e23e625f60efc2b54f5aec29f",

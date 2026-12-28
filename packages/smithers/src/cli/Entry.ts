@@ -10,6 +10,7 @@ import * as Positionals from "@smthrs/build-cli/Positionals"
 import * as Redaction from "@smthrs/journal/Redaction"
 import { type Context, Effect } from "effect"
 import { Cli } from "incur"
+import type { mount as mountCheckout } from "../internal/backend/Commands.ts"
 import { profileInvocation, withRegistryProject } from "../internal/Bootstrap.ts"
 import * as Failure from "../internal/Failure.ts"
 import type { earlyRefusal } from "../internal/FlowProject.ts"
@@ -48,7 +49,7 @@ const checkoutInvocation = ([group, verb, ...tail]: ReadonlyArray<string>) =>
 const scopedCli = (
   config: Runtime,
   refusal?: FlowRefusal,
-  mountBackend?: typeof import("../internal/backend/Commands.ts").mount
+  mountBackend?: typeof mountCheckout
 ) => {
   const globals = Positionals.globalOptions
   const cli = Positionals.guard(

@@ -1,9 +1,9 @@
 /** Production admission schema plus real SQLite counterexamples, not a journal
  * service double. Durable writer/consensus coverage needs canonical dependencies. */
+import * as Event from "@smthrs/journal/JournalEvent"
 import { Schema } from "effect"
 import { DatabaseSync } from "node:sqlite"
 import { describe, expect, it } from "vitest"
-import * as Event from "@smthrs/journal/JournalEvent"
 
 const input = (runId: string, sourceId = "producer", eventType = "observed") => ({
   runId,
