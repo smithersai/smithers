@@ -108,6 +108,14 @@ to print the skill with built-in components expanded. Use `--install codex`
 to print the installation command for Codex. Export local subflows from the
 browser where you saved them.
 
+## Edit a saved variant in more than one tab
+
+Reopen **New flow → Patterns → My flows** to see variants saved in another
+tab. If another tab changed the same automatic copy, your edits stay in a
+separate local draft. Name it and choose **Fork new variant** to keep both
+versions before opening a different flow. Only one working draft is stored
+in a browser profile.
+
 ## Create a Workflow
 
 Choose **New flow → Describe a workflow** or [open the creator directly](https://flows.smithers.sh/?create). The creator follows the editor’s light or dark theme.

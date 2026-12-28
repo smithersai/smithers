@@ -193,6 +193,91 @@ const draft = async page => {
   return readDraft(file.contents)
 }
 
+async function editorTabs(t) {
+  const context = await browser.newContext()
+  context.setDefaultTimeout(6000)
+  t.after(() => context.close())
+  await context.addInitScript(() => localStorage.setItem("smithers.flows.welcome.v1", "seen"))
+  const page = await context.newPage()
+  await page.goto(url)
+  await page.waitForSelector("#world .node")
+  return [page, await context.newPage()]
+}
+
+test("My flows lists and opens another tab’s new variant without reloading", async t => {
+  const [page, other] = await editorTabs(t)
+  await other.goto(url)
+  await other.fill("#name", "Review from the other tab")
+  await myFlows(other)
+  await other.fill("#variant-name", "Team rules")
+  await action(other, "fork-variant")
+
+  await myFlows(page)
+  const list = page.locator("#variant-list")
+  assert.equal(await list.locator("option").filter({ hasText: "Team rules" }).count(), 1)
+  await list.selectOption({ label: "Team rules" })
+  await action(page, "open-variant")
+  assert.equal(await page.inputValue("#name"), "Review from the other tab")
+})
+
+test("My flows keeps a conflicting draft separate from another tab’s saved version", async t => {
+  const [page, other] = await editorTabs(t)
+  await page.fill("#name", "Shared review")
+  // An obsolete pattern link opens the saved draft instead.
+  await other.goto(new URL("?pattern=removed-pattern&view=canvas", url).href)
+  assert.equal(await other.inputValue("#name"), "Shared review")
+  await page.fill("#name", "Published review")
+  // Seeing the updated list must not authorize an overwrite from a stale canvas.
+  await myFlows(other)
+  await other.keyboard.press("Escape")
+  await other.fill("#name", "Draft review")
+  assert.match(await other.textContent("#notice"), /another tab.*fork/i)
+  assert.match(await other.textContent("#saved"), /Draft saved/)
+  assert.equal(new URL(other.url()).search, "?view=canvas")
+  await other.reload()
+  assert.equal(await other.inputValue("#name"), "Draft review")
+  await other.fill("#name", "Edited after reload")
+  await myFlows(other)
+  await other.fill("#variant-name", "Local changes")
+  await action(other, "fork-variant")
+  await myFlows(other)
+  await other.locator("#variant-list").selectOption({ label: "My version" })
+  await action(other, "open-variant")
+  assert.equal(await other.inputValue("#name"), "Published review")
+  await action(other, "undo")
+  assert.equal(await other.inputValue("#name"), "Edited after reload")
+})
+
+test("My flows rejects stale explicit saves after a tab switches variants", async t => {
+  const [page, other] = await editorTabs(t)
+  await page.fill("#name", "Shared review")
+  await myFlows(page)
+  await page.fill("#variant-name", "Team rules")
+  await action(page, "save-current")
+  await other.goto(url)
+  await page.fill("#name", "Published review")
+  await myFlows(page)
+  await action(page, "save-current")
+  await myFlows(page)
+  await page.fill("#variant-name", "New branch")
+  await action(page, "fork-variant")
+
+  await other.fill("#name", "Draft review")
+  await myFlows(other)
+  await action(other, "save-current")
+  assert.match(await other.textContent(".variant-panel [role=alert]"), /another tab.*fork/i)
+  await other.locator("#variant-list").selectOption({ label: "New branch" })
+  await action(other, "open-variant")
+  await action(other, "undo")
+  assert.equal(await other.inputValue("#name"), "Draft review")
+  await myFlows(other)
+  await action(other, "save-current")
+  assert.match(await other.textContent(".variant-panel [role=alert]"), /another tab.*fork/i)
+  await other.locator("#variant-list").selectOption({ label: "Team rules (current)" })
+  await action(other, "open-variant")
+  assert.equal(await other.inputValue("#name"), "Published review")
+})
+
 const choosePattern = async (page, name, use) => {
   await page.locator("#search").fill(name)
   const card = page.locator(".card:visible").filter({ has: page.getByRole("heading", { name, exact: true }) })

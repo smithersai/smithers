@@ -218,9 +218,9 @@ function issueFixed({ message, step, field }) {
   }
 }
 
-function showDraftStatus() {
+function showDraftStatus(conflict = false) {
   const { dirty } = variants.summary(flow)
-  $("#saved").innerHTML = icon("check", 15) + (dirty ? "Draft saved" : "Saved locally")
+  $("#saved").innerHTML = icon("check", 15) + (dirty || conflict ? "Draft saved" : "Saved locally")
   $("#saved").title = dirty ? "Use New flow → Patterns → My flows to save changes to this variant or fork a new one." : ""
 }
 
@@ -260,7 +260,7 @@ function persist(edited = true) {
   codeView.refresh(resolved())
   try {
     localStorage.setItem(key, JSON.stringify(flow))
-    variants.remember(flow, edited)
+    const conflict = variants.remember(flow, edited)
     // Reload the edited draft instead of replaying the original link.
     if (/^#(flow|pattern)=/.test(location.hash) || location.search.includes("pattern=")) {
       const url = new URL(location.href)
@@ -268,7 +268,8 @@ function persist(edited = true) {
       url.searchParams.delete("pattern")
       window.history.replaceState(window.history.state, "", url)
     }
-    showDraftStatus()
+    showDraftStatus(Boolean(conflict))
+    if (conflict) notify(conflict)
   } catch {
     $("#saved").textContent = "Unsaved"
     notify("Local storage unavailable. Save a draft from New flow → Patterns → My flows.")
