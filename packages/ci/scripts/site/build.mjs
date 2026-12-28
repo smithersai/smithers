@@ -130,7 +130,6 @@ async function render(title, description, path, content) {
   const scripts = [read("../smithers/ui/design/product-menu.js")]
   if (path === "/") scripts.push(
     'if (location.hash === "#contact") location.replace("/contact")',
-    `document.addEventListener("click",e=>{const a=e.target.closest('a[href="#cloud"],a[href="#top"]');if(!a)return;const t=document.querySelector(a.getAttribute("href"));if(!t)return;e.preventDefault();const y=a.getAttribute("href")==="#top"?0:Math.max(0,t.getBoundingClientRect().top+scrollY-24);if(matchMedia("(prefers-reduced-motion:reduce)").matches){scrollTo(0,y);return}const s=scrollY,d=y-s,t0=performance.now(),dur=220;const f=now=>{const p=Math.min(1,(now-t0)/dur),k=1-Math.pow(1-p,3);scrollTo(0,s+d*k);if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)})`,
     asset("examples.js"),
     asset("circuit.js"),
     asset("inventory-copy.js")

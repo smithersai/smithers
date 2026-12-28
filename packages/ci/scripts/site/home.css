@@ -1,3 +1,7 @@
+#cloud { scroll-margin-top: 24px }
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth }
+}
 .pitch { padding: clamp(44px, 6.4vh, 80px) 28px 0; text-align: center }
 .hero h1 { margin: 0 auto 22px; font-size: clamp(50px, 6.7vw, 86px); font-weight: 700; line-height: 1.08; letter-spacing: -.056em; word-spacing: .035em }
 .hero h1 em, .hero h1 span { display: inline-block; white-space: nowrap }
