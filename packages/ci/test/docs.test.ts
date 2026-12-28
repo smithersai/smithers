@@ -452,7 +452,7 @@ describe("every docs page", () => {
         expect(copy).toContain(`npm view smithers-ci@${pin} version engines.node --json`)
       } else {
         expect(copy).toContain(`spec=smithers-ci@${pin}`)
-        expect(copy).toContain('npm view "$spec" version engines.node bin.smithers-ci --json')
+        expect(copy).toContain("npm view \"$spec\" version engines.node bin.smithers-ci --json")
       }
       expect([...copy.matchAll(/smithers-ci@([^\s")]+)/g)].map((match) => match[1]))
         .toEqual([pin, "$preview"])

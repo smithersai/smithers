@@ -121111,6 +121111,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/engine/PACKAGE.ts",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/flows/engine/vitest.config.ts"
       }
@@ -121360,7 +121365,7 @@
     "inputs": [
       {
         "kind": "glob",
-        "pattern": "packages/smithers/flows/engine/src/**/*.ts",
+        "pattern": "packages/smithers/flows/engine/src/**/*.{ts,vibe}",
         "exclude": []
       },
       {
@@ -122192,6 +122197,11 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/engine/README.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/engine/PACKAGE.ts",
         "exclude": []
       },
       {
@@ -154761,6 +154771,11 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/ui/ui-styleguide/scripts/**/*.ts",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": "packages/smithers/ui/ui-styleguide/tsconfig.json"
       }
@@ -154982,6 +154997,10 @@
       {
         "kind": "file",
         "path": "packages/smithers/ui/ui-styleguide/README.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/ui-styleguide/src/README.md"
       },
       {
         "kind": "file",

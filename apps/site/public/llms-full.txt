@@ -3940,7 +3940,7 @@ A defect leaving a proxy handler is replaced with this refusal. `code` is `"flow
 - **Type:** `interface ExecutionIdScope { (input: { readonly flow: Flow.Any; readonly operation: "execute" \| "discard" \| "resume" \| "interrupt"; readonly clientValue: string \| undefined; readonly payload: unknown }): string \| undefined }`
 - **Since:** `1.0.0`
 
-The hook that rewrites a caller-supplied execution id before it reaches the engine, so a multi-tenant server namespaces client identity in one place. The server calls it once inside each execute, discard, resume, or interrupt handler. Execute and discard inputs include the decoded flow payload; resume and interrupt inputs use `undefined`, because those requests carry only an execution id. Returning `undefined` for execute or discard selects the flow's idempotency key or ambient execution-id source. Returning `undefined` for resume or interrupt refuses the request with a `Flow.ExecutionIdRequired` defect, because passing the client value through would let a client resume or cancel across the namespace the scope confines it to. Without the option, every client value passes through unchanged. An implementation must be pure, must return for every input, and must return a string for every resume and interrupt, and it receives no request-scoped service.
+The hook that rewrites a caller-supplied execution id before it reaches the engine, so a multi-tenant server namespaces client identity in one place. The server calls it once inside each execute, discard, resume, or interrupt handler. Execute and discard inputs include the decoded flow payload; resume and interrupt inputs use `undefined`, because those requests carry only an execution id. Returning `undefined` for execute or discard selects the flow's idempotency key or ambient execution-id source. Returning `undefined` for resume or interrupt refuses the request before it reaches the engine. The handler wraps the internal `Flow.ExecutionIdRequired` defect in `FlowProxyServer.FlowHandlerDefect`. Without the option, every client value passes through unchanged. An implementation must be pure, must return for every input, and must return a string for every resume and interrupt, and it receives no request-scoped service.
 
 ### `FlowProxyServer.layerHttpApi`
 
@@ -19469,9 +19469,13 @@ values remain in their existing protected rows; the journal carries digests.
 | `Rebuilt`                 | Counts: `runs`, `clocks`, `deferreds`, `unexplained`.                                                                                                                                                                                                                      |
 | `rebuild`                 | `() => Effect<Rebuilt, FoldIncomplete \| JournalError \| SqlError \| DatabaseError, Journal \| SqlClient \| DurableWriter>`; validates all joins/digests before transactionally replacing clock rows and completion timestamps. Unexplained completion rows remain intact. |
 
-Use `checkpointState` when compacting: a compacted run without its fold checkpoint
-fails with `checkpoint_missing`. `capture` and `rebuild` read the existing
-migrated database and journal; neither creates another store or executes a flow.
+Use `checkpointState` when compacting. A compacted run without its fold checkpoint
+fails with `checkpoint_missing`. Both `capture` and `checkpointState` reject an
+`upTo` below the compaction floor with `JournalError` code `compacted`. Its
+`checkpointSeq` gives the earliest sequence you can capture. At that sequence
+you get the checkpoint's fold. Later captures also include retained entries
+through `upTo`. Both `capture` and `rebuild` read the existing migrated database
+and journal without creating another store or executing a flow.
 
 The runtime’s optional `recordNode(record, { flush: true })` commits a progress
 record before returning. Burndown uses it for per-item landing and release so
@@ -26357,7 +26361,11 @@ with `ConsensusError` (`fence_lost`). A slow or failed renewal is retried: work
 is interrupted with `persistence_failed` only once the lease has gone
 unconfirmed for `heartbeatWriteTolerance`, measured from the last confirmed
 renewal.
-Failure and interruption release the permit. A release that fails is logged
+
+When the caller cancels the work, heartbeats continue through its finalizers.
+Keep cleanup bounded. A finalizer that never finishes can hold the permit as
+long as renewal succeeds. Once the work exits, the strategy stops renewal
+and releases the permit. A release that fails is logged
 as a warning and never replaces the work's own exit; the lease then expires by
 staleness. Stale claims and owners require a
 negative `isAlive` observation before recovery. Resource keys share the lease
