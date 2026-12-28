@@ -9,9 +9,14 @@
  * read access to the fixture file alone, and no network, child process,
  * worker, addon, FFI, or WASI authority. The child returns only the row count.
  *
+ * The count is the fixture's own account of itself: the fixture chooses what
+ * its helper returns, so the caller compares it with the expected count and
+ * never treats it as proof about code it does not already know.
+ *
  * @since 1.0.0
  */
 import { execFileSync } from "node:child_process"
+import { realpathSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
@@ -48,10 +53,13 @@ async function child(file: string, helper: string): Promise<void> {
  * @category reproduction
  */
 export function reproduce(file: string, helper: string, node: string = process.execPath): Reproduction {
-  const entry = fileURLToPath(import.meta.url)
+  // The permission model grants a path as spelled, and Node loads a module by its real path. A temporary
+  // directory behind a symbolic link (macOS /var) would otherwise deny the fixture its own source.
+  const entry = realpathSync(fileURLToPath(import.meta.url))
+  const fixture = realpathSync(file)
   const stdout = execFileSync(
     node,
-    ["--permission", `--allow-fs-read=${entry}`, `--allow-fs-read=${file}`, entry, file, helper],
+    ["--permission", `--allow-fs-read=${entry}`, `--allow-fs-read=${fixture}`, entry, fixture, helper],
     { env: {}, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 30_000 }
   )
   const observedRows: unknown = JSON.parse(stdout.trimEnd().split("\n").at(-1) ?? "").observedRows

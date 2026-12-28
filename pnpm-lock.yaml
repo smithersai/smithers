@@ -409,9 +409,6 @@ importers:
       '@smthrs/cli':
         specifier: workspace:*
         version: link:../../../../packages/smithers
-      '@smthrs/core':
-        specifier: workspace:*
-        version: link:../../../../packages/smithers/flows/core
       '@smthrs/engine':
         specifier: workspace:*
         version: link:../../../../packages/smithers/flows/engine
@@ -421,9 +418,6 @@ importers:
       '@smthrs/flow':
         specifier: workspace:*
         version: link:../../../../packages/smithers/flows/flow
-      '@smthrs/flows':
-        specifier: workspace:*
-        version: link:../../../../packages/smithers/flows
       '@smthrs/model':
         specifier: workspace:*
         version: link:../../../../packages/smithers/agent/model
@@ -437,6 +431,9 @@ importers:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
     devDependencies:
+      '@smthrs/harness':
+        specifier: workspace:*
+        version: link:../../../../packages/smithers/agent/harness
       '@smthrs/targets':
         specifier: workspace:*
         version: link:../../../../packages/smithers/build/targets

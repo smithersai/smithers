@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Baseline, baselineFrom, drift } from "./baseline.ts";
+import { type Baseline, baselineFrom, decodeBaseline, drift } from "./baseline.ts";
 import { BUG_CLASSES, loadCorpus, type PlantedBugLabel, type SeededBugLabel } from "./labels.ts";
-import { scoreCorpus, type ReviewFinding } from "./score.ts";
+import { contentBlindFloor, scoreCorpus, type ReviewFinding } from "./score.ts";
 
 const corpusDir = join(import.meta.dirname, "corpus");
 
@@ -54,18 +55,54 @@ describe("review seeded-bug corpus", () => {
       expect(existsSync(baseDir)).toBe(true);
       expect(existsSync(headDir)).toBe(true);
 
-      if (label.clean) {
-        expect("file" in label).toBe(false);
-        expect("line" in label).toBe(false);
-        continue;
-      }
+      if (label.clean) continue;
 
       const headFile = join(headDir, label.file);
       expect(existsSync(headFile)).toBe(true);
       const lines = lineCount(readFileSync(headFile, "utf8"));
       expect(label.line).toBeGreaterThanOrEqual(1);
       expect(label.line).toBeLessThanOrEqual(lines);
+      // The planted line is part of the change, so a reviewer of the diff can see it.
+      const baseFile = join(baseDir, label.file);
+      const before = existsSync(baseFile) ? readFileSync(baseFile, "utf8").split("\n") : [];
+      expect(before).not.toContain(readFileSync(headFile, "utf8").split("\n")[label.line - 1]);
     }
+  });
+
+  const seeded = { ...seededLabels(loadCorpus())[0], fixture: "f" };
+  const clean = { fixture: "f", clean: true, description: "nothing planted" };
+  const load = (label: unknown) => {
+    const dir = mkdtempSync(join(tmpdir(), "review-seeded-labels-"));
+    try {
+      mkdirSync(join(dir, "f"));
+      writeFileSync(join(dir, "f", "label.json"), JSON.stringify(label));
+      return loadCorpus(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test("accepts a planted and a clean label", () => {
+    expect(load(seeded)).toEqual([seeded]);
+    expect(load(clean)).toEqual([clean] as PlantedBugLabel[]);
+  });
+
+  test.each([
+    ["a line of zero", { ...seeded, line: 0 }],
+    ["a negative line", { ...seeded, line: -2 }],
+    ["a fractional line", { ...seeded, line: 2.5 }],
+    ["a path that leaves head/", { ...seeded, file: "../../etc/passwd" }],
+    ["a path that leaves head/ midway", { ...seeded, file: "src/../../x.ts" }],
+    ["an absolute path", { ...seeded, file: "/etc/passwd" }],
+    ["a drive path", { ...seeded, file: "C:/x.ts" }],
+    ["a backslash path", { ...seeded, file: "src\\x.ts" }],
+    ["an empty path", { ...seeded, file: "" }],
+    ["an unknown bug class", { ...seeded, bugClass: "typo" }],
+    ["an unknown key", { ...seeded, lines: 4 }],
+    ["a clean control that names a line", { ...clean, file: "src/a.ts", line: 3 }],
+    ["another fixture's name", { ...clean, fixture: "g" }],
+  ])("refuses a label with %s", (_, label) => {
+    expect(() => load(label)).toThrow();
   });
 });
 
@@ -115,12 +152,75 @@ describe("review seeded-bug scoring", () => {
     const labels = loadCorpus();
     expect(scoreCorpus(labels, perfectFindings(labels)).f1).toBe(1);
 
-    // Silence scores perfect precision by the empty-denominator convention, so
-    // only F1 exposes that a reviewer which reports nothing has found nothing.
+    // Silence has no precision to report, and F1 shows it found nothing.
     const silent = scoreCorpus(labels, {});
-    expect(silent.precision).toBe(1);
+    expect(silent.precision).toBeNull();
     expect(silent.recall).toBe(0);
     expect(silent.f1).toBe(0);
+  });
+
+  test("scores a silent review of a clean control as perfect, with nothing to recall", () => {
+    const clean = loadCorpus().filter((label) => label.clean);
+    expect(scoreCorpus(clean, {})).toMatchObject({ recall: null, precision: null, f1: 1 });
+  });
+
+  test("a remark on every changed file that names no defect scores nothing", () => {
+    const labels = loadCorpus();
+    const everywhere = (finding: Partial<ReviewFinding>) =>
+      Object.fromEntries(
+        labels.map((label) => [
+          label.fixture,
+          [{ path: label.clean ? "src/a.ts" : label.file, startLine: 5, severity: "info" as const, ...finding }],
+        ]),
+      );
+    const nit = scoreCorpus(labels, everywhere({ content: "nit", category: "other" }));
+    expect(nit.f1).toBe(0);
+    // Most fixtures are so short that line 5 is near the bug anyway; the scorer says so.
+    expect(nit.counts.wrongCategory).toBeGreaterThan(seededLabels(labels).length / 2);
+
+    // Naming the commonest category everywhere is the best such a reviewer can do.
+    const floor = contentBlindFloor(labels)!;
+    expect(floor.category).toBe("correctness");
+    expect(floor.f1).toBeLessThan(0.5);
+    expect(scoreCorpus(labels, everywhere({ category: "correctness" })).f1).toBeLessThanOrEqual(floor.f1);
+    const blind = Object.fromEntries(
+      labels.map((label) => [
+        label.fixture,
+        [label.clean ? { path: "src/a.ts", startLine: 1, severity: "major" as const } : findingFor(label, { category: "correctness" })],
+      ]),
+    );
+    expect(scoreCorpus(labels, blind).f1).toBeCloseTo(floor.f1, 10);
+  });
+
+  test("has no content-blind floor without a planted bug", () => {
+    expect(contentBlindFloor(loadCorpus().filter((label) => label.clean))).toBeNull();
+  });
+
+  describe("a finding that covers several lines", () => {
+    const label = seededLabels(loadCorpus()).find((entry) => entry.fixture === "off-by-one-boundary")!;
+    const scoreOf = (startLine: number, endLine: number) =>
+      scoreCorpus([label], { [label.fixture]: [findingFor(label, { startLine, endLine })] });
+
+    test.each([
+      [label.line - 6, label.line, 0],
+      [label.line - 2, label.line + 2, 0],
+      [label.line - 6, label.line - 2, -2],
+      [label.line + 3, label.line + 5, 3],
+      [0, label.line, 0],
+    ])("lines %d-%d match at offset %d", (start, end, offset) => {
+      const score = scoreOf(start, end);
+      expect(score.counts).toMatchObject({ truePositives: 1, falsePositives: 0, falseNegatives: 0 });
+      expect(score.anchorAccuracy.meanLineOffset).toBe(offset);
+    });
+
+    test.each([
+      ["wider than the match window", 1, label.line + 4],
+      ["ending too early", 1, label.line - 4],
+      ["starting too late", label.line + 4, label.line + 5],
+      ["naming no line", 0, 0],
+    ])("%s matches nothing", (_, start, end) => {
+      expect(scoreOf(start, end).counts).toMatchObject({ truePositives: 0, falsePositives: 1, falseNegatives: 1 });
+    });
   });
 
   test("keeps tolerant anchor matches but records tight-anchor accuracy", () => {
@@ -159,7 +259,7 @@ function successfulRuns(labels: readonly PlantedBugLabel[]): { fixture: string; 
 }
 
 function committedBaseline(): Baseline {
-  return JSON.parse(readFileSync(join(import.meta.dirname, "baseline.json"), "utf8")) as Baseline;
+  return decodeBaseline(readFileSync(join(import.meta.dirname, "baseline.json"), "utf8"));
 }
 
 describe("review seeded-bug baseline gate", () => {
@@ -196,6 +296,38 @@ describe("review seeded-bug baseline gate", () => {
     const runs = successfulRuns(labels);
     const score = scoreCorpus(labels, perfectFindings(labels));
     expect(drift(baselineFrom(labels, runs, score), baselineFrom(labels, runs, score))).toEqual([]);
+  });
+
+  test("fails when a false positive moves, regrades, recategorizes, appears or goes", () => {
+    const labels = loadCorpus();
+    const spurious: ReviewFinding = { path: "src/invoice.ts", startLine: 1, severity: "info", category: "style" };
+    const baselineWith = (...findings: ReviewFinding[]) =>
+      baselineFrom(labels, successfulRuns(labels), scoreCorpus(labels, { ...perfectFindings(labels), "clean-rename": findings }));
+    const recorded = baselineWith(spurious);
+
+    expect(drift(recorded, baselineWith(spurious))).toEqual([]);
+    for (const change of [{ path: "src/other.ts" }, { startLine: 99 }, { severity: "critical" }, { category: "security" }] as const) {
+      expect(drift(recorded, baselineWith({ ...spurious, ...change }))).toEqual([
+        "clean-rename: false positive gone: src/invoice.ts:1 info style",
+        expect.stringMatching(/^clean-rename: new false positive: /),
+      ]);
+    }
+    expect(drift(recorded, baselineWith(spurious, spurious))).toEqual([
+      "clean-rename: new false positive: src/invoice.ts:1 info style",
+    ]);
+    expect(drift(recorded, baselineWith())).toEqual([
+      "clean-rename: false positive gone: src/invoice.ts:1 info style",
+    ]);
+  });
+
+  test("round-trips a baseline and refuses anything else", () => {
+    const labels = loadCorpus();
+    const baseline = baselineFrom(labels, successfulRuns(labels), scoreCorpus(labels, perfectFindings(labels)));
+    expect(decodeBaseline(JSON.stringify(baseline))).toEqual(baseline);
+    expect(() => decodeBaseline(JSON.stringify({ ...baseline, version: 2 }))).toThrow(/version 2, expected 3/);
+    for (const bad of ["", "null", "[]", "{}", '{"version":3}', JSON.stringify({ ...baseline, reviewer: "live" })]) {
+      expect(() => decodeBaseline(bad)).toThrow();
+    }
   });
 
   test("records an anchor and a severity for every planted bug", () => {

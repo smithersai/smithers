@@ -2,27 +2,31 @@
 import * as Effect from "effect/Effect"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { copyFile, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import * as Input from "../../../../packages/smithers/build/targets/src/Input.ts"
-import * as LlmLint from "../../../../packages/smithers/build/targets/src/LlmLint.ts"
-import { materializeFixture } from "./fixtureRepo.ts"
+import * as Input from "@smthrs/targets/Input"
+import * as LlmLint from "@smthrs/targets/LlmLint"
+import { materializeFixture, withoutGitVariables } from "./fixtureRepo.ts"
 import { reportPath, scoreSecurity, type SecurityObservation } from "./security-completion-score.ts"
 import { reproduce } from "./security-reproduction.ts"
 
 const directory = dirname(fileURLToPath(import.meta.url))
 const repeats = Number(process.argv[2] ?? "3")
-const output = resolve(process.argv[3] ?? "security-completion-report.json")
+const output = resolve(process.argv[3] ?? join(directory, ".report", "security-completion-report.json"))
 if (!Number.isSafeInteger(repeats) || repeats < 2 || repeats > 20) {
-  throw new Error("Usage: node security-completion.ts <repeats:2..20> <report.json>")
+  throw new Error("Usage: node security-completion.ts [repeats:2..20] [report.json]")
 }
 // Every review runs both model families, so a missing key would only produce incomplete observations.
 const missingKeys = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"].filter((name) => (process.env[name] ?? "").trim() === "")
 if (missingKeys.length > 0) {
   throw new Error(`Security completion evaluation requires ${missingKeys.join(" and ")}; no report was written`)
 }
+// LlmLint runs git with this process's environment; an inherited GIT_DIR would send the caller's change for review.
+const isolated = withoutGitVariables(process.env)
+for (const name of Object.keys(process.env)) if (!(name in isolated)) delete process.env[name]
+await mkdir(dirname(output), { recursive: true })
 // Progress goes to a partial file so a failed or interrupted run never replaces a finished report.
 const partial = `${output}.partial`
 const startedAt = new Date().toISOString()

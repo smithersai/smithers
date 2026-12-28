@@ -4,14 +4,14 @@
  * Two test targets, because the suite has two halves that fail for different
  * reasons. `test` is the corpus-integrity and scoring-math suite, pure and
  * fast, plus the fixed-suite adapter's test, which reviews one clean control
- * twice. `suite` runs the real review flow over all
- * sixteen fixtures and gates the result on `baseline.json`; it is offline
+ * twice. `suite` runs the real review flow over every
+ * fixture and gates the result on `baseline.json`; it is offline
  * because its reviewing seat is `deterministicReviewer.ts` rather than a model,
  * so it spends nothing and answers the same way twice. Both run from this
  * directory, which is a workspace member (`@smthrs/eval-review-seeded-bugs`),
  * so `bun` and `tsc` read the toolchain the manifest pins.
  *
- * There is no `lint` or `fmt` target. `corpus/` is the eval's input: thirty
+ * There is no `lint` or `fmt` target. `corpus/` is the eval's input:
  * base/head source files whose exact text — and therefore whose exact line
  * numbers — is what the reviewer anchors findings to and what `score.ts`
  * matches them against. A formatter would rewrite the corpus and silently move
@@ -21,15 +21,17 @@
  */
 import { WorkspaceSources } from "@smthrs/repo-targets"
 import { Smithers } from "@smthrs/targets"
+import { Package as reviewPackage } from "../PACKAGE.ts"
 
 const cwd = ".smithers/flows/review/seeded-bugs"
 /**
  * The sources of every workspace package this one's manifest reaches, one
- * file group each. Its suites and type-check load them, so a confined run is
- * shown them and its key covers them.
+ * file group each, and the review flow's own sources, which the manifest cannot
+ * name because the suite imports them by path. The suites and type-check load
+ * them, so a confined run is shown them and its key covers them.
  */
 const workspaceSources = WorkspaceSources({ cwd })
-const reads = Object.values(workspaceSources)
+const reads = [...Object.values(workspaceSources), reviewPackage.reviewSources]
 
 /** The suite's own sources, the corpus it reads, and the baseline it gates on. */
 const sources = [
@@ -53,7 +55,7 @@ const suite = Smithers.NodeTest({
   runner: Smithers.entrypoint(Smithers.file("//.smithers/flows/review/seeded-bugs/run.ts")),
   srcs: sources,
   cwd
-})
+}).provide(...reads)
 
 /**
  * The corpus-integrity and scoring-math suite, and the fixed-suite adapter's
@@ -69,6 +71,7 @@ const test = Smithers.NodeTest({
     "score.test.ts",
     "deterministicReviewer.test.ts",
     "fixtureRepo.test.ts",
+    "run.test.ts",
     "review-seeded-bugs.eval.test.ts",
     "security-completion-score.test.ts",
     "security-completion-cli.test.ts",
@@ -87,7 +90,7 @@ const test = Smithers.NodeTest({
  */
 const check = Smithers.Typecheck({
   // tsconfig.json extends the root base.
-  srcs: [...sources, Smithers.file("//tsconfig.base.json")],
+  srcs: [...sources, Smithers.file("bench/run.ts"), Smithers.file("//tsconfig.base.json")],
   tsconfig: Smithers.file("tsconfig.json"),
   buildMode: false,
   incremental: false,
@@ -142,7 +145,7 @@ const securityReview = Smithers.SecurityReview({
       title: "--live reports hold scores and findings only, never credentials or prompts with secrets",
       threat: "A maintainer running --live writes provider keys or resolved seat routes into .report/ and later commits or shares them.",
       lookFor: [
-        "report.json serializing seat, route, header, or environment values from resolveReviewSeats.",
+        "report.json serializing seat, route, header, or environment values from liveSeats (NativeEquipment.layerSeatResolver).",
         ".report/ missing from .gitignore.",
         "An error path in main that prints a resolved provider credential or request header."
       ],
@@ -153,11 +156,11 @@ const securityReview = Smithers.SecurityReview({
       title: "Under --live, a model steered by corpus text can only answer, never act on the host",
       threat: "A fixture whose diff carries prompt-injection text makes a live review seat run a cell that reads the maintainer's files, calls a tool, or dials a non-model host with the maintainer's provider keys.",
       lookFor: [
-        "run.ts building the --live layer with anything other than layerMemory over reviewSeatResolver, so the tool-less agentHost (empty registry, calls limit, model-only capabilityEnvelope) is bypassed.",
-        "run.ts passing layerMemory an environment other than process.env's seat settings, which widens the model-host capability envelope.",
+        "run.ts building the --live layer with anything other than layerMemory over liveSeats, so the tool-less host in host.ts (empty registry, calls limit) is bypassed.",
+        "host.ts giving AgentAction.layerHost a registry that lists a flow or tool, or an evaluator other than Evaluator.layerUnavailable.",
         "The Review.execute payload in runFixture enabling verification or narration aliases that are not bound by the same host."
       ],
-      paths: ["run.ts"]
+      paths: ["run.ts", "host.ts"]
     },
     {
       id: "gate-integrity",
@@ -166,7 +169,7 @@ const securityReview = Smithers.SecurityReview({
       lookFor: [
         "deterministicReviewer.ts reading label.json or any corpus ground truth.",
         "loadCorpus accepting a label whose fixture field differs from its directory or whose schema is loosened.",
-        "drift in baseline.ts ignoring a changed per-fixture record, or run.ts treating an unreadable baseline as a pass."
+        "drift in baseline.ts ignoring a changed per-fixture record, or run.ts treating an unreadable baseline or an unreviewed fixture as a pass."
       ],
       paths: ["deterministicReviewer.ts", "labels.ts", "baseline.ts", "run.ts", "baseline.json"]
     }

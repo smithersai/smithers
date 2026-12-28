@@ -1,4 +1,4 @@
-import type { PlantedBugLabel, SeededBugLabel, SeededBugSeverity } from "./labels.ts";
+import type { PlantedBugLabel, SeededBugCategory, SeededBugLabel, SeededBugSeverity } from "./labels.ts";
 
 export type ReviewFinding = {
   path: string;
@@ -15,7 +15,9 @@ export type MatchedFinding = {
   labelIndex: number;
   finding: ReviewFinding;
   findingIndex: number;
+  /** The first line the finding covers. */
   findingLine: number;
+  /** Signed distance from the label to the nearest line the finding covers; 0 when it covers the label. */
   lineOffset: number;
   absoluteLineOffset: number;
 };
@@ -24,6 +26,8 @@ export type MatchFindingsResult = {
   matches: MatchedFinding[];
   unmatchedLabelIndexes: number[];
   unmatchedFindingIndexes: number[];
+  /** Unmatched findings on a planted line that name another category: the right place, the wrong defect. */
+  wrongCategoryFindingIndexes: number[];
 };
 
 export type ScoreCorpusOptions = {
@@ -39,6 +43,8 @@ export type FixtureScore = {
   matches: number;
   falsePositives: number;
   falseNegatives: number;
+  /** The findings counted in `falsePositives`. */
+  unmatched: ReviewFinding[];
 };
 
 export type CorpusScore = {
@@ -51,13 +57,19 @@ export type CorpusScore = {
     falsePositives: number;
     falseNegatives: number;
     unknownFixtureFindings: number;
+    /** False positives that sit on a planted line under another category. */
+    wrongCategory: number;
   };
-  recall: number;
-  precision: number;
+  /** `null` when the scored labels plant nothing. */
+  recall: number | null;
+  /** `null` when there are no findings to be right or wrong. */
+  precision: number | null;
   /**
    * Harmonic mean of precision and recall: the single rank metric for
    * comparing reviewers, since precision alone rewards silence and recall
-   * alone rewards spraying findings at every line. `0` when both are `0`.
+   * alone rewards spraying findings at every line. A `null` side counts as
+   * `1`, so a clean control with no findings scores `1`; `0` when both are `0`.
+   * Compare it with {@link contentBlindFloor}, not with zero.
    */
   f1: number;
   anchorAccuracy: {
@@ -89,10 +101,18 @@ function normalizePath(path: string): string {
   return normalized;
 }
 
-function findingLine(finding: ReviewFinding): number | null {
-  if (typeof finding.startLine === "number" && finding.startLine > 0) return finding.startLine;
-  if (typeof finding.endLine === "number" && finding.endLine > 0) return finding.endLine;
-  return null;
+/** The lines a finding covers, or `null` when it names none. */
+function findingRange(finding: ReviewFinding): { start: number; end: number } | null {
+  const named = [finding.startLine, finding.endLine].filter((line) => line !== undefined && line > 0) as number[];
+  if (named.length === 0) return null;
+  return { start: named[0], end: Math.max(...named) };
+}
+
+/** Signed distance from `line` to the nearest line of `range`: 0 inside it. */
+function offsetFrom(range: { start: number; end: number }, line: number): number {
+  if (line < range.start) return range.start - line;
+  if (line > range.end) return range.end - line;
+  return 0;
 }
 
 function mean(values: readonly number[]): number | null {
@@ -100,6 +120,15 @@ function mean(values: readonly number[]): number | null {
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
+/**
+ * Pairs findings with planted bugs, nearest first.
+ *
+ * A finding matches when it names the bug's file and category and covers a
+ * line within `tolerance` of it. The category is required because a diff
+ * already shows which lines changed: without it, one remark on every changed
+ * line outscores a reviewer that understood the change. A range wider than the
+ * tolerance window is not an anchor, so a whole-file finding matches nothing.
+ */
 export function matchFindings(
   labels: readonly PlantedBugLabel[],
   findings: readonly ReviewFinding[],
@@ -109,23 +138,28 @@ export function matchFindings(
     .map((label, index) => ({ label, index }))
     .filter((entry): entry is { label: SeededBugLabel; index: number } => !entry.label.clean);
   const candidates: MatchedFinding[] = [];
+  const wrongCategory = new Set<number>();
 
   for (const { label, index: labelIndex } of bugLabels) {
     const labelPath = normalizePath(label.file);
     for (let findingIndex = 0; findingIndex < findings.length; findingIndex += 1) {
       const finding = findings[findingIndex];
-      const line = findingLine(finding);
-      if (line == null) continue;
+      const range = findingRange(finding);
+      if (range === null || range.end - range.start > 2 * tolerance) continue;
       if (normalizePath(finding.path) !== labelPath) continue;
-      const lineOffset = line - label.line;
+      const lineOffset = offsetFrom(range, label.line);
       const absoluteLineOffset = Math.abs(lineOffset);
       if (absoluteLineOffset > tolerance) continue;
+      if (finding.category !== label.category) {
+        wrongCategory.add(findingIndex);
+        continue;
+      }
       candidates.push({
         label,
         labelIndex,
         finding,
         findingIndex,
-        findingLine: line,
+        findingLine: range.start,
         lineOffset,
         absoluteLineOffset,
       });
@@ -155,7 +189,26 @@ export function matchFindings(
     matches,
     unmatchedLabelIndexes: bugLabels.map((entry) => entry.index).filter((index) => !usedLabels.has(index)),
     unmatchedFindingIndexes: findings.map((_, index) => index).filter((index) => !usedFindings.has(index)),
+    wrongCategoryFindingIndexes: [...wrongCategory].filter((index) => !usedFindings.has(index)),
   };
+}
+
+/**
+ * The best F1 available to a reviewer that knows where a change is and nothing
+ * about it: one finding on the right line of every fixture, all in the one
+ * category that pays most. A score near this floor shows no understanding.
+ *
+ * `null` when the labels plant nothing.
+ */
+export function contentBlindFloor(
+  labels: readonly PlantedBugLabel[],
+): { category: SeededBugCategory; f1: number } | null {
+  const planted = labels.filter((label): label is SeededBugLabel => !label.clean);
+  const byCategory = new Map<SeededBugCategory, number>();
+  for (const { category } of planted) byCategory.set(category, (byCategory.get(category) ?? 0) + 1);
+  const [best] = [...byCategory].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if (best === undefined) return null;
+  return { category: best[0], f1: (2 * best[1]) / (planted.length + labels.length) };
 }
 
 export function scoreCorpus(
@@ -178,6 +231,7 @@ export function scoreCorpus(
   let falsePositives = 0;
   let falseNegatives = 0;
   let unknownFixtureFindings = 0;
+  let wrongCategory = 0;
 
   for (const fixture of [...fixtureNames].sort((a, b) => a.localeCompare(b))) {
     const fixtureLabels = labelsByFixture.get(fixture) ?? [];
@@ -195,6 +249,7 @@ export function scoreCorpus(
         matches: 0,
         falsePositives: fixtureFindings.length,
         falseNegatives: 0,
+        unmatched: [...fixtureFindings],
       });
       continue;
     }
@@ -211,6 +266,7 @@ export function scoreCorpus(
         matches: 0,
         falsePositives: fixtureFindings.length,
         falseNegatives: 0,
+        unmatched: [...fixtureFindings],
       });
       continue;
     }
@@ -221,6 +277,7 @@ export function scoreCorpus(
     truePositives += matched.matches.length;
     falsePositives += fixtureFalsePositives;
     falseNegatives += fixtureFalseNegatives;
+    wrongCategory += matched.wrongCategoryFindingIndexes.length;
     allMatches.push(...matched.matches);
     fixtures.push({
       fixture,
@@ -230,6 +287,7 @@ export function scoreCorpus(
       matches: matched.matches.length,
       falsePositives: fixtureFalsePositives,
       falseNegatives: fixtureFalseNegatives,
+      unmatched: matched.unmatchedFindingIndexes.map((index) => fixtureFindings[index]),
     });
   }
 
@@ -242,8 +300,9 @@ export function scoreCorpus(
     Math.abs(severityOrdinal[match.finding.severity] - severityOrdinal[match.label.severity]),
   );
 
-  const recall = plantedBugs === 0 ? 1 : truePositives / plantedBugs;
-  const precision = precisionDenominator === 0 ? 1 : truePositives / precisionDenominator;
+  const recall = plantedBugs === 0 ? null : truePositives / plantedBugs;
+  const precision = precisionDenominator === 0 ? null : truePositives / precisionDenominator;
+  const [r, p] = [recall ?? 1, precision ?? 1];
 
   return {
     counts: {
@@ -255,10 +314,11 @@ export function scoreCorpus(
       falsePositives,
       falseNegatives,
       unknownFixtureFindings,
+      wrongCategory,
     },
     recall,
     precision,
-    f1: precision + recall === 0 ? 0 : (2 * precision * recall) / (precision + recall),
+    f1: p + r === 0 ? 0 : (2 * p * r) / (p + r),
     anchorAccuracy: {
       matchedFindings: allMatches.length,
       tightTolerance,

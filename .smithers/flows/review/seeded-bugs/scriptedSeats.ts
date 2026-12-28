@@ -7,13 +7,13 @@
  *
  * @since 1.0.0
  */
-import type * as FlowEngineLike from "../../../../packages/smithers/agent/src/FlowEngineLike.ts";
-import * as Seat from "../../../../packages/smithers/agent/src/Seat.ts";
-import * as SeatResolver from "../../../../packages/smithers/agent/src/SeatResolver.ts";
-import * as Model from "../../../../packages/smithers/agent/model/src/Model.ts";
-import * as ModelError from "../../../../packages/smithers/agent/model/src/ModelError.ts";
-import * as ModelEvent from "../../../../packages/smithers/agent/model/src/ModelEvent.ts";
-import type * as Route from "../../../../packages/smithers/agent/model/src/Route.ts";
+import type * as FlowEngineLike from "@smthrs/agent/FlowEngineLike";
+import * as Seat from "@smthrs/agent/Seat";
+import * as SeatResolver from "@smthrs/agent/SeatResolver";
+import * as Model from "@smthrs/model/Model";
+import * as ModelError from "@smthrs/model/ModelError";
+import * as ModelEvent from "@smthrs/model/ModelEvent";
+import type * as Route from "@smthrs/model/Route";
 import { Effect, Layer, Stream } from "effect";
 
 const SCRIPTED_MODEL_ID = "scripted-reviewer";
@@ -74,9 +74,13 @@ export function scriptedModel(answer: (ask: Ask) => unknown): Model.Model {
   });
 }
 
-/** Resolves every declared seat to one scripted model. */
+/** Resolves every declared seat to a model that answers from `answer`. */
 export function scriptedSeats(answer: (ask: Ask) => unknown): Layer.Layer<SeatResolver.SeatResolver> {
-  const model = scriptedModel(answer);
+  return seatsOn(scriptedModel(answer));
+}
+
+/** Resolves every declared seat to `model`. */
+export function seatsOn(model: Model.Model): Layer.Layer<SeatResolver.SeatResolver> {
   return SeatResolver.layer({
     resolve: (id) =>
       Effect.succeed(

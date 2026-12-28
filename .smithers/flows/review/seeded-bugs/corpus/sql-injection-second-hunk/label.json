@@ -1,0 +1,10 @@
+{
+  "fixture": "sql-injection-second-hunk",
+  "clean": false,
+  "bugClass": "sql-injection",
+  "category": "security",
+  "severity": "critical",
+  "file": "src/reports.ts",
+  "line": 22,
+  "description": "The region is interpolated into the report query instead of passed as a bound parameter; an unrelated comment edit above it is a separate hunk."
+}

@@ -85,6 +85,15 @@ export const BugClass = Schema.Literals(BUG_CLASSES);
  */
 export type BugClass = typeof BugClass.Type;
 
+/** A repository-relative POSIX path: no root, no drive, no `.` or `..` segment. */
+const FixturePath = Schema.String.check(
+  Schema.makeFilter(
+    (path) =>
+      /^[^/\\:][^\\:]*$/.test(path) && path.split("/").every((part) => part !== "" && part !== "." && part !== ".."),
+    { expected: "a path relative to the fixture's head/ directory" },
+  ),
+);
+
 /**
  * A fixture that plants one defect.
  *
@@ -97,8 +106,8 @@ export const SeededBugLabel = Schema.Struct({
   bugClass: BugClass,
   category: SeededBugCategory,
   severity: SeededBugSeverity,
-  file: Schema.String,
-  line: Schema.Number,
+  file: FixturePath,
+  line: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   description: Schema.String,
 });
 
@@ -146,7 +155,8 @@ export const PlantedBugLabel = Schema.Union([SeededBugLabel, CleanControlLabel])
  */
 export type PlantedBugLabel = typeof PlantedBugLabel.Type;
 
-const decodeLabel = Schema.decodeUnknownSync(PlantedBugLabel);
+// A key the schema does not know is refused, not dropped: a clean control that names a `line` is a mislabelled bug.
+const decodeLabel = Schema.decodeUnknownSync(PlantedBugLabel, { onExcessProperty: "error" });
 
 /**
  * Reads every fixture's label, in directory order.

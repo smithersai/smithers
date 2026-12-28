@@ -1,0 +1,10 @@
+{
+  "fixture": "missing-await-moved-file",
+  "clean": false,
+  "bugClass": "missing-await",
+  "category": "correctness",
+  "severity": "major",
+  "file": "src/notifications/mailer.ts",
+  "line": 5,
+  "description": "The mailer moved to a new directory and lost the await on send, so a failed receipt is reported as sent."
+}

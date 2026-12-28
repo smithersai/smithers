@@ -1,0 +1,5 @@
+{
+  "fixture": "clean-deleted-file",
+  "clean": true,
+  "description": "Deletes a helper its own comment calls unused; a review should not surface findings."
+}

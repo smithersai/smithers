@@ -6,24 +6,23 @@
   "description": "Seeded-bug corpus for the review flow, its deterministic reviewing seat, and the scorer that grades them",
   "scripts": {
     "check": "vibelang -p tsconfig.json --noEmit",
-    "test": "bun test score.test.ts deterministicReviewer.test.ts fixtureRepo.test.ts security-completion-score.test.ts review-seeded-bugs.eval.test.ts security-completion-cli.test.ts security-reproduction.test.ts",
+    "test": "bun test score.test.ts deterministicReviewer.test.ts fixtureRepo.test.ts run.test.ts security-completion-score.test.ts review-seeded-bugs.eval.test.ts security-completion-cli.test.ts security-reproduction.test.ts",
     "test:suite": "bun run.ts"
   },
   "dependencies": {
     "@smthrs/agent": "workspace:*",
     "@smthrs/evals": "workspace:*",
     "@smthrs/scorers": "workspace:*",
-    "@smthrs/core": "workspace:*",
     "@smthrs/model": "workspace:*",
     "effect": "4.1.1",
     "@smthrs/cli": "workspace:*",
     "@smthrs/engine": "workspace:*",
     "@smthrs/flow": "workspace:*",
-    "@smthrs/flows": "workspace:*",
     "@smthrs/registry": "workspace:*",
     "@effect/platform-node": "4.1.1"
   },
   "devDependencies": {
+    "@smthrs/harness": "workspace:*",
     "@smthrs/targets": "workspace:*",
     "@types/node": "26.6.12",
     "bun-types": "^1.4.5",

@@ -45,6 +45,47 @@ interface ReplacedLine {
   after: string;
 }
 
+/** One line inside a hunk. Removed lines carry the new-side line they precede. */
+interface HunkLine {
+  kind: "added" | "removed" | "context";
+  line: number;
+  text: string;
+}
+
+/**
+ * Splits a unified diff into its hunks' lines.
+ *
+ * The hunk header's own counts say where a hunk ends, so a file header is
+ * never read as code and a changed line that itself starts with `++` or `--`
+ * is never read as a file header. `\ No newline at end of file` is a note
+ * about the line before it, not a line.
+ */
+function hunksOf(diff: string): HunkLine[][] {
+  const hunks: HunkLine[][] = [];
+  let oldLeft = 0;
+  let newLeft = 0;
+  let cursor = 0;
+  for (const raw of diff.split("\n")) {
+    // Every line inside a hunk starts with a marker, so `@@` always opens a hunk.
+    const header = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw);
+    if (header !== null) {
+      oldLeft = Number(header[1] ?? 1);
+      newLeft = Number(header[3] ?? 1);
+      cursor = Number(header[2]);
+      hunks.push([]);
+      continue;
+    }
+    if ((oldLeft <= 0 && newLeft <= 0) || raw.startsWith("\\")) continue;
+    const kind = raw.startsWith("+") ? "added" : raw.startsWith("-") ? "removed" : "context";
+    hunks[hunks.length - 1]!.push({ kind, line: cursor, text: raw.slice(1) });
+    if (kind !== "added") oldLeft -= 1;
+    if (kind === "removed") continue;
+    newLeft -= 1;
+    cursor += 1;
+  }
+  return hunks;
+}
+
 /**
  * Walks a unified diff and yields every added line with its new-side number.
  *
@@ -52,24 +93,10 @@ interface ReplacedLine {
  * @category constructors
  */
 export function addedLines(diff: string): AddedLine[] {
-  const out: AddedLine[] = [];
-  let cursor = 0;
-  for (const raw of diff.split("\n")) {
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
-    if (hunk) {
-      cursor = Number(hunk[1]);
-      continue;
-    }
-    if (raw.startsWith("+++") || raw.startsWith("---")) continue;
-    if (raw.startsWith("+")) {
-      out.push({ line: cursor, text: raw.slice(1) });
-      cursor += 1;
-      continue;
-    }
-    if (raw.startsWith("-")) continue;
-    if (raw.startsWith(" ") || raw === "") cursor += 1;
-  }
-  return out;
+  return hunksOf(diff)
+    .flat()
+    .filter((entry) => entry.kind === "added")
+    .map(({ line, text }) => ({ line, text }));
 }
 
 /**
@@ -85,37 +112,22 @@ export function addedLines(diff: string): AddedLine[] {
  */
 export function replacedLines(diff: string): ReplacedLine[] {
   const out: ReplacedLine[] = [];
-  let cursor = 0;
-  let removed: string[] = [];
-  let added: Array<{ line: number; text: string }> = [];
-  const flush = () => {
-    for (let index = 0; index < Math.min(removed.length, added.length); index += 1) {
-      out.push({ line: added[index].line, before: removed[index], after: added[index].text });
+  for (const hunk of hunksOf(diff)) {
+    let removed: string[] = [];
+    let paired = 0;
+    for (const { kind, line, text } of hunk) {
+      if (kind === "context" || (kind === "removed" && paired > 0)) {
+        removed = [];
+        paired = 0;
+      }
+      if (kind === "removed") removed.push(text);
+      if (kind === "added") {
+        const before = removed[paired];
+        if (before !== undefined) out.push({ line, before, after: text });
+        paired += 1;
+      }
     }
-    removed = [];
-    added = [];
-  };
-  for (const raw of diff.split("\n")) {
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
-    if (hunk) {
-      flush();
-      cursor = Number(hunk[1]);
-      continue;
-    }
-    if (raw.startsWith("+++") || raw.startsWith("---")) continue;
-    if (raw.startsWith("-")) {
-      removed.push(raw.slice(1));
-      continue;
-    }
-    if (raw.startsWith("+")) {
-      added.push({ line: cursor, text: raw.slice(1) });
-      cursor += 1;
-      continue;
-    }
-    flush();
-    if (raw.startsWith(" ") || raw === "") cursor += 1;
   }
-  flush();
   return out;
 }
 
@@ -142,7 +154,9 @@ const PAIR_SIGNALS: ReadonlyArray<PairSignal> = [
     // A guard that lost a fallback: `a ?? b` or `a || b` became `a`.
     test: (before, after) => {
       const stripped = before.replace(/\s*(?:\?\?|\|\|)\s*[^;]+/, "");
-      return /(?:\?\?|\|\|)/.test(before) && !/(?:\?\?|\|\|)/.test(after) && stripped.trim() === after.trim();
+      // Dropping a fallback often costs a `!` to satisfy the compiler; the assertion guards nothing.
+      const unasserted = after.replace(/(?<=[\w)\]])!(?!=)/g, "");
+      return /(?:\?\?|\|\|)/.test(before) && !/(?:\?\?|\|\|)/.test(after) && stripped.trim() === unasserted.trim();
     },
     severity: "major",
     category: "correctness",
@@ -211,13 +225,17 @@ const SIGNALS: ReadonlyArray<Signal> = [
 /**
  * Reviews one file's diff.
  *
+ * The prompt lets a reviewer name a line, or leave it at 0 and quote the code.
+ * Pair signals do the first and single-line signals the second, so the gate
+ * covers both ways the pipeline anchors a finding.
+ *
  * @since 1.0.0
  * @category constructors
  */
 export function reviewDiff(path: string, diff: string): Finding[] {
   const findings: Finding[] = [];
   const seen = new Set<string>();
-  const record = (line: number, text: string, signal: Signal | PairSignal) => {
+  const record = (line: number, text: string, signal: Signal | PairSignal, named: number) => {
     const key = `${signal.content}:${line}`;
     if (seen.has(key)) return;
     seen.add(key);
@@ -227,8 +245,8 @@ export function reviewDiff(path: string, diff: string): Finding[] {
       severity: signal.severity,
       category: signal.category,
       confidence: "plausible",
-      startLine: line,
-      endLine: line,
+      startLine: named,
+      endLine: named,
       existingCode: text.trim(),
       suggestionCode: "",
       thinking: "",
@@ -236,12 +254,12 @@ export function reviewDiff(path: string, diff: string): Finding[] {
   };
   for (const replaced of replacedLines(diff)) {
     for (const signal of PAIR_SIGNALS) {
-      if (signal.test(replaced.before, replaced.after)) record(replaced.line, replaced.after, signal);
+      if (signal.test(replaced.before, replaced.after)) record(replaced.line, replaced.after, signal, replaced.line);
     }
   }
   for (const added of addedLines(diff)) {
     for (const signal of SIGNALS) {
-      if (signal.test(added.text)) record(added.line, added.text, signal);
+      if (signal.test(added.text)) record(added.line, added.text, signal, 0);
     }
   }
   return findings;

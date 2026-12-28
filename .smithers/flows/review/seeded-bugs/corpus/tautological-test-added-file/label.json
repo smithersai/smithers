@@ -1,0 +1,10 @@
+{
+  "fixture": "tautological-test-added-file",
+  "clean": false,
+  "bugClass": "tautological-test",
+  "category": "tests",
+  "severity": "minor",
+  "file": "src/cartAssertions.ts",
+  "line": 7,
+  "description": "The new assertion compares the total with itself and ignores the expected value, so it can never fail."
+}

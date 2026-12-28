@@ -9,7 +9,8 @@
  *
  * @since 1.0.0
  */
-import type { PlantedBugLabel, SeededBugLabel, SeededBugSeverity } from "./labels.ts";
+import { Schema } from "effect";
+import { type PlantedBugLabel, type SeededBugLabel, SeededBugSeverity } from "./labels.ts";
 import type { CorpusScore, MatchedFinding } from "./score.ts";
 
 /** One fixture's run, reduced to the fields the baseline records. */
@@ -26,59 +27,108 @@ export interface FixtureOutcome {
  * records where the run put the finding and how it graded it.
  *
  * @since 1.0.0
- * @category models
+ * @category schemas
  */
-export interface BaselineAnchor {
+export const BaselineAnchor = Schema.Struct({
   /** The file the planted bug lives in. */
-  path: string;
+  path: Schema.String,
   /** The line the planted bug lives on. */
-  line: number;
-  /** The line the matched finding anchored to, or `null` when it was missed. */
-  anchoredLine: number | null;
+  line: Schema.Int,
+  /** The first line the matched finding covers, or `null` when it was missed. */
+  anchoredLine: Schema.NullOr(Schema.Int),
   /** The severity the matched finding assigned, or `null` when it was missed. */
-  severity: SeededBugSeverity | null;
+  severity: Schema.NullOr(SeededBugSeverity),
   /** The severity the label expects. */
-  expectedSeverity: SeededBugSeverity;
-}
+  expectedSeverity: SeededBugSeverity,
+});
+
+/**
+ * One finding that matched no planted bug.
+ *
+ * @since 1.0.0
+ * @category schemas
+ */
+export const BaselineFalsePositive = Schema.Struct({
+  path: Schema.String,
+  /** The first line the finding covers, or `null` when it names none. */
+  line: Schema.NullOr(Schema.Int),
+  severity: SeededBugSeverity,
+  category: Schema.String,
+});
 
 /**
  * One fixture's recorded outcome: what a re-run has to reproduce.
  *
  * @since 1.0.0
+ * @category schemas
+ */
+export const BaselineRecord = Schema.Struct({
+  fixture: Schema.String,
+  status: Schema.String,
+  matches: Schema.Int,
+  falsePositives: Schema.Array(BaselineFalsePositive),
+  falseNegatives: Schema.Int,
+  anchors: Schema.Array(BaselineAnchor),
+});
+
+/**
+ * The decoded record.
+ *
+ * @since 1.0.0
  * @category models
  */
-export interface BaselineRecord {
-  fixture: string;
-  status: string;
-  matches: number;
-  falsePositives: number;
-  falseNegatives: number;
-  anchors: BaselineAnchor[];
-}
+export type BaselineRecord = typeof BaselineRecord.Type;
+
+/**
+ * The shape {@link baselineFrom} writes.
+ *
+ * Version 1 recorded only status and counts. Version 2 added {@link
+ * BaselineAnchor}. Version 3 records each false positive instead of counting
+ * them. {@link decodeBaseline} refuses an older baseline rather than comparing
+ * it against a narrower gate.
+ *
+ * @since 1.0.0
+ * @category constants
+ */
+export const BASELINE_VERSION = 3;
 
 /**
  * Every fixture's recorded outcome.
  *
  * @since 1.0.0
- * @category models
+ * @category schemas
  */
-export interface Baseline {
-  version: number;
-  reviewer: "deterministic";
-  records: BaselineRecord[];
-}
+export const Baseline = Schema.Struct({
+  version: Schema.Literal(BASELINE_VERSION),
+  reviewer: Schema.Literal("deterministic"),
+  records: Schema.Array(BaselineRecord),
+});
 
 /**
- * The shape {@link baselineFrom} writes.
- *
- * Version 1 recorded only status and counts. Version 2 adds {@link
- * BaselineAnchor}, so a baseline written by the older shape has to be
- * re-recorded rather than silently compared against a narrower gate.
+ * The decoded baseline.
  *
  * @since 1.0.0
- * @category constants
+ * @category models
  */
-export const BASELINE_VERSION = 2;
+export type Baseline = typeof Baseline.Type;
+
+const decode = Schema.decodeUnknownSync(Baseline, { onExcessProperty: "error" });
+
+/**
+ * Reads a committed baseline. Throws when `text` is not one, or is an older
+ * version: a gate that cannot read its baseline has not decided anything.
+ *
+ * @since 1.0.0
+ * @category constructors
+ */
+export function decodeBaseline(text: string): Baseline {
+  const parsed: unknown = JSON.parse(text);
+  const version = typeof parsed === "object" && parsed !== null && "version" in parsed ? parsed.version : undefined;
+  if (typeof version === "number" && version !== BASELINE_VERSION) {
+    throw new Error(`baseline version ${version}, expected ${BASELINE_VERSION}: re-record with --update`);
+  }
+  return decode(parsed);
+}
 
 /**
  * Reduces a run to the record the gate compares.
@@ -110,7 +160,12 @@ export function baselineFrom(
           fixture: fixtureRun.fixture,
           status: fixtureRun.status,
           matches: scored?.matches ?? 0,
-          falsePositives: scored?.falsePositives ?? 0,
+          falsePositives: (scored?.unmatched ?? []).map((finding) => ({
+            path: finding.path,
+            line: finding.startLine || finding.endLine || null,
+            severity: finding.severity,
+            category: finding.category ?? "other",
+          })),
           falseNegatives: scored?.falseNegatives ?? 0,
           anchors: (plantedByFixture.get(fixtureRun.fixture) ?? []).map((label) => {
             const match = matchByLabel.get(label);
@@ -135,9 +190,6 @@ export function baselineFrom(
  * @category combinators
  */
 export function drift(baseline: Baseline, current: Baseline): string[] {
-  if (baseline.version !== current.version) {
-    return [`baseline version ${baseline.version} -> ${current.version}: re-record with --update`];
-  }
   const expected = new Map(baseline.records.map((record) => [record.fixture, record]));
   const out: string[] = [];
   for (const record of current.records) {
@@ -153,8 +205,11 @@ export function drift(baseline: Baseline, current: Baseline): string[] {
     if (record.matches !== was.matches) {
       out.push(`${record.fixture}: matched bugs ${was.matches} -> ${record.matches}`);
     }
-    if (record.falsePositives !== was.falsePositives) {
-      out.push(`${record.fixture}: false positives ${was.falsePositives} -> ${record.falsePositives}`);
+    for (const gone of without(was.falsePositives, record.falsePositives)) {
+      out.push(`${record.fixture}: false positive gone: ${gone}`);
+    }
+    for (const added of without(record.falsePositives, was.falsePositives)) {
+      out.push(`${record.fixture}: new false positive: ${added}`);
     }
     if (record.falseNegatives !== was.falseNegatives) {
       out.push(`${record.fixture}: missed bugs ${was.falseNegatives} -> ${record.falseNegatives}`);
@@ -163,6 +218,18 @@ export function drift(baseline: Baseline, current: Baseline): string[] {
   }
   for (const fixture of expected.keys()) out.push(`${fixture}: in the baseline but not in this run`);
   return out;
+}
+
+/** The findings in `left` that `right` does not hold, counting repeats, one line each. */
+function without(left: BaselineRecord["falsePositives"], right: BaselineRecord["falsePositives"]): string[] {
+  const describe = (finding: BaselineRecord["falsePositives"][number]) =>
+    `${finding.path}:${finding.line ?? "?"} ${finding.severity} ${finding.category}`;
+  const spare = right.map(describe);
+  return left.map(describe).filter((finding) => {
+    const index = spare.indexOf(finding);
+    if (index >= 0) spare.splice(index, 1);
+    return index < 0;
+  });
 }
 
 function describeLine(line: number | null): string {

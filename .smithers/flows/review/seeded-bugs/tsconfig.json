@@ -15,6 +15,6 @@
     // suites, so the checked set needs Bun's globals as well as Node's.
     "types": ["bun-types", "node"]
   },
-  "include": ["*.ts"],
+  "include": ["*.ts", "bench/*.ts"],
   "exclude": ["PACKAGE.ts"]
 }

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Result, Stream } from "effect";
-import * as Cell from "../../../../packages/smithers/agent/harness/src/Cell.ts";
+import * as Cell from "@smthrs/harness/Cell";
 import { readFileSync } from "node:fs";
-import * as SeatResolver from "../../../../packages/smithers/agent/src/SeatResolver.ts";
+import * as SeatResolver from "@smthrs/agent/SeatResolver";
 import { addedLines, readPrompt, replacedLines, reviewDiff } from "./deterministicReviewer.ts";
 import { loadCorpus } from "./labels.ts";
 import { scriptedModel, scriptedSeats } from "./scriptedSeats.ts";
@@ -44,6 +44,23 @@ describe("addedLines", () => {
   test("skips the file headers rather than reading them as additions", () => {
     expect(addedLines(diff).some((added) => added.text.startsWith("+ b/"))).toBe(false);
   });
+
+  test("reads a changed line that starts with ++ or -- as code", () => {
+    const counters = ["@@ -1,2 +1,3 @@", "---i;", "+++i;", "+const b = 2;", " ctx"].join("\n");
+    expect(addedLines(counters)).toEqual([
+      { line: 1, text: "++i;" },
+      { line: 2, text: "const b = 2;" },
+    ]);
+    expect(replacedLines(counters)).toEqual([{ line: 1, before: "--i;", after: "++i;" }]);
+  });
+
+  test("skips the headers of a second file and renumbers from its hunk", () => {
+    const second = ["--- a/src/b.ts", "+++ b/src/b.ts", "@@ -40 +41 @@", "-old", "+new"].join("\n");
+    expect(addedLines(`@@ -1 +1 @@\n-a\n+b\n${second}`)).toEqual([
+      { line: 1, text: "b" },
+      { line: 41, text: "new" },
+    ]);
+  });
 });
 
 describe("replacedLines", () => {
@@ -60,6 +77,12 @@ describe("replacedLines", () => {
   test("pairs nothing across a context line", () => {
     const separated = ["@@ -1,4 +1,4 @@", "-const a = 1;", " const b = 2;", "+const c = 3;"].join("\n");
     expect(replacedLines(separated)).toEqual([]);
+  });
+
+  test("pairs across the note that a line has no final newline", () => {
+    const note = "\\ No newline at end of file";
+    const last = ["@@ -1 +1 @@", "-await save();", note, "+save();", note].join("\n");
+    expect(replacedLines(last)).toEqual([{ line: 1, before: "await save();", after: "save();" }]);
   });
 });
 
@@ -83,6 +106,33 @@ describe("reviewDiff", () => {
   test("reports a condition holding a term and its own negation", () => {
     const contradiction = ["@@ -1,1 +1,1 @@", "+  if (!result.cancelled && result.cancelled) {"].join("\n");
     expect(reviewDiff("src/assert.ts", contradiction)).toHaveLength(1);
+  });
+
+  test.each([
+    ["return env.LOG_LEVEL ?? \"info\";", "return env.LOG_LEVEL!;"],
+    ["return env.LOG_LEVEL ?? \"info\";", "return env.LOG_LEVEL;"],
+    ["const name = names[0] || fallback;", "const name = names[0]!;"],
+  ])("reports a removed fallback: %s -> %s", (before, after) => {
+    const findings = reviewDiff("src/config.ts", ["@@ -4 +4 @@", `-  ${before}`, `+  ${after}`].join("\n"));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({ startLine: 4, severity: "major", category: "correctness" });
+    expect(findings[0].content).toContain("fallback");
+  });
+
+  test.each(["return a !== b;", "return env.LEVEL ?? \"warn\";", "return other;"])(
+    "says nothing when the fallback line became %s",
+    (after) => {
+      expect(reviewDiff("src/config.ts", ["@@ -1 +1 @@", "-return a ?? b;", `+${after}`].join("\n"))).toEqual([]);
+    },
+  );
+
+  test("reports an assertion that compares a value with itself", () => {
+    const findings = reviewDiff("src/assert.ts", "@@ -0,0 +1 @@\n+  expect(result.total).toBe(result.total);");
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({ severity: "minor", category: "tests" });
+    // A single-line signal quotes the code and leaves the line for the pipeline to find.
+    expect(findings[0]).toMatchObject({ startLine: 0, existingCode: "expect(result.total).toBe(result.total);" });
+    expect(reviewDiff("src/assert.ts", "@@ -0,0 +1 @@\n+  expect(result.total).toBe(expected.total);")).toEqual([]);
   });
 
   test("says nothing about an ordinary rename", () => {
@@ -126,10 +176,10 @@ describe("readPrompt", () => {
 });
 
 describe("the corpus", () => {
-  test("loads sixteen labelled fixtures", () => {
+  test("loads twenty-one labelled fixtures", () => {
     const labels = loadCorpus();
-    expect(labels).toHaveLength(16);
-    expect(labels.filter((label) => label.clean)).toHaveLength(4);
+    expect(labels).toHaveLength(21);
+    expect(labels.filter((label) => label.clean)).toHaveLength(5);
   });
 });
 

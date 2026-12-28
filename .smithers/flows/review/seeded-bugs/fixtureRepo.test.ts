@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { materializeFixture, unsafeEntries } from "./fixtureRepo.ts";
+import { materializeFixture, unsafeEntries, withoutGitVariables } from "./fixtureRepo.ts";
 
 const corpusDir = join(import.meta.dirname, "corpus");
 
@@ -34,6 +34,47 @@ describe("materializeFixture", () => {
       const diff = execFileSync("git", ["diff"], { cwd: repo, encoding: "utf8" });
       expect(diff).toContain('+export const side = "head";');
     } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("leaves the repository named by inherited git variables alone", () => {
+    const root = scratch();
+    const victim = join(root, "victim");
+    mkdirSync(victim);
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=v", "-c", "user.email=v@example.com", ...args], {
+        cwd: victim,
+        encoding: "utf8",
+        env: withoutGitVariables(process.env),
+      });
+    git("init", "--quiet");
+    writeFileSync(join(victim, "precious.txt"), "keep\n");
+    git("add", ".");
+    git("commit", "--quiet", "-m", "original");
+    const state = () => [git("log", "--format=%H %s"), git("status", "--porcelain"), readFileSync(join(victim, ".git", "config"), "utf8")];
+    const before = state();
+
+    const hookRan = join(root, "hook-ran");
+    const hooks = join(root, "hooks");
+    mkdirSync(hooks);
+    writeFileSync(join(hooks, "pre-commit"), `#!/bin/sh\ntouch '${hookRan}'\n`, { mode: 0o755 });
+    // What git exports to a hook in a linked worktree, plus configuration passed by environment.
+    const inherited = {
+      GIT_DIR: join(victim, ".git"),
+      GIT_INDEX_FILE: join(victim, ".git", "index"),
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "core.hooksPath",
+      GIT_CONFIG_VALUE_0: hooks,
+    };
+    Object.assign(process.env, inherited);
+    try {
+      const repo = materializeFixture(fixture(root), join(root, "work"));
+      expect(existsSync(join(repo, ".git"))).toBe(true);
+      expect(state()).toEqual(before);
+      expect(existsSync(hookRan)).toBe(false);
+    } finally {
+      for (const name of Object.keys(inherited)) delete process.env[name];
       rmSync(root, { recursive: true, force: true });
     }
   });

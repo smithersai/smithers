@@ -1,0 +1,10 @@
+{
+  "fixture": "missing-await-no-newline",
+  "clean": false,
+  "bugClass": "missing-await",
+  "category": "correctness",
+  "severity": "major",
+  "file": "src/settle.ts",
+  "line": 4,
+  "description": "The charge is no longer awaited, so settle resolves before any order is charged and a rejection is unhandled."
+}

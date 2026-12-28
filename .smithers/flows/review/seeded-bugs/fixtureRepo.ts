@@ -51,9 +51,27 @@ export function unsafeEntries(root: string): string[] {
   return found;
 }
 
-/** Git with no system or global configuration, so a host setting cannot shape the fixture. */
+/**
+ * `environment` without git's own variables.
+ *
+ * Git ignores the working directory when `GIT_DIR` is set, and git sets it for
+ * the hooks it runs. A harness started from a hook would otherwise commit
+ * fixtures into the caller's repository, and review the caller's change.
+ *
+ * @since 1.0.0
+ * @category guards
+ */
+export function withoutGitVariables(environment: NodeJS.ProcessEnv): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(environment).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined && !entry[0].startsWith("GIT_"),
+    ),
+  );
+}
+
+/** Git with no inherited, system or global configuration, so a host setting cannot shape the fixture. */
 const gitEnvironment = (home: string): NodeJS.ProcessEnv => ({
-  ...process.env,
+  ...withoutGitVariables(process.env),
   GIT_CONFIG_NOSYSTEM: "1",
   GIT_CONFIG_GLOBAL: "/dev/null",
   HOME: home,

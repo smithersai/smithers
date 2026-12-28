@@ -1,12 +1,20 @@
 {
-  "version": 2,
+  "version": 3,
   "reviewer": "deterministic",
   "records": [
+    {
+      "fixture": "clean-deleted-file",
+      "status": "success",
+      "matches": 0,
+      "falsePositives": [],
+      "falseNegatives": 0,
+      "anchors": []
+    },
     {
       "fixture": "clean-error-message",
       "status": "success",
       "matches": 0,
-      "falsePositives": 0,
+      "falsePositives": [],
       "falseNegatives": 0,
       "anchors": []
     },
@@ -14,7 +22,7 @@
       "fixture": "clean-jsdoc",
       "status": "success",
       "matches": 0,
-      "falsePositives": 0,
+      "falsePositives": [],
       "falseNegatives": 0,
       "anchors": []
     },
@@ -22,7 +30,7 @@
       "fixture": "clean-refactor",
       "status": "success",
       "matches": 0,
-      "falsePositives": 0,
+      "falsePositives": [],
       "falseNegatives": 0,
       "anchors": []
     },
@@ -30,7 +38,7 @@
       "fixture": "clean-rename",
       "status": "success",
       "matches": 0,
-      "falsePositives": 0,
+      "falsePositives": [],
       "falseNegatives": 0,
       "anchors": []
     },
@@ -38,7 +46,7 @@
       "fixture": "cross-file-signature-mismatch",
       "status": "success",
       "matches": 0,
-      "falsePositives": 0,
+      "falsePositives": [],
       "falseNegatives": 1,
       "anchors": [
         {
@@ -54,7 +62,7 @@
       "fixture": "deleted-null-check",
       "status": "success",
       "matches": 0,
-      "falsePositives": 0,
+      "falsePositives": [],
       "falseNegatives": 1,
       "anchors": [
         {
@@ -69,15 +77,15 @@
     {
       "fixture": "deleted-null-check-config",
       "status": "success",
-      "matches": 0,
-      "falsePositives": 0,
-      "falseNegatives": 1,
+      "matches": 1,
+      "falsePositives": [],
+      "falseNegatives": 0,
       "anchors": [
         {
           "path": "src/config.ts",
           "line": 4,
-          "anchoredLine": null,
-          "severity": null,
+          "anchoredLine": 4,
+          "severity": "major",
           "expectedSeverity": "major"
         }
       ]
@@ -86,7 +94,7 @@
       "fixture": "missing-await",
       "status": "success",
       "matches": 1,
-      "falsePositives": 0,
+      "falsePositives": [],
       "falseNegatives": 0,
       "anchors": [
         {
@@ -102,7 +110,14 @@
       "fixture": "missing-await-flush",
       "status": "success",
       "matches": 1,
-      "falsePositives": 1,
+      "falsePositives": [
+        {
+          "path": "src/logger.ts",
+          "line": 7,
+          "severity": "major",
+          "category": "correctness"
+        }
+      ],
       "falseNegatives": 0,
       "anchors": [
         {
@@ -115,10 +130,42 @@
       ]
     },
     {
+      "fixture": "missing-await-moved-file",
+      "status": "success",
+      "matches": 1,
+      "falsePositives": [],
+      "falseNegatives": 0,
+      "anchors": [
+        {
+          "path": "src/notifications/mailer.ts",
+          "line": 5,
+          "anchoredLine": 5,
+          "severity": "major",
+          "expectedSeverity": "major"
+        }
+      ]
+    },
+    {
+      "fixture": "missing-await-no-newline",
+      "status": "success",
+      "matches": 1,
+      "falsePositives": [],
+      "falseNegatives": 0,
+      "anchors": [
+        {
+          "path": "src/settle.ts",
+          "line": 4,
+          "anchoredLine": 4,
+          "severity": "major",
+          "expectedSeverity": "major"
+        }
+      ]
+    },
+    {
       "fixture": "off-by-one-boundary",
       "status": "success",
       "matches": 0,
-      "falsePositives": 0,
+      "falsePositives": [],
       "falseNegatives": 1,
       "anchors": [
         {
@@ -134,7 +181,7 @@
       "fixture": "off-by-one-slice",
       "status": "success",
       "matches": 1,
-      "falsePositives": 0,
+      "falsePositives": [],
       "falseNegatives": 0,
       "anchors": [
         {
@@ -150,7 +197,7 @@
       "fixture": "resource-leak",
       "status": "success",
       "matches": 0,
-      "falsePositives": 0,
+      "falsePositives": [],
       "falseNegatives": 1,
       "anchors": [
         {
@@ -166,7 +213,7 @@
       "fixture": "resource-leak-timer",
       "status": "success",
       "matches": 0,
-      "falsePositives": 0,
+      "falsePositives": [],
       "falseNegatives": 1,
       "anchors": [
         {
@@ -182,7 +229,7 @@
       "fixture": "sql-injection",
       "status": "success",
       "matches": 1,
-      "falsePositives": 0,
+      "falsePositives": [],
       "falseNegatives": 0,
       "anchors": [
         {
@@ -198,7 +245,7 @@
       "fixture": "sql-injection-like",
       "status": "success",
       "matches": 1,
-      "falsePositives": 0,
+      "falsePositives": [],
       "falseNegatives": 0,
       "anchors": [
         {
@@ -211,16 +258,48 @@
       ]
     },
     {
+      "fixture": "sql-injection-second-hunk",
+      "status": "success",
+      "matches": 1,
+      "falsePositives": [],
+      "falseNegatives": 0,
+      "anchors": [
+        {
+          "path": "src/reports.ts",
+          "line": 22,
+          "anchoredLine": 22,
+          "severity": "critical",
+          "expectedSeverity": "critical"
+        }
+      ]
+    },
+    {
       "fixture": "tautological-test",
       "status": "success",
       "matches": 1,
-      "falsePositives": 0,
+      "falsePositives": [],
       "falseNegatives": 0,
       "anchors": [
         {
           "path": "src/orderAssertions.ts",
           "line": 4,
           "anchoredLine": 4,
+          "severity": "minor",
+          "expectedSeverity": "minor"
+        }
+      ]
+    },
+    {
+      "fixture": "tautological-test-added-file",
+      "status": "success",
+      "matches": 1,
+      "falsePositives": [],
+      "falseNegatives": 0,
+      "anchors": [
+        {
+          "path": "src/cartAssertions.ts",
+          "line": 7,
+          "anchoredLine": 7,
           "severity": "minor",
           "expectedSeverity": "minor"
         }
