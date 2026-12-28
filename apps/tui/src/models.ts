@@ -78,6 +78,18 @@ export interface Available {
   readonly unjudged?: true
 }
 
+/** The seat of a terminal opened with no model. Nothing runs on it; `/connect` returns to the setup menu. */
+export const unconnected = "none:unconnected"
+
+/** `available` for a person who looks around first: no model, and so none to route or judge with. */
+export const withoutModel = (available: Available): Available => ({
+  ...available,
+  models: [],
+  defaultSeat: unconnected,
+  workerSeat: unconnected,
+  unjudged: true
+})
+
 /** The provider keys a person can type for one session, by the variable the seat resolver reads. */
 export type KeyVariable = "OPENAI_API_KEY" | "ANTHROPIC_API_KEY"
 const keyVariables: ReadonlyArray<KeyVariable> = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"]

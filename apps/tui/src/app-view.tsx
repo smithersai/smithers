@@ -28,6 +28,7 @@ export function ComposerModel(props: {
   readonly worker?: Pick<Tab, "seat" | "activeSeat" | "harness">
 }) {
   if (props.worker !== undefined) return <span fg={color.text}>{Models.seatName(props.worker, props.models)}</span>
+  if (props.seat === Models.unconnected) return <span fg={color.needs}>no model · /connect</span>
   const model = props.models.find((each) => each.seat === props.seat)
   const label = model?.label ?? (props.seat.startsWith("replay:") ? `replay ${basename(props.seat)}` : props.seat)
   return (

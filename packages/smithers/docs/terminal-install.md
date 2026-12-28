@@ -41,6 +41,10 @@ read -rs OPENAI_API_KEY && export OPENAI_API_KEY
 
 `smthrs tui` and other explicit commands don't open the menu. They print what is missing and exit. For every provider, see [Installation](./installation.md#requirements).
 
+## Flows that edit files
+
+Chat needs nothing else. A flow that edits files also needs [Jujutsu](https://jj-vcs.github.io/jj/latest/install-and-setup/) (`jj`), which takes a snapshot before each edit. The installer doesn't install it, and says so when `jj` isn't on your `PATH`.
+
 ## What it installs
 
 ```text
@@ -51,6 +55,7 @@ read -rs OPENAI_API_KEY && export OPENAI_API_KEY
 ```
 
 - If your `PATH` has Node 26 (26.4 or later) with npm, the installer uses it. Otherwise it downloads Node and checks its SHA-256 before unpacking it.
+- The installer leaves out the copy of Claude Code that the Claude Agent SDK brings, about 300 MB. Smithers uses the Claude Code you install.
 - npm runs with package install scripts turned off. It ignores your npm settings and keeps its cache inside this directory until the install ends.
 - The installer doesn't edit your shell profile, install global packages, or replace or delete files it didn't create.
 

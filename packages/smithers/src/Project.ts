@@ -20,7 +20,8 @@
 
 import * as Descriptor from "@smthrs/registry/Descriptor"
 import { Context, Layer } from "effect"
-import { existsSync, readdirSync, statSync } from "node:fs"
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs"
+import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 import * as CliError from "./CliError.ts"
 import * as Environment from "./Environment.ts"
@@ -49,6 +50,29 @@ export const legacyMarkers: ReadonlyArray<string> = [
  * false alarm on every invocation.
  */
 const boundaryMarkers: ReadonlyArray<string> = [".git", ".jj"]
+
+/**
+ * Whether `directory` holds this 0.x marker for a project.
+ *
+ * `~/.smithers` belongs to the person, not to a project: 0.x kept global
+ * state there, and 1.0 keeps terminal sessions and accounts there. A project
+ * outside a repository has no boundary below the home directory, so the walk
+ * reaches it, and one terminal session would otherwise put the 0.x notice on
+ * every later command.
+ */
+const marks = (directory: string, marker: string, exists: (path: string) => boolean): boolean =>
+  exists(join(directory, marker)) && !(marker === ".smithers" && isHome(directory))
+
+/** The home directory by either name: a working directory is a real path, and `HOME` may be a link to it. */
+const isHome = (directory: string): boolean => {
+  const home = resolve(homedir())
+  if (directory === home) return true
+  try {
+    return directory === realpathSync(home)
+  } catch {
+    return false
+  }
+}
 
 /** Names that make a directory a project in its own right. */
 const projectMarkers: ReadonlyArray<string> = ["package.json", ".git", ".jj"]
@@ -122,7 +146,7 @@ export const legacyRoot = (
   }
   let directory = resolve(cwd)
   for (;;) {
-    if (legacyMarkers.some((marker) => exists(join(directory, marker)))) return directory
+    if (legacyMarkers.some((marker) => marks(directory, marker, exists))) return directory
     const parent = dirname(directory)
     if (parent === directory || boundaryMarkers.some((marker) => exists(join(directory, marker)))) {
       return resolve(cwd)
@@ -292,7 +316,8 @@ const onlyCurrentState = (directory: string, exists: (path: string) => boolean):
  * A `.smithers` directory containing only the project's `flows/` and `wiki/`, current
  * build definitions, what a directory-serving host keeps there, or any of them
  * together, is also excluded. Unknown files, other subdirectories and
- * unreadable metadata remain legacy markers.
+ * unreadable metadata remain legacy markers. So is the person's own
+ * `~/.smithers`, which no project owns.
  *
  * @category getters
  * @since 1.0.0
@@ -307,7 +332,7 @@ export const legacyState = (
     if (!exists(join(directory, ".flows"))) {
       for (const marker of legacyMarkers) {
         const candidate = join(directory, marker)
-        if (exists(candidate) && !(marker === ".smithers" && onlyCurrentState(candidate, exists))) {
+        if (marks(directory, marker, exists) && !(marker === ".smithers" && onlyCurrentState(candidate, exists))) {
           found.push(candidate)
         }
       }

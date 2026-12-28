@@ -171,6 +171,8 @@ const isMcp = (context: Context, runtime: RuntimeConfig): boolean =>
 export interface Next {
   readonly command: string
   readonly description: string
+  /** `false` when the command takes neither `--root` nor `--remote`, so neither is appended. */
+  readonly connection?: false | undefined
 }
 
 /**
@@ -245,7 +247,7 @@ export const nextActions = (value: unknown, context: Context = {}, next: FollowU
   }
   const declared = typeof next === "function" ? next(asRecord(value), context.args ?? {}) : next
   return declared.slice(0, 3).map((action) => ({
-    command: action.command + connection,
+    command: action.connection === false ? action.command : action.command + connection,
     description: action.description
   }))
 }

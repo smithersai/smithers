@@ -74,6 +74,7 @@ export const commands: ReadonlyArray<Command> = [
   { name: "devtools", args: "[id] [node]", description: "Inspect a run's nodes" },
   { name: "flows", description: "Flows and agents" },
   { name: "flow", args: "<name> [json|key=value|prompt]", description: "Run a flow or agent" },
+  { name: "connect", description: "Connect a model" },
   { name: "quit", description: "Quit" }
 ]
 

@@ -385,6 +385,7 @@ Readiness as one report.
 | `minimumNode`        | `"22.19.0"`                                    | The floor the durable engine requires.                                    |
 | `supportedNodeRange` | `">=22.19.0"`                                  | The Node range supported by the CLI's runtime dependencies.               |
 | `satisfiesNode`      | `(version, minimum?) => boolean`              | Whether a Node version is supported and clears an optional higher floor.  |
+| `Login`              | `{ provider, available, reason }`             | Whether one subscription login can answer here.                           |
 | `Options`            | interface                                     | Every host fact is a parameter, so the report is deterministic in a test. |
 | `inspect`            | `(options) => Report`                         | Runs every check.                                                         |
 | `render`             | `(report) => string`                          | One line per check.                                                       |

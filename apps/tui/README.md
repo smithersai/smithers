@@ -98,7 +98,8 @@ opens. With no provider CLI installed it reads:
   1  Use an OpenAI API key for this session; billed as API usage
   2  Use an Anthropic API key for this session; billed as API usage
   3  Watch a practice repair; no account needed
-  4  Check again
+  4  Look around first; connect a model later with /connect
+  5  Check again
   q  Quit
 
 Start with 1, or 3 if you have no account.
@@ -123,6 +124,12 @@ menu, export `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` before you start Smithers.
 They do not receive a ChatGPT login chosen at the menu either: export
 `SMITHERS_OPENAI_AUTH=chatgpt` first.
 A flow run you resume in a later session needs the key again, typed or exported.
+
+To look around first, choose **Look around first**. The TUI opens without a
+model: shell commands (`!cmd`), files, keys, `/` commands and saved
+conversations work. A message stays in the composer and says that no model is
+connected. `/connect` returns to this menu, and the same conversation continues
+once a model is connected. A flow or worker that needs a model can't run until then.
 
 The menu also lists what each sign-in still needs, runs a practice repair that
 needs no account, and checks again when asked. When Codex or Claude Code is installed
@@ -290,7 +297,7 @@ jump to its start/end.
 `/model [query]`, `/new`, `/resume`, `/conversation`, `/compact`,
 `/name <name>`, `/copy`, `/summary`, `/save-flow`, `/chat`, `/filter`,
 `/grep [text]`, `/smithers`, `/flows`, `/flow <name> [json|key=value|prompt]`,
-`/quit`, `/exit`. After `/model` and `/flow`
+`/connect`, `/quit`, `/exit`. After `/model` and `/flow`
 the menu completes the argument, and the `/` menu lists the directory's flows.
 An unknown command keeps its line in the composer and names the nearest
 command (`Unknown command /flwo. Try /flow.`). Stopping, resuming and steering

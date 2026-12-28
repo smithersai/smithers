@@ -127,6 +127,21 @@ describe("the setup menu", () => {
   test("quits when input ends", async () => {
     expect((await drive([], bare(signedOut))).available).toBeUndefined()
   })
+
+  test("opens without a model where a person can look around, and offers it nowhere else", async () => {
+    const environment = { ...bare(signedOut), SMITHERS_OPENAI_AUTH: "chatgpt" }
+    const { available, screen } = await drive(["2"], environment, { browse: true })
+    expect(screen).toContain("2  Look around first; connect a model later with /connect")
+    // An opt-in with no login behind it lists models that cannot answer, so none of them is kept.
+    expect(available).toMatchObject({
+      models: [],
+      defaultSeat: Models.unconnected,
+      workerSeat: Models.unconnected,
+      unjudged: true
+    })
+    expect(Models.delegable(available!.models)).toEqual([])
+    expect((await drive(["q"], environment)).screen).not.toContain("Look around")
+  })
 })
 
 /** Stand-in provider CLIs, alone on `PATH`. Each records its launches beside the login it saves. */

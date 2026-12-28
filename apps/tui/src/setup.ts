@@ -2,7 +2,8 @@
  * What `smthrs` does when no model can answer: a short menu in the plain
  * terminal, before the renderer starts. It says what each sign-in is missing,
  * runs the one the person picks, takes a provider's API key for this session,
- * offers the practice repair, and starts the TUI once a model is connected.
+ * offers the practice repair, and starts the TUI once a model is connected or
+ * the person chooses to look around without one.
  *
  * Nothing here signs anybody in unasked, and the only file it writes is
  * `tui.log`, with the raw text of a failure. A sign-in is the
@@ -86,6 +87,8 @@ export interface Host {
   readonly signIn?: ((login: SignIn, environment: NodeJS.ProcessEnv) => Effect.Effect<string | undefined>) | undefined
   /** Absent where nobody can type a key unseen, so none is offered. */
   readonly keys?: Keys | undefined
+  /** Whether the TUI can open here without a model, for a person to look around in. */
+  readonly browse?: boolean | undefined
 }
 
 /** A provider whose API key the menu takes. `shape` is how its own keys start, so another's is not sent to it. */
@@ -112,7 +115,7 @@ const keyProviders: ReadonlyArray<KeyProvider> = [
 ]
 
 interface Choice {
-  readonly act: "codex" | "claude" | "key" | "practice" | "again"
+  readonly act: "codex" | "claude" | "key" | "practice" | "browse" | "again"
   readonly label: string
   readonly signIn?: SignIn
   readonly key?: { readonly provider: KeyProvider; readonly check: Models.KeyCheck }
@@ -130,7 +133,11 @@ const signInWith = (
 const choicesFor = (
   { claude, codex }: Models.Logins,
   environment: NodeJS.ProcessEnv,
-  { signIn: interactive, keys }: { readonly signIn: boolean; readonly keys: boolean }
+  { browse, keys, signIn: interactive }: {
+    readonly signIn: boolean
+    readonly keys: boolean
+    readonly browse: boolean
+  }
 ): ReadonlyArray<Choice> => {
   const choices: Array<Choice> = []
   if (codex.signedIn && !codex.optedIn) {
@@ -156,10 +163,9 @@ const choicesFor = (
     const label = `Use an ${provider.name} API key for this session; billed as API usage`
     choices.push({ act: "key", label, key: { provider, check } })
   }
-  choices.push(
-    { act: "practice", label: "Watch a practice repair; no account needed" },
-    { act: "again", label: "Check again" }
-  )
+  choices.push({ act: "practice", label: "Watch a practice repair; no account needed" })
+  if (browse) choices.push({ act: "browse", label: "Look around first; connect a model later with /connect" })
+  choices.push({ act: "again", label: "Check again" })
   return choices
 }
 
@@ -203,7 +209,8 @@ export const menu = (host: Host, environment: NodeJS.ProcessEnv): Effect.Effect<
       const logins = yield* host.logins(environment)
       const choices = choicesFor(logins, environment, {
         signIn: host.signIn !== undefined,
-        keys: host.keys !== undefined
+        keys: host.keys !== undefined,
+        browse: host.browse === true
       })
       const practice = choices.findIndex(({ act }) => act === "practice") + 1
       terminal.write([
@@ -236,6 +243,7 @@ export const menu = (host: Host, environment: NodeJS.ProcessEnv): Effect.Effect<
         heading = "No model is connected yet."
         continue
       }
+      if (choice.act === "browse") return Models.withoutModel(yield* host.detect(environment))
       if (choice.signIn !== undefined && host.signIn !== undefined) {
         terminal.write(`\nRunning \`${choice.signIn.command}\`. Ctrl+C cancels it and returns here.\n\n`)
         const problem = yield* host.signIn(
@@ -460,7 +468,8 @@ export const connect = async (
         logins: Models.logins,
         practice: Try.run.pipe(Effect.provide(Try.layer(environment))),
         signIn: person ? (login, current) => lend(runSignIn(login, current)) : undefined,
-        keys: person ? { read: readHidden, refused: Models.keyRefused } : undefined
+        keys: person ? { read: readHidden, refused: Models.keyRefused } : undefined,
+        browse: person
       }, environment),
       { signal: controller.signal }
     )

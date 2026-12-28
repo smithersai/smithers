@@ -68,6 +68,52 @@ test("a machine with no model runs the practice repair, returns to the menu and 
   expect(readdirSync(scratch).filter((name) => name.startsWith("smthrs-try-"))).toEqual([])
 }, 90_000)
 
+test("a person looks around without a model, then connects one and keeps the conversation", async () => {
+  const { tui } = await bare({ saved: true })
+  await tui.type("5")
+  await tui.press(key.enter)
+  await tui.until((screen) => drawn(screen) && screen.includes("no model · /connect"), 45_000, "chat with no model")
+
+  // A shell command needs no model. A message does, so it stays to be sent later.
+  await tui.type("!echo looked-$((40 + 2))")
+  await tui.press(key.enter)
+  await tui.until((screen) => screen.includes("looked-42") && idle(screen), 15_000, "shell output")
+  await tui.type("hello there")
+  await tui.press(key.enter)
+  await tui.until((screen) => screen.includes("Type /connect to connect one."), 15_000, "what is missing")
+  expect(tui.screen()).toContain("hello there")
+  await tui.press(key.ctrlC)
+  await tui.until((screen) => !screen.includes("hello there"), 15_000, "empty composer")
+
+  await tui.type("/connect")
+  await tui.press(key.enter)
+  await tui.until((screen) => screen.includes("No model is connected yet.") && screen.includes("> "), 30_000, "menu")
+  await tui.type("1")
+  await tui.press(key.enter)
+  await tui.until(
+    (screen) => drawn(screen) && screen.includes("looked-42") && !screen.includes("no model"),
+    45_000,
+    "the same conversation with a model"
+  )
+  await tui.type("/exit")
+  await tui.press(key.enter)
+  expect(await tui.waitForExit(15_000)).toEqual({ code: 0 })
+}, 180_000)
+
+test("leaving for the menu and quitting there ends the command", async () => {
+  const { project, tui } = await bare()
+  await tui.type("4")
+  await tui.press(key.enter)
+  await tui.until(drawn, 45_000, "chat with no model")
+  await tui.type("/connect")
+  await tui.press(key.enter)
+  await tui.until((screen) => screen.includes("No model is connected yet.") && screen.includes("> "), 30_000, "menu")
+  await tui.type("q")
+  await tui.press(key.enter)
+  expect(await tui.waitForExit()).toEqual({ code: 0 })
+  expect(readdirSync(project)).toEqual([])
+}, 120_000)
+
 test("choosing the saved login opens the chat, which takes the keyboard", async () => {
   const { tui } = await bare({ saved: true })
   await tui.type("1")
@@ -321,7 +367,7 @@ test("Ctrl+C drops a half-typed key, and the menu echoes and answers again", asy
   await tui.until((screen) => screen.includes("> 9"), 5_000, "echo")
   // The first line after the cancelled read reaches the menu.
   await tui.press(key.enter)
-  await tui.until((screen) => screen.includes("Type a number from 1 to 4, or q."), 5_000, "menu answer")
+  await tui.until((screen) => screen.includes("Type a number from 1 to 5, or q."), 5_000, "menu answer")
   await tui.type("q")
   await tui.press(key.enter)
   expect(await tui.waitForExit()).toEqual({ code: 0 })

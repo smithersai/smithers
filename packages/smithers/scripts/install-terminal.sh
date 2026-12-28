@@ -131,6 +131,13 @@ install_cli() {
   for name in $(env | sed -n 's/^\([Nn][Pp][Mm]_[Cc][Oo][Nn][Ff][Ii][Gg]_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
   new_tree cli "$version"
   release=$building cli=$building/$entry
+  # The Claude Agent SDK brings its own copy of Claude Code, about 300 MB. Smithers only runs the one on PATH, so an
+  # empty package takes its place.
+  agent=@anthropic-ai/claude-agent-sdk-$target
+  mkdir "$release/unused"
+  say '{"name":"unused","version":"0.0.0"}' >"$release/unused/package.json"
+  say "{\"private\":true,\"overrides\":{\"$agent\":\"file:./unused\",\"$agent-musl\":\"file:./unused\"}}" \
+    >"$release/package.json"
   # npm starts through `env node`, so the chosen Node goes first on its PATH.
   PATH="${node%/*}:$PATH" "${node%/*}/npm" install "$package" --prefix "$release" --global=false \
     --ignore-scripts --omit=dev --no-audit --no-fund --no-update-notifier --loglevel=error \
@@ -284,6 +291,11 @@ set_up() {
     say ""
     say "To type smthrs instead, run this or add it to your shell profile:"
     say "  export PATH=$(quote "$root/bin"):\"\$PATH\""
+  fi
+  if [ -z "${SMITHERS_JJ_PATH-}" ] && ! command -v jj >/dev/null 2>&1; then
+    say ""
+    say "Flows that edit files need jj, which is not on your PATH. Chat does not. To install it:"
+    say "  https://jj-vcs.github.io/jj/latest/install-and-setup/"
   fi
 }
 

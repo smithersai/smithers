@@ -56,6 +56,8 @@ exec ${quote(process.execPath)} "$@"`)
 if [ -e "$LOG/npm-fails" ]; then exit 1; fi
 if [ -e "$LOG/during-npm" ]; then mv "$LOG/during-npm" "$LOG/hook"; . "$LOG/hook"; fi
 while [ $# -gt 0 ]; do if [ "$1" = --prefix ]; then prefix=$2; fi; shift; done
+cat "$prefix/package.json" >"$LOG/npm-root"
+cat "$prefix/unused/package.json" >"$LOG/npm-unused"
 mkdir -p "$prefix/node_modules/@smthrs/cli/bin"
 cat "$CLI" >"$prefix/node_modules/@smthrs/cli/bin/smithers.mjs"`)
   }
@@ -184,6 +186,12 @@ for (const [system, cpu, target] of [
     for (const flag of ["--prefix", "--cache", "--userconfig", "--globalconfig"]) {
       assert.ok(npm[npm.indexOf(flag) + 1].startsWith(`${box.root}/`), flag)
     }
+    // The Agent SDK's own Claude Code is replaced by an empty local package, for this platform and either libc.
+    const agent = `@anthropic-ai/claude-agent-sdk-${target}`
+    assert.deepEqual(JSON.parse(box.calls("npm-root").join("")), {
+      private: true, overrides: { [agent]: "file:./unused", [`${agent}-musl`]: "file:./unused" }
+    })
+    assert.deepEqual(JSON.parse(box.calls("npm-unused").join("")), { name: "unused", version: "0.0.0" })
     // npm finds the private Node, and none of the person's npm settings reach it.
     const [node] = box.trees("node")
     assert.ok(node.startsWith(`${nodeVersion}.`))
@@ -196,6 +204,16 @@ for (const [system, cpu, target] of [
     assert.equal(box.shell(`${line}\ncommand -v smthrs`).stdout, `${box.command}\n`)
   })
 }
+
+test("a machine without jj is told which flows need it, and one with jj is not", posix, (t) => {
+  const box = machine(t)
+  const without = box.install()
+  succeeds(without)
+  assert.match(without.stdout, /Flows that edit files need jj[^]*https:\/\/jj-vcs\.github\.io\//)
+  assert.doesNotMatch(box.install([], { SMITHERS_JJ_PATH: "/opt/jj" }).stdout, /jj-vcs/)
+  box.program(join(box.tools, "jj"), "exit 0")
+  assert.doesNotMatch(box.install().stdout, /jj-vcs/)
+})
 
 test("explicit commands and scripts reach the CLI unchanged", posix, (t) => {
   const box = machine(t)
@@ -371,7 +389,8 @@ test("running it again needs no network", posix, (t) => {
   for (const name of ["curl", "npm"]) rmSync(join(box.log, name))
   const again = box.install([], { PATH: `${box.root}/bin:${box.tools}` })
   succeeds(again)
-  assert.ok(again.stdout.endsWith("\n  smthrs\n"))
+  assert.ok(again.stdout.includes("\n  smthrs\n"))
+  assert.doesNotMatch(again.stdout, /export PATH/)
   assert.deepEqual([...box.calls("curl"), ...box.calls("npm")], [])
   assert.deepEqual([box.trees("cli"), box.trees("node")], trees)
 })

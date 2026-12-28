@@ -99,6 +99,11 @@ export interface AppProps {
   readonly contextWindow: (seat: string) => number
   /** A session file to continue, or undefined for a new one. */
   readonly resume?: string
+  /**
+   * Returns to the setup menu once this app has shut down, with the session
+   * file to continue. Absent where `/connect` has no menu to return to.
+   */
+  readonly onConnect?: (session: string) => void
   /** Open the session picker at start (`--resume`). */
   readonly pickSession?: boolean
   readonly branch?: string
@@ -125,6 +130,9 @@ const askForm = "ask:"
 const capForm = "cap:"
 /** The follow-up queue an agent tab's composer adds to, or the chat's. */
 const queueScope = (tab: Tab | undefined) => tab === undefined ? "chat" : `tab:${tab.id}`
+
+/** What a prompt says in a terminal opened without a model. */
+const noModel = "No model is connected. Type /connect to connect one."
 
 const noEffect = (): void => {}
 
@@ -1209,7 +1217,8 @@ export function App(props: AppProps) {
   }, [readTargets])
 
   const quitting = useRef(false)
-  const quit = useCallback(() => {
+  /** Shuts down everything this session holds, then runs `leave`: the process ends unless it says otherwise. */
+  const shutDown = useCallback((leave: () => void) => {
     if (quitting.current) return
     quitting.current = true
     flowWatch.current?.dispose()
@@ -1229,9 +1238,17 @@ export function App(props: AppProps) {
     ])))
       .then(() => {
         renderer.destroy()
-        process.exit(0)
+        leave()
       })
   }, [renderer, props.host, props.flows, workspace, runs, monitors, stopEditor])
+  const quit = useCallback(() => shutDown(() => process.exit(0)), [shutDown])
+
+  /** Whether nothing can answer here yet; says so, and how to change it. */
+  const needsModel = useCallback((): boolean => {
+    if (live.current.seat !== Models.unconnected) return false
+    setStatus(noModel, "warning")
+    return true
+  }, [setStatus])
 
   useEffect(() => {
     // Terminal teardown alone leaves hosts and detached shell groups alive.
@@ -1564,6 +1581,7 @@ export function App(props: AppProps) {
   }
   /** A custom agent in a worker tab; without a prompt it does what it describes. */
   const startAgent = (agent: string, prompt: string, requestId?: string) => {
+    if (needsModel()) return
     const said = prompt !== "" ? prompt : runs.listed().find((each) => each.name === agent)?.description || agent
     try {
       workspace.request({
@@ -1592,6 +1610,8 @@ export function App(props: AppProps) {
           ) {
             // Admission or cancellation persisted before a crash; retire only its pending dispatch.
             if (workspace.has(command.id)) runs.dispatched(command.id)
+          } else if (listed !== undefined && Extension.isAgent(listed) && live.current.seat === Models.unconnected) {
+            runs.rejectCommand(command.id, noModel)
           } else if (listed !== undefined && Extension.isAgent(listed)) {
             const prompt = command.argument.trim() || listed.description || command.flow
             workspace.request({
@@ -1708,6 +1728,20 @@ export function App(props: AppProps) {
         if (argument.includes(":")) switchSeat(argument)
         else setPicker({ kind: "model", query: argument, selected: 0 })
         return true
+      case "connect":
+        // `/model` can name a seat here that nothing backs, so what the app opened with decides.
+        if (props.seat !== Models.unconnected) {
+          setStatus(`${Models.labelOf(live.current.seat, props.models)} is connected. Type /model to switch.`)
+        } else if (props.onConnect === undefined) {
+          setStatus("Quit, then start Smithers again to connect a model", "warning")
+        } else if (occupied()) {
+          setStatus("Stop running work first", "warning")
+        } else {
+          const { onConnect } = props
+          const { file } = writer.current
+          shutDown(() => onConnect(file))
+        }
+        return true
       case "new":
         if (occupied()) {
           setStatus("Stop running work first", "warning")
@@ -1806,10 +1840,14 @@ export function App(props: AppProps) {
     name,
     newSession,
     quit,
+    shutDown,
     switchSeat,
     setStatus,
     setText,
     props.host.cwd,
+    props.models,
+    props.onConnect,
+    props.seat,
     workspace,
     runs,
     revision
@@ -1883,8 +1921,10 @@ export function App(props: AppProps) {
       return
     }
     if (route._tag === "command" && command(text)) return
+    // The message stays in the composer until something can answer it.
+    if (needsModel()) return setText(text)
     send(text, followUp, "user")
-  }, [setText, runShell, command, send, workspace, setStatus, enqueue])
+  }, [setText, runShell, command, send, workspace, setStatus, enqueue, needsModel])
 
   /**
    * Runs a contributed action for the person who chose it: a key, a status
@@ -1895,6 +1935,7 @@ export function App(props: AppProps) {
   const perform = (action: Extension.Action) => {
     switch (action.kind) {
       case "prompt":
+        if (needsModel()) return
         setPanelFocus(false)
         if (live.current.turn === undefined && live.current.undoing === undefined) {
           return startTurnRef.current(action.prompt, "action")

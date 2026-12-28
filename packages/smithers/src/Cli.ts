@@ -333,9 +333,9 @@ export const makeCli = (
       description: "Check project discovery, providers, tools, and durable-state compatibility",
       mcp: { annotations: { readOnlyHint: true } },
       options,
-      run: (c) =>
-        Presentation.guard(c, async () => {
-          const [DoctorCmd, Doctor] = await Promise.all([import("./commands/Doctor.ts"), import("./Doctor.ts")])
+      run: async (c) => {
+        const [DoctorCmd, Doctor] = await Promise.all([import("./commands/Doctor.ts"), import("./Doctor.ts")])
+        return Presentation.guard(c, async () => {
           const globals = globalsOf()
           // Local diagnostics read the discovery snapshot without opening
           // execution databases; a remote host answers with its own catalog.
@@ -345,7 +345,8 @@ export const makeCli = (
           // The complete report stays available to scripts on a nonzero exit.
           if (Doctor.failed(report)) config.exit?.(1)
           return report
-        }, { next: [{ command: "info", description: "Inspect workspace and host configuration" }] })
+        }, { next: DoctorCmd.followUps(c.options) })
+      }
     })
     .command("serve", {
       aliases: ["gateway"],

@@ -75,7 +75,7 @@ The agent asks before edits and most commands. Press **y** to allow one or **n**
 
 If no model is connected, a menu opens first. When Codex or Claude Code is installed and signed out, the menu can run its sign-in command in the same terminal. Press Ctrl+C to cancel a sign-in and return to the menu. A ChatGPT login you choose there lasts for that session; set `SMITHERS_OPENAI_AUTH=chatgpt` to keep using it.
 
-Without those tools, you can enter an OpenAI or Anthropic API key for this session. The terminal hides your typing. Model requests use your API account. For a walkthrough without an account, choose the practice repair.
+Without those tools, you can enter an OpenAI or Anthropic API key for this session. The terminal hides your typing. Model requests use your API account. For a walkthrough without an account, choose the practice repair. To see the terminal first, choose **Look around first**: files, shell commands and `/` commands work without a model. Type `/connect` when you are ready to connect one, and the same conversation continues.
 
 Continue the latest conversation in the directory with `smthrs -c`, or pick one with `smthrs -r`.
 

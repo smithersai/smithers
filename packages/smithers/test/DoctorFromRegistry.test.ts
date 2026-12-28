@@ -12,10 +12,11 @@ import type * as Descriptor from "@smthrs/registry/Descriptor"
 import * as Registry from "@smthrs/registry/Registry"
 import * as RegistryError from "@smthrs/registry/RegistryError"
 import { Cause, Effect, Exit, Layer } from "effect"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import * as Presentation from "../src/cli/Presentation.ts"
 import * as DoctorCmd from "../src/commands/Doctor.ts"
 import type * as Doctor from "../src/Doctor.ts"
 import * as Project from "../src/Project.ts"
@@ -192,5 +193,56 @@ describe("local diagnostics off the registry snapshot", () => {
       const report = await run(root, [descriptor("review", "Review the working copy")], [])
       expect(check(report, "registry")).toMatchObject({ level: "ok", detail: "1 flows discovered" })
     })
+  })
+})
+
+describe("the login checks and what they suggest next", () => {
+  const providers = async (environment: Record<string, string>) =>
+    check(await runWith({ environment }, project(), [], []), "providers")
+
+  it("reads a saved Codex login and a signed-in Claude Code, and prints neither", async () => {
+    const home = project()
+    writeFileSync(join(home, "auth.json"), JSON.stringify({ tokens: { access_token: "fixture-token" } }))
+    const tools = join(home, "tools")
+    mkdirSync(tools)
+    writeFileSync(
+      join(tools, "claude"),
+      `#!/bin/sh\necho '{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "max"}'\n`,
+      { mode: 0o755 }
+    )
+
+    expect(await providers({ PATH: "", CODEX_HOME: home, SMITHERS_OPENAI_AUTH: "chatgpt" })).toMatchObject({
+      level: "ok",
+      detail: "Codex has a saved ChatGPT login; openai seats use the ChatGPT session"
+    })
+    expect(await providers({ PATH: `${tools}:/usr/bin:/bin`, CODEX_HOME: tools })).toMatchObject({
+      level: "ok",
+      detail: "Claude Code is signed in with a Claude max"
+    })
+    const none = await providers({ PATH: "", CODEX_HOME: tools })
+    expect(none).toMatchObject({ level: "warn" })
+    expect(none?.detail).toContain("Codex is not installed")
+    expect(none?.detail).toContain("Claude Code is not installed")
+  })
+
+  it("suggests connecting a model, then a starter flow, and only what this machine can act on", () => {
+    const report = {
+      checks: [
+        { name: "registry", level: "warn", detail: "" },
+        { name: "providers", level: "warn", detail: "" }
+      ]
+    }
+    const commands = (options: { readonly root?: string; readonly remote?: string }, data: Record<string, unknown>) =>
+      Presentation.nextActions(data, { options }, DoctorCmd.followUps(options)).map(({ command }) => command)
+
+    expect(commands({}, report)).toEqual(["tui", "init", "info"])
+    // The TUI takes the project as an argument and has no --root.
+    expect(commands({ root: "/a project" }, report)).toEqual([
+      "tui '/a project'",
+      "init --root '/a project'",
+      "info --root '/a project'"
+    ])
+    expect(commands({ remote: "https://host.test" }, report)).toEqual(["info --remote https://host.test"])
+    expect(commands({}, { checks: [{ name: "providers", level: "ok", detail: "" }] })).toEqual(["info"])
   })
 })

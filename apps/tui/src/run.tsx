@@ -15,6 +15,7 @@ import * as ScriptedJudge from "@smthrs/agent/ScriptedJudge"
 import * as Seat from "@smthrs/agent/Seat"
 import * as SeatResolver from "@smthrs/agent/SeatResolver"
 import { spawnSync } from "node:child_process"
+import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import * as Approvals from "./approvals.ts"
 import * as Box from "./box.ts"
@@ -29,8 +30,15 @@ import * as Session from "./session.ts"
 import * as Setup from "./setup.ts"
 import * as Spend from "./spend.ts"
 
-/** Start the agent only after the entry point has accepted a workspace and options. */
-export const run = async (parsed: Extract<ReturnType<typeof Cli.configure>, { cwd: string }>): Promise<void> => {
+/**
+ * Start the agent only after the entry point has accepted a workspace and
+ * options. `connecting` is the session a person left with `/connect`: the
+ * setup menu asks again, and that session continues once it is answered.
+ */
+export const run = async (
+  parsed: Extract<ReturnType<typeof Cli.configure>, { cwd: string }>,
+  connecting?: string
+): Promise<void> => {
   const { values, cwd, box, approvals, budget } = parsed
   // Resolved before the chdir below, so a relative recording names the caller's file.
   const replay = process.env.SMITHERS_TUI_REPLAY === undefined ? undefined : resolve(process.env.SMITHERS_TUI_REPLAY)
@@ -116,7 +124,12 @@ export const run = async (parsed: Extract<ReturnType<typeof Cli.configure>, { cw
     ])
     // App warms the host after first draw; discovery alone never imports a flow module.
     flows = FlowControl.make({ cwd, environment: available.environment, approvals: host.approvals! }, tuiRuntime)
-    const resumeFile = values.continue === true ? Session.latest(cwd) : undefined
+    // A session is written with its first record, so one a person only looked around in has no file to continue.
+    const resumeFile = connecting !== undefined
+      ? existsSync(connecting) ? connecting : undefined
+      : values.continue === true
+      ? Session.latest(cwd)
+      : undefined
     const branch = spawnSync("git", ["branch", "--show-current"], { cwd, encoding: "utf8" }).stdout?.trim()
     const renderer = await createCliRenderer({
       exitOnCtrlC: false,
@@ -126,8 +139,10 @@ export const run = async (parsed: Extract<ReturnType<typeof Cli.configure>, { cw
       targetFps: 30
     })
     applyColorMode(renderer, colorModeOf(process.env))
-    Log.install()
-    Debug.install()
+    if (connecting === undefined) {
+      Log.install()
+      Debug.install()
+    }
     createRoot(renderer).render(
       createElement(App, {
         host,
@@ -137,7 +152,13 @@ export const run = async (parsed: Extract<ReturnType<typeof Cli.configure>, { cw
         ...(replay === undefined ? {} : { seatOf: () => seat }),
         contextWindow: (id) => SeatResolver.contextWindowTokensFor(Seat.modelIdOf(id)),
         ...(resumeFile === undefined ? {} : { resume: resumeFile }),
-        pickSession: values.resume === true,
+        pickSession: values.resume === true && connecting === undefined,
+        onConnect: (session) => {
+          run(parsed, session).catch((error) => {
+            console.error(Failures.line("startup", error, `Details: ${Log.path()}`))
+            process.exit(1)
+          })
+        },
         flows,
         targets: TargetApprovals.make({ cwd }, tuiRuntime),
         ...(branch === undefined || branch === "" ? {} : { branch })
