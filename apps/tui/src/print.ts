@@ -12,6 +12,7 @@ import * as Approvals from "./approvals.ts"
 import * as Asks from "./asks.ts"
 import type * as Host from "./host.ts"
 import * as Lifecycle from "./lifecycle.ts"
+import * as Log from "./log.ts"
 import type { DelegateModel } from "./models.ts"
 import { Workspace } from "./workspace.ts"
 
@@ -22,7 +23,13 @@ export const unattended = "No person can answer in print mode; decide, and state
 
 export type Outcome =
   | { readonly _tag: "done"; readonly answer: string }
-  | { readonly _tag: "failed"; readonly headline: string; readonly line: string }
+  | {
+    readonly _tag: "failed"
+    readonly headline: string
+    readonly line: string
+    /** The log that holds the full cause, when the copy above cannot name one. */
+    readonly log?: string
+  }
   | { readonly _tag: "cancelled" }
 
 export const run = (options: {
@@ -76,7 +83,12 @@ export const run = (options: {
       if (root.status === "done") return resolve({ _tag: "done", answer: root.answer ?? "" })
       if (root.status === "cancelled") return resolve({ _tag: "cancelled" })
       const failure = root.failure ?? FailureCopy.describe(root.message)
-      resolve({ _tag: "failed", headline: failure.headline, line: failure.line })
+      resolve({
+        _tag: "failed",
+        headline: failure.headline,
+        line: failure.line,
+        ...(failure.fault === "bug" ? { log: Log.path() } : {})
+      })
     }
     const unsubscribe = workspace.subscribe(check)
     workspace.request({ id: rootId, title: "Print", prompt: options.prompt, by: "user" })

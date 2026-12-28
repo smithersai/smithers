@@ -166,7 +166,8 @@ Print mode (`-p`) runs the prompt as one
 worker on the worker seat, or `--model`: it can delegate and wait like any
 worker, and an ask that reaches the person fails, since nobody is at the
 terminal. A failure prints its headline and what to do, such as the key to set,
-which the interactive card keeps under Ctrl+O.
+which the interactive card keeps under Ctrl+O. When Smithers cannot name the
+cause, it also prints the path of `tui.log`, which holds the full error.
 
 With `smthrs code`, an existing `SMITHERS_TUI_APPROVE=deny` remains in force.
 An explicit `--approve` takes precedence. In a saved record, a positive

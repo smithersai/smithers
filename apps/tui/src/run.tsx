@@ -97,7 +97,11 @@ export const run = async (
       console.log(outcome.answer)
       process.exit(0)
     }
-    console.error(outcome._tag === "failed" ? `${outcome.headline}\n${outcome.line}` : "Stopped")
+    console.error(
+      outcome._tag === "failed"
+        ? [outcome.headline, outcome.line, ...(outcome.log === undefined ? [] : [`Details: ${outcome.log}`])].join("\n")
+        : "Stopped"
+    )
     process.exit(1)
   }
 

@@ -6,6 +6,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type * as Host from "../src/host.ts"
+import * as Log from "../src/log.ts"
 import * as Print from "../src/print.ts"
 import * as Runtime from "../src/runtime.ts"
 import { Workspace } from "../src/workspace.ts"
@@ -113,7 +114,8 @@ it("stops unfinished children once the root settles, and reports a root failure"
   await tick()
   controls.get(Print.rootId)!({ _tag: "failed", message: "boom", detail: "boom" })
   const outcome = await printed
-  expect(outcome).toMatchObject({ _tag: "failed", headline: expect.any(String) })
+  // Nothing here names the cause, so the outcome says which log does.
+  expect(outcome).toMatchObject({ _tag: "failed", headline: "Worker stopped unexpectedly", log: Log.path() })
   expect(cancelled).toEqual([`${Print.rootId}/slow`])
 })
 
@@ -126,7 +128,9 @@ it("prints a setup failure's instruction, which the interactive card keeps under
   const printed = Print.run({ host, prompt: "Review", workerSeat: "worker:test", delegable: [] })
   await tick()
   controls.get(Print.rootId)!(failed)
-  expect(await printed).toEqual({ _tag: "failed", headline: "Model could not be chosen", line: instruction })
+  const outcome = await printed
+  expect(outcome).toEqual({ _tag: "failed", headline: "Model could not be chosen", line: instruction })
+  expect(outcome).not.toHaveProperty("log")
   // The same failure on an interactive card: the headline only, the instruction in details.
   const interactive = fake()
   const workspace = new Workspace({
