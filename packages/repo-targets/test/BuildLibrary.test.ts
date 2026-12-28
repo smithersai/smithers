@@ -529,6 +529,17 @@ it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("raises any 
   }
 })
 
+it("preserves plain output and rewrites escaped and extensionless local imports", () => {
+  for (const text of [
+    "exports.value = 42",
+    "exports.lib = require('external')",
+    "exports.lib = require('./library.js')"
+  ]) expect(rewriteCommonJsCalls(text)).toBe(text)
+  expect(rewriteCommonJsCalls(String.raw`exports.lib = requ\u0069re("\x2e/lib\x2ets")`))
+    .toBe(String.raw`exports.lib = requ\u0069re("./lib.js")`)
+  expect(rewriteCommonJsCalls("import('../library')")).toBe("Promise.resolve().then(() => require('../library'))")
+})
+
 it("rewrites only actual local CommonJS calls and preserves literal and comment text", async () => {
   const root = scratch()
   writeFileSync(join(root, "module.js"), "exports.answer = 42\n")

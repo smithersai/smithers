@@ -4,7 +4,6 @@ import { existsSync } from "node:fs"
 import { cp, mkdir, readdir, readFile, realpath, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
-import ts from "typescript"
 
 const names = new Set(["@effect/platform-node", "@effect/platform-node-shared", "@effect/platform-bun"])
 const files = async (directory) => {
@@ -75,8 +74,10 @@ export const privateEffectAdapters = (manifest) => {
   return declared
 }
 
-const rewrite = (ts, text, transform) => {
-  const source = ts.createSourceFile("module.ts", text, ts.ScriptTarget.Latest, true)
+const parse = (ts, text) => ts.createSourceFile("module.ts", text, ts.ScriptTarget.Latest, true)
+
+const rewrite = (ts, source, transform) => {
+  let text = source.text
   const replacements = []
   const visit = (node) => {
     let literal
@@ -117,12 +118,16 @@ export const relocatePrivateAdapterImports = async (
   const manifest = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8"))
   const declared = privateEffectAdapters(manifest)
   if (declared.length === 0) return
+  const { default: ts } = await import("typescript")
   const vendor = join(distRoot, "vendor")
   const adapters = new Map(declared.map((name) => [name, { key: name.slice("@effect/platform-".length) }]))
   for (const file of await files(directory)) {
     if (inside(vendor, file) || !/\.(?:js|d\.ts)$/.test(file)) continue
     const text = await readFile(file, "utf8")
-    const rewritten = rewrite(ts, text, (value, node) => {
+    // An escaped string can still resolve to an adapter. Parse it even if
+    // the plain package prefix is absent.
+    if (!text.includes("@effect/platform-") && !text.includes("\\")) continue
+    const rewritten = rewrite(ts, parse(ts, text), (value, node) => {
       const name = declared.find((name) => value === name || value.startsWith(name + "/"))
       if (!name) return value
       const suffix = value === name ? undefined : value.slice(name.length + 1)
@@ -143,6 +148,7 @@ export const buildPrivateEffectAdapters = async (packageRoot, { distRoot = join(
   const manifest = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8"))
   const declared = privateEffectAdapters(manifest)
   if (declared.length === 0) return
+  const { default: ts } = await import("typescript")
   const require = createRequire(join(packageRoot, "package.json")),
     { build } = require("esbuild")
   const vendor = join(distRoot, "vendor"), version = adapterEffectVersion(manifest)
@@ -213,13 +219,16 @@ export const buildPrivateEffectAdapters = async (packageRoot, { distRoot = join(
   let needsWebSocketTypes = false
   for (const [name, adapter] of adapters) {
     for (const file of adapter.sources.filter((file) => file.endsWith(".d.ts"))) {
+      // Only the destination and module kind differ. Share syntax for this
+      // one input, never the rendered text or a tree from an earlier build.
+      const source = parse(ts, await readFile(file, "utf8"))
       for (const branch of [vendor, join(vendor, "cjs")]) {
         const targets = [join(branch, adapter.key, relative(adapter.dist, file))]
         if (file === join(adapter.dist, "index.d.ts")) {
           targets.push(join(branch, name.slice("@effect/".length) + ".d.ts"))
         }
         for (const target of targets) {
-          const text = rewrite(ts, await readFile(file, "utf8"), (value, node) => {
+          const text = rewrite(ts, source, (value, node) => {
             // ws has separate import/require type entries. Its require entry uses export=,
             // so preserve a star re-export through an ESM declaration bridge instead.
             if (branch !== vendor && value === "ws" && ts.isExportDeclaration(node) && !node.exportClause) {

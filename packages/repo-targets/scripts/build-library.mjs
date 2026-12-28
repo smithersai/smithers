@@ -14,8 +14,9 @@ import {
 } from "node:fs"
 import { createRequire } from "node:module"
 import { basename, dirname, join, relative, resolve, sep } from "node:path"
-import ts from "typescript"
 import { buildPrivateEffectAdapters } from "./private-effect-adapters.mjs"
+
+const tools = createRequire(import.meta.url)
 
 /** Module metadata for CommonJS code running on a native Node-compatible host. */
 export const nodeCommonJsOptions = {
@@ -231,6 +232,13 @@ export const compilePackage = (packageRoot, { timeoutMs = 90_000 } = {}) => {
  * alone. Use syntax ranges to preserve strings, templates, and comments.
  */
 export const rewriteCommonJsCalls = (text) => {
+  // Only relative specifiers can change. Escapes can spell both the callee
+  // and the specifier, so let TypeScript handle any ambiguous source.
+  if (!text.includes("\\")) {
+    if (!text.includes("./")) return text
+    if (!text.includes("import") && !/\.(?:[cm]?ts|[cm]js|vibex?)/.test(text)) return text
+  }
+  const ts = tools("typescript")
   const source = ts.createSourceFile("commonjs.js", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS)
   const edits = []
   const visit = (node) => {
