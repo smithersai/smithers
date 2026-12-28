@@ -1,6 +1,6 @@
 import { Cron, Webhook } from "@smthrs/triggers"
 import { it } from "@smthrs/testing/Vitest"
-import { Effect, Schema } from "effect"
+import { Cause, Effect, Exit, Schema } from "effect"
 import { describe, expect } from "vitest"
 
 const ValidCronExpr = Schema.Literals([
@@ -21,7 +21,8 @@ describe("@smthrs/triggers Cron & Webhook fuzz", () => {
     ([expr, tz]) =>
       Effect.gen(function*() {
         const exit = yield* Effect.exit(Cron.parse(expr, tz))
-        expect(exit._tag === "Success" || exit._tag === "Failure").toBe(true)
+        expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(false)
+        if (tz === "Invalid/Zone") expect(exit._tag).toBe("Failure")
         return true
       })
   )

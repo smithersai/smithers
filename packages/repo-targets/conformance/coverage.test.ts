@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, isAbsolute, join, matchesGlob, relative, resolve, sep, win32 } from "node:path"
 import { describe, it } from "node:test"
@@ -40,6 +40,17 @@ describe("coverage conformance", () => {
       '// import { join } from "node:path"',
       `const example = 'import { join } from "node:path"'`
     ]) assert.equal(usesJoin(invalid), false, invalid)
+  })
+
+  it("the root fuzz coverage globs reach source files from the config's directory", async () => {
+    const directory = join(packagesDir, "testing")
+    const { default: config } = await import(pathToFileURL(join(directory, "vitest.fuzz.config.ts")).href)
+    const { allowExternal, include } = config.test.coverage
+    assert.ok(allowExternal, "the packages the suites cover are outside packages/testing")
+    assert.ok(include.length > 0)
+    // Vitest resolves a relative glob from the config's directory. The old
+    // repository-relative ones matched nothing, so every report was empty.
+    for (const pattern of include) assert.ok(globSync(pattern, { cwd: directory }).length > 0, pattern)
   })
 
   it("compares Windows coverage paths with manifest and allowlist names", () => {

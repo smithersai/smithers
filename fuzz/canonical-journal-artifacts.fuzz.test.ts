@@ -1,7 +1,6 @@
 import { ArtifactStore, ImmutableCache } from "@smthrs/artifacts"
 import { BoundedJson, CanonicalError, canonicalize } from "@smthrs/canonical"
-import { WebCrypto } from "@smthrs/crypto"
-import * as crypto from "node:crypto"
+import { syncCrypto, WebCrypto } from "@smthrs/crypto"
 import * as Digest from "effect/crypto/Digest"
 import * as Layer from "effect/Layer"
 import { FuzzSimulation } from "@smthrs/fuzz"
@@ -54,11 +53,37 @@ describe("@smthrs/canonical, @smthrs/keys, @smthrs/journal, @smthrs/artifacts fu
   )
 
   it.fuzz(
-    "BoundedJson.admit never crashes on arbitrary values and enforces byte/depth ceilings",
-    [Schema.Unknown],
-    ([raw]) => {
-      const res = BoundedJson.admit(raw, { maxBytes: 4096, maxDepth: 8, maxKeys: 64, maxElements: 64, maxStringBytes: 1024, maxTotalMembers: 128 })
-      expect(typeof res.ok).toBe("boolean")
+    "BoundedJson.admit never throws, admits only within its limits, and refuses one step past each",
+    [
+      Schema.Unknown,
+      JsonObj,
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 12 })),
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 200 }))
+    ],
+    ([raw, obj, depth, length]) => {
+      const limits: BoundedJson.Limits = { maxBytes: 4096, maxDepth: 8, maxMembers: 64, maxTotalMembers: 128, maxNodes: 256 }
+      const encodedBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
+      for (const candidate of [raw, obj]) {
+        const res = BoundedJson.admit(candidate, limits)
+        if (!res.ok) continue
+        expect(res.bytes).toBe(encodedBytes(res.value))
+        expect(res.bytes).toBeLessThanOrEqual(4096)
+      }
+
+      // Each value below breaks one limit only once it passes that limit.
+      let nested: unknown = 1
+      for (let level = 0; level < depth; level++) nested = [nested]
+      const verdict = (value: unknown, limit: Partial<BoundedJson.Limits>) => {
+        const res = BoundedJson.admit(value, { ...limits, ...limit })
+        return res.ok ? "ok" : res.code
+      }
+      const text = "a".repeat(length)
+      const wide = Array.from({ length }, () => 0)
+      expect(verdict(nested, {})).toBe(depth <= 8 ? "ok" : "depth")
+      expect(verdict(text, { maxBytes: 100 })).toBe(encodedBytes(text) <= 100 ? "ok" : "bytes")
+      expect(verdict(text, { maxStringBytes: 100 })).toBe(encodedBytes(text) <= 100 ? "ok" : "string")
+      expect(verdict(wide, { maxMembers: 100, maxTotalMembers: undefined })).toBe(length <= 100 ? "ok" : "members")
+      expect(verdict(wide, { maxMembers: 200, maxTotalMembers: undefined, maxNodes: 100 })).toBe(length < 100 ? "ok" : "nodes")
       return true
     }
   )
@@ -68,16 +93,15 @@ describe("@smthrs/canonical, @smthrs/keys, @smthrs/journal, @smthrs/artifacts fu
     [Schema.String.check(Schema.isPattern(/^[a-z]{1,10}$/)), JsonObj],
     ([namespace, obj]) =>
       Effect.gen(function*() {
-        const reversed: Record<string, unknown> = {}
-        for (const k of Object.keys(obj).reverse()) {
-          reversed[k] = obj[k]
-        }
-        const clean = JSON.parse(JSON.stringify(obj))
-        const cleanRev: Record<string, unknown> = {}
-        for (const k of Object.keys(clean).reverse()) cleanRev[k] = clean[k]
-        const k1 = yield* deriveKey(namespace, clean).pipe(Effect.provide(WebCrypto.layer))
-        const k2 = yield* deriveKey(namespace, cleanRev).pipe(Effect.provide(WebCrypto.layer))
-        expect(k1).toBe(k2)
+        // A key refuses a lone surrogate, as RFC 8785 does.
+        const clean = JSON.parse(JSON.stringify(obj), (_, value) => typeof value === "string" ? value.toWellFormed() : value)
+        const reversed = Object.fromEntries(Object.entries(clean).reverse())
+        const derive = (material: unknown) => deriveKey(material).pipe(Effect.provide(WebCrypto.layer))
+        const key = yield* derive({ namespace, material: clean })
+        expect(yield* derive({ material: reversed, namespace })).toBe(key)
+        // The key covers the whole material, not the namespace alone.
+        expect(yield* derive({ namespace, material: { nested: clean } })).not.toBe(key)
+        expect(yield* derive({ namespace: `${namespace}x`, material: clean })).not.toBe(key)
         return true
       })
   )
@@ -147,12 +171,7 @@ describe("@smthrs/canonical, @smthrs/keys, @smthrs/journal, @smthrs/artifacts fu
         return true
       }).pipe(
         Effect.provide(ArtifactStore.layerMemory),
-        Effect.provide(Layer.succeed(Digest.Digest, {
-          digest: (_algo, data) => Effect.sync(() => {
-            const buf = crypto.createHash("sha256").update(data instanceof Uint8Array ? data : new Uint8Array(data)).digest()
-            return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
-          })
-        }))
+        Effect.provide(Layer.succeed(Digest.Digest, syncCrypto))
       ),
     { fuzz: { execution: FuzzSimulation.execution({ maxSteps: 100_000 }) } }
   )

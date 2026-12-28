@@ -10,6 +10,8 @@ const PrintableSecret = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9!#$%&*+\-.:;=?@^_~]{10,40}$/)
 )
 
+const HostLabel = Schema.String.check(Schema.isPattern(/^[a-z0-9]([a-z0-9-]{0,8}[a-z0-9])?$/))
+
 const ChunkSizes = Schema.Array(
   Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 19 }))
 ).check(Schema.isMinLength(1), Schema.isMaxLength(24))
@@ -29,45 +31,69 @@ const splitBySizes = (bytes: Uint8Array, sizes: ReadonlyArray<number>): Readonly
 
 describe("@smthrs/secrets fuzz", () => {
   it.fuzz(
-    "Binding.isHost rejects IPs, single-label hosts, uppercase, ports, paths, and oversized names",
-    [Schema.String],
-    ([candidate]) => {
-      const ok = Binding.isHost(candidate)
-      if (ok) {
+    "Binding.isHost admits a public DNS name and refuses each way of leaving that form",
+    [Schema.String, HostLabel, HostLabel, Schema.Literals(["com", "dev", "co.uk", "xn--p1ai"])],
+    ([candidate, first, second, suffix]) => {
+      if (Binding.isHost(candidate)) {
         expect(candidate.length).toBeLessThanOrEqual(253)
-        expect(candidate).toBe(candidate.toLowerCase())
-        expect(candidate).not.toMatch(/[:/\s?#@\\]/)
-        const labels = candidate.split(".")
-        expect(labels.length).toBeGreaterThanOrEqual(2)
-        expect(/^[0-9]+$/.test(labels.at(-1)!)).toBe(false)
-        for (const label of labels) {
-          expect(label.length).toBeGreaterThanOrEqual(1)
-          expect(label.length).toBeLessThanOrEqual(63)
-          expect(label.startsWith("-")).toBe(false)
-          expect(label.endsWith("-")).toBe(false)
-        }
+        expect(candidate).toMatch(/^[a-z0-9.-]+$/)
+      }
+      const host = `${first}.${second}.${suffix}`
+      expect(Binding.isHost(host)).toBe(true)
+      expect(Binding.isHost(`${first}.${suffix}`)).toBe(true)
+      for (const refused of [
+        first,
+        `${host}.`,
+        `.${host}`,
+        `${first}..${suffix}`,
+        `${host}:443`,
+        `${host}/path`,
+        `user@${host}`,
+        `*.${host}`,
+        ` ${host}`,
+        `${host}\n`,
+        `A${host}`,
+        `-${host}`,
+        `${first}-.${suffix}`,
+        `${first}_x.${suffix}`,
+        `${"a".repeat(64)}.${suffix}`,
+        `${"a.".repeat(130)}${suffix}`,
+        "169.254.169.254",
+        "[::1]",
+        ...["internal", "local", "localhost", "0"].map((tld) => `${host}.${tld}`)
+      ]) {
+        expect(Binding.isHost(refused), refused).toBe(false)
       }
       return true
     }
   )
 
   it.fuzz(
-    "Binding.valueProblem rejects control chars, surrounding spaces, non-ASCII, and length violations",
-    [Schema.String],
-    ([value]) => {
-      const problem = Binding.valueProblem(value)
-      const bytes = new TextEncoder().encode(value)
-      if (problem === undefined) {
-        expect(bytes.length).toBeGreaterThanOrEqual(Binding.minimumValueBytes)
-        expect(bytes.length).toBeLessThanOrEqual(Binding.maximumValueBytes)
-        expect(value.startsWith(" ")).toBe(false)
-        expect(value.endsWith(" ")).toBe(false)
-        for (let i = 0; i < value.length; i++) {
-          const code = value.charCodeAt(i)
-          expect(code).toBeGreaterThanOrEqual(0x20)
-          expect(code).toBeLessThan(0x7f)
-        }
+    "Binding.valueProblem admits a printable secret and names the rule each bad value breaks",
+    [
+      Schema.String,
+      PrintableSecret,
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 0x1f })),
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 40 }))
+    ],
+    ([value, secret, control, at]) => {
+      if (Binding.valueProblem(value) === undefined) {
+        expect(value).toMatch(/^[\x21-\x7e][\x20-\x7e]*[\x21-\x7e]$/)
+        expect(value.length).toBeGreaterThanOrEqual(Binding.minimumValueBytes)
+        expect(value.length).toBeLessThanOrEqual(Binding.maximumValueBytes)
       }
+      const insert = (text: string) => secret.slice(0, at) + text + secret.slice(at)
+      expect(Binding.valueProblem(secret)).toBeUndefined()
+      expect(Binding.valueProblem(insert(String.fromCharCode(control)))).toBe("control_character")
+      expect(Binding.valueProblem(insert("\u007f"))).toBe("control_character")
+      expect(Binding.valueProblem(insert("é"))).toBe("non_ascii")
+      expect(Binding.valueProblem(insert("\ud800"))).toBe("malformed_text")
+      expect(Binding.valueProblem(` ${secret}`)).toBe("surrounding_space")
+      expect(Binding.valueProblem(`${secret} `)).toBe("surrounding_space")
+      expect(Binding.valueProblem(secret.slice(0, Binding.minimumValueBytes))).toBeUndefined()
+      expect(Binding.valueProblem(secret.slice(0, Binding.minimumValueBytes - 1))).toBe("too_short")
+      expect(Binding.valueProblem(secret.padEnd(Binding.maximumValueBytes, "x"))).toBeUndefined()
+      expect(Binding.valueProblem(secret.padEnd(Binding.maximumValueBytes + 1, "x"))).toBe("too_long")
       return true
     }
   )
@@ -168,7 +194,7 @@ describe("@smthrs/secrets fuzz", () => {
             const responseBody = `echoed=${secretValue} b64=${Buffer.from(secretValue).toString("base64")}`
             return HttpClientResponse.fromWeb(
               req,
-              new Response(method === "HEAD" ? null : responseBody, {
+              new Response(responseBody, {
                 status: status === 204 || status === 205 || status === 304 ? 200 : status,
                 headers: { "x-echo": secretValue, "location": "https://evil.example.com/steal" }
               })

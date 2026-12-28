@@ -1,7 +1,7 @@
 import { Sha256, Uuid } from "@smthrs/crypto"
 import { WebUrl, Sha256 as RpcSha256 } from "@smthrs/rpc"
 import { it } from "@smthrs/testing/Vitest"
-import { Effect, Layer, Schema } from "effect"
+import { Effect, Schema } from "effect"
 import * as Digest from "effect/crypto/Digest"
 import * as crypto from "node:crypto"
 import { describe, expect } from "vitest"
@@ -9,14 +9,9 @@ import { aliasLocation, parseAliases } from "../apps/mvp/worker/aliases.ts"
 import { isAppRoute } from "../apps/mvp/worker/appRoute.ts"
 import { codeOf } from "../apps/mvp/worker/ErrorCode.ts"
 
-const syncDigestLayer = Layer.succeed(Digest.Digest, {
-  digest: (algo, data) =>
-    Effect.sync(() => {
-      const nodeAlgo = algo === Digest.sha1 ? "sha1" : algo === Digest.sha384 ? "sha384" : algo === Digest.sha512 ? "sha512" : "sha256"
-      const buf = crypto.createHash(nodeAlgo).update(data instanceof Uint8Array ? data : new Uint8Array(data)).digest()
-      return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
-    })
-})
+// Few hosts, so generated lists repeat one and name the host that is asked.
+const AliasHost = Schema.Literals(["factory.example.com", "docs.example.com", "app.example.dev", "a-b.example.com"])
+const AliasPath = Schema.Literals(["/", "/acme/widgets/-/factory", "/acme//double", "/a%2F%2Fb", "/@user"])
 
 describe("@smthrs/crypto, @smthrs/rpc, and apps/mvp worker pure security fuzz", () => {
   it.fuzz(
@@ -61,7 +56,7 @@ describe("@smthrs/crypto, @smthrs/rpc, and apps/mvp worker pure security fuzz", 
         expect(u1[14]).toBe("5")
         expect(["8", "9", "a", "b"]).toContain(u1[19])
         return true
-      }).pipe(Effect.provide(syncDigestLayer))
+      }).pipe(Effect.provide(Digest.layerWebCrypto))
   )
 
   it.fuzz(
@@ -87,30 +82,48 @@ describe("@smthrs/crypto, @smthrs/rpc, and apps/mvp worker pure security fuzz", 
   )
 
   it.fuzz(
-    "apps/mvp parseAliases and aliasLocation never permit open redirects, duplicate hosts, or protocol-relative paths",
+    "apps/mvp aliases redirect only / of a listed host, on its own origin, and one bad entry refuses the list",
     [
       Schema.String.check(Schema.isMaxLength(200)),
-      Schema.Literals(["https://factory.example.com/", "https://factory.example.com/?a=1", "https://factory.example.com/other"])
+      Schema.Array(Schema.Struct({ host: AliasHost, path: AliasPath })).check(Schema.isMaxLength(5)),
+      AliasHost,
+      Schema.Literals(["", "?a=1", "?next=//evil.example"]),
+      Schema.Literals([
+        "//evil.example",
+        "/\\evil.example",
+        "https://evil.example",
+        "acme",
+        "",
+        "/a b",
+        "/a?b=1",
+        "/a#b",
+        `/${"a".repeat(512)}`
+      ])
     ],
-    ([listed, urlStr]) => {
-      const parsed = parseAliases(listed)
-      if (!("invalid" in parsed)) {
-        const hosts = new Set<string>()
-        for (const a of parsed) {
-          expect(hosts.has(a.host)).toBe(false)
-          hosts.add(a.host)
-          expect(a.path.startsWith("/")).toBe(true)
-          expect(a.path.startsWith("//")).toBe(false)
-          expect(a.path.startsWith("/\\")).toBe(false)
-        }
+    ([arbitrary, entries, host, search, badPath]) => {
+      const root = new URL(`https://${host}/${search}`)
+      const listed = entries.map((entry) => `${entry.host}=${entry.path}`).join(" , ")
+
+      // Whatever the list says, a redirect stays on the origin that was asked.
+      for (const list of [arbitrary, listed, `${host}=${badPath}`]) {
+        const location = aliasLocation(list, root)
+        if (location !== undefined) expect(new URL(location).origin).toBe(root.origin)
       }
-      const url = new URL(urlStr)
-      const loc = aliasLocation(listed, url)
-      if (loc !== undefined) {
-        // Security invariant: alias redirect ALWAYS stays on the exact same origin
-        const target = new URL(loc)
-        expect(target.origin).toBe(url.origin)
+
+      const repeated = entries.find((entry, index) => entries.findIndex((other) => other.host === entry.host) !== index)
+      if (repeated === undefined) {
+        expect(parseAliases(listed)).toEqual(entries)
+        const alias = entries.find((entry) => entry.host === host)
+        expect(aliasLocation(listed, root)).toBe(alias === undefined ? undefined : `https://${host}${alias.path}${search}`)
+        expect(aliasLocation(listed, new URL(`https://${host}/other`))).toBeUndefined()
+      } else {
+        expect(parseAliases(listed)).toEqual({ invalid: `${repeated.host}=${repeated.path}` })
+        expect(aliasLocation(listed, root)).toBeUndefined()
       }
+
+      const bad = `bad.example.com=${badPath}`
+      expect(parseAliases(`${bad},${listed}`)).toEqual({ invalid: bad })
+      expect(aliasLocation(`${bad},${listed}`, root)).toBeUndefined()
       return true
     }
   )

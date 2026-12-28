@@ -1,7 +1,10 @@
 import { Bridge, Home, Interactions, ViewCode, ViewCsp } from "@smthrs/views"
 import { it } from "@smthrs/testing/Vitest"
-import { Effect, Schema } from "effect"
+import { Cause, Effect, Exit, Result, Schema } from "effect"
 import { describe, expect } from "vitest"
+
+// No design component is known, so only plain elements render.
+const options: ViewCode.CheckOptions = { components: [] }
 
 const ForbiddenSnippet = Schema.Literals([
   "export default () => eval(\"1+1\")",
@@ -16,32 +19,43 @@ const ForbiddenSnippet = Schema.Literals([
 
 describe("@smthrs/views security fuzz", () => {
   it.fuzz(
-    "ViewCode.check never crashes on arbitrary input and rejects dangerous sandbox escapes",
+    "ViewCode.check never dies on arbitrary input, admits a plain view and refuses sandbox escapes",
     [Schema.String, ForbiddenSnippet],
     ([arbitraryCode, forbidden]) => {
-      const arbitraryExit = Effect.runSyncExit(ViewCode.check(arbitraryCode))
-      expect(arbitraryExit._tag === "Success" || arbitraryExit._tag === "Failure").toBe(true)
+      const arbitraryExit = Effect.runSyncExit(ViewCode.check(arbitraryCode, options))
+      expect(Exit.isFailure(arbitraryExit) && Cause.hasDies(arbitraryExit.cause)).toBe(false)
 
-      const forbiddenExit = Effect.runSyncExit(ViewCode.check(forbidden))
-      expect(forbiddenExit._tag).toBe("Failure")
+      // The same options admit a view that escapes nothing, so a refusal below is the snippet's own.
+      const plain = `export default () => <p>{${JSON.stringify(arbitraryCode.toWellFormed().replaceAll(/<!--|-->/g, ""))}}</p>`
+      expect(Effect.runSync(ViewCode.check(plain, options)).source).toBe(plain)
+
+      const refusal = Effect.runSync(Effect.result(ViewCode.check(forbidden, options)))
+      expect(Result.isFailure(refusal) && refusal.failure.reason).toBe("refused")
       return true
     }
   )
 
   it.fuzz(
-    "Home.read never crashes on arbitrary text and Home.visible is monotone across audiences",
+    "Home.read answers for arbitrary text and Home.visible shows each audience its own sections and those below it",
     [
       Schema.String,
-      Schema.Literals(["public", "signed_in", "collaborator", "maintainer", "owner"]),
-      Schema.Boolean
+      Schema.Array(Home.Audience).check(Schema.isMaxLength(6)),
+      Home.Audience,
+      Home.Contributors
     ],
-    ([rawText, audience, contributors]) => {
-      const readExit = Effect.runSyncExit(Home.read(rawText))
-      if (readExit._tag === "Success") {
-        const base = Home.visible(readExit.value, audience)
-        const widened = Home.visible(readExit.value, Home.widen(audience, contributors))
-        expect(widened.length).toBeGreaterThanOrEqual(base.length)
-      }
+    ([rawText, declared, viewer, contributors]) => {
+      expect(["Declared", "Invalid"]).toContain(Home.read(rawText)._tag)
+
+      const sections = declared.map((audience, i) => ({ audience, blocks: [{ type: "text", text: `section ${i}` }] }))
+      const home = Home.read(JSON.stringify({ sections, contributors }))
+      if (home._tag !== "Declared") throw new Error(home.reason)
+      expect(home.contributors).toBe(contributors)
+      const rank = { everyone: 0, contributor: 1, maintainer: 2 }
+      const seen = (floor: number) => declared.filter((audience) => rank[audience] <= floor)
+      expect(Home.visible(home.sections, viewer).map(({ audience }) => audience)).toEqual(seen(rank[viewer]))
+      const widened = Home.widen(viewer, contributors)
+      expect(Home.visible(home.sections, widened).map(({ audience }) => audience))
+        .toEqual(seen(contributors === "anyone" ? Math.max(1, rank[viewer]) : rank[viewer]))
       return true
     }
   )

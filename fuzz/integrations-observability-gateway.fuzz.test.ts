@@ -174,6 +174,7 @@ describe("@smthrs/integrations, @smthrs/observability, and @smthrs/gateway fuzz"
 
       const run = {
         runId: "run-fuzz-1",
+        flowId: "fuzz/flow",
         flowName: "fuzz/flow",
         startedAtMs: 1_000_000
       }

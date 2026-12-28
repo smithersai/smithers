@@ -1,7 +1,7 @@
 import { FuzzSimulation } from "@smthrs/fuzz"
 import { PresenceProtocol, PresenceRoom, SharedText } from "@smthrs/sync"
 import { it } from "@smthrs/testing/Vitest"
-import { Effect, Option, Schema } from "effect"
+import { Cause, Effect, Exit, Option, Schema } from "effect"
 import { describe, expect } from "vitest"
 
 const EditOp = Schema.Struct({
@@ -38,7 +38,7 @@ describe("@smthrs/sync CRDT & presence fuzz", () => {
       Effect.gen(function*() {
         // Arbitrary bytes must never crash validate
         const arbitraryExit = yield* Effect.exit(SharedText.validate(Uint8Array.from(rawBytes), { seed: asSeed }))
-        expect(arbitraryExit._tag === "Success" || arbitraryExit._tag === "Failure").toBe(true)
+        expect(Exit.isFailure(arbitraryExit) && Cause.hasDies(arbitraryExit.cause)).toBe(false)
 
         // Seed bytes must be deterministic and pass seed:true validation
         const s1 = SharedText.seed(seedText)
@@ -135,9 +135,9 @@ describe("@smthrs/sync CRDT & presence fuzz", () => {
           for (const a of anchors) {
             for (const r of replicas) {
               const resolved = yield* r.resolve(a.bytes)
-              if (Option.isSome(resolved)) {
-                expect(resolved.value).toBeGreaterThanOrEqual(0)
-                expect(resolved.value).toBeLessThanOrEqual(texts[0]!.length)
+              if (resolved !== undefined) {
+                expect(resolved).toBeGreaterThanOrEqual(0)
+                expect(resolved).toBeLessThanOrEqual(texts[0]!.length)
               }
             }
           }
@@ -220,7 +220,7 @@ describe("@smthrs/sync CRDT & presence fuzz", () => {
               yield* PresenceRoom.leave(host, active)
             }
           } else {
-            yield* PresenceRoom.evict(host, principal, PresenceProtocol.CloseCode.AccessRevoked, "revoked")
+            yield* PresenceRoom.evict(host, principal, PresenceProtocol.CloseCode.noAccess)
             const remaining = yield* PresenceRoom.connections(host)
             expect(remaining.some((c) => c.participant.principal === principal)).toBe(false)
           }

@@ -8,6 +8,17 @@ const SafeSeg = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,10}$
 const RelPath = Schema.Array(SafeSeg).check(Schema.isMinLength(1), Schema.isMaxLength(4))
 const ActionKind = Schema.Literals(["fs:read", "fs:write", "net:get", "net:post", "proc:spawn"])
 
+// Few actions and nested paths, so generated rules overlap the probe.
+const Target = Schema.Struct({
+  action: Schema.Literals(["fs:read", "fs:write", "net:get"]),
+  path: Schema.Literals(["src", "src/a", "src/a/b", "srcs/a"])
+})
+const RuleSpec = Schema.Struct({
+  effect: Schema.Literals(["allow", "deny", "ask"]),
+  target: Target,
+  wildcard: Schema.Boolean
+})
+
 const makeCapPattern = (kind: string, segs: ReadonlyArray<string>, wildcard: boolean): string =>
   kind.startsWith("net:")
     ? `${kind}:${wildcard ? "*" : `${segs[0]}.example.com`}`
@@ -72,36 +83,31 @@ describe("@smthrs/capability & @smthrs/kernel fuzz", () => {
   )
 
   it.fuzz(
-    "Permission.evaluate is deterministic and obeys rule precedence",
-    [
-      Schema.Array(
-        Schema.Tuple([
-          Schema.Literals(["allow", "deny", "ask"]),
-          ActionKind,
-          RelPath,
-          Schema.Boolean
-        ])
-      ).check(Schema.isMaxLength(8)),
-      ActionKind,
-      RelPath
-    ],
-    ([ruleSpecs, probeAction, probeSegs]) => {
-      const rules: Array<Permission.Rule> = []
-      for (const [effect, act, segs, wild] of ruleSpecs) {
-        const parsed = Capability.parsePattern(makeCapPattern(act, segs, wild))
-        if (Option.isSome(parsed)) {
-          rules.push(new Permission.Rule({ effect, pattern: parsed.value }))
-        }
-      }
-      const probeOpt = Capability.parsePattern(makeCapPattern(probeAction, probeSegs, false))
-      if (Option.isNone(probeOpt)) return true
-      const cap = new Capability.Capability({
-        action: probeOpt.value.action as Capability.Action,
-        resource: probeOpt.value.resource
-      })
-      const r1 = Permission.evaluate([rules], cap)
-      const r2 = Permission.evaluate([rules], cap)
-      expect(r1).toEqual(r2)
+    "Permission.evaluate takes the last matching rule, asks by default, and lets a configured deny veto a grant",
+    [Schema.Array(RuleSpec).check(Schema.isMaxLength(6)), Schema.Array(RuleSpec).check(Schema.isMaxLength(6)), Target],
+    ([configured, granted, probe]) => {
+      const resourceOf = ({ action, path }: typeof Target.Type) =>
+        action.startsWith("net:") ? `${path.replaceAll("/", "-")}.example.com` : path
+      const rulesOf = (specs: ReadonlyArray<typeof RuleSpec.Type>) =>
+        specs.map(({ effect, target, wildcard }) =>
+          new Permission.Rule({
+            effect,
+            pattern: Option.getOrThrow(Capability.parsePattern(`${target.action}:${
+              !wildcard ? resourceOf(target) : target.action.startsWith("net:") ? "*" : `${target.path}/**`
+            }`))
+          })
+        )
+      // Matching spelled out on the generated paths, without the matcher under test.
+      const matches = ({ target, wildcard }: typeof RuleSpec.Type) =>
+        target.action === probe.action &&
+        (!wildcard ? target.path === probe.path : target.action.startsWith("net:") || probe.path.startsWith(`${target.path}/`))
+      const last = (specs: ReadonlyArray<typeof RuleSpec.Type>) => specs.findLast(matches)?.effect ?? "ask"
+
+      const cap = new Capability.Capability({ action: probe.action, resource: resourceOf(probe) })
+      const decide = (...sets: ReadonlyArray<ReadonlyArray<typeof RuleSpec.Type>>) => Permission.evaluate(sets.map(rulesOf), cap)
+      expect(decide()).toBe("ask")
+      expect(decide(configured)).toBe(last(configured))
+      expect(decide(configured, granted)).toBe(last(configured) === "deny" ? "deny" : last([...configured, ...granted]))
       return true
     }
   )

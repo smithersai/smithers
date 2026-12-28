@@ -5,8 +5,8 @@ import { describe, expect } from "vitest"
 
 const VersionInt = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 50 }))
 const Act = Inbox.Act
-const RunState = Inbox.RunState
-const Level = Inbox.Level
+const people = ["ana", "ben", "cy", "dee"] as const
+const Person = Schema.Literals(people)
 
 describe("@smthrs/notifications Inbox CRDT fuzz", () => {
   it.fuzz(
@@ -52,34 +52,43 @@ describe("@smthrs/notifications Inbox CRDT fuzz", () => {
   )
 
   it.fuzz(
-    "Inbox.route never notifies muted watchers and never duplicates recipients",
+    "Inbox.route tells each reader once by its first watch, never a muted or unpermitted one, and always the launcher",
     [
-      RunState,
-      Schema.NullOr(RunState),
-      Schema.Array(
-        Schema.Struct({
-          person: Schema.String.check(Schema.isPattern(/^u[0-5]$/)),
-          level: Level,
-          canRead: Schema.Boolean
-        })
-      ).check(Schema.isMaxLength(10))
+      Inbox.RunState,
+      Schema.NullOr(Person),
+      Schema.Array(Schema.Struct({ principal: Person, level: Inbox.Level })).check(Schema.isMaxLength(10)),
+      Schema.Array(Person)
     ],
-    ([state, previousState, watchers]) => {
-      const deliveries = Inbox.route({
-        runId: "run-1",
-        state,
-        previousState: previousState ?? undefined,
-        watchers: watchers.map((w) => ({
-          personId: w.person,
-          level: w.level,
-          canRead: w.canRead
-        }))
-      } as Inbox.RunFact)
+    ([state, launcher, watchers, readers]) => {
+      const mayRead = (principal: string) => readers.some((reader) => reader === principal)
+      const route = (gate?: (principal: string) => boolean) =>
+        Inbox.route({ launcher: launcher ?? undefined, state, watchers, mayRead: gate })
 
-      const seen = new Set<string>()
-      for (const d of deliveries) {
-        expect(seen.has(d.personId)).toBe(false)
-        seen.add(d.personId)
+      for (const [gate, permitted] of [[mayRead, mayRead], [undefined, () => true]] as const) {
+        const deliveries = route(gate)
+        const told = deliveries.map(({ recipient }) => recipient)
+        expect(new Set(told).size).toBe(told.length)
+        for (const person of people) {
+          const delivery = deliveries.find(({ recipient }) => recipient === person)
+          const level = watchers.find(({ principal }) => principal === person)?.level
+          if (person === launcher) {
+            expect(delivery).toEqual(
+              permitted(person) ? { recipient: person, mine: true, state, quiet: false } : undefined
+            )
+          } else {
+            expect(delivery).toEqual(
+              permitted(person) && level !== undefined && level !== "muted"
+                ? {
+                  recipient: person,
+                  mine: false,
+                  state: state === "needs_you" ? "waiting" : state,
+                  quiet: level === "attention"
+                }
+                : undefined
+            )
+          }
+        }
+        expect(told.every((recipient) => people.some((person) => person === recipient))).toBe(true)
       }
       return true
     }

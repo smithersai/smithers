@@ -80,6 +80,9 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reportsDirectory: "../../coverage/repo-fuzz",
+      // Vitest reads these from this config's directory, and the packages the
+      // suites cover are outside it.
+      allowExternal: true,
       include: [
         "packages/smithers/flows/*/src/**/*.{ts,vibe}",
         "packages/smithers/agent/*/src/**/*.{ts,vibe}",
@@ -89,7 +92,7 @@ export default defineConfig({
         "packages/effect-*/src/**/*.{ts,vibe}",
         "packages/errors/src/**/*.{ts,vibe}",
         "packages/rpc/src/**/*.{ts,vibe}"
-      ],
+      ].map((pattern) => join(root, pattern)),
       reporter: ["text", "json-summary"]
     }
   }

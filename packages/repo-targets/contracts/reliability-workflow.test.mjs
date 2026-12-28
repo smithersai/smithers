@@ -58,6 +58,19 @@ it("scheduled run lifecycle histories retain the rotating seed and shrunk case",
   assert.deepEqual(advisoryFlags(job), [])
 })
 
+it("the root fuzz suites are typechecked and run nightly with coverage and a replayable seed", () => {
+  const workflow = parseWorkflow(readFileSync(join(root, ".github/workflows/reliability.yml"), "utf8"))
+  const job = workflow.jobs["cross-package-fuzz"]
+  for (const project of ["fuzz/tsconfig.json", "tsconfig.json"]) {
+    assert.ok(job.steps.some((step) => step.run === `pnpm exec vibelang --noEmit -p ${project}`), project)
+  }
+  const campaign = job.steps.find((step) => step.name === "Fuzz packages together and measure coverage")
+  assert.equal(campaign.env.REQUESTED_SEED, "${{ inputs.seed }}")
+  assert.match(campaign.run, /fuzz-repo\.mjs --coverage --filter fuzz --executions 500 --seed "\$seed"/)
+  assert.deepEqual(advisoryFlags(job), [])
+  assert.doesNotMatch(JSON.stringify(job), /secrets\./)
+})
+
 // R2-Neon-D3-007: the nightly matrix held the reference host, whose every case
 // is refused, so each scheduled run ended red.
 it('durability runs nightly on Linux and reference execution refuses before branch tools', () => {
@@ -109,7 +122,7 @@ it("manual Linux faults run only the existing fault job and keep nightly campaig
   assert.equal(choice.default, "all")
   assert.deepEqual(choice.options, ["all", "faults-linux", "faults-reference"])
   const allJobs = ["benchmark-observations", "sync-long-soak", "signal-state-machine",
-    "run-lifecycle-state-model", "jj-native-wasm-abi", "e2e-faults"]
+    "run-lifecycle-state-model", "cross-package-fuzz", "jj-native-wasm-abi", "e2e-faults"]
   assert.deepEqual(Object.keys(workflow.jobs).sort(), [...allJobs].sort())
   for (const [inputs, expectedJobs, expectedHosts] of [
     [{}, allJobs, ["linux"]],

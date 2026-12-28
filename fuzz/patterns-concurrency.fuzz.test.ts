@@ -1,7 +1,7 @@
 import { FuzzSimulation } from "@smthrs/fuzz"
 import { Bounded, Saga } from "@smthrs/patterns"
 import { it } from "@smthrs/testing/Vitest"
-import { Effect, Schema } from "effect"
+import { Effect, Exit, Schema } from "effect"
 import { describe, expect } from "vitest"
 
 describe("@smthrs/patterns concurrency & compensation fuzz (FuzzSimulation)", () => {
@@ -49,23 +49,24 @@ describe("@smthrs/patterns concurrency & compensation fuzz (FuzzSimulation)", ()
         const compensated: Array<string> = []
         const steps = Array.from({ length: totalSteps }, (_, idx) => ({
           id: `s${idx}`,
-          action: (acc: number) =>
+          action: ({ input }: { readonly input: number }): Effect.Effect<number, string> =>
             idx === failAt
               ? Effect.fail(`boom-${idx}`)
-              : Effect.yieldNow.pipe(Effect.as(acc + 1)),
+              : Effect.yieldNow.pipe(Effect.as(input + idx)),
           compensation: () =>
             Effect.sync(() => {
               compensated.push(`s${idx}`)
             })
         }))
 
-        const exit = yield* Effect.exit(Saga.run(0, { steps }))
+        const exit = yield* Effect.exit(Saga.run(10, { steps }))
         if (failAt >= 0 && failAt < totalSteps) {
           // Steps 0..failAt-1 succeeded and MUST be compensated in exact reverse order!
           const expectedReverse = Array.from({ length: failAt }, (_, i) => `s${failAt - 1 - i}`)
           expect(compensated).toEqual(expectedReverse)
         } else {
-          expect(exit._tag).toBe("Success")
+          const values = Object.fromEntries(steps.map(({ id }, idx) => [id, 10 + idx]))
+          expect(Exit.isSuccess(exit) && exit.value).toEqual({ _tag: "Completed", values })
           expect(compensated).toEqual([])
         }
         return true

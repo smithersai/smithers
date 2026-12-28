@@ -1,0 +1,27 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "incremental": false,
+    "allowArbitraryExtensions": true,
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "typeRoots": ["../node_modules/@types"],
+    "paths": {
+      "vitest": ["../packages/testing/node_modules/vitest/dist/index.d.ts"],
+      "@smthrs/testing/Vitest": ["../packages/testing/src/Vitest.ts"],
+      "@smthrs/*": [
+        "../packages/smithers/flows/*/src/index.ts",
+        "../packages/smithers/agent/*/src/index.ts",
+        "../packages/smithers/*/src/index.ts",
+        "../packages/smithers/ui/*/src/index.ts",
+        "../packages/smithers/build/*/src/index.ts",
+        "../packages/*/src/index.ts"
+      ]
+    }
+  },
+  "include": ["*.ts"]
+}

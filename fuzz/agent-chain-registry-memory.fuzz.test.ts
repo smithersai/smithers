@@ -1,11 +1,15 @@
-import { Event as ChainEvent, JsonBoundary, Script } from "@smthrs/chain"
+import { Event as ChainEvent, JsonBoundary, Outcome, Script } from "@smthrs/chain"
 import { Namespace, RecallKeyword } from "@smthrs/memory"
 import { MarkdownFlow, ModuleFlow } from "@smthrs/registry"
 import { it } from "@smthrs/testing/Vitest"
 import { Option, Schema } from "effect"
 import { describe, expect } from "vitest"
 
-const provenance = { _tag: "BuiltIn" as const, source: "fuzz" } as const
+const provenance = { source: "fuzz", root: "/repo" }
+
+// Few names and numbers, so generated events share a chain and a link.
+const ChainName = Schema.Literals(["", "0.0", "0.1"])
+const LinkNumber = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 }))
 
 describe("@smthrs/chain, @smthrs/registry, and @smthrs/memory fuzz", () => {
   it.fuzz(
@@ -48,32 +52,67 @@ describe("@smthrs/chain, @smthrs/registry, and @smthrs/memory fuzz", () => {
   )
 
   it.fuzz(
-    "Chain Event pure folds are consistent across arbitrary valid event streams",
+    "Chain Event folds answer from the asked chain and link only, in journal order",
     [
       Schema.Array(
         Schema.Union([
-          Schema.Struct({ _tag: Schema.Literal("ChainStarted"), chain: Schema.String }),
-          Schema.Struct({ _tag: Schema.Literal("LinkAuthored"), link: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 5 })), text: Schema.String }),
-          Schema.Struct({ _tag: Schema.Literal("SteeringDrained"), link: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 5 })), ordinal: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 5 })), line: Schema.String })
+          Schema.Struct({ _tag: Schema.Literal("ChainStarted"), chain: ChainName, goal: Schema.String }),
+          Schema.Struct({ _tag: Schema.Literal("LinkAuthored"), chain: ChainName, link: LinkNumber, text: Schema.String }),
+          Schema.Struct({
+            _tag: Schema.Literal("LinkEnded"),
+            chain: ChainName,
+            link: LinkNumber,
+            outcome: Schema.Literals(["Done", "To", "Park"])
+          }),
+          Schema.Struct({
+            _tag: Schema.Literal("SteeringDrained"),
+            chain: ChainName,
+            link: LinkNumber,
+            ordinal: LinkNumber,
+            messages: Schema.Array(Schema.String).check(Schema.isMaxLength(3))
+          })
         ])
-      ).check(Schema.isMaxLength(20))
+      ).check(Schema.isMaxLength(20)),
+      ChainName,
+      LinkNumber
     ],
-    (rawEvents) => {
-      const events: Array<ChainEvent.Event> = rawEvents.map((e) => {
-        if (e._tag === "ChainStarted") {
-          return { _tag: "ChainStarted", chain: "", goal: e.chain } as unknown as ChainEvent.Event
+    ([drafts, chain, link]) => {
+      const outcomes = { Done: Outcome.done("finished"), To: Outcome.to("next"), Park: Outcome.park("approval") }
+      const events = drafts.map((draft): ChainEvent.Event => {
+        // The root chain omits the field, so existing journals stay byte-identical.
+        const scope = draft.chain === "" ? {} : { chain: draft.chain }
+        switch (draft._tag) {
+          case "ChainStarted":
+            return { _tag: "ChainStarted", ...scope, goal: draft.goal, envelope: null }
+          case "LinkAuthored":
+            return { _tag: "LinkAuthored", ...scope, link: draft.link, script: Script.make(draft.text.toWellFormed()) }
+          case "LinkEnded":
+            return { _tag: "LinkEnded", ...scope, link: draft.link, outcome: outcomes[draft.outcome] }
+          case "SteeringDrained":
+            return { _tag: "SteeringDrained", ...scope, link: draft.link, ordinal: draft.ordinal, messages: draft.messages }
         }
-        if (e._tag === "LinkAuthored") {
-          return { _tag: "LinkAuthored", chain: "", link: e.link, script: Script.make(e.text.toWellFormed()) } as unknown as ChainEvent.Event
-        }
-        return { _tag: "SteeringDrained", chain: "", link: e.link, ordinal: e.ordinal, message: e.line } as unknown as ChainEvent.Event
       })
-      const started = ChainEvent.started(events)
-      expect(typeof started).toBe("boolean")
-      const links = ChainEvent.linkCount(events)
-      expect(links).toBeGreaterThanOrEqual(0)
-      const term = ChainEvent.terminal(events)
-      expect(term).toBeUndefined()
+
+      let started = false
+      let ended = 0
+      let last: "Done" | "To" | "Park" | undefined
+      let authored: string | undefined
+      const lines: Array<string> = []
+      for (const draft of drafts) {
+        if (draft.chain !== chain) continue
+        if (draft._tag === "ChainStarted") started = true
+        if (draft._tag === "LinkEnded") {
+          ended++
+          last = draft.outcome
+        }
+        if (draft._tag === "LinkAuthored" && draft.link === link) authored ??= draft.text.toWellFormed()
+        if (draft._tag === "SteeringDrained" && draft.link === link) lines.push(...draft.messages)
+      }
+      expect(ChainEvent.started(events, chain)).toBe(started)
+      expect(ChainEvent.linkCount(events, chain)).toBe(ended)
+      expect(ChainEvent.authored(events, link, chain)?.text).toBe(authored)
+      expect(ChainEvent.steeringLines(events, link, chain)).toEqual(lines)
+      expect(ChainEvent.terminal(events, chain)).toEqual(last === undefined || last === "To" ? undefined : outcomes[last])
       return true
     }
   )
@@ -137,7 +176,7 @@ describe("@smthrs/chain, @smthrs/registry, and @smthrs/memory fuzz", () => {
         key: "k1",
         text,
         tags,
-        status: "active",
+        status: "accepted",
         updatedAtMs: 1_700_000_000_000
       })
       expect(Number.isFinite(score)).toBe(true)
