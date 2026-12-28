@@ -13,11 +13,11 @@ describe("CallLedger incremental omissions", () => {
   const ledger = CallLedger.remember(CallLedger.remember([], calls(10)), calls(54))
 
   it("counts calls that aged out since the last list", () => {
-    expect(heading(ledger, 10)).toContain("(30 of 64), oldest first; the 24 oldest since that list are not listed.")
+    expect(heading(ledger, 10)).toContain("(30 of 64), oldest first; the 24 oldest since that list are not listed:")
   })
 
   it("reports no omission when every call since the last list is held", () => {
-    expect(heading(ledger, 34)).toContain("(30 of 64), oldest first. You have")
+    expect(heading(ledger, 34)).toContain("(30 of 64), oldest first:")
   })
 })
 

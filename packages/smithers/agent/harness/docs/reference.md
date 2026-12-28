@@ -49,7 +49,7 @@ the root only.
 | `Supervisor` | `frameBytes`, `recentFrames`, `recalledLimit`, `closeGraceMs`, `thrashingAt`, `offTargetAt`, `suspectAt`, `contextAt`, `Level`, `levels`, `Help`, `emotions`, `Emotion`, `Frame`, `Signals`, `Recalled`, `skillLimit`, `skillBytes`, `calledLimit`, `Skill`, `skill`, `Snapshot`, `monitorPrefix`, `MonitorQuestions`, `classifierFor`, `classifier`, `Reading`, `read`, `Memory`, `MemoryFailure`, `memoryNone`, `triggers`, `Triggerable`, `Trigger`, `triggered`, `contextTriggers`, `ContextTrigger`, `crosses`, `compacting`, `nudge`, `recalledInsert`, `head`, `tail`, `prose` | The reading Jev takes of a run while it is still running. |
 | `Monitor` | `Kind`, `Common`, `Questioned`, `Derived`, `Monitor`, `Budget`, `Input`, `budgets`, `idPattern`, `questionId`, `make`, `InvalidMonitor`, `validate`, `lint`, `paranoidText`, `carefulText`, `stepBackText`, `clarifyText`, `moods`, `defaults`, `skillText`, `skills`, `useJevText`, `useJev`, `questions`, `Row`, `Candidate`, `Evaluation`, `evaluate`, `Entry`, `Ledger`, `fresh`, `Gated`, `gate` | What one supervisor reading can put in front of the run, and when. |
 | `Sufficiency` | `retained`, `Failure`, `Ledger`, `remember`, `Sufficient`, `find`, `unanswered`, `observation` | The evidence that is already complete. |
-| `VariablesPanel` | `bound`, `Binding`, `Stamp`, `Ledger`, `stamp`, `render` | The variables panel: what the realm holds, stated every frame. |
+| `VariablesPanel` | `bound`, `Binding`, `Stamp`, `Ledger`, `stamp`, `render` | The variables panel: what the realm holds, and what each frame changed. |
 | `QuickJSSandbox` *(subpath)* | `cacheSuccessful`, `layerVariant`, `loadModule`, `Variant`, `VariantService`, `layerVariantLive`, `ComputeClockService`, `ComputeClock`, `layerClockLive`, `makeWithVariant`, `makeWithClock`, `make`, `layerWithVariant`, `layer` | The QuickJS-WASM sandbox binding. |
 | `QuickJSLifecycle` | `stackBytes`, `prelude`, `abandon`, `isQuarantined`, `interruptBudget`, `utf8Length` | Portable lifecycle primitives shared by cell and presentation realms. Security policy remains with each consumer: these helpers neither install a host bridge nor harden presentation objects. |
 | `RealmFlow` | `Request`, `Receipt`, `Input`, `Result`, `agentAction`, `AgentPayload`, `RealmFlowError`, `version`, `step`, `layerDefaultVariant` | Fresh, bounded execution of pinned Flow.make modules. Action requests, agent steps included, cross the realm as data; the caller journals their outcomes. |
@@ -967,7 +967,7 @@ The evidence that is already complete.
 
 `import * as VariablesPanel from "@smthrs/harness/VariablesPanel"`
 
-The variables panel: what the realm holds, stated every frame.
+The variables panel: what the realm holds, and what each frame changed.
 
 | Export | Kind | Category | Summary |
 | --- | --- | --- | --- |

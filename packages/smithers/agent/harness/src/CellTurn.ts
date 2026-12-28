@@ -488,11 +488,21 @@ export class State extends Schema.Class<State>("flows/harness/CellTurn/State")({
    * The newest call ordinal a state section already in the window listed.
    *
    * Every frame's section stays in the window (see `frozen`), so the next one
-   * lists only calls settled after this. Zero after a compaction, which may
-   * have replaced the sections that listed them, and on a state decoded from
-   * an older journal, whose window holds none.
+   * lists only calls settled after this. Zero when a compaction may have
+   * replaced the sections that listed them, and on a state decoded from an
+   * older journal, whose window holds none.
    */
   ledgerShown: NonNegativeSafeInt.pipe(
+    Schema.withConstructorDefault(Effect.succeed(0)),
+    Schema.withDecodingDefaultKey(Effect.succeed(0))
+  ),
+  /**
+   * The first frame the variables panels already in the window do not cover,
+   * so the next one lists only the names bound or changed from it on. Zero for
+   * the reasons {@link State.ledgerShown} is, and when the realm lost a name an
+   * earlier panel listed: the next panel then lists every name it does hold.
+   */
+  panelShown: NonNegativeSafeInt.pipe(
     Schema.withConstructorDefault(Effect.succeed(0)),
     Schema.withDecodingDefaultKey(Effect.succeed(0))
   ),
@@ -1440,7 +1450,7 @@ const stateSection = (state: State): string => {
   // one this prompt is opening.
   const settled = CallLedger.render(state.callLedger, state.ledgerShown)
   return [
-    VariablesPanel.render({ ledger: state.panel, frame: state.frame - 1 }),
+    VariablesPanel.render({ ledger: state.panel, frame: state.frame - 1, since: state.panelShown }),
     ...(settled === undefined ? [] : [settled])
   ].join("\n\n")
 }
@@ -1794,9 +1804,9 @@ const bindingPathMiss = (
       elide.head(
         bindings.map((binding) => binding.name).join(", "),
         CallLedger.width * 4,
-        "the panel in the frame block lists them all"
+        "the name lists above have them all"
       )
-    }. The panel gives each one's type and size.`
+    }. The name lists above give each one's type and size.`
 }
 
 /** Asks again, inside the same frame, for a cell to replace one that did not parse. */
@@ -3185,7 +3195,11 @@ const compacted = (
     )
     return advance(opened, {
       contextWindow,
-      segmentFacts: factsAfter(state, prefixLength, marks?.map((mark) => mark.mark))
+      segmentFacts: factsAfter(state, prefixLength, marks?.map((mark) => mark.mark)),
+      // The sections the prefix held are gone, so the frame writes a whole one.
+      sectioned: false,
+      ledgerShown: 0,
+      panelShown: 0
     })
   })
 
@@ -3696,11 +3710,6 @@ interface Settling {
   readonly printed: string
   /** The state every continuing exit carries; see `Frame.account`. */
   readonly facts: Frame.StateChanges
-  /**
-   * Whether this frame opened on a compaction, which may have replaced the
-   * state sections that listed the run's earlier calls.
-   */
-  readonly compacted: boolean
   /** Whether the frame changed files, and the labels of the checks it ran. */
   readonly written: { readonly mutated: boolean; readonly checks: ReadonlyArray<string> }
   /** Where the frame's time has gone, read when its turn closes. */
@@ -3831,6 +3840,8 @@ const continuing = (
   const transcripts = (window: ContextWindow.ContextWindow): number =>
     window.segments.filter((segment) => segment.kind === "transcript").length
   const frame = settling.state.frame
+  const holding = new Set((settling.facts.panel ?? settling.state.panel).map((entry) => entry.name))
+  const lost = settling.state.panel.some((entry) => !holding.has(entry.name))
   const reasks = transcripts(contextWindow) - transcripts(settling.state.contextWindow) - 1
   // A drain's marks answer segments the frame opened on; the frame's own
   // segments go after them, unmarked.
@@ -3842,7 +3853,8 @@ const continuing = (
     interventions: 0,
     // What this frame's section listed; see `frozen`. After a compaction it
     // lists the whole ledger again.
-    ledgerShown: settling.compacted ? 0 : CallLedger.settled(settling.state.callLedger),
+    ledgerShown: CallLedger.settled(settling.state.callLedger),
+    panelShown: lost ? 0 : frame,
     ...settling.facts,
     contextWindow,
     segmentFacts: [
@@ -3921,6 +3933,31 @@ const observe = (
       : { _tag: "Done" }
   })
 
+/**
+ * A state whose window carries this frame's section. A run's first frame and
+ * one that compacted write their own, before anything reads the window; every
+ * other opens on the section the frame before it wrote. See `frozen`.
+ */
+const withOwnSection = (state: State): Result.Result<State, HarnessError> => {
+  if (state.sectioned) return Result.succeed(state)
+  const written = frozen(state.contextWindow, state)
+  if (written._tag === "Failure") return Result.fail(written.failure)
+  // A window with no tail gets a transcript segment for the section, written
+  // by the host like the opening transcript, so it gets its entry in
+  // `State.segmentFacts` too.
+  const transcripts = (window: ContextWindow.ContextWindow): number =>
+    window.segments.filter((segment) => segment.kind === "transcript").length
+  return Result.succeed(advance(state, {
+    contextWindow: written.success,
+    sectioned: true,
+    segmentFacts: [
+      ...state.segmentFacts,
+      ...new Array<compactionMarks.Facts>(transcripts(written.success) - transcripts(state.contextWindow))
+        .fill({ frame: state.frame, person: false, mutated: false, checks: [] })
+    ]
+  }))
+}
+
 const frame = (
   input: Input,
   engine: EngineLike.EngineLike,
@@ -3941,29 +3978,8 @@ const frame = (
       "compactionMs",
       compacted(input.state, engine, emit, input.judged ?? false, taskOf, spent)
     )
-    // A run's first frame writes its own state section, before anything reads
-    // the window; every later one opens on the section the frame before it
-    // wrote. See `frozen`.
-    const sectioned = compactedState.sectioned
-      ? Result.succeed(compactedState.contextWindow)
-      : frozen(compactedState.contextWindow, compactedState)
-    // A window with no tail gets a transcript segment for the section, written
-    // by the host like the opening transcript, so it gets its entry in
-    // `State.segmentFacts` too.
-    const opening = (window: ContextWindow.ContextWindow): number =>
-      window.segments.filter((segment) => segment.kind === "transcript").length
-    const unsealed = sectioned._tag === "Success"
-      ? advance(compactedState, {
-        contextWindow: sectioned.success,
-        sectioned: true,
-        segmentFacts: [
-          ...compactedState.segmentFacts,
-          ...new Array<compactionMarks.Facts>(
-            opening(sectioned.success) - opening(compactedState.contextWindow)
-          ).fill({ frame: compactedState.frame, person: false, mutated: false, checks: [] })
-        ]
-      })
-      : compactedState
+    const sectioned = withOwnSection(compactedState)
+    const unsealed = sectioned._tag === "Success" ? sectioned.success : compactedState
 
     yield* emit(
       new AgentEvent.TurnOpened({
@@ -3990,7 +4006,8 @@ const frame = (
             compacted(unsealed, engine, emit, input.judged ?? false, taskOf, spent, true)
           )
           if (smaller.contextWindow.digest === unsealed.contextWindow.digest) return yield* Effect.fail(refusal)
-          return { state: smaller, step: yield* seal(input, sandbox, smaller, engine, emit, spent) }
+          const reopened = yield* Effect.fromResult(withOwnSection(smaller))
+          return { state: reopened, step: yield* seal(input, sandbox, reopened, engine, emit, spent) }
         }))
     )
     const { answer, cell: sealed, contextWindow } = step
@@ -4015,7 +4032,6 @@ const frame = (
       printed,
       facts,
       written,
-      compacted: compactedState.contextWindow.digest !== input.state.contextWindow.digest || state !== unsealed,
       spent
     })
 

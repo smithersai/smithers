@@ -571,7 +571,7 @@ export const render = (ledger: Ledger, since = 0): string | undefined => {
   const unlisted = listed[0]!.ordinal - since - 1
   const aged = unlisted === 0 ? "" : `; the ${unlisted} oldest since that list are not listed`
   const heading = since > 0
-    ? `Calls this run has settled since the last list (${listed.length} of ${total}), oldest first${aged}. You have already asked these — read them here instead of asking again:`
+    ? `Calls this run has settled since the last list (${listed.length} of ${total}), oldest first${aged}:`
     : elided === 0
     ? `Calls this run has settled (${total}), oldest first. You have already asked these — read them here instead of asking again:`
     : `Calls this run has settled (${total}), oldest first; the ${elided} oldest are not listed. You have already asked these — read them here instead of asking again:`
@@ -592,12 +592,15 @@ export const render = (ledger: Ledger, since = 0): string | undefined => {
       line.ok ? "ok" : "FAILED"
     }${again}: ${oneLine(line.digest)} (${line.bytes}b)`
   })
-  // Only where the run declared a mutation: teaching about a marker
-  // nothing on the page carries costs a frame's worth of reading for nothing.
-  const writes = first.size === 0
+  // Only with the first write listed: teaching about a marker nothing on the
+  // page carries, or one an earlier list taught, costs a frame's worth of
+  // reading for nothing.
+  const writes = !listed.some((line) => line.mutates) || ledger.some((line) => line.mutates && line.ordinal <= since)
     ? ""
     : "\nA line marked `WRITE CALL` declared a mutation and lists its input bytes; it does not prove a tree change. A repeated call names its first attempt and whether that call succeeded."
-  const trailer =
-    "\nThese are an index, not the results: what each call returned is still under the name your cell bound it to. Read the name; do not issue the call again."
+  // The first list says how to read every later one.
+  const trailer = since > 0
+    ? ""
+    : "\nThese are an index, not the results: what each call returned is still under the name your cell bound it to. Read the name; do not issue the call again."
   return `${heading}\n${lines.join("\n")}${trailer}${writes}`
 }

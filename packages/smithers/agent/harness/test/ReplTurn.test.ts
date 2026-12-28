@@ -18,6 +18,7 @@ import { HarnessError } from "../src/HarnessError.ts"
 import * as QuickJSSandbox from "../src/QuickJSSandbox.ts"
 import * as Sandbox from "../src/Sandbox.ts"
 import * as Steering from "../src/Steering.ts"
+import * as VariablesPanel from "../src/VariablesPanel.ts"
 import { confidentEvaluator, descriptor, emits, of, pattern } from "./fixtures/cellTurn.ts"
 import * as ScriptedModel from "./fixtures/scriptedModel.ts"
 
@@ -253,19 +254,6 @@ describe("CellTurn in repl mode", () => {
     expect(block).not.toContain("Durable state for this frame")
   })
 
-  it("ages a binding the next frame does not touch, and marks one it changes", async () => {
-    const { model } = await run({
-      script: [
-        emits("const kept = 'abcd'\nlet moving = 1"),
-        emits("moving = [1, 2]"),
-        emits("ctx.done('ok')")
-      ]
-    })
-    const block = frameBlock(model.recorder.requests[2])
-    expect(block).toContain("- kept (string, 4 chars) — bound at frame 0, 1 frame ago")
-    expect(block).toContain("- moving (array, 2 items) — changed this frame")
-  })
-
   it("indexes settled calls without offering a recall that does not exist", async () => {
     const { model } = await run({
       script: [emits(`const listed = await ctx.call("fs/list", { path: "." })`), emits("ctx.done('ok')")]
@@ -488,6 +476,46 @@ describe("CellTurn repl completion, behind the check that decides it", () => {
   })
 })
 
+describe("CellTurn repl and the names its realm holds", () => {
+  it("lists a name when it is bound or changes", async () => {
+    const { model } = await run({
+      script: [
+        emits("var kept = 1; var moving = 2"),
+        emits("moving = [1, 2]"),
+        emits("console.log(kept)"),
+        emits("ctx.done('ok')")
+      ],
+      state: state({ maxFrames: 5 })
+    })
+    const panels = model.recorder.requests.map((request) => frameBlock(request).split("\n\n")[0]!)
+    expect(panels[1]).toContain("Names your realm holds (2)")
+    expect(panels[2]).toBe(
+      "Your realm holds 2 names. Bound or changed since the last list:\n- moving (array, 2 items) — changed this frame"
+    )
+    expect(panels[3]).toBe("Your realm holds 2 names, none bound or changed since the last list.")
+    // The first list is still in the conversation, so nothing was withdrawn.
+    expect(conversation(model.recorder.requests[3])).toContain("- kept (number, 1) — new this frame")
+  })
+
+  it("lists every name again when the realm no longer holds one it listed", async () => {
+    const stamp = { type: "number", size: "1", frame: 1, since: 1 }
+    const { model } = await run({
+      script: [emits("var here = 1"), emits("ctx.done('ok')")],
+      state: new CellTurn.State({
+        ...state({ maxFrames: 9 }),
+        frame: 4,
+        panelShown: 4,
+        // What a run holds when its realm was rebuilt under it.
+        panel: [new VariablesPanel.Stamp({ name: "gone", ...stamp })]
+      })
+    })
+    const block = frameBlock(model.recorder.requests[1])
+    expect(block).toContain("Names your realm holds (1)")
+    expect(block).toContain("- here (number, 1)")
+    expect(block).not.toContain("gone")
+  })
+})
+
 describe("CellTurn repl and a write the run has already made", () => {
   it("shows the second application of one patch as the write it repeats", async () => {
     // `sympy__sympy-13878`, in the shape the loop can reproduce: apply, revert,
@@ -512,7 +540,11 @@ describe("CellTurn repl and a write the run has already made", () => {
       "2. fs/write crv_types.py — WRITE CALL 216b input, ok — the same write call as 1, which succeeded"
     )
     expect(conversation(model.recorder.requests[2])).toContain("1. fs/write crv_types.py — WRITE CALL 216b input, ok")
-    expect(block).toContain("A line marked `WRITE CALL` declared a mutation")
+    // What the marker means, and that a list is an index, is taught once.
+    expect(frameBlock(model.recorder.requests[1])).toContain("A line marked `WRITE CALL` declared a mutation")
+    expect(frameBlock(model.recorder.requests[1])).toContain("These are an index, not the results")
+    expect(block).not.toContain("A line marked `WRITE CALL` declared a mutation")
+    expect(block).not.toContain("These are an index, not the results")
   })
 
   it("says nothing about writes to a run that has only read", async () => {
