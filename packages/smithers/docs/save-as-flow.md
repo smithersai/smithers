@@ -1,9 +1,9 @@
 ---
 title: "Save a conversation or run as a flow"
-description: "Choose instructions from a terminal chat or use a completed agent run. Review the Markdown flow, test it offline and run it on another input."
+description: "Choose instructions from a terminal chat, find the ones you repeat in Claude Code or Codex, or use a completed agent run. Review the Markdown flow, test it offline, run it on another input and export it as a skill."
 ---
 
-When a coding task works, you can repeat it on another file. Use `/save-flow` in chat or `smthrs flow draft` from the shell. If you already have a completed Markdown run, skip to [saving a run](#save-a-completed-run).
+When a coding task works, you can repeat it on another file. Use `/save-flow` in chat or `smthrs flow draft` from the shell. To find instructions you already repeat in Claude Code or Codex, [start with your history](#start-with-what-you-repeat). If you already have a completed Markdown run, skip to [saving a run](#save-a-completed-run).
 
 These commands require the source version of Smithers. Install a [source checkout](https://github.com/smithersai/smithers/blob/main/CONTRIBUTING.md) and its dependencies. Use Node.js 26.4 or newer, or set `export SMITHERS_BUN="$(command -v bun)"` with Bun installed. From your project directory, use `node /path/to/smithers/packages/smithers/bin/smithers.mjs` in place of `smthrs`.
 
@@ -73,6 +73,60 @@ smthrs flow start fix-file --data '{"file":"other.js"}' --wait
 The agent gets “Fix the addition bug in other.js, then run npm test”. Smithers puts each text in place once and evaluates nothing in it. It refuses a name the flow does not declare before it asks for approval. `smthrs flow test fix-file` checks every input changed, the first one changed with the others at their defaults, and the original text. It also lists each input and its default.
 
 You can declare inputs in any Markdown flow by hand. Add `smithers.input.<name>` keys to `metadata` and write `[args.<name>]` in the instructions. A flow without these keys works as before. If you open such a flow as an agent tab in `smthrs`, the agent reads the defaults with the instructions and takes other values from your messages.
+
+## Start with what you repeat
+
+Claude Code and Codex keep a `history.jsonl` of the prompts you sent. `flow draft` reads one and lists the instructions you keep repeating.
+
+```sh
+smthrs flow draft ~/.claude/history.jsonl    # or ~/.codex/history.jsonl
+```
+
+```text
+Repeated instructions. This file does not say who sent them or how they ended. Choose only your own:
+   412  do atomic conventional commits
+        80 conversations, 52 days, last 2026-12-27
+  1920  Review cart.ts for bugs
+        6 conversations, 5 days, last 2026-12-20. "cart.ts" also said "tax.ts"
+```
+
+The number is the line where the instruction first appears. New prompts can regroup the list, so list again if a number is no longer offered. Draft from it as you would from a conversation. Leave out `--vary` when nothing changes between runs. The flow keeps your words exactly and takes an optional `note`, such as “Skip the lockfile”.
+
+```sh
+smthrs flow draft ~/.claude/history.jsonl --name commit --instructions 412 --access run
+smthrs flow draft ~/.claude/history.jsonl --name commit --instructions 412 --access run --digest <digest>
+smthrs flow test commit
+smthrs flow start commit --data '{"note":"Skip the lockfile"}' --wait
+```
+
+| Listed | Not listed |
+| --- | --- |
+| The same words in 3 or more conversations on 2 or more days, ignoring case and punctuation | Anything sent on one day only, such as a message an agent sent to every session |
+| Text that differs in one word that keeps changing | Slash commands, `!` shell lines, prompts under 3 words or with pasted text |
+| The 50 most repeated | Text with a credential or a path outside this project, by number and reason only |
+
+The file is read on this machine and sent to no model. Only you can list it: the command refuses an agent. Prompts from every folder count, so read a draft before you save it in a shared project. Smithers recognizes repeated words, not repeated meaning: “commit this” and “save my work” stay apart.
+
+## Export a flow as a skill
+
+A flow runs in Smithers. A skill gives the same instructions to Claude Code or Codex. `flow skill` checks the flow against its contract, then shows the skill and a digest.
+
+```sh
+smthrs flow skill commit --for claude --description "Use for: commit my work"
+smthrs flow skill commit --for claude --description "Use for: commit my work" --digest <digest>
+```
+
+| Option | Effect |
+| --- | --- |
+| `--for claude` | Write `.claude/skills/<name>/SKILL.md`. Start it with `/<name>`. |
+| `--for codex` | Write `.agents/skills/<name>/SKILL.md`. Start it with `$<name>`. |
+| `--global` | Write to your home folder instead, for every project. |
+| `--name <name>` | Name the skill something other than the flow. |
+| `--description <text>` | Say what the skill does and when to use it. |
+
+Only you can start a skill made from a drafted or saved flow. To let the agent choose it, delete `disable-model-invocation: true` from `flow.mdx` before you export.
+
+A skill states what the flow was allowed to do. It cannot enforce it: the agent's own permissions decide. The export leaves out the flow's model. It never replaces a skill, so move or rename an old one first. To undo an export, delete the skill's folder.
 
 ## Save a completed run
 
@@ -214,6 +268,10 @@ A run must meet all of these:
 | `run_not_found` | Check the ID with `smthrs runs list`, in the same project. |
 | `run_not_saveable` | Read the reason in the message. Usually, run the flow again and save the new run. |
 | `vary_required`, `vary_not_found` | Pass `--vary` with text copied exactly from the task. |
+| `skill_name_invalid` | Pass `--name` with lowercase letters, digits and single hyphens. |
+| `skill_text_expanded` | Rewrite the text that Claude Code would run or replace when it loads the skill, such as `` !`command` `` or `$1`. Update the flow's contract too. |
+| `skill_exists` | Choose another `--name`, or move the existing skill. |
+| `skill_unreadable` | Shorten `--description`. |
 | `input_name_invalid` | Give each `--as` its own lowercase name of up to 32 letters, digits, `-` or `_`, starting with a letter. `args` is taken. |
 | `already_parameterized` | The flow already takes `[args]` or named inputs. Start it with other input. |
 | `template_without_input` | Add `[args]` to your `--template`. |
@@ -223,7 +281,7 @@ A run must meet all of these:
 | `capabilities_undeclared` | Name each capability the saved flow needs with `--capability`. If it needs none, add `capabilities: []` to the original flow, run it again, then save the new run. |
 | `capability_not_held` | Name only capabilities the original flow declared. |
 | `flow_exists` | Choose another `--name`. |
-| `unsafe_flow_path` | Make `.smithers/flows` a real directory, not a link. |
+| `unsafe_flow_path` | Make the folder the message names a real directory, not a link. |
 | `digest_mismatch` | The proposal changed. Review it again and use the new digest. |
 | `person_only` | Run the command yourself, outside an agent session. |
 | `flow_contract_missing` | The flow has no `fixtures/contract.json`. `flow save` writes one. |

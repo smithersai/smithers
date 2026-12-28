@@ -27,7 +27,7 @@ run-kind targets; `flow start` starts durable flows.
 | `code [directory]` | Start Smithers Agent in the terminal. `-c` continues the latest session in the directory and `-r` picks one. |
 | `try` | Repair a labeled practice bug in a scratch directory, with no account or project. See [First run, saved flows and packs](#first-run-saved-flows-and-packs). |
 | `flow list/show/plan/start/execute` | Discover flows, compile plans, start flows, or execute approved payloads. |
-| `flow draft/save/test` | [Save a terminal conversation or a completed agent run](../../save-as-flow.md) as a reusable Markdown flow, or check a saved flow offline. |
+| `flow draft/save/test/skill` | [Save a terminal conversation, a repeated instruction or a completed agent run](../../save-as-flow.md) as a reusable Markdown flow, check it offline, or export it as a skill. |
 | `pack list/inspect/try/keep/share/remove` | Try, keep and share Markdown flows as one local file ([packs](../../packs.md)). |
 | `runs list/show/logs/output/cancel/cancel-all/resume/retry/signal/steer` | Inspect and operate durable runs. |
 | `runs inspect/replay/fork/rewind` | Read frames, branch history, or restore an earlier frame. |
@@ -95,16 +95,18 @@ integrations, evaluations, and local maintenance reject remote access.
 ## First run, saved flows and packs
 
 These commands are not in the published CLI yet. Run them from a [source checkout](#running-a-checkouts-flow).
-They work on this machine only; `flow draft`, `flow save`, `flow test` and `pack` refuse a remote control plane.
+They work on this machine only; `flow draft`, `flow save`, `flow test`, `flow skill` and `pack` refuse a remote control plane.
 
 | Command | Purpose |
 | --- | --- |
 | `try` | Show a failing check, one scripted edit and a passing recheck in a temporary directory. It calls no model. |
 | `flow draft <conversation.jsonl>` | List eligible instructions from a local terminal chat. Use `/conversation` to find the file. |
-| `flow draft <conversation.jsonl> --name <flow> --instructions 1,2 --vary <text> --access edit [--example <value>] [--model <provider:model>]` | Review a draft with read, edit or run access. Repeat with `--digest <digest>` to save the reviewed files. |
+| `flow draft <history.jsonl>` | List the instructions you repeat in the prompt history of Claude Code or Codex. |
+| `flow draft <file.jsonl> --name <flow> --instructions 1,2 --access edit [--vary <text>] [--example <value>] [--model <provider:model>]` | Review a draft with read, edit or run access. Repeat with `--digest <digest>` to save the reviewed files. |
 | `flow save <run> --name <flow> [--vary <text>]` | Propose a flow from a completed run. Prints the files and their digest, and writes nothing. |
 | `flow save <run> --name <flow> [--vary <text>] --digest <digest>` | Write exactly the proposal you reviewed. |
 | `flow test <flow>` | Compare the task a saved flow hands an agent with its `fixtures/contract.json`. It calls no model. |
+| `flow skill <flow> --for claude\|codex [--name <name>] [--description <text>] [--global]` | Check a flow and review it as a skill for that agent. Repeat with `--digest <digest>` to write it. |
 | `pack list` | List built-in packs and the ones this project keeps. |
 | `pack inspect <pack>` | Show a pack's flows, requested capabilities, files, compatibility and digest. |
 | `pack try <pack> [--flow <flow>] [--data <json>]` | Render its prompt. Keeps nothing and calls no model. |

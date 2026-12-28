@@ -18,5 +18,10 @@ Press **t** to check how the instructions read with two inputs, **r** to
 run the flow on another file or **u** to undo the save while the files
 are unchanged. The offline check calls no model.
 
+To start from what you already repeat, give `smthrs flow draft` the
+`history.jsonl` of Claude Code or Codex. It lists instructions found in
+several conversations. After `smthrs flow test`, `smthrs flow skill` exports
+the flow for Claude Code or Codex.
+
 See [the terminal and shell walkthrough](../../../../packages/smithers/docs/save-as-flow.md)
 and [why drafts are separate from completed runs](../decisions/terminal-flow-drafts.md).

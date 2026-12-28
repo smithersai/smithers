@@ -28,7 +28,6 @@ import { basename, dirname, join } from "node:path"
 import * as CliError from "../CliError.ts"
 import * as FlowContract from "../commands/FlowContract.ts"
 import * as Init from "../Init.ts"
-import * as Project from "../Project.ts"
 import * as Unsupported from "../Unsupported.ts"
 
 /**
@@ -273,10 +272,9 @@ export const available = (root: string, name: string) =>
     const problem = Init.nameProblem(name)
     if (problem !== undefined) return yield* new CliError.UsageError({ message: problem })
     const registry = yield* Registry.Registry
-    if (
-      Unsupported.isReservedFlow(name) || Option.isSome(yield* registry.getOption(name)) ||
-      statIfPresent(join(root, directoryOf(name))) !== undefined
-    ) return yield* taken(name)
+    if (Unsupported.isReservedFlow(name) || Option.isSome(yield* registry.getOption(name))) return yield* taken(name)
+    const blocked = obstacle(root, directoryOf(name), () => taken(name))
+    if (blocked !== undefined) return yield* blocked
   })
 
 /**
@@ -318,11 +316,44 @@ export const rehearse = (
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 /**
- * Creates the flow's directory and files, or changes nothing. The directory is
- * claimed exclusively, no file is replaced and no link is followed. The
- * contract is written before `flow.mdx`, so discovery never sees half a flow.
+ * Why a new directory cannot be created here, if it cannot: a parent is a link
+ * or a file, or something already has its name.
+ *
+ * @since 1.0.0
+ * @category flows
  */
-const publish = (root: string, name: string, files: ReadonlyArray<File>): () => void => {
+export const obstacle = (
+  root: string,
+  directory: string,
+  taken: () => CliError.Refused
+): CliError.Refused | undefined => {
+  const parents = dirname(directory).split("/")
+  for (const [index] of parents.entries()) {
+    const path = join(root, ...parents.slice(0, index + 1))
+    const stat = statIfPresent(path)
+    if (stat === undefined) return undefined
+    if (!stat.isDirectory()) {
+      return refused("unsafe_flow_path", `${path} must be a real directory, not a link or a file.`)
+    }
+  }
+  return statIfPresent(join(root, directory)) === undefined ? undefined : taken()
+}
+
+/**
+ * Creates a new directory with these files in it, or changes nothing, and
+ * returns what takes it back. The directory is claimed exclusively, no file is
+ * replaced and no link is followed. Files are written in order, so a reader
+ * that looks for the last one never sees half of them.
+ *
+ * @since 1.0.0
+ * @category flows
+ */
+export const publish = (
+  root: string,
+  directory: string,
+  files: ReadonlyArray<File>,
+  taken: () => CliError.Refused
+): () => void => {
   const undo: Array<() => void> = []
   const remove = () => {
     for (const step of undo.splice(0).reverse()) step()
@@ -332,17 +363,21 @@ const publish = (root: string, name: string, files: ReadonlyArray<File>): () => 
     undo.push(() => rmdirSync(path))
   }
   try {
-    const flows = Project.flowsDirectory(root)
-    for (const path of [dirname(flows), flows]) {
-      const stat = statIfPresent(path)
-      if (stat === undefined) create(path)
-      else if (!stat.isDirectory()) throw refused("unsafe_flow_path", `${path} must be a directory, not a link.`)
+    const blocked = obstacle(root, directory, taken)
+    if (blocked !== undefined) throw blocked
+    const parents = dirname(directory).split("/")
+    for (const [index] of parents.entries()) {
+      const path = join(root, ...parents.slice(0, index + 1))
+      if (statIfPresent(path) === undefined) create(path)
     }
-    create(join(root, directoryOf(name)))
-    if (realpathSync(join(root, directoryOf(name))) !== join(realpathSync(root), directoryOf(name))) {
-      throw refused("unsafe_flow_path", `${flows} leads outside this project.`)
+    const claimed = join(root, directory)
+    create(claimed)
+    if (realpathSync(claimed) !== join(realpathSync(root), directory)) {
+      throw refused("unsafe_flow_path", `${dirname(claimed)} leads outside ${root}.`)
     }
-    create(join(root, directoryOf(name), dirname(FlowContract.path)))
+    for (const folder of new Set(files.map((file) => dirname(join(root, file.path))))) {
+      if (folder !== claimed) create(folder)
+    }
     for (const file of files) {
       const path = join(root, file.path)
       writeFileSync(path, file.contents, { encoding: "utf8", flag: "wx" })
@@ -351,12 +386,18 @@ const publish = (root: string, name: string, files: ReadonlyArray<File>): () => 
     return remove
   } catch (cause) {
     remove()
-    if ((cause as NodeJS.ErrnoException).code === "EEXIST") throw taken(name)
+    if ((cause as NodeJS.ErrnoException).code === "EEXIST") throw taken()
     throw cause
   }
 }
 
-const infra = (code: string, message: string, cause: unknown): CliError.Refused =>
+/**
+ * A refusal as it is, or a file operation's failure with its system code in place of `%`.
+ *
+ * @since 1.0.0
+ * @category flows
+ */
+export const infra = (code: string, message: string, cause: unknown): CliError.Refused =>
   cause instanceof CliError.Refused
     ? cause
     : new CliError.Refused({
@@ -374,7 +415,7 @@ const infra = (code: string, message: string, cause: unknown): CliError.Refused 
 export const write = Effect.fn("SavedFlow.write")(function*(root: string, name: string, files: ReadonlyArray<File>) {
   const registry = yield* Registry.Registry
   const remove = yield* Effect.try({
-    try: () => publish(root, name, files),
+    try: () => publish(root, directoryOf(name), files, () => taken(name)),
     catch: (cause) => infra("flow_not_written", "The flow could not be written (%). Nothing was kept.", cause)
   })
   return yield* registry.refresh().pipe(

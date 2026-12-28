@@ -5,7 +5,7 @@
  */
 import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -18,7 +18,8 @@ const run = promisify(execFile)
 const bin = fileURLToPath(new URL("../src/bin.ts", import.meta.url))
 const preload = fileURLToPath(new URL("./fixtures/init-native-host.ts", import.meta.url))
 
-it("drafts a flow from a conversation that new processes discover, check and run on new input", async () => {
+/** A project folder and the real CLI in it, one process per command. */
+const project = async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "smithers-flow-draft-cli-")))
   const file = join(root, "conversation.jsonl")
   const invoke = async (args: ReadonlyArray<string>, environment: Readonly<Record<string, string>> = {}) => {
@@ -54,7 +55,11 @@ it("drafts a flow from a conversation that new processes discover, check and run
     expect(result.code, result.output).not.toBe(0)
     expect(result.output).toContain(code)
   }
+  return { root, file, invoke, succeeds, refuses }
+}
 
+it("drafts a flow from a conversation that new processes discover, check and run on new input", async () => {
+  const { file, invoke, refuses, root, succeeds } = await project()
   try {
     // What the person typed is data: a shell would run this one.
     const first = "Summarize $(touch ran) src/cart.ts"
@@ -208,6 +213,64 @@ it("drafts a flow from a conversation that new processes discover, check and run
     const filled = await succeeds("flow", "start", "report", "--data", JSON.stringify({ file: "src/tax.ts" }), "--wait")
     expect(filled.status).toBe("completed")
     expect(existsSync(join(root, "ran"))).toBe(false)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+}, 300_000)
+
+it("finds what a person repeats, drafts it, checks it and exports it as a skill", async () => {
+  const { file, refuses, root, succeeds } = await project()
+  try {
+    const typed = (display: string, index: number) => ({
+      display,
+      pastedContents: {},
+      timestamp: Date.UTC(2026, 11, 1 + index),
+      project: "/elsewhere",
+      sessionId: `s${index}`
+    })
+    const commit = "Do atomic conventional commits"
+    await writeFile(
+      file,
+      [0, 1, 2].flatMap((index) => [typed(commit, index), typed(`PRIVATE once ${index} ${"ab".repeat(index)}`, index)])
+        .map((record) => `${JSON.stringify(record)}\n`).join("")
+    )
+    const listed = await succeeds("flow", "draft", file)
+    expect(listed).toMatchObject({
+      instructions: [{ number: 1, text: commit, unverified: true, repeat: { uses: 3, conversations: 3, days: 3 } }],
+      excluded: []
+    })
+    expect(JSON.stringify(listed)).not.toContain("PRIVATE")
+
+    await refuses("person_only", ["flow", "draft", file], { SMITHERS_DELEGATE_ACT: "agent" })
+
+    const draft = ["flow", "draft", file, "--name", "commit", "--instructions", "1", "--access", "run"]
+    await refuses("one --as", [...draft, "--as", "note"])
+    const proposal = await succeeds(...draft)
+    const saved = await succeeds(...draft, "--digest", proposal.digest)
+    expect(saved.cta.commands.at(-1).command).toBe(
+      "smthrs flow start commit --data '{\"note\":\"new input\"}' --wait"
+    )
+    const tested = await succeeds("flow", "test", "commit")
+    expect(tested.cta.commands.at(-1).command).toBe("smthrs flow skill commit --for claude")
+
+    const skill = ["flow", "skill", "commit", "--for", "claude", "--description", "Use for: commit my work"]
+    const reviewed = await succeeds(...skill)
+    expect(existsSync(join(root, ".claude"))).toBe(false)
+    // The digest covers the folder: what was reviewed for this project is not accepted for a home folder.
+    const home = join(root, "home")
+    await mkdir(home)
+    await refuses("digest_mismatch", [...skill, "--global", "--digest", reviewed.digest], { HOME: home })
+    expect(existsSync(join(home, ".claude"))).toBe(false)
+    await refuses("person_only", [...skill, "--digest", reviewed.digest], { SMITHERS_DELEGATE_ACT: "agent" })
+    await refuses("not --remote", [...skill, "--remote", "http://127.0.0.1:9"])
+    expect(await succeeds(...skill, "--digest", reviewed.digest)).toMatchObject({
+      status: "saved",
+      directory: ".claude/skills/commit"
+    })
+    const contents = await readFile(join(root, ".claude/skills/commit/SKILL.md"), "utf8")
+    expect(contents).toBe(reviewed.files[0].contents)
+    expect(contents).toContain(`# Task\n\n${commit}\n\n# For this run\n\n[args.note]\n`)
+    await refuses("skill_exists", [...skill, "--digest", reviewed.digest])
   } finally {
     await rm(root, { recursive: true, force: true })
   }

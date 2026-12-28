@@ -30,3 +30,15 @@ A task can vary in several places. Store each input's default with the
 instructions so the same review covers both. Replace each placeholder
 once. A value containing a second placeholder must stay literal. Keep
 existing single-input flows readable and runnable without migration.
+
+People repeat most instructions word for word, in agents other than ours. Read
+the prompt history those agents keep. Group prompts by their words, with no
+model, so the same file always gives the same list and private text stays on the
+machine. Require several conversations on more than one day: a message
+an agent broadcasts to every session is not a habit. The history does not say
+who sent a prompt or how it ended, so nothing is chosen for the person. It
+reaches past the current project, so an agent may not list it.
+
+A skill is an export of a checked flow, not a second thing to author. Refuse
+text that the receiving agent would execute or replace while it loads the
+skill. Keep a flow that only a person starts a skill that only a person starts.
