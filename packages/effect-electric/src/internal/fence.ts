@@ -2,7 +2,7 @@
  * The fence between an Electric collection's sync and TanStack DB's controls: `evict` closes it, and nothing the sync
  * writes afterwards lands.
  *
- * @since 0.3.0
+ * @since 0.2.0
  */
 
 /** One side of the metadata TanStack DB's sync controls carry: a row's, by row key, or the collection's, by name. */
@@ -15,7 +15,7 @@ interface MetadataSide<K> {
  * What a fence closes of the controls TanStack DB hands a collection's sync: everything that writes.
  *
  * @category models
- * @since 0.3.0
+ * @since 0.2.0
  */
 export interface SyncControls {
   readonly begin: () => void
@@ -44,7 +44,7 @@ const side = <K>(controls: MetadataSide<K>, open: () => boolean): MetadataSide<K
  * collection is evicted then never lands; reads and readiness pass through.
  *
  * @category constructors
- * @since 0.3.0
+ * @since 0.2.0
  */
 export const fenced = <C extends SyncControls>(controls: C, open: () => boolean): C => {
   const metadata = controls.metadata
@@ -77,7 +77,7 @@ export const fenced = <C extends SyncControls>(controls: C, open: () => boolean)
  * replacement ready, even when its final batch contained no writes.
  *
  * @private
- * @since 0.3.0
+ * @since 0.2.0
  */
 export const fencedSession = <C extends SyncControls & { readonly markReady: () => void }>(
   controls: C,

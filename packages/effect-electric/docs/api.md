@@ -92,6 +92,8 @@ A collection synced from an Electric shape, cleaned up when the scope closes.
   `evict` waits for the reset receipt before restarting sync. A failed restore
   or reset ends the effect with a `SyncFailed` defect, including when the writer
   reports failure to a watcher. Call `evict` again to retry a rejected reset.
+  When the device failed an earlier write or restore, `evict` first starts the
+  sync again, since persistence refuses every write after a failed one.
 
 ### `ElectricCollection.Options<A, E, R>`
 
@@ -114,7 +116,7 @@ interface Options<A extends object, E, R> {
 | Option                 | Is                                                                                                                                                                                                                                                                                                                                                         |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`                   | The collection's id.                                                                                                                                                                                                                                                                                                                                       |
-| `schema`               | The rows' `RowSchema`.                                                                                                                                                                                                                                                                                                                                     |
+| `schema`               | The rows' `RowSchema`. Put a check that Electric's rows must pass on a column.                                                                                                                                                                                                                                                                             |
 | `getKey`               | A row's key.                                                                                                                                                                                                                                                                                                                                               |
 | `shape`                | Where the shape is and how its rows are read: Electric's own `url`, `params`, `headers`, `columnMapper` and `parser`. Its retry and error options belong to this package.                                                                                                                                                                                  |
 | `syncMode`             | `eager` (the default): the whole shape before the collection is ready. `progressive`: what queries ask for first, then the whole shape. Either way the collection holds every row of the shape, so a device can read all of it without the network. Progressive sync sends subset requests and needs a direct Electric URL; use `eager` with `ShapeProxy`. |
@@ -151,13 +153,15 @@ included, and:
 | `sync`           | The shape's sync status: each request's outcome, and the shape stopping. A stream started late begins with the latest event.                                                  |
 | `applied`        | Installed sync transactions whose resume cursor matches the latest accepted response, after schema decoding; no replay.                                                       |
 | `currentApplied` | Waits for the latest accepted response's rows and resume cursor to be installed, including an empty batch. A late caller also observes an already installed current response. |
-| `reconnect`      | Sends every request waiting out the policy now, and restarts a stopped shape where it stopped.                                                                                |
+| `reconnect`      | Sends every request waiting out the policy now, and restarts a stopped shape from the last batch the collection committed. Its rows stay, and live queries over it recover.   |
 | `evict`          | Drops every row, in memory and, with `persist`, on the device, resets the stored resume state, and syncs the shape again from the start. Span `electric.shape.evict`.         |
 | `awaitTxId`      | Waits until Electric delivers Postgres transaction `txid` and TanStack DB has applied it.                                                                                     |
 | `awaitMatch`     | Waits until Electric delivers a change `match` accepts and TanStack DB has applied it. A change already applied and still among the collection's recent messages counts.      |
 
 Both waits fail with `AwaitTimeout` after `timeout`, and with `SyncFailed` when
-the wait ends any other way, such as the collection being cleaned up.
+the wait ends any other way, such as the collection being cleaned up. A
+`timeout` over 2,147,483,647 ms (about 24.8 days), `Duration.infinity` included,
+waits that long.
 
 `applied` follows actual collection installation, including a persisted watcher's
 coordinator receipts and empty snapshots. A watcher's successful network batch
@@ -180,12 +184,12 @@ type SyncEvent =
   | { readonly _tag: "Stopped"; readonly error: SyncFailed }
 ```
 
-| Event       | When                                                                                                                    |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `Sent`      | A shape request went out.                                                                                               |
-| `Succeeded` | It was answered with a 2xx and a whole batch.                                                                           |
-| `Failed`    | It failed on the network (no `status`), its body breaking off included, or with a 5xx or 429, and waits on the policy.  |
-| `Stopped`   | Electric gave up on the shape and waits for `reconnect`. An expired handle's 409 triggers an automatic refetch instead. |
+| Event       | When                                                                                                                                                                              |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Sent`      | A shape request went out.                                                                                                                                                         |
+| `Succeeded` | It was answered with a 2xx and a whole batch.                                                                                                                                     |
+| `Failed`    | It failed on the network (no `status`), its body breaking off included, or with a 5xx or 429, and waits on the policy.                                                            |
+| `Stopped`   | The shape stopped and waits for `reconnect`: Electric gave up on it, or the device or TanStack DB refused a batch. An expired handle's 409 triggers an automatic refetch instead. |
 
 A request Electric aborts, and a 4xx or a batch that isn't whole before
 `Stopped`, report neither `Succeeded` nor `Failed`.
@@ -229,7 +233,18 @@ deleted rows for a delete, and the collection, to await the write with.
 type RowSchema<A> = Collection.RowSchema<A> & { readonly fields: Schema.Struct.Fields }
 ```
 
-A `Schema.Struct` that checks rows without transforming them.
+A `Schema.Struct` that checks rows without transforming them. An insert must
+carry every column the schema requires, and each column any change carries must
+decode. A row that fails either check stops the shape. An insert without a
+required column stops it before Electric takes the batch's offset, with the
+missing columns' names and no value in the failure. A client newer than its
+database meets this: declare a column that may be absent with
+`Schema.optionalKey`.
+
+A check on the whole struct, `Schema.Struct({ ... }).check(...)`, applies to
+optimistic writes only. Electric's rows skip it: an update carries only the
+columns that changed, so there is no whole row to check. Check a column where
+Electric's rows must comply too.
 
 ### `ElectricCollection.statusOf`
 
@@ -259,10 +274,10 @@ type Key = string | number
 
 ### Errors
 
-| Error          | Fields                              | When                                                                                                                                                                                                                                          |
-| -------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SyncFailed`   | `cause: unknown`, `status?: number` | Electric stopped the shape, or a wait ended because it did. `status` is the 4xx, or the 5xx or 429 a policy gave up on; without one, the request failed on the network after the policy gave up, or the response couldn't be read or decoded. |
-| `AwaitTimeout` | none                                | Electric didn't deliver what `awaitTxId` or `awaitMatch` waited for in time.                                                                                                                                                                  |
+| Error          | Fields                              | When                                                                                                                                                                                                                                                                                          |
+| -------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SyncFailed`   | `cause: unknown`, `status?: number` | The shape stopped, or a wait ended because it did. `status` is the 4xx, or the 5xx or 429 a policy gave up on; without one, the request failed on the network after the policy gave up, the response couldn't be read or decoded, or the device refused a batch or couldn't restore its rows. |
+| `AwaitTimeout` | none                                | Electric didn't deliver what `awaitTxId` or `awaitMatch` waited for in time.                                                                                                                                                                                                                  |
 
 ## `ShapeSource`
 

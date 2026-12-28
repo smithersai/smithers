@@ -86,6 +86,9 @@
   span the write was made in.
 - Peer dependencies: `@tanstack/db-sqlite-persistence-core` 0.4.11 (required)
   and `@tanstack/offline-transactions` 1.1.3 (optional).
+- `Collection.Options.aroundSync` wraps a collection's whole sync, so an adapter
+  can restart a failed run without `cleanup`, which ends every live query over
+  the collection for good.
 
 ## 0.1.0 (unreleased)
 

@@ -126,6 +126,11 @@ export interface Collection<A extends object, K extends Key = Key, U extends Uti
 export type Options<A extends object, K extends Key, U extends UtilsRecord> =
   & Omit<CollectionConfig<A, K, never, U>, "schema" | "gcTime" | "autoIndex" | "defaultIndexType" | "utils">
   & {
+    /**
+     * Wraps the collection's whole sync, persistence and writer election included. An adapter uses it to end a run
+     * that failed and start another without `cleanup`, which ends every live query over the collection for good.
+     */
+    readonly aroundSync?: (sync: SyncConfig<A, K>["sync"]) => SyncConfig<A, K>["sync"]
     readonly utils?: U
     /** Called after a sync transaction becomes visible, including shared-database hydration. */
     readonly onSyncCommit?: (commit: SyncCommit) => void
@@ -204,12 +209,12 @@ export function make<A extends object, K extends Key, U extends UtilsRecord = Ut
   settings?: { readonly persist: Persist }
 ): Effect.Effect<Collection<A, K, U>, never, Scope.Scope | Persistence> {
   const config = { ...options, ...indexing, gcTime: 0, schema: Schema.toStandardSchemaV1(schema) }
-  if (settings === undefined) return create<A, K, U>(config)
+  if (settings === undefined) return create<A, K, U>(around(config, options.aroundSync))
   return Effect.gen(function*() {
     const service = yield* Persistence
     const { persistence, registry, lock } = service
     yield* mustBeDeclared(registry, options.id, "synced", settings.persist.schemaVersion)
-    if (Option.isNone(persistence)) return yield* create<A, K, U>(config)
+    if (Option.isNone(persistence)) return yield* create<A, K, U>(around(config, options.aroundSync))
     // Each of the source's transactions reaches the persisted core whole, so none crosses a hydration cycle; with a
     // lock, the source stores what it syncs in one program only, chosen by an election a report of the program's
     // first roles waits for. A persisted synced collection is always eager: its network-first restore refuses
@@ -222,18 +227,31 @@ export function make<A extends object, K extends Key, U extends UtilsRecord = Ut
     return yield* timedRestore(
       create<A, K, U>(
         {
-          ...persistedCollectionOptions({
-            ...config,
-            sync,
-            persistence: persistence.value,
-            schemaVersion: settings.persist.schemaVersion,
-            initialRender: { strategy: "network-first", networkTimeoutMs: 0 }
-          } as never),
+          ...around(
+            persistedCollectionOptions({
+              ...config,
+              sync,
+              persistence: persistence.value,
+              schemaVersion: settings.persist.schemaVersion,
+              initialRender: { strategy: "network-first", networkTimeoutMs: 0 }
+            } as never),
+            options.aroundSync
+          ),
           onSyncCommit: options.onSyncCommit
         }
       ).pipe(Effect.tap((made) => elect === undefined ? Effect.void : endsOnError(made.tanstack, elect.election)))
     )
   })
+}
+
+// The collection's final options, their sync wrapped by `Options.aroundSync`.
+const around = <A extends object, K extends Key>(
+  config: object,
+  wrap: ((sync: SyncConfig<A, K>["sync"]) => SyncConfig<A, K>["sync"]) | undefined
+): object => {
+  if (wrap === undefined) return config
+  const { sync } = config as { readonly sync: SyncConfig<A, K> }
+  return { ...config, sync: { ...sync, sync: wrap(sync.sync) } }
 }
 
 // A collection that fails ends its election: one whose database can't be read fails before its source starts, so it

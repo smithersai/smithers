@@ -26,6 +26,10 @@ const requiredHeaders = (url: URL): ReadonlyArray<string> => [
 // A 2xx whose body isn't a whole batch (cut short, empty, or not Electric's), or that lacks Electric's headers.
 class Unreadable extends Data.TaggedError("Unreadable")<{ readonly status: number; readonly bytes: number }> {}
 
+// A whole batch that inserts a row without a column the collection's schema requires, such as from a database older
+// than the program. It names the columns, never a value.
+class IncompleteRow extends Data.TaggedError("IncompleteRow")<{ readonly columns: ReadonlyArray<string> }> {}
+
 const cursor = (response: Response) => ({
   handle: response.headers.get("electric-handle"),
   offset: response.headers.get("electric-offset")
@@ -41,6 +45,8 @@ export const requests = (
   options: {
     readonly id: string
     readonly retry?: Schedule.Schedule<unknown, RequestFailed>
+    /** The columns the collection's schema requires that an inserted row, as Electric sent it, lacks. */
+    readonly missing?: (row: Readonly<Record<string, unknown>>) => ReadonlyArray<string>
     readonly onValidatedResponse?: (response: Response) => Effect.Effect<void>
   },
   source: Source,
@@ -104,7 +110,10 @@ export const requests = (
         // A body that breaks off failed on the network.
         const body = yield* Effect.tryPromise({ try: () => response.arrayBuffer(), catch: () => new RequestFailed({}) })
           .pipe(Effect.tapError(() => failed()))
-        const rows = rowsIn(body, subset)
+        const missing = new Set<string>()
+        const rows = rowsIn(body, subset, (row) => {
+          for (const column of options.missing?.(row) ?? []) missing.add(column)
+        })
         // Content-free: Electric's handle and offset, and counts.
         yield* Effect.annotateCurrentSpan({
           "electric.shape.handle": response.headers.get("electric-handle"),
@@ -114,6 +123,7 @@ export const requests = (
           ...(rows === undefined ? {} : { "electric.shape.rows": rows })
         })
         if (rows === undefined || headless) return new Unreadable({ status: response.status, bytes: body.byteLength })
+        if (missing.size > 0) return new IncompleteRow({ columns: [...missing] })
         // A subset can finish between network acceptance and installation of a log transaction.
         if (!subset) accept(cursor(response))
         yield* succeeded(response)
@@ -128,7 +138,7 @@ export const requests = (
       }))
 
     // A request the policy gave up on goes back to Electric as it failed, so Electric stops the shape. So does an
-    // unreadable batch, before Electric takes its offset: `reconnect` sends the same request again.
+    // unreadable batch, or one with an incomplete row, before Electric takes its offset: `reconnect` sends the same request again.
     const request = (input: RequestInfo | URL, init: RequestInit | undefined) => {
       const url = new URL(String(input))
       if (source.cacheNamespace !== undefined) url.searchParams.delete("smithers-cache-namespace")
@@ -139,7 +149,7 @@ export const requests = (
             ? Effect.fail(failure)
             : Effect.succeed(new Response(null, { status: failure.status }))
         ),
-        Effect.flatMap((answer) => answer instanceof Unreadable ? Effect.fail(answer) : Effect.succeed(answer))
+        Effect.flatMap((answer) => answer instanceof Response ? Effect.succeed(answer) : Effect.fail(answer))
       )
     }
     return { request, woken }

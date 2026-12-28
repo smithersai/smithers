@@ -83,6 +83,13 @@ The collection TanStack DB creates from a sync adapter's options, checked by
 garbage collection off and indexes fields eagerly as queries need them. Use it
 to build a sync adapter's collection; use `local` for in-memory state.
 
+`options.aroundSync` wraps the collection's whole sync, persistence and writer
+election included. Use it to end a run that failed and start another under the
+same collection, as `reconnect` in `@smthrs/effect-electric` does. TanStack
+DB's own way out of status `error` is `cleanup`, which ends every live query
+over the collection for good. When a new run marks the collection ready
+instead, they recover.
+
 `options.onSyncCommit` receives `{ getMetadata(key) }` after each sync
 transaction's application receipt succeeds. Rows and collection metadata are
 visible when it runs. It observes transactions installed by the shared-device
@@ -234,6 +241,7 @@ validates merged rows on update, so a transforming schema such as
 type Options<A extends object, K extends Key, U extends UtilsRecord> =
   & Omit<CollectionConfig<A, K, never, U>, "schema" | "gcTime" | "autoIndex" | "defaultIndexType" | "utils">
   & {
+    readonly aroundSync?: (sync: SyncConfig<A, K>["sync"]) => SyncConfig<A, K>["sync"]
     readonly utils?: U
     readonly onSyncCommit?: (commit: SyncCommit) => void
   }

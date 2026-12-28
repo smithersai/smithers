@@ -76,21 +76,30 @@ const isSnapshot = Schema.is(Schema.Struct({
 }))
 
 /**
- * Count changes in a whole batch; refuse any invalid message or incomplete JSON.
+ * Count changes in a whole batch; refuse any invalid message or incomplete JSON. `inserted` sees each inserted row
+ * as Electric sent it.
  *
  * @private
  * @since 0.1.0
  */
-export const rowsIn = (body: string | ArrayBuffer, subset = false): number | undefined => {
+export const rowsIn = (
+  body: string | ArrayBuffer,
+  subset = false,
+  inserted: (row: Readonly<Record<string, unknown>>) => void = () => undefined
+): number | undefined => {
   try {
     const text = typeof body === "string" ? body : new TextDecoder("utf-8", { fatal: true }).decode(body)
     const batch: unknown = JSON.parse(text)
-    if (subset) return isSnapshot(batch) && batch.data.every(changeMessage) ? batch.data.length : undefined
-    if (!Array.isArray(batch)) return undefined
+    if (subset && !isSnapshot(batch)) return undefined
+    const messages = subset ? (batch as { readonly data: ReadonlyArray<unknown> }).data : batch
+    if (!Array.isArray(messages)) return undefined
     let rows = 0
-    for (const message of batch) {
-      if (!isMessage(message)) return undefined
-      if ("key" in message) rows++
+    for (const message of messages) {
+      if (!(subset ? changeMessage : isMessage)(message)) return undefined
+      if (!("key" in message)) continue
+      rows++
+      const { headers, value } = message as { readonly headers: { readonly operation: string }; readonly value: object }
+      if (headers.operation === "insert") inserted(value as Record<string, unknown>)
     }
     return rows
   } catch {

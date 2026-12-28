@@ -4,6 +4,17 @@
 
 ### Fixed
 
+- A refused device write, a device that can't be read and an update for a row
+  the device never had stop the shape with `Stopped`, its log line and its
+  count. They used to end sync without a word until the page reloaded.
+  `reconnect` now resumes the shape, and live queries over it recover.
+- `evict` removes the rows after an earlier device write failed. Every retry
+  used to die with that first failure, leaving the rows readable.
+- A collection read again after its scope closed no longer logs and counts a
+  stop. Its requests are interrupted because it closed.
+- `awaitTxId` and `awaitMatch` wait at most 2,147,483,647 ms. A longer timeout,
+  `Duration.infinity` included, used to fail at once.
+
 - Wait for the device reset before restarting a shape. A watcher recognizes
   its completed reset after promotion. A failed restore or reset ends the
   eviction with a `SyncFailed` defect.
@@ -83,6 +94,9 @@
   rest: `row.private !== "t"` let a denied row's new text through, and
   `row.owner === "me"` dropped an allowed row's update for good. This changes
   the shape's definition: each device fetches a guarded shape again once.
+- An insert without a column the schema requires stops the shape. It used to be
+  stored and typed as a whole row. Declare a column that may be absent with
+  `Schema.optionalKey`.
 - `ShapeProxy` sends Electric a canonical URL: the forwarded protocol
   parameters and the host's shape and credentials sorted by name, each encoded
   once, so the same shape at the same point of its log is one URL whatever

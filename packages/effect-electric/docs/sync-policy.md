@@ -40,6 +40,19 @@ the collection committed, or from the start if it committed none. The batch is
 asked for again: its rows arrive once they all decode, and until then it stops
 the shape again.
 
+Three failures stop the shape after a batch decoded:
+
+- The device refuses to store a batch, for example when its disk is full.
+- The device's stored rows can't be read when the shape starts.
+- A shape resumed from the device gets an update for a row it never had.
+
+Each publishes `Stopped` and puts the collection in status `error`, and so do
+live queries over it. Their rows stay. `reconnect` restores the rows the device
+holds and resumes from the last batch it stored, or fetches the shape from the
+start when an update had no row. The collection and its live queries are ready
+again once that succeeds. Don't call TanStack DB's `cleanup` to leave `error`: it
+ends every live query over the collection for good.
+
 ## The policy is a `Schedule`
 
 Pass any `Schedule.Schedule<unknown, ShapeSource.RequestFailed>` as `retry`:
@@ -102,13 +115,13 @@ Electric, and Electric stops the shape: `sync` publishes `Stopped`, with the
 `sync` publishes the latest event first, then each one as it happens, so a UI
 built after the shape stopped still shows it stopped:
 
-| Event                     | Means                                                   | A UI can show                |
-| ------------------------- | ------------------------------------------------------- | ---------------------------- |
-| `Sent`                    | a request went out                                      | nothing new                  |
-| `Succeeded`               | a request was answered with a 2xx and a whole batch     | up to date                   |
-| `Failed` without `status` | the network failed; the request waits on the policy     | offline                      |
-| `Failed` with `status`    | a 5xx or 429; the request waits on the policy           | reconnecting                 |
-| `Stopped`                 | Electric gave up on the shape; it waits for `reconnect` | stopped, with a retry action |
+| Event                     | Means                                               | A UI can show                |
+| ------------------------- | --------------------------------------------------- | ---------------------------- |
+| `Sent`                    | a request went out                                  | nothing new                  |
+| `Succeeded`               | a request was answered with a 2xx and a whole batch | up to date                   |
+| `Failed` without `status` | the network failed; the request waits on the policy | offline                      |
+| `Failed` with `status`    | a 5xx or 429; the request waits on the policy       | reconnecting                 |
+| `Stopped`                 | the shape stopped; it waits for `reconnect`         | stopped, with a retry action |
 
 A request in flight may be a long poll that Electric holds open for up to 20
 seconds, so the absence of `Succeeded` for a while is not a failure by itself.

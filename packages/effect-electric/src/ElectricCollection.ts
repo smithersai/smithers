@@ -45,11 +45,13 @@ import * as Option from "effect/Option"
 import * as PubSub from "effect/PubSub"
 import type * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
+import * as SchemaAST from "effect/SchemaAST"
 import type * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 import { eviction, resetToken } from "./internal/Eviction.ts"
 import { fencedSession } from "./internal/fence.ts"
 import { requests } from "./internal/Request.ts"
+import { runs } from "./internal/Runs.ts"
 import { type RequestFailed, ShapeSource } from "./ShapeSource.ts"
 
 /**
@@ -70,10 +72,11 @@ export { snakeCamelMapper } from "@electric-sql/client"
 export type Key = string | number
 
 /**
- * Electric stopped the shape, or a wait ended because it did. `status` is the
- * HTTP status when Electric or a proxy answered: a 4xx, or a 5xx or 429 the
- * sync policy gave up on. Without one, the request failed on the network
- * after the policy gave up, or the response could not be read or decoded.
+ * The shape stopped, or a wait ended because it did. `status` is the HTTP
+ * status when Electric or a proxy answered: a 4xx, or a 5xx or 429 the sync
+ * policy gave up on. Without one, the request failed on the network after the
+ * policy gave up, the response could not be read or decoded, or the device
+ * could not restore or store the rows.
  *
  * @category errors
  * @since 0.1.0
@@ -84,7 +87,7 @@ export class SyncFailed extends Data.TaggedError("SyncFailed")<{
 }> {}
 
 /**
- * Shapes Electric stopped (`SyncEvent` `Stopped`), by `collection`, the
+ * Shapes that stopped (`SyncEvent` `Stopped`), by `collection`, the
  * collection's kind (its id up to the first `:`, so an id that names a
  * conversation or a repository after its kind is counted by the kind), and
  * `status`, the HTTP status Electric or a proxy answered, or `none`. Each is
@@ -92,10 +95,10 @@ export class SyncFailed extends Data.TaggedError("SyncFailed")<{
  * `error`, the failure's tag or name.
  *
  * @category metrics
- * @since 0.3.0
+ * @since 0.2.0
  */
 export const stops = Metric.counter("electric_shape_stops", {
-  description: "Shapes Electric stopped, by collection kind and HTTP status",
+  description: "Shapes that stopped, by collection kind and HTTP status",
   incremental: true
 })
 
@@ -114,7 +117,9 @@ export class AwaitTimeout extends Data.TaggedError("AwaitTimeout") {}
  * - `Failed`: it failed on the network (no `status`), its body breaking off
  *   included, or with a 5xx or 429, and waits for the sync policy before it
  *   is sent again;
- * - `Stopped`: Electric gave up on the shape, and it waits for `reconnect`.
+ * - `Stopped`: the shape stopped, and it waits for `reconnect`. Electric gave
+ *   up on it, or the collection failed: the device refused to restore or store
+ *   rows, or a resumed log changed a row the collection never had.
  *
  * A request Electric aborts, and a 4xx or a batch that isn't whole before
  * `Stopped`, report neither `Succeeded` nor `Failed`.
@@ -172,7 +177,8 @@ export interface ElectricCollection<A extends object>
   readonly currentApplied: Effect.Effect<void>
   /**
    * Sends every request waiting out the sync policy now, and restarts a stopped shape from the last batch the
-   * collection committed, however many times in a row it stopped.
+   * collection committed, however many times in a row it stopped. A collection that failed keeps its rows, its live
+   * queries and the status `error` until the restarted shape is ready.
    */
   readonly reconnect: Effect.Effect<void>
   /**
@@ -183,20 +189,21 @@ export interface ElectricCollection<A extends object>
    * read. The next collection made over the same id restores nothing. A persisted collection nobody read yet evicts
    * what the device stored too. A program that watches (`Persistence`'s `lock`) writes nothing, so it asks the program
    * that stores the rows to evict through the coordinator, and evicts itself if it comes to write first. The rows leave
-   * it as that transaction arrives. Waits for the reset receipt. A restore or commit failure dies with SyncFailed.
+   * it as that transaction arrives. Waits for the reset receipt. A restore or commit failure dies with SyncFailed;
+   * evict again to retry it. A collection that had already failed is restarted first.
    * Span `electric.shape.evict`.
    */
   readonly evict: Effect.Effect<void>
   /**
    * Waits until Electric delivers transaction `txid` and TanStack DB has applied it. It follows this program's own
    * stream: a persisted collection whose rows another program stores (`Persistence`'s `lock`) gets them from the
-   * database, so wait for a row there with `awaitRow`.
+   * database, so wait for a row there with `awaitRow`. A `timeout` over `2^31 - 1` ms, about 24.8 days, is that long.
    */
   readonly awaitTxId: (txid: number, timeout: Duration.Input) => Effect.Effect<void, AwaitTimeout | SyncFailed>
   /**
    * Waits until Electric delivers a change `match` accepts and TanStack DB has
    * applied it. A change already applied and still among the collection's
-   * recent messages counts.
+   * recent messages counts. `timeout` is limited as in `awaitTxId`.
    */
   readonly awaitMatch: (
     match: (change: Delivered<A>) => boolean,
@@ -206,8 +213,9 @@ export interface ElectricCollection<A extends object>
 
 /**
  * The schema of an Electric collection's rows: a `Schema.Struct` that checks
- * rows without transforming them. Electric's `parser` turns Postgres values
- * into JavaScript ones first.
+ * rows column by column, without transforming them. A check on the whole
+ * struct applies to optimistic writes only. Electric's `parser` turns Postgres
+ * values into JavaScript ones first.
  *
  * @category models
  * @since 0.1.0
@@ -262,9 +270,12 @@ export interface Options<A extends object, E, R> {
  * and stop when the scope closes.
  *
  * Electric sends only changed columns on updates. Each column present must
- * decode with `schema`. A refused row stops the shape after Electric has
- * taken its offset. `reconnect` resumes from the last committed batch so
- * Electric asks for the refused row again.
+ * decode with `schema`, and an inserted row must have every column it
+ * requires; one that lacks a column stops the shape before Electric takes its
+ * offset. A check on the whole row applies to optimistic writes only, as an
+ * update from Electric could not be checked. A refused row stops the shape
+ * after Electric has taken its offset. `reconnect` resumes from the last
+ * committed batch so Electric asks for the refused row again.
  *
  * The adapter validates whole log batches and progressive snapshots before
  * handing them to Electric. A broken connection invokes the retry policy.
@@ -327,29 +338,45 @@ export function make<A extends Row<unknown>, E = never, R = never>(
     }
     const publish = (event: SyncEvent) => Effect.sync(() => PubSub.publishUnsafe(events, event))
     const source = yield* ShapeSource
-    const { request, woken } = yield* requests(options, source, publish, (batch) => {
-      accepted = batch
-    })
+    const { request, woken } = yield* requests(
+      { ...options, missing: missingColumns(options.schema, options.shape.columnMapper?.decode) },
+      source,
+      publish,
+      (batch) => {
+        accepted = batch
+      }
+    )
 
     // Electric already took the offset when a row fails to decode. Hold its error handler until the session
     // ends, so every replacement resumes from what the collection actually committed.
     const kind = options.id.split(":", 1)[0]!
-    // Whether the current session stopped.
-    let halted = false
-    let retired = Latch.makeUnsafe(false)
-    const stopped = (error: Error, ended: Latch.Latch) =>
+    const report = (cause: unknown) =>
       Effect.gen(function*() {
-        const failure = syncFailed(error)
+        // Read again after its scope closed, a collection starts a session whose every request is interrupted. It closed;
+        // it didn't stop.
+        if (closing.signal.aborted) return
+        const failure = syncFailed(cause)
         const status = failure.status === undefined ? "none" : String(failure.status)
-        halted = true
         accepted = undefined
         yield* Metric.update(Metric.withAttributes(stops, { collection: kind, status }), 1)
         yield* Effect.logWarning("electric.shape.stopped").pipe(
           Effect.annotateLogs({ collection: kind, status, error: nameOf(failure.cause) })
         )
         yield* publish({ _tag: "Stopped", error: failure })
+      })
+    // Whether the current session stopped.
+    let halted = false
+    let retired = Latch.makeUnsafe(false)
+    const stopped = (error: Error, ended: Latch.Latch) =>
+      Effect.gen(function*() {
+        halted = true
+        yield* report(error)
         yield* ended.await.pipe(Effect.withSpan("electric.shape.stopped.wait"))
       })
+    // A run can also end without Electric's error handler: the device refused a restore or a commit, or a resumed log
+    // changed a row the collection never had.
+    const fork = Effect.runForkWith(context)
+    const sync = runs((cause) => void fork(report(cause)))
 
     const decode = Schema.decodeUnknownSync(columnwise(options.schema))
     const shapeOptions: ShapeStreamOptions = {
@@ -485,7 +512,8 @@ export function make<A extends Row<unknown>, E = never, R = never>(
         installed = getMetadata("electric:resume") as typeof installed
         reset.installed(getMetadata(resetToken))
         certify()
-      }
+      },
+      aroundSync: sync.around
     } as never
     const collection = yield* (options.persist === undefined
       ? Collection.make<A, Key, ElectricCollectionUtils<Row<unknown>>>(options.schema, collectionOptions)
@@ -495,21 +523,14 @@ export function make<A extends Row<unknown>, E = never, R = never>(
     const utils = collection.tanstack.utils
     const evict = Effect.suspend(() => {
       if (controls === undefined && options.persist === undefined) return Effect.void
-      return reset.evict((failed) => {
-        const db = collection.tanstack
-        if (db.status === "error") {
-          failed()
-          return () => undefined
-        }
-        const off = db.on("status:error", failed)
-        try {
-          db.startSyncImmediate()
-          return off
-        } catch (cause) {
-          off()
-          throw cause
-        }
+      const wipe = reset.evict((failed) => {
+        const off = sync.watch(failed)
+        collection.tanstack.startSyncImmediate()
+        return off
       })
+      // A failed run refuses every write, the reset's too.
+      const restarting = sync.recover()
+      return restarting === undefined ? wipe : Effect.andThen(Effect.promise(() => restarting), wipe)
     }).pipe(Effect.withSpan("electric.shape.evict", { attributes: { "electric.collection": options.id } }))
     self.current = {
       ...collection,
@@ -524,20 +545,22 @@ export function make<A extends Row<unknown>, E = never, R = never>(
       // The new session starts before `reconnect` returns, so a wait that follows it waits on that session.
       reconnect: Effect.gen(function*() {
         yield* woken.release
-        if (halted && controls !== undefined && session !== undefined) {
+        const restarting = sync.recover()
+        if (restarting !== undefined) yield* Effect.promise(() => restarting)
+        else if (halted && controls !== undefined && session !== undefined) {
           stopSession()
           startSession(controls)
         }
       }),
       evict,
-      awaitTxId: (txid, timeout) => awaiting(() => utils.awaitTxId(txid, Duration.toMillis(timeout))),
+      awaitTxId: (txid, timeout) => awaiting(() => utils.awaitTxId(txid, timerMillis(timeout))),
       awaitMatch: (match, timeout) =>
         awaiting(() =>
           utils.awaitMatch(
             (message) =>
               isChangeMessage(message) &&
               match({ operation: message.headers.operation, value: message.value as Partial<A> }),
-            Duration.toMillis(timeout)
+            timerMillis(timeout)
           )
         )
     }
@@ -568,7 +591,7 @@ const nameOf = (cause: unknown): string => {
   return String(failure._tag ?? failure.name ?? typeof cause)
 }
 
-const syncFailed = (cause: Error): SyncFailed =>
+const syncFailed = (cause: unknown): SyncFailed =>
   new SyncFailed(cause instanceof FetchError ? { cause, status: cause.status } : { cause })
 
 // What Electric's sync answers TanStack DB for one session: its cleanup, and in progressive mode its subset loads.
@@ -583,6 +606,18 @@ const columnwise = (schema: RowSchema<unknown>): Schema.Codec<unknown> =>
   Schema.Struct(
     Object.fromEntries(Object.entries(schema.fields).map(([name, field]) => [name, Schema.optionalKey(field)]))
   ) as unknown as Schema.Codec<unknown>
+
+// The columns an inserted row must have that it lacks. `decode` is the shape's mapper, from a column to its field.
+const missingColumns = (schema: RowSchema<unknown>, decode: (column: string) => string = (column) => column) => {
+  const required = Object.entries(schema.fields).flatMap(([name, field]) => SchemaAST.isOptional(field.ast) ? [] : name)
+  return (row: Readonly<Record<string, unknown>>) => {
+    const present = new Set(Object.keys(row).map(decode))
+    return required.filter((name) => !present.has(name))
+  }
+}
+
+/** A wait in milliseconds, at most the longest a timer takes: past it, `setTimeout` fires at once. */
+const timerMillis = (timeout: Duration.Input): number => Math.min(Duration.toMillis(timeout), 2 ** 31 - 1)
 
 const awaiting = (wait: () => Promise<unknown>): Effect.Effect<void, AwaitTimeout | SyncFailed> =>
   Effect.tryPromise({
