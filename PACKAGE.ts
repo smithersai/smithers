@@ -54,7 +54,6 @@ export const cacheUrl = Smithers.Secret("SMITHERS_CACHE_URL")
 
 export const rootPackageJson = Smithers.file("//package.json")
 export const rootTsconfig = Smithers.file("//tsconfig.base.json")
-export const workspaceTsconfig = Smithers.file("//tsconfig.json")
 export const rootJSDocConfig = Smithers.file("//eslint.jsdoc.js")
 export const rootInvariantsConfig = Smithers.file("//eslint.invariants.js")
 
@@ -82,6 +81,8 @@ const tsconfig = Smithers.Tsconfig({
   },
   include: [
     Smithers.file("PACKAGE.ts"),
+    // vibelang checks this program, so it reads the workflows as source.
+    Smithers.glob(".smithers/workflows/*.vibe"),
     Smithers.glob("apps/*/PACKAGE.ts"),
     Smithers.glob("evals/*/PACKAGE.ts"),
     // Eval suites and benchmark rigs live in the package they measure; the
@@ -683,7 +684,7 @@ const driftJob = {
       name: "Formatting, index, factory and docs",
       verb: Smithers.Verb.Lint,
       pattern: "//...:fmt",
-      additionalPatterns: ["//:targetIndex", "//:factoryProjection", "//:docsDrift"]
+      additionalPatterns: ["//:targetIndex", "//:tsconfig", "//:factoryProjection", "//:docsDrift"]
     },
     { name: "Declaration baseline", verb: Smithers.Verb.Build, pattern: "//.smithers/flows:apiBaseline" },
     {
@@ -1082,8 +1083,13 @@ const securityReview = Smithers.SecurityReview({
     ".npmrc",
     ".pnpmfile.mjs",
     "flake.nix",
+    "nix/**/*.nix",
+    "rust-toolchain.toml",
+    // Text patches only: the vendored .tar.gz beside them is over the
+    // review's per-file limit, and pnpm-lock.yaml pins its digest.
+    "patches/*.patch",
     ".github/workflows/*.yml",
-    ".github/scripts/**/*.sh",
+    ".github/scripts/**/*.{sh,mjs}",
     ".smithers/*.ts",
     ".smithers/*.json",
     ...flowEntries.filter((input) => /\/flow\.(ts|mdx)$/.test(input.path)).map((input) => input.path),
@@ -1202,11 +1208,12 @@ const securityReview = Smithers.SecurityReview({
       threat:
         "A contributor slips code into a dependency patch or pnpm hook that runs on every maintainer's machine and CI runner during install.",
       lookFor: [
+        "A patches/*.patch hunk that adds a process spawn, network request, eval, credential read or install script the patched package did not have.",
         ".pnpmfile.mjs readPackage rewriting any package other than the classicCompilerTools names, or adding a dependency, script, or registry URL.",
         "pnpm-workspace.yaml allowBuilds admitting a package that has no documented need for an install script, or .npmrc adding a registry or auth line.",
         "flake.nix or the Dockerfile fetching a source without a pinned hash."
       ],
-      paths: [".pnpmfile.mjs", ".npmrc", "pnpm-workspace.yaml", "flake.nix"]
+      paths: [".pnpmfile.mjs", ".npmrc", "pnpm-workspace.yaml", "flake.nix", "nix/**/*.nix", "patches/*.patch"]
     },
     {
       id: "root-tool-targets",

@@ -669,7 +669,7 @@ run_gate() {
       pnpm exec smthrs build '//.smithers/flows/review/seeded-bugs:check' --known-red '.github/ci-known-red.json' --verbose
       ;;
     drift-generated)
-      pnpm exec smthrs lint '//...:fmt' '//:targetIndex' '//:factoryProjection' '//:docsDrift' --known-red '.github/ci-known-red.json' --verbose
+      pnpm exec smthrs lint '//...:fmt' '//:targetIndex' '//:tsconfig' '//:factoryProjection' '//:docsDrift' --known-red '.github/ci-known-red.json' --verbose
       ;;
     drift-hygiene)
       pnpm exec smthrs lint '//packages/repo-targets:conflictMarkers' '//packages/repo-targets:trackedHygiene' '//:driftCi' '//:platformCi' '//:ci' --known-red '.github/ci-known-red.json' --verbose

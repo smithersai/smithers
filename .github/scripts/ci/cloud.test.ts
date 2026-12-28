@@ -487,7 +487,7 @@ describe("Local CI gate runner", () => {
 
     test("per-commit drift checks share two plans and remain individually runnable", () => {
       const plans = {
-        "drift-generated": ["//...:fmt", "//:targetIndex", "//:factoryProjection", "//:docsDrift"],
+        "drift-generated": ["//...:fmt", "//:targetIndex", "//:tsconfig", "//:factoryProjection", "//:docsDrift"],
         "drift-hygiene": [
           "//packages/repo-targets:conflictMarkers",
           "//packages/repo-targets:trackedHygiene",

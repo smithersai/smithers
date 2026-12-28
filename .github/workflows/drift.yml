@@ -49,7 +49,7 @@ jobs:
         shell: "bash"
       - name: "Formatting, index, factory and docs"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs lint '//...:fmt' '//:targetIndex' '//:factoryProjection' '//:docsDrift' --known-red '.github/ci-known-red.json' --verbose"
+        run: "pnpm exec smthrs lint '//...:fmt' '//:targetIndex' '//:tsconfig' '//:factoryProjection' '//:docsDrift' --known-red '.github/ci-known-red.json' --verbose"
       - name: "Declaration baseline"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
         run: "pnpm exec smthrs build '//.smithers/flows:apiBaseline' --known-red '.github/ci-known-red.json' --verbose"

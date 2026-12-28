@@ -285,7 +285,7 @@ describe("the checked-in root files match the declarations", () => {
         "packages/*/*/PACKAGE.ts",
         "packages/*/*/*/PACKAGE.ts"
       ],
-      exclude: ["**/dist/**", "packages/coding-agent/examples/extensions/gondolin/**"]
+      exclude: ["**/dist/**"]
     }))
     const actual = await Fs.readFile(NodePath.join(workspaceRoot, "tsconfig.json"), "utf8")
     expect(declared).toBe(actual)

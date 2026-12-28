@@ -7,8 +7,8 @@ own `LICENSE`.
 
 ## Effect (`Effect-TS/effect`)
 
-`@smthrs/engine` is a fork of Effect's unstable durable-flow runtime and
-contains substantial portions of that source. The fork point, upstream package
+`@smthrs/flow` and `@smthrs/engine` are a fork of Effect's unstable durable-flow
+runtime and contain substantial portions of that source. The fork point, upstream package
 version, and a module-by-module record of what was vendored and how it was
 changed are documented in `packages/smithers/flows/engine/VENDOR.md`:
 
@@ -16,9 +16,12 @@ changed are documented in `packages/smithers/flows/engine/VENDOR.md`:
 - Upstream commit: `23e176a4f05ed3e81cc13a5d70111099692ea9a5`
 - Upstream package: `effect@4.0.0-beta.102`
 - Upstream source: `packages/effect/src/unstable/workflow`
-- Vendored modules: `Flow.ts`, `Activity.ts`, `FlowEngine.ts`,
-  `DurableClock.ts`, `DurableDeferred.ts`, `DurableQueue.ts`, `FlowProxy.ts`,
-  `FlowProxyServer.ts`, and `index.ts`
+- Vendored modules, by upstream name:
+  - in `@smthrs/flow`: `Flow.ts`, `Activity.ts`, the service half of
+    `FlowEngine.ts`, `DurableClock.ts`, `DurableDeferred.ts`,
+    `DurableQueue.ts`, and `index.ts`
+  - in `@smthrs/engine`: the runtime half of `FlowEngine.ts`, `FlowProxy.ts`,
+    `FlowProxyServer.ts`, and `index.ts`
 
 Effect is distributed under the MIT License. Its copyright and permission
 notice is reproduced here verbatim:

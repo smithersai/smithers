@@ -4,7 +4,7 @@ import { jsdocConvention, vibeDeclarations } from "./eslint.jsdoc.js"
 // Package source modules inherit the convention by location. Keep this list as explicit opt-outs,
 // so a newly added package inherits the public documentation contract.
 // UI packages retain their frontend conventions and are outside the rc.0 audit.
-const optedOut = ["packages/smithers/ui/**", "packages/ui-core/**"]
+const optedOut = ["packages/smithers/ui/**"]
 // The generated product API client carries its generator's header, not hand-written JSDoc;
 // packages/smithers/eslint.config.js ignores the same file.
 const generated = ["packages/smithers/src/internal/backend/ProductApi.ts"]

@@ -179,7 +179,7 @@ Read the [Smithers documentation](https://smithers.sh/docs/) for tutorials, guid
 
 ## Contributing
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for local setup, testing, and pull request guidance.
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for local setup, testing, and how changes land.
 
 ## License
 

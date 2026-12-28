@@ -17,6 +17,8 @@ const runFile = promisify(execFile)
 const gateCommands = [
   "pnpm exec smthrs lint '//...:fmt' --known-red '.github/ci-known-red.json' --verbose",
   "pnpm exec smthrs lint '//:targetIndex' --known-red '.github/ci-known-red.json' --verbose",
+  // tsconfig.json drifted for a month because no gate rendered it.
+  "pnpm exec smthrs lint '//:tsconfig' --known-red '.github/ci-known-red.json' --verbose",
   // factory.json drift once surfaced only in the Release gates (#3770).
   "pnpm exec smthrs lint '//:factoryProjection' --known-red '.github/ci-known-red.json' --verbose",
   "pnpm exec smthrs lint '//:docsDrift' --known-red '.github/ci-known-red.json' --verbose",
@@ -38,7 +40,7 @@ const lintGroup = (commands) => {
   })
   return `pnpm exec smthrs lint ${targets.join(' ')} --known-red '.github/ci-known-red.json' --verbose`
 }
-const gateInvocations = [lintGroup(gateCommands.slice(0, 4)), gateCommands[4], lintGroup(gateCommands.slice(5))]
+const gateInvocations = [lintGroup(gateCommands.slice(0, 5)), gateCommands[5], lintGroup(gateCommands.slice(6))]
 
 const assertNativeSetup = (steps, ciSteps) => {
   const helpers = steps.filter((step) => step.name === 'Install native smithers-jj-export')

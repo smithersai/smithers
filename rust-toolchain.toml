@@ -9,7 +9,7 @@
 #
 # This is the one Rust toolchain in the repository: CI, release, Cloud and the
 # distribution image all build with this channel, and
-# `scripts/check-toolchain-pins.mjs` fails on any other release they name.
+# `packages/repo-targets/contracts/check-toolchain-pins.mjs` fails on any other release they name.
 # smithers-ffi sets its floor: its exact `yrs` pin uses `if let` match guards,
 # which 1.89 rejects. The committed artifact's `producers` section records the
 # same release. The minimal profile is deliberate: `rust-src` stays uninstalled so

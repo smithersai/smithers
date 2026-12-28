@@ -111,8 +111,8 @@ The cost is that one edit lands in several places. If you change:
 
 | What                                          | Also update                                                                                                                                                                            |
 | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm-workspace.yaml` package membership      | `packages/smithers/flows/test/vitestCoverageIsolation.test.ts` (the coverage-universe policy pin). Lockfile inputs are derived automatically. Nesting a package inside another has its own recipe below                                                    |
-| root `package.json` scripts                   | `packages/smithers/flows/test/vitestCoverageIsolation.test.ts` (the aggregator roster)                                                                                                          |
+| `pnpm-workspace.yaml` package membership      | `packages/repo-targets/conformance/ci.test.ts` (the workspace membership and coverage-universe pins). Lockfile inputs are derived automatically. Nesting a package inside another has its own recipe below                                                    |
+| root `package.json` scripts                   | `packages/repo-targets/conformance/ci.test.ts` (the aggregator roster)                                                                                                          |
 | root `PACKAGE.ts` CI jobs, steps, or triggers | the generated workflows `ci.yml` and `platform.yml` (build `//:ci` and `//:platformCi` in write mode), `packages/repo-targets/test/CiShards.test.ts` (shard ownership), and the release gate inventory `.smithers/flows/release/release-gates.mjs`, which must run or explicitly exclude every CI gate |
 | `.github/workflows/release.yml`               | the same suite, plus `.smithers/flows/release/release-rehearsal.test.mjs`, `.smithers/flows/release/pack-release.test.mjs`, which compares the release workflow's toolchain steps against the generated `ci.yml`, and `.smithers/flows/release/release-gates.test.mjs`, which requires one `release/gates` step and no copied gate |
 | any addition, rename, removal or input/output change to a `PACKAGE.ts` target (a new test file reached by a glob counts) | `.smithers/target-index.json`, with `pnpm run target-index`. The script writes it and `smthrs lint '//:targetIndex'` drift-checks it. See “The target index” |
@@ -172,8 +172,8 @@ The CI declaration has several deliberate operational constraints:
 
 - The `test` job aggregates build, test, lint, docs, format, and circular
   targets across nine shards: each machine runs `ci --shard <index>/9` over
-  every package. Nine `packages` matrices repeat test targets across Linux,
-  macOS and Windows over the measured package partition in
+  every package. Nine advisory `packages` matrices in `platform.yml` repeat test
+  targets on macOS and Windows over the measured package partition in
   `packages/repo-targets/ci/shards.ts`. Both use `parallelism: 2`, because
   extra concurrency can starve the heavy suites' finite per-test budgets. The
   [shard contract](packages/repo-targets/README.md#hosted-ci-shards) pins coverage,
@@ -184,11 +184,10 @@ The CI declaration has several deliberate operational constraints:
   pack-and-smoke chain. The agent eval suite and typecheck are offline and
   baseline-gated. CI also lint-checks its own generated workflow so the file
   describing the pipeline is not exempt from drift enforcement.
-- The `apps-e2e` lane is separate because it boots Wrangler and a real Chrome.
-  Nothing under `apps/` needs jj. The Ubuntu runner's Chrome path is asserted
-  because `BrowserLaunch.ts` probes that fixed candidate list. Screenshots in
-  `/tmp` and launch-checklist reports under `apps/reports` are collected under
-  one artifact root.
+- The `apps-e2e` lane runs the TUI's typecheck, lint and tests, then its
+  end-to-end suite. It is separate because those suites drive the production
+  terminal in tmux. Screenshots in `/tmp` and the TUI's `test-results` are
+  collected under one artifact root.
 - Issue #163 requires jj on `PATH` for the real-binary suites so a missing
   binary fails loudly instead of skipping. GitHub checkout creates a Git
   repository, not a jj repository, so CI initializes colocated metadata before
@@ -229,8 +228,8 @@ The CI declaration has several deliberate operational constraints:
 - Bun covers only the compatibility matrix: the packages that declare a
   `bunTest` target with `Smithers.BunSuite`. Those targets are `test`-kind
   targets inside their own package, so the required `test` job
-  (`ci '//packages/...'`) and the `packages` OS matrix
-  (`test '//packages/...'`) already plan them and both jobs install Bun. There
+  (`ci --shard`) and the `packages` OS matrix (`test`) already plan them from
+  the package partition, and both jobs install Bun. There
   is no separate Bun job. `packages/smithers/build/targets/src/BunSuite.ts` records which
   packages must not declare it and why. The browser lane remains a standalone
   contract until a real browser-runner suite exists. macOS and Windows package
@@ -353,9 +352,9 @@ To move `packages/<child>` under `packages/<parent>`:
    workspace member. `pnpm-workspace.yaml` records that reasoning above the
    list, and `packages/repo-targets/contracts/test-script-wiring.test.mjs` checks the two
    lists agree.
-6. Update the coverage-universe pin in
-   `packages/smithers/flows/test/vitestCoverageIsolation.test.ts`, as any
-   membership change does.
+6. Update the membership and coverage-universe pins in
+   `packages/repo-targets/conformance/ci.test.ts`, as any membership change
+   does.
 7. In the PARENT's `vitest.config.ts`, add `"<child>/**"` to `coverage.exclude`.
    The v8 provider reports every file executed under the vitest root whatever
    `include` says, so the child's modules would otherwise be measured against
@@ -565,12 +564,12 @@ Two targets cover it:
 | `//:changelog`        | `lint`        | drift-checks it                                                        |
 
 `run`, not `build`: `Generate` declares the kinds `run` and `lint`
-(`packages/smithers/build/targets/src/Compose.ts:729`), so `smithers-build
+(`generateDefinition` in `packages/smithers/build/targets/src/Compose.ts`), so `smithers-build
 build '//:changelog'` selects nothing.
 
 The `lint` verb runs the generator inside a scratch copy of the tree, and that
 copy carries no `.git`
-(`packages/smithers/build/build-cli/src/PackageTree.ts:1266`). With
+(`scratchCopy` in `packages/smithers/build/build-cli/src/PackageTree.ts`). With
 no history to read, the generator re-renders the block from its own contents,
 so the lint proves the block is canonically grouped, ordered, labelled, linked,
 and counted. It cannot compare the block to history. The `Release changelog
