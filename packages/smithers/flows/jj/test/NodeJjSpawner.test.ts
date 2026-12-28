@@ -274,6 +274,41 @@ describe.skipIf(process.platform === "win32")("NodeJj.layerSpawner", () => {
       }
     }))
 
+  // Only newer jj versions put a Git worktree beside a lane, so real-jj cases on the oldest supported
+  // version cannot see a missing override. The command itself has to carry it.
+  it.effect("passes the Git colocation override for unpinned and pinned lanes", () =>
+    Effect.gen(function*() {
+      const lanes = mkdtempSync(join(tmpdir(), "flows-jj-lanes-"))
+      const binary = join(lanes, "jj")
+      writeFileSync(
+        binary,
+        `#!/bin/sh
+case "$1" in
+  --version) echo "jj 0.39.0" ;;
+  op) echo "0123abcd" ;;
+  log) echo "${"a".repeat(40)}" ;;
+esac
+`,
+        { mode: 0o755 }
+      )
+      const calls: Array<EffectChildProcess.StandardCommand> = []
+      try {
+        const jj = yield* run(Jj, spawnerWithPath(directory, calls, binary))
+        yield* jj.workspaceAdd("lane", join(lanes, "lane"))
+        mkdirSync(join(lanes, "pinned"))
+        yield* jj.workspaceAdd("pinned", join(lanes, "pinned"), "@")
+        const adds = calls.map((command) => command.args).filter((args) => args[0] === "workspace" && args[1] === "add")
+        expect(adds.map((args) => args.at(-1))).toEqual([join(lanes, "lane"), join(lanes, "pinned")])
+        for (const args of adds) {
+          const options = args.slice(0, args.indexOf("--"))
+          expect(options[options.indexOf("git.colocate=false") - 1]).toBe("--config")
+        }
+        expect(adds.map((args) => args.some((arg) => String(arg).startsWith("--revision=")))).toEqual([false, true])
+      } finally {
+        rmSync(lanes, { recursive: true, force: true })
+      }
+    }))
+
   it.effect("checks the version reported by each host runner even after a passing direct probe", () =>
     Effect.gen(function*() {
       yield* Effect.provide(firstStatus, budgeted(NodeJj.layerAt(directory)))
