@@ -63,7 +63,7 @@ export const Delivery = Flow.make("main-delivery", {
   body: Node.capture({ implementationVersion: "main-delivery/v1" }, (input) => Deliver.call(input))
 })
 
-/** `rejected`: production ran this revision, its checks failed, and the rollout went back to the previous release. */
+/** `rejected`: production ran this revision, its checks failed, and the rollout tried to go back to the previous release. */
 export type Outcome = "verified" | "pending" | "rejected"
 export type Apply = (job: Job) => Promise<Outcome>
 const run = (root: string, job: Job, attempt: number, apply: Apply) => {
@@ -152,11 +152,14 @@ export function retry(db: DatabaseSync, target: string) {
 
 // A minute after the first failure, then twice as long each time, up to a quarter of an hour.
 const backoff = (failures: number) => Math.min(15, 2 ** (failures - 1)) * 60_000
+// An hour of those waits outlasts a provider's outage. A revision still failing after it needs a person, not another deploy.
+const maxFailures = 8
 
 /**
- * One pass over the queue. A failure is retried after its backoff. A rejected revision is never applied again on its
- * own: it would take production down once a pass. It waits for a newer revision or for `retry`, and meanwhile holds
- * back the targets that depend on it.
+ * One pass over the queue. A failure is retried after its backoff, and {@link maxFailures} in a row reject the
+ * revision. A rejected revision is never applied again on its own: it would take production down once a pass. It waits
+ * for a newer revision or for `retry`, and meanwhile holds back the targets that depend on it. Every pass reports a
+ * revision that is held back, so the service stays failed while production lacks it.
  */
 export async function drain(root: string, db: DatabaseSync, apply: Apply, now = Date.now()) {
   const results: Array<{ target: Job["target"]; sha: string; status: string }> = []
@@ -167,22 +170,29 @@ export async function drain(root: string, db: DatabaseSync, apply: Apply, now = 
   `).all() as Array<Job & { status: string; failures: number; retry_at: number }>
   const priority = (job: Job) => job.target === "npm" ? order.length : order.indexOf(job.target)
   rows.sort((a, b) => priority(a) - priority(b))
-  for (const { failures, retry_at, status: was, ...job } of rows) {
+  for (const { failures: counted, retry_at, status: was, ...job } of rows) {
     const { target, sha } = job
+    // This process holds the only lock, so a job still `running` belongs to a controller that died applying it.
+    const failures = counted + (was === "running" ? 1 : 0)
     if (
       blocked.has(target) || (target === "observer" && (blocked.has("bugs") || blocked.has("ci"))) ||
       (target === "redirects" && (blocked.has("mvp") || blocked.has("flows")))
     ) continue
-    if (was === "rejected" || retry_at > now) {
+    if (was === "rejected" || failures >= maxFailures || retry_at > now) {
+      const status = failures >= maxFailures ? "rejected" : was
+      if (status !== was) {
+        db.prepare("UPDATE jobs SET status=?,failures=? WHERE target=? AND sha=?").run(status, failures, target, sha)
+      }
       blocked.add(target)
-      if (was === "rejected") results.push({ target, sha, status: was })
+      results.push({ target, sha, status })
       continue
     }
     const row = db.prepare(`
-      UPDATE jobs SET attempts=attempts+1,status='running' WHERE target=? AND sha=? RETURNING attempts
-    `).get(target, sha)
-    const status = await run(root, job, Number(row?.attempts), apply).catch(() => "failed")
-    const failed = status === "failed" ? failures + 1 : 0
+      UPDATE jobs SET attempts=attempts+1,status='running',failures=? WHERE target=? AND sha=? RETURNING attempts
+    `).get(failures, target, sha)
+    const outcome = await run(root, job, Number(row?.attempts), apply).catch(() => "failed")
+    const failed = outcome === "failed" ? failures + 1 : 0
+    const status = failed >= maxFailures ? "rejected" : outcome
     db.prepare("UPDATE jobs SET status=?,failures=?,retry_at=? WHERE target=? AND sha=?")
       .run(status, failed, failed === 0 ? 0 : now + backoff(failed), target, sha)
     if (status !== "verified") blocked.add(target)

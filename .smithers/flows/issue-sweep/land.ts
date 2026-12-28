@@ -204,6 +204,7 @@ export const installHooks = [".pnpmfile.mjs", ".pnpmfile.cjs", ".npmrc", "pnpm-w
 export const isAuthority = (file: string): boolean =>
   file === ".github/ci-known-red.json" ||
   [
+    ".github/scripts/",
     ".github/workflows/",
     ".smithers/flows/land/",
     ".smithers/flows/issue-sweep/",

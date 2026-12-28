@@ -520,9 +520,12 @@ const testCoverage = Smithers.NodeTest({
   ],
   cwd
 }).provide(...codingDependencies)
-// Snapshot regeneration must preserve the formatting gate it feeds.
+// Snapshot regeneration must preserve the formatting gate it feeds, and its receipts must refuse stale evidence.
 const coverageSnapshotFormat = Smithers.NodeTest({
-  runner: Smithers.testRunner([Smithers.file("//.smithers/flows/test/coverage-campaign/format.test.mjs")]),
+  runner: Smithers.testRunner([
+    Smithers.file("//.smithers/flows/test/coverage-campaign/format.test.mjs"),
+    Smithers.file("//.smithers/flows/test/coverage-campaign/campaign.test.mjs")
+  ]),
   srcs: [Smithers.glob("test/coverage-campaign/*.mjs"), Smithers.file("dprint.json"), Smithers.file("package.json")],
   cwd
 })

@@ -138,11 +138,17 @@ sqlite3 -readonly "$state/delivery.db" 'select target,sha,version,status,attempt
 ```
 
 A failed delivery is retried after a minute, then after twice as long each
-time, up to 15 minutes. A revision that production ran and whose checks failed is
-`rejected`: the rollout has restored the previous release, and the controller
-never applies that revision again on its own. The service stays failed, and the
-targets that depend on it wait, until a newer revision merges or you decide the
-checks were wrong and queue the same one again.
+time, up to 15 minutes. The controller never applies a `rejected` revision again
+on its own. A revision is rejected in two cases:
+
+- Production ran it and its checks failed. The rollout then tried to restore the
+  previous release. Read the receipt's status: `rolled-back` means the previous
+  release is live, and `rollback-failed` means production needs you now.
+- It failed eight times in a row, about an hour. A controller that dies during a
+  deploy counts as a failure.
+
+The service stays failed, and the targets that depend on the revision wait,
+until a newer revision merges or you queue the same one again.
 
 ```sh
 node --import vibelang/register "$runner" retry "$state" mvp

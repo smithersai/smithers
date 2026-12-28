@@ -16,6 +16,14 @@ const flowPath = (path: string, cwd = ".smithers/flows") =>
 
 const nestedMembers = new Set(["review/seeded-bugs"])
 
+/** Tests no target can name, each with what runs it instead. */
+const unregistered: Readonly<Record<string, string>> = {
+  "docs-sync/package-docs.test.mjs": "docs-sync/flow.test.ts runs it through the flow",
+  "test/coverage-campaign/cli.test.mjs": "by hand: it lists files with jj, and a target's sandbox is no jj checkout",
+  "test/coverage-campaign/flow.test.mjs": "by hand: it lists files with jj, and a target's sandbox is no jj checkout",
+  "test/coverage-campaign/io.test.mjs": "by hand: it lists files with jj, and a target's sandbox is no jj checkout"
+}
+
 const discoverTests = async (directory: string): Promise<string[]> => {
   const found: string[] = []
   for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -25,7 +33,7 @@ const discoverTests = async (directory: string): Promise<string[]> => {
     // seeded-bug suite, declares and runs its own tests.
     if (entry.isDirectory() && nestedMembers.has(relative(root, path).split(sep).join("/"))) continue
     if (entry.isDirectory()) found.push(...await discoverTests(path))
-    else if (entry.isFile() && entry.name.endsWith(".test.ts")) {
+    else if (entry.isFile() && /\.test\.(?:ts|mjs)$/.test(entry.name)) {
       found.push(posix.join(".smithers/flows", relative(root, path).split(sep).join("/")))
     }
   }
@@ -85,13 +93,18 @@ const registeredTests = (files: readonly string[]): Set<string> => {
 const missingTests = (files: readonly string[], registered: ReadonlySet<string>): string[] =>
   files.filter((file) => !registered.has(file)).sort()
 
-test("every flow TypeScript test is run by a declared target", async () => {
+test("every flow test is run by a declared target or says what runs it", async () => {
   const files = await discoverTests(root)
-  assert.deepEqual(missingTests(files, registeredTests(files)), [])
+  // Equal, not a subset: an exception whose file is gone or has a target now must be deleted.
+  assert.deepEqual(
+    missingTests(files, registeredTests(files)),
+    Object.keys(unregistered).map((file) => flowPath(file)).sort()
+  )
 })
 
 test("an added test without a runner fails the inventory", () => {
-  assert.deepEqual(missingTests([".smithers/flows/test/new.test.ts"], new Set()), [".smithers/flows/test/new.test.ts"])
+  const added = [".smithers/flows/test/new.test.mjs", ".smithers/flows/test/new.test.ts"]
+  assert.deepEqual(missingTests(added, new Set()), added)
 })
 
 test("explicit Node test runtimes preload the workspace source loader", () => {

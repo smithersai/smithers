@@ -352,6 +352,55 @@ test("a failing delivery waits longer after each failure and starts over after a
   })
 })
 
+test("a delivery that keeps failing stops after an hour, and every pass until then reports it", async (t) => {
+  const root = fixture(t)
+  await exclusive(root, async (db) => {
+    let attempts = 0, clock = Date.now()
+    const seen = new Map<string, number>()
+    enqueue(db, sha, [job])
+    const pass = async () => {
+      const [result] = await drain(root, db, async () => {
+        attempts++
+        throw new Error("the deploy command failed")
+      }, clock)
+      clock += 60_000
+      return result!.status
+    }
+    for (let i = 0; i < 180; i++) {
+      const status = await pass()
+      seen.set(status, (seen.get(status) ?? 0) + 1)
+    }
+    // Eight deploys in the first hour and none in the two after it.
+    assert.equal(attempts, 8)
+    assert.deepEqual([...seen], [["failed", 60], ["rejected", 120]])
+    retry(db, "mvp")
+    assert.equal(await pass(), "failed")
+    assert.equal(attempts, 9)
+  })
+})
+
+test("a controller that dies while it deploys counts as a failure", async (t) => {
+  const root = fixture(t)
+  await exclusive(root, async (db) => {
+    // What a dead controller leaves behind: a job it claimed and never finished.
+    const died = (failures: number) =>
+      db.prepare("UPDATE jobs SET status='running',failures=?,retry_at=0 WHERE target='mvp'").run(failures)
+    const claimed: unknown[] = []
+    const apply = async () => {
+      claimed.push(db.prepare("SELECT failures FROM jobs WHERE target='mvp'").get()?.failures)
+      return "verified" as const
+    }
+    enqueue(db, sha, [job])
+    died(7)
+    assert.deepEqual((await drain(root, db, apply)).map((r) => r.status), ["rejected"])
+    assert.deepEqual(claimed, [])
+    died(6)
+    assert.deepEqual((await drain(root, db, apply)).map((r) => r.status), ["verified"])
+    // Counted when it is claimed, so the count survives if this controller dies too.
+    assert.deepEqual(claimed, [7])
+  })
+})
+
 test("a queue written before failures were counted keeps its jobs", async (t) => {
   const root = fixture(t)
   const old = new DatabaseSync(join(root, "delivery.db"))

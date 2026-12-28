@@ -21,6 +21,11 @@ test('rejects missing files, invented test names, empty selections and stale abs
   const command = { argv: ['go', 'test', './scripts', '-run', '^TestReal$'], files: ['scripts/bound_test.go'], reporter: 'go', expectedCaseIds: ['TestReal'] }
   const inventory = (entry) => ({ checks: { 'C-FIXTURE': entry } })
   assert.deepEqual(bindingErrors(inventory({ pendingBinding: { commands: [command] } }), fixture), [])
+  // Argument files resolve from the command's directory under `root`, wherever this process runs.
+  for (const [cwd, path] of [['.', 'scripts/bound.test.mjs'], ['scripts', 'bound.test.mjs']]) {
+    const bound = { cwd, argv: ['node', '--test', path], files: ['scripts/bound.test.mjs'], reporter: 'node', expectedCaseIds: ['real case'] }
+    assert.deepEqual(bindingErrors(inventory({ pendingBinding: { commands: [bound] } }), fixture), [])
+  }
   for (const [entry, message] of [
     [{ pendingBinding: { subcases: { nested: { files: ['scripts/missing.go'] } } } }, /missing file/],
     [{ pendingBinding: { commands: [{ ...command, expectedCaseIds: ['TestInvented'] }] } }, /missing test/],

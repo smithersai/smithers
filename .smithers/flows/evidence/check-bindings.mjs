@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /** Inspect pending bindings without approving them or executing their commands. */
@@ -20,7 +20,7 @@ export function bindingErrors(inventory, root) {
       if (!existsSync(resolve(root, cwd))) errors.push(`${location}: missing cwd ${cwd}`)
       // File arguments, including runner configs, must resolve from the command's cwd.
       for (const arg of value.argv.slice(1)) {
-        if (/\.(?:mjs|cjs|js|jsx|ts|tsx|json|toml|sh|go|rs)$/.test(arg) && !isFile(resolve(cwd, arg))) {
+        if (/\.(?:mjs|cjs|js|jsx|ts|tsx|json|toml|sh|go|rs)$/.test(arg) && !isFile(join(cwd, arg))) {
           errors.push(`${location}: missing argv file ${arg}`)
         }
       }

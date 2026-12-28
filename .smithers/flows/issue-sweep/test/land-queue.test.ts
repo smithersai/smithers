@@ -403,6 +403,7 @@ test("a change to what decides a landing or a release is refused before any chec
     const [name, file] of [
       ["excuse", ".github/ci-known-red.json"],
       ["workflow", ".github/workflows/release.yml"],
+      ["script", ".github/scripts/recorder/generated-job.mjs"],
       ["publisher", ".smithers/flows/release/publish-release.mjs"],
       ["deploy", ".smithers/flows/rollout/runtime.ts"]
     ] as const

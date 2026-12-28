@@ -5508,6 +5508,10 @@
         "path": ".smithers/flows/test/coverage-campaign/format.test.mjs"
       },
       {
+        "kind": "file",
+        "path": ".smithers/flows/test/coverage-campaign/campaign.test.mjs"
+      },
+      {
         "kind": "glob",
         "pattern": ".smithers/flows/test/coverage-campaign/*.mjs",
         "exclude": []
