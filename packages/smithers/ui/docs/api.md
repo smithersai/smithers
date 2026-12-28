@@ -795,17 +795,21 @@ type TerminalError = { code: "terminal-start-failed"; cause: unknown }
 ```
 
 `Terminal` (`TerminalProps`) owns the emulator, the fit addon, theming, and
-resize. `lines` writes a snapshot once; `stream` subscribes to live output and
-may return a teardown; `onData` carries keystrokes out; `onResize` fires after
-every fit; `onReady` hands back the raw xterm.js instance. `theme`, `palette`,
-and `colors` override the theme resolved from the document. `readOnly`,
-`scrollback`, `fontSize`, `fontFamily`, and `cursorBlink` configure the
-emulator.
+resize. `lines` writes a snapshot once. `stream` subscribes to live output and
+may return a teardown. `onData` carries keystrokes out. `theme`, `palette`, and
+`colors` override the theme resolved from the document. `readOnly`, `scrollback`,
+`fontSize`, `fontFamily`, and `cursorBlink` configure the emulator.
+
+After the initial fit, `onResize` receives `{ cols, rows }` before `onReady`
+hands back the raw xterm.js instance. This first report works without
+`ResizeObserver`. When available, the observer fits and reports again on
+resize. A fit that throws skips the report and leaves the emulator open.
 
 When the emulator cannot start, `onError` receives a `TerminalError` with the
-original cause. If no emulator opened, the surface sets `data-state="failed"`
-and renders a `role="alert"` message instead of staying blank. `loadModules`
-replaces the dynamic `@xterm/*` imports.
+original cause. If module loading, construction, addon setup or `open()`
+fails, the surface disposes any partial emulator, sets `data-state="failed"`
+and renders a `role="alert"` message. Startup errors after `open()` completes
+appear in the terminal. `loadModules` replaces the dynamic `@xterm/*` imports.
 
 The xterm base stylesheet is vendored as a string and injected through the same
 seam as the rest of the library, so a host must not import

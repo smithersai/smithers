@@ -92,7 +92,7 @@ export type TerminalProps = Omit<ComponentProps<"div">, "onResize"> & {
   stream?: TerminalStream;
   /** User keystrokes / input bytes out of the emulator (interactive sessions). */
   onData?: (data: string) => void;
-  /** Fired after every fit, with the current terminal geometry. */
+  /** Reports the initial fit and each successful refit, even if the size is unchanged. */
   onResize?: (size: { cols: number; rows: number }) => void;
   /** Escape hatch to the raw xterm.js instance (load addons, search, read buffer). */
   onReady?: (terminal: TerminalInstance) => void;
@@ -125,15 +125,6 @@ function injectTerminalStyles(): void {
   el.setAttribute(STYLE_ATTR, "");
   el.textContent = `${xtermBaseCss}\n${surfaceCss}`;
   document.head.appendChild(el);
-}
-
-/** Fit can throw on a zero-size host (headless/first paint); never let it escape. */
-function safeFit(fit: { fit(): void }): void {
-  try {
-    fit.fit();
-  } catch {
-    /* container not measurable yet; the ResizeObserver will fit once it is. */
-  }
 }
 
 export function Terminal({
@@ -184,7 +175,7 @@ export function Terminal({
   onErrorRef.current = onError;
   const loadModulesRef = useRef(loadModules);
   loadModulesRef.current = loadModules;
-  // True when startup failed before an emulator existed to print the error.
+  // True when startup failed before the screen opened.
   const [blank, setBlank] = useState(false);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -239,18 +230,28 @@ export function Terminal({
         disableStdin: readOnly,
         scrollback,
       });
-      terminalRef.current = term;
-      const blinkTerm = term;
-      motionTeardown = observeReducedMotion((reduced) => {
-        blinkTerm.options.cursorBlink = cursorBlink && !reduced;
-      });
       const fitAddon = new FitAddon();
       term.loadAddon(fitAddon);
       term.open(host);
-      safeFit(fitAddon);
+
+      // Only publish an emulator that can display output, including errors.
+      terminalRef.current = term;
+      const boundTerm = term;
+      motionTeardown = observeReducedMotion((reduced) => {
+        boundTerm.options.cursorBlink = cursorBlink && !reduced;
+      });
+      const fitAndReport = () => {
+        try {
+          fitAddon.fit();
+        } catch {
+          // The host may not be measurable until the next resize.
+          return;
+        }
+        onResizeRef.current?.({ cols: boundTerm.cols, rows: boundTerm.rows });
+      };
+      fitAndReport();
       if (ac.signal.aborted) return;
 
-      const boundTerm = term;
       const write: TerminalWriter = (data) => boundTerm.write(data);
 
       const initialLines = linesRef.current;
@@ -258,36 +259,16 @@ export function Terminal({
 
       dataDisposable = boundTerm.onData((data) => onDataRef.current?.(data));
 
-      resizeObserver =
-        typeof ResizeObserver !== "undefined"
-          ? new ResizeObserver(() => {
-              safeFit(fitAddon);
-              onResizeRef.current?.({ cols: boundTerm.cols, rows: boundTerm.rows });
-            })
-          : null;
+      resizeObserver = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fitAndReport) : null;
       resizeObserver?.observe(host);
 
       onReadyRef.current?.(boundTerm);
       streamTeardown = streamRef.current?.(write) ?? undefined;
     }
 
-    setBlank(false);
-    void mount().catch((error: unknown) => {
+    function dispose() {
+      // Startup failure and unmount can both reach this cleanup.
       if (ac.signal.aborted) return;
-      onErrorRef.current?.({ code: "terminal-start-failed", cause: error });
-      // Surface the failure inside the terminal, where the eye already is; with
-      // no emulator the surface itself states it instead of staying blank.
-      if (term === null) {
-        setBlank(true);
-        return;
-      }
-      const message = error instanceof Error ? error.message : "Failed to start terminal.";
-      term.writeln(`\x1b[1;31m${message}\x1b[0m`);
-    });
-
-    return () => {
-      // Aborting short-circuits an in-flight mount(); the rest is disposed
-      // unconditionally, whatever stage setup reached.
       ac.abort();
       if (typeof streamTeardown === "function") streamTeardown();
       motionTeardown?.();
@@ -295,7 +276,25 @@ export function Terminal({
       dataDisposable?.dispose();
       if (terminalRef.current === term) terminalRef.current = null;
       term?.dispose();
-    };
+    }
+
+    setBlank(false);
+    void mount().catch((error: unknown) => {
+      if (ac.signal.aborted) return;
+      const opened = terminalRef.current;
+      if (!opened) {
+        setBlank(true);
+        dispose();
+        host.replaceChildren();
+      }
+      onErrorRef.current?.({ code: "terminal-start-failed", cause: error });
+      if (opened && !ac.signal.aborted) {
+        const message = error instanceof Error ? error.message : "Failed to start terminal.";
+        opened.writeln(`\x1b[1;31m${message}\x1b[0m`);
+      }
+    });
+
+    return dispose;
   }, [fontSize, fontFamily, cursorBlink, readOnly, scrollback]);
 
   const surfaceBackground = terminalThemeFor(resolvedPalette, resolvedTheme).background;
