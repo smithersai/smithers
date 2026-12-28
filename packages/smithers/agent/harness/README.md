@@ -188,6 +188,11 @@ const layer = QuickJSSandbox.layerWithVariant.pipe(
 The full workerd setup, including the `wrangler` configuration a worker needs,
 is in [Run on Cloudflare workerd](https://github.com/smithersai/smithers/blob/main/packages/smithers/agent/harness/docs/guides/workerd.md).
 
+## Eval results
+
+[Build the offline comparison report](https://github.com/smithersai/smithers/tree/main/packages/smithers/agent/harness/benchmarks/frontier)
+to inspect the latest model run, compare individual public tasks and review missed cases.
+
 ## Documentation
 
 The published site is https://github.com/smithersai/smithers/tree/main/packages/smithers/agent/harness/docs.
