@@ -429,6 +429,31 @@ function runningStep(raw: unknown, steps: ReadonlyArray<string>, start: number, 
   if (name && time !== undefined && time >= start) return name + " · " + Math.floor((at - time) / 60000) + " min"
 }
 
+// Job clocks include setup and teardown. Attribute only completed steps with
+// reviewed names and distinct, non-overlapping intervals inside this job.
+function finishedSteps(raw: unknown, steps: ReadonlyArray<string>, start: number, end: number) {
+  if (!Array.isArray(raw) || raw.length > 200 || !steps.length) return []
+  const seen = new Set<string>()
+  const spans: Array<{ name: string; start: number; end: number; ms: number }> = []
+  for (const step of raw) {
+    if (!object(step)) return []
+    const name = steps.find((value) => value === step.name)
+    if (!name) continue
+    if (seen.has(name)) return []
+    seen.add(name)
+    if (step.status !== "completed") return []
+    if (step.conclusion === "skipped") continue
+    if (step.conclusion !== "success" && !failed(step.conclusion)) return []
+    const from = workflowTime(step.started_at, end)
+    const to = workflowTime(step.completed_at, end)
+    if (from === undefined || to === undefined || from < start || to < from) return []
+    if (from !== to) spans.push({ name, start: from, end: to, ms: to - from })
+  }
+  spans.sort((a, b) => a.start - b.start)
+  if (spans.some((span, index) => index > 0 && spans[index - 1]!.end > span.start)) return []
+  return spans.sort((a, b) => b.ms - a.ms).slice(0, 3)
+}
+
 // Use the attempt endpoint. A rerun can change the outcome without changing
 // the run ID or the revision. Untrusted names, URLs and annotations stay out.
 function jobSummary(
@@ -645,6 +670,7 @@ function jobSummary(
     id: Number(job.id),
     name: required.has(job.name) ? String(job.name) : "",
     outcome: job.status === "in_progress" && job.completed_at != null ? undefined : outcomes.get(job.name),
+    steps: job.steps as unknown,
     start: jobStart(job, at),
     end: workflowTime(job.completed_at, at) ?? NaN
   }))
@@ -990,27 +1016,45 @@ export function githubWorkflow(
       const path = "/" + repository + "/actions/runs/" + id
       const target = "under " + budgetSeconds + "s"
       const label = known ? String(result) : "unverified"
+      const seconds = (ms: number) => Math.floor(ms / 1000) + "s"
       const receipt = (
         status: Receipt["status"],
         finding: string,
         timing: ReadonlyArray<string>,
-        links: ReadonlyArray<{ label: string; id: number }> = []
-      ): Receipt => ({
-        at,
-        subject,
-        status,
-        detail: [finding + " · " + target, "Run " + id + " " + label, ...timing].join(" · "),
-        references: [
+        links: ReadonlyArray<{ label: string; id: number }> = [],
+        finish?: number
+      ): Receipt => {
+        let detail = [finding + " · " + target, "Run " + id + " " + label, ...timing].join(" · ")
+        const references = [
           { label: "Workflow run " + id, path: path + (positive(attempt) ? "/attempts/" + attempt : "") },
           ...links.map(({ label, id }) => ({ label, path: path + "/job/" + id }))
         ]
-      })
+        // A late start can make a short job the last to finish. Do not
+        // choose between ties or charge another parallel job for its wait.
+        const last = finish === undefined ? [] : summary?.intervals.filter((job) => job.end === finish)
+        if (last?.length === 1 && row.created !== undefined) {
+          const job = last[0]!
+          const line = " · Last to finish · " + job.name + " started after " + seconds(job.start - row.created) +
+            " · ran " + seconds(job.end - job.start)
+          if (detail.length + line.length <= 512) {
+            detail += line
+            if (!links.some((ref) => ref.id === job.id)) {
+              references.push({ label: "Last to finish · " + job.name, path: path + "/job/" + job.id })
+            }
+            for (const step of finishedSteps(job.steps, steps, job.start, job.end)) {
+              const part = " · " + step.name + " " + seconds(step.ms)
+              if (detail.length + part.length > 512) break
+              detail += part
+            }
+          }
+        }
+        return { at, subject, status, detail, references }
+      }
       const created = row.created
       if (attempt !== 1 || created === undefined || !known || row.inconsistent) {
         return receipt("partial", "Timing unknown", ["First attempt and valid workflow times required"])
       }
       const limit = budgetSeconds * 1000
-      const seconds = (ms: number) => Math.floor(ms / 1000) + "s"
       // Only configured, unambiguous job names may provide early evidence.
       // A failed step can still recover, so wait for a terminal job result.
       const broken = summary?.intervals.filter((job) => job.name && failed(job.outcome)).sort((a, b) => a.id - b.id)[0]
@@ -1052,6 +1096,7 @@ export function githubWorkflow(
         if (!complete && queued !== undefined && queued >= created) {
           details.push("oldest queued job " + seconds(at - queued))
         }
+        let finish: number | undefined
         // A failure is still useful timing evidence. Require an unambiguous
         // complete roster before claiming when the last job finished.
         if (
@@ -1059,15 +1104,16 @@ export function githubWorkflow(
           summary.intervals.length === required.size &&
           summary.intervals.every((job) => job.outcome === "success" || failed(job.outcome))
         ) {
-          const last = Math.max(...summary.intervals.map((job) => job.end))
-          details.push("last job finished at " + seconds(last - created))
+          finish = Math.max(...summary.intervals.map((job) => job.end))
+          details.push("last job finished at " + seconds(finish - created))
         }
         if (complete) {
           return receipt(
             failure || broken ? "fail" : "partial",
             broken ? "Required job failed" : "No successful run",
             details,
-            links
+            links,
+            finish
           )
         }
         const late = at - created >= limit
@@ -1105,7 +1151,8 @@ export function githubWorkflow(
           "updated at " + seconds(row.updated - created),
           "longest " + longest.name + " " + seconds(longest.end - longest.start)
         ],
-        [{ label: "Longest job", id: longest.id }]
+        [{ label: "Longest job", id: longest.id }],
+        last
       )
     }
     const root = repo + "/actions/runs/" + id

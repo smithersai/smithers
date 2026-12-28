@@ -3119,3 +3119,40 @@ test('remote cache evidence rejects malformed counters, ambiguous runs and incom
     remoteCacheReceipt(report, 'reuse'))
   assert.equal((await answer(createReader(options([mismatch])))).verdict, 'unknown')
 })
+
+test('budget answers distinguish the last finisher from the longest job, including on failures', async () => {
+  const stamp = n => new Date(epoch - (500 - n) * 1000).toISOString().replace('.000Z', 'Z')
+  const spec = { ...workflowSpec, requiredJobs: ['Build', 'Test'], steps: ['Setup', 'Suite', 'Upload'], budgetSeconds: 300 }
+  const done = { ...run, run_attempt: 1, status: 'completed', conclusion: 'success',
+    created_at: stamp(0), updated_at: stamp(420) }
+  const step = (name, start, end) => ({ name, status: 'completed', conclusion: 'success',
+    started_at: stamp(start), completed_at: stamp(end) })
+  const build = { ...job, run_attempt: 1, name: 'Build', conclusion: 'success',
+    started_at: stamp(1), completed_at: stamp(300), steps: [step('Suite', 2, 290)] }
+  const check = { ...build, id: 8, name: 'Test', started_at: stamp(320), completed_at: stamp(420),
+    steps: [step('Setup', 321, 340), step('do not echo', 340, 350), step('Suite', 350, 404), step('Upload', 404, 417)] }
+  const read = async (jobs, row = done) => {
+    const { reader, calls } = actions({ total_count: jobs.length, jobs }, row, spec)
+    const result = (await answer(reader)).evidence[0]
+    assert.equal(calls.length, 2)
+    assert.doesNotMatch(JSON.stringify(result), /do not echo|host.invalid/)
+    return result
+  }
+  const slow = await read([check, build])
+  assert.equal(slow.status, 'fail')
+  assert.match(slow.detail, /longest Build 299s.*Last to finish · Test started after 320s · ran 100s · Suite 54s · Setup 19s · Upload 13s/)
+  assert.deepEqual(slow.references.slice(1).map(r => r.url.split('/').pop()), ['7', '8'])
+  const broken = { ...check, conclusion: 'failure' }
+  const failure = await read([build, broken], { ...done, conclusion: 'failure' })
+  assert.equal(failure.status, 'fail')
+  assert.match(failure.detail, /Failed job · Test.*Last to finish · Test started after 320s · ran 100s/)
+  assert.equal(failure.references.filter(r => r.url.endsWith('/job/8')).length, 1)
+  const tied = await read([check, { ...build, completed_at: check.completed_at }])
+  assert.doesNotMatch(tied.detail, /Last to finish/)
+  for (const steps of [[...check.steps, check.steps[0]], [step('Suite', 305, 360)],
+    [step('Setup', 322, 367), step('Suite', 340, 350)], [step('Suite', 400, 455)]]) {
+    const uncertain = await read([build, { ...check, steps }])
+    assert.match(uncertain.detail, /Test started after 320s · ran 100s/)
+    assert.doesNotMatch(uncertain.detail, /Suite|Setup|Upload/)
+  }
+})

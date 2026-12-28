@@ -297,6 +297,19 @@ original attempt, including its queue time. Use a fresh source ID or
 history store when upgrading or changing revisions so a cached workflow
 summary cannot stand in for job evidence.
 
+For a complete timed attempt, compare the longest job with the one that
+finished last. A short job can start late and hold up the run. The reader
+shows how long after workflow creation that job started and how long it ran.
+The start delay includes scheduling and prerequisite waits. It is not a
+measurement of runner availability alone. A tie leaves the last job unnamed.
+
+Set `steps` to the exact names of the tasks you want to time, for example
+`["Install tools", "Run tests"]`. The answer includes up to three of the
+longest matching steps in the last job, as space permits. These intervals
+are part of its run time. Repeated step names or conflicting clocks suppress
+the breakdown. The reader uses the existing jobs response and keeps the
+workflow verdict even if step timing is unavailable.
+
 Configure exact step names of up to 64 characters in the host allowlist.
 Letters and digits must be ASCII. Spaces and the characters `_ . ( ) , % / + -`
 are also supported. A failure can still link to its job when the step name is
