@@ -324,7 +324,7 @@ fn fuzz_wiki_document_ffi_json_never_panics() {
     let iters = fuzz_iters(1_000);
 
     // NULL pointer must return valid JSON error envelope
-    let null_ptr = smithers_wiki_document(std::ptr::null());
+    let null_ptr = unsafe { smithers_wiki_document(std::ptr::null()) };
     assert!(!null_ptr.is_null());
     let s = unsafe { CStr::from_ptr(null_ptr) }
         .to_str()
@@ -352,7 +352,7 @@ fn fuzz_wiki_document_ffi_json_never_panics() {
         let Ok(cstr) = CString::new(raw) else {
             continue;
         };
-        let ptr = smithers_wiki_document(cstr.as_ptr());
+        let ptr = unsafe { smithers_wiki_document(cstr.as_ptr()) };
         assert!(!ptr.is_null(), "smithers_wiki_document returned NULL");
         let resp = unsafe { CStr::from_ptr(ptr) }
             .to_str()

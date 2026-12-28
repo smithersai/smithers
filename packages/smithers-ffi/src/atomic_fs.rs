@@ -5,7 +5,8 @@ use super::atomic_protocol::{self, syscall, HARD_LIMIT};
 use base64::Engine as _;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::ffi::{CStr, CString, OsStr, OsString};
+use smithers_ffi::EntryNames;
+use std::ffi::{CString, OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
@@ -551,44 +552,43 @@ fn read_entries(dir: &File) -> io::Result<Vec<(OsString, libc::stat)>> {
     read_entries_bounded(dir, MAX_ENTRIES)
 }
 fn read_entries_bounded(dir: &File, limit: usize) -> io::Result<Vec<(OsString, libc::stat)>> {
-    let fd = unsafe { libc::dup(dir.as_raw_fd()) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let stream = unsafe { libc::fdopendir(fd) };
-    if stream.is_null() {
-        unsafe { libc::close(fd) };
-        return Err(io::Error::last_os_error());
-    }
     let mut out = Vec::new();
-    loop {
-        let entry = unsafe { libc::readdir(stream) };
-        if entry.is_null() {
-            break;
-        }
-        let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) };
-        if name.to_bytes() == b"." || name.to_bytes() == b".." {
-            continue;
-        }
+    for name in EntryNames::open(dir)? {
+        let name = name?;
         if out.len() == limit {
-            unsafe { libc::closedir(stream) };
             return Err(error(libc::EFBIG, "directory listing too large"));
         }
-        let name = OsStr::from_bytes(name.to_bytes());
-        let stat = match lstat_at(dir, name) {
+        let stat = match lstat_at(dir, &name) {
             Ok(stat) => stat,
             // The entry was deleted after readdir returned it.
             Err(e) if e.raw_os_error() == Some(libc::ENOENT) => continue,
-            Err(e) => {
-                unsafe { libc::closedir(stream) };
-                return Err(e);
-            }
+            Err(e) => return Err(e),
         };
-        out.push((name.to_owned(), stat));
+        out.push((name, stat));
     }
-    unsafe { libc::closedir(stream) };
     out.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(out)
+}
+/// Opens a directory that a walk just listed. `None` means another process
+/// deleted it first, so it has no entries left to report.
+fn open_listed(dir: &File, name: &OsStr) -> io::Result<Option<File>> {
+    match open_at(dir.as_raw_fd(), name, libc::O_RDONLY | libc::O_DIRECTORY, 0) {
+        Ok(child) => Ok(Some(child)),
+        Err(e) if e.raw_os_error() == Some(libc::ENOENT) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+/// An optional creation mode. The file type bits that `stat` reports are
+/// accepted and dropped, as `open(2)` and `mkdir(2)` do.
+fn creation_mode(options: &Value, default: u32) -> io::Result<u32> {
+    match &options["mode"] {
+        Value::Null => Ok(default),
+        mode => mode
+            .as_u64()
+            .filter(|mode| *mode <= 0o177_777)
+            .map(|mode| mode as u32 & 0o7777)
+            .ok_or_else(|| invalid("invalid mode")),
+    }
 }
 fn listing(
     dir: &File,
@@ -612,13 +612,9 @@ fn listing(
             return Err(error(libc::EFBIG, "directory listing too large"));
         }
         if recursive && stat.st_mode & libc::S_IFMT == libc::S_IFDIR {
-            let child = open_at(
-                dir.as_raw_fd(),
-                OsStr::new(&name),
-                libc::O_RDONLY | libc::O_DIRECTORY,
-                0,
-            )?;
-            listing(&child, true, &path, depth + 1, out)?;
+            if let Some(child) = open_listed(dir, &name)? {
+                listing(&child, true, &path, depth + 1, out)?;
+            }
         }
     }
     Ok(())
@@ -698,13 +694,9 @@ fn glob_walk(
             }
         }
         if is_directory && rules.selected.below(&relative) {
-            let child = open_at(
-                dir.as_raw_fd(),
-                OsStr::new(&name),
-                libc::O_RDONLY | libc::O_DIRECTORY,
-                0,
-            )?;
-            glob_walk(&child, &relative, rules, budget, depth + 1, result)?;
+            if let Some(child) = open_listed(dir, &name)? {
+                glob_walk(&child, &relative, rules, budget, depth + 1, result)?;
+            }
         }
     }
     Ok(())
@@ -909,8 +901,13 @@ pub(super) fn run_observed(
             if bytes.len() > content_limit {
                 return Err(error(libc::EFBIG, "payload exceeds content limit"));
             }
-            let mode = options["mode"].as_u64().unwrap_or(0o666) as u32;
-            let mut file = checked_file(&root, request, field(request, "path")?, flags, mode)?;
+            let mode = creation_mode(options, 0o666)?;
+            let path = field(request, "path")?;
+            let creates = flags & libc::O_CREAT != 0
+                && parent(&root, request, path, false, 0)
+                    .and_then(|(dir, name)| lstat_at(&dir, name))
+                    .is_err();
+            let (dir, mut file) = checked_file_with_parent(&root, request, path, flags, mode)?;
             if flag == "a-private" {
                 let metadata = fstat(&file)?;
                 // Inspect the opened inode, never a pathname checked before open.
@@ -925,17 +922,16 @@ pub(super) fn run_observed(
             }
             file.write_all(&bytes)?;
             file.sync_all()?;
-            if flag == "a-private" {
-                parent(&root, request, field(request, "path")?, false, 0)?
-                    .0
-                    .sync_all()?;
+            // A new name survives a crash only when its directory is flushed too.
+            if creates || flag == "a-private" {
+                dir.sync_all()?;
             }
             Ok(Value::Null)
         }
         "makeDirectory" => {
             let path = field(request, "path")?;
             let recursive = options["recursive"].as_bool().unwrap_or(false);
-            let mode = options["mode"].as_u64().unwrap_or(0o777) as u32;
+            let mode = creation_mode(options, 0o777)?;
             let parts = confined(request, path)?;
             if parts.is_empty() {
                 if recursive {
@@ -1037,9 +1033,14 @@ pub(super) fn run_observed(
             {
                 return Err(error(libc::EINVAL, "invalid mode"));
             }
+            // -1 leaves an owner unchanged. A number too large for an owner ID
+            // would wrap to one nobody asked for, such as 2^32 to root.
             if operation == "chown"
-                && (options["uid"].as_i64().unwrap_or(-2) < -1
-                    || options["gid"].as_i64().unwrap_or(-2) < -1)
+                && ["uid", "gid"].iter().any(|key| {
+                    !options[*key]
+                        .as_i64()
+                        .is_some_and(|id| (-1..i64::from(u32::MAX)).contains(&id))
+                })
             {
                 return Err(error(libc::EINVAL, "invalid owner"));
             }
@@ -1190,11 +1191,14 @@ fn errno_name(code: i32) -> &'static str {
     match code {
         libc::EACCES => "EACCES",
         libc::EBUSY => "EBUSY",
+        libc::EDQUOT => "EDQUOT",
         libc::EEXIST => "EEXIST",
         libc::EFBIG => "EFBIG",
         libc::EISDIR => "EISDIR",
         libc::ELOOP => "ELOOP",
+        libc::EMFILE => "EMFILE",
         libc::ENAMETOOLONG => "ENAMETOOLONG",
+        libc::ENFILE => "ENFILE",
         libc::ENOENT => "ENOENT",
         libc::ENOSPC => "ENOSPC",
         libc::ENOTDIR => "ENOTDIR",
@@ -1773,5 +1777,109 @@ mod tests {
         );
         assert!(beyond.exists());
         fs::remove_dir_all(beyond).unwrap();
+    }
+
+    #[test]
+    fn owners_and_modes_that_do_not_fit_are_refused_unchanged() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        let file = root.join("file");
+        fs::write(&file, "").unwrap();
+        let attempt = |operation: &str, path: &Path, options: Value| {
+            let mut request = request(&root, operation, path);
+            request["data"] = json!("");
+            request["options"] = options;
+            run(&request, 1024, 1024).map_err(|failure| failure.raw_os_error())
+        };
+        let invalid = Err(Some(libc::EINVAL));
+        for id in [1i64 << 32, i64::from(u32::MAX), -2] {
+            for options in [json!({"uid":id,"gid":-1}), json!({"uid":-1,"gid":id})] {
+                assert_eq!(
+                    attempt("chown", &file, options.clone()),
+                    invalid,
+                    "{options}"
+                );
+            }
+        }
+        assert_eq!(
+            attempt("chown", &file, json!({"uid":-1,"gid":-1})),
+            Ok(Value::Null)
+        );
+        for mode in [json!((1i64 << 32) + 0o700), json!(-1), json!("0700")] {
+            let options = json!({ "mode": mode });
+            for operation in ["makeDirectory", "writeFileString"] {
+                let path = root.join("refused");
+                assert_eq!(
+                    attempt(operation, &path, options.clone()),
+                    invalid,
+                    "{mode}"
+                );
+                assert!(!path.exists(), "{operation} {mode}");
+            }
+        }
+        // `stat` reports file type bits, which callers copy into a new entry.
+        for (operation, name, mode) in [
+            ("writeFileString", "copied", 0o100_600),
+            ("makeDirectory", "copied-directory", 0o040_700),
+        ] {
+            let path = root.join(name);
+            assert!(attempt(operation, &path, json!({ "mode": mode })).is_ok());
+            let permissions = fs::metadata(&path).unwrap().permissions();
+            assert_eq!(permissions.mode() & 0o777, mode & 0o777, "{name}");
+        }
+    }
+
+    #[test]
+    fn exhausted_quotas_and_descriptors_are_named() {
+        for (code, name) in [
+            (libc::EDQUOT, "EDQUOT"),
+            (libc::EMFILE, "EMFILE"),
+            (libc::ENFILE, "ENFILE"),
+        ] {
+            assert_eq!(errno_name(code), name);
+        }
+    }
+
+    #[test]
+    fn walks_survive_directories_that_other_processes_delete() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        fs::write(root.join("keep.txt"), "").unwrap();
+        let mut list = request(&root, "readDirectory", &root);
+        list["options"] = json!({"recursive":true});
+        let mut glob = request(&root, "glob", &root);
+        glob["root"] = json!(root);
+        glob["pattern"] = json!("**/keep.txt");
+        let stop = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            for worker in 0..2 {
+                let (stop, root) = (&stop, &root);
+                scope.spawn(move || {
+                    for index in 0.. {
+                        if stop.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let path = root.join(format!("{worker}-{}", index % 40));
+                        let _ = fs::create_dir(&path);
+                        let _ = fs::remove_dir(&path);
+                    }
+                });
+            }
+            let failures: Vec<_> = (0..4000)
+                .filter_map(|_| {
+                    let listed = run(&list, 1024, 1 << 20).err();
+                    listed.or_else(|| run(&glob, 1024, 1 << 20).err())
+                })
+                .collect();
+            stop.store(true, Ordering::Relaxed);
+            assert!(
+                failures.is_empty(),
+                "{} failed: {:?}",
+                failures.len(),
+                failures[0]
+            );
+        });
     }
 }

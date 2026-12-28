@@ -18,7 +18,7 @@ struct WikiCase {
 
 fn call_wiki(input: &str) -> Value {
     let cstr = CString::new(input).expect("no interior NUL");
-    let ptr = smithers_wiki_document(cstr.as_ptr());
+    let ptr = unsafe { smithers_wiki_document(cstr.as_ptr()) };
     assert!(!ptr.is_null(), "smithers_wiki_document returned NULL");
     let text = unsafe { CStr::from_ptr(ptr) }
         .to_str()

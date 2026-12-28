@@ -74,8 +74,8 @@ chmod  chown
 `chmod` and `chown` use a checked metadata descriptor, so an owner can
 restore an owned mode-`000` file or change a write-only file without read
 permission. They refuse a symbolic link, a hard-linked file and the workspace
-root, a mode outside `0` to `0o7777`, and an owner below `-1`; `-1` leaves a
-`uid` or `gid` unchanged. Linux uses `O_PATH` with descriptor-relative metadata
+root, a mode outside `0` to `0o7777`, and an owner outside `-1` to `4294967294`;
+`-1` leaves a `uid` or `gid` unchanged. Linux uses `O_PATH` with descriptor-relative metadata
 syscalls; older kernels change permissions through the held descriptor's
 `/proc/self/fd` entry. macOS uses `O_EVTONLY`. The checked inode stays pinned
 even if its original name is replaced. The change is synced before the call
@@ -145,18 +145,24 @@ The guard captures the root's device/inode at composition. The helper walks to
 that root without following any component symlink and verifies its identity
 before and after measurement. Root loss is a boundary failure, not a collection
 of absent files. Digest reads compare descriptor metadata before and after the
-read, then compare the pathname against that descriptor. Directory walks check
-their opened directories for observed mutations. These checks detect changes
-during a measurement; they do not freeze a workspace or claim a simultaneous
-snapshot of unrelated paths.
+read, then compare the pathname against that descriptor. These checks detect
+changes during a measurement; they do not freeze a workspace or claim a
+simultaneous snapshot of unrelated paths.
+
+`readDirectory` and `glob` do not detect changes. An entry that another process
+deletes during the walk is left out, or listed without its contents. A directory
+that can't be read fails the call instead of shortening the answer. A name that
+isn't valid UTF-8 appears with `\uFFFD` in place of the invalid bytes. The walk
+still enters it, but a later call can't open it by that name; a recursive
+`remove` of its parent can.
 
 A workspace symlink is allowed when composed, but the kernel rechecks its
 logical path before and after grants. Retargeting it refuses the batch even
 while the old canonical root remains available to the helper.
 
-An entry absent before measurement reports `NotFound`. An entry or ancestor
-that disappears after measurement begins reports `Busy`, so an interrupted
-read cannot become evidence that the file was initially absent.
+For a digest, an entry absent before measurement reports `NotFound`. An entry or
+ancestor that disappears after measurement begins reports `Busy`, so an
+interrupted read cannot become evidence that the file was initially absent.
 
 The digest is SHA-256 of the original bytes. No JSON, encoding, or pathname is
 added to its input. Boundary tree and read-set identities remain the engine's
@@ -178,9 +184,17 @@ Writes follow Effect's `OpenFlag` contract exactly (`r`, `r+`, `w`, `wx`, `w+`,
 native Node filesystem. Truncation runs on the opened descriptor rather than
 through `O_TRUNC`, so a hard link is refused before the file is modified.
 
-`remove(path, { recursive: true })` walks iteratively with an explicit
-descriptor stack, bounded at 512 levels deep and 100000 entries visited. One
-directory's names are read before any of its entries is unlinked, because
-unlinking from a directory while iterating it is undefined. Progress is partial
-on refusal: entries already unlinked stay unlinked. `force: true` succeeds for
-a path whose ancestors do not exist, exactly as `fs.rm` does.
+A write is flushed before the call returns, and so is the directory entry of a
+new file. Overwriting is not atomic: the file is truncated and then written in
+place, so a crash between the two leaves it empty or partial. To replace a file
+that must survive a crash, write a new file beside it and `rename` it over the
+old one. If `rename` moves the entry but can't flush it, the call fails, so check
+both paths before you retry.
+
+`remove(path, { recursive: true })` descends at most 512 levels and reads at most
+100000 entries in each directory. One directory's names are read before any of
+its entries is unlinked, because unlinking from a directory while iterating it is
+undefined. An entry that another process removes first counts as removed.
+Progress is partial on refusal: entries already unlinked stay unlinked.
+`force: true` succeeds for a path that does not exist, or whose ancestors do not
+exist, exactly as `fs.rm` does.

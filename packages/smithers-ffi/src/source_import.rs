@@ -147,7 +147,8 @@ pub(super) fn git(
     command.args(["-c", "protocol.file.allow=always"]);
     if let Some((origin, objects)) = transport {
         // The host's private transport token survives publisher retirement.
-        // It is supplied only to this installed helper, never repository tools.
+        // It is supplied only to this installed helper, never repository tools:
+        // workspace_engine::jj_command removes it from every JJ process.
         let helper = match std::env::var("SMITHERS_NATIVE_REPOSITORY_TOKEN") {
             Ok(token) => {
                 if token.is_empty()
@@ -352,7 +353,7 @@ fn refs(git_dir: &Path) -> Result<BTreeMap<String, String>> {
         git_dir,
         &[
             "for-each-ref",
-            "--format=%(refname) %(objectname)",
+            "--format=%(refname) %(objectname) %(objecttype) %(*objecttype) %(*objectname)",
             "refs/heads/",
             "refs/tags/",
             "refs/remotes/",
@@ -362,19 +363,24 @@ fn refs(git_dir: &Path) -> Result<BTreeMap<String, String>> {
     )?
     .unwrap();
     raw.lines()
-        .filter_map(|line| line.split_once(' '))
-        .map(|(name, id)| {
-            let commit = if name.starts_with("refs/tags/") {
-                git(
+        .filter_map(|line| {
+            let mut fields = line.split(' ');
+            let mut next = || fields.next().unwrap_or("");
+            Some([next(), next(), next(), next(), next()]).filter(|fields| !fields[1].is_empty())
+        })
+        .map(|[name, id, kind, peeled_kind, peeled]| {
+            let commit = match (kind, peeled_kind) {
+                ("tag", "commit") => peeled.to_owned(),
+                // Git before 2.45 peels one level only, so resolve nested tags.
+                ("tag", _) => git(
                     git_dir,
                     &["rev-parse", "--verify", &format!("{name}^{{commit}}")],
                     None,
                     true,
                 )?
                 .map(|v| v.trim().to_owned())
-                .unwrap_or_else(|| id.to_owned())
-            } else {
-                id.to_owned()
+                .unwrap_or_else(|| id.to_owned()),
+                _ => id.to_owned(),
             };
             Ok((name.to_owned(), commit))
         })
@@ -1051,5 +1057,39 @@ mod tests {
             run_with_binding(&owned, &input, &config).unwrap()["revisions"],
             accepted["revisions"]
         );
+    }
+
+    #[test]
+    fn refs_peel_annotated_and_nested_tags_to_their_commits() {
+        let temp = tempfile::tempdir().unwrap();
+        let git_dir = temp.path().join(".git");
+        let run = |args: &[&str]| {
+            let output = Command::new("git")
+                .current_dir(temp.path())
+                .args([
+                    "-c",
+                    "user.name=Tag Test",
+                    "-c",
+                    "user.email=tag@example.invalid",
+                ])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{args:?}");
+            String::from_utf8(output.stdout).unwrap().trim().to_owned()
+        };
+        run(&["init", "-q"]);
+        run(&["commit", "-q", "--allow-empty", "-m", "base"]);
+        let commit = run(&["rev-parse", "HEAD"]);
+        let tree = run(&["rev-parse", "HEAD^{tree}"]);
+        run(&["tag", "light"]);
+        run(&["tag", "-a", "annotated", "-m", "annotated"]);
+        run(&["tag", "-a", "nested", "-m", "nested", "annotated"]);
+        run(&["tag", "tree", &tree]);
+        let found = refs(&git_dir).unwrap();
+        for name in ["light", "annotated", "nested"] {
+            assert_eq!(found[&format!("refs/tags/{name}")], commit, "{name}");
+        }
+        assert_eq!(found["refs/tags/tree"], tree);
     }
 }

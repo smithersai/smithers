@@ -31,8 +31,8 @@ fn internal(action: &str, err: io::Error) -> JjError {
 #[cfg(unix)]
 mod unix {
     use super::*;
-    use std::ffi::CString;
-    use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+    use std::ffi::{CString, OsString};
+    use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, RawFd};
     use std::os::unix::ffi::OsStrExt;
 
     fn cstring(name: &OsStr) -> io::Result<CString> {
@@ -102,38 +102,94 @@ mod unix {
             return check(unsafe { libc::unlinkat(dir.as_raw_fd(), cname.as_ptr(), 0) });
         }
         let child = open_dir_at(dir.as_raw_fd(), name)?;
-        for entry in entries(&child)? {
-            remove_at(&child, OsStr::from_bytes(&entry))?;
+        // Read every name first: unlinking while a stream is open can skip some.
+        for entry in EntryNames::open(&child)?.collect::<io::Result<Vec<_>>>()? {
+            remove_at(&child, &entry)?;
         }
         check(unsafe { libc::unlinkat(dir.as_raw_fd(), cname.as_ptr(), libc::AT_REMOVEDIR) })
     }
 
-    fn entries(dir: &File) -> io::Result<Vec<Vec<u8>>> {
-        let fd = unsafe { libc::dup(dir.as_raw_fd()) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let stream = unsafe { libc::fdopendir(fd) };
-        if stream.is_null() {
-            let err = io::Error::last_os_error();
-            unsafe { libc::close(fd) };
-            return Err(err);
-        }
-        let mut names = Vec::new();
-        loop {
-            let entry = unsafe { libc::readdir(stream) };
-            if entry.is_null() {
-                break;
+    #[cfg(target_os = "linux")]
+    use libc::__errno_location as errno;
+    #[cfg(not(target_os = "linux"))]
+    use libc::__error as errno;
+
+    /// The entry names of an open directory, without `.` and `..`. A failed
+    /// read is an error, never a shorter listing.
+    pub struct EntryNames(std::ptr::NonNull<libc::DIR>);
+
+    impl EntryNames {
+        /// Lists from the first entry through a duplicate, so `dir` stays open.
+        pub fn open(dir: &File) -> io::Result<Self> {
+            let fd = dir.try_clone()?.into_raw_fd();
+            match std::ptr::NonNull::new(unsafe { libc::fdopendir(fd) }) {
+                Some(stream) => {
+                    // A duplicate shares its position with every earlier reader.
+                    unsafe { libc::rewinddir(stream.as_ptr()) };
+                    Ok(Self(stream))
+                }
+                None => {
+                    let err = io::Error::last_os_error();
+                    unsafe { libc::close(fd) };
+                    Err(err)
+                }
             }
-            let name = unsafe { std::ffi::CStr::from_ptr((*entry).d_name.as_ptr()) }.to_bytes();
-            if name != b"." && name != b".." {
-                names.push(name.to_vec());
+        }
+    }
+
+    impl Iterator for EntryNames {
+        type Item = io::Result<OsString>;
+
+        fn next(&mut self) -> Option<Self::Item> {
+            loop {
+                // readdir returns null at the end and on failure; only errno,
+                // which it leaves alone at the end, tells them apart.
+                let entry = unsafe {
+                    *errno() = 0;
+                    libc::readdir(self.0.as_ptr())
+                };
+                if entry.is_null() {
+                    let err = io::Error::last_os_error();
+                    // ENOENT means the open directory was removed, so it is empty.
+                    let end = matches!(err.raw_os_error(), Some(0 | libc::ENOENT));
+                    return (!end).then_some(Err(err));
+                }
+                let name = unsafe { std::ffi::CStr::from_ptr((*entry).d_name.as_ptr()) }.to_bytes();
+                if name != b"." && name != b".." {
+                    return Some(Ok(OsStr::from_bytes(name).to_owned()));
+                }
             }
         }
-        unsafe { libc::closedir(stream) };
-        Ok(names)
+    }
+
+    impl Drop for EntryNames {
+        fn drop(&mut self) {
+            unsafe { libc::closedir(self.0.as_ptr()) };
+        }
+    }
+
+    #[test]
+    fn a_failed_directory_read_is_not_a_complete_listing() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("file"), "").unwrap();
+        let dir = File::open(temp.path()).unwrap();
+        for _ in 0..2 {
+            let names: Vec<_> = EntryNames::open(&dir)
+                .unwrap()
+                .collect::<io::Result<_>>()
+                .unwrap();
+            assert_eq!(names, ["file"]);
+        }
+        // Replace the descriptor under an open stream: every read now fails.
+        let mut stream = EntryNames::open(&dir).unwrap();
+        let other = File::open(temp.path().join("file")).unwrap();
+        let fd = unsafe { libc::dirfd(stream.0.as_ptr()) };
+        assert!(unsafe { libc::dup2(other.as_raw_fd(), fd) } >= 0);
+        assert!(stream.next().unwrap().is_err());
     }
 }
+#[cfg(unix)]
+pub use unix::EntryNames;
 
 impl SnapshotDir {
     /// Opens the host-chosen `path` itself; links inside it are never followed.

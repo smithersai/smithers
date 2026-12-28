@@ -1,7 +1,8 @@
 //! Immutable engine snapshots through the same packaged helper on every host.
 use std::fs::TryLockError;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use super::file_eligibility;
@@ -37,20 +38,104 @@ pub(super) fn invalid(message: &str) -> Failure {
     Failure::new("invalid_request", message)
 }
 
-pub(super) fn jj(repo: &Path, args: &[&str], mutable: bool) -> Result<String> {
+/// Settings that decide whether JJ signs or verifies, and which program it runs.
+const SIGNING: [&str; 5] = [
+    "signing.behavior",
+    "signing.backend",
+    "signing.backends.gpg.program",
+    "signing.backends.gpgsm.program",
+    "signing.backends.ssh.program",
+];
+
+/// The prefix every JJ process shares. Projections parse it from recorded
+/// operations, so its order is part of the receipt format.
+fn bare_jj(repo: &Path) -> Command {
     let mut command = Command::new("jj");
     command
+        // JJ reads configuration that workspace tools can write, so the host's
+        // transport credential never enters its environment.
+        .env_remove("SMITHERS_NATIVE_REPOSITORY_TOKEN")
+        .env_remove("SMITHERS_NATIVE_REPOSITORY_URL")
+        .env("JJ_EDITOR", "false")
+        .env("PAGER", "cat")
+        .current_dir(repo)
         .arg("-R")
         .arg(repo)
         .args(["--no-pager", "--color=never"]);
-    if !mutable {
-        command.args(["--ignore-working-copy", "--at-op=@"]);
+    command
+}
+
+/// The signing settings in force outside the repository, as `--config` values.
+/// A workspace tool can write repository configuration, and JJ would run the
+/// signing program it names with this helper's authority.
+fn signing_settings(repo: &Path) -> Result<Vec<String>> {
+    static LAST: Mutex<Option<(PathBuf, Vec<String>)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some((_, settings)) = last.as_ref().filter(|(path, _)| path == repo) {
+        return Ok(settings.clone());
     }
-    let output = command
+    // Template aliases are repository configuration too. They can replace a
+    // bare keyword or function, but not a method called on `self`.
+    let output = bare_jj(repo)
+        .args([
+            "--ignore-working-copy",
+            "config",
+            "list",
+            "--include-defaults",
+            "--include-overridden",
+            "-T",
+            r#"self.source() ++ "\t" ++ self.name() ++ "\t" ++ self.value() ++ "\0""#,
+            "signing",
+        ])
+        .output()
+        .map_err(|error| Failure::new("unsupported_jj", format!("JJ is unavailable: {error}")))?;
+    let unreadable = || Failure::new("unsupported_jj", "JJ signing settings are unavailable");
+    if !output.status.success() {
+        return Err(unreadable());
+    }
+    let output = String::from_utf8(output.stdout).map_err(|_| unreadable())?;
+    let mut settings = SIGNING.map(|_| None);
+    // JJ lists lower-precedence sources first, so the last trusted value wins.
+    for row in output.split_terminator('\0') {
+        let mut fields = row.splitn(3, '\t');
+        let (Some(source), Some(name), Some(value)) = (fields.next(), fields.next(), fields.next())
+        else {
+            return Err(unreadable());
+        };
+        if ["repo", "workspace"].contains(&source) {
+            continue;
+        }
+        if let Some(index) = SIGNING.iter().position(|known| *known == name) {
+            settings[index] = Some(format!("{name}={value}"));
+        }
+    }
+    let settings: Vec<_> = settings.into_iter().flatten().collect();
+    if settings.len() != SIGNING.len() {
+        return Err(unreadable());
+    }
+    *last = Some((repo.to_owned(), settings.clone()));
+    Ok(settings)
+}
+
+/// A JJ process that no workspace file can give a credential or a program to
+/// run. `options` precede the pinned settings, as recorded receipts require.
+pub(super) fn jj_command(repo: &Path, options: &[&str]) -> Result<Command> {
+    let mut command = bare_jj(repo);
+    command.args(options);
+    for setting in signing_settings(repo)? {
+        command.arg("--config").arg(setting);
+    }
+    Ok(command)
+}
+
+pub(super) fn jj(repo: &Path, args: &[&str], mutable: bool) -> Result<String> {
+    let options: &[&str] = if mutable {
+        &[]
+    } else {
+        &["--ignore-working-copy", "--at-op=@"]
+    };
+    let output = jj_command(repo, options)?
         .args(args)
-        .current_dir(repo)
-        .env("JJ_EDITOR", "false")
-        .env("PAGER", "cat")
         .output()
         .map_err(|error| Failure::new("unsupported_jj", format!("JJ is unavailable: {error}")))?;
     if !output.status.success() {

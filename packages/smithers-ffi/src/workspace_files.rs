@@ -45,7 +45,11 @@ fn private_recovery_directory(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         fs::create_dir_all(path)?;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+        path.ancestors()
+            .skip(1)
+            .take(3)
+            .try_for_each(sync_directory)
     }
     #[cfg(windows)]
     {
@@ -68,6 +72,16 @@ fn private_recovery_directory(path: &Path) -> std::io::Result<()> {
         }
         Ok(())
     }
+}
+
+/// Flushes the entries of `path`, so a rename or link in it survives a crash.
+/// Windows has no directory flush; its metadata journal orders these changes.
+fn sync_directory(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    fs::File::open(path)?.sync_all()?;
+    #[cfg(windows)]
+    let _ = path;
+    Ok(())
 }
 
 fn create_staged_file(path: &Path) -> std::io::Result<fs::File> {
@@ -288,7 +302,9 @@ impl FilePatch {
             .map_err(|_| io_error())?;
         file.sync_all().map_err(|_| io_error())?;
         drop(file);
-        fs::rename(&staged, self.directory.join("manifest.json")).map_err(|_| io_error())
+        fs::rename(&staged, self.directory.join("manifest.json"))
+            .and_then(|()| sync_directory(&self.directory))
+            .map_err(|_| io_error())
     }
 
     pub fn prepare(&self) -> Result<bool> {
@@ -305,16 +321,28 @@ impl FilePatch {
                     "recovery belongs to different request content",
                 ));
             }
-            if manifest["phase"] != "installed" {
-                return Err(self.failure(
-                    "file_recovery_required",
-                    "file installation was interrupted",
-                ));
+            match manifest["phase"].as_str() {
+                Some("installed") => {
+                    self.verify()?;
+                    return Ok(false);
+                }
+                // Installation records "applying" before it touches the working
+                // tree, so these phases hold only this request's own proposals.
+                Some("preparing" | "prepared") => {
+                    fs::remove_dir_all(&self.directory).map_err(|_| io_error())?;
+                }
+                _ => {
+                    return Err(self.failure(
+                        "file_recovery_required",
+                        "file installation was interrupted",
+                    ));
+                }
             }
-            self.verify()?;
-            return Ok(false);
         }
-        for (index, edit) in self.files.iter().enumerate() {
+        // Check every preimage first: a refusal must leave nothing behind that
+        // a retry of the same request would mistake for an interruption.
+        let mut modes = Vec::with_capacity(self.files.len());
+        for edit in &self.files {
             let current = regular(&self.root, &edit.path)?;
             if current.as_ref().map(|(data, _)| hash(data)) != edit.before_digest {
                 return Err(Failure::new(
@@ -322,16 +350,16 @@ impl FilePatch {
                     "file preimage changed; read and replan",
                 ));
             }
-            if index == 0 {
-                private_recovery_directory(&self.directory).map_err(|_| io_error())?;
-                self.save("preparing")?;
-            }
+            modes.push(current.map_or(0o644, |(_, mode)| mode));
+        }
+        private_recovery_directory(&self.directory).map_err(|_| io_error())?;
+        self.save("preparing")?;
+        for (index, (edit, mode)) in self.files.iter().zip(modes).enumerate() {
             if let Some(content) = &edit.content {
                 let staged = self.directory.join(format!("{index}.after"));
                 let mut file = create_staged_file(&staged).map_err(|_| io_error())?;
                 file.write_all(content.as_bytes()).map_err(|_| io_error())?;
-                set_mode(&file, current.map(|(_, mode)| mode).unwrap_or(0o644))
-                    .map_err(|_| io_error())?;
+                set_mode(&file, mode).map_err(|_| io_error())?;
                 file.sync_all().map_err(|_| io_error())?;
             }
         }
@@ -341,6 +369,7 @@ impl FilePatch {
 
     pub fn install(&self) -> Result<()> {
         self.save("applying")?;
+        let mut changed = std::collections::HashSet::from([self.directory.clone()]);
         for (index, edit) in self.files.iter().enumerate() {
             let target = self.root.join(&edit.path);
             let parent = target
@@ -402,6 +431,16 @@ impl FilePatch {
                     installed.sync_all().map_err(|_| io_error())?;
                 }
             }
+            changed.extend(
+                parent
+                    .ancestors()
+                    .take_while(|path| path.starts_with(&self.root))
+                    .map(Path::to_owned),
+            );
+        }
+        // "installed" promises that both the edits and their preimages survive.
+        for directory in &changed {
+            sync_directory(directory).map_err(|_| io_error())?;
         }
         self.verify()?;
         self.save("installed")
@@ -521,5 +560,52 @@ mod tests {
         assert!(patch.prepare().is_err());
         assert!(!root.join("new.txt").exists());
         assert!(!patch.directory.exists());
+    }
+
+    #[test]
+    fn a_stale_later_file_leaves_no_recovery_and_the_request_can_retry() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("repository");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("second.txt"), "concurrent edit").unwrap();
+        let request = json!({"files":[
+            {"path":"first.txt", "content":"new"},
+            {"path":"second.txt", "beforeDigest":hash(b"before"), "content":"after"}
+        ]});
+        let patch = FilePatch::new(&root, "request-5", "digest-5", &request).unwrap();
+        for _ in 0..2 {
+            assert_eq!(patch.prepare().unwrap_err().code, "file_conflict");
+            assert!(!patch.directory.exists());
+        }
+        fs::write(root.join("second.txt"), "before").unwrap();
+        assert!(patch.prepare().unwrap());
+        patch.install().unwrap();
+        assert_eq!(fs::read(root.join("first.txt")).unwrap(), b"new");
+        assert_eq!(fs::read(root.join("second.txt")).unwrap(), b"after");
+    }
+
+    #[test]
+    fn only_an_installation_that_touched_files_needs_recovery() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("repository");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("original.txt"), "before").unwrap();
+        let request = json!({"files":[
+            {"path":"original.txt", "beforeDigest":hash(b"before"), "content":"after"}
+        ]});
+        let patch = FilePatch::new(&root, "request-6", "digest-6", &request).unwrap();
+        // A process that stopped in either phase had staged proposals only.
+        for phase in ["prepared", "preparing"] {
+            assert!(patch.prepare().unwrap());
+            patch.save(phase).unwrap();
+            let retried = patch.prepare();
+            assert!(retried.is_ok_and(|fresh| fresh), "phase {phase}");
+            fs::remove_dir_all(&patch.directory).unwrap();
+        }
+        assert!(patch.prepare().unwrap());
+        patch.save("applying").unwrap();
+        assert_eq!(patch.prepare().unwrap_err().code, "file_recovery_required");
+        assert!(patch.directory.join("0.after").exists());
+        assert_eq!(fs::read(root.join("original.txt")).unwrap(), b"before");
     }
 }

@@ -76,7 +76,7 @@ pub fn export_commit_tree(
     // and TempDir must still remove partial output while unwinding.
     let file_count = SnapshotDir::open(directory.path())
         .and_then(|output| materialize(&tree, &output, true))
-        .map_err(|err| anyhow::anyhow!("{err:?}"))?;
+        .map_err(|err| anyhow::anyhow!("{}", crate::FfiError::from(err).message()))?;
     let path = directory
         .path()
         .to_str()

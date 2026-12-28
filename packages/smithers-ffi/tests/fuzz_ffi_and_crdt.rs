@@ -69,7 +69,7 @@ fn take_ld(res: LdResult) -> (u32, Vec<u8>) {
 
 fn call_wiki(input: &str) -> Value {
     let cstr = CString::new(input.replace('\0', "")).unwrap();
-    let ptr = smithers_wiki_document(cstr.as_ptr());
+    let ptr = unsafe { smithers_wiki_document(cstr.as_ptr()) };
     assert!(!ptr.is_null());
     let text = unsafe { CStr::from_ptr(ptr) }.to_str().unwrap().to_owned();
     unsafe { smithers_free_string(ptr) };

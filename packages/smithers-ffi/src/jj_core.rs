@@ -11,6 +11,7 @@ use jj_lib::merged_tree::{TreeDiffEntry, TreeDiffStream};
 use jj_lib::object_id::{HexPrefix, PrefixResolution};
 use jj_lib::repo::{ReadonlyRepo, Repo};
 use jj_lib::settings::UserSettings;
+use jj_lib::store::Store;
 use jj_lib::workspace::Workspace;
 use pollster::FutureExt as _;
 use toml_edit::DocumentMut;
@@ -65,6 +66,19 @@ pub fn load_repo_at_head(
         .context("failed to load repo at head")?;
 
     Ok((ws, repo))
+}
+
+/// Open the commit store without loading an operation. Loading at the head
+/// merges divergent operations, which a read must not do.
+pub fn load_store(repo_path: &Path, settings: &UserSettings) -> anyhow::Result<Arc<Store>> {
+    let workspace = Workspace::load(
+        settings,
+        repo_path,
+        &default_backend_factories(),
+        &default_working_copy_factories(),
+    )
+    .with_context(|| format!("failed to load workspace at {}", repo_path.display()))?;
+    Ok(workspace.repo_loader().store().clone())
 }
 
 /// Load only the repository (discarding the workspace handle).

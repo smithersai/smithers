@@ -1,34 +1,41 @@
 //! Native coding requests share the packaged helper and the JJ operation lock.
 use base64::prelude::{Engine as _, BASE64_STANDARD};
 use std::path::Path;
-use std::process::Command;
+use std::sync::Arc;
 
 use futures::StreamExt;
 use jj_lib::backend::CommitId;
 use jj_lib::object_id::ObjectId;
-use jj_lib::repo::Repo;
+use jj_lib::store::Store;
 use pollster::FutureExt as _;
 use serde_json::{json, Value};
-use smithers_ffi::jj_core::{create_settings, load_repo_at_head, UserConfig};
+use smithers_ffi::jj_core::{create_settings, load_store, UserConfig};
 
 use super::source_create;
 use super::source_import;
 use super::source_publish;
-use super::workspace_engine::{commit, field, id, invalid, jj, CodingLock, Failure};
+use super::workspace_engine::{commit, field, id, invalid, jj, jj_command, CodingLock, Failure};
 use super::workspace_files::FilePatch;
 
 type Result<T> = std::result::Result<T, Failure>;
 #[cfg(test)]
 pub(super) static LOCAL_OWNER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Commits are immutable, so reading one needs no operation. Loading the
+/// repository at its head would also merge concurrent operations.
+fn store(repo: &Path) -> Result<Arc<Store>> {
+    load_store(repo, &create_settings(&UserConfig::default()))
+        .map_err(|_| Failure::new("unsupported_jj", "native repository is unavailable"))
+}
+
 pub(super) fn revision(repo: &Path, value: &Value, operation: &str) -> Result<Value> {
-    let settings = create_settings(&UserConfig::default());
-    let (_, loaded) = load_repo_at_head(repo, &settings)
-        .map_err(|_| Failure::new("unsupported_jj", "native repository is unavailable"))?;
-    let commit_id = CommitId::try_from_hex(id(value)?)
+    stored_revision(&store(repo)?, id(value)?, operation)
+}
+
+fn stored_revision(store: &Arc<Store>, commit_id: &str, operation: &str) -> Result<Value> {
+    let commit_id = CommitId::try_from_hex(commit_id)
         .ok_or_else(|| Failure::new("revision_conflict", "invalid native commit ID"))?;
-    let stored = loaded
-        .store()
+    let stored = store
         .get_commit(&commit_id)
         .map_err(|_| Failure::new("revision_conflict", "native commit is unavailable"))?;
     let tree = stored.tree().tree_ids().clone();
@@ -151,11 +158,12 @@ fn read(repo: &Path, input: &Value) -> Result<Value> {
         )?;
         let commits: Vec<_> = output.lines().collect();
         let complete = commits.len() <= count as usize;
+        let store = store(repo)?;
         let history = commits
             .into_iter()
             .take(count as usize)
             .rev()
-            .map(|selected| revision(repo, &commit(repo, selected)?, operation_id))
+            .map(|selected| stored_revision(&store, selected, operation_id))
             .collect::<Result<Vec<_>>>()?;
         result["history"] = json!(history);
         result["historyComplete"] = json!(complete);
@@ -225,19 +233,12 @@ fn mutate_command(
     projection: Option<&str>,
     args: &[String],
 ) -> Result<()> {
-    let mut command = Command::new("jj");
-    command
-        .arg("-R")
-        .arg(repo)
-        .args(["--no-pager", "--color=never", "--config", marker]);
+    let mut options = vec!["--config", marker];
     if let Some(value) = projection {
-        command.args(["--config", value]);
+        options.extend(["--config", value]);
     }
-    let output = command
+    let output = jj_command(repo, &options)?
         .args(args)
-        .env("JJ_EDITOR", "false")
-        .env("PAGER", "cat")
-        .current_dir(repo)
         .output()
         .map_err(|_| Failure::new("unsupported_jj", "JJ is unavailable"))?;
     if !output.status.success() {
@@ -264,7 +265,7 @@ fn receipt(repo: &Path, request_id: &str, digest: &str) -> Result<Option<Value>>
         let operation: Value = serde_json::from_str(line)
             .map_err(|_| Failure::new("unsupported_jj", "JJ operation log is invalid"))?;
         let args = operation_args(&operation);
-        // Only the helper's config argument is a receipt. The later -m argument
+        // Only the helper's config argument is a receipt. The later --message
         // can contain arbitrary user text, including another request UUID.
         let recorded = args
             .split_once(" --no-pager '--color=never' --config 'smithers.coding-request=\"")
@@ -366,6 +367,8 @@ fn mutate(repo: &Path, input: &Value) -> Result<Value> {
     } else {
         None
     };
+    // One argument: JJ would read a separate value such as "- item" as options.
+    let message = format!("--message={description}");
     let command: Vec<String> = match kind {
         "snapshot" => {
             if id(&head)? != target_id {
@@ -376,14 +379,14 @@ fn mutate(repo: &Path, input: &Value) -> Result<Value> {
             }
             vec!["status"]
         }
-        "create" => vec!["new", "--insert-after", target_id, "-m", description],
+        "create" => vec!["new", "--insert-after", target_id, &message],
         "describe" => {
             if target["description"].as_str().unwrap_or("").trim_end() == description.trim_end() {
                 return Ok(
                     json!({"status":"unchanged", "operationId":before_id, "revision":target}),
                 );
             }
-            vec!["describe", target_id, "-m", description]
+            vec!["describe", target_id, &message]
         }
         "edit" => {
             if id(&head)? == target_id {
@@ -546,14 +549,11 @@ fn changed_paths(
     before: &str,
     after: &str,
 ) -> Result<std::collections::HashSet<String>> {
-    let settings = create_settings(&UserConfig::default());
-    let (_, loaded) = load_repo_at_head(repo, &settings)
-        .map_err(|_| Failure::new("unsupported_jj", "native repository is unavailable"))?;
+    let store = store(repo)?;
     let tree = |value: &str| {
         let commit_id = CommitId::try_from_hex(value)
             .ok_or_else(|| Failure::new("revision_conflict", "invalid native commit ID"))?;
-        loaded
-            .store()
+        store
             .get_commit(&commit_id)
             .map(|stored| stored.tree())
             .map_err(|_| Failure::new("revision_conflict", "native commit is unavailable"))
@@ -610,13 +610,8 @@ fn mutation_result(repo: &Path, input: &Value, receipt: &Value, replayed: bool) 
 }
 
 pub(super) fn jj_at(repo: &Path, op: &str, args: &[&str]) -> Result<String> {
-    let output = Command::new("jj")
-        .arg("-R")
-        .arg(repo)
-        .args(["--no-pager", "--color=never", "--ignore-working-copy"])
-        .arg(format!("--at-op={op}"))
+    let output = jj_command(repo, &["--ignore-working-copy", &format!("--at-op={op}")])?
         .args(args)
-        .current_dir(repo)
         .output()
         .map_err(|_| Failure::new("unsupported_jj", "JJ is unavailable"))?;
     if !output.status.success() {

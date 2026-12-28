@@ -52,13 +52,13 @@ fuzz_target!(|ops: Vec<RepoOp>| {
     let store_c = cstr(&store_s);
 
     // NULL pointer safety check.
-    let null_err = take_json(smithers_init_repo(std::ptr::null()));
+    let null_err = take_json(unsafe { smithers_init_repo(std::ptr::null()) });
     assert!(null_err.get("error").is_some());
 
-    let init = take_json(smithers_init_repo(store_c.as_ptr()));
+    let init = take_json(unsafe { smithers_init_repo(store_c.as_ptr()) });
     assert_eq!(init["status"].as_str(), Some("ok"), "init failed: {init}");
 
-    let changes = take_json(smithers_list_changes(store_c.as_ptr(), 1, 10));
+    let changes = take_json(unsafe { smithers_list_changes(store_c.as_ptr(), 1, 10) });
     let mut last_change_id: Option<String> =
         changes["items"][0]["change_id"].as_str().map(str::to_owned);
 
@@ -76,66 +76,66 @@ fuzz_target!(|ops: Vec<RepoOp>| {
             RepoOp::Snapshot => {
                 if let Some(cid) = &last_change_id {
                     let c = cstr(cid);
-                    let _ = take_json(smithers_create_snapshot(store_c.as_ptr(), c.as_ptr()));
+                    let _ = take_json(unsafe { smithers_create_snapshot(store_c.as_ptr(), c.as_ptr()) });
                 }
             }
             RepoOp::ListChanges { page, per_page } => {
-                let _ = take_json(smithers_list_changes(store_c.as_ptr(), page, per_page));
+                let _ = take_json(unsafe { smithers_list_changes(store_c.as_ptr(), page, per_page) });
             }
             RepoOp::ListTreeFiles => {
                 if let Some(cid) = &last_change_id {
                     let c = cstr(cid);
-                    let _ = take_json(smithers_list_tree_files(
+                    let _ = take_json(unsafe { smithers_list_tree_files(
                         store_c.as_ptr(),
                         c.as_ptr(),
                         std::ptr::null(),
-                    ));
+                    ) });
                 }
             }
             RepoOp::ListDirectory { path } => {
                 if let Some(cid) = &last_change_id {
                     let c = cstr(cid);
                     let p = cstr(&path.chars().take(64).collect::<String>());
-                    let _ = take_json(smithers_list_directory(
+                    let _ = take_json(unsafe { smithers_list_directory(
                         store_c.as_ptr(),
                         c.as_ptr(),
                         p.as_ptr(),
                         std::ptr::null(),
                         50,
-                    ));
+                    ) });
                 }
             }
             RepoOp::GetFileContent { path } => {
                 if let Some(cid) = &last_change_id {
                     let c = cstr(cid);
                     let p = cstr(&path.chars().take(64).collect::<String>());
-                    let _ = take_json(smithers_get_file_content(
+                    let _ = take_json(unsafe { smithers_get_file_content(
                         store_c.as_ptr(),
                         c.as_ptr(),
                         p.as_ptr(),
-                    ));
+                    ) });
                 }
             }
             RepoOp::CreateBookmark { name } => {
                 if let Some(cid) = &last_change_id {
                     let n = cstr(&name.chars().take(32).collect::<String>());
                     let c = cstr(cid);
-                    let _ = take_json(smithers_create_bookmark(
+                    let _ = take_json(unsafe { smithers_create_bookmark(
                         store_c.as_ptr(),
                         n.as_ptr(),
                         c.as_ptr(),
-                    ));
+                    ) });
                 }
             }
             RepoOp::DeleteBookmark { name } => {
                 let n = cstr(&name.chars().take(32).collect::<String>());
-                let _ = take_json(smithers_delete_bookmark(store_c.as_ptr(), n.as_ptr()));
+                let _ = take_json(unsafe { smithers_delete_bookmark(store_c.as_ptr(), n.as_ptr()) });
             }
             RepoOp::ListBookmarks => {
-                let _ = take_json(smithers_list_bookmarks(store_c.as_ptr(), 1, 50));
+                let _ = take_json(unsafe { smithers_list_bookmarks(store_c.as_ptr(), 1, 50) });
             }
             RepoOp::Status => {
-                let _ = take_json(smithers_get_working_tree_status(store_c.as_ptr()));
+                let _ = take_json(unsafe { smithers_get_working_tree_status(store_c.as_ptr()) });
             }
         }
     }

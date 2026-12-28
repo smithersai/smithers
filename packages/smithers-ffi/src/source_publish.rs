@@ -9,7 +9,6 @@ use jj_lib::git_backend::GitBackend;
 use jj_lib::object_id::ObjectId;
 use jj_lib::repo::{ReadonlyRepo, Repo};
 use serde::{Deserialize, Serialize};
-use smithers_ffi::jj_core::{create_settings, load_repo_at_head, UserConfig};
 use smithers_ffi::workspace_source::{source_ref, Receipt, Source};
 
 #[derive(Deserialize)]
@@ -350,8 +349,12 @@ fn publish_authenticated(
     if let Some(ack) = acknowledge(config, &request.source, token)? {
         return serde_json::to_value(ack).map_err(|_| unavailable());
     }
-    let settings = create_settings(&UserConfig::default());
-    let (workspace, repo) = load_repo_at_head(path, &settings).map_err(|_| unavailable())?;
+    // Loading at the head would merge concurrent operations into a new one.
+    let (workspace, repo) =
+        crate::source_create::load_single(path).map_err(|error| match error.code {
+            "operation_conflict" => stale(),
+            _ => unavailable(),
+        })?;
     if repo.operation().id().hex() != request.expected_operation_id {
         return Err(stale());
     }
@@ -396,6 +399,7 @@ mod tests {
     use jj_lib::merged_tree::MergedTree;
     use jj_lib::workspace::Workspace;
     use pollster::FutureExt as _;
+    use smithers_ffi::jj_core::{create_settings, load_repo_at_head, UserConfig};
     use std::ffi::{CStr, CString};
     use std::net::TcpListener;
 
@@ -486,6 +490,7 @@ mod tests {
         assert!(crate::source_create::read_provisioned_config::<Config>().is_err());
     }
 
+    #[cfg(unix)]
     fn fill(url: &str, bound: &str) -> Option<String> {
         let mut child = Command::new("git")
             .env_clear()
@@ -810,7 +815,9 @@ mod tests {
         let server = serve(listener, 3, move |index| {
             let path = CString::new(path.to_str().unwrap()).unwrap();
             let request = CString::new(native_request.as_str()).unwrap();
-            let ptr = smithers_ffi::smithers_read_workspace_source(path.as_ptr(), request.as_ptr());
+            let ptr = unsafe {
+                smithers_ffi::smithers_read_workspace_source(path.as_ptr(), request.as_ptr())
+            };
             let mut result: serde_json::Value =
                 unsafe { serde_json::from_slice(CStr::from_ptr(ptr).to_bytes()).unwrap() };
             unsafe { smithers_ffi::smithers_free_string(ptr) };
@@ -900,7 +907,9 @@ mod tests {
         let server = serve(listener, 3, move |index| {
             let path = CString::new(path.to_str().unwrap()).unwrap();
             let request = CString::new(native_request.as_str()).unwrap();
-            let ptr = smithers_ffi::smithers_read_workspace_source(path.as_ptr(), request.as_ptr());
+            let ptr = unsafe {
+                smithers_ffi::smithers_read_workspace_source(path.as_ptr(), request.as_ptr())
+            };
             let mut value: serde_json::Value =
                 unsafe { serde_json::from_slice(CStr::from_ptr(ptr).to_bytes()).unwrap() };
             unsafe { smithers_ffi::smithers_free_string(ptr) };

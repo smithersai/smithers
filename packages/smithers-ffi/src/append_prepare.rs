@@ -130,8 +130,16 @@ impl RepoHandle {
 }
 
 /// Read the exact native append suffix without starting or committing a transaction.
+///
+/// # Safety
+/// - `path` and `request` may be NULL; NULL or invalid UTF-8 returns an error
+///   JSON envelope.
+/// - Any non-NULL pointer must point to a valid NUL-terminated C string for
+///   the duration of the call.
+/// - The returned pointer is owned by the caller and must be freed with
+///   [`smithers_free_string`] exactly once.
 #[no_mangle]
-pub extern "C" fn smithers_prepare_land_append(
+pub unsafe extern "C" fn smithers_prepare_land_append(
     path: *const c_char,
     request: *const c_char,
 ) -> *mut c_char {

@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use base64::prelude::{Engine as _, BASE64_STANDARD};
 use futures::StreamExt as _;
-use jj_lib::backend::{CommitId, CopyId, TreeValue};
+use jj_lib::backend::{CommitId, CopyId, MillisSinceEpoch, TreeValue};
 use jj_lib::conflict_labels::ConflictLabels;
 use jj_lib::conflicts::{
     extract_as_single_hunk, materialize_merge_result_to_bytes, ConflictMarkerStyle,
@@ -70,11 +70,13 @@ use jj_core::{
 };
 use pollster::FutureExt as _;
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
+pub use snapshot_dir::EntryNames;
 use snapshot_dir::SnapshotDir;
 
 const PAGINATION_MAX_PER_PAGE: u32 = 100;
 
-/// The mythical stack's bookmark (Go: repohost.MythicalBookmarkRef).
+/// The mythical stack's bookmark.
 const MYTHICAL_BOOKMARK: &str = "mythical";
 
 #[derive(Serialize)]
@@ -213,6 +215,31 @@ struct LandRequest {
     lookup_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     append: Option<LandAppend>,
+}
+
+impl LandRequest {
+    /// Decodes a caller's request. Unknown fields are refused: a misspelled
+    /// `expected_commit_id` would otherwise land with no stale-target check.
+    /// Saved receipts decode without this, so older ones stay readable.
+    fn parse(json: &str) -> Result<Self, JjError> {
+        const FIELDS: [&str; 6] = [
+            "change_ids",
+            "target_bookmark",
+            "expected_commit_id",
+            "operation_key",
+            "lookup_only",
+            "append",
+        ];
+        let bad = |err: serde_json::Error| JjError::BadRequest(err.to_string());
+        let value: serde_json::Value = serde_json::from_str(json).map_err(bad)?;
+        let unknown = value
+            .as_object()
+            .and_then(|fields| fields.keys().find(|key| !FIELDS.contains(&key.as_str())));
+        if let Some(key) = unknown {
+            return Err(JjError::BadRequest(format!("unknown field `{key}`")));
+        }
+        serde_json::from_value(value).map_err(bad)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -882,20 +909,21 @@ impl RepoHandle {
         let mut file_diffs = Vec::new();
         for entry in entries {
             let path = entry.path.as_internal_file_string().to_string();
-            if let Ok(diff) = entry.values {
-                let change_type = if diff.before.is_absent() {
-                    "added"
-                } else if diff.after.is_absent() {
-                    "deleted"
-                } else {
-                    "modified"
-                };
+            let diff = entry.values.map_err(|err| {
+                JjError::Internal(format!("failed to read diff entry {path}: {err}"))
+            })?;
+            let change_type = if diff.before.is_absent() {
+                "added"
+            } else if diff.after.is_absent() {
+                "deleted"
+            } else {
+                "modified"
+            };
 
-                file_diffs.push(FileDiff {
-                    path,
-                    change_type: change_type.to_string(),
-                });
-            }
+            file_diffs.push(FileDiff {
+                path,
+                change_type: change_type.to_string(),
+            });
         }
 
         Ok(ChangeDiff {
@@ -1241,11 +1269,16 @@ impl RepoHandle {
         let parent_id = if !request.parent_change_id.trim().is_empty() {
             resolve_change_or_commit_id(&self.repo, &request.parent_change_id)?
         } else if !request.bookmark.trim().is_empty() {
-            self.repo
-                .view()
-                .get_local_bookmark(RefName::new(request.bookmark.trim()))
-                .present_adds()
-                .next()
+            let bookmark = request.bookmark.trim();
+            let target = self.repo.view().get_local_bookmark(RefName::new(bookmark));
+            // Choosing one side would silently drop the other side's pins.
+            if !target.is_resolved() {
+                return Err(JjError::Conflict(format!(
+                    "target bookmark is conflicted: {bookmark}"
+                )));
+            }
+            target
+                .as_normal()
                 .cloned()
                 .unwrap_or_else(|| store.root_commit_id().clone())
         } else {
@@ -2068,19 +2101,19 @@ impl RepoHandle {
             }
 
             let author = commit.author();
-            revisions.push(WikiRevision {
-                commit_sha: commit.id().hex(),
-                message: commit.description().trim().to_string(),
-                author: author.name.clone(),
-                email: author.email.clone(),
-                timestamp: format_timestamp(&author.timestamp),
-            });
+            revisions.push((
+                author.timestamp.timestamp,
+                WikiRevision {
+                    commit_sha: commit.id().hex(),
+                    message: commit.description().trim().to_string(),
+                    author: author.name.clone(),
+                    email: author.email.clone(),
+                    timestamp: format_timestamp(&author.timestamp),
+                },
+            ));
         }
 
-        revisions.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
-        if limit > 0 {
-            revisions.truncate(limit);
-        }
+        let revisions = newest_first(revisions, limit);
         if revisions.is_empty() {
             return Err(JjError::NotFound("wiki page not found".to_string()));
         }
@@ -2326,19 +2359,19 @@ impl RepoHandle {
             }
 
             let author = commit.author();
-            revisions.push(WikiRevision {
-                commit_sha: commit.id().hex(),
-                message: commit.description().trim().to_string(),
-                author: author.name.clone(),
-                email: author.email.clone(),
-                timestamp: format_timestamp(&author.timestamp),
-            });
+            revisions.push((
+                author.timestamp.timestamp,
+                WikiRevision {
+                    commit_sha: commit.id().hex(),
+                    message: commit.description().trim().to_string(),
+                    author: author.name.clone(),
+                    email: author.email.clone(),
+                    timestamp: format_timestamp(&author.timestamp),
+                },
+            ));
         }
 
-        revisions.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
-        if limit > 0 {
-            revisions.truncate(limit);
-        }
+        let revisions = newest_first(revisions, limit);
         if revisions.is_empty() {
             return Err(JjError::NotFound("document not found".to_string()));
         }
@@ -2590,6 +2623,21 @@ fn working_copy_commit_id(repo: &Arc<ReadonlyRepo>) -> Result<CommitId, JjError>
         .ok_or_else(|| JjError::Internal("working copy commit is missing".to_string()))
 }
 
+/// Orders by instant: rendered timestamps carry each author's own offset, so
+/// their text does not sort by time. A `limit` of 0 keeps every revision.
+fn newest_first(
+    mut revisions: Vec<(MillisSinceEpoch, WikiRevision)>,
+    limit: usize,
+) -> Vec<WikiRevision> {
+    revisions.sort_by_key(|(at, _)| std::cmp::Reverse(at.0));
+    let keep = if limit == 0 { revisions.len() } else { limit };
+    revisions
+        .into_iter()
+        .take(keep)
+        .map(|(_, revision)| revision)
+        .collect()
+}
+
 fn backout_description(commit: &jj_lib::commit::Commit) -> String {
     let change_id = commit.change_id().reverse_hex();
     let short_id = &change_id[..8.min(change_id.len())];
@@ -2607,14 +2655,10 @@ fn backout_description(commit: &jj_lib::commit::Commit) -> String {
 // Preserve the original description's final git-trailer paragraph so issue
 // and agent provenance links survive a product-level revert. A paragraph is
 // considered a trailer block only when every non-empty line is `Token: value`.
+// The first paragraph is the subject, even when it reads like one: `fix: crash`.
 fn description_trailer_block(description: &str) -> Option<&str> {
     let trimmed = description.trim_end();
-    let block = trimmed
-        .rsplit_once("\n\n")
-        .map_or(trimmed, |(_, tail)| tail);
-    if block.is_empty() {
-        return None;
-    }
+    let (_, block) = trimmed.rsplit_once("\n\n")?;
     let is_trailer = block.lines().all(|line| {
         let Some((key, value)) = line.split_once(':') else {
             return false;
@@ -2757,7 +2801,11 @@ fn validate_document_path(file_path: &str) -> Result<String, JjError> {
     let mut normalized = Vec::new();
     for segment in trimmed.split('/') {
         let clean = segment.trim();
-        if clean.is_empty() || clean == "." || clean == ".." || clean.contains('\0') {
+        // Repository metadata is not a document, in any case a filesystem folds.
+        let metadata = [".git", ".gitmodules", ".jj"]
+            .iter()
+            .any(|name| clean.eq_ignore_ascii_case(name));
+        if metadata || clean.is_empty() || clean == "." || clean == ".." || clean.contains('\0') {
             return Err(JjError::BadRequest("invalid document path".to_string()));
         }
         normalized.push(clean);
@@ -3176,13 +3224,15 @@ fn diff_blob(
 /// Compute the live working-tree status for a jj workspace.
 ///
 /// Loads the workspace, snapshots the working copy (so on-disk edits are
-/// reflected exactly like `jj status`), then diffs the snapshot tree against the
+/// reflected), then diffs the snapshot tree against the
 /// working-copy commit's parent. The snapshot lock is released WITHOUT `finish()`
 /// so the call is read-only: it never persists a new working-copy operation.
 ///
-/// Works for both pure-jj and git-colocated workspaces because every plue repo is
-/// a jj workspace over an internal/colocated git backend — the `backend` field
-/// reports which store backs it.
+/// Unlike `jj status`, it reads only the workspace's own `.gitignore` files: a
+/// file that the user's global ignores or `info/exclude` hide is reported here.
+///
+/// Works for both pure-jj and git-colocated workspaces; the `backend` field
+/// reports which store backs the repository.
 fn get_working_tree_status(repo_path: &Path) -> Result<WorkingTreeStatus, JjError> {
     if !repo_path.exists() {
         return Err(JjError::NotFound("repository not found".to_string()));
@@ -3512,7 +3562,7 @@ fn remove_repo_dir(path: &Path) -> Result<(), FfiError> {
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_init_repo(store_path: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn smithers_init_repo(store_path: *const c_char) -> *mut c_char {
     execute(|| {
         let store_path = parse_c_string(store_path, "store_path")?;
         let repo_path = normalize_repo_path(&store_path);
@@ -3536,7 +3586,7 @@ pub extern "C" fn smithers_init_repo(store_path: *const c_char) -> *mut c_char {
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_auto_init_repo(
+pub unsafe extern "C" fn smithers_auto_init_repo(
     store_path: *const c_char,
     bookmark_name: *const c_char,
     repo_name: *const c_char,
@@ -3566,7 +3616,7 @@ pub extern "C" fn smithers_auto_init_repo(
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_delete_repo(store_path: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn smithers_delete_repo(store_path: *const c_char) -> *mut c_char {
     execute(|| {
         let store_path = parse_c_string(store_path, "store_path")?;
         remove_repo_dir(Path::new(&store_path))?;
@@ -3586,7 +3636,7 @@ pub extern "C" fn smithers_delete_repo(store_path: *const c_char) -> *mut c_char
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_import_git_refs(store_path: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn smithers_import_git_refs(store_path: *const c_char) -> *mut c_char {
     execute(|| {
         let store_path = parse_c_string(store_path, "store_path")?;
         let repo_path = normalize_repo_path(&store_path);
@@ -3607,7 +3657,7 @@ pub extern "C" fn smithers_import_git_refs(store_path: *const c_char) -> *mut c_
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_export_git_refs(store_path: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn smithers_export_git_refs(store_path: *const c_char) -> *mut c_char {
     execute(|| {
         let store_path = parse_c_string(store_path, "store_path")?;
         let repo_path = normalize_repo_path(&store_path);
@@ -3628,7 +3678,7 @@ pub extern "C" fn smithers_export_git_refs(store_path: *const c_char) -> *mut c_
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_list_changes(
+pub unsafe extern "C" fn smithers_list_changes(
     store_path: *const c_char,
     page: u32,
     per_page: u32,
@@ -3655,7 +3705,7 @@ pub extern "C" fn smithers_list_changes(
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_get_change(
+pub unsafe extern "C" fn smithers_get_change(
     store_path: *const c_char,
     change_id: *const c_char,
 ) -> *mut c_char {
@@ -3670,7 +3720,7 @@ pub extern "C" fn smithers_get_change(
 /// current `target_bookmark` and return the generated change as JSON. A
 /// non-empty `base` reverses the diff from `base` to `revision` instead of
 /// the diff from `revision`'s parents. (Named for the `base` argument, so a
-/// Go binary built for the older four-argument symbol fails to load.)
+/// caller built for the older four-argument symbol fails to load.)
 ///
 /// # Safety
 /// - All pointers may be NULL; NULL or invalid UTF-8 returns an error JSON
@@ -3681,7 +3731,7 @@ pub extern "C" fn smithers_get_change(
 ///   [`smithers_free_string`] exactly once.
 /// - Callers must serialize repository mutations.
 #[no_mangle]
-pub extern "C" fn smithers_backout_change_range(
+pub unsafe extern "C" fn smithers_backout_change_range(
     store_path: *const c_char,
     change_id: *const c_char,
     revision: *const c_char,
@@ -3715,7 +3765,7 @@ pub extern "C" fn smithers_backout_change_range(
 ///   [`smithers_free_string`] exactly once.
 /// - Callers must serialize repository mutations.
 #[no_mangle]
-pub extern "C" fn smithers_split_change(
+pub unsafe extern "C" fn smithers_split_change(
     store_path: *const c_char,
     change_id: *const c_char,
     paths_json: *const c_char,
@@ -3746,7 +3796,7 @@ pub extern "C" fn smithers_split_change(
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_get_diff(
+pub unsafe extern "C" fn smithers_get_diff(
     store_path: *const c_char,
     change_id: *const c_char,
 ) -> *mut c_char {
@@ -3771,7 +3821,7 @@ pub extern "C" fn smithers_get_diff(
 ///   [`smithers_free_string`] exactly once.
 /// - Callers must coordinate access to the repository path.
 #[no_mangle]
-pub extern "C" fn smithers_get_revision_diff(
+pub unsafe extern "C" fn smithers_get_revision_diff(
     store_path: *const c_char,
     from_commit_id: *const c_char,
     to_commit_id: *const c_char,
@@ -3801,7 +3851,7 @@ pub extern "C" fn smithers_get_revision_diff(
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_get_files(
+pub unsafe extern "C" fn smithers_get_files(
     store_path: *const c_char,
     change_id: *const c_char,
 ) -> *mut c_char {
@@ -3825,7 +3875,7 @@ pub extern "C" fn smithers_get_files(
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_list_tree_files(
+pub unsafe extern "C" fn smithers_list_tree_files(
     store_path: *const c_char,
     change_id: *const c_char,
     prefix: *const c_char,
@@ -3842,8 +3892,16 @@ pub extern "C" fn smithers_list_tree_files(
 
 /// List one directory page at a change. The returned envelope is freed with
 /// [`smithers_free_string`].
+///
+/// # Safety
+/// - Any pointer may be NULL; NULL or invalid UTF-8 returns an error JSON
+///   envelope.
+/// - Any non-NULL pointer must point to a valid NUL-terminated C string for
+///   the duration of the call.
+/// - The returned pointer is owned by the caller and must be freed with
+///   [`smithers_free_string`] exactly once.
 #[no_mangle]
-pub extern "C" fn smithers_list_directory(
+pub unsafe extern "C" fn smithers_list_directory(
     store_path: *const c_char,
     change_id: *const c_char,
     prefix: *const c_char,
@@ -3873,7 +3931,7 @@ pub extern "C" fn smithers_list_directory(
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_get_conflicts(
+pub unsafe extern "C" fn smithers_get_conflicts(
     store_path: *const c_char,
     change_id: *const c_char,
 ) -> *mut c_char {
@@ -3892,22 +3950,29 @@ pub extern "C" fn smithers_get_conflicts(
 /// - Free the returned pointer with [`smithers_free_string`] exactly once.
 /// - The caller must serialize mutations of the same repository.
 #[unsafe(no_mangle)]
-pub extern "C" fn smithers_land_changes(
+pub unsafe extern "C" fn smithers_land_changes(
     store_path: *const c_char,
     request_json: *const c_char,
 ) -> *mut c_char {
     execute(|| {
         let handle = open_repo(store_path)?;
         let json = parse_c_string(request_json, "request_json")?;
-        let request: LandRequest = serde_json::from_str(&json)
-            .map_err(|e| FfiError::from(JjError::BadRequest(e.to_string())))?;
+        let request = LandRequest::parse(&json).map_err(FfiError::from)?;
         handle.land_request(&request).map_err(FfiError::from)
     })
 }
 
 /// Verify a retained original source through its native immutable ref.
+///
+/// # Safety
+/// - Any pointer may be NULL; NULL or invalid UTF-8 returns an error JSON
+///   envelope.
+/// - Any non-NULL pointer must point to a valid NUL-terminated C string for
+///   the duration of the call.
+/// - The returned pointer is owned by the caller and must be freed with
+///   [`smithers_free_string`] exactly once.
 #[unsafe(no_mangle)]
-pub extern "C" fn smithers_read_workspace_source(
+pub unsafe extern "C" fn smithers_read_workspace_source(
     store_path: *const c_char,
     request_json: *const c_char,
 ) -> *mut c_char {
@@ -3921,16 +3986,23 @@ pub extern "C" fn smithers_read_workspace_source(
 }
 
 /// Append capability marker: older libraries cannot silently perform ordinary landing.
+///
+/// # Safety
+/// - Any pointer may be NULL; NULL or invalid UTF-8 returns an error JSON
+///   envelope.
+/// - Any non-NULL pointer must point to a valid NUL-terminated C string for
+///   the duration of the call.
+/// - The returned pointer is owned by the caller and must be freed with
+///   [`smithers_free_string`] exactly once.
 #[unsafe(no_mangle)]
-pub extern "C" fn smithers_land_append(
+pub unsafe extern "C" fn smithers_land_append(
     store_path: *const c_char,
     request_json: *const c_char,
 ) -> *mut c_char {
     execute(|| {
         let handle = open_repo(store_path)?;
         let json = parse_c_string(request_json, "request_json")?;
-        let request: LandRequest = serde_json::from_str(&json)
-            .map_err(|e| FfiError::from(JjError::BadRequest(e.to_string())))?;
+        let request = LandRequest::parse(&json).map_err(FfiError::from)?;
         if request.append.is_none() {
             return Err(FfiError::from(JjError::BadRequest(
                 "append is required".to_string(),
@@ -3952,7 +4024,7 @@ pub extern "C" fn smithers_land_append(
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_land_change(
+pub unsafe extern "C" fn smithers_land_change(
     store_path: *const c_char,
     change_id: *const c_char,
     target_bookmark: *const c_char,
@@ -3980,7 +4052,7 @@ pub extern "C" fn smithers_land_change(
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_compose_superproject(
+pub unsafe extern "C" fn smithers_compose_superproject(
     store_path: *const c_char,
     request_json: *const c_char,
 ) -> *mut c_char {
@@ -4002,7 +4074,7 @@ pub extern "C" fn smithers_compose_superproject(
 /// - `store_path` and `revision` follow the same pointer and ownership contract
 ///   as [`smithers_compose_superproject`].
 #[no_mangle]
-pub extern "C" fn smithers_read_superproject(
+pub unsafe extern "C" fn smithers_read_superproject(
     store_path: *const c_char,
     revision: *const c_char,
 ) -> *mut c_char {
@@ -4019,7 +4091,7 @@ pub extern "C" fn smithers_read_superproject(
 /// The pointer and returned-string ownership contract is the same as
 /// [`smithers_create_bookmark`].
 #[no_mangle]
-pub extern "C" fn smithers_get_bookmark(
+pub unsafe extern "C" fn smithers_get_bookmark(
     store_path: *const c_char,
     name: *const c_char,
 ) -> *mut c_char {
@@ -4042,7 +4114,7 @@ pub extern "C" fn smithers_get_bookmark(
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_list_bookmarks(
+pub unsafe extern "C" fn smithers_list_bookmarks(
     store_path: *const c_char,
     page: u32,
     per_page: u32,
@@ -4069,7 +4141,7 @@ pub extern "C" fn smithers_list_bookmarks(
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_create_bookmark(
+pub unsafe extern "C" fn smithers_create_bookmark(
     store_path: *const c_char,
     name: *const c_char,
     change_id: *const c_char,
@@ -4091,7 +4163,7 @@ pub extern "C" fn smithers_create_bookmark(
 /// - `store_path`, `name`, and `change_id` follow the same pointer and ownership
 ///   contract as [`smithers_create_bookmark`].
 #[no_mangle]
-pub extern "C" fn smithers_create_bookmark_if_absent(
+pub unsafe extern "C" fn smithers_create_bookmark_if_absent(
     store_path: *const c_char,
     name: *const c_char,
     change_id: *const c_char,
@@ -4118,7 +4190,7 @@ pub extern "C" fn smithers_create_bookmark_if_absent(
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_delete_bookmark(
+pub unsafe extern "C" fn smithers_delete_bookmark(
     store_path: *const c_char,
     name: *const c_char,
 ) -> *mut c_char {
@@ -4142,7 +4214,7 @@ pub extern "C" fn smithers_delete_bookmark(
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_get_file_content(
+pub unsafe extern "C" fn smithers_get_file_content(
     store_path: *const c_char,
     change_id: *const c_char,
     path: *const c_char,
@@ -4169,7 +4241,7 @@ pub extern "C" fn smithers_get_file_content(
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_create_snapshot(
+pub unsafe extern "C" fn smithers_create_snapshot(
     store_path: *const c_char,
     change_id: *const c_char,
 ) -> *mut c_char {
@@ -4192,7 +4264,7 @@ pub extern "C" fn smithers_create_snapshot(
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_list_operations(
+pub unsafe extern "C" fn smithers_list_operations(
     store_path: *const c_char,
     page: u32,
     per_page: u32,
@@ -4217,7 +4289,7 @@ pub extern "C" fn smithers_list_operations(
 /// - The returned pointer is owned by the caller and must be freed with
 ///   [`smithers_free_string`] exactly once.
 #[no_mangle]
-pub extern "C" fn smithers_init_wiki_repo(store_path: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn smithers_init_wiki_repo(store_path: *const c_char) -> *mut c_char {
     execute(|| {
         let store_path = parse_c_string(store_path, "store_path")?;
         let created =
@@ -4236,7 +4308,7 @@ pub extern "C" fn smithers_init_wiki_repo(store_path: *const c_char) -> *mut c_c
 /// - The returned pointer is owned by the caller and must be freed with
 ///   [`smithers_free_string`] exactly once.
 #[no_mangle]
-pub extern "C" fn smithers_init_docs_repo(store_path: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn smithers_init_docs_repo(store_path: *const c_char) -> *mut c_char {
     execute(|| {
         let store_path = parse_c_string(store_path, "store_path")?;
         let created =
@@ -4254,7 +4326,7 @@ pub extern "C" fn smithers_init_docs_repo(store_path: *const c_char) -> *mut c_c
 /// - The returned pointer is owned by the caller and must be freed with
 ///   [`smithers_free_string`] exactly once.
 #[no_mangle]
-pub extern "C" fn smithers_commit_wiki_page(
+pub unsafe extern "C" fn smithers_commit_wiki_page(
     store_path: *const c_char,
     page_name: *const c_char,
     content: *const c_char,
@@ -4285,8 +4357,16 @@ pub extern "C" fn smithers_commit_wiki_page(
 
 /// Project an accepted wiki revision. Caller serializes the sidecar write lock.
 /// Both pointers must be valid NUL-terminated UTF-8 for the duration of the call.
+///
+/// # Safety
+/// - Any pointer may be NULL; NULL or invalid UTF-8 returns an error JSON
+///   envelope.
+/// - Any non-NULL pointer must point to a valid NUL-terminated C string for
+///   the duration of the call.
+/// - The returned pointer is owned by the caller and must be freed with
+///   [`smithers_free_string`] exactly once.
 #[no_mangle]
-pub extern "C" fn smithers_project_wiki_revision(
+pub unsafe extern "C" fn smithers_project_wiki_revision(
     store_path: *const c_char,
     request_json: *const c_char,
 ) -> *mut c_char {
@@ -4303,13 +4383,13 @@ pub extern "C" fn smithers_project_wiki_revision(
 }
 
 /// Merge or replace Markdown in a Yjs document, without opening a repository.
-/// The Go wiki service owns authorization, persistence and revision ordering.
+/// The caller owns authorization, persistence and revision ordering.
 ///
 /// # Safety
 /// `request_json` must reference a valid NUL-terminated UTF-8 string. Release
 /// the returned JSON with [`smithers_free_string`] exactly once.
 #[no_mangle]
-pub extern "C" fn smithers_wiki_document(request_json: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn smithers_wiki_document(request_json: *const c_char) -> *mut c_char {
     execute(|| {
         let json = parse_c_string(request_json, "request_json")?;
         if json.len() > 13 * 1024 * 1024 {
@@ -4332,7 +4412,7 @@ pub extern "C" fn smithers_wiki_document(request_json: *const c_char) -> *mut c_
 /// - The returned pointer is owned by the caller and must be freed with
 ///   [`smithers_free_string`] exactly once.
 #[no_mangle]
-pub extern "C" fn smithers_commit_doc(
+pub unsafe extern "C" fn smithers_commit_doc(
     store_path: *const c_char,
     file_path: *const c_char,
     content: *const c_char,
@@ -4371,7 +4451,7 @@ pub extern "C" fn smithers_commit_doc(
 /// - The returned pointer is owned by the caller and must be freed with
 ///   [`smithers_free_string`] exactly once.
 #[no_mangle]
-pub extern "C" fn smithers_get_wiki_page_content(
+pub unsafe extern "C" fn smithers_get_wiki_page_content(
     store_path: *const c_char,
     page_name: *const c_char,
     commit_sha: *const c_char,
@@ -4396,7 +4476,7 @@ pub extern "C" fn smithers_get_wiki_page_content(
 /// - The returned pointer is owned by the caller and must be freed with
 ///   [`smithers_free_string`] exactly once.
 #[no_mangle]
-pub extern "C" fn smithers_get_doc_content(
+pub unsafe extern "C" fn smithers_get_doc_content(
     store_path: *const c_char,
     file_path: *const c_char,
     commit_sha: *const c_char,
@@ -4419,7 +4499,7 @@ pub extern "C" fn smithers_get_doc_content(
 /// - The returned pointer is owned by the caller and must be freed with
 ///   [`smithers_free_string`] exactly once.
 #[no_mangle]
-pub extern "C" fn smithers_list_wiki_page_history(
+pub unsafe extern "C" fn smithers_list_wiki_page_history(
     store_path: *const c_char,
     page_name: *const c_char,
     limit: u32,
@@ -4441,7 +4521,7 @@ pub extern "C" fn smithers_list_wiki_page_history(
 /// - The returned pointer is owned by the caller and must be freed with
 ///   [`smithers_free_string`] exactly once.
 #[no_mangle]
-pub extern "C" fn smithers_list_doc_history(
+pub unsafe extern "C" fn smithers_list_doc_history(
     store_path: *const c_char,
     file_path: *const c_char,
     limit: u32,
@@ -4464,7 +4544,7 @@ pub extern "C" fn smithers_list_doc_history(
 /// - The returned pointer is owned by the caller and must be freed with
 ///   [`smithers_free_string`] exactly once.
 #[no_mangle]
-pub extern "C" fn smithers_delete_wiki_page(
+pub unsafe extern "C" fn smithers_delete_wiki_page(
     store_path: *const c_char,
     page_name: *const c_char,
     author_name: *const c_char,
@@ -4497,7 +4577,7 @@ pub extern "C" fn smithers_delete_wiki_page(
 /// - The returned pointer is owned by the caller and must be freed with
 ///   [`smithers_free_string`] exactly once.
 #[no_mangle]
-pub extern "C" fn smithers_delete_doc(
+pub unsafe extern "C" fn smithers_delete_doc(
     store_path: *const c_char,
     file_path: *const c_char,
     author_name: *const c_char,
@@ -4534,7 +4614,9 @@ pub extern "C" fn smithers_delete_doc(
 /// - The library does not synchronize concurrent mutations of the same
 ///   repository path; callers must provide that coordination.
 #[no_mangle]
-pub extern "C" fn smithers_get_working_tree_status(store_path: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn smithers_get_working_tree_status(
+    store_path: *const c_char,
+) -> *mut c_char {
     execute(|| {
         let store_path = parse_c_string(store_path, "store_path")?;
         let repo_path = normalize_repo_path(&store_path);
@@ -7828,5 +7910,169 @@ mod tests {
             &[CommitId::try_from_hex(&base).unwrap()]
         );
         assert_eq!(published.tree().tree_ids(), initial.tree().tree_ids());
+    }
+
+    #[test]
+    fn ffi_land_refuses_a_misspelled_stale_check() {
+        let tmp = TempDir::new().unwrap();
+        let path = repo_path(&tmp);
+        let path_c = c_path(&path);
+        let _ = unsafe { take_json(smithers_init_repo(path_c.as_ptr())) };
+        create_commit_with_files(&path, "base", &[("a.txt", "a")]);
+        let base = current_commit_id(&path);
+        let handle = RepoHandle::open(&path).unwrap();
+        handle.create_bookmark("main", &base).unwrap();
+        let change = create_commit_with_files(&path, "feature", &[("b.txt", "b")]);
+        for (key, code) in [
+            ("expectedCommitId", "bad_request"),
+            ("expected_commit_id", "conflict"),
+        ] {
+            let request = c_string(
+                &serde_json::json!({"change_ids":[change], "target_bookmark":"main",
+                    key:"d".repeat(40)})
+                .to_string(),
+            );
+            let landed =
+                unsafe { take_json(smithers_land_changes(path_c.as_ptr(), request.as_ptr())) };
+            assert_eq!(landed["code"], code, "{key}: {landed}");
+        }
+        let main = RepoHandle::open(&path).unwrap().get_bookmark("main");
+        assert_eq!(main.unwrap().unwrap().target_commit_id, base);
+    }
+
+    #[test]
+    fn ffi_superproject_refuses_a_conflicted_bookmark_instead_of_dropping_pins() {
+        let tmp = TempDir::new().unwrap();
+        let path = repo_path(&tmp);
+        let path_c = c_path(&path);
+        let _ = unsafe { take_json(smithers_init_repo(path_c.as_ptr())) };
+        let compose = |member: &str, id: &str| {
+            let request = c_string(
+                &serde_json::json!({"members":[{"path":member, "commit_id":id.repeat(40)}],
+                    "bookmark":"main", "description":member})
+                .to_string(),
+            );
+            unsafe {
+                take_json(smithers_compose_superproject(
+                    path_c.as_ptr(),
+                    request.as_ptr(),
+                ))
+            }
+        };
+        let commit =
+            |value: &Value| CommitId::try_from_hex(value["commit_id"].as_str().unwrap()).unwrap();
+        let (api, web) = (commit(&compose("api", "a")), commit(&compose("web", "b")));
+        let repo = RepoHandle::open(&path).unwrap().repo;
+        let mut tx = repo.start_transaction();
+        tx.repo_mut().set_local_bookmark_target(
+            RefName::new("main"),
+            RefTarget::from_legacy_form([], [api, web]),
+        );
+        tx.commit("conflict main").block_on().unwrap();
+        let refused = compose("cli", "c");
+        assert_eq!(refused["code"], "conflict", "{refused}");
+    }
+
+    #[test]
+    fn ffi_history_orders_revisions_by_instant_across_offsets() {
+        use jj_lib::backend::{Signature, Timestamp};
+        let tmp = TempDir::new().unwrap();
+        let path = repo_path(&tmp);
+        let path_c = c_path(&path);
+        let _ = unsafe { take_json(smithers_init_docs_repo(path_c.as_ptr())) };
+        // The newer revision is an hour later, but its local time reads earlier.
+        for (label, millis, tz_offset) in [
+            ("older", 1_790_000_000_000, 540),
+            ("newer", 1_790_003_600_000, -480),
+        ] {
+            create_commit_with_files(&path, label, &[("guide.md", label)]);
+            let repo = RepoHandle::open(&path).unwrap().repo;
+            let id = repo
+                .view()
+                .get_wc_commit_id(WorkspaceName::DEFAULT)
+                .unwrap();
+            let commit = repo.store().get_commit(id).unwrap();
+            let mut tx = repo.start_transaction();
+            let stamped = tx
+                .repo_mut()
+                .rewrite_commit(&commit)
+                .set_author(Signature {
+                    name: "Ada".into(),
+                    email: "ada@example.invalid".into(),
+                    timestamp: Timestamp {
+                        timestamp: MillisSinceEpoch(millis),
+                        tz_offset,
+                    },
+                })
+                .write()
+                .block_on()
+                .unwrap();
+            tx.repo_mut().rebase_descendants().block_on().unwrap();
+            tx.repo_mut()
+                .set_wc_commit(WorkspaceName::DEFAULT.to_owned(), stamped.id().clone())
+                .unwrap();
+            tx.commit("stamp").block_on().unwrap();
+        }
+        let file = c_string("guide.md");
+        for (limit, expected) in [(1, &["newer"][..]), (0, &["newer", "older"][..])] {
+            let history = unsafe {
+                take_json(smithers_list_doc_history(
+                    path_c.as_ptr(),
+                    file.as_ptr(),
+                    limit,
+                ))
+            };
+            let messages: Vec<_> = history
+                .as_array()
+                .unwrap_or_else(|| panic!("{history}"))
+                .iter()
+                .map(|revision| revision["message"].as_str().unwrap())
+                .collect();
+            assert_eq!(messages, expected, "limit {limit}");
+        }
+    }
+
+    #[test]
+    fn a_subject_line_is_never_a_trailer_block() {
+        for subject in ["fix: crash", "fix: crash\n", "Issue: 456\nReviewed-by: Ada"] {
+            assert_eq!(description_trailer_block(subject), None, "{subject:?}");
+        }
+        assert_eq!(
+            description_trailer_block("fix: crash\n\nIssue: 456\n"),
+            Some("Issue: 456")
+        );
+    }
+
+    #[test]
+    fn ffi_documents_cannot_be_repository_metadata() {
+        let tmp = TempDir::new().unwrap();
+        let path = repo_path(&tmp);
+        let path_c = c_path(&path);
+        let _ = unsafe { take_json(smithers_init_docs_repo(path_c.as_ptr())) };
+        let body = c_string("content");
+        let null = std::ptr::null();
+        for (name, allowed) in [
+            (".git/config", false),
+            (".GIT/config", false),
+            ("docs/.git/config", false),
+            (".gitmodules", false),
+            (".jj/repo/store/type", false),
+            (".github/guide.md", true),
+            ("docs/git.md", true),
+        ] {
+            let file = c_string(name);
+            let written = unsafe {
+                take_json(smithers_commit_doc(
+                    path_c.as_ptr(),
+                    file.as_ptr(),
+                    body.as_ptr(),
+                    null,
+                    null,
+                    null,
+                ))
+            };
+            let refused = written["code"] == "bad_request";
+            assert_eq!(refused, !allowed, "{name}: {written}");
+        }
     }
 }

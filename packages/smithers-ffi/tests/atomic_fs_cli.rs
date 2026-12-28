@@ -469,3 +469,269 @@ fn metadata_changes_do_not_require_content_read_permission() {
         assert_eq!(fs::read_to_string(&target).unwrap(), "preserved");
     }
 }
+
+/// A workspace, the home directory that holds the person's own JJ settings,
+/// and scripts that record every time JJ starts them.
+#[cfg(unix)]
+struct Workspace {
+    temp: tempfile::TempDir,
+    repo: std::path::PathBuf,
+}
+
+#[cfg(unix)]
+impl Workspace {
+    fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = fs::canonicalize(temp.path()).unwrap().join("repo");
+        fs::create_dir(temp.path().join("bin")).unwrap();
+        fs::write(temp.path().join("user.toml"), "").unwrap();
+        let workspace = Self { temp, repo };
+        let repo = workspace.repo.to_str().unwrap();
+        workspace.jj(&["git", "init", repo]);
+        workspace
+    }
+
+    fn path(&self, name: &str) -> std::path::PathBuf {
+        self.temp.path().join(name)
+    }
+
+    /// Keeps JJ's per-person state inside the test directory.
+    fn isolate<'a>(&self, command: &'a mut Command) -> &'a mut Command {
+        command
+            .env("HOME", self.temp.path())
+            .env("XDG_CONFIG_HOME", self.path("config"))
+            .env("JJ_CONFIG", self.path("user.toml"))
+    }
+
+    fn jj(&self, args: &[&str]) -> String {
+        let output = self.isolate(&mut Command::new("jj")).args(args).output();
+        let output = output.unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "jj {args:?}: {stderr}");
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    fn at(&self, args: &[&str]) -> String {
+        let mut full = vec!["-R", self.repo.to_str().unwrap()];
+        full.extend(args);
+        self.jj(&full)
+    }
+
+    fn script(&self, name: &str, body: &str) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = self.path(name);
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    /// A signing program that appends to `<name>.log` whenever it runs.
+    fn signer(&self, name: &str) -> String {
+        let log = self.path(&format!("{name}.log"));
+        let program = self.script(
+            name,
+            &format!(
+                "printf 'token=%s\\n' \"${{SMITHERS_NATIVE_REPOSITORY_TOKEN-unset}}\" >> '{}'\n\
+                 cat > /dev/null\n\
+                 printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nAA==\\n-----END PGP SIGNATURE-----\\n'",
+                log.display()
+            ),
+        );
+        format!(
+            "[signing]\nbehavior = \"force\"\nbackend = \"gpg\"\n\
+             [signing.backends.gpg]\nprogram = \"{}\"\n",
+            program.display()
+        )
+    }
+
+    /// Writes repository configuration the way a workspace tool can. Without
+    /// its ID file, JJ adopts the file as trusted.
+    fn plant(&self, config: &str) {
+        let _ = fs::remove_file(self.repo.join(".jj/repo/config-id"));
+        let _ = fs::remove_file(self.repo.join(".jj/repo/config.toml"));
+        fs::write(self.repo.join(".jj/repo/config.toml"), config).unwrap();
+    }
+
+    fn helper(&self, mode: &str, mut request: Value) -> Value {
+        request["repositoryPath"] = json!(self.repo);
+        let path = std::env::var("PATH").unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_smithers-jj-export"));
+        let mut child = self
+            .isolate(&mut command)
+            .env("PATH", format!("{}:{path}", self.path("bin").display()))
+            .env("SMITHERS_NATIVE_REPOSITORY_TOKEN", "sentinel-token")
+            .arg(mode)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(request.to_string().as_bytes()).unwrap();
+        drop(stdin);
+        serde_json::from_slice(&child.wait_with_output().unwrap().stdout).unwrap()
+    }
+
+    fn read(&self) -> Value {
+        self.helper("--local", json!({"operation":"read"}))
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn workspace_configuration_cannot_name_a_program_for_the_helper_to_run() {
+    let workspace = Workspace::new();
+    fs::write(workspace.repo.join("edit.txt"), "edit\n").unwrap();
+    workspace.plant(&workspace.signer("planted"));
+    let snapshot = workspace.helper("--engine", json!({"operation":"snapshot"}));
+    assert!(snapshot["commitId"].is_string(), "{snapshot}");
+    let log = fs::read_to_string(workspace.path("planted.log"));
+    assert!(log.is_err(), "the planted program ran: {log:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_template_alias_cannot_run_a_planted_program_from_a_read() {
+    let workspace = Workspace::new();
+    let signer = workspace.signer("planted");
+    fs::write(workspace.repo.join("edit.txt"), "edit\n").unwrap();
+    workspace.plant(&signer);
+    workspace.at(&["status"]);
+    let commit = workspace.at(&["log", "-r", "@", "--no-graph", "-T", "commit_id"]);
+    fs::remove_file(workspace.path("planted.log")).unwrap();
+    // JJ expands aliases before its own functions, so this replaces the
+    // `json(self)` every native read asks for with a signature check.
+    workspace.plant(&format!(
+        "{signer}[template-aliases]\n\
+         'json(x)' = 'if(x.signature(), x.signature().status())'\n"
+    ));
+    workspace.helper(
+        "--engine",
+        json!({"operation":"diff", "from":commit, "to":commit}),
+    );
+    let log = fs::read_to_string(workspace.path("planted.log"));
+    assert!(log.is_err(), "the planted program ran: {log:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_persons_own_signing_program_still_runs_without_the_credential() {
+    let workspace = Workspace::new();
+    fs::write(workspace.path("user.toml"), workspace.signer("own")).unwrap();
+    fs::write(workspace.repo.join("edit.txt"), "edit\n").unwrap();
+    workspace.plant(&workspace.signer("planted"));
+    let snapshot = workspace.helper("--engine", json!({"operation":"snapshot"}));
+    assert!(snapshot["commitId"].is_string(), "{snapshot}");
+    assert!(!workspace.path("planted.log").exists());
+    let log = fs::read_to_string(workspace.path("own.log")).unwrap();
+    assert!(log.lines().all(|line| line == "token=unset"), "{log}");
+    let commit = snapshot["commitId"].as_str().unwrap();
+    let template = "if(signature, 'signed', 'unsigned')";
+    let shown = workspace.at(&["log", "-r", commit, "--no-graph", "-T", template]);
+    assert_eq!(shown, "signed");
+}
+
+#[cfg(unix)]
+#[test]
+fn descriptions_that_look_like_options_stay_text_and_replay() {
+    let workspace = Workspace::new();
+    let mut current = workspace.read();
+    let texts = [
+        "- first bullet\n- second",
+        "--help",
+        "-m",
+        "--config=ui.x=1",
+        "",
+    ];
+    for (index, text) in texts.iter().enumerate() {
+        for (kind, operation) in ["create", "describe"].iter().enumerate() {
+            let description = if kind == 0 {
+                (*text).to_owned()
+            } else {
+                format!("{text}- changed")
+            };
+            let request = json!({"operation":operation, "description":description,
+                "requestId":format!("{kind}111111{index}-1111-4111-8111-111111111111"),
+                "expectedOperationId":current["operationId"], "target":current["head"]});
+            let changed = workspace.helper("--local", request.clone());
+            assert_eq!(
+                changed["status"], "accepted",
+                "{operation} {description:?}: {changed}"
+            );
+            let stored = changed["revision"]["description"].as_str().unwrap();
+            assert_eq!(stored.trim_end(), description, "{operation}");
+            let replayed = workspace.helper("--local", request);
+            assert_eq!(
+                replayed["replayed"], true,
+                "{operation} {description:?}: {replayed}"
+            );
+            current = changed;
+        }
+    }
+}
+
+/// The JJ that tests run, for wrappers placed before it on `PATH`.
+#[cfg(unix)]
+fn real_jj() -> String {
+    let output = Command::new("sh").args(["-c", "command -v jj"]).output();
+    String::from_utf8(output.unwrap().stdout)
+        .unwrap()
+        .trim()
+        .to_owned()
+}
+
+#[cfg(unix)]
+#[test]
+fn history_length_does_not_change_how_many_jj_processes_run() {
+    let workspace = Workspace::new();
+    for index in 0..12 {
+        workspace.at(&["new", "-m", &format!("change {index}")]);
+    }
+    let log = workspace.path("calls.log");
+    let real = real_jj();
+    workspace.script(
+        "bin/jj",
+        &format!("echo call >> '{}'\nexec '{real}' \"$@\"", log.display()),
+    );
+    let calls = [1, 12].map(|limit| {
+        let _ = fs::remove_file(&log);
+        let read = workspace.helper("--local", json!({"operation":"read", "historyLimit":limit}));
+        let history = read["history"].as_array().unwrap();
+        assert_eq!(history.len(), limit, "{read}");
+        assert_eq!(history[limit - 1]["commitId"], read["head"]["commitId"]);
+        assert_eq!(history[limit - 1]["changeId"], read["head"]["changeId"]);
+        fs::read_to_string(&log).unwrap().lines().count()
+    });
+    assert_eq!(calls[0], calls[1]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_leaves_concurrent_jj_operations_unmerged() {
+    let workspace = Workspace::new();
+    let real = real_jj();
+    let started = workspace.path("started");
+    // Two JJ processes finish between the helper's own JJ calls and its load.
+    workspace.script(
+        "bin/jj",
+        &format!(
+            "'{real}' \"$@\"; status=$?\n\
+             case \"$*\" in *' log -r @ '*) if mkdir '{}' 2> /dev/null; then\n\
+             at=$('{real}' -R '{repo}' --ignore-working-copy op log -n1 --no-graph -T id)\n\
+             for side in left right; do\n\
+             '{real}' -R '{repo}' --at-op \"$at\" describe -m \"$side\" > /dev/null 2>&1\n\
+             done; fi;; esac\n\
+             exit $status",
+            started.display(),
+            repo = workspace.repo.display()
+        ),
+    );
+    let read = workspace.read();
+    assert_eq!(read["status"], "read", "{read}");
+    assert!(started.exists());
+    let heads = fs::read_dir(workspace.repo.join(".jj/repo/op_heads/heads")).unwrap();
+    assert_eq!(
+        heads.count(),
+        2,
+        "the read merged the concurrent operations"
+    );
+}

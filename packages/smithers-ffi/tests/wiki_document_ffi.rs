@@ -6,7 +6,7 @@ use yrs::{Any, Doc, Map, ReadTxn, StateVector, Transact};
 
 fn request(value: Value) -> Value {
     let input = CString::new(value.to_string()).unwrap();
-    let output = smithers_ffi::smithers_wiki_document(input.as_ptr());
+    let output = unsafe { smithers_ffi::smithers_wiki_document(input.as_ptr()) };
     assert!(!output.is_null());
     // The ABI returns an owned NUL-terminated string; copy it before freeing.
     let bytes = unsafe { CStr::from_ptr(output) }.to_bytes().to_owned();

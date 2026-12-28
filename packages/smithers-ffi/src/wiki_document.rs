@@ -1,5 +1,9 @@
-//! Yjs-compatible Markdown operations for the existing Go wiki service.
-//! Persistence, authorization, revision ordering and delivery remain in Go.
+//! Yjs-compatible Markdown operations for a wiki service. The caller owns
+//! persistence, authorization, revision ordering and delivery.
+//!
+//! `apply` merges any update the caller admits, `authors` entries included, as
+//! `ld_peer` does. It has no client identity to check, so a browser's update must
+//! pass `ld_apply` first.
 
 use crate::document_core;
 use base64::prelude::{Engine as _, BASE64_STANDARD};
