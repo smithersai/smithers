@@ -64247,6 +64247,10 @@
       {
         "kind": "file",
         "path": "evals/authoring/bench/run.ts"
+      },
+      {
+        "kind": "file",
+        "path": "evals/authoring/bench/workloads.ts"
       }
     ],
     "outputs": [],
@@ -64272,6 +64276,18 @@
       {
         "kind": "file",
         "path": "evals/authoring/validate.test.ts"
+      },
+      {
+        "kind": "file",
+        "path": "evals/authoring/bench/run.ts"
+      },
+      {
+        "kind": "file",
+        "path": "evals/authoring/bench/workloads.ts"
+      },
+      {
+        "kind": "file",
+        "path": "evals/authoring/bench/workloads.test.ts"
       },
       {
         "kind": "file",
@@ -64502,11 +64518,23 @@
       },
       {
         "kind": "file",
+        "path": "evals/authoring/bench/workloads.test.ts"
+      },
+      {
+        "kind": "file",
         "path": "evals/authoring/validate.ts"
       },
       {
         "kind": "file",
         "path": "evals/authoring/validate.test.ts"
+      },
+      {
+        "kind": "file",
+        "path": "evals/authoring/bench/workloads.ts"
+      },
+      {
+        "kind": "file",
+        "path": "evals/authoring/bench/workloads.test.ts"
       },
       {
         "kind": "file",

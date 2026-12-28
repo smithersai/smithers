@@ -55,7 +55,8 @@ Deterministic, cache-eligible, and part of `ci`:
   '//evals/authoring:test'`.
 - `//evals/authoring:validatorTest` — proves the validator rejects the rows it
   must.
-- `//evals/authoring:check` — typechecks the validator.
+- `//evals/authoring:check` — typechecks the validator, its tests, and the
+  benchmark.
 
 Irreversible Fireworks operations. Each is a
 [`ToolRun`](../../packages/smithers/build/docs/reference/targets/tool-run.md): never
@@ -66,12 +67,17 @@ by the `FIREWORKS_API_KEY` secret rather than a literal credential.
   `test`, so a malformed dataset never reaches the account. Uploading
   a name that already exists fails, by design.
 - `//evals/authoring:sftLaunch` — `firectl supervised-fine-tuning-job create`
-  on `kimi-k3`. Every run starts a new billed job.
+  on `kimi-k3`. Every run starts a new billed job. It needs 32 GPUs of
+  fine-tuning quota; the pilot account tier allows 16.
+- `//evals/authoring:sftLaunchPilot` — the same job on Llama 3.1 8B, which fits
+  the pilot quota. Use it to prove the dataset-to-checkpoint path first. Every
+  run also starts a new billed job.
 
-Run one explicitly, for example:
+Both launch targets train on the uploaded `pilot-sft-v0` dataset, and neither
+uploads it. Run `datasetUpload` once first, then launch explicitly, for example:
 
 ```
-pnpm exec smithers-build run '//evals/authoring:sftLaunch'
+pnpm exec smithers-build run '//evals/authoring:sftLaunchPilot'
 ```
 
 ## Prerequisites for the operations
@@ -86,6 +92,6 @@ targets from a human shell.
 The offline authoring benchmark harness (deterministic graders plus the
 live-model runner) still lives at
 `~/Desktop/fireworks-smithers-finetune/work/benchmark/harness`. It imports
-`zod` and `typescript`, so wiring its suite as a `ci` target requires making
-this directory a workspace package (a generated `pnpm-workspace.yaml` change and
-an install), which is the follow-up to bring the benchmark under the graph.
+`zod` and `typescript`. This directory is already a workspace package that
+declares `typescript`, so the follow-up is to move the harness here, declare
+`zod`, and wire its suite as a `ci` target.

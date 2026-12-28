@@ -13,7 +13,7 @@
  * `FIREWORKS_API_KEY` secret, never from a literal, so no key enters the plan.
  * Run one explicitly, for example:
  *
- *   pnpm exec smithers-build run '//evals/authoring:sftLaunch'
+ *   pnpm exec smithers-build run '//evals/authoring:sftLaunchPilot'
  *
  * There is no `lint` or `fmt` target: `data/pilot-sft.jsonl` is the training
  * corpus, one JSON object per line, and a formatter would rewrite it.
@@ -30,6 +30,9 @@ const fireworksCredential = Smithers.HttpSecret(fireworksKey, ["https://api.fire
 const validator = Smithers.file("//evals/authoring/validate.ts")
 const validatorTests = Smithers.file("//evals/authoring/validate.test.ts")
 const dataset = Smithers.file("//evals/authoring/data/pilot-sft.jsonl")
+const benchEntry = Smithers.file("//evals/authoring/bench/run.ts")
+const benchWorkloads = Smithers.file("//evals/authoring/bench/workloads.ts")
+const benchTests = Smithers.file("//evals/authoring/bench/workloads.test.ts")
 const workspaceManifests = [
   Smithers.file("//package.json"),
   Smithers.pnpmWorkspace("//pnpm-workspace.yaml"),
@@ -55,27 +58,34 @@ const test = Smithers.NodeTest({
 /**
  * Proves the validator rejects the rows it must: non-object rows and messages,
  * top-level metadata, rows with no user turn, host paths, and credential
- * shapes.
+ * shapes. Also proves the benchmark workloads differ in size.
  *
  * @since 0.1.0
  * @category test
  */
 const validatorTest = Smithers.NodeTest({
   runtime: Smithers.Runtime.Bun({ version: ">=1.4.0" }),
-  runner: Smithers.testRunner([validatorTests]),
-  srcs: [validator, validatorTests, dataset, ...workspaceManifests],
+  runner: Smithers.testRunner([validatorTests, benchTests]),
+  srcs: [validator, validatorTests, benchWorkloads, benchTests, dataset, ...workspaceManifests],
   cwd
 })
 
 /**
- * Checks the validator and its tests against their tsconfig.
+ * Checks the validator, its tests, and the benchmark against their tsconfig.
  *
  * @since 0.1.0
  * @category build
  */
 const check = Smithers.Typecheck({
   // tsconfig.json extends the root base.
-  srcs: [validator, validatorTests, Smithers.file("//tsconfig.base.json")],
+  srcs: [
+    validator,
+    validatorTests,
+    benchEntry,
+    benchWorkloads,
+    benchTests,
+    Smithers.file("//tsconfig.base.json")
+  ],
   tsconfig: Smithers.file("tsconfig.json"),
   buildMode: false,
   incremental: false,
@@ -225,8 +235,8 @@ const securityReview = Smithers.SecurityReview({
 
 const bench = Smithers.NodeBench({
   runtime: Smithers.Runtime.Bun({ version: ">=1.4.0" }),
-  entry: Smithers.file("bench/run.ts"),
-  srcs: [validator, dataset, Smithers.file("bench/run.ts")],
+  entry: benchEntry,
+  srcs: [validator, dataset, benchEntry, benchWorkloads],
   cache: true,
   cwd
 })
