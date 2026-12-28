@@ -53,6 +53,40 @@ try {
     assert.deepEqual(readdirSync(raw), [])
   }
 
+  // Verify the last permitted read and the upper bound without sleeping for
+  // two more full windows. This file runs in a dedicated Node process.
+  const timer = globalThis.setTimeout
+  try {
+    const delays = []
+    globalThis.setTimeout = (callback, delay) => {
+      assert.ok(delays.length < 16, "coverage retried beyond two windows")
+      delays.push(delay)
+      return setImmediate(callback)
+    }
+    const window = [5, 10, 20, 40, 80, 160, 320, 640]
+    for (finishAfter of [16, 18]) {
+      reads = 0
+      delays.length = 0
+      writeFileSync(path, '{"result":[')
+      writeFileSync(other, record(4))
+      if (finishAfter === 16) {
+        const report = await take()
+        const { result } = JSON.parse(readFileSync(report, "utf8"))
+        assert.deepEqual(result.map((entry) => entry.functions[0].ranges[0].count).sort(), [1, 4])
+        assert.deepEqual(readdirSync(raw), [])
+      } else {
+        await assert.rejects(take, SyntaxError)
+        assert.equal(readFileSync(path, "utf8"), record(1).slice(0, 11 + reads))
+        assert.equal(readFileSync(other, "utf8"), record(4))
+        assert.equal(readdirSync(reports).length, 3)
+      }
+      assert.equal(reads, 17)
+      assert.deepEqual(delays, [...window, ...window])
+    }
+  } finally {
+    globalThis.setTimeout = timer
+  }
+
   // Never turn a truncated report into a green run, or destroy its complete sibling.
   fs.readFile = read
   syncBuiltinESMExports()
@@ -61,7 +95,7 @@ try {
   await assert.rejects(take, SyntaxError)
   assert.equal(readFileSync(path, "utf8"), "")
   assert.equal(readFileSync(other, "utf8"), record(3))
-  assert.equal(readdirSync(reports).length, 2)
+  assert.equal(readdirSync(reports).length, 3)
 } finally {
   fs.readFile = read
   syncBuiltinESMExports()
