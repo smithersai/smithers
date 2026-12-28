@@ -167,13 +167,18 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: smithersai/smithers
-          ref: 14ca41b9e21df42cc35df345a3aee828b5c7e8d1
+          # Each site is checked against the revision its files were copied from.
+          ref: ${{ github.event.repository.name == 'dangerouslyusebrowser' && 'f3d9704f3e2cf402ec0159407a522991b40a95f3' || '14ca41b9e21df42cc35df345a3aee828b5c7e8d1' }}
           path: paper-source
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /packages/smithers/ui/design/paper.css
+            /packages/smithers/ui/design/type.css
+            /packages/smithers/ui/design/logos/primary/mark-light.svg
+            /packages/smithers/ui/design/logos/primary/mark-dark.svg
             /packages/ci/scripts/site/mark.svg
+            /packages/ci/scripts/site/symbol.svg
             /packages/ci/scripts/site/fonts/Geist.woff2
             /packages/ci/scripts/site/fonts/GeistMono.woff2
             /packages/ci/scripts/site/fonts/OFL.txt
