@@ -165,7 +165,7 @@ EOF
       cat <<'EOF'
 
 # 1.0.0-rc.29 prints help for a bare command, and exits when no model is connected. For a person at a terminal, open
-# the TUI, ask before actions, and offer the sign-ins this machine has. Nothing here reads or stores a key.
+# the TUI, ask before actions, and offer the sign-ins this machine has or a key for one session. Nothing here stores a key.
 has() { command -v "$1" >/dev/null 2>&1; }
 is_set() { env | grep -Eq "^($1)=."; }
 start() { exec "$node" "$cli" tui --approve "$approve"; }
@@ -195,39 +195,70 @@ sign_in() {
   trap - INT
 }
 
+# Reads a key for one session with the echo off, and exports it as $1. $3 is how that provider's own keys start, so
+# another provider's key is not sent to it. Only a model call shows whether the provider accepts the key.
+take_key() {
+  modes=$(stty -g 2>/dev/null) && stty -echo 2>/dev/null ||
+    { note="This terminal cannot hide what you type. Set $1 in your shell, then start smthrs again."; return 1; }
+  trap 'stty "$modes"; printf "\n"; exit 130' INT
+  trap 'stty "$modes"; exit 143' HUP TERM
+  printf '\nThe key stays in memory for this session and is not saved. Each model call is billed to it.\n'
+  printf 'Commands the agent runs can read it. What you type stays hidden. Enter alone goes back.\n\n%s API key: ' "$2"
+  IFS= read -r key || key=
+  stty "$modes"
+  trap - INT HUP TERM
+  printf '\n'
+  case "$key" in
+    "") note="No key was used."; return 1 ;;
+    *[!A-Za-z0-9._-]*) ;;
+    sk-ant-*) if [ "$3" = sk-ant- ]; then export "$1=$key"; return; fi ;;
+    sk-or-*) ;;
+    "$3"*) export "$1=$key"; return ;;
+  esac
+  note="That is not an $2 API key, so it was not used."
+  return 1
+}
+
+offer() { n=$((n + 1)); printf '  %s  %s\n' "$n" "$1"; }
+
 connect() {
   note="No model is connected yet." device=
   # Over SSH the browser's reply to `codex login` cannot reach this machine.
   if [ -n "${SSH_CONNECTION-}" ]; then device=" --device-auth"; fi
   while :; do
-    one= two=
-    if codex_saved; then one="Use the ChatGPT login saved in Codex for this session"
-    elif has codex; then one="Sign in to ChatGPT and use it for this session (codex login$device)"; fi
-    if has claude; then two="Sign in to Claude (claude auth login)"; fi
+    n=0 chatgpt= claude= install=
     printf '\n%s\n\n' "$note"
-    if [ -n "$one" ]; then printf '  1  %s\n' "$one"; fi
-    if [ -n "$two" ]; then printf '  2  %s\n' "$two"; fi
-    if [ -n "$one$two" ]; then printf '  q  Quit\n\nOr do one of these, then start smthrs again:\n'
-    else printf 'Do one of these, then start smthrs again:\n'; fi
-    if [ -z "$one" ]; then printf '  Install Codex, to use ChatGPT: https://developers.openai.com/codex/cli\n'; fi
-    if [ -z "$two" ]; then printf '  Install Claude Code, to use Claude: https://code.claude.com\n'; fi
-    printf "  Set OPENAI_API_KEY, ANTHROPIC_API_KEY or another provider's key in your shell\n"
-    if [ -z "$one$two" ]; then exit 1; fi
+    if codex_saved; then offer "Use the ChatGPT login saved in Codex for this session"; chatgpt=$n
+    elif has codex; then offer "Sign in to ChatGPT and use it for this session (codex login$device)"; chatgpt=$n
+    else install="  ChatGPT  install Codex: https://developers.openai.com/codex/cli
+"; fi
+    if has claude; then offer "Sign in to Claude (claude auth login)"; claude=$n
+    else install="$install  Claude   install Claude Code: https://code.claude.com
+"; fi
+    offer "Use an OpenAI API key for this session; billed as API usage"; openai=$n
+    offer "Use an Anthropic API key for this session; billed as API usage"; anthropic=$n
+    printf '  q  Quit\n'
+    if [ -n "$install" ]; then printf '\nTo use a subscription, do this, then start smthrs again:\n%s' "$install"; fi
     printf '\n> '
     IFS= read -r answer || { printf '\n'; exit 0; }
-    if [ "$answer" = q ]; then exit 0
-    elif [ "$answer" = 1 ] && [ -n "$one" ]; then
-      codex_saved || sign_in codex login $device
-      if codex_saved; then
-        export SMITHERS_OPENAI_AUTH=chatgpt
-        printf '\nUsing ChatGPT for this session. To keep it, add this to your shell profile:\n'
-        printf '  export SMITHERS_OPENAI_AUTH=chatgpt\n'
-        start
-      fi
-    elif [ "$answer" = 2 ] && [ -n "$two" ]; then
-      sign_in claude auth login
-      if connected; then start; fi
-    else note="Type a number from the list, or q."; fi
+    case "$answer" in
+      "") note="Type a number from the list, or q." ;;
+      q) exit 0 ;;
+      "$chatgpt")
+        codex_saved || sign_in codex login $device
+        if codex_saved; then
+          export SMITHERS_OPENAI_AUTH=chatgpt
+          printf '\nUsing ChatGPT for this session. To keep it, add this to your shell profile:\n'
+          printf '  export SMITHERS_OPENAI_AUTH=chatgpt\n'
+          start
+        fi ;;
+      "$claude")
+        sign_in claude auth login
+        if connected; then start; fi ;;
+      "$openai") if take_key OPENAI_API_KEY OpenAI sk-; then start; fi ;;
+      "$anthropic") if take_key ANTHROPIC_API_KEY Anthropic sk-ant-; then start; fi ;;
+      *) note="Type a number from the list, or q." ;;
+    esac
   done
 }
 

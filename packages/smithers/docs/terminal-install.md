@@ -25,15 +25,16 @@ The `smthrs -c` and `smthrs -r` shortcuts aren't in this release. Use `smthrs tu
 
 ## Connect a model
 
-The terminal needs a model. If none is connected, `smthrs` alone lists the sign-ins this machine can run. Nothing runs until you choose it, and the session starts in the same terminal.
+The terminal needs a model. If none is connected, `smthrs` alone lists the sign-ins this machine can run and offers to take an OpenAI or Anthropic API key. Nothing runs until you choose it, and the session starts in the same terminal.
 
 | To use | Do this |
 | --- | --- |
 | ChatGPT | [Install Codex](https://developers.openai.com/codex/cli), start `smthrs` and choose the ChatGPT sign-in. It lasts for that session. To keep it, add `export SMITHERS_OPENAI_AUTH=chatgpt` to your shell profile. |
 | Claude | [Install Claude Code](https://code.claude.com), start `smthrs` and choose the Claude sign-in. Later sessions use it too. |
-| An API key | Set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or another provider's key in your shell, then start `smthrs`. |
+| An OpenAI or Anthropic API key | Start `smthrs`, choose the provider, paste the key and press Enter. What you type stays hidden. The key lasts for that session, is not saved, and is billed for each model call. |
+| Another provider's key | Set the provider's variable in your shell, then start `smthrs`. |
 
-The menu never asks for a key. To set one in bash or zsh without showing it or saving it in your shell history, run this, paste the key and press Enter:
+Commands the agent runs can read a key you type at the menu, as they can read one you export. To skip the menu, export the key first. This sets one in bash or zsh without showing it or saving it in your shell history. Run it, paste the key and press Enter:
 
 ```sh
 read -rs OPENAI_API_KEY && export OPENAI_API_KEY

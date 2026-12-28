@@ -40,6 +40,14 @@ function machine(t, { system = "Linux", cpu = "x86_64", target = "linux-x64" } =
     writeFileSync(path, `#!/bin/sh\n${body}\n`, { mode: 0o755 })
   }
   for (const name of [...utilities, digester]) program(join(tools, name), `exec ${quote(locate(name))} "$@"`)
+  // Says when the echo is off, so a test types a key only then, as a person reading the prompt does.
+  program(join(tools, "stty"), `if [ -e "$LOG/no-stty" ]; then exit 1; fi
+${quote(locate("stty"))} "$@" || exit 1
+case "$1" in
+  -echo) : >"$LOG/hidden" ;;
+  -g) ;;
+  *) : >"$LOG/restored" ;;
+esac`)
   program(join(tools, "uname"), `case $1 in -s) echo ${system} ;; -m) echo ${cpu} ;; esac`)
   program(join(tools, "curl"), `printf '%s\\n' "$*" >>"$LOG/curl"
 out=
@@ -90,12 +98,13 @@ if (args[0] === "--version") console.log(${JSON.stringify(number)})
 else if (args.includes("--help")) console.log("help")
 else {
   if (existsSync(env.LOG + "/broken")) refuse(readFileSync(env.LOG + "/broken", "utf8"))
-  const model = env.SMITHERS_OPENAI_AUTH === "chatgpt" || env.OPENAI_API_KEY || existsSync(env.HOME + "/claude-login")
+  const model = env.SMITHERS_OPENAI_AUTH === "chatgpt" || env.OPENAI_API_KEY || env.ANTHROPIC_API_KEY || existsSync(env.HOME + "/claude-login")
   if (existsSync(env.LOG + "/needs-model") && !model) {
     refuse("No model is available. Run codex login for the ChatGPT subscription, or set a provider API key.")
   }
   appendFileSync(env.LOG + "/cli", JSON.stringify(args) + "\\n")
   appendFileSync(env.LOG + "/session", JSON.stringify([env.SMITHERS_OPENAI_AUTH ?? null, process.stderr.isTTY === true]) + "\\n")
+  appendFileSync(env.LOG + "/keys", JSON.stringify([env.OPENAI_API_KEY ?? null, env.ANTHROPIC_API_KEY ?? null]) + "\\n")
   process.exitCode = 7
 }
 `)
@@ -136,10 +145,22 @@ else {
     /**
      * Runs the command on a real terminal, with `typed` waiting as its input. `script` starts a shell for the line, and
      * `exec` replaces it: a person's shell is not in the command's process group, so Ctrl+C must not end one here.
+     * `hidden` is typed once the command has turned the echo off.
      */
-    terminal: (args = [], extra = {}, { redirect = "", typed = "" } = {}) => {
+    terminal: (args = [], extra = {}, { redirect = "", typed = "", hidden } = {}) => {
       const line = `exec ${[command, ...args].map(quote).join(" ")}${redirect}`
       const config = { ...options(extra), input: typed }
+      if (hidden !== undefined) {
+        rmSync(join(log, "hidden"), { force: true })
+        const args = process.platform === "darwin" ? ["-q", "/dev/null", "/bin/sh", "-c", `read -r header || read -r header; ${line}`]
+          : ["-q", "-e", "-c", line, "/dev/null"]
+        const feed = `{ printf '%s' "$1"; while [ ! -e ${quote(join(log, "hidden"))} ]; do /bin/sleep 0.1; done; printf '%s' "$2"; }`
+        const result = spawnSync("/bin/sh", [
+          "-c", `${feed} | { shift 2; exec "$@"; }`, "sh", (process.platform === "darwin" ? "\n" : "") + typed, hidden, pty, ...args
+        ], { ...config, input: "" })
+        assert.ifError(result.error)
+        return { status: result.status, screen: result.stdout.replaceAll("\r\n", "\n"), started: started() }
+      }
       // macOS script rejects Node's socket as stdin. Give it a pipe, then consume
       // the leading EOF it sends for non-terminal input and a blank header line.
       const result = process.platform === "darwin"
@@ -331,15 +352,57 @@ test("a sign-in that is cancelled or saves no usable login returns to the menu",
   assert.deepEqual([keyed.status, keyed.started], [0, []])
 })
 
-test("with no sign-in tool, a person is told what to install or set, and is asked nothing", terminal, (t) => {
+test("with no sign-in tool, a person is told what to install and can quit", terminal, (t) => {
   const box = unconnected(t)
-  const { screen, started, status } = box.terminal([], {}, { typed: "1\n" })
-  for (const text of ["developers.openai.com/codex", "code.claude.com", "Set OPENAI_API_KEY"]) {
+  const { screen, started, status } = box.terminal([], {}, { typed: "\n9\nq\n" })
+  for (const text of ["developers.openai.com/codex", "code.claude.com", "1  Use an OpenAI API key", "2  Use an Anthropic API key"]) {
     assert.ok(screen.includes(text), text)
   }
-  assert.doesNotMatch(screen, /Quit|\n> /)
-  assert.deepEqual([status, started], [1, []])
+  assert.equal(screen.split("Type a number from the list, or q.").length, 3)
+  assert.deepEqual([status, started], [0, []])
   assert.deepEqual(box.terminal([], { OPENAI_API_KEY: "fixture-key" }).started, [["tui", "--approve", "ask"]])
+})
+
+const openaiKey = "sk-proj-synthetic_1", anthropicKey = "sk-ant-synthetic-2"
+
+test("a key typed at the menu is hidden, starts that session and is kept nowhere", terminal, (t) => {
+  for (const [choice, key, held] of [["1", openaiKey, [openaiKey, null]], ["2", anthropicKey, [null, anthropicKey]]]) {
+    const box = unconnected(t)
+    const { screen, started, status } = box.terminal([], {}, { typed: `${choice}\n`, hidden: `${key}\n` })
+    assert.deepEqual([status, started], [7, [["tui", "--approve", "ask"]]], screen)
+    assert.doesNotMatch(screen, /synthetic/)
+    assert.match(screen, /Commands the agent runs can read it/)
+    assert.deepEqual(box.calls("keys").map((line) => JSON.parse(line)), [held])
+    assert.equal(box.shell(`grep -r synthetic ${quote(box.home)}`).stdout, "")
+    // The next start asks again.
+    assert.match(box.terminal([], {}, { typed: "q\n" }).screen, /Use an OpenAI API key/)
+  }
+})
+
+test("a key for another provider, an empty line or a terminal that echoes uses no key", terminal, (t) => {
+  const box = unconnected(t)
+  for (const [choice, key, message] of [
+    ["1", anthropicKey, "That is not an OpenAI API key"], ["2", openaiKey, "That is not an Anthropic API key"],
+    ["1", "sk-or-synthetic", "That is not an OpenAI API key"], ["1", "sk-synthetic;id", "That is not an OpenAI API key"],
+    ["1", "", "No key was used."]
+  ]) {
+    const { screen, started, status } = box.terminal([], {}, { typed: `${choice}\n`, hidden: `${key}\nq\n` })
+    assert.ok(screen.includes(message), screen)
+    assert.doesNotMatch(screen, /synthetic/)
+    assert.deepEqual([status, started], [0, []])
+  }
+  box.flag("no-stty")
+  const { screen, started } = box.terminal([], {}, { typed: "1\nq\n" })
+  assert.match(screen, /cannot hide what you type\. Set OPENAI_API_KEY/)
+  assert.deepEqual(started, [])
+})
+
+test("Ctrl+C at the key prompt ends the command with the echo back on", terminal, (t) => {
+  const box = unconnected(t)
+  const { screen, started } = box.terminal([], {}, { typed: "1\n", hidden: "sk-synthetic\u0003" })
+  assert.doesNotMatch(screen, /synthetic/)
+  assert.deepEqual(started, [])
+  assert.ok(existsSync(join(box.log, "restored")))
 })
 
 test("any other failure is shown once and ends the command", terminal, (t) => {
