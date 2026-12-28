@@ -1,5 +1,5 @@
 const dark = `
-  color-scheme:dark;--paper:#141521;--surface:#1b1c2b;--wash:#232438;--ink:#f5f4ff;--muted:#b4b6cb;
+  color-scheme:dark;--logo:#bdaaff;--paper:#141521;--surface:#1b1c2b;--wash:#232438;--ink:#f5f4ff;--muted:#b4b6cb;
   --line:#3c3e55;--grid:#38394d;--focus:#b1bcff;--pass:#68deb0;--fail:#ff90a0;--reused:#a2caff;
   --shadow:0 24px 48px -25px #060711cc,0 4px 10px #0002;
 `
@@ -21,7 +21,7 @@ body,h1,h2,h3,p,ol{margin:0}
 a{color:inherit;text-underline-offset:.22em}
 a:hover{color:var(--focus)}
 a svg{vertical-align:middle;width:1em;height:1em}
-a svg.mark{width:33px;height:33px;margin-right:10px}
+a svg.mark{fill:var(--logo,#6146ca);width:33px;height:33px;margin-right:10px}
 code,kbd,input,.mono,.file,.diff,.step,.checks b,table{font-family:var(--mono)}
 button,input{background:transparent;color:inherit;font:inherit;border:0}
 button{border-radius:6px;padding:0 10px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;gap:8px}

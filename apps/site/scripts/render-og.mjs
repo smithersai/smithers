@@ -19,7 +19,7 @@ const { chromium } = mvpRequire("@playwright/test")
 const OUT = resolve(here, "../public/media/og.png")
 const SIZE = { width: 1200, height: 630 }
 const MAX_BYTES = 300 * 1024
-const icon = readFileSync(resolve(here, "../public/icon.png")).toString("base64")
+const icon = readFileSync(resolve(here, "../public/favicon.svg")).toString("base64")
 
 const geist = readFileSync(resolve(root, "packages/ci/scripts/site/fonts/Geist.woff2")).toString("base64")
 const html = `<!doctype html>
@@ -48,7 +48,7 @@ const html = `<!doctype html>
 </style>
 </head>
 <body>
-  <div class="mark"><img src="data:image/png;base64,${icon}" alt="" /> Smithers</div>
+  <div class="mark"><img src="data:image/svg+xml;base64,${icon}" alt="" /> Smithers</div>
   <h1>Build <em>durable</em> flows</h1>
   <div class="domain">smithers.sh</div>
 </body>
@@ -56,7 +56,7 @@ const html = `<!doctype html>
 
 const browser = await chromium.launch()
 try {
-  const page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 1 })
+  const page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 1, colorScheme: "dark" })
   await page.setContent(html, { waitUntil: "load" })
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: OUT, type: "png", clip: { x: 0, y: 0, ...SIZE } })

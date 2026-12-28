@@ -14,7 +14,7 @@ header, nav, footer, .logo, button:not([hidden], .action) {
   justify-content: space-between;
 }
 header { padding: 14px 0; min-height: 64px; border-bottom: 1px solid var(--line) }
-/* One lockup everywhere: the Factory symbol, then the product name. */
+/* One lockup everywhere: Double Take, then the product name. */
 .logo { gap: 9px; text-decoration: none; color: var(--ink) }
 .logo b { font: 700 20px/1 var(--sans); letter-spacing: -.045em }
 .logo .product-symbol { display: block; width: 34px; height: 34px; flex: none; fill: #ffda31 }

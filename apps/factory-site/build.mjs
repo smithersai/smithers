@@ -1,12 +1,14 @@
 import { explorer } from "./explorer.mjs"
 import { paperTokens } from "../../packages/smithers/ui/src/design/tokens.ts"
-import { mark, plates } from "./plates.mjs"
+import { plates } from "./plates.mjs"
 import { execFileSync } from "node:child_process"
 import { parsePage, siteBody } from "../site/scripts/sync-app-docs.mjs"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Products, asset, renderView, typography } from "../../packages/ci/scripts/site/shell.mjs"
 
+const symbol = asset("symbol.svg")
+const mark = symbol.replace("<svg ", '<svg width="34" height="34" aria-hidden="true" ')
 const repo = "https://github.com/smithersai/smithers"
 const docs = "#docs"
 const starter = repo + "/blob/main/.agents/skills/smithers-factory"
@@ -470,7 +472,7 @@ export async function build(project = "tevm") {
 <meta property="og:description" content="${description}">
 <meta property="og:url" content="https://factory.smithers.sh/${project}">
 <link rel="canonical" href="https://factory.smithers.sh/${project}">
-<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(mark.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ').replace("var(--signal)", "#ff6637"))}">
+<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(symbol)}">
 <style>${typography()}\n${readingFont()}\n${paper}\n${css}\n${plateStyles()}
 body.loading .page {display:none!important}
 .page[hidden], #projects[hidden], #open-projects[hidden]{display:none!important}

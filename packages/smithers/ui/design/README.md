@@ -87,9 +87,16 @@ The CI playground has examples at `#paper`, `#buttons`, `#badges` and
 `#paper-tokens`. Run `node --test packages/ci/scripts/playground.browser.mjs`
 from the repository root.
 
-## Factory identity
+## Smithers identity
 
-Use the layered S with a single product name. React hosts can render
+Use [Double Take](../../../../apps/mvp/scripts/factory/web/mark.svg) with a single product name.
+The S repeats the tab and socket from a Flows block. The shared SVG switches
+from violet (`#6146ca`) to lavender (`#bdaaff`) on dark surfaces and uses
+shorter teeth at 16–24 px. Keep its square viewBox and transparent margin.
+The Agent site uses a static tab for its favicon and styles its mark in the
+external stylesheet to preserve its content security policy.
+
+React hosts can render
 `<ProductMark label="Flows" src="/favicon.svg" />`. The icon is decorative.
 The defaults are Smithers and `/icon.svg`. Keep `Wordmark` for the six-line text artwork.
 
@@ -99,7 +106,7 @@ Reserve status colors for outcomes. Keep the same meaning when the theme changes
 `identity.css` exposes the variables alone to standalone pages. Load `type.css`
 from a workspace build for the local Geist fonts.
 
-After changing the Factory symbol or Paper roles, run these from the repository root.
+After changing Double Take or Paper roles, run these from the repository root.
 
 ```sh
 node packages/smithers/ui/design/sync-identity.mjs
@@ -110,6 +117,7 @@ node apps/mvp/scripts/render-icons.mjs
 sh apps/mvp/scripts/render-social-card.sh
 node apps/site/scripts/render-og.mjs
 node packages/ci/scripts/site/build.mjs
+node apps/factory-site/build.mjs
 node --test packages/smithers/ui/design/identity.test.mjs
 ```
 

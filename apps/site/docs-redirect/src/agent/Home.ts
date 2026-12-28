@@ -1,5 +1,6 @@
 import { browser, download } from "./Example"
-import { favicon, html, text } from "./Page"
+import { favicon } from "./Mark"
+import { html, text } from "./Page"
 import { css } from "./Style"
 
 const page = { kind: "text/html", body: html }

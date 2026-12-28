@@ -230,7 +230,7 @@ test("Smithers CI landing page works with a keyboard, denied clipboard access an
   assert.ok(elapsed < 2000, "local homepage must show the copy button within two seconds")
   assert.equal(await page.locator("h1").textContent(), "Fail fast Reuse work")
   assert.equal(await page.locator("h1 em").evaluate(el => getComputedStyle(el).fontStyle), "italic")
-  assert.equal(await page.locator(".logo svg.product-symbol").getAttribute("viewBox"), "-1 -1 50 50")
+  assert.equal(await page.locator(".logo svg.product-symbol").getAttribute("viewBox"), "0 0 64 64")
   assert.equal(await page.locator(".logo b").innerText(), "CI")
   assert.equal(await page.locator(".pipeline, #demo h2, .instrument, form, .measurement").count(), 0)
   assert.equal(await page.locator("nav a[href='/contact']").count(), 1)

@@ -1,3 +1,5 @@
+import { mark } from "./Mark"
+
 const docs = "https://github.com/smithersai/smithers/tree/main/packages/smithers/agent/docs"
 const repo = "https://github.com/smithersai/smithers"
 const install = "npx --yes smthrs@1.0.0-rc.29 tui --approve ask"
@@ -12,14 +14,6 @@ const check = icon('<path d="m4 13 5 5L20 6"/>')
 const reset = icon('<path d="M3 5v6h6M4 10a8 8 0 1 1 2 8"/>')
 const download = icon('<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>')
 const theme = icon('<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/>')
-const mark = `<svg class="mark" aria-hidden="true" viewBox="-1 -1 50 50" xmlns="http://www.w3.org/2000/svg" fill="#ffda31" stroke="#171627" stroke-width="2.9" stroke-linejoin="round">
-
-  <path fill="#fa873c" d="M4 13 23 22 35 15l9 4v-9L27 3ZM4 30l14-7 26 9-22 13-18-7Z"/>
-  <path d="M4 30 21 37 35 31 10 23Q4 21 4 16v-3Q4 10 9 8L24 2q3-1 6 .2L44 8l-9 5-8-3-14 6 25 8q6 2 6 7v2q0 3.5-5 5.5L24 45q-3 1.5-6 0L4 39Z"/>
-  <path fill="#ffe55a" d="M4 13q0-3 5-5L24 2q3-1 6 .2L44 8l-9 5-8-3-14 6 25 8q6 2 6 7v2q-1-1-6-1L10 23Q4 21 4 16Z"/>
-  <path d="M4 13q1 3 9 3m22 15q7 2 9 2" fill="none"/>
-  <path fill="none" stroke="#fff6ad" stroke-width="1.65" stroke-linecap="round" d="m10.5 10.5 14.3-5.8q2-.9 4.3 0l7 2.8"/>
-</svg>`
 const command = (id: string, text: string, label: string) =>
   `<div class="cmd"><code id="${id}">${text}</code><button aria-label="Copy ${label}" data-target="${id}">${copy}${check}</button></div>`
 
@@ -128,7 +122,6 @@ export const html = `<!doctype html>
 <a href="${docs}">Agent docs</a><a href="${repo}/tree/main/packages/smithers/agent">Source</a></footer>
 </body></html>`
 
-export const favicon = mark
 export const text = `# Smithers Agent
 
 Start the terminal coding agent in a repository with Node 26.4+ and a configured model.
