@@ -596,7 +596,8 @@ test('signed-out endpoints must match the expected JSON refusal', async () => {
 const workflowSpec = { repository: 'example/team', branch: 'main', event: 'push', file: 'ci.yml', steps: ['Build'] }
 const run = {
   id: 42, run_attempt: 2, head_branch: 'main', head_sha: 'b'.repeat(40), event: 'push', path: '.github/workflows/ci.yml',
-  status: 'queued', conclusion: null, head_repository: { full_name: workflowSpec.repository }
+  status: 'queued', conclusion: null, repository: { full_name: workflowSpec.repository },
+  head_repository: { full_name: workflowSpec.repository }
 }
 const job = {
   run_attempt: 2, run_id: 42, head_sha: run.head_sha, id: 7, status: 'completed', conclusion: 'failure',
@@ -873,7 +874,7 @@ test('completed and open failures stay attached to their own job links in either
 
 test('the detail limit never separates a failure label from its job link', async () => {
   const repository = 'a'.repeat(39) + '/' + 'b'.repeat(100)
-  const active = { ...run, head_repository: { full_name: repository } }
+  const active = { ...run, repository: { full_name: repository }, head_repository: { full_name: repository } }
   const label = 'C'.repeat(48)
   const open = { ...job, id: 8, status: 'in_progress', conclusion: null, steps: [
     { name: label, status: 'completed', conclusion: 'failure' }
@@ -3000,6 +3001,46 @@ test('a pinned push never follows a newer commit or picks one of several runs', 
     ...['', 'abcd', headSha.toUpperCase(), headSha + '&event=push', null, [headSha]].map(headSha => ({ headSha }))]) {
     assert.throws(() => githubWorkflow(info('ci'), async () => {}, { ...spec, ...change }, now), /Invalid workflow selector/)
   }
+})
+
+test('a pinned push needs complete jobs from its own attempt even without a required roster', async () => {
+  const spec = { ...workflowSpec, headSha: run.head_sha }
+  const green = { ...run, status: 'completed', conclusion: 'success' }
+  const skipped = { ...job, conclusion: 'skipped' }
+  for (const jobs of [[], [skipped], [built, job], [built, { ...job, conclusion: 'cancelled' }],
+    [built, built], [{ ...built, run_attempt: 1 }], [{ ...built, run_id: 41 }],
+    [{ ...built, head_sha: 'a'.repeat(40) }], [{ ...built, status: 'in_progress', conclusion: null }]]) {
+    const result = await answer(actions({ total_count: jobs.length, jobs }, green, spec).reader)
+    assert.equal(result.verdict, 'unknown', JSON.stringify(jobs))
+    assert.equal(result.evidence[0].status, 'partial')
+    assert.equal(result.evidence[0].subject, run.head_sha)
+  }
+  const page = { total_count: 2, jobs: [built, skipped] }
+  const good = actions(page, green, spec)
+  const verified = await answer(good.reader)
+  assert.equal(verified.verdict, 'verified')
+  assert.deepEqual(await answer(good.reader), verified)
+  assert.equal(good.calls.length, 2)
+  assert.match(good.calls[1], /\/runs\/42\/attempts\/2\/jobs\?per_page=50$/)
+  for (const response of [() => { throw Error('offline') }, () => Response.json(page, { status: 206 })]) {
+    const unavailable = await answer(actions(response, green, spec).reader)
+    assert.equal(unavailable.verdict, 'unknown')
+    assert.match(unavailable.evidence[0].detail, /Job detail unavailable/)
+  }
+})
+
+test('a matching commit and head repository cannot qualify a foreign workflow run', async () => {
+  const spec = { ...workflowSpec, headSha: run.head_sha }
+  for (const repository of [undefined, { full_name: 'other/team' }]) {
+    const green = { ...run, repository, status: 'completed', conclusion: 'success' }
+    const { reader, calls } = actions({ total_count: 1, jobs: [built] }, green, spec)
+    assert.equal((await answer(reader)).verdict, 'unknown')
+    assert.equal(calls.length, 1)
+  }
+  const partial = githubWorkflow(info('ci'), async () => Response.json({
+    total_count: 1, workflow_runs: [{ ...run, status: 'completed', conclusion: 'success' }]
+  }, { status: 206 }), spec, now)
+  assert.equal((await answer(createReader(options([partial])))).evidence[0].status, 'unavailable')
 })
 
 test('a pinned workflow cannot inherit a fresh pass for a different commit', async () => {

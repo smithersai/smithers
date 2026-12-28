@@ -283,13 +283,19 @@ const ci = githubWorkflow(
 To follow one candidate while other commits land, set `headSha` on each
 push selector to the same full, lowercase 40-character commit ID. Supply
 it in trusted host configuration. Keep a separate topic for current main.
-The reader asks GitHub for that exact push with `head_sha`, checks the
-returned revision before reading jobs and requires one matching run. An
-empty response, ambiguous result or another commit cannot pass. Activity
-windows and manual dispatches cannot use this selector. Give different
-revisions distinct source IDs or separate history stores to avoid reusing
-an earlier observation. Combine `requiredJobs` and `budgetSeconds` to
-check a deadline against the original attempt, including its queue time.
+The reader asks GitHub for that exact push with `head_sha` and requires one
+matching run. Both the workflow repository and the head repository must
+match the configured repository. Activity windows and manual dispatches
+cannot use this selector.
+
+A successful pinned push gets one job lookup even without `requiredJobs`.
+The exact attempt must have at least one successful job and all other
+jobs must have succeeded or been skipped. Missing or incomplete job data
+leaves the verdict unknown. Set `requiredJobs` to prevent specific jobs
+from being skipped. Add `budgetSeconds` to check the deadline against the
+original attempt, including its queue time. Use a fresh source ID or
+history store when upgrading or changing revisions so a cached workflow
+summary cannot stand in for job evidence.
 
 Configure exact step names of up to 64 characters in the host allowlist.
 Letters and digits must be ASCII. Spaces and the characters `_ . ( ) , % / + -`

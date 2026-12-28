@@ -794,7 +794,7 @@ export function githubWorkflow(
   const pin = headSha ? { expectedSubject: headSha } : {}
   return recorded({ ...info, ...pin, url: repo + "/actions" + path }, async (signal) => {
     const started = now()
-    const page = await documentJson(await get(url, signal))
+    const page = await documentJson(await get(url, signal), 200)
     const at = now()
     if (!object(page) || !Array.isArray(page.workflow_runs)) return
     if (headSha !== undefined) {
@@ -822,7 +822,8 @@ export function githubWorkflow(
     const seen = new Set<number>()
     for (const row of page.workflow_runs) {
       if (
-        !object(row) || !object(row.head_repository) ||
+        !object(row) || !object(row.repository) || row.repository.full_name !== repository ||
+        !object(row.head_repository) ||
         row.head_repository.full_name !== repository || row.path !== ".github/workflows/" + file ||
         row.head_branch !== branch || row.event !== event || !positive(row.id) || seen.has(row.id) ||
         typeof row.head_sha !== "string" || !/^[a-f0-9]{40}$/.test(row.head_sha) ||
@@ -851,8 +852,9 @@ export function githubWorkflow(
     const complete = row.status === "completed"
     const result = complete ? row.conclusion : row.status
     const success = complete && result === "success"
-    // A reporting lane can fail under continue-on-error on a green dispatch.
-    const inspectSuccess = success && (event === "workflow_dispatch" || required.size > 0)
+    // A green workflow can hide a failed reporting job or have no jobs at all.
+    // Inspect pinned candidates even when the host hasn't named a required roster.
+    const inspectSuccess = success && (headSha !== undefined || event === "workflow_dispatch" || required.size > 0)
     const inspectHistory = (outcome: unknown) =>
       failed(outcome) || outcome === "cancelled" || (event === "workflow_dispatch" && outcome === "success")
     const failure = complete && failed(result)
@@ -874,7 +876,7 @@ export function githubWorkflow(
             detailSignal
           )
           summaries[index] = jobSummary(
-            await documentJson(jobs),
+            await documentJson(jobs, 200),
             run.id,
             run.attempt,
             run.subject,

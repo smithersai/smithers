@@ -190,7 +190,8 @@ function trial(scenario) {
       calls[0]++
       if (!observeStep) assert.ok(url.endsWith('&head_sha=' + revision))
       return Response.json({ total_count: 1, workflow_runs: [{
-        id: 1, head_repository: { full_name: 'example/team' }, head_branch: 'main', event: 'push',
+        id: 1, repository: { full_name: 'example/team' }, head_repository: { full_name: 'example/team' },
+        head_branch: 'main', event: 'push',
         head_sha: revision, path: '.github/workflows/ci.yml', status: 'pending', run_attempt: 1,
         created_at: new Date(at - 300_000).toISOString().replace('.000Z', 'Z')
       }] })
@@ -301,9 +302,10 @@ function record(scenario, times) {
 
 // At the job page limit each cold call may read one run and one job
 // page. The warm call must reuse the receipt even on a non-passing decision.
-for (const kind of ['release', 'budget', 'ran', 'idle']) {
+for (const kind of ['release', 'pinned', 'budget', 'ran', 'idle']) {
   const times = { cold: [], warm: [] }
-  const data = pages(kind, kind === 'release' ? { jobs: [...Array(49).fill('success'), 'failure'] } : {})
+  const green = kind === 'release' || kind === 'pinned'
+  const data = pages(kind, green ? { jobs: [...Array(49).fill('success'), 'failure'] } : {})
   for (let i = 0; i < samples; i++) {
     let requests = 0
     const source = workflow(kind, async url => {
@@ -319,8 +321,8 @@ for (const kind of ['release', 'budget', 'ran', 'idle']) {
       times[phase].push(performance.now() - start)
       assert.equal(requests, 2, kind)
       const [row] = answer.structuredContent.evidence
-      assert.equal(row.status, { release: 'partial', budget: 'fail', ran: 'pending', idle: 'fail' }[kind])
-      if (kind === 'release') assert.ok(row.references[0].url.endsWith('/job/50'))
+      assert.equal(row.status, { release: 'partial', pinned: 'partial', budget: 'fail', ran: 'pending', idle: 'fail' }[kind])
+      if (green) assert.ok(row.references[0].url.endsWith('/job/50'))
     }
   }
   record('workflow ' + kind, times)
