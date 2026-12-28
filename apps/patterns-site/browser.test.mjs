@@ -644,6 +644,94 @@ test("export tabs copy exact artifacts, switch install targets and download the 
   assert.equal(await previewText(page), output.markdown)
 })
 
+test("invalid component slots and missing subflows explain why export is blocked", async t => {
+  const page = await open(t)
+  for (const [role, message] of [
+    ["Subflow", "Sub-workflow “missing” is not available."],
+    ["Component slot", "Slots only work inside a component."]
+  ]) {
+    const flow = { name: role, trigger: runBlock("manual"), steps: [runBlock("tool", "Missing", { role, text: "missing" })] }
+    await myFlows(page)
+    await page.locator("#import").setInputFiles({
+      name: "draft.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(flow))
+    })
+    await page.locator("#guide").waitFor({ state: "hidden" })
+    await action(page, "export")
+    assert.equal(await page.locator("#notice").innerText(), message)
+    assert.ok(await page.locator("#notice").isVisible())
+    assert.ok(await page.locator("#popup").isHidden())
+  }
+})
+
+async function enableWorkspace(page) {
+  // Exercise the optional host interface with a real origin-private workspace.
+  await page.evaluate(() => {
+    window.__smithersMcp = {
+      async installSkill(payload) {
+        const root = await navigator.storage.getDirectory()
+        const dir = await root.getDirectoryHandle(payload.name, { create: true })
+        for (const [name, body] of Object.entries({
+          "SKILL.md": payload.markdown, "flow.ts": payload.typescript,
+          "trigger.json": JSON.stringify(payload.trigger), "draft.json": JSON.stringify(payload.draft)
+        })) {
+          const file = await dir.getFileHandle(name, { create: true })
+          const writer = await file.createWritable()
+          await writer.write(body)
+          await writer.close()
+        }
+      },
+      runStep: () => "0 or 1"
+    }
+  })
+}
+
+async function assertWorkspace(page, flow) {
+  const output = exportSkill(flow)
+  const files = await page.evaluate(async name => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(name)
+    const result = {}
+    for await (const [path, file] of dir.entries()) result[path] = await (await file.getFile()).text()
+    return result
+  }, output.name)
+  assert.deepEqual(files, {
+    "SKILL.md": output.markdown, "flow.ts": exportTypeScript(flow),
+    "trigger.json": JSON.stringify(output.trigger), "draft.json": JSON.stringify(flow)
+  })
+}
+
+test("ZIP and workspace install keep the previewed revision across a background edit", async t => {
+  const page = await open(t)
+  const flow = await draft(page)
+  await enableWorkspace(page)
+  await action(page, "preview")
+  await action(page, "install")
+  await page.locator("#name").evaluate(input => {
+    input.value = "Updated elsewhere"
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  await action(page, "mcp-install")
+  await page.locator(".export-status").filter({ hasText: "Installed to workspace" }).waitFor()
+  await assertWorkspace(page, flow)
+  const [zip] = await Promise.all([page.waitForEvent("download"), action(page, "download-zip")])
+  const source = exportTypeScript(flow)
+  assert.deepEqual(readFileSync(await zip.path()), Buffer.from(skillBundleZip(exportSkill(flow), source)))
+  await action(page, "typescript")
+  assert.equal(await previewText(page), source)
+  await page.keyboard.press("Escape")
+  await action(page, "preview")
+  assert.equal(await previewText(page), exportSkill({ ...flow, name: "Updated elsewhere" }).markdown)
+})
+
+test("more export options keeps the selected coding agent in Add to project", async t => {
+  const page = await open(t, 320)
+  const flow = await draft(page)
+  await action(page, "export")
+  await page.locator("#skill-agent").selectOption("codex")
+  await page.locator(".skill-install [data-action=preview]").click()
+  await action(page, "prompt")
+  assert.equal(await previewText(page), installPrompt(flow, "codex"))
+})
+
 test("a copied flow opens at boot and on hash change, leaving the local draft recoverable", async t => {
   const page = await open(t)
   await grantClipboard(page)
@@ -975,41 +1063,12 @@ test("a deleted input stays disconnected until restored and the trigger caps inp
 test("workspace installation passes the complete archive sources and a malformed connected decision stops playback", async t => {
   const page = await open(t)
   const flow = await draft(page)
-  const output = exportSkill(flow)
-  // Exercise the optional host interface with a real origin-private workspace.
-  // A faulty classifier must never implicitly select a branch.
-  await page.evaluate(() => {
-    window.__smithersMcp = {
-      async installSkill(payload) {
-        const root = await navigator.storage.getDirectory()
-        const dir = await root.getDirectoryHandle(payload.name, { create: true })
-        for (const [name, body] of Object.entries({
-          "SKILL.md": payload.markdown, "flow.ts": payload.typescript,
-          "trigger.json": JSON.stringify(payload.trigger), "draft.json": JSON.stringify(payload.draft)
-        })) {
-          const file = await dir.getFileHandle(name, { create: true })
-          const writer = await file.createWritable()
-          await writer.write(body)
-          await writer.close()
-        }
-      },
-      runStep: () => "0 or 1"
-    }
-  })
+  await enableWorkspace(page)
   await action(page, "preview")
   await action(page, "install")
   await action(page, "mcp-install")
   await page.locator(".export-status").filter({ hasText: "Installed to workspace" }).waitFor()
-  const files = await page.evaluate(async name => {
-    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(name)
-    const result = {}
-    for await (const [path, file] of dir.entries()) result[path] = await (await file.getFile()).text()
-    return result
-  }, output.name)
-  assert.deepEqual(files, {
-    "SKILL.md": output.markdown, "flow.ts": exportTypeScript(flow),
-    "trigger.json": JSON.stringify(output.trigger), "draft.json": JSON.stringify(flow)
-  })
+  await assertWorkspace(page, flow)
   await page.keyboard.press("Escape")
   await page.locator('[data-node="1"]').click()
   await action(page, "delete")

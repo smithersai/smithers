@@ -87,7 +87,9 @@ When working offline, open the **Export** icon, choose **More export options** a
 
 To hand a workflow off to an agent, open the **Export** icon, choose your coding agent, and select **Copy prompt**. Paste the copied prompt into your agent at the **project root** to install a skill that calls the workflow. Review the **Preview prompt and setup** section beforehand, and review proposed changes before letting the agent enable a trigger.
 
-**More export options** opens tabs for direct file hand-offs.
+**More export options** keeps your coding agent and the version you previewed
+across tabs, ZIP downloads and workspace installs. Close and reopen **Export**
+to include edits made while the preview was open.
 
 - **SKILL.md** — Copy, download `SKILL.md`, or **Download ZIP** for your agent skills folder.
 - **Install** — Pick an install target, **Copy command**, **Download ZIP**, or select **Install to workspace** when available.
@@ -95,6 +97,16 @@ To hand a workflow off to an agent, open the **Export** icon, choose your coding
 - **Trigger** — Copy or download the `contributes.triggers` entry for host registration.
 
 Use **Skill settings** to set a custom skill name, activation description, allowed tools, capabilities, preferred model, or automatic model invocation toggle. Use **Import SKILL.md** under **New flow → Patterns → My flows** to paste a Markdown skill into the canvas and review the converted steps before installing.
+
+When a title contains no letters or digits that convert to ASCII, Flows adds
+a stable suffix to `smithers-flow` so different titles get their own folders.
+Check **Install** before replacing an older skill. Use **Skill settings** to
+keep an existing name. Imported multiline descriptions appear on one line.
+
+From the repository root, run `node apps/patterns-site/export.mjs draft.json`
+to print the skill with built-in components expanded. Use `--install codex`
+to print the installation command for Codex. Export local subflows from the
+browser where you saved them.
 
 ## Create a Workflow
 

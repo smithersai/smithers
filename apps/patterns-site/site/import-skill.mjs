@@ -20,7 +20,8 @@ function parseFrontmatter(markdown) {
   const fields = {}
   const lines = match[1].split("\n")
   let currentListKey = null
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
     if (currentListKey && /^\s+-\s+(.+)$/.test(line)) {
       fields[currentListKey].push(unquoteYaml(line.replace(/^\s+-\s+/, "")))
       continue
@@ -30,7 +31,15 @@ function parseFrontmatter(markdown) {
     if (!kv) continue
     const [, key, rest] = kv
     const trimmed = rest.trim()
-    if (!trimmed) {
+    if (key === "description" && /^[>|][+-]?(?:\s+#.*)?$/.test(trimmed)) {
+      // The activation description is one line in the editor and in exports.
+      const parts = []
+      while (i + 1 < lines.length && /^(?:\s|$)/.test(lines[i + 1])) {
+        const part = lines[++i].trim()
+        if (part) parts.push(part)
+      }
+      fields[key] = parts.join(" ")
+    } else if (!trimmed) {
       fields[key] = []
       currentListKey = key
     } else if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
@@ -139,8 +148,10 @@ function parsePatternsList(lines, startIndex, baseIndent) {
     const control = parseControl(bodyText)
 
     let step
-    const agentM = bodyText.match(/^Act as ([^.\n]+)\.\s*([\s\S]*)$/)
-    const toolM = bodyText.match(/^Use the authorized ([^.\n]+) tool\.\s*([\s\S]*)$/)
+    // Quote agent names containing sentence breaks. Earlier unquoted
+    // exports can still contain dotted names, such as node.js or fs.read.
+    const agentM = bodyText.match(/^Act as ("(?:[^"\\\n]|\\.)*"|[^\n]+?)\.(?:\s+|$)([\s\S]*)$/)
+    const toolM = bodyText.match(/^Use the authorized ([^\n]+?) tool\.\s*([\s\S]*)$/)
     const approveM = bodyText.match(/^Ask a person for approval\.\s*([\s\S]*?)(?:\s*Stop here unless they explicitly approve\.)?$/)
     const outputM = bodyText.match(/^Produce this output\.\s*([\s\S]*)$/)
     const branchM = bodyText.match(/^Evaluate this condition and follow only the matching path\.\s*([\s\S]*)$/)
@@ -225,7 +236,8 @@ function parsePatternsList(lines, startIndex, baseIndent) {
     } else if (evalM) {
       step = block("eval", rawName.trim().slice(0, 80), { threshold: evalM[1], text: evalM[2] })
     } else if (agentM) {
-      step = block("agent", rawName.trim().slice(0, 80), { role: agentM[1].trim().slice(0, 80), ...extractFormat(agentM[2].trim() || rawName) })
+      const role = agentM[1].startsWith('"') ? unquoteYaml(agentM[1]) : agentM[1].trim()
+      step = block("agent", rawName.trim().slice(0, 80), { role: role.slice(0, 80), ...extractFormat(agentM[2].trim() || rawName) })
     } else if (toolM) {
       step = block("tool", rawName.trim().slice(0, 80), { role: toolM[1].trim().slice(0, 80), ...extractFormat(toolM[2].trim() || rawName) })
     } else if (approveM) {
