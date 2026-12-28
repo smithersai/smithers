@@ -4456,14 +4456,18 @@ const executeWith = (
           }
         })
         if (wrote === undefined) return false
+        // Read while the archives are unpacked: it takes as long as a fifth of that, and is asked for below.
+        void Promise.allSettled([manifestOf(node, stored)])
         // Whatever is there now was written before this millisecond ends.
         const began = wrote.restored ? beforeList : BigInt(Date.now() + 1) * 1_000_000n
         if (!wrote.restored) {
           const unpacked = yield* spawnNode(node, root, [
             "/bin/sh",
             "-c",
-            "\"$1\" -C \"$3\" -xpPf \"$2.tar\" --delay-directory-restore && " +
-            "{ [ -z \"$4\" ] || \"$1\" -C \"$4\" -xpf \"$2.machine.tar\" --delay-directory-restore; }",
+            // The two archives go to separate places, so they are unpacked at once. Either failing fails both.
+            "{ [ -z \"$4\" ] || \"$1\" -C \"$4\" -xpf \"$2.machine.tar\" --delay-directory-restore; } & " +
+            "beside=$!; \"$1\" -C \"$3\" -xpPf \"$2.tar\" --delay-directory-restore; own=$?; " +
+            "wait \"$beside\" && exit \"$own\"",
             "sh",
             tar,
             stem,

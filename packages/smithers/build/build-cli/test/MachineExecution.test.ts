@@ -1112,6 +1112,37 @@ describe("an observed target on a machine", () => {
     expect(await run(all)).toEqual({ install: "hit", lint: "ran", test: "hit" })
   })
 
+  tracedIt("runs the step when either of its two archives cannot be unpacked, though the other is", async () => {
+    const { logs, root, run, write } = await fixture(() => {
+      const tool = on("job", "mkdir -p deps ~/bin && echo one > deps/one && echo two > deps/two && echo x > ~/bin/x")
+      return { tool, uses: on("job", "grep -q two deps/two && grep -q x ~/bin/x && grep -q b b.txt", [tool]) }
+    })
+    expect(await run(["uses"])).toEqual({ tool: "ran", uses: "ran" })
+    // Both archives list the names they hold, and unpacking one of them fails: the disk is full, or a block is bad.
+    const tar = Path.join(root, "..", "failing-tar")
+    const calls = Path.join(root, "..", "failing-tar.calls")
+    for (const [option, archive] of [["-xpf", "the machine's"], ["-xpPf", "the workspace's"], ["", "neither"]]) {
+      await Fs.writeFile(
+        tar,
+        `#!/bin/sh\nfor a in "$@"; do case "$a" in -x*) echo "$a" >> "${calls}"\n` +
+          `[ "$a" = "${option}" ] && exit 2;; esac; done\nexec tar "$@"\n`,
+        { mode: 0o755 }
+      )
+      await Fs.writeFile(calls, "")
+      logs.length = 0
+      await write("b.txt", `b, and ${archive} archive fails\n`)
+      expect(
+        await run(["uses"], {
+          ...executionServicesLive,
+          findOnPath: (name, ...rest) =>
+            name === "tar" ? Effect.succeed(tar) : executionServicesLive.findOnPath(name, ...rest)
+        })
+      ).toEqual({ tool: "hit", uses: "ran" })
+      expect((await Fs.readFile(calls, "utf8")).trim().split("\n").sort()).toEqual(["-xpPf", "-xpf"])
+      expect(logs.some((line) => line.endsWith("could not be put back; it runs for //:uses"))).toBe(option !== "")
+    }
+  })
+
   tracedIt(
     "finds what an answered step left in its machine's temporary directory, put back on a machine that starts empty",
     async () => {
