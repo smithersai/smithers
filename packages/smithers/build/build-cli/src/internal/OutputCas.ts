@@ -15,6 +15,7 @@ import * as Fs from "node:fs/promises"
 import * as Path from "node:path"
 import * as CacheEvidence from "./CacheEvidence.ts"
 import { errorCode, optionalOpenFlag } from "./Fs.ts"
+import * as TreePacks from "./TreePacks.ts"
 
 /** The protocol's per-artifact ceiling, also the fixed chunk size.
  * @category artifacts
@@ -373,6 +374,23 @@ const mapManifests = async (
   return { ...value, manifests, files }
 }
 
+// A program can return a build record or a declared-output result. Both
+// carry identical directory manifests, possibly wrapped with read evidence.
+// Check the shape on both sides. Standalone file declarations, ordinary
+// entries and older readers retain the direct-reference limit.
+const wideTree = (output: unknown): output is object => {
+  const build = CacheEvidence.decode(output)?.result ?? output
+  if (
+    typeof build !== "object" || build === null || !("kind" in build) ||
+    (build.kind !== "build" && build.kind !== "target-outputs") ||
+    !("manifests" in build) || !Array.isArray(build.manifests) ||
+    ("files" in build && (!Array.isArray(build.files) || build.files.length > 0))
+  ) return false
+  // This is only a cheap prefilter. mapFiles validates the actual entries
+  // before any digest is used to read a blob.
+  return build.manifests.reduce((n, tree) => n + (tree?.entries?.length ?? 0), 0) > referenceLimit
+}
+
 /** Prepares remote file representations and all direct retention references.
  * @category artifacts
  * @since 1.0.0
@@ -382,6 +400,22 @@ export const prepare = async (
   output: unknown,
   publish = writeBlob
 ): Promise<{ output: unknown; digests: Array<string> }> => {
+  if (wideTree(output)) {
+    const distinct = new Set<string>()
+    await mapFiles(output, async (file) => {
+      distinct.add(file.digest)
+      return file
+    })
+    if (distinct.size > referenceLimit) {
+      if (distinct.size > TreePacks.maxFiles) throw new OutputLimitError("too many packed files")
+      const packs = await TreePacks.pack([...distinct], async (digest, maximum) => {
+        if ((await Fs.lstat(Path.join(cas, digest))).size > maximum) throw new OutputLimitError("packed file too large")
+        return readBlob(cas, digest, maximum)
+      }, (digest, bytes) => publish(cas, digest, bytes))
+      if (!packs) throw new OutputLimitError("too many tree packs")
+      return { output: { ...output, treePacksV1: packs }, digests: [...packs].sort() }
+    }
+  }
   const budget = makeOutputBudget()
   const indexes = new Map<string, string | undefined>()
   const prepared = await mapFiles(output, async (file) => {
@@ -562,6 +596,27 @@ export const hydrate = async (
     })
   }
   if (complete.size === files.size) return true
+
+  if (files.size > referenceLimit && typeof output === "object" && output !== null && "treePacksV1" in output) {
+    const packs = output.treePacksV1
+    if (!wideTree(output) || files.size > TreePacks.maxFiles || !TreePacks.valid(packs)) return false
+    const digests = [...files.keys()].sort()
+    let cursor = 0
+    for (const digest of packs) {
+      const available = await limit(async () =>
+        await hasFile(cas, digest, chunkBytes) ||
+        await fetchBlob(digest, packs.length) !== false
+      )
+      if (!available) return false
+      cursor = await limit(async () =>
+        TreePacks.unpack(await readBlob(cas, digest), digests, cursor, async (id, bytes) => {
+          if (!complete.has(id)) await writeBlob(cas, id, bytes)
+        })
+      )
+      if (cursor < 0) return false
+    }
+    return cursor === files.size
+  }
 
   // Account every direct reference before the first fetch, then every unique
   // whole file and chunk reference before a chunk is fetched or a large
