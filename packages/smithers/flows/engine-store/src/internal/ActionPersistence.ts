@@ -21,6 +21,7 @@ import { CacheStore } from "@smthrs/step-cache"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Metric from "effect/Metric"
@@ -1067,11 +1068,13 @@ const atomically = <A, E, R>(dispatch: Dispatch, effect: Effect.Effect<A, E, R>)
  * is an ordinary "someone else owns this attempt now" outcome, and its
  * self-interruption belongs to the caller, outside the transaction.
  */
-const settleAttempt = (
+const settleAttempt = <R = never>(
   dispatch: Dispatch,
   row: AttemptStore.FinishAttempt,
   records: ReadonlyArray<JournalEvent.Input>,
-  emit: Emit = emitLifecycle
+  emit: Emit = emitLifecycle,
+  /** Commits with the terminal row, after its records. It must settle its own failures. */
+  beside: Effect.Effect<void, never, R> = Effect.void
 ) =>
   atomically(
     dispatch,
@@ -1089,6 +1092,7 @@ const settleAttempt = (
       if (row.state === "succeeded" && dispatch.callFacts.settles) {
         yield* emitCommittedCallFact(dispatch)
       }
+      yield* beside
       return true
     })
   )
@@ -1200,18 +1204,28 @@ const inconsistencyReceiver = (dispatch: Dispatch) =>
         : Inconsistency.make({ journal: dispatch.journal, verdict: "fail", owner: dispatch.deps.owner })
   )
 
+/** One sealed completion to record into the cache. */
+interface Recording {
+  readonly result: unknown
+  readonly admission: CacheAdmission.PublishCompletion<AttemptMeta>
+  readonly createdAtMs: number
+}
+
 /**
  * Records the sealed completion into the shared cache with provenance,
  * failing (by default) on a divergent first-recorded row. Used by both
  * the fresh completion path and succeeded-attempt replay, so a crash
  * between `attempts.finish` and `cache.put` converges on restart
  * instead of leaving the cache permanently behind the journal.
+ *
+ * `committed` is what a `commitCacheRow` that joined the attempt's own
+ * completion recorded (`settleSuccess`). Without it the row commits here.
  */
-const recordCache = (dispatch: Dispatch, options: {
-  readonly result: unknown
-  readonly admission: CacheAdmission.PublishCompletion<AttemptMeta>
-  readonly createdAtMs: number
-}) =>
+const recordCache = (
+  dispatch: Dispatch,
+  options: Recording,
+  committed?: CommittedRow
+) =>
   Effect.gen(function*() {
     // BLOBS BEFORE METADATA (issue #172). Every artifact this evidence
     // references is made durable in the shared tier *before* the entry
@@ -1230,41 +1244,8 @@ const recordCache = (dispatch: Dispatch, options: {
     // treatment an unverified read set gets (issue #106).
     const meta = options.admission.meta
     let unshareable = yield* CachePublication.publishArtifacts(meta.boundary)
-    // The producer identity folds a digest of the recorded content
-    // (issue #129): a constant per-key identity made a post-eviction
-    // re-record collapse into a `Duplicate` carrying the EVICTED
-    // generation's seq, so the fresh row inherited the evicted row's
-    // exact provenance and a laggard's #119 `ifRecordedBy` fence could
-    // delete the valid new row. With the content folded in, the #124
-    // convergence re-record (identical content, rebuilt from the same
-    // persisted attempt row, so the serialization is byte-stable)
-    // still collapses into a `Duplicate` whose receipt carries the
-    // original emission's canonical seq, while a re-record with
-    // different content is a distinct producer that journals fresh
-    // provenance. A re-record whose content happens to equal the
-    // evicted generation's shares its provenance by design: the two
-    // rows are indistinguishable, so a fenced evict of one is exactly
-    // a fenced evict of the other.
-    //
-    // The digest goes through `DerivedKey`, the repo's one hashing
-    // chokepoint: RFC 8785 canonical JSON, then SHA-256. Hashing
-    // `JSON.stringify` output made "byte stable" depend on key order,
-    // and the two paths do not build `meta` the same way — the fresh
-    // path spreads an object, the convergence path decodes through
-    // `Schema.decodeUnknownEffect(AttemptMeta)`, which emits keys in
-    // schema declaration order. Today the two orders coincide, so the
-    // break was latent; adding one optional field to `AttemptMeta` or
-    // `BoundaryEvidence` above an existing one, or reordering the spread
-    // at line 1405, would have made the convergence re-record compute a
-    // different `generation`, append fresh provenance on every later
-    // dispatch, and reopen the unbounded-append regression issue #124
-    // closed. Canonical JSON makes the stability structural.
-    const generation = yield* Schema.decodeUnknownEffect(DerivedKey)({
-      kind: "cache-generation",
-      meta,
-      result: options.result
-    }).pipe(Effect.orDie)
-    const recording = yield* commitCacheRow(dispatch, meta, options, generation).pipe(
+    const commit = committed === undefined ? commitCacheRow(dispatch, options) : Effect.succeed(committed)
+    const recording = yield* commit.pipe(
       Effect.catchTag("@smthrs/step-cache/CacheStoreError", (error) =>
         // Only availability of the local transaction is optional. A known
         // deterministic Conflict below still belongs to Inconsistency.
@@ -1314,55 +1295,88 @@ const recordCache = (dispatch: Dispatch, options: {
  * tried to record and the `cache-conflict` entry below says how it
  * resolved.
  */
-const commitCacheRow = (
-  dispatch: Dispatch,
-  meta: AttemptMeta,
-  options: { readonly result: unknown; readonly createdAtMs: number },
-  generation: string
-) => {
-  const { cache, deps, keyDigest, lineageId } = dispatch
-  return atomically(
-    dispatch,
-    Effect.gen(function*() {
-      const receipt = yield* emitLifecycle(
-        dispatch,
-        JournalRecords.cacheProvenance({
-          runId: deps.runId,
-          lineageId,
-          cacheKey: keyDigest,
-          sourceId: `${deps.sourceId}:cache:${keyDigest}:recorded:${generation}`,
-          sourceSeq: 0
-        }, { keyDigest, action: "recorded" })
-      )
-      const entry = {
-        keyDigest,
-        result: options.result,
-        meta,
-        createdAtMs: options.createdAtMs,
-        recordedRunId: deps.runId,
-        recordedEventSeq: receipt.seq
-      }
-      const outcome = yield* cache.put(entry)
-      // Only an inserting put creates a head, so the insertion is
-      // journalled in the same transaction. `StepCacheFold` rebuilds the
-      // heads from these entries and never from `recorded`, which a
-      // duplicate or a losing conflict also writes (issue #2053).
-      if (outcome._tag === "Inserted") {
-        const recorded = { runId: deps.runId, eventSeq: receipt.seq }
-        yield* emitLifecycle(
+const commitCacheRow = (dispatch: Dispatch, options: Recording) =>
+  Effect.gen(function*() {
+    const { cache, deps, keyDigest, lineageId } = dispatch
+    const { meta } = options.admission
+    // The producer identity folds a digest of the recorded content
+    // (issue #129): a constant per-key identity made a post-eviction
+    // re-record collapse into a `Duplicate` carrying the EVICTED
+    // generation's seq, so the fresh row inherited the evicted row's
+    // exact provenance and a laggard's #119 `ifRecordedBy` fence could
+    // delete the valid new row. With the content folded in, the #124
+    // convergence re-record (identical content, rebuilt from the same
+    // persisted attempt row, so the serialization is byte-stable)
+    // still collapses into a `Duplicate` whose receipt carries the
+    // original emission's canonical seq, while a re-record with
+    // different content is a distinct producer that journals fresh
+    // provenance. A re-record whose content happens to equal the
+    // evicted generation's shares its provenance by design: the two
+    // rows are indistinguishable, so a fenced evict of one is exactly
+    // a fenced evict of the other.
+    //
+    // The digest goes through `DerivedKey`, the repo's one hashing
+    // chokepoint: RFC 8785 canonical JSON, then SHA-256. Hashing
+    // `JSON.stringify` output made "byte stable" depend on key order,
+    // and the two paths do not build `meta` the same way — the fresh
+    // path spreads an object, the convergence path decodes through
+    // `Schema.decodeUnknownEffect(AttemptMeta)`, which emits keys in
+    // schema declaration order. Today the two orders coincide, so the
+    // break was latent; adding one optional field to `AttemptMeta` or
+    // `BoundaryEvidence` above an existing one, or reordering the spread
+    // at line 1405, would have made the convergence re-record compute a
+    // different `generation`, append fresh provenance on every later
+    // dispatch, and reopen the unbounded-append regression issue #124
+    // closed. Canonical JSON makes the stability structural.
+    const generation = yield* Schema.decodeUnknownEffect(DerivedKey)({
+      kind: "cache-generation",
+      meta,
+      result: options.result
+    }).pipe(Effect.orDie)
+    return yield* atomically(
+      dispatch,
+      Effect.gen(function*() {
+        const receipt = yield* emitLifecycle(
           dispatch,
-          JournalRecords.cacheProvenance(cacheSource(dispatch, "admitted", recorded), {
-            keyDigest,
-            action: "admitted",
-            recordedRunId: recorded.runId,
-            recordedEventSeq: recorded.eventSeq
-          })
+          JournalRecords.cacheProvenance({
+            runId: deps.runId,
+            lineageId,
+            cacheKey: keyDigest,
+            sourceId: `${deps.sourceId}:cache:${keyDigest}:recorded:${generation}`,
+            sourceSeq: 0
+          }, { keyDigest, action: "recorded" })
         )
-      }
-      return { entry, outcome }
-    })
-  )
-}
+        const entry = {
+          keyDigest,
+          result: options.result,
+          meta,
+          createdAtMs: options.createdAtMs,
+          recordedRunId: deps.runId,
+          recordedEventSeq: receipt.seq
+        }
+        const outcome = yield* cache.put(entry)
+        // Only an inserting put creates a head, so the insertion is
+        // journalled in the same transaction. `StepCacheFold` rebuilds the
+        // heads from these entries and never from `recorded`, which a
+        // duplicate or a losing conflict also writes (issue #2053).
+        if (outcome._tag === "Inserted") {
+          const recorded = { runId: deps.runId, eventSeq: receipt.seq }
+          yield* emitLifecycle(
+            dispatch,
+            JournalRecords.cacheProvenance(cacheSource(dispatch, "admitted", recorded), {
+              keyDigest,
+              action: "admitted",
+              recordedRunId: recorded.runId,
+              recordedEventSeq: recorded.eventSeq
+            })
+          )
+        }
+        return { entry, outcome }
+      })
+    )
+  })
+
+type CommittedRow = Effect.Success<ReturnType<typeof commitCacheRow>>
 
 /**
  * Resolves a cache row another writer recorded first: a declared
@@ -1832,13 +1846,16 @@ const declarationMetaOf = (deps: Dependencies, input: ActionInput) => ({
   ...(input.nondeterministic === undefined ? {} : { nondeterministic: input.nondeterministic })
 } satisfies AttemptMeta)
 
+const freshForMs = Duration.toMillis(Ownership.heartbeatInterval)
+
 /**
  * Fences the run: heartbeats it under the dispatch's owner, and interrupts
- * the dispatch when the owner lost it.
+ * the dispatch when the owner lost it. A lease renewed within the last
+ * heartbeat interval is read, not written, so quick steps share one renewal.
  */
 const fence = (deps: Dependencies, runs: RunStore.Service) =>
   Effect.gen(function*() {
-    const heartbeat = yield* runs.heartbeat(deps.runId, deps.owner, yield* nowMillis)
+    const heartbeat = yield* runs.heartbeat(deps.runId, deps.owner, yield* nowMillis, { freshForMs })
     if (heartbeat._tag !== "Updated") {
       return yield* Effect.interrupt
     }
@@ -2849,6 +2866,9 @@ const admitAttempt = (dispatch: Dispatch, adopted: boolean, runningMeta: Attempt
       // Shares attempt admission's transaction. Refusal rolls admission
       // back before a handler, snapshot, or sandbox can execute.
       yield* emitCallInvoked(dispatch)
+      // A carried anchor needs no host call, so it commits with the start it
+      // anchors. A compensable attempt takes its snapshot after admission.
+      if (dispatch.input.tier !== "compensable") yield* carryAnchor(dispatch)
     })
   )
 
@@ -2925,41 +2945,43 @@ const announceSnapshot = (dispatch: Dispatch, fields: ReturnType<typeof snapshot
     })
   )
 
-/** Anchors the admitted attempt's frame: a compensable attempt's pre-image, or a carried anchor. */
-const anchorPreImage = (dispatch: Dispatch, adopted: boolean, runningMeta: AttemptMeta | undefined) =>
-  Effect.gen(function*() {
-    if (dispatch.input.tier === "compensable") {
-      return yield* snapshotCompensable(dispatch, adopted, runningMeta)
-    }
-    /**
-     * THE TIER-2 ANCHOR FOR AN ORDINARY FRAME.
-     *
-     * Time travel (`packages/smithers/flows/time-travel/docs/README.md`) requires the jj pointer
-     * current when a seq was journaled to be recorded at the frame,
-     * because replay cannot derive it. Only compensable work took a
-     * fresh snapshot, so every other frame had no anchor at all and a
-     * rewind to it restored the workspace to whatever the nearest
-     * *compensable* attempt happened to leave behind.
-     *
-     * The anchor is `carried`: it asserts "the same pointer as the
-     * previous anchor in this lineage" rather than naming one. That is
-     * the cheap half of the obligation — no jj call, no host round
-     * trip, one journal row — and the snapshot projector resolves it by
-     * copying the last change id forward. A lineage that has taken no
-     * snapshot yet carries nothing forward, which is honest: there is
-     * no pointer to restore, and a rewind reports none rather than
-     * inventing one.
-     */
-    yield* emitLifecycle(
-      dispatch,
-      JournalRecords.snapshotIdentified(attemptSource(dispatch, "snapshot"), {
-        ...dispatch.attemptId,
-        carried: true
-      })
-    )
-    const preImage: PreImage = { snapshotId: undefined, snapshotMeta: {} }
-    return preImage
-  })
+/**
+ * THE TIER-2 ANCHOR FOR AN ORDINARY FRAME.
+ *
+ * Time travel (`packages/smithers/flows/time-travel/docs/README.md`) requires the jj pointer
+ * current when a seq was journaled to be recorded at the frame,
+ * because replay cannot derive it. Only compensable work took a
+ * fresh snapshot, so every other frame had no anchor at all and a
+ * rewind to it restored the workspace to whatever the nearest
+ * *compensable* attempt happened to leave behind.
+ *
+ * The anchor is `carried`: it asserts "the same pointer as the
+ * previous anchor in this lineage" rather than naming one. That is
+ * the cheap half of the obligation — no jj call, no host round
+ * trip, one journal row — and the snapshot projector resolves it by
+ * copying the last change id forward. A lineage that has taken no
+ * snapshot yet carries nothing forward, which is honest: there is
+ * no pointer to restore, and a rewind reports none rather than
+ * inventing one.
+ */
+const carryAnchor = (dispatch: Dispatch) =>
+  emitLifecycle(
+    dispatch,
+    JournalRecords.snapshotIdentified(attemptSource(dispatch, "snapshot"), {
+      ...dispatch.attemptId,
+      carried: true
+    })
+  )
+
+/** The pre-image the body runs against: a compensable attempt's snapshot, or none beside a carried anchor. */
+const anchorPreImage = (
+  dispatch: Dispatch,
+  adopted: boolean,
+  runningMeta: AttemptMeta | undefined
+): ReturnType<typeof snapshotCompensable> =>
+  dispatch.input.tier === "compensable"
+    ? snapshotCompensable(dispatch, adopted, runningMeta)
+    : Effect.succeed({ snapshotId: undefined, snapshotMeta: {} })
 
 /**
  * THE ENGINE'S BOUNDARY HANDLE (issue #1805). The engine restores
@@ -3592,6 +3614,20 @@ const settleSuccess = (
       ...(evidence === undefined ? {} : { boundary: evidence }),
       ...(readSetVerified ? { readSetVerified: true as const } : {})
     }
+    const admission = CacheAdmission.completion(dispatch.cacheDeclaration, meta, false)
+    // Without a shared tier nothing has to leave this host before the cache
+    // row may exist, so it commits with the completion it records. Its failure
+    // rolls back its savepoint alone: the result stands, and once it is durable
+    // `recordCache` commits the row by itself, with the writer's retries.
+    let committed: CommittedRow | undefined
+    const beside = admission._tag !== "PublishCompletion" || (yield* CachePublication.sharesArtifacts)
+      ? Effect.void
+      : Effect.exit(commitCacheRow(dispatch, { result: value, admission, createdAtMs: finishedAtMs })).pipe(
+        Effect.map((exit) => {
+          // A replayed transaction reports its last attempt only.
+          committed = Exit.isSuccess(exit) ? exit.value : undefined
+        })
+      )
     const finished = yield* settleAttempt(
       dispatch,
       {
@@ -3609,19 +3645,26 @@ const settleSuccess = (
           })
         ]),
         JournalRecords.attemptFinished(attemptSource(dispatch, "finished"), { ...attemptId, state: "succeeded" })
-      ]
+      ],
+      emitLifecycle,
+      beside
     )
     if (!finished) return yield* Effect.interrupt
-    yield* publishCompletion(dispatch, value, meta, finishedAtMs)
+    yield* publishCompletion(dispatch, value, admission, finishedAtMs, committed)
     return value
   })
 
 /** Records a fresh completion into the shared cache, or journals why it is withheld. */
-const publishCompletion = (dispatch: Dispatch, value: unknown, meta: AttemptMeta, finishedAtMs: number) =>
+const publishCompletion = (
+  dispatch: Dispatch,
+  value: unknown,
+  admission: ReturnType<typeof CacheAdmission.completion<AttemptMeta>>,
+  finishedAtMs: number,
+  committed: CommittedRow | undefined
+) =>
   Effect.gen(function*() {
-    const admission = CacheAdmission.completion(dispatch.cacheDeclaration, meta, false)
     if (admission._tag === "PublishCompletion") {
-      yield* recordCache(dispatch, { result: value, admission, createdAtMs: finishedAtMs })
+      yield* recordCache(dispatch, { result: value, admission, createdAtMs: finishedAtMs }, committed)
       return
     }
     if (admission.reason !== "unverified-recorded-reads") {

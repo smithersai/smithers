@@ -1852,9 +1852,9 @@ A replay refused for confinement (a symlink on a replayed path, or a host that
 cannot be confined) journals `replay_failed` and executes the step for real;
 it never writes through the link.
 
-Replaying a succeeded attempt row also converges the cache: if a crash landed
-between `attempts.finish` and `cache.put`, the restarted executor re-records the
-sealed completion with fresh cache provenance. A divergent first-recorded row
+Replaying a succeeded attempt row also converges the cache: if the attempt
+finished without its cache row, the restarted executor re-records the sealed
+completion with fresh cache provenance. A divergent first-recorded row
 surfaces through the [`Inconsistency`](#inconsistency) receiver, strict by
 default.
 

@@ -56,6 +56,16 @@ processes cannot run the same key at once (#3999). Claim, activate and release
 are three more transactions per node: +88. Journal fixtures and outputs did not
 change.
 
+The 2026-12-28 baseline lowered them to about 62 statements and 31 prepares per
+node, and added `writeTransactions`. A nested read joins the open SQLite
+transaction instead of opening a savepoint, a free lease is taken in one
+transaction and returned in one, and the snapshot record and the cache row
+commit with the attempt they describe. A node reads a lease renewed within the
+last second instead of renewing it. A node commits 6 write transactions instead
+of 10, plus one renewal for each second the run takes. The counter counts
+`BEGIN IMMEDIATE`, which opens every `DurableWriter` write. It does not see a
+write made outside one. Journal fixtures and outputs did not change.
+
 ## Scheduled observations
 
 The nightly artifact includes [Smithers product health](../../../.agents/uphill/product/README.md) in `product/product.html`. It combines the repeated observations below with the pinned CI replay and the offline agent suite. Export JSON to compare runs. Scores guide experiments and leave the counter gate unchanged.

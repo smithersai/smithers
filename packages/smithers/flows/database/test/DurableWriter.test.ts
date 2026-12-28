@@ -239,6 +239,57 @@ describe("DurableWriter", () => {
       expect(result).toBe(42)
     }))
 
+  it.effect("opens no savepoint for a nested SQLite read, and keeps one around a nested write", () =>
+    Effect.gen(function*() {
+      const base = yield* SqlClient.SqlClient
+      let opened = 0
+      const sql = new Proxy(base, {
+        get: (target, key) =>
+          key !== "withTransaction" ? Reflect.get(target, key) : <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+            opened++
+            return target.withTransaction(effect)
+          }
+      })
+      const writer = DurableWriter.make(sql)
+      yield* sql`CREATE TABLE nested_reads (value TEXT NOT NULL)`
+      const put = (value: string) => sql`INSERT INTO nested_reads VALUES (${value})`
+      const read = sql<{ readonly value: string }>`SELECT value FROM nested_reads ORDER BY rowid`
+      const published: Array<string> = []
+      const undone: Array<string> = []
+      const register = (name: string) =>
+        Effect.gen(function*() {
+          expect(yield* DurableWriter.afterCommit(Effect.sync(() => published.push(name)), sql)).toBe(true)
+          expect(yield* DurableWriter.afterRollback(Effect.sync(() => undone.push(name)), sql)).toBe(true)
+        })
+      yield* writer.write(Effect.gen(function*() {
+        yield* put("before")
+        // Reads see the transaction they join, and hand it what they register.
+        expect(yield* writer.write(Effect.andThen(register("kept"), read), { readOnly: true }))
+          .toEqual([{ value: "before" }])
+        expect(opened).toBe(1)
+        // A refusal and a SQL error both leave the transaction usable, and drop what they registered.
+        const refusal = writer.write(Effect.andThen(register("dropped"), Effect.fail("fence" as const)), {
+          readOnly: true
+        })
+        expect(yield* Effect.flip(refusal)).toBe("fence")
+        const missing = yield* Effect.flip(writer.write(sql`SELECT value FROM absent`, { readOnly: true }))
+        expect(missing).toMatchObject({ code: "schema" })
+        expect(undone).toEqual(["dropped"])
+        expect(opened).toBe(1)
+        // A nested write that fails after its statement still rolls back alone.
+        yield* writer.write(Effect.andThen(put("rolled back"), Effect.fail("no" as const))).pipe(Effect.ignore)
+        expect(opened).toBe(2)
+        yield* put("after")
+        expect(published).toEqual([])
+      }))
+      expect(yield* read).toEqual([{ value: "before" }, { value: "after" }])
+      expect(published).toEqual(["kept"])
+      expect(undone).toEqual(["dropped"])
+      // On its own, a read still runs in a transaction, which a failure rolls back.
+      expect(yield* writer.write(read, { readOnly: true })).toHaveLength(2)
+      expect(opened).toBe(3)
+    }).pipe(Effect.provide(TestDatabase.sqliteLayer)))
+
   it.effect("reads the affected-row count from either dialect's raw result", () =>
     Effect.gen(function*() {
       const counts = yield* (

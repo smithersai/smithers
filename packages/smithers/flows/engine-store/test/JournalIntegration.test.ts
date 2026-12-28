@@ -4,6 +4,7 @@ import { Journal } from "@smthrs/journal"
 import { Jj } from "@smthrs/kernel"
 import { type Ownership, RunStore } from "@smthrs/run-store"
 import { Effect, Layer } from "effect"
+import * as SqlClient from "effect/sql/SqlClient"
 import * as ActionPersistence from "../src/internal/ActionPersistence.ts"
 import * as StepBoundary from "../src/StepBoundary.ts"
 import * as TestStores from "../src/test/TestStores.ts"
@@ -67,6 +68,51 @@ describe("engine-store journal integration", () => {
       expect(entries.entries.map((entry) => (entry.meta as { lineageId?: string }).lineageId)).toEqual(
         entries.entries.map(() => FlowEngine.Lineage.root("journal-run"))
       )
+    }))
+
+  it.effect("admits no attempt whose frame anchor cannot commit", () =>
+    Effect.gen(function*() {
+      const program = Effect.gen(function*() {
+        const runs = yield* RunStore.RunStore
+        const sql = yield* SqlClient.SqlClient
+        yield* runs.create("anchored-run", "{}")
+        const pending = { status: "pending" as const, owner: null, heartbeatAtMs: null }
+        expect((yield* runs.claimAndOwn("anchored-run", pending, owner, 1))._tag).toBe("Activated")
+        // Refuse the anchor, as a full disk between the two records would.
+        const journal = yield* Journal.Journal
+        let refusing = true
+        const refused = Journal.Journal.of({
+          ...journal,
+          emitDurable: (input, emitter) =>
+            refusing && input.eventType === "flows.engine.snapshot-identified"
+              ? Effect.fail(new Journal.JournalError({ code: "sink_failed", message: "anchor refused" }))
+              : journal.emitDurable(input, emitter)
+        })
+        let ran = 0
+        const dispatch = ActionPersistence.make({
+          runId: "anchored-run",
+          owner,
+          sourceId: "anchor-test",
+          execute: () => Effect.sync(() => ++ran)
+        })({
+          action: {},
+          attempt: 1,
+          key: "anchored-key",
+          tier: "sealed",
+          metadata: { readSet: [], writeSet: ["result.json"], boundaryMode: "hard" }
+        }).pipe(Effect.provideService(Journal.Journal, refused))
+        const recorded = sql`
+          SELECT 'attempt' AS kind FROM flows_attempts
+          UNION ALL SELECT event_type FROM flows_journal_events WHERE event_type LIKE 'flows.engine.attempt-%'
+        `
+        expect(yield* Effect.flip(dispatch)).toMatchObject({ code: "sink_failed" })
+        expect(yield* recorded).toEqual([])
+        expect(ran).toBe(0)
+        refusing = false
+        expect(yield* dispatch).toBe(1)
+        expect(yield* recorded).toHaveLength(3)
+      }).pipe(Effect.provide(Layer.mergeAll(TestStores.matrixLayer(), StepBoundary.layerTest(), jj)), Effect.scoped)
+      yield* withCrypto(program)
     }))
 
   it.effect("allows exactly one claimant when two resumers race and a fresh runner reads cached completion", () =>

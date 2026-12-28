@@ -137,6 +137,21 @@ describe("a dispatch a recorded attempt answers alone", () => {
       expect(resumed.counts.bodies).toBe(0)
     })))
 
+  it.effect("shares one lease renewal among the steps of a heartbeat interval", () =>
+    run(Effect.gen(function*() {
+      yield* activate("fence-shared")
+      const runs = yield* RunStore.RunStore
+      const stamp = Effect.map(runs.get("fence-shared"), (row) => row.heartbeatAtMs)
+      const taken = yield* stamp
+      const { dispatch } = executor("fence-shared", ownerA)
+      yield* TestClock.adjust(Ownership.heartbeatInterval)
+      yield* dispatch("one")
+      expect(yield* stamp).toBe(taken)
+      yield* TestClock.adjust(1)
+      yield* dispatch("two")
+      expect(yield* stamp).toBe(yield* Clock.currentTimeMillis)
+    })))
+
   it.effect("replays a failure without a heartbeat", () =>
     run(Effect.gen(function*() {
       yield* activate("fence-failure")

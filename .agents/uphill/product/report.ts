@@ -121,7 +121,11 @@ function gateCategories(gate: Gate) {
         "Trace time waiting for a SQLite write slot as concurrency rises."),
       measured("scheduler-chain-64", r => r.counts.queries! / r.size, "queries", "SQL statements per step", "SQL/step", 75,
         "SQLite statement executions divided by completed steps in the serial chain.",
-        "Look for repeated reads within one transaction. Keep ownership and durable writes intact.")
+        "Look for repeated reads within one transaction. Keep ownership and durable writes intact."),
+      measured("scheduler-chain-64", r => r.counts.writeTransactions! / r.size, "transactions",
+        "Write transactions per step", "transactions/step", 5,
+        "SQLite write transactions divided by completed steps in the serial chain. Each one waits for a synced commit.",
+        "Find consecutive transactions that must both commit before the next side effect and join them.")
     ]),
     category("journal", "Journal", "1,024 events × 3 runs", gatePath + "/corpus.mjs", [
       measured("journal-append-1024", tail(1024), "append", "Durable append p95", "ms", 0.5,

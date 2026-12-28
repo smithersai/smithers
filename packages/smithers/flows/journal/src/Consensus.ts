@@ -795,6 +795,20 @@ export const layerLocal: Layer.Layer<Consensus> = Layer.effect(Consensus, makeLo
 const permitPollMinMs = 50
 
 /**
+ * Takes a free lease as its owner in one step: `claim` and `activate` stamped
+ * with one reading. Returns `false`, changing nothing, when the lease has an
+ * owner or a claim.
+ *
+ * @since 1.0.0
+ * @category models
+ */
+export type AcquireLease = (
+  key: string,
+  owner: OwnerId,
+  nowMs: number
+) => Effect.Effect<boolean, ConsensusError>
+
+/**
  * Shares the existing consensus lease lifecycle with named engine resources.
  * The reader is private to the strategy; resource leases never create runs.
  *
@@ -811,11 +825,14 @@ const permitPollMinMs = 50
  * A waiter polls the lease with exponential backoff capped at one heartbeat
  * interval. A release that fails after the work settled is logged, never
  * raised: the work's exit stands and the lease expires by staleness.
+ *
+ * A strategy that persists its leases supplies `acquire`, so an uncontended
+ * permit costs one write transaction to take instead of two.
  * @since 1.0.0
  * @category constructors
  */
 export const resourcePermit = <A, E, R>(
-  strategy: Omit<Service, "withPermit">,
+  strategy: Omit<Service, "withPermit"> & { readonly acquire?: AcquireLease | undefined },
   read: () => Effect.Effect<LocalLease | undefined, ConsensusError>,
   key: string,
   owner: OwnerId,
@@ -831,13 +848,35 @@ export const resourcePermit = <A, E, R>(
     // asked for, so a storage failure here is logged and the lease is left to
     // go stale, where a peer's liveness check recovers it. Dying instead
     // would replace a successful result with an untyped defect.
-    const release = strategy.release(key, owner).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("resource permit release failed; the lease expires by staleness", cause).pipe(
-          Effect.annotateLogs({ resource: key })
+    const bestEffort = (undo: Effect.Effect<void, ConsensusError>) =>
+      undo.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("resource permit release failed; the lease expires by staleness", cause).pipe(
+            Effect.annotateLogs({ resource: key })
+          )
         )
       )
-    )
+    const release = bestEffort(strategy.release(key, owner))
+    // A failed one-step acquisition may still have committed: the connection
+    // can drop before the acknowledgement. The grant stamp tells that lease
+    // from one another permit of the same owner took later. Permits that race
+    // for one key under one owner can share a stamp, so their caller admits
+    // them one at a time, as the engine does.
+    const releaseStamped = (stampMs: number) =>
+      Effect.gen(function*() {
+        const held = (yield* read())?.owner
+        if (held === undefined || held.grantedAtMs !== stampMs || !sameOwner(held.id, owner)) return
+        yield* strategy.release(key, owner)
+      }).pipe(bestEffort)
+    // The write that took the lease may itself have stalled. Leave time for the
+    // first pulse or release and reacquire before entering the body.
+    const confirm = (stampMs: number) =>
+      Effect.map(Clock.currentTimeMillis, (nowMs) => {
+        const age = nowMs - stampMs
+        if (age + Duration.toMillis(heartbeatInterval) >= Duration.toMillis(heartbeatWriteTolerance)) return false
+        confirmedAtMs = stampMs
+        return true
+      })
     const acquire = Effect.gen(function*() {
       // A waiter polls with capped exponential backoff: quick while the
       // holder is likely to finish soon, then no more often than the holder
@@ -849,7 +888,17 @@ export const resourcePermit = <A, E, R>(
           // every poll. Leave the writer available for its owner's heartbeat.
           const lease = yield* restore(read())
           const nowMs = yield* Clock.currentTimeMillis
-          let grant = lease?.owner === undefined && lease?.claim === undefined
+          const free = lease?.owner === undefined && lease?.claim === undefined
+          if (free && strategy.acquire !== undefined) {
+            const acquired = yield* strategy.acquire(key, owner, nowMs).pipe(
+              Effect.onError(() => releaseStamped(nowMs))
+            )
+            if (!acquired) return false
+            if (yield* confirm(nowMs)) return true
+            yield* strategy.release(key, owner)
+            return false
+          }
+          let grant = free
             ? yield* strategy.claim(key, owner, nowMs)
             : rejected("owner_held")
           if (grant._tag === "Rejected") {
@@ -882,15 +931,7 @@ export const resourcePermit = <A, E, R>(
           const activated = yield* strategy.activate(key, owner, grant.grantedAtMs, activationMs).pipe(
             Effect.onError(() => release)
           )
-          if (activated._tag === "Activated") {
-            // Activation itself may have stalled. Leave time for the first
-            // pulse or release and reacquire before entering the body.
-            const age = (yield* Clock.currentTimeMillis) - activationMs
-            if (age + Duration.toMillis(heartbeatInterval) < Duration.toMillis(heartbeatWriteTolerance)) {
-              confirmedAtMs = activationMs
-              return true
-            }
-          }
+          if (activated._tag === "Activated" && (yield* confirm(activationMs))) return true
           yield* strategy.release(key, owner)
           return false
         }))

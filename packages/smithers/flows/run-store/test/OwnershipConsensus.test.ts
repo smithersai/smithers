@@ -193,6 +193,30 @@ const suite = (name: string, strategy: Strategy) => {
         yield* Fiber.interrupt(owning)
       })))
 
+    it.effect("answers a heartbeat from a fresh lease without writing it", () =>
+      run(Effect.gen(function*() {
+        const store = yield* RunStore
+        const consensus = yield* Consensus.Consensus
+        yield* store.create("fresh", "{}")
+        yield* store.claimAndOwn("fresh", pending, ownerA, 0)
+        yield* TestClock.adjust(1001)
+        const stamp = Effect.map(store.get("fresh"), (row) => row.heartbeatAtMs)
+
+        expect(yield* store.heartbeat("fresh", ownerA, 1000, { freshForMs: 1000 })).toEqual({ _tag: "Updated" })
+        expect(yield* stamp).toBe(0)
+        expect(yield* store.heartbeat("fresh", ownerA, 1001, { freshForMs: 1000 })).toEqual({ _tag: "Updated" })
+        expect(yield* stamp).toBe(1001)
+
+        // Freshness never answers for another owner, a run that is not there,
+        // or an owner the strategy no longer holds the lease for.
+        expect(yield* store.heartbeat("fresh", ownerB, 1001, { freshForMs: 1000 })).toEqual({ _tag: "FenceLost" })
+        expect(yield* store.heartbeat("missing", ownerA, 1001, { freshForMs: 1000 })).toEqual({ _tag: "NotFound" })
+        const refused = yield* Effect.flip(store.heartbeat("fresh", ownerA, 1001, { freshForMs: -1 }))
+        expect(refused.code).toBe("invalid_run")
+        yield* consensus.release("fresh", ownerA)
+        expect(yield* store.heartbeat("fresh", ownerA, 1001, { freshForMs: 1000 })).toEqual({ _tag: "FenceLost" })
+      })))
+
     it.effect("rejects invalid reconfirm inputs before touching the lease", () =>
       run(Effect.gen(function*() {
         const store = yield* RunStore

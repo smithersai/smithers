@@ -1754,7 +1754,7 @@
         "index.d.ts": "b5787e4cf12a472d593b2c4ee3b486cab513607616da0ef20b946d053fee53f2",
         "internal/canonicalize.d.ts": "eb755cfa36390472bc0465a371e857d0a67f598eb29d0c31231085a294dc2734",
         "internal/describe.d.ts": "90fc2496ba33d2ae683f8a64c43ca1f5bac9f28cd73dca19b1ce06fd140c131b",
-        "internal/nativeBrand.d.ts": "c5af4ef31f9b001dae4fbac070fca88c7346f3e4b340aca23285acab40f815d9",
+        "internal/nativeBrand.d.ts": "89e8cfe042928a24e1bcbc934bd5436373ad6052310a9deac710417744a10f90",
         "internal/slotFailure.d.ts": "8d2de1950ae6b986e5e26383452d62fd973df35ac2c7342e05acc26868de40fb",
         "sortCollections.d.ts": "70aa20220e6679226e335a2995961bb9518cbc96939f0be81a0d7b1eba780b0e"
       }
@@ -3709,7 +3709,7 @@
       "declarations": {
         "DatabaseMetrics.d.ts": "0b728db2d3f9e8c03e37d748ad968f80c529906434ea6ee37e415e3393d37934",
         "Dialect.d.ts": "1035ea9ffd85b21035baa484f33b6760cb66efa4a8ba3f1d5ae1bf51070e5c07",
-        "DurableWriter.d.ts": "d7d940777ffb69cb84f975e85c6e7c30b9e8ff60694ddb4c347b6f4a05568fac",
+        "DurableWriter.d.ts": "081d90436d6aa1ef3cca41863d0553e35a9c4b2d1f9b82251fcd75ad237240fc",
         "Migrations.d.ts": "d0a460675bf7376e0f9b067ea16a240038d6258c3a62934982d0e2e09bbaf154",
         "TestSchemas.d.ts": "c018f391b34a83a3bd85ad7b297f3c20ec329640948e06a7a340a947cc5b7a96",
         "UnsupportedBackend.d.ts": "acaafd49dcebfe7d0e9ca654666f7fa3190a31c1b058e73b5e3fe2a2aa54661b",
@@ -3724,7 +3724,7 @@
         "internal/SlowNetworkTarget.d.ts": "7d79d2eb996658f83520c50ef6a653307eb69b72c6043f03eb10d2ac49cec108",
         "internal/SqliteOpen.d.ts": "b7384c8f2a80cb5b70aa0711a6901baa5ee3fb6a16f4994e268e3abc1d98d8c8",
         "internal/UnsupportedDatabase.d.ts": "e8d803aa18c9be4ef8cb70a59f5367f1aafd6fba7eef355950ff81b520002aa0",
-        "internal/WriteLock.d.ts": "ecd5af1973cf8b958a6533d2295bb58e432a3807d36692431d2c47bc74d36a0e",
+        "internal/WriteLock.d.ts": "c34277882822d1a4d079e1577cce240fd5f3cd5d60247e5841d61f28376c06e3",
         "internal/WriteRetry.d.ts": "3811ac0f28704e810db6895eaf2e3b421311ad559f1252f4f06daa9be11ae5eb",
         "internal/WriteTally.d.ts": "dfa7f6d6def8b7919750559fec0c5d941591fce960bd49850f81a6bd655a9688",
         "node/NodeDatabase.d.ts": "1134bae5a0445e3719daec905a1b28f34e35907cec2fc43957f5adac5d4e9840",
@@ -4242,7 +4242,7 @@
         "internal/CacheAgeHistory.d.ts": "c24d169160133fb948c7c552f7308983a9fd54f21e891a3732a9f08909ca3014",
         "internal/CacheAgeVerdicts.d.ts": "0fe0253ca17d1770921f79e2104426f418c9a5aabe1b3815e9f650eaf5959f43",
         "internal/CacheOutputPolicy.d.ts": "8aa45e96b0f37664455f07d70f2a9f2fba7b5ac98f9e8e0baabe74326e443579",
-        "internal/CachePublication.d.ts": "4dfa09a397227041bfdf8f79f29cffdfb04b7638535aa3d8172389337cc546bd",
+        "internal/CachePublication.d.ts": "63053612f967e89dcd83023f84289a7988ec6815906a4da574b323e11942b455",
         "internal/CallFacts.d.ts": "cbd1c0544aff73f26fd75a2ce414acf9ba360f96ff33561c7dcc1e4ab6fda716",
         "internal/CopiedRecord.d.ts": "657dc696b105038152dde07d28651a111ccb4c46708a6cd41d41c116419969a7",
         "internal/DeferredPersistence.d.ts": "954a3202364823fc5a56e3e7b0d8751a830c469d95e051619e402ca77d463acd",
@@ -6515,7 +6515,7 @@
       },
       "declarations": {
         "CallFact.d.ts": "1893657bd36b34cdfa6e9ba6c229b036988b29d463736cba0bd83a1854f848d1",
-        "Consensus.d.ts": "3ca99124dd634dc2b93395535a1ce927d85806b92a3233ad3995637ec70e92ca",
+        "Consensus.d.ts": "2d3c53a1ce132ec7517d4538e9fcd35c0569adde9b67870b3955e758f0162138",
         "EngineEvent.d.ts": "f1c3ef819966a4856bd777e91ee2f7eebf74646c52c7a74f83223b86e542e7b5",
         "ExecutionFact.d.ts": "1dc910672517f4a0fa3a4ffe7e06c504518979f96441354aa9dc097b658128f8",
         "Journal.d.ts": "63da5e4b4ea8621abfd14940cc11f28599d4c1cbc6f5affb82c64149f9de301b",
@@ -10043,7 +10043,7 @@
         "Heartbeat.d.ts": "4b8f8ea8e59d7f57d808fda7647ebd4ee0db629945fded566f1ab2d835514b3a",
         "Migrations.d.ts": "c7c86f5a75e7a89571494e4dcf8f99098db42e83916fcd55747c6f04688cc2de",
         "Ownership.d.ts": "c2ef3ce45a95b60e499a38f4466b4ca78e019dd748134148f65accd6f6af7f41",
-        "RunStore.d.ts": "5df72fe9560a0257b99ab36b383597295c265c1cd930015039977bd05ce49e11",
+        "RunStore.d.ts": "ee2b3837e9a98eca1472a880612b37ddb3a86d7b22efe8feb157b17b70b61f9b",
         "RunStoreMetrics.d.ts": "49ad1b8f003fdcb72e9d482ece70ac9277ae596bcb7a6bbfb7c182b185b8518c",
         "index.d.ts": "304f01d271cd2acc3998d0ed6d9202e7da7cec97a423a6f82bcb285481bef6ff",
         "internal/Boundary.d.ts": "00fcc2f7e22c2531e03f5e9df5a8e6adc94c5f1bfdf8f4669e32f154bd26d040",

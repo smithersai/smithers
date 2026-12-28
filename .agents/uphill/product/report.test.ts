@@ -57,7 +57,7 @@ test("medians do not pool runs, p95 uses nearest rank, and the Smithers feed dec
   expect(agent.score).toBe(100)
   const gains = decoded.opportunities.map(o => o.gain)
   expect(gains).toEqual([...gains].sort((a, b) => b - a))
-  expect(gains).toContain(50 / 3)
+  expect(gains).toContain(50 / 4)
   expect(decoded.opportunities.some(o => o.category === "agent")).toBe(false)
 })
 

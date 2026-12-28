@@ -7,10 +7,11 @@
       "size": 8,
       "outputDigest": "a34bc4e2433de629b2890564a6ed2e3c589f430bd8665e8c0395171ebf9f0f8e",
       "counts": {
-        "queries": 748,
-        "prepares": 430,
+        "queries": 516,
+        "prepares": 269,
         "execs": 0,
-        "dispatches": 8
+        "dispatches": 8,
+        "writeTransactions": 51
       }
     },
     {
@@ -18,10 +19,11 @@
       "size": 32,
       "outputDigest": "a9c18b5f8119854af73e9e08a747858b2b835cb9e7d1c1c8ccccb964fb4f32eb",
       "counts": {
-        "queries": 2932,
-        "prepares": 1630,
+        "queries": 2004,
+        "prepares": 989,
         "execs": 0,
-        "dispatches": 32
+        "dispatches": 32,
+        "writeTransactions": 195
       }
     },
     {
@@ -29,10 +31,11 @@
       "size": 64,
       "outputDigest": "95d6bdd37b77a166f1839a8e640125689eebeebeb7ea6f72ccd15e5b2ef6127f",
       "counts": {
-        "queries": 5844,
-        "prepares": 3230,
+        "queries": 3988,
+        "prepares": 1949,
         "execs": 0,
-        "dispatches": 64
+        "dispatches": 64,
+        "writeTransactions": 387
       }
     },
     {
@@ -40,10 +43,11 @@
       "size": 8,
       "outputDigest": "a34bc4e2433de629b2890564a6ed2e3c589f430bd8665e8c0395171ebf9f0f8e",
       "counts": {
-        "queries": 748,
-        "prepares": 430,
+        "queries": 516,
+        "prepares": 269,
         "execs": 0,
-        "dispatches": 8
+        "dispatches": 8,
+        "writeTransactions": 51
       }
     },
     {
@@ -51,10 +55,11 @@
       "size": 32,
       "outputDigest": "a9c18b5f8119854af73e9e08a747858b2b835cb9e7d1c1c8ccccb964fb4f32eb",
       "counts": {
-        "queries": 2932,
-        "prepares": 1630,
+        "queries": 2004,
+        "prepares": 989,
         "execs": 0,
-        "dispatches": 32
+        "dispatches": 32,
+        "writeTransactions": 195
       }
     },
     {
@@ -62,10 +67,11 @@
       "size": 64,
       "outputDigest": "95d6bdd37b77a166f1839a8e640125689eebeebeb7ea6f72ccd15e5b2ef6127f",
       "counts": {
-        "queries": 5844,
-        "prepares": 3230,
+        "queries": 3988,
+        "prepares": 1949,
         "execs": 0,
-        "dispatches": 64
+        "dispatches": 64,
+        "writeTransactions": 387
       }
     },
     {
@@ -73,10 +79,11 @@
       "size": 8,
       "outputDigest": "a34bc4e2433de629b2890564a6ed2e3c589f430bd8665e8c0395171ebf9f0f8e",
       "counts": {
-        "queries": 748,
-        "prepares": 430,
+        "queries": 516,
+        "prepares": 269,
         "execs": 0,
-        "dispatches": 8
+        "dispatches": 8,
+        "writeTransactions": 51
       }
     },
     {
@@ -84,10 +91,11 @@
       "size": 32,
       "outputDigest": "a9c18b5f8119854af73e9e08a747858b2b835cb9e7d1c1c8ccccb964fb4f32eb",
       "counts": {
-        "queries": 2932,
-        "prepares": 1630,
+        "queries": 2004,
+        "prepares": 989,
         "execs": 0,
-        "dispatches": 32
+        "dispatches": 32,
+        "writeTransactions": 195
       }
     },
     {
@@ -95,10 +103,11 @@
       "size": 64,
       "outputDigest": "95d6bdd37b77a166f1839a8e640125689eebeebeb7ea6f72ccd15e5b2ef6127f",
       "counts": {
-        "queries": 5844,
-        "prepares": 3230,
+        "queries": 3988,
+        "prepares": 1949,
         "execs": 0,
-        "dispatches": 64
+        "dispatches": 64,
+        "writeTransactions": 387
       }
     },
     {
@@ -106,9 +115,10 @@
       "size": 32,
       "outputDigest": "94147d49e0cda81054864a7c57e6d3e87fd415c437a2044d76abfc51a42dc8d1",
       "counts": {
-        "queries": 192,
-        "prepares": 68,
-        "execs": 0
+        "queries": 160,
+        "prepares": 67,
+        "execs": 0,
+        "writeTransactions": 32
       }
     },
     {
@@ -119,7 +129,8 @@
         "queries": 2,
         "prepares": 2,
         "execs": 0,
-        "pages": 1
+        "pages": 1,
+        "writeTransactions": 0
       }
     },
     {
@@ -130,7 +141,8 @@
         "queries": 4,
         "prepares": 2,
         "execs": 0,
-        "pages": 2
+        "pages": 2,
+        "writeTransactions": 0
       }
     },
     {
@@ -138,9 +150,10 @@
       "size": 256,
       "outputDigest": "836ab1680713a41000266d1946c7b7370461b6daa083ca5b68500a59bd8e7d43",
       "counts": {
-        "queries": 1536,
-        "prepares": 516,
-        "execs": 0
+        "queries": 1280,
+        "prepares": 515,
+        "execs": 0,
+        "writeTransactions": 256
       }
     },
     {
@@ -151,7 +164,8 @@
         "queries": 2,
         "prepares": 2,
         "execs": 0,
-        "pages": 1
+        "pages": 1,
+        "writeTransactions": 0
       }
     },
     {
@@ -162,7 +176,8 @@
         "queries": 18,
         "prepares": 2,
         "execs": 0,
-        "pages": 9
+        "pages": 9,
+        "writeTransactions": 0
       }
     },
     {
@@ -170,9 +185,10 @@
       "size": 1024,
       "outputDigest": "ae29cba15cbfce9827c3978967816c934b9661692901e44447a7256ef02e5755",
       "counts": {
-        "queries": 6144,
-        "prepares": 2052,
-        "execs": 0
+        "queries": 5120,
+        "prepares": 2051,
+        "execs": 0,
+        "writeTransactions": 1024
       }
     },
     {
@@ -183,7 +199,8 @@
         "queries": 2,
         "prepares": 2,
         "execs": 0,
-        "pages": 1
+        "pages": 1,
+        "writeTransactions": 0
       }
     },
     {
@@ -194,7 +211,8 @@
         "queries": 68,
         "prepares": 2,
         "execs": 0,
-        "pages": 34
+        "pages": 34,
+        "writeTransactions": 0
       }
     }
   ]

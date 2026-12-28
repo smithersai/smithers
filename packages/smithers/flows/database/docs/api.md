@@ -77,8 +77,7 @@ The guarantees are contract rather than implementation detail:
   masked interruption keeps waiting, so a finalizer's cleanup write still
   commits.
 - **Nesting.** A `write` inside the client's open transaction joins it as a
-  savepoint and does not retry. PostgreSQL skips the savepoint for a `readOnly`
-  body. Only the outermost `write` retries, replaying the whole transaction
+  savepoint and does not retry. A `readOnly` body opens no savepoint. Only the outermost `write` retries, replaying the whole transaction
   body verbatim against committed state. Its
   classification follows `cause` chains, so a nested store's domain error that
   preserves `cause` still keeps the outermost transaction replaying.
@@ -107,12 +106,12 @@ not inherit its parent's. PostgreSQL takes any additional locks the
 transaction needs. SQLite and other single-writer clients ignore partitions.
 See [Run writer locks](./decisions/0001-run-writer-locks.md).
 
-`readOnly` declares that the body only reads. On PostgreSQL, nested in an
-open transaction, it still takes its lock but skips the savepoint. This is a
-caller promise, not a read-only database mode: on PostgreSQL a SQL error can
-abort the enclosing transaction, as it would outside a savepoint. SQLite
-ignores this option and keeps its savepoints. Outermost writes still open a
-transaction.
+`readOnly` declares that the body only reads. Nested in an open transaction,
+it opens no savepoint, and on PostgreSQL it still takes its lock. This is a
+caller promise, not a read-only database mode: a statement that writes is not
+undone when the body fails. On PostgreSQL a SQL error can abort the enclosing
+transaction, as it would outside a savepoint; on SQLite that transaction stays
+usable. Outermost writes still open a transaction.
 
 ### afterCommit
 

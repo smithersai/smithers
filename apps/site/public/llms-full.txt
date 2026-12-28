@@ -16838,8 +16838,7 @@ The guarantees are contract rather than implementation detail:
   masked interruption keeps waiting, so a finalizer's cleanup write still
   commits.
 - **Nesting.** A `write` inside the client's open transaction joins it as a
-  savepoint and does not retry. PostgreSQL skips the savepoint for a `readOnly`
-  body. Only the outermost `write` retries, replaying the whole transaction
+  savepoint and does not retry. A `readOnly` body opens no savepoint. Only the outermost `write` retries, replaying the whole transaction
   body verbatim against committed state. Its
   classification follows `cause` chains, so a nested store's domain error that
   preserves `cause` still keeps the outermost transaction replaying.
@@ -16868,12 +16867,12 @@ not inherit its parent's. PostgreSQL takes any additional locks the
 transaction needs. SQLite and other single-writer clients ignore partitions.
 See [Run writer locks](https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/database/docs/decisions/0001-run-writer-locks.md).
 
-`readOnly` declares that the body only reads. On PostgreSQL, nested in an
-open transaction, it still takes its lock but skips the savepoint. This is a
-caller promise, not a read-only database mode: on PostgreSQL a SQL error can
-abort the enclosing transaction, as it would outside a savepoint. SQLite
-ignores this option and keeps its savepoints. Outermost writes still open a
-transaction.
+`readOnly` declares that the body only reads. Nested in an open transaction,
+it opens no savepoint, and on PostgreSQL it still takes its lock. This is a
+caller promise, not a read-only database mode: a statement that writes is not
+undone when the body fails. On PostgreSQL a SQL error can abort the enclosing
+transaction, as it would outside a savepoint; on SQLite that transaction stays
+usable. Outermost writes still open a transaction.
 
 ### afterCommit
 
@@ -19502,9 +19501,9 @@ A replay refused for confinement (a symlink on a replayed path, or a host that
 cannot be confined) journals `replay_failed` and executes the step for real;
 it never writes through the link.
 
-Replaying a succeeded attempt row also converges the cache: if a crash landed
-between `attempts.finish` and `cache.put`, the restarted executor re-records the
-sealed completion with fresh cache provenance. A divergent first-recorded row
+Replaying a succeeded attempt row also converges the cache: if the attempt
+finished without its cache row, the restarted executor re-records the sealed
+completion with fresh cache provenance. A divergent first-recorded row
 surfaces through the [`Inconsistency`](#inconsistency) receiver, strict by
 default.
 
@@ -26443,6 +26442,7 @@ prefer `SqlConsensus` wherever a database is present.
 `Service.withPermit(key, owner, isAlive, effect)` holds a named resource through
 claim, activation, supervised execution and release. SQL strategies share the
 permit across processes; local strategies share it within their instance.
+`SqlConsensus` takes a free lease and returns it in one write transaction each.
 Waiters retry admission with exponential backoff, from 50 ms up to one
 heartbeat interval, and then execute their effect. Heartbeats renew once
 per second, each renewal bounded by one second. A `Lost` renewal interrupts work
@@ -26459,6 +26459,11 @@ as a warning and never replaces the work's own exit; the lease then expires by
 staleness. Stale claims and owners require a
 negative `isAlive` observation before recovery. Resource keys share the lease
 namespace with run IDs; callers must reserve their prefix.
+
+`resourcePermit` builds `withPermit` for a custom strategy. Give the strategy an
+`acquire` of type `AcquireLease` to take a free lease in one step. `acquire`
+returns `false`, and changes nothing, when the lease has an owner or a claim.
+Without it, a free lease costs a `claim` and an `activate`.
 
 ## SqlConsensus
 
@@ -43155,13 +43160,23 @@ because the store issued it.
 #### heartbeat
 
 ```ts
-const heartbeat: (runId: string, owner: OwnerId, nowMs: number) => Effect<HeartbeatOutcome, RunStoreError>
+const heartbeat: (
+  runId: string,
+  owner: OwnerId,
+  nowMs: number,
+  options?: { readonly freshForMs?: number }
+) => Effect<HeartbeatOutcome, RunStoreError>
 const reconfirm: (runId: string, owner: OwnerId, nowMs: number) => Effect<HeartbeatOutcome, RunStoreError>
 ```
 
 Renews the owner's lease. The write is `MAX(heartbeat_at_ms, nowMs)`, so a
 reading behind the persisted stamp still reports `Updated` without moving the
 lease backwards.
+
+`freshForMs` lets a caller that heartbeats often skip the write. When `owner`
+holds the lease and its persisted heartbeat is at most `freshForMs` old,
+`heartbeat` reports `Updated` from reads alone. Keep the value well under
+`heartbeatStaleAfter`, because a peer may judge the lease stale that much sooner.
 
 #### transitionOwned
 

@@ -362,6 +362,7 @@ prefer `SqlConsensus` wherever a database is present.
 `Service.withPermit(key, owner, isAlive, effect)` holds a named resource through
 claim, activation, supervised execution and release. SQL strategies share the
 permit across processes; local strategies share it within their instance.
+`SqlConsensus` takes a free lease and returns it in one write transaction each.
 Waiters retry admission with exponential backoff, from 50 ms up to one
 heartbeat interval, and then execute their effect. Heartbeats renew once
 per second, each renewal bounded by one second. A `Lost` renewal interrupts work
@@ -378,6 +379,11 @@ as a warning and never replaces the work's own exit; the lease then expires by
 staleness. Stale claims and owners require a
 negative `isAlive` observation before recovery. Resource keys share the lease
 namespace with run IDs; callers must reserve their prefix.
+
+`resourcePermit` builds `withPermit` for a custom strategy. Give the strategy an
+`acquire` of type `AcquireLease` to take a free lease in one step. `acquire`
+returns `false`, and changes nothing, when the lease has an owner or a claim.
+Without it, a free lease costs a `claim` and an `activate`.
 
 ## SqlConsensus
 
