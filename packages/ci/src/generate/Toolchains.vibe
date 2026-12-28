@@ -19,7 +19,7 @@ import {
   type Toolchain,
   treeOf
 } from "../contract/Inventory.vibe"
-import { carriedSetup } from "../inventory/Setup.vibe"
+import { carriedSetup, isJobSetup } from "../inventory/Setup.vibe"
 import { type Variant, variantsOf } from "./Expressions.vibe"
 
 /**
@@ -73,11 +73,11 @@ export const chooseToolchains = (inventory: Ci): Choice => {
   // choice, never the repository's: counting them would make a second run write a different workflow.
   // Versioned runtime actions belong to a particular job. Never import a pin from an
   // excluded job or install its tools on a runner shared with an unrelated job.
-  const scoped = new Set(inventory.toolchains.filter((tool) => {
-    const action = tool.action?.split("@")[0]?.toLowerCase()
-    return tool.source !== generatedWorkflow &&
-      (action === "shivammathur/setup-php" || action === "erlef/setup-beam" || action === "cachix/install-nix-action")
-  }))
+  const scoped = new Set(
+    inventory.toolchains.filter((tool) =>
+      tool.source !== generatedWorkflow && tool.action !== undefined && isJobSetup(tool.action)
+    )
+  )
   const ordered = inventory.toolchains
     .filter((tool) => !scoped.has(tool))
     .filter((toolchain) => toolchain.source !== generatedWorkflow)
@@ -153,9 +153,13 @@ export const chooseToolchains = (inventory: Ci): Choice => {
         source: named.source,
         version: filledOf(named, variant) as string
       }
-    }), ...local.map((tool) =>
-      tool.version === undefined ? tool : { ...tool, version: expand(tool.version, variant) }
-    )]
+    }), ...local.map((tool) => ({
+      ...tool,
+      ...(tool.version === undefined ? {} : { version: expand(tool.version, variant) }),
+      ...(tool.with === undefined ? {} : {
+        with: Object.fromEntries(Object.entries(tool.with).map(([name, held]) => [name, expand(held, variant)]))
+      })
+    }))]
   }
 
   const notes: Array<string> = repository.filter((tool) => setupOf(tool.name) === "differs").map((tool) =>

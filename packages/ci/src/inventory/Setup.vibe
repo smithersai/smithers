@@ -147,7 +147,7 @@ export const isSetupVariable = (name: string, held: string): boolean =>
 const setupOwner = (uses: string): string => (uses.split("@")[0] as string).toLowerCase()
 
 // Actions input names are case insensitive. Reject duplicate aliases before reading any value.
-const languageInputs = (inputs: unknown): Map<string, string> | undefined => {
+const languageInputs = (inputs: unknown, flags = false): Map<string, string> | undefined => {
   const result = new Map<string, string>()
   if (inputs === undefined) return result
   if (!isRecord(inputs)) return undefined
@@ -158,7 +158,7 @@ const languageInputs = (inputs: unknown): Map<string, string> | undefined => {
     const field = Object.getOwnPropertyDescriptor(inputs, key)
     if (!field?.enumerable || !("value" in field)) return undefined
     const raw: unknown = field.value
-    if (typeof raw !== "string" && typeof raw !== "number") return undefined
+    if (typeof raw !== "string" && typeof raw !== "number" && !(flags && typeof raw === "boolean")) return undefined
     result.set(key.toLowerCase(), String(raw))
   }
   return result
@@ -202,6 +202,95 @@ const readLanguageSetup = (uses: string, inputs: unknown): Setup | undefined => 
   const [first, ...others] = tools as [SetupTool, ...Array<SetupTool>]
   return { tools: [{ ...first, with: options }, ...others] }
 }
+
+/**
+ * A setup action whose step the generated workflow gives only to the job that wrote it, as it does for PHP and BEAM.
+ * Each installs outside the checkout. `input` takes the version, and `inputs` are the others a job may give.
+ */
+interface JobSetup {
+  readonly tool: string
+  readonly input?: string
+  readonly inputs: ReadonlyArray<string>
+}
+
+const jobSetups: ReadonlyMap<string, JobSetup> = new Map<string, JobSetup>([
+  ["crystal-lang/install-crystal", { tool: "crystal", input: "crystal", inputs: ["annotate", "arch", "shards"] }],
+  ["dart-lang/setup-dart", {
+    tool: "dart",
+    input: "sdk",
+    inputs: ["architecture", "cache", "flavor", "problem-matcher"]
+  }],
+  // It installs each program its inputs name, so no one of them is the version.
+  ["delaguardo/setup-clojure", {
+    tool: "clojure",
+    inputs: ["bb", "boot", "cli", "clj-kondo", "cljfmt", "cljstyle", "invalidate-cache", "lein", "tools-deps", "zprint"]
+  }],
+  ["haskell-actions/setup", {
+    tool: "haskell",
+    input: "ghc-version",
+    inputs: [
+      "cabal-update",
+      "cabal-version",
+      "disable-matcher",
+      "enable-stack",
+      "stack-no-global",
+      "stack-setup-ghc",
+      "stack-version"
+    ]
+  }],
+  ["julia-actions/setup-julia", {
+    tool: "julia",
+    input: "version",
+    inputs: ["arch", "force-arch", "include-all-prereleases", "project", "show-versioninfo"]
+  }],
+  ["rhysd/action-setup-vim", { tool: "vim", input: "version", inputs: ["neovim"] }]
+])
+
+/** A version, a channel such as `stable`, or a path: text no shell or expression reads. */
+const plainInput = /^[\^~]?[\w.+/-]{1,100}$/
+
+const readJobSetup = (uses: string, inputs: unknown): Setup | undefined => {
+  const setup = jobSetups.get(setupOwner(uses))
+  if (setup === undefined) return undefined
+  const args = languageInputs(inputs, true)
+  if (
+    !/@(?:v?\d+(?:\.\d+){0,2}|[a-f0-9]{40})$/i.test(uses) || args === undefined ||
+    [...args].some(([name, held]) =>
+      (name !== setup.input && !setup.inputs.includes(name)) || !(plainInput.test(held) || axis.test(held)) ||
+      isLiteralSecret("", held)
+    )
+  ) return { tools: [], problem: "requires a release and plain text or one matrix value in each input" }
+  const version = setup.input === undefined ? undefined : args.get(setup.input)
+  if (setup.input !== undefined) args.delete(setup.input)
+  const given = Object.fromEntries([...args].sort(([left], [right]) => left < right ? -1 : 1))
+  return { tools: [{ ...tool(setup.tool, version), ...(args.size === 0 ? {} : { with: given }) }] }
+}
+
+/**
+ * True for a setup action the generated workflow runs only for the jobs that wrote its step, each with its own inputs
+ * and variables. The other setup actions run once for every job.
+ *
+ * @category accessors
+ * @since 1.0.0
+ */
+export const isJobSetup = (uses: string): boolean => refs.has(setupOwner(uses)) || jobSetups.has(setupOwner(uses))
+
+/**
+ * The inputs of one job's setup step, from the tools it sets up. A version that is missing stays missing.
+ *
+ * @category accessors
+ * @since 1.0.0
+ */
+export const jobSetupInputs = (uses: string, tools: ReadonlyArray<SetupTool>): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    tools.flatMap((tool) => {
+      const input = tool.name === "beam" ? "otp-version" : jobSetups.get(setupOwner(uses))?.input ?? `${tool.name}-version`
+      return [
+        ...(tool.version === undefined ? [] : [[input, tool.version] as const]),
+        ...Object.entries(tool.with ?? {})
+      ]
+    })
+  )
 
 /** Actions that set a tool up under a name the rule does not read. */
 const otherNames: ReadonlyMap<string, string> = new Map([
@@ -782,7 +871,7 @@ export const readSetup = (
   inputs: unknown,
   read?: (file: string) => string | undefined
 ): Setup | undefined => {
-  const language = readLanguageSetup(uses, inputs)
+  const language = readLanguageSetup(uses, inputs) ?? readJobSetup(uses, inputs)
   if (language !== undefined) return language
   const unwrapped = unwrapVendoredAction(uses)
   if (pnpmComposite.test(unwrapped)) return readPnpmComposite(inputs, read)

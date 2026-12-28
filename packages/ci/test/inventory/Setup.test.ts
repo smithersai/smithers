@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { carriedInputs, projectNodePin, readSetup } from "../../src/inventory/Setup.vibe"
+import { carriedInputs, isJobSetup, projectNodePin, readSetup } from "../../src/inventory/Setup.vibe"
 
 const toolOf = (uses: string, inputs?: unknown) => readSetup(uses, inputs)?.tools
 
@@ -757,6 +757,34 @@ describe("setup steps the generated workflow repeats", () => {
       .toEqual({ distribution: "${{ withheld }}", "server-password": "${{ withheld }}" })
     expect(carriedInputs("astral-sh/setup-uv@v6", { "api-key": "HUNTER_KEY", "cache-key": "abc" }))
       .toEqual({ "api-key": "${{ withheld }}", "cache-key": "abc" })
+  })
+
+  it("reads the setup actions a generated workflow gives one job", () => {
+    expect(readSetup("Julia-Actions/setup-julia@v2.7.0", { Version: 1.1, arch: "x64", "show-versioninfo": true }))
+      .toEqual({
+        tools: [{ name: "julia", version: "1.1", with: { arch: "x64", "show-versioninfo": "true" } }]
+      })
+    expect(readSetup("dart-lang/setup-dart@v1", undefined)).toEqual({ tools: [{ name: "dart" }] })
+    expect(readSetup("DeLaGuardo/setup-clojure@13.8", { cli: "latest" })).toEqual({
+      tools: [{ name: "clojure", with: { cli: "latest" } }]
+    })
+    for (
+      const [uses, inputs] of [
+        ["dart-lang/setup-dart@main", {}],
+        ["dart-lang/setup-dart@v1", { sdk: ["stable"] }],
+        ["dart-lang/setup-dart@v1", { sdk: "" }],
+        ["dart-lang/setup-dart@v1", { sdk: "stable", SDK: "beta" }],
+        ["dart-lang/setup-dart@v1", { sdk: "${{ env.SDK }}" }],
+        ["dart-lang/setup-dart@v1", { sdk: "ghp_" + "a".repeat(36) }],
+        ["DeLaGuardo/setup-clojure@13.8", { cli: "latest", "github-token": "x" }],
+        ["haskell-actions/setup@v2", { "ghcup-release-channel": "https://example.com/channel.yaml" }]
+      ] as const
+    ) expect(readSetup(uses, inputs)).toEqual({ tools: [], problem: expect.stringContaining("requires a release") })
+    // Neither installs outside the checkout alone, so their jobs stay in the workflow.
+    for (const uses of ["jiro4989/setup-nim-action@v2", "ocaml/setup-ocaml@v3"]) {
+      expect(isJobSetup(uses)).toBe(false)
+      expect(readSetup(uses, {})?.problem).toBe("has unmodeled setup behavior")
+    }
   })
 
   it("keeps the names of the variables setup-java writes into Maven's settings", () => {

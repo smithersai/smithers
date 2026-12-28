@@ -53,10 +53,14 @@ const shell = (probe: Probe, line: string, args: ReadonlyArray<string>) =>
     extendEnv: false
   })
 
-/** These binaries implement a read-only version query. Other names may be located but are never invoked. */
+/**
+ * These binaries implement a read-only version query. Other names may be located but are never invoked. Vim is
+ * not here: its releases are patches such as `v9.1.0100`, and it prints only `9.1` as its version.
+ */
 const versioned = new Set([
   "node", "go", "python", "python3", "ruby", "bun", "uv", "just", "zig", "cargo", "clang", "java", "dotnet",
-  "pnpm", "npm", "yarn", "terraform", "ghc", "Rscript", "xcodebuild", "rustc", "cmake", "nix", "brew", "deno"
+  "pnpm", "npm", "yarn", "terraform", "ghc", "Rscript", "xcodebuild", "rustc", "cmake", "nix", "brew", "deno",
+  "crystal", "dart", "julia"
 ])
 
 const versionFlag = new Map([

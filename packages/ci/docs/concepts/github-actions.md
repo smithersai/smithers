@@ -358,6 +358,11 @@ in place of the release tag.
   `version-type`, and numeric `rebar3-version` and `gleam-version`, which only
   the generated workflow installs.
 - `cachix/install-nix-action` accepts tags from `v20` through `v99` without inputs.
+- `julia-actions/setup-julia`, `dart-lang/setup-dart`, `haskell-actions/setup`,
+  `crystal-lang/install-crystal`, `DeLaGuardo/setup-clojure` and
+  `rhysd/action-setup-vim` take their versions and options as plain text or as
+  one matrix value each. Name a release, not a branch. A local replay runs the
+  job only when the step gives at most a version.
 
 A version can come from a single matrix value, such as `matrix.php` or
 `matrix.pair.otp`. Use one unconditional setup per tool before commands run.

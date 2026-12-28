@@ -10,7 +10,14 @@ import { commitQuestion, hostOf, type Inventory, stepTimeoutHours, type Toolchai
 import type { Failure, GeneratedFile, GenerateOptions } from "../contract/Parts.vibe"
 import { reasonsSentence } from "../contract/Reasons.vibe"
 import { path as targetMapPath, type TargetMap } from "../contract/TargetMap.vibe"
-import { type CarriedSetup, carriedSetup, isSetupVariable, readSetup } from "../inventory/Setup.vibe"
+import {
+  type CarriedSetup,
+  carriedSetup,
+  isJobSetup,
+  isSetupVariable,
+  jobSetupInputs,
+  readSetup
+} from "../inventory/Setup.vibe"
 import { actionStore } from "./ActionStore.ts"
 import { keepValue, keepVariable, keptNotes, type KeptRun, keptRuns, keptSteps } from "./Kept.vibe"
 import { lazySteps } from "./LazyArchives.ts"
@@ -757,6 +764,9 @@ const renderSetup = (
   ])
 }
 
+const setupText = (tool: Pick<Toolchain, "version" | "with">): string =>
+  JSON.stringify([tool.version ?? "", tool.with ?? {}])
+
 // Only a known action and its fully expanded inputs may become an executable workflow step.
 // A caller can supply a plan directly, without going through the inventory reader.
 const validSetupPlan = (plan: StepPlan): boolean => {
@@ -783,52 +793,32 @@ const validSetupPlan = (plan: StepPlan): boolean => {
             })?.problem === undefined
       }
       if (tool.action === undefined) return tool.with === undefined
-      if (!/^[1-9]\d*$/.test(id)) return false
-      const name = tool.action.split("@")[0]?.toLowerCase()
-      if (tool.name === "nix") {
-        return name === "cachix/install-nix-action" && tool.version === undefined &&
-          readSetup(tool.action, undefined)?.tools.length === 1
-      }
-      if (!tool.version || tool.version.includes("${{")) return false
-      if (tool.name === "php") {
-        return name === "shivammathur/setup-php" &&
-          readSetup(tool.action, { ...tool.with, "php-version": tool.version })?.tools.length === 1
-      }
-      if (name !== "erlef/setup-beam") return false
-      if (tool.name === "elixir") {
-        return tool.with === undefined &&
-          toolchains.some((other) => other.name === "beam" && other.action === tool.action)
-      }
-      if (tool.name !== "beam") return false
-      const elixir = toolchains.find((other) => other.name === "elixir" && other.action === tool.action)
-      const setup = readSetup(tool.action, {
-        ...tool.with,
-        "otp-version": tool.version,
-        ...(elixir === undefined ? {} : { "elixir-version": elixir.version })
-      })
-      return setup !== undefined && setup.problem === undefined
+      if (!/^[1-9]\d*$/.test(id) || !isJobSetup(tool.action)) return false
+      // Read back, the inputs of the step must set up the planned tools and nothing else.
+      const planned = toolchains.filter((other) => other.action === tool.action)
+      const inputs = jobSetupInputs(tool.action, planned)
+      const setup = readSetup(tool.action, Object.keys(inputs).length === 0 ? undefined : inputs)
+      return setup !== undefined && setup.problem === undefined && setup.tools.length === planned.length &&
+        !Object.values(inputs).some((held) => held.includes("${{")) &&
+        setup.tools.some((read) => read.name === tool.name && setupText(read) === setupText(tool))
     })
   })
 }
 
 // Keep the original pin and paired runtime inputs on just the matrix leg that needs them.
 const languageSteps = (tools: ReadonlyArray<Toolchain>, leg?: string): Array<Yaml.Item> =>
-  tools.flatMap((tool) => {
-    if (tool.action === undefined || tool.name === "elixir") return []
-    const elixir = tools.find((other) => other.name === "elixir" && other.action === tool.action)
-    const inputs = tool.name === "nix" ? [] : [
-      Yaml.entry(tool.name === "php" ? "php-version" : "otp-version", githubText(tool.version as string)),
-      ...Object.entries(tool.with ?? {}).map(([name, held]) => Yaml.entry(name, githubText(held))),
-      ...(elixir?.version === undefined ? [] : [Yaml.entry("elixir-version", githubText(elixir.version))])
-    ]
-    return [step([
+  [...new Set(tools.flatMap((tool) => tool.action ?? []))].map((uses) => {
+    const own = tools.filter((tool) => tool.action === uses)
+    const inputs = Object.entries(jobSetupInputs(uses, own)).map(([name, held]) => Yaml.entry(name, githubText(held)))
+    const variables = own.flatMap((tool) => Object.entries(tool.env ?? {})).map(([name, held]) =>
+      Yaml.entry(name, held)
+    )
+    return step([
       ...(leg === undefined ? [] : [Yaml.entry("if", `matrix.leg == ${leg}`)]),
-      Yaml.entry("uses", tool.action),
+      Yaml.entry("uses", uses),
       ...(inputs.length === 0 ? [] : [Yaml.entry("with", Yaml.mapping(inputs))]),
-      ...(tool.env === undefined
-        ? []
-        : [Yaml.entry("env", Yaml.mapping(Object.entries(tool.env).map(([name, held]) => Yaml.entry(name, held))))])
-    ])]
+      ...(variables.length === 0 ? [] : [Yaml.entry("env", Yaml.mapping(variables))])
+    ])
   })
 
 // The tools with a known setup action whose version differs between machines.

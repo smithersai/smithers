@@ -91,7 +91,16 @@ import { expandMatrix, type Matrix, noMatrix } from "./Matrix.vibe"
 import { checkArtifact, requiredArtifact } from "./RequiredArtifact.vibe"
 import { isTextResult, type JobFacts, quietTools, settled, type StepFacts, write } from "./Runner.ts"
 import { hasSecretValue, isLiteralSecret, isSecretName } from "./Secrets.vibe"
-import { carriedInputs, carriedSetup, isSetupVariable, needsItsRunner, readSetup, type Setup } from "./Setup.vibe"
+import {
+  carriedInputs,
+  carriedSetup,
+  isJobSetup,
+  isSetupVariable,
+  jobSetupInputs,
+  needsItsRunner,
+  readSetup,
+  type Setup
+} from "./Setup.vibe"
 import { before as beforeSetupCache, lockVariable, setupCache } from "./SetupCache.vibe"
 import { readLimit, secondsOf, within as withinLimit } from "./TimeLimit.vibe"
 import { actionInputs, asScalar, asStrings, isRecord, localUses, normalizeDirectory } from "./Values.vibe"
@@ -1440,8 +1449,7 @@ const readUses = (context: StepContext, raw: Record<string, unknown>, uses: stri
     })
     const zigCache = action === "mlugg/setup-zig" && isRecord(resolvedWith) ? resolvedWith["use-cache"] : undefined
     const requested = toolchainsOf(setup, uses, resolvedWith, listed, job)
-    const scoped = action === "shivammathur/setup-php" || action === "erlef/setup-beam" ||
-      action === "cachix/install-nix-action"
+    const scoped = isJobSetup(uses)
     // The generated step gives the original action the variables it had. The first tool stands for the step.
     const setupEnv = scoped ? literalEnv(context.env) : undefined
     const tools = zigCache === false || zigCache === "false"
@@ -1471,15 +1479,10 @@ const readUses = (context: StepContext, raw: Record<string, unknown>, uses: stri
       }
       // A matrix cell is untrusted data, including when it is missing or contains another expression.
       const valid = (row: Readonly<Record<string, string>>): boolean => {
-        if (action === "cachix/install-nix-action") return true
-        const inputs: Record<string, string> = {}
-        for (const tool of tools) {
-          const key = tool.name === "beam" ? "otp-version" : tool.name + "-version"
-          const value = expand(tool.version ?? "", row)
-          if (!value || value.includes("${{")) return false
-          inputs[key] = value
-        }
-        return readSetup(uses, inputs)?.problem === undefined
+        const inputs = Object.entries(jobSetupInputs(uses, tools)).map(([name, held]) => [name, expand(held, row)] as const)
+        // An empty input or one with an expression left in it is not what the matrix was written to give.
+        return inputs.every(([, held]) => held !== "" && !held.includes("${{")) &&
+          readSetup(uses, inputs.length === 0 ? undefined : Object.fromEntries(inputs))?.problem === undefined
       }
       if (!(rows.length ? rows : [{}]).every(valid)) {
         note(job, "uses", `${uses} has an unsupported runtime selection in the matrix`)

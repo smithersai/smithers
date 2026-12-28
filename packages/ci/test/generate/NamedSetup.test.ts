@@ -215,6 +215,80 @@ describe("setup selections across jobs", () => {
     expect(emittedSetup(generate([otp]), otp)).toEqual([{ uses: beam.uses, with: { "otp-version": 26 } }])
   })
 
+  it("runs each job's own Julia, Dart, Haskell, Crystal, Clojure or Vim setup on its own leg", () => {
+    const steps = {
+      julia: { uses: "julia-actions/setup-julia@v3", with: { version: "${{ matrix.v }}", arch: "${{ matrix.arch }}" } },
+      dart: { uses: "dart-lang/setup-dart@v1", with: { sdk: "stable" } },
+      ghc: { uses: "haskell-actions/setup@v2", with: { "ghc-version": "9.12.2", "enable-stack": true } },
+      crystal: { uses: "crystal-lang/install-crystal@v1" },
+      clojure: { uses: "DeLaGuardo/setup-clojure@13.8", with: { lein: "2.12.0", cli: "latest" } },
+      vim: { uses: "rhysd/action-setup-vim@v1", with: { neovim: true, version: "v0.10.3" }, env: { CC: "clang" } }
+    }
+    const matrix = { include: [{ v: "1.10", arch: "x64" }, { v: "1", arch: "x86" }] }
+    const inventory = select({
+      ...Object.fromEntries(
+        Object.entries(steps).map(([name, step]) => [name, job([step], name === "julia" ? matrix : undefined)])
+      ),
+      older: job([{ uses: steps.dart.uses, with: { sdk: "3.1" } }])
+    })
+    expect(inventory.jobs).toHaveLength(7)
+    const plan = planSteps(inventory)
+    assert(plan._tag === "Success")
+    expect(plan.success.legs).toHaveLength(8)
+    const output = renderFiles(inventory, plan.success, {}, () => planSteps(inventory, false))
+    assert(output._tag === "Success")
+    const written = (parse(output.success.find((file) => file.path === workflowPath)!.content) as Workflow).jobs.ci!
+      .steps
+      .filter((step) => typeof step.if === "string" && step.if.startsWith("matrix.leg == "))
+    // Each step runs on the leg of the job that asked for it, and on no other.
+    const byJob = written.map(({ if: guard, ...step }) => {
+      const leg = plan.success.legs.find((entry) => guard === `matrix.leg == ${entry.id}`)
+      return [leg?.toolchains.find((tool) => tool.action === step.uses)?.job, step] as const
+    })
+    expect(byJob).toHaveLength(8)
+    for (
+      const [name, step] of [
+        ["julia", { uses: steps.julia.uses, with: { version: "1.10", arch: "x64" } }],
+        ["julia", { uses: steps.julia.uses, with: { version: 1, arch: "x86" } }],
+        ["dart", steps.dart],
+        ["older", { uses: steps.dart.uses, with: { sdk: "3.1" } }],
+        ["ghc", { uses: steps.ghc.uses, with: { "ghc-version": "9.12.2", "enable-stack": "true" } }],
+        ["crystal", steps.crystal],
+        ["clojure", steps.clojure],
+        ["vim", { ...steps.vim, with: { neovim: "true", version: "v0.10.3" } }]
+      ] as const
+    ) expect(byJob).toContainEqual([`ci.yml:${name}`, step])
+  })
+
+  it("says why it leaves out a setup that is late, repeated, or given what only its workflow knows", () => {
+    const julia = { uses: "julia-actions/setup-julia@v3", with: { version: "1" } }
+    const arch = { ...julia, with: { version: "1", arch: "${{ matrix.arch }}" } }
+    const jobs = {
+      late: job([{ run: "echo first" }, julia]),
+      twice: job([julia, julia]),
+      computed: job([{ ...julia, with: { version: "${{ github.run_id }}" } }]),
+      missing: job([arch], { v: ["1"] }),
+      empty: job([arch], { arch: [""] }),
+      shell: job([{ ...julia, with: { version: "1", project: "a; echo" } }])
+    }
+    const read = readWorkflow(".github/workflows/ci.yml", JSON.stringify({ on: "push", jobs }), { applied: true })
+    const once = "requires a single unconditional setup before commands"
+    const matrix = "has an unsupported runtime selection in the matrix"
+    const plain = "requires a release and plain text or one matrix value in each input"
+    const reasons = assemble("org/project", "a".repeat(40), [read]).jobs.map((entry) => [
+      entry.id,
+      [once, matrix, plain].filter((rule) => entry.unsupported.some((reason) => reason.detail.includes(rule)))
+    ])
+    expect(Object.fromEntries(reasons)).toEqual({
+      "ci.yml:late": [once],
+      "ci.yml:twice": [once],
+      "ci.yml:computed": [plain],
+      "ci.yml:missing": [plain],
+      "ci.yml:empty": [matrix],
+      "ci.yml:shell": [plain]
+    })
+  })
+
   it("keeps distinct Nix action pins separate even without a runtime version", () => {
     const pin = "cachix/install-nix-action@" + "a".repeat(40)
     const plan = planSteps(select({ a: job([nix]), b: job([{ uses: pin }]), c: job([]) }))
@@ -523,6 +597,16 @@ describe("runner setup boundaries", () => {
         [{ ...otp, env: { MIX_ENV: "${{ secrets.TEST }}" } }],
         [{ ...otp, env: { "MIX ENV": "test" } }],
         [{ name: "node", source: "ci.yml", env: { CI: "1" } }],
+        [{ ...otp, name: "dart", version: "3.1", action: "dart-lang/setup-dart@main" }],
+        [{ ...otp, name: "julia", version: "3.1", action: "dart-lang/setup-dart@v1" }],
+        [{
+          ...otp,
+          name: "dart",
+          version: "3.1",
+          action: "dart-lang/setup-dart@v1",
+          with: { cache: "${{ matrix.c }}" }
+        }],
+        [{ ...otp, name: "java", version: "21", action: "actions/setup-java@v5" }],
         [{ name: "java", source: "ci.yml", with: { distribution: "zulu" } }],
         [{ name: "java", source: "ci.yml", setup: "ruby/setup-ruby@v1" }],
         [{ name: "node", source: "ci.yml", setup: "actions/setup-node@v5" }],
