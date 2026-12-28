@@ -72,9 +72,10 @@ export const CONSERVATIVE_CAPABILITIES: ToolCapabilities = {
   foundry: true,
   postgres: true,
   docker: true,
+  // `nativeFilesystem` installs cargo binaries, and Rust with them.
   rust: false,
-  playwright: ["chromium", "webkit"],
-  apt: ["bubblewrap", "dbus", "ffmpeg", "gnome-keyring", "libsecret-tools", "openssh-server", "strace"]
+  playwright: PLAYWRIGHT_ORDER,
+  apt: APT_ORDER
 }
 
 /**

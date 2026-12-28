@@ -138,18 +138,37 @@ describe("SdkRules", () => {
       const calls = [
         'vi.spyOn(Date, "now").mockReturnValue(1_000)',
         'vi.useFakeTimers({ toFake: ["Date"] })',
-        'vi.setSystemTime(1_000)'
+        'vi.setSystemTime(1_000)',
+        // The spies the four UI and repo-view tests make, which the rule once passed.
+        'const now = vi.spyOn(Date, "now"); now.mockReturnValue(1_000)',
+        'vi.spyOn(performance, "now").mockImplementation(() => time)',
+        'spyOn(globalThis, "setTimeout").mockImplementation(schedule)',
+        'const timer = spyOn(window, "setTimeout")',
+        // Bun and Jest.
+        'import { setSystemTime } from "bun:test"; setSystemTime(new Date(0))',
+        'spyOn(Date, "now").mockReturnValue(1_000)',
+        'jest.useFakeTimers()',
+        'jest.setSystemTime(1_000)',
+        'jest.spyOn(globalThis.performance, "now")',
+        'vi.stubGlobal("Date", FixedDate)'
+      ]
+      const allowed = [
+        "Effect.provideService(program, Clock.Clock, fixedClock)",
+        'vi.spyOn(console, "warn").mockImplementation(() => {})',
+        'spyOn(globalThis, "fetch").mockImplementation(respond)',
+        'spyOn(window, "open")',
+        'vi.stubGlobal("fetch", respond)',
+        "vi.useRealTimers()",
+        "clock.setTime(1_000)"
       ]
       for (const extension of ["ts", "vibe"]) {
-        for (const call of calls) {
-          const violations = check(rules, [{ path: `test/Clock.test.${extension}`, text: call }])
-          expect(violations, call).toHaveLength(1)
-          expect(violations[0]!.because).toContain("test.no-mocks-of-our-code")
+        const path = `test/Clock.test.${extension}`
+        for (const text of calls) {
+          const violations = check(rules, [{ path, text }])
+          expect(violations, text).not.toEqual([])
+          for (const violation of violations) expect(violation.because).toContain("test.no-mocks-of-our-code")
         }
-        expect(check(rules, [{
-          path: `test/Clock.test.${extension}`,
-          text: "Effect.provideService(program, Clock.Clock, fixedClock)"
-        }])).toEqual([])
+        for (const text of allowed) expect(check(rules, [{ path, text }]), text).toEqual([])
       }
     }
   )
@@ -165,8 +184,34 @@ describe("SdkRules", () => {
       { path: "test/Clock.test.ts", text: "vi.useFakeTimers()" },
       { path: "src/Clock.ts", text: "vi.useFakeTimers()" }
     ]).map(({ file, usage }) => ({ file, usage }))).toEqual([
-      { file: "tests/Clock.test.tsx", usage: "calls vi.spyOn().mockReturnValue" }
+      { file: "tests/Clock.test.tsx", usage: "calls vi.spyOn().mockReturnValue" },
+      { file: "tests/Clock.test.tsx", usage: "calls vi.spyOn(Date)" }
     ])
+  })
+
+  it("excuses only the clock mocks a package lists, says why, and fails an entry that no longer mocks one", () => {
+    const because = "The component reads Date.now itself."
+    const rules = importRulesOf(SdkRules({
+      cwd: "packages/x",
+      role: "components",
+      knownClockMocks: { files: ["test/Known.test.ts"], because }
+    }).importRules)
+    const mock = 'vi.spyOn(Date, "now")'
+    const violations = check(rules, [{ path: "test/Known.test.ts", text: mock }, { path: "test/New.test.ts", text: mock }])
+    expect(violations.map(({ file, usage }) => `${file} ${usage}`)).toEqual(["test/New.test.ts calls vi.spyOn(Date)"])
+    expect(violations[0]!.because).toContain(`Known clock mocks: ${because}`)
+    expect(check(rules, [{ path: "test/Known.test.ts", text: "" }]).map(({ file, usage }) => `${file} ${usage}`)).toEqual([
+      "test/Known.test.ts is listed in `except` and does not break the rule; remove it from the list"
+    ])
+  })
+
+  it.each([
+    { files: [], because: "why" },
+    { files: ["test/Known.test.ts"], because: "  " }
+  ])("refuses the known clock mocks %j", (knownClockMocks) => {
+    expect(() => SdkRules({ cwd: "packages/x", role: "library", knownClockMocks })).toThrow(
+      new TypeError("SdkRules knownClockMocks needs at least one file and a because")
+    )
   })
 
   it("lets a host package import platform code, and a component package also run Effects", () => {

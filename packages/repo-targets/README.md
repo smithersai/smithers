@@ -4,7 +4,7 @@ Private build defaults and AI review rules used by this repository’s `PACKAGE.
 
 | Export                           | What it declares                                                                                                                                                                                                                   |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BuildAndCheckTypeScriptPackage` | Build ESM and CommonJS, typecheck tests, run Vitest, ESLint, dprint, a README check, and the circular dependency script; expose documentation files as a file group. Defaults use this repository’s scripts and `eslint.jsdoc.js`. |
+| `BuildAndCheckTypeScriptPackage` | Build ESM and CommonJS, typecheck tests, run the suite with Vitest and Bun, benchmarks, ESLint, dprint, a README check, and the circular dependency script; expose documentation files as a file group. Defaults use this repository’s scripts, `eslint.jsdoc.js` and `eslint.invariants.js`. |
 | `CircularImports`                | Fail on a cycle of run-time imports among the package's own `.ts` and `.vibe` modules. See [Circular imports](#circular-imports).                                                                                                   |
 | `ReviewTagsMigrationsAndKeys`    | Ask Codex to check module-path tags, reject compatibility aliases, require new migrations for stored schema changes, and require an explanation for changed step, cache, or run keys.                                              |
 | `ReviewDocsAgainstCode`          | Ask Codex to compare changed public APIs with the package's `README.md`, `docs/*.md`, and `docs/reference/*.md`.                                                                                                                   |
@@ -85,7 +85,7 @@ Circular dependencies found: 1
   src/SmithersError.vibe > src/ErrorCode.ts > src/SmithersError.vibe
 ```
 
-It exits 2 with the compiler's diagnostics when the compiler cannot read the project, such as for an unknown compiler option.
+It exits 2 with the compiler's diagnostics when the compiler cannot read the project, such as for an unknown compiler option, and when `tsconfig.json` lists no file of the package, as one that holds only `references` does.
 
 ## Import rules
 
@@ -108,7 +108,7 @@ const importRules: ReadonlyArray<ImportRule> = [
 export const Package = Smithers.Package({ targets: { importRules: ImportRules({ cwd: "apps/mvp", rules: importRules }) } })
 ```
 
-Run it with `pnpm exec smithers-build test '//apps/mvp:importRules'`; `ci` plans it too. It is not cached.
+Run it with `pnpm exec smithers-build test '//apps/mvp:importRules'`; `ci` plans it too. Its key covers every source the check reads, the checking modules, the lockfile and the installed parsers, and a green verdict is reused only after a run confined to those inputs. A directory under `cwd` with its own `PACKAGE.ts` and no `package.json` is still checked, so the target reads its sources through a file group.
 
 For `forbid` and `forbidNames`, `normalizeRelative: true` makes module globs
 also match a relative reference's normalized source-relative path, rooted at `/`.
@@ -128,6 +128,7 @@ Every rule takes:
 | `kind` | `"forbid"`, `"forbidNames"`, `"rootImportsOnly"`, `"forbidCalls"` or `"forbidHostModules"` | What the rule checks. |
 | `because` | `string`, required | Why, naming the `AGENTS.md` rule that governs it. Every violation prints it. |
 | `files` | `ReadonlyArray<string>`, optional | Package-relative globs of the sources the rule reads, matched with `node:path` `matchesGlob`: `*` stops at `/`, `**` crosses it. Default: every source. Each rule must cover at least one source. |
+| `except` | `ReadonlyArray<string>`, optional | Package-relative paths, not globs, of sources that break the rule today and that it lets through. A listed source that does not break the rule, or that the rule does not read, is a violation too, so the list only shrinks. |
 | `allowTypeOnly` | `boolean`, optional, not on `forbidCalls` | Let through a reference that loads nothing at runtime: `import type`, `export type`, a `type` modifier on a named element, or an `import()` type. Default `false`: type-only imports count. `import { type A } from "x"` still counts as importing `x`, because `verbatimModuleSyntax` keeps it. |
 
 | Kind | Field | Fails on |
@@ -136,7 +137,13 @@ Every rule takes:
 | `forbidHostModules` | none | A parsed import of a Node builtin or a Node/Bun module scheme. |
 | `forbidNames` | `modules`, and `names`: exported names matched exactly | A named import or re-export of a name, a default import (`default`), a member read through a namespace or default binding (`React.useState`, `React["useState"]`, `const { useState } = React`), or any `import()` or `require()`. Also any use that takes the module's exports without naming them, since the rule cannot see which it takes: `export *`, or a binding passed on or indexed by a variable. |
 | `rootImportsOnly` | `packages`: package-name globs, such as `@smthrs/*` | A specifier naming a subpath of a matching package, such as `@smthrs/model/ModelError`. |
-| `forbidCalls` | `callees`: callee texts matched exactly, such as `Model.stream`, or `*.<member>`, such as `*.route`; `includeReferences`: optional boolean, default `false` | A call whose callee reads as an exact entry, or ends in an entry's `<member>` whatever the receiver. With `includeReferences: true`, also a matching identifier, member read, destructured property or named import. See [Callees](#callees). |
+| `forbidCalls` | `callees`: callee texts matched exactly, such as `Model.stream`, or `*.<member>`, such as `*.route`, either with required leading arguments, such as `*.spyOn(Date)`; `includeReferences`: optional boolean, default `false` | A call whose callee reads as an exact entry, or ends in an entry's `<member>` whatever the receiver. With `includeReferences: true`, also a matching identifier, member read, destructured property or named import. See [Callees](#callees). |
+
+### Modules named at run time
+
+Each kind reads a module that `import()` or `require()` names with text the check can work out: a string, or strings joined with `+` or a template, where any part may be a `const` of the same file. `const name = "effect"; await import(name)` breaks a `forbid` on `effect`.
+
+No kind reports any other computed module, such as `import(pathToFileURL(path).href)` or `import(name)` where `name` is a parameter. The check does not see it, so it passes. A rule cannot refuse these: a program that loads the file a user names has no string to write. The browser gate (`browser/browser-check.mjs`) refuses them in the entry points it bundles.
 
 ### Callees
 
@@ -151,13 +158,13 @@ A `forbidCalls` rule reads each call's callee as text, with parentheses, `as`, `
 | `(await browser.newContext()).route(url, handler)` | `(…).route` | passes | fails |
 | `router.routes()`, `reroute()`, `route()` | `router.routes`, `reroute`, `route` | passes | passes |
 
-An exact entry matches only its own text, so `page.route` misses `tab.page.route`. Use `*.<member>` when a member name belongs to one API, as Playwright's `route` does; a `*` anywhere else is refused. By default both forms check calls only: neither sees a callee reached through destructuring, as in `const { route } = page; route(url, handler)`, and an exact entry does not see `const model = yield* Model.Model; model.stream(request)`, an alias or a parameter.
+An exact entry matches only its own text, so `page.route` misses `tab.page.route`. Use `*.<member>` when a member name belongs to one API, as Playwright's `route` does; a `*` anywhere else is refused. When it does not, require the arguments that make the call the forbidden one: `*.spyOn(Date)` fails `vi.spyOn(Date, "now")` and passes `vi.spyOn(console, "warn")`, and `*.spyOn(globalThis, "setTimeout")` fails that timer alone. A required argument is a dotted name or a double-quoted string, compared as text, so an alias of `Date` passes. By default both forms check calls only: neither sees a callee reached through destructuring, as in `const { route } = page; route(url, handler)`, and an exact entry does not see `const model = yield* Model.Model; model.stream(request)`, an alias or a parameter.
 
 Set `includeReferences: true` to reject taking the function before it can be passed as a callback or assigned to an alias. This checks identifiers (`program.pipe(runPromise)`), member reads (`program.pipe(Effect.runPromise)`, `const run = Effect.runSync`), destructuring (`const { runFork } = Effect`), and value imports (`import { runPromise as run } from "effect/Effect"`). A named import matches as `<module>.<export>`, so `*.runPromise` catches both the original name and an alias. Known destructured names remain checked beside rest properties or computed keys. Type-only named imports remain allowed. Diagnostics say `references` for a function value and `calls` for a call; a call's callee is reported once. The SDK's `effect.boundary-only` rule enables this for all six runner names in TypeScript and VibeLang, including VibeLang's implicit runner globals. `Effect.runPromiseWith(context)(program)` remains allowed.
 
 A source is a `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs` or VibeLang `.vibe` file under `cwd`, outside `node_modules`, `dist`, `coverage`, `target`, `tmp`, `test-results`, `playwright-report`, any dot-directory, and any nested directory with its own `package.json`. Before parsing, the check refuses every rule covering no source, reporting its zero-based index, kind, patterns and reason. An omitted `files` is reported as `["**/*"]`. There is no empty-scope exception.
 
-Each source is parsed once in `src/ImportAnalysis.ts`, which the repository's dependency-boundary gate and circular-import guard share. TypeScript sources use the TypeScript compiler API; `.vibe` sources use `parseESTree` from `vibelang/eslint`, preserving authored type references. A string or comment that mentions an import is not one.
+Each source is parsed once in `src/ImportAnalysis.ts` and the parsers under `src/internal/`, which the repository's dependency-boundary gate and circular-import guard share. TypeScript sources use the TypeScript compiler API; `.vibe` sources use `parseESTree` from `vibelang/eslint`, preserving authored type references. A string or comment that mentions an import is not one.
 
 Source consumers of `ImportAnalysis` receive its parser declaration through a
 source reference. They do not need to include this package's ambient declaration
@@ -199,7 +206,7 @@ The macro anchors each glob at `cwd` and passes `threshold` (JevLint's default i
 
 ## SDK rules
 
-`SdkRules({ cwd, role, tests?, knownDeepImports? })` declares Will's SDK-wide rules for the package at `cwd` and returns two targets: `importRules`, an `ImportRules` target, and `jevRules`, a `JevRules` target with a threshold of 0.7. The rule text lives once, in `src/SdkRules.ts`; every SDK package lists both targets in its own `PACKAGE.ts`, so every glob stays inside that package:
+`SdkRules({ cwd, role, tests?, knownDeepImports?, knownClockMocks? })` declares Will's SDK-wide rules for the package at `cwd` and returns two targets: `importRules`, an `ImportRules` target, and `jevRules`, a `JevRules` target with a threshold of 0.7. The rule text lives once, in `src/SdkRules.ts`; every SDK package lists both targets in its own `PACKAGE.ts`, so every glob stays inside that package:
 
 ```ts
 import { SdkRules } from "@smthrs/repo-targets"
@@ -216,7 +223,7 @@ const { importRules, jevRules } = SdkRules({ cwd: "packages/effect-electric", ro
 | `host`        | A `@smthrs/platform-*` package                                                            | `sdk.platform-neutral`                                                           |
 | `components`  | `@smthrs/ui`, which renders React                                                         | everything but `sdk.root-imports-only`, `sdk.no-dead-code`, `test.no-mocks-of-our-code` and `test.behavioral` |
 
-`importRules` forbids host modules in `src/` (`sdk.platform-neutral`), a deep import of a Smithers package in `src/` or `examples/` (`sdk.root-imports-only`), running an Effect in `src/` (`effect.boundary-only`), and global clock replacements in tests (`test.no-mocks-of-our-code`). All roles enforce the test rule: inject an Effect `Clock` or `TestClock` for controlled time and a faulty Effect service for failures. The rule rejects `vi.spyOn().mockReturnValue`, `vi.useFakeTimers` and `vi.setSystemTime`. `jevRules` asks the judgment half of those rules, plus `effect.wrap-every-library`, `sdk.generic-libraries`, `obs.content-free`, `sdk.no-dead-code` (advisory) and `test.behavioral`, about the `.ts`, `.tsx` and `.vibe` modules in `src/` and the package's tests (`test/**/*.test.ts` and `test/**/*.test.vibe`, or `tests`). `knownDeepImports: { packages, because }` names the `@smthrs/*` packages whose subpaths a package still imports, and why; the `because` joins the rule's message. `@smthrs/model-host` (the CLI's command catalog) and `@smthrs/rpc` (its runtime-free canonical imports) declare one.
+`importRules` forbids host modules in `src/` (`sdk.platform-neutral`), a deep import of a Smithers package in `src/` or `examples/` (`sdk.root-imports-only`), running an Effect in `src/` (`effect.boundary-only`), and global clock replacements in tests (`test.no-mocks-of-our-code`). All roles enforce the test rule: inject an Effect `Clock` or `TestClock` for controlled time and a faulty Effect service for failures. The rule rejects a spy on `Date`, `performance` or a global timer (`setTimeout`, `setInterval`, `setImmediate`), whatever happens to the spy afterwards; `spyOn().mockReturnValue`; `useFakeTimers`; `setSystemTime`; and `stubGlobal` of any of those names. It reads Vitest's, Bun's and Jest's spellings: `vi.`, `jest.` and the functions `bun:test` exports. It does not read `node:test`'s `mock.timers` or an alias of `Date`. `jevRules` asks the judgment half of those rules, plus `effect.wrap-every-library`, `sdk.generic-libraries`, `obs.content-free`, `sdk.no-dead-code` (advisory) and `test.behavioral`, about the `.ts`, `.tsx` and `.vibe` modules in `src/` and the package's tests (`test/**/*.test.ts` and `test/**/*.test.vibe`, or `tests`). `knownDeepImports: { packages, because }` names the `@smthrs/*` packages whose subpaths a package still imports, and why; the `because` joins the rule's message. `@smthrs/model-host` (the CLI's command catalog) and `@smthrs/rpc` (its runtime-free canonical imports) declare one. `knownClockMocks: { files, because }` names the test files that still replace the clock, and why, and a file that stops doing so fails the rule until it leaves the list. `@smthrs/ui` and `@smthrs/repo-view` declare one, because their components read the clock themselves.
 
 ## Failure contracts
 
@@ -225,8 +232,9 @@ Every macro returns its target declarations synchronously. Calling one never run
 Declaration-time rejections happen while `PACKAGE.ts` loads:
 
 - TypeScript rejects a call without `cwd`, and a review whose `engine` is not `codex` but names no `model`.
-- `ImportRules` throws a `TypeError` naming the rule for an empty rule list, an unknown `kind` or key, a missing or blank `because`, an empty list, a `files` glob that is absolute or leaves the package, or a non-boolean `allowTypeOnly`; and for a `cwd` that is empty, absolute or leaves the workspace.
-- `SdkRules` throws a `TypeError` for a `knownDeepImports` with no package, a name outside `@smthrs/`, or a blank `because`, and for any `cwd` `ImportRules` or `JevRules` refuses.
+- `ImportRules` throws a `TypeError` naming the rule for an empty rule list, an unknown `kind` or key, a missing or blank `because`, an empty list, a `files` glob that is absolute or leaves the package, an `except` entry that is a glob or does either, a `callees` entry with a misplaced `*` or an argument that is neither a name nor a double-quoted string, or a non-boolean `allowTypeOnly`; and for a `cwd` that is empty, absolute or leaves the workspace.
+- `BuildAndCheckTypeScriptPackage` throws a `TypeError` for `testParts` with `testProgram`, which would drop the parts, and for `benchHosts` with `benchProgram`.
+- `SdkRules` throws a `TypeError` for a `knownDeepImports` with no package, a name outside `@smthrs/`, or a blank `because`, for a `knownClockMocks` with no file or a blank `because`, and for any `cwd` `ImportRules` or `JevRules` refuses.
 - `JevRules` throws a `TypeError` for a `cwd` that is empty, absolute or leaves the workspace. `JevLint` then refuses an empty rule list, a repeated or malformed rule id, a blank question or criterion, and a threshold outside 0.5 to 0.99.
 - The emitted target's constructor validates its attributes and throws an `Error` reading `<target> declaration at <site> is invalid: <reason>`. Examples: an empty review `model`, an `engine` outside LlmLint's engine set, or a non-integer `testTimeoutMs`.
 

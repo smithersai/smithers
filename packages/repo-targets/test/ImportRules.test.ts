@@ -2,12 +2,19 @@ import { Smithers } from "@smthrs/targets"
 import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, relative, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it } from "vitest"
 import { ImportRules } from "../src/ImportRules.ts"
 import type { ImportRule } from "../src/ImportRulesCheck.ts"
-import { check, formatViolation, listSources, run, validateRules } from "../src/ImportRulesCheck.ts"
+import {
+  check,
+  formatViolation,
+  listSources,
+  nestedDeclarations,
+  run,
+  validateRules
+} from "../src/ImportRulesCheck.ts"
 
 const workspaceRoot = fileURLToPath(new URL("../../../", import.meta.url))
 const runner = fileURLToPath(new URL("../scripts/import-rules.mjs", import.meta.url))
@@ -53,6 +60,8 @@ describe("validateRules", () => {
       },
       { kind: "rootImportsOnly", packages: ["@smthrs/*"], because },
       { kind: "forbidCalls", callees: ["Model.stream", "*.route", "*.#send", "*.$"], because },
+      { kind: "forbidCalls", callees: ["spyOn(Date)", "*.spyOn(globalThis, \"setTimeout\")"], because },
+      { ...valid, except: ["src/Legacy.ts"] },
       { kind: "forbidHostModules", because }
     ]
     expect(validateRules(rules)).toBe(rules)
@@ -141,7 +150,24 @@ describe("validateRules", () => {
       [{ kind: "forbidCalls", because }],
       "ImportRules rule 0: `callees` must be a non-empty array of strings"
     ],
-    ...["*", "*.", "*route", "page.*", "*.page.route", "*.route()", "**.route"].map((
+    [
+      "an empty exception list",
+      [{ ...valid, except: [] }],
+      "ImportRules rule 0: `except` must be a non-empty array of strings"
+    ],
+    ...["src/**", "src/{a,b}.ts", "../other/src/a.ts", "/src/a.ts"].map((path): [string, unknown, string] => [
+      `the exception ${path}`,
+      [{ ...valid, except: ["src/a.ts", path] }],
+      `ImportRules rule 0: \`except\` entry "${path}" must be the package-relative path of one source`
+    ]),
+    ...["spyOn(Date.now())", "spyOn(\"a\", b[0])", "spyOn('Date')", "spyOn(Date,)"].map((
+      entry
+    ): [string, unknown, string] => [
+      `the required arguments of ${entry}`,
+      [{ kind: "forbidCalls", callees: [entry], because }],
+      `ImportRules rule 0: \`callees\` entry "${entry}" may require only names and double-quoted strings as arguments`
+    ]),
+    ...["*", "*.", "*route", "page.*", "*.page.route", "*.route()", "**.route", "(Date)", "page.*(Date)"].map((
       entry
     ): [string, unknown, string] => [
       `the callee pattern ${entry}`,
@@ -561,6 +587,95 @@ describe("check: forbidCalls", () => {
   })
 })
 
+describe("check: forbidCalls with required arguments", () => {
+  const rule: ImportRule = {
+    kind: "forbidCalls",
+    callees: ["spyOn(Date)", "*.spyOn(Date)", "*.spyOn(globalThis, \"setTimeout\")"],
+    because
+  }
+
+  it.each(["ts", "vibe"])("fails only a call that leads with them, in .%s", (extension) => {
+    const path = `test/Clock.${extension}`
+    expect(violations([rule], {
+      [path]: [
+        "vi.spyOn(Date, \"now\")",
+        "const spy = vi.spyOn((Date), \"now\")",
+        "spyOn(Date, \"now\")",
+        "vi.spyOn(globalThis, 'setTimeout')",
+        "vi.spyOn(globalThis, `setTimeout`)",
+        "vi.spyOn(console, \"warn\")",
+        "vi.spyOn(globalThis, \"fetch\")",
+        "vi.spyOn(globalThis)",
+        "vi.spyOn(...spied)",
+        "vi.spyOn(Dates, \"now\")",
+        "vi.spyOn(\"Date\", \"now\")"
+      ].join("\n")
+    })).toEqual([
+      `${path}:1 calls vi.spyOn(Date) (forbidCalls) #0`,
+      `${path}:2 calls vi.spyOn(Date) (forbidCalls) #0`,
+      `${path}:3 calls spyOn(Date) (forbidCalls) #0`,
+      `${path}:4 calls vi.spyOn(globalThis, "setTimeout") (forbidCalls) #0`,
+      `${path}:5 calls vi.spyOn(globalThis, "setTimeout") (forbidCalls) #0`
+    ])
+  })
+
+  it("matches no reference to the function, which has no arguments", () => {
+    expect(violations([{ ...rule, includeReferences: true }], {
+      "test/Clock.ts": "const spyOn = vi.spyOn\nspies.map(vi.spyOn)"
+    })).toEqual([])
+  })
+})
+
+describe("check: except", () => {
+  const rule: ImportRule = { kind: "forbid", modules: ["effect"], files: ["src/**"], except: ["src/Legacy.ts"], because }
+
+  it("lets a listed source break the rule, and no other source or rule", () => {
+    const sources = {
+      "src/Legacy.ts": "import { Effect } from \"effect\"\nimport \"effect\"",
+      "src/New.ts": "import { Effect } from \"effect\""
+    }
+    expect(violations([rule], sources)).toEqual(["src/New.ts:1 imports \"effect\" (forbid) #0"])
+    expect(violations([rule, { ...rule, except: undefined }], sources)).toEqual([
+      "src/Legacy.ts:1 imports \"effect\" (forbid) #1",
+      "src/Legacy.ts:2 imports \"effect\" (forbid) #1",
+      "src/New.ts:1 imports \"effect\" (forbid) #0",
+      "src/New.ts:1 imports \"effect\" (forbid) #1"
+    ])
+  })
+
+  it("fails an entry that excuses nothing, so the list only shrinks", () => {
+    const stale = "is listed in `except` and does not break the rule; remove it from the list (forbid) #0"
+    expect(violations([rule], { "src/Legacy.ts": "export const clean = 1" })).toEqual([`src/Legacy.ts:1 ${stale}`])
+    expect(violations([rule], { "src/New.ts": "" })).toEqual([`src/Legacy.ts:1 ${stale}`])
+    expect(violations([{ ...rule, except: ["test/Legacy.test.ts"] }], {
+      "src/New.ts": "",
+      "test/Legacy.test.ts": "import \"effect\""
+    })).toEqual([`test/Legacy.test.ts:1 ${stale}`])
+  })
+})
+
+describe("check: a module named by a constant", () => {
+  it.each(["ts", "vibe"])("fails a load whose specifier is constant text, in .%s", (extension) => {
+    const path = `src/Load.${extension}`
+    expect(violations([{ kind: "forbid", modules: ["effect", "effect/**"], because }], {
+      [path]: [
+        "const name = \"effect\"",
+        "const first = import(name)",
+        "const second = import(\"eff\" + \"ect\")",
+        "const third = import(`${name}/Schema`)",
+        "const fourth = require(name)",
+        "const load = (given) => import(given)",
+        "const fifth = import(chosen)"
+      ].join("\n")
+    })).toEqual([
+      `${path}:2 imports "effect" (forbid) #0`,
+      `${path}:3 imports "effect" (forbid) #0`,
+      `${path}:4 imports "effect/Schema" (forbid) #0`,
+      `${path}:5 imports "effect" (forbid) #0`
+    ])
+  })
+})
+
 describe("check: ordering", () => {
   it("orders violations by file, line and rule", () => {
     const rules: ReadonlyArray<ImportRule> = [
@@ -672,6 +787,23 @@ describe("listSources", () => {
       "worker/config.cts",
       "worker/index.mts"
     ])
+  })
+})
+
+describe("nestedDeclarations", () => {
+  it("names each directory a declared glob stops at and the check still reads", () => {
+    const directory = scratchPackage({
+      "PACKAGE.ts": "",
+      "src/a.ts": "",
+      "bench/PACKAGE.ts": "",
+      "bench/run.ts": "",
+      "bench/deep/PACKAGE.ts": "",
+      "fixture/package.json": "{}",
+      "fixture/PACKAGE.ts": "",
+      "node_modules/dep/PACKAGE.ts": ""
+    })
+    expect(nestedDeclarations(directory)).toEqual(["bench", "bench/deep"])
+    expect(nestedDeclarations(scratchPackage({ "PACKAGE.ts": "" }))).toEqual([])
   })
 })
 
@@ -809,7 +941,7 @@ describe("the import-rules program", () => {
 describe("ImportRules", () => {
   const rules: ReadonlyArray<ImportRule> = [{ kind: "forbid", files: ["src/**/*.tsx"], modules: ["effect"], because }]
 
-  it("declares one uncached test target that runs the program in the package with the rules", () => {
+  it("declares one test target, stored only after a confined run, that runs the program with the rules", () => {
     const target = ImportRules({ cwd: "apps/mvp", rules })
     const metadata = Smithers.Target.metadata(target)
     expect(metadata.target).toBe("NodeTest")
@@ -827,8 +959,29 @@ describe("ImportRules", () => {
       { _tag: "Glob", pattern: "//apps/mvp/**/*{.ts,.tsx,.mts,.cts,.js,.jsx,.mjs,.cjs,.vibe,.vibex}", exclude: [] },
       { _tag: "File", path: "//packages/repo-targets/scripts/import-rules.mjs" },
       { _tag: "File", path: "//packages/repo-targets/src/ImportRulesCheck.ts" },
-      { _tag: "File", path: "//packages/repo-targets/src/ImportAnalysis.ts" }
+      { _tag: "File", path: "//packages/repo-targets/src/ImportAnalysis.ts" },
+      { _tag: "File", path: "//packages/repo-targets/src/internal/ReferenceRecorder.ts" },
+      { _tag: "File", path: "//packages/repo-targets/src/internal/TypeScriptImports.ts" },
+      { _tag: "File", path: "//packages/repo-targets/src/internal/VibeImports.ts" }
     ])
+  })
+
+  it("reads a nested declaration's sources through a file group of its directory", () => {
+    // Beside this package's sources, because a cwd is relative to the workspace. A dot-directory is no other scan's.
+    const directory = mkdtempSync(join(workspaceRoot, "packages/repo-targets/.import-rules-"))
+    directories.push(directory)
+    mkdirSync(join(directory, "bench"))
+    writeFileSync(join(directory, "bench/PACKAGE.ts"), "")
+    const cwd = relative(workspaceRoot, directory).split(sep).join("/")
+    const { dependencies } = Smithers.Target.metadata(ImportRules({ cwd, rules }))
+    expect(dependencies.map((group) => [Smithers.isFilegroup(group), Smithers.Target.metadata(group).attrs])).toEqual([
+      [true, expect.objectContaining({
+        cwd: `${cwd}/bench`,
+        srcs: [Smithers.glob("**/*{.ts,.tsx,.mts,.cts,.js,.jsx,.mjs,.cjs,.vibe,.vibex}")]
+      })]
+    ])
+    rmSync(join(directory, "bench/PACKAGE.ts"))
+    expect(Smithers.Target.metadata(ImportRules({ cwd, rules })).dependencies).toEqual([])
   })
 
   it("keys on every source of the package", async () => {

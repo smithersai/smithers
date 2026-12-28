@@ -150,8 +150,11 @@ bundle also fails on host access the bundler cannot see
 call that is neither an optional call nor inside a `try` block. A module of a
 workspace package outside the host packages is held to the platform rule
 itself: any `getBuiltinModule` call, feature detection or not, any read of the
-ambient `process`, `Bun` or `Deno` global, and any `node:` or `bun:` specifier
-fails the gate, unless the table below lists that module. Until 2026-10-20 it
+ambient `process`, `Bun` or `Deno` global, by name, off `globalThis`,
+`global`, `self` or `window`, or off a variable that starts as one of them, any
+use of that global object as a value, such as `read(globalThis)` or
+`globalThis[key]`, and any `node:` or `bun:` specifier fails the gate, unless
+the table below lists that module. Until 2026-10-20 it
 checked resolved imports only, and `@smthrs/sandbox`, and with it the
 `@smthrs/flows` root, passed while `SandboxMerge` loaded
 `@smthrs/jj/node/NodeJj` through `import(adapter)` and `MicrosandboxSandbox`
@@ -188,11 +191,13 @@ them stops reaching the host, so the list only shrinks.
 
 | Module | Reaches | For |
 | --- | --- | --- |
-| `@smthrs/engine-store` `src/internal/HostReflection.ts` | `getBuiltinModule("node:util/types")` | Proxy and native-error detection |
+| `@smthrs/engine-store` `src/internal/HostReflection.ts` | `getBuiltinModule("node:util/types")`, `globalThis` as an argument | Proxy and native-error detection |
 | `@smthrs/engine` `src/internal/Diagnostic.ts` | `getBuiltinModule("node:util")` | Proxy detection |
 | `@smthrs/engine-store` `src/OwnerIdentity.ts` | `process.pid` | The run owner's identity |
-| `@smthrs/kernel` `src/ChildProcessSpawner.ts` | `process.platform`, `process.env` | A child's environment |
+| `@smthrs/kernel` `src/ChildProcessSpawner.ts` | `process.platform`, `process.env`, `globalThis` returned from a function | A child's environment |
 | `@smthrs/integrations` `src/Environment.ts` | `process.env` | Configuration |
+| `@smthrs/canonical` `src/internal/nativeBrand.ts` | `getBuiltinModule("node:util/types")`, `globalThis` as an argument | Built-in brand detection |
+| `@smthrs/views` `src/Presentation.ts` | `globalThis` as an element | Freezing the realm a view renders in |
 
 ### Known violations: platform code on a subpath outside a host package
 

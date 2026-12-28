@@ -44,6 +44,47 @@ describe("hiddenHostAccess", () => {
     ])
   })
 
+  it("does not take a module's own text for the start of another module", () => {
+    const marker = "// node_modules/dep/index.js"
+    const bundle = [
+      "// packages/foo/src/bar.ts",
+      "var banner = `",
+      marker,
+      "`;",
+      "process.env.A;",
+      "function host() {",
+      marker,
+      "  return process.env.B;",
+      "}",
+      "/*",
+      marker,
+      "*/",
+      `process.env.C; ${marker}`,
+      "// @license see packages/x/index.js",
+      "process.env.D;"
+    ].join("\n")
+    expect(findings(bundle, workspace)).toEqual(
+      [5, 8, 13, 15].map((line) => `${line} ambient-global packages/foo/src/bar.ts process`)
+    )
+  })
+
+  it("reads a module path that holds a space, and a marker with no statement after it", () => {
+    const bundle = [
+      "// packages/foo/src/bar.ts",
+      "// node_modules/a b/index.js",
+      "process.cwd();",
+      "// packages/foo bar/src/baz.ts",
+      "process.pid;",
+      "// a sentence about src",
+      "// entry.ts",
+      "process.pid;",
+      "// packages/last/src/empty.ts"
+    ].join("\r\n")
+    expect(findings(bundle, workspace)).toEqual([
+      "5 ambient-global packages/foo bar/src/baz.ts process"
+    ])
+  })
+
   it("reports the dynamic import that let @smthrs/sandbox carry Node-only jj past the browser gate", () => {
     // The shape esbuild emitted for `packages/smithers/flows/sandbox/src/SandboxMerge/HostAdapter.ts`.
     const bundle = [
@@ -137,6 +178,7 @@ describe("hiddenHostAccess", () => {
     expect(findings(execHandles)).toEqual([])
     expect(findings(execHandles, workspace)).toEqual([
       `2 ambient-global ${module} globalThis.process`,
+      `3 ambient-global ${module} Reflect.get(runtime, "Bun")`,
       `4 builtin ${module} host?.getBuiltinModule?.(id)`,
       `5 host-module ${module} "node:v8"`,
       `8 host-module ${module} "node:vm"`
@@ -147,12 +189,36 @@ describe("hiddenHostAccess", () => {
     const bundle = [
       "// packages/lib/src/a.ts",
       "const util = globalThis.process?.getBuiltinModule?.(id);",
-      "function append(node) { try { node.getBuiltinModule(id) } catch {} }"
+      "function append(node) { try { node.getBuiltinModule(id) } catch {} }",
+      "function load({ getBuiltinModule: get }) { return get?.(id) }",
+      "export const pass = [host.getBuiltinModule, host[\"getBuiltinModule\"](id)];"
     ].join("\n")
     expect(findings(bundle, workspace)).toEqual([
       "2 ambient-global packages/lib/src/a.ts globalThis.process",
       "2 builtin packages/lib/src/a.ts globalThis.process?.getBuiltinModule?.(id)",
-      "3 builtin packages/lib/src/a.ts node.getBuiltinModule(id)"
+      "3 builtin packages/lib/src/a.ts node.getBuiltinModule(id)",
+      "4 builtin packages/lib/src/a.ts getBuiltinModule: get",
+      "5 builtin packages/lib/src/a.ts host.getBuiltinModule",
+      "5 builtin packages/lib/src/a.ts host[\"getBuiltinModule\"](id)"
+    ])
+  })
+
+  it("reports a dependency's getBuiltinModule call however it names the function", () => {
+    const bundle = [
+      "// node_modules/dep/index.js",
+      "process[\"getBuiltinModule\"](\"fs\");",
+      "(process.getBuiltinModule)(\"os\");",
+      "const { getBuiltinModule } = process; getBuiltinModule(\"fs\");",
+      "const load = process.getBuiltinModule; load(\"vm\");",
+      "load?.(\"v8\"); try { getBuiltinModule(\"net\") } catch {}",
+      "function pass(getBuiltinModule, other) { getBuiltinModule(\"a\"); other(\"b\"); return process[\"cwd\"]() }",
+      "let later; later(\"c\"); undeclared(\"d\");"
+    ].join("\n")
+    expect(findings(bundle, workspace)).toEqual([
+      "2 builtin node_modules/dep/index.js process[\"getBuiltinModule\"](\"fs\")",
+      "3 builtin node_modules/dep/index.js (process.getBuiltinModule)(\"os\")",
+      "4 builtin node_modules/dep/index.js getBuiltinModule(\"fs\")",
+      "5 builtin node_modules/dep/index.js load(\"vm\")"
     ])
   })
 
@@ -178,6 +244,135 @@ describe("hiddenHostAccess", () => {
     ])
   })
 
+  it("reports a host global read off any name of the global object", () => {
+    const bundle = [
+      "// packages/lib/src/a.ts",
+      "global.process.env.HOME; self.Bun; window[\"Deno\"]; (globalThis).process;",
+      "globalThis.self.process; self[\"global\"].Bun;",
+      "\"Bun\" in globalThis; Object.getOwnPropertyDescriptor(global, \"process\"); Reflect.has(self, \"Deno\");",
+      "let runtime; ({ process: runtime } = globalThis); ({ \"Bun\": runtime, crypto: runtime } = (self));"
+    ].join("\n")
+    expect(findings(bundle, workspace)).toEqual([
+      "2 ambient-global packages/lib/src/a.ts global.process",
+      "2 ambient-global packages/lib/src/a.ts self.Bun",
+      "2 ambient-global packages/lib/src/a.ts window[\"Deno\"]",
+      "2 ambient-global packages/lib/src/a.ts (globalThis).process",
+      "3 ambient-global packages/lib/src/a.ts globalThis.self.process",
+      "3 ambient-global packages/lib/src/a.ts self[\"global\"].Bun",
+      "4 ambient-global packages/lib/src/a.ts \"Bun\" in globalThis",
+      "4 ambient-global packages/lib/src/a.ts Object.getOwnPropertyDescriptor(global, \"process\")",
+      "4 ambient-global packages/lib/src/a.ts Reflect.has(self, \"Deno\")",
+      "5 ambient-global packages/lib/src/a.ts process: runtime",
+      "5 ambient-global packages/lib/src/a.ts \"Bun\": runtime"
+    ])
+  })
+
+  it("follows a name given to the global object, through any chain", () => {
+    const bundle = [
+      "// packages/lib/src/a.ts",
+      "const late = () => h.process;",
+      "const g = globalThis; g.process.env.X; const h = (g).self; h[\"Bun\"];",
+      "const { Deno: runtime } = h; Reflect.get(g, \"process\"); read(h);",
+      "function boot(root = global) { return root.Bun ?? root.fetch }",
+      "function local(g) { return g.process }",
+      "const own = { process: 1 }; own.process; const i = own; i.process;",
+      "const a = b, b = a; a.process;",
+      "const key = Symbol.for(\"registry\"); g[key] ??= 1;"
+    ].join("\n")
+    expect(findings(bundle, workspace).map((line) => line.replace("packages/lib/src/a.ts ", ""))).toEqual([
+      "2 ambient-global h.process",
+      "3 ambient-global g.process",
+      "3 ambient-global h[\"Bun\"]",
+      "4 ambient-global Deno: runtime",
+      "4 ambient-global Reflect.get(g, \"process\")",
+      "4 global-object read(h)",
+      "5 ambient-global root.Bun"
+    ])
+  })
+
+  it("reads a key a variable holds, unless the variable changes", () => {
+    const bundle = [
+      "// packages/lib/src/a.ts",
+      "var host = \"process\", own = \"__registry\", counted = \"a\", swapped = \"b\", looped = \"c\";",
+      "globalThis[host]; Object.defineProperty(globalThis, own, {}); globalThis[own];",
+      "counted += \"b\"; ({ x: swapped } = value); for (looped of values);",
+      "globalThis[counted]; globalThis[swapped]; globalThis[looped];"
+    ].join("\n")
+    expect(findings(bundle, workspace).map((line) => line.replace("packages/lib/src/a.ts ", ""))).toEqual([
+      "3 ambient-global globalThis[host]",
+      "5 global-object globalThis[counted]",
+      "5 global-object globalThis[swapped]",
+      "5 global-object globalThis[looped]"
+    ])
+  })
+
+  it("reports the global object used as a value, which puts every later read out of sight", () => {
+    const bundle = [
+      "// packages/lib/src/a.ts",
+      "((g) => g.process.env.X)(globalThis);",
+      "let g; g = globalThis;",
+      "globalThis[k()]; globalThis[name];",
+      "const { [k]: a, crypto } = self;",
+      "const { fetch, ...rest } = global;",
+      "let b; ({ ...b } = globalThis); ({ window: b } = globalThis);",
+      "read(1, globalThis); Reflect.get(globalThis, k); Reflect.ownKeys(globalThis); fetch.call(null, globalThis);",
+      "const [first] = globalThis; carried = { globalThis }; harden([globalThis]);",
+      "// node_modules/dep/index.js",
+      "read(globalThis);"
+    ].join("\n")
+    expect(findings(bundle, workspace).map((line) => line.replace("global-object packages/lib/src/a.ts ", ""))).toEqual([
+      "2 ((g) => g.process.env.X)(globalThis)",
+      "3 g = globalThis",
+      "4 globalThis[k()]",
+      "4 globalThis[name]",
+      "5 { [k]: a, crypto } = self",
+      "6 { fetch, ...rest } = global",
+      "7 { ...b } = globalThis",
+      "7 { window: b } = globalThis",
+      "8 read(1, globalThis)",
+      "8 Reflect.get(globalThis, k)",
+      "8 Reflect.ownKeys(globalThis)",
+      "8 fetch.call(null, globalThis)",
+      "9 [first] = globalThis",
+      "9 globalThis",
+      "9 [globalThis]"
+    ])
+  })
+
+  it("passes a global object whose every read is named where it stands", () => {
+    const bundle = [
+      "// packages/lib/src/a.ts",
+      "globalThis.fetch; self.postMessage(1); window[\"document\"]; globalThis?.crypto; globalThis[0];",
+      "const key = Symbol.for(\"@smthrs/registry\"); const own = Symbol(\"own\");",
+      "globalThis[key] ??= new Map(); globalThis[Symbol.for(\"other\")]; globalThis[Symbol.toStringTag]; globalThis[own];",
+      "typeof globalThis; typeof window !== \"undefined\"; value === globalThis; \"crypto\" in globalThis;",
+      "fetch.bind(globalThis); fetch.call(globalThis, url); setTimeout[\"apply\"](self, []);",
+      "Object.defineProperty(globalThis, \"registry\", {}); Reflect.get(globalThis, key);",
+      "const { crypto, \"fetch\": request } = globalThis; let c; ({ crypto: c } = globalThis);",
+      "function each(self, global) { return [self, global[self]] }",
+      "const window2 = { self: 1, window: 2 }; window2.self; window2.global;",
+      "class Child { self = 1; window() {} }"
+    ].join("\n")
+    expect(findings(bundle, workspace)).toEqual([])
+  })
+
+  it("reports a key that only looks like a symbol", () => {
+    const bundle = [
+      "// packages/lib/src/a.ts",
+      "let key; const copy = name; const text = String(\"process\"); function named() {}",
+      "globalThis[key]; globalThis[copy]; globalThis[text]; globalThis[named]; globalThis[free]; globalThis[box.Symbol.key]; globalThis[box.key()];"
+    ].join("\n")
+    expect(findings(bundle, workspace).map((line) => line.split(" ").at(-1))).toEqual([
+      "globalThis[key]",
+      "globalThis[copy]",
+      "globalThis[text]",
+      "globalThis[named]",
+      "globalThis[free]",
+      "globalThis[box.Symbol.key]",
+      "globalThis[box.key()]"
+    ])
+  })
+
   it("reports host properties read through destructuring in governed modules", () => {
     const bundle = [
       "// packages/lib/src/a.ts",
@@ -198,8 +393,7 @@ describe("hiddenHostAccess", () => {
   it("distinguishes destructured host properties from local bindings and unrelated keys", () => {
     const bundle = [
       "// packages/lib/src/a.ts",
-      "const { crypto: process, [key]: Bun, ...Deno } = globalThis;",
-      "const [runtime] = globalThis;",
+      "const { crypto: process } = globalThis;",
       "function read({ process: local }) { return local.pid }",
       "function shadow(globalThis) { const { Bun: local } = globalThis; return local.version }",
       "const { nested: { process: child } } = globalThis;"

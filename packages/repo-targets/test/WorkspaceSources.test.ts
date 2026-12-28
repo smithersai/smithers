@@ -245,6 +245,50 @@ describe("WorkspaceSources", () => {
     expect(names()).toEqual(["sources-packages-two"])
   })
 
+  it("finds a package created after its dependents were read", () => {
+    const root = workspace({
+      own: { dependencies: { "@w/one": "workspace:*", "left-pad": "1.3.0" } },
+      one: { dependencies: { "@w/late": "workspace:^" } }
+    })
+    const names = (cwd = "packages/own") => Object.keys(WorkspaceSources({ cwd, root }))
+    const create = (dir: string, manifest: Record<string, unknown>) => {
+      mkdirSync(join(root, "packages", dir), { recursive: true })
+      writeFileSync(join(root, "packages", dir, "package.json"), JSON.stringify({ name: `@w/${dir}`, ...manifest }))
+    }
+    expect(names()).toEqual(["sources-packages-one"])
+    create("late", {})
+    expect(names()).toEqual(["sources-packages-late", "sources-packages-one"])
+
+    expect(() => names("packages/later")).toThrow("packages/later is not a workspace package")
+    create("later", { dependencies: { "@w/late": "workspace:*" } })
+    expect(names("packages/later")).toEqual(["sources-packages-late"])
+  })
+
+  it("keeps an exported pattern whose first star stands before a directory", () => {
+    const root = workspace({
+      own: { dependencies: { "@w/runtime": "workspace:*" } },
+      runtime: {
+        exports: {
+          "./fixtures/*": "./fixtures/*/index.ts",
+          "./gone/*": "./gone/*/index.ts",
+          "./named-*": "./assets/named-*/index.ts",
+          "./*": "./*.json"
+        }
+      }
+    })
+    mkdirSync(join(root, "packages/runtime/fixtures/one"), { recursive: true })
+    writeFileSync(join(root, "packages/runtime/fixtures/one/index.ts"), "\n")
+    mkdirSync(join(root, "packages/runtime/assets/named-a"), { recursive: true })
+    writeFileSync(join(root, "packages/runtime/assets/named-a/index.ts"), "\n")
+    const groups = WorkspaceSources({ cwd: "packages/own", root, files: ["package.json"] })
+    expect(sourcesOf(groups["sources-packages-runtime"]!)).toEqual([
+      { base: "", source: Input.file("packages/runtime/package.json") },
+      { base: "", source: Input.glob("packages/runtime/*.json") },
+      { base: "", source: Input.glob("packages/runtime/assets/named-*/index.ts") },
+      { base: "", source: Input.glob("packages/runtime/fixtures/*/index.ts") }
+    ])
+  })
+
   it("refreshes export declarations and nested export paths independently", () => {
     const root = workspace({
       own: { dependencies: { "@w/runtime": "workspace:*" } },

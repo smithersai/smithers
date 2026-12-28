@@ -3,6 +3,7 @@ import * as Input from "@smthrs/targets/Input"
 import { Package as registryPackage } from "../smithers/agent/registry/PACKAGE.ts"
 import { repoRoot } from "./scripts/workspace-packages.mjs"
 import { ReviewDocsAgainstCode, ReviewJsdocAgainstCode, WorkspaceSources } from "./src/index.ts"
+import { importAnalysisModules } from "./src/internal/importAnalysisModules.ts"
 
 const cwd = "packages/repo-targets"
 const sources = Smithers.glob("src/**/*.ts")
@@ -251,7 +252,7 @@ const releaseContracts = Smithers.NodeTest({
     Smithers.file("//RELEASE_SUPPORT.md"),
     Smithers.file("//.smithers/flows/release/pack-release.mjs"),
     Smithers.file("//packages/repo-targets/contracts/check-dependency-boundaries.mjs"),
-    Smithers.file("//packages/repo-targets/src/ImportAnalysis.ts"),
+    ...importAnalysisModules,
     Smithers.file("//.smithers/flows/release/fixtures/installed-consumer/consumer-boundary.mjs"),
     Smithers.file("//.smithers/flows/release/fixtures/installed-consumer/dependency-adapters.mjs"),
     Smithers.file("//packages/repo-targets/scripts/private-effect-adapters.mjs"),
@@ -339,11 +340,13 @@ const webBundleContract = Smithers.NodeTest({
   runner: Smithers.entrypoint(Smithers.file("//packages/repo-targets/browser/browser-check.mjs")),
   // The entry points this bundles live in other packages, and a declared glob
   // may not cross a package boundary — it would expand to nothing and read as
-  // a contract it is not. The gate is not cacheable, so it re-runs regardless.
+  // a contract it is not. So no verdict is reused: the gate runs every time.
   srcs: [
     Smithers.glob("//packages/repo-targets/browser/**/*.mjs"),
-    Smithers.file("//packages/repo-targets/scripts/workspace-packages.mjs")
-  ]
+    Smithers.file("//packages/repo-targets/scripts/workspace-packages.mjs"),
+    Smithers.file("//packages/repo-targets/src/HiddenHostAccess.ts")
+  ],
+  cache: false
 })
 
 /** Real-runner sentinels: a declared runner executes its suite and fails closed. */
@@ -416,16 +419,16 @@ const contractsLint = Smithers.EsLint({
  * scripts every other gate invokes.
  *
  * The manifests it reads live in other packages, and a declared glob may not
- * cross a package boundary, so `srcs` names only this directory. The gate is
- * therefore not cacheable and re-runs regardless, which is correct: its subject
- * is the whole workspace.
+ * cross a package boundary, so `srcs` names only this directory. Its subject is
+ * the whole workspace, so no verdict is reused: the gate runs every time.
  *
  * @since 1.0.0
  * @category test
  */
 const packageContract = Smithers.NodeTest({
   runner: Smithers.testRunner([Smithers.file("//packages/repo-targets/contracts/package-contract.test.mjs")]),
-  srcs: [...contracts, Smithers.file("//bun.lock"), Smithers.pnpmWorkspace("//pnpm-workspace.yaml")]
+  srcs: [...contracts, Smithers.file("//bun.lock"), Smithers.pnpmWorkspace("//pnpm-workspace.yaml")],
+  cache: false
 })
 
 /**
@@ -580,14 +583,16 @@ const reviewJsdocAgainstCode = ReviewJsdocAgainstCode({ cwd })
  *
  * The target compares rather than installs. It reads the lockfile's own
  * `workspaces` table against the manifests on disk, which is offline,
- * deterministic, and needs no Bun on the machine.
+ * deterministic, and needs no Bun on the machine. Those manifests are not
+ * declared inputs, so no verdict is reused: the gate runs every time.
  *
  * @since 0.1.0
  * @category test
  */
 const lockfileParity = Smithers.NodeTest({
   runner: Smithers.entrypoint(Smithers.file("//packages/repo-targets/contracts/check-lockfile-parity.mjs")),
-  srcs: [...contracts, Smithers.file("//bun.lock"), Smithers.pnpmWorkspace("//pnpm-workspace.yaml")]
+  srcs: [...contracts, Smithers.file("//bun.lock"), Smithers.pnpmWorkspace("//pnpm-workspace.yaml")],
+  cache: false
 })
 
 /**
@@ -612,8 +617,8 @@ const lockfileParityUnit = Smithers.NodeTest({
  * pnpm links the whole workspace under one `node_modules`, so an undeclared
  * import of a sibling still resolves locally and then fails for a consumer who
  * installs the tarball. The sources it reads live in other packages, and a
- * declared glob may not cross a package boundary, so the gate is not cacheable
- * and re-runs regardless.
+ * declared glob may not cross a package boundary, so no verdict is reused: the
+ * gate runs every time.
  *
  * @since 0.1.0
  * @category test
@@ -624,9 +629,10 @@ const dependencyBoundaries = Smithers.NodeTest({
   runner: Smithers.entrypoint(Smithers.file("//packages/repo-targets/contracts/check-dependency-boundaries.mjs")),
   srcs: [
     ...contracts,
-    Smithers.file("//packages/repo-targets/src/ImportAnalysis.ts"),
+    ...importAnalysisModules,
     Smithers.file("//packages/repo-targets/scripts/private-effect-adapters.mjs")
-  ]
+  ],
+  cache: false
 })
 
 /**
@@ -645,7 +651,7 @@ const dependencyBoundariesUnit = Smithers.NodeTest({
   ]),
   srcs: [
     ...contracts,
-    Smithers.file("//packages/repo-targets/src/ImportAnalysis.ts"),
+    ...importAnalysisModules,
     Smithers.file("//packages/repo-targets/scripts/private-effect-adapters.mjs")
   ]
 })
@@ -666,13 +672,14 @@ const conformanceCheck = Smithers.Typecheck({
 /**
  * Repository-wide CI, publication, coverage and containment policy.
  *
- * These checks read other packages and root configuration, so they run
- * uncached. One runner imports the suites to keep filesystem scans in one
+ * These checks read other packages and root configuration, so no verdict is
+ * reused. One runner imports the suites to keep filesystem scans in one
  * process.
  */
 const repositoryConformance = Smithers.NodeTest({
   runner: Smithers.testRunner([Smithers.file("//packages/repo-targets/conformance/repositoryConformance.test.ts")]),
-  srcs: conformanceSources
+  srcs: conformanceSources,
+  cache: false
 }).provide(conformanceCheck)
 
 /**
@@ -703,15 +710,17 @@ const macDistribution = Smithers.NodeTest({
 /**
  * No shipped Node composition installs an HTTP client that ignores the egress
  * proxy its environment names. The gate reads shipped source across
- * `packages/`, `apps/` and `flows/`, which a declared glob may not cross, so it
- * re-runs regardless: its subject is the whole workspace.
+ * `packages/`, `apps/` and `flows/`, which a declared glob may not cross. Its
+ * subject is the whole workspace, so no verdict is reused: the gate runs every
+ * time.
  *
  * @since 1.0.0
  * @category test
  */
 const egressHttpClient = Smithers.NodeTest({
   runner: Smithers.testRunner([Smithers.file("//packages/repo-targets/contracts/egress-http-client.test.mjs")]),
-  srcs: [...contracts]
+  srcs: [...contracts],
+  cache: false
 })
 
 /**
@@ -776,7 +785,7 @@ const securityReview = Smithers.SecurityReview({
       threat:
         "A review macro ships a maintainer's .env, keys, or another package's private sources to a third-party model CLI because a default or derived glob matches more than the package.",
       lookFor: [
-        "ReviewDocsAgainstCode interpolating packageName, taken from cwd, into a site glob without escaping glob metacharacters such as *, ?, {, or [.",
+        "ReviewDocsAgainstCode or ReviewJsdocAgainstCode building a glob from cwd or a caller's option without escaping glob metacharacters such as *, ?, {, or [.",
         "A default include or context glob in any macro that can match .env*, *.pem, credentials files, or node_modules.",
         "anchor() re-rooting an exclude or pattern without Input.resolvePath, so a '..' segment survives into the emitted workspace glob."
       ],

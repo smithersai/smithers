@@ -9,18 +9,22 @@
  * caught: a marker is exactly seven marker characters at the start of a line,
  * followed by a space or the end of the line. `=======` alone is not a marker
  * here, since Markdown uses it as a heading underline; a git conflict always
- * carries `<<<<<<<` and `>>>>>>>` too.
+ * carries `<<<<<<<` and `>>>>>>>` too. `-------` underlines a heading as well,
+ * so it is reported only in a file that also holds a `<<<<<<<` line.
  *
  * `git grep -I` searches the tracked files as they stand in the working tree
  * and skips binary files. `smthrs lint` runs this in a scratch copy of the
  * workspace that has no `.git`; there it searches the directory with
  * `--no-index --exclude-standard`, which honors every `.gitignore`, so it
- * reads the same files.
+ * reads the same files. A repository above the root does not count: it tracks
+ * none of the copy's files, so a search of its index would read nothing and
+ * report the copy clean.
  *
  * Usage: node packages/repo-targets/contracts/check-conflict-markers.mjs [repository root]
  * Exits 0 when clean, 1 on a marker, and 2 when the search itself failed.
  */
 import { spawnSync } from "node:child_process"
+import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isMain } from "../scripts/workspace-root.mjs"
 
@@ -38,13 +42,16 @@ export const isMarkerLine = (line) => markerLine.test(line)
  * `{ path, line, text }`, in git's order.
  */
 export const findConflictMarkers = (root) => {
-  const repository = spawnSync("git", ["rev-parse", "--is-inside-work-tree"], { cwd: root, encoding: "utf8" })
+  // Git looks for the root's own repository and no further up.
+  const env = { ...process.env, GIT_CEILING_DIRECTORIES: dirname(resolve(root)) }
+  const repository = spawnSync("git", ["rev-parse", "--is-inside-work-tree"], { cwd: root, encoding: "utf8", env })
   const scope = repository.status === 0 && repository.stdout.trim() === "true"
     ? []
     : ["--no-index", "--exclude-standard"]
   const result = spawnSync("git", ["grep", ...scope, "-z", "-n", "-I", "-E", "-e", markerPattern, "--"], {
     cwd: root,
     encoding: "utf8",
+    env,
     maxBuffer: 64 * 1024 * 1024
   })
   if (result.error !== undefined) throw new Error(`git grep could not run: ${result.error.message}`)
@@ -59,7 +66,8 @@ export const findConflictMarkers = (root) => {
     const [path, line, ...text] = record.split("\0")
     found.push({ path, line: Number(line), text: text.join("\0") })
   }
-  return found
+  const conflicted = new Set(found.filter(({ text }) => text.startsWith("<")).map(({ path }) => path))
+  return found.filter(({ path, text }) => !text.startsWith("-") || conflicted.has(path))
 }
 
 const main = () => {

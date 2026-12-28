@@ -130,8 +130,10 @@ A **pin** is a test the default gate does not run to a pass. Three forms count:
 Each form has other spellings that count the same, and the gate reads them:
 `.each(...)` after the modifier (`it.fails.each([...])("title")` pins every
 row), a title that is not a literal (registered by its source spelling), a
-`{ skip: true }`, `{ todo: true }` or `{ fails: true }` options object, a
-literal `skipIf(true)` or `runIf(false)`, and a `ctx.skip()` (or `context.skip`,
+`{ skip: true }`, `{ todo: true }` or `{ fails: true }` options object in any
+argument, the same option under an opt-in environment condition
+(`{ skip: !process.env.LIVE }`), a literal `skipIf(true)` or `runIf(false)`, an
+`xit`, `xtest` or `xdescribe` call, and a `ctx.skip()` (or `context.skip`,
 `t.skip`) inside a test body under an opt-in environment condition. A context
 skip is registered under its enclosing test's title, or under the name of the
 shared helper it sits in, because every test that calls the helper is off.
@@ -198,6 +200,7 @@ only.
 | `smithers/flows/platform-cloudflare` | `the command latency benchmark`                                                                                        | `describe.runIf` with `COMMAND_LATENCY_BENCH` and direct Postgres                                                                                                                                                                                                                     |
 | `smithers`                           | `killed during ${point} reopens the served TODO route without publishing a backup`                                     | Set `SMITHERS_HOST_BACKUP_FAULT_CONFIG` to a disposable installed-host configuration on supported hardware; the default gate cannot qualify host backup kill points.                                                                                                                  |
 | `smithers/agent/integrations`        | `authenticates and returns the viewer`                                                                                 | Requires a user `GITHUB_TOKEN` or `SMITHERS_GITHUB_TOKEN`; installation tokens cannot call the viewer endpoint.                                                                                                                                                                       |
+| `repo-targets`                       | `C-PRC-01 observes the literal required status and clean per-SHA check through GitHub APIs`                            | `{ skip: !process.env.SMITHERS_PRC_STATUS_ACCEPTANCE_COMMIT }`: an acceptance check against the live GitHub API. Set the variable to a pushed commit's full SHA to run it; nothing in the repository sets it.                                                                         |
 | `smithers/flows/platform-bun`        | `a signalled BunRuntime.layerHost program`                                                                             | Runs when Bun is installed or `SMITHERS_PLATFORM_BUN_LANE=1` is supplied; the environment override does not replace the automatic capability probe.                                                                                                                                   |
 | `smithers/flows/platform-node`       | `NodeLanguageServer with a real typescript-language-server`                                                            | Runs with installed language-server binaries; `SMITHERS_LSP_TLS` and `SMITHERS_LSP_TSSERVER` can name them explicitly.                                                                                                                                                                |
 | `smithers/migrate`                   | `golden inventory over the real Plue pack`                                                                             | Set `SMITHERS_MIGRATE_PLUE_PACK` to an available external pack; the opposite guard reports its absence.                                                                                                                                                                               |

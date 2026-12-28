@@ -54,6 +54,11 @@
     "vibelang-runtime": "0.0.16",
     "ws": "8.23.3"
   },
+  "peerDependenciesMeta": {
+    "ghostty-effect": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.85",
     "@cloudflare/workers-types": "5.20261210.1",

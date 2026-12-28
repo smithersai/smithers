@@ -48,7 +48,8 @@ interface Member extends WorkspacePackage {
   readonly sourceKey: string
   readonly version: string | undefined
   readonly candidates: Map<string, ReadonlyArray<Candidate>>
-  reached?: ReadonlyArray<Member>
+  /** The members reached from this one, and whether a `workspace:` dependency on the way named no member. */
+  reached?: { readonly members: ReadonlyArray<Member>; readonly incomplete: boolean }
 }
 
 interface Workspace {
@@ -67,12 +68,15 @@ const versionOf = (path: string): string | undefined => {
 const reach = ({ byName, byDir }: Workspace, cwd: string) => {
   const own = byDir.get(cwd)
   if (own === undefined) return undefined
-  if (own.reached !== undefined) return { own, members: own.reached }
+  if (own.reached !== undefined) return { own, ...own.reached }
   const reached = new Map<string, Member>()
+  let incomplete = false
   const visit = (manifest: Member["manifest"], fields: ReadonlyArray<string>): void => {
     for (const field of fields) {
-      for (const name of Object.keys((manifest as Record<string, Record<string, string> | undefined>)[field] ?? {})) {
+      const dependencies = (manifest as Record<string, Record<string, string> | undefined>)[field] ?? {}
+      for (const [name, range] of Object.entries(dependencies)) {
         const member = byName.get(name)
+        if (member === undefined && range.startsWith("workspace:")) incomplete = true
         if (member === undefined || member === own || reached.has(member.dir)) continue
         reached.set(member.dir, member)
         visit(member.manifest, ["dependencies", "optionalDependencies", "peerDependencies"])
@@ -80,8 +84,11 @@ const reach = ({ byName, byDir }: Workspace, cwd: string) => {
     }
   }
   visit(own.manifest, ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"])
-  own.reached = [...reached.values()].sort((left, right) => left.dir < right.dir ? -1 : 1)
-  return { own, members: own.reached }
+  own.reached = {
+    members: [...reached.values()].sort((left, right) => left.dir < right.dir ? -1 : 1),
+    incomplete
+  }
+  return { own, ...own.reached }
 }
 
 const current = (member: Member): boolean => member.version === versionOf(member.manifestPath)
@@ -100,14 +107,19 @@ const sourceKeys = (packages: ReadonlyArray<WorkspacePackage>) => {
 }
 
 // Reuse the sorted reach while the manifests that supplied its edges are
-// unchanged. A cache hit only checks the caller and its reached packages.
+// unchanged. A cache hit only checks the caller and its reached packages, so a
+// package created since is found by what waits for it: a `workspace:`
+// dependency that named no member, or the caller's own manifest.
 const reachedMembers = (root: string, cwd: string) => {
   const version = versionOf(join(root, "pnpm-workspace.yaml"))
   const hit = cachedWorkspaces.get(root)
   if (hit !== undefined && hit.version === version) {
     const previous = reach(hit, cwd)
-    if (previous === undefined) return undefined
-    if (current(previous.own) && previous.members.every(current)) return previous.members
+    if (previous === undefined) {
+      if (!existsSync(join(root, cwd, "package.json"))) return undefined
+    } else if (!previous.incomplete && current(previous.own) && previous.members.every(current)) {
+      return previous.members
+    }
   }
   const packages = workspacePackages(root)
   const keys = sourceKeys(packages)
@@ -160,9 +172,11 @@ const candidatesFor = (root: string, member: Member, files: ReadonlyArray<string
     if (alternatives === null) return candidate(file, [])
     return candidate(file, alternatives[1]!.split(",").map((part) => join(base, `${part}${alternatives[2]!}`)))
   })
-  const exported = exportedFiles(member.manifest).map((file) =>
-    candidate(file, [join(base, file.includes("*") ? file.slice(0, file.lastIndexOf("/") + 1) : file)])
-  )
+  // A pattern is kept while the directory above its first `*` is there.
+  const exported = exportedFiles(member.manifest).map((file) => {
+    const literal = file.split("*", 1)[0]!
+    return candidate(file, [join(base, literal === file ? file : literal.slice(0, literal.lastIndexOf("/") + 1))])
+  })
   return [...defaults, ...exported]
 }
 

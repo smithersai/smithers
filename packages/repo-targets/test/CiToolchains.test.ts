@@ -5,6 +5,7 @@ import * as Verb from "@smthrs/targets/Verb"
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import * as Yaml from "yaml"
+import { AUDITED_PACKAGE_PROFILES, AUDITED_TARGET_PROFILES, type ToolCapabilities } from "../ci/toolchain-catalog.ts"
 import { packageShards, shardJobId, shardStep, workspaceStep } from "../ci/shards.ts"
 import {
   buildCiToolchain,
@@ -441,6 +442,26 @@ describe("resolveToolchainRequirements pattern and structural derivation", () =>
       expect(resolved.fallbackReasons, testCase.label).toContain(testCase.expectedReason)
       expect(resolved.capabilities, testCase.label).toEqual(CONSERVATIVE_CAPABILITIES)
     }
+  })
+
+  it("falls back to every tool some audited target needs", () => {
+    const profiles = [...Object.values(AUDITED_TARGET_PROFILES), ...Object.values(AUDITED_PACKAGE_PROFILES)]
+    // `nativeFilesystem` installs cargo binaries, so its job has Rust.
+    const covers: ToolCapabilities = {
+      ...CONSERVATIVE_CAPABILITIES,
+      rust: CONSERVATIVE_CAPABILITIES.rust || CONSERVATIVE_CAPABILITIES.nativeFilesystem
+    }
+    const missing = profiles.flatMap((profile) =>
+      (Object.keys(covers) as Array<keyof ToolCapabilities>).flatMap((tool) => {
+        const has = covers[tool]
+        const needs = profile[tool] ?? false
+        if (typeof has === "boolean") return needs === true && !has ? [tool] : []
+        const offered: ReadonlyArray<string> = has
+        return (Array.isArray(needs) ? needs : []).filter((name) => !offered.includes(name)).map((name) => `${tool}:${name}`)
+      })
+    )
+    expect(missing).toEqual([])
+    expect(CONSERVATIVE_CAPABILITIES.apt).toContain("tmux")
   })
 
   it("builds CiToolchain.Needs for minimal, rust-only, rust-uncached, and full capability profiles", () => {

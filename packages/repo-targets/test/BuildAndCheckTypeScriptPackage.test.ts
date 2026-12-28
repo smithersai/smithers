@@ -26,6 +26,7 @@ import { Package as JournalPackage } from "../../smithers/flows/journal/PACKAGE.
 import { Package as ObservabilityPackage } from "../../smithers/flows/observability/PACKAGE.ts"
 import { Package as StepCachePackage } from "../../smithers/flows/step-cache/PACKAGE.ts"
 import { BuildAndCheckTypeScriptPackage } from "../src/BuildAndCheckTypeScriptPackage.ts"
+import { importAnalysisModules } from "../src/internal/importAnalysisModules.ts"
 import { WorkspaceSources } from "../src/WorkspaceSources.ts"
 import { plannedArgv, plannedCalls } from "./plan.ts"
 import { packageManager, runtime } from "./toolchain.ts"
@@ -514,9 +515,10 @@ describe("BuildAndCheckTypeScriptPackage dependencies", () => {
     expect(Target.metadata(targets.lib).dependencies).toEqual([upstream, second])
     expect(Target.metadata(targets.check).dependencies).toEqual([targets.lib, upstream, second])
     expect(Target.metadata(targets.test).dependencies).toEqual([targets.lib, upstream, second])
+    expect(Target.metadata(targets.bunTest).dependencies).toEqual([targets.lib, upstream, second])
     // The gates read the working tree, not a built dependency, so a declared
     // dependency must not serialize them behind a build.
-    for (const name of ["lint", "fmt", "docs", "circular", "docsFiles"] as const) {
+    for (const name of ["bench", "lint", "fmt", "docs", "circular", "docsFiles"] as const) {
       expect(Target.metadata(targets[name]).dependencies).toEqual([])
     }
   })
@@ -863,7 +865,7 @@ describe("BuildAndCheckTypeScriptPackage option propagation", () => {
     expect(attrsOf<NodeTest.Attrs>(relocated.circular).srcs).toEqual([
       moved,
       Input.file("tsconfig.json"),
-      Input.file("//packages/repo-targets/src/ImportAnalysis.ts"),
+      ...importAnalysisModules,
       Input.file("//packages/repo-targets/scripts/workspace-packages.mjs")
     ])
     // The published entry is one file, not the glob, so it stays where the
@@ -888,6 +890,18 @@ describe("BuildAndCheckTypeScriptPackage option propagation", () => {
 })
 
 describe("BuildAndCheckTypeScriptPackage declaration failures", () => {
+  it("rejects testParts beside the testProgram that would drop them", () => {
+    const options = {
+      packageManager,
+      cwd: "packages/example",
+      testProgram: Input.file("test/run.mjs")
+    }
+    expect(() =>
+      BuildAndCheckTypeScriptPackage({ ...options, testParts: { testCli: { config: Input.file("vitest.cli.ts") } } })
+    ).toThrow("BuildAndCheckTypeScriptPackage (packages/example) cannot combine testParts and testProgram")
+    expect(BuildAndCheckTypeScriptPackage({ ...options, testParts: {} }).testParts).toEqual({})
+  })
+
   it("rejects benchHosts when benchProgram selects NodeBench", () => {
     expect(() =>
       BuildAndCheckTypeScriptPackage({

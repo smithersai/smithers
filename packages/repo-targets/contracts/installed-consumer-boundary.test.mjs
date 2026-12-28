@@ -53,21 +53,27 @@ test("the boundary gate checks a standalone consumer manifest without exempting 
   try {
     write(join(root, "package.json"), JSON.stringify({ name: "fixture-root", private: true, devDependencies: { typescript: "7.0.2" } }))
     write(join(root, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n")
+    // This synthetic repository has none of the real repository's legacy
+    // reach-throughs, migrator fixtures or dynamic loads. Retain the gate,
+    // with empty fixture-specific lists.
+    const lists = {
+      "packages/repo-targets/contracts/check-dependency-boundaries.mjs": ["knownReachThroughs"],
+      "packages/repo-targets/contracts/durable-runtime-ban.mjs": ["knownLegacyFixtureImports", "knownDynamicLoads"]
+    }
     for (const file of [
-      "packages/repo-targets/contracts/check-dependency-boundaries.mjs",
+      ...Object.keys(lists),
+      "packages/repo-targets/contracts/dependency-boundary-files.mjs",
       "packages/repo-targets/src/ImportAnalysis.ts",
+      "packages/repo-targets/src/internal/ReferenceRecorder.ts",
+      "packages/repo-targets/src/internal/TypeScriptImports.ts",
+      "packages/repo-targets/src/internal/VibeImports.ts",
       "packages/repo-targets/scripts/workspace-packages.mjs"
     ]) {
       let source = readFileSync(join(repoRoot, file), "utf8")
-      if (file === "packages/repo-targets/contracts/check-dependency-boundaries.mjs") {
-        // This synthetic repository has none of the real repository's legacy
-        // reach-throughs or migrator fixtures. Retain the gate, with empty
-        // fixture-specific lists.
-        for (const list of ["knownReachThroughs", "knownLegacyFixtureImports"]) {
-          const entries = new RegExp(`const ${list} = new Set\\(\\[[\\s\\S]*?\\]\\)`)
-          assert.match(source, entries)
-          source = source.replace(entries, `const ${list} = new Set([])`)
-        }
+      for (const list of lists[file] ?? []) {
+        const entries = new RegExp(`const ${list} = new Set\\(\\[[\\s\\S]*?\\]\\)`)
+        assert.match(source, entries)
+        source = source.replace(entries, `const ${list} = new Set([])`)
       }
       write(join(root, file), source)
     }

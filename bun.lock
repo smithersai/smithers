@@ -376,6 +376,12 @@
         "vite": "8.4.4",
         "vitest": "5.0.0",
       },
+      "peerDependencies": {
+        "ghostty-effect": "*",
+      },
+      "optionalPeers": [
+        "ghostty-effect",
+      ],
     },
     "apps/site": {
       "name": "@smithers/site",

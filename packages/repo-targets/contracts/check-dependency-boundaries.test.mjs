@@ -6,20 +6,15 @@ import { dirname, join, posix, win32 } from "node:path"
 import test from "node:test"
 
 import { repoRoot } from "../scripts/workspace-packages.mjs"
+import { dependencySets, filesForPackage, isDevOnlyFile, packageSourceReachedBy } from "./check-dependency-boundaries.mjs"
+import { collectSourceFiles, packageNameForSpecifier, repositoryPath } from "./dependency-boundary-files.mjs"
 import {
   bannedImportMessage,
   bannedRuntimeForSpecifier,
-  collectSourceFiles,
-  dependencySets,
   durableFlowRule,
-  filesForPackage,
-  isDevOnlyFile,
-  packageNameForSpecifier,
-  packageSourceReachedBy,
   partitionBannedImports,
-  repositoryPath,
   scanSource
-} from "./check-dependency-boundaries.mjs"
+} from "./durable-runtime-ban.mjs"
 
 test("VibeLang JSX source participates in the boundary check and generated shims do not", (t) => {
   const directory = mkdtempSync(join(import.meta.dirname, ".boundary-vibex-"))
@@ -396,14 +391,19 @@ const gateFixture = () => {
   for (
     const file of [
       "packages/repo-targets/contracts/check-dependency-boundaries.mjs",
+      "packages/repo-targets/contracts/dependency-boundary-files.mjs",
+      "packages/repo-targets/contracts/durable-runtime-ban.mjs",
       "packages/repo-targets/src/ImportAnalysis.ts",
+      "packages/repo-targets/src/internal/ReferenceRecorder.ts",
+      "packages/repo-targets/src/internal/TypeScriptImports.ts",
+      "packages/repo-targets/src/internal/VibeImports.ts",
       "packages/repo-targets/scripts/workspace-packages.mjs",
       "packages/repo-targets/scripts/private-effect-adapters.mjs"
     ]
   ) {
     let source = readFileSync(join(repoRoot, file), "utf8")
-    // This repository has none of the real one's legacy entries.
-    for (const list of ["knownReachThroughs", "knownLegacyFixtureImports"]) {
+    // This repository has none of the real one's exempted imports.
+    for (const list of ["knownReachThroughs", "knownLegacyFixtureImports", "knownDynamicLoads"]) {
       source = source.replace(
         new RegExp(`const ${list} = new Set\\(\\[[\\s\\S]*?\\]\\)`),
         `const ${list} = new Set([])`

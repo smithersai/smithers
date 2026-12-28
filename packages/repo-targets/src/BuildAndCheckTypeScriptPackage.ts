@@ -167,7 +167,8 @@ export interface Options {
    * fields further scope each part so unrelated parts do not invalidate each
    * other on private tests or fixtures. `test` then names every part and runs
    * nothing itself, and a wildcard runs each part on its own, so a suite
-   * longer than a CI job can spread over several jobs.
+   * longer than a CI job can spread over several jobs. Incompatible with
+   * `testProgram`, which is the whole suite as one program.
    */
   readonly testParts?: Readonly<Record<string, TestPartOptions>> | undefined
   /**
@@ -263,7 +264,14 @@ export interface Options {
  * @since 0.1.0
  */
 export interface PackageTargets {
-  /** Supply prerequisites to the package build and its checks. */
+  /**
+   * Supply prerequisites to `lib`, `check`, `test`, `testParts` and
+   * `bunTest`, which read what another target built. `bench`, `lint`, `fmt`,
+   * `circular` and `docsFiles` read the working tree, so a prerequisite does
+   * not hold them behind a build; `docs` waits only through the `check` and
+   * `test` it depends on when it has examples. A benchmark that needs a target
+   * names it in `benchDeps`.
+   */
   readonly provide: (...dependencies: ReadonlyArray<Target.AnyTarget>) => PackageTargets
   readonly lib: ReturnType<typeof TsBuild>
   readonly check: ReturnType<typeof Typecheck>
@@ -300,16 +308,16 @@ export interface PackageTargets {
 const defaultReads = (cwd: string): ReadonlyArray<Target.AnyTarget> => Object.values(reachedSources({ cwd }) ?? {})
 
 /**
- * Expands one conventional package into `lib`, `check`, `test`, `lint`,
- * `fmt`, `docs`, `circular`, and `docsFiles` targets.
+ * Expands one conventional package into `lib`, `check`, `test`, `bunTest`,
+ * `bench`, `lint`, `fmt`, `docs`, `circular`, and `docsFiles` targets.
  *
  * Defaults follow the Smithers repository layout: TypeScript and VibeLang
  * sources in `src`, tests in `test`, the package `build` program over the
  * package `tsconfig.json`, the test half of the package `check` script as
  * `vibelang -p tsconfig.test.json --noEmit`, Vitest with
  * the package `vitest.config.ts`, ESLint with the package flat
- * `eslint.config.js` plus the root `eslint.jsdoc.js`, and dprint with the
- * package `dprint.json`. Together `lib` + `check` cover what the repository's
+ * `eslint.config.js` plus the root `eslint.jsdoc.js` and
+ * `eslint.invariants.js`, and dprint with the package `dprint.json`. Together `lib` + `check` cover what the repository's
  * package `check` scripts cover, and `lint` + `fmt` cover what its `lint`
  * scripts cover, and `circular` is the per-package `circular` script, so the
  * `ci` verb over these targets is gate-equivalent to the pnpm scripts. Lint covers the source glob only, matching the
@@ -343,6 +351,9 @@ const buildPackage = (options: Options, deps: ReadonlyArray<Target.AnyTarget>): 
   const cwd = options.cwd
   if (options.benchProgram !== undefined && options.benchHosts !== undefined) {
     throw new TypeError(`BuildAndCheckTypeScriptPackage (${cwd}) cannot combine benchHosts and benchProgram`)
+  }
+  if (options.testProgram !== undefined && Object.keys(options.testParts ?? {}).length > 0) {
+    throw new TypeError(`BuildAndCheckTypeScriptPackage (${cwd}) cannot combine testParts and testProgram`)
   }
   const reads = options.reads ?? defaultReads(cwd)
   const sources = options.sources ?? Input.glob("src/**/*.{ts,vibe}")

@@ -9,8 +9,8 @@
  * line and the rule's `because`.
  *
  * Node loads this module directly through type stripping, so it uses only
- * erasable TypeScript and imports nothing but `typescript` (through the
- * analysis) and Node built-ins.
+ * erasable TypeScript and imports nothing but Node built-ins and, through the
+ * analysis, `typescript` and `vibelang/eslint`.
  *
  * @since 0.1.0
  */
@@ -37,6 +37,15 @@ export interface RuleScope {
    * @default every source file in the package
    */
   readonly files?: ReadonlyArray<string> | undefined
+  /**
+   * Package-relative paths, not globs, of sources that break the rule today
+   * and that it lets through. A listed source that no longer breaks the rule,
+   * or that the rule does not read, is a violation of its own, so the list
+   * only shrinks.
+   *
+   * @default none
+   */
+  readonly except?: ReadonlyArray<string> | undefined
   /**
    * Why the rule holds, naming the `AGENTS.md` rule that governs it. Every
    * violation prints it.
@@ -148,6 +157,12 @@ export interface ForbidCallsRule extends RuleScope {
    *   and `page["route"](...)`, but not `router.routes()`, `reroute()` or a
    *   bare `route()`.
    *
+   * Either form may end in the leading arguments the call must have, in
+   * parentheses: a name such as `Date`, or a string in double quotes.
+   * `*.spyOn(Date)` matches `vi.spyOn(Date, "now")` and not
+   * `vi.spyOn(console, "warn")`, and `spyOn(globalThis, "setTimeout")` matches
+   * only that timer. A name is matched as written, so an alias escapes it.
+   *
    * A `*` anywhere else is refused.
    */
   readonly callees: ReadonlyArray<string>
@@ -258,6 +273,22 @@ const stringList = (rule: Record<string, unknown>, key: string): ReadonlyArray<s
 /** A `forbidCalls` entry that names a member whatever its receiver: `*.route`, `*.#send`. */
 const memberPattern = /^\*\.#?[A-Za-z_$][\w$]*$/
 
+/** An argument a `forbidCalls` entry may require: a dotted name, or a string in double quotes. */
+const argumentPattern = /^(?:[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*|"[^"(),]+")$/
+
+interface CalleeEntry {
+  readonly callee: string
+  readonly arguments: ReadonlyArray<string>
+}
+
+/** A `forbidCalls` entry as the callee it names and the leading arguments it requires. */
+const calleeEntry = (entry: string): CalleeEntry => {
+  const open = entry.endsWith(")") && !entry.endsWith("()") ? entry.lastIndexOf("(") : -1
+  return open === -1
+    ? { callee: entry, arguments: [] }
+    : { callee: entry.slice(0, open), arguments: entry.slice(open + 1, -1).split(",").map((argument) => argument.trim()) }
+}
+
 /** A package-relative glob, or a reason it is not one. */
 const packageRelative = (glob: string): string | undefined =>
   glob.startsWith("/") || glob.split("/").includes("..") ? `files glob "${glob}" must be package-relative` : undefined
@@ -282,7 +313,7 @@ export const validateRules = (rules: unknown): ReadonlyArray<ImportRule> => {
     const rule = candidate as Record<string, unknown>
     const kind = rule["kind"]
     if (!kinds.includes(kind as ImportRule["kind"])) refuse(`\`kind\` must be one of ${kinds.join(", ")}`)
-    const allowed = new Set(["kind", "because", "files", ...kindKeys[kind as ImportRule["kind"]]])
+    const allowed = new Set(["kind", "because", "files", "except", ...kindKeys[kind as ImportRule["kind"]]])
     const unknown = Object.keys(rule).filter((key) => !allowed.has(key))
     if (unknown.length > 0) refuse(`${kind as string} does not take ${unknown.map((key) => `\`${key}\``).join(", ")}`)
     if (typeof rule["because"] !== "string" || rule["because"].trim() === "") {
@@ -296,6 +327,14 @@ export const validateRules = (rules: unknown): ReadonlyArray<ImportRule> => {
         if (reason !== undefined) refuse(reason)
       }
     }
+    if (rule["except"] !== undefined) {
+      const except = stringList(rule, "except")
+      if (typeof except === "string") refuse(except)
+      const pattern = (except as ReadonlyArray<string>).find((path) =>
+        /[*?{[]/.test(path) || packageRelative(path) !== undefined
+      )
+      if (pattern !== undefined) refuse(`\`except\` entry "${pattern}" must be the package-relative path of one source`)
+    }
     for (const key of kindKeys[kind as ImportRule["kind"]]) {
       if (key === "allowTypeOnly" || key === "includeReferences" || key === "normalizeRelative") {
         if (rule[key] !== undefined && typeof rule[key] !== "boolean") refuse("`" + key + "` must be a boolean")
@@ -304,8 +343,15 @@ export const validateRules = (rules: unknown): ReadonlyArray<ImportRule> => {
       const list = stringList(rule, key)
       if (typeof list === "string") refuse(list)
       if (key !== "callees") continue
-      const pattern = (list as ReadonlyArray<string>).find((entry) => entry.includes("*") && !memberPattern.test(entry))
-      if (pattern !== undefined) refuse(`\`callees\` entry "${pattern}" must be a callee or \`*.<member>\``)
+      for (const entry of list as ReadonlyArray<string>) {
+        const { arguments: required, callee } = calleeEntry(entry)
+        if (callee === "" || (callee.includes("*") && !memberPattern.test(callee))) {
+          refuse(`\`callees\` entry "${entry}" must be a callee or \`*.<member>\``)
+        }
+        if (!required.every((argument) => argumentPattern.test(argument))) {
+          refuse(`\`callees\` entry "${entry}" may require only names and double-quoted strings as arguments`)
+        }
+      }
     }
   })
   return rules as ReadonlyArray<ImportRule>
@@ -345,6 +391,17 @@ export const listSources = (packageDirectory: string): ReadonlyArray<string> => 
   return found.sort()
 }
 
+/**
+ * The directories under `packageDirectory`, relative to it, whose sources
+ * {@link listSources} reads and that declare a build package of their own with
+ * a `PACKAGE.ts` and no `package.json`. A declared glob stops at each one.
+ *
+ * @category files
+ * @since 0.1.0
+ */
+export const nestedDeclarations = (packageDirectory: string): ReadonlyArray<string> =>
+  listSources(packageDirectory).filter((path) => path.endsWith("/PACKAGE.ts")).map((path) => posix.dirname(path))
+
 /** The npm package a bare specifier names, or undefined for a relative, absolute or scheme specifier. */
 const packageName = (specifier: string): string | undefined => {
   if (/^[./#~]/.test(specifier) || /^[a-z][a-z0-9+.-]*:/i.test(specifier)) return undefined
@@ -370,13 +427,19 @@ const matchesModule = (
     matchesAny(posix.resolve("/", posix.dirname(sourcePath), specifier), globs))
 
 /**
- * Whether a `forbidCalls` entry names a callee: `*.<member>` names every callee
- * ending in `.<member>`, and any other entry only its own text. A callee's last
- * step reads `.<name>` or `["<key>"]`, so an identifier after `*.` never
- * matches part of a name.
+ * How a `forbidCalls` entry reads a call it names, or undefined when it does
+ * not name it. `*.<member>` names every callee ending in `.<member>`, and any
+ * other entry only its own text. A callee's last step reads `.<name>` or
+ * `["<key>"]`, so an identifier after `*.` never matches part of a name. An
+ * entry with arguments names only calls that lead with them.
  */
-const namesCallee = (entry: string, callee: string): boolean =>
-  entry.startsWith("*.") ? callee.endsWith(entry.slice(1)) : callee === entry
+const calledAs = ({ arguments: required, callee }: CalleeEntry, call: ImportAnalysis.Call): string | undefined => {
+  if (callee.startsWith("*.") ? !call.callee.endsWith(callee.slice(1)) : call.callee !== callee) return undefined
+  if (required.length === 0) return call.callee
+  return required.every((argument, index) => call.arguments?.[index] === argument)
+    ? `${call.callee}(${required.join(", ")})`
+    : undefined
+}
 
 /** The usage text and line of every way one analysis breaks one rule. */
 const breaches = (
@@ -385,12 +448,14 @@ const breaches = (
   sourcePath: string
 ): ReadonlyArray<{ readonly line: number; readonly usage: string }> => {
   if (rule.kind === "forbidCalls") {
-    return analysis.calls
-      .filter((call) =>
-        (rule.includeReferences === true || !call.reference) &&
-        rule.callees.some((entry) => namesCallee(entry, call.callee))
-      )
-      .map((call) => ({ line: call.line, usage: `${call.reference ? "references" : "calls"} ${call.callee}` }))
+    const entries = rule.callees.map(calleeEntry)
+    return analysis.calls.flatMap((call) => {
+      if (rule.includeReferences !== true && call.reference) return []
+      const named = entries.map((entry) => calledAs(entry, call)).find((name) => name !== undefined)
+      return named === undefined
+        ? []
+        : [{ line: call.line, usage: `${call.reference ? "references" : "calls"} ${named}` }]
+    })
   }
   const allowTypeOnly = rule.allowTypeOnly === true
   const found: Array<{ readonly line: number; readonly usage: string }> = []
@@ -447,7 +512,7 @@ const breaches = (
  *
  * Each source is parsed at most once, and only when a rule reads it.
  * Function references are read only when a `forbidCalls` rule sets
- * `includeReferences`.
+ * `includeReferences`, and call arguments only when one requires some.
  * Throws before parsing if any rule covers no source, naming every empty
  * rule and its patterns. An omitted `files` means `**\/*` for this report.
  *
@@ -466,19 +531,29 @@ export const check = (rules: ReadonlyArray<ImportRule>, sources: ReadonlyArray<S
     }. ${rule.because}`
   )
   if (empty.length > 0) throw new Error(empty.join("\n"))
-  const references = rules.some((rule) => rule.kind === "forbidCalls" && rule.includeReferences === true)
+  const callRules = rules.filter((rule) => rule.kind === "forbidCalls")
+  const references = callRules.some((rule) => rule.includeReferences === true)
+  const callArguments = callRules.some((rule) => rule.callees.some((entry) => calleeEntry(entry).arguments.length > 0))
   const analyses = new Map<string, ImportAnalysis.Analysis>()
   const violations: Array<Violation> = []
   scopes.forEach(({ rule, index, sources: scoped }) => {
+    const excused = new Set(rule.except)
     for (const source of scoped) {
       let analysis = analyses.get(source.path)
       if (analysis === undefined) {
-        analysis = ImportAnalysis.analyze(source.path, source.text, references)
+        analysis = ImportAnalysis.analyze(source.path, source.text, references, callArguments)
         analyses.set(source.path, analysis)
       }
-      for (const { line, usage } of breaches(rule, analysis, source.path)) {
+      const found = breaches(rule, analysis, source.path)
+      // A listed source that breaks the rule is excused; one that does not stays in `excused`, to be reported.
+      if (found.length > 0 && excused.delete(source.path)) continue
+      for (const { line, usage } of found) {
         violations.push({ file: source.path, line, rule: index, kind: rule.kind, usage, because: rule.because })
       }
+    }
+    for (const file of excused) {
+      const usage = "is listed in `except` and does not break the rule; remove it from the list"
+      violations.push({ file, line: 1, rule: index, kind: rule.kind, usage, because: rule.because })
     }
   })
   return violations.sort((a, b) => a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line || a.rule - b.rule)

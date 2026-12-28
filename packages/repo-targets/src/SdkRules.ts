@@ -53,6 +53,20 @@ export interface KnownDeepImports {
 }
 
 /**
+ * Tests that still replace the process clock: known violations of
+ * `test.no-mocks-of-our-code`.
+ *
+ * @category models
+ * @since 0.1.0
+ */
+export interface KnownClockMocks {
+  /** Package-relative paths of the test files. One that no longer replaces the clock fails the rule until it is removed. */
+  readonly files: ReadonlyArray<string>
+  /** Why each test has no clock to inject yet, and what removes it. */
+  readonly because: string
+}
+
+/**
  * Options accepted by {@link SdkRules}.
  *
  * @category models
@@ -71,6 +85,8 @@ export interface Options {
   readonly tests?: ReadonlyArray<string> | undefined
   /** @default none: every `@smthrs/*` import names a package root */
   readonly knownDeepImports?: KnownDeepImports | undefined
+  /** @default none: no test replaces the process clock */
+  readonly knownClockMocks?: KnownClockMocks | undefined
 }
 
 /**
@@ -97,6 +113,37 @@ const generic: ReadonlyArray<Role> = ["library", "host"]
 const runnerNames = ["runPromise", "runPromiseExit", "runSync", "runSyncExit", "runFork", "runCallback"]
 const runCalls = runnerNames.flatMap((name) => [name, `*.${name}`])
 
+/**
+ * What reads the process clock: its two objects, and the global scope's
+ * timers, as a spy or `stubGlobal` names them.
+ */
+const clockGlobals = ["Date", "performance", "setTimeout", "setInterval", "setImmediate"]
+const clockObjects = [
+  "Date",
+  "performance",
+  ...["globalThis", "global", "window", "self"].flatMap((scope) => [
+    `${scope}.Date`,
+    `${scope}.performance`,
+    ...clockGlobals.map((name) => `${scope}, "${name}"`)
+  ])
+]
+
+/**
+ * Calls that replace the process clock, spelled for Vitest (`vi`), Bun and
+ * Jest (`jest`, or the bare `spyOn` and `setSystemTime` of `bun:test`). A spy
+ * on a clock object is named where it is made, so keeping it in a variable
+ * before replacing the method does not hide it. A spy on `console` or any
+ * other object is not a clock.
+ */
+const clockMocks = [
+  ...["", "vi.", "jest."].map((runner) => `${runner}spyOn().mockReturnValue`),
+  "*.useFakeTimers",
+  "setSystemTime",
+  "*.setSystemTime",
+  ...clockObjects.flatMap((object) => [`spyOn(${object})`, `*.spyOn(${object})`]),
+  ...clockGlobals.map((name) => `*.stubGlobal("${name}")`)
+]
+
 /** The `@smthrs/*` glob that leaves out the packages a declaration still deep-imports. */
 const rootImportPackages = (known: KnownDeepImports | undefined): string => {
   if (known === undefined) return "@smthrs/*"
@@ -116,6 +163,7 @@ const rootImportPackages = (known: KnownDeepImports | undefined): string => {
 const importRulesFor = (
   role: Role,
   known: KnownDeepImports | undefined,
+  clocks: KnownClockMocks | undefined,
   tests: ReadonlyArray<string>
 ): ReadonlyArray<ImportRule> => [
   ...(platformNeutral.includes(role)
@@ -147,13 +195,11 @@ const importRulesFor = (
   {
     kind: "forbidCalls",
     files: tests,
-    callees: [
-      "vi.spyOn().mockReturnValue",
-      "vi.useFakeTimers",
-      "vi.setSystemTime"
-    ],
+    ...(clocks === undefined ? {} : { except: clocks.files }),
+    callees: clockMocks,
     because: "test.no-mocks-of-our-code: tests inject an Effect Clock or TestClock for controlled time. " +
-      "Never replace the process clock with a return-value spy or fake timers. See apps/mvp/docs/rules.md."
+      "Never replace the process clock with a spy or fake timers. See apps/mvp/docs/rules.md." +
+      (clocks === undefined ? "" : ` Known clock mocks: ${clocks.because}`)
   }
 ]
 
@@ -252,6 +298,10 @@ const jevRulesFor = (role: Role, tests: ReadonlyArray<string>): ReadonlyArray<Je
  * packages whose subpaths the package still imports, and its `because` joins
  * the rule's message. An empty list, a name outside `@smthrs/`, or a blank
  * `because` throws a `TypeError`, as does a `cwd` either macro refuses.
+ * `importRules` also forbids a test that replaces the process clock
+ * (`test.no-mocks-of-our-code`), in Vitest's, Bun's and Jest's spellings.
+ * `knownClockMocks` lists the test files that still do, with the same
+ * requirement for a `because`; the list only shrinks.
  *
  * @example
  * ```ts
@@ -263,12 +313,18 @@ const jevRulesFor = (role: Role, tests: ReadonlyArray<string>): ReadonlyArray<Je
  * @category macros
  * @since 0.1.0
  */
-export const SdkRules = (options: Options): SdkRulesTargets => ({
-  importRules: ImportRules({ cwd: options.cwd, rules: importRulesFor(options.role, options.knownDeepImports, options.tests ?? defaultTests) }),
-  jevRules: JevRules({
-    cwd: options.cwd,
-    threshold: 0.7,
-    summary: "Will's SDK-wide judgment rules, asked of Jev one file at a time.",
-    rules: jevRulesFor(options.role, options.tests ?? defaultTests)
-  })
-})
+export const SdkRules = (options: Options): SdkRulesTargets => {
+  const { cwd, knownClockMocks, knownDeepImports, role, tests = defaultTests } = options
+  if (knownClockMocks !== undefined && (knownClockMocks.files.length === 0 || knownClockMocks.because.trim() === "")) {
+    throw new TypeError("SdkRules knownClockMocks needs at least one file and a because")
+  }
+  return {
+    importRules: ImportRules({ cwd, rules: importRulesFor(role, knownDeepImports, knownClockMocks, tests) }),
+    jevRules: JevRules({
+      cwd,
+      threshold: 0.7,
+      summary: "Will's SDK-wide judgment rules, asked of Jev one file at a time.",
+      rules: jevRulesFor(role, tests)
+    })
+  }
+}

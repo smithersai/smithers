@@ -153,6 +153,39 @@ test("searches a directory with no .git, such as smthrs's scratch copy, honoring
   ])
 })
 
+test("searches a copy inside another repository, even one that ignores it", (t) => {
+  const outer = repository(t, { ".gitignore": "ignored/\n", "tracked.txt": "ok\n" })
+  for (const nested of ["scratch", "ignored"]) {
+    mkdirSync(join(outer, nested))
+    writeFileSync(join(outer, nested, "a.txt"), gitConflict)
+    assert.deepEqual(findConflictMarkers(join(outer, nested)).map(({ line }) => line), [1, 3, 7], nested)
+    assert.equal(run(join(outer, nested)).status, 1, nested)
+  }
+})
+
+test("reads a repository nested in another by its own index", (t) => {
+  const outer = repository(t, {})
+  const inner = join(outer, "inner")
+  mkdirSync(inner)
+  git(inner, "init", "-q")
+  writeFileSync(join(inner, "tracked.txt"), gitConflict)
+  writeFileSync(join(inner, "untracked.txt"), gitConflict)
+  git(inner, "add", "--", "tracked.txt")
+  assert.deepEqual([...new Set(findConflictMarkers(inner).map(({ path }) => path))], ["tracked.txt"])
+})
+
+test("takes a seven-dash line for a marker only beside the start of a conflict", (t) => {
+  const root = repository(t, {
+    "heading.md": "Install\n-------\n\ntext\n",
+    "conflict.txt": ["<<<<<<< conflict 1 of 1", "------- base", "a", ">>>>>>> conflict 1 of 1 ends", ""].join("\n")
+  })
+  assert.deepEqual(findConflictMarkers(root).map(({ path, line }) => `${path}:${line}`), [
+    "conflict.txt:1",
+    "conflict.txt:2",
+    "conflict.txt:4"
+  ])
+})
+
 test("fails loudly when the search cannot run rather than reporting it clean", () => {
   const missing = join(tmpdir(), `conflict-markers-missing-${process.pid}-${Date.now()}`)
   assert.throws(() => findConflictMarkers(missing), /git grep could not run: /)

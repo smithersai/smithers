@@ -117,6 +117,9 @@ const unitTests = Smithers.NodeTest({
     Smithers.file("//packages/repo-targets/scripts/import-rules.mjs"),
     Smithers.file("//packages/repo-targets/src/ImportRulesCheck.ts"),
     Smithers.file("//packages/repo-targets/src/ImportAnalysis.ts"),
+    Smithers.file("//packages/repo-targets/src/internal/ReferenceRecorder.ts"),
+    Smithers.file("//packages/repo-targets/src/internal/TypeScriptImports.ts"),
+    Smithers.file("//packages/repo-targets/src/internal/VibeImports.ts"),
     ...testSources
   ],
   cwd
@@ -373,7 +376,20 @@ const securityReview = Smithers.SecurityReview({
  * so only root imports, dead code and tests are held to them. `jevRules` is
  * manual.
  */
-const { importRules, jevRules } = SdkRules({ cwd, role: "components", tests: ["tests/**/*.test.{ts,tsx}"] })
+const { importRules, jevRules } = SdkRules({
+  cwd,
+  role: "components",
+  tests: ["tests/**/*.test.{ts,tsx}"],
+  knownClockMocks: {
+    files: [
+      "tests/code-block.test.tsx",
+      "tests/copy-affordances.test.tsx",
+      "tests/vault-knowledge-graph.test.tsx"
+    ],
+    because: "CodeBlock's Copied timer and KnowledgeGraph's settle budget read the browser clock and take none. " +
+      "Give each component a clock its test can pass, then remove the test from this list."
+  }
+})
 
 const bench = Smithers.NodeBench({
   runtime: Smithers.Runtime.Bun({ version: ">=1.4.0" }),

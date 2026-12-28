@@ -12,13 +12,14 @@
 import * as Input from "@smthrs/targets/Input"
 import { entrypoint, NodeTest } from "@smthrs/targets/NodeTest"
 import type * as Runtime from "@smthrs/targets/Runtime"
+import { importAnalysisModules } from "./internal/importAnalysisModules.ts"
 
 /** The shared guard program. */
 const guard: Input.File = Input.file("//packages/repo-targets/scripts/circular.mjs")
 
 /** The guard's own modules, which key every guard target beside its entry point. */
 const guardModules: ReadonlyArray<Input.File> = [
-  Input.file("//packages/repo-targets/src/ImportAnalysis.ts"),
+  ...importAnalysisModules,
   Input.file("//packages/repo-targets/scripts/workspace-packages.mjs")
 ]
 

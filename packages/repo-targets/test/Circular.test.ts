@@ -157,6 +157,26 @@ describe("the circular program", () => {
   })
 })
 
+describe("a graph with no files", () => {
+  it("exits 2, because a tsconfig that only names others proves nothing about its package", () => {
+    const directory = scratchPackage({
+      "src/User.vibe": user,
+      "src/Greeting.vibe": greeting('import { find } from "./User.vibe"')
+    })
+    writeFileSync(
+      join(directory, "tsconfig.json"),
+      JSON.stringify({ files: [], references: [{ path: "./tsconfig.src.json" }] })
+    )
+    writeFileSync(
+      join(directory, "tsconfig.src.json"),
+      JSON.stringify({ compilerOptions: { composite: true, noEmit: true }, include: ["src"] })
+    )
+    const failed = spawnSync(process.execPath, [guard], { cwd: directory, encoding: "utf8", timeout: 60_000 })
+    expect(failed.stderr).toContain("tsconfig.json lists no file of the package at ")
+    expect(failed.status).toBe(2)
+  })
+})
+
 describe("report", () => {
   it("is nothing for no cycles and one closed line per cycle otherwise", () => {
     expect(report([])).toBeUndefined()
@@ -189,6 +209,9 @@ describe("CircularImports", () => {
       { _tag: "Glob", pattern: "src/**/*.{ts,vibe}", exclude: [] },
       { _tag: "File", path: "tsconfig.json" },
       { _tag: "File", path: "//packages/repo-targets/src/ImportAnalysis.ts" },
+      { _tag: "File", path: "//packages/repo-targets/src/internal/ReferenceRecorder.ts" },
+      { _tag: "File", path: "//packages/repo-targets/src/internal/TypeScriptImports.ts" },
+      { _tag: "File", path: "//packages/repo-targets/src/internal/VibeImports.ts" },
       { _tag: "File", path: "//packages/repo-targets/scripts/workspace-packages.mjs" }
     ])
   })

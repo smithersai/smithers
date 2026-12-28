@@ -1,8 +1,14 @@
 import assert from "node:assert/strict"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { it } from "node:test"
+import * as Filegroup from "@smthrs/targets/Filegroup"
+import * as Input from "@smthrs/targets/Input"
+import * as Target from "@smthrs/targets/Target"
+import { repoRoot, workspacePackages } from "../scripts/workspace-packages.mjs"
+import { ImportRules } from "../src/ImportRules.ts"
+import { listSources } from "../src/ImportRulesCheck.ts"
 import { readWorkspaceInventory } from "./readWorkspaceInventory.ts"
 
 it("includes declared config-less packages and skips undeclared manifests and installed dependencies", () => {
@@ -138,4 +144,35 @@ it("the private ui-css kit keeps its Bun suite behind the scalar 100% coverage g
   const declaration = readFileSync(join(directory, "PACKAGE.ts"), "utf8")
   assert.match(declaration, /const unitTests = Smithers\.NodeTest\(\{\s*runtime: Smithers\.Runtime\.Bun\(/)
   assert.match(declaration, /targets: \{[\s\S]*?\bunitTests\b/)
+})
+
+/**
+ * The check walks its package on disk, and a declared glob stops at a nested
+ * `PACKAGE.ts`. A source it read and did not declare could change under a
+ * reused verdict, and a confined run would pass without it.
+ */
+it("every package that declares import rules declares each source its check reads", async () => {
+  const rules = [{ kind: "forbid", modules: ["never"], because: "Only the inputs are read here." }] as const
+  const declaring = workspacePackages().map(({ dir }) => dir).filter((dir) => {
+    const declaration = join(repoRoot, dir, "PACKAGE.ts")
+    return existsSync(declaration) && /\b(?:Import|Sdk)Rules\(/.test(readFileSync(declaration, "utf8"))
+  })
+  let nested = 0
+  const undeclared = await Promise.all(declaring.map(async (cwd) => {
+    const metadata = Target.metadata(ImportRules({ cwd, rules }))
+    const [own] = (metadata.attrs as { readonly srcs: ReadonlyArray<Input.Glob> }).srcs
+    assert.ok(own)
+    const declared = new Set(await Input.expandGlob(repoRoot, cwd, own))
+    for (const group of metadata.dependencies.filter(Filegroup.isFilegroup)) {
+      nested++
+      const attrs = Target.metadata(group).attrs as { readonly cwd: string; readonly srcs: ReadonlyArray<Input.Glob> }
+      for (const glob of attrs.srcs) {
+        for (const file of await Input.expandGlob(repoRoot, attrs.cwd, glob)) declared.add(file)
+      }
+    }
+    return listSources(join(repoRoot, cwd)).map((path) => `${cwd}/${path}`).filter((path) => !declared.has(path))
+  }))
+  assert.deepEqual(undeclared.flat(), [])
+  // The case above only means something while some package holds a nested declaration.
+  assert.ok(declaring.length > 0 && nested > 0)
 })

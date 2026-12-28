@@ -5,7 +5,7 @@
  * pnpm links the whole workspace under one `node_modules`, so a package can
  * import a sibling it never declared and still resolve locally. A consumer who
  * installs the published tarball gets a module-not-found error instead. This
- * This gate prevents package imports through unpublished workspace-relative
+ * gate prevents package imports through unpublished workspace-relative
  * paths: a bare specifier must name a declared dependency, and a relative
  * specifier must not resolve into another workspace package's `src/`, which
  * a tarball consumer can only reach through that package's export map.
@@ -18,19 +18,34 @@
  * It also enforces "Everything is a durable flow" in the root `AGENTS.md`: no
  * source file in any workspace member or any `.smithers` directory (tests,
  * scripts, Worker entries and flows included) imports another durable runtime
- * or model SDK in place of `@smthrs/flow`. See {@link banScopeFiles} for the
- * scope and {@link scanSource} for the list.
+ * or model SDK in place of `@smthrs/flow`. See `banScopeFiles` in
+ * `durable-runtime-ban.mjs` for the scope and `scanSource` there for the list.
  *
  * Run it with `pnpm exec smithers-build test '//packages/repo-targets:dependencyBoundaries'`, or
  * directly with `node packages/repo-targets/contracts/check-dependency-boundaries.mjs`.
  */
-import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs"
-import { builtinModules } from "node:module"
-import { basename, dirname, extname, join, matchesGlob, relative, resolve, sep } from "node:path"
+import { readFileSync } from "node:fs"
+import { basename, dirname, join, matchesGlob, relative, resolve, sep } from "node:path"
 
 import { privateEffectAdapters } from "../scripts/private-effect-adapters.mjs"
 import { isMain, repoRoot, workspacePackages } from "../scripts/workspace-packages.mjs"
-import { analyze, specifiers } from "../src/ImportAnalysis.ts"
+import {
+  collectGraphFiles,
+  collectSourceFiles,
+  isDirectory,
+  packageNameForSpecifier,
+  readPackage,
+  repositoryPath,
+  sourceExtensions
+} from "./dependency-boundary-files.mjs"
+import {
+  bannedImportMessage,
+  banScopeFiles,
+  knownDynamicLoads,
+  knownLegacyFixtureImports,
+  partitionBannedImports,
+  scanSource
+} from "./durable-runtime-ban.mjs"
 
 // Resolved from this file, not from `process.cwd()`: the build system runs a
 // target from the directory that owns it, and this gate is about the whole
@@ -43,47 +58,12 @@ import { analyze, specifiers } from "../src/ImportAnalysis.ts"
 // the package they measure directly, as they did when they lived under
 // `evals/` (#4090). The durable-flow ban reads every member (`banScopeFiles`).
 const scannedRoots = ["packages/", "apps/"]
-
-/** Repository comparisons and diagnostics use slashes. On POSIX a backslash is a filename character. */
-export const repositoryPath = (file, separator = sep) => separator === "/" ? file : file.replaceAll(separator, "/")
-
-// These are source excerpts displayed by the decision queue, not modules the
-// maintainer app loads (e1efaba2 and 0c455cbe). Keep the exception at its exact
-// data roots: executable app code and other packages' fixtures remain checked.
-const reviewSnapshotRoots = [
-  "apps/maintainer-site/queue/before/",
-  "apps/maintainer-site/test/fixtures/"
-]
 const evalSuites = [
   "packages/smithers/agent/regression",
   "packages/smithers/agent/harness/benchmarks/"
 ]
 const isEvalSuite = (dir) => evalSuites.some((suite) => suite.endsWith("/") ? dir.startsWith(suite) : dir === suite)
-// VibeLang sources (`.vibe`) import like TypeScript ones and are read the same way.
-const sourceExtensions = new Set([".js", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".mjs", ".cjs", ".vibe", ".vibex"])
-const ignoredDirs = new Set([
-  ".alchemy",
-  ".flows",
-  ".git",
-  ".jj",
-  ".claude",
-  ".smithers",
-  ".turbo",
-  ".worktrees",
-  "worktrees",
-  "coverage",
-  "dist",
-  "eval-runs",
-  "node_modules",
-  "target",
-  "tmp"
-])
-// The durable-flow ban reads every `.smithers` directory too: file flows live
-// at `.smithers/flows/<name>/flow.ts`, inside an app or package as much as at
-// the root. It skips only the run state a flow writes there.
-const banIgnoredDirs = new Set([...ignoredDirs].filter((dir) => dir !== ".smithers"))
-const smithersStateDirs = new Set(["cache", "executions", "runs"])
-const builtinPackages = new Set(["bun", ...builtinModules, ...builtinModules.map((mod) => `node:${mod}`)])
+
 // Reach-throughs that predate the rule, as `file -> specifier`. Each is a
 // debt: the target is either an `internal/*` module its package deliberately
 // does not export, or an app source no export map covers. Remove the entry
@@ -93,131 +73,7 @@ const knownReachThroughs = new Set([
   "PACKAGE.ts -> ./apps/site/src/data/project.json"
 ])
 
-// Banned imports that are the input of the 0.x migrator, as `file -> import`.
-// Each fixture is a user's legacy project that `smithers-migrate` reads and
-// rewrites; none of it runs as Smithers code. The gate fails on a stale entry
-// so the list only shrinks.
-const knownLegacyFixtureImports = new Set([
-  ".smithers/flows/migrate-smithers-v1/test/fixtures/smithers-0x-hello/simple-workflow.jsx -> @ai-sdk/anthropic",
-  ".smithers/flows/migrate-smithers-v1/test/fixtures/smithers-0x-hello/simple-workflow.jsx -> ai",
-  "packages/smithers/migrate/test/fixtures/batch-issues/.smithers/workflows/batch-issues/agents.ts -> @ai-sdk/anthropic",
-  "packages/smithers/migrate/test/fixtures/batch-issues/.smithers/workflows/batch-issues/agents.ts -> @ai-sdk/openai",
-  "packages/smithers/migrate/test/fixtures/batch-issues/.smithers/workflows/batch-issues/agents.ts -> ai",
-  "packages/smithers/migrate/test/fixtures/jsx-single/simple-workflow.jsx -> @ai-sdk/anthropic",
-  "packages/smithers/migrate/test/fixtures/jsx-single/simple-workflow.jsx -> ai",
-  "packages/smithers/migrate/test/fixtures/jsx-single/tests/_setup.ts -> ai",
-  "packages/smithers/migrate/test/fixtures/persisted-db/simple-workflow.jsx -> @ai-sdk/anthropic",
-  "packages/smithers/migrate/test/fixtures/persisted-db/simple-workflow.jsx -> ai"
-])
-
-/**
- * The end of every banned-import message: why, and where the rule lives.
- */
-export const durableFlowRule = "every action, model calls included, runs as an @smthrs/flow step. " +
-  "See \"Everything is a durable flow\" in AGENTS.md at the repository root."
-
-/**
- * Packages that are another durable runtime or model SDK, by npm name. A
- * trailing `/` names a scope or a package's subpaths.
- */
-const bannedPackages = [
-  { names: ["ai", "@ai-sdk/"], runtime: "the Vercel AI SDK" },
-  { names: ["@temporalio/", "temporalio"], runtime: "Temporal" },
-  { names: ["inngest", "@inngest/"], runtime: "Inngest" },
-  { names: ["@trigger.dev/"], runtime: "Trigger.dev" },
-  { names: ["langchain", "@langchain/"], runtime: "LangChain" },
-  { names: ["@mastra/", "mastra"], runtime: "Mastra" }
-]
-
-/**
- * Modules whose Workflow exports are Cloudflare Workflows. `whole` bans every
- * import of the module; otherwise an imported or accessed name is banned when
- * `names` matches it.
- */
-const workflowModules = [
-  { matches: (specifier) => specifier === "cloudflare:workflows", whole: true, runtime: "Cloudflare Workflows" },
-  { matches: (specifier) => specifier === "cloudflare:workers", names: /^Workflow/, runtime: "Cloudflare Workflows" },
-  {
-    matches: (specifier) => /^@alchemy\.run\/cloudflare\/Workflows(?:\/|$)/.test(specifier),
-    whole: true,
-    runtime: "Cloudflare Workflows through Alchemy"
-  },
-  {
-    matches: (specifier) => /^@alchemy\.run\/cloudflare(?:\/|$)/.test(specifier),
-    // `task`, `sleep`, `sleepUntil` and `waitForEvent` are Alchemy's workflow
-    // step functions, which `@alchemy.run/cloudflare` re-exports at its root.
-    names: /Workflow|^(?:task|sleep|sleepUntil|waitForEvent)$/,
-    runtime: "Cloudflare Workflows through Alchemy"
-  }
-]
-
-/**
- * The runtime a specifier imports when the durable-flow rule bans the whole
- * module, or null.
- *
- * @param {string} specifier
- * @returns {string | null}
- */
-export function bannedRuntimeForSpecifier(specifier) {
-  const name = packageNameForSpecifier(specifier)
-  if (name !== null) {
-    for (const { names, runtime } of bannedPackages) {
-      if (names.some((banned) => banned.endsWith("/") ? name.startsWith(banned) : name === banned)) return runtime
-    }
-  }
-  return workflowModules.find((module) => module.whole && module.matches(specifier))?.runtime ?? null
-}
-
-/**
- * The runtime a name imported from, or read off, `specifier` belongs to when
- * the durable-flow rule bans it, or null.
- *
- * @param {string} specifier
- * @param {string} name
- * @returns {string | null}
- */
-function bannedRuntimeForName(specifier, name) {
-  return workflowModules.find((module) => module.names?.test(name) && module.matches(specifier))?.runtime ?? null
-}
-
-/**
- * The runtime whose names the durable-flow rule bans from `specifier`, or
- * null. A use that takes the module's exports without naming them could take
- * a banned one, so it is banned too.
- *
- * @param {string} specifier
- * @returns {string | null}
- */
-function bannedRuntimeForUnnamed(specifier) {
-  return workflowModules.find((module) => module.names !== undefined && module.matches(specifier))?.runtime ?? null
-}
-
-/** @typedef {{ file: string; line: number; specifier: string; name?: string; usage: string; runtime: string }} BannedImport */
-
 /** @typedef {{ dir: string; name: string; manifestPath: string; manifest: Record<string, unknown>; inheritedRuntimeFiles?: ReadonlySet<string> }} WorkspacePackage */
-
-/** @param {string} path */
-function readJson(path) {
-  return JSON.parse(readFileSync(path, "utf8"))
-}
-
-/** @param {string} path */
-function isDirectory(path) {
-  try {
-    return statSync(path).isDirectory()
-  } catch {
-    return false
-  }
-}
-
-/** @param {string} dir */
-function readPackage(dir) {
-  const manifestPath = join(repoRoot, dir, "package.json")
-  if (!existsSync(manifestPath)) return null
-  const manifest = readJson(manifestPath)
-  if (!manifest?.name || typeof manifest.name !== "string") return null
-  return { dir, name: manifest.name, manifestPath, manifest }
-}
 
 /** @returns {WorkspacePackage[]} */
 function findWorkspacePackages() {
@@ -231,94 +87,6 @@ function findWorkspacePackages() {
   const rootPackage = readPackage(".")
   if (rootPackage) packages.push(rootPackage)
   return packages.sort((a, b) => a.dir.localeCompare(b.dir))
-}
-
-/**
- * @param {string} dir
- * @param {string[]} out
- * @param {string[]} [nestedPackageDirs]
- * @param {{ ban?: boolean }} [options] `ban` walks `.smithers` directories, for the durable-flow ban.
- */
-export function collectSourceFiles(dir, out, nestedPackageDirs, options = {}) {
-  if (reviewSnapshotRoots.some((root) => `${repositoryPath(dir)}/`.startsWith(root))) return
-  const absDir = join(repoRoot, dir)
-  if (!isDirectory(absDir)) return
-  const ignored = options.ban ? banIgnoredDirs : ignoredDirs
-  for (const entry of readdirSync(absDir)) {
-    if (ignored.has(entry)) continue
-    if (basename(dir) === ".smithers" && smithersStateDirs.has(entry)) continue
-    const child = join(dir, entry)
-    const absChild = join(repoRoot, child)
-    // Skip symlinks before stat-following can recurse through workspace cycles
-    // or crash on dangling local artifacts left by workflow runs.
-    let stats
-    try {
-      stats = lstatSync(absChild)
-    } catch {
-      continue
-    }
-    if (stats.isSymbolicLink()) continue
-    if (stats.isDirectory()) {
-      // A nested package.json with a name marks a standalone package (a
-      // template, fixture, or shipped plugin). Its files are checked against
-      // its own manifest, not the enclosing workspace's.
-      if (nestedPackageDirs && readPackage(child)) {
-        nestedPackageDirs.push(child)
-        continue
-      }
-      collectSourceFiles(child, out, nestedPackageDirs, options)
-      continue
-    }
-    if (!stats.isFile()) continue
-    // Build-graph declarations belong to the root workspace, not the package
-    // they sit in: the build CLI loads them from the repository root against
-    // the root install. `collectGraphFiles` gives them to the root package.
-    if (entry === "PACKAGE.ts") continue
-    if (!/(?:\.d\.vibex?\.ts|\.vibex?\.text\.d\.ts)$/.test(entry) && sourceExtensions.has(extname(entry))) {
-      out.push(child)
-    }
-  }
-}
-
-/**
- * Collects every build-graph declaration in the tree, so the root workspace
- * checks them against the root manifest.
- *
- * The build CLI loads every `PACKAGE.ts` from the repository root against the
- * root install, which is why an app's declaration may import
- * `@smthrs/targets` without the app declaring it. Declarations inside a
- * scaffolding template describe the app the template generates, not this
- * repository, so a directory holding a manifest that is not a workspace member
- * is not descended into.
- *
- * @param {string} dir Repo-relative POSIX path, or "" for the repository root.
- * @param {Set<string>} memberDirs Repo-relative directories of workspace members.
- * @param {string[]} out
- */
-export function collectGraphFiles(dir, memberDirs, out) {
-  const absDir = join(repoRoot, dir === "" ? "." : dir)
-  if (!isDirectory(absDir)) return
-  for (const entry of readdirSync(absDir)) {
-    if (ignoredDirs.has(entry)) continue
-    const child = dir === "" ? entry : join(dir, entry)
-    const absChild = join(repoRoot, child)
-    let stats
-    try {
-      stats = lstatSync(absChild)
-    } catch {
-      continue
-    }
-    if (stats.isSymbolicLink()) continue
-    if (stats.isDirectory()) {
-      const foreignProject = existsSync(join(absChild, "package.json")) &&
-        !memberDirs.has(child) &&
-        ![...memberDirs].some((member) => member.startsWith(`${child}${sep}`))
-      if (foreignProject) continue
-      collectGraphFiles(child, memberDirs, out)
-      continue
-    }
-    if (entry === "PACKAGE.ts") out.push(child)
-  }
 }
 
 /** @param {WorkspacePackage} pkg @param {Set<string>} [memberDirs] @returns {{ files: string[]; nestedPackageDirs: string[]; runtimeFiles: Set<string>; nestedRuntimeFiles: Map<string, Set<string>> }} */
@@ -371,28 +139,6 @@ export function filesForPackage(pkg, memberDirs = new Set()) {
   }
 }
 
-/** @param {string} specifier */
-export function packageNameForSpecifier(specifier) {
-  if (
-    !specifier ||
-    specifier.startsWith(".") ||
-    specifier.startsWith("/") ||
-    specifier.startsWith("#") ||
-    specifier.startsWith("~/") ||
-    // A colon never appears in an npm package name: `node:`, `bun:`, `astro:`,
-    // Vite's `virtual:` and a build plugin's own scheme are host modules.
-    /^[a-z][a-z0-9+.-]*:/i.test(specifier)
-  ) {
-    return null
-  }
-  if (builtinPackages.has(specifier)) return null
-  const parts = specifier.split("/")
-  if (specifier.startsWith("@")) {
-    return parts.length >= 2 ? `${parts[0]}/${parts[1]}` : specifier
-  }
-  return parts[0] ?? null
-}
-
 /**
  * The workspace package whose `src/` a relative specifier resolves into, or
  * null when it stays outside every package source tree.
@@ -424,73 +170,6 @@ export function packageSourceReachedBy(file, specifier, packageDirs) {
   return owner
 }
 
-/**
- * Reads one source file's imports, through the shared analysis
- * (`src/ImportAnalysis.ts`): every module specifier it names, and every
- * import the durable-flow rule bans.
- *
- * Banned are another durable runtime's or model SDK's package in any import
- * form (static, type-only, re-export, `import()`, `require()`, an `import()`
- * type); every import of `cloudflare:workflows` and
- * `@alchemy.run/cloudflare/Workflows`; and a `Workflow*` name imported from
- * `cloudflare:workers`, or one imported from or read off `@alchemy.run/cloudflare`
- * (with Alchemy's workflow step functions `task`, `sleep`, `sleepUntil` and
- * `waitForEvent`), whether named in the import, accessed on a namespace or
- * default import, read with a string key or destructured off one, or used as
- * a qualified type. A dynamic `import()` or `require()` of a module with a
- * banned name is banned whole, as is any use whose names cannot be checked:
- * `export *`, or a namespace or default binding
- * passed on, indexed or spread. A string or comment that merely mentions one
- * is not an import.
- *
- * @param {string} file Repo-relative path, used for the script kind and in each result.
- * @param {string} text The file's source.
- * @returns {{ specifiers: readonly string[]; banned: BannedImport[] }}
- */
-export function scanSource(file, text) {
-  const analysis = analyze(file, text)
-  /** @type {BannedImport[]} */
-  const banned = []
-  for (const reference of analysis.references) {
-    const { specifier } = reference
-    const runtime = bannedRuntimeForSpecifier(specifier)
-    if (runtime !== null) {
-      banned.push({ file, line: reference.line, specifier, usage: `imports "${specifier}"`, runtime })
-      continue
-    }
-    for (const { name, line } of reference.names) {
-      const named = bannedRuntimeForName(specifier, name)
-      if (named !== null) {
-        banned.push({ file, line, specifier, name, usage: `imports ${name} from "${specifier}"`, runtime: named })
-      }
-    }
-    for (const { name, binding, line } of reference.members) {
-      const named = bannedRuntimeForName(specifier, name)
-      if (named !== null) {
-        banned.push({
-          file,
-          line,
-          specifier,
-          name,
-          usage: `uses ${binding}.${name} from "${specifier}"`,
-          runtime: named
-        })
-      }
-    }
-    const unnamedRuntime = bannedRuntimeForUnnamed(specifier)
-    if (unnamedRuntime === null) continue
-    for (const { binding, line } of reference.unnamed) {
-      const usage = binding !== undefined
-        ? `uses ${binding} from "${specifier}" without naming what it takes`
-        : reference.form === "export"
-        ? `re-exports every name of "${specifier}"`
-        : `loads "${specifier}" without naming what it takes`
-      banned.push({ file, line, specifier, usage, runtime: unnamedRuntime })
-    }
-  }
-  return { specifiers: specifiers(analysis), banned: banned.sort((a, b) => a.line - b.line) }
-}
-
 /** @type {Map<string, ReturnType<typeof scanSource>>} */
 const scans = new Map()
 
@@ -502,38 +181,6 @@ function scanFile(file) {
     scans.set(file, scan)
   }
   return scan
-}
-
-/**
- * Splits banned imports into violations and the ones a known entry excuses,
- * and names every known entry that excused nothing.
- *
- * @param {Iterable<BannedImport>} found
- * @param {ReadonlySet<string>} known Entries spelled `file -> specifier`, the file repo-relative with `/`.
- * @returns {{ violations: BannedImport[]; stale: string[] }}
- */
-export function partitionBannedImports(found, known) {
-  /** @type {BannedImport[]} */
-  const violations = []
-  /** @type {Set<string>} */
-  const seen = new Set()
-  for (const entry of found) {
-    const key = `${repositoryPath(entry.file)} -> ${entry.specifier}`
-    if (known.has(key)) seen.add(key)
-    else violations.push(entry)
-  }
-  return { violations, stale: [...known].filter((key) => !seen.has(key)) }
-}
-
-/**
- * One line of the gate's report for a banned import.
- *
- * @param {BannedImport} entry
- */
-export function bannedImportMessage(entry) {
-  return `- ${
-    repositoryPath(entry.file)
-  }:${entry.line} ${entry.usage} (${entry.runtime}), which is banned: ${durableFlowRule}`
 }
 
 /** @param {Record<string, unknown>} manifest @param {string} section */
@@ -667,29 +314,6 @@ export function dependencySets(pkg) {
   return { runtime, dev, published: declared }
 }
 
-/**
- * Every file the durable-flow ban reads, deduplicated across nested members.
- *
- * The ban covers every source file of every workspace member, not only the
- * source and publication trees the declaration rule reads, and not only `packages/` and `apps/`:
- * a Worker entry, a test, a script, an eval suite and the root flow workspaces
- * (`.smithers/flows`) run our code too. It also reads every `.smithers`
- * directory, the root one included, because that is where file flows live.
- *
- * @param {Iterable<string>} rootFiles The root workspace's own sources and build-graph declarations.
- * @returns {Set<string>}
- */
-export function banScopeFiles(rootFiles) {
-  const scope = new Set(rootFiles)
-  for (const dir of [...workspacePackages(repoRoot).map((member) => member.dir), ".smithers"]) {
-    /** @type {string[]} */
-    const files = []
-    collectSourceFiles(dir.split("/").join(sep), files, undefined, { ban: true })
-    for (const file of files) scope.add(file)
-  }
-  return scope
-}
-
 function main() {
   const workspacePackages = findWorkspacePackages()
   const workspaceNames = new Set(workspacePackages.map((pkg) => pkg.name))
@@ -751,13 +375,14 @@ function main() {
   const staleReachThroughs = [...knownReachThroughs].filter((key) => !seenReachThroughs.has(key))
   const bans = partitionBannedImports(
     [...banScope].sort().flatMap((file) => scanFile(file).banned),
-    knownLegacyFixtureImports
+    new Set([...knownLegacyFixtureImports, ...knownDynamicLoads])
   )
   if (bans.violations.length > 0 || bans.stale.length > 0) {
     console.error("Dependency boundary check failed: banned durable runtimes imported.\n")
     for (const entry of bans.violations) console.error(bannedImportMessage(entry))
     for (const key of bans.stale) {
-      console.error(`- knownLegacyFixtureImports entry "${key}" no longer matches an import; remove it from the gate.`)
+      const list = knownDynamicLoads.has(key) ? "knownDynamicLoads" : "knownLegacyFixtureImports"
+      console.error(`- ${list} entry "${key}" no longer matches an import; remove it from the gate.`)
     }
     console.error("")
     process.exitCode = 1

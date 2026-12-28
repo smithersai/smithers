@@ -7,9 +7,11 @@
  * `.skip`/`.todo` (disabled outright), and a `.skipIf`/`.runIf` gated on an
  * environment variable nothing in the repo sets. Each has other spellings that
  * count the same: `.each(...)` after the modifier, a title that is not a
- * literal, a `{ skip: true }` (or `todo`, `fails`) options object, a literal
- * `skipIf(true)`/`runIf(false)`, and a `ctx.skip()` inside the test body under
- * an opt-in environment condition. All three are legitimate
+ * literal, a `{ skip: true }` (or `todo`, `fails`) options object in any
+ * argument, one whose value is an opt-in environment condition, such as
+ * `{ skip: !process.env.LIVE }`, a literal `skipIf(true)`/`runIf(false)`, an
+ * `xit`/`xtest`/`xdescribe` call, and a `ctx.skip()` inside the test body
+ * under an opt-in environment condition. All three are legitimate
  * occasionally and all three rot silently, so the rule is not "no pins" — it is
  * "no pin the docs do not explain". The 2026-08-16 readiness audit's F4 line
  * item existed because nothing enforced that.
@@ -48,9 +50,22 @@ export const notesPath = join(repoRoot, "packages/repo-targets/contracts", "test
  */
 const pinPattern = /\b(?:it|test|describe)(?:\.[a-zA-Z]+)*\.(fails|skip|todo)\b(\.each\s*\()?/g
 
-/** Matches a test call with a literal title and an options object, as in `it("title", { skip: true }, ...)`. */
+/**
+ * Matches a test call with a literal title and an options object, as in
+ * `it("title", { skip: true }, ...)`. It reads only a file TypeScript cannot
+ * parse whole, beside {@link treePins}, so a syntax error hides no plain pin.
+ */
 const optionsPinPattern =
   /\b(?:it|test|describe)(?:\.[a-zA-Z]+)*\s*\(\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1\s*,\s*\{[^{}]*?\b(fails|skip|todo)\s*:\s*(?:true|(["'`])(?:\\.|(?!\4)[^\\])*\4)\s*[,}]/g
+
+/** Matches source that may hold a pin {@link treePins} reads, so most files are never parsed. */
+const treePinCandidate = /\b(?:fails|skip|todo)["']?\s*[:,}]|\bx(?:it|test|describe)\b/
+
+/** The options that switch a test off. */
+const pinOptions = new Set(["fails", "skip", "todo"])
+
+/** Runner methods whose object argument is not a test's options. */
+const notTests = new Set(["extend", "step", "use"])
 
 /** Matches the beginning of a conditional suite's condition. */
 const conditionalStartPattern = /\b(?:it|test|describe)(?:\.[a-zA-Z]+)*\.(skipIf|runIf)\s*\(/g
@@ -311,14 +326,77 @@ const testFilesUnder = (directory, collected = [], root = directory) => {
   return collected
 }
 
+/** The runner a call chain starts at: `it` for `it.effect.each(table)("title")`. */
+const chainRoot = (expression) => {
+  let node = expression
+  while (!ts.isIdentifier(node)) {
+    if (ts.isCallExpression(node) || ts.isPropertyAccessExpression(node)) node = node.expression
+    else if (ts.isTaggedTemplateExpression(node)) node = node.tag
+    else return undefined
+  }
+  return node.text
+}
+
+/**
+ * How an option's value switches its test off: `on` always, `opt-in` under an
+ * environment condition, or undefined when the default run executes the test.
+ */
+const optionGate = (value, source, supplied, tree) => {
+  if (value.kind === ts.SyntaxKind.TrueKeyword || ts.isTemplateExpression(value)) return "on"
+  if (ts.isStringLiteralLike(value)) return value.text === "" ? undefined : "on"
+  return isOptIn(value.getText(tree), source, supplied) ? "opt-in" : undefined
+}
+
+/**
+ * The pins only a syntax tree shows whole: an options object, whichever
+ * argument holds it and whatever else it holds, and an `x`-prefixed call.
+ */
+const treePins = (tree, source, supplied) => {
+  const pins = []
+  const visit = (node, isCallee) => {
+    if (!ts.isCallExpression(node)) return ts.forEachChild(node, (child) => visit(child, false))
+    const root = chainRoot(node.expression)
+    // `it.each(table)` is the callee of the call that declares the tests.
+    if (!isCallee && node.arguments.length > 0) {
+      const [first] = node.arguments
+      const line = tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1
+      const text = first.getText(tree)
+      const title = ts.isStringLiteralLike(first) || ts.isTemplateExpression(first) ? text.slice(1, -1) : text
+      if (/^x(?:it|test|describe)$/.test(root)) pins.push({ form: root, title, line })
+      else if (
+        /^(?:it|test|describe)$/.test(root) &&
+        !(ts.isPropertyAccessExpression(node.expression) && notTests.has(node.expression.name.text))
+      ) {
+        for (const options of node.arguments.filter(ts.isObjectLiteralExpression)) {
+          for (const property of options.properties) {
+            const name = property.name !== undefined && "text" in property.name ? property.name.text : undefined
+            const value = ts.isPropertyAssignment(property)
+              ? property.initializer
+              : ts.isShorthandPropertyAssignment(property)
+              ? property.name
+              : undefined
+            if (value === undefined || !pinOptions.has(name)) continue
+            const gate = optionGate(value, source, supplied, tree)
+            if (gate === undefined) continue
+            pins.push({ form: gate === "on" ? `{ ${name} }` : `{ ${name}: ${value.getText(tree)} }`, title, line })
+          }
+        }
+      }
+    }
+    visit(node.expression, true)
+    for (const argument of node.arguments) visit(argument, false)
+  }
+  visit(tree, false)
+  return pins
+}
+
 /**
  * A test can write a whole second test program as a fixture. Ignore matches
  * inside its literal text, but keep checking expressions in template spans.
  * Parse only files with a candidate. On non-TS syntax keep the conservative
  * text scan so a parse error cannot hide a real pin.
  */
-const quotedRanges = (source, file) => {
-  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false)
+const quotedRanges = (tree) => {
   const ranges = []
   if (!tree.parseDiagnostics.length) {
     const visit = (node) => {
@@ -340,9 +418,11 @@ const quotedRanges = (source, file) => {
  * whatever the tree happens to contain.
  */
 export const findPins = (source, supplied = new Set(), file = "test.ts") => {
+  let tree
+  const parsed = () => tree ??= ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false)
   let ranges
   const inCode = ({ index }) => {
-    ranges ??= quotedRanges(source, file)
+    ranges ??= quotedRanges(parsed())
     return !ranges.some(([start, end]) => start <= index && index < end)
   }
   const lineOf = (index) => source.slice(0, index).split("\n").length
@@ -358,9 +438,14 @@ export const findPins = (source, supplied = new Set(), file = "test.ts") => {
     if (title === undefined) continue
     pins.push({ form: match[2] === undefined ? match[1] : `${match[1]}.each`, title, line: lineOf(match.index) })
   }
-  for (const match of source.matchAll(optionsPinPattern)) {
-    if (!inCode(match)) continue
-    pins.push({ form: `{ ${match[3]} }`, title: match[2], line: lineOf(match.index) })
+  if (treePinCandidate.test(source)) {
+    pins.push(...treePins(parsed(), source, supplied))
+    if (parsed().parseDiagnostics.length > 0) {
+      for (const match of source.matchAll(optionsPinPattern)) {
+        const pin = { form: `{ ${match[3]} }`, title: match[2], line: lineOf(match.index) }
+        if (!pins.some(({ line, title }) => line === pin.line && title === pin.title)) pins.push(pin)
+      }
+    }
   }
   for (const match of source.matchAll(conditionalStartPattern)) {
     if (!inCode(match)) continue

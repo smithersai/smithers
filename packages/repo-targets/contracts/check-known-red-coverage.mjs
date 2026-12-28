@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Fails when a main run has a red target nobody owns. Reads the run's log on
 // stdin, takes every target the known-red verdict printed as failed ("newly
-// red" or "known red"), and reports each one neither excused by a live
-// `.github/ci-known-red.json` entry for the platform nor named, as a whole
-// label, in an open issue title. A run mixes Linux, macOS and Windows jobs, so
+// red", "known red", or "failed" when the run had no list), and reports each
+// one neither excused by a live `.github/ci-known-red.json` entry for the
+// platform nor named, as a whole label, in an open issue title. A run mixes Linux, macOS and Windows jobs, so
 // each red is judged on the platform of the job that printed it: the job
 // column of `gh run view --log` names `(windows-…)` or `(macos-…)`, and any
 // other line takes `--platform`.
@@ -12,7 +12,9 @@
 //
 // `--issues <file>` reads `gh issue list --json title,state` output instead of
 // calling gh. Exit 1 lists the unowned targets; exit 2 means the inputs could
-// not be read, never an empty owner list.
+// not be read, never an empty owner list. That includes a log with no Smithers
+// run in it, which is what a failed `gh run view` pipes in. A target "not run,
+// a dependency is red" is not counted: the dependency is, and its owner owns both.
 import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -21,7 +23,9 @@ import { pathToFileURL } from "node:url"
 import { parse } from "@smthrs/build-cli/KnownRed"
 
 // Match through the path to the final label separator since paths can contain ":" and ")".
-const verdictLine = /(?:newly red, no matching failure in .+|known red \(.*\)): (\/\/\S+)\s*$/
+const verdictLine = /(?:newly red, no matching failure in .+|known red \(.*\)|(?:^|\t|Z )failed): (\/\/\S+)\s*$/
+// What every run prints when it ends: `plainSummary` in build-cli's Reporter.
+const runSummary = /\b\d+ targets: \d+ hit, \d+ ran, \d+ failed, \d+ skipped\b/
 const labelCharacter = /[\w./@+:-]/
 
 const jobPlatform = (line, fallback) => {
@@ -42,6 +46,9 @@ export const failedTargets = (log, platform = "linux") => {
   }
   return [...seen.values()]
 }
+
+/** Whether the log holds a Smithers run: its closing count, or a target its verdict failed. */
+export const holdsRun = (log) => log.split("\n").some((line) => runSummary.test(line) || verdictLine.test(line))
 
 const names = (title, label) => {
   for (let at = title.indexOf(label); at !== -1; at = title.indexOf(label, at + 1)) {
@@ -89,7 +96,15 @@ const main = () => {
   })
   let failed, entries, issues
   try {
-    failed = failedTargets(readFileSync(0, "utf8"), values.platform)
+    const log = readFileSync(0, "utf8")
+    if (!holdsRun(log)) {
+      throw new Error(
+        log.trim() === ""
+          ? "stdin is empty; `gh run view` printed no log"
+          : "stdin holds no Smithers run: no target summary and no known-red verdict"
+      )
+    }
+    failed = failedTargets(log, values.platform)
     entries = parse(values["known-red"], readFileSync(values["known-red"], "utf8"))
     issues = values.issues === undefined ? openIssues(values.repo) : JSON.parse(readFileSync(values.issues, "utf8"))
     const unowned = uncovered({ failed, entries, issues, today: values.today })

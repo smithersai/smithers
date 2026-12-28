@@ -33,6 +33,7 @@ export type { Options as ReviewLintOptions, ReviewLint } from "./ReviewLint.ts"
 export { ReviewTagsMigrationsAndKeys } from "./ReviewTagsMigrationsAndKeys.ts"
 export { SdkRules } from "./SdkRules.ts"
 export type {
+  KnownClockMocks as SdkRulesKnownClockMocks,
   KnownDeepImports as SdkRulesKnownDeepImports,
   Options as SdkRulesOptions,
   Role as SdkRole,

@@ -63,6 +63,83 @@ test("finds every other spelling of a pin: a table, a variable title, an options
   assert.deepEqual(findPins(clean), [])
 })
 
+test("an options object is a pin under an opt-in condition, in any argument and beside any other option", () => {
+  const source = [
+    `const live = process.env.LIVE === "1"`,
+    `const skip = !live`,
+    `test("a negated read", {`,
+    `  skip: !process.env.ACCEPTANCE_COMMIT,`,
+    `}, async () => {})`,
+    `test("a reason", { skip: process.env.LIVE === "1" ? false : "set LIVE=1" }, () => {})`,
+    `it("an alias", { skip: !live }, () => {})`,
+    `it("a shorthand", { skip }, () => {})`,
+    `it("a nested option", { retry: { count: 1 }, skip: true }, () => {})`,
+    `it("options last", () => {}, { "todo": true })`,
+    `it.effect.each([{ skip: true }])("a table", { fails: true }, () => {})`,
+    `test({ name: "options first", skip: true }, () => {})`
+  ].join("\n")
+  assert.deepEqual(findPins(source).map((pin) => [pin.form, pin.title, pin.line]), [
+    ["{ skip: !process.env.ACCEPTANCE_COMMIT }", "a negated read", 3],
+    [`{ skip: process.env.LIVE === "1" ? false : "set LIVE=1" }`, "a reason", 6],
+    ["{ skip: !live }", "an alias", 7],
+    ["{ skip: skip }", "a shorthand", 8],
+    ["{ skip }", "a nested option", 9],
+    ["{ todo }", "options last", 10],
+    ["{ fails }", "a table", 11],
+    ["{ skip }", `{ name: "options first", skip: true }`, 12]
+  ])
+  assert.deepEqual(findPins(source, new Set(["LIVE", "ACCEPTANCE_COMMIT"])).map((pin) => pin.line), [9, 10, 11, 12])
+
+  const runs = [
+    `it("a capability", { skip: process.platform === "win32" }, () => {})`,
+    `it("CI", { skip: !process.env.CI }, () => {})`,
+    `it("no reason", { skip: "" }, () => {})`,
+    `it("off", { skip: undefined, todo: false }, () => {})`,
+    `it("a method", { skip() {} }, () => {})`,
+    `test.extend({ todo: true })`,
+    `run("another function", { skip: true })`,
+    `handlers[0]("a computed callee", { skip: true })`,
+    `const text = 'it("quoted", { skip: true })'`
+  ].join("\n")
+  assert.deepEqual(findPins(runs), [])
+})
+
+test("an x-prefixed call is a pin, once for a table", () => {
+  const source = [
+    `xit("one", () => {})`,
+    `xtest.each([1, 2])("row %i", () => {})`,
+    `xdescribe(name, () => {})`,
+    "it.each`a\n${1}`(\"tagged\", { skip: true }, () => {})"
+  ].join("\n")
+  assert.deepEqual(findPins(source).map((pin) => [pin.form, pin.title]), [
+    ["xit", "one"],
+    ["xtest", "row %i"],
+    ["xdescribe", "name"],
+    ["{ skip }", "tagged"]
+  ])
+})
+
+test("a file TypeScript cannot parse whole still reports its plain options pins, once", () => {
+  const source = [
+    `error Missing { id: string }`,
+    `it("in a .vibe test", { skip: true }, () => {})`
+  ].join("\n")
+  assert.deepEqual(findPins(source, new Set(), "a.test.vibe").map((pin) => [pin.title, pin.line]), [
+    ["in a .vibe test", 2]
+  ])
+})
+
+test("this package's own environment-gated acceptance test is a registered pin", () => {
+  const file = join(repoRoot, "packages/repo-targets/contracts/drift-job.test.mjs")
+  const [pin] = findPins(readFileSync(file, "utf8"), suppliedEnv(join(repoRoot, "packages/repo-targets")), file)
+  assert.match(pin.title, /^C-PRC-01 /)
+  const withoutRow = readFileSync(notesPath, "utf8").split("\n").filter((line) => !line.includes(pin.title)).join("\n")
+  assert.deepEqual(
+    undocumentedPins(withoutRow, [join(repoRoot, "packages/repo-targets")]).map(({ title }) => title),
+    [pin.title]
+  )
+})
+
 test("a context skip under an opt-in environment condition is a pin, named by its test or helper", () => {
   const inBody = [
     `it("completes a live session", async (ctx) => {`,

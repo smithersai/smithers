@@ -146,14 +146,19 @@ export const KNOWN_HOST_ACCESS = [
     reason: "reads its configuration from process.env"
   },
   {
+    module: "packages/smithers/flows/canonical/src/internal/nativeBrand.ts",
+    kinds: ["builtin", "global-object", "host-module"],
+    reason: "detects built-in brands through node:util/types, from the globals its caller may replace"
+  },
+  {
     module: "packages/smithers/flows/engine-store/src/OwnerIdentity.ts",
     kinds: ["ambient-global"],
     reason: "reads process.pid into the run owner's identity"
   },
   {
     module: "packages/smithers/flows/engine-store/src/internal/HostReflection.ts",
-    kinds: ["ambient-global", "builtin", "host-module"],
-    reason: "detects proxies through node:util/types"
+    kinds: ["ambient-global", "builtin", "global-object", "host-module"],
+    reason: "detects proxies through node:util/types, from the globals its caller may replace"
   },
   {
     module: "packages/smithers/flows/engine/src/internal/Diagnostic.ts",
@@ -162,9 +167,14 @@ export const KNOWN_HOST_ACCESS = [
   },
   {
     module: "packages/smithers/flows/kernel/src/ChildProcessSpawner.ts",
-    kinds: ["ambient-global"],
-    reason: "reads process.platform and process.env for a child's environment"
+    kinds: ["ambient-global", "global-object"],
+    reason: "reads process.platform and process.env, off a host its caller may replace, for a child's environment"
   },
+  {
+    module: "packages/smithers/ui/views/src/Presentation.ts",
+    kinds: ["global-object"],
+    reason: "freezes the global object of the realm it renders views in"
+  }
 ]
 
 /** The names in the browser half of the contract. */

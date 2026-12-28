@@ -421,6 +421,61 @@ describe("analyze: calls", () => {
   })
 })
 
+describe.each(["ts", "vibe"])("analyze: text known without running the source, in .%s", (extension) => {
+  const file = `h.${extension}`
+
+  it("reads a module named by a constant, a sum, a template or any mix of them", () => {
+    expect(references(file, [
+      "const scope = \"@smthrs\"",
+      "const name = `${scope}/jj`",
+      "const deep = name + \"/node/\" + `NodeJj`",
+      "const first = import(name)",
+      "const second = import(deep)",
+      "const third = require((scope + \"/plan\"))",
+      "const fourth = import(`${scope}/` + \"core\")"
+    ].join("\n"))).toEqual([
+      "4 dynamic-import @smthrs/jj",
+      "5 dynamic-import @smthrs/jj/node/NodeJj",
+      "6 require @smthrs/plan",
+      "7 dynamic-import @smthrs/core"
+    ])
+  })
+
+  it("records nothing for a name that may hold something else", () => {
+    expect(references(file, [
+      "let changed = \"effect\"",
+      "const own = \"effect\"",
+      "const loop = other + \"x\"",
+      "const other = loop",
+      "const { taken } = settings",
+      "const [listed] = settings",
+      "const number = 1 + 2",
+      "const shadowed = \"effect\"",
+      "function load(shadowed) { return import(shadowed) }",
+      "function each({ own }) { return import(own) }",
+      "const values = [import(changed), import(loop), import(taken), import(listed), import(number), import(missing)]",
+      "const last = import(own - \"x\")"
+    ].join("\n"))).toEqual([])
+  })
+
+  it("carries each call's arguments when asked, and otherwise none", () => {
+    const text = [
+      "const scope = \"global\"",
+      "spyOn(Date, \"now\")",
+      "spyOn(globalThis.window, scope, 1, () => 2, scope + \"This\")",
+      "spyOn(...rest)",
+      "spyOn()"
+    ].join("\n")
+    expect(analyze(file, text, false, true).calls).toEqual([
+      { callee: "spyOn", line: 2, arguments: ["Date", "\"now\""] },
+      { callee: "spyOn", line: 3, arguments: ["globalThis.window", "scope", "(…)", "(…)", "(…)"] },
+      { callee: "spyOn", line: 4, arguments: ["(…)"] },
+      { callee: "spyOn", line: 5, arguments: [] }
+    ])
+    expect(analyze(file, text).calls.every((call) => call.arguments === undefined)).toBe(true)
+  })
+})
+
 describe("analyze: script kinds", () => {
   it("parses .tsx and .jsx with JSX, .ts, .mts and .cts as TypeScript, and the rest as JavaScript", () => {
     const jsx = "import { Button } from \"@smthrs/ui\"\nexport const View = () => <Button onClick={() => save()} />"

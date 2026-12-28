@@ -2,7 +2,9 @@
 
 `SdkRules` applies `forbidHostModules` to `src/**` for `library` and
 `app-library` roles. The existing TypeScript AST analysis checks static imports,
-re-exports, literal dynamic imports, require calls and import types.
+re-exports, dynamic imports and require calls whose module is constant text,
+and import types. Constant text is a string, or strings joined with `+` or a
+template, where any part may be a `const` of the same file.
 
 The rule rejects every `node:` and `bun:` specifier, including nested paths,
 `bun`, and bare names recognized by Node's builtin registry, such as
@@ -16,8 +18,12 @@ named npm packages and relative files are not treated as builtins.
 This uses the library catalog's private `@smthrs/repo-targets` import-rule
 machinery. The declaration stays platform neutral; builtin classification
 runs in the Node-hosted checker. This rule checks module references, not
-ambient globals or dynamically computed specifiers; the existing hidden-host
-and judgment checks cover those separately.
+ambient globals or specifiers computed at run time, and reports nothing for
+either. The browser gate covers both for the entry points it bundles: it refuses
+an `import()` or `require()` whose module is an expression, and in a governed
+module every read of `process`, `Bun` or `Deno` and every use of the global
+object as a value (`src/HiddenHostAccess.ts`). The judgment checks ask about
+the rest.
 
 The tracked-file hygiene check fails closed on stale or sibling jj working
 copies. It never repairs a workspace; commit or back up files before deliberate

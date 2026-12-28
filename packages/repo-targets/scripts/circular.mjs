@@ -59,6 +59,9 @@ export const moduleGraph = ({ directory, tsconfig = "tsconfig.json", compiler = 
   const owns = ownedBy(root)
   const name = (file) => relative(root, file).split(sep).join("/")
   const graph = Object.fromEntries(files.filter(owns).map((file) => [name(file), []]))
+  // A `tsconfig.json` that only references others, or whose globs match
+  // nothing, gives a graph with no cycles and no evidence.
+  if (Object.keys(graph).length === 0) throw new Error(`${tsconfig} lists no file of the package at ${root}`)
   const typeOnly = new Map()
   for (const { importer, specifier, file } of imports) {
     if (!owns(importer) || !owns(file)) continue

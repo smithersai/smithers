@@ -154,7 +154,16 @@ const securityReview = Smithers.SecurityReview({
  * so only root imports, dead code and tests are held to them. `jevRules` is
  * manual.
  */
-const { importRules, jevRules } = SdkRules({ cwd, role: "components", tests: ["test/**/*.test.{ts,tsx}"] })
+const { importRules, jevRules } = SdkRules({
+  cwd,
+  role: "components",
+  tests: ["test/**/*.test.{ts,tsx}"],
+  knownClockMocks: {
+    files: ["test/code-view-pool-fallback.test.ts"],
+    because: "@pierre/diffs arms its worker deadline on the global setTimeout and takes no clock. Remove the test " +
+      "from this list once pierre, or a pool of our own, accepts one."
+  }
+})
 
 const bench = Smithers.NodeBench({
   runtime: Smithers.Runtime.Bun({ version: ">=1.4.0" }),

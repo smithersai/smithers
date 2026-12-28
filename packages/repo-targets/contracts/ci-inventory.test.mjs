@@ -745,6 +745,37 @@ test("CI inventory plans without building packages or the site", async () => {
   }
 })
 
+test("the planner's environment holds what planning reads and nothing it does not name", () => {
+  const passed = {
+    PATH: "/bin",
+    Path: "C:\\bin",
+    HOME: "/home/runner",
+    CI: "true",
+    RUNNER_TEMP: "/tmp/runner",
+    LC_ALL: "C",
+    SMITHERS_TEST_PG_URL: "postgres://localhost/test",
+    SMITHERS_TEST_TRACKED_SOURCE_FILE: "/tmp/tracked",
+    SMTHRS_DEBUG_KEYS: "1",
+    NODE_V8_COVERAGE: "/tmp/coverage"
+  }
+  const withheld = [
+    "AWS_SECRET_ACCESS_KEY",
+    "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+    "OPENAI_API_KEY",
+    "DATABASE_URL",
+    "HTTPS_PROXY",
+    "NODE_OPTIONS",
+    "smithers_cache_token",
+    "SMITHERS_CACHE_URL",
+    "SMITHERS_JJHUB_TOKEN",
+    "SMITHERS_API_KEY",
+    "SMITHERS_OPENAI_AUTH",
+    "SMITHERS_GITHUB_PROXY_CAPABILITY_FILE"
+  ]
+  const environment = { ...passed, ...Object.fromEntries(withheld.map((key) => [key, "fixture"])) }
+  assert.deepEqual(plannerEnvironment(environment), passed)
+})
+
 test("planning loads workspace declarations in a child without cache or registry credentials", async (t) => {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), "planner-credentials-")))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
@@ -756,7 +787,11 @@ test("planning loads workspace declarations in a child without cache or registry
     "NPM_TOKEN",
     "NODE_AUTH_TOKEN",
     "GH_TOKEN",
-    "GITHUB_TOKEN"
+    "GITHUB_TOKEN",
+    "AWS_SECRET_ACCESS_KEY",
+    "CLOUDFLARE_API_TOKEN",
+    "OPENAI_API_KEY",
+    "PLANNER_FIXTURE_DATABASE_URL"
   ]
   for (const key of keys) {
     const previous = process.env[key]

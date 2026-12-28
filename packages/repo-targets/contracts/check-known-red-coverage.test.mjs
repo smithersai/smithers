@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { test } from "node:test"
 import { describe, fingerprint } from "@smthrs/build-cli/KnownRed"
+import { plainSummary } from "@smthrs/build-cli/Reporter"
 import { failedTargets, uncovered } from "./check-known-red-coverage.mjs"
 
 const script = resolve(import.meta.dirname, "check-known-red-coverage.mjs")
@@ -140,6 +141,42 @@ test("the command rejects an unowned red from KnownRed.describe output", () => {
   const result = cli(log, "[]")
   assert.equal(result.status, 1, result.stderr)
   assert.match(result.stderr, /no owner: \/\/b:test/)
+})
+
+test("the command reads the verdict of a run that had no known-red list", () => {
+  const log = describe({
+    source: "",
+    known: [],
+    newlyRed: ["//b:test"],
+    observed: [],
+    unrun: ["//c:consumer"],
+    expired: [],
+    recovered: []
+  })
+  const result = cli(`${log.map((line) => `linux\tTargets\t2026-09-28T04:06:04.0933674Z ${line}`).join("\n")}\n`, "[]")
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stderr, /no owner: \/\/b:test \(linux\)\n1 red targets/)
+  assert.deepEqual(failedTargets(log.join("\n")), [{ label: "//b:test", platform: "linux" }])
+  assert.deepEqual(failedTargets("request failed: //a:test\n1 of 2 targets failed: //a:test"), [])
+})
+
+test("the command exits 2 on a log that holds no run, and 0 on a green one", () => {
+  const empty = cli("", "[]")
+  assert.equal(empty.status, 2, empty.stderr)
+  assert.match(empty.stderr, /stdin is empty/)
+  for (const log of ["HTTP 404: Not Found\n", "12 tests: 12 passed\n"]) {
+    const result = cli(log, "[]")
+    assert.equal(result.status, 2, result.stderr)
+    assert.match(result.stderr, /holds no Smithers run/)
+  }
+  const summary = plainSummary({
+    results: [{}, {}],
+    counts: { hit: 1, ran: 1, failed: 0, skipped: 0 },
+    durationMs: 1200
+  })
+  const green = cli(`linux\tTargets\t2026-09-28T04:06:04.0933674Z ${summary}\n`, "[]")
+  assert.equal(green.status, 0, green.stderr)
+  assert.match(green.stderr, /^0 red targets, 0 without an owner/)
 })
 
 test("the command exits 2 when the issue list cannot be read", () => {

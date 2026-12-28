@@ -11,5 +11,5 @@ declare module "vibelang/eslint" {
    * @category parsing
    * @since 0.1.0
    */
-  export function parseESTree(code: string, filePath: string): any
+  export function parseESTree(code: string, filePath: string): unknown
 }

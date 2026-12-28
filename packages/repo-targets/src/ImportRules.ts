@@ -17,8 +17,12 @@
  */
 
 import { Smithers } from "@smthrs/targets"
+import { existsSync } from "node:fs"
+import { join } from "node:path"
+import { repoRoot } from "../scripts/workspace-packages.mjs"
 import type { ImportRule } from "./ImportRulesCheck.ts"
-import { sourceExtensions, validateRules } from "./ImportRulesCheck.ts"
+import { nestedDeclarations, sourceExtensions, validateRules } from "./ImportRulesCheck.ts"
+import { importAnalysisModules } from "./internal/importAnalysisModules.ts"
 
 /**
  * Options accepted by {@link ImportRules}.
@@ -45,12 +49,8 @@ export interface Options {
  */
 export type ImportRulesTarget = ReturnType<typeof Smithers.NodeTest>
 
-/** The program the target runs, and the modules it loads from this package. */
-const program = [
-  "//packages/repo-targets/scripts/import-rules.mjs",
-  "//packages/repo-targets/src/ImportRulesCheck.ts",
-  "//packages/repo-targets/src/ImportAnalysis.ts"
-] as const
+/** The program the target runs, which loads the modules listed in the target's `srcs`. */
+const program = "//packages/repo-targets/scripts/import-rules.mjs"
 
 /**
  * Declares one `test` target that fails when a source in the package breaks
@@ -62,9 +62,12 @@ const program = [
  * rule must cover at least one source; otherwise the target exits 2, naming
  * every empty rule's index, kind, patterns and reason. The target runs
  * `packages/repo-targets/scripts/import-rules.mjs` in `cwd` with the rules as
- * JSON, keys on every source of the package and on the checking modules, and
- * is not cached, because the TypeScript parser it loads is not part of its
- * key. It prints one line per violation,
+ * JSON, and keys on every source of the package and on the checking modules.
+ * A directory in the package that declares targets of its own with a
+ * `PACKAGE.ts`, and has no `package.json`, is still the package's to check, so
+ * the target reads its sources through a file group. A green verdict is reused
+ * only after a run confined to those inputs; the lockfile and the installed
+ * parsers are part of the key. It prints one line per violation,
  * `- <cwd>/<file>:<line> <usage> (<kind>). <because>`, and exits 1; with none
  * it prints the rule and file counts and exits 0.
  *
@@ -96,14 +99,20 @@ export const ImportRules = (options: Options): ImportRulesTarget => {
   if (cwd === "" || cwd.startsWith("/") || cwd.split("/").includes("..")) {
     throw new TypeError(`ImportRules cwd "${cwd}" must be a workspace-relative package directory`)
   }
-  const [script, ...modules] = program
+  const everySource = `**/*{${sourceExtensions.join(",")}}`
+  const directory = join(repoRoot, cwd)
   return Smithers.NodeTest({
-    runner: Smithers.entrypoint(Smithers.file(script), [cwd, JSON.stringify(rules)]),
+    runner: Smithers.entrypoint(Smithers.file(program), [cwd, JSON.stringify(rules)]),
     srcs: [
-      Smithers.glob(`//${cwd}/**/*{${sourceExtensions.join(",")}}`),
-      Smithers.file(script),
-      ...modules.map((path) => Smithers.file(path))
+      Smithers.glob(`//${cwd}/${everySource}`),
+      Smithers.file(program),
+      Smithers.file("//packages/repo-targets/src/ImportRulesCheck.ts"),
+      ...importAnalysisModules
     ],
     cwd
-  })
+  }).provide(
+    ...(existsSync(directory) ? nestedDeclarations(directory) : []).map((nested) =>
+      Smithers.Filegroup({ srcs: [Smithers.glob(everySource)], cwd: `${cwd}/${nested}` })
+    )
+  )
 }
