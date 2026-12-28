@@ -594,6 +594,23 @@ describe("runner setup boundaries", () => {
     expect(select({ test: job([php, { run: "echo ok", env: { TEST: "1" } }]) }).jobs).toHaveLength(1)
   })
 
+  it("leaves a PHP setup given a secret out of a replay for the secret alone", () => {
+    // What the variables hold is unknown then, so the replay must not guess that they ask for another build of PHP.
+    const parsed = readWorkflow(
+      ".github/workflows/ci.yml",
+      JSON.stringify({
+        on: "push",
+        jobs: { test: job([{ ...php, env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" } }]) }
+      }),
+      { applied: false }
+    )
+    const details = parsed.jobs[0]!.unsupported.map((entry) => entry.detail)
+    expect(details.filter((detail) => detail.includes("setup-php"))).toEqual([
+      expect.stringContaining("runs with a variable that is a secret"),
+      expect.stringContaining("has no command to run")
+    ])
+  })
+
   it("rejects a setup whose limit comes from the composite step that runs it", () => {
     const action = JSON.stringify({ runs: { using: "composite", steps: [php] } })
     const read = (step: object) =>

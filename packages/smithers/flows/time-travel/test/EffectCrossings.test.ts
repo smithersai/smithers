@@ -111,6 +111,21 @@ describe("EffectBoundary.crossings", () => {
     expect(Effect.runSync(Effect.flip(EffectBoundary.crossings(corrupt)))).toMatchObject({ code: "invalid" })
   })
 
+  it("reads a crossing that names no attempt, and a decision with no payload starts no new drive", () => {
+    // A journal stores JSON, where a record without an attempt has no such key.
+    const unnumbered = (seq: number, status: Status) => {
+      const { payload, ...rest } = boundary(seq, "a", status, { attempt: undefined })
+      return { ...rest, payload: JSON.parse(JSON.stringify(payload)) } as JournalEvent.Entry
+    }
+    const found = crossings([
+      unnumbered(1, "intended"),
+      entry(2, EventTypes.runDecision, null),
+      unnumbered(3, "succeeded")
+    ])
+    expect(found).toMatchObject([{ id: "a", outcome: "ran", repeated: false }])
+    expect(found[0]).not.toHaveProperty("attempt")
+  })
+
   it("never reports an effect as ran without its success record, in any order or duplication", () => {
     const history = fc.array(
       fc.record({
