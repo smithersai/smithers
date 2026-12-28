@@ -29,6 +29,8 @@
 
 ### Fixed
 
+- The import guide now shows how to import `Capability` and `Permission`
+  from the package root. Neither has a kernel subpath.
 - `ChildProcessSpawner.layer` resolves each stage's working directory again
   after the grant decision. A directory replaced by a symlink while an attended
   request waits is refused with `PermissionDenied` instead of followed, and an

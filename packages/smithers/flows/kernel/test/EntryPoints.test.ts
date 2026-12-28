@@ -5,6 +5,28 @@ import manifest from "../package.json" with { type: "json" }
 const read = (path: string): Promise<string> => readFile(new URL(`../${path}`, import.meta.url), "utf8")
 
 describe("documented entry points", () => {
+  it.each(["exports", "publishConfig.exports"])("marks root-only README namespaces in %s", async (map) => {
+    const readme = await read("README.md")
+    const table = readme.split("## Public API")[1]?.split("\n## ")[0] ?? ""
+    const rows = [...table.matchAll(/^\| `(\w+)`( \(root\))?\s*\|/gm)]
+    const exports = map === "exports" ? manifest.exports : manifest.publishConfig.exports
+    const rootOnly = rows.filter((row) => row[2]).map((row) => row[1]!)
+    expect(rootOnly.sort()).toEqual(["Capability", "Permission"])
+    for (const [, name, marker] of rows) {
+      const path = `./${name}`
+      const target = exports[path as keyof typeof exports]
+      expect(target != null, path).toBe(marker === undefined)
+      if (marker) expect(table).toContain(`\`@smthrs/capability/${name}\``)
+    }
+  })
+
+  it("shows the contract dependencies for the tested Effect and Vitest versions", async () => {
+    const { "@effect/vitest": adapter, effect, vitest } = manifest.devDependencies
+    expect(adapter).toBe(effect)
+    const command = `npm install --save-dev @effect/vitest@${adapter} vitest@${vitest}`
+    expect(await read("docs/installation.md")).toContain(command)
+  })
+
   it.each(["exports", "publishConfig.exports"])("exports every API table entry in %s", async (map) => {
     const api = await read("docs/api.md")
     const table = api.split("## Entry points\n")[1]?.split("\n## ")[0] ?? ""
