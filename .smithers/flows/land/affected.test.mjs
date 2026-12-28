@@ -6,8 +6,9 @@ import { basename, dirname, join, matchesGlob } from "node:path"
 import { test } from "node:test"
 import { createRequire } from "node:module"
 import { spawnSync } from "node:child_process"
-import { readBoxReceipts, affectedHosts, affectedPlan, affectedTargets, affectedTests, assertComplete, vitestShards, gitSource, globRegExp, jjSource, vitestIncludes, workspaceGlobs } from "./affected.mjs"
+import { onFarm, readBoxReceipts, affectedPlan, affectedTargets, affectedTests, assertComplete, vitestShards, gitSource, globRegExp, jjSource, vitestIncludes, workspaceGlobs } from "./affected.mjs"
 import { jj } from "./numbering.mjs"
+import { farmClients } from "./typecheck.mjs"
 import { landWorkspace } from "./workspace.mjs"
 import { overrideInbox } from "./review.mjs"
 
@@ -24,13 +25,34 @@ const index = [
   target("//packages/lint:test", { inputs: [{ kind: "glob", pattern: "packages/lint/**/*.ts", exclude: [] }] })
 ]
 
-test("cfbox has one box route and never masquerades as a Latitude host", () => {
-  const hosts = affectedHosts()
-  assert.equal(hosts.filter((host) => host.box).length, 1)
-  assert.deepEqual(hosts.filter((host) => !host.box).map(({ kind, platform, docker }) => ({ kind, platform, docker })), [
-    { kind: "latitude", platform: "linux", docker: true }
-  ])
-  assert.equal(new Set(hosts.map((host) => host.client)).size, 2)
+test("no land route names a Latitude host, and naming one refuses before anything uploads", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "land-routes-"))
+  const names = ["SMITHERS_CFBOX", "SMITHERS_CFBOX_VIA", "SMITHERS_CFBOX_RELAY", "SMITHERS_MINI_RUN", "HOME"]
+  const saved = names.map((name) => process.env[name])
+  t.after(() => { names.forEach((name, i) => saved[i] === undefined ? delete process.env[name] : process.env[name] = saved[i]); rmSync(directory, { recursive: true, force: true }) })
+  const box = join(directory, "cfbox"), log = join(directory, "box.log")
+  writeFileSync(box, `#!/bin/sh\necho "$@" >> "${log}"\nexit 125\n`, { mode: 0o755 })
+  mkdirSync(join(directory, "source")); writeFileSync(join(directory, "source/package.json"), "{}\n")
+  process.env.SMITHERS_CFBOX = box; process.env.HOME = directory
+  delete process.env.SMITHERS_CFBOX_VIA; delete process.env.SMITHERS_CFBOX_RELAY
+  const request = { labels: ["//apps/mvp:rules"], vitest: false }
+  const run = () => onFarm(directory, request, { source: join(directory, "source") })
+  await assert.rejects(run(), (error) => error.status === "incomplete")
+  const sent = readFileSync(log, "utf8")
+  assert.doesNotMatch(sent, /--via|nyc|latitude/i)
+  // A relay the caller names is used; a decommissioned one never reaches cfbox.
+  process.env.SMITHERS_CFBOX_VIA = "relay.example.invalid"
+  await assert.rejects(run(), (error) => error.status === "incomplete")
+  assert.match(readFileSync(log, "utf8").slice(sent.length), /--via relay\.example\.invalid /)
+  const before = readFileSync(log, "utf8")
+  for (const host of ["nyc-01", "nyc-02", "agent@nyc-01", "NYC-02.internal", "root@64.34.80.163", "160.202.128.229", "latitude-build"]) {
+    process.env.SMITHERS_CFBOX_VIA = host
+    await assert.rejects(run(), /decommissioned Latitude host/, host)
+  }
+  assert.equal(readFileSync(log, "utf8"), before)
+  // No client the land runs may be one, either: the typecheck asks the mini, then cfbox.
+  delete process.env.SMITHERS_CFBOX_VIA; delete process.env.SMITHERS_MINI_RUN
+  assert.deepEqual(farmClients().map((client) => basename(client)), ["mini-run", "cfbox"])
 })
 
 test("a change affects its package's tests and every test that depends on that package, transitively", () => {
@@ -162,10 +184,10 @@ test("a failure that passes on the base refuses the land by test name; one the b
   const requests = []
   const run = async (_root, request, { source: tree, clients } = {}) => {
     requests.push({ request, base: isBase(tree), clients })
-    // Shard 1 ran both files, on Latitude; the others found none of their own, on the mini.
+    // Shard 1 ran both files on one client; the others found none of their own, on another.
     if (!isBase(tree)) return request.shard === `1/${vitestShards}`
-      ? { ...passing(request), vitest: { exit: 1, files: allFiles, failed: [failure, shared] }, client: "lat" }
-      : { ...passing(request), vitest: request.vitest ? { exit: 0, files: [], failed: [] } : undefined, client: "mini" }
+      ? { ...passing(request), vitest: { exit: 1, files: allFiles, failed: [failure, shared] }, client: "first" }
+      : { ...passing(request), vitest: request.vitest ? { exit: 0, files: [], failed: [] } : undefined, client: "second" }
     // The base tree holds the base's bytes for every changed path, and no VCS directory.
     assert.equal(existsSync(join(tree, ".jj")), false)
     return { ...passing(request), vitest: { exit: 1, files: request.vitestFiles, failed: [shared] } }
@@ -179,7 +201,7 @@ test("a failure that passes on the base refuses the land by test name; one the b
   // The head ran the index targets and four Vitest shards at once; the base reran only the failing files, and
   // only on the client that saw them fail.
   assert.deepEqual(requests.slice(0, 1 + vitestShards).map(({ request }) => request.shard ?? request.labels.join()), ["//apps/mvp:importRules", ...shardNames])
-  assert.deepEqual(requests.slice(1 + vitestShards), [{ request: { labels: [], vitest: true, vitestFiles: allFiles }, base: true, clients: ["lat"] }])
+  assert.deepEqual(requests.slice(1 + vitestShards), [{ request: { labels: [], vitest: true, vitestFiles: allFiles }, base: true, clients: ["first"] }])
 })
 
 test("an index target smthrs skipped or cancelled never ran: the run is incomplete, whatever the base says", async (t) => {
@@ -305,25 +327,38 @@ test("a shard no farm client answers refuses the land and stops the shards still
   assert.deepEqual(stopped.sort(), [...shardNames.filter((name) => name !== `2/${vitestShards}`), "targets"].sort())
 })
 
-test("targets that declare hosts run only on that platform, and Docker dependency targets go to Latitude", async (t) => {
-  const { root, write, source } = fixture(t)
-  write(".smithers/target-index.json", JSON.stringify([target("//apps/mvp:importRules", { inputs: [{ kind: "glob", pattern: "apps/mvp/**/*.ts", exclude: [] }] }), { ...target("//apps/mvp:postgres", { inputs: [{ kind: "glob", pattern: "apps/mvp/**/*.ts", exclude: [] }] }), hosts: ["linux"] }]))
-  jj(root, ["commit", "-m", "hosts"]); jj(root, ["bookmark", "set", "main", "-r", "@-"])
-  write("apps/mvp/worker/Chat.ts", "export const chat = 2\n")
-  const calls = []
-  const run = async (_root, request, { clients } = {}) => { calls.push([request.labels.join() || request.shard, clients]); return passing(request) }
-  await affectedTests(root, { source, run })
-  assert.deepEqual(calls.slice(0, 2), [["//apps/mvp:importRules", undefined], ["//apps/mvp:postgres", affectedHosts().filter((host) => !host.box && host.platform === "linux").map((host) => host.client)]])
+test("a box runs Linux targets; one that needs Docker or another platform leaves the gate incomplete and stops nothing else", async (t) => {
+  const { root, write } = fixture(t)
+  const input = { inputs: [{ kind: "glob", pattern: "apps/mvp/**/*.ts", exclude: [] }] }
+  const gate = async (rows, reply = (request) => passing(request)) => {
+    write(".smithers/target-index.json", JSON.stringify(rows))
+    jj(root, ["commit", "-m", "targets"]); jj(root, ["bookmark", "set", "main", "-r", "@-"])
+    write("apps/mvp/worker/Chat.ts", `export const chat = ${JSON.stringify(rows.map((row) => row.label).join())}\n`)
+    const labels = [], shards = []
+    const outcome = await affectedTests(root, { source: jjSource(root, "main"), run: async (_root, request, options) => {
+      labels.push(...request.labels); if (request.shard) shards.push(request.shard)
+      return reply(request, options)
+    } }).then((value) => ({ value }), (error) => ({ error }))
+    return { ...outcome, labels, shards }
+  }
+  const rules = target("//apps/mvp:importRules", input), linux = { ...target("//apps/mvp:postgres", input), hosts: ["linux"] }
+  const both = await gate([rules, linux])
+  assert.equal(both.error, undefined)
+  assert.deepEqual(both.labels, ["//apps/mvp:importRules", "//apps/mvp:postgres"])
 
-  write(".smithers/target-index.json", JSON.stringify([
-    target("//apps/mvp:postgres", { inputs: [{ kind: "glob", pattern: "apps/mvp/**/*.ts", exclude: [] }], dependencies: ["//apps/mvp:database"] }),
-    { ...target("//apps/mvp:database", { kinds: ["build"] }), rule: "Docker.Service" }
-  ]))
-  jj(root, ["commit", "-m", "docker target"]); jj(root, ["bookmark", "set", "main", "-r", "@-"])
-  write("apps/mvp/worker/Chat.ts", "export const chat = 3\n")
-  const dockerCalls = []
-  await affectedTests(root, { source: jjSource(root, "main"), run: async (_root, request, { clients } = {}) => { dockerCalls.push([request.labels.join(), clients]); return passing(request) } })
-  assert.deepEqual(dockerCalls[0], ["//apps/mvp:postgres", affectedHosts().filter((host) => host.docker).map((host) => host.client)])
+  const database = { ...target("//apps/mvp:database", { kinds: ["build"] }), rule: "Docker.Service" }
+  const docker = target("//apps/mvp:adapter", { ...input, dependencies: ["//apps/mvp:database"] })
+  const mac = { ...target("//apps/mvp:mac", input), hosts: ["darwin"] }
+  const partial = await gate([rules, docker, database, mac])
+  assert.deepEqual(partial.labels, ["//apps/mvp:importRules"])
+  assert.equal(partial.shards.length, vitestShards)
+  assert.equal(partial.error.status, "incomplete")
+  assert.equal(partial.error.stage, "farm-routing")
+  assert.match(partial.error.message, /2 affected suites did not run[\s\S]*\/\/apps\/mvp:adapter[\s\S]*\/\/apps\/mvp:mac/)
+  // A regression elsewhere still refuses the land.
+  const red = await gate([rules, docker, database], (request, options) => isBase(options.source) ? passing(request) : { ...passing(request), targets: { results: request.labels.map((label) => ({ label, status: "failed" })) } })
+  assert.equal(red.error.status, "refused")
+  assert.deepEqual(red.error.regressions, ["//apps/mvp:importRules (failed target)"])
 })
 
 test("a proven regression refuses even when an index target did not run", async (t) => {
@@ -367,7 +402,7 @@ test("a change to a file the farm never receives refuses, since no farm test cou
   const { root, write, source } = fixture(t)
   write(".npmrc", "registry=https://example.invalid\n")
   assert.throws(() => affectedPlan(root, jjSource(root, "main")), /The farm never receives \.npmrc, so no test there can see this change; nothing pushed/)
-  // Latitude's own exclusions count too.
+  // The farm client's own exclusions count too.
   jj(root, ["restore", ".npmrc"])
   write("evals/swebench/logs/run.json", "{}\n")
   assert.throws(() => affectedPlan(root, jjSource(root, "main")), /The farm never receives evals\/swebench\/logs\/run\.json/)
@@ -814,7 +849,7 @@ const shards = Array.from({ length: vitestShards }, (_, i) => `pnpm exec vitest 
 
 function landFixture(t) {
   const directory = mkdtempSync(join(tmpdir(), "land-affected-e2e-"))
-  const names = ["SMITHERS_AFFECTED_LOCK", "SMITHERS_MINI_RUN", "SMITHERS_LAT_RUN", "SMITHERS_CFBOX", "FAKE_BOX_EXIT", "FAKE_BOX_CRASH", "FAKE_SHARD_HANG", "FAKE_SHARD_BROKEN", "PATH", "PNPM_LOG", "SMITHERS_REVIEWS_DIR", "FAKE_VITEST_SKIP", "FAKE_VITEST_EXIT", "FAKE_CLIENT_EXIT", "FAKE_VITEST_UNHANDLED"]
+  const names = ["SMITHERS_AFFECTED_LOCK", "SMITHERS_MINI_RUN", "SMITHERS_CFBOX", "SMITHERS_CFBOX_VIA", "FAKE_BOX_EXIT", "FAKE_BOX_CRASH", "FAKE_SHARD_HANG", "FAKE_SHARD_BROKEN", "PATH", "PNPM_LOG", "SMITHERS_REVIEWS_DIR", "FAKE_VITEST_SKIP", "FAKE_VITEST_EXIT", "FAKE_CLIENT_EXIT", "FAKE_VITEST_UNHANDLED"]
   const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]))
   const savedInbox = overrideInbox.path
   t.after(() => {
@@ -852,11 +887,12 @@ function landFixture(t) {
   process.env.SMITHERS_REVIEWS_DIR = join(directory, "reviews")
   overrideInbox.path = join(directory, "inbox.md")
   writeFileSync(overrideInbox.path, "")
-  // Each client drops `<dir> --` and runs the command in that directory of the tree it was handed.
-  for (const name of ["SMITHERS_MINI_RUN", "SMITHERS_LAT_RUN"]) {
+  // The mini drops `<dir> --` and runs the command in that directory of the tree it was handed.
+  {
+    const name = "SMITHERS_MINI_RUN"
     process.env[name] = join(directory, name)
     // FAKE_CLIENT_EXIT: the client fails after the command printed its receipt.
-    put(directory, name, `#!/bin/sh\necho "[lat-run] nyc-test slot 1" >&2\nenv | grep -E '^(MINI|LAT)_RUN_(TIMEOUT|WAIT)_SECONDS=' | sort >> "${join(directory, "client.env")}"\ndir=$1; shift 2; (cd "$MINI_RUN_SRC/$dir" && pnpm install >/dev/null && "$@") || exit $?\ncase \"$*\" in *affected-run.mjs*) exit \${FAKE_CLIENT_EXIT:-0};; esac\n`, 0o755)
+    put(directory, name, `#!/bin/sh\ndir=$1; shift 2; (cd "$MINI_RUN_SRC/$dir" && pnpm install >/dev/null && "$@") || exit $?\ncase \"$*\" in *affected-run.mjs*) exit \${FAKE_CLIENT_EXIT:-0};; esac\n`, 0o755)
   }
   // cfbox: `run|parallel <options> --cwd <sub> <tree> -- <command> [::: <command>...]`, each command in that
   // subdirectory of the tree; parallel prefixes each job's lines `[n] ` and ends with cfbox's exit table.
@@ -895,7 +931,6 @@ Promise.all(jobs.map((job, i) => new Promise((done) => {
   // A lane that says its tests already ran: the gate runs them anyway.
   const landing = () => landWorkspace(lane, { message: "fix: a lane", validation: "lane receipt: ran src/features/pins only", lockPath: join(directory, "main-push.lock") })
   const vitestRuns = () => readFileSync(process.env.PNPM_LOG, "utf8").split("\n").filter((line) => line.startsWith("pnpm exec vitest"))
-  const clientEnv = () => [...new Set(readFileSync(join(directory, "client.env"), "utf8").trim().split("\n"))]
   const boxRuns = () => readFileSync(join(directory, "box.log"), "utf8").trim().split("\n")
   const audit = (stage) => {
     const row = JSON.parse(readFileSync(join(directory, "reviews/land-log.jsonl"), "utf8").trim().split("\n").at(-1))
@@ -903,7 +938,7 @@ Promise.all(jobs.map((job, i) => new Promise((done) => {
     assert.equal(row.stage, stage)
     assert.match(readFileSync(overrideInbox.path, "utf8"), new RegExp(`\\[land-override\\].*gate: incomplete, stage=${stage}`))
   }
-  return { lane: (path, text) => { put(lane, path, text); jj(lane, ["status"]) }, onMain, landing, vitestRuns, clientEnv, boxRuns, audit }
+  return { lane: (path, text) => { put(lane, path, text); jj(lane, ["status"]) }, onMain, landing, vitestRuns, boxRuns, audit }
 }
 
 test("a land whose change turns an apps/mvp test red is refused, even with --validated, naming the test", async (t) => {
@@ -936,10 +971,10 @@ test("a clean apps/mvp change runs every affected suite in parallel pg boxes and
   await landing()
   assert.equal(onMain(), "fix: a lane")
   assert.deepEqual(vitestRuns().sort(), shards)
-  // One cfbox parallel for every shard, one box each, on the pg image through nyc-01, installing first.
+  // One cfbox parallel for every shard, one box each, on the pg image, uploaded directly, installing first.
   const boxes = boxRuns()
   assert.equal(boxes.length, 1)
-  assert.match(boxes[0], /^parallel --image pg --cpu 4 --via nyc-01 --with-deps --cwd apps\/mvp \/\S+smithers-affected-head-\S+$/)
+  assert.match(boxes[0], /^parallel --image pg --cpu 4 --with-deps --cwd apps\/mvp \/\S+smithers-affected-head-\S+$/)
   assert.equal(readFileSync(process.env.PNPM_LOG, "utf8").split("\n").filter((line) => line === "pnpm install --frozen-lockfile --prefer-offline").length, vitestShards)
 })
 
@@ -1003,22 +1038,20 @@ test("box receipt polling ignores partial records and reports malformed complete
   assert.equal(seen.has("2"), false)
 })
 
-test("base target reruns retain the Latitude server selected for the head", async (t) => {
+test("base target reruns stay on the client that saw the failure", async (t) => {
   const { root, write, source } = fixture(t)
   write("apps/mvp/worker/Chat.ts", "export const chat = 2\n")
   let reran = false
   const run = async (_root, request, options) => {
     if (isBase(options.source)) {
       reran = true
-      assert.deepEqual(options.clients, ["lat"])
-      assert.equal(options.host, "nyc-02")
+      assert.deepEqual(options.clients, ["first"])
     }
-    return { ...passing(request), client: "lat", host: "nyc-02", targets: { results: request.labels.map((label) => ({ label, status: "failed" })) } }
+    return { ...passing(request), client: "first", targets: { results: request.labels.map((label) => ({ label, status: "failed" })) } }
   }
   await affectedTests(root, { source, run })
   assert.equal(reran, true)
 })
-
 
 test("real Vitest collection errors cannot excuse a file with zero executed tests", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "land-affected-collection-"))

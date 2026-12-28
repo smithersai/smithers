@@ -7,32 +7,31 @@ import { runProcess } from "./process.mjs"
 import { cfboxClient, runCfbox, withTrackedTree } from "./cfbox.mjs"
 
 const budgetMs = 20 * 60 * 1000
+// Five seconds of admission: mini-run before 2026-11-03 checked its deadline before its first slot sweep, so 0
+// skipped even an idle mini.
+const waitSeconds = 5
+/** The mini, then cfbox: what the typecheck may take while a land holds its lease. */
+export const typecheckBudgetMs = 2 * budgetMs + waitSeconds * 1000
 const receipt = /^SMITHERS_TYPECHECK_EXIT=(\d+)$/m
 // The receipt is the command's own: a farm client that skips a package still exits 0, and prints no receipt.
-// Spaces around "typecheck" let lat-remote.sh classify it as light, so it needs no heavy-test permit.
 export const command = 'pnpm typecheck ; echo "SMITHERS_TYPECHECK_EXIT=$?"'
 
 const clients = () => [
   process.env.SMITHERS_MINI_RUN ?? join(homedir(), ".smithers-lead/scratchpad-mirror/mini-run"),
-  process.env.SMITHERS_LAT_RUN ?? join(homedir(), ".smithers-lead/lat-run"),
   cfboxClient()
 ]
 
-/**
- * A client's output goes to a file: lat-run does not survive writing to a pipe. Five seconds of admission by default:
- * mini-run before 2026-11-03 checked its deadline before its first slot sweep, so 0 skipped even an idle mini.
- */
-export const runClient = async (client, root, signal, { directory = "apps/mvp", argv = ["sh", "-c", command], timeoutMs = budgetMs, source = root, waitSeconds = 5, env = {}, lifecycle = () => ({}) } = {}) => {
+/** The mini's output goes to a file, so a long log is complete however the client ends. */
+const runMini = async (client, root, signal) => {
   const scratch = mkdtempSync(join(tmpdir(), "smithers-farm-"))
   const log = join(scratch, "output.log")
   closeSync(openSync(log, "a", 0o600))
   try {
-    const result = await runProcess("bash", ["-c", 'log=$1; shift; exec "$@" >"$log" 2>&1', "farm", log, client, directory, "--", ...argv], {
-      cwd: root, signal, timeoutMs: timeoutMs + waitSeconds * 1000, ...lifecycle(log),
-      // mini-run and lat-run kill a run at their own deadline, 40 minutes by default, counted from admission; the caller's
+    const result = await runProcess("bash", ["-c", 'log=$1; shift; exec "$@" >"$log" 2>&1', "farm", log, client, "apps/mvp", "--", "sh", "-c", command], {
+      cwd: root, signal, timeoutMs: budgetMs + waitSeconds * 1000,
+      // mini-run kills a run at its own deadline, 40 minutes by default, counted from admission; the caller's
       // budget is that deadline, and the wait for admission comes on top.
-      env: { ...process.env, ...env, MINI_RUN_SRC: source, LAT_RUN_SRC: source, MINI_RUN_WAIT_SECONDS: String(waitSeconds), MINI_RUN_TIMEOUT_SECONDS: String(Math.ceil(timeoutMs / 1000)),
-        LAT_RUN_WAIT_SECONDS: String(waitSeconds), LAT_RUN_TIMEOUT_SECONDS: String(Math.ceil(timeoutMs / 1000)) }
+      env: { ...process.env, MINI_RUN_SRC: root, MINI_RUN_WAIT_SECONDS: String(waitSeconds), MINI_RUN_TIMEOUT_SECONDS: String(budgetMs / 1000) }
     })
     return { status: result.status, output: readFileSync(log, "utf8") }
   } catch (error) {
@@ -42,8 +41,6 @@ export const runClient = async (client, root, signal, { directory = "apps/mvp", 
 }
 
 export const farmClients = () => clients()
-/** Each farm client with the platform its hosts run: the mini is a Mac, Latitude is Linux. */
-export const farmHosts = () => clients().slice(0, 2).map((client, i) => ({ client, kind: i === 0 ? "mini" : "latitude", platform: i === 0 ? "darwin" : "linux" }))
 
 export const tail = (text) => text.trimEnd().split("\n").slice(-40).join("\n")
 
@@ -79,7 +76,7 @@ export async function typecheckApp(root, {
   for (const [index, client] of clients().entries()) {
     console.error(`TYPECHECK apps/mvp on ${client}`)
     const started = Date.now()
-    const { status, output } = await (index === 2 ? runBox : runClient)(client, root, signal)
+    const { status, output } = await (index === 1 ? runBox : runMini)(client, root, signal)
     const answered = output.match(receipt)
     if (!answered || (status !== 0 && answered[1] === "0")) {
       tried.push(`${client}: exit ${status}, ${answered ? "incomplete typecheck transport" : "no typecheck receipt"}${/\bCAPACITY_TIMEOUT\b/.test(output) ? " (no capacity)" : ""}\n${tail(output)}`)

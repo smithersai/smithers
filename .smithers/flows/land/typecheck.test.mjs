@@ -9,7 +9,7 @@ import { command, typecheckApp } from "./typecheck.mjs"
 import { createWorkspace, landWorkspace } from "./workspace.mjs"
 import { overrideInbox } from "./review.mjs"
 
-const names = ["SMITHERS_MINI_RUN", "SMITHERS_LAT_RUN", "SMITHERS_CFBOX", "SMITHERS_CFBOX_VIA", "SMITHERS_CFBOX_RELAY", "PNPM_LOG", "PATH", "SMITHERS_REVIEWS_DIR"]
+const names = ["SMITHERS_MINI_RUN", "SMITHERS_CFBOX", "SMITHERS_CFBOX_VIA", "SMITHERS_CFBOX_RELAY", "PNPM_LOG", "PATH", "SMITHERS_REVIEWS_DIR"]
 
 // A farm client: drops `<dir> --`, then runs the command in that directory, as the real clients do.
 const client = (path, body = 'dir=$1; shift 2; cd "$MINI_RUN_SRC/$dir" && exec "$@"') => {
@@ -62,7 +62,6 @@ function fixture(t) {
   process.env.PNPM_LOG = join(directory, "pnpm.log")
   process.env.SMITHERS_REVIEWS_DIR = join(directory, "reviews")
   process.env.SMITHERS_MINI_RUN = client(join(directory, "mini"))
-  process.env.SMITHERS_LAT_RUN = client(join(directory, "lat"))
   process.env.SMITHERS_CFBOX = client(join(directory, "cfbox"), "echo cfbox unavailable; exit 125")
   delete process.env.SMITHERS_CFBOX_VIA
   delete process.env.SMITHERS_CFBOX_RELAY
@@ -108,15 +107,17 @@ test("an idle mini is used: admission can't be 0, which mini-run reads as alread
   change("apps/mvp/worker/ok.ts", "export const ok = 1\n")
   jj(lane, ["status"])
   assert.equal(await typecheckApp(lane), mini)
-  assert.equal(calls(process.env.SMITHERS_LAT_RUN), 0)
+  assert.equal(calls(process.env.SMITHERS_CFBOX), 0)
 })
 
-test("no mini capacity moves to Latitude; a type error found there still blocks", async (t) => {
+test("no mini capacity moves to cfbox; a type error found there still blocks", async (t) => {
   const { lane, change, onMain, landing, calls } = fixture(t)
   process.env.SMITHERS_MINI_RUN = client(process.env.SMITHERS_MINI_RUN, "echo CAPACITY_TIMEOUT; exit 75")
+  // cfbox: `run <options> <tree> -- <command>`, run in that tree.
+  process.env.SMITHERS_CFBOX = client(process.env.SMITHERS_CFBOX, 'while [ "$2" != -- ]; do shift; done; cd "$1"; shift 2; exec "$@"')
   change("apps/mvp/worker/ok.ts", "export const ok = 1\n")
   jj(lane, ["status"])
-  assert.equal(await typecheckApp(lane), process.env.SMITHERS_LAT_RUN)
+  assert.equal(await typecheckApp(lane), process.env.SMITHERS_CFBOX)
   assert.equal(calls(process.env.SMITHERS_MINI_RUN), 1)
   change("apps/mvp/worker/x.test.ts", "Promise.withResolvers()\n")
   jj(lane, ["status"])
@@ -127,9 +128,9 @@ test("no mini capacity moves to Latitude; a type error found there still blocks"
 test("a farm that can't answer refuses and says why; it never counts as a pass", async (t) => {
   const { directory, change, onMain, landing } = fixture(t)
   change("apps/mvp/worker/ok.ts", "export const ok = 1\n")
-  for (const [mini, lat] of [["exit 75", "echo CAPACITY_TIMEOUT; exit 75"], ["exit 0", "exit 0"], ["echo ssh failed; exit 5", "exit 124"]]) {
+  for (const [mini, box] of [["exit 75", "echo CAPACITY_TIMEOUT; exit 75"], ["exit 0", "exit 0"], ["echo ssh failed; exit 5", "exit 124"]]) {
     process.env.SMITHERS_MINI_RUN = client(join(directory, "mini"), mini)
-    process.env.SMITHERS_LAT_RUN = client(join(directory, "lat"), lat)
+    process.env.SMITHERS_CFBOX = client(join(directory, "cfbox"), box)
     await assert.rejects(landing(), (error) => {
       assert.match(error.message, /Cannot typecheck apps\/mvp: no farm client answered, so the land refuses/)
       assert.match(error.message, /no typecheck receipt/)
@@ -138,7 +139,7 @@ test("a farm that can't answer refuses and says why; it never counts as a pass",
     assert.equal(onMain(), "base")
   }
   process.env.SMITHERS_MINI_RUN = join(directory, "no-such-client")
-  process.env.SMITHERS_LAT_RUN = join(directory, "no-such-client")
+  process.env.SMITHERS_CFBOX = join(directory, "no-such-client")
   await assert.rejects(landing(), /no farm client answered/)
   assert.equal(onMain(), "base")
 })
@@ -147,14 +148,24 @@ test("the land holds the FIFO lease during the typecheck", async (t) => {
   const { directory, change, onMain, landing, calls } = fixture(t)
   change("apps/mvp/worker/ok.ts", "export const ok = 1\n")
   const lock = join(directory, "main-push.lock")
-  // Both clients require the lock, so neither can stand in for the other.
+  // The client requires the lock.
   const guarded = `test -d "${lock}" || exit 42\ndir=$1; shift 2; cd "$MINI_RUN_SRC/$dir" && exec "$@"`
   process.env.SMITHERS_MINI_RUN = client(join(directory, "mini"), guarded)
-  process.env.SMITHERS_LAT_RUN = client(join(directory, "lat"), guarded)
   await landing()
   assert.equal(onMain(), "fix: a lane")
   assert.equal(calls(process.env.SMITHERS_MINI_RUN), 1)
-  assert.equal(calls(process.env.SMITHERS_LAT_RUN), 0)
+  assert.equal(calls(process.env.SMITHERS_CFBOX), 0)
+})
+
+test("a land whose checks use their whole budgets still publishes: its lease covers them", async (t) => {
+  const { change, onMain, landing } = fixture(t)
+  change("apps/mvp/worker/ok.ts", "export const ok = 1\n")
+  // The index and the typecheck may each spend a mini budget and a cfbox budget; then one --test command.
+  const checks = (2 * 15 + 2 * 20 + 40) * 60_000
+  let now = Date.now() - checks
+  const lockOptions = { now: () => now, heartbeat: false, staleMs: 1e12 }
+  await landing({ tests: ["true"], lockOptions, afterValidation: () => { now += checks } })
+  assert.equal(onMain(), "fix: a lane")
 })
 
 test("an edit that arrives after validation, under the lock, is not published", async (t) => {
@@ -170,15 +181,6 @@ test("source edited during the typecheck refuses", async (t) => {
   process.env.SMITHERS_MINI_RUN = client(join(directory, "mini"), `echo changed > "${lane}/edit.txt"; (cd "${lane}" && jj status >/dev/null); dir=$1; shift 2; cd "$MINI_RUN_SRC/$dir" && exec "$@"`)
   await assert.rejects(landing(), /Source changed during the farm typecheck/)
   assert.equal(onMain(), "base")
-})
-
-test("Latitude classifies the land's typecheck as light, so it needs no heavy-test permit", () => {
-  const remote = readFileSync(join(import.meta.dirname, "farm/lat-remote.sh"), "utf8")
-  const classifier = remote.split("\n").find((line) => line.startsWith('case " $* " in') && line.includes("LIGHT=1"))
-  assert.ok(classifier, "lat-remote.sh's classifier line")
-  const light = (...argv) => spawnSync("bash", ["-c", `LIGHT=0; ${classifier}\necho "$LIGHT"`, "classify", ...argv], { encoding: "utf8" }).stdout.trim()
-  assert.equal(light("sh", "-c", command), "1")
-  assert.equal(light("pnpm", "exec", "vitest", "run"), "0")
 })
 
 // A failure in an earlier project stops the typecheck chain. Later warnings
@@ -217,14 +219,13 @@ test("pnpm typecheck fails on an error in each project, including Promise.withRe
   }
 })
 
-test("typecheck reaches cfbox through the relay after mini disk-full and a failed Latitude", async (t) => {
+test("typecheck reaches cfbox through the configured relay after mini disk-full", async (t) => {
   const { directory, lane, change, calls } = fixture(t)
   change("apps/mvp/worker/ok.ts", "export const ok = 1\n")
   change(".env", "ignored sentinel\n")
   mkdirSync(join(lane, "node_modules"))
   writeFileSync(join(lane, "node_modules/ignored"), "ignored\n")
   process.env.SMITHERS_MINI_RUN = client(join(directory, "mini"), "echo FARM_HEALTH DISK_FULL; exit 73")
-  process.env.SMITHERS_LAT_RUN = client(join(directory, "lat"), "echo checking farm integration services; exit 124")
   process.env.SMITHERS_CFBOX_RELAY = "relay.example.invalid"
   const box = join(directory, "cfbox")
   writeFileSync(box, `#!${process.execPath}
@@ -255,7 +256,6 @@ test("typecheck reaches cfbox through the relay after mini disk-full and a faile
   jj(lane, ["status"])
   assert.equal(await typecheckApp(lane), box)
   assert.equal(calls(process.env.SMITHERS_MINI_RUN), 1)
-  assert.equal(calls(process.env.SMITHERS_LAT_RUN), 1)
   const attempts = JSON.parse(readFileSync(join(lane, ".jj/box-attempts"), "utf8"))
   const tree = attempts[1][attempts[1].indexOf("--") - 1]
   assert.equal(readFileSync(process.env.PNPM_LOG, "utf8"), `${tree}: pnpm install --frozen-lockfile\n${tree}/apps/mvp: pnpm typecheck\n`)
@@ -263,11 +263,10 @@ test("typecheck reaches cfbox through the relay after mini disk-full and a faile
   assert.equal(existsSync(attempts[0][attempts[0].indexOf("--") - 1]), false)
 })
 
-test("all three clients failing refuses the land, names cfbox and releases the lock", async (t) => {
+test("both clients failing refuses the land, names cfbox and releases the lock", async (t) => {
   const { directory, change, landing, onMain, calls } = fixture(t)
   change("apps/mvp/worker/ok.ts", "export const ok = 1\n")
   process.env.SMITHERS_MINI_RUN = client(join(directory, "mini"), "exit 73")
-  process.env.SMITHERS_LAT_RUN = client(join(directory, "lat"), "echo checking farm integration services; exit 124")
   await assert.rejects(landing(), (error) => {
     assert.match(error.message, /no farm client answered/)
     assert.match(error.message, /cfbox unavailable/)
@@ -293,7 +292,6 @@ test("cfbox bootstraps a verified supported Node before installing and typecheck
   client(join(bin, "tar"), `mkdir -p .flows/cloud-tools/node/bin\ncat > .flows/cloud-tools/node/bin/node <<'NODE'\n${installedNode}NODE\nchmod +x .flows/cloud-tools/node/bin/node`)
   client(join(bin, "pnpm"), `[ "$(node --version)" = v${nodeVersion} ] || { echo "unsupported Node" >&2; exit 93; }\nprintf "%s: pnpm %s\\n" "$PWD" "$*" >> "$PNPM_LOG"`)
   process.env.SMITHERS_MINI_RUN = client(join(directory, "mini"), "exit 73")
-  process.env.SMITHERS_LAT_RUN = client(join(directory, "lat"), "exit 124")
   const box = join(directory, "cfbox")
   writeFileSync(box, `#!${process.execPath}
     const fs = require("node:fs"), cp = require("node:child_process"), args = process.argv.slice(2), split = args.indexOf("--"), tree = args[split - 1]
@@ -322,7 +320,6 @@ for (const [name, pnpmBody, boxBody, message] of [
   const { directory, lane, change } = fixture(t)
   change("apps/mvp/worker/ok.ts", "export const ok = 1\n")
   process.env.SMITHERS_MINI_RUN = client(join(directory, "mini"), "exit 73")
-  process.env.SMITHERS_LAT_RUN = client(join(directory, "lat"), "exit 124")
   writeFileSync(join(directory, "bin/pnpm"), `#!/bin/sh\n${pnpmBody}\n`)
   const box = join(directory, "cfbox")
   writeFileSync(box, `#!${process.execPath}

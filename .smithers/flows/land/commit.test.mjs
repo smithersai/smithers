@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -18,6 +19,8 @@ import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { after, test } from "node:test"
 import { pathToFileURL } from "node:url"
+import { engineeringGateEnvironment } from "./engineering-gate-environment.mjs"
+import { expiry } from "./lock.mjs"
 import { overrideInbox } from "./review.mjs"
 
 const sourceLoader = import.meta.resolve("vibelang/register")
@@ -150,6 +153,22 @@ const generateIndex = (directory) => {
   return readFileSync(join(directory, ".smithers/target-index.json"), "utf8")
 }
 
+test("a gate inherits no credential, under any name tools read one from, and keeps its ordinary settings", () => {
+  const credentials = {
+    OPENAI_API_KEY: "x", ANTHROPIC_API_KEY: "x", AWS_ACCESS_KEY_ID: "x", AWS_SECRET_ACCESS_KEY: "x", SSH_AUTH_SOCK: "/tmp/agent",
+    NEON_DATABASE_URL: "x", POSTGRES_URL: "x", DATABASE_URL_UNPOOLED: "postgres://app:pw@db.invalid/app", PGPASSFILE: "x",
+    github_token: "x", GH_TOKEN: "x", "npm_config_//registry.npmjs.org/:_authToken": "x", npm_config__auth: "x",
+    NODE_AUTH_TOKEN: "x", GITLAB_PAT: "x", SENTRY_DSN: "x", HTTPS_PROXY: "http://user:pw@proxy.invalid:8080",
+    CACHE: "redis://:pw@cache.invalid", SIGNING_KEY: "x", NODE_OPTIONS: "--import evil", GIT_CONFIG_COUNT: "1"
+  }
+  const ordinary = {
+    PATH: "/bin", HOME: "/home/a", CI: "true", LANG: "C", GIT_AUTHOR_NAME: "A", XDG_SESSION_CLASS: "user",
+    SMITHERS_LOCK_TIMEOUT_MS: "1", npm_config_registry: "https://registry.npmjs.org/", HTTP_PROXY: "http://proxy.invalid:8080",
+    SMITHERS_LAND_LOCK: "/tmp/lock", MONKEY: "x", KEYBOARD: "us"
+  }
+  assert.deepEqual(engineeringGateEnvironment({ ...credentials, ...ordinary }), ordinary)
+})
+
 test("starting index matches regeneration in a second checkout after the first copy changes", (t) => {
   const root = mkdtempSync(join(tmpdir(), "smithers-index-checkouts-"))
   t.after(() => rmSync(root, { recursive: true, force: true }))
@@ -250,6 +269,22 @@ test("jj: commit --push includes an ordinary unsnapshotted edit and audits the e
     assert.match(result.stdout, /^LANDED [a-f0-9]{40}$/m)
     assert.match(result.stderr, /gate: incomplete, stage=source-changed/)
     assert.equal(ok(remote, "jj", ["file", "show", "-r", "main", "README.md"]), "ordinary editor bytes")
+    // Each lease outlasts the checks run inside it: a --test command, the drift gates and the typecheck's two
+    // clients; the checkout's own lock also spans the affected gate and an hour in the landing queue.
+    const checks = 40 + 15 + 2 * 20
+    const own = join(tmpdir(), `smithers-commit-${createHash("sha256").update(realpathSync(directory)).digest("hex")}.lease`)
+    for (const [lock, minutes] of [
+      [join(directory, ".git/test-home/smithers-builders/main-push.lock"), checks],
+      [own, 30 + 60 + checks]
+    ]) {
+      const [ticket] = readdirSync(`${lock}.queue`)
+      const expiresAfter = (elapsed) => {
+        const held = Number(readFileSync(join(`${lock}.queue`, ticket, "held"), "utf8"))
+        return expiry(join(`${lock}.queue`, ticket), held + elapsed * 60_000, 1e12, 1)
+      }
+      assert.notEqual(expiresAfter(minutes), "max hold expired", lock)
+      assert.equal(expiresAfter(24 * 60), "max hold expired", lock)
+    }
     assert.equal(readFileSync(join(directory, "README.md"), "utf8"), "ordinary editor bytes\n")
     const rows = readFileSync(join(directory, ".git/test-home/smithers-builders/reviews/land-log.jsonl"), "utf8").trim()
       .split("\n").map(JSON.parse)
@@ -382,7 +417,7 @@ for (const vcs of ["git", "jj"]) {
       const fakeClient = join(remote, "client")
       const clients = (body) => {
         writeFileSync(fakeClient, `#!/bin/sh\n${body}\n`, { mode: 0o755 })
-        return { SMITHERS_MINI_RUN: fakeClient, SMITHERS_LAT_RUN: fakeClient }
+        return { SMITHERS_MINI_RUN: fakeClient, SMITHERS_CFBOX: fakeClient }
       }
       const silent = command(directory, process.execPath, [script, "--push", "--no-test", "unit"], clients("exit 0"))
       assert.match(silent.stderr, /Cannot typecheck apps\/mvp: no farm client answered/)
@@ -1041,7 +1076,7 @@ test("commit reclaims its checkout lock after the holder is terminated", { timeo
   const reached = join(directory, "reached")
   mkdirSync(join(directory, ".jj"))
   const waitingCommand = `while [ ! -f "${finish}" ]; do sleep 0.05; done; exit 9`
-  const holder = spawn(process.execPath, [script, "--test", `touch "${ready}"; ${waitingCommand}`], {
+  const holder = spawn(process.execPath, [script, "--test", `echo $$ > "${ready}.tmp"; mv "${ready}.tmp" "${ready}"; ${waitingCommand}`], {
     cwd: directory,
     stdio: "ignore"
   })
@@ -1059,6 +1094,8 @@ test("commit reclaims its checkout lock after the holder is terminated", { timeo
   assert.ok(existsSync(ready), "the first invocation took the lease")
   holder.kill("SIGTERM")
   await exited
+  // The interrupt stops the command it was running, too.
+  assert.throws(() => process.kill(Number(readFileSync(ready, "utf8")), 0), { code: "ESRCH" })
   writeFileSync(finish, "")
   const second = spawnSync(process.execPath, [script, "--test", `touch "${reached}"; exit 9`], {
     cwd: directory,

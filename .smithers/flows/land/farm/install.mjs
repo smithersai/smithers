@@ -5,9 +5,12 @@ import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 
-export const files = ["mini-run", "mini-remote.sh", "lat-run", "lat-remote.sh", "lat-services.sh", "health.sh", "compose.slot.yml", "credentials.filter"]
+export const files = ["mini-run", "mini-remote.sh", "health.sh", "compose.slot.yml", "credentials.filter"]
+/** The decommissioned Latitude client an older version installed; no machine may keep a working copy. */
+export const retired = ["lat-run", "lat-remote.sh", "lat-services.sh"]
 export function install(destination = join(homedir(), ".smithers-lead/scratchpad-mirror")) {
   mkdirSync(destination, { recursive: true })
+  for (const name of retired) rmSync(join(destination, name), { force: true })
   for (const name of files) {
     const temporary = join(destination, `.${name}.${process.pid}.new`)
     try {

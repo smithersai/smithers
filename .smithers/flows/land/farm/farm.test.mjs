@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync, rmSync,
 import { dirname, join } from "node:path"
 import { tmpdir } from "node:os"
 import { test } from "node:test"
-import { install, files } from "./install.mjs"
+import { install, files, retired } from "./install.mjs"
 const here = import.meta.dirname
 const run = (command, args, extra = {}) => spawnSync(command, args, { cwd: here, encoding: "utf8", timeout: 10000, ...extra })
 
@@ -14,7 +14,10 @@ test("atomic installation preserves private config, live reservations and unrela
   writeFileSync(join(root, "farm-config.json"), '{"miniHost":"private-alias"}\n')
   mkdirSync(join(root, "mini-farm/slot1.lock"), { recursive: true })
   writeFileSync(join(root, "mini-farm/slot1.lock/owner"), "live\n")
+  // An older install left the decommissioned Latitude client; this one removes it.
+  for (const path of retired) writeFileSync(join(root, path), "#!/bin/sh\n", { mode: 0o755 })
   install(root); install(root)
+  for (const path of retired) assert.equal(existsSync(join(root, path)), false, path)
   assert.equal(readFileSync(join(root, "farm-config.json"), "utf8"), '{"miniHost":"private-alias"}\n')
   assert.equal(readFileSync(join(root, "mini-farm/slot1.lock/owner"), "utf8"), "live\n")
   for (const path of files) {
@@ -81,43 +84,27 @@ test("mini cancellation during dependency installation stops the installer befor
   assert.equal(alive(installer()), false)
 })
 
-test("clients reject malformed input and credentials before any SSH or reservation", () => {
+test("the client rejects malformed input and credentials before any SSH or reservation", () => {
   const mini = run("bash", ["mini-run", "-e", "SECRET_VALUE=do-not-print", ".", "--", "true"])
   assert.equal(mini.status, 2)
   assert.match(mini.stderr, /refused/)
   assert.equal(mini.stderr.includes("do-not-print"), false)
-  const lat = run("python3", ["lat-run", "-e", "BASH_ENV=do-not-print", ".", "--", "true"])
-  assert.equal(lat.status, 2)
-  assert.match(lat.stderr, /refused/)
-  assert.equal(lat.stderr.includes("do-not-print"), false)
   assert.equal(run("bash", ["mini-run", "../outside", "--", "true"]).status, 2)
-  assert.equal(run("python3", ["lat-run", "../outside", "--", "true"]).status, 2)
   assert.equal(run("bash", ["mini-run"], { env: { ...process.env, MINI_RUN_TIMEOUT_SECONDS: "invalid" } }).status, 2)
 })
 
-test("all shell scripts parse and pass the installed ShellCheck; Python compiles without cache files", () => {
-  const shell = ["mini-run", "mini-remote.sh", "lat-remote.sh", "lat-services.sh", "health.sh"]
+test("all shell scripts parse and pass the installed ShellCheck", () => {
+  const shell = ["mini-run", "mini-remote.sh", "health.sh"]
   for (const path of shell) assert.equal(run("bash", ["-n", path]).status, 0, path)
   const lint = run("shellcheck", ["-S", "warning", ...shell])
   assert.equal(lint.status, 0, lint.stdout + lint.stderr)
-  assert.equal(run("python3", ["-c", 'import ast,pathlib; ast.parse(pathlib.Path("lat-run").read_text())']).status, 0)
-})
-
-
-test("Latitude rejects invalid configuration and unsafe detached launches before connecting", () => {
-  const baseline = { ...process.env, LAT_RUN_SRC: here, LAT_RUN_ENDPOINTS: '{"fixture":"unreached-host"}', LAT_RUN_HOSTS: "fixture", LAT_RUN_DETACH: "0" }
-  for (const patch of [{ LAT_RUN_WAIT_SECONDS: "bad" }, { LAT_RUN_SLOT_FIRST: "bad" }, { LAT_RUN_ENDPOINTS: "invalid" }, { LAT_RUN_DETACH: "1" }]) {
-    const result = run("python3", ["lat-run", ".", "--", "true"], { env: { ...baseline, ...patch } })
-    assert.equal(result.status, 2)
-    assert.equal(result.stderr.includes("Traceback"), false)
-  }
 })
 
 // Fake SSH: health, reservation and the job succeed; every other command (rsync's server, helper uploads,
-// remote locks) runs locally in the fake host home, so each client performs its real transfer.
+// remote locks) runs locally in the fake host home, so the client performs its real transfer.
 const fakeHost = (root) => {
   const home = join(root, "host")
-  for (const dir of ["lat-mirror/.farm", "smithers-mirror/.farm"]) mkdirSync(join(home, dir), { recursive: true })
+  mkdirSync(join(home, "smithers-mirror/.farm"), { recursive: true })
   mkdirSync(join(root, "bin"))
   writeFileSync(join(root, "bin/ssh"), `#!/bin/bash
 while [ "$1" = -i ] || [ "$1" = -o ]; do shift 2; done
@@ -135,32 +122,27 @@ cd ${JSON.stringify(home)} && HOME=${JSON.stringify(home)} exec bash -c "$comman
 const privateFiles = [".npmrc", ".env", ".env.local", ".dev.vars", ".dev.vars.production", ".ssh/id_rsa", ".aws/credentials", "fixture.p12", "fixture.pem", "fixture.key", "fixture.tfstate", "fixture.tfstate.backup", "data/private.json", "apps/mvp/.env", "apps/mvp/.npmrc", "apps/mvp/.ssh/id_ed25519"]
 const sourceFiles = ["package.json", "apps/mvp/index.ts", "apps/mvp/data/fixture.json", "apps/mvp/env.ts"]
 
-test("both clients never upload credentials or private data and delete copies left in a reused slot", async (t) => {
+test("the client never uploads credentials or private data and deletes copies left in a reused slot", async (t) => {
   const { farmSkips } = await import("../affected.mjs")
-  for (const [client, mirror, interpreter, env] of [
-    ["lat-run", "lat-mirror", "python3", { LAT_RUN_ENDPOINTS: '{"fixture":"fake"}', LAT_RUN_HOSTS: "fixture", LAT_RUN_SLOT_LAST: "1" }],
-    ["mini-run", "smithers-mirror", "bash", { MINI_RUN_HOST: "fake" }]
-  ]) {
-    const root = mkdtempSync(join(tmpdir(), `devx-farm-${client}-`))
-    t.after(() => rmSync(root, { recursive: true, force: true }))
-    install(root)
-    const home = fakeHost(root), source = join(root, "src"), slot = join(home, mirror, "slot1")
-    for (const path of [...privateFiles, ...sourceFiles]) {
-      mkdirSync(dirname(join(source, path)), { recursive: true }); writeFileSync(join(source, path), "canary\n")
-      mkdirSync(dirname(join(slot, path)), { recursive: true }); writeFileSync(join(slot, path), "left by an older client\n")
-    }
-    const result = spawnSync(interpreter, [join(root, client), "apps/mvp", "--", "true"], {
-      encoding: "utf8", timeout: 30000,
-      env: { ...process.env, ...env, PATH: `${join(root, "bin")}:${process.env.PATH}`, LAT_RUN_SRC: source, MINI_RUN_SRC: source, LAT_RUN_WAIT_SECONDS: "5", MINI_RUN_WAIT_SECONDS: "5" }
-    })
-    assert.equal(result.status, 0, `${client}: ${result.stderr}`)
-    for (const path of privateFiles) {
-      assert.equal(existsSync(join(slot, path)), false, `${client} left ${path} in the slot`)
-      assert.ok(farmSkips(path), `farmSkips must name ${path}`)
-    }
-    for (const path of sourceFiles) {
-      assert.equal(readFileSync(join(slot, path), "utf8"), "canary\n", `${client} must send ${path}`)
-      assert.equal(farmSkips(path), false, path)
-    }
+  const root = mkdtempSync(join(tmpdir(), "devx-farm-mini-run-"))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  install(root)
+  const home = fakeHost(root), source = join(root, "src"), slot = join(home, "smithers-mirror/slot1")
+  for (const path of [...privateFiles, ...sourceFiles]) {
+    mkdirSync(dirname(join(source, path)), { recursive: true }); writeFileSync(join(source, path), "canary\n")
+    mkdirSync(dirname(join(slot, path)), { recursive: true }); writeFileSync(join(slot, path), "left by an older client\n")
+  }
+  const result = spawnSync("bash", [join(root, "mini-run"), "apps/mvp", "--", "true"], {
+    encoding: "utf8", timeout: 30000,
+    env: { ...process.env, MINI_RUN_HOST: "fake", PATH: `${join(root, "bin")}:${process.env.PATH}`, MINI_RUN_SRC: source, MINI_RUN_WAIT_SECONDS: "5" }
+  })
+  assert.equal(result.status, 0, result.stderr)
+  for (const path of privateFiles) {
+    assert.equal(existsSync(join(slot, path)), false, `mini-run left ${path} in the slot`)
+    assert.ok(farmSkips(path), `farmSkips must name ${path}`)
+  }
+  for (const path of sourceFiles) {
+    assert.equal(readFileSync(join(slot, path), "utf8"), "canary\n", `mini-run must send ${path}`)
+    assert.equal(farmSkips(path), false, path)
   }
 })

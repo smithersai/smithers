@@ -9,6 +9,15 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 
 /** Admission includes validation ahead of us; keep every bootstrap caller on one bound. */
 export const defaultLockTimeoutMs = 60 * 60 * 1000
+export const lockTimeoutMs = () => Number(process.env.SMITHERS_LOCK_TIMEOUT_MS ?? defaultLockTimeoutMs)
+
+/** What a land does under its lease besides validation: fetches, receipt checks, the commit and the supervised push. */
+const publicationMs = 15 * 60 * 1000
+/**
+ * How long a land may hold its lease: the budget of every validation step it runs meanwhile, plus publication.
+ * A shorter hold refuses a change whose checks just passed. SMITHERS_LOCK_MAX_HOLD_MS still decides when set.
+ */
+export const landHoldMs = (validationMs) => Number(process.env.SMITHERS_LOCK_MAX_HOLD_MS ?? validationMs + publicationMs)
 
 const numeric = /^\d{16,}$/
 export const text = (path) => { try { return readFileSync(path, "utf8") } catch (error) { if (error.code === "ENOENT") return undefined; throw error } }
@@ -198,7 +207,7 @@ const stopChild = async (child) => {
 
 /** Numeric atomic mkdir claims retain monotonic order after drain, cancellation and crashes. */
 export async function acquireLock(path, {
-  timeoutMs = Number(process.env.SMITHERS_LOCK_TIMEOUT_MS ?? defaultLockTimeoutMs),
+  timeoutMs = lockTimeoutMs(),
   maxHoldMs = Number(process.env.SMITHERS_LOCK_MAX_HOLD_MS ?? 900000),
   staleMs = Number(process.env.SMITHERS_LOCK_STALE_MS ?? 60000),
   heartbeatMs = Number(process.env.SMITHERS_LOCK_HEARTBEAT_MS ?? 5000),

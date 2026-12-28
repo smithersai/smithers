@@ -18,10 +18,9 @@ test("refuses missing, duplicate, malformed and duplicate-label receipts", () =>
 
 function fixture(t, miniBody, boxBody) {
   const root = mkdtempSync(join(tmpdir(), "land-projection-"))
-  const keys = ["SMITHERS_CFBOX_VIA", "SMITHERS_CFBOX_RELAY", "SMITHERS_LAT_RUN"]
+  const keys = ["SMITHERS_CFBOX_VIA", "SMITHERS_CFBOX_RELAY"]
   const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]))
   for (const key of keys) delete process.env[key]
-  process.env.SMITHERS_LAT_RUN = join(root, "lat-run")
   t.after(() => {
     for (const [key, value] of Object.entries(saved)) value === undefined ? delete process.env[key] : process.env[key] = value
     rmSync(root, { recursive: true, force: true })
@@ -126,10 +125,7 @@ test("direct cfbox upload failure retries once via configured relay without cach
     assert.equal(args.includes("--cache-key"), false)
     console.log(${JSON.stringify(receipt(expected).trim())})
   `)
-  process.env.SMITHERS_LAT_RUN = join(root, "lat-run")
-  writeFileSync(join(root, "farm-config.json"), JSON.stringify({ latEndpoints: { lane: "relay.example.invalid" } }))
-  // Private farm configuration must never join the staged source.
-  writeFileSync(join(root, ".gitignore"), ".env\nnode_modules/\nfarm-config.json\n")
+  process.env.SMITHERS_CFBOX_RELAY = "relay.example.invalid"
   await regenerateIndex(root, mini, undefined, box)
   const attempts = JSON.parse(readFileSync(join(root, ".jj/box-attempts"), "utf8"))
   assert.equal(attempts.length, 2)

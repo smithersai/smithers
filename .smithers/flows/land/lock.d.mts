@@ -1,5 +1,9 @@
 /** The bootstrap Node lease shared with Effect repository flows. */
 export const defaultLockTimeoutMs: number
+/** The lease a land needs to finish `validationMs` of checks and then publish. */
+export function landHoldMs(validationMs: number): number
+/** Why another caller may revoke the ticket in `directory` at `now`, or undefined. */
+export function expiry(directory: string, now: number, staleMs: number, maxHoldMs: number): string | undefined
 export interface LockOptions {
   timeoutMs?: number
   maxHoldMs?: number

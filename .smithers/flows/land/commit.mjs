@@ -5,11 +5,17 @@ import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync } from "nod
 import { homedir, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { requireAffectedReceipt, runAffectedGate } from "./affected-receipt.mjs"
-import { engineeringGateEnvironment, requireEngineeringGateHome } from "./engineering-gate-environment.mjs"
-import { acquireLock } from "./lock.mjs"
-import { boundedSpawnSync as spawnSync } from "./process.mjs"
+import { gateBudgetMs } from "./affected.mjs"
+import {
+  engineeringGateEnvironment,
+  requireEngineeringGateHome,
+  runLandingTest,
+  testBudgetMs
+} from "./engineering-gate-environment.mjs"
+import { acquireLock, landHoldMs, lockTimeoutMs } from "./lock.mjs"
+import { boundedSpawnSync as spawnSync, runProcess } from "./process.mjs"
 import { logLanding, requiredPathsFile, requireReviews, requireReviewsGit } from "./review.mjs"
-import { typecheckApp } from "./typecheck.mjs"
+import { typecheckApp, typecheckBudgetMs } from "./typecheck.mjs"
 
 const args = process.argv.slice(2)
 let message = "chore: checkpoint shared working tree"
@@ -64,7 +70,17 @@ const run = (command, argv, capture = false, environment = process.env) => {
 // Serializes users of this entry point without adding a file to the commit.
 // Editors can keep working; the VCS snapshots the edits present at commit time.
 const lock = join(tmpdir(), `smithers-commit-${createHash("sha256").update(root).digest("hex")}.lease`)
-const releaseCommit = await acquireLock(lock)
+// The checks run in their own process groups, so an interrupt reaches them only through this signal.
+const controller = new AbortController(), { signal } = controller
+for (const name of ["SIGINT", "SIGTERM"]) process.once(name, () => controller.abort(new Error("Commit interrupted")))
+const driftBudgetMs = 15 * 60 * 1000
+// Validation runs inside the landing lease, so that lease outlasts all of it. This checkout's own lock also spans
+// the affected gate and the wait for the landing queue.
+const validationMs = tests.length * testBudgetMs + (push ? driftBudgetMs + typecheckBudgetMs : 0)
+const releaseCommit = await acquireLock(lock, {
+  signal,
+  maxHoldMs: landHoldMs((push ? gateBudgetMs : 0) + lockTimeoutMs() + validationMs)
+})
 let releaseLanding
 // A push publishes everything origin's main lacks, each commit on its own.
 const jjReviews = (tip) => {
@@ -133,7 +149,7 @@ try {
   if (push) {
     requireEngineeringGateHome(process.env)
     try {
-      affectedReceipt = await runAffectedGate(root)
+      affectedReceipt = await runAffectedGate(root, { signal })
     } catch (error) {
       if (error?.status === "refused" && existsSync(join(root, ".jj"))) {
         error.message =
@@ -143,7 +159,8 @@ try {
     }
   }
   releaseLanding = await acquireLock(
-    process.env.SMITHERS_LAND_LOCK ?? join(homedir(), "smithers-builders/main-push.lock")
+    process.env.SMITHERS_LAND_LOCK ?? join(homedir(), "smithers-builders/main-push.lock"),
+    { signal, maxHoldMs: landHoldMs(validationMs) }
   )
   releaseCommit.check()
   const gateEnvironment = engineeringGateEnvironment(process.env)
@@ -168,14 +185,8 @@ try {
     ) throw new Error("Remote main is not an ancestor of the publication candidate; sync explicitly before publishing")
   }
   for (const command of tests) {
-    const result = spawnSync("bash", ["-o", "pipefail", "-c", command], {
-      cwd: root,
-      stdio: "inherit",
-      env: gateEnvironment
-    })
-    if (result.error || result.status !== 0) {
-      throw new Error(`Test command failed: ${command} (${result.error?.message ?? result.status})`)
-    }
+    const failed = await runLandingTest(root, command, { signal })
+    if (failed) throw new Error(`Test command failed: ${failed}`)
   }
   run(
     process.execPath,
@@ -184,7 +195,7 @@ try {
     gateEnvironment
   )
   if (push) {
-    const result = spawnSync("smthrs", [
+    const result = await runProcess("smthrs", [
       "lint",
       "//:driftCi",
       "//:platformCi",
@@ -194,18 +205,19 @@ try {
       "//packages/repo-targets:conflictMarkers"
     ], {
       cwd: root,
-      stdio: "inherit",
+      stream: true,
+      signal,
+      timeoutMs: driftBudgetMs,
       env: gateEnvironment
     })
-    if (result.error || result.status !== 0) {
-      throw new Error(`Mandatory drift gates failed (${result.error?.message ?? result.status})`)
-    }
+    if (result.status !== 0) throw new Error(`Mandatory drift gates failed (${result.status ?? result.signal})`)
     // Validation runs under the same lease as publication.
     const published = "remote_bookmarks(exact:\"main\", exact:\"origin\")"
     await typecheckApp(
       root,
       existsSync(join(root, ".jj")) ?
         {
+          signal,
           touched: () =>
             run(
               "jj",
@@ -215,6 +227,7 @@ try {
           source: snapshot
         } :
         {
+          signal,
           touched: () => gitPaths(true).some((path) => path.startsWith("apps/mvp/")),
           source: snapshot
         }

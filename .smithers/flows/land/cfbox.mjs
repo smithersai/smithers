@@ -1,5 +1,5 @@
 /** Source-only cfbox execution for bootstrap land checks, without a local install. */
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { sourcePath } from "./files.mjs"
@@ -21,27 +21,25 @@ export async function withTrackedTree(root, prefix, body) {
   } finally { rmSync(tree, { recursive: true, force: true }) }
 }
 
-const relayHost = () => {
-  if (process.env.SMITHERS_CFBOX_RELAY) return process.env.SMITHERS_CFBOX_RELAY
-  const client = process.env.SMITHERS_LAT_RUN ?? join(homedir(), ".smithers-lead/lat-run")
-  let config
-  try { config = JSON.parse(readFileSync(join(dirname(client), "farm-config.json"), "utf8")) }
-  catch (error) {
-    if (error.code === "ENOENT") return undefined
-    throw new Error("Cannot read private farm relay configuration")
-  }
-  const endpoints = config.latEndpoints
-  if (!endpoints || typeof endpoints !== "object" || Array.isArray(endpoints)) return undefined
-  return Object.values(endpoints).find((host) => typeof host === "string" && /^[A-Za-z0-9_.@:-]+$/.test(host))
+// Latitude was compromised and decommissioned: no source, command or credential may go there again.
+const decommissioned = /(?:^|[^a-z0-9])(?:nyc-?0?[12]|64\.34\.80\.163|160\.202\.128\.229)(?![a-z0-9])|latitude/i
+
+/** The host the environment names for an upload to go through, or undefined for a direct upload; never a decommissioned one. */
+export const relayHost = (name = "SMITHERS_CFBOX_VIA") => {
+  const host = process.env[name]?.trim()
+  if (!host) return undefined
+  if (decommissioned.test(host)) throw Object.assign(new Error(`${name}=${host} names a decommissioned Latitude host; unset it`), { status: "refused" })
+  return host
 }
 
-/** Retry only a direct pre-command upload failure, once; a relayed upload cannot use cfbox's cache. */
+/** Retry only a direct pre-command upload failure, once, inside the same budget; a relayed upload cannot use cfbox's cache. */
 export async function runCfbox(root, tree, command, { box = cfboxClient(), signal, cpu = "2", cacheKey, timeoutMs = 15 * 60 * 1000 } = {}) {
+  const deadline = Date.now() + timeoutMs
   const invoke = (via, source = tree) => runProcess(box, ["run", "--cpu", cpu, "--with-deps",
     ...(via ? ["--via", via] : ["--cache", "--cache-key", cacheKey]), source, "--",
     "sh", "-c", 'echo SMITHERS_CFBOX_COMMAND_STARTED >&2; exec "$@"', "smithers-cfbox", ...command
-  ], { cwd: root, signal, streamError: true, timeoutMs })
-  const via = process.env.SMITHERS_CFBOX_VIA
+  ], { cwd: root, signal, streamError: true, timeoutMs: Math.max(1, deadline - Date.now()) })
+  const via = relayHost()
   const result = await invoke(via)
   const output = result.stdout + "\n" + result.stderr
   // Exit 125 alone proves nothing: /run can execute before its response is lost,
@@ -54,7 +52,7 @@ export async function runCfbox(root, tree, command, { box = cfboxClient(), signa
     console.error("CFBOX status=unclassified_failure exit=125; execution may have been dispatched, no retry")
     return result
   }
-  const relay = relayHost()
+  const relay = relayHost("SMITHERS_CFBOX_RELAY")
   if (!relay) {
     console.error("CFBOX status=upload_failed exit=125 relay=unavailable; no retry")
     return result

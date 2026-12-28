@@ -11,7 +11,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSy
 import { homedir, hostname, tmpdir } from "node:os"
 import { basename, dirname, join, posix } from "node:path"
 import { jj } from "./numbering.mjs"
-import { farmHosts, runClient } from "./typecheck.mjs"
+import { cfboxClient, relayHost } from "./cfbox.mjs"
 import { runProcess, boundedSpawnSync as spawnSync } from "./process.mjs"
 import { acquireLock, atomicWrite, processStartTime } from "./lock.mjs"
 import { sourcePath } from "./files.mjs"
@@ -19,7 +19,6 @@ import { sourcePath } from "./files.mjs"
 const jobContext = new AsyncLocalStorage()
 const recoveryEvidence = (output) => ({
   boxes: [...new Map([...output.matchAll(/^cfbox: (?:\[(\d+)\] )?box ([a-f0-9]{8,64}) \((pg|base|playwright|node), (\d+) vCPU\) started /gm)].map((match) => [match[1] ?? "1", { job: Number(match[1] ?? 1), idPrefix: match[2], image: match[3], cpu: Number(match[4]) }])).values()].slice(0, maxPgJobs),
-  servers: [...new Map([...output.matchAll(/^\[lat-run\] ([A-Za-z0-9_.-]+) slot (\d+)\r?$/gm)].map((match) => [`${match[1]}:${match[2]}`, { host: match[1], slot: Number(match[2]) }])).values()].slice(0, 8),
   ended: [...new Map([...output.matchAll(/^cfbox: (?:\[(\d+)\] )?exit (-?\d+); command /gm)].map((match) => [match[1] ?? "1", { job: Number(match[1] ?? 1), exit: Number(match[2]) }])).values()].slice(0, maxPgJobs)
 })
 const clientLifetime = (client, log, boxJobs) => {
@@ -41,8 +40,8 @@ const clientLifetime = (client, log, boxJobs) => {
       try {
         const output = readFileSync(log, "utf8")
         record.recovery = recoveryEvidence(output)
-        const relay = process.env.SMITHERS_CFBOX_VIA ?? "nyc-01"
-        if (boxJobs && /^[A-Za-z0-9_.-]+$/.test(relay)) record.recovery.relay = relay
+        const relay = relayHost()
+        if (relay && /^[A-Za-z0-9_.-]+$/.test(relay)) record.recovery.relay = relay
       } finally { context.save() }
     }
   }
@@ -408,14 +407,14 @@ export const gitSource = (root, base, tree) => {
 const indexPath = ".smithers/target-index.json"
 
 /**
- * Paths the farm clients never copy to a host (farm/credentials.filter, farm/mini-run's filter and lat-run's
- * excludes): credentials, build output and media. A change to one can't reach the tests that run there.
+ * Paths the farm clients never copy to a host (farm/credentials.filter and farm/mini-run's
+ * filter): credentials, build output and media. A change to one can't reach the tests that run there.
  */
 export const farmSkips = (path) => {
   const parts = path.split("/"), name = parts.at(-1)
-  return parts.slice(0, -1).some((dir) => ["node_modules", "dist", "dist-chrome", "dist-firefox", "target", ".alchemy", ".wrangler", ".cache", ".ssh", ".aws", "test-results", "playwright-report", ".venv", ".native", ".native-ffi", ".flows", ".artifacts", ".playwright-mcp", ".backend-go-modcache", ".backend-sqlc"].includes(dir)) ||
-    parts[0] === "data" || path === "apps/backend/backend" ||
-    ["apps/maintainer-site/queue/before/", "evals/swebench/logs/", ".specs/design/mock/", "apps/app/build/", "apps/app/artifacts/", "packages/smithers/out/"].some((prefix) => path.startsWith(prefix)) || /^(\.env|\.dev\.vars)/.test(name) || name === ".npmrc" || /\.(pem|key|p12|mp4|webm)$/.test(name) || /\.tfstate/.test(name)
+  return parts.slice(0, -1).some((dir) => ["node_modules", "dist", "dist-chrome", "dist-firefox", "target", ".alchemy", ".wrangler", ".cache", ".ssh", ".aws", "test-results", "playwright-report", ".venv", ".native", ".native-ffi", ".flows", ".artifacts", ".playwright-mcp"].includes(dir)) ||
+    parts[0] === "data" ||
+    ["apps/maintainer-site/queue/before/", "evals/swebench/logs/", ".specs/design/mock/", "packages/smithers/out/"].some((prefix) => path.startsWith(prefix)) || /^(\.env|\.dev\.vars)/.test(name) || name === ".npmrc" || /\.(pem|key|p12|mp4|webm)$/.test(name) || /\.tfstate/.test(name)
 }
 
 /**
@@ -522,22 +521,22 @@ const baseTree = (root, plan, source) => {
 }
 
 /**
- * Boxable work uses cfbox only. Platform and Docker-dependent targets use Latitude.
- * There is no cross-platform fallback for a pg failure. The Mac's own
- * upload fails, so the box's tree goes through SMITHERS_CFBOX_VIA (nyc-01); --cache can't go with --via, so
- * each box installs from the lockfile.
+ * Every affected suite runs in cfbox: Linux boxes with no Docker daemon. The tree uploads directly, or through
+ * SMITHERS_CFBOX_VIA when the caller names a relay; --cache can't go with --via, so each box installs from the lockfile.
  */
-export const affectedHosts = () => [{ client: process.env.SMITHERS_CFBOX ?? join(homedir(), ".vibe-orch/bin/cfbox"), platform: "linux", box: true, docker: false }, ...farmHosts().filter((host) => host.kind === "latitude").map((host) => ({ ...host, docker: true }))]
-const boxes = () => new Set(affectedHosts().filter((host) => host.box).map((host) => host.client))
+const relayArgs = () => { const via = relayHost(); return via ? ["--via", via] : [] }
+/** What a target needs that a box can't give it, or undefined: a target that declares hosts runs only on those. */
+const unboxable = (plan, label) => plan.docker?.[label] ? "Docker" : plan.hosts?.[label] && !plan.hosts[label].includes("linux") ? plan.hosts[label].join(" or ") : undefined
 
 const runBox = async (box, root, signal, { argv, timeoutMs, source, image = "pg" }) => {
+  const relay = relayArgs()
   const scratch = mkdtempSync(join(tmpdir(), "smithers-box-"))
   const log = join(scratch, "output.log")
   writeFileSync(log, "", { mode: 0o600 })
   const install = 'pnpm install --frozen-lockfile --prefer-offline >/tmp/affected-install.log 2>&1 || { tail -40 /tmp/affected-install.log; exit 4; }; exec "$@"'
   try {
     const result = await runProcess("bash", ["-c", 'log=$1; shift; exec "$@" >"$log" 2>&1', "box", log, box, "run", "--image", image, "--cpu", "4",
-      "--via", process.env.SMITHERS_CFBOX_VIA ?? "nyc-01", "--with-deps", "--cwd", "apps/mvp", source, "--", "bash", "-c", install, "affected", ...argv], { cwd: root, signal, timeoutMs, ...clientLifetime(box, log, 1) })
+      ...relay, "--with-deps", "--cwd", "apps/mvp", source, "--", "bash", "-c", install, "affected", ...argv], { cwd: root, signal, timeoutMs, ...clientLifetime(box, log, 1) })
     return { status: result.status, output: readFileSync(log, "utf8") }
   } catch (error) {
     if (signal?.aborted) throw signal.reason?.name === "TimeoutError" ? infrastructureFailure(null, readFileSync(log, "utf8") + " timed out") : error
@@ -546,9 +545,8 @@ const runBox = async (box, root, signal, { argv, timeoutMs, source, image = "pg"
 }
 
 /**
- * Many runs in one `cfbox parallel`: one pack, one SSH session to the via host and one upload for all the
- * boxes, each job's output prefixed `[n] ` and its exit in cfbox's closing table. Twelve separate `cfbox run`s
- * each copied the whole tree to nyc-01 and uploaded it again.
+ * Many runs in one `cfbox parallel`: one pack and one upload for all the boxes, each job's output prefixed
+ * `[n] ` and its exit in cfbox's closing table. Separate `cfbox run`s would each upload the whole tree again.
  */
 export const readBoxReceipts = (output, seen, onReceipt) => {
   // A growing log's end is not a record boundary: wait for the newline before decoding JSON.
@@ -563,6 +561,7 @@ export const readBoxReceipts = (output, seen, onReceipt) => {
 }
 
 const runBoxes = async (box, root, signal, { argvs, timeoutMs, source, image = "pg" }) => {
+  const relay = relayArgs()
   const scratch = mkdtempSync(join(tmpdir(), "smithers-boxes-"))
   const log = join(scratch, "output.log")
   writeFileSync(log, "", { mode: 0o600 })
@@ -580,7 +579,7 @@ const runBoxes = async (box, root, signal, { argvs, timeoutMs, source, image = "
   let output, clientStatus
   try {
     const result = await runProcess("bash", ["-c", 'log=$1; shift; exec "$@" >"$log" 2>&1', "boxes", log, box, "parallel", "--image", image, "--cpu", "4",
-      "--via", process.env.SMITHERS_CFBOX_VIA ?? "nyc-01", "--with-deps", "--cwd", "apps/mvp", source, "--", ...commands], { cwd: root, signal, timeoutMs, ...clientLifetime(box, log, argvs.length) })
+      ...relay, "--with-deps", "--cwd", "apps/mvp", source, "--", ...commands], { cwd: root, signal, timeoutMs, ...clientLifetime(box, log, argvs.length) })
     clientStatus = result.signal ? null : result.status
     output = readFileSync(log, "utf8")
   } catch (error) {
@@ -631,13 +630,10 @@ const receiptOf = (client, what, status, output, tried) => {
   // The receipt counts only from a run that also ended well: a client killed after printing it ran less.
   const answered = output.match(receipt)
   if (answered && status === 0) {
-    const latitude = farmHosts().some((host) => host.client === client && host.kind === "latitude")
-    const host = output.match(/^\[lat-run\] ([A-Za-z0-9_.-]+) slot \d+\r?$/m)?.[1]
-    if (latitude && !host) throw new AffectedIncomplete("host-identity", "Latitude did not identify the server that ran the affected tests")
     let decoded
     try { decoded = JSON.parse(Buffer.from(answered[1], "base64").toString("utf8")) }
     catch { throw new AffectedIncomplete("receipt-decode", "invalid affected-tests receipt JSON") }
-    return { ...decoded, client, ...host ? { host } : {} }
+    return { ...decoded, client }
   }
   const failure = infrastructureFailure(status, output)
   tried?.push(failure)
@@ -647,36 +643,18 @@ const receiptOf = (client, what, status, output, tried) => {
 
 const describe = (request, source, root) => `${request.labels.length ? `${request.labels.length} targets` : ""}${request.labels.length && request.vitest ? " and " : ""}${request.vitest ? `apps/mvp Vitest${request.shard ? ` shard ${request.shard}` : ""}` : ""}${source === root ? "" : " (base tree)"}`
 
-/**
- * Batches boxable requests, up to seven at once. Only explicit platform/service requirements
- * route to another farm. No completed receipt means incomplete, never a cross-host retry.
- */
+/** Batches requests, up to seven boxes at once. No completed receipt means incomplete, never a retry elsewhere. */
 const onFarmAll = async (root, items, { signal, source, onResult = () => {} }) => {
   signal?.throwIfAborted()
-  // One cancellation for the batch and platform-specific requests: the first run that couldn't run stops the others.
   const controller = new AbortController()
   const abort = () => controller.abort(signal.reason)
   signal?.addEventListener("abort", abort, { once: true })
   const stop = (error) => { if (!controller.signal.aborted) controller.abort(error); throw error }
-  const pending = [], done = new Map()
-  let failure
+  const done = new Map(), box = cfboxClient()
   const image = items.some((item) => item.request.vitest) ? "pg" : "node"
+  let failure
   try {
-    const box = affectedHosts().find((host) => host.box)?.client
-    const boxed = box === undefined ? [] : items.filter((item) => !item.clients || item.clients.includes(box))
-    const others = affectedHosts().filter((host) => !host.box).map((host) => host.client)
-    const elsewhere = (item) => {
-      const promise = onFarm(root, item.request, { signal: controller.signal, source, clients: (item.clients ?? others).filter((client) => client !== box) })
-        .then(result => {
-          const proof = completedProof(result, item.request)
-          done.set(item, proof); onResult(proof); assertRan(result); done.set(item, result)
-        }).catch(stop)
-      // Register the rejection handler immediately while the cfbox batch is still running.
-      promise.catch(() => {})
-      pending.push(promise)
-    }
-    for (const item of items.filter((item) => !boxed.includes(item))) elsewhere(item)
-    for (const batch of pgBatches(boxed)) {
+    for (const batch of pgBatches(items)) {
       controller.signal.throwIfAborted()
       const started = Date.now()
       console.error(`AFFECTED ${batch.map((item) => describe(item.request, source, root)).join(", ")} in ${batch.length} boxes on ${box}`)
@@ -698,28 +676,25 @@ const onFarmAll = async (root, items, { signal, source, onResult = () => {} }) =
       }
       if (batchError) throw batchError
     }
-    await Promise.all(pending)
     controller.signal.throwIfAborted()
     return items.map((item) => assertRan(done.get(item)))
   } catch (error) { failure = error; return stop(error) }
-  finally { await Promise.allSettled(pending); if (failure) failure.completedResults = [...done.values()]; signal?.removeEventListener("abort", abort) }
+  finally { if (failure) failure.completedResults = [...done.values()]; signal?.removeEventListener("abort", abort) }
 }
 
-export const onFarm = async (root, request, { signal, source = root, clients = affectedHosts().filter((host) => host.box).map((host) => host.client), host } = {}) => {
+export const onFarm = async (root, request, { signal, source = root, clients = [cfboxClient()] } = {}) => {
   const tried = []
   const encoded = Buffer.from(JSON.stringify(request)).toString("base64")
   const what = describe(request, source, root)
   for (const client of clients) {
     const started = Date.now()
     console.error(`AFFECTED ${what} on ${client}`)
-    const { status, output } = boxes().has(client)
-      ? await runBox(client, root, signal, { argv: ["node", runner, encoded], timeoutMs: budgetMs, source, image: request.image ?? "pg" })
-      : await runClient(client, root, signal, { argv: ["node", runner, encoded], timeoutMs: budgetMs, source, waitSeconds: admissionSeconds, lifecycle: (log) => clientLifetime(client, log), env: { LAT_RUN_DETACH: "0", ...host ? { LAT_RUN_HOSTS: host } : {} } })
+    const image = request.image ?? "pg"
+    const { status, output } = await runBox(client, root, signal, { argv: ["node", runner, encoded], timeoutMs: budgetMs, source, image })
     const result = receiptOf(client, what, status, output, tried)
     if (!result) continue
-    if (host && result.host !== host) throw new AffectedIncomplete("host-identity", "base rerun answered from a different server")
     console.error(`AFFECTED ${what} ran on ${client} in ${Math.round((Date.now() - started) / 1000)} s`)
-    return { ...result, ...boxes().has(client) ? { image: request.image ?? "pg" } : {} }
+    return { ...result, image }
   }
   throw tried.at(-1) ?? new AffectedIncomplete("farm-routing", "no eligible farm client")
 }
@@ -834,11 +809,11 @@ export async function withPgAdmission(body, { path = process.env.SMITHERS_AFFECT
 export const mergeResults = (results) => {
   const vitest = results.filter((result) => result.vitest)
   return {
-    targets: { results: results.flatMap((result) => result.targets.results.map((row) => ({ ...row, client: result.client, ...result.image ? { image: result.image } : {}, ...result.host ? { host: result.host } : {} }))), error: results.map((result) => result.targets.error).find(Boolean), stage: results.find((result) => result.targets.error)?.targets.stage },
+    targets: { results: results.flatMap((result) => result.targets.results.map((row) => ({ ...row, client: result.client, ...result.image ? { image: result.image } : {} }))), error: results.map((result) => result.targets.error).find(Boolean), stage: results.find((result) => result.targets.error)?.targets.stage },
     vitest: vitest.length ? {
       exit: Math.max(...vitest.map((result) => result.vitest.exit ?? 1)),
       files: [...new Set(vitest.flatMap((result) => result.vitest.files))].sort(),
-      failed: vitest.flatMap((result) => result.vitest.failed.map((test) => ({ ...test, client: result.client, ...result.image ? { image: result.image } : {}, ...result.host ? { host: result.host } : {} }))),
+      failed: vitest.flatMap((result) => result.vitest.failed.map((test) => ({ ...test, client: result.client, ...result.image ? { image: result.image } : {} }))),
       error: vitest.map((result) => result.vitest.error).filter(Boolean).join("\n") || undefined,
       stage: vitest.find((result) => result.vitest.error)?.vitest.stage
     } : undefined
@@ -855,9 +830,9 @@ const runAll = async (run, root, requests, { signal, source, onResult = () => {}
   const completed = []
   try {
     // A run that reports it couldn't run refuses at once, too, rather than after its siblings' budgets.
-    pending = requests.map(({ request, clients, host }) => Promise.resolve().then(() => {
+    pending = requests.map(({ request, clients }) => Promise.resolve().then(() => {
       controller.signal.throwIfAborted()
-      return run(root, request, { signal: controller.signal, source, ...clients ? { clients } : {}, ...host ? { host } : {} })
+      return run(root, request, { signal: controller.signal, source, ...clients ? { clients } : {} })
     }).then(result => {
       const proof = completedProof(result, request)
       completed.push(proof); onResult(proof); assertRan(result); return result
@@ -938,24 +913,18 @@ async function affectedIn(root, source, { signal, run, proven, proof }) {
   if (!plan.labels.length && !plan.reachesMvp) return undefined
   // The snapshot has no VCS data, so packages/smithers' fresh-clone tests read the source inventory from the
   // runner instead (SMITHERS_TEST_TRACKED_SOURCE_FILE). The runner lists it from the snapshot it was sent, which
-  // holds only tracked files: inline, 959 paths made the request too long for one SSH argument to the via host.
+  // holds only tracked files: inline, 959 paths made the request too long for one command argument.
   const tracked = true
-  // Index targets run grouped by the platforms they declare, each group only on farm clients of those.
-  const groups = new Map()
-  for (const label of plan.labels) {
-    const key = `${(plan.hosts?.[label] ?? []).join(",")}:${plan.docker?.[label] ? "docker" : "any"}`
-    groups.set(key, [...groups.get(key) ?? [], label])
-  }
-  const requests = [...groups].map(([key, labels]) => {
-    const [platformsText, dockerText] = key.split(":")
-    const platforms = platformsText ? platformsText.split(",") : []
-    const needsDocker = dockerText === "docker"
-    if (!platforms.length && !needsDocker) return { request: { labels, vitest: false, tracked } }
-    const clients = affectedHosts().filter((host) => !host.box && (!platforms.length || platforms.includes(host.platform)) && (!needsDocker || host.docker)).map((host) => host.client)
-    if (!clients.length) throw new AffectedIncomplete("farm-routing", `no farm client runs ${key}, which ${labels.join(", ")} require`)
-    return { request: { labels, vitest: false, tracked }, clients }
-  })
+  // A target no box can run stays missing, so the gate ends incomplete; it never stops the suites a box can run.
+  const unrouted = new Map(plan.labels.map((label) => [label, unboxable(plan, label)]).filter(([, need]) => need))
+  const labels = plan.labels.filter((label) => !unrouted.has(label))
+  if (unrouted.size) console.error(`AFFECTED no farm client runs these, so this gate can't prove them:\n${[...unrouted].map(([label, need]) => `${label} (needs ${need})`).join("\n")}`)
+  const requests = labels.length ? [{ request: { labels, vitest: false, tracked } }] : []
   if (plan.reachesMvp) for (let i = 1; i <= vitestShards; i++) requests.push({ request: { labels: [], vitest: true, shard: `${i}/${vitestShards}` } })
+  const unfinished = (missing) => missing.every((suite) => unrouted.has(suite))
+    ? new AffectedIncomplete("farm-routing", incomplete(missing), "Run the named targets where their requirement exists before relying on this change.")
+    : new AffectedIncomplete("suite-completeness", incomplete(missing))
+  if (!requests.length) throw unfinished(plan.labels)
   const baseEntries = source.baseEntries(), completed = [], touched = new Set(plan.changed), sharedConfirmed = new Set()
   let parentLabels
   if (!baseEntries.has(indexPath)) parentLabels = new Set()
@@ -1001,16 +970,16 @@ async function affectedIn(root, source, { signal, run, proven, proof }) {
   const missing = missingSuites(plan, result)
   const failing = failingNames(result)
   if (!failing.length && headError) throw headError
-  if (!failing.length && missing.length) throw new AffectedIncomplete("suite-completeness", incomplete(missing))
+  if (!failing.length && missing.length) throw unfinished(missing)
   if (!failing.length) { console.error(`AFFECTED passed: ${result.targets.results.length} targets, ${result.vitest?.files.length ?? 0} apps/mvp test files`); return result }
   console.error(`AFFECTED ${failing.length} failing on the head; rerunning them on ${plan.base}:\n${failing.slice(0, 200).join("\n")}`)
-  // Each failure reruns on the client that saw it, and only there: a host's own environment can fail a test,
+  // Each failure reruns on the client that saw it, and only there: a client's own environment can fail a test,
   // and a base run elsewhere would pass it and call the difference a regression.
   const tree = baseTree(root, plan, source)
   let onBase
   try {
     const failures = [...result.targets.results.filter((row) => row.status === "failed"), ...(result.vitest?.failed ?? [])]
-    const destinations = [...new Map(failures.map(({ client, host, image }) => [JSON.stringify([client, host, image]), { client, host, image }])).values()]
+    const destinations = [...new Map(failures.map(({ client, image }) => [JSON.stringify([client, image]), { client, image }])).values()]
     // A test file or target the base doesn't have can't fail there: its failure is the change's.
     const baseIndex = existsSync(join(tree, indexPath)) ? readJson(readFileSync(join(tree, indexPath), "utf8")) : []
     if (!Array.isArray(baseIndex) || baseIndex.some(row => typeof row?.label !== "string")) throw new AffectedIncomplete("parent-target-index", `${indexPath} on ${plan.base} is not a valid target list`)
@@ -1029,9 +998,9 @@ async function affectedIn(root, source, { signal, run, proven, proof }) {
       }
     }
     refuseProved()
-    const requests = destinations.flatMap(({ client, host, image }) => {
-      const files = [...new Set((result.vitest?.failed ?? []).filter((test) => test.client === client && test.host === host && test.image === image).map((test) => test.file))].filter((file) => existsSync(join(tree, "apps/mvp", file)))
-      const labels = result.targets.results.filter((row) => row.client === client && row.host === host && row.image === image && row.status === "failed" && baseLabels.has(row.label)).map((row) => row.label)
+    const requests = destinations.flatMap(({ client, image }) => {
+      const files = [...new Set((result.vitest?.failed ?? []).filter((test) => test.client === client && test.image === image).map((test) => test.file))].filter((file) => existsSync(join(tree, "apps/mvp", file)))
+      const labels = result.targets.results.filter((row) => row.client === client && row.image === image && row.status === "failed" && baseLabels.has(row.label)).map((row) => row.label)
       const groups = new Map()
       for (const label of labels) {
         const kinds = baseRows.get(label).kinds ?? []
@@ -1040,8 +1009,8 @@ async function affectedIn(root, source, { signal, run, proven, proof }) {
         groups.set(verb, [...groups.get(verb) ?? [], label])
       }
       return [
-        ...[...groups].map(([verb, labels]) => ({ request: { labels, verb, ...image ? { image } : {}, vitest: false, vitestFiles: [], tracked: true }, client, host })),
-        ...files.length ? [{ request: { labels: [], vitest: true, vitestFiles: files, ...image ? { image } : {} }, client, host }] : []
+        ...[...groups].map(([verb, labels]) => ({ request: { labels, verb, ...image ? { image } : {}, vitest: false, vitestFiles: [], tracked: true }, client })),
+        ...files.length ? [{ request: { labels: [], vitest: true, vitestFiles: files, ...image ? { image } : {} }, client }] : []
       ]
     })
     // A base run counts only if it ran, and ran everything it was asked: a crash there excuses nothing.
@@ -1053,7 +1022,7 @@ async function affectedIn(root, source, { signal, run, proven, proof }) {
       const ran = new Set(result.targets.results.filter((row) => passed.has(row.status) || row.status === "failed").map((row) => row.label))
       const files = new Set(result.vitest?.files ?? [])
       const parentFailures = new Set(failingKeys(result))
-      for (const row of failures.filter(row => row.client === client && row.host === options.host && row.image === request.image)) {
+      for (const row of failures.filter(row => row.client === client && row.image === request.image)) {
         const name = failureName(row), key = failureKey(row)
         const forced = row.unexcused === true && !zeroIdentity(row)
         if (parentFailures.has(key) && !forced) sharedConfirmed.add(key)
@@ -1066,7 +1035,7 @@ async function affectedIn(root, source, { signal, run, proven, proof }) {
       const missing = [...request.labels.filter((label) => !ran.has(label)), ...request.vitestFiles.filter((file) => !files.has(file)).map((file) => `apps/mvp/${file}`)]
       if (missing.length) throw new AffectedIncomplete("parent-suite-completeness", `${missing.length} suites did not run on ${plan.base}: ${missing.slice(0, 40).join(", ")}`)
       return result
-    }, root, requests.map(({ request, client, host }) => ({ request, clients: [client], ...host ? { host } : {} })), { signal, source: tree }).catch(error => { refuseProved(); throw error })
+    }, root, requests.map(({ request, client }) => ({ request, clients: [client] })), { signal, source: tree }).catch(error => { refuseProved(); throw error })
   } finally { rmSync(tree, { recursive: true, force: true }) }
   const shared = new Set(failingKeys(onBase))
   // A failure with no identity to compare, such as a file that failed with no error, is never excused.
@@ -1085,6 +1054,6 @@ async function affectedIn(root, source, { signal, run, proven, proof }) {
   proven.sharedFailures = new Set(keptRows.map(failureKey)).size
   if (regressions.length) { const error = new Error(refusals.join("\n")); error.status = "refused"; error.regressions = regressions; throw error }
   if (headError) throw headError
-  if (missing.length) throw new AffectedIncomplete("suite-completeness", incomplete(missing))
+  if (missing.length) throw unfinished(missing)
   return result
 }

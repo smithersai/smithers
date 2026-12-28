@@ -9,11 +9,10 @@ import { pathToFileURL } from "node:url"
 import { sourcePath, writeSource } from "./files.mjs"
 import { jj, prepareLane, checkNumbers } from "./numbering.mjs"
 import { captureLane, repairLane, checkManifest, indexPath } from "./generated.mjs"
-import { regenerateIndex } from "./projection.mjs"
-import { runProcess } from "./process.mjs"
-import { engineeringGateEnvironment } from "./engineering-gate-environment.mjs"
+import { indexBudgetMs, regenerateIndex } from "./projection.mjs"
+import { runLandingTest, testBudgetMs } from "./engineering-gate-environment.mjs"
 import { logLanding, requireReviews } from "./review.mjs"
-import { typecheckApp } from "./typecheck.mjs"
+import { typecheckApp, typecheckBudgetMs } from "./typecheck.mjs"
 import { runAffectedGate, requireAffectedReceipt } from "./affected-receipt.mjs"
 
 const marker = ".jj/agent-workspace.json"
@@ -28,7 +27,7 @@ const rejectConflicts = (root) => {
   if (revision(root, "main@origin..@ & conflicts()")) throw new Error("Conflicted lane commits; resolve them before landing")
 }
 
-import { acquireLock, defaultLockTimeoutMs } from "./lock.mjs"
+import { acquireLock, landHoldMs } from "./lock.mjs"
 export { acquireLock } from "./lock.mjs"
 
 const sourcePaths = (root, prefix = "") => readdirSync(join(root, prefix), { withFileTypes: true }).flatMap((entry) => {
@@ -254,7 +253,9 @@ export async function landWorkspace(root, { message, tests = [], validation, req
   // Test the exact stored commit before admission, without modifying the workspace.
   const receipt = await runAffectedGate(root, { signal, run: affectedRun })
   await afterAffectedGate?.(receipt)
-  const release = await acquireLock(lockPath, { ...lockOptions, signal })
+  // Validation runs inside the lease, so the lease outlasts all of it.
+  const maxHoldMs = landHoldMs(indexBudgetMs + typecheckBudgetMs + tests.length * testBudgetMs)
+  const release = await acquireLock(lockPath, { maxHoldMs, ...lockOptions, signal })
   try {
     syncWorkspace(root)
     const base = revision(root, "main@origin")
@@ -278,8 +279,8 @@ export async function landWorkspace(root, { message, tests = [], validation, req
     // Keep the FIFO lease through bounded validation and publication.
     await typecheckApp(root, { signal })
     for (const command of tests) {
-      const result = await runProcess("bash", ["-o", "pipefail", "-c", command], { cwd: root, stream: true, signal, timeoutMs: 40 * 60 * 1000, env: engineeringGateEnvironment(process.env) })
-      if (result.status !== 0) throw new Error(`Landing test failed: ${command}`)
+      const failed = await runLandingTest(root, command, { signal })
+      if (failed) throw new Error(`Landing test failed: ${failed}`)
     }
     signal?.throwIfAborted()
     release.check()
@@ -358,7 +359,7 @@ export async function main(args = process.argv.slice(2), cwd = process.cwd()) {
   let release
   try {
     if (command !== "land") release = await acquireLock(process.env.SMITHERS_LAND_LOCK ?? join(homedir(), "smithers-builders/main-push.lock"), {
-      timeoutMs: Number(process.env.SMITHERS_LOCK_TIMEOUT_MS ?? defaultLockTimeoutMs), signal: controller.signal
+      signal: controller.signal
     })
     options.signal = controller.signal
     controller.signal.throwIfAborted()

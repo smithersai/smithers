@@ -149,7 +149,7 @@ test("policy: infrastructure is incomplete with a stage and retry, never a test 
   const directory = mkdtempSync(join(tmpdir(), "gate-infrastructure-"))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const client = join(directory, "client")
-  for (const [stage, message, code] of [["pg-admission", "no pg 4-vCPU box became free", 125], ["integration-services", "[lat-run] integration-service setup", 5], ["global-setup", "CLI-pack global setup EACCES", 1]]) {
+  for (const [stage, message, code] of [["pg-admission", "no pg 4-vCPU box became free", 125], ["integration-services", "integration-service setup", 5], ["global-setup", "CLI-pack global setup EACCES", 1]]) {
     writeFileSync(client, `#!/bin/sh\necho '${message}'\nexit ${code}\n`, { mode: 0o755 })
     await assert.rejects(gate.onFarm(directory, { labels: [], vitest: true }, { clients: [client] }), (error) => {
       assert.equal(error.status, "incomplete")
@@ -207,11 +207,6 @@ test("policy: a gate ending incomplete releases admission immediately and preser
   assert.equal(entered, true)
 })
 
-test("policy: pg work has no mini fallback", () => {
-  assert.equal(gate.affectedHosts().some((host) => host.kind === "mini"), false)
-  assert.ok(gate.affectedHosts().some((host) => host.box))
-})
-
 test("policy: interruption before client launch cannot strand admission", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "gate-prelaunch-stop-")), path = join(directory, "pg.lock")
   t.after(() => rmSync(directory, { recursive: true, force: true }))
@@ -244,7 +239,7 @@ test("policy: proven capacity non-launch releases admission for the next gate", 
 test("policy: an interrupted gate releases admission after its client exits, retaining recovery metadata", { timeout: 10000 }, async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "gate-handled-signal-")), path = join(directory, "pg.lock"), client = join(directory, "client"), ready = join(directory, "ready")
   t.after(() => rmSync(directory, { recursive: true, force: true }))
-  writeFileSync(client, `#!${process.execPath}\nimport {writeFileSync} from 'node:fs';process.on('SIGTERM',()=>process.exit(0));console.log('[lat-run] fixture-host slot 3\\ncfbox: [1] box deadbeef (pg, 4 vCPU) started in 1s\\nTOKEN=must-not-be-recorded');writeFileSync(${JSON.stringify(ready)},'ready');setInterval(()=>{},100);\n`, { mode: 0o755 })
+  writeFileSync(client, `#!${process.execPath}\nimport {writeFileSync} from 'node:fs';process.on('SIGTERM',()=>process.exit(0));console.log('cfbox: [1] box deadbeef (pg, 4 vCPU) started in 1s\\nTOKEN=must-not-be-recorded');writeFileSync(${JSON.stringify(ready)},'ready');setInterval(()=>{},100);\n`, { mode: 0o755 })
   const controller = new AbortController()
   const running = gate.withPgAdmission(() => gate.onFarm(directory, { labels: [], vitest: true }, { clients: [client], signal: controller.signal }), { path, signal: controller.signal })
   const rejected = assert.rejects(running, /fixture cancellation/)
@@ -258,7 +253,6 @@ test("policy: an interrupted gate releases admission after its client exits, ret
   assert.equal(typeof record.clients[0].startTime, "string")
   assert.ok(existsSync(join(`${path}.queue`, ticket, "external-work-stopped")))
   assert.deepEqual(record.clients[0].recovery.boxes, [{ job: 1, idPrefix: "deadbeef", image: "pg", cpu: 4 }])
-  assert.deepEqual(record.clients[0].recovery.servers, [{ host: "fixture-host", slot: 3 }])
   assert.ok(!JSON.stringify(record).includes("must-not-be-recorded"))
   assert.equal(existsSync(record.clients[0].log), false, "recovery metadata survives temporary log cleanup")
   let entered = false
@@ -457,23 +451,6 @@ test("policy: an incomplete audit refuses if land-log cannot be written", async 
   process.env.SMITHERS_REVIEWS_DIR = join(directory, "not-a-directory"); writeFileSync(process.env.SMITHERS_REVIEWS_DIR, "occupied")
   assert.throws(() => logLanding(directory, "tip", { reviewed: [], overridden: [], gate: { status: "incomplete", stage: "pg-admission", proven: { targets: 0, files: 0, sharedFailures: 0 } } }), /incomplete.*audit/i)
   assert.match(readFileSync(overrideInbox.path, "utf8"), /gate: incomplete, stage=pg-admission/)
-})
-
-test("policy: completed Latitude failure survives an incomplete cfbox batch", async (t) => {
-  const directory = mkdtempSync(join(tmpdir(), "head-farm-proof-")), marker = join(directory, "latitude-ended")
-  const keys = ["SMITHERS_LAT_RUN", "SMITHERS_CFBOX", "SMITHERS_AFFECTED_LOCK"], previous = keys.map(key => process.env[key])
-  t.after(() => { keys.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i] }); rmSync(directory, { recursive: true, force: true }) })
-  process.env.SMITHERS_LAT_RUN = join(directory, "latitude")
-  process.env.SMITHERS_CFBOX = join(directory, "cfbox")
-  process.env.SMITHERS_AFFECTED_LOCK = join(directory, "pg.lock")
-  writeFileSync(process.env.SMITHERS_LAT_RUN, `#!${process.execPath}\nconst fs=require('node:fs'),r=JSON.parse(Buffer.from(process.argv.at(-1),'base64'));console.error('[lat-run] test-host slot 1');console.log('SMITHERS_AFFECTED '+Buffer.from(JSON.stringify({targets:{results:r.labels.map(label=>({label,status:'failed'}))}})).toString('base64'));setTimeout(()=>fs.writeFileSync(${JSON.stringify(marker)},'ended'),30);\n`, { mode: 0o755 })
-  writeFileSync(process.env.SMITHERS_CFBOX, `#!${process.execPath}\nconst fs=require('node:fs');const timer=setInterval(()=>{if(fs.existsSync(${JSON.stringify(marker)})){clearInterval(timer);setTimeout(()=>{console.error('cfbox: [1] no pg 4-vCPU box became free (CFBOX_WAIT_MAX=1)');process.exit(125)},100)}},10);\n`, { mode: 0o755 })
-  const input = source(["apps/mvp/src/main.ts", ".smithers/target-index.json"]), read = input.read, bytes = input.baseBytes
-  const rows = JSON.parse(read(".smithers/target-index.json")); rows.find(row => row.label === "//apps/mvp:rules").rule = "Docker.Test"
-  input.read = path => path === ".smithers/target-index.json" ? JSON.stringify(rows) : read(path)
-  input.baseBytes = path => path === ".smithers/target-index.json" ? Buffer.from("[]") : bytes(path)
-  await assert.rejects(gate.affectedTests(directory, { source: input }), error => error.status === "refused" && error.regressions.includes("//apps/mvp:rules (failed target)"))
-  assert.equal(existsSync(marker), true)
 })
 
 test("policy: proven failures win the wall bound when a head or parent sibling ignores cancellation", async (t) => {

@@ -48,6 +48,14 @@ test("repairs two parallel claims and only lane-added references; repeat is idem
   checkNumbers(root)
 })
 
+test("a longer or higher-numbered migration name that contains the renamed one is left alone", (t) => {
+  const root = parallel(t)
+  const line = (n) => `// ${n}_lane, ${n}_lane_v2, ${n}_lane-b, 1${n}_lane, "${n}_lane"\n`
+  writeFileSync(join(root, "notes.ts"), line("0076"))
+  applyNumbers(root, planNumbers(root, "published"))
+  assert.equal(readFileSync(join(root, "notes.ts"), "utf8"), '// 0077_lane, 0076_lane_v2, 0076_lane-b, 10076_lane, "0077_lane"\n')
+})
+
 test("a lane of several commits renumbers each commit's own additions, so every commit stays valid on main", (t) => {
   const root = fixture(t)
   const base = jj(root, ["log", "-r", "published", "--no-graph", "-T", "commit_id"])
