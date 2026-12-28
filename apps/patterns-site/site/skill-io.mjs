@@ -7,6 +7,17 @@ import { icon } from "./icons.mjs"
 import { importPanel, linkPanel, preview, requirementsPanel } from "./panels.mjs"
 import { patternUrl, shareUrl } from "./share.mjs"
 
+// Safari requires a write during the click. Give it a promise when compressing
+// a share link or waiting for a connection prompt.
+export function writeClipboard(text) {
+  if (typeof text === "string") return navigator.clipboard.writeText(text)
+  if (window.ClipboardItem && navigator.clipboard?.write) {
+    const blob = text.then(value => new Blob([value], { type: "text/plain" }))
+    return navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })])
+  }
+  return text.then(value => navigator.clipboard.writeText(value))
+}
+
 export function download(contents, filename, mime) {
   const url = URL.createObjectURL(new Blob([contents], { type: mime }))
   const link = document.createElement("a")
@@ -141,12 +152,12 @@ export function skillFiles({ client, current, load, modal, popup, guide, notify,
 
   async function copyLink(url, button) {
     try {
-      await navigator.clipboard.writeText(url)
+      await writeClipboard(url)
       if (!button) return notify("Share link copied. Stored in the URL hash — nothing is uploaded.")
       button.innerHTML = icon("check", 15) + "Copied link"
       setTimeout(() => { button.innerHTML = icon("link", 15) + "Copy link" }, 2000)
     } catch {
-      modal(linkPanel(url), "link-panel")
+      modal(linkPanel(await url), "link-panel")
       find("textarea").select()
     }
   }
@@ -173,7 +184,7 @@ export function skillFiles({ client, current, load, modal, popup, guide, notify,
     actions: {
       share: async () => {
         try {
-          await copyLink(await shareUrl(current(), location.href))
+          await copyLink(shareUrl(current(), location.href))
         } catch (error) {
           notify(error.message)
         }

@@ -817,6 +817,60 @@ test("more export options keeps the selected coding agent in Add to project", as
   assert.equal(await previewText(page), installPrompt(flow, "codex"))
 })
 
+test("Share starts a clipboard write during the click while compression finishes", async t => {
+  const page = await open(t)
+  await page.fill("#name", "Shared review 🌿")
+  // WebKit requires the write to begin in the click. Let the real ClipboardItem
+  // resolve its promised text, without touching the system clipboard.
+  const started = await page.evaluate(() => {
+    let writing = false
+    Object.defineProperty(navigator, "clipboard", { value: {
+      async write([item]) {
+        writing = true
+        window.shared = await (await item.getType("text/plain")).text()
+      },
+      async writeText(text) { window.shared = text }
+    } })
+    document.querySelector('[data-action="share"]').click()
+    return writing
+  })
+  assert.equal(started, true)
+  await page.locator("#notice").filter({ hasText: "Share link copied" }).waitFor()
+  const shared = await page.evaluate(() => window.shared)
+  assert.match(new URL(shared).hash, /^#flow=/)
+  await page.goto(shared)
+  await page.locator("#notice").filter({ hasText: "Opened shared flow." }).waitFor()
+  assert.equal(await page.inputValue("#name"), "Shared review 🌿")
+})
+
+test("Share copies plain text when ClipboardItem is unavailable", async t => {
+  const page = await open(t)
+  await page.evaluate(() => {
+    Object.defineProperty(window, "ClipboardItem", { value: undefined })
+    Object.defineProperty(navigator, "clipboard", { value: {
+      async writeText(text) { window.shared = text }
+    } })
+  })
+  await action(page, "share")
+  await page.locator("#notice").filter({ hasText: "Share link copied" }).waitFor()
+  assert.match(new URL(await page.evaluate(() => window.shared)).hash, /^#flow=/)
+})
+
+test("Share selects the completed link if clipboard access is refused immediately", async t => {
+  const page = await open(t)
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: {
+      async write() { throw new Error("Denied") },
+      async writeText() { throw new Error("Denied") }
+    } })
+  })
+  await action(page, "share")
+  const link = page.locator("#popup[open] textarea[readonly]")
+  const value = await link.inputValue()
+  assert.match(new URL(value).hash, /^#flow=/)
+  assert.equal(await link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), value)
+})
+
 test("a copied flow opens at boot and on hash change, leaving the local draft recoverable", async t => {
   const page = await open(t)
   await grantClipboard(page)

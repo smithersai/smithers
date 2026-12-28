@@ -19,7 +19,7 @@ import { mountModes } from "./modes.mjs"
 import { revisionOf } from "./run-trace.mjs"
 import { addInput, bindings, connect, editInput, highlight } from "./connections.mjs"
 import { connectPrompt, createMcpBridge } from "./mcp-bridge.mjs"
-import { download, skillFiles } from "./skill-io.mjs"
+import { download, skillFiles, writeClipboard } from "./skill-io.mjs"
 import { readUrlFlow } from "./share.mjs"
 import { mountCreateFlow } from "./create-flow-mount.mjs"
 import { originFor, variantsFor } from "./variants.mjs"
@@ -631,16 +631,6 @@ function openConnectDialog(welcome = false) {
   promptCopy = null
   modal(connectView(mcpBridge.getState()), welcome ? "connect welcome" : "connect")
   popup.addEventListener("close", () => { firstVisit = false }, { once: true })
-}
-
-// Start the clipboard write inside the click. Safari refuses one that begins
-// after the session request, so the browser gets a promise of the text.
-function writeClipboard(text) {
-  if (window.ClipboardItem && navigator.clipboard?.write) {
-    const blob = text.then(value => new Blob([value], { type: "text/plain" }))
-    return navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })])
-  }
-  return text.then(value => navigator.clipboard.writeText(value))
 }
 
 async function copyConnectPrompt(client) {
