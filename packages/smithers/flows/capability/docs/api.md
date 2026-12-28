@@ -646,9 +646,11 @@ permission_denied: <action:resource>: <reason>
 grant store <code>: <message>
 ```
 
-Every field escapes C0 and C1 controls, doubles a literal backslash, is limited to `maxDisplayFieldLength`
-UTF-16 code units, and ends with a visible `…[truncated]` marker when cut, so
-an agent-chosen resource cannot forge extra log lines. Ordinary non-ASCII text
+Every field escapes C0 and C1 controls, Unicode format characters (`Cf`,
+including bidi controls) and line and paragraph separators (`Zl`, `Zp`),
+doubles a literal backslash, is limited to `maxDisplayFieldLength` UTF-16 code
+units, and ends with a visible `…[truncated]` marker when cut, so an
+agent-chosen resource cannot forge or reorder log lines. Other non-ASCII text
 is unchanged.
 
 ### Permission.toPlatformError

@@ -27,12 +27,11 @@ imports no `node:` built-in, so it also runs under Bun and in a browser.
 ## Example
 
 ```typescript
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
-import { digest, digestSync } from "@smthrs/crypto"
+import { digest, digestSync, WebCrypto } from "@smthrs/crypto"
 import { Effect } from "effect"
 
 const injected = await Effect.runPromise(
-  digest("hello").pipe(Effect.provide(NodeCrypto.layer))
+  digest("hello").pipe(Effect.provide(WebCrypto.layer))
 )
 const synchronous = digestSync("hello")
 

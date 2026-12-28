@@ -49,4 +49,13 @@ describe("README public API", () => {
     const missing = Object.keys(Crypto).filter((name) => !new RegExp(`\`${name}[\`(.]`).test(section))
     expect(missing).toEqual([])
   })
+
+  it("installs every package the example imports", () => {
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8")
+    const installed = /npm install (.*)/.exec(readme)![1]!.replaceAll("@next", "").split(" ")
+    const example = readme.split("## Example\n")[1]!.split("\n## ")[0]!
+    const imported = Array.from(example.matchAll(/from "((?:@[^/"]+\/)?[^/"]+)/g), (match) => match[1])
+    expect(imported.length).toBeGreaterThan(0)
+    expect(installed).toEqual(expect.arrayContaining(imported))
+  })
 })

@@ -46,6 +46,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { hostname } from "node:os"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { stripVTControlCharacters } from "node:util"
+import { cutText } from "../internal/cutText.ts"
 import { quoteGitPatchPaths } from "../internal/gitPatchPaths.ts"
 import { JjInternalFault } from "../internal/JjInternalFault.ts"
 import { NodeJjHost, type NodeJjHostService } from "../internal/NodeJjHost.ts"
@@ -108,13 +109,7 @@ const commandLimit = 512
  */
 const reportedLimit = 4096
 
-/**
- * `text` cut to `limit` characters. The ellipsis is part of the budget, so a
- * recorded field never exceeds the limit this module names.
- */
-const bounded = (text: string, limit: number): string => text.length > limit ? `${text.slice(0, limit - 1)}…` : text
-
-const commandOf = (args: ReadonlyArray<string>): string => bounded(`jj ${args.join(" ")}`, commandLimit)
+const commandOf = (args: ReadonlyArray<string>): string => cutText(`jj ${args.join(" ")}`, commandLimit)
 
 /**
  * jj's revision vocabulary, anchored so a diagnostic about a PATH rather than a
@@ -177,7 +172,7 @@ const classify = (method: string, args: ReadonlyArray<string>, output: Output): 
     module: MODULE,
     method,
     command: commandOf(args),
-    message: `jj ${method}: ${bounded(reported, reportedLimit)}`
+    message: `jj ${method}: ${cutText(reported, reportedLimit)}`
   })
 }
 

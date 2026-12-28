@@ -22,20 +22,9 @@ only in one of these ways derive the same key:
 | `-0`                                           | `0`.                                                         |
 | A member whose value is `undefined`            | The member is absent.                                        |
 | A member whose value is a function or a symbol | The member is absent.                                        |
-| An `undefined` array element or an array hole  | `null`.                                                      |
-| A boxed `String` or `Number`                   | The primitive it wraps.                                      |
-| An `effect` `Redacted`                         | The literal string `"<redacted>"`.                           |
+| A boxed `String`, `Number` or `Boolean`        | The primitive it wraps.                                      |
 
-The `Redacted` row is the one that bites. Redaction is a `toJSON` method, so
-canonicalization serializes the placeholder, not the secret. Two different
-secrets produce one canonical document and therefore one key. Nothing fails.
-A protocol that keys on a `Redacted` field silently treats two different
-credentials as the same work, and a cache built on it serves one caller's
-result to another. Never put a `Redacted` value in key material. If a
-credential must contribute to an identity, derive a separate digest from it
-deliberately and hash that.
-
-Where any other erasure matters to your identity, encode the distinction
+Where an erasure matters to your identity, encode the distinction
 explicitly. A tag field or a sentinel string survives; the JavaScript-level
 difference does not.
 
@@ -49,6 +38,12 @@ the document, so `["a", "bc"]` and `["ab", "c"]` are different keys, and so are
 Canonicalization refuses rather than approximates, so derivation fails with the
 code `canonicalization_failed` for:
 
+- An `effect` `Redacted`, at any depth. Its `toJSON` returns a placeholder, so two
+  secrets would otherwise share one key. If a credential must contribute to an
+  identity, derive a separate digest from it and hash that.
+- `undefined`, a function, or a symbol as the whole input or as an array element,
+  including an array hole. JSON would turn the element into `null`.
+- An invalid `Date`.
 - `NaN`, `Infinity`, and `-Infinity`.
 - A `BigInt`.
 - A lone UTF-16 surrogate, in a key or a value.

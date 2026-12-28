@@ -28,6 +28,7 @@ import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import type * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
+import { cutText } from "../internal/cutText.ts"
 import { JjInternalFault } from "../internal/JjInternalFault.ts"
 import { Jj, JjError, jjErrorCause, JjErrorCode } from "../Jj.ts"
 import type { SyncFsLike } from "./WasiFs.ts"
@@ -48,7 +49,7 @@ const MODULE = "BrowserJj"
 const excerptLimit = 256
 
 /** The ellipsis is part of the budget, so an excerpt never exceeds the limit it names. */
-const excerpt = (text: string): string => text.length > excerptLimit ? `${text.slice(0, excerptLimit - 1)}…` : text
+const excerpt = (text: string): string => cutText(text, excerptLimit)
 
 /**
  * The exports the frozen `flows_jj.wasm` ABI guarantees: a reactor
@@ -175,6 +176,16 @@ const exchange = (abi: AbiExports, request: Record<string, unknown>): string => 
     } catch {
       // Freeing after a trap can itself trap; the original failure wins.
     }
+  }
+}
+
+/** Whether a response is the success envelope. Anything else, unparsable text included, is for {@link decodeResponse}. */
+const isOkResponse = (text: string): boolean => {
+  try {
+    const parsed: unknown = JSON.parse(text)
+    return isRecord(parsed) && isRecord(parsed.ok)
+  } catch {
+    return false
   }
 }
 
@@ -561,8 +572,7 @@ const create = (options: BrowserJjOptions): {
                 } catch (cause) {
                   if (method !== "snapshot" || (cause as { code?: string }).code !== "ENOENT") throw cause
                   const initialized = call({ op: "init", root: request.root })
-                  const response: unknown = JSON.parse(initialized)
-                  if (!isRecord(response) || !isRecord(response.ok)) return decodeResponse(method, command, initialized)
+                  if (!isOkResponse(initialized)) return decodeResponse(method, command, initialized)
                 }
               }
               text = call(request)

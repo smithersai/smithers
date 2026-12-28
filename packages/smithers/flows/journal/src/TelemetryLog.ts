@@ -491,6 +491,15 @@ const others = (
   return keys.length === 0 ? {} : snapshotAnnotations(fiberAnnotations, budget, keys)
 }
 
+/** An invalid date has no ISO form, and losing its timestamp must not lose the record. */
+const isoTimestamp = (date: Date): string => {
+  try {
+    return date.toISOString()
+  } catch {
+    return unrenderableMarker
+  }
+}
+
 /**
  * Snapshots one Effect log event into a bounded, redacted, decodable
  * {@link Log}.
@@ -511,6 +520,7 @@ export const snapshot = (options: Logger.Options<unknown>, settings: SnapshotOpt
     ? Math.max(0, Math.min(maximumSnapshotBytes, Math.floor(requested)))
     : maximumSnapshotBytes
   const bounded = settings.maximumBytes !== undefined
+  const timestamp = isoTimestamp(options.date)
   // A fallback can outlive both the caller and its fiber. Give attribution
   // its own bounded copy even if the record budget or fiber was unusable.
   const kept = () =>
@@ -537,7 +547,7 @@ export const snapshot = (options: Logger.Options<unknown>, settings: SnapshotOpt
         cause: { version: 1, reasons: [] },
         fiberId: options.fiber.id,
         ...ids,
-        timestamp: options.date.toISOString()
+        timestamp
       })).byteLength
       : 0
     const project = (room: number) => {
@@ -562,7 +572,7 @@ export const snapshot = (options: Logger.Options<unknown>, settings: SnapshotOpt
         cause: snapshotCause(options.cause, budget),
         fiberId: options.fiber.id,
         ...ids,
-        timestamp: options.date.toISOString()
+        timestamp
       }
       // A scalar message can spend the whole value budget. Reserve the actual
       // record envelope first so the final size check does not discard its prefix.
@@ -597,7 +607,7 @@ export const snapshot = (options: Logger.Options<unknown>, settings: SnapshotOpt
       annotations: kept(),
       cause: { version: 1, reasons: [] },
       fiberId: options.fiber.id,
-      timestamp: options.date.toISOString()
+      timestamp
     }
   }
 }

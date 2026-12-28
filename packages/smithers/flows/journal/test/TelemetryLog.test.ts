@@ -291,6 +291,19 @@ describe("TelemetryLog", () => {
     })
   })
 
+  it("keeps the message of a record whose date is invalid", () => {
+    for (const maximumBytes of [undefined, 512]) {
+      const record = direct((fiber) => ({
+        message: "kept",
+        logLevel: "Info",
+        cause: Cause.empty,
+        fiber,
+        date: new Date(Number.NaN)
+      }), maximumBytes === undefined ? {} : { maximumBytes })
+      expect(record).toMatchObject({ message: "kept", timestamp: unrenderableMarker })
+    }
+  })
+
   it("persists ordered fail, defect, and interrupt reasons with redaction", () => {
     const cause = Cause.combine(
       Cause.fail(new Error("request failed token=sk-live-abcdefgh")),

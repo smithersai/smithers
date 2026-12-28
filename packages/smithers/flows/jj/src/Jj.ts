@@ -21,6 +21,7 @@
 import type * as Permission from "@smthrs/capability/Permission"
 import { Context, Effect, Layer, Schema } from "effect"
 import type { PlatformError } from "effect/PlatformError"
+import { cutText } from "./internal/cutText.ts"
 
 /**
  * Why a jj operation failed, as a closed and stable set.
@@ -106,8 +107,7 @@ export const JjErrorCause = Schema.Struct({
  */
 export type JjErrorCause = typeof JjErrorCause.Type
 
-const truncateCauseField = (value: string): string =>
-  value.length > causeMessageLimit ? `${value.slice(0, causeMessageLimit - 1)}…` : value
+const truncateCauseField = (value: string): string => cutText(value, causeMessageLimit)
 
 /**
  * Reads one string field of a failure. A getter that throws reads as absent:
