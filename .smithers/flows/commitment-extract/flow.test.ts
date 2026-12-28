@@ -22,7 +22,7 @@ import CommitmentVerify, {
   type Request as VerifyRequest
 } from "../commitment-verify/flow.ts"
 import CommitmentExtract, { ingestMessage, layer as extractLayer, type Request as ExtractRequest } from "./flow.ts"
-import { loadFile, MAX_COMMITMENTS } from "./store.ts"
+import { loadFile, MAX_COMMITMENTS, StoreBusy, withLock } from "./store.ts"
 
 const tmp = mkdtempSync(join(tmpdir(), "commitment-test-"))
 after(() => rmSync(tmp, { recursive: true, force: true }))
@@ -990,4 +990,67 @@ test("verification requests help for an unreadable store and leaves it intact", 
     assert.deepEqual(fault, { class: "user", tag: "commitment/VerifyFailed" })
     assert.equal(Fault.respond(fault, { attempt: 1, seatsLeft: 0, parksLeft: 1, replans: 0, veryHard: false }), "help")
     assert.equal(readFileSync(path, "utf8"), "incomplete record")
+  }))
+
+// Both texts had the id c-<hash of "ctx::agent::…"> under the 32-bit hash, so the second request was dropped.
+test("two requests whose short hashes collide are both recorded", () =>
+  withStore(async () => {
+    const first = ok(await doExtract(msg("user", "Fix grape zebra editor.", "h1", "2026-12-21T00:00:01Z", "ctx"), "h1"))
+    const second = ok(
+      await doExtract(msg("user", "Fix viewer umber cedar.", "h2", "2026-12-21T00:00:02Z", "ctx"), "h2")
+    )
+    assert.equal(first.added.length, 1)
+    assert.equal(second.added.length, 1)
+    assert.notEqual(first.added[0], second.added[0])
+  }))
+
+test("a store written with the old ids keeps them, and still deduplicates and supersedes", () =>
+  withStore(async () => {
+    const path = process.env["COMMITMENT_STORE"]!
+    ok(await doExtract(msg("user", "I will update the auth system.", "o1", "2026-12-21T00:00:01Z", "ctx"), "o1"))
+    writeFileSync(path, readFileSync(path, "utf8").replaceAll(/"c-[0-9a-f]{32}"/g, "\"c-1q2w3e\""))
+    const again = ok(
+      await doExtract(msg("user", "I'll update the auth system.", "o2", "2026-12-21T00:00:02Z", "ctx"), "o2")
+    )
+    assert.deepEqual([again.added, again.total], [[], 1])
+    const corrected = ok(
+      await doExtract(
+        msg("user", "Actually, I'll update the auth system with new tokens.", "o3", "2026-12-21T00:00:03Z", "ctx"),
+        "o3"
+      )
+    )
+    assert.deepEqual(corrected.superseded, ["c-1q2w3e"])
+    assert.equal(loadFile(path).commitments[0]!.supersededBy, corrected.added[0])
+  }))
+
+test("a store another writer holds is a wait that names the writer, and nothing changes", () =>
+  withStore(async () => {
+    const path = process.env["COMMITMENT_STORE"]!
+    ok(await doExtract(msg("user", "I will fix the parser.", "b1", "2026-12-21T00:00:01Z"), "b1"))
+    const before = readFileSync(path, "utf8")
+    // The other writer's lock, taken for real: both flows run while it is held.
+    let failures: ReadonlyArray<Fault.Fault> = []
+    const running = withLock(path, () => {
+      const lock = readFileSync(`${path}.lock`, "utf8")
+      assert.match(lock, new RegExp(`^process ${process.pid} on .+ since \\d{4}-`))
+      assert.throws(() => withLock(path, () => assert.fail("entered a held lock")), (error) => {
+        failures = [Fault.of(error)]
+        return error instanceof StoreBusy && error.message.includes(lock)
+      })
+      return lock
+    })
+    assert.deepEqual(failures, [{ class: "wait", tag: "commitment/StoreBusy" }])
+    writeFileSync(`${path}.lock`, running)
+    const refused = (exit: Exit.Exit<unknown, unknown>) => {
+      assert.ok(Exit.isFailure(exit))
+      assert.deepEqual(Fault.of(Cause.squash(exit.cause)), { class: "wait", tag: "commitment/StoreBusy" })
+    }
+    refused(await doExtract(msg("user", "I will add a test.", "b2", "2026-12-21T00:00:02Z"), "b2"))
+    refused(await doVerify({ evidence: [] }, "b3"))
+    assert.equal(readFileSync(path, "utf8"), before)
+    rmSync(`${path}.lock`)
+    assert.equal(
+      ok(await doExtract(msg("user", "I will add a test.", "b2", "2026-12-21T00:00:02Z"), "b4")).added.length,
+      1
+    )
   }))

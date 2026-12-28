@@ -26,10 +26,11 @@ import {
   MAX_EVIDENCE_PER_COMMITMENT,
   OverrideVerdict,
   saveFile,
+  StoreBusy,
   withLock
 } from "../commitment-extract/store.ts"
 
-const implementationVersion = "commitment-verify/v3"
+const implementationVersion = "commitment-verify/v4"
 
 export const Request = Schema.Struct({
   evidence: Schema.Array(Schema.Struct({
@@ -82,6 +83,8 @@ export class VerifyFailed extends Schema.TaggedError<VerifyFailed>()("commitment
 
 // The stored error has no retry code. Ask for input or store repair before replay.
 Fault.register("commitment/VerifyFailed", "user")
+
+const Failure = Schema.Union([VerifyFailed, StoreBusy])
 
 export const verifyCommitments = (
   file: CommitmentFile,
@@ -291,7 +294,7 @@ export const Verify = Action.make("commitment-verify/run", {
   implementationVersion,
   payload: Request,
   success: VerifyResult,
-  error: VerifyFailed,
+  error: Failure,
   nondeterministic: true
 })
 
@@ -308,7 +311,7 @@ export const layer = Verify.toLayer(
           return result
         })
       },
-      catch: (error) => new VerifyFailed({ message: String(error) })
+      catch: (error) => error instanceof StoreBusy ? error : new VerifyFailed({ message: String(error) })
     }),
   { implementationVersion }
 )
@@ -350,6 +353,6 @@ export default Flow.make("commitment-verify", {
   modelInvocable: false,
   payload: Request,
   success: VerifyResult,
-  error: VerifyFailed,
+  error: Failure,
   body: Node.capture({ implementationVersion }, (input) => Verify.call(input))
 })

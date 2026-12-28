@@ -128,13 +128,17 @@ export async function prepare(kind, eventPath = process.env.GITHUB_EVENT_PATH) {
   }
   let files = []
   if (kind === "pr") {
-    const rows = await api(`/repos/${repository}/pulls/${subject.number}/files?per_page=100`)
     let remaining = MAX_PATCH_BYTES
-    files = rows.map((row) => {
-      const patch = typeof row.patch === "string" ? row.patch.slice(0, remaining) : ""
-      remaining -= patch.length
-      return { filename: row.filename, status: row.status, additions: row.additions, deletions: row.deletions, patch }
-    })
+    // GitHub lists at most 3,000 files of a pull request. Every name reaches the context; only patches share a budget.
+    for (let page = 1; page <= 30; page++) {
+      const rows = await api(`/repos/${repository}/pulls/${subject.number}/files?per_page=100&page=${page}`)
+      files.push(...rows.map((row) => {
+        const patch = typeof row.patch === "string" ? row.patch.slice(0, remaining) : ""
+        remaining -= patch.length
+        return { filename: row.filename, status: row.status, additions: row.additions, deletions: row.deletions, patch }
+      }))
+      if (rows.length < 100) break
+    }
   }
   const context = {
     kind,

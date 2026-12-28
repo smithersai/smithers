@@ -1,5 +1,7 @@
+import * as Fault from "@smthrs/flow/Fault"
 import { Schema } from "effect"
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
+import { hostname } from "node:os"
 import { dirname } from "node:path"
 
 export const Owner = Schema.Literals(["user", "agent"])
@@ -94,13 +96,35 @@ export const loadFile = (path: string): CommitmentFile => {
   }
 }
 
+/** Another writer holds the store's lock. Nothing was read or written, so the same call can succeed later. */
+export class StoreBusy extends Schema.TaggedError<StoreBusy>()("commitment/StoreBusy", {
+  lock: Schema.String,
+  holder: Schema.String
+}) {
+  override get message() {
+    return `${this.lock} is held by ${this.holder}; if that process has stopped, remove the file`
+  }
+}
+Fault.register("commitment/StoreBusy", "wait")
+
 // Fail closed on EEXIST: if another writer holds the lock, throw instead of
 // deleting their lock. After a crash, manually remove .flows/commitments.json.lock.
 export const withLock = <A>(path: string, body: () => A): A => {
   const lockPath = path + ".lock"
   mkdirSync(dirname(lockPath), { recursive: true, mode: 0o700 })
-  const fd = openSync(lockPath, "wx", 0o600)
+  let fd: number
   try {
+    fd = openSync(lockPath, "wx", 0o600)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+    let holder = ""
+    try {
+      holder = readFileSync(lockPath, "utf8")
+    } catch { /* Released since; the caller's next try gets it. */ }
+    throw new StoreBusy({ lock: lockPath, holder: holder || "an unnamed writer" })
+  }
+  try {
+    writeFileSync(fd, `process ${process.pid} on ${hostname()} since ${new Date().toISOString()}`)
     return body()
   } finally {
     closeSync(fd)

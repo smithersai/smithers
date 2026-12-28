@@ -72,6 +72,35 @@ describe("GitHub triage report contract", () => {
 })
 
 describe("GitHub triage preparation", () => {
+  it("lists every changed file of a pull request, so one past the first page is not missed", async () => {
+    const root = mkdtempSync(join(tmpdir(), "smithers-triage-"))
+    const previous = { cwd: process.cwd(), token: process.env.GH_TOKEN, repository: process.env.GITHUB_REPOSITORY, fetch: globalThis.fetch }
+    const all = Array.from({ length: 230 }, (_, index) => ({ filename: `src/${index}.ts`, status: "modified", additions: 1, deletions: 0, patch: `+${index}` }))
+    try {
+      process.chdir(root)
+      process.env.GH_TOKEN = "test-token"
+      delete process.env.GITHUB_REPOSITORY
+      const eventPath = join(root, "event.json")
+      writeFileSync(eventPath, JSON.stringify({ repository: { full_name: "owner/repo" }, pull_request: { number: 7, title: "Large", changed_files: 230, user: { login: "opener" } } }))
+      // GitHub's pagination: page 1 when none is named, at most 100 rows.
+      globalThis.fetch = async (url) => {
+        const page = Number(new URL(url).searchParams.get("page") ?? 1)
+        return { ok: true, json: async () => all.slice((page - 1) * 100, page * 100) }
+      }
+      const context = await prepare("pr", eventPath)
+      assert.equal(context.changedFiles, 230)
+      assert.deepEqual(context.files, all)
+    } finally {
+      globalThis.fetch = previous.fetch
+      process.chdir(previous.cwd)
+      if (previous.token === undefined) delete process.env.GH_TOKEN
+      else process.env.GH_TOKEN = previous.token
+      if (previous.repository === undefined) delete process.env.GITHUB_REPOSITORY
+      else process.env.GITHUB_REPOSITORY = previous.repository
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it("includes paginated issue comments in the context, bounded to three pages", async () => {
     const root = mkdtempSync(join(tmpdir(), "smithers-triage-"))
     const previous = { cwd: process.cwd(), token: process.env.GH_TOKEN, repository: process.env.GITHUB_REPOSITORY, fetch: globalThis.fetch }

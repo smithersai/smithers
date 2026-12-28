@@ -115,9 +115,10 @@ input limits, store capacity or a file problem. Inspect the failure and correct
 its cause before replaying the action.
 
 The writer creates a private temporary file and renames it under an exclusive
-lock. If the lock is busy, wait for the active writer before retrying.
-Only remove a stale `.flows/commitments.json.lock` after confirming the writer
-has stopped. To reset a disposable demo, remove its store after all writers
+lock. A busy lock fails with `commitment/StoreBusy`, class `wait`, and changes
+nothing: wait for the active writer, then retry. The error names the lock's
+process and host. Only remove a stale `.flows/commitments.json.lock` after
+confirming that process has stopped. To reset a disposable demo, remove its store after all writers
 exit. This leaves the Smithers run journal intact.
 
 The flows use `@smthrs/flow` for declarations and actions, `@smthrs/plan`

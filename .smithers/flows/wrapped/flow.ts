@@ -110,6 +110,7 @@ export default Flow.make("wrapped", {
     "Run Claude Code or Codex on a task with the memory a native agent starts with and the shared Smithers prompt appended through its own mechanism.",
   capabilities: ["*"],
   effects: { reads: ["**"], writes: ["**"], mode: "expected", onConflict: "serialize", tier: "irreversible" },
+  modelInvocable: false,
   payload,
   success: Success,
   error: Schema.Union([Memory.MemoryFailed, WrappedFailed]),

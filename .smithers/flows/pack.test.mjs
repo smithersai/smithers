@@ -794,10 +794,14 @@ describe("discovery over the project flows directory", () => {
       "issue-sweep/work",
       "merge-queue",
       "learning",
+      "memory/calibrate",
       "memory/mine",
       "notification-policy",
       "quality",
+      "release",
+      "release-content",
       "rollout",
+      "wrapped",
       "todo",
       "docs-sync",
       "example-verify",
@@ -935,7 +939,6 @@ describe("discovery over the project flows directory", () => {
         ...unavailablePayloads.map((name) =>
           `unsupported_module_metadata at ${name}/flow.ts: Payload schema cannot be projected statically; retaining its module locator`
         ),
-        "unsupported_module_metadata at issue-sweep/flow.ts: Effect tier compensable under-classifies declared authority; using irreversible",
         "unsupported_module_metadata at issue-sweep/work/flow.ts: Effect tier compensable under-classifies declared authority; using irreversible",
         "unsupported_module_metadata at review/flow.ts: Effect tier sealed under-classifies declared authority; using irreversible",
         // `wiki` declares its own paths rather than inheriting the delegating

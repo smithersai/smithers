@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { type CommitmentFile, MAX_COMMITMENTS, MAX_MESSAGE_TEXT, type Owner } from "./store.ts"
 
 const CURLY_APOSTROPHE = /[‘’′]/g
@@ -66,14 +67,8 @@ const canonicalize = (text: string): string => {
   return s.replace(/\s+/g, " ").trim()
 }
 
-const stableId = (context: string, owner: string, canonical: string): string => {
-  const input = `${context}::${owner}::${canonical}`
-  let hash = 0
-  for (let i = 0; i < input.length; i++) {
-    hash = ((hash << 5) - hash + input.charCodeAt(i)) | 0
-  }
-  return `c-${(hash >>> 0).toString(36)}`
-}
+const stableId = (context: string, owner: string, canonical: string): string =>
+  `c-${createHash("sha256").update(JSON.stringify([context, owner, canonical])).digest("hex").slice(0, 32)}`
 
 const stripQuotesAndFences = (text: string): ReadonlyArray<string> => {
   const lines = normalizeCurly(text).split("\n")
@@ -244,8 +239,14 @@ export const applyExtraction = (
     }
   }
 
+  // Identity is the action, owner and context, not the id: a store written before SHA-256 ids holds other ids.
+  const stored = new Map<string, string>()
   for (const item of extraction.commitments) {
-    if (commitments.some((c) => c.id === item.id)) continue
+    const known = commitments.find((c) =>
+      c.context === ctx && c.owner === item.owner && canonicalize(c.text) === item.canonical
+    )
+    stored.set(item.id, known?.id ?? item.id)
+    if (known !== undefined) continue
 
     if (commitments.length >= MAX_COMMITMENTS) {
       throw new Error(
@@ -274,12 +275,12 @@ export const applyExtraction = (
 
   for (const sup of extraction.supersessions) {
     if (sup.context !== ctx) continue
-    const replacement = commitments.find((x) => x.id === sup.replacementId)
+    const replacement = commitments.find((x) => x.id === stored.get(sup.replacementId))
     if (replacement === undefined) continue
     let bestMatch: typeof commitments[number] | null = null
     let ambiguous = false
     for (const c of commitments) {
-      if (c.id === sup.replacementId) continue
+      if (c.id === replacement.id) continue
       if (c.status !== "open") continue
       if (c.context !== ctx) continue
       if (c.owner !== replacement.owner) continue
@@ -297,7 +298,7 @@ export const applyExtraction = (
     }
     if (bestMatch !== null && !ambiguous) {
       bestMatch.status = "superseded"
-      bestMatch.supersededBy = sup.replacementId
+      bestMatch.supersededBy = replacement.id
       bestMatch.updatedAt = message.timestamp
       superseded.push(bestMatch.id)
     }

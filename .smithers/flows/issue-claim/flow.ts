@@ -18,9 +18,9 @@
  *
  * @since 1.0.0
  */
-import { Action, Flow } from "@smthrs/flow"
+import { Action, Fault, Flow } from "@smthrs/flow"
 import { Node } from "@smthrs/plan"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { ModuleFailed, runModule } from "../automation/run-module.ts"
 
 /**
@@ -47,7 +47,27 @@ export const Request = Schema.Struct({
   pr: Schema.optionalKey(Schema.Boolean)
 })
 
-const implementationVersion = "issue-claim/v1"
+const implementationVersion = "issue-claim/v2"
+
+// The module's `TRANSIENT`, repeated: the registry pins what a flow imports, and refuses the module's CommonJS loader.
+const transient = 75
+
+/**
+ * GitHub limits this machine's writes (the module's exit 75). Nothing was written; the module printed `retry_at`.
+ *
+ * @since 1.0.0
+ * @category errors
+ */
+export class RateLimited extends Schema.TaggedError<RateLimited>()("issue-claim/RateLimited", {
+  issue: Schema.String
+}) {
+  override get message() {
+    return `GitHub rate limits this machine; ${this.issue} is unchanged`
+  }
+}
+Fault.register("issue-claim/RateLimited", "wait")
+
+const Failure = Schema.Union([ModuleFailed, RateLimited])
 
 /**
  * Runs `issue-claim.mjs`.
@@ -59,12 +79,13 @@ export const IssueClaim = Action.make("issue-claim/run", {
   implementationVersion,
   payload: Request,
   success: Schema.Void,
-  error: ModuleFailed,
+  error: Failure,
   nondeterministic: true
 })
 
 /**
- * The argument array `issue-claim.mjs` reads for a request.
+ * The argument array `issue-claim.mjs` reads for a request. A value is joined to its option, so text that spells an
+ * option stays text.
  *
  * @since 1.0.0
  * @category utils
@@ -72,15 +93,15 @@ export const IssueClaim = Action.make("issue-claim/run", {
 export const argv = (request: typeof Request.Type): ReadonlyArray<string> => [
   request.command,
   request.issue,
-  ...(request.by === undefined ? [] : ["--by", request.by]),
-  ...(request.note === undefined ? [] : ["--note", request.note]),
+  ...(request.by === undefined ? [] : [`--by=${request.by}`]),
+  ...(request.note === undefined ? [] : [`--note=${request.note}`]),
   ...(request.force === true ? ["--force"] : []),
-  ...(request.body === undefined ? [] : ["--body", request.body]),
-  ...(request.bodyFile === undefined ? [] : ["--body-file", request.bodyFile]),
+  ...(request.body === undefined ? [] : [`--body=${request.body}`]),
+  ...(request.bodyFile === undefined ? [] : [`--body-file=${request.bodyFile}`]),
   ...(request.close === true ? ["--close"] : []),
-  ...(request.reason === undefined ? [] : ["--reason", request.reason]),
-  ...(request.landed === undefined ? [] : ["--landed", request.landed]),
-  ...(request.receipts ?? []).flatMap((path) => ["--receipt", path]),
+  ...(request.reason === undefined ? [] : [`--reason=${request.reason}`]),
+  ...(request.landed === undefined ? [] : [`--landed=${request.landed}`]),
+  ...(request.receipts ?? []).map((path) => `--receipt=${path}`),
   ...(request.release === true ? ["--release"] : []),
   ...(request.pr === true ? ["--pr"] : [])
 ]
@@ -90,7 +111,10 @@ export const argv = (request: typeof Request.Type): ReadonlyArray<string> => [
  * @category layers
  */
 export const layer = IssueClaim.toLayer(
-  (request) => runModule(new URL("./issue-claim.mjs", import.meta.url), argv(request)),
+  (request) =>
+    runModule(new URL("./issue-claim.mjs", import.meta.url), argv(request)).pipe(
+      Effect.mapError((failed) => failed.exitCode === transient ? new RateLimited({ issue: request.issue }) : failed)
+    ),
   { implementationVersion }
 )
 
@@ -109,6 +133,6 @@ export default Flow.make("issue-claim", {
   modelInvocable: false,
   payload: Request,
   success: Schema.Void,
-  error: ModuleFailed,
+  error: Failure,
   body: Node.capture({ implementationVersion }, (request) => IssueClaim.call(request))
 })

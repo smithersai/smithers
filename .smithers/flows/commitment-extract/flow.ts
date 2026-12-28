@@ -14,9 +14,9 @@ import { Action, Fault, Flow } from "@smthrs/flow"
 import { Node } from "@smthrs/plan"
 import { Effect, Schema } from "effect"
 import { applyExtraction, extractFromMessage } from "./extract.ts"
-import { defaultStorePath, loadFile, MAX_MESSAGE_TEXT, saveFile, withLock } from "./store.ts"
+import { defaultStorePath, loadFile, MAX_MESSAGE_TEXT, saveFile, StoreBusy, withLock } from "./store.ts"
 
-const implementationVersion = "commitment-extract/v3"
+const implementationVersion = "commitment-extract/v4"
 
 export const Request = Schema.Struct({
   message: Schema.Struct({
@@ -43,11 +43,13 @@ export class ExtractFailed extends Schema.TaggedError<ExtractFailed>()("commitme
 // The stored error has no retry code. Ask for input or store repair before replay.
 Fault.register("commitment/ExtractFailed", "user")
 
+const Failure = Schema.Union([ExtractFailed, StoreBusy])
+
 export const Extract = Action.make("commitment-extract/run", {
   implementationVersion,
   payload: Request,
   success: ExtractResult,
-  error: ExtractFailed,
+  error: Failure,
   nondeterministic: true
 })
 
@@ -88,7 +90,7 @@ export const layer = Extract.toLayer(
           return { added, cancelled, superseded, total: file.commitments.length }
         })
       },
-      catch: (error) => new ExtractFailed({ message: String(error) })
+      catch: (error) => error instanceof StoreBusy ? error : new ExtractFailed({ message: String(error) })
     }),
   { implementationVersion }
 )
@@ -113,6 +115,6 @@ export default Flow.make("commitment-extract", {
   modelInvocable: false,
   payload: Request,
   success: ExtractResult,
-  error: ExtractFailed,
+  error: Failure,
   body: Node.capture({ implementationVersion }, (input) => Extract.call(input))
 })

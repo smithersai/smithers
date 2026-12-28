@@ -726,6 +726,28 @@ describe("issue-claim, gh and the GitHub proxy end to end", { skip: hasGh ? fals
   })
 })
 
+describe("option parsing", () => {
+  it("never reads an option's value as a flag", () => {
+    const github = fakeGitHub()
+    assert.equal(cli(github, ["claim", "smithers#7"], T0, "lane-1").code, 0)
+    const { code, out } = cli(github, ["release", "smithers#7", "--note=--force"], hours(1), "lane-2")
+    assert.deepEqual([code, out.action], [2, "refused"])
+    assert.deepEqual(github.state.labels, [LABEL])
+  })
+  it("keeps a value that starts with a dash and names no option", () => {
+    const github = fakeGitHub()
+    assert.equal(cli(github, ["comment", "smithers#7", "--body", "- fixed\n- tested"]).code, 0)
+    assert.equal(github.state.comments[0].body, "- fixed\n- tested")
+  })
+  it("refuses an unknown, misspelled or valueless option before any GitHub call", () => {
+    for (const flags of [["--forse"], ["--note"], ["--note", "--force"], ["--close=yes"], ["stray"]]) {
+      const github = fakeGitHub()
+      assert.throws(() => runVia(github.gh, github.state, ["release", "smithers#7", ...flags]), (error) => error.code.startsWith("ERR_PARSE_ARGS_"), flags.join(" "))
+      assert.deepEqual(github.state.calls, [])
+    }
+  })
+})
+
 describe("completed close policy", () => {
   const close = (github, flags = []) => runVia(github.gh, github.state,
     ["comment", "smithers#7", "--body", "Fixed", "--close", ...flags])

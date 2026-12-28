@@ -41,6 +41,7 @@ import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "
 import { homedir, hostname, userInfo } from "node:os"
 import { join } from "node:path"
 import process from "node:process"
+import { parseArgs } from "node:util"
 
 import { spikeGate } from "../evidence/check-evidence.mjs"
 
@@ -207,26 +208,43 @@ export const read = ({ repo, number }, gh = defaultGh, principal) => {
 
 const mine = (claim, me) => claim && claim.by === me.by && claim.host === me.host
 
+const text = { type: "string" }, flag = { type: "boolean", default: false }
+const OPTIONS = { by: text, note: text, body: text, "body-file": text, reason: text, landed: text, receipt: { type: "string", multiple: true, default: [] }, force: flag, close: flag, pr: flag, release: flag }
+
+/**
+ * The options after the issue reference. An unknown, misspelled or valueless option is an error, and a value is never
+ * read as a flag. A value may start with a dash, as a Markdown list does; one that names an option needs `--note=--force`.
+ */
+const parseOptions = (args) => {
+  const joined = []
+  const named = (arg) => arg?.startsWith("--") && Object.hasOwn(OPTIONS, arg.slice(2))
+  for (let at = 0; at < args.length; at++) {
+    const value = args[at + 1]
+    if (named(args[at]) && OPTIONS[args[at].slice(2)].type === "string" && value?.startsWith("-") && !named(value)) {
+      joined.push(`${args[at]}=${value}`)
+      at++
+    } else joined.push(args[at])
+  }
+  return parseArgs({ args: joined, options: OPTIONS, strict: true, allowPositionals: false }).values
+}
+
 /** Runs a command through the machine's GitHub proxy, starting it first when it is not running. */
 export const run = (argv, { gh = defaultGh, now = () => new Date(), env = process.env, ensure = defaultEnsure, cwd = process.cwd(), jj = args => execFileSync("jj", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim() } = {}) => {
   const [command, ref, ...rest] = argv
-  const option = (name) => { const at = rest.indexOf(name); return at < 0 ? undefined : rest[at + 1] }
-  const flag = (name) => rest.includes(name)
   if (!["check", "claim", "release", "comment"].includes(command)) {
     throw new Error("usage: issue-claim.mjs check|claim|release|comment <repo>#<n> [--by NAME] [--note TEXT] [--force] [--body TEXT | --body-file PATH] [--close --landed SHA | --close --reason not-planned|duplicate|superseded|spike-verdict --note LINK] [--pr] [--release]")
   }
   const issue = parseRef(ref)
-  const me = { by: option("--by") || env.ISSUE_CLAIM_BY || env.CLAUDE_SESSION_NAME || `${userInfo().username}-${process.ppid}`, host: hostname() }
+  const { by, note, body: bodyText, "body-file": bodyFile, reason: closeReason, landed, receipt: receipts, force, close: closing, pr, release: releasing } = parseOptions(rest)
+  const me = { by: by || env.ISSUE_CLAIM_BY || env.CLAUDE_SESSION_NAME || `${userInfo().username}-${process.ppid}`, host: hostname() }
   const id = `${issue.repo}#${issue.number}`
-  const closeReason = option("--reason")
-  if (command === "comment" && flag("--close")) {
-    if (flag("--reason") && (!["completed", "not-planned", "duplicate", "superseded", "spike-verdict"].includes(closeReason) || (closeReason !== "completed" && !option("--note")?.trim()) || (["duplicate", "superseded"].includes(closeReason) && !/(?:[\w.-]+\/[\w.-]+#\d+|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+|\b[a-f0-9]{40}\b)/.test(option("--note"))))) return { code: 2, out: { issue: id, action: "evidence-refused", checks: [{ check: "reason", reason: "coverage" }] } }
+  if (command === "comment" && closing) {
+    if (closeReason !== undefined && (!["completed", "not-planned", "duplicate", "superseded", "spike-verdict"].includes(closeReason) || (closeReason !== "completed" && !note?.trim()) || (["duplicate", "superseded"].includes(closeReason) && !/(?:[\w.-]+\/[\w.-]+#\d+|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+|\b[a-f0-9]{40}\b)/.test(note)))) return { code: 2, out: { issue: id, action: "evidence-refused", checks: [{ check: "reason", reason: "coverage" }] } }
     if (closeReason === "spike-verdict") {
-      const checks = spikeGate({root:cwd, issue, landed:option("--landed"), note:option("--note"), receipts:rest.flatMap((arg,index) => arg === "--receipt" ? [rest[index+1]] : [])})
+      const checks = spikeGate({root:cwd, issue, landed, note, receipts})
       if (checks.length) return {code:2,out:{issue:id,action:"evidence-refused",checks}}
     }
     if (!closeReason || closeReason === "completed") {
-      const landed = option("--landed")
       try {
         if (!/^[a-f0-9]{40}$/.test(landed ?? "")) throw new Error("full SHA required")
         jj(["git", "fetch", "--remote", "origin"])
@@ -246,8 +264,8 @@ export const run = (argv, { gh = defaultGh, now = () => new Date(), env = proces
   const admit = (writes) => { identity = github.admit(issue.repo, writes) }
   const result = (code, out) => ({ code, out: { ...out, identity } })
   try {
-    if (command === "comment" && flag("--close") && closeReason === "spike-verdict") {
-      const checks = spikeGate({root:cwd, issue, landed:option("--landed"), note:option("--note"), receipts:rest.flatMap((arg,index) => arg === "--receipt" ? [rest[index+1]] : []), github:{json:path => JSON.parse(github.read(["api",path]))}})
+    if (command === "comment" && closing && closeReason === "spike-verdict") {
+      const checks = spikeGate({root:cwd, issue, landed, note, receipts, github:{json:path => JSON.parse(github.read(["api",path]))}})
       if (checks.length) return {code:2,out:{issue:id,action:"evidence-refused",checks}}
     }
     admit(0)
@@ -258,9 +276,9 @@ export const run = (argv, { gh = defaultGh, now = () => new Date(), env = proces
     const live = before && !before.stale && before.by !== "unknown"
     if (command === "check") return result(blocked ? 2 : 0, { issue: id, free: !before || before.stale, mine: Boolean(mine(before, me)), holder: before })
     if (command === "comment") {
-      const body = (option("--body") ?? (option("--body-file") ? readFileSync(option("--body-file"), "utf8") : "")).trim()
+      const body = (bodyText ?? (bodyFile ? readFileSync(bodyFile, "utf8") : "")).trim()
       if (!body) throw new Error("comment needs --body TEXT or --body-file PATH")
-      const release = flag("--release") && (!blocked || flag("--force"))
+      const release = releasing && (!blocked || force)
       const posted = initial.comments.some((comment) => {
         const existing = (comment.body ?? "").trim()
         if (existing === body) return true
@@ -268,26 +286,26 @@ export const run = (argv, { gh = defaultGh, now = () => new Date(), env = proces
         const suffix = RELEASE_SUFFIX.exec(existing.slice(body.length))
         return suffix !== null && Number.isFinite(Date.parse(suffix[1])) && new Date(suffix[1]).toISOString() === suffix[1]
       })
-      const close = flag("--close") && initial.state !== "closed"
+      const close = closing && initial.state !== "closed"
       const unlabeling = release && initial.labeled
-      const line = release && live ? releaseBody({ ...me, now: now(), note: option("--note") }) : ""
+      const line = release && live ? releaseBody({ ...me, now: now(), note }) : ""
       const comment = posted ? line : body + (line ? `\n\n${line}` : "")
       admit(Number(unlabeling) + Number(Boolean(comment)) + Number(close))
       if (unlabeling) write(unlabel)
       if (comment) write(["api", `${base}/comments`, "-f", `body=${comment}`])
       if (close) {
-        write(flag("--pr")
+        write(pr
           ? ["api", "--method", "PATCH", `repos/${issue.repo}/pulls/${issue.number}`, "-f", "state=closed"]
           : ["api", "--method", "PATCH", base, "-f", "state=closed", "-f", `state_reason=${closeReason === "duplicate" ? "duplicate" : closeReason && !["completed", "spike-verdict"].includes(closeReason) ? "not_planned" : "completed"}`])
       }
-      return result(0, { issue: id, action: posted ? "already-commented" : "commented", closed: flag("--close"), ...(closeReason ? { reason: closeReason } : {}),
-        released: release && Boolean(live || initial.labeled), ...(flag("--release") && !release ? { holder: before } : {}) })
+      return result(0, { issue: id, action: posted ? "already-commented" : "commented", closed: closing, ...(closeReason ? { reason: closeReason } : {}),
+        released: release && Boolean(live || initial.labeled), ...(releasing && !release ? { holder: before } : {}) })
     }
     if (command === "release") {
-      if (blocked && !flag("--force")) return result(2, { issue: id, action: "refused", holder: before })
+      if (blocked && !force) return result(2, { issue: id, action: "refused", holder: before })
       admit(Number(initial.labeled) + Number(Boolean(live)))
       if (initial.labeled) write(unlabel)
-      if (live) write(["api", `${base}/comments`, "-f", `body=${releaseBody({ ...me, now: now(), note: option("--note") })}`])
+      if (live) write(["api", `${base}/comments`, "-f", `body=${releaseBody({ ...me, now: now(), note })}`])
       return result(0, { issue: id, action: live || initial.labeled ? "released" : "already-released", by: me.by, host: me.host })
     }
     if (blocked) return result(2, { issue: id, action: "refused", holder: before })
@@ -299,7 +317,7 @@ export const run = (argv, { gh = defaultGh, now = () => new Date(), env = proces
     if (!initial.labeled) write(["api", `${base}/labels`, "-f", `labels[]=${LABEL}`])
     const takeover = before && before.stale && !mine(before, me) ? before.line : undefined
     try {
-      write(["api", `${base}/comments`, "-f", `body=${claimBody({ ...me, now: now(), takeover, note: option("--note") })}`])
+      write(["api", `${base}/comments`, "-f", `body=${claimBody({ ...me, now: now(), takeover, note })}`])
     } catch (error) {
       if (!initial.labeled) {
         try {

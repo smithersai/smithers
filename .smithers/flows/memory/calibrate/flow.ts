@@ -58,6 +58,7 @@ export default Flow.make("memory/calibrate", {
     onConflict: "serialize",
     tier: "irreversible"
   },
+  modelInvocable: false,
   payload: Payload,
   success: Success,
   error: Failure,
