@@ -68,8 +68,8 @@ const seats = offlineSeats(() => ({
   name: "review",
   text: [
     "```cell",
-    'const file = await ctx.call("read", { path: "/src/add.ts" })',
-    'ctx.done({ line: file.content, issue: file.content.includes("a - b") ? "Subtracts instead of adding" : "None" })',
+    "const file = await ctx.call(\"read\", { path: \"/src/add.ts\" })",
+    "ctx.done({ line: file.content, issue: file.content.includes(\"a - b\") ? \"Subtracts instead of adding\" : \"None\" })",
     "```"
   ].join("\n")
 }))

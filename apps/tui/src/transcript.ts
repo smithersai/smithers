@@ -745,11 +745,13 @@ export const patched = (transcript: Transcript, receipt: Changes.Receipt): Trans
       ? item
       : ({
         ...item,
-        calls: item.calls.map((call) => call.identity !== receipt.call ? call : ({
-          ...call,
-          patches: receipt.patches,
-          ...(receipt.inputs === undefined ? {} : { inputs: receipt.inputs })
-        }))
+        calls: item.calls.map((call) =>
+          call.identity !== receipt.call ? call : ({
+            ...call,
+            patches: receipt.patches,
+            ...(receipt.inputs === undefined ? {} : { inputs: receipt.inputs })
+          })
+        )
       })
   )
 })

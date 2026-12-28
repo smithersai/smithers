@@ -40709,6 +40709,11 @@ reported as `layer_failed` with the plugin's name, like any other build failure.
 | `maximumBytes`, `maximumDepth`                   | 16,384 bytes, 32 levels.                                                                                |
 | `budget()`, `Budget`, `maximumInlinedBytes`      | A `{ remaining }` count of inlined bytes several `resolve` calls share: 65,536 bytes.                   |
 
+Only `title` and `description` may appear beside `$ref`. Each overrides the
+definition's text for that use alone. For example,
+`{ "$ref": "#/$defs/Note", "title": "Reply" }` keeps the description from
+`Note`. A non-string label refuses `invalid` at the offending field.
+
 `property` and `at` look in the schema's own `properties` and `items` first,
 then in every `oneOf` and `anyOf` member. When several members declare the
 step, the answer is an `anyOf` of their schemas, so a literal event arg or key

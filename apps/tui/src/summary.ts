@@ -128,7 +128,8 @@ export const panel = (transcript: Transcript.Transcript, id = "summary", title =
     } else if (item.kind === "user") {
       const turn = turns.get(item.id)
       const show = turn !== undefined && (turn.files.length > 0 || turn.commands.length > 0)
-      const count = !show || turn.files.length === 0 ? "" :
+      const count = !show || turn.files.length === 0 ?
+        "" :
         `${turn.files.length} ${turn.files.length === 1 ? "file" : "files"} · `
       rows.push({
         id: item.id,
