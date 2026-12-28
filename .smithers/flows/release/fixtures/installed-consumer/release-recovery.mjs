@@ -1,7 +1,8 @@
 /**
  * Exercise the installed CLI over a local SQLite journal. Each invocation is a
- * new OS process. Third loses its host before or after the write, or writes
- * and parks until cancelled. These require different recovery decisions.
+ * new OS process. Third loses its host before or after the write, or parks
+ * before or after the write until cancelled. Each recovery decision must
+ * preserve both the action attempts and the observed effects.
  */
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
@@ -24,6 +25,7 @@ const first = step("First"), second = step("Second"), third = step("Third")
 const handler = (name: string) => Effect.gen(function*() {
   appendFileSync("attempts", name + "\\n")
   if (name === "Third" && !existsSync("release")) {
+    if (existsSync("cancel-before-write")) return yield* Effect.never
     if (existsSync("cancel")) {
       appendFileSync("effects", name + "\\n")
       return yield* Effect.never
@@ -51,7 +53,7 @@ export default Flow.make("release-proof", {
   payload: {}, success: Schema.Unknown,
   // Parallel cancellation exercises the sibling-retry bug. For the crash,
   // make Third depend on durable completion of the first two calls.
-  body: existsSync("cancel")
+  body: existsSync("cancel") || existsSync("cancel-before-write")
     ? Node.capture({}, () => Node.all({ a: first.call({}), b: second.call({}), c: third.call({}) }))
     : Node.capture({}, () =>
       Node.all({ a: first.call({}), b: second.call({}) }).pipe(Node.andThen(third.call({}))))
@@ -111,19 +113,20 @@ const verify = async (scenario) => {
     const inspect = () => cli(["runs", "show", runId])
     const show = () => inspect().status
     assert.equal(show(), "running")
-    if (scenario === "cancel") {
+    if (scenario === "cancel" || scenario === "cancel-before-write") {
       cli(["cancel", runId])
       assert.equal(show(), "cancelled")
       active = undefined
       writeFileSync(join(root, "release"), "")
-      for (const from of [[], ["--from", "Third"], ["--from", "First"]]) {
+      for (const from of [[], ["--from", "Third"], ["--from", "First"], ["--from", "Second"]]) {
         const refusal = cli(["runs", "retry", runId, ...from, "--wait"], false)
         assert.equal(refusal.code, "InvalidInput")
         assert.match(refusal.message, /scheduled Third/)
         assert.match(refusal.message, /Check the journal and external effects/)
         assert.deepEqual(lines("attempts"), all)
-        assert.deepEqual(lines("effects"), all)
+        assert.deepEqual(lines("effects"), expected)
       }
+      assert.equal(show(), "cancelled")
       return
     }
     writeFileSync(join(root, "crash"), "")
@@ -182,7 +185,7 @@ const verify = async (scenario) => {
   }
 }
 
-for (const scenario of ["crash", "cancel", "lost-receipt"]) {
+for (const scenario of ["crash", "cancel-before-write", "cancel", "lost-receipt"]) {
   try {
     await verify(scenario)
     console.log("CLI recovery ok", scenario)
