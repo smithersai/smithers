@@ -22,6 +22,11 @@ and `--silent` suppresses those logs. Stdout contains only the result document.
 Object members are ordered by UTF-16 code unit in both, so a rendering is
 byte-stable across runs and machines.
 
+`Output` renders the short forms kept from earlier versions, such as
+`smthrs ps`. Commands such as `smthrs runs list` print `--json` with two-space
+indentation and can add a `cta` member that suggests the next command. Read
+either with a JSON parser, not by line.
+
 ## What a rendering accepts
 
 `Output` snapshots the value before writing it, and the snapshot admits inert
@@ -41,7 +46,8 @@ refusing member:
 Special values are normalized rather than dropped: `undefined` renders as
 `[Undefined]`, `NaN` and the infinities render as `[NaN]`, `[Infinity]`, and
 `[-Infinity]`, negative zero renders as `-0`, a bigint renders with its `n`
-suffix, and a `Redacted` value renders as `<redacted>`.
+suffix, and a `Redacted` value renders as `<redacted>`. An object member whose
+value is `undefined` is left out, as `JSON.stringify` does.
 
 Exceeding a bound fails with a typed `RenderingError` before any output is
 written, so a caller never reads a truncated document.
@@ -63,7 +69,7 @@ status of the command that printed it.
 | --- | --- |
 | `0` | The command did what it was asked. |
 | `1` | The command failed, or the run it reports settled `failed`. |
-| `2` | The invocation was wrong. Retype it; the message names the flag or argument. |
+| `2` | An argument was refused, such as an approval payload with a missing key. The message names it. |
 | `3` | The run is parked at `waiting-approval`. Decide it with `smthrs approvals approve` or `smthrs approvals deny`. |
 | `130` | The run was cancelled, or the process received `SIGINT`. |
 | `143` | The process received `SIGTERM`. |
@@ -74,22 +80,37 @@ this way: `Parked` is 3, `Terminal` with status `cancelled` is 130, `Terminal`
 with status `failed` is 1, `Conflict` is 1, and everything else is 0.
 
 `CliError.exitCode` decides the other two: a `UsageError` exits 2, and an
-`UnsupportedError`, a `ResourceLimitError`, or a `RenderingError` exits 1. The
-split is the contract a script branches on: 2 means the operator can fix the
-command line, 1 means they cannot.
+`UnsupportedError`, a `ResourceLimitError`, or a `RenderingError` exits 1. An
+unknown flag, a missing argument, or a value of the wrong type exits 1 with the
+code `UNKNOWN` or `VALIDATION_ERROR`. The short forms exit 2 for those.
 
 ## What a failure looks like
 
-A failure is one line on stderr and nothing on stdout. The line names the
-failure's class rather than its namespace, so it reads `ClaimLost`, not
-`/control/ClaimLost`, followed by its sentence. A control failure that carries
-no sentence is reported by the fields it does carry, contract code first:
+A failure is a document on stdout with a `code` and a `message`, so check the
+exit status before you read stdout as a result:
 
-```text
-ClaimLost: claim_lost runId=run-42
+```bash
+smthrs runs show run-42 --json
 ```
 
-Nothing else reaches stdout. The runtime's own cause reporting is turned off,
+```json
+{
+  "code": "run_not_found",
+  "message": "Unknown run run-42"
+}
+```
+
+Two kinds of command write their failure to stderr instead, as one line, and
+leave stdout empty:
+
+- A removed command, such as `smthrs gateway status`, names its replacement.
+- A short form, such as `smthrs cancel run-42 --json`, names the failure's class
+  and then its sentence. A control failure without a sentence lists its fields,
+  contract code first: `ClaimLost: claim_lost runId=run-42`.
+
+A short form given a flag it does not know prints its help on stdout.
+
+Logs never reach stdout. The runtime's own cause reporting is turned off,
 so a timestamped stack never lands on top of the document a script is reading.
 Every built-in logger is redirected to stderr, and every log line passes
 through the same redaction rules `@smthrs/journal` applies on its write path,
@@ -111,9 +132,11 @@ result, and 4 MiB for any request or response frame.
 `Output` is the document path. `Ui` is the other one: the interactive rendering
 `smthrs doctor` and `smthrs suggest` print through, with clack symbols and
 spinners on a terminal and a plain-line fallback everywhere else.
-`Ui.isInteractive` is the decision, and it requires both streams to be
-terminals, `CI` to be anything but `"true"`, and `TERM` to be anything but
-`dumb`. Under `--json` a verb prints its document through `Output` and does not
+`Ui.isInteractive` is the decision. It is false when either stream is not a
+terminal, when `TERM` is `dumb`, in CI (`CI`, `GITHUB_ACTIONS` and similar
+variables, unless set to `false` or `0`), when `SMITHERS_AUDIENCE` is `agent`,
+and under a coding agent such as Claude Code or Codex unless
+`SMITHERS_AUDIENCE` is `human`. Under `--json` a verb prints its document through `Output` and does not
 call the terminal renderer at all. See
 [Embed the command tree](../guides/embed-the-command-tree.md) for driving the
 terminal renderer from your own program.

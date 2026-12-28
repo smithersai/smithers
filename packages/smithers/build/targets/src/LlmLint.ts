@@ -1193,8 +1193,11 @@ class CredentialMask {
     }
     for (const [name, pattern] of credentialPatterns) {
       for (const match of contents.matchAll(pattern)) {
-        const value = match[1] ?? match[0]
-        if (credentialReference.test(value) || credentialInterpolation.test(value)) continue
+        const read = match[1] ?? match[0]
+        if (credentialReference.test(read) || credentialInterpolation.test(read)) continue
+        // Only a URL password can be this short. It is masked with its delimiters, because
+        // masking the `p` of `http://u:p@host` alone would replace every `p` in the review.
+        const value = read.length < 4 ? `:${read}@` : read
         found.push({
           value,
           alias: value,

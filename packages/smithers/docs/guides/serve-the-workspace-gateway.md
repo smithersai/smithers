@@ -19,20 +19,21 @@ smthrs serve
 
 ```text
 smthrs serve listening on http://127.0.0.1:3000
-  /rpc              http://127.0.0.1:3000/rpc              control rpc
-  /rpc/ws           ws://127.0.0.1:3000/rpc/ws             control rpc, including watch
-  /projections      http://127.0.0.1:3000/projections      projection snapshots
-  /projections/ws   ws://127.0.0.1:3000/projections/ws     projection subscriptions
-  /sync             http://127.0.0.1:3000/sync             journal sync
-  /sync/ws          ws://127.0.0.1:3000/sync/ws            journal sync stream
-  /health           http://127.0.0.1:3000/health           workspace identity
+  /rpc             http://127.0.0.1:3000/rpc  control rpc
+  /rpc/ws          ws://127.0.0.1:3000/rpc/ws  control rpc, including watch
+  /projections     http://127.0.0.1:3000/projections  projection snapshots
+  /projections/ws  ws://127.0.0.1:3000/projections/ws  projection subscriptions
+  /sync            http://127.0.0.1:3000/sync  journal sync
+  /sync/ws         ws://127.0.0.1:3000/sync/ws  journal sync stream
+  /health          http://127.0.0.1:3000/health  workspace identity
   auth  anonymous reads (loopback Host; loopback browser Origin); approval token required
+  approval token  <64 hex characters>
 ```
 
 The default bind is `127.0.0.1:3000`. Reads need no bearer; approval decisions require the session token. Requests must
-carry a loopback `Host`; when a browser supplies `Origin`, that origin must use
-`http` or `https` on `localhost`, `127.0.0.1`, or `[::1]`. Origin-less CLI
-requests remain accepted. `--host` and `--port` change the bind. The
+carry a loopback `Host`, or serve answers 421. When a browser supplies `Origin`,
+it must be the address the request goes to, or serve answers 403. A page on
+another local port is therefore refused. Origin-less CLI requests remain accepted. `--host` and `--port` change the bind. The
 banner is rendered from `Serve.mounts`, the same list the composition is built
 from, so it cannot advertise a route that answers 404. The server lives exactly
 as long as the command.
@@ -46,9 +47,11 @@ smthrs --remote http://127.0.0.1:3000 ps
 ## The bind rule
 
 Loopback reads need no credential. Approval decisions require the session token,
-which authenticates a local operator, not a named person. By default serve prints
-the session token to stderr after startup succeeds. `--quiet` suppresses both
-the banner and token. To receive the credential in quiet mode, use:
+which authenticates a local operator, not a named person. In a terminal, serve
+prints the banner and the session token to stderr after startup succeeds.
+`--quiet` suppresses both. Serve also prints neither in CI, under a coding agent,
+or when stderr is not a terminal, as in a service, unless you pass
+`--audience human`. To receive the credential there, use:
 
 ```bash
 smthrs serve --operator-token-file /private/path/operator.token
@@ -145,7 +148,8 @@ smthrs token mint --scope read:runs --scope write:runs --run run-42 --ttl 15m
 or `--flow` confines every call to that run or flow. The gateway does not look
 up which flow a run or plan belongs to, so a `--flow` token admits only `Plan`
 and a `List` filtered by that flow; use `--run` to act on a run. `--ttl` takes `30s`,
-`15m`, `1h`, or `2d`. The command prints the token; `--json` adds when it
+`15m`, `1h`, or `2d`. In a terminal the command prints only the token.
+In a script, pass `--json` and read `token`; the same document holds when it
 expires and the exact procedures it names. The gateway verifies it with
 `SMITHERS_TOKEN` and stores nothing, so rotating the credential revokes every
 token minted under it. An `approve:runs` token stamps `gateway/scoped` and

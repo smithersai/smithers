@@ -173,6 +173,9 @@ const removed = Unsupported.removedVerbs.map((verb) => verb.name)
 const reserved = Unsupported.isReservedFlow("system/plan")
 ```
 
+`Verb.names` is deprecated and holds only the older top-level commands. It omits
+command groups such as `flow` and `runs`. `smthrs --llms` prints every command.
+
 `Serve.mounts` is the route list the gateway banner is rendered from,
 `Environment.names` is every variable the CLI reads, and `Doctor.inspect` runs
 the readiness checks against host facts you pass rather than against ambient

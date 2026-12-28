@@ -79,7 +79,7 @@ packages into each checkout with every strategy.
 - ignored files that no tool can make again, such as `.env`
 - commits on no branch, or submodule commits on no remote
 - an unfinished rebase, merge, cherry-pick, revert or bisect
-- a lock from `git worktree lock`
+- a lock from `git worktree lock`, except the one Smithers puts on each `overlay`
 - a process whose working directory is inside
 
 `--force` overrides all of these except commits. Folders that a tool makes again
@@ -99,4 +99,5 @@ agents can run them at once.
 - Installed dependencies and build output are not shared between worktrees.
 - Submodule folders are empty until you run `git submodule update --init`.
 - Plain Git commands also work on these folders. After `git worktree remove`,
-  `gc` clears the record.
+  `gc` clears the record. Git refuses to remove an `overlay` worktree, because
+  it is a mount: use `smthrs worktrees clean`.
