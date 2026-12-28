@@ -51,6 +51,45 @@ describe("JsonSchema.resolve", () => {
     expect([error.reason, error.path]).toEqual(["invalid", "s"])
   })
 
+  it("resolves each label from the nearest layer and charges its UTF-8 bytes", async () => {
+    // Each label can be absent, empty or nonempty on the definition, alias and use.
+    for (let trial = 0; trial < 729; trial++) {
+      const choice = (position: number) => Math.floor(trial / 3 ** position) % 3
+      const layer = (index: number) => {
+        const labels: { title?: string; description?: string } = {}
+        const title = choice(2 * index)
+        const description = choice(2 * index + 1)
+        if (title) labels.title = title === 1 ? "" : "題 " + index
+        if (description) labels.description = description === 1 ? "" : "📝 " + index
+        return labels
+      }
+      const base = layer(0)
+      const alias = layer(1)
+      const local = layer(2)
+      const defs = {
+        Base: { type: "string", ...base },
+        Alias: { $ref: "#/$defs/Base", ...alias }
+      }
+      const schema = { $ref: "#/$defs/Alias", ...local }
+      const title = local.title ?? alias.title ?? base.title
+      const description = local.description ?? alias.description ?? base.description
+      const expected = {
+        type: "string",
+        ...(title === undefined ? {} : { title }),
+        ...(description === undefined ? {} : { description })
+      }
+      const bytes = new TextEncoder().encode(JSON.stringify(expected)).byteLength
+      const budget = { remaining: bytes }
+      const actual = await Effect.runPromise(JsonSchema.resolve(schema, defs, "s", budget))
+      expect(actual, "trial " + trial).toStrictEqual(expected)
+      expect(budget.remaining).toBe(0)
+
+      const short = JsonSchema.resolve(schema, defs, "s", { remaining: bytes - 1 })
+      const error = await Effect.runPromise(Effect.flip(short))
+      expect([error.reason, error.path]).toEqual(["invalid", "s"])
+    }
+  })
+
   it("admits every keyword of the closed subset", async () => {
     const schema = {
       type: ["object", "null"],
