@@ -54,6 +54,17 @@ const getter = (prototype: object, key: string): ((this: unknown) => unknown) | 
 export const missedProbes = { count: 0 }
 
 /**
+ * The accessor Node (22.3), Bun (1.2) and Cloudflare Workers offer for a
+ * built-in module. Typed structurally, so this package binds no host.
+ *
+ * @since 1.0.0
+ * @private
+ */
+export interface BuiltinSource {
+  readonly getBuiltinModule?: ((id: string) => unknown) | undefined
+}
+
+/**
  * The globals a brand reader consults for a built-in some hosts lack.
  *
  * @since 1.0.0
@@ -63,6 +74,7 @@ export interface OptionalIntrinsics {
   readonly Error?: { readonly isError?: ((value: unknown) => boolean) | undefined } | undefined
   readonly SharedArrayBuffer?: { readonly prototype: object } | undefined
   readonly URL?: { readonly prototype: object } | undefined
+  readonly process?: BuiltinSource | undefined
 }
 
 type Probe = readonly [NativeBrand, (value: object) => unknown]
@@ -94,6 +106,52 @@ const slotProbes = (sharedBuffer: OptionalIntrinsics["SharedArrayBuffer"]): Read
   ["Symbol", (value) => Reflect.apply(Symbol.prototype.valueOf, value, [])]
 ]
 
+const slotPredicates = [
+  "isMap",
+  "isSet",
+  "isWeakMap",
+  "isWeakSet",
+  "isAnyArrayBuffer",
+  "isDate",
+  "isRegExp",
+  "isBoxedPrimitive"
+] as const
+
+/**
+ * Whether a value lacks every slot in {@link slotProbes}, answered by the
+ * host's `node:util/types` without a thrown error. `undefined` on a host that
+ * does not publish every predicate, or publishes one that misses a real
+ * built-in: a wrong "no slots" would serialize that built-in as `{}`.
+ */
+const slotlessPredicate = (intrinsics: OptionalIntrinsics): ((value: object) => boolean) | undefined => {
+  try {
+    const types = intrinsics.process?.getBuiltinModule?.("node:util/types") as
+      | Record<string, ((value: unknown) => unknown) | undefined>
+      | null
+      | undefined
+    if (typeof types !== "object" || types === null) return undefined
+    const [isMap, isSet, isWeakMap, isWeakSet, isAnyArrayBuffer, isDate, isRegExp, isBoxedPrimitive] = slotPredicates
+      .map((name) => types[name]!)
+    const slotless = (value: object): boolean =>
+      !(isMap!(value) || isSet!(value) || isWeakMap!(value) || isWeakSet!(value) || isAnyArrayBuffer!(value)
+        || isDate!(value) || isRegExp!(value) || isBoxedPrimitive!(value))
+    const builtIns = [
+      new Map(),
+      new Set(),
+      new WeakMap(),
+      new WeakSet(),
+      new ArrayBuffer(0),
+      ...(intrinsics.SharedArrayBuffer === undefined ? [] : [new SharedArrayBuffer(0)]),
+      new Date(0),
+      /(?:)/,
+      ...[0, "", false, 0n, Symbol.iterator].map(Object)
+    ]
+    return slotless({}) && !builtIns.some(slotless) ? slotless : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Whether the intrinsic `toString` finds error state, for a host without
  * `Error.isError`. A `Symbol.toStringTag` would replace that answer, so a value
@@ -115,11 +173,12 @@ export interface NativeBrands {
 }
 
 /**
- * Builds the portable brand readers for a host.
+ * Builds the brand readers for a host.
  *
- * Uses pure ECMAScript internal-slot probes with a `WeakSet` negative cache so
- * each ordinary object is probed at most once and the package stays strictly
- * platform-neutral across browsers, workers, Node, and Bun.
+ * A brand is always named by an ECMAScript internal-slot probe. An ordinary
+ * object would fail all of them, so a host that publishes `node:util/types`
+ * rules it out first. On any other host the probes run, and a `WeakSet`
+ * negative cache makes each ordinary object pay for them at most once.
  *
  * @param intrinsics - The host's globals. A host without `URL` or
  * `SharedArrayBuffer` has no such brand, and one without `Error.isError`
@@ -131,6 +190,7 @@ export const makeNativeBrands = (
   intrinsics: OptionalIntrinsics = globalThis as OptionalIntrinsics
 ): NativeBrands => {
   const probes = slotProbes(intrinsics.SharedArrayBuffer)
+  const slotless = slotlessPredicate(intrinsics)
   const isError = intrinsics.Error?.isError
   const url = intrinsics.URL
   const urlHref = url === undefined ? undefined : getter(url.prototype, "href")
@@ -158,7 +218,7 @@ export const makeNativeBrands = (
       if (unbranded.has(value)) return undefined
       if (ArrayBuffer.isView(value)) return "ArrayBufferView"
       if (isError === undefined ? value instanceof Error || hasErrorSlot(value) : isError(value)) return "Error"
-      return probed(value)
+      return slotless?.(value) === true ? undefined : probed(value)
     },
     isNativeUrl: (value) => {
       if (urlHref === undefined || notUrl.has(value)) return false
@@ -191,7 +251,9 @@ const host = makeNativeBrands()
  * reports `undefined`. Failures other than a missing-slot `TypeError`, such
  * as stack exhaustion, propagate and are not cached.
  *
- * Each slot an object lacks costs one caught `TypeError`, paid once per object.
+ * On a host that publishes `node:util/types` an ordinary object costs no thrown
+ * error. On any other, each slot an object lacks costs one caught `TypeError`,
+ * paid once per object.
  *
  * @param value - Any object or function.
  * @returns The built-in brand, or `undefined` for an ordinary object.

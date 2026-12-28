@@ -1,7 +1,10 @@
 import { runInNewContext } from "node:vm"
 import { describe, expect, it } from "vitest"
 import { CanonicalError, canonicalize, isNativeUrl, nativeBrand, slotlessProxy } from "../src/index.ts"
-import { makeNativeBrands, missedProbes } from "../src/internal/nativeBrand.ts"
+import { makeNativeBrands, missedProbes, type OptionalIntrinsics } from "../src/internal/nativeBrand.ts"
+
+/** The language's own intrinsics, without a host's built-in modules. */
+const intrinsics = { Error, SharedArrayBuffer, URL } as OptionalIntrinsics
 
 const stripped = <A extends object>(value: A, prototype: object | null = null): A =>
   Object.setPrototypeOf(value, prototype)
@@ -71,6 +74,7 @@ describe("native brands portability", () => {
     const first = canonicalize(input)
     expect(first).toBe(JSON.stringify(records(10_000)))
     expect(first.length).toBe(228_891)
+    expect(missed(() => canonicalize(records(10_000)))).toBe(0)
     let bytes = ""
     expect(missed(() => {
       bytes = canonicalize(input)
@@ -89,7 +93,7 @@ describe("native brands portability", () => {
 })
 
 describe("native brands on a host without slot predicates", () => {
-  const portable = makeNativeBrands()
+  const portable = makeNativeBrands(intrinsics)
   const probeCount = 13
 
   it("names every value exactly as the host predicates do", () => {
@@ -164,6 +168,36 @@ describe("native brands on a host without slot predicates", () => {
       Map.prototype.has = real
     }
     expect(missed(() => expect(portable.nativeBrand(value)).toBeUndefined())).toBe(probeCount)
+  })
+})
+
+describe("native brands from the host's slot predicates", () => {
+  const types = process.getBuiltinModule("node:util/types") as unknown as Record<string, unknown>
+  const hosted = (module: unknown) => makeNativeBrands({ ...intrinsics, process: { getBuiltinModule: () => module } })
+
+  it("clears an ordinary object without a thrown probe and names every built-in the same", () => {
+    const brands = hosted(types)
+    const ordinary = [{ a: 1 }, Object.create(null) as object, () => 1, new Proxy(new Map(), {}), RegExp.prototype]
+    for (const value of ordinary) {
+      expect(missed(() => expect(brands.nativeBrand(value)).toBeUndefined())).toBe(0)
+    }
+    const portable = makeNativeBrands(intrinsics)
+    const unshared = makeNativeBrands({ process: { getBuiltinModule: () => types } })
+    expect(missed(() => expect(unshared.nativeBrand({})).toBeUndefined())).toBe(0)
+    for (const [name, value] of samples()) {
+      expect(String(brands.nativeBrand(value)), name).toBe(String(portable.nativeBrand(value)))
+    }
+  })
+
+  it.each([
+    ["no module", undefined],
+    ["a missing predicate", { ...types, isWeakSet: undefined }],
+    ["a predicate that misses a built-in", { ...types, isDate: () => false }],
+    ["a predicate that accepts everything", { ...types, isMap: () => true }]
+  ])("probes on a host with %s", (_name, module) => {
+    const brands = hosted(module)
+    expect(missed(() => expect(brands.nativeBrand({})).toBeUndefined())).toBe(13)
+    expect(brands.nativeBrand(stripped(new Date(0)))).toBe("Date")
   })
 })
 
