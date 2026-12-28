@@ -182,9 +182,8 @@ export const syncRoles = Metric.counter("persistence_sync_roles", {
 
 /**
  * Persisted collections whose rows couldn't be restored from the database, so
- * they start from what the network or the program gives them, by `collection`:
- * its kind, the id up to its first `:`, so an id that names a conversation, a
- * repository or a branch after the kind is counted by the kind alone.
+ * they start from what the network or the program gives them, by `collection`,
+ * the public kind selected by `Collection.TelemetryKinds`, or `unknown`.
  *
  * @category metrics
  * @since 0.3.0

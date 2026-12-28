@@ -40,10 +40,10 @@ import * as Schema from "effect/Schema"
 import type * as Scope from "effect/Scope"
 import type * as Stream from "effect/Stream"
 import * as Elections from "./internal/elections.ts"
-import { errorName } from "./internal/errorName.ts"
 import { type Change, type Key, LoadFailed, type MutationRefused, type Transaction } from "./internal/model.ts"
 import { oneWriter } from "./internal/oneWriter.ts"
 import { awaitRow, changes, mutate, preload, receipt, release, toArray } from "./internal/readers.ts"
+import { errorCategory, telemetryKind } from "./internal/telemetry.ts"
 import { wholeTransactions } from "./internal/wholeTransactions.ts"
 import { declared } from "./Migrations.ts"
 import type { Lock } from "./Outbox.ts"
@@ -51,6 +51,7 @@ import { Persistence, restoreFailures, restoreMs, syncRoles, writeFailures } fro
 
 export { LoadFailed, MutationRefused, TransactionFailed } from "./internal/model.ts"
 export type { Change, Key, Transaction } from "./internal/model.ts"
+export { telemetryKind, TelemetryKinds } from "./internal/telemetry.ts"
 
 /**
  * The schema every row of a collection must satisfy. It checks rows and never
@@ -161,7 +162,7 @@ const indexing = { autoIndex: "eager", defaultIndexType: BasicIndex } as const
  * Creates the collection TanStack DB makes from a sync adapter's `options`,
  * checked by `schema`, and cleans it up when the scope closes. Garbage
  * collection is off: the scope owns the lifetime. A cleanup that fails is
- * logged as `collection cleanup failed`, with the collection's id.
+ * logged as `collection cleanup failed` with the public collection kind or `unknown`.
  *
  * With `persist`, the collection keeps its rows, and its sync adapter's resume
  * state, through `Persistence`: they are restored before the network answers,
@@ -264,6 +265,7 @@ const elected = <C extends { readonly sync: (params: never) => unknown }>(
     const context = yield* Effect.context<never>()
     const fork = Effect.runForkWith(context)
     const run = Effect.runSyncWith(context)
+    const kind = yield* telemetryKind(id)
     const election = yield* elections.begin
     yield* Effect.addFinalizer(() => election.ended)
     // Also join at the collection scope boundary if the persistence adapter discards a cleanup promise.
@@ -279,15 +281,14 @@ const elected = <C extends { readonly sync: (params: never) => unknown }>(
       },
       became: (role) =>
         run(Effect.gen(function*() {
-          yield* Metric.update(Metric.withAttributes(syncRoles, { collection: id.split(":", 1)[0]!, role }), 1)
+          yield* Metric.update(Metric.withAttributes(syncRoles, { collection: kind, role }), 1)
           const level = (yield* election.took(role)) ? Effect.logInfo : Effect.logDebug
-          yield* level("persisted sync role").pipe(Effect.annotateLogs({ collection: id.split(":", 1)[0]!, role }))
+          yield* level("persisted sync role").pipe(Effect.annotateLogs({ collection: kind, role }))
         })),
-      // A turn that failed, such as a source that throws as it starts, fails the collection: logged by its kind (the id
-      // up to the first `:`) and the error's name, never its message.
+      // A failed turn fails the collection. Log only its public kind and the error category.
       failed: (error) =>
         Effect.logWarning("persisted sync failed").pipe(
-          Effect.annotateLogs({ collection: id.split(":", 1)[0]!, error: errorName(error) })
+          Effect.annotateLogs({ collection: kind, error: errorCategory(error) })
         )
     })
     return { sync: writing, election }
@@ -339,24 +340,21 @@ const create = <A extends object, K extends Key, U extends UtilsRecord>(
   ).pipe(Effect.map(wrap))
 
 // Records how long the collection took to restore its rows, in the scope's background. A restore that failed, so the
-// collection starts without its stored rows, is logged as `persisted restore failed` by the collection's kind (its id up
-// to the first `:`) and the error's name, never its message, and counted in `Persistence.restoreFailures`.
+// collection starts without its stored rows, is logged by public kind and counted in `Persistence.restoreFailures`.
 const timedRestore = <A extends object, K extends Key, U extends UtilsRecord>(
   collection: Effect.Effect<Collection<A, K, U>, never, Scope.Scope>
 ) =>
   Effect.gen(function*() {
     const start = yield* Clock.currentTimeMillis
     const made = yield* collection
+    const kind = yield* telemetryKind(made.id)
     yield* made.restored.pipe(
       Effect.andThen(Clock.currentTimeMillis),
-      Effect.flatMap((now) =>
-        Metric.update(Metric.withAttributes(restoreMs, { collection: made.id.split(":", 1)[0]! }), now - start)
-      ),
+      Effect.flatMap((now) => Metric.update(Metric.withAttributes(restoreMs, { collection: kind }), now - start)),
       Effect.catch(({ cause }) => {
-        const kind = made.id.split(":", 1)[0]!
         return Metric.update(Metric.withAttributes(restoreFailures, { collection: kind }), 1).pipe(
           Effect.andThen(Effect.logWarning("persisted restore failed")),
-          Effect.annotateLogs({ collection: kind, error: errorName(cause) })
+          Effect.annotateLogs({ collection: kind, error: errorCategory(cause) })
         )
       }),
       Effect.forkScoped
@@ -435,20 +433,20 @@ export const persisted = <A extends object, K extends Key>(options: {
 const reportFailedWrites = <A extends object, K extends Key>(collection: Collection<A, K>) =>
   Effect.gen(function*() {
     const scope = yield* Effect.scope
+    const kind = yield* telemetryKind(collection.id)
     const watch = (operation: MutationRefused["operation"]) => (transaction: Transaction) =>
       transaction.persisted.pipe(
         Effect.catch(({ cause }) =>
           Effect.andThen(
             Metric.update(
-              Metric.withAttributes(writeFailures, { collection: collection.id.split(":", 1)[0]!, operation }),
+              Metric.withAttributes(writeFailures, { collection: kind, operation }),
               1
             ),
             Effect.logWarning("persisted write failed").pipe(
               Effect.annotateLogs({
-                collection: collection.id.split(":", 1)[0]!,
+                collection: kind,
                 operation,
-                // TanStack DB rejects with an Error of its own; only its name is logged.
-                error: (cause as Error).name
+                error: errorCategory(cause)
               })
             )
           )

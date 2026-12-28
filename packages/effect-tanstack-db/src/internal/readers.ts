@@ -4,11 +4,17 @@
  * @since 0.1.0
  */
 
-import type { ChangeMessage, Collection as TanStackCollection, Transaction as TanStackTransaction } from "@tanstack/db"
+import {
+  type ChangeMessage,
+  type Collection as TanStackCollection,
+  SyncCleanupError,
+  type Transaction as TanStackTransaction
+} from "@tanstack/db"
 import * as Effect from "effect/Effect"
 import * as Queue from "effect/Queue"
 import * as Stream from "effect/Stream"
 import { type Change, type Key, LoadFailed, MutationRefused, type Transaction, TransactionFailed } from "./model.ts"
+import { telemetryKind } from "./telemetry.ts"
 
 type Readable<A extends object, K extends Key> = Pick<
   TanStackCollection<A, K, any>,
@@ -17,8 +23,8 @@ type Readable<A extends object, K extends Key> = Pick<
 
 /**
  * Cleans a collection up as its scope closes. A cleanup that fails is logged
- * as `collection cleanup failed`, with the collection's id and the error's
- * name, never its message, and never fails the scope.
+ * as `collection cleanup failed` with the collection kind and a fixed error
+ * category. A cleanup failure never fails the scope.
  *
  * @category lifecycle
  * @since 0.1.0
@@ -26,10 +32,13 @@ type Readable<A extends object, K extends Key> = Pick<
 export const release = (collection: Pick<TanStackCollection<any, any, any>, "id" | "cleanup">): Effect.Effect<void> =>
   Effect.tryPromise(() => collection.cleanup()).pipe(
     Effect.catch((error) =>
-      Effect.logWarning("collection cleanup failed").pipe(
-        // TanStack DB rejects a failed cleanup with a SyncCleanupError; only its name is logged.
-        Effect.annotateLogs({ collection: collection.id, error: (error.cause as Error).name })
-      )
+      Effect.flatMap(telemetryKind(collection.id), (kind) =>
+        Effect.logWarning("collection cleanup failed").pipe(
+          Effect.annotateLogs({
+            collection: kind,
+            error: error.cause instanceof SyncCleanupError ? "SyncCleanupError" : "Error"
+          })
+        ))
     )
   )
 

@@ -62,6 +62,7 @@ const program = async (
     Layer.provideMerge(Layer.mergeAll(
       Logger.layer([recorder]),
       Layer.succeed(References.MinimumLogLevel, "Debug"),
+      Layer.succeed(Collection.TelemetryKinds, ["notes", "tasks", "runs", "issue-summaries"]),
       Layer.succeed(Metric.MetricRegistry, on.metrics as never)
     ))
   )
@@ -133,7 +134,8 @@ describe("Persistence.reportRoles", () => {
 
   test("logs a program's first roles in one Info line, each first role at Debug, and a later change at Info", async () => {
     const on = device()
-    const collections = [id("notes"), id("tasks"), id("runs")]
+    const kinds = ["notes", "tasks", "runs"]
+    const collections = kinds.map((kind) => `${kind}:${on.device}`)
     const writing = await program(on)
     for (const collection of collections) await writing.collection(collection)
     expect(await writing.report()).toEqual({ writers: 3, watchers: 0 })
@@ -145,20 +147,20 @@ describe("Persistence.reportRoles", () => {
     expect(logged(writing.lines, "persisted sync roles")).toEqual([{ level: "Info", writers: 3, watchers: 0 }])
     expect(logged(watching.lines, "persisted sync roles")).toEqual([{ level: "Info", writers: 0, watchers: 3 }])
     expect(logged(writing.lines, "persisted sync role")).toEqual(
-      collections.map((collection) => ({ level: "Debug", collection, role: "writer" }))
+      kinds.map((collection) => ({ level: "Debug", collection, role: "writer" }))
     )
     expect(logged(watching.lines, "persisted sync role")).toEqual(
-      collections.map((collection) => ({ level: "Debug", collection, role: "watcher" }))
+      kinds.map((collection) => ({ level: "Debug", collection, role: "watcher" }))
     )
 
     // The writing program closes: each collection's watcher takes its lock, a change logged at Info.
     await writing.close()
     await until(() => logged(watching.lines, "persisted sync role").length === 6)
     expect(logged(watching.lines, "persisted sync role").slice(3)).toEqual(
-      expect.arrayContaining(collections.map((collection) => ({ level: "Info", collection, role: "writer" })))
+      expect.arrayContaining(kinds.map((collection) => ({ level: "Info", collection, role: "writer" })))
     )
     // Every role counts, whatever its line's level.
-    for (const collection of collections) {
+    for (const collection of kinds) {
       expect({ writer: roles(on, collection, "writer"), watcher: roles(on, collection, "watcher") }).toEqual({
         writer: 2,
         watcher: 1
@@ -168,16 +170,14 @@ describe("Persistence.reportRoles", () => {
 
   test("a collection made after the report logs its first role at Info, and no report counts it", async () => {
     const on = device()
-    const first = id("notes")
-    const later = id("tasks")
     const alone = await program(on)
-    await alone.collection(first)
+    await alone.collection(`notes:${on.device}`)
     expect(await alone.report()).toEqual({ writers: 1, watchers: 0 })
-    await alone.collection(later)
+    await alone.collection(`tasks:${on.device}`)
     await until(() => logged(alone.lines, "persisted sync role").length === 2)
     expect(logged(alone.lines, "persisted sync role")).toEqual([
-      { level: "Debug", collection: first, role: "writer" },
-      { level: "Info", collection: later, role: "writer" }
+      { level: "Debug", collection: "notes", role: "writer" },
+      { level: "Info", collection: "tasks", role: "writer" }
     ])
     expect(await alone.report()).toEqual({ writers: 1, watchers: 0 })
   })
