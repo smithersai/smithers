@@ -14,6 +14,14 @@ test("headings get GitHub's anchors, numbered when repeated", () => {
   assert.equal(slugify("State: one framework-free state machine"), "state-one-framework-free-state-machine")
 })
 
+test("heading anchors and search sections skip both literal and generated IDs", () => {
+  const out = renderMarkdown("## Foo\n## Foo\n## Foo 1\n## Foo 2\n## Foo\n## Foo 1")
+  const ids = ["foo", "foo-1", "foo-1-1", "foo-2", "foo-3", "foo-1-2"]
+  assert.deepEqual(out.headings.map((heading) => heading.id), ids)
+  assert.deepEqual(out.sections.map((section) => section.id), ids)
+  assert.deepEqual(Array.from(out.html.matchAll(/<h2 id="([^"]+)">/g), (match) => match[1]), ids)
+})
+
 test("emphasis follows CommonMark, and underscores inside words stay literal", () => {
   assert.equal(html("**bold** *em* _em_ ***both*** snake_case_name ~~gone~~"), "<p><strong>bold</strong> <em>em</em> <em>em</em> <em><strong>both</strong></em> snake_case_name <del>gone</del></p>")
   assert.equal(html("2 * 3 * 4 and a*b*c"), "<p>2 * 3 * 4 and a<em>b</em>c</p>")
@@ -82,6 +90,26 @@ test("links resolve through the caller, record notes for backlinks, and wikilink
     ],
   )
   assert.equal(out.links[0].context, "See the state and State, gone.")
+})
+
+test("backlink context keeps each block's text without repeating broken link diagnostics", () => {
+  const block = "See [*one*](one.md), [two](two.md) and [missing](missing.md)."
+  const errors = []
+  const out = renderMarkdown(`${block}\n\nNext [one](one.md).`, {
+    link(href) {
+      if (href === "missing.md") {
+        errors.push(href)
+        return { href: null }
+      }
+      return { href, note: href }
+    },
+  })
+  assert.deepEqual(errors, ["missing.md"])
+  assert.deepEqual(out.links.map(({ note, block, context }) => [note, block, context]), [
+    ["one.md", block, "See one, two and missing."],
+    ["two.md", block, "See one, two and missing."],
+    ["one.md", "Next [one](one.md).", "Next one."],
+  ])
 })
 
 test("reference links and sections for search", () => {
