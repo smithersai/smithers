@@ -62,6 +62,12 @@ const runs = process.env.FAKE_RUNS + "/" + Buffer.from(option("--root")).toStrin
 if (args.slice(0, 3).join(" ") === "flow start review" && args.includes("--wait")) {
   if (process.env.FAKE_FLOW_EXIT) { console.error("the run failed"); process.exit(Number(process.env.FAKE_FLOW_EXIT)) }
   const input = JSON.parse(option("--data"))
+  // The real command confines a run's file reads to its own project.
+  if (input.repo !== option("--root") && !input.repo.startsWith(option("--root") + "/")) {
+    console.error("PermissionDenied: " + input.repo + ": path is outside the workspace")
+    console.log(JSON.stringify({ runId: "run-denied", status: "failed" }))
+    process.exit(1)
+  }
   const runId = "run-" + randomUUID()
   const value = { verdict: process.env.FAKE_FLOW_VERDICT ?? "pass", target: { mode: "commit", ref: process.env.FAKE_FLOW_REF ?? input.commit, repoDir: input.repo } }
   mkdirSync(runs, { recursive: true })
@@ -811,9 +817,9 @@ test("the review flow runs once per commit, writes a private receipt each, and t
     time: undefined,
     verdict: "PASS"
   })
-  // The run reviewed the pinned commit, with verification on and narration off.
+  // The run reviewed the pinned commit inside its own project, with verification on and narration off.
   assert.deepEqual(JSON.parse(readFileSync(runFile(upper.receipt), "utf8")).input, {
-    repo: lane,
+    repo: root,
     commit: at(lane, "commit_id"),
     verify: true,
     narrate: false,
@@ -825,6 +831,17 @@ test("the review flow runs once per commit, writes a private receipt each, and t
     landLog().map((row) => [row.outcome, row.runId, row.sessionId]).sort(),
     [["receipt", lower.runId, undefined], ["receipt", upper.runId, undefined]].sort()
   )
+})
+
+test("a trusted checkout that does not hold the commit is refused before any run, and the error says what to make", (t) => {
+  const { lane, remote, reviews, change } = fixture(t)
+  change("secure/a.txt", "a\n")
+  const clone = join(dirname(remote), "clone")
+  jj(dirname(remote), ["git", "clone", remote, clone])
+  process.env.SMITHERS_REVIEW_PROJECT_ROOT = clone
+  assert.throws(() => runFlowReview(lane, "@"), /cannot read [0-9a-f]{40}\. .*jj workspace add -r main@origin/)
+  assert.equal(existsSync(process.env.FAKE_RUNS), false)
+  assert.equal(existsSync(reviews), false)
 })
 
 test("a flow FAIL refuses the land and outranks a Codex PASS of the same diff", async (t) => {
@@ -1029,7 +1046,7 @@ test("flow receipt provenance rejects a lane-local project before reading any ru
   assert.equal(receiptProblem(receipt, file, undefined, lane), "the run is outside the trusted review checkout")
 })
 
-test("flow run evidence binds the gated root, exact input and approved reviewer", () => {
+test("flow run evidence binds the trusted root, exact input and approved reviewer", () => {
   const root = import.meta.dirname
   const commitId = "a".repeat(40)
   const seat = `openai:${reviewModel}`
@@ -1044,11 +1061,11 @@ test("flow run evidence binds the gated root, exact input and approved reviewer"
       target: { ref: commitId, repoDir: root }
     }
   }
-  assert.equal(runReviewProblem(run, receipt, root), undefined)
+  assert.equal(runReviewProblem(run, receipt), undefined)
   assert.match(
-    runReviewProblem({ ...run, input: { ...input, reviewSeat: "openai:other" } }, receipt, root),
+    runReviewProblem({ ...run, input: { ...input, reviewSeat: "openai:other" } }, receipt),
     /approved reviewer/
   )
-  assert.match(runReviewProblem({ ...run, input: { ...input, repo: "/elsewhere" } }, receipt, root), /gated checkout/)
-  assert.match(runReviewProblem({ ...run, input: { ...input, verify: false } }, receipt, root), /did not verify/)
+  assert.match(runReviewProblem({ ...run, input: { ...input, repo: "/elsewhere" } }, receipt), /trusted review checkout/)
+  assert.match(runReviewProblem({ ...run, input: { ...input, verify: false } }, receipt), /did not verify/)
 })
