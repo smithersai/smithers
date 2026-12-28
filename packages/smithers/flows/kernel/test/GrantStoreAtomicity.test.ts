@@ -200,6 +200,76 @@ describe("GrantStore lifecycle during blocked persistence", () => {
       })
     ))
 
+  // The first decision's write blocks until released, then ends as told.
+  const blockedFirst = (outcome: Effect.Effect<void, GrantStoreError>) =>
+    Effect.gen(function*() {
+      const started = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      let writes = 0
+      const store = yield* make({
+        runId: "run-1",
+        planDigest: "plan-1",
+        persist: () =>
+          Effect.suspend(() => {
+            writes += 1
+            return writes === 1
+              ? Deferred.succeed(started, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.andThen(outcome)
+              )
+              : Effect.void
+          })
+      })
+      return { store, started, release }
+    })
+
+  itEffect("does not release a request whose denial is being written when a grant covers it", () =>
+    Effect.scoped(
+      Effect.gen(function*() {
+        const { release, started, store } = yield* blockedFirst(Effect.void)
+        const waiter = yield* Effect.flip(store.check(readme)).pipe(Effect.forkChild({ startImmediately: true }))
+        const [request] = yield* awaitPending(store, 1)
+        const denial = yield* store.reply(request!.requestId, "deny").pipe(Effect.forkChild({ startImmediately: true }))
+        yield* Deferred.await(started)
+
+        yield* store.grantEnvelope({ planDigest: "plan-1", patterns: [workspaceReads], scope: "run" })
+        expect(waiter.pollUnsafe()).toBeUndefined()
+
+        yield* Deferred.succeed(release, undefined)
+        yield* Fiber.join(denial)
+        expect(yield* Fiber.join(waiter)).toMatchObject({ reason: "permission request denied" })
+        expect(yield* store.list).toEqual([])
+      })
+    ))
+
+  for (const resolution of ["once", "deny"] as const) {
+    itEffect(
+      `${resolution === "once" ? "releases" : "keeps"} a covered request when its ${resolution} write fails`,
+      () =>
+        Effect.scoped(
+          Effect.gen(function*() {
+            const { release, started, store } = yield* blockedFirst(Effect.fail(failedCommit()))
+            const waiter = yield* store.check(readme).pipe(Effect.forkChild({ startImmediately: true }))
+            const [request] = yield* awaitPending(store, 1)
+            const reply = yield* Effect.flip(store.reply(request!.requestId, resolution)).pipe(
+              Effect.forkChild({ startImmediately: true })
+            )
+            yield* Deferred.await(started)
+            yield* store.grantEnvelope({ planDigest: "plan-1", patterns: [workspaceReads], scope: "run" })
+            yield* Deferred.succeed(release, undefined)
+            expect((yield* Fiber.join(reply)).code).toBe("journal_failed")
+
+            if (resolution === "once") yield* Fiber.join(waiter)
+            else {
+              expect(waiter.pollUnsafe()).toBeUndefined()
+              expect(yield* store.list).toEqual([request])
+              yield* Fiber.interrupt(waiter)
+            }
+          })
+        )
+    )
+  }
+
   itEffect("closes cleanly without waiting for a blocked journal write", () =>
     Effect.gen(function*() {
       const started = yield* Deferred.make<void>()

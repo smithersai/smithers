@@ -232,6 +232,16 @@ for (const endpoint of endpoints) {
         expect((yield* timeouts).count - before).toBeGreaterThanOrEqual(writers.length)
       }).pipe(Effect.provideService(Metric.MetricRegistry, new Map())))
 
+    it.live("accepts a writer lock limit longer than the server's setting can hold", () =>
+      Effect.gen(function*() {
+        const sql = yield* client(schema(), { writerLockTimeout: "30 days" })
+        expect(
+          yield* sql.withTransaction(
+            sql<{ readonly timeout: string }>`SELECT current_setting('lock_timeout') AS timeout`
+          )
+        ).toEqual([{ timeout: "2147483647ms" }])
+      }))
+
     for (const partition of [undefined, "run-a"]) {
       it.live(`bounds a ${partition === undefined ? "schema" : "partition"} write's wait and counts the waits that ran out`, () =>
         Effect.gen(function*() {

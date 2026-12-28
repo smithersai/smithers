@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { execFile, execFileSync } from "node:child_process"
 import { chmodSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises"
 import { hostname, tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
@@ -559,6 +559,20 @@ describe.skipIf(!jjInstalled)("NodeJj", () => {
       // graph: the reverted file is gone and the later change survived.
       expect(existsSync(file)).toBe(false)
       expect(existsSync(join(repository, "keep.txt"))).toBe(true)
+    }))
+
+  it.effect("reports both paths when it undoes a rename", () =>
+    Effect.gen(function*() {
+      const [before, after] = [join(repository, "rename-from.txt"), join(repository, "rename-to.txt")]
+      yield* Effect.promise(() => writeFile(before, "one\ntwo\nthree\n"))
+      commitWorkingCopy("before rename")
+      yield* Effect.promise(() => rename(before, after))
+      const changeId = commitWorkingCopy("rename")
+
+      const result = yield* run(Effect.flatMap(Jj, (jj) => jj.revert!(changeId)))
+
+      expect([...result.reverted].sort()).toEqual(["rename-from.txt", "rename-to.txt"])
+      expect([existsSync(before), existsSync(after)]).toEqual([true, false])
     }))
 
   it.effect("classifies an empty revert revision as `invalid_ref` without spawning jj", () =>

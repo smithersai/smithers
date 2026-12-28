@@ -903,11 +903,19 @@ export const make = (
         )
       )
 
+    // Requests with a journal write in flight. The mutation permit guards only
+    // in-memory state: a decision is planned under the permit, persisted
+    // without it, then activated under it again.
+    const resolving = new Set<string>()
+
     const resolveCovered: Effect.Effect<void> = Effect.suspend(() =>
       Effect.forEach(
         [...pending.entries()],
         ([requestId, entry]) => {
           if (
+            // A request being decided keeps that decision: releasing it here
+            // would run an action whose denial is about to be recorded.
+            resolving.has(requestId) ||
             !allows(entry.ceiling, entry.capability) ||
             evaluate(rulesets(entry.capability), entry.capability) !== "allow"
           ) {
@@ -925,10 +933,7 @@ export const make = (
       ).pipe(Effect.asVoid)
     )
 
-    // Requests and envelopes with a journal write in flight. The mutation
-    // permit guards only in-memory state: a decision is planned under the
-    // permit, persisted without it, then activated under it again.
-    const resolving = new Set<string>()
+    // Envelopes with a journal write in flight.
     const granting = new Map<string, Deferred.Deferred<void, GrantStoreError>>()
     // Planned rules occupy capacity until their write fails or they activate.
     // Replies and envelopes share this count, guarded by the mutation permit.
@@ -1165,9 +1170,12 @@ export const make = (
             yield* restore(persistEvent(planned.event)).pipe(
               Effect.onError(() =>
                 mutation.withPermit(
-                  Effect.sync(() => {
+                  Effect.suspend(() => {
                     resolving.delete(requestId)
                     if (planned.resolution === "run" || planned.resolution === "remembered") reservedRules -= 1
+                    // A grant that arrived during the write skipped this
+                    // request. A failed denial still waits for an answer.
+                    return planned.resolution === "deny" ? Effect.void : resolveCovered
                   })
                 )
               )

@@ -248,7 +248,7 @@ export const make = (options: {
     snapshot: (requested) =>
       owned(requested).pipe(
         Effect.map(() => {
-          const current = store.atomic(store.head)
+          const current = store.atomic(() => store.head())
           return { position: at(current.epoch, current.floor), state: current.snapshot }
         })
       ),
