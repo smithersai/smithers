@@ -5,7 +5,7 @@
  * mutable tape of random words instead of a seed. It keeps tapes that produced new feedback, mutates them, and turns
  * each distinct failure into a shrunk, deduplicated, replayable finding. Feedback is Effect-native: cause shapes, span
  * edges from `Effect.fn` and `Effect.withSpan`, and explicit {@link observe} and {@link score} calls. Platform feedback
- * can implement {@link Feedback}; no V8 coverage adapter is included.
+ * implements {@link Feedback}: `FuzzV8Coverage` in `@smthrs/testing` does for V8 coverage on Node.
  *
  * @stability unstable
  * @since 4.0.0
@@ -54,9 +54,10 @@ export interface Target<in out A, out E = never, out R = never> {
  * **Details**
  *
  * `id` names the wire format. A saved value with another codec id is a `FuzzError` with reason `"Codec"`, never a
- * silently skipped fixture. `encode` and `decode` are synchronous and may throw. A decode error is a `"Codec"`
- * error. If encoding throws or returns a non-string, the finding falls back to a generator tape and records the
- * problem in {@link Finding.codecError}.
+ * silently skipped fixture. `encode` and `decode` are synchronous and may throw. An error while decoding a fixture is a
+ * `"Codec"` error. Before a finding is saved as a value, the encoded text is decoded and evaluated once. If encoding
+ * throws or returns a non-string, or the decoded value does not fail the same way, the finding falls back to a generator
+ * tape and records the problem in {@link Finding.codecError}. JSON, for example, loses `-0` and null prototypes.
  *
  * @stability unstable
  * @category models
@@ -115,17 +116,18 @@ export const target: {
     property: (value: A) => boolean | Effect.Effect<boolean, E, R>,
     options: TargetOptions<A>
   ): Target<A, E, R>
-} = (
-  input: Schema.Constraint | Arbitrary.Arbitrary<any>,
-  property: (value: any) => boolean | Effect.Effect<boolean, any, any>,
-  options: TargetOptions<any>
-): Target<any, any, any> => {
+} = <A, E, R>(
+  input: Schema.Constraint | Arbitrary.Arbitrary<A>,
+  property: (value: A) => boolean | Effect.Effect<boolean, E, R>,
+  options: TargetOptions<A>
+): Target<A, E, R> => {
   if (Arbitrary.isArbitrary(input)) return Targets.makeTarget(input, property, options)
-  const schema = input as Schema.Constraint
+  // The Schema overload ties `A` to the Schema's own `Type`.
+  const schema = input as Schema.Codec<A, unknown>
   const codec = Schema.toCodecJson(schema)
   return Targets.makeTarget(Arbitrary.schema(schema), property, {
     ...options,
-    codec: options.codec ?? Targets.jsonCodec(Schema.encodeSync(codec as any), Schema.decodeSync(codec as any))
+    codec: options.codec ?? Targets.jsonCodec(Schema.encodeSync(codec), Schema.decodeUnknownSync(codec))
   })
 }
 
@@ -139,9 +141,13 @@ export const target: {
  *   the feature map. `executions: 0` only replays saved failures, which is the regression mode used by test runners.
  *   `plateau` stops after that many executions without new feedback or a new finding. If every exploratory execution
  *   is discarded, the report is `Exhausted`.
+ * - `duration` covers replaying saved failures and the search. It must be positive, or zero with `minExecutions` or
+ *   `executions: 0`. Shrinking a finding stops at the end of `duration` or after 20 seconds, whichever is later, so with
+ *   a `duration` the shrunk input can depend on the machine's speed. One evaluation is never cut short.
  * - `minExecutions` keeps the run going past `duration` and `plateau` until that many exploratory executions have run,
  *   default 0; `executions` and `maxFindings` still stop it. With a fixed `seed` those first executions are the same on
- *   every machine, however slow, so a time-budgeted run still covers a known prefix.
+ *   every machine, however slow, so a time-budgeted run still covers a known prefix. Set it when replaying saved
+ *   failures can use up `duration`.
  * - `seed` fixes the fuzzer's choices for an empty or identical ordered corpus, with the same generator, property,
  *   feedback and execution driver. Different saved inputs consume executions and can change the search.
  *   `duration` only decides how many executions happen.
@@ -150,7 +156,8 @@ export const target: {
  * - `feedback` replaces the injected feedback sources, default `[Fuzz.spans]`. Structural features, cause shapes and
  *   {@link observe} / {@link score} are always collected.
  * - `execution` runs each property evaluation, for example under `FuzzSimulation.execution()`.
- * - `replay` replays one finding; every other option except `execution` is ignored.
+ * - `replay` replays one finding; every other option except `execution` is ignored. A finding from an execution driver
+ *   needs the same `execution`: without one, an input that passes is a `Configuration` error, not `Passed`.
  *
  * @stability unstable
  * @category models
@@ -217,13 +224,29 @@ export interface Deadlock {
 }
 
 /**
+ * Identifies a property that ended interrupted, for example because it joined a fiber that it had interrupted.
+ *
+ * **Details**
+ *
+ * Unlike `checkEffect`, fuzzing reports this as a finding. Interrupting the fuzz run itself still ends the run. A cause
+ * that also holds a defect or a typed error is `Died` or `PropertyError`.
+ *
+ * @stability unstable
+ * @category models
+ * @since 4.0.0
+ */
+export interface Interrupted {
+  readonly _tag: "Interrupted"
+}
+
+/**
  * Represents why a property was falsified.
  *
  * @stability unstable
  * @category models
  * @since 4.0.0
  */
-export type Failure<E> = Arbitrary.ReturnedFalse | Arbitrary.PropertyError<E> | Died | Deadlock
+export type Failure<E> = Arbitrary.ReturnedFalse | Arbitrary.PropertyError<E> | Died | Deadlock | Interrupted
 
 /**
  * Represents the outcome of one property evaluation: a failure, a pass, or a simulated execution that reached its
@@ -240,14 +263,16 @@ export type Outcome<E> = Failure<E> | { readonly _tag: "Passed" } | { readonly _
  *
  * **Details**
  *
- * `signature` is the deduplication key: `ReturnedFalse`, `PropertyError:<name>`, `Died:<name>` or `Deadlock`.
+ * `signature` is the deduplication key: `ReturnedFalse`, `PropertyError:<name>`, `Died:<name>`, `Deadlock` or
+ * `Interrupted`.
  * The name is the error's or defect's `_tag`, else its constructor name, else its `typeof`. An empty failure cause uses
  * `Died:EmptyCause`, independently of its constructor name. Shrinking keeps the signature.
  * `execution` is the exploratory execution that found the failure, `0` for a saved failure that still fails, or `1`
  * for a replay token.
  * `saved` says how a corpus store kept it: `"Value"` survives generator changes, `"Tape"` replays only while the
  * target `revision` is unchanged, `"None"` means this finding was not saved. `codecError`, when present, explains why
- * value encoding fell back to a tape.
+ * the value could not be used and a tape was. `fixtures` holds the store keys of every saved failure that this finding
+ * stands for: all that still fail with its signature. `input` is the first one's.
  *
  * Before a finding is reported, its final input is evaluated once more. A finding in `Falsified.findings` failed the
  * same way both times; one that did not is a {@link FlakyFinding}.
@@ -266,6 +291,7 @@ export interface Finding<out A, out E> {
   readonly replay: Replay | undefined
   readonly saved: "Value" | "Tape" | "None"
   readonly codecError?: string | undefined
+  readonly fixtures?: ReadonlyArray<string> | undefined
 }
 
 /**
@@ -294,8 +320,9 @@ export interface FlakyFinding<out A, out E> extends Finding<A, E> {
  *
  * `features` counts distinct (feature, hit bucket) pairs per feedback source. Seeing only `structural` and
  * `causes` means the search explored generator choices and outcome shapes. `regressions` counts saved failures
- * replayed and `stale` counts saved tapes skipped because their revision differs or they no longer regenerate,
- * including replay tokens.
+ * replayed and `stale` counts saved tapes skipped because their revision differs, they no longer regenerate or, for
+ * search inputs, they are unreadable. It includes replay tokens. `limited` counts the discards where the execution
+ * driver reached its step limit: a program that never ends shows up only here.
  *
  * @stability unstable
  * @category models
@@ -305,6 +332,7 @@ export interface Stats {
   readonly seed: string | number
   readonly executions: number
   readonly discards: number
+  readonly limited: number
   readonly corpus: number
   readonly features: Readonly<Record<string, number>>
   readonly regressions: number
@@ -389,12 +417,16 @@ export type Report<A, E> = Passed | Falsified<A, E> | Flaky<A, E> | Exhausted | 
  *
  * **Details**
  *
- * - `Configuration`: invalid options, an invalid replay token, or a corpus store used without a {@link Target}.
- * - `Corpus`: the store failed or holds an unreadable entry.
+ * - `Configuration`: invalid options, an invalid replay token, a schedule replayed without its execution driver, or a
+ *   corpus store used without a {@link Target}.
+ * - `Corpus`: the store failed or holds an unreadable failure.
  * - `Generation`: the Arbitrary died or is not deterministic.
  * - `Feedback`: a feedback source died.
  * - `Execution`: the execution driver died, or a replay token or saved failure reached its step limit.
  * - `Codec`: a saved value could not be decoded or uses another codec. Encoding errors fall back to tapes.
+ *
+ * An error during the search ends the run without a report, so `message` names the seed and the execution, `replay`
+ * reproduces the evaluation that raised it, and `findings` holds the failures confirmed before it.
  *
  * @stability unstable
  * @category errors
@@ -405,6 +437,8 @@ export interface FuzzError extends Cause.YieldableError {
   readonly reason: "Configuration" | "Corpus" | "Generation" | "Feedback" | "Execution" | "Codec"
   readonly message: string
   readonly cause?: unknown
+  readonly replay?: Replay | undefined
+  readonly findings?: ReadonlyArray<Finding<unknown, unknown>> | undefined
 }
 
 /**
@@ -418,6 +452,8 @@ export const FuzzError: new(args: {
   readonly reason: FuzzError["reason"]
   readonly message: string
   readonly cause?: unknown
+  readonly replay?: Replay | undefined
+  readonly findings?: ReadonlyArray<Finding<unknown, unknown>> | undefined
 }) => FuzzError = Evaluate.FuzzError
 
 /**
@@ -505,6 +541,7 @@ export const observe: (label: string) => Effect.Effect<void> = Evaluate.observe
  * **Details**
  *
  * An execution that beats the best score seen for a label joins the corpus. Within one execution the maximum counts.
+ * `NaN` is ignored.
  * Outside a fuzz execution this does nothing.
  *
  * @stability unstable
@@ -536,7 +573,8 @@ export interface StoredEntry {
  * **Details**
  *
  * `save` replaces an entry with the same target, kind and key. New failure keys include the signature and encoded
- * value or final tape, so later failures preserve fixed regressions. Failures are saved after shrinking and confirmation.
+ * value or final tape, so later failures preserve fixed regressions. Failures are saved after shrinking and
+ * confirmation, or unconfirmed when the run ends while shrinking.
  *
  * @stability unstable
  * @category corpus
@@ -624,8 +662,8 @@ export interface Execution {
  * **Details**
  *
  * The property contract is the one of `Arbitrary.checkEffect`: return `true`, or an Effect of `true`, to pass.
- * Returning anything else, failing, or dying is a finding. Interruption propagates. Without `duration`, `executions`
- * or `plateau`, the budget is 10 seconds of wall time. In a test with a shorter timeout, pass an explicit execution
+ * Returning anything else, failing, dying, or ending interrupted is a finding. Interrupting the run itself propagates.
+ * Without `duration`, `executions` or `plateau`, the budget is 10 seconds of wall time. In a test with a shorter timeout, pass an explicit execution
  * budget or raise the test timeout, as in the bounded example below.
  *
  * **Gotchas**
@@ -679,10 +717,11 @@ export const run = <A, E = never, R = never>(
  * **Details**
  *
  * Saved failures run first: a saved value through the target codec, otherwise its tape and shrink path when the
- * revision matches. A saved failure that still fails is a finding with `execution: 0`. Then saved inputs of the same
+ * revision matches. Saved failures that still fail are findings with `execution: 0`, one per signature. Then saved inputs of the same
  * revision rebuild the feature map, and the search starts. Confirmed saved failures count toward `maxFindings`, so
  * with the default of 1 an unfixed fixture stops further search. New interesting inputs are saved as they are found;
- * new failures are saved only after shrinking and confirmation. An interrupted shrink does not persist its candidate.
+ * new failures are saved after shrinking and confirmation. When an interruption or an infrastructure error ends the run
+ * during that, the smallest failing input so far is saved unconfirmed and its token is logged as a warning.
  * Failure keys include the signature and encoded value or final tape, preserving fixed regressions when a later input
  * fails with the same signature.
  *
@@ -715,9 +754,9 @@ export const formatReport = <A, E>(report: Report<A, E>): string | undefined => 
   if (report._tag === "Passed") return undefined
   const stats = report.stats
   if (report._tag === "Exhausted") {
-    return `Fuzzing exhausted: all ${stats.executions} executions were discarded; no exploratory property evaluation completed (seed ${
-      Formatter.format(stats.seed)
-    })`
+    return `Fuzzing exhausted: all ${stats.executions} executions were discarded${
+      stats.limited === 0 ? "" : `, ${stats.limited} at the step limit`
+    }; no exploratory property evaluation completed (seed ${Formatter.format(stats.seed)})`
   }
   if (report._tag === "ReplayMismatch") {
     return "Fuzz replay cannot regenerate its input: the generator tape discarded or its shrink path no longer exists"
@@ -736,15 +775,21 @@ export const formatReport = <A, E>(report: Report<A, E>): string | undefined => 
       `  Input: ${Formatter.format(finding.input, { space: 2 })}`,
       failure
     )
+    if (finding.fixtures !== undefined) {
+      lines.push(`  Saved failures: ${finding.fixtures.length} (${finding.fixtures.join(", ")})`)
+    }
     if (finding.replay !== undefined) {
-      if (stats.stoppedBy === "Replay") {
-        const token = finding.replay
-        const decoded = Result.try(() => Format.decodeReplay(token))
-        if (Result.isSuccess(decoded) && decoded.success.signature !== finding.signature) {
-          lines.push(`  Replay expected ${decoded.success.signature}, got ${finding.signature}`)
-        }
+      const token = finding.replay
+      const decoded = Result.try(() => Format.decodeReplay(token))
+      if (
+        stats.stoppedBy === "Replay" && Result.isSuccess(decoded) && decoded.success.signature !== finding.signature
+      ) {
+        lines.push(`  Replay expected ${decoded.success.signature}, got ${finding.signature}`)
       }
-      lines.push(`  Replay: ${finding.replay}`)
+      lines.push(`  Replay: ${token}`)
+      if (Result.isSuccess(decoded) && decoded.success.input.schedule.length > 0) {
+        lines.push("  Replay it with the same `execution`: the token holds a fiber schedule.")
+      }
     }
     if (finding.codecError !== undefined) lines.push(`  Codec: ${finding.codecError}; saved the generator tape instead`)
     if (finding.saved === "Tape") {
@@ -789,5 +834,7 @@ const describeFailure = (failure: Failure<unknown>): string => {
       return "returned false"
     case "Deadlock":
       return "deadlock: no runnable fiber and no pending timer"
+    case "Interrupted":
+      return "interrupted: the property ended interrupted, and not by the fuzz run"
   }
 }

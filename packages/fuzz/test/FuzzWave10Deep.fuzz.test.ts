@@ -16,7 +16,8 @@ describe("@smthrs/fuzz Wave 10 deep meta-fuzzing", () => {
           "PropertyErrorCause",
           "DiedError",
           "DiedString",
-          "Deadlock"
+          "Deadlock",
+          "Interrupted"
         ]),
         recheckKind: Schema.Literals(["Passed", "Limited", "ReturnedFalse"]),
         withFeedback: Schema.Boolean,
@@ -37,6 +38,7 @@ describe("@smthrs/fuzz Wave 10 deep meta-fuzzing", () => {
               features: withFeedback ? { structural: 2, spans: 5 } : { structural: 2 },
               corpus: 2,
               discards: 0,
+              limited: 0,
               regressions: 0,
               stale: 0,
               stoppedBy: replayMismatchSig ? "Replay" : "Executions"
@@ -56,7 +58,9 @@ describe("@smthrs/fuzz Wave 10 deep meta-fuzzing", () => {
                     ? { _tag: "Died", defect: new Error("crash") }
                     : failureKind === "DiedString"
                       ? { _tag: "Died", defect: "raw-defect" }
-                      : { _tag: "Deadlock" }
+                      : failureKind === "Deadlock"
+                        ? { _tag: "Deadlock" }
+                        : { _tag: "Interrupted" }
 
             const recheck: Fuzz.Outcome<unknown> = recheckKind === "Passed"
               ? { _tag: "Passed" }
@@ -218,7 +222,7 @@ describe("@smthrs/fuzz Wave 10 deep meta-fuzzing", () => {
                   }),
                 { seed: innerSeed, executions: 4 }
               )
-              expect(r._tag === "Flaky" || r._tag === "Passed").toBe(true)
+              expect(r._tag).toBe("Flaky")
               return true
             }
 

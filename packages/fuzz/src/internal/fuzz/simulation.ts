@@ -6,13 +6,10 @@ import * as Effect from "effect/Effect"
 import type * as Exit from "effect/Exit"
 import type * as Fiber from "effect/Fiber"
 import type * as Fuzz from "../../Fuzz.ts"
+import * as Random from "effect/Random"
 import * as Scheduler from "effect/Scheduler"
-
-interface Timer {
-  readonly deadline: bigint
-  readonly sequence: number
-  readonly wake: () => void
-}
+import { makeTapeRandom } from "./tape.ts"
+import { type Timer, Timers } from "./timers.ts"
 
 /** @internal */
 export type Outcome = "Completed" | "Deadlock" | "Limited"
@@ -36,7 +33,7 @@ const stepsPerSlice = 4096
  */
 export class World {
   readonly buckets: Array<[priority: number, tasks: Array<() => void>]> = []
-  readonly timers: Array<Timer> = []
+  readonly timers = new Timers()
   readonly slices = new WeakMap<Fiber.Fiber<unknown, unknown>, number>()
   // Every fiber that has run in the world, so the ones still alive when the root exits can be released.
   readonly fibers = new Set<Fiber.Fiber<unknown, unknown>>()
@@ -47,6 +44,7 @@ export class World {
   sequence = 0
   steps = 0
   limit: number
+  private draws: ReturnType<typeof makeTapeRandom> | undefined
 
   constructor(schedule: Fuzz.ScheduleTape, maxSteps: number, ceiling: number) {
     this.schedule = schedule
@@ -59,14 +57,18 @@ export class World {
   readonly scheduler: Scheduler.Scheduler = {
     executionMode: "sync",
     shouldYield: (fiber) => {
-      // The run loop resets the operation count at the start of every slice, so a count of one is a new slice.
-      if (fiber.currentOpCount === 1) {
+      // A slice starts where the run loop counts from one: a fiber that starts, or that resumes after suspending. It
+      // also starts where this scheduler ended the last one. The count does not always show that: Effect 4.1.4 and
+      // later resume a preempted fiber past one, and ask again only after its first operation.
+      if (fiber.currentOpCount === 1 || !this.slices.has(fiber)) {
         this.fibers.add(fiber)
         const word = this.schedule.next()
         const index = word === 0 ? 0 : 1 + Math.floor(word / 0x100000000 * (this.quanta.length - 1))
         this.slices.set(fiber, Arr.getUnsafe(this.quanta, index))
       }
-      return fiber.currentOpCount >= this.slices.get(fiber)!
+      const ends = fiber.currentOpCount >= this.slices.get(fiber)!
+      if (ends) this.slices.delete(fiber)
+      return ends
     },
     makeDispatcher: () => ({
       scheduleTask: (task, priority) => this.enqueue(task, priority),
@@ -100,18 +102,23 @@ export class World {
           sequence: this.sequence++,
           wake: () => resume(Effect.void)
         }
-        let index = this.timers.length
-        let previous = this.timers[index - 1]
-        while (previous !== undefined && previous.deadline > timer.deadline) {
-          index--
-          previous = this.timers[index - 1]
-        }
-        this.timers.splice(index, 0, timer)
-        // An interrupted sleep withdraws its timer. A woken timer has already left the list.
-        return Effect.sync(() => {
-          this.timers.splice(0, this.timers.length, ...this.timers.filter((other) => other !== timer))
-        })
+        this.timers.push(timer)
+        // An interrupted sleep withdraws its timer. A woken timer has already left.
+        return Effect.sync(() => this.timers.remove(timer))
       })
+  }
+
+  // Seeded by one schedule word when the program first draws, so a token replays the draws and shrinking tries seed 0.
+  // Programs that never draw read no word for it.
+  readonly random: Random.Random = {
+    nextDoubleUnsafe: () => this.draw(),
+    nextIntUnsafe: () =>
+      Math.floor(this.draw() * (Number.MAX_SAFE_INTEGER - Number.MIN_SAFE_INTEGER + 1)) + Number.MIN_SAFE_INTEGER
+  }
+
+  private draw(): number {
+    this.draws ??= makeTapeRandom([], this.schedule.next(), { max: 0 }, 0)
+    return this.draws.nextDoubleUnsafe()
   }
 
   enqueue(task: () => void, priority: number): void {
@@ -149,15 +156,15 @@ export class World {
         task()
         continue
       }
-      let timer = this.timers[0]
+      let timer = this.timers.peek()
       if (timer === undefined) return "Deadlock"
       this.now = timer.deadline
       do {
         if (this.steps >= this.limit) return "Limited"
         this.steps++
-        this.timers.shift()
+        this.timers.remove(timer)
         timer.wake()
-        timer = this.timers[0]
+        timer = this.timers.peek()
       } while (timer !== undefined && timer.deadline === this.now)
     }
     return "Completed"
@@ -206,10 +213,11 @@ export const execution = (options?: {
           return Effect.die(new RangeError("maxOpsBeforeYield must be a safe integer greater than or equal to 3"))
         }
         const world = new World(schedule, maxSteps, ceiling)
-        const context = Context.add(
-          Context.add(Context.add(parent.context, Scheduler.Scheduler, world.scheduler), Clock.Clock, world.clock),
-          Scheduler.PreventSchedulerYield,
-          false
+        const context = parent.context.pipe(
+          Context.add(Scheduler.Scheduler, world.scheduler),
+          Context.add(Clock.Clock, world.clock),
+          Context.add(Random.Random, world.random),
+          Context.add(Scheduler.PreventSchedulerYield, false)
         )
         const fiber = Effect.runForkWith(context)(self as Effect.Effect<Exit.Exit<unknown, unknown>>)
         world.fibers.add(fiber)

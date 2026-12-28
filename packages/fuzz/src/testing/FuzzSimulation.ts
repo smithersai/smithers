@@ -49,6 +49,7 @@ export interface Options {
  * schedule tape decides how many operations each fiber slice runs before the runtime yields it, exploring yield
  * points while preserving queue ordering. `Effect.sleep`, `Clock` and timeouts use virtual
  * time: when no task is queued, time jumps to the earliest timer and every timer due then wakes, in registration order.
+ * Effect's `Random`, which `Schedule.jittered` uses, is seeded by one schedule word at its first draw, so it replays.
  * When no task is queued and no timer is pending but the property has not finished, the result is a `Deadlock`
  * finding if cleanup completes. Shrinking zeroes schedule words toward more cooperative scheduling within the shrink
  * budget. Cleanup that deadlocks or exceeds its step budget raises an execution-driver error; a suspended
@@ -58,6 +59,9 @@ export interface Options {
  *
  * The world is closed: real I/O, native timers, `Date.now`, `Math.random` and promises from outside Effect escape it.
  * An escape looks like a deadlock or makes replay diverge. Provide deterministic in-memory services to the property.
+ *
+ * A token's schedule counts run-loop operations, so it is tied to the Effect version that recorded it. A program that
+ * never ends reaches `maxSteps` and is a discard, not a finding: check `stats.limited`.
  *
  * **Example** (Finding a check-then-act race)
  *

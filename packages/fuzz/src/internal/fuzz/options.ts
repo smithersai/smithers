@@ -36,6 +36,11 @@ export const resolve = (options: Fuzz.Options | undefined): Resolved => {
   const duration = unbounded ? 10_000 : options?.duration === undefined
     ? Infinity
     : Duration.toMillis(Duration.fromInputUnsafe(options.duration))
+  // Zero is an answer only to a run that asks for a floor or for no search. Otherwise nothing would run and pass.
+  const searches = options?.executions !== 0 && (options?.minExecutions ?? 0) === 0
+  if (searches ? duration <= 0 : duration < 0) {
+    throw fuzzError("Configuration", "duration must be positive, or zero with minExecutions or executions: 0")
+  }
   return {
     seed: options?.seed,
     deadline: Date.now() + duration,

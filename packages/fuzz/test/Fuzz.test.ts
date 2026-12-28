@@ -178,10 +178,10 @@ describe("Fuzz", () => {
         assert.strictEqual(once._tag === "Falsified" && once.findings.length, 1)
       }))
 
-    it.effect("interruption raised by the property propagates", () =>
+    it.effect("interruption raised by the property is a finding", () =>
       Effect.gen(function*() {
-        const exit = yield* Effect.exit(fuzz(ints, (n) => n > 5 ? Effect.interrupt : Effect.succeed(true)))
-        assert.isTrue(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause))
+        const finding = firstFinding(yield* fuzz(ints, (n) => n > 5 ? Effect.interrupt : Effect.succeed(true)))
+        assert.deepStrictEqual([finding.signature, finding.input], ["Interrupted", 6])
       }))
 
     it.live("interrupting a run stops it and keeps what was saved", () =>
@@ -255,6 +255,11 @@ describe("Fuzz", () => {
             { maxShrinks: NaN },
             { maxFindings: 0 },
             { minExecutions: -1 },
+            { duration: "0 millis" as const },
+            { duration: "0 millis" as const, plateau: 5 },
+            { duration: -5 },
+            { duration: -5, minExecutions: 10 },
+            { duration: NaN },
             {
               duration: "soon" as any
             }
@@ -263,6 +268,12 @@ describe("Fuzz", () => {
           const error = yield* Effect.flip(fuzz(ints, () => true, options))
           assert.strictEqual(error.reason, "Configuration")
         }
+      }))
+
+    it.effect("a zero duration is allowed when the run asks for no search", () =>
+      Effect.gen(function*() {
+        const report = yield* fuzz(ints, () => false, { duration: "0 millis", executions: 0 })
+        assert.deepStrictEqual([report._tag, report.stats.executions], ["Passed", 0])
       }))
 
     it.effect("shrinking and replay skip candidates the filter rejects", () =>
@@ -432,6 +443,21 @@ describe("Fuzz", () => {
           { executions: 3_000, feedback: [] }
         )
         assert.strictEqual(repeated.stats.features.observations, 8)
+      }), 30_000)
+
+    it.effect("a NaN score is ignored", () =>
+      Effect.gen(function*() {
+        const wide = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000_000 })))
+        const climb = (noise: ReadonlyArray<number>) =>
+          fuzz(wide, (n) =>
+            Effect.gen(function*() {
+              for (const value of noise) yield* Fuzz.score("closeness", value)
+              yield* Fuzz.score("closeness", -Math.abs(n - 777_777_777))
+              return n !== 777_777_777
+            }), { executions: 100_000, feedback: [] })
+        const clean = yield* climb([])
+        assert.strictEqual(firstFinding(clean).input, 777_777_777)
+        assert.deepStrictEqual(yield* climb([NaN]), clean)
       }), 30_000)
 
     it.effect("labels structural exploration honestly", () =>
@@ -760,9 +786,9 @@ describe("Fuzz", () => {
         }
         assert.strictEqual((yield* Effect.flip(Fuzz.runTarget(target).pipe(withStore(failing)))).reason, "Corpus")
         const garbage = Fuzz.memoryCorpus()
-        yield* garbage.save("broken", { kind: "Input", key: "k", text: "not an entry" })
+        yield* garbage.save("broken", { kind: "Failure", key: "k", text: "not an entry" })
         const error = yield* Effect.flip(Fuzz.runTarget(target).pipe(withStore(garbage)))
-        assert.deepStrictEqual([error.reason, error.message.includes("Input k")], ["Corpus", true])
+        assert.deepStrictEqual([error.reason, error.message.includes("Failure k")], ["Corpus", true])
       }))
   })
 

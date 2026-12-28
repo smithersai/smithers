@@ -81,7 +81,8 @@ function bias(value: number): number {
   return value
 }
 
-const failureSignature = /^(ReturnedFalse|Deadlock|PropertyError:.+|Died:.+)$/s
+// A `FuzzError` signature comes only from the token of an evaluation that raised one.
+const failureSignature = /^(ReturnedFalse|Deadlock|Interrupted|PropertyError:.+|Died:.+|FuzzError:.+)$/s
 
 /**
  * Checks that a signature names a failure, so a token or a corpus entry cannot turn a pass into a finding.

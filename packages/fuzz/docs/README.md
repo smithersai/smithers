@@ -46,13 +46,20 @@ Use an execution budget as above, or raise the test timeout.
 The property contract is the one of `checkEffect`: return `true` (or an Effect of `true`) to pass. Returning anything
 else, failing, or **dying** is a finding. Unlike `checkEffect`, a defect raised by the property is a finding (`Died`),
 because a crash is what fuzzing looks for. An empty failure cause is a `Died` finding carrying that cause, with the stable
-signature `Died:EmptyCause`. Interruption propagates.
+signature `Died:EmptyCause`. A property that ends interrupted, for example because it joined a fiber that it had
+interrupted, is an `Interrupted` finding. Interrupting the fuzz run itself still ends the run.
 
 A run stops at the first of `duration` (default 10 seconds when no budget is given), `executions`, `plateau`
 (executions without new feedback) and `maxFindings` confirmed distinct signatures (default 1).
 `minExecutions` (default 0) is a floor under `duration` and `plateau`: the run goes on until that many exploratory
 executions have run. With a fixed `seed`, those are the same executions on every machine, so a time-budgeted gate
 always covers them however loaded the host is.
+
+`duration` starts before saved failures replay, so a short one can end before the search begins: set `minExecutions` to
+search anyway. It must be positive unless `minExecutions` is set or `executions` is 0. It bounds the time between
+evaluations and never cuts one short. Shrinking a finding stops at the end of `duration` or after 20 seconds, whichever
+is later. Without a `duration`, only `maxShrinks` bounds shrinking and the result does not depend on the machine's speed.
+
 If every execution is discarded, it returns `Exhausted`; `formatReport` explains that no exploratory evaluation completed.
 A zero-execution regression-only run can still return `Passed`.
 
@@ -67,7 +74,10 @@ A zero-execution regression-only run can still return `Passed`.
 | `structural`   | header and tape-length buckets                                                                    | always                                     |
 | injected       | any custom `Fuzz.Feedback`                                                                        | `feedback: [...]`                          |
 
-`Fuzz.observe` and `Fuzz.score` do nothing outside a fuzz execution, so they can stay in production code.
+`FuzzV8Coverage` in `@smthrs/testing` is such a source: it reports V8 block coverage on Node.
+
+`Fuzz.observe` and `Fuzz.score` do nothing outside a fuzz execution, so they can stay in production code. A `NaN` score is
+ignored.
 
 `stats.features` counts distinct (feature, hit bucket) pairs per source. Observing the same label once in one
 execution and twice in another contributes two pairs. A report whose only sources are `structural` and `causes` says
@@ -80,7 +90,7 @@ Fuzz.run(wide, (n) => Effect.as(Fuzz.score("closeness", -Math.abs(n - 777_777_77
 
 ## Findings
 
-Each finding has a `signature`: `ReturnedFalse`, `PropertyError:<name>`, `Died:<name>` or `Deadlock`. The name is
+Each finding has a `signature`: `ReturnedFalse`, `PropertyError:<name>`, `Died:<name>`, `Deadlock` or `Interrupted`. The name is
 the error's or defect's `_tag`, else its constructor name, else its `typeof`. Confirmed findings with the same signature are deduplicated within a run; flaky candidates do not block later confirmed failures. Shrinking uses the
 existing Arbitrary shrink trees and accepts a smaller input only if it keeps the signature, so a `Bust` failure never
 shrinks into a `Boom`. Tags containing line terminators are preserved in signatures, corpus fixtures and replay tokens.
@@ -94,6 +104,13 @@ Fuzz.run(arbitrary, property, { replay: finding.replay })
 // A signature change is shown as "Replay expected <original>, got <current>" in formatReport.
 // FuzzError("Execution") when replay reaches the execution driver's step limit.
 // ReplayMismatch when the tape discards or its shrink path no longer exists (stats.stale: 1).
+```
+
+A finding from [`FuzzSimulation`](#fuzzing-interleavings) needs the same `execution` to replay. Without it the schedule is
+not read, so an input that passes is a `FuzzError("Configuration")`, never `Passed`:
+
+```ts
+Fuzz.run(amounts, conservesMoney, { replay: finding.replay, execution: FuzzSimulation.execution() })
 ```
 
 Before a finding is reported, its final input is evaluated once more. A finding in `report.findings` failed with the
@@ -121,19 +138,24 @@ A store saves two kinds of entries:
 - **Confirmed failures are saved after shrinking and rechecking.** When the target was built from a Schema, the value
   is encoded with `Schema.toCodecJson`, including when `codec: undefined` is forwarded in the options. An explicit
   codec overrides that default. A compatible codec lets it replay independently of generator changes. Pass
-  `codec` to `Fuzz.target` to save values of a plain Arbitrary. If encoding throws or returns a non-string, the finding
-  is saved as a tape (`saved: "Tape"`); `codecError` and `formatReport` explain the fallback. An interrupted shrink
-  does not persist its candidate.
+  `codec` to `Fuzz.target` to save values of a plain Arbitrary. Before it is saved, the encoded value is decoded and
+  evaluated once. The finding is saved as a tape (`saved: "Tape"`) if encoding throws or returns a non-string, or if the
+  decoded value does not fail the same way: JSON, for example, loses `-0` and null prototypes. `codecError` and
+  `formatReport` explain the fallback.
+- **A run that ends while shrinking keeps its best candidate.** When an interruption or an infrastructure error ends the
+  run, the smallest failing input so far is saved, marked `unconfirmed`, and its replay token is logged as a warning.
 - **Inputs are a search cache.** They are generator tapes, tied to `revision`. Change `revision` when the Arbitrary
   changes; saved tapes of another revision are skipped and counted in `stats.stale`. A failure without a codec is also
-  a tape, and the report says it will not survive a generator change.
+  a tape, and the report says it will not survive a generator change. An unreadable input is skipped and counted in
+  `stats.stale`; an unreadable failure is a `FuzzError("Corpus")`.
 
 Failure file keys now hash the signature plus encoded value (or the revision and final tape/path when no value is
 encoded). A later failure with the same signature gets its own file instead of evicting a fixed regression. Existing
 signature-only fixture filenames still load; they need not be renamed.
 
 `runTarget` with `executions: 0` only replays saved failures: the regression mode used by test runners. Confirmed saved
-failures count toward `maxFindings`, so its default of 1 stops search until the known failure is fixed.
+failures count toward `maxFindings`, so its default of 1 stops search until the known failure is fixed. Saved failures
+that fail with the same signature are one finding, and `finding.fixtures` lists the key of each.
 A saved failure that reaches the execution driver's step limit raises `FuzzError("Execution")`; it has not passed,
 and its fixture stays in the store.
 
@@ -192,9 +214,9 @@ Fuzz.run(amounts, conservesMoney, { execution: FuzzSimulation.execution(), execu
 
 Each execution runs in a fresh closed world. Queued tasks keep the scheduler's documented order (priority, then FIFO);
 a second tape decides how many run-loop operations each fiber slice may take before the runtime preempts it. Word 0
-means the ordinary slice, so shrinking a schedule zeroes words until the failing interleaving is as cooperative as it
+means the ordinary slice, so shrinking a schedule zeroes words until the failing interleaving is as cooperative as
 the shrink budget permits. `Effect.sleep`, `Clock` and timeouts run on a virtual clock that jumps to the next timer when nothing is
-runnable. A program with nothing runnable, no pending timer and an unfinished property is a `Deadlock` finding.
+runnable. Effect's `Random`, which `Schedule.jittered` uses, is seeded from the schedule tape. A program with nothing runnable, no pending timer and an unfinished property is a `Deadlock` finding.
 
 [`test/FuzzSimulation.test.ts`](../test/FuzzSimulation.test.ts) has two withdrawals that read a balance, check it,
 and write it back. With seed `1`, `checkEffect` passes `10,000` runs: the default scheduler runs each withdrawal to
@@ -208,13 +230,17 @@ A reads 100 | B reads 100
 
 The world is closed: real I/O, native timers, `Date.now`, `Math.random` and promises from outside Effect escape it.
 
+A schedule word counts the operations of Effect's run loop, so a token or fixture that depends on an interleaving is tied
+to the Effect version that recorded it. After an Effect upgrade, search again for the races you fixed.
+
 Virtual time is kept in integer nanoseconds, so `Effect.sleep("500 micros")` advances `Clock.currentTimeNanos` by
 exactly 500,000. `currentTimeMillis` is whole milliseconds, like `Date.now`. A negative sleep behaves like a zero
 sleep and cannot move either clock backwards.
 
 The simulation limits must be safe integers. A negative `maxSteps` or a `maxOpsBeforeYield` below 3 produces an
 `Execution` error when evaluation starts. `maxSteps` (default 100,000) counts both
-dispatched tasks and timer wakes, so a loop of sleeps ends as a discard during search. A step-limited token replay
+dispatched tasks and timer wakes, so a loop of sleeps ends as a discard during search. `stats.limited` counts those
+discards: a program that never ends is not a finding and shows up only there. A step-limited token replay
 or saved failure is an `Execution` error; a limited confirmation recheck makes the finding flaky.
 A long evaluation yields the fuzz fiber every
 4,096 steps, so interrupting the run stops it. After every evaluation, including one that completes, the driver
@@ -251,7 +277,9 @@ that breaks this can show up as a flaky finding; one recheck does not detect eve
   frontier of the program. One in four parents is uniform, one in
   eight inputs is fresh.
 - **Infrastructure errors are not findings.** A dying generator, feedback source, store or execution driver is a
-  `FuzzError`, as are decode errors and codec-id mismatches. Value-encoding errors retain the finding as a tape.
+  `FuzzError`, as are decode errors and codec-id mismatches. Value-encoding errors retain the finding as a tape. An error
+  during the search names the seed and the execution, and carries the token that reproduces it (`replay`) and the
+  failures confirmed before it (`findings`).
 - **`checkEffect` is untouched.** `Fuzz` lives in its own module with its own evaluation and shrink walk, so ordinary
   property checks pay nothing.
 - **Corpus files are text, version 2.** Both LF and CRLF line endings are accepted. Free-text fields
