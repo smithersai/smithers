@@ -184,6 +184,8 @@ export interface StepFacts {
   readonly action?: string | undefined
   readonly limit?: number | undefined
   readonly store?: boolean | undefined
+  readonly zigGlobal?: boolean | undefined
+  readonly zigLocal?: boolean | undefined
   readonly python?: boolean | undefined
 }
 
@@ -1046,6 +1048,9 @@ export const write = (job: JobFacts, step: StepFacts, command: string): Written 
       `[ -z "\${__smithers_ci_part-}" ] || __before="$__before "${quote(step.key)}`
     )
     // A variable of the job is set before what earlier steps wrote is loaded, so GITHUB_ENV replaces it.
+    // Use the checkout in this machine, including when a step changes its working directory.
+    if (step.zigGlobal) emitter.lines.push(`export ZIG_GLOBAL_CACHE_DIR="$__root/.zig-cache"`)
+    if (step.zigLocal) emitter.lines.push(`export ZIG_LOCAL_CACHE_DIR="$__root/.zig-cache"`)
     exported(step.outer)
     emitter.lines.push(`__ci_load ${quote(step.own.join(" "))}`)
     for (const [name, parts] of step.keeps) emitter.lines.push(`__ci_keep ${quote(name)} ${words(parts)}`)
