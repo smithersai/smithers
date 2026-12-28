@@ -78,8 +78,8 @@ export default Flow.make("triage-publish", {
     "fs:read:**",
     "fs:write:.triage/**",
     "proc:spawn:node *",
-    "net:get:api.github.com/**",
-    "net:post:api.github.com/**"
+    "net:get:api.github.com",
+    "net:post:api.github.com"
   ],
   effects: {
     reads: [".triage/**"],

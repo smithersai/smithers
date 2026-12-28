@@ -77,7 +77,7 @@ export default Flow.make("release/cut", {
     "proc:spawn:git *",
     "proc:spawn:pnpm *",
     "proc:spawn:bun *",
-    "net:get:registry.npmjs.org/**"
+    "net:get:registry.npmjs.org"
   ],
   effects: { reads: ["**"], writes: ["**"], mode: "expected", onConflict: "serialize", tier: "irreversible" },
   modelInvocable: false,

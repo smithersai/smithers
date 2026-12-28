@@ -1,9 +1,10 @@
 /** Publish only the exact tarballs validated by the release manifest. */
-import { execFileSync } from "node:child_process"
+import { execFile, execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { renameSync, writeFileSync } from "node:fs"
 import { readFile, readdir, writeFile, rename } from "node:fs/promises"
 import { basename, join, resolve } from "node:path"
+import { promisify } from "node:util"
 
 // The installer jobs run this module with no dependencies installed.
 import { isMain } from "../../../packages/repo-targets/scripts/workspace-root.mjs"
@@ -397,14 +398,49 @@ export const registryTarballUrl = (name, version) => {
   return `https://registry.npmjs.org/${name}/-/${unscoped}-${version}.tgz`
 }
 
-const defaultFetchTarball = (name, version) => {
-  const url = registryTarballUrl(name, version)
-  return execFileSync("curl", [
-    "-q", "-sSf", "--proto", "=https", "--max-redirs", "0",
-    "--max-filesize", String(MAX_TARBALL_BYTES),
-    "--connect-timeout", "30", "--max-time", "120", url
-  ], { stdio: ["pipe", "pipe", "pipe"], timeout: 180_000, maxBuffer: MAX_TARBALL_BYTES })
+const tarballRequest = (name, version) => [
+  "-q", "-sSf", "--proto", "=https", "--max-redirs", "0",
+  "--max-filesize", String(MAX_TARBALL_BYTES),
+  "--connect-timeout", "30", "--max-time", "120", registryTarballUrl(name, version)
+]
+const defaultFetchTarball = (name, version) =>
+  execFileSync("curl", tarballRequest(name, version), { stdio: ["pipe", "pipe", "pipe"], timeout: 180_000, maxBuffer: MAX_TARBALL_BYTES })
+/** The same bytes for a caller that must stay cancelable. */
+export const fetchRegistryTarball = async (name, version, { signal } = {}) =>
+  (await promisify(execFile)("curl", tarballRequest(name, version), { encoding: "buffer", timeout: 180_000, maxBuffer: MAX_TARBALL_BYTES, signal })).stdout
+
+/** Refuses a served tarball whose bytes are not the tested candidate's; answers its integrity. */
+export const checkRegistryTarball = (entry, bytes) => {
+  const fetched = integrity(bytes)
+  if (fetched !== entry.integrity) throw new Error(`Registry tarball integrity mismatch: ${entry.name}@${entry.version} (fetched ${fetched.slice(0, 24)}..., expected ${entry.integrity.slice(0, 24)}...)`)
+  return fetched
 }
+
+/**
+ * Whether npm or pnpm said the registry has no such name or version. A new name answers 404; a missing version of an
+ * existing name answers ERR_PNPM_PACKAGE_NOT_FOUND with no status code.
+ */
+export const registryMissing = (diagnostic) => /\bE?404\b|\bERR_PNPM_(?:FETCH_404|PACKAGE_NOT_FOUND)\b/.test(diagnostic)
+
+// A bare number is not a status: `512 files` or `size: 503` in a refusal's output would retry the refusal.
+const httpStatus = (codes) => new RegExp(String.raw`\bE(?:RR_PNPM_FETCH_)?${codes}\b|\b(?:HTTP|status)(?: code)?:? ${codes}\b|\b${codes} [A-Z][a-z]`)
+const limited = httpStatus("429")
+const server = httpStatus("5[0-9]{2}")
+
+/**
+ * The transient registry failure npm or pnpm reported, or `undefined` for a refusal.
+ *
+ * - `lost`: the connection broke or timed out, so an upload may have arrived.
+ * - `unsent`: no connection was made, so nothing was uploaded.
+ * - `limited`: 429.
+ * - `server`: 5xx.
+ */
+export const registryFailure = (diagnostic) =>
+  /\b(?:ECONNRESET|ETIMEDOUT|ESOCKETTIMEDOUT|EPIPE)\b|socket hang up/i.test(diagnostic) ? "lost"
+    : /\b(?:ECONNREFUSED|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH)\b/.test(diagnostic) ? "unsent"
+    : limited.test(diagnostic) ? "limited"
+    : server.test(diagnostic) ? "server"
+    : undefined
 
 /** Keep registry throttling and detached-tag publication behind the verified candidate boundary. */
 export const registryPublisher = ({
@@ -441,12 +477,8 @@ export const registryPublisher = ({
         return run(command, args, options)
       } catch (error) {
         const diagnostic = `${error.code ?? ""}\n${error.stdout ?? ""}\n${error.stderr ?? ""}\n${error.message ?? ""}`
-        // A new name answers 404; a missing version of an existing name answers
-        // ERR_PNPM_PACKAGE_NOT_FOUND with no status code.
-        if (allowMissing && /\bE?404\b|\bERR_PNPM_PACKAGE_NOT_FOUND\b/.test(diagnostic)) return undefined
-        const transient = /\b(?:ERR_PNPM_FETCH_|E)?(?:429|5[0-9][0-9])\b/.test(diagnostic) ||
-          /\b(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|ESOCKETTIMEDOUT|EAI_AGAIN|EPIPE|ENETUNREACH|EHOSTUNREACH)\b|socket hang up/i.test(diagnostic)
-        if (!transient) throw error
+        if (allowMissing && registryMissing(diagnostic)) return undefined
+        if (registryFailure(diagnostic) === undefined) throw error
         // A disconnected publish may already have reached the registry. Only
         // an exact integrity match turns its lost acknowledgement into success.
         if (recovered?.()) return undefined
@@ -466,12 +498,7 @@ export const registryPublisher = ({
     if (typeof value !== "string" || !value.startsWith("sha512-")) throw new Error(`Registry returned no verifiable integrity for ${spec}`)
     return value
   }
-  const verifyTarballIntegrity = (entry) => {
-    const bytes = fetchTarball(entry.name, entry.version)
-    const fetched = integrity(bytes)
-    if (fetched !== entry.integrity) throw new Error(`Registry tarball integrity mismatch: ${entry.name}@${entry.version} (fetched ${fetched.slice(0, 24)}..., expected ${entry.integrity.slice(0, 24)}...)`)
-    return fetched
-  }
+  const verifyTarballIntegrity = (entry) => checkRegistryTarball(entry, fetchTarball(entry.name, entry.version))
   return { pause, clock, readRegistry, verifyTarballIntegrity,
     // A bare name answers 404 only when npm has no package of that name;
     // a missing version is not asked here.
@@ -503,17 +530,16 @@ export const registryPublisher = ({
           return "ok"
         } catch (error) {
           const diagnostic = `${error.code ?? ""}\n${error.stdout ?? ""}\n${error.stderr ?? ""}\n${error.message ?? ""}`
-          const is429 = /\b(?:ERR_PNPM_FETCH_|E)?429\b/.test(diagnostic)
-          const is5xx = /\b(?:ERR_PNPM_FETCH_|E)?5[0-9][0-9]\b/.test(diagnostic) && !is429
-          const isConn = /\b(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|ESOCKETTIMEDOUT|EAI_AGAIN|EPIPE|ENETUNREACH|EHOSTUNREACH)\b|socket hang up/i.test(diagnostic)
-          if (!is429 && !is5xx && !isConn) throw error
-          if (isConn && onStateChange) onStateChange({ state: "uncertain", attempts: attempt })
+          const failure = registryFailure(diagnostic)
+          if (failure === undefined) throw error
+          const lost = failure === "lost"
+          if (lost && onStateChange) onStateChange({ state: "uncertain", attempts: attempt })
           const existing = readRegistry(`${entry.name}@${entry.version}`)
           if (existing === entry.integrity) return "ok"
           if (existing !== undefined) throw new Error(`Registry integrity mismatch or unavailable: ${entry.name}`)
-          if (isConn) return "uncertain"
+          if (lost) return "uncertain"
           if (attempt >= retryDelays.length) throw error
-          const retryAfter = is429 ? parseRetryAfter(diagnostic, clock) : undefined
+          const retryAfter = failure === "limited" ? parseRetryAfter(diagnostic, clock) : undefined
           const baseDelay = retryDelays[attempt]
           const minDelay = retryAfter !== undefined ? Math.max(retryAfter, baseDelay) : baseDelay
           const delay = minDelay + Math.floor(baseDelay * random() * 0.25)

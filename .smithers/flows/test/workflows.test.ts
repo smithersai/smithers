@@ -6,7 +6,7 @@ import { NodeRuntime } from "@smthrs/platform-node"
 import { Effect, Exit, Layer, Option, Schedule, Schema } from "effect"
 import assert from "node:assert/strict"
 import { execFile } from "node:child_process"
-import { readFile } from "node:fs/promises"
+import { glob, readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
 import { promisify } from "node:util"
@@ -23,6 +23,21 @@ import { layerAt } from "../release/layer.ts"
 import { releaseGateArgs, releaseGateCommand, releaseGates } from "../release/release-gates.mjs"
 import * as Release from "../release/workflow.ts"
 import { contentInput, evidence, releaseInput, repository, scriptedSeats, scriptedTemplate } from "./fixtures.ts"
+
+test("every declared network capability has the form the kernel checks, so it can match a request", async () => {
+  // The kernel names an https request by its bare host and any other by scheme://host[:port], never with a path.
+  const root = join(import.meta.dirname, "..")
+  const form = /^(?:\*\*?|[a-z0-9.-]+(?::(?:\d+|\*))?|http:\/\/[a-z0-9.-]+(?::(?:\d+|\*))?)$/
+  const declared: Array<string> = []
+  for await (const path of glob("**/flow.{ts,vibe,mdx}", { cwd: root, exclude: (name) => name === "node_modules" })) {
+    const source = await readFile(join(root, path), "utf8")
+    for (const [, resource] of source.matchAll(/["']net:(?:get|post|private|\*):([^"'\n]+)["']/g)) {
+      declared.push(resource!)
+      assert.match(resource!, form, `${path} declares net access to ${resource}, which no request matches`)
+    }
+  }
+  assert.ok(declared.includes("api.telegram.org"))
+})
 
 test("content approval survives exit and restart in a different Node process", { timeout: 60_000 }, async (test) => {
   const fixture = await repository(test)

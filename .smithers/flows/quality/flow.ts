@@ -38,8 +38,8 @@ export default Flow.make("quality", {
     "fs:write:.flows/quality/**",
     "proc:spawn:node *",
     "proc:spawn:jj *",
-    "net:get:https://api.github.com/**",
-    "net:post:https://api.github.com/graphql"
+    "net:get:api.github.com",
+    "net:post:api.github.com"
   ],
   effects: {
     reads: ["**"],

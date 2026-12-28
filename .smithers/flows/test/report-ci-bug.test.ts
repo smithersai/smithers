@@ -1,6 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import { FlowEngine } from "@smthrs/engine"
 import { DurableDeferred, HumanTask, Interpreter } from "@smthrs/flow"
+import { type GrantStore, HttpClient as GuardedHttp } from "@smthrs/kernel"
+import * as TestGrantStore from "@smthrs/kernel/test/TestGrantStore"
 import { Effect, Layer, Option, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import assert from "node:assert/strict"
@@ -32,7 +34,8 @@ test("an agent gets a receipt only after approval and a valid intake response", 
   const requests: Array<Request> = []
   const receipt = { id: "0123456789abcdef" }
   let answer = Response.json(receipt, { status: 201 })
-  // The test client has no network transport. Only the response boundary varies.
+  // The test client has no network transport. Only the response boundary varies. The kernel's guard sits above it, as
+  // on a real host, so the flow's own declared capabilities decide whether a request goes out.
   const local = HttpClient.make((request) =>
     Effect.gen(function*() {
       const init = yield* Effect.serviceOption(FetchHttpClient.RequestInit)
@@ -41,11 +44,20 @@ test("an agent gets a receipt only after approval and a valid intake response", 
       return HttpClientResponse.fromWeb(request, answer)
     })
   )
-  const live = Interpreter.layerWithImplementations(Report, Layer.merge(layer, HumanTask.layer)).pipe(
-    Layer.provideMerge(
-      Layer.mergeAll(FlowEngine.layerMemory, NodeCrypto.layer, Layer.succeed(HttpClient.HttpClient, local))
+  const host = (grants: Layer.Layer<GrantStore.GrantStore>) =>
+    Interpreter.layerWithImplementations(Report, Layer.merge(layer, HumanTask.layer)).pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          FlowEngine.layerMemory,
+          NodeCrypto.layer,
+          GuardedHttp.layer.pipe(
+            Layer.provide(Layer.succeed(HttpClient.HttpClient, local)),
+            Layer.provideMerge(grants)
+          )
+        )
+      )
     )
-  )
+  const live = host(TestGrantStore.layerAllow)
 
   const run = (executionId: string, approve: boolean) =>
     Effect.gen(function*() {
@@ -82,6 +94,9 @@ test("an agent gets a receipt only after approval and a valid intake response", 
         answer = Response.json({ id: "invalid receipt" }, { status })
         assert.deepEqual(yield* run("invalid-" + status, true), { status: "unconfirmed" })
       }
+      // A redirect is an answer from somewhere the person did not approve, so it is not followed.
+      answer = new Response(null, { status: 307, headers: { location: "https://bugs.smithers.sh/elsewhere" } })
+      assert.deepEqual(yield* run("redirected", true), { status: "unconfirmed" })
     }).pipe(
       Effect.provide(live),
       Effect.timeout("8 seconds"),
@@ -89,10 +104,37 @@ test("an agent gets a receipt only after approval and a valid intake response", 
     )
   )
 
+  // A host that refuses the request sent nothing, so the run fails instead of calling the report unconfirmed.
+  const before = requests.length
+  await Effect.runPromise(
+    Effect.gen(function*() {
+      const executionId = "refused"
+      yield* Report.execute({ problem: "mismatch" }, { executionId, discard: true })
+      yield* Report.poll(executionId).pipe(
+        Effect.repeat({ until: (state) => Option.isSome(state) && state.value._tag === "Suspended" }),
+        Effect.timeout("2 seconds")
+      )
+      yield* HumanTask.answer({
+        token: DurableDeferred.tokenFromExecutionId(HumanTask.deferred("send-ci-bug", 1), {
+          flow: Report,
+          executionId
+        }),
+        value: true
+      })
+      const error = yield* Effect.flip(Report.execute({ problem: "mismatch" }, { executionId }))
+      assert.equal(error._tag, "report-ci-bug/NotSent")
+    }).pipe(
+      Effect.provide(host(TestGrantStore.layerDeny())),
+      Effect.timeout("8 seconds"),
+      Effect.scoped
+    )
+  )
+  assert.equal(requests.length, before)
+
   for (const request of requests) {
     assert.equal(request.method, "POST")
     assert.equal(request.url, "https://bugs.smithers.sh/api/bugs")
-    assert.equal(request.redirect, "error")
+    assert.equal(request.redirect, "manual")
     assert.deepEqual(bugReportSchema.parse(await request.json()), {
       summary: "Smithers CI replay returned a different verdict for the same checks.",
       source: "smithers-ci-docs",

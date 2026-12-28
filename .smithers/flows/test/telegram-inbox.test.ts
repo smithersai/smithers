@@ -1,8 +1,9 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import { FlowEngine } from "@smthrs/engine"
 import { Interpreter } from "@smthrs/flow"
+import { GrantStore, HttpClient as GuardedHttp } from "@smthrs/kernel"
 import { ConfigProvider, Effect, Layer, Schema } from "effect"
-import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import assert from "node:assert/strict"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
@@ -47,12 +48,32 @@ const botApi = async (options: { readonly ignoreOffset?: boolean; readonly empty
   return { origin, offsets, close: () => new Promise<void>((resolve) => server.close(() => resolve())) }
 }
 
+/** A real host's guarded client, on a network where the public Bot API is the local fixture. The guard sees the public URL. */
+const guarded = (origin: string) =>
+  GuardedHttp.layer.pipe(
+    Layer.provide(
+      Layer.effect(
+        HttpClient.HttpClient,
+        Effect.map(
+          HttpClient.HttpClient,
+          (network) =>
+            HttpClient.make((request) =>
+              network.execute(
+                HttpClientRequest.setUrl(request, request.url.replace("https://api.telegram.org", origin))
+              )
+            )
+        )
+      ).pipe(Layer.provide(FetchHttpClient.layer))
+    ),
+    Layer.provide(GrantStore.layerNoop)
+  )
+
 /** Runs the inbox flow twice on one engine, database and memory store, and reads the thread. */
-const twoRuns = (apiBaseUrl: string) => {
+const twoRuns = (apiBaseUrl: string, network: Layer.Layer<HttpClient.HttpClient> = FetchHttpClient.layer) => {
   const live = Interpreter.layerWithImplementations(Inbox, layer).pipe(
     Layer.provideMerge(
       // NodeCrypto last: TestMemory's deterministic digest must not reach the engine.
-      Layer.mergeAll(FlowEngine.layerMemory, TestMemory.layerWithDatabase, NodeCrypto.layer, FetchHttpClient.layer)
+      Layer.mergeAll(FlowEngine.layerMemory, TestMemory.layerWithDatabase, NodeCrypto.layer, network)
     )
   )
   const data: typeof Request.Type = {
@@ -148,6 +169,20 @@ test("polling uses the Bot API origin supplied by host configuration", async () 
   try {
     assert.deepEqual(await twoRuns(api.origin), [])
     assert.deepEqual(api.offsets, [undefined, undefined])
+  } finally {
+    await api.close()
+  }
+})
+
+test("the declared capability admits the public Bot API on a guarded host, and no other origin", async () => {
+  process.env["SMITHERS_TELEGRAM_BOT_TOKEN"] = TOKEN
+  const api = await botApi()
+  try {
+    const messages = await twoRuns("https://api.telegram.org", guarded(api.origin))
+    assert.deepEqual(messages.map((row) => row.id), ["update:8:telegram:10", "update:8:telegram:12"])
+    assert.deepEqual(api.offsets, [undefined, 13])
+    await assert.rejects(twoRuns(api.origin, guarded(api.origin)))
+    assert.equal(api.offsets.length, 2)
   } finally {
     await api.close()
   }

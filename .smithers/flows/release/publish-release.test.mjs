@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import test from "node:test"
-import { consumerTags, maintainerReleasePlan, integrity, parseAllowNewNames, parseRetryAfter, preflight, publishCandidate, publishPlan, recordSmokeSuccess, registryPublisher } from "./publish-release.mjs"
+import { consumerTags, maintainerReleasePlan, integrity, parseAllowNewNames, parseRetryAfter, preflight, publishCandidate, publishPlan, recordSmokeSuccess, registryFailure, registryPublisher } from "./publish-release.mjs"
 
 const fixture = async (body, names = ["a", "b"]) => {
   const directory = await mkdtemp(join(tmpdir(), "smithers-publish-"))
@@ -855,6 +855,53 @@ test("terminal 403 is not retried", () => {
   })
   assert.throws(() => pub.readRegistry("test@1.0.0"), /403 Forbidden/)
   assert.equal(attempts, 1)
+})
+
+test("a publish that never reached the registry is retried; one that may have is left uncertain", () => {
+  const entry = { name: "a", version: "1.0.0", integrity: "sha512-a" }
+  const publish = (failures) => {
+    const uploads = []
+    const pub = registryPublisher({
+      pause: () => {},
+      env: {},
+      random: () => 0,
+      run: (_command, args) => {
+        if (args[0] !== "publish") throw Object.assign(new Error("view failed"), { stderr: "npm error code E404" })
+        uploads.push(args)
+        const stderr = failures[uploads.length - 1]
+        if (stderr !== undefined) throw Object.assign(new Error("Command failed: pnpm publish"), { stderr })
+        return ""
+      }
+    })
+    const states = []
+    return { result: () => pub.publish("a.tgz", entry, (state) => states.push(state.state)), uploads, states }
+  }
+  for (const code of ["ECONNREFUSED", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH"]) {
+    const attempt = publish([`npm error code ${code}`])
+    assert.equal(attempt.result(), "ok", code)
+    assert.equal(attempt.uploads.length, 2, code)
+    assert.ok(!attempt.states.includes("uncertain"), code)
+  }
+  for (const text of ["ECONNRESET", "ETIMEDOUT", "ESOCKETTIMEDOUT", "EPIPE", "socket hang up", "ECONNREFUSED after ECONNRESET"]) {
+    const attempt = publish([`npm error ${text}`])
+    assert.equal(attempt.result(), "uncertain", text)
+    assert.equal(attempt.uploads.length, 1, text)
+    assert.deepEqual(attempt.states, ["uncertain"], text)
+  }
+})
+
+test("only a reported 429 or 5xx is transient, never another number in a refusal", () => {
+  for (const [text, kind] of [
+    ["npm error code E503", "server"],
+    ["npm error 502 Bad Gateway - PUT https://registry.npmjs.org/a", "server"],
+    ["[ERR_PNPM_FETCH_504] GET https://registry.npmjs.org/a: Gateway Timeout - 504", "server"],
+    ["Failed to publish package a@1.0.0 (status 500 Internal Server Error)", "server"],
+    ["ERR_PNPM_FETCH_429", "limited"],
+    ["HTTP 429", "limited"],
+    ["npm error code E403\nnpm notice total files: 512\nnpm notice unpacked size: 503 kB", undefined],
+    ["npm error code E403\nnpm notice 429 files", undefined],
+    ["npm error code E400\nnpm error 555 is not a tag", undefined]
+  ]) assert.equal(registryFailure(text), kind, text)
 })
 
 test("DNS and connection errors exhaust retries with deterministic jitter then throw", () => {

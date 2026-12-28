@@ -71,8 +71,8 @@ export default Flow.make("release/publish", {
     "proc:spawn:pnpm *",
     "proc:spawn:git *",
     "proc:spawn:sleep *",
-    "net:get:registry.npmjs.org/**",
-    "net:post:registry.npmjs.org/**"
+    "net:get:registry.npmjs.org",
+    "net:post:registry.npmjs.org"
   ],
   effects: { reads: ["**"], writes: ["**"], mode: "expected", onConflict: "serialize", tier: "irreversible" },
   modelInvocable: false,

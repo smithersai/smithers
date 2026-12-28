@@ -73,7 +73,7 @@ export default Flow.make("release/npm-dedupe", {
     "proc:spawn:node *",
     "proc:spawn:npm *",
     "proc:spawn:pnpm *",
-    "net:get:registry.npmjs.org/**"
+    "net:get:registry.npmjs.org"
   ],
   effects: { reads: ["**"], writes: [], mode: "expected", onConflict: "serialize", tier: "irreversible" },
   modelInvocable: false,

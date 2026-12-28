@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, syml
 import { tmpdir } from "node:os"
 import { dirname, join, relative } from "node:path"
 import test from "node:test"
-import { changelogMismatches, mismatches, publicGuideMismatches, publicGuidePaths, publicInstallVersion, readManifests, readVersionedManifests, releaseChangelog, retarget, retargetSource, sourceMismatches, versionedChangelogs, versionedSources, versionedTemplates } from "./set-release-version.mjs"
+import { changelogMismatches, main, mismatches, publicGuideMismatches, publicGuidePaths, publicInstallVersion, readManifests, readVersionedManifests, releaseChangelog, retarget, retargetSource, sourceMismatches, versionedChangelogs, versionedSources, versionedTemplates } from "./set-release-version.mjs"
 import { repoRoot } from "../../../packages/repo-targets/scripts/workspace-packages.mjs"
 
 const workspaceNames = new Set(["@smthrs/kernel", "@smthrs/flows"])
@@ -430,5 +430,13 @@ test("every versioned changelog has a section for the version its package declar
     assert.ok(owner, `${path} is not a workspace package's changelog`)
     assert.deepEqual(changelogMismatches(owner.manifest.version), [])
     assert.deepEqual(changelogMismatches("9.9.9"), [`${path}: no \`## [9.9.9]\` section`])
+  }
+})
+
+test("a version that is not exact semver is refused before any manifest is read or written", () => {
+  for (const version of ["1.0", "1.0.0.0", "latest", "^1.0.0", "1.0.0 ", "=1.0.0", "01.0.0"]) {
+    for (const argv of [[version], ["--check", version]]) {
+      assert.throws(() => main(argv), /not an exact semantic version/, argv.join(" "))
+    }
   }
 })

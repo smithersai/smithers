@@ -73,7 +73,7 @@ export default Flow.make("release/smoke", {
     "proc:spawn:bun *",
     "proc:spawn:sh *",
     "proc:spawn:tar *",
-    "net:get:registry.npmjs.org/**",
+    "net:get:registry.npmjs.org",
     "net:private:**"
   ],
   effects: { reads: ["**"], writes: ["**"], mode: "expected", onConflict: "serialize", tier: "irreversible" },

@@ -75,7 +75,7 @@ export const readWorkspaceManifests = (root = repoRoot, { includePrivate = false
       "the publishable workspace set does not match publishedPackages" +
         (missing.length > 0 ? `\n  missing: ${missing.join(", ")}` : "") +
         (unexpected.length > 0 ? `\n  unexpected: ${unexpected.join(", ")}` : "") +
-        "\nEither restore the manifest's `private` flag and group or update publishedPackages in published-packages.mjse."
+        "\nEither restore the manifest's `private` flag and group or update publishedPackages in published-packages.mjs."
     )
   }
   return includePrivate ? new Map([...manifests, ...privateManifests]) : manifests

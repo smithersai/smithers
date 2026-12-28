@@ -81,7 +81,7 @@ export default Flow.make("release/restore", {
     "proc:spawn:gh *",
     "proc:spawn:git *",
     "proc:spawn:python3 *",
-    "net:get:api.github.com/**"
+    "net:get:api.github.com"
   ],
   effects: { reads: ["**"], writes: ["**"], mode: "expected", onConflict: "serialize", tier: "irreversible" },
   modelInvocable: false,

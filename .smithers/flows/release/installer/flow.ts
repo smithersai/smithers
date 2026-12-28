@@ -88,8 +88,8 @@ export default Flow.make("release/installer", {
     "proc:spawn:gzip *",
     "proc:spawn:cosign *",
     "proc:spawn:aws *",
-    "net:get:github.com/**",
-    "net:get:token.actions.githubusercontent.com/**"
+    "net:get:github.com",
+    "net:get:token.actions.githubusercontent.com"
   ],
   effects: { reads: ["**"], writes: ["**"], mode: "expected", onConflict: "serialize", tier: "irreversible" },
   modelInvocable: false,

@@ -186,7 +186,7 @@ export default Flow.make("release/runbook", {
     "proc:spawn:sleep *",
     "net:get:**",
     "net:private:**",
-    "net:post:registry.npmjs.org/**"
+    "net:post:registry.npmjs.org"
   ],
   effects: { reads: ["**"], writes: ["**"], mode: "expected", onConflict: "serialize", tier: "irreversible" },
   modelInvocable: false,

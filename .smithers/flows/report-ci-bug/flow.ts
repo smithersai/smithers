@@ -1,10 +1,11 @@
 /** Report a CI issue only after a person reviews the exact public destination and draft. */
-import { Action, Flow, HumanTask } from "@smthrs/flow"
+import { Action, Fault, Flow, HumanTask } from "@smthrs/flow"
+import { HttpClient as GuardedHttp } from "@smthrs/kernel"
 import { Node } from "@smthrs/plan"
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 
-const implementationVersion = "report-ci-bug/v1"
+const implementationVersion = "report-ci-bug/v2"
 const endpoint = "https://bugs.smithers.sh/api/bugs"
 
 // A closed vocabulary keeps file names, logs and user data out of the agent's
@@ -29,12 +30,17 @@ const Result = Schema.Union([
   Schema.Struct({ status: Schema.Literal("accepted"), id: Schema.String }),
   Schema.Struct({ status: Schema.Literals(["declined", "unconfirmed"]) })
 ])
+/** The host refused the request, so nothing left the machine; unlike `unconfirmed`, sending again is safe. */
+export class NotSent extends Schema.TaggedError<NotSent>()("report-ci-bug/NotSent", { message: Schema.String }) {}
+Fault.register("report-ci-bug/NotSent", "policy")
+
 const Send = Action.make("report-ci-bug/send", {
   implementationVersion,
   payload: Input,
   success: Result,
+  error: NotSent,
   nondeterministic: true,
-  capabilities: ["net:post:https://bugs.smithers.sh/api/bugs"],
+  capabilities: ["net:post:bugs.smithers.sh"],
   effects: { reads: [], writes: [], mode: "expected", onConflict: "serialize", tier: "irreversible" }
 })
 
@@ -50,20 +56,25 @@ export const layer = Send.toLayer((input) =>
     const { id } = yield* Schema.decodeUnknownEffect(Receipt)(yield* response.json)
     return { status: "accepted" as const, id }
   }).pipe(
-    Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error", credentials: "omit" }),
+    // `manual`, not `error`: a host's guarded client follows redirects itself unless the caller asks for one hop.
+    Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual", credentials: "omit" }),
     Effect.provideService(HttpClient.TracerPropagationEnabled, false),
     Effect.timeout("10 seconds"),
-    Effect.catch(() => Effect.succeed(unconfirmed))
+    Effect.catch((error) =>
+      error._tag === "HttpClientError" && Option.isSome(GuardedHttp.fromHttpClientError(error))
+        ? Effect.fail(new NotSent({ message: error.message }))
+        : Effect.succeed(unconfirmed)
+    )
   ), { implementationVersion })
 
 export default Flow.make("report-ci-bug", {
   description: "Show a redacted Smithers CI report to a person and request permission before sending it.",
-  capabilities: ["net:post:https://bugs.smithers.sh/api/bugs"],
+  capabilities: ["net:post:bugs.smithers.sh"],
   effects: { reads: [], writes: [], mode: "expected", onConflict: "serialize", tier: "irreversible" },
   modelInvocable: false,
   payload: Input,
   success: Result,
-  error: HumanTask.HumanTaskFailed,
+  error: Schema.Union([HumanTask.HumanTaskFailed, NotSent]),
   body: Node.capture({ implementationVersion }, (input) =>
     Node.branch(
       HumanTask.action.call({

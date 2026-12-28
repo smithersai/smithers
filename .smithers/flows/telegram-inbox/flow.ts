@@ -176,7 +176,7 @@ export const layer = receive.pipe(
 
 export default Flow.make("telegram-inbox", {
   description: "Poll a Telegram bot and record each message from an allowed chat in a memory thread, once.",
-  capabilities: ["net:post:https://api.telegram.org/**"],
+  capabilities: ["net:post:api.telegram.org"],
   effects: { reads: [], writes: [], mode: "expected", onConflict: "serialize", tier: "irreversible" },
   modelInvocable: false,
   payload: Request,

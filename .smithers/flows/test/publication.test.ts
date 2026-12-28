@@ -17,7 +17,14 @@ const consumerTagCount = (packages: ReadonlyArray<{ name: string; version: strin
 
 const fixture = async (
   test: TestContext,
-  options: { gates?: ReleaseGateSet; version?: string; tagRead?: () => string; newNames?: ReadonlySet<string> } = {}
+  options: {
+    gates?: ReleaseGateSet
+    version?: string
+    tagRead?: () => string
+    newNames?: ReadonlySet<string>
+    served?: (name: string) => string
+    versionRead?: () => void
+  } = {}
 ) => {
   const repo = await repository(test)
   const version = options.version ?? repo.evidence.version
@@ -71,10 +78,12 @@ const fixture = async (
   const versionViews = new Set<string>()
   const tags = new Map<string, string>()
   const tagRead = options.tagRead
-  const newNames = options.newNames
+  const { newNames, versionRead } = options
+  const served = options.served ?? ((name: string) => name)
   const ops = operations({
     root: repo.root,
     gates,
+    fetchTarball: async (name) => Buffer.from(served(name)),
     run: async (command, args, options) => {
       if (command === "git") return commandRunner(repo.root)(command, args, options)
       assert.ok(command === "pnpm" || command === "npm")
@@ -99,8 +108,18 @@ const fixture = async (
         return JSON.stringify(args[1])
       }
       if (args[0] === "view") {
+        versionRead?.()
         const value = registry.get(args[1]!)
-        if (value === undefined) throw new ReleaseError({ step: "registry", message: "ERR_PNPM_FETCH_404" })
+        // pnpm 11.25 names an unpublished version of an existing package this way, with no 404 anywhere.
+        if (value === undefined) {
+          throw new ReleaseError({
+            step: "pnpm",
+            message:
+              `pnpm exited 1: {"error":{"code":"ERR_PNPM_PACKAGE_NOT_FOUND","message":"No matching version found for ${
+                args[1]
+              }"}}`
+          })
+        }
         if (args[2] === "version") {
           assert.equal(command, "npm")
           versionViews.add(args[1]!)
@@ -140,6 +159,26 @@ test("the publisher rechecks the runtime receipt and publishes only missing exac
   assert.deepEqual(state.promotions.at(-1), ["dist-tag", "add", `smthrs@${state.input.version}`, "next"])
   await state.ops.publish({ input: state.input, candidate: verified })
   assert.equal(state.publishes.length, 1)
+})
+
+test("a published tarball with other bytes moves no consumer tag", async (test) => {
+  const altered = publishedPackages[0]!
+  const state = await fixture(test, { served: (name) => name === altered ? "other bytes" : name })
+  await assert.rejects(
+    state.ops.publish({ input: state.input, candidate: state.candidate }),
+    new RegExp(`Registry tarball integrity mismatch: ${altered.replace("/", "\\/")}@`)
+  )
+  assert.deepEqual(state.promotions, [])
+})
+
+test("a registry failure other than a missing package stops the release before any upload", async (test) => {
+  const state = await fixture(test, {
+    versionRead: () => {
+      throw new ReleaseError({ step: "pnpm", message: "pnpm exited 1: ERR_PNPM_FETCH_403 Forbidden" })
+    }
+  })
+  await assert.rejects(state.ops.publish({ input: state.input, candidate: state.candidate }), /FETCH_403/)
+  assert.deepEqual(state.publishes, [])
 })
 
 for (const version of ["1.0.0", "1.0.0-rc.2"]) {

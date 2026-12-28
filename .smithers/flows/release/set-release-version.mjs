@@ -420,6 +420,7 @@ export const main = (argv) => {
   if (version.startsWith("v")) {
     throw new Error(`pass the version, not the tag: ${version.slice(1)}`)
   }
+  if (valid(version) !== version) throw new Error(`not an exact semantic version: ${version}`)
   const entries = readVersionedManifests()
   if (check) {
     const drift = [...mismatches(entries, version), ...sourceMismatches(version), ...changelogMismatches(version), ...publicGuideMismatches()]

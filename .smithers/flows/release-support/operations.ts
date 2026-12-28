@@ -12,9 +12,12 @@ import { gateReceipt, type ReleaseGateSet, runReleaseGates } from "../release/ga
 import { readWorkspaceManifests } from "../release/pack-release.mjs"
 import {
   candidateIntegrity,
+  checkRegistryTarball,
   consumerTagSummary,
+  fetchRegistryTarball,
   preflight,
   publishCandidate,
+  registryMissing,
   verifyLocalCandidate
 } from "../release/publish-release.mjs"
 import { releaseGateSetForHost } from "../release/release-gates.mjs"
@@ -67,6 +70,8 @@ export interface Options {
    * mutated copy to prove the receipt without running the real gates.
    */
   readonly gates?: ReleaseGateSet
+  /** Reads a published tarball; defaults to the npm registry. */
+  readonly fetchTarball?: typeof fetchRegistryTarball
 }
 
 /** Refresh both release locks using the action's real command runner. */
@@ -101,7 +106,13 @@ export const refreshReleaseLockfiles = async (
 
 /** All I/O lives in registered action implementations, never in flow planning. */
 export const operations = (
-  { root, run = commandRunner(root), tweet = postTweet, gates = releaseGateSetForHost() }: Options
+  {
+    root,
+    run = commandRunner(root),
+    tweet = postTweet,
+    gates = releaseGateSetForHost(),
+    fetchTarball = fetchRegistryTarball
+  }: Options
 ) => {
   const git = (args: ReadonlyArray<string>, signal?: AbortSignal) => run("git", args, signal ? { signal } : {})
   const head = async (signal?: AbortSignal) => (await git(["rev-parse", "HEAD"], signal)).trim()
@@ -673,7 +684,7 @@ export const operations = (
         }
         return value
       } catch (error) {
-        if (/\b(?:E404|ERR_PNPM_FETCH_404)\b/.test(String(error))) return undefined
+        if (registryMissing(String(error))) return undefined
         throw error
       }
     }
@@ -686,7 +697,7 @@ export const operations = (
         try {
           return json<string>(await run("npm", ["view", name, "name", "--json"], signal ? { signal } : {}))
         } catch (error) {
-          if (/\bE404\b/.test(String(error))) return undefined
+          if (registryMissing(String(error))) return undefined
           throw error
         }
       },
@@ -696,7 +707,7 @@ export const operations = (
             await run("npm", ["view", `${entry.name}@${entry.version}`, "version", "--json"], signal ? { signal } : {})
           ) === entry.version
         } catch (error) {
-          if (/\bE404\b/.test(String(error))) return false
+          if (registryMissing(String(error))) return false
           throw error
         }
       },
@@ -705,11 +716,14 @@ export const operations = (
         try {
           output = await run("npm", ["view", entry.name, `dist-tags.${tag}`, "--json"], signal ? { signal } : {})
         } catch (error) {
-          if (/\b(?:E404|ERR_PNPM_FETCH_404)\b/.test(String(error))) return undefined
+          if (registryMissing(String(error))) return undefined
           throw error
         }
         return output.trim() ? json<string>(output) : undefined
       },
+      // A consumer tag may point only at the bytes this candidate tested.
+      verifyTarballIntegrity: async (entry: { name: string; version: string; integrity: string }) =>
+        checkRegistryTarball(entry, await fetchTarball(entry.name, entry.version, signal ? { signal } : {})),
       promote: async (entry: { name: string; version: string }, tag: string) => {
         await run("npm", ["dist-tag", "add", `${entry.name}@${entry.version}`, tag], signal ? { signal } : {})
       },
