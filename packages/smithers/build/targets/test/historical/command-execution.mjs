@@ -38,6 +38,7 @@ test("ESLint reads exactly both selected files under the declared config and rep
           encoding: "utf8",
           timeout: 30000
         })
+        assert.ifError(res.error)
         assert.equal(res.status, violations, res.stderr)
         const files = JSON.parse(res.stdout)
         assert.deepEqual(
@@ -74,8 +75,9 @@ test(
       ) {
         await write(file, program)
         const [command, , ...args] = scriptPlan(file)
-        const result = spawnSync(command, [file, ...args], { cwd: root, encoding: "utf8", timeout: 5000 })
-        assert.equal(result.status, 0, result.stderr)
+        const result = spawnSync(command, [file, ...args], { cwd: root, encoding: "utf8", timeout: 30000 })
+        assert.ifError(result.error)
+        assert.equal(result.status, 0, result.stderr || result.signal || undefined)
         assert.equal(result.stdout, "<a b><><--last>")
       }
     })

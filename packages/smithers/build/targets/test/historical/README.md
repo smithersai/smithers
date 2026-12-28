@@ -47,3 +47,12 @@ The CLI probes run the installed ESLint with the planned arguments and verify th
 | d1031d9832e977b92c697b9f913392132d0325d7 | Ten overlapping batches use a settled index. Check each of 48 files and six parents once, then change a file and require a new invocation to see it. |
 
 The tests count filesystem operations at the injected I/O boundary. They use a clock past the settle window for unchanged files. Costs.lean proves buffer and aggregate capacity bounds for positive chunk limits, plus elimination of known keys. Generated observations compare these rules with the real calls. The model assumes a stable input set during one invocation. Filesystem races and promise scheduling remain outside the proof. Read capacities do not measure process memory.
+
+## Directory batches and suite data
+
+| Change | Scope |
+| --- | --- |
+| 018c982b70cf3cf3e740f8c121275b45b988f46e | Observe the default confined directory reader on real files. Check reads, yields before each new buffer, close, and overflow at the smaller limit. |
+| d56d820f9ccc369d7af8c63466fdda4f84d68103 | Expand a Bun suite's workspace setup file, 16 helper fixtures and tsconfig. Mutate each separately and check that only its input digest changes. A nonmatching file must change none. |
+
+The listing test temporarily instruments Node built-ins in a separate test process. It checks calls to setImmediate, without measuring wall-clock delay. Wide.lean proves a bound on read batches and specifies which manifest entry a single edit affects. The suite probe stops at digest material. It does not run Bun or check executor cache hits.
