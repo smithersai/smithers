@@ -31,6 +31,10 @@ afterEach(async () => {
 /** The host's tracer, when it has one that can trace a process here. */
 const tracing = ObservedReads.observer(ExecSandbox.host())
 const tracedIt = it.skipIf("reason" in tracing)
+/** For what only `smthrs-observe` sees: whether anything was at a name as a call began. */
+const supervisedIt = it.skipIf(
+  !("supervisor" in ObservedReads.observer({ ...ExecSandbox.host(), supervisor: ObservedReads.supervisorPath() }))
+)
 const posixIt = it.skipIf(process.platform === "win32")
 
 /**
@@ -1089,6 +1093,24 @@ describe("an observed target on a machine", () => {
       )
     }
   )
+
+  // pnpm 12 opens `pnpm-dir-locks-<uid>/<hash>.held` with O_CREAT in every command, and removes it. The step before
+  // had written the name, so a record could not say whether the next found a file there, and never held again.
+  supervisedIt("answers steps that each make and remove one scratch file, at every build after the first", async () => {
+    // It names the lock from `/tmp` itself, which is the machine's own directory on a host with bubblewrap.
+    const held = ["\"$TMPDIR/held\"", ...("bwrap" in mount ? ["/tmp/pnpm-held"] : [])]
+      .map((file) => `: >> ${file} && cat ${file} && rm ${file}`).join(" && ")
+    const { run, write } = await fixture(() => {
+      const install = on("job", `${held} && mkdir -p deps && cat a.txt > deps/a`)
+      const lint = on("job", `${held} && grep -q b b.txt`, [install])
+      return { install, lint, test: on("job", `${held} && cat deps/a`, [lint]) }
+    })
+    const all = ["install", "lint", "test"]
+    expect(await run(all)).toEqual({ install: "ran", lint: "ran", test: "ran" })
+    expect(await run(all)).toEqual({ install: "hit", lint: "hit", test: "hit" })
+    await write("b.txt", "b, changed\n")
+    expect(await run(all)).toEqual({ install: "hit", lint: "ran", test: "hit" })
+  })
 
   tracedIt(
     "finds what an answered step left in its machine's temporary directory, put back on a machine that starts empty",

@@ -1518,6 +1518,34 @@ describe("smthrs-observe and calls that change a file but not what it holds", ()
   })
 })
 
+describe("smthrs-observe and opens that make their file when nothing is there", () => {
+  supervised("says where nothing was there, and only of an open that could have read what was", async () => {
+    const script = "const fs = require('node:fs'); const { O_CREAT, O_RDONLY } = fs.constants;" +
+      " const open = (name, flags) => fs.closeSync(fs.openSync(name, flags));" +
+      " open('new', 'a+'); open('new', 'a+'); open('there', 'a+'); open('lock', O_RDONLY | O_CREAT);" +
+      " open('emptied', 'w'); open('exclusive', 'wx'); fs.unlinkSync('new'); open('new', 'a');" +
+      " try { open('nowhere/new', 'a') } catch {}"
+    const { base, lines } = await record(
+      "absent",
+      () => [process.execPath, "-e", script],
+      (at) => Fs.writeFile(Path.join(at, "there"), "there\n")
+    )
+    const flags = (name: string) =>
+      lines.filter((line) => line.includes(` openat(AT_FDCWD, ${JSON.stringify(Path.join(base, name))}, `))
+        .map((line) => /, (O_[A-Z_|]*)\)/.exec(line)?.[1])
+    const append = "O_RDWR|O_CREAT|O_APPEND"
+    expect(flags("new")).toEqual([`${append}|ABSENT`, append, "O_WRONLY|O_CREAT|O_APPEND|ABSENT"])
+    expect(flags("there")).toEqual([append])
+    expect(flags("lock")).toEqual(["O_RDONLY|O_CREAT|ABSENT"])
+    expect(flags("emptied")).toEqual(["O_WRONLY|O_CREAT|O_TRUNC"])
+    expect(flags("exclusive")).toEqual(["O_WRONLY|O_CREAT|O_EXCL|O_TRUNC"])
+    expect(flags("nowhere/new")).toEqual(["O_WRONLY|O_CREAT|O_APPEND"])
+    const trace = ObservedReads.read(() => lines, base)
+    expect(trace.refusals).toEqual([])
+    expect([...trace.createdNew ?? []].map((path) => Path.basename(path)).sort()).toEqual(["lock", "new"])
+  })
+})
+
 describe("smthrs-observe and paths it makes whole", () => {
   // `/proc/self/cwd` is the caller's directory only when the path starts with it. Reached past `..`, it was looked
   // at as written, in the recorder's own view, and the file the call read was in no line.

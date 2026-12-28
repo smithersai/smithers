@@ -2953,7 +2953,7 @@ describe("a path a record cannot hold as the run found it", () => {
     const state = ObservedReads.measure(path)
     const before = () => "-"
     const stored = recorded(lines, { before })
-    expect(stored.reads).toEqual([["scratch", "-"]])
+    expect(stored.reads).toEqual([["scratch", "-", "-"]])
     expect(ObservedReads.changed(stored, root)).toBe("scratch now exists")
     expect(recorded(lines).reads).toEqual([["scratch", state, "?"]])
     const found = new Map([[path, "f:input"]])
@@ -2981,7 +2981,7 @@ describe("a path a record cannot hold as the run found it", () => {
     expect(recorded(lines, { before, found: new Map([[path, "f:existing"]]) }).reads)
       .toEqual([[path, state, "f:existing"]])
     const stored = recorded(lines, { before })
-    expect(stored.reads).toEqual([[path, "-"]])
+    expect(stored.reads).toEqual([[path, "-", "-"]])
     expect(ObservedReads.changed(stored, root)).toBe(`${path} now exists`)
     await Fs.unlink(path)
     expect(ObservedReads.changed(stored, root)).toBeUndefined()
@@ -3008,6 +3008,87 @@ describe("a path a record cannot hold as the run found it", () => {
     expect(recorded([open(root, "scratch"), ...lines], { before }).reads).toEqual([["scratch", "-", "?"]])
     await Fs.writeFile(path, "new input")
     expect(ObservedReads.changed(record, root)).toBeDefined()
+  })
+
+  it("requires absence where the recorder saw nothing as a nonexclusive O_CREAT began, whatever ran before", async () => {
+    const { base, recorded, root } = await fixture()
+    const path = Path.join(root, "scratch")
+    const create = (flags: string) => `100 openat(AT_FDCWD, "${path}", ${flags}) = 0`
+    const look = `100 newfstatat(AT_FDCWD, "${path}", {...}, 0) = 0`
+    const remove = `100 unlinkat(AT_FDCWD, "${path}", 0) = 0`
+    // The directories only the run could write in.
+    const apart = [Path.join(base, "home"), root]
+    const producers = [{ label: "//:generate", id: "generated", made: new Set<string>(), touched: new Set([path]) }]
+    const unknown = [["scratch", "-", 0, "?"]]
+    for (const flags of ["O_RDWR|O_CREAT", "O_WRONLY|O_CREAT|O_APPEND", "O_RDONLY|O_CREAT"]) {
+      const seen = `${flags}|ABSENT`
+      // The step before this one made and removed the name too, as each command of pnpm 12 does its lock.
+      expect(recorded([create(seen), look, remove], { producers, apart }).reads).toEqual([["scratch", "-"]])
+      expect(recorded([create(flags), look, remove], { producers, apart }).given).toEqual(unknown)
+      // Another program can write there between the recorder's look and the open.
+      expect(recorded([create(seen), look, remove], { producers }).given).toEqual(unknown)
+      // A step before it that left no account of what it wrote: the checkout says nothing of the name.
+      expect(recorded([create(seen), look, remove], { apart }).reads).toEqual([["scratch", "-"]])
+      // What was there before the run took it away is what the run read, and a second open says nothing of it.
+      expect(recorded([look, remove, create(seen), look, remove], { producers, apart }).given).toEqual(unknown)
+      expect(recorded([create(flags), look, remove, create(seen), remove], { producers, apart }).given).toEqual(unknown)
+    }
+    const found = new Map([[path, "f:input"]])
+    expect(recorded([create("O_RDWR|O_CREAT|ABSENT"), look, remove], { found, apart }).reads)
+      .toEqual([["scratch", "-", "f:input"]])
+    // Another machine's step, which runs at the same time, can write in a directory the machines share.
+    const shared = Path.join(base, "shared")
+    const opened = `100 openat(AT_FDCWD, "${shared}", O_RDWR|O_CREAT|ABSENT) = 0`
+    const taken = `100 unlinkat(AT_FDCWD, "${shared}", 0) = 0`
+    expect(recorded([opened, taken], { apart }).reads).toEqual([[shared, "-", "?"]])
+    expect(recorded([opened, taken], { apart: [base] }).reads).toEqual([[shared, "-"]])
+    // A machine with a `/tmp` of its own shows its temporary directory there, and pnpm 12 names its lock so. Here it
+    // is shown at another name, because this test's own files may lie in `/tmp`.
+    const tmp = Path.join(base, "machine-tmp")
+    await Fs.mkdir(tmp)
+    const mounts = [["/shown", tmp]] as const
+    const locked = [
+      "100 openat(AT_FDCWD, \"/shown/held\", O_RDWR|O_CREAT|ABSENT) = 0",
+      "100 newfstatat(AT_FDCWD, \"/shown/held\", {...}, 0) = 0",
+      "100 unlinkat(AT_FDCWD, \"/shown/held\", 0) = 0"
+    ]
+    const held = Path.join(tmp, "held")
+    expect(recorded(locked, { apart: [tmp], mounts }).reads).toEqual([[held, "-"]])
+    expect(recorded(locked, { apart, mounts }).reads).toEqual([[held, "-", "?"]])
+    // A step that read the file by its other name, and took it away, then found nothing there: it read the file.
+    const other = [
+      `100 openat(AT_FDCWD, "${held}", O_RDONLY) = 3`,
+      `100 unlinkat(AT_FDCWD, "${held}", 0) = 0`
+    ]
+    expect(recorded([...other, ...locked], { apart: [tmp], mounts }).reads).toEqual([[held, "-", "?"]])
+    // A file that stays is the run's own output: a run that finds it there could read it, or add to it.
+    await Fs.writeFile(path, "written")
+    const append = "O_WRONLY|O_CREAT|O_APPEND"
+    const stored = recorded([create(`${append}|ABSENT`)], { producers, apart })
+    // Its third state has the next run measure what it finds there, and that run is then held to it.
+    expect(stored.reads).toEqual([["scratch", "-", "-"]])
+    expect(ObservedReads.changed(stored, root)).toBe("scratch now exists")
+    await Fs.unlink(path)
+    expect(ObservedReads.changed(stored, root)).toBeUndefined()
+  })
+
+  it("does not take a file for absent that the run read through a link before it made the name", async () => {
+    const { recorded, root } = await fixture()
+    await Fs.mkdir(Path.join(root, "d"))
+    await Fs.symlink("d", Path.join(root, "link"))
+    const made = Path.join(root, "d", "x")
+    const make = [
+      `100 openat(AT_FDCWD, "${made}", O_WRONLY|O_CREAT|O_APPEND|ABSENT) = 0`,
+      `100 unlinkat(AT_FDCWD, "${made}", 0) = 0`
+    ]
+    // `cat link/x; rm link/x; : >> d/x; rm d/x`, where the checkout holds d/x: the run read it.
+    const through = Path.join(root, "link", "x")
+    const read = `100 openat(AT_FDCWD, "${through}", O_RDONLY) = 3`
+    const remove = `100 unlinkat(AT_FDCWD, "${through}", 0) = 0`
+    const before = () => "f:held"
+    expect(recorded([read, remove, ...make], { apart: [root], before }).reads).toContainEqual(["d/x", "-", "f:held"])
+    expect(recorded([remove, ...make], { apart: [root], before }).reads).toContainEqual(["d/x", "-", "f:held"])
+    expect(recorded(make, { apart: [root] }).reads).toEqual([["d/x", "-"]])
   })
 
   it("validates a producer's bytes before a consumer overwrites or deletes them", async () => {
@@ -3398,7 +3479,7 @@ describe("a path a record cannot hold as the run found it", () => {
     const append = [open(root, "src/a.txt", "O_WRONLY|O_CREAT|O_APPEND, 0666")]
     expect(recorded(append).reads).toEqual([["src/a.txt", a, "?"]])
     expect(recorded(append, { held: () => undefined }).reads).toEqual([["src/a.txt", a, "?"]])
-    expect(recorded(append, { before: () => "-" }).reads).toEqual([["src/a.txt", "-"]])
+    expect(recorded(append, { before: () => "-" }).reads).toEqual([["src/a.txt", "-", "-"]])
     // Emptied so in a directory it listed: its bytes are the run's, its name was the commit's. The name counts in
     // the listing, so a commit that takes it away is a change.
     const emptied = recorded([listing, open(root, "src/a.txt", "O_WRONLY|O_CREAT|O_TRUNC, 0666")], { held: tracked })

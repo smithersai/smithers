@@ -4825,6 +4825,12 @@ const executeWith = (
         // since it was measured.
         outside: stateOf,
         found,
+        apart: machine === undefined ||
+            inOrder.some(({ label, machine }) =>
+              machine === node.machine && (leftRunning.has(label) || runningBy.has(label))
+            )
+          ? []
+          : [realPlace, NodeFs.realpathSync(machine.home), NodeFs.realpathSync(machine.tmp)],
         ...(realRoot === undefined || hasUntrackedBefore
           ? {}
           : {

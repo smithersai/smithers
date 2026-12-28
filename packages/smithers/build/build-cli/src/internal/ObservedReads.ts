@@ -575,6 +575,8 @@ export interface Trace {
   readonly exclusive?: ReadonlyMap<string, number> | undefined
   /** Names first seen during or after an open that could have created them. */
   readonly possiblyCreated?: ReadonlySet<string> | undefined
+  /** Of those, the names nothing was at as the first such open began, as `smthrs-observe` saw (`ABSENT`). */
+  readonly createdNew?: ReadonlySet<string> | undefined
   /** When git first opened each `.git/HEAD` only to find a repository or its configuration ({@link asksGitSetup}). */
   readonly gitHeads?: ReadonlyMap<string, number> | undefined
   /** Targets that had to exist for a successful truncation without O_CREAT. */
@@ -1961,6 +1963,8 @@ const readTrace = (
   /** Where the call began that made each name the run made where nothing was: a directory, a link, a new file. */
   const began = new Map<string, number>()
   const creating = new Map<string, number>()
+  /** The opens in `creating` that found nothing at the name, by the line each began at. */
+  const createdAt = new Map<string, number>()
   /**
    * The directories the run made with a call that only succeeds where nothing
    * was, and that are still the ones it made: a directory it removed or moved,
@@ -2504,13 +2508,15 @@ const readTrace = (
     }
     /**
      * Notes a write. `creates` says the call would have made the name: when it
-     * finds nothing, the directory the name goes in is what was missing.
+     * finds nothing, the directory the name goes in is what was missing. `nothing` says the recorder saw no file at
+     * the name as the call began.
      */
     const wrote = (
       path: string | undefined,
       how: "made" | "emptied" | "changed" | "meta",
       creates = false,
-      fresh = how === "made"
+      fresh = how === "made",
+      nothing = false
     ): void => {
       if (path === undefined) return
       if (gone) {
@@ -2544,6 +2550,7 @@ const readTrace = (
       if (fresh && !made.has(path)) first(began, path, entered)
       if (creates && !fresh && how === "changed" && entered < (creating.get(path) ?? Infinity)) {
         creating.set(path, entered)
+        if (nothing) createdAt.set(path, entered)
       }
       if (how !== "changed") first(how === "made" ? made : emptied, path, at)
       if (how === "made") madePlain(path)
@@ -2753,6 +2760,7 @@ const readTrace = (
         const path = pathAt(row.dir, row.path)
         const flags = name === "creat" ? "O_WRONLY|O_CREAT|O_TRUNC" : given ?? args[row.flags!] ?? ""
         const creates = /O_CREAT/.test(flags)
+        const nothing = creates && flags.endsWith(`|${RecordedCalls.foundNothing}`)
         if (
           ok && opened?.startsWith("/") && path !== undefined && !pseudo(path) && !hushed.has(pid) &&
           !/O_WRONLY|O_TRUNC|O_TMPFILE|O_NOFOLLOW/.test(flags)
@@ -2768,15 +2776,17 @@ const readTrace = (
           wrote(path, "emptied", creates)
         } // Opened to write without reading, and not emptied: what was there stays under what the run writes. Where
         // the call could have made the file, only a pre-run measurement can establish what was there.
-        else if (/O_WRONLY/.test(flags)) wrote(creates ? path : foundFirst(path), "changed", creates)
-        // Opened to read, making it if need be, in a directory the run made: the directory held nothing when
+        else if (/O_WRONLY/.test(flags)) {
+          wrote(creates ? path : foundFirst(path), "changed", creates, false, nothing)
+        } // Opened to read, making it if need be, in a directory the run made: the directory held nothing when
         // it was made, so the run finds there only what it put there. The name is the run's own and nothing it
         // read, as a lock or a manifest a tool opens in its own new cache directory is.
         else if (creates && ok && path !== undefined && built.has(NodePath.posix.dirname(path))) {
           wrote(path, "made", true)
         } else {
           looked(path)
-          if (/O_RDWR/.test(flags)) wrote(path, "changed", creates)
+          // `flock` opens its lock file to read, and makes it: only the recorder saw that nothing was there.
+          if (nothing || /O_RDWR/.test(flags)) wrote(path, "changed", creates, false, nothing)
           // A lockfile a build tool read that nothing in the run had written says what the tool fetches.
           else if (ok && path !== undefined && !changed.has(path)) {
             const build = building.get(pid)
@@ -3343,11 +3353,15 @@ const readTrace = (
   // trace line numbers. An O_RDWR|O_CREAT that starts and ends on one line is
   // itself a lookup, not evidence that the file was present before that call.
   const possiblyCreated = new Set<string>()
+  const createdNew = new Set<string>()
   for (const [path, start] of creating) {
     if (
       (found.has(path) || unfollowed.has(path)) &&
       (ended.get(path) ?? Infinity) >= start && (endedUnfollowed.get(path) ?? Infinity) >= start
-    ) possiblyCreated.add(path)
+    ) {
+      possiblyCreated.add(path)
+      if (createdAt.get(path) === start) createdNew.add(path)
+    }
   }
   // Every traced run starts a program, so a trace without a line is not a run's trace.
   if (root === undefined) refusals.add("its trace is empty")
@@ -3393,6 +3407,7 @@ const readTrace = (
     made,
     exclusive: began,
     ...(possiblyCreated.size === 0 ? {} : { possiblyCreated }),
+    ...(createdNew.size === 0 ? {} : { createdNew }),
     ...(gitHeads.size === 0 ? {} : { gitHeads }),
     required,
     transientLinks,
@@ -3676,6 +3691,7 @@ export const servedBy = (
     made: whole.made,
     exclusive: whole.exclusive,
     possiblyCreated: whole.possiblyCreated,
+    createdNew: whole.createdNew,
     gitHeads: whole.gitHeads,
     required: whole.required,
     transientLinks: whole.transientLinks,
@@ -3771,6 +3787,7 @@ export const withServed = (own: Trace, served: ReadonlyArray<Trace>): Trace => {
     exclusive: joined((trace) => trace.exclusive ?? new Map()),
     // Interleaved traces do not establish which lookup came first.
     possiblyCreated: served.length === 0 ? own.possiblyCreated : undefined,
+    createdNew: served.length === 0 ? own.createdNew : undefined,
     ...(gitHeads.size === 0 ? {} : { gitHeads }),
     required: joined((trace) => trace.required ?? new Map()),
     transientLinks: united((trace) => trace.transientLinks),
@@ -4856,6 +4873,12 @@ export const observe = (
      * Returns undefined outside those trees or when an earlier step could have changed the input.
      */
     readonly before?: ((path: string) => string | undefined) | undefined
+    /**
+     * The real paths of the directories nothing but the run could write in while it ran: those of a machine of its
+     * own, where no step before it had left a program running. What the recorder saw there as a call began holds for
+     * the call. Machines share every other directory, as `/var/tmp`, and run at once.
+     */
+    readonly apart?: ReadonlyArray<string> | undefined
     /** Whether the run left a program running when its command ended ({@link Record.running}). */
     readonly running?: boolean | undefined
     /** The steps whose programs were running while it ran, with their records' ids ({@link Record.served}). */
@@ -5274,6 +5297,16 @@ export const observe = (
   const truncated = new Set<string>()
   const renamedOver = new Set<string>()
   const contentReads = new Set<string>()
+  // What the run found under one name of a file is not said by its calls on another: `spelling` holds the one name it
+  // gave each path, which a mount can show at another place (`/tmp/x` on a machine with a `/tmp` of its own), and
+  // `aliased` the paths it reached by two names or through a link. Only a name in `createdNew` is asked about.
+  const spelling = new Map<string, string>()
+  const aliased = new Set<string>()
+  const called = (path: string, raw: string): void => {
+    if (trace.createdNew === undefined) return
+    if (path !== placed(raw) || (spelling.get(path) ?? raw) !== raw) aliased.add(path)
+    else spelling.set(path, raw)
+  }
   const events: Array<
     readonly [
       at: number,
@@ -5324,6 +5357,7 @@ export const observe = (
       }
       const ended = walkResolved(walk)
       if (walk.reads && walk.opened !== undefined) contentReads.add(placed(spelled(walk.opened)))
+      if (walk.opened !== undefined) aliased.add(placed(spelled(walk.opened)))
       // The kernel names the file the call opened: a walk that ended elsewhere did not see the run's file system.
       if (walk.opened !== undefined && (ended === undefined || placed(ended) !== placed(spelled(walk.opened)))) {
         refusal ??= `its trace does not say where ${walk.path} led`
@@ -5339,6 +5373,7 @@ export const observe = (
     // leads somewhere the run never looked.
     const path = kind === "made" || kind === "missing" || kind === "name" ? named(raw) : resolve(raw, [], true)
     if (path === undefined || !visible(path)) continue
+    called(path, raw)
     if (kind === "found") contentReads.add(path)
     if (kind === "required") {
       if (!entries.has(path)) truncated.add(path)
@@ -5375,6 +5410,8 @@ export const observe = (
     }
   }
   for (const [raw, path, real] of writtenPaths()) {
+    called(path, raw)
+    if (real !== path) aliased.add(real)
     noteWritten(path, raw)
     // Making a name writes the name: a link the run made leads to a file the run may never have written.
     if (real !== path) {
@@ -5586,8 +5623,18 @@ export const observe = (
   const stats: Array<NonNullable<Record["stats"]>[number]> = []
   // Only a pristine source tree can prove absence outside the workspace. In particular, the
   // machine's copied home starts from its template. A host probe alone cannot make that promise.
-  const absentBeforeCreate = (path: string): boolean => {
+  // What the recorder saw as the open began needs neither: a step before this one may have written the name, or left
+  // no account of what it wrote. It looks before the open, so nothing else may write there in between, and it says
+  // nothing of what the run did before under another name of the file.
+  const absentBeforeCreate = (path: string, name: string): boolean => {
     const prior = options.found?.get(path)
+    if (
+      trace.createdNew?.has(name) === true && !aliased.has(path) &&
+      options.apart?.some((directory) => under(path, directory)) === true
+    ) {
+      return (prior ?? absent) === absent
+    }
+    if (producerOf(path) !== undefined) return false
     return prior === undefined ? options.before?.(path) === absent : prior === absent && under(path, options.root)
   }
   const temporary = options.temporary ?? []
@@ -5622,20 +5669,22 @@ export const observe = (
     // could read with rights the build does not have, a failure of the disk. The state would say only that, for
     // every content the file may hold.
     if (unread(state)) return { refusal: unreadable(inside(path), state) }
+    const name = spelling.get(path) ?? path
     // O_CREAT can open an existing file. A later lookup (including fstat on the returned descriptor)
-    // saw the run's own file only if the pre-run tree proves absence and no producer supplied it.
+    // saw the run's own file only if the recorder saw nothing there, or the pre-run tree proves absence and no
+    // producer supplied it.
     if (
-      entry.first === "found" && entry.changed && trace.possiblyCreated?.has(path) &&
-      producerOf(path) === undefined &&
+      entry.first === "found" && entry.changed && trace.possiblyCreated?.has(name) &&
       (state === absent
-        ? trace.removed.has(path)
+        ? trace.removed.has(name)
         : state.startsWith("f:") && !takenAway.has(path) && !movedNames.has(path) &&
           !trace.transientLinks?.size && !entry.made && !entry.listed) &&
-      absentBeforeCreate(path)
+      absentBeforeCreate(path, name)
     ) {
       // The command can inspect or append to an existing file. Even bytes identical to the
-      // output would be a different input on the next run. Only absence can match.
-      reads.push([inside(path), absent])
+      // output would be a different input on the next run. Only absence can match. A file the run left there has a
+      // third state, so that a run that finds it measures it first and is held to what it found.
+      reads.push(state === absent ? [inside(path), absent] : [inside(path), absent, absent])
       continue
     }
     if (entry.first === "missing") {
@@ -6232,7 +6281,7 @@ export const changed = (
         return `${path}, which the run made, is in the commit now`
       }
       // A row with a third state is of a path the run wrote: one it left gone was there when the run found it.
-      return state === absent && other === undefined ? `${path} now exists` : `${path} changed`
+      return state === absent && (other ?? absent) === absent ? `${path} now exists` : `${path} changed`
     }
     const diskNow = measured(abs)
     const virtNow = view.measure(abs)

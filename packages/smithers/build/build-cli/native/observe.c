@@ -44,6 +44,10 @@
  *   socket is connected and passes the filter unseen.
  * - Before a call that writes a name that is already there (a rename, a link, a symlink, an exclusive create), a
  *   line notes that the run found it there.
+ * - An open that makes its file when nothing is there (O_CREAT without O_EXCL) says `ABSENT` among its flags where
+ *   this supervisor saw nothing at the name, and no call under way could have put another file there since. The open
+ *   itself answers the same either way, and a file that was there would be one the run could read. One that empties
+ *   its file (O_TRUNC) reads nothing of it, and says no such thing.
  * - A program a process starts is written with no answer (`= ?`): it counts as looked at and started, and changes
  *   nothing a reader keeps about the process. A second line (`= 0`) follows once `/proc/<process>/cmdline` shows
  *   the program's arguments at a later stop of that process.
@@ -1792,6 +1796,16 @@ static struct group *busyOn(const char *spelled) {
   return g != NULL && g->open > 0 ? g : NULL;
 }
 
+/* Whether a call under way may bring a file to `name`, where nothing was seen: a call on the name itself, or a
+ * rename of a directory or a link the name is under. */
+static int arriving(const char *name) {
+  if (busyOn(name) != NULL) return 1;
+  for (unsigned b = 0; b < THREAD_BUCKETS; b++)
+    for (const struct change *c = openOf[b]; c != NULL; c = c->nextOfThread)
+      if (c->renaming && c->effect == MAKES && c->moved.type != S_IFREG && !pastCall(c->tid, c->nr)) return 1;
+  return 0;
+}
+
 static void uncertainIn(struct group *g, uint64_t taking, long place) {
   if (g == NULL || place < 0) return;
   if (g->uncertainCount == g->uncertainRoom) {
@@ -3472,7 +3486,7 @@ static void serve(const struct seccomp_notif *req) {
         }
       }
       if (!pathOf(tid, req, c->dir, c->path, path, sizeof path, &why)) break;
-      int error, directory = 0, makes = 0;
+      int error, directory = 0, makes = 0, nothing = 0;
       struct ident before = {0};
       if (!reading) __atomic_add_fetch(&lookupEpoch, 1, __ATOMIC_ACQ_REL);
       if ((flags & O_TMPFILE) == O_TMPFILE) {
@@ -3492,6 +3506,7 @@ static void serve(const struct seccomp_notif *req) {
         } else if (error == ENOENT) {
           error = parentThere(path, 0, EISDIR); /* nothing there: made, when its directory is */
           makes = 1;
+          nothing = error == 0 && !(flags & (O_EXCL | O_TRUNC)) && !pseudo(path) && !arriving(path);
         }
       } else {
         busy = busyOn(path);
@@ -3506,6 +3521,7 @@ static void serve(const struct seccomp_notif *req) {
       quotedz(&t, path);
       puts_(&t, ", ");
       openFlags(&t, flags);
+      if (nothing) puts_(&t, "|ABSENT");
       puts_(&t, ")");
       if (makes && (line = calloc(1, sizeof *line)) != NULL) {
         *line = (struct answered){0, -1, t.length, error, 0, 0};
