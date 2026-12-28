@@ -1,5 +1,5 @@
-import Lean.Data.Json
-import SmithersState
+import Oracle.Canonical
+import SmithersState.Sync
 
 /-!
 # JSON trace oracle
@@ -9,7 +9,7 @@ stdout, then a trailer line. A trace is `{"seed": n, "detail": bool, "replicas":
 the per-op result codes and the full final world to the output line.
 Each op runs the proven functions of `SmithersState` (`submit`, `bumpEpoch`,
 `applyCommit`, `installSnapshot`, `rebasePending`) and yields a short result code.
-After every op the oracle folds the result code and the canonical JSON of the
+After every op the oracle folds the result code and the canonical JSON (RFC 8785) of the
 state the op touched into an FNV-1a 32-bit digest. A shard's and a replica's JSON
 carries `places`: where each of its messages reads (`Chat.places`), so the digest
 also holds the reading order to the one `@smthrs/app-state` computes (`placesOf`). `@smthrs/app-state` computes
@@ -32,29 +32,19 @@ def optStrJ : Option String → Json
   | none => Json.null
   | some s => Json.str s
 
-def optNatJ : Option Nat → Json
+def optIntJ : Option Int → Json
   | none => Json.null
   | some n => toJson n
 
 def strsJ (xs : List String) : Json := Json.arr (xs.map Json.str).toArray
 
-def str (j : Json) (k : String) : Except String String := do
-  (← j.getObjVal? k).getStr?
-
-def nat (j : Json) (k : String) : Except String Nat := do
-  (← j.getObjVal? k).getNat?
-
 def optStr (j : Json) (k : String) : Except String (Option String) := do
   let v ← j.getObjVal? k
   if v.isNull then pure none else pure (some (← v.getStr?))
 
-def optNat (j : Json) (k : String) : Except String (Option Nat) := do
+def optInt (j : Json) (k : String) : Except String (Option Int) := do
   let v ← j.getObjVal? k
-  if v.isNull then pure none else pure (some (← v.getNat?))
-
-def strs (j : Json) (k : String) : Except String (List String) := do
-  let a ← (← j.getObjVal? k).getArr?
-  a.toList.mapM (fun x => x.getStr?)
+  if v.isNull then pure none else pure (some (← v.getInt?))
 
 /-- An optional key: absent means `none`. TypeScript's canonical JSON omits absent fields. -/
 def keyStr (j : Json) (k : String) : Except String (Option String) :=
@@ -132,16 +122,16 @@ def parseCommand (j : Json) : Except String Command := do
   | "UpsertPlanNode" =>
     pure (.upsertPlanNode (← str j "id") (← optStr j "parent") (← str j "title")
       (← str j "milestone") (← strs j "sources") (← strs j "assumptions")
-      (← str j "dodFast") (← nat j "order") (← optNat j "expectedRevision"))
+      (← str j "dodFast") (← nat j "order") (← optInt j "expectedRevision"))
   | "MovePlanNode" =>
     pure (.movePlanNode (← str j "id") (← optStr j "newParent") (← nat j "order")
-      (← optNat j "expectedRevision"))
+      (← optInt j "expectedRevision"))
   | "ToggleAssumption" =>
-    pure (.toggleAssumption (← str j "nodeId") (← nat j "index") (← optNat j "expectedRevision"))
+    pure (.toggleAssumption (← str j "nodeId") (← int j "index") (← optInt j "expectedRevision"))
   | "SetNodeStatus" =>
-    pure (.setNodeStatus (← str j "nodeId") (← str j "status") (← optNat j "expectedRevision"))
+    pure (.setNodeStatus (← str j "nodeId") (← str j "status") (← optInt j "expectedRevision"))
   | "AttachArtifact" =>
-    pure (.attachArtifact (← str j "nodeId") (← str j "artifactId") (← optNat j "expectedRevision"))
+    pure (.attachArtifact (← str j "nodeId") (← str j "artifactId") (← optInt j "expectedRevision"))
   | "PostMessage" =>
     pure (.postMessage (← str j "messageId") (← str j "author") (← str j "body")
       (← parseOrigin j) (← parseRun j) (← parseNotes j))
@@ -158,19 +148,19 @@ def commandJ : Command → Json
     Json.mkObj [("_tag", "UpsertPlanNode"), ("id", id), ("parent", optStrJ parent),
       ("title", title), ("milestone", milestone), ("sources", strsJ sources),
       ("assumptions", strsJ assumptions), ("dodFast", dodFast), ("order", toJson order),
-      ("expectedRevision", optNatJ exp)]
+      ("expectedRevision", optIntJ exp)]
   | .movePlanNode id newParent order exp =>
     Json.mkObj [("_tag", "MovePlanNode"), ("id", id), ("newParent", optStrJ newParent),
-      ("order", toJson order), ("expectedRevision", optNatJ exp)]
+      ("order", toJson order), ("expectedRevision", optIntJ exp)]
   | .toggleAssumption nodeId index exp =>
     Json.mkObj [("_tag", "ToggleAssumption"), ("nodeId", nodeId), ("index", toJson index),
-      ("expectedRevision", optNatJ exp)]
+      ("expectedRevision", optIntJ exp)]
   | .setNodeStatus nodeId status exp =>
     Json.mkObj [("_tag", "SetNodeStatus"), ("nodeId", nodeId), ("status", status),
-      ("expectedRevision", optNatJ exp)]
+      ("expectedRevision", optIntJ exp)]
   | .attachArtifact nodeId artifactId exp =>
     Json.mkObj [("_tag", "AttachArtifact"), ("nodeId", nodeId), ("artifactId", artifactId),
-      ("expectedRevision", optNatJ exp)]
+      ("expectedRevision", optIntJ exp)]
   | .postMessage messageId author body origin run notes =>
     Json.mkObj (fields [("_tag", "PostMessage"), ("messageId", messageId), ("author", author),
       ("body", body)] ++ originJ origin ++ runJ run ++ notesJ notes)
@@ -233,7 +223,7 @@ def commitJ (c : Commit) : Json :=
     ("commandId", c.commandId), ("event", eventJ c.event)]
 
 def receiptKey (origin commandId : String) : String :=
-  (Json.arr #[Json.str origin, Json.str commandId]).compress
+  canonical (Json.arr #[Json.str origin, Json.str commandId])
 
 /-- Where each message reads, in the order the chat holds them (`Chat.places`). -/
 def placesJ (s : AppState) : Json := toJson s.chat.places
@@ -261,11 +251,6 @@ def World.init (replicas : Nat) : World :=
 
 def worldJ (w : World) : Json :=
   Json.mkObj [("hub", hubJ w.hub), ("replicas", Json.arr (w.replicas.map replicaJ))]
-
-def fnv (h : UInt32) (s : String) : UInt32 :=
-  s.toUTF8.foldl (fun h b => (h ^^^ b.toUInt32) * 16777619) h
-
-def fnvInit : UInt32 := 2166136261
 
 def submitCode : SubmitResult → String
   | .accepted f c => s!"A:{f}:{c}"
@@ -335,34 +320,15 @@ def runTrace (line : String) : Except String Json := do
   for op in ops do
     let (w', code, touched) ← runOp w op
     w := w'
-    digest := fnv (fnv digest code) touched.compress
+    digest := fnv (fnv digest code) (canonical touched)
     results := results.push (Json.str code)
   let final := worldJ w
   let base := [("seed", toJson seed), ("inputFnv", toJson (fnv fnvInit line).toNat),
     ("ops", toJson ops.size), ("digest", toJson digest.toNat),
-    ("finalFnv", toJson (fnv fnvInit final.compress).toNat)]
+    ("finalFnv", toJson (fnv fnvInit (canonical final)).toNat)]
   pure (Json.mkObj
     (if detail then base ++ [("results", Json.arr results), ("final", final)] else base))
 
-partial def loop (stdin : IO.FS.Stream) (n : Nat) : IO Nat := do
-  let line ← stdin.getLine
-  if line.isEmpty then
-    return n
-  else if line == "\n" then
-    loop stdin n
-  else
-    match runTrace line with
-    | .ok out =>
-      IO.println out.compress
-      loop stdin (n + 1)
-    | .error e =>
-      throw (IO.userError s!"trace {n}: {e}")
-
 end Oracle
 
-def main : IO UInt32 := do
-  let stdin ← IO.getStdin
-  let n ← Oracle.loop stdin 0
-  IO.println (Json.mkObj [("trailer", Json.bool true), ("traces", toJson n),
-    ("oracle", "lean/smithers-state Main.lean"), ("lean", Lean.versionString)]).compress
-  return 0
+def main : IO UInt32 := Oracle.main "Main.lean" Oracle.runTrace

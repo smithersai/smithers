@@ -1,14 +1,14 @@
 {
   "id": "mvp-workbench-tour",
   "title": "Smithers MVP Workbench — Verified State, Electric Sync & Local-First Outbox",
-  "summary": "1080p narrated engineering walkthrough of apps/mvp and its Lean 4 verified state machine (lean/smithers-state): epoch-fenced sync authority, append-only chat invariants, acyclic plan trees, resilient 401-held outbox writes, and cold-boot telemetry.",
+  "summary": "1080p narrated engineering walkthrough of apps/mvp and the Lean 4 models of its state (lean/smithers-state): epoch-fenced shard sequencer, append-only chat invariants, acyclic plan trees, resilient 401-held outbox writes, and cold-boot telemetry.",
   "lane": "mvp",
   "category": "code-walkthrough",
   "adapter": "code-walkthrough",
   "entry": "walkthrough.json",
   "narration": "narration.json",
   "featureSrcs": [
-    "lean/smithers-state/SmithersState/Sync.lean",
+    "lean/smithers-state/SmithersState/ShardServer.lean",
     "lean/smithers-state/SmithersState/Chat.lean",
     "lean/smithers-state/SmithersState/PlanTree.lean",
     "apps/mvp/src/outbox.vibe",

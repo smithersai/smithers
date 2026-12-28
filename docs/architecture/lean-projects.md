@@ -113,6 +113,19 @@ with that project. The listed theorem is one example of what the model proves.
 | [`cloud-sessions-spec`](../../apps/sh/spec/lean/cloud_sessions/lakefile.toml) | Operations on a terminal hub | [`hub_terminal_absorbs_hub_ops`](../../apps/sh/spec/lean/cloud_sessions/HostedFencing.lean) | [CloudSessions](../../apps/sh/test/CloudSessions.lean-diff.test.ts) |
 | [`wiki-spill-spec`](../../apps/vibelang/spec/lean/wiki_spill/lakefile.toml) | Wiki text round trips | [`unescape_escape`](../../apps/vibelang/spec/lean/wiki_spill/WikiSpillSpec/Theorems.lean) | [WikiSpill](../../apps/vibelang/test/WikiSpill.lean-diff.test.ts) |
 
+### Application state
+
+`lean/smithers-state` holds two executables and four models without one. Its
+[README](../../lean/smithers-state/README.md) says which is which. Run its
+[check.mjs](../../lean/smithers-state/check.mjs) in place of a plain build: it
+also compares both receipts and fails when a source that a hand-written model
+restates has changed.
+
+| Executable | Property | Example proof | Comparison |
+| --- | --- | --- | --- |
+| [`shard-oracle`](../../lean/smithers-state/lakefile.lean) | A command key is accepted at most once | [`accepted_once`](../../lean/smithers-state/SmithersState/ShardServer.lean) | [ShardServer](../../packages/smithers/flows/sync/test/ShardServer.lean-diff.test.ts) |
+| [`oracle`](../../lean/smithers-state/lakefile.lean) | Replaying queued commands keeps a plan well formed | [`rebasePending_preserves_wf`](../../lean/smithers-state/SmithersState/Machine.lean) | [DifferentialFuzz](../../packages/smithers/app-state/test/DifferentialFuzz.test.ts) |
+
 ### CI
 
 | Executable | Property | Example proof | Comparison |

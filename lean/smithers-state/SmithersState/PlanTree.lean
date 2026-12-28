@@ -29,7 +29,8 @@ def walk (par : Id → Option (Option Id)) (target : Id) : Nat → Id → Option
       | some none => some false
       | some (some p) => walk par target fuel p
 
-def revOk (t : PlanTree) : Option Nat → Bool
+/-- An expected revision is any integer, as TypeScript admits: no tree is at a negative one. -/
+def revOk (t : PlanTree) : Option Int → Bool
   | none => true
   | some r => r == t.revision
 
@@ -48,7 +49,7 @@ def updateNode (nodes : List PlanNode) (id : Id) (f : PlanNode → PlanNode) : L
 
 def decideUpsert (t : PlanTree) (id : Id) (parent : Option Id) (title milestone : String)
     (sources assumptions : List String) (dodFast : String) (order : Nat)
-    (exp : Option Nat) : Decision :=
+    (exp : Option Int) : Decision :=
   if revOk t exp then
     match findNode t.nodes id with
     | some n =>
@@ -65,7 +66,7 @@ def decideUpsert (t : PlanTree) (id : Id) (parent : Option Id) (title milestone 
   else .refused "revision_mismatch"
 
 def decideMove (t : PlanTree) (id : Id) (newParent : Option Id) (order : Nat)
-    (exp : Option Nat) : Decision :=
+    (exp : Option Int) : Decision :=
   if revOk t exp then
     match findNode t.nodes id with
     | none => .refused "node_missing"
@@ -81,23 +82,23 @@ def decideMove (t : PlanTree) (id : Id) (newParent : Option Id) (order : Nat)
         else .refused "parent_missing"
   else .refused "revision_mismatch"
 
-def decideToggle (t : PlanTree) (id : Id) (index : Nat) (exp : Option Nat) : Decision :=
+def decideToggle (t : PlanTree) (id : Id) (index : Int) (exp : Option Int) : Decision :=
   if revOk t exp then
     match findNode t.nodes id with
     | none => .refused "node_missing"
     | some n =>
-      if index < n.assumptions.length then .accepted [.assumptionToggled id index]
+      if 0 ≤ index ∧ index < n.assumptions.length then .accepted [.assumptionToggled id index.toNat]
       else .refused "assumption_missing"
   else .refused "revision_mismatch"
 
-def decideStatus (t : PlanTree) (id : Id) (status : String) (exp : Option Nat) : Decision :=
+def decideStatus (t : PlanTree) (id : Id) (status : String) (exp : Option Int) : Decision :=
   if revOk t exp then
     match findNode t.nodes id with
     | none => .refused "node_missing"
     | some _ => .accepted [.nodeStatusSet id status]
   else .refused "revision_mismatch"
 
-def decideAttach (t : PlanTree) (id : Id) (artifactId : String) (exp : Option Nat) : Decision :=
+def decideAttach (t : PlanTree) (id : Id) (artifactId : String) (exp : Option Int) : Decision :=
   if revOk t exp then
     match findNode t.nodes id with
     | none => .refused "node_missing"
@@ -439,7 +440,7 @@ def ValidEvents (t : PlanTree) (evs : List Event) : Prop :=
   evs = [] ∨ ∃ e, evs = [e] ∧ e.Valid t
 
 theorem decideMove_valid {t : PlanTree} {id : Id} {np : Option Id} {order : Nat}
-    {exp : Option Nat} {evs : List Event}
+    {exp : Option Int} {evs : List Event}
     (h : decideMove t id np order exp = .accepted evs) :
     evs = [.planNodeMoved id np order] ∧ Event.Valid t (.planNodeMoved id np order) := by
   unfold decideMove at h
@@ -465,7 +466,7 @@ theorem decideMove_valid {t : PlanTree} {id : Id} {np : Option Id} {order : Nat}
 
 theorem decideUpsert_valid {t : PlanTree} {id : Id} {parent : Option Id}
     {title milestone : String} {sources assumptions : List String} {dodFast : String}
-    {order : Nat} {exp : Option Nat} {evs : List Event}
+    {order : Nat} {exp : Option Int} {evs : List Event}
     (h : decideUpsert t id parent title milestone sources assumptions dodFast order exp
       = .accepted evs) : ValidEvents t evs := by
   unfold decideUpsert at h
@@ -494,7 +495,7 @@ theorem decideUpsert_valid {t : PlanTree} {id : Id} {parent : Option Id}
         · cases h
   · cases h
 
-theorem decideToggle_valid {t : PlanTree} {id : Id} {index : Nat} {exp : Option Nat}
+theorem decideToggle_valid {t : PlanTree} {id : Id} {index : Int} {exp : Option Int}
     {evs : List Event} (h : decideToggle t id index exp = .accepted evs) :
     ValidEvents t evs := by
   unfold decideToggle at h
@@ -508,7 +509,7 @@ theorem decideToggle_valid {t : PlanTree} {id : Id} {index : Nat} {exp : Option 
       · cases h
   · cases h
 
-theorem decideStatus_valid {t : PlanTree} {id : Id} {status : String} {exp : Option Nat}
+theorem decideStatus_valid {t : PlanTree} {id : Id} {status : String} {exp : Option Int}
     {evs : List Event} (h : decideStatus t id status exp = .accepted evs) :
     ValidEvents t evs := by
   unfold decideStatus at h
@@ -520,7 +521,7 @@ theorem decideStatus_valid {t : PlanTree} {id : Id} {status : String} {exp : Opt
       exact Or.inr ⟨_, rfl, trivial⟩
   · cases h
 
-theorem decideAttach_valid {t : PlanTree} {id : Id} {artifactId : String} {exp : Option Nat}
+theorem decideAttach_valid {t : PlanTree} {id : Id} {artifactId : String} {exp : Option Int}
     {evs : List Event} (h : decideAttach t id artifactId exp = .accepted evs) :
     ValidEvents t evs := by
   unfold decideAttach at h
@@ -535,6 +536,214 @@ theorem decideAttach_valid {t : PlanTree} {id : Id} {artifactId : String} {exp :
         subst h
         exact Or.inr ⟨_, rfl, trivial⟩
   · cases h
+
+/-! ## Legal moves are admitted
+
+The theorems above say an admitted move is safe. These say a refused one was not
+legal: on a well-formed tree a move is refused as a `cycle` exactly when it would
+make one, and never as `unrooted`. -/
+
+/-- Every node on the way from `cur` to its root, `cur` first, in a list of known length. -/
+inductive Path (par : Id → Option (Option Id)) : Id → List Id → Prop where
+  | root {n : Id} : par n = some none → Path par n [n]
+  | step {n m : Id} {rest : List Id} : par n = some (some m) → Path par m rest →
+      Path par n (n :: rest)
+
+theorem Grounded.path {par : Id → Option (Option Id)} {n : Id} (g : Grounded par n) :
+    ∃ l, Path par n l := by
+  induction g with
+  | root h => exact ⟨_, .root h⟩
+  | step h _ ih => obtain ⟨l, hl⟩ := ih; exact ⟨_, .step h hl⟩
+
+theorem Path.mem_exists {par : Id → Option (Option Id)} {n : Id} {l : List Id}
+    (p : Path par n l) : ∀ x ∈ l, par x ≠ none := by
+  induction p with
+  | root h => intro x hx; simp only [List.mem_singleton] at hx; subst hx; simp [h]
+  | step h _ ih =>
+    intro x hx
+    rcases List.mem_cons.mp hx with e | hx
+    · subst e; simp [h]
+    · exact ih x hx
+
+/-- Every later node of a path is a strict ancestor of its first. -/
+theorem Path.tail_ancestor {par : Id → Option (Option Id)} {n : Id} {l : List Id}
+    (p : Path par n l) : ∀ x ∈ l.tail, Ancestor par x n := by
+  induction p with
+  | root h => intro x hx; simp at hx
+  | @step n m rest h p' ih =>
+    intro x hx
+    simp only [List.tail_cons] at hx
+    cases p' with
+    | root h' =>
+      simp only [List.mem_singleton] at hx
+      subst hx; exact Ancestor.direct h
+    | step h' p'' =>
+      rcases List.mem_cons.mp hx with e | hx
+      · subst e; exact Ancestor.direct h
+      · exact Ancestor.step h (ih x (by simpa using hx))
+
+theorem Path.nodup {par : Id → Option (Option Id)} (hwf : WFPar par) {n : Id} {l : List Id}
+    (p : Path par n l) : l.Nodup := by
+  induction p with
+  | root h => simp
+  | step h p' ih =>
+    refine List.nodup_cons.mpr ⟨?_, ih⟩
+    intro hmem
+    exact wf_acyclic hwf _ ((Path.step h p').tail_ancestor _ (by simpa using hmem))
+
+/-- A walk with a step for every node of the path never runs out. -/
+theorem walk_path {par : Id → Option (Option Id)} (target : Id) {cur : Id} {l : List Id}
+    (p : Path par cur l) : ∀ fuel, l.length ≤ fuel → walk par target fuel cur ≠ none := by
+  induction p with
+  | root h =>
+    intro fuel hf
+    cases fuel with
+    | zero => simp at hf
+    | succ k => unfold walk; split <;> simp [h]
+  | step h _ ih =>
+    intro fuel hf
+    cases fuel with
+    | zero => simp at hf
+    | succ k =>
+      unfold walk
+      split
+      · simp
+      · simp only [h]; exact ih k (by simpa using hf)
+
+/-- A walk that meets its target found an ancestor, or started there. -/
+theorem walk_true_ancestor {par : Id → Option (Option Id)} {target : Id} :
+    ∀ (fuel : Nat) (cur : Id), walk par target fuel cur = some true →
+      cur = target ∨ Ancestor par target cur := by
+  intro fuel
+  induction fuel with
+  | zero => intro cur h; simp [walk] at h
+  | succ k ih =>
+    intro cur h
+    unfold walk at h
+    by_cases hc : cur = target
+    · exact Or.inl hc
+    · simp only [hc, ite_false] at h
+      cases hp : par cur with
+      | none => simp [hp] at h
+      | some o =>
+        cases o with
+        | none => simp [hp] at h
+        | some p =>
+          simp only [hp] at h
+          rcases ih p h with e | a
+          · subst e; exact Or.inr (Ancestor.direct hp)
+          · exact Or.inr (Ancestor.step hp a)
+
+theorem parentOf_mem {nodes : List PlanNode} {x : Id} (h : parentOf nodes x ≠ none) :
+    x ∈ nodes.map (·.id) := by
+  unfold parentOf at h
+  cases hf : findNode nodes x with
+  | none => simp [hf] at h
+  | some n => exact List.mem_map.mpr ⟨n, List.mem_of_find?_eq_some hf, findNode_id hf⟩
+
+theorem nodup_length_le {α : Type} [BEq α] [LawfulBEq α] {l m : List α} (hl : l.Nodup)
+    (h : l ⊆ m) : l.length ≤ m.length := by
+  induction l generalizing m with
+  | nil => simp
+  | cons a l ih =>
+    obtain ⟨hnot, hl⟩ := List.nodup_cons.mp hl
+    have ha : a ∈ m := h (by simp)
+    have hsub : l ⊆ m.erase a := by
+      intro x hx
+      have hne : x ≠ a := by intro e; subst e; exact hnot hx
+      exact (List.mem_erase_of_ne hne).mpr (h (by simp [hx]))
+    have := ih hl hsub
+    rw [List.length_erase_of_mem ha] at this
+    have := List.length_pos_of_mem ha
+    simp; omega
+
+/-- `nodes.length + 1` steps reach the root of any node of a well-formed tree. -/
+theorem walk_never_unrooted {t : PlanTree} (hwf : t.WF) (target p : Id)
+    (hp : parentOf t.nodes p ≠ none) :
+    walk (parentOf t.nodes) target (t.nodes.length + 1) p ≠ none := by
+  obtain ⟨l, hl⟩ := (hwf p hp).path
+  refine walk_path target hl _ ?_
+  have hsub : l ⊆ t.nodes.map (·.id) := fun x hx => parentOf_mem (hl.mem_exists x hx)
+  have := nodup_length_le (hl.nodup hwf) hsub
+  simp only [List.length_map] at this
+  omega
+
+/-- **`unrooted` is unreachable.** On a well-formed tree a move is never refused for
+running out of steps or meeting a dangling parent. -/
+theorem decideMove_never_unrooted {t : PlanTree} (hwf : t.WF) (id : Id) (np : Option Id)
+    (order : Nat) (exp : Option Int) : decideMove t id np order exp ≠ .refused "unrooted" := by
+  unfold decideMove
+  split
+  · split
+    · simp
+    · split
+      · simp
+      · rename_i p
+        split
+        · rename_i hp
+          have hw := walk_never_unrooted hwf id p (by
+            unfold parentOf
+            cases hf : findNode t.nodes p with
+            | none => simp [hf] at hp
+            | some n => simp)
+          split
+          · simp
+          · simp
+          · rename_i hnone; exact absurd hnone hw
+        · simp
+  · simp
+
+/-- **A refused cycle is a real one.** The new parent is the node itself or below it. -/
+theorem decideMove_cycle_is_real {t : PlanTree} {id : Id} {np : Option Id} {order : Nat}
+    {exp : Option Int} (h : decideMove t id np order exp = .refused "cycle") :
+    ∃ p, np = some p ∧ (p = id ∨ Ancestor (parentOf t.nodes) id p) := by
+  unfold decideMove at h
+  split at h
+  · split at h
+    · simp at h
+    · split at h
+      · cases h
+      · rename_i p
+        split at h
+        · split at h
+          · cases h
+          · rename_i hw; exact ⟨p, rfl, walk_true_ancestor _ _ hw⟩
+          · simp at h
+        · simp at h
+  · simp at h
+
+/-! ## Node ids are unique
+
+Lean keeps nodes in a list and TypeScript in a record keyed by id. They hold the
+same tree only while ids are unique, which every admitted event keeps. -/
+
+theorem updateNode_ids (nodes : List PlanNode) (id : Id) (f : PlanNode → PlanNode)
+    (hf : ∀ n, (f n).id = n.id) : (updateNode nodes id f).map (·.id) = nodes.map (·.id) := by
+  simp only [updateNode, List.map_map]
+  apply List.map_congr_left
+  intro n _
+  by_cases h : n.id = id <;> simp [h, hf]
+
+theorem evolvePlan_ids_nodup (t : PlanTree) (e : Event) (hv : e.Valid t)
+    (h : (t.nodes.map (·.id)).Nodup) : ((evolvePlan t e).nodes.map (·.id)).Nodup := by
+  cases e with
+  | planNodeCreated id parent title milestone sources assumptions dodFast order =>
+    have hfresh := hv.1
+    simp only [evolvePlan, List.map_append, List.map_cons, List.map_nil]
+    rw [List.nodup_append]
+    refine ⟨h, by simp, ?_⟩
+    intro a ha b hb
+    simp only [List.mem_singleton] at hb
+    subst hb
+    intro e
+    subst e
+    simp only [List.mem_map] at ha
+    obtain ⟨n, hn, hid⟩ := ha
+    simp only [findNode, List.find?_eq_none] at hfresh
+    exact hfresh n hn (by simp [hid])
+  | _ => first
+    | exact h
+    | (simp only [evolvePlan]; rw [updateNode_ids _ _ _ (by intro n; rfl)]; exact h)
 
 theorem empty_wf : ({ revision := 0, nodes := [] } : PlanTree).WF := by
   intro n hn

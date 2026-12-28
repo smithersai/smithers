@@ -4,11 +4,11 @@
 Three models of one product question: when a write to another service loses
 its answer, how many times can the write happen?
 
-Source read (canonical `main` at 72db8cfb):
+Source read (`main` at 7eca534f72):
 
 * Part A, the connector failure table:
   `packages/smithers/agent/integrations/src/connectors/Service.ts`
-  (`fault`, `classify`).
+  (`fault`, `classify`, and how `run` maps a failure of `Host.exchange`).
 * Part B, the effect boundary of an irreversible step:
   `packages/smithers/flows/engine-store/src/internal/ActionPersistence.ts`
   (`answer`, `crossingBody`, `closeCrossing`).
@@ -16,7 +16,8 @@ Source read (canonical `main` at 72db8cfb):
   `packages/smithers/flows/flow/src/Action/once.ts` (`once`).
 
 Each part is an abstraction written by hand from that code. Nothing here is
-extracted from, or checked against, the TypeScript. Counters saturate at
+extracted from, or run against, the TypeScript. `readings.json` holds a digest of
+each declaration as it was read, and `check.mjs` fails when one changes. Counters saturate at
 `many`, so every state space is finite and every step lemma is decided by
 evaluation.
 
@@ -127,11 +128,34 @@ def isRetryable : Option Failure → Bool
   | none => false
   | some f => f.retryable
 
-/-- No connector failure is both "the write may have happened" and "safe to
-repeat". -/
+/-- No failure read from a provider's reply is both "the write may have happened" and
+"safe to repeat". A failure the host itself reports is not covered: see
+`host_failure_keeps_both`. -/
 theorem never_unknown_and_retryable (k : Kind) (c : StatusClass) :
     unknownAndRetryable (classify k c) = false := by
   cases k <;> cases c <;> rfl
+
+/-- How `run` maps a failure of `Host.exchange`, before any reply: `unavailable` is
+classified here, and any other reason passes through with the host's own flags. -/
+def hostFailure (k : Kind) (f : Failure) : Failure :=
+  match f.reason with
+  | .unavailable => fault k .unavailable
+  | _ => f
+
+/-- The mapping never invents the combination: it comes out only when the host put
+it in, under a reason other than `unavailable`. -/
+theorem host_failure_adds_nothing (k : Kind) (f : Failure)
+    (h : unknownAndRetryable (some (hostFailure k f)) = true) :
+    f.reason ≠ .unavailable ∧ f.outcomeUnknown = true ∧ f.retryable = true := by
+  obtain ⟨reason, unknown, retryable⟩ := f
+  cases k <;> cases reason <;> cases unknown <;> cases retryable <;>
+    simp [hostFailure, fault, unknownAndRetryable] at h ⊢
+
+/-- Witness: a host that reports a rate limit with both flags set has both reach the
+caller. Nothing in `Service.ts` clears `retryable` when the outcome is unknown, so
+"never both" is an obligation on each `Host`. -/
+theorem host_failure_keeps_both :
+    unknownAndRetryable (some (hostFailure .write ⟨.rateLimited, true, true⟩)) = true := rfl
 
 /-- A read never reports an unknown outcome. -/
 theorem read_outcome_known (c : StatusClass) : isUnknown (classify Kind.read c) = false := by

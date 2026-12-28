@@ -16,8 +16,8 @@ A message's place among its conversation's is `Chat.places`, the one rule every
 reader orders by. Only ChatApi's bridge places a message: a `position` counts
 when the message's author is the bridge's owner name for its id
 (`questionOwner`, `answerOwner`), and is ignored from anyone else. Any other
-message is anchored where the shard sequenced it, never before a message that
-was already there. One movement is permitted, for a shard written before posts
+message reads after every message that was already there
+(`unverified_post_reads_last`). One movement is permitted, for a shard written before posts
 carried a position: a bridge answer posted with none reads straight after its
 bridge question once that question, with its position, is posted. No event
 changes a message's origin, and nothing else moves a message.
@@ -30,6 +30,13 @@ A post carries the message's first `run` and `notes`, so a message and what is
 known of it at birth are one command and one event. A post over a message that
 exists emits no event: it is a no-op when everything it says already holds and
 a conflict otherwise.
+
+Who may write is checked before this reducer runs, not in it. A status update and
+a metadata update name no author here, so in this model anyone can finish a
+message, after which its author's next body is refused. `MessagesShard.make`
+(`apps/mvp/worker/chat/MessagesShard.ts`) refuses both from anyone but the
+message's author, and refuses a post under a bridge owner name from anyone but
+the bridge. A host without those checks does not get those guarantees.
 -/
 
 namespace SmithersState
@@ -619,6 +626,80 @@ theorem post_keeps_places (c : Chat) (hubSeq : Nat) (id : Id) (author body : Str
   simp only [Chat.places, evolveChat, List.map_append, List.map_cons, List.map_nil,
     Message.identity]
   exact placesOf_append _ (id, author, hubSeq, origin) h
+
+theorem anchors_lt_floor (floor : Nat) (l : List Identity) :
+    ∀ a ∈ anchorsFrom floor l, a < floorAfter floor l := by
+  induction l generalizing floor with
+  | nil => intro a ha; simp [anchorsFrom] at ha
+  | cons i rest ih =>
+    intro a ha
+    simp only [anchorsFrom, List.mem_cons] at ha
+    simp only [floorAfter]
+    rcases ha with e | ha
+    · subst e
+      exact Nat.lt_of_lt_of_le (anchor_lt_reach i floor)
+        (Nat.le_trans (Nat.le_max_right _ _) (floorAfter_ge _ _))
+    · exact ih _ a ha
+
+theorem question_reserves (floor : Nat) (l : List Identity) (x : Identity) (p : Nat)
+    (hx : x ∈ l) (ha : x.2.1 = questionOwner x.1) (hp : x.2.2.2.place = some p) :
+    p + 1 < floorAfter floor l := by
+  induction l generalizing floor with
+  | nil => cases hx
+  | cons i rest ih =>
+    simp only [floorAfter]
+    rcases List.mem_cons.mp hx with e | hx
+    · subst e
+      have := placed_question_reserves_answer x floor p ha hp
+      have := Nat.le_trans (Nat.le_max_right floor (x.reach floor))
+        (floorAfter_ge (max floor (x.reach floor)) rest)
+      omega
+    · exact ih _ hx
+
+/-- Every place a message reads at is below the floor the next message is anchored against. -/
+theorem places_lt_floor (ids : List Identity) : ∀ q ∈ placesOf ids, q < floorAfter 0 ids := by
+  intro q hmem
+  simp only [placesOf, List.mem_map] at hmem
+  obtain ⟨⟨i, a⟩, hz, rfl⟩ := hmem
+  have haa := anchors_lt_floor 0 ids a (List.of_mem_zip hz).2
+  cases hask : askedPlace ids i with
+  | none => simpa using haa
+  | some v =>
+    simp only [askedPlace] at hask
+    split at hask
+    · cases hqid : i.2.2.2.questionId with
+      | none => simp [hqid] at hask
+      | some qid =>
+        cases hf : ids.find? (fun x => x.1 == qid && x.2.1 == questionOwner qid) with
+        | none => simp [hqid, hf] at hask
+        | some x =>
+          have hmem := List.mem_of_find?_eq_some hf
+          have hprop := List.find?_some hf
+          simp only [Bool.and_eq_true, beq_iff_eq] at hprop
+          cases hpl : x.2.2.2.place with
+          | none => simp [hqid, hf, hpl] at hask
+          | some p =>
+            simp [hqid, hf, hpl] at hask
+            subst hask
+            simpa using question_reserves 0 ids x p hmem (by rw [hprop.2, hprop.1]) hpl
+    · cases hask
+
+/-- **No backdating, at the place a reader sorts by.** A post the bridge did not place
+moves no one and reads strictly after every message that was there, whatever
+position it names. -/
+theorem unverified_post_reads_last (ids : List Identity) (n : Identity)
+    (hq : n.2.1 ≠ questionOwner n.1) (ha : n.2.1 ≠ answerOwner n.1) :
+    ∃ p, placesOf (ids ++ [n]) = placesOf ids ++ [p] ∧ ∀ q ∈ placesOf ids, q < p := by
+  have hn : ¬ (n.2.1 = questionOwner n.1 ∧ n.2.2.2.place ≠ none) := fun h => hq h.1
+  refine ⟨n.anchor (floorAfter 0 ids), ?_, fun q hmem =>
+    Nat.lt_of_lt_of_le (places_lt_floor ids q hmem) (unverified_anchor_not_below_floor n _ hq ha)⟩
+  unfold placesOf
+  rw [anchorsFrom_append, List.zip_append (by simp [anchorsFrom_length]), List.map_append]
+  congr 1
+  · apply List.map_congr_left
+    intro p _
+    rw [askedPlace_append ids n p.1 hn]
+  · simp [anchorsFrom, askedPlace_none_of_author _ n ha]
 
 /-- A status update moves no one. -/
 theorem status_keeps_places (c : Chat) (hubSeq : Nat) (id : Id) (status : String) :

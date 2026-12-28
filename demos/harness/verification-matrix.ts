@@ -930,11 +930,11 @@ const FLOW_SEEDS: ReadonlyArray<FlowSeed> = [
       },
       B_formal: {
         status: "pass",
-        summary: "lean/smithers-state models PlanTree, Machine, Chat, and Sync state invariants with 0 sorry.",
+        summary: "lean/smithers-state models the plan tree, chat and the deployed shard sequencer; differential tests hold all three to the TypeScript.",
         paths: [
           "lean/smithers-state/lakefile.lean",
           "lean/smithers-state/SmithersState/Chat.lean",
-          "lean/smithers-state/SmithersState/Sync.lean",
+          "lean/smithers-state/SmithersState/ShardServer.lean",
           "lean/smithers-state/SmithersState/PlanTree.lean"
         ]
       },
@@ -960,14 +960,7 @@ const FLOW_SEEDS: ReadonlyArray<FlowSeed> = [
         paths: ["apps/mvp/vitest.fuzz.config.ts"]
       }
     },
-    gaps: [
-      {
-        severity: "P2",
-        pillar: "B_formal",
-        title: "Enforce smithers-state Lean build on PRs",
-        detail: "Ensure lean/smithers-state lake build runs in ci.yml alongside TypeScript checks."
-      }
-    ],
+    gaps: [],
     benchmarks: []
   },
   {

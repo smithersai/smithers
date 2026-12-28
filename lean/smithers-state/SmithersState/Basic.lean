@@ -7,7 +7,9 @@ field names. The differential fuzz harness runs identical traces through both.
 
 Milestones and statuses are plain strings here. TypeScript narrows them to
 literal unions at the Schema boundary; the reducer never branches on an
-unknown literal, so the model does not need the narrower type.
+unknown literal, so the model does not need the narrower type. An expected
+revision and an assumption index are `Int`, because the TypeScript commands admit
+negative ones and refuse them in `decide`.
 -/
 
 namespace SmithersState
@@ -108,11 +110,11 @@ def AppState.empty : AppState := { plan := { revision := 0, nodes := [] }, chat 
 inductive Command where
   | upsertPlanNode (id : Id) (parent : Option Id) (title milestone : String)
       (sources assumptions : List String) (dodFast : String) (order : Nat)
-      (expectedRevision : Option Nat)
-  | movePlanNode (id : Id) (newParent : Option Id) (order : Nat) (expectedRevision : Option Nat)
-  | toggleAssumption (nodeId : Id) (index : Nat) (expectedRevision : Option Nat)
-  | setNodeStatus (nodeId : Id) (status : String) (expectedRevision : Option Nat)
-  | attachArtifact (nodeId : Id) (artifactId : String) (expectedRevision : Option Nat)
+      (expectedRevision : Option Int)
+  | movePlanNode (id : Id) (newParent : Option Id) (order : Nat) (expectedRevision : Option Int)
+  | toggleAssumption (nodeId : Id) (index : Int) (expectedRevision : Option Int)
+  | setNodeStatus (nodeId : Id) (status : String) (expectedRevision : Option Int)
+  | attachArtifact (nodeId : Id) (artifactId : String) (expectedRevision : Option Int)
   | postMessage (messageId : Id) (author body : String) (origin : MessageOrigin)
       (run : MessageRun) (notes : MessageNotes)
   | updateMessageStatus (messageId : Id) (status : String)

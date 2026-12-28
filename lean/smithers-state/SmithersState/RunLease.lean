@@ -3,21 +3,23 @@
 
 A model of the lease that arbitrates who may drive a durable run.
 
-Source read (canonical `main` at 72db8cfb):
+Source read (`main` at 7eca534f72):
 
 * `packages/smithers/flows/journal/src/SqlConsensus.ts`: `claim`, `activate`,
-  `heartbeat`, `reconfirm`, `release`, `steal`, `recover`, `guard`.
-* `packages/smithers/flows/run-store/src/RunStore.ts`: the callers
-  (`claim`, `activate`, `steal`, `transitionOwned`, `renewLease`).
+  `acquire`, `heartbeat`, `reconfirm`, `release`, `steal`, `recover`, `guard`.
+* `packages/smithers/flows/journal/src/Consensus.ts`: `provesDeath`.
 
 Each definition below restates the `WHERE` clause of one SQL statement in
 `SqlConsensus.ts`. The model is an abstraction, written by hand. Nothing here
-is extracted from, or checked against, the TypeScript.
+is extracted from, or run against, the TypeScript. `readings.json` holds a digest
+of each statement as it was read, and `check.mjs` fails when one changes.
 
 Not modelled: the `flows_runs` row mirror, liveness evidence validation
 (`matchesEvidence`, `isAlive`), the clock skew allowance, transactions, more
-than one run, and attempt rows. The `death` flag of `steal` stands for
-"`provesDeath(evidence, claimant)` answered true" and is trusted as given.
+than one run, the recorded grant time of an owner, and attempt rows. The `death`
+flag of `steal` and `recover` stands for "`provesDeath` answered true for this
+evidence", meaning a probe of the same host found no process behind the owner's
+or the claimant's pid. It is trusted as given.
 
 Self contained: Lean 4 core only, no proof placeholders or additional axioms.
 -/
@@ -59,6 +61,14 @@ def activate (l : Lease) (o grantedAt now : Nat) : Lease × Bool :=
     else (l, false)
   else (l, false)
 
+/-- `acquire`: `claim` and `activate` in one statement, for a resource lease.
+Granted, as `claim` is, only when the lease has no claim and no owner. -/
+def acquire (l : Lease) (o now : Nat) : Lease × Bool :=
+  if l.claim = none then
+    if l.owner = none then ({ l with owner := some o, heartbeat := now }, true)
+    else (l, false)
+  else (l, false)
+
 /-- `Consensus.heartbeat`: the owner renews; the stamp never moves backwards. -/
 def heartbeat (l : Lease) (o now : Nat) : Lease × Bool :=
   if l.owner = some o then ({ l with heartbeat := max l.heartbeat now }, true)
@@ -96,11 +106,13 @@ def steal (l : Lease) (c expected now : Nat) (death : Bool) : Lease × Bool :=
     else (l, false)
   else (l, false)
 
-/-- `Consensus.recover`: clears an abandoned claim once it is stale. -/
-def recover (l : Lease) (stale grantedAt now : Nat) : Lease × Bool :=
+/-- `Consensus.recover`: clears an abandoned claim once it is stale, or at once
+when its claimant's death was proven. -/
+def recover (l : Lease) (stale grantedAt now : Nat) (death : Bool) : Lease × Bool :=
   if l.claim = some stale then
     if l.claimedAt = grantedAt then
-      if grantedAt + staleAfter < now then ({ l with claim := none, claimedAt := 0 }, true)
+      if death = true then ({ l with claim := none, claimedAt := 0 }, true)
+      else if grantedAt + staleAfter < now then ({ l with claim := none, claimedAt := 0 }, true)
       else (l, false)
     else (l, false)
   else (l, false)
@@ -135,7 +147,8 @@ theorem steal_owner (l : Lease) (c e now : Nat) (death : Bool) :
   repeat' split
   all_goals rfl
 
-theorem recover_owner (l : Lease) (st g now : Nat) : (recover l st g now).1.owner = l.owner := by
+theorem recover_owner (l : Lease) (st g now : Nat) (death : Bool) :
+    (recover l st g now death).1.owner = l.owner := by
   unfold recover
   repeat' split
   all_goals rfl
@@ -158,6 +171,20 @@ theorem claim_needs_free (l : Lease) (c now : Nat) (h : (claim l c now).2 = true
     · exact ⟨h1, h2⟩
     · simp [claim, h1, h2] at h
   · simp [claim, h1] at h
+
+/-- `acquire` is exactly a claim activated at the same reading: the same answer
+and, when it is granted, the same owner, heartbeat and absent claim. -/
+theorem acquire_is_claim_then_activate (l : Lease) (o now : Nat) :
+    (acquire l o now).2 = (claim l o now).2
+      ∧ ((acquire l o now).2 = true →
+        (acquire l o now).1.owner = (activate (claim l o now).1 o now now).1.owner
+          ∧ (acquire l o now).1.heartbeat = (activate (claim l o now).1 o now now).1.heartbeat
+          ∧ (acquire l o now).1.claim = (activate (claim l o now).1 o now now).1.claim) := by
+  by_cases h1 : l.claim = none
+  · by_cases h2 : l.owner = none
+    · simp [acquire, claim, activate, h1, h2]
+    · simp [acquire, claim, h1, h2]
+  · simp [acquire, claim, h1]
 
 /-- Activation needs the exact claim: the claimant and the grant timestamp. -/
 theorem activate_needs_grant (l : Lease) (o g now : Nat) (h : (activate l o g now).2 = true) :
@@ -258,16 +285,49 @@ theorem steal_blocks_reconfirm (l : Lease) (c e now o later : Nat) (death : Bool
   exact reconfirm_refused_when_reserved (steal l c e now death).1 o later
     (by rw [hc]; intro x; cases x)
 
-/-- Only a stale claim is recovered. -/
-theorem recover_needs_stale (l : Lease) (st g now : Nat) (h : (recover l st g now).2 = true) :
-    l.claim = some st ∧ l.claimedAt = g ∧ g + staleAfter < now := by
+/-- A claim is recovered only by naming its claimant and its grant, and only when
+it is stale or its claimant was proven dead. -/
+theorem recover_admitted (l : Lease) (st g now : Nat) (death : Bool)
+    (h : (recover l st g now death).2 = true) :
+    l.claim = some st ∧ l.claimedAt = g ∧ (death = true ∨ g + staleAfter < now) := by
   by_cases h1 : l.claim = some st
   · by_cases h2 : l.claimedAt = g
-    · by_cases h3 : g + staleAfter < now
-      · exact ⟨h1, h2, h3⟩
-      · simp [recover, h1, h2, h3] at h
+    · by_cases h3 : death = true
+      · exact ⟨h1, h2, Or.inl h3⟩
+      · by_cases h4 : g + staleAfter < now
+        · exact ⟨h1, h2, Or.inr h4⟩
+        · simp [recover, h1, h2, h3, h4] at h
     · simp [recover, h1, h2] at h
   · simp [recover, h1] at h
+
+/-- Without proof of death, a claim inside the staleness window is never
+recovered, whoever asks and whatever grant they name. -/
+theorem fresh_claim_not_recovered (l : Lease) (st g now : Nat)
+    (fresh : now ≤ g + staleAfter) : recover l st g now false = (l, false) := by
+  have h4 : ¬ (g + staleAfter < now) := by omega
+  by_cases h1 : l.claim = some st
+  · by_cases h2 : l.claimedAt = g
+    · simp [recover, h1, h2, h4]
+    · simp [recover, h1, h2]
+  · simp [recover, h1]
+
+/-- Proof of death waives the wait: the claim is cleared at any time, even in the
+millisecond it was granted. -/
+theorem proven_death_recovers_at_once (l : Lease) (st g now : Nat)
+    (h1 : l.claim = some st) (h2 : l.claimedAt = g) :
+    recover l st g now true = ({ l with claim := none, claimedAt := 0 }, true) := by
+  simp [recover, h1, h2]
+
+/-- A recovered claim is dead for good: the claimant can no longer activate it,
+so clearing it early lets nobody in. -/
+theorem recovered_claim_never_activates (l : Lease) (st g now later : Nat) (death : Bool)
+    (h : (recover l st g now death).2 = true) :
+    (activate (recover l st g now death).1 st g later).2 = false := by
+  obtain ⟨h1, h2, h3⟩ := recover_admitted l st g now death h
+  by_cases hd : death = true
+  · simp [recover, h1, h2, hd, activate]
+  · have hs : g + staleAfter < now := h3.resolve_left hd
+    simp [recover, h1, h2, hd, hs, activate]
 
 /-! ## Takeover -/
 
@@ -324,6 +384,12 @@ def activateStore (s : Store) (o g now : Nat) : Store :=
     { s with lease := (activate s.lease o g now).1, tenure := s.tenure + 1 }
   else s
 
+/-- Acquisition at the store: a successful one starts a new tenure. -/
+def acquireStore (s : Store) (o now : Nat) : Store :=
+  if (acquire s.lease o now).2 = true then
+    { s with lease := (acquire s.lease o now).1, tenure := s.tenure + 1 }
+  else s
+
 /-- A caller that does not hold the fence writes nothing. -/
 theorem stale_write_refused (s : Store) (a : Owner) (h : ¬ Holds s.lease a) : write s a = s := by
   unfold Holds at h
@@ -376,12 +442,18 @@ theorem steal_step (s : Store) (c e now : Nat) (death : Bool) :
     Step s { s with lease := (steal s.lease c e now death).1 } :=
   Step.quiet rfl rfl (Or.inl (steal_owner s.lease c e now death))
 
-theorem recover_step (s : Store) (st g now : Nat) :
-    Step s { s with lease := (recover s.lease st g now).1 } :=
-  Step.quiet rfl rfl (Or.inl (recover_owner s.lease st g now))
+theorem recover_step (s : Store) (st g now : Nat) (death : Bool) :
+    Step s { s with lease := (recover s.lease st g now death).1 } :=
+  Step.quiet rfl rfl (Or.inl (recover_owner s.lease st g now death))
 
 theorem activate_step (s : Store) (o g now : Nat) : Step s (activateStore s o g now) := by
   unfold activateStore
+  split
+  · exact Step.takeover rfl rfl
+  · exact Step.quiet rfl rfl (Or.inl rfl)
+
+theorem acquire_step (s : Store) (o now : Nat) : Step s (acquireStore s o now) := by
+  unfold acquireStore
   split
   · exact Step.takeover rfl rfl
   · exact Step.quiet rfl rfl (Or.inl rfl)

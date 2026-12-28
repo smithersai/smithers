@@ -55650,7 +55650,7 @@
     "kinds": [
       "build"
     ],
-    "summary": "Check the CI, scorer, billing, gifts and session proofs with pinned Lean.",
+    "summary": "Check the CI, scorer, billing, gifts, session and application state proofs with pinned Lean.",
     "cacheable": false,
     "inputs": [
       {
@@ -55788,6 +55788,118 @@
       {
         "kind": "file",
         "path": "packages/ci/test/fixtures/lifecycle.json"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/Audit.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/Main.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/Oracle/Canonical.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/ShardMain.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/SmithersState.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/SmithersState/Basic.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/SmithersState/Chat.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/SmithersState/DriverLease.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/SmithersState/EffectOnce.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/SmithersState/Machine.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/SmithersState/OutboxHandoff.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/SmithersState/PlanTree.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/SmithersState/RunLease.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/SmithersState/ShardServer.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/SmithersState/Sync.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/check.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/digest.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/lake-manifest.json"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/lakefile.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/lean-toolchain"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/readings.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/sh/worker/DriverLease.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/effect-tanstack-db/src/Outbox.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/integrations/src/connectors/Service.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/engine-store/src/internal/ActionPersistence.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/flow/src/Action/once.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/journal/src/Consensus.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/journal/src/SqlConsensus.ts"
       }
     ],
     "outputs": [],
@@ -64482,7 +64594,7 @@
       },
       {
         "kind": "file",
-        "path": "lean/smithers-state/SmithersState/Sync.lean"
+        "path": "lean/smithers-state/SmithersState/ShardServer.lean"
       },
       {
         "kind": "file",
@@ -105349,6 +105461,46 @@
       },
       {
         "kind": "file",
+        "path": "lean/smithers-state/Main.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/Oracle/Canonical.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/SmithersState/Basic.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/SmithersState/Chat.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/SmithersState/Machine.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/SmithersState/PlanTree.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/SmithersState/Sync.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/digest.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/lakefile.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/lean-toolchain"
+      },
+      {
+        "kind": "file",
         "path": "packages/smithers/app-state/vitest.config.ts"
       }
     ],
@@ -144400,8 +144552,37 @@
         "exclude": []
       },
       {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/sync/test/fixtures/lean-shard-receipt.jsonl",
+        "exclude": []
+      },
+      {
         "kind": "file",
         "path": ".node-version"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/Oracle/Canonical.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/ShardMain.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/SmithersState/ShardServer.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/digest.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/lakefile.lean"
+      },
+      {
+        "kind": "file",
+        "path": "lean/smithers-state/lean-toolchain"
       },
       {
         "kind": "file",

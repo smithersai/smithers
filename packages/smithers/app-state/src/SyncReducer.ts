@@ -6,6 +6,11 @@
  * `hubSeq`). `applyCommit` is a replica's apply step. `rebasePending` replays a
  * local outbox over a confirmed state.
  *
+ * This is a reference, not the sequencer that runs. `DoSqliteShard` serves
+ * `ShardServer` from `@smthrs/sync`, which keeps a refusal's receipt, gives one
+ * number to each accepted command rather than to each event, and has its own
+ * model in `lean/smithers-state/SmithersState/ShardServer.lean`.
+ *
  * Mirrors `lean/smithers-state/SmithersState/{Machine,Sync}.lean`. No IO, no
  * clock, no Effect runtime: every export is a total function of its arguments.
  *

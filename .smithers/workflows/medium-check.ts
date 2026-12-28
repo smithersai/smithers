@@ -94,7 +94,7 @@ const lakeProjects = (parent: string): ReadonlyArray<LakeProject> => {
 const leanStep = (project: LakeProject, lake: boolean): Step => ({
   name: `lean ${project.path}`,
   cmd: "lake",
-  args: ["build"],
+  args: ["build", "--wfail"],
   cwd: project.dir,
   ...(project.refused !== undefined ? { refuse: project.refused } : lake ? {} : { skip: "lake is not on PATH" }),
 })

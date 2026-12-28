@@ -1,11 +1,25 @@
 import SmithersState.Machine
 
 /-!
-# Sync envelope, generation fencing, and replication
+# The reference sync envelope: generation fencing and replication
 
 One authority per shard assigns a gapless `hubSeq` and keeps a receipt per
 `(origin, commandId)`. Replicas apply commits strictly in order and refuse
 commits from a stale generation (`epoch`).
+
+This is the envelope of `@smthrs/app-state` (`SyncReducer.ts`), which the
+differential traces drive. **It is not the sequencer production runs.** The
+deployed one is `@smthrs/sync` `ShardServer`, modelled in `ShardServer.lean`.
+They differ in three ways:
+
+| Case | Here | `ShardServer` |
+| --- | --- | --- |
+| Refused command | No receipt: a redelivery is decided again | The refusal is the key's answer for good |
+| Accepted with no events | Takes no sequence number | Takes the next one |
+| Snapshot of the replica's own epoch | Ignored | Applied, as after a compaction |
+
+`refused_command_can_commit_later` shows what the first row costs. The reducer
+both envelopes call (`decide`, `evolve`) is the same one.
 -/
 
 namespace SmithersState
@@ -131,8 +145,9 @@ theorem known_command_preserves_state (s : ShardState) (env : Envelope) (r : Rec
     split <;> rfl
   · rfl
 
-/-- End to end: accept once, then every retry of the same envelope is a duplicate
-that reports the original sequence numbers and changes nothing. -/
+/-- A retry straight after acceptance is a duplicate that reports the original
+sequence numbers and changes nothing. `later_retry_is_duplicate` covers a retry
+after any other submits. -/
 theorem resubmit_is_duplicate (s s' : ShardState) (env : Envelope) (first count : Nat)
     (h : submit s env = (s', .accepted first count)) :
     submit s' env = (s', .duplicate first count) := by
@@ -151,6 +166,69 @@ theorem resubmit_is_duplicate (s s' : ShardState) (env : Envelope) (first count 
         subst h1 hf hc
         simp [submit, commitAccepted, findReceipt, hep]
   · cases h
+
+/-- Receipts are permanent: whatever is submitted later, a recorded key keeps its receipt. -/
+theorem submit_keeps_receipt (s : ShardState) (env : Envelope) (o c : String) (r : Receipt)
+    (h : findReceipt s.receipts o c = some r) :
+    findReceipt (submit s env).1.receipts o c = some r := by
+  by_cases hk : env.origin = o ∧ env.commandId = c
+  · obtain ⟨rfl, rfl⟩ := hk
+    rw [known_command_preserves_state s env r h]; exact h
+  · unfold submit
+    split
+    · split
+      · split <;> exact h
+      · split
+        · exact h
+        · have hb : (env.origin == o && env.commandId == c) = false := by
+            simpa [Bool.and_eq_true] using hk
+          simp only [commitAccepted, findReceipt, List.find?_cons, hb]
+          exact h
+    · exact h
+
+theorem submits_keep_receipt (later : List Envelope) (s : ShardState) (o c : String) (r : Receipt)
+    (h : findReceipt s.receipts o c = some r) :
+    findReceipt (later.foldl (fun s e => (submit s e).1) s).receipts o c = some r := by
+  induction later generalizing s with
+  | nil => exact h
+  | cons e es ih => exact ih _ (submit_keeps_receipt s e o c r h)
+
+theorem accepted_has_receipt (s s' : ShardState) (env : Envelope) (first count : Nat)
+    (h : submit s env = (s', .accepted first count)) :
+    findReceipt s'.receipts env.origin env.commandId
+      = some ⟨env.origin, env.commandId, env.command, first, count⟩ := by
+  unfold submit at h
+  split at h
+  · split at h
+    · split at h <;> cases h
+    · split at h
+      · cases h
+      · injection h with h1 h2
+        injection h2 with hf hc
+        subst h1 hf hc
+        simp [commitAccepted, findReceipt]
+  · cases h
+
+/-- Accept once, then every retry of the same command under the current generation
+is a duplicate that reports the original sequence numbers and changes nothing,
+whatever was submitted in between. -/
+theorem later_retry_is_duplicate (s s' : ShardState) (env : Envelope) (first count : Nat)
+    (h : submit s env = (s', .accepted first count)) (later : List Envelope)
+    (hep : env.epoch = (later.foldl (fun s e => (submit s e).1) s').epoch) :
+    submit (later.foldl (fun s e => (submit s e).1) s') env
+      = (later.foldl (fun s e => (submit s e).1) s', .duplicate first count) := by
+  have hr := submits_keep_receipt later s' _ _ _ (accepted_has_receipt s s' env first count h)
+  exact (idempotent_submit _ env _ hep hr rfl).1
+
+/-- Witness: here a refused command keeps no receipt, so a redelivery can commit after
+the sender was told it failed. `ShardServer.refused_for_good` rules this out for the
+deployed sequencer. -/
+theorem refused_command_can_commit_later :
+    let move : Envelope := ⟨0, "r0", "c1", .movePlanNode "a" none 0 none⟩
+    let make : Envelope := ⟨0, "r1", "c2", .upsertPlanNode "a" none "t" "M0" [] [] "" 0 none⟩
+    let s1 := submit ShardState.init move
+    let s2 := submit s1.1 make
+    s1.2 = .refused "node_missing" ∧ (submit s2.1 move).2 = .accepted 2 1 := by decide
 
 /-- Same key, different payload: refused, state untouched. -/
 theorem idempotency_conflict_refused (s : ShardState) (env : Envelope) (r : Receipt)
@@ -244,9 +322,11 @@ structure HubInv (s : ShardState) : Prop where
   head : s.log.length = s.headSeq
   replay : s.state = s.log.foldl evolve AppState.empty
   wf : s.state.plan.WF
+  ids : (s.state.plan.nodes.map (·.id)).Nodup
 
 theorem init_inv : HubInv ShardState.init :=
-  { gapless := trivial, head := rfl, replay := rfl, wf := empty_wf }
+  { gapless := trivial, head := rfl, replay := rfl, wf := empty_wf,
+    ids := by simp [ShardState.init, AppState.empty] }
 
 theorem commitAccepted_inv {s : ShardState} (env : Envelope) {evs : List Event}
     (h : HubInv s) (hv : ValidEvents s.state.plan evs) : HubInv (commitAccepted s env evs) where
@@ -262,9 +342,12 @@ theorem commitAccepted_inv {s : ShardState} (env : Envelope) {evs : List Event}
   wf := by
     unfold commitAccepted
     exact commits_preserve_wf h.wf hv _ (stamp_events _ _ _ _ _)
+  ids := by
+    unfold commitAccepted
+    exact commits_preserve_ids h.ids hv _ (stamp_events _ _ _ _ _)
 
 /-- Every submit keeps the log gapless, the head equal to the log length, the state
-equal to the replay of the log, and the plan tree well formed. -/
+equal to the replay of the log, and the plan tree well formed with unique ids. -/
 theorem submit_preserves_inv (s : ShardState) (env : Envelope) (h : HubInv s) :
     HubInv (submit s env).1 := by
   unfold submit
@@ -278,7 +361,7 @@ theorem submit_preserves_inv (s : ShardState) (env : Envelope) (h : HubInv s) :
   · exact h
 
 theorem bumpEpoch_preserves_inv (s : ShardState) (h : HubInv s) : HubInv (bumpEpoch s) :=
-  { gapless := h.gapless, head := h.head, replay := h.replay, wf := h.wf }
+  { gapless := h.gapless, head := h.head, replay := h.replay, wf := h.wf, ids := h.ids }
 
 /-- The log only grows: a submit never rewrites committed history. -/
 theorem submit_log_prefix (s : ShardState) (env : Envelope) :
@@ -346,6 +429,20 @@ of the first `cursor` commits. -/
 def Consistent (log : List Commit) (r : Replica) : Prop :=
   r.cursor ≤ log.length ∧ r.confirmed = (log.take r.cursor).foldl evolve AppState.empty
 
+/-- A log that grows keeps every consistent replica consistent, so the convergence
+theorems below hold while the authority is still accepting commands. -/
+theorem consistent_log_append {log suffix : List Commit} {r : Replica} (h : Consistent log r) :
+    Consistent (log ++ suffix) r := by
+  obtain ⟨h1, h2⟩ := h
+  refine ⟨by simp; omega, ?_⟩
+  rw [h2, List.take_append_of_le_length h1]
+
+/-- A submit leaves every replica consistent with the log it leaves. -/
+theorem submit_keeps_replicas_consistent (s : ShardState) (env : Envelope) (r : Replica)
+    (h : Consistent s.log r) : Consistent (submit s env).1.log r := by
+  obtain ⟨suffix, e⟩ := submit_log_prefix s env
+  rw [e]; exact consistent_log_append h
+
 theorem take_length_append {α : Type} (pre post : List α) :
     (pre ++ post).take pre.length = pre := by
   induction pre with
@@ -397,7 +494,8 @@ theorem applyAll_preserves_consistent {log : List Commit} (hg : Gapless 0 log)
 
 /-- **convergence_under_faults.** Two replicas fed arbitrary deliveries drawn from one
 gapless log (duplicated, reordered, dropped, any generation) hold equal confirmed
-state whenever their cursors are equal. -/
+state whenever their cursors are equal. The log may have grown since either replica
+started: `submit_keeps_replicas_consistent`. -/
 theorem convergence_under_faults {log : List Commit} (hg : Gapless 0 log)
     (r₁ r₂ : Replica) (h₁ : Consistent log r₁) (h₂ : Consistent log r₂)
     (d₁ d₂ : List Commit) (hd₁ : ∀ c ∈ d₁, c ∈ log) (hd₂ : ∀ c ∈ d₂, c ∈ log)

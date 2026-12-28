@@ -118,7 +118,7 @@ describe("code-walkthrough & api adapters", () => {
       "walkthrough.json"
     )
     assert.equal(mvp.spec.steps.length, 5)
-    assert.equal(mvp.codeHighlights[0].file, "lean/smithers-state/SmithersState/Sync.lean")
+    assert.equal(mvp.codeHighlights[0].file, "lean/smithers-state/SmithersState/ShardServer.lean")
     assert.equal(mvp.codeHighlights[4].file, "apps/mvp/src/bootStages.vibe")
   })
 

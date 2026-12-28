@@ -240,7 +240,7 @@ const mvpWorkbenchTour = SmithersDemo({
   id: "mvp-workbench-tour",
   summary: "Render 1080p narrated walkthrough of apps/mvp local-first workbench and Lean 4 state proofs.",
   featureSrcs: [
-    "lean/smithers-state/SmithersState/Sync.lean",
+    "lean/smithers-state/SmithersState/ShardServer.lean",
     "lean/smithers-state/SmithersState/Chat.lean",
     "lean/smithers-state/SmithersState/PlanTree.lean",
     "apps/mvp/src/outbox.vibe",

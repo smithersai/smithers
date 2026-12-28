@@ -1,26 +1,33 @@
 /-!
-# Outbox: one offline write, across handoffs and lost answers
+# Outbox: one offline write, across changes of leader and lost answers
 
 A model of one queued write in the device outbox, and of the server that
 receives it.
 
-Source read (canonical `main` at 72db8cfb):
+Source read (`main` at 7eca534f72):
 
 * `packages/effect-tanstack-db/src/Outbox.ts`: the send claim (`claim`,
   `inFlight`), the `Retry` path, and `takeBack` (`withdraw`, `handoff`).
 * `apps/mvp/src/outbox.vibe`, `apps/mvp/src/outboxAdmission.vibe`: how the app
   uses it.
 
+`handoff` means here what it means in that API: the person takes a write back
+into another durable home, such as a draft. It is parked first, so it is never
+sent. The leading tab changing is `leaderMoved`.
+
 The model is an abstraction written by hand. Nothing here is extracted from,
-or checked against, the TypeScript. It follows one write under one
-idempotency key. A send is atomic in the model, which matches the permit
+or run against, the TypeScript. `readings.json` holds a digest of `claim` and
+`takeBack` as they were read, and `check.mjs` fails when one changes. It follows
+one write under one idempotency key. A send is atomic in the model, which matches the permit
 that keeps `withdraw` out while a send is in flight. Leadership is exclusive
-by assumption; the Web Lock that enforces it is not modelled.
+by assumption; the Web Lock that enforces it is not modelled. Nor are a write
+held for a sign-in (401), one sealed for another principal, one deferred while the
+storage cannot be read, or one an upgrade parked: each is `waiting` or absent here.
 
 The server either deduplicates by idempotency key (`idem = true`) or applies
-every delivery (`idem = false`). The existing proof
-`lean/smithers-state/SmithersState/Sync.lean` (`resubmit_is_duplicate`) covers
-the deduplicating case for the shard authority's own model.
+every delivery (`idem = false`).
+`ShardServer.accepted_once` proves the deduplicating case for the deployed shard
+sequencer.
 
 Self contained: Lean 4 core only, no proof placeholders or additional axioms.
 -/
@@ -65,6 +72,10 @@ inductive Phase where
   | refused
   /-- `withdraw` took it back; its optimistic rows rolled back. -/
   | withdrawn
+  /-- `handoff` took it back; it waits, never sent, for `accept` to store its copy. -/
+  | parked
+  /-- `accept` stored its copy, and the outbox deleted the write. -/
+  | handedOff
   deriving DecidableEq, Repr
 
 structure Write where
@@ -89,9 +100,13 @@ inductive Event where
   /-- The leading tab died after the server applied the write; the stored write survives. -/
   | leaderDied
   /-- Leadership moved to another tab, or the app reloaded. -/
-  | handoff
+  | leaderMoved
   /-- The person took the write back. -/
   | withdraw
+  /-- The person took the write back into a new home, such as a draft. -/
+  | handoff
+  /-- That home stored its copy. -/
+  | accepted
   deriving DecidableEq, Repr
 
 /-- One delivery reaching the server. -/
@@ -101,12 +116,13 @@ def deliver (idem : Bool) (server : Count) : Count :=
   | true, n => n
   | false, n => n.succ
 
-/-- `guarded = false` is the shipped rule: a waiting write may be withdrawn.
-`guarded = true` is a stricter rule: only a write never yet sent may be. -/
-def withdrawStep (guarded : Bool) (w : Write) : Write :=
+/-- `takeBack`, into phase `to`. `guarded = false` is the shipped rule: a waiting
+write may be taken back. `guarded = true` is a stricter rule: only a write never
+yet sent may be. -/
+def takeBack (guarded : Bool) (to : Phase) (w : Write) : Write :=
   match guarded, w.attempted with
   | true, true => w
-  | _, _ => { w with phase := Phase.withdrawn }
+  | _, _ => { w with phase := to }
 
 def step (idem guarded : Bool) (w : Write) (e : Event) : Write :=
   match w.phase, e with
@@ -115,8 +131,10 @@ def step (idem guarded : Bool) (w : Write) (e : Event) : Write :=
   | .waiting, .sendDropped => { w with attempted := true }
   | .waiting, .sendRefused => { w with phase := Phase.refused, attempted := true }
   | .waiting, .leaderDied => { phase := Phase.waiting, server := deliver idem w.server, attempted := true }
-  | .waiting, .handoff => w
-  | .waiting, .withdraw => withdrawStep guarded w
+  | .waiting, .leaderMoved => w
+  | .waiting, .withdraw => takeBack guarded .withdrawn w
+  | .waiting, .handoff => takeBack guarded .parked w
+  | .parked, .accepted => { w with phase := Phase.handedOff }
   | _, _ => w
 
 /-! ## Delivery -/
@@ -128,8 +146,8 @@ theorem idem_step (guarded : Bool) (w : Write) (e : Event) :
     cases guarded <;> cases phase <;> cases server <;> cases attempted <;> cases e <;> decide
 
 /-- **Applied at most once.** Against a server that deduplicates by
-idempotency key, no sequence of resends, lost answers, leader deaths,
-handoffs and withdrawals applies the write twice. -/
+idempotency key, no sequence of resends, lost answers, leader deaths and
+changes, handoffs and withdrawals applies the write twice. -/
 theorem applied_at_most_once (guarded : Bool) (es : List Event) :
     (es.foldl (step true guarded) Write.init).server.atMostOne = true :=
   foldl_inv (step true guarded) (fun w => w.server.atMostOne = true) (idem_step guarded) es
@@ -159,60 +177,89 @@ theorem sent_was_applied (idem guarded : Bool) (es : List Event) :
   foldl_inv (step idem guarded) (fun w => sentInv w = true) (sent_step idem guarded) es
     Write.init rfl
 
-/-- A handoff changes nothing about the write: it stays stored, with its key. -/
-theorem handoff_keeps_write (idem guarded : Bool) (w : Write) :
-    step idem guarded w Event.handoff = w := by
+/-- A change of leader changes nothing about the write: it stays stored, with its key. -/
+theorem leader_move_keeps_write (idem guarded : Bool) (w : Write) :
+    step idem guarded w Event.leaderMoved = w := by
   cases w with
   | mk phase server attempted => cases phase <;> rfl
 
-/-- A write that is no longer waiting is never sent or changed again. -/
-theorem settled_absorbs (idem guarded : Bool) (w : Write) (e : Event) :
-    w.phase ≠ Phase.waiting → step idem guarded w e = w := by
+/-- A write that is sent, refused, withdrawn or handed off never changes again. -/
+theorem settled_absorbs (idem guarded : Bool) (w : Write) (e : Event)
+    (h : w.phase ≠ Phase.waiting) (h' : w.phase ≠ Phase.parked) : step idem guarded w e = w := by
   cases w with
   | mk phase server attempted =>
-    cases phase <;> cases e <;> first | (intro _; rfl) | (intro h; exact absurd rfl h)
+    cases phase <;> cases e <;> first | rfl | exact absurd rfl h | exact absurd rfl h'
 
-/-! ## Withdrawal -/
+/-- **A write taken back is never sent.** Once it is not waiting it never waits again,
+and nothing after that reaches the server. -/
+theorem taken_back_never_sent (idem guarded : Bool) (es : List Event) (w : Write)
+    (h : w.phase ≠ Phase.waiting) :
+    (es.foldl (step idem guarded) w).phase ≠ Phase.waiting
+      ∧ (es.foldl (step idem guarded) w).server = w.server := by
+  refine foldl_inv (step idem guarded)
+    (fun x => x.phase ≠ Phase.waiting ∧ x.server = w.server) ?_ es w ⟨h, rfl⟩
+  intro x e hx
+  cases x with
+  | mk phase server attempted =>
+    cases phase <;> cases e <;> first
+      | exact absurd rfl hx.1
+      | exact ⟨(by intro c; cases c), hx.2⟩
+
+/-! ## Taking a write back -/
 
 /-- Witness, under the shipped rule: the server applied the write, its answer
-was lost, and the person then withdrew it. The device rolls the rows back and
-reports the write withdrawn before it was sent; the server holds it. -/
+was lost, and the person then withdrew it. `takeBack` refuses only a write in
+flight or one already answered, so the device rolls the rows back and reports
+"The write was withdrawn before it was sent." The server holds it. -/
 theorem withdraw_after_lost_answer :
     [Event.sendLost, Event.withdraw].foldl (step true false) Write.init
       = { phase := Phase.withdrawn, server := Count.one, attempted := true } := rfl
 
 /-- The same after a leader died mid-send and another tab took over. -/
 theorem withdraw_after_leader_death :
-    [Event.leaderDied, Event.handoff, Event.withdraw].foldl (step true false) Write.init
+    [Event.leaderDied, Event.leaderMoved, Event.withdraw].foldl (step true false) Write.init
       = { phase := Phase.withdrawn, server := Count.one, attempted := true } := rfl
 
-def withdrawnInv (w : Write) : Bool :=
-  match w.phase, w.attempted, w.server with
-  | .withdrawn, _, .zero => true
-  | .withdrawn, _, _ => false
-  | _, false, .zero => true
-  | _, false, _ => false
-  | _, true, _ => true
+/-- The same through `handoff`: a draft holds a copy of a write the server has.
+Sending the draft as a new write applies it again under a new key. -/
+theorem handoff_after_lost_answer :
+    [Event.sendLost, Event.handoff, Event.accepted].foldl (step true false) Write.init
+      = { phase := Phase.handedOff, server := Count.one, attempted := true } := rfl
+
+def takenBack : Phase → Bool
+  | .withdrawn => true
+  | .parked => true
+  | .handedOff => true
+  | _ => false
+
+def takenBackInv (w : Write) : Bool :=
+  match takenBack w.phase, w.attempted, w.server with
+  | true, _, .zero => true
+  | true, _, _ => false
+  | false, false, .zero => true
+  | false, false, _ => false
+  | false, true, _ => true
 
 theorem guarded_step (idem : Bool) (w : Write) (e : Event) :
-    withdrawnInv w = true → withdrawnInv (step idem true w e) = true := by
+    takenBackInv w = true → takenBackInv (step idem true w e) = true := by
   cases w with
   | mk phase server attempted =>
     cases idem <;> cases phase <;> cases server <;> cases attempted <;> cases e <;> decide
 
-theorem withdrawnInv_sound (w : Write) :
-    withdrawnInv w = true → w.phase = Phase.withdrawn → w.server = Count.zero := by
+theorem takenBackInv_sound (w : Write) :
+    takenBackInv w = true → takenBack w.phase = true → w.server = Count.zero := by
   cases w with
   | mk phase server attempted =>
     cases phase <;> cases server <;> cases attempted <;> decide
 
-/-- **Withdrawn means never applied**, under the stricter rule: when only a
-write never yet sent may be withdrawn, a withdrawn write reached no server. -/
-theorem guarded_withdraw_never_applied (idem : Bool) (es : List Event)
-    (h : (es.foldl (step idem true) Write.init).phase = Phase.withdrawn) :
+/-- **Taken back means never applied**, under the stricter rule: when only a write
+never yet sent may be taken back, one that was withdrawn, parked or handed off
+reached no server. -/
+theorem guarded_take_back_never_applied (idem : Bool) (es : List Event)
+    (h : takenBack (es.foldl (step idem true) Write.init).phase = true) :
     (es.foldl (step idem true) Write.init).server = Count.zero :=
-  withdrawnInv_sound _
-    (foldl_inv (step idem true) (fun w => withdrawnInv w = true) (guarded_step idem) es
+  takenBackInv_sound _
+    (foldl_inv (step idem true) (fun w => takenBackInv w = true) (guarded_step idem) es
       Write.init rfl)
     h
 

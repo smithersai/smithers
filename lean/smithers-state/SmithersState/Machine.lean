@@ -137,10 +137,32 @@ theorem commits_preserve_wf {s : AppState} {evs : List Event} (hwf : s.plan.WF)
         exact evolvePlan_preserves_wf _ _ hwf hval
       | cons c' cs' => simp at hc
 
+/-- Node ids stay unique through the events of one accepted command, so the list here
+and the record in TypeScript hold the same tree. -/
+theorem commits_preserve_ids {s : AppState} {evs : List Event}
+    (hids : (s.plan.nodes.map (·.id)).Nodup) (hv : ValidEvents s.plan evs) (commits : List Commit)
+    (hc : commits.map (fun c => c.event) = evs) :
+    ((commits.foldl evolve s).plan.nodes.map (·.id)).Nodup := by
+  rcases hv with h | ⟨e, h, hval⟩
+  · subst h
+    cases commits with
+    | nil => exact hids
+    | cons c cs => simp at hc
+  · subst h
+    cases commits with
+    | nil => simp at hc
+    | cons c cs =>
+      cases cs with
+      | nil =>
+        simp at hc
+        subst hc
+        exact evolvePlan_ids_nodup _ _ hval hids
+      | cons c' cs' => simp at hc
+
 /-- **plan_tree_acyclic.** Every admitted `MovePlanNode` keeps the tree well formed:
 every parent pointer names an existing node, and no node is its own ancestor. -/
 theorem plan_tree_acyclic (s : AppState) (id : Id) (newParent : Option Id) (order : Nat)
-    (exp : Option Nat) (evs : List Event) (hwf : s.plan.WF)
+    (exp : Option Int) (evs : List Event) (hwf : s.plan.WF)
     (h : decide s (.movePlanNode id newParent order exp) = .accepted evs) :
     let s' := applyOptimistic s evs
     s'.plan.WF

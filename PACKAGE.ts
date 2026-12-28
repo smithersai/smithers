@@ -526,7 +526,7 @@ const repositorySteps = [
 
 // The proof runner must never reuse the output of a different compiler.
 const verifyLean = Smithers.Shell.Build({
-  summary: "Check the CI, scorer, billing, gifts and session proofs with pinned Lean.",
+  summary: "Check the CI, scorer, billing, gifts, session and application state proofs with pinned Lean.",
   shell: "bash .github/scripts/ci/verify-lean.sh",
   cache: false,
   sandbox: "none",
@@ -572,7 +572,20 @@ const verifyLean = Smithers.Shell.Build({
     Smithers.file("//apps/mvp/tests/fixtures/billing.json"),
     Smithers.file("//apps/sh/test/fixtures/cloud_gifts.json"),
     Smithers.file("//apps/sh/test/fixtures/cloud_sessions.json"),
-    Smithers.file("//packages/ci/test/fixtures/lifecycle.json")
+    Smithers.file("//packages/ci/test/fixtures/lifecycle.json"),
+    // The application state models: two oracles their suites are compared with, and the sources read by hand.
+    ...await workspaceFiles(["lean/smithers-state/**/*.{lean,mjs,json}", "lean/smithers-state/lean-toolchain"]),
+    ...["packages/smithers/app-state", "packages/smithers/flows/sync"].map(cwd => Smithers.Filegroup({
+      cwd,
+      srcs: [Smithers.file("package.json"), Smithers.glob("src/**/*.ts"), Smithers.glob("test/**")]
+    })),
+    Smithers.file("//apps/sh/worker/DriverLease.ts"),
+    Smithers.file("//packages/effect-tanstack-db/src/Outbox.ts"),
+    Smithers.file("//packages/smithers/agent/integrations/src/connectors/Service.ts"),
+    Smithers.file("//packages/smithers/flows/engine-store/src/internal/ActionPersistence.ts"),
+    Smithers.file("//packages/smithers/flows/flow/src/Action/once.ts"),
+    Smithers.file("//packages/smithers/flows/journal/src/Consensus.ts"),
+    Smithers.file("//packages/smithers/flows/journal/src/SqlConsensus.ts")
   ]
 })
 

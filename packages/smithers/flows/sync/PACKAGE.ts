@@ -15,8 +15,22 @@ const cwd = "packages/smithers/flows/sync"
 const workspaceSources = WorkspaceSources({ cwd })
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
-  // The suite reads these package files beside its sources: docs and fixtures it holds the code to.
-  testData: ["docs/**/*.md", "README.md", Smithers.file("//.node-version")],
+  // The suite reads these package files beside its sources: docs and fixtures it holds the code to, and the Lean
+  // model its receipt came from.
+  testData: [
+    "docs/**/*.md",
+    "README.md",
+    "test/fixtures/lean-shard-receipt.jsonl",
+    Smithers.file("//.node-version"),
+    ...[
+      "Oracle/Canonical.lean",
+      "ShardMain.lean",
+      "SmithersState/ShardServer.lean",
+      "digest.mjs",
+      "lakefile.lean",
+      "lean-toolchain"
+    ].map((file) => Smithers.file(`//lean/smithers-state/${file}`))
+  ],
   reads: Object.values(workspaceSources),
   cwd,
   // examples/ is type-checked and formatted with the tests, and run by

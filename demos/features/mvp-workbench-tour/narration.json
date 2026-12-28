@@ -6,7 +6,7 @@
     {
       "id": "lean-sync",
       "atSeconds": 0.4,
-      "text": "Smithers MVP backs its Electric sync authority with a formal Lean 4 model in Sync.lean: every incoming command passes an epoch generation fence and an idempotency receipt ledger before committing."
+      "text": "ShardServer.lean models the sequencer Smithers MVP runs in its Durable Objects: every incoming command passes an epoch check, then a receipt lookup, so a retry gets its first answer and commits once."
     },
     {
       "id": "lean-chat",

@@ -3,7 +3,7 @@
 
 A model of who may drive (write to, resize) a shared sandbox terminal.
 
-Source read (canonical `main` at 72db8cfb):
+Source read (`main` at 7eca534f72):
 
 * `apps/sh/worker/DriverLease.ts`: `joinLease`, `claimDriver`,
   `releaseDriver`, `leaveLease`, `isDriver`. The functions are pure, so each
@@ -12,8 +12,9 @@ Source read (canonical `main` at 72db8cfb):
   `isDriver(lease, client.principal.id)`.
 
 The model is an abstraction written by hand. Nothing here is extracted from,
-or checked against, the TypeScript. `acquiredAt` is left out: no decision
-reads it. A principal's `type` (`human` or `agent`) is the `agent` flag.
+or run against, the TypeScript. `readings.json` holds a digest of each function as
+it was read, and `check.mjs` fails when one changes. `acquiredAt` is left out: no
+decision reads it. A principal's `type` (`human` or `agent`) is the `agent` flag.
 
 Self contained: Lean 4 core only, no proof placeholders or additional axioms.
 -/
@@ -131,6 +132,99 @@ theorem release_by_other_changes_nothing (lease : Lease) (p : Principal)
 theorem leave_keeps_other_driver (lease : Lease) (p d : Principal)
     (hd : lease.driver = some d) (ne : d ≠ p) : (leave lease p).driver = some d := by
   simp [leave, hd, ne]
+
+/-! ## Who is on the list -/
+
+/-- Nobody is listed twice, and the driver is not also a viewer. -/
+def Lease.WF (lease : Lease) : Prop :=
+  lease.viewers.Nodup ∧ ∀ d, lease.driver = some d → d ∉ lease.viewers
+
+theorem not_mem_without (list : List Principal) (p : Principal) : p ∉ without list p := by
+  simp [without]
+
+theorem without_nodup {list : List Principal} (h : list.Nodup) (p : Principal) :
+    (without list p).Nodup := h.filter _
+
+theorem mem_of_mem_without {list : List Principal} {p q : Principal} (h : q ∈ without list p) :
+    q ∈ list := (List.mem_filter.mp h).1
+
+/-- Taking someone off the list and putting them, or anyone not on it, at the end
+lists nobody twice. -/
+theorem append_nodup {list : List Principal} {q : Principal} (h : list.Nodup) (hq : q ∉ list) :
+    (list ++ [q]).Nodup := by
+  rw [List.nodup_append]
+  refine ⟨h, by simp, ?_⟩
+  intro a ha b hb e
+  simp only [List.mem_singleton] at hb
+  subst hb e
+  exact hq ha
+
+theorem empty_wf : Lease.empty.WF := by simp [Lease.WF, Lease.empty]
+
+theorem join_wf {lease : Lease} (h : lease.WF) (p : Principal) (canDrive : Bool) :
+    (join lease p canDrive).WF := by
+  have listed : ∀ d, lease.driver = some d → lease.driver ≠ some p →
+      d ∉ without lease.viewers p ++ [p] := by
+    intro d hd hne hmem
+    rcases List.mem_append.mp hmem with hm | hm
+    · exact h.2 d hd (mem_of_mem_without hm)
+    · simp only [List.mem_singleton] at hm; subst hm; exact hne hd
+  unfold join
+  split
+  · exact ⟨without_nodup h.1 p, fun d hd hm => h.2 d hd (mem_of_mem_without hm)⟩
+  · rename_i hne
+    split
+    · split
+      · refine ⟨without_nodup h.1 p, ?_⟩
+        intro d hd
+        injection hd with hd; subst hd
+        exact not_mem_without _ _
+      · exact ⟨append_nodup (without_nodup h.1 p) (not_mem_without _ _),
+          fun d hd => listed d hd hne⟩
+    · exact ⟨append_nodup (without_nodup h.1 p) (not_mem_without _ _),
+        fun d hd => listed d hd hne⟩
+
+/-- A claim lists nobody twice, the driver it displaces included. -/
+theorem claim_wf {lease : Lease} (h : lease.WF) (p : Principal) (canDrive force : Bool) :
+    (claimDriver lease p canDrive force).1.WF := by
+  unfold claimDriver
+  split
+  · exact h
+  · split
+    · exact h
+    · rename_i hne
+      split
+      · refine ⟨without_nodup h.1 p, ?_⟩
+        intro d hd
+        injection hd with hd; subst hd
+        exact not_mem_without _ _
+      · split
+        · cases hd : lease.driver with
+          | none => rename_i hsome _; exact absurd hd hsome
+          | some d =>
+            refine ⟨append_nodup (without_nodup h.1 p) ?_, ?_⟩
+            · exact fun hm => h.2 d hd (mem_of_mem_without hm)
+            · intro d' hd' hm
+              injection hd' with hd'; subst hd'
+              rcases List.mem_append.mp hm with hm | hm
+              · exact not_mem_without _ _ hm
+              · simp only [priorOf, List.mem_singleton] at hm
+                subst hm; exact hne hd
+        · exact h
+
+theorem release_wf {lease : Lease} (h : lease.WF) (p : Principal) : (release lease p).WF := by
+  unfold release
+  split
+  · exact ⟨append_nodup (without_nodup h.1 p) (not_mem_without _ _), by simp⟩
+  · exact h
+
+theorem leave_wf {lease : Lease} (h : lease.WF) (p : Principal) : (leave lease p).WF := by
+  refine ⟨without_nodup h.1 p, ?_⟩
+  intro d hd hm
+  simp only [leave] at hd
+  split at hd
+  · cases hd
+  · exact h.2 d hd (mem_of_mem_without hm)
 
 /-! ## The id-only check -/
 

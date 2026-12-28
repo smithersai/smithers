@@ -29,7 +29,8 @@
   },
   "scripts": {
     "check": "tsc -p tsconfig.test.json --noEmit",
-    "test": "vitest"
+    "test": "vitest",
+    "verify:lean": "node ../../../lean/smithers-state/check.mjs"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

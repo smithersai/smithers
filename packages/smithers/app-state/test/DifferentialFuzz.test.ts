@@ -11,9 +11,10 @@
  * the compiled Lean oracle, produced `fixtures/lean-oracle-receipt.jsonl`;
  * the last test demands 100% agreement with it.
  *
- * Regenerate the fixture after any change to the machine or the generator:
- *   APP_STATE_WRITE_TRACES=/tmp/app-state-traces.jsonl vitest run test/DifferentialFuzz.test.ts
- *   lake build && .lake/build/bin/oracle < traces.jsonl > lean-oracle-receipt.jsonl   (in lean/smithers-state)
+ * The receipt carries a digest of the Lean sources it came from, so it fails here
+ * when a model changes without it. After any change to the machine, the models or
+ * the generator, write it again with the pinned Lean on the path:
+ *   node lean/smithers-state/check.mjs --write
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -50,6 +51,7 @@ const TRACES = 500
 const STEPS = 36
 const REPLICAS = 3
 const FIXTURE = fileURLToPath(new URL("fixtures/lean-oracle-receipt.jsonl", import.meta.url))
+const LEAN = new URL("../../../../lean/smithers-state/", import.meta.url)
 
 const mulberry32 = (seed: number) => {
   let a = seed >>> 0
@@ -101,6 +103,10 @@ interface Stats {
   interiorSplits: number
   optimisticPlanChanges: number
   optimisticRefusals: number
+  negativeIntegers: number
+  escapedText: number
+  astralText: number
+  surrogateOrderedKeys: number
   duplicateRows: number
 }
 
@@ -143,6 +149,10 @@ const emptyStats = (): Stats => ({
   interiorSplits: 0,
   optimisticPlanChanges: 0,
   optimisticRefusals: 0,
+  negativeIntegers: 0,
+  escapedText: 0,
+  astralText: 0,
+  surrogateOrderedKeys: 0,
   duplicateRows: 0
 })
 
@@ -170,8 +180,10 @@ const treeViolations = (tree: PlanTree): ReadonlyArray<string> => {
 
 const replay = (shard: ShardState, upTo: number): AppState => shard.log.slice(0, upTo).reduce(evolve, initialAppState)
 
-const NODE_IDS = ["n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7"] as const
-const TITLES = ["sync engine", "plan tree", "chat pane", "lean proof", "fuzz"] as const
+/** `～` is U+FF5E: a record sorts it after `😀` by UTF-16 code unit, and before it by code point. */
+const NODE_IDS = ["n0", "n1", "n2", "n3", "n4", "n5", "～", "😀"] as const
+/** Text every escape rule of canonical JSON touches: a short escape, a long one, none for DEL or U+2028. */
+const TITLES = ["sync engine", "plan\ttree", "chat \"pane\"\\\b", "épreuve \u2028\u007f", "fuzz \u0001😀"] as const
 const MILESTONES = ["M0", "M1", "M2", "M3"] as const
 const NODE_STATUSES = ["pending", "in_progress", "blocked_on_will", "done", "failed"] as const
 const MESSAGE_STATUSES = ["posted", "streaming", "complete", "failed"] as const
@@ -184,8 +196,11 @@ const STAMPS = ["2026-11-25T10:00:00Z", "2026-11-25T10:00:01Z", "2026-11-25T10:0
 const SOURCES = [{ viewId: "view-1", event: "submit" }, { viewId: "view-2", event: "pick" }] as const
 const DATA = ["{}", "{\"plan\":\"pro\",\"seats\":3}", "{\"ok\":true}"] as const
 
-/** What a run streams next. ASCII, so a prefix is the same prefix in UTF-16 and in Lean's code points. */
-const CHUNKS = [" and", " then", ".", " ok", "!"] as const
+/**
+ * What a run streams next. Whole characters, some of two UTF-16 code units or of a base and a mark: a prefix is the
+ * same prefix in UTF-16 here and in code points in Lean.
+ */
+const CHUNKS = [" and", "\tthen", "é", " 😀", "e\u0301"] as const
 
 /**
  * What no event after the post may change. Independent of `decide`: read straight off two states. The body is not
@@ -325,6 +340,16 @@ const simulate = (seed: number): Trace => {
         else if (ran.code === "R:terminal_body") stats.terminalBodyRefusals++
         else if (ran.code === "R:body_conflict") stats.bodyConflicts++
       }
+      const written = canonicalJson(op.command)
+      if (/"(?:index|expectedRevision)":-/.test(written)) {
+        stats.negativeIntegers++
+        if (kind === "A") fail(`${op.command._tag} was accepted with a negative index or revision`)
+      }
+      if (/\\[tb]|\\u0001/.test(written)) stats.escapedText++
+      if (/[\u{10000}-\u{10ffff}]/u.test(written)) stats.astralText++
+      if (Object.hasOwn(world.hub.state.plan.nodes, "～") && Object.hasOwn(world.hub.state.plan.nodes, "😀")) {
+        stats.surrogateOrderedKeys++
+      }
       // Whatever the op was: identity never changes, a body only grows and only by its author's own body command,
       // a terminal status never moves, and a terminal message's body and run fields are frozen.
       const after = new Map(world.hub.state.chat.messages.map((message) => [message.id, message]))
@@ -459,7 +484,11 @@ const simulate = (seed: number): Trace => {
     return ran.code
   }
 
-  const expected = (view: AppState): number | null => (rng() < 0.4 ? view.plan.revision : null)
+  /** The revision a command was made at, or none, or, now and then, one no tree is at. */
+  const expected = (view: AppState): number | null => {
+    const roll = rng()
+    return roll < 0.4 ? view.plan.revision : roll < 0.42 ? -1 : null
+  }
 
   const upsertCommand = (view: AppState): Command => {
     const id = pick(NODE_IDS)
@@ -511,7 +540,8 @@ const simulate = (seed: number): Trace => {
       body: shape < 0.62
         ? target.body + pick(CHUNKS)
         : shape < 0.78
-        ? target.body.slice(0, int(target.body.length + 1))
+        // Whole characters: the schema refuses a body that ends in half of one.
+        ? Array.from(target.body).slice(0, int(Array.from(target.body).length + 1)).join("")
         : shape < 0.9
         ? `~${target.body}`
         : target.body
@@ -574,7 +604,7 @@ const simulate = (seed: number): Trace => {
       return { _tag: "MovePlanNode", id, newParent, order: int(4), expectedRevision: expected(view) }
     }
     if (roll < 0.58) {
-      return { _tag: "ToggleAssumption", nodeId: node(), index: int(3), expectedRevision: expected(view) }
+      return { _tag: "ToggleAssumption", nodeId: node(), index: int(4) - 1, expectedRevision: expected(view) }
     }
     if (roll < 0.66) {
       return { _tag: "SetNodeStatus", nodeId: node(), status: pick(NODE_STATUSES), expectedRevision: expected(view) }
@@ -761,7 +791,7 @@ const simulate = (seed: number): Trace => {
 
 const traces: ReadonlyArray<Trace> = Array.from({ length: TRACES }, (_, index) => simulate(index + 1))
 
-const writeTo = process.env["APP_STATE_WRITE_TRACES"]
+const writeTo = process.env["LEAN_WRITE_TRACES"]
 if (writeTo !== undefined && writeTo !== "") {
   writeFileSync(writeTo, traces.map((trace) => `${trace.line}\n`).join(""))
 }
@@ -794,14 +824,21 @@ describe("differential fuzz", () => {
     }
   })
 
-  it("agrees with the Lean 4 oracle on every trace (golden differential receipt)", () => {
+  it("agrees with the Lean 4 oracle on every trace (golden differential receipt)", async () => {
     expect(existsSync(FIXTURE), `missing ${FIXTURE}`).toBe(true)
+    const { modelDigest } = await import(new URL("digest.mjs", LEAN).href) as {
+      readonly modelDigest: (main: string) => string
+    }
     const lines = readFileSync(FIXTURE, "utf8").split("\n").filter((line) => line !== "").map((line) =>
       JSON.parse(line) as Record<string, unknown>
     )
     const trailer = lines.pop()!
     expect(trailer["trailer"]).toBe(true)
     expect(trailer["traces"]).toBe(TRACES)
+    expect(
+      trailer["modelSha256"],
+      "the Lean model changed after this receipt: run node lean/smithers-state/check.mjs --write"
+    ).toBe(modelDigest("Main.lean"))
     expect(lines).toHaveLength(TRACES)
     let detailed = 0
     let agreed = 0
