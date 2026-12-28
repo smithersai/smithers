@@ -70,6 +70,7 @@ import * as StampExec from "../StampExec.ts"
 import { runTarget } from "../TargetExecution.ts"
 import * as Workspace from "../Workspace.ts"
 import * as ApprovalBridge from "./ApprovalBridge.ts"
+import * as ArchiveSections from "./ArchiveSections.ts"
 import * as CacheEvidence from "./CacheEvidence.ts"
 import * as Cobuild from "./Cobuild.ts"
 import * as DigestIndexFile from "./DigestIndexFile.ts"
@@ -4208,19 +4209,25 @@ const executeWith = (
             .map((name) => `${place === "machine" ? name.slice(Machine.anchor.length + 1) : name}\0`)
             .join("")
         const ofMachine = names("machine")
+        // Many files stand in sections, which are unpacked at once.
+        const arranged = ArchiveSections.arrange(
+          left.keep.filter((name) => placed(name) === "inside"),
+          (name) => NodeFs.lstatSync(resolveHostPath(name), { throwIfNoEntry: false })
+        )
+        const listed = {
+          made: [...observation.made].map((path) => keptPath(real, written(path))),
+          touched: [...observation.touched].map((path) => keptPath(real, written(path))),
+          ...(ofMachine === "" ? {} : { machine: true })
+        }
         yield* joined(async () => {
           await Fs.mkdir(keptDirectory, { recursive: true })
-          await Fs.writeFile(`${stem}.inside`, names("inside"))
+          await Fs.writeFile(
+            `${stem}.inside`,
+            arranged === undefined ? names("inside") : arranged.names.map((name) => `${name}\0`).join("")
+          )
           await Fs.writeFile(`${stem}.beside`, names("beside"))
           await Fs.writeFile(`${stem}.machine`, ofMachine)
-          await Fs.writeFile(
-            `${stem}.json`,
-            JSON.stringify({
-              made: [...observation.made].map((path) => keptPath(real, written(path))),
-              touched: [...observation.touched].map((path) => keptPath(real, written(path))),
-              ...(ofMachine === "" ? {} : { machine: true })
-            })
-          )
+          await Fs.writeFile(`${stem}.json`, JSON.stringify(listed))
         })
         // Paths in the workspace are kept from its root, so another checkout puts them back in its own.
         const archived = yield* spawnNode(node, root, [
@@ -4228,7 +4235,8 @@ const executeWith = (
           "-c",
           // The format that holds a file's time to the nanosecond: two files written within one second keep
           // their order when they are put back.
-          "\"$1\" --format=posix -C \"$3\" --no-recursion --null -T \"$2.inside\" -cf \"$2.part\" && " +
+          "\"$1\" --format=posix -C \"$3\" --no-recursion --null -T \"$2.inside\" " +
+          `${arranged === undefined ? "" : "-vR "}-cf "$2.part" > "$2.index" && ` +
           "{ [ ! -s \"$2.beside\" ] || \"$1\" --format=posix -P --no-recursion --null -T \"$2.beside\" -rf \"$2.part\"; } && " +
           "{ [ -z \"$4\" ] || \"$1\" --format=posix -C \"$4\" --no-recursion --null -T \"$2.machine\" " +
           "-cf \"$2.machine.tar\"; } && " +
@@ -4239,11 +4247,18 @@ const executeWith = (
           real,
           ofMachine === "" ? "" : machine!.directory
         ])
-        yield* joined(() =>
-          Promise.all(
-            [".inside", ".beside", ".machine", ".part"].map((suffix) => Fs.rm(`${stem}${suffix}`, { force: true }))
+        yield* joined(async () => {
+          // Without the starts of its sections the archive is unpacked from its start, as it can always be.
+          const starts = archived.ok && arranged !== undefined
+            ? ArchiveSections.starts(arranged, await Fs.readFile(`${stem}.index`, "utf8"))
+            : undefined
+          if (starts !== undefined) await Fs.writeFile(`${stem}.json`, JSON.stringify({ ...listed, starts }))
+          await Promise.all(
+            [".inside", ".beside", ".machine", ".part", ".index"].map((suffix) =>
+              Fs.rm(`${stem}${suffix}`, { force: true })
+            )
           )
-        )
+        })
         if (!archived.ok) {
           yield* joined(() =>
             Promise.all([".json", ".machine.tar"].map((suffix) => Fs.rm(`${stem}${suffix}`, { force: true })))
@@ -4345,6 +4360,7 @@ const executeWith = (
               readonly made: ReadonlyArray<string>
               readonly touched: ReadonlyArray<string>
               readonly machine?: true
+              readonly starts?: unknown
             }
             // A machine records even its workspace writes relative to its own directory. Compare them
             // using the spelling in the archive, relative to the checkout. Home and temp stay absolute.
@@ -4370,6 +4386,7 @@ const executeWith = (
               : ""
             return {
               single,
+              starts: ArchiveSections.startsOf(data.starts, NodeFs.statSync(`${stem}.tar`).size),
               made: new Set(data.made.map((name) => found(fromKept(real, name)))),
               touched: new Set(data.touched.map((name) => found(fromKept(real, name)))),
               machine: data.machine === true,
@@ -4388,25 +4405,31 @@ const executeWith = (
         // process. A directory suffix, an extra entry or no cmp leaves the listing for the usual checks.
         const expected = paths.expected.length <= 4096 ? paths.expected : ""
         const beforeList = BigInt(Date.now() + 1) * 1_000_000n
-        const listed = yield* spawnNode(node, root, [
-          "/bin/sh",
-          "-c",
-          "\"$1\" -tf \"$2.tar\" > \"$2.names\" && " +
-          "{ [ ! -e \"$2.machine.tar\" ] || \"$1\" -tf \"$2.machine.tar\" > \"$2.machine.names\"; } && " +
-          "if [ -n \"$4\" ] && [ -x /usr/bin/cmp ] && printf '%s' \"$4\" | /usr/bin/cmp -s - \"$2.names\"; then " +
-          "\"$1\" -C \"$3\" -xpPf \"$2.tar\" --delay-directory-restore && printf '\\000' >> \"$2.names\"; " +
-          "elif [ -n \"$5\" ] && [ ! -s \"$2.names\" ] && [ -e \"$2.machine.tar\" ] && " +
-          "[ -x /usr/bin/cmp ] && printf '%s' \"$5\" | /usr/bin/cmp -s - \"$2.machine.names\"; then " +
-          "\"$1\" -C \"$6\" -xpf \"$2.machine.tar\" --delay-directory-restore && printf '\\000' >> \"$2.names\"; " +
-          "else printf '\\n' >> \"$2.names\"; fi",
-          "sh",
-          tar,
-          stem,
-          real,
-          expected,
-          paths.single,
-          paths.single === "" ? "" : machine!.directory
-        ])
+        const listed = yield* spawnNode(
+          node,
+          root,
+          paths.starts !== undefined ?
+            ["/bin/sh", "-c", ArchiveSections.listing, "sh", tar, stem, ...paths.starts.map(String)] :
+            [
+              "/bin/sh",
+              "-c",
+              "\"$1\" -tf \"$2.tar\" > \"$2.names\" && " +
+              "{ [ ! -e \"$2.machine.tar\" ] || \"$1\" -tf \"$2.machine.tar\" > \"$2.machine.names\"; } && " +
+              "if [ -n \"$4\" ] && [ -x /usr/bin/cmp ] && printf '%s' \"$4\" | /usr/bin/cmp -s - \"$2.names\"; then " +
+              "\"$1\" -C \"$3\" -xpPf \"$2.tar\" --delay-directory-restore && printf '\\000' >> \"$2.names\"; " +
+              "elif [ -n \"$5\" ] && [ ! -s \"$2.names\" ] && [ -e \"$2.machine.tar\" ] && " +
+              "[ -x /usr/bin/cmp ] && printf '%s' \"$5\" | /usr/bin/cmp -s - \"$2.machine.names\"; then " +
+              "\"$1\" -C \"$6\" -xpf \"$2.machine.tar\" --delay-directory-restore && printf '\\000' >> \"$2.names\"; " +
+              "else printf '\\n' >> \"$2.names\"; fi",
+              "sh",
+              tar,
+              stem,
+              real,
+              expected,
+              paths.single,
+              paths.single === "" ? "" : machine!.directory
+            ]
+        )
         const wrote = yield* joined(async () => {
           try {
             if (!listed.ok) return undefined
@@ -4464,15 +4487,13 @@ const executeWith = (
           const unpacked = yield* spawnNode(node, root, [
             "/bin/sh",
             "-c",
-            // The two archives go to separate places, so they are unpacked at once. Either failing fails both.
-            "{ [ -z \"$4\" ] || \"$1\" -C \"$4\" -xpf \"$2.machine.tar\" --delay-directory-restore; } & " +
-            "beside=$!; \"$1\" -C \"$3\" -xpPf \"$2.tar\" --delay-directory-restore; own=$?; " +
-            "wait \"$beside\" && exit \"$own\"",
+            ArchiveSections.unpacking,
             "sh",
             tar,
             stem,
             real,
-            wrote.machine ? machine!.directory : ""
+            wrote.machine ? machine!.directory : "",
+            ...(paths.starts ?? [0]).map(String)
           ])
           if (!unpacked.ok) return false
         }

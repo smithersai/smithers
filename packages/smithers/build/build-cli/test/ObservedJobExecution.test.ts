@@ -670,6 +670,43 @@ describe("a job of observed steps", () => {
     expect(calls).toBe(4)
   })
 
+  tracedIt("puts back many files from the sections of one archive, or from its start where none are said", async () => {
+    const { checkout, kept, logs, ran, read, root, run, write } = await job({
+      install: "/bin/mkdir -p deps/many\n(cd deps/many && /usr/bin/seq 1 2100 | /usr/bin/xargs /bin/touch)\n" +
+        "/bin/cat lock.txt > deps/installed.txt\n/bin/ln deps/installed.txt deps/many/same"
+    })
+    expect(await run()).toEqual(all("ran"))
+    await ran()
+    const directory = Path.join(root, ".flows", "kept")
+    const lists = (await kept()).map((name) => Path.join(directory, name.replace(/\.tar$/, ".json")))
+    const held = await Promise.all(lists.map(async (file) => JSON.parse(await Fs.readFile(file, "utf8"))))
+    // The install leaves enough files for sections, and the build one file.
+    const starts = held.flatMap((list) => list.starts === undefined ? [] : [list.starts as ReadonlyArray<number>])
+    expect(starts).toHaveLength(1)
+    expect(starts[0]).toHaveLength(4)
+    expect((await Fs.readdir(directory)).filter((name) => !/\.(?:json|tar)$/.test(name))).toEqual([])
+    const again = async (text: string, said: unknown): Promise<ReadonlyArray<string>> => {
+      for (const [index, list] of held.entries()) {
+        if (list.starts !== undefined) await Fs.writeFile(lists[index]!, JSON.stringify({ ...list, starts: said }))
+      }
+      await checkout()
+      await write("tests/t.txt", text)
+      logs.length = 0
+      expect(await run()).toEqual({ install: "hit", build: "hit", lint: "hit", test: "ran" })
+      expect(read("deps/many/same")).toBe("locked 1\n")
+      expect(NodeFs.statSync(Path.join(root, "deps/many/same")).nlink).toBe(2)
+      expect(await Fs.readdir(Path.join(root, "deps", "many"))).toHaveLength(2_101)
+      expect((await Fs.readdir(directory)).filter((name) => !/\.(?:json|tar)$/.test(name))).toEqual([])
+      return ran()
+    }
+    expect(await again("test 2\n", starts[0])).toEqual(["test"])
+    expect(logs).toContain("//:install  what it left is put back for //:test")
+    expect(await again("test 3\n", "no sections")).toEqual(["test"])
+    // A section that starts inside a file is no section: the step runs in place of its files.
+    expect(await again("test 4\n", [0, ...starts[0]!.slice(1).map((start) => start + 1)])).toEqual(["install", "test"])
+    expect(logs).toContain("//:install  what it left could not be put back; it runs for //:test")
+  })
+
   tracedIt("keeps nothing on a host with no tar, or one whose tar fails, and runs such a step again", async () => {
     const none = await job()
     expect(await none.run(["test"], withTar(undefined))).toEqual(all("ran"))
