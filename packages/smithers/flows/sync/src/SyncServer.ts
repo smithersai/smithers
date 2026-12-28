@@ -227,10 +227,11 @@ export const defaultConcurrency = 64
 export const defaultTailIntervalMs = 1000
 
 /**
- * Entries one workspace tail read pulls per run per round. A round reads at
- * most `concurrency` pages at once, so this is the page half of the memory one
- * follower costs; a run with more unserved entries than this wakes the next
- * round and is served by it, rather than holding its slot until it catches up.
+ * Entries one workspace tail read pulls per run per round, within the frame
+ * ceiling's bytes. A round reads at most `concurrency` pages at once, so
+ * `concurrency` times that ceiling bounds the stored entries one follower
+ * holds; a run with more unserved entries than one page wakes the next round
+ * and is served by it, rather than holding its slot until it catches up.
  */
 const tailBatchSize = 256
 
@@ -597,7 +598,8 @@ const makeWith = (
       runId: JournalEvent.RunId,
       after: JournalEvent.Seq | undefined,
       expectedGeneration: number | undefined,
-      limit: number
+      limit: number,
+      maxBytes: number
     ): Effect.Effect<
       {
         readonly admitted: ReadonlyArray<JournalEvent.Entry>
@@ -611,7 +613,8 @@ const makeWith = (
         const page = yield* journal.entries({
           runId,
           ...(after === undefined ? {} : { after }),
-          limit
+          limit,
+          maxBytes
         }).pipe(Effect.mapError(journalFailure(runId, generation)))
         yield* generationOf(runId, generation)
         const admitted = yield* Admission.entries(page.entries, runId, after ?? -1)
@@ -693,7 +696,12 @@ const makeWith = (
         const serve = (runId: JournalEvent.RunId, cap: number): Effect.Effect<ServeOutcome, SyncError> =>
           Effect.gen(function*() {
             const after = cursors.get(runId)
-            const { admitted, generation, hasMore } = yield* readPage(runId, after, generations.get(runId), cap)
+            // The journal stops at what the page has room for, so a run of
+            // large entries is not loaded whole to serve the first few. Its
+            // first entry always comes back, which is how one that does not
+            // fit is still seen below. An exactly full page asks for a byte.
+            const room = Math.max(1, maxFrameBytes - frameBytes)
+            const { admitted, generation, hasMore } = yield* readPage(runId, after, generations.get(runId), cap, room)
             generations.set(runId, generation)
             for (const accepted of admitted) {
               const bytes = SyncProtocol.encodedByteLength(accepted)
@@ -977,7 +985,8 @@ const makeWith = (
               runId,
               after,
               generations.get(runId),
-              tailBatchSize
+              tailBatchSize,
+              maxFrameBytes
             )
             const { generation } = page
             generations.set(runId, generation)

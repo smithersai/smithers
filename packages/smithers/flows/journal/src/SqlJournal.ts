@@ -560,6 +560,26 @@ const decodeCheckpointOptions = Schema.decodeUnknownResult(CheckpointOptions)
 const decodeCompactOptions = Schema.decodeUnknownResult(CompactOptions)
 const decodeRunId = Schema.decodeUnknownResult(RunId)
 
+/**
+ * How many leading rows fit a page of at most `limit` rows and `maxBytes`
+ * stored bytes. The first row counts whatever it weighs: a page that returned
+ * nothing would leave the reader's cursor where it was.
+ */
+const leadingWithin = (
+  sizes: ReadonlyArray<{ readonly bytes: number }>,
+  limit: number,
+  maxBytes: number
+): number => {
+  let count = 0
+  let total = 0
+  for (const { bytes } of sizes.slice(0, limit)) {
+    total += Number(bytes)
+    if (count > 0 && total > maxBytes) break
+    count++
+  }
+  return count
+}
+
 const decodeRow = (row: JournalRow): Effect.Effect<Entry, JournalError> =>
   Effect.all({
     payload: Schema.decodeUnknownEffect(UnknownFromJsonString)(row.payload_json),
@@ -1551,25 +1571,44 @@ export const make = (
         // With several types SQLite can prefer the run/sequence index to
         // avoid sorting, scanning every unrelated event instead. Require
         // the journal-owned type index; only matching rows may be sorted.
-        const rows = yield* (options.eventTypes === undefined ?
-          sql<JournalRow>`
-            SELECT run_id, seq, event_id, source_id, source_seq, emitted_at_ms,
-              event_type, payload_json, meta_json
-            FROM flows_journal_events
-            WHERE run_id = ${options.runId} AND seq > ${after}
+        const [hint, types] = options.eventTypes === undefined
+          ? [sql.literal(""), sql.literal("")]
+          : [
+            Dialect.indexHint(sql, "flows_journal_events_run_event_type_idx"),
+            sql`AND ${sql.in("event_type", options.eventTypes)}`
+          ]
+        const select = <Row extends object>(columns: string, limit: number) =>
+          sql<Row>`
+            SELECT ${sql.literal(columns)}
+            FROM flows_journal_events ${hint}
+            WHERE run_id = ${options.runId} ${types} AND seq > ${after}
             ORDER BY seq ${options.order === "desc" ? sql.literal("DESC") : sql.literal("ASC")}
-            LIMIT ${options.limit + 1}
-          ` :
-          sql<JournalRow>`
-            SELECT run_id, seq, event_id, source_id, source_seq, emitted_at_ms,
-              event_type, payload_json, meta_json
-            FROM flows_journal_events ${Dialect.indexHint(sql, "flows_journal_events_run_event_type_idx")}
-            WHERE run_id = ${options.runId} AND ${sql.in("event_type", options.eventTypes)} AND seq > ${after}
-            ORDER BY seq ${options.order === "desc" ? sql.literal("DESC") : sql.literal("ASC")}
-            LIMIT ${options.limit + 1}
-          `).pipe(
-            Effect.mapError((cause) => error("read_failed", "durable journal read failed", cause))
-          )
+            LIMIT ${limit}
+          `
+        const rowColumns =
+          "run_id, seq, event_id, source_id, source_seq, emitted_at_ms, event_type, payload_json, meta_json"
+        const { maxBytes } = options
+        const read = maxBytes === undefined
+          ? Effect.map(select<JournalRow>(rowColumns, options.limit + 1), (rows) => ({
+            hasMore: rows.length > options.limit,
+            page: rows.slice(0, options.limit)
+          }))
+          : Effect.gen(function*() {
+            // Weigh the rows before loading any. Both databases keep a
+            // value's length beside it, so this reads no payload.
+            const sizes = yield* select<{ readonly bytes: number }>(
+              "octet_length(payload_json) + octet_length(meta_json) AS bytes",
+              options.limit + 1
+            )
+            const count = leadingWithin(sizes, options.limit, maxBytes)
+            return {
+              hasMore: sizes.length > count,
+              page: count === 0 ? [] : yield* select<JournalRow>(rowColumns, count)
+            }
+          })
+        const { hasMore, page } = yield* read.pipe(
+          Effect.mapError((cause) => error("read_failed", "durable journal read failed", cause))
+        )
         // The floor is read AFTER the page. Truncation and the floor
         // advance commit atomically, so any deletion that could have
         // shortened the page above is visible in this floor read, and a
@@ -1581,7 +1620,7 @@ export const make = (
         )
         // One extra matching row proves a descending page ends above the
         // floor. An exact fit cannot prove whether more rows were lost.
-        const reachedFloor = options.order !== "desc" || rows.length <= options.limit
+        const reachedFloor = options.order !== "desc" || !hasMore
         if (floor !== undefined && after < floor - 1 && reachedFloor) {
           return yield* Effect.fail(
             new JournalError({
@@ -1591,11 +1630,10 @@ export const make = (
             })
           )
         }
-        const page = rows.slice(0, options.limit)
         const entries = yield* Effect.forEach(page, decodeRow)
         return {
           entries,
-          hasMore: rows.length > options.limit
+          hasMore
         } satisfies EntriesPage
       })
     )

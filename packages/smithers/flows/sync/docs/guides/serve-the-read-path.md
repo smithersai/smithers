@@ -114,7 +114,9 @@ const tuned = SyncServer.layerWith({
 
 `concurrency` bounds what one follower costs without bounding what it sees: the
 workspace tail visits every covered run each round, so a run past the bound
-waits one round for a slot rather than being starved.
+waits one round for a slot rather than being starved. Each of those reads loads
+at most `maxFrameBytes` of stored entries, or one larger entry, so
+`concurrency` times `maxFrameBytes` bounds the entries one follower holds.
 
 `tailIntervalMs` is the freshness policy for runs another process owns, not for
 runs written beside the follower. An entry this process commits is published on

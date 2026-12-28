@@ -339,7 +339,9 @@ const continuesAcrossSpace = (text: string, start: number, end: number): number 
   let next = end
   while (text[next] === " " || text[next] === "\t") next++
   if (run === "new") return next
-  const prefix = /^[\w$.]+$/.test(run) || /[)\]>]$/.test(run)
+  // The last character answers for a value that ends in a container, so the
+  // rest of a long value is not read again at each of its spaces.
+  const prefix = /[)\]>]/.test(run.slice(-1)) || /^[\w$.]+$/.test(run)
   return prefix && closers[text[next] ?? ""] !== undefined ? next : undefined
 }
 
@@ -465,6 +467,12 @@ const bareValueEnd = (
       const open = end
       end = skipQuoted(text, end + depth, depth, 2 * (depth + 1), bound)
       if (!lastClosed) return unclosed(open, end)
+      continue
+    }
+    // Skip the whole run: counting what is left of it at each of its
+    // backslashes costs the square of its length.
+    if (depth > 0) {
+      end += depth
       continue
     }
     if (char === "\r" || char === "\n") break

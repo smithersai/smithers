@@ -305,7 +305,7 @@ const makeWith = (
         branchId: BranchId,
         from: JournalEvent.Seq | undefined,
         budget: number,
-        visit: (entry: JournalEvent.Entry, commandId: CommandId | undefined) => void
+        visit: (entry: JournalEvent.Entry, commandId: CommandId | undefined) => boolean | void
       ): Effect.Effect<void, SyncError> =>
         Effect.gen(function*() {
           const runId = branchRunId(branchId)
@@ -333,7 +333,7 @@ const makeWith = (
             for (const { command, entry } of admitted) {
               after = entry.seq
               remaining -= 1
-              visit(entry, command?.commandId)
+              if (visit(entry, command?.commandId) === true) return
             }
             // An empty page ends the walk whatever the page claims, the same
             // guard `SyncServer.tail` carries: `after` cannot move, so the
@@ -389,7 +389,10 @@ const makeWith = (
         Effect.gen(function*() {
           let found: JournalEvent.Seq | undefined
           yield* walk(branchId, undefined, Number.POSITIVE_INFINITY, (entry, admitted) => {
-            if (admitted === commandId) found = entry.seq
+            if (admitted !== commandId) return false
+            // One producer identity is admitted once, so nothing later matches.
+            found = entry.seq
+            return true
           })
           return found
         })

@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- `SyncServer` loads at most `maxFrameBytes` of a run's stored entries per read,
+  or one larger entry. It used to load up to 1,024 entries before checking the
+  ceiling, close to 1 GB for entries near 1 MB, to serve the first two.
+- A branch command that reuses an evicted command's id with other content reads
+  the branch's history up to that command instead of all of it.
 - `SyncClient.subscribe` now propagates a `compacted` failure from `apply`
   unchanged during replay and live follow. Previously it could call
   `onResync` and advance both cursors past the failed entry.

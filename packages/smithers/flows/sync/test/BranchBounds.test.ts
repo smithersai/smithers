@@ -152,6 +152,48 @@ describe("BranchCommands identity and bounds", () => {
       expect(conflicting.seq).toBe(first.seq)
     }))
 
+  it.effect("reads no further than the evicted command when its content conflicts", () =>
+    Effect.gen(function*() {
+      const reads = { count: 0 }
+      const { before, conflicting } = yield* durable(
+        Effect.gen(function*() {
+          const journal = yield* Journal.Journal
+          const counting: Journal.Service = {
+            ...journal,
+            entries: (options) => {
+              reads.count++
+              return journal.entries(options)
+            }
+          }
+          const commands = yield* BranchCommands.makeLiveWith({ ledgerCapacity: 2 }).pipe(
+            Effect.provideService(Journal.Journal, counting)
+          )
+          const capability = yield* capabilityFor(branchId)
+          const submit = (id: string, args: string) =>
+            Effect.flatMap(
+              BranchCommands.submission({
+                branchId,
+                commandId: commandId(id),
+                participantId: alice,
+                name: BranchProtocol.SayCommand,
+                args
+              }),
+              (submission) => commands.submit({ capability, submission })
+            )
+          // Three pages of 256 entries; `c0` is on the first.
+          for (let index = 0; index < 600; index++) yield* submit(`c${index}`, "original")
+          // The first conflict replays what this process has not read yet.
+          yield* submit("c1", "rewritten")
+          const before = reads.count
+          return { before, conflicting: yield* submit("c0", "rewritten") }
+        })
+      )
+
+      expect(conflicting).toMatchObject({ status: "duplicate", seq: 0 })
+      // One read of what followed the ledger's cursor, and one page of history.
+      expect(reads.count - before).toBe(2)
+    }))
+
   // Hydration is the one full history read that sat on the WRITE path: the
   // first submission a process made to a branch paged that branch's whole log
   // inside the branch's admission permit before attempting its own append. The

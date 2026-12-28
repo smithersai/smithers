@@ -5,6 +5,8 @@
 ### Added
 
 - `Journal.Service.heads?` reads committed sequence tails and rewind generations together for a set of runs on SQLite and PostgreSQL, in batches of 2,000 IDs.
+- `EntriesOptions.maxBytes` ends an `entries` page before the stored bytes it
+  loads pass the bound, without loading the rows after it.
 
 ### Changed
 
@@ -29,6 +31,9 @@
 
 ### Fixed
 
+- Redacting a credential whose value holds a long run of backslashes, or a long
+  word followed by many containers, takes linear time. 80 kB of the first
+  blocked the process for 14 seconds.
 - `Consensus.withPermit` keeps renewing the lease while interrupted work
   finishes cleanup. A peer can no longer take over just because cleanup
   outlasts the heartbeat timeout.

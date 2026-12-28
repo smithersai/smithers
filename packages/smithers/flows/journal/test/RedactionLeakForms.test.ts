@@ -754,6 +754,24 @@ describe("the scanner's cost", () => {
     expect(bestRatio(run(16_000), run(128_000), 25)).toBeLessThan(25)
   })
 
+  // The rest of a backslash run was counted again at each of its backslashes,
+  // and the whole value was searched again at each space before a container:
+  // 80 kB of the first blocked the process for 14 s.
+  it.each([
+    ["a run of backslashes", (n: number) => () => Redaction.redact(`token=${"\\".repeat(n)}x`)],
+    [
+      "a run of backslashes in a diagnostic",
+      (n: number) => () => Redaction.redactDiagnostic(`token=${"\\".repeat(n)}x`)
+    ],
+    [
+      "containers after a long word",
+      (n: number) => () => Redaction.redact(`token=${"a".repeat(n)}${" ()".repeat(n / 4)}`)
+    ]
+  ])("grows linearly over %s in a credential's value", (_name, run) => {
+    run(500)()
+    expect(bestRatio(run(8_000), run(64_000), 25)).toBeLessThan(25)
+  })
+
   // Each unclosed container past its line reads the 4 KiB floor, and the
   // first few read on through the text's scan budget (#3088).
   it("grows linearly over unclosed multi-line containers in a durable row (#3088)", () => {
