@@ -44,9 +44,12 @@ export const argumentsFor = (name: string, value: unknown, allowRun: boolean): A
     ) return undefined
     if (jobs !== undefined && !count(jobs, 32)) return undefined
     if (fast !== undefined && typeof fast !== "boolean") return undefined
+    // The caller is an agent, and an agent's check never shares results with another machine.
     return [
       "check",
       "--json",
+      "--stage",
+      "agent",
       ...(fast ? ["--fast"] : []),
       ...(jobs ? ["--jobs", String(jobs)] : []),
       ...(base ? ["--base", base] : [])
@@ -159,11 +162,17 @@ const tool = (run: boolean) => ({
 
 const answer = (text: string, isError: boolean) => ({ content: [{ type: "text", text }], isError })
 
-effect function dispatch(frame: string, allowRun: boolean) {
+effect function parse(frame: string) {
+  return Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(frame) catch () => undefined
+}
+
+const refusal = (id: number | string | null, code: number, message: string) =>
+  ({ jsonrpc: "2.0", id, error: { code, message } })
+
+effect function dispatch(message: unknown, allowRun: boolean) {
   let id: number | string | null = null
-  const failure = (code: number, text: string) => ({ jsonrpc: "2.0", id, error: { code, message: text } })
+  const failure = (code: number, text: string) => refusal(id, code, text)
   const ok = (result: unknown) => ({ jsonrpc: "2.0", id, result })
-  const message = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(frame) catch () => undefined
   if (message === undefined) return failure(-32700, "Parse error")
   if (!record(message) || message.jsonrpc !== "2.0" || typeof message.method !== "string") {
     return failure(-32600, "Invalid Request")
@@ -231,6 +240,21 @@ export function frameSegment(pending: string | undefined, part: string, newline:
   return newline ? { pending: "", frame: next ?? "" } : { pending: next, frame: undefined }
 }
 
+/** The most calls held at once. Reading stops there until they end, so a client cannot grow the queue for good. */
+const maxCalls = 32
+
+const RequestId = Schema.Union([Schema.String, Schema.Number])
+
+/** A message that takes back a request. */
+const cancellation = Schema.decodeUnknownOption(Schema.Struct({
+  method: Schema.Literal("notifications/cancelled"), params: Schema.Struct({ requestId: RequestId })
+}))
+
+/** A message that asks for a tool call and for its answer. */
+const toolCall = Schema.decodeUnknownOption(Schema.Struct({ method: Schema.Literal("tools/call"), id: RequestId }))
+
+// A tool call can take minutes. It runs beside the reader, so a ping, a cancellation and the next request are still
+// answered. Calls take turns: two checks of one checkout never run at once.
 effect function serveFrames(args: ReadonlyArray<string>) {
   const io = try Stdio.Stdio
   const allowRun = args.length === 1 && args[0] === "--allow-run"
@@ -238,20 +262,47 @@ effect function serveFrames(args: ReadonlyArray<string>) {
     try Stream.run(Stream.make("Usage: smithers-ci mcp [--allow-run]\n"), io.stderr())
     return args[0] === "--help" ? 0 : 2
   }
-  let pending: string | undefined = ""
-  for try (const chunk of Stream.decodeText(io.stdin)) {
-    const parts = chunk.split("\n")
-    for (const [index, part] of parts.entries()) {
-      const next = frameSegment(pending, part, index < parts.length - 1)
-      pending = next.pending
-      if (next.frame === undefined) break
-      const result = try dispatch(next.frame, allowRun)
-      if (result) {
-        const json = try Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(result)
-        try Stream.run(Stream.make(json + "\n"), io.stdout())
-      }
-    }
+  const turn = Semaphore.makeUnsafe(1)
+  const output = Semaphore.makeUnsafe(1)
+  const send = effect (result: unknown) => {
+    const json = try Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(result)
+    try output.withPermits(1)(Stream.run(Stream.make(json + "\n"), io.stdout()))
   }
+  try scoped(effect {
+    const calls = try FiberMap.make<number | string, void, Effect.Error<ReturnType<typeof send>>>()
+    const read = effect {
+      let pending: string | undefined = ""
+      for try (const chunk of Stream.decodeText(io.stdin)) {
+        const parts = chunk.split("\n")
+        for (const [index, part] of parts.entries()) {
+          const next = frameSegment(pending, part, index < parts.length - 1)
+          pending = next.pending
+          if (next.frame === undefined) break
+          const message = try parse(next.frame)
+          const cancelled = cancellation(message)
+          const called = toolCall(message)
+          if (Option.isSome(cancelled)) {
+            // The client expects no reply to that request. Do not wait here for its command to stop.
+            fork.scoped FiberMap.remove(calls, cancelled.value.params.requestId)
+          } else if (Option.isNone(called)) {
+            const result = try dispatch(message, allowRun)
+            if (result) try send(result)
+          } else if (try FiberMap.has(calls, called.value.id)) {
+            try send(refusal(called.value.id, -32600, "Request ID is in use"))
+          } else {
+            if ((try FiberMap.size(calls)) >= maxCalls) try FiberMap.awaitEmpty(calls)
+            try FiberMap.run(calls, called.value.id, turn.withPermits(1)(effect {
+              try send(try dispatch(message, allowRun))
+            }))
+          }
+        }
+      }
+      // The client has closed its end. It still gets the answers it asked for.
+      try FiberMap.awaitEmpty(calls)
+    }
+    // `join` ends only when a reply cannot be written, which ends the server.
+    try.race [read, FiberMap.join(calls)]
+  })
   return 0
 }
 
@@ -265,7 +316,7 @@ const runtime = (cwd: string, entry: string, host: Host) =>
  * @since 1.0.0
  */
 export const handle = (frame: string, cwd: string, entry: string, allowRun: boolean, host: Host) =>
-  runPromise(Effect.provide(dispatch(frame, allowRun), runtime(cwd, entry, host)))
+  runPromise(Effect.provide(effect { return try dispatch(try parse(frame), allowRun) }, runtime(cwd, entry, host)))
 
 /**
  * Serve newline-delimited JSON-RPC with a bounded frame. Reject oversized

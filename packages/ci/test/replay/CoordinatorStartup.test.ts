@@ -4,7 +4,12 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { expect, it } from "vitest"
-import { encodeFrame, parseCoordinatorEvent, workerTag } from "../../src/replay/CoordinatorProtocol.ts"
+import {
+  createLineSplitter,
+  encodeFrame,
+  parseCoordinatorEvent,
+  workerTag
+} from "../../src/replay/CoordinatorProtocol.ts"
 import { coordinatorArgv } from "../../src/replay/CoordinatorWorker.ts"
 import { plannerEnvironment } from "./fixture.ts"
 
@@ -145,6 +150,56 @@ export const execute = async ({ environment, stdout }) => {
     const events = child.stdout.trimEnd().split("\n").map((line) => parseCoordinatorEvent(line, tag))
     expect(events.flatMap((event) => event?.type === "chunk" ? [event.data] : [])).toEqual(["1:one", "2:two"])
     expect(events.flatMap((event) => event?.type === "done" ? [event.exitCode] : [])).toEqual([0, 0])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+it("sends a write of any size in frames the client accepts, and the client puts it together again", () => {
+  const root = mkdtempSync(join(tmpdir(), "coord-large-"))
+  try {
+    const cli = join(root, "bin", "smithers.mjs")
+    mkdirSync(join(root, "bin"))
+    mkdirSync(join(root, "dist", "bundle-build"), { recursive: true })
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@smthrs/cli", type: "module" }))
+    writeFileSync(cli, "")
+    writeFileSync(join(root, "bin", "bundle-origin.mjs"), "export const resolveHooks = () => ({})")
+    // An odd first character puts a surrogate pair across every even cut. A control character is six bytes in JSON.
+    const plan = `"x" + "\\u{1F6A6}".repeat(400_000) + "\\u0001".repeat(1_000_000)`
+    writeFileSync(
+      join(root, "dist", "bundle-build", "bin.js"),
+      `export const openBuildSession = () => ({
+  execute: async ({ stdout, stderr }) => { stdout.write(${plan}); stderr.write("small"); return 0 }
+})`
+    )
+    const tag = workerTag()
+    const [node, ...args] = coordinatorArgv({
+      node: process.execPath,
+      cliEntry: cli,
+      rawCliEntry: cli,
+      withToken: false
+    })
+    const run = { type: "run", id: "plan", args: ["ci"], cwd: root, env: {}, outputMode: "all" } as const
+    const child = spawnSync(node, args, {
+      cwd: root,
+      input: encodeFrame({ type: "hello", tag }) + encodeFrame(run) + encodeFrame({ type: "shutdown" }),
+      env: plannerEnvironment({ HOME: root }),
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: 60_000
+    })
+    expect(child.status, child.stderr).toBe(0)
+    const lines: Array<string> = []
+    const splitter = createLineSplitter((line) => lines.push(line))
+    expect(splitter.push(child.stdout)).toBe(true)
+    const events = lines.map((line) => parseCoordinatorEvent(line, tag))
+    const sent = (stream: "stdout" | "stderr") =>
+      events.flatMap((event) => event?.type === "chunk" && event.stream === stream ? [event.data] : [])
+    const whole = "x" + "\u{1F6A6}".repeat(400_000) + "\u0001".repeat(1_000_000)
+    expect(sent("stdout").length).toBeGreaterThan(1)
+    expect(sent("stdout").join("") === whole).toBe(true)
+    expect(sent("stderr")).toEqual(["small"])
+    expect(events.at(-1)).toMatchObject({ type: "done", exitCode: 0 })
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

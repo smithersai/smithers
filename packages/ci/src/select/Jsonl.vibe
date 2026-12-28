@@ -1,0 +1,69 @@
+/**
+ * Append-only files with one JSON object per line, which a crash or a full
+ * disk can leave with the start of a record and no more.
+ *
+ * @since 1.0.0
+ */
+
+/** The line a writer puts after an unfinished one: blank to a reader, and never what a record starts with. */
+const mark = "\t"
+
+/**
+ * One line that holds something: its number, from 1, and whether a write
+ * could have been cut short there. That is the last line, or one a later
+ * writer closed.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export interface Line {
+  readonly text: string
+  readonly number: number
+  readonly tail: boolean
+}
+
+/**
+ * The lines of `text` that hold something.
+ *
+ * @category reading
+ * @since 1.0.0
+ */
+export const linesOf = (text: string): Array<Line> => {
+  const lines = text.split("\n")
+  return lines.flatMap((line, index) => line.trim() === ""
+    ? []
+    : [{ text: line.trim(), number: index + 1, tail: index === lines.length - 1 || lines[index + 1] === mark }])
+}
+
+/**
+ * True for text that is JSON, whatever it holds.
+ *
+ * @category reading
+ * @since 1.0.0
+ */
+export const isJson = (line: string): boolean => {
+  try {
+    JSON.parse(line)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Adds each record to `file` on a line of its own. A last line with no end is
+ * closed and marked first, so the first new record is not joined to it.
+ *
+ * @category writing
+ * @since 1.0.0
+ */
+export effect function append(fs: FileSystem.FileSystem, file: string, records: ReadonlyArray<string>) {
+  try scoped(effect {
+    const handle = try fs.open(file, { flag: "a+" })
+    const { size } = try handle.stat
+    const last = new Uint8Array(1)
+    if (size > 0n) try handle.read(last, { position: size - 1n })
+    const separator = size > 0n && last[0] !== 10 ? `\n${mark}\n` : ""
+    try handle.writeAll(new TextEncoder().encode(separator + records.map((record) => `${record}\n`).join("")))
+  })
+}

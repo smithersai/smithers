@@ -327,6 +327,23 @@ describe("the program's own environment", () => {
     expect(starts).toEqual([])
   })
 
+  it("does not hand over to a program that cannot be started, which ends the process on Node before 26.1", async () => {
+    const { execve, starts } = starting()
+    const sent: Array<unknown> = []
+    const said: Array<string> = []
+    const env: Record<string, string | undefined> = { PATH: "/bin", ...awkward }
+    const send = (withheld: Readonly<Record<string, string>>) => {
+      sent.push(withheld)
+      return hand(withheld)
+    }
+    const execPath = join(directory(), "removed-node")
+    expect(await own(programWith(env, { execve, execPath }), send, (line) => said.push(line)))
+      .toEqual({ PATH: "/bin", ...awkward })
+    expect([starts, sent]).toEqual([[], []])
+    expect(env).toEqual({ PATH: "/bin" })
+    expect(said).toEqual([notHidden])
+  })
+
   it("removes the variables from the process when the restart fails, and lets the pipe go", async () => {
     const here = { ...tools(), directory: directory() }
     const refused = (): void => {

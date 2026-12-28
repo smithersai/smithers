@@ -653,8 +653,9 @@ The replay takes these precautions by default.
   The step fails the same way in the baseline and as a target, so it is never
   a mismatch.
 - In the jail, the daemons' sockets are empty: `/var/run/docker.sock`,
-  `/run/docker.sock`, `docker.sock` and `podman/podman.sock` in your session's
-  runtime directory, and the socket your `DOCKER_HOST` names.
+  `/run/docker.sock`, `/run/podman/podman.sock`,
+  `/run/containerd/containerd.sock`, `docker.sock` and `podman/podman.sock` in
+  your session's runtime directory, and the socket your `DOCKER_HOST` names.
 
 On Linux, `--allow-docker` turns all three off. Eligible jobs that run those programs are
 replayed, their steps start your `docker`, get your `DOCKER_HOST` and reach

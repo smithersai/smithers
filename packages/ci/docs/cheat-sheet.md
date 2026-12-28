@@ -41,8 +41,8 @@ Read https://ci.smithers.sh/prompt.md and follow it to onboard me onto Smithers 
 | ---------------------------------- | --------------------------------------------------------------------------------- |
 | `SMITHERS_CACHE_URL`               | Shared remote cache endpoint (e.g. `https://build.smithers.sh`).                  |
 | `SMITHERS_CACHE_TOKEN`             | Bearer token for remote cache (read-only on PRs, read+write on protected `main`). |
-| `SMITHERS_COBUILD=true`            | Deduplicate identical in-flight checks across concurrent runners.                 |
-| `SMITHERS_COBUILD_OFFLINE=true`    | Mark deterministic offline checks eligible for co-builds.                         |
+| `SMITHERS_COBUILD=true`            | GitHub repository variable. Publishing jobs share identical in-flight checks.     |
+| `SMITHERS_COBUILD_OFFLINE=true`    | Set on a step of your workflow to let co-builds share that offline check.         |
 | `SMITHERS_CI_ENV_INPUTS`           | Declare dynamic environment variable reads on workflow steps.                     |
 | `SMTHRS_OBSERVE_WITH=strace`       | Fallback syscall recorder on Linux if `smthrs-observe` stops early.               |
 | `SMITHERS_SKIP_ACTIONS_CACHE=true` | Skip redundant `actions/cache` archive transfer on self-hosted runners.           |

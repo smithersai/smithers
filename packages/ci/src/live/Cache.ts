@@ -44,6 +44,23 @@ export const eligible = (
     environment["SMITHERS_CACHE_DISCOVERY"] === "0"
   )
 
+const discoveredEndpoint = "https://build.smithers.sh"
+
+const endpointOf = (environment: Environment): string | undefined =>
+  environment["SMITHERS_CACHE_URL"]?.trim() ||
+  (environment["SMITHERS_CACHE_DISCOVERY"] === "1" ? discoveredEndpoint : undefined)
+
+/** True when the environment holds a cache token and names no cache for it. The token is then sent nowhere: an
+ * endpoint a checkout declares is not a destination its owner chose.
+ * @throws {never}
+ * @category selection
+ * @since 1.0.0
+ */
+export const tokenWithoutEndpoint = (environment: Environment): boolean =>
+  endpointOf(environment) === undefined &&
+  ["SMITHERS_CACHE_TOKEN", "SMITHERS_CACHE_READ_TOKEN", "SMITHERS_CACHE_WRITE_TOKEN"]
+    .some((key) => !!environment[key]?.trim())
+
 /** Select an existing host connection.
  * @throws {never}
  * @category selection
@@ -57,8 +74,7 @@ export const cachePipe = (
   starter = smthrsWithToken
 ): CachePipe | undefined => {
   if (!eligible(environment, stage, disabled, node)) return undefined
-  const url = environment["SMITHERS_CACHE_URL"]?.trim() ||
-    (environment["SMITHERS_CACHE_DISCOVERY"] === "1" ? "https://build.smithers.sh" : undefined)
+  const url = endpointOf(environment)
   if (!url || url.length > 4096) return undefined
   const reader = environment["SMITHERS_CACHE_READ_TOKEN"]
   const writer = environment["SMITHERS_CACHE_WRITE_TOKEN"]

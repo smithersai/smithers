@@ -18,12 +18,15 @@
 import { execFileSync, spawn } from "node:child_process"
 import {
   accessSync,
+  closeSync,
   constants as fsConstants,
   existsSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   realpathSync,
   rmSync,
   statSync
@@ -314,20 +317,52 @@ export const resolveNativeBinary = ({
   return undefined
 }
 
+/**
+ * Whether a failed `process.execve` throws. Before Node 26.1.0 it aborts the process, so nothing can fall back
+ * (https://nodejs.org/api/process.html#processexecvefile-args-env).
+ */
+export const execveThrows = (version = process.versions.node) => satisfiesNode(version, [26, 1, 0])
+
+const elfMachines = { arm64: 183, x64: 62 }
+const machCpus = { arm64: 0x100000c, x64: 0x1000007 }
+
+/**
+ * Whether `file` starts as a script or as a program for this machine. The
+ * system's `spawn` hands any other file to `/bin/sh`, which reads a corrupt
+ * binary or one for another architecture as shell commands.
+ */
+const startsAsProgram = (file) => {
+  if (process.platform !== "linux" && process.platform !== "darwin") return true
+  const head = Buffer.alloc(20)
+  let fd
+  try {
+    fd = openSync(file, "r")
+    readSync(fd, head, 0, head.length, 0)
+  } catch {
+    return false
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
+  if (head.toString("latin1", 0, 2) === "#!") return true
+  return process.platform === "linux"
+    ? head.readUInt32BE(0) === 0x7f454c46 && head.readUInt16LE(18) === elfMachines[process.arch]
+    : head.readUInt32LE(0) === 0xfeedfacf && head.readUInt32LE(4) === machCpus[process.arch]
+}
+
 const fallbackSignals = new Set(["SIGILL", "SIGSYS", "SIGBUS"])
 const signalNumbers = { SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGTERM: 15 }
 
 /**
- * Hands off to a verified native binary, preferring `process.execve` so no
- * parent process retains environment secrets. Returns `undefined` when the
- * binary cannot be launched on this host so the launcher falls back to Node.
+ * Hands off to a verified native binary, with `process.execve` where a failure
+ * can be caught and as a child otherwise. Returns `undefined` when the binary
+ * cannot be launched on this host so the launcher falls back to Node.
  */
 export const execNativeBinary = async (
   binary,
   args,
   env = process.env,
   {
-    execve = typeof process.execve === "function" ? process.execve.bind(process) : undefined,
+    execve = typeof process.execve === "function" && execveThrows() ? process.execve.bind(process) : undefined,
     spawnChild = spawn
   } = {}
 ) => {
@@ -343,6 +378,7 @@ export const execNativeBinary = async (
       return undefined
     }
   }
+  if (!startsAsProgram(binary)) return undefined
   return await new Promise((resolve) => {
     let settled = false
     let child

@@ -12,9 +12,11 @@ export const readHistory = (value: unknown) => runSync(Selection.readHistory(val
 export const monitor = (
   exe: string, args: Array<string>, cwd: string, env: Record<string, string>, notify: (label: string) => void,
   scores?: ReadonlyArray<{ target: string, probability: number }>,
-  report?: (percent: number) => void
+  report?: (percent: number) => void,
+  failures?: Map<string, string>
 ) => runPromise(Effect.provide(Live.monitor(exe, args, cwd, env, (label) => sync(() => notify(label)),
-  scores && report ? { scores, report: (percent: number) => sync(() => report(percent)) } : undefined
+  scores && report ? { scores, report: (percent: number) => sync(() => report(percent)) } : undefined,
+  undefined, undefined, undefined, failures
 ), NodeServices.layer))
 export const terminal = (...args: Parameters<typeof GitHub.terminal>) => runSync(GitHub.terminal(...args))
 export const publish = (...args: Parameters<typeof GitHub.publish>) =>

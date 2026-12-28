@@ -15,20 +15,15 @@ Use the repositories and services listed in your invitation. [Contact support](m
 
 ### 1. Shared remote cache
 
-Declare the remote endpoint in `WORKSPACE.ts` (or pass `--cache` / `SMITHERS_CACHE_URL`) and provide your token via `SMITHERS_CACHE_TOKEN`:
-
-```ts
-import { Smithers } from "@smthrs/targets"
-
-const remote = Smithers.RemoteCache.make({
-  endpoint: "https://build.smithers.sh"
-})
-```
+Name the cache in your invitation and its token:
 
 ```sh
+export SMITHERS_CACHE_URL="https://build.smithers.sh"
 export SMITHERS_CACHE_TOKEN="<your-token>"
 smithers-ci check
 ```
+
+`check` sends the token only to `SMITHERS_CACHE_URL`, never to an endpoint that a repository declares in `WORKSPACE.ts`.
 
 Every check hashes its exact inputs. Hits restore verified outputs from `/ac` and `/cas` instead of rerunning.
 
@@ -45,13 +40,17 @@ The server enforces the split. See [Caching & trust](concepts/cache.md) for full
 
 ### 3. Cooperative builds (co-builds)
 
-Deduplicate identical in-flight checks across concurrent agents and runners by enabling lease coordination on trusted runs:
+The publishing jobs of your generated GitHub workflow can share identical checks. If two jobs start the same uncached check together, one runs it and the other reuses the published result.
+
+1. Set `SMITHERS_COBUILD_OFFLINE: "true"` on each deterministic, offline step of your original workflow.
+2. Run `smithers-ci apply`.
+3. Set the repository variable:
 
 ```sh
-SMITHERS_COBUILD=true smithers-ci check
+gh variable set SMITHERS_COBUILD --body true
 ```
 
-Mark deterministic, offline checks with `SMITHERS_COBUILD_OFFLINE=true`. If two runners start the same uncached check together, one executes it and the other reuses the published result.
+`SMITHERS_COBUILD` has no effect on `smithers-ci check`. See [Cooperative builds](concepts/github-actions.md#cooperative-builds).
 
 ### 4. Hosted warm runners & GitHub App
 

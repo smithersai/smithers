@@ -61,6 +61,11 @@ const launcher = "\"$RUNNER_TEMP/smithers-cli/node\" \"$RUNNER_TEMP\"/smithers-c
 const checker = "node \"$RUNNER_TEMP\"/smithers-cli/node_modules/.bin/smithers-ci apply --check"
 const nodeAction = "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020"
 const pnpmAction = "pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1"
+const bunAction = "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+const goAction = "actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff"
+const justAction = "extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b"
+const pythonAction = "actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065"
+const zigAction = "mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29"
 const releaseVersion: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version
 
 const fixture = (name: string): InventoryDocument =>
@@ -1881,8 +1886,9 @@ describe("the workspace and workflow", () => {
     )
     expect(workflow).toContain("on:\n  - push\n# prettier-ignore\npermissions:")
     expect(workflow).toContain(`os:\n          - ubuntu-24.04\n`)
-    expect(workflow).toContain(`mlugg/setup-zig@v2\n        with:\n          version: 0.14.0\n`)
-    expect(workflow.indexOf("oven-sh/setup-bun@v2")).toBeLessThan(workflow.indexOf("mlugg/setup-zig@v2"))
+    expect(workflow).toContain(`${zigAction}\n        with:\n          version: 0.14.0\n`)
+    expect(workflow.indexOf(bunAction)).toBeGreaterThan(0)
+    expect(workflow.indexOf(bunAction)).toBeLessThan(workflow.indexOf(zigAction))
     expect(workflow).toContain("# turbo (turbo.json) has no known setup action.")
     expect(workflow).toContain(`node-version: 26\n`)
     // Smithers build keeps its cache in a directory of the runner, outside the checkout.
@@ -1923,6 +1929,23 @@ describe("the workspace and workflow", () => {
     for (const ref of uses) expect(ref).toMatch(/@[0-9a-f]{40}$/)
   })
 
+  it("pins every setup action it chooses to a commit, and names the toolchain Rust's action no longer implies", () => {
+    const tools = ["biome", "bun", "deno", "go", "just", "node", "pnpm", "python", "rust", "zig"]
+    const uses = (toolchains: InventoryDocument["toolchains"]) =>
+      ciSteps(content(generate(inventory([job("ci.yml:check", [step("t:1", "make")])], { toolchains })), workflowPath))
+        .filter((step) => typeof step.uses === "string")
+    const steps = uses(tools.map((name) => ({ name, source: "tools.txt" })))
+    for (const { uses: ref } of steps) expect(ref).toMatch(/@[0-9a-f]{40}$/)
+    const rust = (list: typeof steps) => list.find((step) => String(step.uses).startsWith("dtolnay/rust-toolchain@"))
+    const pinned = "dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31"
+    expect(rust(steps)).toEqual({ uses: pinned, with: { toolchain: "stable" } })
+    expect(rust(uses([{ name: "rust", source: "rust-toolchain.toml", version: "1.89.0" }])))
+      .toEqual({ uses: pinned, with: { toolchain: "1.89.0" } })
+    // A repository's own ref chooses the toolchain itself, so nothing is named beside it.
+    const own = { name: "rust", source: ".github/workflows/ci.yml", action: "dtolnay/rust-toolchain@nightly" }
+    expect(rust(uses([own]))).toEqual({ uses: "dtolnay/rust-toolchain@nightly" })
+  })
+
   it("lets the repository's pnpm pin win over repeated tags from a previous apply", () => {
     const pin = "0977fd99725f1db4007ccb2928dbb4e90d06cc86"
     const previous = { name: "pnpm", source: workflowPath, action: "pnpm/action-setup@v4" }
@@ -1930,8 +1953,10 @@ describe("the workspace and workflow", () => {
     const current = { ...previous, action: pnpmAction }
     expect(actionRefs([previous, previous, current, current, own]).get("pnpm/action-setup")).toBe(pin)
     expect(actionRefs([{ ...own, source: workflowPath }]).get("pnpm/action-setup")).toBe(pin)
-    expect(actionRefs([{ ...own, source: workflowPath, action: "oven-sh/setup-bun@v2" }]).get("oven-sh/setup-bun"))
-      .toBe("v2")
+    // A tag an earlier release wrote was never the repository's. Any other ref of the same action was.
+    const bunAt = (action: string) => actionRefs([{ ...own, source: workflowPath, action }]).get("oven-sh/setup-bun")
+    expect(bunAt("oven-sh/setup-bun@v2")).toBeUndefined()
+    expect(bunAt("oven-sh/setup-bun@v1")).toBe("v1")
   })
 
   it("pins each setup action where the repository's own jobs pin it", () => {
@@ -1964,7 +1989,7 @@ describe("the workspace and workflow", () => {
     expect(workflow).not.toContain("actions/setup-node@v4")
     expect(workflow.split(`uses: ${node}`).length - 1).toBe(2)
     // An action no job of the repository uses is written as smithers-ci knows it.
-    expect(workflow).toContain("      - uses: actions/setup-python@v5\n")
+    expect(workflow).toContain(`      - uses: ${pythonAction}\n`)
   })
 
   it("chooses the ref most of the repository's setup steps use, the first in order among equals", () => {
@@ -2014,7 +2039,7 @@ describe("the workspace and workflow", () => {
       ]
     }))
     const workflow = content(generated, workflowPath)
-    expect(workflow).toContain(`      - uses: oven-sh/setup-bun@v2\n      - uses: actions/setup-go@v5\n`)
+    expect(workflow).toContain(`      - uses: ${bunAction}\n      - uses: ${goAction}\n`)
     expect(workflow).toContain(`          go-version: >-\n            1.22\n      - uses: ${nodeAction}\n`)
     expect(workflow).toContain(`          node-version: 18\n`)
     expect(workflow).toContain(`          version: 0.14.0\n`)
@@ -2045,7 +2070,7 @@ describe("the workspace and workflow", () => {
       { uses: nodeAction, with: { "node-version": 26 } },
       expect.objectContaining({ name: "Keep the CLI on its own Node", shell: "bash" }),
       { name: "Generated files are up to date", shell: "bash", run: checker },
-      { uses: "extractions/setup-just@v3" }
+      { uses: justAction }
     ])
   })
 
@@ -2391,7 +2416,7 @@ jobs:
     }))
     const workflow = content(generated, workflowPath)
     expect(workflow).toContain(`          python-version: >-\n            3.12\n`)
-    expect(workflow).toContain(`      - uses: ${pnpmAction}\n      - uses: actions/setup-python@v5\n`)
+    expect(workflow).toContain(`      - uses: ${pnpmAction}\n      - uses: ${pythonAction}\n`)
     expect(workflow).toContain(`# ruby (${file}) has no known setup action.`)
     expect(include(generated)).toEqual([
       { os: "ubuntu-latest", leg: 1, tools: "node 18, python 3.12, ruby 18", "version-node": 18 },

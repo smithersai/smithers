@@ -97,7 +97,7 @@ describe("the real program, applied twice", () => {
         shell: "bash",
         run: "node \"$RUNNER_TEMP\"/smithers-cli/node_modules/.bin/smithers-ci apply --check"
       },
-      { uses: "extractions/setup-just@v3" }
+      { uses: "extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b" }
     ])
     const check = run(root, process.execPath, [program, "apply", "--check"])
     expect(check.status, check.output).toBe(0)

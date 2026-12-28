@@ -68,6 +68,8 @@ it("binds permissions and exact argument vectors to the operation even with reor
         ["check", { base, jobs, fast }, [
           "check",
           "--json",
+          "--stage",
+          "agent",
           ...(fast ? ["--fast"] : []),
           "--jobs",
           String(jobs),

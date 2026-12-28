@@ -240,7 +240,8 @@ export type SavedHost = typeof nodeHost
 
 const load = async (): Promise<typeof SavedProgram> => import(layout.file("SavedProgram").href)
 
-const maxLocalRuns = 50
+/** How many local CI runs, and how many foreground replays, one checkout keeps. */
+const maxSavedRuns = 50
 const commitPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const idPattern = /^[a-f0-9]{32}$/
 
@@ -319,20 +320,35 @@ const countsOf = (targets: ReadonlyArray<LocalRunTarget>): LocalRunCounts => {
   }
 }
 
-const pruneLocalRuns = (base: string, keep = maxLocalRuns) => {
-  const runs: Array<{ readonly id: string; readonly startedAt: number }> = []
+/** The plan of a foreground replay. A background benchmark pins its plan another way, so this tells them apart. */
+const foregroundPlan = (root: string, head: string, commits: number) =>
+  digest(JSON.stringify(["replay/foreground/v1", root, head, commits]))
+
+/** When a local CI run started, or `undefined` for a run of another kind. */
+const localRunAt = (dir: string) => decodeLocalPlan(read(join(dir, "plan.json")))?.startedAt
+
+/** When a foreground replay of `root` ended, or `undefined` for a run of another kind. */
+const foregroundReplayAt = (root: string) => (dir: string): number | undefined => {
+  const { commits, head, plan } = JSON.parse(read(join(dir, "plan.json"))) as Record<string, unknown>
+  if (plan !== foregroundPlan(root, head as string, commits as number)) return undefined
+  return (JSON.parse(read(join(dir, "1", "done.json"))) as { readonly at: number }).at
+}
+
+/** Keeps the newest `keep` runs `savedAt` knows, and every run it does not. */
+const pruneRuns = (base: string, keep: number, savedAt: (dir: string) => number | undefined) => {
+  const runs: Array<{ readonly id: string; readonly at: number }> = []
   for (const entry of readdirSync(base)) {
     if (!idPattern.test(entry)) continue
     try {
       const dir = privateDir(join(base, entry))
-      const plan = decodeLocalPlan(read(join(dir, "plan.json")))
-      if (plan !== undefined) runs.push({ id: entry, startedAt: plan.startedAt })
+      const at = savedAt(dir)
+      if (at !== undefined) runs.push({ id: entry, at })
     } catch {
-      // Never delete unreadable or non-local entries during pruning.
+      // Never delete an unreadable entry during pruning.
     }
   }
   if (runs.length <= keep) return
-  runs.sort((a, b) => b.startedAt - a.startedAt || b.id.localeCompare(a.id))
+  runs.sort((a, b) => b.at - a.at || b.id.localeCompare(a.id))
   for (const old of runs.slice(keep)) {
     rmSync(join(base, old.id), { recursive: true, force: true })
   }
@@ -472,7 +488,7 @@ export function saveLocalRunReport(
       at: finishedAt,
       checksum: digest(reportBytes)
     })
-    pruneLocalRuns(base, input.maxRuns ?? maxLocalRuns)
+    pruneRuns(base, input.maxRuns ?? maxSavedRuns, localRunAt)
     return id
   } catch {
     return undefined
@@ -482,6 +498,7 @@ export function saveLocalRunReport(
 /**
  * Persist a completed foreground `smithers-ci replay` / `bench` report into the
  * canonical private store so MCP `report({ id: "list" })` immediately sees it.
+ * The newest 50 stay. A background benchmark is never removed.
  *
  * @throws {never}
  * @category persistence
@@ -520,7 +537,7 @@ export function saveForegroundReplayReport(
     save(join(dir, "plan.json"), {
       head,
       commits,
-      plan: digest(JSON.stringify(["replay/foreground/v1", root, head, commits]))
+      plan: foregroundPlan(root, head, commits)
     })
     saveText(join(folder, "report.json"), reportBytes)
     save(join(folder, "done.json"), {
@@ -529,6 +546,7 @@ export function saveForegroundReplayReport(
       at: Date.now(),
       checksum: digest(reportBytes)
     })
+    pruneRuns(base, maxSavedRuns, foregroundReplayAt(root))
     return id
   } catch {
     return undefined

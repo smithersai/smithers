@@ -419,7 +419,10 @@ describe("setup steps repeated from the repository", () => {
     }))
     const steps = workflow.jobs.ci!.steps.filter((step) => /setup-(?!node)|flutter/.test(String(step.uses)))
     expect(steps).toEqual([
-      { uses: "actions/setup-python@v5", with: { "python-version": "3.13" } },
+      {
+        uses: "actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065",
+        with: { "python-version": "3.13" }
+      },
       { uses: "subosito/flutter-action@v2", with: { "flutter-version": "3.35.0", channel: "beta" } },
       { uses: "actions/setup-java@v5", with: { "java-version": 21, distribution: "temurin" } },
       { uses: "ruby/setup-ruby@v1", with: { "ruby-version": "3.4" } },

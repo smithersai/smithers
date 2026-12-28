@@ -58,7 +58,8 @@ export effect function monitor(
             if (point) observations.push(point)
           }
           if (failures && failures.size < 50 && part.endsWith("\n")) {
-            const detail = /^(\/\/[\w./-]*:[\w.+/-]+) {2}failed {2}\d+(?:\.\d+)?m?s {2}(.+)\n$/.exec(prefix)
+            // A line longer than the kept prefix has lost its newline and keeps the start of its detail.
+            const detail = /^(\/\/[\w./-]*:[\w.+/-]+) {2}failed {2}\d+(?:\.\d+)?m?s {2}(.+)\n?$/.exec(prefix)
             if (detail && !failures.has(detail[1]!)) failures.set(detail[1]!, detail[2]!.trim())
           }
           if (sent) {

@@ -8,6 +8,7 @@
  * @since 1.0.0
  */
 
+import * as Jsonl from "../select/Jsonl.vibe"
 import * as Entry from "../select/Ledger.vibe"
 import {
   PredictiveConfig,
@@ -65,6 +66,9 @@ const decodeConfig = Schema.decodeUnknownEffect(Schema.fromJsonString(Predictive
 const decodeVerification = Schema.decodeUnknownEffect(Schema.fromJsonString(VerificationSchema))
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
 
+const decodeRecord = effect (line: string) =>
+  decodeObservation(line) catch effect () => observationFromLegacyEntry(try decodeLegacyEntry(line))
+
 /**
  * Decode JSONL text holding either `PredictiveObservation` entries or legacy
  * Contract 6 `Ledger.Entry` entries. Blank lines and an incomplete trailing
@@ -74,21 +78,24 @@ const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unkno
  * @since 1.0.0
  */
 export effect function parseObservationsJsonl(text: string): ReadonlyArray<PredictiveObservation>!PredictiveStoreError {
-  const lines = text.split("\n")
   const out: Array<PredictiveObservation> = []
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!.trim()
-    if (line === "") continue
-    const parsed = decodeObservation(line) catch effect () => {
-      const legacy = decodeLegacyEntry(line) catch effect () => undefined
-      if (legacy !== undefined) return observationFromLegacyEntry(legacy)
-      if (i === lines.length - 1) return undefined
-      throw new PredictiveStoreError({ message: `Malformed observation at line ${i + 1}.` })
+  for (const line of Jsonl.linesOf(text)) {
+    const parsed = decodeRecord(line.text) catch effect () => {
+      if (line.tail) return undefined
+      throw new PredictiveStoreError({ message: `Malformed observation at line ${line.number}.` })
     }
     if (parsed !== undefined) out.push(parsed)
   }
   return out
 }
+
+/**
+ * True for a line that starts a record and is not JSON: what an unfinished
+ * write leaves, with the next record joined to it when an earlier release
+ * appended after it. Anything else that does not decode is damage no writer
+ * of this store makes.
+ */
+const torn = (line: string): boolean => line.startsWith("{") && !Jsonl.isJson(line)
 
 /**
  * In-memory `PredictiveStore` layer for portable tests and workers.
@@ -168,26 +175,37 @@ export const layerFile = (directory: string) =>
       )
     }
 
-    const appendJsonl = effect (file: string, lines: ReadonlyArray<string>) => {
-      if (lines.length === 0) return
-      const payload = `${lines.join("\n")}\n`
+    const appendJsonl = effect (file: string, records: ReadonlyArray<unknown>) => {
+      if (records.length === 0) return
       try Effect.mapError(
         effect {
           try fs.makeDirectory(directory, { recursive: true, mode: 0o700 })
-          try fs.writeFileString(file, payload, { flag: "a" })
+          try Jsonl.append(fs, file, records.map((record) => JSON.stringify(record)))
         },
         storeError(`Could not append ${file}`)
       )
     }
 
+    /** Every record of `file` an unfinished write did not cut. The history outlives a crash without those. */
+    effect function readJsonl<A, E>(file: string, decode: (line: string) => A!E, what: string) {
+      const out: Array<A> = []
+      let cut = 0
+      for (const line of Jsonl.linesOf((try readOptional(file)) ?? "")) {
+        const decoded = decode(line.text) catch effect () => {
+          if (line.tail) return undefined
+          if (!torn(line.text)) throw new PredictiveStoreError({ message: `Malformed ${what} at line ${line.number}.` })
+          cut++
+          return undefined
+        }
+        if (decoded !== undefined) out.push(decoded)
+      }
+      if (cut > 0) try Console.error(`Smithers CI · Skipped ${cut} unfinished ${cut === 1 ? "line" : "lines"} in ${file}`)
+      return out
+    }
+
     return {
-      readObservations: () =>
-        effect {
-          const text = try readOptional(observationsFile)
-          if (text === undefined) return []
-          return try parseObservationsJsonl(text)
-        },
-      appendObservations: (entries) => appendJsonl(observationsFile, entries.map((entry) => JSON.stringify(entry))),
+      readObservations: () => readJsonl(observationsFile, decodeRecord, "observation"),
+      appendObservations: (entries) => appendJsonl(observationsFile, entries),
       readModel: () =>
         effect {
           const text = try readOptional(modelFile)
@@ -211,24 +229,7 @@ export const layerFile = (directory: string) =>
           }
         },
       writeConfig: (config) => writeAtomic(configFile, `${JSON.stringify(config, null, 2)}\n`),
-      readVerifications: () =>
-        effect {
-          const text = try readOptional(verificationsFile)
-          if (text === undefined) return []
-          const lines = text.split("\n")
-          const out: Array<VerificationRecord> = []
-          for (let i = 0; i < lines.length; i++) {
-            const line = lines[i]!.trim()
-            if (line === "") continue
-            const decoded = decodeVerification(line) catch effect () => {
-              if (i === lines.length - 1) return undefined
-              throw new PredictiveStoreError({ message: `Malformed verification entry at line ${i + 1}.` })
-            }
-            if (decoded !== undefined) out.push(decoded)
-          }
-          return out
-        },
-      appendVerifications: (records) =>
-        appendJsonl(verificationsFile, records.map((record) => JSON.stringify(record)))
+      readVerifications: () => readJsonl(verificationsFile, decodeVerification, "verification entry"),
+      appendVerifications: (records) => appendJsonl(verificationsFile, records)
     }
   })

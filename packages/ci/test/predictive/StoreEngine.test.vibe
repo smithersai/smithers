@@ -348,6 +348,83 @@ describe("PredictiveStore and Engine durable flows", () => {
     }
   })
 
+  it.live("keeps the history a torn append would have cut off, and appends after it", () => effect {
+    provide NodeServices.layer {
+      try scoped(effect {
+        const fs = try FileSystem.FileSystem
+        const path = try Path.Path
+        const root = try fs.makeTempDirectoryScoped({ prefix: "predictive-torn-" })
+        const verification = (commit: string): Predictive.VerificationRecord => ({
+          commit, at: 1, stage: "local", modelDigest: "d", fullVerification: true, target: "//a:t", probability: 0.2,
+          shadowDecision: "run", failed: false, flaky: false
+        })
+        const observations = path.join(root, "observations.jsonl")
+        const verifications = path.join(root, "verifications.jsonl")
+        // What a crash or a full disk leaves: the last record stops part-way.
+        const tear = effect (file: string) => { try fs.writeFileString(file, (try fs.readFileString(file)).slice(0, -20)) }
+        provide Predictive.Store.layerFile(root) {
+          const store = try Predictive.Store.PredictiveStore
+          try store.appendObservations([sampleObs(1, true), sampleObs(2, false)])
+          try store.appendVerifications([verification("v1"), verification("v2")])
+          try tear(observations)
+          try tear(verifications)
+          const torn = [try store.readObservations(), try store.readVerifications()]
+          try store.appendObservations([sampleObs(3, false)])
+          try store.appendVerifications([verification("v3")])
+          // Torn again, inside the batch written after the first tear.
+          try store.appendObservations([sampleObs(4, false)])
+          try tear(observations)
+          try store.appendObservations([sampleObs(5, false)])
+          const kept = [try store.readObservations(), try store.readVerifications()]
+          const imported = try Predictive.Store.parseObservationsJsonl(try fs.readFileString(observations))
+          try Effect.try(() => {
+            const commits = (rows: ReadonlyArray<{ readonly commit: string }>) => rows.map((row) => row.commit)
+            expect(torn.map(commits)).toEqual([["c-1"], ["v1"]])
+            expect(kept.map(commits)).toEqual([["c-1", "c-3", "c-5"], ["v1", "v3"]])
+            expect(commits(imported)).toEqual(["c-1", "c-3", "c-5"])
+          })
+        }
+      })
+    }
+  })
+
+  it.live("reads past the lines earlier releases joined to a torn one, says so, and still refuses other damage", () => effect {
+    provide NodeServices.layer {
+      try scoped(effect {
+        const fs = try FileSystem.FileSystem
+        const path = try Path.Path
+        const root = try fs.makeTempDirectoryScoped({ prefix: "predictive-joined-" })
+        const file = path.join(root, "observations.jsonl")
+        const line = (commit: number) => JSON.stringify(sampleObs(commit, false))
+        const joined = `${line(1)}\n${line(2).slice(0, -20)}${line(3)}\n${line(4)}\n`
+        const said: Array<unknown> = []
+        const listening = { ...(try Console.Console), error: (...parts: ReadonlyArray<unknown>) => { said.push(...parts) } }
+        provide Predictive.Store.layerFile(root), Console.Console = listening {
+          const store = try Predictive.Store.PredictiveStore
+          try fs.writeFileString(file, joined)
+          const once = try store.readObservations()
+          try fs.writeFileString(file, joined + joined)
+          const twice = try store.readObservations()
+          // A dataset someone hands in is checked in full: no writer of ours tore it.
+          const imported = try Effect.result(Predictive.Store.parseObservationsJsonl(joined))
+          // Whole JSON of another shape is not a torn write.
+          try fs.writeFileString(file, `${line(1)}\n{"commit":"c"}\n${line(4)}\n`)
+          const other = try Effect.result(store.readObservations())
+          try Effect.try(() => {
+            expect(once.map((row) => row.commit)).toEqual(["c-1", "c-4"])
+            expect(twice).toHaveLength(4)
+            expect(said).toEqual([
+              `Smithers CI · Skipped 1 unfinished line in ${file}`,
+              `Smithers CI · Skipped 2 unfinished lines in ${file}`
+            ])
+            expect(imported._tag).toBe("Failure")
+            expect(other._tag).toBe("Failure")
+          })
+        }
+      })
+    }
+  })
+
   it.effect("causally advances live history with post-training completed observations while blocking in-flight ones", () => effect {
     const t0 = 1_700_000_000_000
     const initial: Array<Predictive.PredictiveObservation> = Array.from({ length: 12 }, (_, i) => ({

@@ -261,24 +261,28 @@ describe("a step on a machine with no jail", () => {
 })
 
 describe("the sockets of the container daemons", () => {
-  it("are Docker's two names, the session's two, and the one DOCKER_HOST names", () => {
+  it("are Docker's two names, a rootful Podman's, containerd's, the session's two, and the one DOCKER_HOST names", () => {
     expect(daemonSockets(1000, {})).toEqual([
       "/var/run/docker.sock",
       "/run/docker.sock",
+      "/run/podman/podman.sock",
+      "/run/containerd/containerd.sock",
       "/run/user/1000/docker.sock",
       "/run/user/1000/podman/podman.sock"
     ])
     expect(daemonSockets(1000, { XDG_RUNTIME_DIR: "/session", DOCKER_HOST: "unix:///srv/docker.sock" })).toEqual([
       "/var/run/docker.sock",
       "/run/docker.sock",
+      "/run/podman/podman.sock",
+      "/run/containerd/containerd.sock",
       "/session/docker.sock",
       "/session/podman/podman.sock",
       "/srv/docker.sock"
     ])
     // A socket named twice is hidden once, and a daemon on the network has no socket to hide.
-    expect(daemonSockets(1000, { DOCKER_HOST: "unix:///run/docker.sock" })).toHaveLength(4)
-    expect(daemonSockets(1000, { DOCKER_HOST: "tcp://daemon.example:2375" })).toHaveLength(4)
-    expect(daemonSockets(1000, { DOCKER_HOST: "unix://" })).toHaveLength(4)
+    expect(daemonSockets(1000, { DOCKER_HOST: "unix:///run/docker.sock" })).toHaveLength(6)
+    expect(daemonSockets(1000, { DOCKER_HOST: "tcp://daemon.example:2375" })).toHaveLength(6)
+    expect(daemonSockets(1000, { DOCKER_HOST: "unix://" })).toHaveLength(6)
   })
 })
 

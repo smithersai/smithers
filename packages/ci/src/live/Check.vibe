@@ -26,7 +26,7 @@ import { gitArguments } from "../replay/Git.vibe"
 import { startReporting } from "./GitHub.vibe"
 import { outputAvailable, outputName, publishOutput } from "./Output.ts"
 import { attemptOutcomes, canPassLabels, fingerprint, packPriorityEnv, parse, platform, runtimeIdentity } from "./Platform.ts"
-import { cachePipe, eligible, githubRepository } from "./Cache.ts"
+import { cachePipe, eligible, githubRepository, tokenWithoutEndpoint } from "./Cache.ts"
 import { rememberFailure, reproduceTargets } from "./Reproduction.vibe"
 import * as Processes from "./Progress.vibe"
 import { type Observations, priority, readHistory, selected, selectedLabels, verified } from "./Selection.vibe"
@@ -70,7 +70,7 @@ effect function receiptAt(file: string) {
 
 const changedFilesFrom = (statusRaw: string, diffRaw: string): ReadonlyArray<string> => {
   const dirty = statusRaw.split("\0").filter((entry) => entry.length > 3).map((entry) => entry.slice(3))
-  const committed = diffRaw.split("\n").map((line) => line.trim()).filter((line) => line !== "")
+  const committed = diffRaw.split("\0").filter((path) => path !== "")
   return [...new Set([...committed, ...dirty])]
 }
 
@@ -227,8 +227,8 @@ effect function verify(args: ReadonlyArray<string>, directory: string, environme
   effect function readDiff() {
     if (!usePredictive) return undefined
     return base !== undefined
-      ? capture("git", gitArguments(["diff", "--name-only", base, "--"]), cwd, env) catch () => undefined
-      : capture("git", gitArguments(["diff", "--name-only", "HEAD~1", "HEAD", "--"]), cwd, env) catch () => undefined
+      ? capture("git", gitArguments(["diff", "--name-only", "-z", base, "--"]), cwd, env) catch () => undefined
+      : capture("git", gitArguments(["diff", "--name-only", "-z", "HEAD~1", "HEAD", "--"]), cwd, env) catch () => undefined
   }
   effect function readFullPlan() {
     return capture(exe, [...prefix, "ci", "//...", "--plan", "--format", "json"], cwd, env) catch () => undefined
@@ -348,6 +348,9 @@ effect function verify(args: ReadonlyArray<string>, directory: string, environme
     const cache = cachePipe(environment, stage, disablePeers, exe)
     const explicit = environment.SMITHERS_CACHE_URL !== undefined || environment.SMITHERS_CACHE_TOKEN !== undefined ||
       environment.SMITHERS_CACHE_READ_TOKEN !== undefined || environment.SMITHERS_CACHE_WRITE_TOKEN !== undefined
+    if (eligible(environment, stage, disablePeers, exe) && tokenWithoutEndpoint(environment)) {
+      try log("Cache token not used. Set SMITHERS_CACHE_URL to the cache it belongs to.")
+    }
     if (!cache && !explicit && eligible(environment, stage, disablePeers, exe)) {
       const origin = git("config", "--local", "--get", "remote.origin.url") catch () => ""
       const repo = githubRepository(origin)

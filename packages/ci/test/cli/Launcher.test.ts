@@ -76,6 +76,7 @@ interface LauncherModule {
     readonly ownManifestPath?: string
     readonly resolvePackage?: (specifier: string) => string
   }) => string | undefined
+  readonly execveThrows: (version?: string) => boolean
   readonly execNativeBinary: (
     binary: string,
     args: ReadonlyArray<string>,
@@ -356,10 +357,12 @@ describe("Restart.ts standalone Bun argv and compile cache variables", () => {
     }> = []
     let piped: Readonly<Record<string, string>> = {}
     const env: Record<string, string | undefined> = { PATH: "/usr/bin:/bin", GITHUB_TOKEN: "secret-123" }
+    const native = join(tempDir("smithers-ci-restart-native-"), "smithers-ci-native")
+    writeFileSync(native, "", { mode: 0o755 })
     const program: Program = {
       env,
       platform: "darwin",
-      execPath: "/opt/smithers-ci-native",
+      execPath: native,
       execArgv: ["--smol"],
       argv: ["bun", "/$bunfs/root/smithers-ci-native.ts", "inventory", "--json"],
       versions: { bun: "1.4.5" },
@@ -373,8 +376,8 @@ describe("Restart.ts standalone Bun argv and compile cache variables", () => {
     expect(whole).toEqual({ PATH: "/usr/bin:/bin", GITHUB_TOKEN: "secret-123" })
     expect(env).toEqual({ PATH: "/usr/bin:/bin" })
     expect(calls).toHaveLength(1)
-    expect(calls[0]?.file).toBe("/opt/smithers-ci-native")
-    expect(calls[0]?.args).toEqual(["/opt/smithers-ci-native", "inventory", "--json"])
+    expect(calls[0]?.file).toBe(native)
+    expect(calls[0]?.args).toEqual([native, "inventory", "--json"])
     expect(calls[0]?.env["GITHUB_TOKEN"]).toBeUndefined()
     expect(piped).toEqual({ GITHUB_TOKEN: "secret-123" })
   })
@@ -678,6 +681,23 @@ describe("native standalone binary discovery, trust boundaries and fallback", ()
     expect(lstatSync(outsideBin).isFile()).toBe(true)
   })
 
+  it("uses execve only where Node throws when it fails, and spawns before 26.1.0, where Node aborts", async () => {
+    const launcher = await loadLauncher()
+    expect(["22.19.0", "24.13.0", "26.0.0"].filter((version) => launcher.execveThrows(version))).toEqual([])
+    expect(["26.1.0", "26.5.0", "27.0.0"].filter((version) => !launcher.execveThrows(version))).toEqual([])
+    // The real call of the Node that runs this suite. A corrupt binary must leave the process alive to fall back.
+    const corrupt = join(tempDir("smithers-ci-corrupt-"), "smithers-ci")
+    writeFileSync(corrupt, "\u007fELFgarbage", { mode: 0o755 })
+    const child = spawnSync(process.execPath, [
+      "--input-type=module",
+      "-e",
+      `const { execNativeBinary } = await import(${JSON.stringify(launcherModuleUrl)})
+console.log("fallback:", await execNativeBinary(${JSON.stringify(corrupt)}, ["inventory"]))`
+    ], { encoding: "utf8", timeout: 60_000 })
+    expect(child.status, child.stderr).toBe(0)
+    expect(child.stdout).toBe("fallback: undefined\n")
+  })
+
   it("hands off via execve or spawn and falls back cleanly on ENOEXEC", async () => {
     const launcher = await loadLauncher()
     const seen: Array<{
@@ -722,6 +742,19 @@ describe("native standalone binary discovery, trust boundaries and fallback", ()
       execve: null
     })
     expect(badCode).toBeUndefined()
+
+    // The system's spawn gives a file it cannot run to /bin/sh, so these must be refused before it.
+    const real = readFileSync(process.execPath).subarray(0, 4096)
+    const otherMachine = Buffer.from(real)
+    otherMachine[process.platform === "darwin" ? 4 : 18]! ^= 0xff
+    const marker = join(dir, "ran-as-shell")
+    for (const bytes of [otherMachine, Buffer.from(`\u007fELF\ntouch '${marker}'\n`), Buffer.alloc(0)]) {
+      writeFileSync(badBin, bytes, { mode: 0o755 })
+      expect(await launcher.execNativeBinary(badBin, ["inventory"], { PATH: "/usr/bin:/bin" }, { execve: null }))
+        .toBeUndefined()
+    }
+    expect(existsSync(marker)).toBe(false)
+    expect(await launcher.execNativeBinary(process.execPath, ["-e", "process.exit(7)"], {}, { execve: null })).toBe(7)
   })
 })
 

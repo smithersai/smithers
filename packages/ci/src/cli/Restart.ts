@@ -32,6 +32,7 @@
 
 import { execFileSync, spawn } from "node:child_process"
 import {
+  accessSync,
   closeSync,
   constants,
   lstatSync,
@@ -466,6 +467,15 @@ export const restartArgv = (program: Program): Array<string> => {
   return [program.execPath, ...program.execArgv, ...program.argv.slice(1)]
 }
 
+const startable = (file: string): boolean => {
+  try {
+    accessSync(file, constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /**
  * Gives the whole environment the person started the program with, and
  * leaves the process with the short one.
@@ -516,7 +526,8 @@ export const own = async (
   if (leftover.length === 0) return whole
   if (program.platform !== "win32") {
     let handedOver = false
-    if (program.execve !== undefined) {
+    // Before Node 26.1 a failed `execve` ends the process, so ask first whether the program can be started.
+    if (program.execve !== undefined && startable(program.execPath)) {
       try {
         const waiting = await send(withheld)
         try {
@@ -524,7 +535,7 @@ export const own = async (
           // Only a stand-in for the system's call returns: the program it started read the pipe.
           handedOver = true
         } finally {
-          // Reached only when the program was not replaced: nothing will read the pipe, so its writer is let go.
+          // Reached only when the call returned or threw: nothing will read the pipe, so its writer is let go.
           taken(waiting, 0)
         }
       } catch {

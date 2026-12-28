@@ -52,8 +52,9 @@ export const credentials: ReadonlyArray<string> = [
 
 /**
  * Where a container daemon listens on a machine: Docker's socket under its
- * two names, the sockets of a rootless Docker and of Podman in the session's
- * runtime directory, and the socket `DOCKER_HOST` names. Whoever talks to one
+ * two names, those of a rootful Podman and of containerd, the sockets of a
+ * rootless Docker and of Podman in the session's runtime directory, and the
+ * socket `DOCKER_HOST` names. Whoever talks to one
  * can have the daemon mount any file of the machine, so a jailed step finds
  * none of them.
  *
@@ -71,6 +72,8 @@ export const daemonSockets = (
     ...new Set([
       "/var/run/docker.sock",
       "/run/docker.sock",
+      "/run/podman/podman.sock",
+      "/run/containerd/containerd.sock",
       `${runtime}/docker.sock`,
       `${runtime}/podman/podman.sock`,
       ...(named === undefined ? [] : [named])

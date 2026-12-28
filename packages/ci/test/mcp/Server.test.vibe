@@ -62,9 +62,13 @@ it.live("runs isolated cells through stdio, denies actions by default, and recov
     ""
   ].join("\n")
   const stdout = try session(input, false, "git")
-  const responses = try forEach(stdout.trim().split("\n"), (line) => Effect.try(() => JSON.parse(line)))
+  const replies = try forEach(stdout.trim().split("\n"), (line) => Effect.try(() => JSON.parse(line)))
   try Effect.try(() => {
-    expect(responses.map((row: { id: number | null }) => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, null, 9])
+    // Calls are answered in order. Everything else is answered at once, while they run.
+    const order = replies.map((row: { id: number | null }) => row.id)
+    expect(order.filter((id) => id !== null && id >= 3 && id <= 8)).toEqual([3, 4, 5, 6, 7, 8])
+    expect(order.filter((id) => id === null || id < 3 || id > 8)).toEqual([1, 2, null, 9])
+    const responses = [1, 2, 3, 4, 5, 6, 7, 8, null, 9].map((id) => replies.find((row: { id: number | null }) => row.id === id))
     expect(responses[0].result.capabilities.tools).toEqual({})
     expect(responses[1].result.tools[0].annotations.readOnlyHint).toBe(true)
     for (const item of responses.slice(2, 4)) expect(item.result.content[0].text).toBe("undefined")
@@ -96,6 +100,8 @@ it.effect("admits only the exact command grammar at the host boundary", () => Ef
   expect(argumentsFor("check", { fast: true, base: "origin/main", jobs: 4 }, true)).toEqual([
     "check",
     "--json",
+    "--stage",
+    "agent",
     "--fast",
     "--jobs",
     "4",

@@ -35,6 +35,8 @@ delete process.env["SMITHERS_CACHE_URL"]
 const cliEntry = realpathSync(process.argv[1])
 const rawStdoutWrite = process.stdout.write.bind(process.stdout)
 const idleCwd = existsSync("/") ? "/" : tmpdir()
+// JSON writes one code unit in six bytes at most, so a chunk stays under 2 MiB however it is escaped.
+const chunkUnits = 256 * 1024
 
 let activeWriter = null
 let activeController = null
@@ -190,9 +192,15 @@ const executeRequest = async (runtime, req, emitFrame) => {
   activeController = controller
   activeId = req.id
   let status = 0
-  const emitStdout = (data) => emitFrame({ type: "chunk", id: req.id, stream: "stdout", data })
+  // One write can be a whole plan of 16 MiB, and the client ends a worker that sends a frame over 4 MiB.
+  const emitChunks = (stream, data) => {
+    for (let at = 0; at < data.length; at += chunkUnits) {
+      emitFrame({ type: "chunk", id: req.id, stream, data: data.slice(at, at + chunkUnits) })
+    }
+  }
+  const emitStdout = (data) => emitChunks("stdout", data)
   const emitStderr = (data) => {
-    if (req.outputMode === "all") emitFrame({ type: "chunk", id: req.id, stream: "stderr", data })
+    if (req.outputMode === "all") emitChunks("stderr", data)
   }
   activeWriter = emitStderr
   const stdoutTerminal = makeTerminal(emitStdout)

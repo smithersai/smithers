@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect"
 import { TestConsole } from "effect/testing"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import {
@@ -623,5 +623,42 @@ describe("Saved.ts and SavedProgram.vibe local CI & foreground replay integratio
     expect(existsSync(join(base, replayOkId))).toBe(true)
     expect(existsSync(join(base, replayMismatchId))).toBe(true)
     expect(existsSync(join(base, brokenNeighbor))).toBe(true)
+  })
+
+  it("keeps the newest 50 foreground replays, and every benchmark and local run beside them", () => {
+    const root = temporary("replay-retention")
+    const stateDir = temporary("replay-retention-state")
+    made.push(root, stateDir)
+    git(root, "init", "--quiet", "--initial-branch=main")
+    commit(root, "first", { "a.txt": "hello" })
+    const env = { PATH: process.env["PATH"], HOME: stateDir, XDG_STATE_HOME: join(stateDir, "state") }
+    const report = { commits: [{ commit: head(root) }] }
+    const saveReplay = () => saveForegroundReplayReport(root, env, "{}", report, 0)!
+    const local = saveLocalRunReport(root, env, {
+      runner: "build-cli",
+      command: "ci",
+      ok: true,
+      startedAt: 1,
+      finishedAt: 2,
+      targets: []
+    })!
+    const oldest = saveReplay()
+    const base = nodeHost.store(realpathSync(root), env, false)
+    const held = () => readdirSync(base).sort()
+    // A background benchmark pins the same commit, and has no receipt while it runs.
+    const benchmark = "b".repeat(32)
+    mkdirSync(join(base, benchmark), { mode: 0o700 })
+    writeFileSync(
+      join(base, benchmark, "plan.json"),
+      JSON.stringify({ head: head(root), commits: 1, plan: "a pinned plan" }),
+      { mode: 0o600 }
+    )
+    // Saves in one millisecond have no order between them, so the oldest is given a time of its own.
+    const receipt = join(base, oldest, "1", "done.json")
+    writeFileSync(receipt, JSON.stringify({ ...JSON.parse(readFileSync(receipt, "utf8")), at: 1 }), { mode: 0o600 })
+    const later = Array.from({ length: 49 }, saveReplay)
+    expect(held()).toEqual([local, benchmark, oldest, ...later].sort())
+    const newest = saveReplay()
+    expect(held()).toEqual([local, benchmark, ...later, newest].sort())
   })
 })

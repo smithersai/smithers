@@ -213,21 +213,45 @@ export const contentStore = "cas"
 // The limit a baseline step has, which is GitHub's for a job; the build's own default is 30 minutes.
 const stepTimeout = `${stepTimeoutHours}h`
 
-// Use the v4 commits by default, including for the Node that runs the generated-file check.
+// A tag can be moved to other code, a commit cannot, and the job that writes the shared cache runs these first.
+// Each is the commit its major version named on 2026-12-28. Node and pnpm stay on v4.
 const setupNode = "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020"
 const setupPnpm = "pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1"
 
-const setupActions: ReadonlyMap<string, { readonly uses: string; readonly input: string }> = new Map([
-  ["biome", { uses: "biomejs/setup-biome@v2", input: "version" }],
-  ["bun", { uses: "oven-sh/setup-bun@v2", input: "bun-version" }],
-  ["deno", { uses: "denoland/setup-deno@v2", input: "deno-version" }],
-  ["go", { uses: "actions/setup-go@v5", input: "go-version" }],
-  ["just", { uses: "extractions/setup-just@v3", input: "just-version" }],
+/** A setup action, the input that takes the tool's version, and the version to name when nothing pins one. */
+type SetupAction = { readonly uses: string; readonly input: string; readonly unpinned?: string }
+
+const setupActions: ReadonlyMap<string, SetupAction> = new Map<string, SetupAction>([
+  ["biome", { uses: "biomejs/setup-biome@77af1e9ce0cc32955e83b0c3e30c28ae3b81cab7", input: "version" }],
+  ["bun", { uses: "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6", input: "bun-version" }],
+  ["deno", { uses: "denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed", input: "deno-version" }],
+  ["go", { uses: "actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff", input: "go-version" }],
+  ["just", { uses: "extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b", input: "just-version" }],
   ["node", { uses: setupNode, input: "node-version" }],
   ["pnpm", { uses: setupPnpm, input: "version" }],
-  ["python", { uses: "actions/setup-python@v5", input: "python-version" }],
-  ["rust", { uses: "dtolnay/rust-toolchain@stable", input: "toolchain" }],
-  ["zig", { uses: "mlugg/setup-zig@v2", input: "version" }]
+  ["python", { uses: "actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065", input: "python-version" }],
+  // Only commits of its `master` stay reachable, and there the action has no toolchain of its own.
+  ["rust", {
+    uses: "dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31",
+    input: "toolchain",
+    unpinned: "stable"
+  }],
+  ["zig", { uses: "mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29", input: "version" }]
+])
+
+/** Every ref this generator gives a setup action, and those its earlier releases gave. Add the old ref when one changes. */
+const generatedRefs: ReadonlySet<string> = new Set([
+  ...[...setupActions.values()].map((action) => action.uses),
+  "actions/setup-go@v5",
+  "actions/setup-node@v4",
+  "actions/setup-python@v5",
+  "biomejs/setup-biome@v2",
+  "denoland/setup-deno@v2",
+  "dtolnay/rust-toolchain@stable",
+  "extractions/setup-just@v3",
+  "mlugg/setup-zig@v2",
+  "oven-sh/setup-bun@v2",
+  "pnpm/action-setup@v4"
 ])
 
 const text = (value: string): string => JSON.stringify(value)
@@ -694,15 +718,11 @@ const step = (entries: ReadonlyArray<Yaml.Entry>, comments: ReadonlyArray<string
 export const actionRefs = (toolchains: ReadonlyArray<Toolchain>): ReadonlyMap<string, string> => {
   const counts = new Map<string, Map<string, number>>()
   for (const { action, source } of toolchains) {
-    // The generated Node and pnpm defaults must not outvote the repository's own refs.
-    // Keep other pins, even when the workflow they came from has since been removed.
-    if (
-      source === workflowPath &&
-      (action === "actions/setup-node@v4" || action === "pnpm/action-setup@v4" || action === setupNode ||
-        action === setupPnpm)
-    ) continue
     const at = action === undefined ? -1 : action.lastIndexOf("@")
     if (action === undefined || at <= 0) continue
+    // What this generator writes, or wrote before it pinned commits, must not outvote the repository's own refs.
+    // Keep other pins, even when the workflow they came from has since been removed.
+    if (source === workflowPath && generatedRefs.has(action)) continue
     const name = action.slice(0, at)
     const ref = action.slice(at + 1)
     const refs = counts.get(name) ?? new Map<string, number>()
@@ -733,7 +753,7 @@ const pinned = (uses: string, refs: ReadonlyMap<string, string>): string => {
 }
 
 // The generator's own setup step of a tool, or the repository's step it repeats.
-const setupActionOf = (toolchain: Toolchain): { readonly uses: string; readonly input: string } | undefined => {
+const setupActionOf = (toolchain: Toolchain): SetupAction | undefined => {
   const own = setupActions.get(toolchain.name)
   if (own !== undefined || toolchain.setup === undefined) return own
   // `validSetupPlan` refused every plan whose carried action sets up another tool.
@@ -748,9 +768,11 @@ const renderSetup = (
 ): Yaml.Item | string => {
   const action = setupActionOf(toolchain)
   if (action === undefined) return `${toolchain.name} (${toolchain.source}) has no known setup action.`
+  const uses = pinned(action.uses, refs)
   const version = varying.has(toolchain.name)
     ? `\${{ matrix.${versionKey(toolchain.name)} }}`
-    : toolchain.version
+    // At the repository's own ref the action chooses as it does in the repository's jobs.
+    : toolchain.version ?? (uses === action.uses ? action.unpinned : undefined)
   const inputs = [
     ...(version === undefined ? [] : [Yaml.entry(action.input, githubText(version))]),
     ...(toolchain.name === "zig" && toolchain.disableZigCache ? [Yaml.entry("use-cache", false)] : []),
@@ -759,7 +781,7 @@ const renderSetup = (
       : Object.entries(toolchain.with ?? {}).map(([name, held]) => Yaml.entry(name, githubText(held))))
   ]
   return step([
-    Yaml.entry("uses", pinned(action.uses, refs)),
+    Yaml.entry("uses", uses),
     ...(inputs.length === 0 ? [] : [Yaml.entry("with", Yaml.mapping(inputs))])
   ])
 }

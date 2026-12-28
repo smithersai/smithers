@@ -5,8 +5,9 @@ import { expect, it, vi } from "vitest"
 import { decodeLocalReport } from "../../src/cli/LocalReport.ts"
 import { checkWith } from "../../src/live/Check.vibe"
 import * as Processes from "../../src/live/Progress.vibe"
+import { argumentsFor } from "../../src/mcp/Server.vibe"
 import { makeOwnWith } from "../native/own.ts"
-import { git, temporary } from "../native/repo.ts"
+import { commit, git, temporary } from "../native/repo.ts"
 
 const stats = {
   unavailable: false,
@@ -115,8 +116,42 @@ it("uses the GitHub origin only for an eligible local check and reports peer ope
     const protectedRun = await observe(root, {}, [...args, "--stage", "agent"], success)
     expect(protectedRun.env.SMITHERS_CACHE_LOGIN).toBeUndefined()
     expect(protectedRun.payload).toBeUndefined()
+    // The MCP server cannot see a sharing opt-out of the person who started it, so its own arguments opt out.
+    const agent = await observe(root, {}, argumentsFor("check", { base: "HEAD" }, true)!.slice(1), success)
+    expect(agent.code).toBe(0)
+    expect(agent.env.SMITHERS_CACHE_LOGIN).toBeUndefined()
+    expect(agent.payload).toBeUndefined()
     const invalid = await observe(root, {}, args, { ...success, peerCache: { ...stats, downloaded: -1 } })
     expect(invalid.code).toBe(4)
+  } finally {
+    output.mockRestore()
+    errors.mockRestore()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+it("says when a cache token names no cache, and sends it to the cache SMITHERS_CACHE_URL names", async () => {
+  const root = makeOwnWith("true")
+  const output = vi.spyOn(console, "log").mockImplementation(() => undefined)
+  const errors = vi.spyOn(console, "error").mockImplementation(() => undefined)
+  const warned = () => errors.mock.calls.flat().filter((line) => String(line).includes("SMITHERS_CACHE_URL")).length
+  try {
+    const args = ["--base", "HEAD", "--json"]
+    for (const name of ["SMITHERS_CACHE_TOKEN", "SMITHERS_CACHE_READ_TOKEN", "SMITHERS_CACHE_WRITE_TOKEN"]) {
+      errors.mockClear()
+      const alone = await observe(root, { [name]: "a-token" }, args, success)
+      expect(alone.payload).toBeUndefined()
+      expect(JSON.stringify([alone.args, alone.env, errors.mock.calls])).not.toContain("a-token")
+      expect(warned()).toBe(1)
+    }
+    errors.mockClear()
+    const url = "https://cache.invalid"
+    const named = await observe(root, { SMITHERS_CACHE_TOKEN: "a-token", SMITHERS_CACHE_URL: url }, args, success)
+    expect(JSON.parse(named.payload!)).toEqual({ url, read: "a-token", write: "a-token" })
+    // Neither an empty token nor a run that shares nothing needs the notice.
+    await observe(root, { SMITHERS_CACHE_TOKEN: " " }, args, success)
+    await observe(root, { SMITHERS_CACHE_TOKEN: "a-token" }, [...args, "--no-cache"], success)
+    expect(warned()).toBe(0)
   } finally {
     output.mockRestore()
     errors.mockRestore()
@@ -142,13 +177,36 @@ it("executes every affected check in default order when the diff exceeds the pre
   }
 })
 
+it("gives prediction the names of changed files as they are, whatever characters they hold", async () => {
+  const root = makeOwnWith("true")
+  const errors = vi.spyOn(console, "error").mockImplementation(() => undefined)
+  try {
+    const names = ["é.ts", "two words.ts", " led.ts"]
+    commit(root, "named", Object.fromEntries(names.map((name) => [name, "export {}\n"])))
+    const ran = {
+      ...success,
+      counts: { hit: 0, ran: 1, failed: 0, skipped: 0 },
+      results: [{ label: "//:a", status: "ran", key: "k", durationMs: 1 }]
+    }
+    expect((await observe(root, {}, ["--predict", "--base", "HEAD~1"], ran)).code).toBe(0)
+    // With no base, a clean checkout is compared with the commit before it.
+    expect((await observe(root, { CI: "1" }, ["--predict"], ran)).code).toBe(0)
+    const history = join(root, ".git", "smithers-ci", "predictive", "observations.jsonl")
+    const lines = readFileSync(history, "utf8").trim().split("\n").map((line) => JSON.parse(line))
+    expect(lines.map((line) => [...line.files].sort())).toEqual([[...names].sort(), [...names].sort()])
+  } finally {
+    errors.mockRestore()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 it("keeps failure and cache details and redacts the token in a detached run report", async ({ onTestFinished }) => {
   const root = makeOwnWith("true")
   onTestFinished(() => rmSync(root, { recursive: true, force: true }))
   const state = temporary("report")
   onTestFinished(() => rmSync(state, { recursive: true, force: true }))
   git(root, "checkout", "--detach", "--quiet")
-  const commit = git(root, "rev-parse", "HEAD").trim()
+  const revision = git(root, "rev-parse", "HEAD").trim()
   const secret = "synthetic-build-token"
   const run = await observe(root, { XDG_STATE_HOME: state, BUILD_API_TOKEN: secret }, ["--base", "HEAD"], {
     ok: false,
@@ -176,7 +234,7 @@ it("keeps failure and cache details and redacts the token in a detached run repo
   expect(report).toBeDefined()
   expect(report).toMatchObject({
     ok: false,
-    workspace: { commit, branch: null },
+    workspace: { commit: revision, branch: null },
     targets: [
       {
         label: "//:a",

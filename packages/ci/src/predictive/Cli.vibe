@@ -115,12 +115,12 @@ effect function buildCurrentChange(
     ? (try git("merge-base", commit, baseOpt)).trim()
     : !env.CI && !env.GITHUB_ACTIONS && statusRaw ? commit : undefined
   const diffArgs = base !== undefined
-    ? ["diff", "--name-only", base, "--"]
-    : ["diff", "--name-only", "HEAD~1", "HEAD", "--"]
+    ? ["diff", "--name-only", "-z", base, "--"]
+    : ["diff", "--name-only", "-z", "HEAD~1", "HEAD", "--"]
   const rawDiff = try optionalGit(diffArgs, cwd, env)
   const diffUnknown = rawDiff === undefined || statusRaw === undefined
   const dirtyFiles = (statusRaw ?? "").split("\0").filter((line) => line.length > 3).map((line) => line.slice(3))
-  const files = [...new Set([...(rawDiff ?? "").split("\n").map((line) => line.trim()).filter(Boolean), ...dirtyFiles])]
+  const files = [...new Set([...(rawDiff ?? "").split("\0").filter(Boolean), ...dirtyFiles])]
   const [exe, ...prefix] = smthrsCommand(undefined, nodeProgram(env.PATH, undefined, undefined, cwd))
   const listArgs = base !== undefined
     ? [...prefix, "affected", "ci", "//...", "--base", base, "--list", "--format", "json"]

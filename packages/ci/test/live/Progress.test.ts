@@ -54,6 +54,30 @@ it("reports the final failed target even if the child exits without a newline", 
   expect(labels).toEqual(["//:final"])
 })
 
+it("keeps the start of a failure detail longer than the part of a line it reads", async () => {
+  const failures = new Map<string, string>()
+  const code = await monitor(
+    process.execPath,
+    [
+      "-e",
+      `process.stdout.write('//:short  failed  2ms  ' + 'a'.repeat(100) + '\\n' +
+        '//:long  failed  2ms  ' + 'b'.repeat(5000) + '\\n' + '//:next  failed  2ms  c\\n'); process.exitCode = 1`
+    ],
+    process.cwd(),
+    {},
+    () => {},
+    undefined,
+    undefined,
+    failures
+  )
+  expect(code).toBe(1)
+  expect([...failures]).toEqual([
+    ["//:short", "a".repeat(100)],
+    ["//:long", "b".repeat(512 - "//:long  failed  2ms  ".length)],
+    ["//:next", "c"]
+  ])
+})
+
 it("detects edits even when the Git status and byte length stay identical", async () => {
   const root = mkdtempSync(join(tmpdir(), "live-"))
   try {
