@@ -660,6 +660,54 @@ describe("Burndown.round", () => {
     expect(tape.filter((entry) => entry.startsWith("land:"))).toEqual(["land:a", "land:b", "land:c", "land:d"])
   })
 
+  it("accepts maximum landConcurrency with an empty backlog", async () => {
+    const { note, tape } = recorder()
+    const result = await runRound({ items: [] }, {
+      ...baseOptions(note),
+      landConcurrency: Number.MAX_SAFE_INTEGER,
+      land: () => note("land")
+    })
+    expect(result).toEqual({ rows: [], launched: 0, deferred: 0 })
+    expect(tape).toEqual([])
+  })
+
+  it("lands and releases one item once at maximum landConcurrency", async () => {
+    const { note, tape } = recorder()
+    const result = await runRound({ items: items("a") }, {
+      ...baseOptions(note),
+      landConcurrency: Number.MAX_SAFE_INTEGER,
+      land: () => note("land")
+    })
+    expect(result).toEqual({ rows: [{ id: "a", status: "landed", detail: "" }], launched: 1, deferred: 0 })
+    expect(tape).toEqual(["claim:a", "work:a@sweep/a", "land", "release:a:landed"])
+  })
+
+  it("keeps a successful landing and both diagnostics when detail and release fail", async () => {
+    const { note, tape } = recorder()
+    const releases: Array<{ status: Burndown.Status; detail: string }> = []
+    const result = await runRound({
+      items: items("a"),
+      rows: [{ id: "a", status: "requeued", detail: "offline", requeues: 1 }]
+    }, {
+      ...baseOptions(note),
+      land: () => Effect.as(note("land"), "rev-a"),
+      detail: (output: string, revision: string | undefined) => {
+        throw new Error(`cannot render ${output} at ${revision}`)
+      },
+      release: ({ status, detail }) => {
+        releases.push({ status, detail })
+        return Effect.fail("cleanup failed")
+      }
+    })
+    expect(tape).toEqual(["claim:a", "work:a@sweep/a", "land"])
+    expect(releases).toEqual([
+      { status: "landed", detail: expect.stringContaining("detail: cannot render fixed a at rev-a") }
+    ])
+    expect(result.rows).toEqual([
+      { id: "a", status: "landed", detail: `${releases[0]!.detail}; release: cleanup failed`, requeues: 1 }
+    ])
+  })
+
   it("hands what land answered to detail, and each row's detail to release", async () => {
     const { note, tape } = recorder()
     const result = await runRound({ items: items("a", "b") }, {
@@ -1508,15 +1556,15 @@ describe("Burndown durable external work isolation", () => {
           }
         })
         expect(result.rows).toHaveLength(2)
-        // A landed item stays landed even when its release breaks.
-        expect(result.rows[0]).toMatchObject({ id: "bad", status: member === "release" ? "landed" : "failed" })
+        const status = member === "release" || member === "detail" ? "landed" : "failed"
+        expect(result.rows[0]).toMatchObject({ id: "bad", status })
         expect(result.rows[0]!.detail).toContain(`${member} exploded`)
         expect(result.rows[0]!.detail).toContain("bug")
         expect(result.rows[0]!.detail).toContain("unregistered")
         expect(result.rows[1]).toMatchObject({ id: "sibling", status: "landed", detail: "sibling" })
         expect(tape.filter((entry) => entry.startsWith("release:sibling:"))).toEqual(["release:sibling:landed"])
-        expect(tape.filter((entry) => entry.startsWith("release:bad:"))).toHaveLength(
-          member === "select" || member === "claim" ? 0 : 1
+        expect(tape.filter((entry) => entry.startsWith("release:bad:"))).toEqual(
+          member === "select" || member === "claim" ? [] : [`release:bad:${status}`]
         )
       })
     }
@@ -1784,7 +1832,10 @@ it("isolates detail throws without a landing member and keeps carried retry coun
   expect(result.rows[0]).toMatchObject({ status: "failed" })
   expect(result.rows[0]!.detail).toContain("detail: render failed")
   expect(result.rows[1]).toMatchObject({ status: "landed", detail: "good", requeues: 2 })
-  expect(tape.filter((entry) => entry.startsWith("release:"))).toHaveLength(2)
+  expect(tape.filter((entry) => entry.startsWith("release:")).sort()).toEqual([
+    "release:bad:failed",
+    "release:good:landed"
+  ])
 })
 
 it("propagates Stop from the cancellation lookup while releasing acquired claims", async () => {
