@@ -1,7 +1,7 @@
 import type { State } from "./durableState.ts";
 import type { RateLimitAnswer, RateLimitRequest } from "./checkRateLimit.ts";
 import type { BugWorkerEnv } from "./env.ts";
-import { admitDemo, receiveDemo, type DemoCharge, type DemoSubmission } from "./demoReceipt.ts";
+import { admitDemo, endDemoHour, receiveDemo, type DemoCharge, type DemoSubmission } from "./demoReceipt.ts";
 
 export type { RateLimitAnswer, RateLimitRequest } from "./checkRateLimit.ts";
 
@@ -16,14 +16,21 @@ const HOUR_MS = 3_600_000;
  * Each window schedules an alarm at its end that deletes the object's
  * storage, so a bucket per client address leaves nothing stored once its hour
  * is over. Reachable only through the Worker's binding.
+ *
+ * workerd constructs the object with its state and bindings; tests also pass
+ * the clock their Worker runs on.
  */
 export class RateLimiter {
-  constructor(private readonly ctx: State, private readonly env: BugWorkerEnv) {}
+  constructor(
+    private readonly ctx: State,
+    private readonly env: BugWorkerEnv,
+    private readonly now: () => number = Date.now,
+  ) {}
 
   /**
    * POST a `RateLimitRequest`. A charge answers `RateLimitAnswer`; a refund
    * answers `{refunded}`. The window only moves forward: an hour older than
-   * the stored one counts against the stored window.
+   * the stored one, or than this object's own clock, counts against the later.
    */
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
@@ -50,9 +57,10 @@ export class RateLimiter {
     const { hour, limit } = body;
     const answer = await this.ctx.storage.transaction(async (txn) => {
       const window = await txn.get<Window>("window");
-      // A request whose body arrived late carries an older hour; it is charged
-      // to the stored window, so it can never rewind the count to zero.
-      const current = window && window.hour > hour ? window.hour : hour;
+      // A late charge carries an older hour. The stored window keeps it from
+      // rewinding the count. This object's clock keeps it from opening an hour
+      // that has ended, whose cleanup alarm would fire at once and forget it.
+      const current = Math.max(hour, window?.hour ?? 0, Math.floor(this.now() / HOUR_MS));
       const count = window?.hour === current ? window.count : 0;
       if (count >= limit) return { allowed: false, hour: current, opened: false };
       await txn.put<Window>("window", { hour: current, count: count + 1 });
@@ -64,8 +72,12 @@ export class RateLimiter {
     return Response.json({ allowed: answer.allowed, hour: answer.hour } satisfies RateLimitAnswer);
   }
 
-  /** The window has ended: drop the bucket, so the next request counts from one. */
+  /**
+   * The window has ended: drop the bucket, so the next request counts from one.
+   * A demo hour drops its client counts first and its tickets with its receipts.
+   */
   async alarm(): Promise<void> {
+    if (await endDemoHour(this.ctx.storage)) return;
     await this.ctx.storage.deleteAll();
   }
 }

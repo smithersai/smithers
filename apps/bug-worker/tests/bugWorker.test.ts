@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { BugWorkerEnv } from "../src/worker.ts";
 import { createBugWorker } from "../src/worker.ts";
 import { memoryKv } from "./helpers/memoryKv.ts";
@@ -58,10 +58,10 @@ function postStreamed(bytes: Uint8Array, splitAt: number, ip: string): Request {
   return request;
 }
 
-function makeEnv(now?: () => number): BugWorkerEnv & { BUGS: ReturnType<typeof memoryKv> } {
+function makeEnv(now?: () => number): BugWorkerEnv & { BUGS: ReturnType<typeof memoryKv>; RATE_LIMITS: ReturnType<typeof memoryRateLimits> } {
   return {
     BUGS: memoryKv(now),
-    RATE_LIMITS: memoryRateLimits(),
+    RATE_LIMITS: memoryRateLimits(memoryKv(), undefined, now),
     BUG_ADMIN_TOKEN: ADMIN,
     PUBLIC_BASE_URL: "https://bug.smithers.sh",
   };
@@ -81,6 +81,14 @@ describe("bug worker", () => {
     const res = await worker.fetch(new Request("https://bug.smithers.sh/healthz"), makeEnv());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
+  });
+
+  test("HEAD /healthz answers a monitor with the GET headers and no body", async () => {
+    const worker = createBugWorker();
+    const res = await worker.fetch(new Request("https://bug.smithers.sh/healthz", { method: "HEAD" }), makeEnv());
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect(await res.text()).toBe("");
   });
 
   test("valid post returns id + url and stores the report in KV", async () => {
@@ -267,6 +275,43 @@ describe("bug worker", () => {
     expect(await res.json()).toEqual({ error: "body must be JSON" });
   });
 
+  test("a body that breaks off is rejected 400 on both intakes and spends no budget", async () => {
+    const worker = createBugWorker();
+    const env = makeEnv();
+    for (const path of ["/api/bugs", "/api/demo-requests"]) {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) { controller.enqueue(encoder.encode('{"summary":"cut o')); },
+        pull(controller) { controller.error(new Error("connection reset")); },
+      });
+      const res = await worker.fetch(new Request(`https://bug.smithers.sh${path}`, {
+        method: "POST", headers: { "cf-connecting-ip": "203.0.113.56" }, body,
+      }), env);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "body could not be read" });
+    }
+    expect(env.RATE_LIMITS.stored("bugs:203.0.113.56").size).toBe(0);
+    expect(env.BUGS.dump().size).toBe(0);
+  });
+
+  test("a report nested too deeply to store is rejected 400, spends no budget and is no outage", async () => {
+    const worker = createBugWorker();
+    const env = makeEnv();
+    const depth = 100_000;
+    const body = `{"summary":"deep","x":${"[".repeat(depth)}${"]".repeat(depth)}}`;
+    expect(encoder.encode(body).byteLength).toBeLessThan(MAX_PAYLOAD_BYTES);
+    const errors = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await worker.fetch(postBug(body, "203.0.113.57"), env);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "report is nested too deeply" });
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+    }
+    expect(env.RATE_LIMITS.stored("bugs:203.0.113.57").size).toBe(0);
+    expect(env.BUGS.dump().size).toBe(0);
+  });
+
   test("rate limit trips at 21 posts from one IP within the hour", async () => {
     let clock = Date.parse("2026-07-02T10:00:00Z");
     const worker = createBugWorker({ now: () => clock });
@@ -369,6 +414,35 @@ describe("bug worker", () => {
     const listed = await worker.fetch(new Request("https://bug.smithers.sh/api/bugs", { headers: { "x-bug-admin": ADMIN } }), env);
     expect(listed.status).toBe(200);
     expect(await listed.json()).toEqual({ ids: [...ids].sort() });
+  });
+
+  test("an operator pages through every id with the cursor, oldest first", async () => {
+    const worker = createBugWorker();
+    const env = makeEnv();
+    const ids = Array.from({ length: 250 }, (_, i) => `01maytz8a9bh6pdqv5x42v4${String(i).padStart(3, "0")}`);
+    for (const id of ids) await env.BUGS.put(`bug:${id}`, "{}");
+    await env.BUGS.put("demo:01maytz8a9bh6pdqv5x42v4000", "{}");
+    const pages: string[][] = [];
+    let cursor: string | undefined;
+    do {
+      const url = new URL("https://bug.smithers.sh/api/bugs");
+      if (cursor) url.searchParams.set("cursor", cursor);
+      const page = (await (await worker.fetch(new Request(url, { headers: { "x-bug-admin": ADMIN } }), env)).json()) as { ids: string[]; cursor?: string };
+      pages.push(page.ids);
+      cursor = page.cursor;
+    } while (cursor && pages.length < 10);
+    expect(pages.map((page) => page.length)).toEqual([100, 100, 50]);
+    expect(pages.flat()).toEqual(ids);
+  });
+
+  test("an id too long to be a KV key is not a route, so it never reports an outage", async () => {
+    const worker = createBugWorker();
+    const env = makeEnv();
+    env.BUGS.get = async () => { throw new Error("KV GET failed: 414 UTF-8 encoded length of key exceeds 512"); };
+    for (const kind of ["bugs", "demo-requests"]) {
+      const res = await worker.fetch(new Request(`https://bug.smithers.sh/api/${kind}/${"a".repeat(600)}`, { headers: { "x-bug-admin": ADMIN } }), env);
+      expect(res.status).toBe(404);
+    }
   });
 
   test("admin GET 404s for an unknown id", async () => {

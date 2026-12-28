@@ -43,8 +43,15 @@ export type Outcome =
   | { readonly reported: false; readonly endpoint: string; readonly payload: Bug.Report }
   | { readonly reported: true; readonly endpoint: string }
 
+/** The longest summary the bug endpoint accepts, in characters. */
+const summaryLimit = 500
+
+/** The largest report body the bug endpoint accepts, in bytes. */
+const bodyLimit = 256 * 1024
+
 /**
- * Builds the redacted report, previews it, asks, and posts.
+ * Builds the redacted report, previews it, asks, and posts. A report the
+ * endpoint would refuse for its size fails here, naming the limit.
  * @category constructors
  * @since 1.0.0
  */
@@ -95,10 +102,27 @@ export const submit = (
       runs: listed?._tag === "runs" ? listed.items.filter((run) => run.runId === runId) : [],
       ...(digest === undefined ? {} : { digest })
     })
+    if (body.summary.length > summaryLimit) {
+      return yield* Effect.fail(
+        new CliError.UsageError({
+          message: `A bug report summary has at most ${summaryLimit} characters; this one has ${body.summary.length}`
+        })
+      )
+    }
     const endpoint = Environment.read(environment, "SMITHERS_BUG_ENDPOINT") ?? Bug.defaultEndpoint
     const payload = JSON.stringify(body)
     yield* options.preview(endpoint)
     yield* options.preview(payload)
+    if (Buffer.byteLength(payload) > bodyLimit) {
+      return yield* Effect.fail(
+        new CliError.ResourceLimitError({
+          operation: "bug report",
+          subject: runId === undefined ? "this summary" : `run ${JSON.stringify(runId)}`,
+          limit: bodyLimit,
+          unit: "bytes"
+        })
+      )
+    }
     if (options.dryRun) return { reported: false as const, endpoint, payload: body }
     const ui = yield* Ui.current
     const confirmed = options.yes || (ui.interactive && (yield* ui.confirm({

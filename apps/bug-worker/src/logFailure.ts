@@ -12,10 +12,10 @@ export type FailureCode =
   | "global_limit";
 
 /**
- * One JSON line per failure the Worker reports: a 503, or a 429 from the
- * all-clients cap. Workers Logs indexes JSON fields, so `event` names the
- * operation, `route` the route template (never a stored ID), and `code` the
- * allowlisted cause.
+ * One JSON line per failure the Worker reports: a 503, a 429 from the
+ * all-clients cap, or an admission it could not refund. Workers Logs indexes
+ * JSON fields, so `event` names the operation, `route` the route template
+ * (never a stored ID), and `code` the allowlisted cause.
  */
 export function logFailure(event: string, route: string, code: FailureCode): void {
   console.error(JSON.stringify({ event, route, code }));

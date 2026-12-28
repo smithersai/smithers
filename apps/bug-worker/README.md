@@ -12,10 +12,10 @@ Installed 0.x CLIs still target this endpoint with `title` and an object-valued
 
 ### rc.0, what `smithers bug` posts today
 
-`packages/smithers/src/Command.ts` builds this through `Bug.report`, which scrubs
-credentials out of every string, and POSTs it to `Bug.defaultEndpoint`. `runs`
-is whatever `Control.list` returned; `digest` appears only when `--run` names a
-run.
+`packages/smithers/src/commands/Bug.ts` builds this through `Bug.report`, which
+scrubs credentials out of every string, and POSTs it to `Bug.defaultEndpoint`.
+`--run` adds the named run to `runs` and its `Forensics.digest` as `digest`;
+without it `runs` is empty and `digest` is absent.
 
 ```jsonc
 {
@@ -34,7 +34,15 @@ run.
       "updatedAt": 1788000042000
     }
   ],
-  "digest": { "runId": "run-01JQ…", "events": [{ "sequence": 3, "kind": "control.run.failed" }] }
+  // Forensics.Digest: counts, cost and outcome, not the run's events.
+  "digest": {
+    "status": "failed",
+    "cause": "the review step exhausted its correction budget",
+    "turns": 4,
+    "calls": 12,
+    "flows": [["review", 3]],
+    "refusals": []
+  }
 }
 ```
 
@@ -60,8 +68,9 @@ headline, when supplied and non-null, must be a string of 1 to 500 characters.
 may be omitted or null; unknown fields are preserved.
 
 `tests/smithersBugPayload.test.ts` pins both shapes, including a POST/admin-GET
-round trip of the 0.x example, and builds current run DTOs through
-`@smthrs/control`'s schemas. `tests/bugWorker.test.ts` also round-trips a
+round trip of the 0.x example, and builds the current payload with
+`@smthrs/control`'s schemas and the CLI's own `Bug.report` and
+`Forensics.digest`. `tests/bugWorker.test.ts` also round-trips a
 title-only report.
 
 ## Routes
@@ -74,12 +83,14 @@ title-only report.
   `x-bug-admin` token skips both budgets, and an all-clients refusal logs
   `bug_report.global_limit`. Each budget is an atomic
   `RateLimiter` Durable Object counter, so a concurrent burst cannot race past
-  it. The all-clients cap is charged first, so its refusals spend no client's
-  budget; a client refusal refunds its cap admission, and a report KV fails to
-  store refunds both. Each counter's storage
-  is deleted by an alarm when its hour ends. A client is Cloudflare's `cf-connecting-ip` (`x-forwarded-for` is
-  ignored), charged per /64 for IPv6.
-  Stores `bug:<id>` and returns `{ id, url }`. No auth: reporting must be
+  it. The client's budget is charged first, so one client's flood never reaches
+  the shared counter; an all-clients refusal refunds the client, and a report KV
+  fails to store refunds both. A report is charged to the hour its body finished
+  arriving, never to one that has ended. Each counter's storage is deleted by an
+  alarm when its hour ends. A client is Cloudflare's `cf-connecting-ip`
+  (`x-forwarded-for` is ignored), charged per /64 for IPv6.
+  Stores `bug:<id>` and returns `{ id, url }`. A body that breaks off, or JSON
+  nested too deeply to store, answers 400. No auth: reporting must be
   zero-friction. CORS allows POST from anywhere.
 - `POST /api/demo-requests` — the `/demo` form's four required fields,
   `firstName`, `lastName`, `workEmail` and `message`, trimmed and bounded
@@ -91,7 +102,8 @@ title-only report.
   idempotency key the page retains on retry and rotates when a field changes.
   The submission's Durable Object binds the validated fields to a receipt for
   90 days. An hourly object charges both budgets in one transaction keyed by
-  that receipt. After storing the lead in KV at `demo:<id>`, intake returns
+  that receipt. It deletes its hashed client addresses when the hour ends and its
+  tickets with the last receipt. After storing the lead in KV at `demo:<id>`, intake returns
   `201 { id }`. An identical retry returns the same receipt, up to 20 times an
   hour. Reusing the key
   with different fields returns `409`.
@@ -104,7 +116,17 @@ title-only report.
 - Every maintainer route requires the `x-bug-admin` header to match the
   `BUG_ADMIN_TOKEN` binding, answers `cache-control: private, no-store` and
   `x-content-type-options: nosniff`, and sends no CORS headers.
-- `GET /healthz`
+- `GET /healthz`, `HEAD /healthz`
+
+## Retention
+
+| Stored | Kept |
+| --- | --- |
+| Bug report, KV `bug:<id>` | No expiry. The API has no delete route; delete the KV key. |
+| Demo request, KV `demo:<id>` | 90 days, then KV deletes it. Nothing notifies anyone: read it before then. |
+| Demo receipt and admission ticket | 90 days |
+| Hashed client address of a demo request | Until its hour ends |
+| Bug report counter, named by client address | Until its hour ends |
 
 ## Logs
 
@@ -117,15 +139,19 @@ reach a log.
 | `bug_report.accepted`, `demo_request.accepted`, `demo_request.replayed` | stdout | `route`, `id` |
 | `bug_report.failed`, `demo_request.failed` | stderr | `route`, `code`: `storage_unavailable` or `rate_limiter_unavailable` |
 | `bug_report.global_limit`, `demo_request.global_limit` | stderr | `route`, `code`: `global_limit` |
+| `bug_report.refund_failed` | stderr | `route`, `code`: `rate_limiter_unavailable`; one admission stays spent until its hour ends |
 
 ## Test
 
 ```sh
 pnpm -C apps/bug-worker test
+pnpm -C apps/bug-worker test:workerd
 ```
 
 Tests run the real fetch handler against an in-memory KV binding with real
 TTL semantics (`tests/helpers/memoryKv.ts`); no route mocking.
+`workerd/intake.test.ts` runs the same Worker in local workerd, with real
+Durable Object alarms.
 `tests/smithersBugPayload.test.ts` is the contract with the CLI's `bug` verb.
 
 ## Deploy

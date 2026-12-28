@@ -1,4 +1,6 @@
 import type { BugWorkerEnv } from "./env.ts";
+import { logFailure } from "./logFailure.ts";
+
 /**
  * The worker's request. A charge (the default) admits and counts one request
  * against `limit` for `hour`; a refund returns one admission charged to `hour`.
@@ -71,42 +73,52 @@ export async function checkRateLimit(env: BugWorkerEnv, bucket: string, now: num
   return await call(env, bucket, { hour: Math.floor(now / 3_600_000), limit }) as RateLimitAnswer;
 }
 
-/** Return one admission charged to `hour` after a later budget refused the request or its write failed. */
-export async function refundRateLimit(env: BugWorkerEnv, bucket: string, hour: number): Promise<void> {
-  await call(env, bucket, { op: "refund", hour });
+/**
+ * Return one report's admission charged to `hour` after the all-clients cap
+ * refused it or its write failed. It never rejects: a limiter outage leaves the
+ * admission spent until the hour ends, and is logged.
+ */
+async function refundReport(env: BugWorkerEnv, bucket: string, hour: number): Promise<void> {
+  try {
+    await call(env, bucket, { op: "refund", hour });
+  } catch {
+    logFailure("bug_report.refund_failed", "POST /api/bugs", "rate_limiter_unavailable");
+  }
 }
 
-/**
- * `admit`'s answer. `refund` returns both charges when the admitted request was
- * not stored. It never rejects: a limiter outage leaves the charges spent.
- */
+/** `admit`'s answer. `refund` returns both charges when the admitted report was not stored; it never rejects. */
 export type Admission =
   | { admitted: "client" }
   | { admitted: "all" }
   | { admitted: "yes"; refund: () => Promise<void> };
 
 /**
- * Charge the all-clients cap, then the client's budget. A request the cap
- * refuses spends none of the client's budget, so a flood cannot use up a
- * legitimate reporter's hour. A request the client's budget refuses has its
- * cap admission refunded, so one client cannot spend the cap either.
- * Throws `RateLimiterUnavailable`.
+ * Charge a bug report to its client's budget, then to the all-clients cap. A
+ * client over its budget is refused by its own object, so one client's flood
+ * never holds a cap admission or reaches the object every reporter shares. A
+ * report the cap refuses has its client charge refunded, so a flood cannot use
+ * up a legitimate reporter's hour. Throws `RateLimiterUnavailable`.
  */
-export async function admit(env: BugWorkerEnv, route: "bugs" | "demo", request: Request, now: number, cap: number): Promise<Admission> {
-  const all = await checkRateLimit(env, `${route}:all`, now, cap);
-  if (!all.allowed) return { admitted: "all" };
-  const client = await checkRateLimit(env, `${route}:${clientAddress(request)}`, now);
-  if (client.allowed) {
-    return {
-      admitted: "yes",
-      refund: async () => {
-        await Promise.allSettled([
-          refundRateLimit(env, `${route}:all`, all.hour),
-          refundRateLimit(env, `${route}:${clientAddress(request)}`, client.hour),
-        ]);
-      },
-    };
+export async function admit(env: BugWorkerEnv, request: Request, now: number): Promise<Admission> {
+  const bucket = `bugs:${clientAddress(request)}`;
+  const client = await checkRateLimit(env, bucket, now);
+  if (!client.allowed) return { admitted: "client" };
+  const refundClient = () => refundReport(env, bucket, client.hour);
+  let all: RateLimitAnswer;
+  try {
+    all = await checkRateLimit(env, "bugs:all", now, BUG_REPORTS_PER_HOUR);
+  } catch (error) {
+    await refundClient();
+    throw error;
   }
-  await refundRateLimit(env, `${route}:all`, all.hour);
-  return { admitted: "client" };
+  if (!all.allowed) {
+    await refundClient();
+    return { admitted: "all" };
+  }
+  return {
+    admitted: "yes",
+    refund: async () => {
+      await Promise.all([refundClient(), refundReport(env, "bugs:all", all.hour)]);
+    },
+  };
 }

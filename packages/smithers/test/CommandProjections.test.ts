@@ -331,6 +331,44 @@ describe("smthrs bug", () => {
     expect(CliError.exitCode(error as CliError.CliError)).toBe(1)
   })
 
+  it("refuses a summary the endpoint would refuse, before consent, and posts one at the limit", async () => {
+    const target = await endpoint(202)
+    const file = (summary: string) =>
+      withEndpoint(target.url, () => run(Effect.exit(text(["bug", "--yes", summary])), testControl))
+
+    const refused = await file("x".repeat(501))
+    const error = refused._tag === "Failure" ? Cause.squash(refused.cause) : undefined
+    expect(error).toMatchObject({
+      _tag: "/cli/UsageError",
+      message: "A bug report summary has at most 500 characters; this one has 501"
+    })
+    expect(CliError.exitCode(error as CliError.CliError)).toBe(2)
+    expect(target.received).toEqual([])
+
+    expect((await file("x".repeat(500)))._tag).toBe("Success")
+    expect(target.received).toHaveLength(1)
+  })
+
+  it.each([["--yes"], ["--dry-run"]])(
+    "names the size limit instead of posting a run's digest the endpoint would refuse (%s)",
+    async (flag) => {
+      const target = await endpoint(202)
+      const answer = [event(1, "control.agent.resolved", { text: "a long answer ".repeat(20_000) })]
+
+      const exit = await withEndpoint(
+        target.url,
+        () => run(Effect.exit(text(["bug", flag, "--run", "run-1", "the answer is wrong"])), historyControl(answer))
+      )
+
+      const error = exit._tag === "Failure" ? Cause.squash(exit.cause) : undefined
+      expect(error).toMatchObject({
+        _tag: "/cli/ResourceLimitError",
+        message: "bug report for run \"run-1\" exceeds the 262144-bytes resource limit"
+      })
+      expect(target.received).toEqual([])
+    }
+  )
+
   it("requires consent before sending any request", async () => {
     const target = await endpoint(202)
     const exit = await withEndpoint(

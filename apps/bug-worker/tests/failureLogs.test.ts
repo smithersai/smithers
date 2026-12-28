@@ -35,6 +35,7 @@ describe("failure logs", () => {
     ["bug report post", () => post("/api/bugs", { summary: "x" }), "bug_report.failed", "POST /api/bugs"],
     ["bug report read", () => new Request("https://bug.smithers.sh/api/bugs/abc123", { headers: { "x-bug-admin": ADMIN } }), "bug_report.failed", "GET /api/bugs/:id"],
     ["bug report list", () => new Request("https://bug.smithers.sh/api/bugs", { headers: { "x-bug-admin": ADMIN } }), "bug_report.failed", "GET /api/bugs"],
+    ["demo request read", () => new Request("https://bug.smithers.sh/api/demo-requests/abc123", { headers: { "x-bug-admin": ADMIN } }), "demo_request.failed", "GET /api/demo-requests/:id"],
     ["demo request list", () => new Request("https://bug.smithers.sh/api/demo-requests", { headers: { "x-bug-admin": ADMIN } }), "demo_request.failed", "GET /api/demo-requests"],
   ];
   for (const [name, request, event, route] of cases) {
@@ -91,6 +92,7 @@ describe("failure logs", () => {
     } }) };
     const response = await answer(post("/api/bugs", { summary: "x" }), { BUGS: offline(), RATE_LIMITS: limiter, BUG_ADMIN_TOKEN: ADMIN });
     expect(response.status).toBe(503);
-    expect(logged()).toEqual([{ event: "bug_report.failed", route: "POST /api/bugs", code: "storage_unavailable" }]);
+    const refund = { event: "bug_report.refund_failed", route: "POST /api/bugs", code: "rate_limiter_unavailable" };
+    expect(logged()).toEqual([{ event: "bug_report.failed", route: "POST /api/bugs", code: "storage_unavailable" }, refund, refund]);
   });
 });

@@ -19,7 +19,7 @@ const fields = [...page.matchAll(/<(?:input|textarea) name="([^"]+)"/g)].map((ma
 const clock = Date.parse("2026-11-12T10:00:00Z");
 const worker = createBugWorker({ now: () => clock });
 const env = (kv = memoryKv(), charge?: Parameters<typeof memoryRateLimits>[1]) => ({
-  BUGS: kv, RATE_LIMITS: memoryRateLimits(kv, charge), BUG_ADMIN_TOKEN: "admin",
+  BUGS: kv, RATE_LIMITS: memoryRateLimits(kv, charge, () => clock), BUG_ADMIN_TOKEN: "admin",
 });
 const formValues: Record<string, string> = {
   firstName: "Jane", lastName: "Smith", workEmail: "jane@example.com", message: "A demo, please",
@@ -193,7 +193,7 @@ describe("demo requests", () => {
     expect(put).toHaveBeenCalledTimes(1);
     const charges = e.RATE_LIMITS.stored("demo-hour:" + Math.floor(clock / 3_600_000));
     expect(charges.get("total")).toBe(1);
-    expect([...charges].filter(([key]) => key.startsWith("client:")).map(([, count]) => count)).toEqual([1]);
+    expect(Object.values((charges.get("clients") as { counts: Record<string, number> }).counts)).toEqual([1]);
     expect((await worker.fetch(post({ ...formValues, submissionId, message: "changed" }), e)).status).toBe(409);
     expect(put).toHaveBeenCalledTimes(1);
     expect(JSON.parse((await kv.get(stored(e)[0]!))!).request).toEqual(formValues);
@@ -270,6 +270,51 @@ describe("demo requests", () => {
     expect(e.RATE_LIMITS.stored(receiptKey).size).toBe(1);
     await e.RATE_LIMITS.fireAlarms(now);
     expect(e.RATE_LIMITS.stored(receiptKey).size).toBe(0);
+  });
+
+  test("the intake hour's end deletes the hashed client addresses and keeps the admission tickets", async () => {
+    let loseReply = true;
+    const e = env(memoryKv(), async (charge) => {
+      const result = await charge();
+      if (loseReply) { loseReply = false; throw new Error("reply lost"); }
+      return result;
+    });
+    const body = { ...formValues, submissionId: submission() };
+    expect((await worker.fetch(post(body), e)).status).toBe(503);
+    const hour = Math.floor(clock / 3_600_000);
+    const object = "demo-hour:" + hour;
+    const hash = Object.keys((e.RATE_LIMITS.stored(object).get("clients") as { counts: Record<string, number> }).counts)[0]!;
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+
+    const end = (hour + 1) * 3_600_000;
+    await e.RATE_LIMITS.fireAlarms(end - 1);
+    expect(e.RATE_LIMITS.stored(object).has("clients")).toBe(true);
+    await e.RATE_LIMITS.fireAlarms(end);
+    expect(JSON.stringify([...e.RATE_LIMITS.stored(object)])).not.toContain(hash);
+    expect(e.RATE_LIMITS.stored(object).get("total")).toBe(1);
+
+    // The ticket still answers the retry whose admission reply was lost.
+    const later = createBugWorker({ now: () => end + 1 });
+    expect((await later.fetch(post(body), e)).status).toBe(201);
+    expect(e.RATE_LIMITS.stored(object).get("total")).toBe(1);
+
+    const expired = end + DEMO_REQUEST_TTL_SECONDS * 1000;
+    expect(e.RATE_LIMITS.alarmAt(object)).toBe(expired);
+    await e.RATE_LIMITS.fireAlarms(expired);
+    expect(e.RATE_LIMITS.stored(object).size).toBe(0);
+  });
+
+  test("a refused demo request changes nothing in the hour's object and leaves no receipt", async () => {
+    const e = env();
+    const object = "demo-hour:" + Math.floor(clock / 3_600_000);
+    for (let i = 0; i < RATE_LIMIT_PER_HOUR; i++) expect((await worker.fetch(post(formValues), e)).status).toBe(201);
+    const [before, alarm] = [e.RATE_LIMITS.stored(object), e.RATE_LIMITS.alarmAt(object)];
+    const submissionId = submission();
+    expect((await worker.fetch(post({ ...formValues, submissionId }), e)).status).toBe(429);
+    expect(e.RATE_LIMITS.stored(object)).toEqual(before);
+    expect(e.RATE_LIMITS.alarmAt(object)).toBe(alarm);
+    expect(e.RATE_LIMITS.stored("demo-receipt:" + submissionId).size).toBe(0);
+    expect(e.RATE_LIMITS.alarmAt("demo-receipt:" + submissionId)).toBeNull();
   });
 
   test("an operator lists and reads demo requests; anyone else gets 401", async () => {

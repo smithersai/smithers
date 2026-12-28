@@ -36,6 +36,7 @@ function memoryDurableObjects(make: (state: State) => DurableObject): Namespace 
     storage: {
       async get<T>(key: string) { return structuredClone(state.values.get(key)) as T | undefined; },
       async put<T>(key: string, value: T) { state.values.set(key, structuredClone(value)); },
+      async delete(key) { return state.values.delete(key); },
       transaction(callback) {
         const result = state.tail.then(async () => {
           const pending = structuredClone(state.values);
@@ -68,8 +69,13 @@ function memoryDurableObjects(make: (state: State) => DurableObject): Namespace 
   };
 }
 
-export function memoryRateLimits(kv: BugKv = memoryKv(), wrapCharge?: (charge: () => Promise<Response>) => Promise<Response>) {
-  const namespace = memoryDurableObjects((state) => new RateLimiter(state, env));
+/** Pass `now` when the Worker under test runs on a set clock, so its objects run on the same one. */
+export function memoryRateLimits(
+  kv: BugKv = memoryKv(),
+  wrapCharge?: (charge: () => Promise<Response>) => Promise<Response>,
+  now: () => number = Date.now,
+) {
+  const namespace = memoryDurableObjects((state) => new RateLimiter(state, env, now));
   const env: BugWorkerEnv = { BUGS: kv, BUG_ADMIN_TOKEN: "fixture", RATE_LIMITS: {
     getByName(name) {
       const stub = namespace.getByName(name);

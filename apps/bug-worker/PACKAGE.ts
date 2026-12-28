@@ -4,12 +4,14 @@
  * The worker is deployed once and then receives reports from every `smithers
  * bug` ever installed, so its contract with the CLI's payload is the thing
  * worth gating. `tests/smithersBugPayload.test.ts` builds that payload out of
- * `@smthrs/control`'s own `RunSummary` and `ControlEvent`, which is why the
+ * `@smthrs/control`'s own `RunSummary` and `ControlEvent` and the CLI's own
+ * `Bug.report` and `Forensics.digest`, which is why the
  * suite is in the graph rather than in a deploy script: a control DTO change
  * has to fail here, not in triage months later.
  *
- * The suite runs under Bun because the worker's own runtime is Workers, and Bun
- * is the interpreter the package's `test` script already uses.
+ * The suite runs under Bun, the interpreter the package's `test` script already
+ * uses. `workerdTests` proves in local workerd what only the worker's own
+ * runtime shows: real alarms and V8's stack.
  *
  * @since 1.0.0
  */
@@ -35,17 +37,21 @@ const suiteSources = [
   Smithers.file("//apps/bug-worker/README.md"),
   Smithers.file("//apps/bug-worker/src/README.md"),
   Smithers.file("//apps/bug-worker/package.json"),
+  Smithers.file("//apps/bug-worker/bunfig.toml"),
   Smithers.file("//apps/site/src/pages/demo/index.astro")
 ]
 
+/** The workerd suite and the Worker it bundles. */
+const workerdSources = [Smithers.glob("//apps/bug-worker/workerd/**/*.ts")]
+
 /**
- * Checks the worker and its suite against the package tsconfig.
+ * Checks the worker, its suites and its benchmark against the package tsconfig.
  *
  * @since 1.0.0
  * @category build
  */
 const check = Smithers.Typecheck({
-  srcs: [...sources, ...suiteSources],
+  srcs: [...sources, ...suiteSources, ...workerdSources, Smithers.file("//apps/bug-worker/bench/run.ts")],
   tsconfig: Smithers.file("tsconfig.json"),
   buildMode: false,
   incremental: false,
@@ -65,6 +71,19 @@ const unitTests = Smithers.NodeTest({
   runtime: Smithers.Runtime.Bun({ version: ">=1.4.0" }),
   runner: Smithers.testSuite(["tests"]),
   srcs: [...sources, ...suiteSources],
+  cwd
+})
+
+/**
+ * The intake in local workerd: SQLite Durable Objects, their alarms, and KV.
+ *
+ * @since 1.0.0
+ * @category test
+ */
+const workerdTests = Smithers.NodeTest({
+  runtime: Smithers.Runtime.Node({ version: ">=26.15.1" }),
+  runner: Smithers.testRunner([Smithers.file("workerd/intake.test.ts")]),
+  srcs: [...sources, ...workerdSources, Smithers.file("//apps/bug-worker/package.json")],
   cwd
 })
 
@@ -107,6 +126,7 @@ const securityReview = Smithers.SecurityReview({
         "A body read buffers before readBodyBounded, or the cap trusts content-length alone.",
         "A rate-limit key trusts x-forwarded-for instead of cf-connecting-ip.",
         "Counters use KV read-modify-write instead of RateLimiter, IPv6 bypasses the /64 budget, or the all-clients hourly cap is absent.",
+        "A client chooses the hour its request is charged to, or a stored client address hash outlives its hour.",
         "A stored report is served as HTML or loose fields are echoed into HTML."
       ],
       paths: [
@@ -114,6 +134,7 @@ const securityReview = Smithers.SecurityReview({
         "src/readBodyBounded.ts",
         "src/checkRateLimit.ts",
         "src/RateLimiter.ts",
+        "src/demoReceipt.ts",
         "src/bugReportSchema.ts",
         "src/demoRequestSchema.ts"
       ]
@@ -148,5 +169,5 @@ const bench = Smithers.NodeBench({
 })
 
 export const Package = Smithers.Package({
-  targets: { bench, check, unitTests, workerDeployQualification, ...securityReview }
+  targets: { bench, check, unitTests, workerdTests, workerDeployQualification, ...securityReview }
 })

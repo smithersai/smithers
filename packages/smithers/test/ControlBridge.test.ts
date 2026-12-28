@@ -539,7 +539,7 @@ describe("real serve command", () => {
 })
 
 describe("bug report consent through real local dependencies", () => {
-  const summary = `${"two  spaces of diagnostic context; ".repeat(30)}Authorization: Bearer private-preview-token`
+  const summary = `${"two  spaces of diagnostic context; ".repeat(12)}Authorization: Bearer private-preview-token`
   const receiver = async (use: (endpoint: string, posts: string[]) => Promise<void>) => {
     const posts: string[] = []
     const server = createServer(async (request, response) => {

@@ -13,6 +13,8 @@ type Form = z.infer<typeof demoRequestSchema>;
 export type DemoSubmission = { submissionId: string; form: Form; now: number; client: string };
 export type DemoCharge = { id: string; client: string; hour: number };
 type Admission = "yes" | "all" | "client";
+/** Admissions per hashed client address in one intake hour, at most 200 addresses. */
+type Clients = { hour: number; counts: Record<string, number> };
 type Receipt = { id: string; digest: string; received: number } & (
   | { phase: "reserved"; client: string }
   | { phase: "admitted" | "stored" }
@@ -30,22 +32,38 @@ const formDigest = (form: Form) => sha256(JSON.stringify([form.firstName, form.l
 /** One object per demo intake hour. The ticket and both charges commit together.
  * Keep tickets until every receipt for this hour expires so a lost admission reply
  * can be retried even across an hour boundary. At most 200 tickets per object.
+ * A refusal writes nothing.
  */
 export async function admitDemo(storage: Storage, charge: DemoCharge): Promise<Admission> {
-  await storage.setAlarm((charge.hour + 1) * HOUR_MS + TTL_MS);
-  return storage.transaction(async (txn) => {
+  const answer = await storage.transaction(async (txn): Promise<{ admission: Admission; opened: boolean }> => {
     const ticket = "ticket:" + charge.id;
-    if (await txn.get(ticket)) return "yes";
+    if (await txn.get(ticket)) return { admission: "yes", opened: false };
     const total = await txn.get<number>("total") ?? 0;
-    if (total >= DEMO_REQUESTS_PER_HOUR) return "all";
-    const key = "client:" + charge.client;
-    const count = await txn.get<number>(key) ?? 0;
-    if (count >= RATE_LIMIT_PER_HOUR) return "client";
+    if (total >= DEMO_REQUESTS_PER_HOUR) return { admission: "all", opened: false };
+    const clients = await txn.get<Clients>("clients");
+    const count = clients?.counts[charge.client] ?? 0;
+    if (count >= RATE_LIMIT_PER_HOUR) return { admission: "client", opened: false };
     await txn.put(ticket, true);
-    await txn.put(key, count + 1);
+    await txn.put<Clients>("clients", { hour: charge.hour, counts: { ...clients?.counts, [charge.client]: count + 1 } });
     await txn.put("total", total + 1);
-    return "yes";
+    return { admission: "yes", opened: clients === undefined };
   });
+  if (answer.opened) await storage.setAlarm((charge.hour + 1) * HOUR_MS);
+  return answer.admission;
+}
+
+/**
+ * End a demo intake hour: delete its client counts and keep its tickets until
+ * their receipts expire. A client is a hash of its hour and address, and an
+ * IPv4 address can be recovered from one, so the hash must not outlive the hour
+ * it limits. Answers false when the object holds no client counts.
+ */
+export async function endDemoHour(storage: Storage): Promise<boolean> {
+  const clients = await storage.get<Clients>("clients");
+  if (!clients) return false;
+  await storage.setAlarm((clients.hour + 1) * HOUR_MS + TTL_MS);
+  await storage.delete("clients");
+  return true;
 }
 
 async function chargeReceipt(env: BugWorkerEnv, receipt: Extract<Receipt, { phase: "reserved" }>): Promise<Admission | "rate_limiter_unavailable"> {

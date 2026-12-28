@@ -1,6 +1,9 @@
+import * as Bug from "@smthrs/cli/Bug";
+import * as Forensics from "@smthrs/cli/Forensics";
 import { ControlSchema } from "@smthrs/control";
 import { Schema } from "effect";
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { bugReportSchema } from "../src/bugReportSchema.ts";
 import type { BugWorkerEnv } from "../src/worker.ts";
 import { createBugWorker } from "../src/worker.ts";
@@ -24,28 +27,29 @@ const controlEvents = [
   { sequence: 1, kind: "control.run.accepted", runId: runSummary.runId, occurredAt: 1_788_000_000_100, payload: {} },
   {
     sequence: 2,
-    kind: "control.approval.requested",
+    kind: "control.agent.cell-call-started",
     runId: runSummary.runId,
     occurredAt: 1_788_000_010_000,
-    payload: { target: { _tag: "Node", nodeId: "review" } },
+    payload: { callId: "call-1", flowName: "review", input: { path: "README.md" } },
   },
   {
     sequence: 3,
     kind: "control.run.failed",
     runId: runSummary.runId,
     occurredAt: 1_788_000_042_000,
-    payload: { message: "the review step exhausted its correction budget" },
+    payload: { status: "failed", cause: "the review step exhausted its correction budget" },
   },
 ].map((event) => decodeControlEvent(event));
 
-const payload = {
+/** Built as `smthrs bug --run` builds it, by the CLI's own digest and report. */
+const payload = JSON.parse(JSON.stringify(Bug.report({
   summary: "the review step exhausted its correction budget",
   version: "1.0.0-rc.0",
   platform: "darwin-arm64",
   node: "22.19.0",
   runs: [runSummary],
-  digest: { runId: runSummary.runId, events: controlEvents },
-};
+  digest: Forensics.digest(controlEvents, runSummary.runId),
+}))) as Omit<Bug.Report, "runs" | "digest"> & { runs: { flowId: string }[]; digest: Forensics.Digest };
 
 // The complete 0.x example in README.md.
 const legacyPayload = {
@@ -102,9 +106,20 @@ describe("the smithers bug payload contract", () => {
 
     const { id } = (await response.json()) as { id: string };
     const record = JSON.parse((await env.BUGS.get(`bug:${id}`))!) as { report: typeof payload };
-    expect(record.report.summary).toBe(payload.summary);
+    expect(record.report).toEqual(payload);
+    expect(record.report.summary).toBe("the review step exhausted its correction budget");
     expect(record.report.runs[0]?.flowId).toBe("flows/build-and-review");
-    expect(record.report.digest.events).toHaveLength(3);
+    expect(record.report.digest).toMatchObject({
+      status: "failed", cause: "the review step exhausted its correction budget", calls: 1, flows: [["review", 1]],
+    });
+  });
+
+  test("the README shows the digest fields the CLI sends", () => {
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+    const example = readme.match(/"digest": \{([\s\S]*?)\n  \}/)![1]!;
+    const documented = [...example.matchAll(/^    "([A-Za-z]+)":/gm)].map((match) => match[1]!);
+    expect(documented.length).toBeGreaterThan(0);
+    expect(Object.keys(payload.digest)).toEqual(expect.arrayContaining(documented));
   });
 
   test("stores every current run status", async () => {
