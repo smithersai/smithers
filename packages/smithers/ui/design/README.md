@@ -129,8 +129,9 @@ tests compare them against the light theme. The styleguide has a generated palet
 in its own package so installed copies can rebuild without this workspace.
 
 Some pages repeat a few colors because they can't load the stylesheet: page heads,
-the app's first paint and install manifest, the Agent stylesheet and the docs
-diagrams' fallbacks. `surfaces.test.mjs` names any copy that no longer matches.
+the app's first paint and install manifest, the Agent stylesheet, the docs
+diagrams' fallbacks, the CLI's browser pages, the CI replay report and release
+cards. `surfaces.test.mjs` names any copy that no longer matches.
 `sync-identity.mjs` also writes the Geist files into the Agent Worker.
 
 Geist Mono joins `--`, `//` and `...` into one shape. Set `font-variant-ligatures: none`
@@ -157,7 +158,9 @@ For one slide or card, pass the text and an output path:
 node apps/site/scripts/render-og.mjs --cover slide light "Build a flow" "From a first run to a reusable check." cover.png
 ```
 
-`slide` renders 1920 × 1080 and `social` 1200 × 630, in `light` or `dark`. Text
+`slide` renders 1920 × 1080, `social` 1200 × 630 and `github` 1280 × 640, in
+`light` or `dark`. GitHub has no API for a repository's social preview, so upload
+the `github` image under **Settings > General > Social preview**. Text
 that does not fit stops the command. Keep private decks outside this repository.
 
 Demo captions, code slides and the Release Review App embed the same mark, colors

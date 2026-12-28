@@ -1,6 +1,7 @@
 /**
- * Shared CI tokens for scripts, Cloud and the standalone report. Keep this
- * module free of assets, runtime imports and browser APIs.
+ * Smithers Paper colors and CI layout tokens for the standalone report. Keep
+ * this module free of assets, runtime imports and browser APIs. The design
+ * package's `surfaces.test.mjs` compares the colors with the palette.
  *
  * @since 1.0.0
  */
@@ -15,24 +16,22 @@ export const theme = (scope: string): string => `
 ${scope} {
   color-scheme: light dark;
   --sans: Geist, system-ui, sans-serif;
-  --mono: GeistMono, ui-monospace, Menlo, monospace;
+  --mono: GeistMono, "Geist Mono", ui-monospace, Menlo, monospace;
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px;
   --r-1: 6px; --r-2: 8px; --r-3: 12px; --r-full: 999px;
   --target: 44px;
-  --paper: #fff; --surface: #fff; --wash: #fafafa;
-  --ink: #111113; --muted: #626268; --lead: #535359;
-  --rule: #c5c7ca; --line: #e7e7ea; --focus: #1570ef;
-  --green: #007956; --fill: #059669; --soft: #ecfdf5;
-  --bad: #bc3036; --warning: #9f481c; --run: #6140cb; --ran: #34597d;
+  --paper: #ffffff; --surface: #ffffff; --wash: #f8f9fc;
+  --ink: #181929; --muted: #595f72; --rule: #777e95; --line: #dcdfe8;
+  --focus: #5243d8; --success: #067551; --bad: #b12842;
+  --warning: #815100; --run: #6146ca; --ran: #335993;
   --shadow: #16283c14;
 }
 @media (prefers-color-scheme:dark) {
   ${scope} {
-    --paper: #080808; --surface: #101011; --wash: #0c0c0d;
-    --ink: #fafafa; --muted: #aaaab1; --lead: #b4b4bb;
-    --rule: #47474b; --line: #29292c; --focus: #75baff;
-    --green: #4cdeb0; --fill: #11aa7d; --soft: #072f24;
-    --bad: #ff8585; --warning: #ffb185; --run: #b099ff; --ran: #a3c5e8;
+    --paper: #141521; --surface: #1b1c2b; --wash: #191a2b;
+    --ink: #f5f4ff; --muted: #b4b6cb; --rule: #898eab; --line: #3c3e55;
+    --focus: #b1bcff; --success: #68deb0; --bad: #ff90a0;
+    --warning: #ffda72; --run: #c3aeff; --ran: #a2caff;
     --shadow: #0007;
   }
 }

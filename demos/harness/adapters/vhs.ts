@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
+import { terminalFont, terminalTheme } from "../brand.ts"
 import type { DemoSpec } from "../schema.ts"
 
 /**
@@ -63,6 +64,8 @@ export const recordVhsAdapter = async (ctx: AdapterContext): Promise<AdapterCapt
     DEMO_DIR: ctx.demoDir,
     FIXTURE_DIR: effectiveFixtureDir,
     RAW_VIDEO: rawVideoPath,
+    FONT: terminalFont,
+    THEME: terminalTheme,
     SMITHERS_CI: resolve(ctx.repoRoot, "packages/ci/bin/smithers-ci.mjs"),
     SMTHRS: resolve(ctx.repoRoot, "node_modules/.bin/smthrs"),
     NODE_BIN: process.execPath

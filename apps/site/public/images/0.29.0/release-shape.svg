@@ -1,57 +1,57 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
   <defs>
     <radialGradient id="glow" cx="80%" cy="0%" r="70%">
-      <stop offset="0%" stop-color="#4C8DFF" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="#4C8DFF" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#bdb3ff" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#bdb3ff" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <rect width="1600" height="900" fill="#0C0E16"/>
+  <rect width="1600" height="900" fill="#141521"/>
   <rect width="1600" height="900" fill="url(#glow)"/>
 
-  <text font-size="22" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#4C8DFF" letter-spacing="5"><tspan x="96" y="128">V0.28.0 → V0.29.0</tspan></text>
-  <text font-size="52" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#E7E9EE" font-weight="800"><tspan x="96" y="200">213 commits. Most of them are not features.</tspan></text>
+  <text font-size="22" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#bdb3ff" letter-spacing="5"><tspan x="96" y="128">V0.28.0 → V0.29.0</tspan></text>
+  <text font-size="52" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#f5f4ff" font-weight="800"><tspan x="96" y="200">213 commits. Most of them are not features.</tspan></text>
 
   <!-- stacked bar -->
-  <rect x="96"   y="292" width="443" height="76" fill="#4C8DFF"/>
-  <rect x="539"  y="292" width="317" height="76" fill="#7DD3A0"/>
-  <rect x="856"  y="292" width="284" height="76" fill="#9CA3B4"/>
-  <rect x="1140" y="292" width="146" height="76" fill="#F0B429"/>
-  <rect x="1286" y="292" width="145" height="76" fill="#A78BFA"/>
-  <rect x="1431" y="292" width="73"  height="76" fill="#3A4055"/>
+  <rect x="96"   y="292" width="443" height="76" fill="#bdb3ff"/>
+  <rect x="539"  y="292" width="317" height="76" fill="#68deb0"/>
+  <rect x="856"  y="292" width="284" height="76" fill="#b4b6cb"/>
+  <rect x="1140" y="292" width="146" height="76" fill="#ffda72"/>
+  <rect x="1286" y="292" width="145" height="76" fill="#a2caff"/>
+  <rect x="1431" y="292" width="73"  height="76" fill="#898eab"/>
 
   <!-- legend row 1 -->
-  <rect x="96" y="428" width="14" height="14" rx="3" fill="#4C8DFF"/>
-  <text x="124" y="441" font-size="27" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#E7E9EE" font-weight="600">67 fixes</text>
+  <rect x="96" y="428" width="14" height="14" rx="3" fill="#bdb3ff"/>
+  <text x="124" y="441" font-size="27" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#f5f4ff" font-weight="600">67 fixes</text>
 
-  <rect x="416" y="428" width="14" height="14" rx="3" fill="#7DD3A0"/>
-  <text x="444" y="441" font-size="27" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#E7E9EE" font-weight="600">48 features</text>
+  <rect x="416" y="428" width="14" height="14" rx="3" fill="#68deb0"/>
+  <text x="444" y="441" font-size="27" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#f5f4ff" font-weight="600">48 features</text>
 
-  <rect x="776" y="428" width="14" height="14" rx="3" fill="#9CA3B4"/>
-  <text x="804" y="441" font-size="27" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#E7E9EE" font-weight="600">43 docs</text>
+  <rect x="776" y="428" width="14" height="14" rx="3" fill="#b4b6cb"/>
+  <text x="804" y="441" font-size="27" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#f5f4ff" font-weight="600">43 docs</text>
 
   <!-- legend row 2 -->
-  <rect x="96" y="488" width="14" height="14" rx="3" fill="#F0B429"/>
-  <text x="124" y="501" font-size="27" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#E7E9EE" font-weight="600">22 tests</text>
+  <rect x="96" y="488" width="14" height="14" rx="3" fill="#ffda72"/>
+  <text x="124" y="501" font-size="27" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#f5f4ff" font-weight="600">22 tests</text>
 
-  <rect x="416" y="488" width="14" height="14" rx="3" fill="#A78BFA"/>
-  <text x="444" y="501" font-size="27" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#E7E9EE" font-weight="600">22 chores</text>
+  <rect x="416" y="488" width="14" height="14" rx="3" fill="#a2caff"/>
+  <text x="444" y="501" font-size="27" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#f5f4ff" font-weight="600">22 chores</text>
 
-  <rect x="776" y="488" width="14" height="14" rx="3" fill="#3A4055"/>
-  <text x="804" y="501" font-size="27" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#E7E9EE" font-weight="600">11 other</text>
+  <rect x="776" y="488" width="14" height="14" rx="3" fill="#898eab"/>
+  <text x="804" y="501" font-size="27" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#f5f4ff" font-weight="600">11 other</text>
 
-  <line x1="96" y1="576" x2="1504" y2="576" stroke="#232838" stroke-width="2"/>
+  <line x1="96" y1="576" x2="1504" y2="576" stroke="#3c3e55" stroke-width="2"/>
 
-  <text font-size="30" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#9CA3B4"><tspan x="96" y="642">Two commits are security-scoped:</tspan></text>
+  <text font-size="30" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#b4b6cb"><tspan x="96" y="642">Two commits are security-scoped:</tspan></text>
 
-  <rect x="96" y="676" width="680" height="104" rx="12" fill="#141826" stroke="#232838" stroke-width="2"/>
-  <text x="126" y="718" font-size="24" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#4C8DFF">bind={[]}</text>
-  <text x="126" y="756" font-size="23" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#9CA3B4">parks as missing, never dispatches unproven</text>
+  <rect x="96" y="676" width="680" height="104" rx="12" fill="#1b1c2b" stroke="#3c3e55" stroke-width="2"/>
+  <text x="126" y="718" font-size="24" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#bdb3ff">bind={[]}</text>
+  <text x="126" y="756" font-size="23" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#b4b6cb">parks as missing, never dispatches unproven</text>
 
-  <rect x="824" y="676" width="680" height="104" rx="12" fill="#141826" stroke="#232838" stroke-width="2"/>
-  <text x="854" y="718" font-size="24" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#4C8DFF">cron claim</text>
-  <text x="854" y="756" font-size="23" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#9CA3B4">compare-and-set, so nothing double-fires</text>
+  <rect x="824" y="676" width="680" height="104" rx="12" fill="#1b1c2b" stroke="#3c3e55" stroke-width="2"/>
+  <text x="854" y="718" font-size="24" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#bdb3ff">cron claim</text>
+  <text x="854" y="756" font-size="23" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#b4b6cb">compare-and-set, so nothing double-fires</text>
 
-  <rect x="96" y="812" width="16" height="16" rx="4" fill="#4C8DFF"/>
-  <text x="124" y="826" font-size="26" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#6B7280">smithers.sh</text>
-  <text x="1504" y="826" font-size="26" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#6B7280" text-anchor="end">0.29.0</text>
+  <rect x="96" y="812" width="16" height="16" rx="4" fill="#bdb3ff"/>
+  <text x="124" y="826" font-size="26" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#898eab">smithers.sh</text>
+  <text x="1504" y="826" font-size="26" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#898eab" text-anchor="end">0.29.0</text>
 </svg>

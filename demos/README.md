@@ -12,6 +12,8 @@ Dependency-tracked, automatically re-recorded, narrated feature demo videos, 6-p
 
 Captions, code slides and the Review Studio use the Smithers mark, Paper colors and embedded Geist fonts from [`harness/brand.ts`](harness/brand.ts). Every demo hashes those sources, so a brand change re-records it.
 
+Terminal recordings take their theme from the same file: write `Set Theme {{THEME}}` and `Set FontFamily "{{FONT}}"` in a tape. Before you record, install the [Geist Mono](https://fonts.google.com/specimen/Geist+Mono) TTF. `vhs` can only use installed fonts and ignores this repository's `.woff2` files.
+
 ## Quick Commands
 
 ```bash

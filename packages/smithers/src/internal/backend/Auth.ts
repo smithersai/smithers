@@ -6,6 +6,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import { createServer, type IncomingMessage } from "node:http"
 import { Refused, UsageError } from "../../CliError.ts"
+import { notice } from "../BrowserPage.ts"
 import * as Failure from "../Failure.ts"
 import { APIError, type Client, object, str, type Values, withCause } from "./Client.ts"
 import type { Handler } from "./Resources.ts"
@@ -34,11 +35,14 @@ const readJSON = async (req: IncomingMessage): Promise<Values> => {
   }
   return object(JSON.parse(data))
 }
-const bridge =
-  `<!doctype html><meta charset="utf-8"><title>Smithers login</title><p id="status">Completing login…</p><script>
+const bridge = notice(
+  "Log in to Smithers",
+  "Completing login…",
+  `
 const p=new URLSearchParams(location.hash.slice(1));history.replaceState(null,'',location.pathname);
 fetch('/callback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(p))}).then(async r=>{document.getElementById('status').textContent=await r.text()}).catch(()=>{document.getElementById('status').textContent='Login failed'});
-</script>`
+`
+)
 /**
  * @private
  * @since 1.0.0
@@ -273,7 +277,11 @@ const openObserve = async (c: Client, token: string) => {
     if (req.method === "GET") {
       res.setHeader("content-type", "text/html; charset=utf-8")
       res.end(
-        `<!doctype html><p id="status">Opening Observe…</p><script>const p=new URLSearchParams(location.hash.slice(1));history.replaceState(null,'',location.pathname);fetch('/observe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:p.get('state'),challenge:p.get('challenge')})}).then(async r=>{if(!r.ok)throw Error();location.replace((await r.json()).url)}).catch(()=>{document.getElementById('status').textContent='Sign-in failed'})</script>`
+        notice(
+          "Open Observe",
+          "Signing you in…",
+          `const p=new URLSearchParams(location.hash.slice(1));history.replaceState(null,'',location.pathname);fetch('/observe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:p.get('state'),challenge:p.get('challenge')})}).then(async r=>{if(!r.ok)throw Error();location.replace((await r.json()).url)}).catch(()=>{document.getElementById('status').textContent='Sign-in failed'})`
+        )
       )
       return
     }

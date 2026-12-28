@@ -1,7 +1,10 @@
+import { paperTokens } from "@smthrs/ui/design"
 import assert from "node:assert/strict"
-import { existsSync } from "node:fs"
+import { existsSync, globSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, it } from "node:test"
+import { buildApiRunnerTape } from "../harness/adapters/api.ts"
+import { terminalFont, terminalTheme } from "../harness/brand.ts"
 import {
   demoBrandFiles,
   demoOutputFiles,
@@ -71,4 +74,35 @@ it("invalidates recordings and the Review App when the palette, mark or fonts ch
     assert.ok(existsSync(resolve(import.meta.dirname, "../..", path)), path)
     for (const target of [demo, app]) assert.ok(inputsOf(target).includes(`"//${path}"`), path)
   }
+})
+
+describe("terminal recordings", () => {
+  const features = resolve(import.meta.dirname, "../features")
+
+  it("maps every terminal color to dark Paper", () => {
+    const { name, ...colors } = JSON.parse(terminalTheme) as Record<string, string>
+    assert.equal(name, "Smithers Paper")
+    assert.equal(Object.keys(colors).length, 20)
+    const paper = new Set<string>(Object.values(paperTokens.dark))
+    for (const [role, color] of Object.entries(colors)) assert.ok(paper.has(color), `${role} is ${color}`)
+    assert.equal(colors["background"], paperTokens.dark.paper)
+  })
+
+  it("gives every tape the shared theme and font", () => {
+    const tapes = globSync("*/*.tape", { cwd: features })
+    assert.ok(tapes.length > 0)
+    for (const tape of tapes) {
+      const settings = readFileSync(resolve(features, tape), "utf8").match(/^Set (?:Theme|FontFamily) .*$/gm)
+      assert.deepEqual(settings, ["Set FontFamily \"{{FONT}}\"", "Set Theme {{THEME}}"], tape)
+    }
+    const generated = buildApiRunnerTape({ rawVideoPath: "/tmp/raw.mp4", command: "true", banner: "Demo" }).split("\n")
+    assert.ok(generated.includes(`Set Theme ${terminalTheme}`))
+    assert.ok(generated.includes(`Set FontFamily "${terminalFont}"`))
+  })
+
+  it("prints headings and prompts in the brand color, not cyan", () => {
+    for (const file of globSync("*/*.{tape,mjs,ts}", { cwd: features })) {
+      assert.doesNotMatch(readFileSync(resolve(features, file), "utf8"), /x1b\[(?:1;)?36m|%F\{cyan\}/, file)
+    }
+  })
 })

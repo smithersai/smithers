@@ -66,6 +66,46 @@ export const paperDeclarations = (scheme: PaperScheme): string =>
  */
 export const paperGround = (scheme: PaperScheme): string => paperTokens[scheme].paper.replace("#", "0x")
 
+const terminal = paperTokens.dark
+
+/**
+ * Dark Paper as the one-line JSON theme a `vhs` tape takes. Every ANSI color
+ * maps to a Paper role, so output a tool prints in cyan or blue stays on brand.
+ *
+ * @since 1.0.0
+ */
+export const terminalTheme: string = JSON.stringify({
+  name: "Smithers Paper",
+  background: terminal.paper,
+  foreground: terminal.ink,
+  cursor: terminal.brand,
+  selection: terminal.line,
+  black: terminal.line,
+  brightBlack: terminal.rule,
+  red: terminal.danger,
+  brightRed: terminal.danger,
+  green: terminal.success,
+  brightGreen: terminal.success,
+  yellow: terminal.warning,
+  brightYellow: terminal.signal,
+  blue: terminal.ran,
+  brightBlue: terminal.ran,
+  magenta: terminal.brand,
+  brightMagenta: terminal.run,
+  cyan: terminal.focus,
+  brightCyan: terminal.focus,
+  white: terminal.muted,
+  brightWhite: terminal.ink
+})
+
+/**
+ * Terminal font of a `vhs` tape. `vhs` can only use an installed TTF or OTF, so
+ * a machine without Geist Mono records in its own monospace font.
+ *
+ * @since 1.0.0
+ */
+export const terminalFont = "Geist Mono, GeistMono, Menlo, monospace"
+
 /**
  * Loads every embedded face before a screenshot and fails when one is missing.
  *

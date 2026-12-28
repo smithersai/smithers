@@ -20,7 +20,7 @@ import {
 import { releaseGateSetForHost } from "../release/release-gates.mjs"
 import { readVersionedManifests, retarget, retargetSource, versionedSources } from "../release/set-release-version.mjs"
 import * as Release from "../release/workflow.ts"
-import { changelogNarrative, checkContent, digest, renderCard } from "./content.ts"
+import { cardAssets, changelogNarrative, checkContent, digest, renderCard } from "./content.ts"
 import { atomicWrite, commandRunner, inside, json, maybeRead, postTweet, type RunCommand } from "./io.ts"
 import { recordUi } from "./recording.ts"
 import {
@@ -267,11 +267,14 @@ export const operations = (
         draft.thread.tweets.map((entry, index) => `${index + 1}. ${entry.text}`).join("\n\n") + "\n"
       )
     }
-    if (input.channels.media) {
-      await add(
-        `apps/site/public/media/releases/${input.version}/release-card.svg`,
-        renderCard(input.version, analysis)
-      )
+    const card = input.channels.media
+      ? renderCard(input.version, analysis, {
+        logo: await readFile(join(root, cardAssets.logo), "utf8"),
+        font: await readFile(join(root, cardAssets.font))
+      })
+      : undefined
+    if (card !== undefined) {
+      await add(`apps/site/public/media/releases/${input.version}/release-card.svg`, card)
     }
     const recordingFiles: Record<string, Buffer> = {}
     for (const [index, asset] of evidence.recordings.entries()) {
@@ -291,7 +294,7 @@ export const operations = (
       "thread.md": draft.thread.tweets.map((entry, index) => `${index + 1}. ${entry.text}`).join("\n\n") + "\n",
       ...recordingFiles
     }
-    if (input.channels.media) contents["release-card.svg"] = renderCard(input.version, analysis)
+    if (card !== undefined) contents["release-card.svg"] = card
     const files: Array<Artifact["files"][number]> = []
     for (const [path, text] of Object.entries(contents)) {
       await atomicWrite(root, `${directory}/${path}`, text)

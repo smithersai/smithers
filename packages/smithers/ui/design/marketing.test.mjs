@@ -62,7 +62,7 @@ test("covers keep the approved paths and reach every edge of a 16:9 slide", () =
   const path = svg => svg.match(/ d='([^']+)'/)[1]
   for (const mode of ["light", "dark"]) {
     const mark = path(read(`packages/smithers/ui/design/logos/primary/mark-${mode}.svg`).toString("utf8"))
-    for (const height of [630, 675]) {
+    for (const height of [600, 630, 675]) {
       const svg = coverArtwork(mode, height)
       assert.equal(svg.split(mark).length, 3) // The lockup and the large mark.
       assert.ok(svg.includes(`viewBox="0 ${(630 - height) / 2} 1200 ${height}"`))
@@ -74,10 +74,11 @@ test("covers keep the approved paths and reach every edge of a 16:9 slide", () =
 const render = args =>
   spawnSync(process.execPath, [resolve(root, "apps/site/scripts/render-og.mjs"), ...args], { encoding: "utf8" })
 
-test("--cover writes a slide or a social card from plain text", t => {
+test("--cover writes a slide, a social card or a GitHub preview from plain text", t => {
   const folder = mkdtempSync(join(tmpdir(), "smithers-cover-"))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
-  for (const [format, mode, expected] of [["slide", "light", [1920, 1080]], ["social", "dark", [1200, 630]]]) {
+  for (const [format, mode, expected] of [["slide", "light", [1920, 1080]], ["social", "dark", [1200, 630]],
+    ["github", "dark", [1280, 640]]]) {
     const file = join(folder, format + ".png")
     const { status, stderr } = render(["--cover", format, mode, "Build <b>a flow</b>", "Reuse a \"check\" & go.", file])
     assert.equal(status, 0, stderr)
@@ -96,6 +97,6 @@ test("--cover rejects incomplete or unknown options before opening a browser", (
     ["--cover", "slide", "dark", "A", "B", "c.jpg"]]) {
     const { status, stderr } = render(args)
     assert.notEqual(status, 0)
-    assert.match(stderr, /Usage: --cover slide\|social light\|dark/)
+    assert.match(stderr, /Usage: --cover slide\|social\|github light\|dark/)
   }
 })

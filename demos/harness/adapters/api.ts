@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { terminalFont, terminalTheme } from "../brand.ts"
 import type { AdapterCaptureResult, AdapterContext } from "./vhs.ts"
 
 const quoteShell = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`
@@ -26,7 +27,7 @@ export const buildApiRunnerTape = (input: {
   return [
     `Output ${JSON.stringify(input.rawVideoPath)}`,
     `Set Shell "zsh"`,
-    `Set FontFamily "Menlo"`,
+    `Set FontFamily "${terminalFont}"`,
     `Set FontSize 22`,
     `Set LineHeight 1.3`,
     `Set Width ${width}`,
@@ -34,7 +35,7 @@ export const buildApiRunnerTape = (input: {
     `Set Padding 28`,
     `Set Margin 0`,
     `Set WindowBar Colorful`,
-    `Set Theme "Catppuccin Mocha"`,
+    `Set Theme ${terminalTheme}`,
     `Set TypingSpeed 22ms`,
     `Hide`,
     `Type "setopt INTERACTIVE_COMMENTS && export PS1='$ ' && clear"`,

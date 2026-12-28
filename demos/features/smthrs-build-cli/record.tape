@@ -1,7 +1,7 @@
 Output "{{RAW_VIDEO}}"
 
 Set Shell "zsh"
-Set FontFamily "Menlo"
+Set FontFamily "{{FONT}}"
 Set FontSize 22
 Set LineHeight 1.32
 Set Width 1560
@@ -9,11 +9,11 @@ Set Height 800
 Set Padding 28
 Set Margin 0
 Set WindowBar Colorful
-Set Theme "Catppuccin Mocha"
+Set Theme {{THEME}}
 Set TypingSpeed 28ms
 
 Hide
-Type `export PS1='%F{cyan}acme-service%f %F{blue}main%f $ ' && clear`
+Type `export PS1='%F{magenta}acme-service%f %F{blue}main%f $ ' && clear`
 Enter
 Sleep 400ms
 Show

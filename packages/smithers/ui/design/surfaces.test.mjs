@@ -6,6 +6,8 @@ import { resolve } from "node:path"
 import { test } from "node:test"
 import { paperTokens } from "../src/design/tokens.ts"
 import { paper } from "../ui-styleguide/src/themes/paper.ts"
+import { head as browserHead } from "../../src/internal/BrowserPage.ts"
+import { theme as reportTheme } from "../../../ci/src/report/Theme.ts"
 
 const root = resolve(import.meta.dirname, "../../../..")
 const read = path => readFileSync(resolve(root, path), "utf8")
@@ -106,4 +108,43 @@ test("app styles use theme variables without their own copy of a color", () => {
   const copies = globSync("apps/mvp/{src,plugins}/**/*.css", { cwd: root }).flatMap(path =>
     (read(path).match(/var\(--[\w-]+, *#[\da-f]{3,8}\)/gi) ?? []).map(use => path + ": " + use))
   assert.deepEqual(copies, [])
+})
+
+const variables = css => Object.fromEntries([...css.matchAll(/--([a-z-]+): ?(#[\da-f]{3,8});/g)].map(([, name, value]) => [name, value]))
+const mark = read("apps/mvp/scripts/factory/web/mark.svg")
+const violet = mark.match(/<svg [^>]*fill="([^"]+)"/)[1]
+const lavender = mark.match(/\.smithers-s \{ fill: (#[\da-f]+)/)[1]
+const tab = mark.match(/<path class="tab" [^>]*d="([^"]+)"/)[1]
+
+test("the CLI's sign-in and status pages use Paper", () => {
+  const [day, night] = browserHead.slice(browserHead.indexOf("<style>")).split("@media (prefers-color-scheme: dark)")
+  for (const [css, p, logo] of [[day, light, violet], [night, dark, lavender]]) {
+    assert.deepEqual(variables(css), { paper: p.paper, surface: p.surface, ink: p.ink, muted: p.muted, line: p.line,
+      brand: p.brand, success: p.success, danger: p.danger, run: p.run, mark: logo })
+  }
+  assert.deepEqual([themeColor(browserHead, "light"), themeColor(browserHead, "dark")], [light.paper, dark.paper])
+})
+
+test("the CI replay report uses Paper", () => {
+  const [day, night] = reportTheme(":root").split("@media (prefers-color-scheme:dark)")
+  for (const [css, p] of [[day, light], [night, dark]]) {
+    const { shadow: _, ...colors } = variables(css)
+    assert.deepEqual(colors, { paper: p.paper, surface: p.surface, wash: p.wash, ink: p.ink, muted: p.muted, rule: p.rule,
+      line: p.line, focus: p.focus, success: p.success, bad: p.danger, warning: p.warning, run: p.run, ran: p.ran })
+  }
+})
+
+test("local tools show the compact mark in the browser tab", () => {
+  for (const [path, html] of [["CLI pages", browserHead], ["debugger", read("apps/debugger/index.html")],
+    ["review walkthrough", read(".smithers/flows/review/src/walkthrough/renderWalkthroughHtml.ts")]]) {
+    const icon = decodeURIComponent(html.match(/href="data:image\/svg\+xml,([^"]+)"/)?.[1] ?? html.match(/<svg[^`]*<\/svg>/)[0])
+    assert.ok(icon.includes(tab), path)
+    assert.ok(icon.includes(violet) && icon.includes(lavender), path)
+  }
+})
+
+test("release cards use Paper's dark palette", () => {
+  const source = read(".smithers/flows/release-support/content.ts")
+  const used = new Set(source.slice(source.indexOf("export const renderCard")).match(/#[\da-f]{6}\b/g))
+  assert.deepEqual([...used].sort(), [dark.gridDot, dark.paper, dark.brand, dark.ink, dark.signal, dark.muted].sort())
 })

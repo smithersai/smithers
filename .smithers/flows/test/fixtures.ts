@@ -8,9 +8,10 @@ import { Effect, Schema, Stream } from "effect"
 import { execFileSync } from "node:child_process"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import type { TestContext } from "node:test"
 import { templates, TemplateState } from "../release-content/jev-template.ts"
+import { cardAssets } from "../release-support/content.ts"
 import { type Analysis, ContentInput, type Draft, type Evidence, ReleaseInput } from "../release-support/schema.ts"
 
 /**
@@ -75,6 +76,12 @@ export const copy = { text: "Release approvals resume after a process restart.",
 export const draft: Draft = { changelog: copy, blog: copy, thread: { tweets: [copy] } }
 export const review = { passed: true, score: 0.95, feedback: [] }
 
+/** Stand-ins for the logo and font a release card embeds. */
+export const artwork = {
+  logo:
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"140\" height=\"36\" viewBox=\"0 0 140 36\"><path d=\"M0 0H1\"/></svg>\n",
+  font: Buffer.from("font")
+}
 export const repository = async (test: TestContext) => {
   const root = await mkdtemp(join(tmpdir(), "smithers-release-flow-"))
   test.after(() => rm(root, { recursive: true, force: true }))
@@ -90,6 +97,10 @@ export const repository = async (test: TestContext) => {
     JSON.stringify({ name: "@smthrs/cli", version: evidence.version })
   )
   await writeFile(join(root, "README.md"), "# Smithers\nDurable release approvals.\n")
+  for (const [path, text] of [[cardAssets.logo, artwork.logo], [cardAssets.font, artwork.font]] as const) {
+    await mkdir(dirname(join(root, path)), { recursive: true })
+    await writeFile(join(root, path), text)
+  }
   git("add", ".")
   git("commit", "-m", "fixture")
   git("tag", "v0.35.0")

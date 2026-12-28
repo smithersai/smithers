@@ -7,7 +7,17 @@ import { changelogNarrative, checkContent, renderCard } from "../release-support
 import { commandRunner, inside } from "../release-support/io.ts"
 import { operations } from "../release-support/operations.ts"
 import { ContentInput, ReleaseInput } from "../release-support/schema.ts"
-import { analysis, brief, contentInput, draft, evidence, releaseInput, repository, review } from "./fixtures.ts"
+import {
+  analysis,
+  artwork,
+  brief,
+  contentInput,
+  draft,
+  evidence,
+  releaseInput,
+  repository,
+  review
+} from "./fixtures.ts"
 
 test("inputs default to previews and bound revision plans", () => {
   assert.equal(contentInput({}, evidence.version).dryRun, true)
@@ -42,7 +52,23 @@ test("quality checks independently reject invented evidence, missing channels an
     }, review).passed,
     false
   )
-  assert.match(renderCard("1.0.0", { ...analysis, title: "<script>&" }), /&lt;script&gt;&amp;/)
+  assert.match(renderCard("1.0.0", { ...analysis, title: "<script>&" }, artwork), /&lt;script&gt;&amp;/)
+})
+
+test("a release card carries its own logo and font, and long copy stays inside the frame", () => {
+  const long = "Keep every completed step whose inputs did not change across edits, restarts and machines. ".repeat(4)
+  const card = renderCard("1.0.0", { ...analysis, title: long, highlights: [long, long, long, long] }, artwork)
+  assert.match(card, /<svg [^>]*x="96" y="88" width="280" height="72" viewBox="0 0 140 36"/)
+  assert.ok(card.includes(`base64,${artwork.font.toString("base64")})`))
+  // An <img> can't fetch anything, so the card may not point outside itself.
+  assert.doesNotMatch(card, /(?:href|src)="|url\((?!#dots|data:)/)
+  const texts = [...card.matchAll(/<text x="\d+" y="(\d+)"[^>]*>([^<]*)</g)]
+  assert.ok(texts.length > 5)
+  for (const [, y, text] of texts) {
+    assert.ok(Number(y) <= 844, text)
+    assert.ok(text!.length <= 73, text)
+  }
+  assert.equal(texts.filter(([, , text]) => text!.endsWith("…")).length >= 2, true)
 })
 
 test("approval binds preview bytes and each destination; retries preserve user edits", async (test) => {
