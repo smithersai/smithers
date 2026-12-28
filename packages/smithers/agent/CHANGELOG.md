@@ -49,6 +49,12 @@
 
 ### Fixed
 
+- `AgentSession` and markdown children resolve their fallback seats on demand
+  too. A launch checks only the first seat of the list, so a backup with no
+  credential no longer refuses a run whose primary works, and a child no
+  longer fails with `flow_failed` over a backup it never needed. A run that
+  needed the backup reports it as `AgentAction` does (#5473).
+
 - Refuse a new retry after the engine stopped an irreversible action without
   a key, including retries from an earlier step.
 
