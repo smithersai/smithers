@@ -274,13 +274,24 @@ export const walkthroughScript = `
     } catch (_) { /* The older command below may still work. */ }
     finish(select());
   }
+  /* A changed label on the focused control is not read out, so the outcome is also said here. */
+  var spoken = doc.createElement("div");
+  spoken.className = "spoken";
+  spoken.setAttribute("role", "status");
+  doc.body.appendChild(spoken);
+  function say(outcome) {
+    spoken.textContent = outcome;
+    return outcome;
+  }
+  var copying = new WeakSet();
+  /* The button is not disabled while it copies: that would drop keyboard focus. */
   function copyText(text, button, label) {
-    if (button.disabled) return;
+    if (copying.has(button)) return;
     clearTimeout(copyResetTimers.get(button));
-    button.disabled = true;
+    copying.add(button);
     writeClipboard(text, function (copied) {
-      button.disabled = false;
-      button.textContent = copied ? "Copied" : "Copy failed";
+      copying.delete(button);
+      button.textContent = say(copied ? "Copied" : "Copy failed");
       copyResetTimers.set(button, setTimeout(function () { button.textContent = label; }, 1400));
     });
   }
@@ -290,7 +301,7 @@ export const walkthroughScript = `
     var link = event.target.closest && event.target.closest("a.commit");
     if (!link) return;
     writeClipboard(link.href, function (copied) {
-      link.setAttribute("data-copied", copied ? "Link copied" : "Copy failed");
+      link.setAttribute("data-copied", say(copied ? "Link copied" : "Copy failed"));
       setTimeout(function () { link.removeAttribute("data-copied"); }, 1400);
     });
   });

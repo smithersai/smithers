@@ -21,7 +21,10 @@ export function tooLargeToRead(result: { readonly changes: Changes }): string {
   const bytes = encodedBytes(result)
   if (bytes <= MAX_RESULT_BYTES) return ""
   const megabytes = (count: number) => (count / 1_000_000).toFixed(1)
-  const largest = [...result.changes.files].sort((a, b) => b.diff.length - a.diff.length).slice(0, 3)
+  const largest = [...result.changes.files].sort((a, b) => Buffer.byteLength(b.diff) - Buffer.byteLength(a.diff)).slice(
+    0,
+    3
+  )
   return `The change is too large to review at once: ${megabytes(bytes)} MB, and one run holds ${
     megabytes(MAX_RESULT_BYTES)
   } MB. Its largest files are ${

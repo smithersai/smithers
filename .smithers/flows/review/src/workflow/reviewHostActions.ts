@@ -139,10 +139,11 @@ export const renderWalkthroughLayer = Layer.unwrap(Effect.gen(function*() {
           },
           story
         }
+        const title = input.title || story.headline
         const shown = yield* Effect.promise(() =>
-          fitResult(html, () => renderWalkthroughHtml({ ...page, fullPage: outPath }), result, outPath)
+          fitResult(html, () => renderWalkthroughHtml({ ...page, fullPage: outPath }), { ...result, title }, outPath)
         )
-        return { ...result, ui: { kind: "html" as const, title: input.title || story.headline, html: shown } }
+        return { ...result, ui: { kind: "html" as const, title, html: shown } }
       })
   )
 }))

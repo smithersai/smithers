@@ -231,6 +231,32 @@ describe("a page for the run's result", () => {
   })
 })
 
+describe("a diff the page cuts short", () => {
+  test("a citation past the cut is counted as not shown, one before it opens its line", async () => {
+    const added = Array.from({ length: 6_000 }, (_, line) => `+line ${line + 1}`).join("\n")
+    const long = file("src/a b.ts", { insertions: 6_000, deletions: 0, diff: `@@ -0,0 +1,6000 @@\n${added}\n` })
+    const block = { kind: "prose", path: "", intro: "", title: "", mermaid: "" }
+    const page = await pageOf(
+      await render([long], {
+        story: {
+          headline: "",
+          synopsis: "",
+          chapters: [{
+            title: "C",
+            blocks: [
+              { ...block, text: "See `src/a b.ts:100` and `src/a b.ts:5500`." },
+              { ...block, kind: "diff", path: "src/a b.ts", text: "" }
+            ]
+          }]
+        }
+      })
+    )
+    expect(page.doc.querySelector("code.cite-missing")?.textContent).toBe("src/a b.ts:5500")
+    page.click("a[data-cite-line='100']")
+    expect(page.doc.querySelector(".flash")?.getAttribute("data-new")).toBe("100")
+  })
+})
+
 describe("handing findings to an agent", () => {
   test("copies every finding with the commit its lines belong to", async () => {
     const page = await pageOf(
@@ -241,6 +267,8 @@ describe("handing findings to an agent", () => {
     page.click(".copy-findings")
     page.click("#finding-1 .copy-finding")
     expect(page.copied).toHaveLength(2)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(page.doc.querySelector("[role='status'].spoken")?.textContent).toBe("Copied")
     expect(page.copied[0]).toContain("Check each review finding against the code before changing anything.")
     expect(page.copied[0]).toContain("Second.")
     expect(page.copied[1]).toBe(

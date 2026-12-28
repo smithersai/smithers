@@ -10,6 +10,10 @@ export type CitationCount = { found: number; missing: number }
 
 const CITATION = /^(\S(?:.*\S)?):(\d{1,7})(?:[-–](\d{1,7}))?$/
 
+/** Every line number a file's diff holds, on the side its lines are read from. */
+export const numberedLines = (file: ChangedFile): Array<number> =>
+  diffLines(file.diff, file.status === "deleted").flatMap(({ number }) => number === null ? [] : [number])
+
 /**
  * Turns the narrator's `path:line` citations into links to the diff line they
  * name, and marks the ones no diff on the page shows.
@@ -21,13 +25,15 @@ const CITATION = /^(\S(?:.*\S)?):(\d{1,7})(?:[-–](\d{1,7}))?$/
  *
  * A path counts when it names one changed file, in full or by its trailing
  * segments. Anything else, such as `localhost:3000`, stays plain code.
+ * `shownLines` names the lines the page prints, when that is not the whole diff.
  *
  * @since 1.0.0
  * @category constructors
  */
 export function citationsFor(
   files: Array<ChangedFile>,
-  anchorByPath: Map<string, string>
+  anchorByPath: Map<string, string>,
+  shownLines: (file: ChangedFile) => Array<number> = numberedLines
 ): { cite: Cite; count: CitationCount } {
   const count: CitationCount = { found: 0, missing: 0 }
   const known = files.map((file) => ({ file, escaped: escapeHtml(file.path) }))
@@ -42,9 +48,7 @@ export function citationsFor(
     const { file } = named[0]!
     const start = Number(match[2])
     const end = Number(match[3] ?? match[2])
-    const shown = lines.get(file.path) ?? new Set(
-      diffLines(file.diff, file.status === "deleted").flatMap(({ number }) => number === null ? [] : [number])
-    )
+    const shown = lines.get(file.path) ?? new Set(shownLines(file))
     lines.set(file.path, shown)
     const anchor = anchorByPath.get(file.path)
     const between = [...shown].filter((line) => line >= start && line <= end).length

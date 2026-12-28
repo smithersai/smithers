@@ -532,6 +532,19 @@ describe("the review flow", () => {
     expect(disk).not.toContain("class=\"light-copy\"")
   }, 120_000)
 
+  test("a result's title counts towards what fits", async () => {
+    const offline = { runReview: false, narrate: false, verify: false }
+    const result = await runReview(tempRepo(1), { ...offline, title: "t".repeat(700_000) }, answerFor())
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(2_031_616)
+  }, 120_000)
+
+  test("a change too large for one run names the largest by bytes", async () => {
+    const repo = tempRepo(1)
+    writeFileSync(join(repo, "ascii.txt"), "generated line\n".repeat(60_000))
+    writeFileSync(join(repo, "wide.txt"), `${"漢".repeat(60)}\n`.repeat(7_000))
+    await expect(runReview(repo, {}, answerFor())).rejects.toThrow(/largest files are wide\.txt, ascii\.txt/)
+  }, 120_000)
+
   test("a change too large for one run fails before any seat is asked, and names the files to leave out", async () => {
     const repo = tempRepo(1)
     writeFileSync(join(repo, "generated.txt"), "generated line\n".repeat(200_000))

@@ -65,6 +65,7 @@ a.commit[data-copied]::after { content: attr(data-copied); font-weight: 600; }
 .since-bar button, .copy-findings, .copy-finding { font-size: 12px; font-weight: 500; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 4px 11px; cursor: pointer; }
 .since-bar button:hover, .copy-findings:hover, .copy-finding:hover { background: var(--surface-2); color: var(--text); }
 .since-bar button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .copy-findings { float: right; letter-spacing: 0; }
 .copy-finding { padding: 1px 9px; }
 .since { font-size: 11.5px; font-weight: 600; color: var(--muted); }

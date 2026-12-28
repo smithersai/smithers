@@ -8,7 +8,7 @@ import type { ReviewRevision } from "../workflow/reviewRevisionSchema.ts"
 import type { ReviewRunOutput } from "../workflow/reviewRunOutputSchema.ts"
 import type { ChangedFile } from "./changedFileSchema.ts"
 import type { Changes } from "./changesSchema.ts"
-import { type CitationCount, citationsFor, type Cite } from "./citations.ts"
+import { type CitationCount, citationsFor, type Cite, numberedLines } from "./citations.ts"
 import { describeChange } from "./describeChange.ts"
 import { escapeHtml } from "./escapeHtml.ts"
 import { findingMarkdown, findingsMarkdown } from "./findingsMarkdown.ts"
@@ -516,7 +516,16 @@ export async function renderWalkthroughHtml(opts: {
 
   const orphanComments = comments.filter((comment) => !fileByPath.has(comment.path))
   const findingsIndex = findingsIndexSection(comments, findingIds, orphanComments, fileByPath, opts.revision)
-  const { cite, count: citations } = citationsFor(files, anchorByPath)
+  const { cite, count: citations } = citationsFor(files, anchorByPath, (file) => {
+    const render = renders.get(file.path)
+    // The plain renderer cuts a long diff short, so its rows say what the page shows.
+    return render?.renderer === "fallback"
+      ? Array.from(
+        render.body.matchAll(file.status === "deleted" ? /<tr[^>]* data-old="(\d+)"/g : /<tr[^>]* data-new="(\d+)"/g),
+        ([, line]) => Number(line)
+      )
+      : numberedLines(file)
+  })
   // The chapters are rendered before the header, which prints how many of their citations were found.
   const chips = () =>
     [
