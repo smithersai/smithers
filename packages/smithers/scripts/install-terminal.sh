@@ -15,6 +15,12 @@ package=@smthrs/cli@1.0.0-rc.29
 version=${package##*@}
 node_version=26.15.1
 entry=node_modules/@smthrs/cli/bin/smithers.mjs
+# What npm installs. The Claude Agent SDK brings its own copy of Claude Code, about 300 MB. Smithers only runs the one on
+# PATH, so an empty package takes its place on every platform. After an edit here, run lock-terminal.mjs beside this file.
+manifest='{"private":true,"dependencies":{"@smthrs/cli":"'$version'"},"overrides":{
+"@anthropic-ai/claude-agent-sdk-darwin-arm64":"file:./unused","@anthropic-ai/claude-agent-sdk-darwin-x64":"file:./unused",
+"@anthropic-ai/claude-agent-sdk-linux-arm64":"file:./unused","@anthropic-ai/claude-agent-sdk-linux-arm64-musl":"file:./unused",
+"@anthropic-ai/claude-agent-sdk-linux-x64":"file:./unused","@anthropic-ai/claude-agent-sdk-linux-x64-musl":"file:./unused"}}'
 url=https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh
 # In the install directory this file means the installer owns it. In a tree it is empty until the tree is ready to use.
 mark=.smthrs-terminal
@@ -131,15 +137,20 @@ install_cli() {
   for name in $(env | sed -n 's/^\([Nn][Pp][Mm]_[Cc][Oo][Nn][Ff][Ii][Gg]_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
   new_tree cli "$version"
   release=$building cli=$building/$entry
-  # The Claude Agent SDK brings its own copy of Claude Code, about 300 MB. Smithers only runs the one on PATH, so an
-  # empty package takes its place.
-  agent=@anthropic-ai/claude-agent-sdk-$target
   mkdir "$release/unused"
   say '{"name":"unused","version":"0.0.0"}' >"$release/unused/package.json"
-  say "{\"private\":true,\"overrides\":{\"$agent\":\"file:./unused\",\"$agent-musl\":\"file:./unused\"}}" \
-    >"$release/package.json"
+  say "$manifest" >"$release/package.json"
+  # The lockfile names every package by version and hash, and saves npm looking each one up. While the one on main is for
+  # another release, or cannot be read, npm resolves the packages itself.
+  verb=install
+  if curl --proto '=https' --tlsv1.2 -fsSL --max-time 30 -o "$release/package-lock.json" "${url%.sh}.lock.json" \
+    2>/dev/null && grep -q "\"@smthrs/cli\": \"$version\"" "$release/package-lock.json"; then
+    verb=ci
+  else
+    rm -f "$release/package-lock.json"
+  fi
   # npm starts through `env node`, so the chosen Node goes first on its PATH.
-  PATH="${node%/*}:$PATH" "${node%/*}/npm" install "$package" --prefix "$release" --global=false \
+  PATH="${node%/*}:$PATH" "${node%/*}/npm" "$verb" --prefix "$release" --global=false \
     --ignore-scripts --omit=dev --no-audit --no-fund --no-update-notifier --loglevel=error \
     --registry=https://registry.npmjs.org/ --cache "$release/.npm" \
     --userconfig "$release/.npm/user.npmrc" --globalconfig "$release/.npm/global.npmrc" ||

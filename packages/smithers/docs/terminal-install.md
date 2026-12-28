@@ -57,6 +57,7 @@ Chat needs nothing else. A flow that edits files also needs [Jujutsu](https://jj
 
 - If your `PATH` has Node 26 (26.4 or later) with npm, the installer uses it. Otherwise it downloads Node and checks its SHA-256 before unpacking it.
 - The installer leaves out the copy of Claude Code that the Claude Agent SDK brings, about 300 MB. Smithers uses the Claude Code you install.
+- Every npm package comes at the version and hash recorded in [`install-terminal.lock.json`](https://github.com/smithersai/smithers/blob/main/packages/smithers/scripts/install-terminal.lock.json). If that file can't be read, npm picks the newest versions each package allows.
 - npm runs with package install scripts turned off. It ignores your npm settings and keeps its cache inside this directory until the install ends.
 - The installer doesn't edit your shell profile, install global packages, or replace or delete files it didn't create.
 

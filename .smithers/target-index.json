@@ -158675,6 +158675,14 @@
       },
       {
         "kind": "file",
+        "path": "packages/smithers/scripts/install-terminal.lock.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/scripts/lock-terminal.mjs"
+      },
+      {
+        "kind": "file",
         "path": "packages/smithers/scripts/install-cli.mjs"
       },
       {

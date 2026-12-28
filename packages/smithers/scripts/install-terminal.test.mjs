@@ -10,8 +10,10 @@ import {
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
+import { manifest } from "./lock-terminal.mjs"
 
 const source = readFileSync(new URL("./install-terminal.sh", import.meta.url), "utf8")
+const lockfile = readFileSync(new URL("./install-terminal.lock.json", import.meta.url), "utf8")
 const version = source.match(/^package=@smthrs\/cli@(\d+\.\d+\.\d+(?:-rc\.\d+)?)$/m)?.[1]
 const nodeVersion = source.match(/^node_version=(\d+\.\d+\.\d+)$/m)?.[1]
 /** The one release whose bare command the installer completes. It stays here when the pin moves on. */
@@ -49,9 +51,12 @@ case "$1" in
   *) : >"$LOG/restored" ;;
 esac`)
   program(join(tools, "uname"), `case $1 in -s) echo ${system} ;; -m) echo ${cpu} ;; esac`)
-  program(join(tools, "curl"), `printf '%s\\n' "$*" >>"$LOG/curl"
+  program(join(tools, "curl"), `call=$*
+case $call in *.lock.json) log=lock ;; *) log=curl ;; esac
+printf '%s\\n' "$call" >>"$LOG/$log"
 out=
 while [ $# -gt 1 ]; do if [ "$1" = -o ]; then out=$2; fi; shift; done
+if [ $log = lock ]; then if [ -e "$LOG/no-lock" ]; then exit 22; fi; cat "$LOCKFILE" >"$out"; exit; fi
 if [ -n "$out" ]; then cat "$ARCHIVE" >"$out"; else cat "$INSTALLER"; fi`)
 
   /** A Node that reports what the test says and runs scripts on the real one, with the stub npm beside it. */
@@ -66,6 +71,8 @@ if [ -e "$LOG/during-npm" ]; then mv "$LOG/during-npm" "$LOG/hook"; . "$LOG/hook
 while [ $# -gt 0 ]; do if [ "$1" = --prefix ]; then prefix=$2; fi; shift; done
 cat "$prefix/package.json" >"$LOG/npm-root"
 cat "$prefix/unused/package.json" >"$LOG/npm-unused"
+rm -f "$LOG/npm-lock"
+if [ -e "$prefix/package-lock.json" ]; then cat "$prefix/package-lock.json" >"$LOG/npm-lock"; fi
 mkdir -p "$prefix/node_modules/@smthrs/cli/bin"
 cat "$CLI" >"$prefix/node_modules/@smthrs/cli/bin/smithers.mjs"`)
   }
@@ -81,6 +88,7 @@ cat "$CLI" >"$prefix/node_modules/@smthrs/cli/bin/smithers.mjs"`)
   const digest = createHash("sha256").update(readFileSync(archive)).digest("hex")
   const installer = source.replace(pin, (_, prefix) => `${prefix}${digest} `)
   writeFileSync(join(dir, "installer.sh"), installer)
+  writeFileSync(join(dir, "lock.json"), lockfile)
 
   /**
    * The version npm serves next. Its `tui` starts unless the test asks for a model or a failure: then it refuses as
@@ -116,7 +124,7 @@ else {
     timeout: 60_000,
     env: {
       PATH: tools, HOME: home, SHELL: "/bin/sh", TERM: "xterm", LOG: log,
-      ARCHIVE: archive, INSTALLER: join(dir, "installer.sh"), CLI: join(dir, "cli.mjs"), ...extra
+      ARCHIVE: archive, INSTALLER: join(dir, "installer.sh"), LOCKFILE: join(dir, "lock.json"), CLI: join(dir, "cli.mjs"), ...extra
     }
   })
   const calls = (file) =>
@@ -196,11 +204,16 @@ for (const [system, cpu, target] of [
 
     const [download, ...others] = box.calls("curl")
     assert.deepEqual(others, [])
+    const [locked, ...more] = box.calls("lock")
+    assert.deepEqual(more, [])
+    assert.ok(locked.startsWith("--proto =https --tlsv1.2 -fsSL "))
+    assert.ok(locked.endsWith(" https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.lock.json"))
     assert.ok(download.includes("--proto =https"))
     assert.ok(download.endsWith(` https://nodejs.org/dist/v${nodeVersion}/node-v${nodeVersion}-${target}.tar.gz`))
 
     const npm = box.calls("npm")
-    assert.deepEqual(npm.slice(0, 2), ["install", `@smthrs/cli@${version}`])
+    assert.equal(npm[0], "ci")
+    assert.equal(box.calls("npm-lock").join("\n") + "\n", lockfile)
     for (const flag of ["--ignore-scripts", "--global=false", "--registry=https://registry.npmjs.org/"]) {
       assert.ok(npm.includes(flag), flag)
     }
@@ -208,10 +221,12 @@ for (const [system, cpu, target] of [
       assert.ok(npm[npm.indexOf(flag) + 1].startsWith(`${box.root}/`), flag)
     }
     // The Agent SDK's own Claude Code is replaced by an empty local package, for this platform and either libc.
-    const agent = `@anthropic-ai/claude-agent-sdk-${target}`
-    assert.deepEqual(JSON.parse(box.calls("npm-root").join("")), {
-      private: true, overrides: { [agent]: "file:./unused", [`${agent}-musl`]: "file:./unused" }
-    })
+    const root = JSON.parse(box.calls("npm-root").join(""))
+    assert.deepEqual(root, manifest(source))
+    assert.deepEqual(root.dependencies, { "@smthrs/cli": version })
+    for (const name of target.startsWith("linux") ? [target, `${target}-musl`] : [target]) {
+      assert.equal(root.overrides[`@anthropic-ai/claude-agent-sdk-${name}`], "file:./unused")
+    }
     assert.deepEqual(JSON.parse(box.calls("npm-unused").join("")), { name: "unused", version: "0.0.0" })
     // npm finds the private Node, and none of the person's npm settings reach it.
     const [node] = box.trees("node")
@@ -225,6 +240,41 @@ for (const [system, cpu, target] of [
     assert.equal(box.shell(`${line}\ncommand -v smthrs`).stdout, `${box.command}\n`)
   })
 }
+
+test("without a lockfile for this release, npm resolves the packages itself", posix, (t) => {
+  const box = machine(t)
+  const resolved = () => {
+    assert.equal(box.calls("npm")[0], "install")
+    assert.deepEqual(box.calls("npm-lock"), [])
+    assert.deepEqual(JSON.parse(box.calls("npm-root").join("")).dependencies, { "@smthrs/cli": version })
+  }
+  // The lockfile on main is for the release before or after this one.
+  writeFileSync(join(box.dir, "lock.json"), lockfile.replaceAll(version, "0.0.1"))
+  succeeds(box.install())
+  resolved()
+  box.flag("no-lock")
+  succeeds(box.install(["repair"]))
+  resolved()
+})
+
+test("the lockfile covers this release on every platform, by hash, without a second Claude Code", () => {
+  const { packages } = JSON.parse(lockfile)
+  assert.deepEqual(packages[""].dependencies, { "@smthrs/cli": version }, "run lock-terminal.mjs")
+  assert.equal(packages["node_modules/@smthrs/cli"].version, version)
+  const unused = "node_modules/@anthropic-ai/claude-agent-sdk/unused"
+  for (const [path, entry] of Object.entries(packages)) {
+    if (path === "" || path === unused) continue
+    if (entry.link) assert.equal(entry.resolved, unused, path)
+    else {
+      assert.ok(entry.resolved.startsWith("https://registry.npmjs.org/"), path)
+      assert.match(entry.integrity, /^sha512-/, path)
+    }
+  }
+  for (const target of ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"]) {
+    assert.ok(packages[`node_modules/@opentui/core-${target}`], target)
+    assert.equal(packages[`node_modules/@anthropic-ai/claude-agent-sdk-${target}`].link, true, target)
+  }
+})
 
 test("a machine without jj is told which flows need it, and one with jj is not", posix, (t) => {
   const box = machine(t)

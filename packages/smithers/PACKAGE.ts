@@ -472,6 +472,8 @@ const cliInstall = Smithers.NodeTest({
   ]),
   srcs: [
     Smithers.file("//packages/smithers/scripts/install-terminal.sh"),
+    Smithers.file("//packages/smithers/scripts/install-terminal.lock.json"),
+    Smithers.file("//packages/smithers/scripts/lock-terminal.mjs"),
     Smithers.file("//packages/smithers/scripts/install-cli.mjs"),
     Smithers.file("//packages/smithers/scripts/build-cli.mjs")
   ]
