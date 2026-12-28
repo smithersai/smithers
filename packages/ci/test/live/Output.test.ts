@@ -7,6 +7,7 @@ import { files } from "../../src/generate/Files.vibe"
 import { workspacePath } from "../../src/generate/Render.ts"
 import { assemble } from "../../src/inventory/Draft.vibe"
 import { readWorkflow } from "../../src/inventory/GithubActions.vibe"
+import { check } from "../../src/live/Check.vibe"
 import { outputName, publishOutput } from "../../src/live/Output.ts"
 import { bin, observes, spawn } from "../cli/repo.ts"
 import { repository, temporary } from "../native/repo.ts"
@@ -47,13 +48,36 @@ it("exports only the selected Actions machine's build on cold and warm checks", 
   const run = (...args: Array<string>) => spawn(bin, ["check", "--json", ...args], root, env)
   const output = ["--output-machine", "ci.yml:build", "--output-root", "lib"]
   const lib = join(root, "lib")
+  const invoke = (...flags: Array<string>) => check(["--json", ...flags], root, env)
+  for (
+    const flags of [
+      ["--output-root", "lib"],
+      ["--output-machine", "ci.yml:build"],
+      ["--output-machine", " ", "--output-root", "lib"],
+      ["--output-machine", "build\nname", "--output-root", "lib"],
+      ["--output-machine", "ci.yml:build", "--output-root", "../lib"],
+      [...output, "--base", "HEAD"],
+      [...output, "--remote", "pool"]
+    ]
+  ) {
+    expect(await invoke(...flags)).toBe(2)
+    expect(existsSync(lib)).toBe(false)
+  }
+  const keys = new Map<string, string>()
   for (const pass of ["cold", "warm", "changed"]) {
     if (pass === "changed") writeFileSync(join(root, "source"), "updated")
     const result = await run(...output)
     expect(result.code, result.stderr).toBe(0)
     const summary = JSON.parse(result.stdout)
     expect(summary.output).toEqual({ machine: "ci.yml:build", root: "lib", files: 50 })
+    expect(summary).toMatchObject({ ok: true, stale: false, dirty: pass === "changed", cacheEnabled: true })
     expect(summary.results).toHaveLength(2)
+    for (const row of summary.results) {
+      expect(row.verdict).toBe("pass")
+      expect(row.key).toMatch(/^[0-9a-f]{64}$/)
+      if (pass === "cold") keys.set(row.label, row.key)
+      if (pass === "warm") expect(row.key).toBe(keys.get(row.label))
+    }
     if (pass === "warm" && observes) expect(summary.results).toMatchObject([{ status: "hit" }, { status: "hit" }])
     expect(readFileSync(join(lib, "25.js"), "utf8")).toBe(pass === "changed" ? "updated" : "original")
     expect(readFileSync(join(lib, "types/25.d.ts"), "utf8")).toBe("declaration\n")
@@ -61,6 +85,16 @@ it("exports only the selected Actions machine's build on cold and warm checks", 
     rmSync(lib, { recursive: true })
   }
   writeFileSync(join(root, "source"), "original")
+  // Restore the cached build from the command API as well as the executable.
+  expect(await invoke(...output)).toBe(0)
+  const restored = join(lib, "25.js")
+  expect(readFileSync(restored, "utf8")).toBe("original")
+  writeFileSync(restored, "local")
+  expect(await invoke(...output)).toBe(4)
+  expect(readFileSync(restored, "utf8")).toBe("local")
+  rmSync(lib, { recursive: true })
+  expect(await invoke("--output-machine", "ci.yml:missing", "--output-root", "lib")).toBe(1)
+  expect(existsSync(lib)).toBe(false)
   expect((await run()).code).toBe(0)
   expect(existsSync(lib)).toBe(false)
   const missing = await run("--output-machine", "ci.yml:missing", "--output-root", "lib")
