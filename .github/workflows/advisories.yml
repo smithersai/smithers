@@ -1,0 +1,40 @@
+name: Dependency advisories
+on:
+  # An advisory is published after the version it names, so an unchanged
+  # lockfile needs the daily run.
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "pnpm-lock.yaml"
+      - "bun.lock"
+      - "Cargo.lock"
+      - "packages/smithers/scripts/install-terminal.lock.json"
+      - "packages/repo-targets/contracts/check-advisories.mjs"
+      - ".github/workflows/advisories.yml"
+  pull_request:
+    paths:
+      - "pnpm-lock.yaml"
+      - "bun.lock"
+      - "Cargo.lock"
+      - "packages/smithers/scripts/install-terminal.lock.json"
+      - "packages/repo-targets/contracts/check-advisories.mjs"
+      - ".github/workflows/advisories.yml"
+permissions:
+  contents: read
+jobs:
+  advisories:
+    name: Locked versions against OSV
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+      # Nothing is installed first: an install is what a malware record must stop.
+      - run: node packages/repo-targets/contracts/check-advisories.mjs

@@ -602,6 +602,26 @@ const lockfileParityUnit = Smithers.NodeTest({
 })
 
 /**
+ * Pins how the published-advisory gate reads the lockfiles and answers OSV.
+ *
+ * The gate itself asks a live service, so it is not a target:
+ * `.github/workflows/advisories.yml` runs it daily and on lockfile changes.
+ *
+ * @since 1.0.0
+ * @category test
+ */
+const advisoriesUnit = Smithers.NodeTest({
+  runner: Smithers.testRunner([Smithers.file("//packages/repo-targets/contracts/check-advisories.test.mjs")]),
+  srcs: [
+    ...contracts,
+    Smithers.file("//pnpm-lock.yaml"),
+    Smithers.file("//bun.lock"),
+    Smithers.file("//Cargo.lock"),
+    Smithers.file("//packages/smithers/scripts/install-terminal.lock.json")
+  ]
+}).provide(workflowSources)
+
+/**
  * Every import a workspace source makes is declared by that workspace, and no
  * source in any workspace member or `.smithers` directory imports a durable
  * runtime or model SDK that "Everything is a durable flow" in the root
@@ -1006,6 +1026,7 @@ export const Package = Smithers.Package({
     workflowSources,
     lockfileParity,
     lockfileParityUnit,
+    advisoriesUnit,
     dependencyBoundaries,
     dependencyBoundariesUnit,
     conformanceCheck,
