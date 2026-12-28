@@ -139,7 +139,11 @@ export const Invocation = Schema.Struct({
   flow: Schema.String,
   /** The caller's input, as JSON. `null` when the caller supplied none. */
   input: Schema.Json,
-  /** The rendered markdown body, or the empty string for a module flow. */
+  /**
+   * The rendered markdown body, or the empty string for a module flow. `input`
+   * is not in it, and declared inputs are still written `[args.<name>]`. A
+   * delegate that gives the body to a model uses `Registry.runPrompt`.
+   */
   prompt: Schema.String,
   /** The seat the descriptor declared, or `null`. */
   model: Schema.NullOr(Descriptor.ModelSelection),

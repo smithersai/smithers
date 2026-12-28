@@ -332,6 +332,19 @@ describe("proposing a flow", () => {
     expect(await refusalOf({ name })).toMatchObject({ _tag: "/cli/UsageError" })
   })
 
+  it("refuses a flow that already takes named inputs", async () => {
+    await writeFile(
+      join(flows, flowId, "flow.mdx"),
+      source("capabilities: []\nmetadata:\n  smithers.input.result: All tests passed\n")
+        .replace("Summarize the arguments.", "Summarize [args.result].")
+    )
+    expect(await refusalOf({})).toMatchObject({
+      code: "already_parameterized",
+      message: expect.stringContaining("already takes result")
+    })
+    expect(await readdir(flows)).toEqual([flowId])
+  })
+
   it("refuses a flow edited since the run", async () => {
     const executionDigest = await run(digestOnDisk)
     await writeFile(join(flows, flowId, "flow.mdx"), source().replace("Summarize the", "Translate the"))

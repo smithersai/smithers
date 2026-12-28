@@ -14,32 +14,51 @@ installTerminalHooks()
 
 const login = JSON.stringify({ tokens: { access_token: "fixture-access-token" } })
 
-/** An empty home, no Claude on PATH and no key. `saved` saves a Codex login; `codex` is a stand-in Codex's script. */
-const bare = async ({ codex, saved = false }: { readonly codex?: string; readonly saved?: boolean } = {}) => {
+/**
+ * An empty home, no Claude on PATH and no key. `saved` saves a Codex login;
+ * `codex` is a stand-in Codex's script; `files` fills the project; `modes`
+ * prints the terminal's modes once Smithers ends, and keeps its exit code.
+ * Everything the terminal is sent is also written to `output` under `root`.
+ */
+const bare = async ({ codex, env = {}, files = {}, modes = false, saved = false }: {
+  readonly codex?: string
+  readonly env?: Readonly<Record<string, string>>
+  readonly files?: Readonly<Record<string, string>>
+  readonly modes?: boolean
+  readonly saved?: boolean
+} = {}) => {
   const root = mkdtempSync(join(tmpdir(), "tui-setup-"))
   const [home, project, scratch, tools] = ["home", "project", "scratch", "tools"].map((name) => join(root, name))
   for (const directory of [home!, project!, scratch!, tools!]) mkdirSync(directory)
   mkdirSync(join(home!, ".codex"))
   if (saved) writeFileSync(join(home!, ".codex", "auth.json"), login)
   if (codex !== undefined) writeFileSync(join(tools!, "codex"), `#!/bin/sh\n${codex}\n`, { mode: 0o755 })
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(project!, name), text)
+  const smithers = `${bunCommand} ${join(app, "src", "main.tsx")} ${project}`
+  const wrapper = join(root, "run")
+  // The shell outlives the signals the terminal sends both of them; its child gets their defaults back.
+  writeFileSync(wrapper, `trap : INT QUIT TERM\n${smithers}\ncode=$?\nstty -a\nexit $code\n`)
   const tui = await openTerminal({
     cwd: project!,
-    command: `${bunCommand} ${join(app, "src", "main.tsx")} ${project}`,
+    command: modes ? `/bin/sh ${wrapper}` : smithers,
+    captureOutput: join(root, "output"),
     env: {
       PATH: `${tools}:/usr/bin:/bin`,
       HOME: home!,
       CODEX_HOME: join(home!, ".codex"),
       TMPDIR: scratch!,
-      SMITHERS_TUI_SESSION_DIR: join(root, "sessions")
+      SMITHERS_TUI_SESSION_DIR: join(root, "sessions"),
+      ...env
     }
   })
   await tui.until((screen) => screen.includes("No model is connected yet.") && screen.includes("> "), 30_000, "menu")
-  return { tui, project: project!, scratch: scratch! }
+  return { tui, root, project: project!, scratch: scratch! }
 }
 
 test("a machine with no model runs the practice repair, returns to the menu and quits cleanly", async () => {
   const { project, scratch, tui } = await bare()
-  await tui.type("1")
+  expect(tui.screen()).toContain("Start with 1, or 3 if you have no account.")
+  await tui.type("3")
   await tui.press(key.enter)
   await tui.until((screen) => screen.includes("check.mjs passed in a new process"), 30_000, "practice repair")
   await tui.type("q")
@@ -105,6 +124,222 @@ test("Ctrl+C leaves the menu as an interrupt and Ctrl+D as a quit", async () => 
   expect(await interrupted.tui.waitForExit()).toEqual({ code: 130 })
   await ended.tui.press(key.ctrlD)
   expect(await ended.tui.waitForExit()).toEqual({ code: 0 })
+}, 90_000)
+
+const refusedKey = "sk-synthetic-refused-0001"
+const sessionKey = "sk-synthetic-accepted-0002"
+
+const cell = (code: string) => `\`\`\`cell\n${code}\n\`\`\``
+const coordinates = (body: string) => body.includes("You are the fast conversational coordinator")
+
+/** Its coordinator delegates one fix, and its worker makes it. */
+const fixing = () => {
+  const turns = { coordinator: 0, worker: 0 }
+  return (body: string): string => {
+    if (body.includes("Summarize this background agent task")) return "Fix the addition function"
+    if (coordinates(body)) {
+      return cell(
+        turns.coordinator++ === 0
+          ? `await ctx.call("agent.delegate", { id: "add", title: "Fix add", prompt: "Fix the addition function." }); ctx.done("")`
+          : `ctx.done("")`
+      )
+    }
+    return cell(
+      turns.worker++ === 0
+        ? `const result = await ctx.call("edit", { path: "math.js", oldString: "a - b", newString: "a + b" }); if (result.ok !== false) ctx.done("Fixed math.js.")`
+        : `ctx.done("Fixed math.js.")`
+    )
+  }
+}
+
+/** An OpenAI-compatible provider on this machine that accepts only `sessionKey` and says what `answerTo` does. */
+const localProvider = (answerTo: (body: string) => string) => {
+  const seen: Array<{ readonly path: string; readonly key: string | null }> = []
+  const chunk = (delta: object, finish: string | null) =>
+    `data: ${
+      JSON.stringify({
+        id: "c",
+        object: "chat.completion.chunk",
+        created: 0,
+        model: "m",
+        choices: [{ index: 0, delta, finish_reason: finish }],
+        // The default budget meters what the provider reports.
+        ...(finish === null ? {} : { usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })
+      })
+    }\n\n`
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: async (request) => {
+      const path = new URL(request.url).pathname
+      const key = request.headers.get("authorization")
+      seen.push({ path, key })
+      if (key !== `Bearer ${sessionKey}`) return Response.json({ error: { message: "Bad key" } }, { status: 401 })
+      if (path === "/v1/models") return Response.json({ object: "list", data: [] })
+      const content = answerTo(await request.text())
+      return new Response(`${chunk({ role: "assistant", content }, null)}${chunk({}, "stop")}data: [DONE]\n\n`, {
+        headers: { "content-type": "text/event-stream" }
+      })
+    }
+  })
+  return { seen, server, env: { SMITHERS_OPENAI_COMPATIBLE_BASE_URL: `http://127.0.0.1:${server.port}` } }
+}
+
+/** The files under `root` whose bytes include `text`. */
+const filesWith = (root: string, text: string): ReadonlyArray<string> =>
+  readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name))
+    .filter((file) => readFileSync(file).includes(text))
+
+const keyPrompt = (screen: string) => /OpenAI API key:\s*$/.test(screen)
+
+test("an API key typed at the menu starts a first edit on the same terminal, and nothing else gets it", async () => {
+  const { env, seen, server } = localProvider(fixing())
+  try {
+    const { project, root, tui } = await bare({
+      env,
+      files: { "math.js": "export const add = (a, b) => a - b\n" }
+    })
+    await tui.type("1")
+    await tui.press(key.enter)
+    await tui.until(keyPrompt, 15_000, "key prompt")
+    await tui.type(refusedKey)
+    expect(tui.screen()).not.toContain("sk-synthetic")
+    await tui.press(key.enter)
+    await tui.until((screen) => screen.includes("refused that key."), 15_000, "refusal")
+
+    await tui.type("1")
+    await tui.press(key.enter)
+    await tui.until(keyPrompt, 15_000, "second key prompt")
+    await tui.type(sessionKey)
+    await tui.press(key.enter)
+    await tui.until(drawn, 45_000, "chat")
+
+    await tui.type("Fix the addition function.")
+    await tui.press(key.enter)
+    await tui.until((screen) => screen.includes("Fixed math.js.") && idle(screen), 60_000, "worker answer")
+    expect(readFileSync(join(project, "math.js"), "utf8")).toContain("a + b")
+
+    await tui.type("!echo typed:${OPENAI_API_KEY-none}")
+    await tui.press(key.enter)
+    await tui.until((screen) => screen.includes("typed:none"), 15_000, "shell without the key")
+    await tui.until(idle, 15_000, "idle chat")
+    await tui.type("/exit")
+    await tui.press(key.enter)
+    expect(await tui.waitForExit(15_000)).toEqual({ code: 0 })
+
+    expect(seen.filter(({ path }) => path === "/v1/models").map((request) => request.key)).toEqual([
+      `Bearer ${refusedKey}`,
+      `Bearer ${sessionKey}`
+    ])
+    const calls = seen.filter(({ path }) => path === "/v1/chat/completions")
+    expect(calls.length).toBeGreaterThanOrEqual(2)
+    expect(calls.every((request) => request.key === `Bearer ${sessionKey}`)).toBe(true)
+    // The home, project, sessions, engine stores and everything the terminal showed.
+    expect(filesWith(root, "Fixed math.js.").length).toBeGreaterThan(0)
+    expect(filesWith(root, refusedKey)).toEqual([])
+    expect(filesWith(root, sessionKey)).toEqual([])
+  } finally {
+    await server.stop(true)
+  }
+}, 240_000)
+
+test("a key typed at the menu also runs the flow saved from that chat, on the same terminal", async () => {
+  const { env, seen, server } = localProvider((body) =>
+    cell(
+      coordinates(body)
+        ? `ctx.done("math.js exports add.")`
+        : body.includes("Say what [args] exports.") && body.includes("## args\\n\\nother.js")
+        ? `ctx.done("other.js exports sub.")`
+        : `ctx.done("Unexpected request.")`
+    )
+  )
+  try {
+    const { project, root, tui } = await bare({
+      env,
+      files: { "math.js": "export const add = (a, b) => a + b\n", "other.js": "export const sub = (a, b) => a - b\n" }
+    })
+    await tui.type("1")
+    await tui.press(key.enter)
+    await tui.until(keyPrompt, 15_000, "key prompt")
+    await tui.type(sessionKey)
+    await tui.press(key.enter)
+    await tui.until(drawn, 45_000, "chat")
+    await tui.type("Say what math.js exports.")
+    await tui.press(key.enter)
+    await tui.until((screen) => screen.includes("math.js exports add.") && idle(screen), 60_000, "answer")
+
+    await tui.type("/save-flow")
+    await tui.press(key.enter)
+    await tui.until((screen) => screen.includes("[x] Say what math.js exports."), 30_000, "steps")
+    await tui.press(key.enter)
+    await tui.until((screen) => screen.includes("Text to change"), 15_000, "draft form")
+    // Name, then the new text past the suggested `math.js`, then read access. The chat's model stays chosen.
+    await tui.type("say-exports")
+    await tui.press(key.tab)
+    await tui.press(key.tab)
+    await tui.type("other.js")
+    await tui.press(key.tab)
+    await tui.press("\x1b[C")
+    await tui.press(key.enter)
+    await tui.until((screen) => screen.includes("not saved yet"), 30_000, "draft")
+    await Bun.sleep(Approvals.armMs + 100)
+    await tui.press("y")
+    await tui.until((screen) => screen.includes("saved as a draft"), 30_000, "saved flow")
+    const saved = readFileSync(join(project, ".smithers", "flows", "say-exports", "flow.mdx"), "utf8")
+    expect(saved).toMatch(/^model: "openai:/m)
+    expect(saved).toContain("Say what [args] exports.")
+
+    await tui.press("r")
+    await tui.until((screen) => screen.includes("Run say-exports"), 15_000, "run form")
+    await tui.type("other.js")
+    await tui.press(key.enter)
+    await tui.until((screen) => /✓ say-exports · \S+ → other\.js exports sub\./.test(screen), 90_000, "flow answer")
+    await tui.type("/exit")
+    await tui.press(key.enter)
+    expect(await tui.waitForExit(15_000)).toEqual({ code: 0 })
+
+    expect(seen.every((request) => request.key === `Bearer ${sessionKey}`)).toBe(true)
+    // The home, project, saved flow, sessions, engine stores and everything the terminal showed.
+    expect(filesWith(root, "other.js exports sub.").length).toBeGreaterThan(0)
+    expect(filesWith(root, sessionKey)).toEqual([])
+  } finally {
+    await server.stop(true)
+  }
+}, 300_000)
+
+test("Ctrl+C drops a half-typed key, and the menu echoes and answers again", async () => {
+  const { root, tui } = await bare()
+  await tui.type("1")
+  await tui.press(key.enter)
+  await tui.until(keyPrompt, 15_000, "key prompt")
+  await tui.type("sk-synthetic-half")
+  await tui.press(key.ctrlC)
+  await tui.until((screen) => screen.includes("No key was used."), 15_000, "menu")
+  await tui.type("9")
+  await tui.until((screen) => screen.includes("> 9"), 5_000, "echo")
+  // The first line after the cancelled read reaches the menu.
+  await tui.press(key.enter)
+  await tui.until((screen) => screen.includes("Type a number from 1 to 4, or q."), 5_000, "menu answer")
+  await tui.type("q")
+  await tui.press(key.enter)
+  expect(await tui.waitForExit()).toEqual({ code: 0 })
+  expect(filesWith(root, "sk-synthetic-half")).toEqual([])
+}, 90_000)
+
+test.each([
+  ["Ctrl+D", key.ctrlD, 0],
+  ["Ctrl+\\", key.ctrlBackslash, 131]
+])("%s at the key prompt ends Smithers with the terminal's echo back on", async (_name, press, code) => {
+  const { tui } = await bare({ modes: true })
+  await tui.type("1")
+  await tui.press(key.enter)
+  await tui.until(keyPrompt, 15_000, "key prompt")
+  await tui.press(press)
+  expect(await tui.waitForExit(10_000)).toEqual({ code })
+  expect(tui.screen()).toMatch(/(^|\s)icanon(\s|$)/m)
+  expect(tui.screen()).toMatch(/(^|\s)echo(\s|$)/m)
 }, 90_000)
 
 test("`smthrs` asks before a first edit, and `smthrs -c` continues that conversation", async () => {

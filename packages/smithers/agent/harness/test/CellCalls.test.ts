@@ -345,6 +345,31 @@ describe("CellCalls.make", () => {
     })
   })
 
+  it("refuses args a markdown flow cannot read, so the cell can correct them", async () => {
+    const descriptor = await discovered("summarize")
+    let ran = false
+    const result = await Effect.runPromise(
+      CellCalls.make({
+        registry: Registry.makeNoop({
+          getOption: () => Effect.succeed(Option.some(descriptor)),
+          runPrompt: () =>
+            Effect.fail(
+              registryError({ code: "invalid_input", method: "runPrompt", description: "inputs are file, check" })
+            )
+        }),
+        prompt: () =>
+          Effect.sync(() => {
+            ran = true
+            return succeeded("never")
+          })
+      }).run(callOf(descriptor, { args: "{" }))
+    )
+
+    expect(ran).toBe(false)
+    expect(result).toMatchObject({ outcome: "failure", code: "invalid_input" })
+    expect(result.message).toContain("inputs are file, check")
+  })
+
   it("answers from the executable binding even when an implementation shares the name", async () => {
     const seen: Array<string> = []
     const count = {

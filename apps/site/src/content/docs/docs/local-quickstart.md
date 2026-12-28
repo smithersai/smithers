@@ -15,6 +15,18 @@ This guide uses the coding CLI on macOS. For Smithers CI replay, use the [Linux 
 
 ## Start in your terminal
 
+On macOS or Linux, install Smithers for your account. The installer downloads and checks Node.js if needed. It leaves your shell profile alone.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh
+```
+
+Open your project and run `~/.smthrs/bin/smthrs`. The terminal asks before edits and commands. You still need a model for coding. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+
+To use the installer with a subscription or key, [connect a model](#connect-a-model) in your shell. Run `~/.smthrs/bin/smthrs` in place of `smthrs tui` below.
+
+### With npm
+
 Open an agent in a repository you already have. The terminal agent needs **Node.js 26.15.1 or later**. Check with `node --version`.
 
 ```sh
@@ -63,9 +75,11 @@ The agent asks before edits and most commands. Press **y** to allow one or **n**
 
 If no model is connected, a menu opens first. When Codex or Claude Code is installed and signed out, the menu can run its sign-in command in the same terminal. Press Ctrl+C to cancel a sign-in and return to the menu. A ChatGPT login you choose there lasts for that session; set `SMITHERS_OPENAI_AUTH=chatgpt` to keep using it.
 
+Without those tools, you can enter an OpenAI or Anthropic API key for this session. The terminal hides your typing. Model requests use your API account. For a walkthrough without an account, choose the practice repair.
+
 Continue the latest conversation in the directory with `smthrs -c`, or pick one with `smthrs -r`.
 
-To repeat the task on another file, type `/save-flow`. Choose your instructions, the text to change and the access the task needs. Review the files and press **y** to save. Press **t** to test the inputs offline or **r** to run the flow.
+To repeat the task on another file, type `/save-flow`. Choose your instructions and the access the task needs. Pick the words to replace on each run. For multiple inputs, enter a second or third change and its example. Each input starts with the original words. Review the files and press **y** to save. Press **t** to test the inputs offline or **r** to run the flow. A flow that edits files needs a Jujutsu workspace for snapshots. See [Save a conversation](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/save-as-flow.md).
 
 ## Build a durable coding flow
 

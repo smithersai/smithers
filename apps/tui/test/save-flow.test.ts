@@ -61,6 +61,26 @@ describe("the steps checklist", () => {
   })
 })
 
+describe("the run form", () => {
+  test("asks for one new text when the flow takes one", () => {
+    const { draft, fields } = SaveFlow.runFormOf(undefined)
+    expect(fields).toMatchObject([{ name: "args", label: "New input", required: true }])
+    expect(draft).toEqual({})
+  })
+
+  test("shows every named input with its default, and none is required", () => {
+    const { draft, fields } = SaveFlow.runFormOf([
+      { name: "file", default: "src/math.js", example: "src/tax.js" },
+      { name: "check", default: "npm test", example: "npm run check" }
+    ])
+    expect(fields.map(({ kind, label, name, required }) => [name, label, kind, required])).toEqual([
+      ["file", "file", "text", false],
+      ["check", "check", "text", false]
+    ])
+    expect(draft).toEqual({ file: "src/math.js", check: "npm test" })
+  })
+})
+
 test.each<[ReadonlyArray<string>, string]>([
   [["Rename `total` in src/cart.ts"], "total"],
   [["Fix it", "Summarize src/cart.ts."], "src/cart.ts"],

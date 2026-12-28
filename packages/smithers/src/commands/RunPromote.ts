@@ -244,6 +244,13 @@ const sourceOf = (evidence: Evidence) =>
     if (body._tag !== "Prompt") {
       return yield* ineligible(evidence.runId, `flow ${evidence.flowId} is code, which a data-only flow cannot hold`)
     }
+    if (body.inputs !== undefined) {
+      return yield* refused(
+        "already_parameterized",
+        `Flow ${evidence.flowId} already takes ${body.inputs.map(({ name }) => name).join(", ")}. ` +
+          "Start it with other input instead."
+      )
+    }
     return { descriptor, body: body.text.trim() }
   })
 

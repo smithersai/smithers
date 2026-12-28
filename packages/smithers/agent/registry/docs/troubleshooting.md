@@ -132,6 +132,20 @@ renders as a prompt.
 module path, and run the module through `Executable`. Branch on
 `descriptor.body._tag` when the caller does not know which kind it has.
 
+### invalid_input
+
+**What happened.** `runPrompt` named a flow that declares inputs, and one of
+these is true:
+
+- `args` starts with `{` but is not a JSON object of text by input name, or it
+  names an input the flow does not declare. The message lists the inputs and
+  never repeats `args`.
+- The flow's body says `[args.<name>]` for an input its `metadata` does not
+  declare. The message names that placeholder.
+
+**What to change.** Pass `MarkdownFlow.writeArgs` over the declared names, or
+declare the missing `smithers.input.<name>` in the flow file.
+
 ### invalid_pack
 
 **What happened.** One of three things:

@@ -100,6 +100,71 @@ describe("checking a discovered flow", () => {
   })
 })
 
+describe("checking a flow with named inputs", () => {
+  const declared = "metadata:\n  smithers.input.file: src/math.js\n  smithers.input.check: npm test\n"
+  const named = async (cases: FlowContract.Contract["cases"], task = "Fix [args.file], then run [args.check]") => {
+    await writeFile(
+      join(directory, "flow.mdx"),
+      `---\ndescription: Fix a file.\ncapabilities: []\n${declared}---\n\n${task}\n`
+    )
+    await writeFile(file, JSON.stringify({ ...contract(), input: cases[0]!.input, cases }))
+  }
+  const original = {
+    name: "original",
+    input: { args: "{\"file\":\"src/math.js\"}" },
+    task: "Fix src/math.js, then run npm test",
+    absent: []
+  }
+  const changed = {
+    name: "changed",
+    input: { args: "{\"file\":\"src/tax.js\",\"check\":\"npm run check\"}" },
+    task: "Fix src/tax.js, then run npm run check",
+    absent: ["src/math.js", "npm test"]
+  }
+
+  it("fills each input in place, uses the default of one left out, and lists both", async () => {
+    await named([original, changed])
+    const report = await passes()
+    expect(report.inputs).toEqual([{ name: "file", default: "src/math.js" }, { name: "check", default: "npm test" }])
+    const shown = FlowContract.describe(report)
+    expect(shown).toContain(`args ${changed.input.args}`)
+    expect(shown).toContain("Input         check, \"npm test\" when left out")
+  })
+
+  it("takes text that names no input as the first one", async () => {
+    await named([{ ...original, input: { args: "src/math.js" } }, changed])
+    expect(await passes()).toMatchObject({ passed: true })
+  })
+
+  it.each<[string, string, string]>([
+    ["input the flow does not declare", "{\"folder\":\"src/tax.js\"}", "This flow's inputs are file, check"],
+    ["input that is not text by name", "{\"file\": src/tax.js", "This flow's inputs are file, check"]
+  ])("fails on %s, and says which it takes", async (_name, args, reason) => {
+    // The recorded task repeats the args, so the contract itself is well formed.
+    await named([original, { ...changed, input: { args }, task: `Fix src/tax.js ${args}`, absent: [] }])
+    expect(await refusal()).toMatchObject({
+      code: "flow_contract_failed",
+      message: expect.stringContaining(reason)
+    })
+  })
+
+  it("fails on instructions that name an input the flow does not declare", async () => {
+    await named([original, changed], "Fix [args.file], then run [args.script]")
+    expect(await refusal()).toMatchObject({
+      code: "flow_contract_failed",
+      message: expect.stringContaining("[args.script], an input it does not declare")
+    })
+  })
+
+  it("refuses a case whose task leaves out one of its values", async () => {
+    await named([original, { ...changed, task: "Fix src/tax.js, then stop" }])
+    expect(await refusal()).toMatchObject({
+      code: "flow_contract_invalid",
+      message: expect.stringContaining("without its args")
+    })
+  })
+})
+
 describe("a contract that could not fail", () => {
   const [original, changed] = contract().cases as [
     FlowContract.Contract["cases"][number],

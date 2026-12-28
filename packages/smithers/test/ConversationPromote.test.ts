@@ -12,6 +12,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import * as ConversationPromote from "../src/commands/ConversationPromote.ts"
+import type * as FlowContract from "../src/commands/FlowContract.ts"
 import * as Delegate from "../src/Delegate.ts"
 import * as Providers from "../src/Providers.ts"
 
@@ -426,6 +427,176 @@ describe("drafting a flow", () => {
 
   it.each(["../escape", "nested/name", ""])("refuses the name %j as a usage error", async (name) => {
     expect(await refusalOf({ name })).toMatchObject({ _tag: "/cli/UsageError" })
+  })
+})
+
+describe("drafting a flow with several inputs", () => {
+  const typed = "Fix the failing test in src/math.js, then run npm test"
+  const talk = [...turn(typed), ...turn("Explain the change to src/math.js")]
+  const several: Partial<ConversationPromote.Request> = {
+    instructions: [1],
+    vary: "src/math.js",
+    example: "src/tax.js",
+    also: [{ vary: "npm test", example: "npm run check" }],
+    names: ["file", "check"]
+  }
+  const task = "Fix the failing test in [args.file], then run [args.check]"
+
+  it("puts each new text where the old one was, and keeps the old one for an input left out", async () => {
+    const proposal = await run(draft(several, talk))
+    expect(contents(proposal, "flow.mdx")).toBe([
+      "---",
+      `description: "${task} (draft from a conversation)"`,
+      "capabilities: [\"fs:read:**\",\"fs:write:**\"]",
+      "metadata: {\"smithers.input.file\":\"src/math.js\",\"smithers.input.check\":\"npm test\"}",
+      "disable-model-invocation: true",
+      "---",
+      "",
+      task,
+      ""
+    ].join("\n"))
+    expect(proposal.changed).toBe("Fix the failing test in src/tax.js, then run npm run check")
+    const { cases } = JSON.parse(contents(proposal, "contract.json")) as FlowContract.Contract
+    expect(cases.map(({ absent, input, task: expected }) => [input.args, expected, absent])).toEqual([
+      ["{\"file\":\"src/math.js\",\"check\":\"npm test\"}", typed, []],
+      ["{\"file\":\"src/tax.js\"}", "Fix the failing test in src/tax.js, then run npm test", []],
+      [
+        "{\"file\":\"src/tax.js\",\"check\":\"npm run check\"}",
+        "Fix the failing test in src/tax.js, then run npm run check",
+        ["src/math.js", "npm test"]
+      ]
+    ])
+    const shown = ConversationPromote.render(proposal)
+    for (
+      const each of [
+        "Input         file, in place of \"src/math.js\", its default",
+        "Input         check, in place of \"npm test\", its default",
+        "--- the task when file is \"src/tax.js\" and check is \"npm run check\"",
+        proposal.changed,
+        ...proposal.files.map((each) => each.contents.trimEnd())
+      ]
+    ) expect(shown).toContain(each)
+    expect(existsSync(flows)).toBe(false)
+  })
+
+  it("replaces every mention across steps and names each input after its text", async () => {
+    const proposal = await run(draft({ ...several, instructions: [1, 2], names: undefined }, talk))
+    expect(proposal.inputs).toEqual([
+      { name: "src-math-js", default: "src/math.js", example: "src/tax.js" },
+      { name: "npm-test", default: "npm test", example: "npm run check" }
+    ])
+    expect(proposal.changed).toBe([
+      "Do these steps in order. Later steps build on earlier ones.",
+      "## Step 1",
+      "Fix the failing test in src/tax.js, then run npm run check",
+      "## Step 2",
+      "Explain the change to src/tax.js"
+    ].join("\n\n"))
+  })
+
+  it("skips a fallback name already taken by an earlier input", async () => {
+    const proposal = await run(
+      draft(
+        { instructions: [1], vary: "input-2", example: "other", also: [{ vary: "42" }] },
+        turn("Compare input-2 and 42")
+      )
+    )
+    expect(proposal.inputs?.map(({ name }) => name)).toEqual(["input-2", "input-3"])
+  })
+
+  it("checks the default of a single named input", async () => {
+    const proposal = await run(
+      draft({ instructions: [1], vary: "src/math.js", example: "src/tax.js", names: ["file"] }, talk)
+    )
+    await run(ConversationPromote.accept(proposal, proposal.digest, root))
+    expect((await run(ConversationPromote.test("cart"))).passed).toBe(true)
+    const flow = join(flows, "cart", "flow.mdx")
+    await writeFile(flow, contents(proposal, "flow.mdx").replace("src/math.js", "src/other.js"))
+    expect(await run(Effect.flip(ConversationPromote.test("cart")))).toMatchObject({ code: "flow_contract_failed" })
+  })
+
+  it("numbers an input whose text gives no name, or one already used", async () => {
+    const records = turn("Compare 42 with src/a.js and src a js")
+    const proposal = await run(
+      draft(
+        { instructions: [1], vary: "42", example: "7", also: [{ vary: "src/a.js" }, { vary: "src a js" }] },
+        records
+      )
+    )
+    expect(proposal.inputs?.map(({ name }) => name)).toEqual(["input-1", "src-a-js", "input-3"])
+    expect(proposal.changed).toBe("Compare 7 with another-value-2 and another-value-3")
+  })
+
+  it("takes the longer of two texts that overlap first", async () => {
+    const records = turn("Move src/cart.ts and src/cart.test.ts out of src")
+    const proposal = await run(draft({
+      instructions: [1],
+      vary: "src",
+      example: "lib",
+      also: [{ vary: "src/cart.ts", example: "a.ts" }, { vary: "src/cart.test.ts", example: "b.ts" }],
+      names: ["folder", "file", "test"]
+    }, records))
+    expect(proposal.changed).toBe("Move a.ts and b.ts out of lib")
+  })
+
+  it("never fills text that looks like a placeholder a second time", async () => {
+    const proposal = await run(draft({ ...several, example: "[args.check] $& $(touch ran)" }, talk))
+    expect(proposal.changed).toBe("Fix the failing test in [args.check] $& $(touch ran), then run npm run check")
+  })
+
+  it("names one input when the person asks for it by name", async () => {
+    const proposal = await run(draft({ ...several, also: undefined, names: ["file"] }, talk))
+    expect(proposal.changed).toBe("Fix the failing test in src/tax.js, then run npm test")
+    expect(proposal.check.cases.map(({ name }) => name)).toEqual(["original", "changed"])
+  })
+
+  it.each<[string, Partial<ConversationPromote.Request>, string]>([
+    ["a second text nobody said", { also: [{ vary: "yarn test" }] }, "vary_not_found"],
+    ["a second text only said inside the first", { also: [{ vary: "math" }] }, "vary_not_found"],
+    ["the same text twice", { also: [{ vary: "src/math.js" }] }, "vary_not_found"],
+    ["a blank second text", { also: [{ vary: " " }] }, "vary_required"],
+    ["a new value that brings back another old text", { example: "npm test" }, "input_not_separated"],
+    ["a blank second value", { also: [{ vary: "npm test", example: " " }] }, "input_not_separated"],
+    ["a credential as the second value", { also: [{ vary: "npm test", example: secret }] }, "private_text"],
+    ["an outside path as the second value", { also: [{ vary: "npm test", example: "/tmp/name" }] }, "private_text"],
+    ["one name for two inputs", { names: ["file", "file"] }, "input_name_invalid"],
+    ["too few names", { names: ["file"] }, "input_name_invalid"],
+    ["the name every input travels under", { names: ["file", "args"] }, "input_name_invalid"],
+    ["a name that is not a word", { names: ["file", "The Check"] }, "input_name_invalid"]
+  ])("refuses %s", async (_name, change, code) => {
+    const refusal = await refusalOf({ ...several, ...change }, talk) as Error
+    expect(refusal).toMatchObject({ code })
+    expect(refusal.message).not.toContain(secret)
+    expect(existsSync(flows)).toBe(false)
+  })
+
+  it("does not offer an instruction that already names an input", async () => {
+    expect(await load(turn("Summarize [args.file]"))).toMatchObject({
+      instructions: [],
+      excluded: [{ number: 1, reason: "has_input" }]
+    })
+  })
+
+  it("saves the reviewed bytes, which a new process checks with their defaults, then takes them back", async () => {
+    const proposal = await run(draft(several, talk))
+    const accepted = await run(ConversationPromote.accept(proposal, proposal.digest, root))
+    expect(accepted.inputs).toEqual(proposal.inputs)
+    for (const each of proposal.files) expect(await readFile(join(root, each.path), "utf8")).toBe(each.contents)
+    const report = await run(ConversationPromote.test("cart"))
+    expect(report).toMatchObject({
+      passed: true,
+      cases: [{ name: "original" }, { name: "defaults" }, { name: "changed" }],
+      inputs: [{ name: "file", default: "src/math.js" }, { name: "check", default: "npm test" }]
+    })
+    // A default is part of what was reviewed: changing one fails the saved check.
+    const flow = join(flows, "cart", "flow.mdx")
+    await writeFile(flow, contents(proposal, "flow.mdx").replace("src/math.js", "src/other.js"))
+    expect(await run(Effect.flip(ConversationPromote.test("cart")))).toMatchObject({ code: "flow_contract_failed" })
+    await writeFile(flow, contents(proposal, "flow.mdx").replace("\"npm test\"", "\"rm -rf .\""))
+    expect(await run(Effect.flip(ConversationPromote.test("cart")))).toMatchObject({ code: "flow_contract_failed" })
+    await writeFile(flow, contents(proposal, "flow.mdx"))
+    await run(ConversationPromote.undo(proposal, root))
+    expect(await readdir(flows)).toEqual([])
   })
 })
 

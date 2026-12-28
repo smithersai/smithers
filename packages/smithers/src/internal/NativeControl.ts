@@ -72,6 +72,7 @@ import * as Descriptor from "@smthrs/registry/Descriptor"
 import * as Discovery from "@smthrs/registry/Discovery"
 import * as Executable from "@smthrs/registry/Executable"
 import * as ExecutionSnapshot from "@smthrs/registry/ExecutionSnapshot"
+import * as MarkdownFlow from "@smthrs/registry/MarkdownFlow"
 import * as Registry from "@smthrs/registry/Registry"
 import { type AttemptStore, RunStore } from "@smthrs/run-store"
 import { ContainerSandbox, Sandbox as Machine } from "@smthrs/sandbox"
@@ -383,6 +384,8 @@ export interface ExecutorOptions {
   readonly catalogRevision?: (() => Effect.Effect<string | undefined>) | undefined
   /** An explicit host judge, including an evidence-based offline script. */
   readonly evaluator?: Layer.Layer<Evaluator.Evaluator> | undefined
+  /** The host's own model resolver for prompt flows; see `Application.Config.seats`. */
+  readonly seats?: Application.Config["seats"]
   /** Where seat credentials and the host's test declaration are read from. */
   readonly environment: Readonly<Record<string, string | undefined>>
   /**
@@ -1057,6 +1060,16 @@ export const make = (
               : Failure.operatorSentence(cause)
           })
       })
+    // A Markdown flow takes any JSON unless it declares inputs. Then input that
+    // cannot fill them is refused here, before anyone is asked to approve it.
+    const inputs = descriptor.body._tag === "Markdown" ? MarkdownFlow.inputsOf(descriptor) : []
+    const checkInputs = (input: unknown) =>
+      Effect.fromResult(
+        MarkdownFlow.fillInputs(new Descriptor.FlowBodyPrompt({ text: "", baseDirectory: "", inputs }), input)
+      ).pipe(
+        Effect.as(input),
+        Effect.mapError((issue) => new ControlError.InvalidInput({ issue }))
+      )
     const deferred = host.catalog?.deferred?.some((entry) => entry.name === descriptor.name) === true
     const retryLoad =
       executable === undefined && (refusal?.code === "load_timeout" || deferred) && host.catalog?.load !== undefined
@@ -1082,7 +1095,9 @@ export const make = (
         flows: descriptor.flows,
         budget: Descriptor.budgetOf(descriptor)
       },
-      ...(retryLoad === undefined
+      ...(inputs.length > 0
+        ? { decode: checkInputs }
+        : retryLoad === undefined
         ? executable?.input === undefined ? {} : { decode: (input: unknown) => decodeInput(executable, input) }
         : { decode: (input: unknown) => Effect.flatMap(retryLoad, (loaded) => decodeInput(loaded, input)) }),
       ...(retryLoad === undefined ? {} : {
@@ -1889,7 +1904,16 @@ export const make = (
             parks: askPolicy(environment) !== "refuse",
             weights: native.agentLimits?.weights
           })
+        // A supplied resolver may hold a credential typed for one session. A
+        // module is arbitrary code, and code that can call a resolver can also
+        // replace the `Fetch` its requests go through and read their headers,
+        // so modules keep the environment's resolver, while they load and in
+        // every handler.
+        const moduleSeats: Context.Context<never> = modules === undefined || options.seats === undefined
+          ? Context.empty()
+          : yield* Layer.build(seats(environment).pipe(Layer.provide(requestExecutor)))
         const registrations = modules === undefined ? undefined : yield* Layer.build(modules.pipe(
+          Layer.provide(Layer.succeedContext(moduleSeats)),
           // No approved card exists at registration. ModuleAuthority installs
           // the shared, journal-backed approved Budget at each handler entry.
           // eslint-disable-next-line no-restricted-syntax -- construction-time dependency only
@@ -1908,10 +1932,11 @@ export const make = (
                 flow,
                 (payload, executionId) =>
                   Effect.flatMap(Effect.serviceOption(ModuleOwner), (owner) =>
-                    handler(payload, executionId).pipe(Effect.provideService(
+                    handler(payload, executionId).pipe(Effect.provideContext(Context.add(
+                      moduleSeats,
                       ControlRuntime.CurrentRunId,
                       Option.isSome(owner) ? owner.value.rootId : undefined
-                    ))),
+                    )))),
                 options
               )
           }))
@@ -2308,7 +2333,7 @@ export const make = (
         evaluator,
         // The seat resolver, and the catalog an undeclared or `auto` seat is
         // routed over at run start.
-        seats(environment).pipe(Layer.provide(requestExecutor))
+        (options.seats ?? seats(environment)).pipe(Layer.provide(requestExecutor))
       ])
     )
     const nativeRuntime = native.runtime(
@@ -2437,6 +2462,7 @@ export const make = (
       layerExecutor(registry, engine, root, {
         environment: process.env,
         evaluator: config.evaluator,
+        seats: config.seats,
         startsRuns: config.startsRuns,
         plansFlows: config.plansFlows,
         initialFlows: config.initialFlows,

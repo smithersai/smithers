@@ -86,6 +86,7 @@ import { NotificationQueue } from "@smthrs/notifications"
 import { Node } from "@smthrs/plan"
 import * as Descriptor from "@smthrs/registry/Descriptor"
 import * as Executable from "@smthrs/registry/Executable"
+import * as MarkdownFlow from "@smthrs/registry/MarkdownFlow"
 import * as Registry from "@smthrs/registry/Registry"
 import { Ownership, RunStore } from "@smthrs/run-store"
 import * as Checkpoints from "@smthrs/std/Checkpoints"
@@ -102,6 +103,7 @@ import * as Layer from "effect/Layer"
 import * as Metric from "effect/Metric"
 import * as Option from "effect/Option"
 import * as RcMap from "effect/RcMap"
+import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
@@ -2392,6 +2394,33 @@ export const prompt = (text: string, input: unknown): RenderedPrompt => {
 }
 
 /**
+ * The task a run of one loaded markdown body is admitted with, or why its
+ * launch input cannot be used.
+ *
+ * A body that declares inputs has their text in place, so no arguments section
+ * follows it, and `arguments` records what the launch gave. Any other body is
+ * {@link prompt}, byte for byte. A run, a saved flow's offline check and the
+ * preview of a draft all call this, so what a person reviews is what runs.
+ *
+ * @category conversions
+ * @since 1.0.0
+ */
+export const promptBody = (
+  body: Descriptor.FlowBodyPrompt,
+  input: unknown
+): Result.Result<RenderedPrompt, string> => {
+  const { baseDirectory, inputs } = body
+  if (inputs === undefined) return Result.succeed(prompt(body.text, input))
+  // Trimmed before it is filled, so a value at either end keeps its own space.
+  const trimmed = new Descriptor.FlowBodyPrompt({ text: body.text.trim(), baseDirectory, inputs })
+  return Result.map(MarkdownFlow.fillInputs(trimmed, input), ({ text }) => ({
+    text,
+    fields: inputs.map(({ name }) => name),
+    arguments: prompt("", input).arguments
+  }))
+}
+
+/**
  * Renders a prompt-backed `flow.ts` through its typed renderer, over the launch
  * input its declared payload schema makes. The props ARE the prompt's
  * arguments, so no arguments section is appended.
@@ -4179,7 +4208,9 @@ export const make = (
         // where it sits: before every frame, and derived from the same
         // material on a resumed attempt, so the unique index deduplicates it.
         const rendered = flowBody._tag === "Prompt"
-          ? prompt(flowBody.text, plan.decodedInput)
+          ? yield* Effect.fromResult(promptBody(flowBody, plan.decodedInput)).pipe(
+            Effect.mapError((message) => new LaunchFailed({ runId: payload.runId, message }))
+          )
           // Loaded above: a body that is not a prompt is an approved module.
           : yield* typedPrompt(payload.runId, promptModule!, plan.decodedInput)
         // Jev routes an `auto` seat, or a role the host routes by the graph,

@@ -1,0 +1,321 @@
+#!/bin/sh
+# Installs the Smithers terminal for one person. Needs curl, tar and a shell; no sudo, Node or checkout.
+#
+#   curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh
+#
+# Run it again to upgrade. End the command with `sh -s -- repair` or `sh -s -- uninstall` for those.
+# It writes only to ~/.smthrs, or to SMTHRS_INSTALL_DIR.
+#
+# Each Node and each release goes into a new directory, cli/<version>.<id> or node/<version>.<id>, that is never
+# changed once it works. Renaming one file, bin/smthrs, switches to it. Only then are older directories deleted, and
+# only those that hold this installer's mark.
+
+# The public pin names a release npm already serves, not the version in package.json.
+package=@smthrs/cli@1.0.0-rc.29
+version=${package##*@}
+node_version=26.15.1
+entry=node_modules/@smthrs/cli/bin/smithers.mjs
+url=https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh
+# In the install directory this file means the installer owns it. In a tree it is empty until the tree is ready to use.
+mark=.smthrs-terminal
+building=
+signature='# Written by install-terminal.sh, which replaces it on every run.'
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'smthrs installer: %s\n' "$*" >&2; exit 1; }
+quote() { printf '%s' "$1" | sed "s/'/'\\\\''/g; 1s/^/'/; \$s/\$/'/"; }
+sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1; }
+
+# Every exit after claim comes through here. It removes an unfinished tree, then lets the next action in.
+finish() {
+  # A second Ctrl+C must not stop this half way.
+  trap '' HUP INT TERM
+  if [ -n "$building" ]; then rm -rf "$building"; fi
+  if [ -f "$marker" ]; then rmdir "$root/bin" "$root/cli" "$root/node" 2>/dev/null || :; fi
+  rmdir "$lock" "$root" 2>/dev/null || :
+}
+
+# Hold the directory: one install, repair or uninstall at a time.
+claim() {
+  for path in "$root" "$root/bin" "$root/bin/smthrs" "$root/cli" "$root/node"; do
+    [ ! -L "$path" ] ||
+      die "$path is a symbolic link, so its files may not belong to this install. Remove the link, or set SMTHRS_INSTALL_DIR to another directory."
+  done
+  mkdir -p "$root" || die "Could not create $root."
+  trap '' HUP INT TERM
+  if ! mkdir "$lock" 2>/dev/null; then
+    [ -d "$lock" ] || die "Could not write to $root."
+    die "Another install, repair or uninstall is using $root. If none is running, one was killed. Run this, then try again: rmdir $(quote "$lock")"
+  fi
+  trap finish EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  # Uninstall keeps the root marker if the person keeps other files here.
+  # Only replace the command we wrote, even in an already marked root.
+  command_path=$root/bin/smthrs
+  if [ -e "$command_path" ]; then
+    [ -f "$command_path" ] && [ "$(sed -n '2p;2q' "$command_path")" = "$signature" ] ||
+      die "$command_path is not the installed command. Move it aside before continuing."
+  fi
+}
+
+new_tree() {
+  mkdir -p "$root/$1"
+  building=$(mktemp -d "$root/$1/$2.XXXXXX")
+  : >"$building/$mark"
+}
+ready() { [ ! -L "$1" ] && [ -s "$1/$mark" ]; }
+
+# Delete the trees this installer made, except the two named. The mark goes last, so a stopped delete can be finished.
+remove_trees() {
+  for tree in "$root"/cli/* "$root"/node/*; do
+    if [ "$tree" != "$1" ] && [ "$tree" != "$2" ] && [ ! -L "$tree" ] && [ -f "$tree/$mark" ]; then
+      rm -rf "$tree"/* "$tree"
+    fi
+  done
+}
+
+# A Node on PATH serves if it can run the terminal (26.4 or later), fits this machine and has npm beside it.
+# Its real path is kept, because a version manager's `node` changes with the directory.
+system_node() {
+  facts=$(node -p '[process.versions.node, process.platform + "-" + process.arch, process.execPath].join(" ")' 2>/dev/null) || return 1
+  found=${facts%% *}
+  facts=${facts#* }
+  minor=${found#26.}
+  candidate=${facts#* }
+  [ "$minor" != "$found" ] && [ "${minor%%.*}" -ge 4 ] && [ "${facts%% *}" = "$target" ] &&
+    [ -x "${candidate%/*}/npm" ] || return 1
+  node=$candidate
+}
+
+find_node() {
+  # Repair trusts no tree that is already here.
+  if [ "$action" = install ]; then
+    for tree in "$root/node/$node_version".*; do
+      node=$tree/bin/node
+      if ready "$tree" && [ -x "$tree/bin/npm" ] && [ "$("$node" --version)" = "v$node_version" ]; then return; fi
+    done
+  fi
+  if system_node; then return; fi
+  command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 ||
+    die "Checking the Node download needs sha256sum or shasum. Install one (sha256sum is in coreutils), then run this again."
+  say "Downloading Node $node_version from nodejs.org"
+  new_tree node "$node_version"
+  tree=$building archive=$building/node.tar.gz
+  curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$archive" \
+    "https://nodejs.org/dist/v$node_version/node-v$node_version-$target.tar.gz" ||
+    die "Could not download Node $node_version."
+  [ "$(sha256 <"$archive")" = "$sha" ] ||
+    die "The Node download does not match its published SHA-256. It was deleted without being unpacked."
+  tar -xzof "$archive" -C "$tree" --strip-components=1 || die "Could not unpack Node $node_version."
+  rm -f "$archive"
+  node=$tree/bin/node
+  [ "$("$node" --version)" = "v$node_version" ] ||
+    die "Node $node_version does not run here. Install Node 26 (26.4 or later) with npm, then run this again."
+  say ready >"$tree/$mark"
+  building=
+}
+
+works() { [ -f "$1" ] && [ "$("$node" "$1" --version)" = "$version" ] && "$node" "$1" tui --help >/dev/null; }
+
+install_cli() {
+  if [ "$action" = install ]; then
+    for release in "$root/cli/$version".*; do
+      cli=$release/$entry
+      if ready "$release" && works "$cli"; then return; fi
+    done
+  fi
+  say "Installing $package from registry.npmjs.org"
+  # Ignore the person's npm settings, and keep npm's cache and logs in the new tree until it is done.
+  for name in $(env | sed -n 's/^\([Nn][Pp][Mm]_[Cc][Oo][Nn][Ff][Ii][Gg]_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
+  new_tree cli "$version"
+  release=$building cli=$building/$entry
+  # npm starts through `env node`, so the chosen Node goes first on its PATH.
+  PATH="${node%/*}:$PATH" "${node%/*}/npm" install "$package" --prefix "$release" --global=false \
+    --ignore-scripts --omit=dev --no-audit --no-fund --no-update-notifier --loglevel=error \
+    --registry=https://registry.npmjs.org/ --cache "$release/.npm" \
+    --userconfig "$release/.npm/user.npmrc" --globalconfig "$release/.npm/global.npmrc" ||
+    die "npm could not install $package."
+  works "$cli" || die "$package was downloaded but does not start here."
+  rm -rf "$release/.npm"
+  say ready >"$release/$mark"
+}
+
+write_command() {
+  repair="curl -fsSL $url | SMTHRS_INSTALL_DIR=$(quote "$root") sh -s -- repair"
+  {
+    printf '#!/bin/sh\n%s\n' "$signature"
+    printf 'node=%s\ncli=%s\nrepair=%s\n' "$(quote "$node")" "$(quote "$cli")" "$(quote "$repair")"
+    cat <<'EOF'
+if [ ! -x "$node" ] || [ ! -f "$cli" ]; then
+  printf '%s\n' "smthrs: this install is missing files. Repair it with:" "  $repair" >&2
+  exit 1
+fi
+EOF
+    # Later releases open a session and connect a model themselves, so they get the command as typed.
+    if [ "$version" = 1.0.0-rc.29 ]; then
+      cat <<'EOF'
+
+# 1.0.0-rc.29 prints help for a bare command, and exits when no model is connected. For a person at a terminal, open
+# the TUI, ask before actions, and offer the sign-ins this machine has. Nothing here reads or stores a key.
+has() { command -v "$1" >/dev/null 2>&1; }
+is_set() { env | grep -Eq "^($1)=."; }
+start() { exec "$node" "$cli" tui --approve "$approve"; }
+
+person() {
+  [ -t 0 ] && [ -t 1 ] && [ "${TERM-}" != dumb ] && [ "${SMITHERS_AUDIENCE-}" != agent ] &&
+    ! is_set 'CI|CONTINUOUS_INTEGRATION|BUILD_NUMBER|GITHUB_ACTIONS|TF_BUILD|SMITHERS_DELEGATE_ACT|SMITHERS_INSIDE_RUN' &&
+    ! is_set 'AGENT|CLAUDECODE|OPENCODE|CODEX_(CI|THREAD_ID|SESSION_ID)|GEMINI_CLI|CURSOR_AGENT|COPILOT_CLI' &&
+    ! is_set 'CLINE_ACTIVE|ROO_ACTIVE|QWEN_CODE|PI_SESSION_ID|OPENCLAW_SHELL|GOOSE_TERMINAL|AMP_CURRENT_THREAD_ID'
+}
+
+# Whether this release has something to start on. It looks at names and sign-in state, and calls no model.
+connected() {
+  [ "${SMITHERS_OPENAI_AUTH-}" = chatgpt ] || is_set 'SMITHERS_(TUI_SEAT|ACCOUNT_POOL_URL)' ||
+    is_set '(OPENAI|ANTHROPIC|OPENROUTER|MOONSHOT|GEMINI|GOOGLE|CEREBRAS)_API_KEY(_FILE)?' ||
+    { has claude &&
+      claude auth status 2>/dev/null </dev/null | grep -Eq '"authMethod": *"(claude\.ai|oauth_token)"'; }
+}
+
+# The file Smithers reads. An API key login has no token in it and cannot serve.
+codex_saved() { grep -Eq '"access_token": *"[^"]' "${CODEX_HOME:-${HOME-}/.codex}/auth.json" 2>/dev/null; }
+
+sign_in() {
+  printf '\nRunning %s. Ctrl+C returns here.\n\n' "$*"
+  trap : INT
+  if "$@"; then note="$* finished, but smthrs found no subscription login."; else note="$* did not finish."; fi
+  trap - INT
+}
+
+connect() {
+  note="No model is connected yet." device=
+  # Over SSH the browser's reply to `codex login` cannot reach this machine.
+  if [ -n "${SSH_CONNECTION-}" ]; then device=" --device-auth"; fi
+  while :; do
+    one= two=
+    if codex_saved; then one="Use the ChatGPT login saved in Codex for this session"
+    elif has codex; then one="Sign in to ChatGPT and use it for this session (codex login$device)"; fi
+    if has claude; then two="Sign in to Claude (claude auth login)"; fi
+    printf '\n%s\n\n' "$note"
+    if [ -n "$one" ]; then printf '  1  %s\n' "$one"; fi
+    if [ -n "$two" ]; then printf '  2  %s\n' "$two"; fi
+    if [ -n "$one$two" ]; then printf '  q  Quit\n\nOr do one of these, then start smthrs again:\n'
+    else printf 'Do one of these, then start smthrs again:\n'; fi
+    if [ -z "$one" ]; then printf '  Install Codex, to use ChatGPT: https://developers.openai.com/codex/cli\n'; fi
+    if [ -z "$two" ]; then printf '  Install Claude Code, to use Claude: https://code.claude.com\n'; fi
+    printf "  Set OPENAI_API_KEY, ANTHROPIC_API_KEY or another provider's key in your shell\n"
+    if [ -z "$one$two" ]; then exit 1; fi
+    printf '\n> '
+    IFS= read -r answer || { printf '\n'; exit 0; }
+    if [ "$answer" = q ]; then exit 0
+    elif [ "$answer" = 1 ] && [ -n "$one" ]; then
+      codex_saved || sign_in codex login $device
+      if codex_saved; then
+        export SMITHERS_OPENAI_AUTH=chatgpt
+        printf '\nUsing ChatGPT for this session. To keep it, add this to your shell profile:\n'
+        printf '  export SMITHERS_OPENAI_AUTH=chatgpt\n'
+        start
+      fi
+    elif [ "$answer" = 2 ] && [ -n "$two" ]; then
+      sign_in claude auth login
+      if connected; then start; fi
+    else note="Type a number from the list, or q."; fi
+  done
+}
+
+if [ $# -eq 0 ] && person; then
+  approve=ask
+  # The flag would override a stricter setting, so carry it over.
+  if [ "${SMITHERS_TUI_APPROVE-}" = deny ]; then approve=deny; fi
+  # A session needs stderr on the terminal, so read it only when this release is about to refuse.
+  if connected || [ ! -t 2 ]; then start; fi
+  { said=$("$node" "$cli" tui --approve "$approve" 2>&1 >&3 3>&-); status=$?; } 3>&1
+  case "$status $said" in
+    "1 "*"No model is available."*) connect ;;
+  esac
+  # Any other ending is the release's own.
+  if [ -n "$said" ]; then printf '%s\n' "$said" >&2; fi
+  exit "$status"
+fi
+EOF
+    fi
+    say 'exec "$node" "$cli" "$@"'
+  } >"$release/smthrs"
+  chmod 755 "$release/smthrs"
+  mkdir -p "$root/bin"
+  # From here the new tree is kept: the next line makes it the live one.
+  building=
+  mv -f "$release/smthrs" "$root/bin/smthrs"
+}
+
+set_up() {
+  # Digests from https://nodejs.org/dist/v26.15.1/SHASUMS256.txt. Change them with node_version.
+  case "$(uname -s) $(uname -m)" in
+    "Darwin arm64") target=darwin-arm64 sha=61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515 ;;
+    "Darwin x86_64") target=darwin-x64 sha=e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32 ;;
+    "Linux aarch64" | "Linux arm64") target=linux-arm64 sha=445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5 ;;
+    "Linux x86_64") target=linux-x64 sha=1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd ;;
+    *) die "$(uname -s) $(uname -m) is not supported. Use macOS or Linux on arm64 or x64." ;;
+  esac
+  claim
+  if [ ! -f "$marker" ]; then
+    [ "$(ls -A "$root")" = "${lock##*/}" ] ||
+      die "$root holds files this installer did not create. Set SMTHRS_INSTALL_DIR to another directory."
+    : >"$marker"
+  fi
+  cd "$root"
+
+  find_node
+  install_cli
+  write_command
+  remove_trees "$release" "${node%/bin/node}"
+
+  say ""
+  say "Installed smthrs $version"
+  say "  Command  $root/bin/smthrs"
+  say "  Node     $node"
+  say ""
+  say "From a project directory, run:"
+  if [ "$(command -v smthrs)" = "$root/bin/smthrs" ]; then
+    say "  smthrs"
+  else
+    say "  $(quote "$root/bin/smthrs")"
+    say ""
+    say "To type smthrs instead, run this or add it to your shell profile:"
+    say "  export PATH=$(quote "$root/bin"):\"\$PATH\""
+  fi
+}
+
+uninstall() {
+  [ -f "$marker" ] || die "There is no install in $root."
+  claim
+  rm -f "$root/bin/smthrs"
+  remove_trees "" ""
+  rmdir "$root/bin" "$root/cli" "$root/node" 2>/dev/null || :
+  if [ "$(ls -A "$root")" = "$(printf '%s\n' "${lock##*/}" "$mark")" ]; then
+    # finish removes the lock and then the empty directory.
+    rm -f "$marker"
+    say "Removed $root. Projects, sessions and sign-ins are unchanged."
+  else
+    say "Removed smthrs. Kept the other files in $root."
+  fi
+}
+
+main() {
+  set -eu
+  action=${1-install}
+  root=${SMTHRS_INSTALL_DIR:-${HOME:?is not set}/.smthrs}
+  root=${root%/}
+  case "$root" in /*) ;; *) die "SMTHRS_INSTALL_DIR must be an absolute path to a directory for this install." ;; esac
+  marker=$root/$mark
+  lock=$root/.smthrs-lock
+  case "$action" in
+    install | repair) set_up ;;
+    uninstall) uninstall ;;
+    *) die "Unknown action: $action. Use install, repair or uninstall." ;;
+  esac
+}
+
+# The last line, so a download that is cut short runs nothing.
+main "$@" </dev/null

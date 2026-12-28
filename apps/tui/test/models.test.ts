@@ -1,13 +1,15 @@
+import { codexEnvironment } from "@smthrs/cli/Agents"
 import * as NodeControl from "@smthrs/cli/NodeControl"
 import * as KernelHttpClient from "@smthrs/kernel/HttpClient"
 import * as RequestExecutor from "@smthrs/model/RequestExecutor"
 import { describe, expect, test } from "bun:test"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Redacted } from "effect"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { inspect } from "node:util"
 import * as Models from "../src/models.ts"
 
 const detect = (...args: Parameters<typeof Models.detect>) => Effect.runPromise(Models.detect(...args))
@@ -267,8 +269,122 @@ describe("routing", () => {
 
   test("routes nothing unjudged or when the operator named the worker seat", () => {
     expect(Models.routing(available, {}, false)).toBeUndefined()
+    expect(Models.routing({ ...available, unjudged: true }, {}, true)).toBeUndefined()
     expect(Models.routing(available, { SMITHERS_TUI_WORKER_SEAT: "openai:gpt-6-sol" }, true)).toBeUndefined()
   })
+})
+
+describe("what a start marks unjudged", () => {
+  const bare = { PATH: "", CODEX_HOME: "/nonexistent" }
+  const answering = async (environment: NodeJS.ProcessEnv) =>
+    Effect.runPromise(Models.answering(Models.detectWithoutClaude({ ...bare, ...environment }), Models.logins))
+
+  test.each<[string, NodeJS.ProcessEnv, true | undefined]>([
+    ["an OpenAI key", { OPENAI_API_KEY: "k" }, true],
+    ["an Anthropic key", { ANTHROPIC_API_KEY: "k" }, true],
+    ["a Cerebras key", { CEREBRAS_API_KEY: "k" }, true],
+    ["an OpenAI key beside a gateway key", { OPENAI_API_KEY: "k", AI_GATEWAY_API_KEY: "k" }, undefined],
+    ["an OpenRouter key", { OPENROUTER_API_KEY: "k" }, undefined]
+  ])("%s", async (_name, environment, unjudged) => {
+    const available = (await answering(environment))!
+    expect(available.unjudged).toBe(unjudged)
+    expect(Models.routing(available, available.environment, true) === undefined).toBe(unjudged === true)
+    expect(available.workerSeat).toBeString()
+  })
+
+  test("a subscription judges", async () => {
+    const models = [{ seat: "claude-code:opus", label: "Claude Opus 5.5", provider: "Claude Code" }]
+    const claude = { models, defaultSeat: "claude-code:opus", workerSeat: "claude-code:opus", environment: bare }
+    expect(await Effect.runPromise(Models.answering(claude, Models.logins))).toBe(claude)
+  })
+})
+
+describe("a key typed for one session", () => {
+  const key = "sk-synthetic-session-key"
+  const typed = Redacted.make(key)
+
+  test("resolves its provider's seats, and leaves every copy, print and serialization without it", async () => {
+    for (
+      const [variable, seat] of [
+        ["OPENAI_API_KEY", "openai:gpt-6.1-sol"],
+        ["ANTHROPIC_API_KEY", "anthropic:claude-opus-5-5"]
+      ] as const
+    ) {
+      const given = { PATH: "", CODEX_HOME: "/nonexistent", [variable]: "" }
+      const { environment } = await detect(Models.withSessionKey(given, variable, typed))
+      expect(environment[variable]).toBe(key)
+      const resolved = await Effect.runPromise(NodeControl.seatResolver(environment, unusedExecutor).resolve(seat))
+      expect(resolved.id).toBe(seat)
+
+      expect(Object.keys(environment)).not.toContain(variable)
+      expect({ ...environment }).not.toHaveProperty(variable)
+      expect(Object.keys(codexEnvironment(environment))).not.toContain(variable)
+      expect(JSON.stringify(environment)).not.toContain(key)
+      expect(inspect(environment, { showHidden: true })).not.toContain(key)
+      expect(Bun.inspect(environment)).not.toContain(key)
+      expect(given[variable]).toBe("")
+    }
+  })
+
+  test("never reaches the Claude Code that detection runs", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "tui-claude-"))
+    writeFileSync(
+      join(directory, "claude"),
+      `#!/bin/sh\n/usr/bin/env > "\${0%/*}/environment"\necho '{"loggedIn":false,"authMethod":"none"}'\n`,
+      { mode: 0o755 }
+    )
+    try {
+      const given = { PATH: directory, CODEX_HOME: "/nonexistent" }
+      const available = await detect(Models.withSessionKey(given, "OPENAI_API_KEY", typed), undefined, true)
+      expect(available.models.map((model) => model.provider)).toEqual(["OpenAI"])
+      const seen = readFileSync(join(directory, "environment"), "utf8")
+      expect(seen).toContain(`PATH=${directory}`)
+      expect(seen).not.toContain(key)
+      expect(seen).not.toContain("OPENAI_API_KEY")
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  const provider = (answer: Effect.Effect<Response>) => {
+    const requests: Array<{ readonly url: string; readonly headers: Readonly<Record<string, string | undefined>> }> = []
+    const client = HttpClient.make((request) => {
+      requests.push({ url: request.url, headers: request.headers })
+      return Effect.map(answer, (response) => HttpClientResponse.fromWeb(request, response))
+    })
+    return {
+      requests,
+      layer: RequestExecutor.layer.pipe(Layer.provide(Layer.succeed(KernelHttpClient.HttpClient)(client)))
+    }
+  }
+  const status = (code: number) => provider(Effect.sync(() => new Response("{}", { status: code })))
+
+  test.each([[200, false], [401, true], [403, false], [404, false], [429, false], [500, false]])(
+    "a %d answer refuses the key: %p, after one request",
+    async (code, refused) => {
+      const { layer, requests } = status(code)
+      const check = Models.keyCheck("OPENAI_API_KEY", {})!
+      expect(await Effect.runPromise(Models.keyRefused("OPENAI_API_KEY", check, typed, layer))).toBe(refused)
+      expect(requests).toHaveLength(1)
+      expect(requests[0]!.url).toBe("https://api.openai.com/v1/models")
+      expect(requests[0]!.headers.authorization).toBe(`Bearer ${key}`)
+    }
+  )
+
+  test("Anthropic gets its own header, and no bearer", async () => {
+    const { layer, requests } = status(200)
+    const check = Models.keyCheck("ANTHROPIC_API_KEY", {})!
+    expect(await Effect.runPromise(Models.keyRefused("ANTHROPIC_API_KEY", check, typed, layer))).toBe(false)
+    expect(requests[0]!.url).toBe("https://api.anthropic.com/v1/models")
+    expect(requests[0]!.headers).toMatchObject({ "x-api-key": key, "anthropic-version": "2023-06-01" })
+    expect(requests[0]!.headers.authorization).toBeUndefined()
+  })
+
+  test("a provider that never answers does not refuse the key or hold the start", async () => {
+    const { layer } = provider(Effect.never)
+    const check = Models.keyCheck("OPENAI_API_KEY", {})!
+    expect(await Effect.runPromise(Models.keyRefused("OPENAI_API_KEY", check, typed, layer))).toBe(false)
+  }, 15_000)
 })
 
 describe("delegable", () => {

@@ -84,6 +84,25 @@ test.each<Mode>(["ask", "all", "deny"])("a reading flow starts without asking un
   expect(words).toContain(`Read-only runs start without asking in approval mode ${mode}.`)
 })
 
+test("one input shows its example; several show each name with its default, before and after the save", async () => {
+  expect(await show(draft(read))).toContain("The task when the input is \"src/price.ts\" Summarize src/price.ts")
+  expect(setup!.captureCharFrame()).not.toContain("Inputs")
+  const several = {
+    ...proposal(read),
+    inputs: [
+      { name: "file", default: "src/cart.ts", example: "src/price.ts" },
+      { name: "check", default: "npm test", example: "npm run check" }
+    ]
+  }
+  const inputs = "Inputs, and the text each has when left alone file: \"src/cart.ts\" check: \"npm test\""
+  await act(async () => setup!.renderer.destroy())
+  const before = await show({ at: "draft", proposal: several, armedAt: 0 })
+  expect(before).toContain(inputs)
+  expect(before).toContain("The task when file is \"src/price.ts\" and check is \"npm run check\"")
+  await act(async () => setup!.renderer.destroy())
+  expect(await show({ at: "saved", proposal: several })).toContain(inputs)
+})
+
 test("a host with no approval mode shows the access alone", async () => {
   const words = await show(draft(edit))
   expect(words).toContain("Access for each run fs:read:**, fs:write:**")

@@ -44,6 +44,12 @@ const approvalText = (mode: Mode | undefined, capabilities: ReadonlyArray<string
   }
 }
 
+/** The example that gave the task on screen. */
+const changedText = ({ example, inputs }: Extract<Step, { readonly at: "draft" }>["proposal"]): string =>
+  inputs === undefined
+    ? `the input is ${JSON.stringify(example)}`
+    : inputs.map((input) => `${input.name} is ${JSON.stringify(input.example)}`).join(" and ")
+
 /** Whether `cwd` or a folder above it is a jj workspace. Unlike `Context.vcs`, a nearer `.git` does not end the search. */
 const insideJj = (cwd: string): boolean => {
   for (let directory = resolve(cwd);; directory = dirname(directory)) {
@@ -113,11 +119,18 @@ export function SaveFlowView(props: {
         <Section title={proposal.model === undefined ? "Model, not named" : "Model, the same on every run"}>
           {modelText(proposal.model, props.nameable)}
         </Section>
+        {proposal.inputs === undefined
+          ? null
+          : (
+            <Section title="Inputs, and the text each has when left alone">
+              {proposal.inputs.map((input) => `${input.name}: ${JSON.stringify(input.default)}`).join("\n")}
+            </Section>
+          )}
         {step.at === "saved"
           ? <Section title="Files">{files.map((file) => file.path).join("\n")}</Section>
           : (
             <>
-              <Section title={`The task when the input is ${JSON.stringify(proposal.example)}`}>
+              <Section title={`The task when ${changedText(proposal)}`}>
                 {proposal.changed.trimEnd()}
               </Section>
               {files.map((file) => <Section key={file.path} title={file.path}>{file.contents.trimEnd()}</Section>)}

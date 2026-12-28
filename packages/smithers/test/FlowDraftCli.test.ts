@@ -173,6 +173,41 @@ it("drafts a flow from a conversation that new processes discover, check and run
     }
     for (const each of proposal.files) expect(await readFile(join(root, each.path), "utf8")).toBe(each.contents)
     expect(existsSync(join(root, "ran"))).toBe(false)
+
+    // Two changing texts become two named inputs, each filled where its old text was.
+    const several = [
+      ...["flow", "draft", file, "--name", "report", "--instructions", "1", "--access", "read", "--model", model],
+      ...["--vary", "src/cart.ts", "--vary", "Summarize"]
+    ]
+    await refuses("one --example", [...several, "--example", "src/price.ts"])
+    await refuses("one --as", [...several, "--as", "file"])
+    const both = [...several, "--example", "src/price.ts", "--example", "Explain", "--as", "file", "--as", "verb"]
+    const reviewed = await succeeds(...both)
+    expect(reviewed).toMatchObject({
+      changed: "Explain $(touch ran) src/price.ts",
+      inputs: [{ name: "file", default: "src/cart.ts" }, { name: "verb", default: "Summarize" }]
+    })
+    const kept = await succeeds(...both, "--digest", reviewed.digest)
+    expect(kept.cta.commands.map(({ command }: { command: string }) => command)).toEqual([
+      "smthrs flow test report",
+      "smthrs flow start report --data '{\"file\":\"new input\",\"verb\":\"new input\"}' --wait"
+    ])
+    expect(await succeeds("flow", "test", "report")).toMatchObject({
+      passed: true,
+      cases: [{ name: "original" }, { name: "defaults" }, { name: "changed" }]
+    })
+    // A name the flow does not take is refused before anything is approved, without repeating the text.
+    const before = (await succeeds("runs", "list")).items.length
+    const mistaken = await invoke([
+      ...["flow", "start", "report", "--data", JSON.stringify({ path: "PRIVATE" }), "--wait", "--json"]
+    ])
+    expect(mistaken.code, mistaken.output).not.toBe(0)
+    expect(mistaken.output).toContain("This flow's inputs are file, verb")
+    expect(mistaken.output).not.toContain("PRIVATE")
+    expect((await succeeds("runs", "list")).items).toHaveLength(before)
+    const filled = await succeeds("flow", "start", "report", "--data", JSON.stringify({ file: "src/tax.ts" }), "--wait")
+    expect(filled.status).toBe("completed")
+    expect(existsSync(join(root, "ran"))).toBe(false)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

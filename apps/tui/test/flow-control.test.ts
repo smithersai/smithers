@@ -1,7 +1,7 @@
 /** The real Port over the native control host, under Bun, against a fixture project. */
 import { afterAll, expect, it } from "bun:test"
-import { Schema } from "effect"
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { Redacted, Schema } from "effect"
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as Agents from "../src/agents.ts"
@@ -9,6 +9,7 @@ import * as FlowControl from "../src/flow-control.ts"
 import { FlowError } from "../src/flows.ts"
 import { FlowRuns } from "../src/flows.ts"
 import * as Host from "../src/host.ts"
+import * as Models from "../src/models.ts"
 import type * as Session from "../src/session.ts"
 
 const root = join(import.meta.dir, "fixtures", "flows-project")
@@ -111,6 +112,34 @@ it("loads an edited agent's body and settings together from the real registry", 
     rmSync(project, { recursive: true, force: true })
   }
 }, 60_000)
+
+it("tells a worker what its named inputs are, since its messages may change them", async () => {
+  const project = mkdtempSync(join(tmpdir(), "tui-agent-inputs-"))
+  const directory = join(project, ".smithers", "flows", "fix")
+  mkdirSync(directory, { recursive: true })
+  writeFileSync(
+    join(directory, "flow.mdx"),
+    "---\ndescription: Fix\ncapabilities: ['fs:read:**']\n" +
+      "metadata:\n  smithers.input.file: src/math.js\n  smithers.input.check: npm test\n---\n\n" +
+      "Fix [args.file], then run [args.check].\n"
+  )
+  const local = FlowControl.make({ cwd: project, environment: {}, approvals: host.approvals! })
+  try {
+    expect((await local.body("fix")).text.trim()).toBe([
+      "Fix [args.file], then run [args.check].",
+      "",
+      "# Inputs",
+      "",
+      "- [args.file]: \"src/math.js\"",
+      "- [args.check]: \"npm test\"",
+      "",
+      "Read each as this text, unless a message gives other text for it."
+    ].join("\n"))
+  } finally {
+    await local.dispose()
+    rmSync(project, { recursive: true, force: true })
+  }
+}, 30_000)
 
 it("keeps an agent's declared capabilities when it also declares flows", async () => {
   // The registry keeps the declaration as the ceiling of a delegate grant.
@@ -552,6 +581,71 @@ it("plans a markdown flow this session wrote without a restart, and never by sto
     expect((await local.events(runId)).map((event) => event.kind)).toContain("control.run.cancelled")
   } finally {
     await local.dispose()
+    rmSync(directory, { recursive: true, force: true })
+  }
+}, 120_000)
+
+it("runs a saved flow on the key typed for this session, and leaves the key in no file or environment", async () => {
+  const typed = "sk-synthetic-session-0003"
+  const seen: Array<string | null> = []
+  const chunk = (delta: object, finish: string | null) =>
+    `data: ${
+      JSON.stringify({
+        id: "c",
+        object: "chat.completion.chunk",
+        created: 0,
+        model: "m",
+        choices: [{ index: 0, delta, finish_reason: finish }],
+        ...(finish === null ? {} : { usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })
+      })
+    }\n\n`
+  const content = "```cell\nctx.done(\"Hello from the saved flow.\")\n```"
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request) => {
+      seen.push(request.headers.get("authorization"))
+      return new Response(`${chunk({ role: "assistant", content }, null)}${chunk({}, "stop")}data: [DONE]\n\n`, {
+        headers: { "content-type": "text/event-stream" }
+      })
+    }
+  })
+  const directory = mkdtempSync(join(tmpdir(), "tui-session-key-"))
+  mkdirSync(join(directory, ".smithers", "flows", "hello"), { recursive: true })
+  writeFileSync(
+    join(directory, ".smithers", "flows", "hello", "flow.mdx"),
+    "---\ndescription: Hello\nmodel: openai:gpt-6.1-sol\ncapabilities: [\"fs:read:**\"]\n---\n\nSay hello.\n"
+  )
+  // As `run.tsx` hands it over: the typed key hidden in the startup scan's own copy.
+  const { environment } = Models.detectWithoutClaude(
+    Models.withSessionKey(
+      {
+        PATH: "",
+        CODEX_HOME: "/nonexistent",
+        SMITHERS_OPENAI_COMPATIBLE_BASE_URL: `http://127.0.0.1:${server.port}`
+      },
+      "OPENAI_API_KEY",
+      Redacted.make(typed)
+    )
+  )
+  const approving = Host.make({ cwd: directory, environment: {}, approvals: "all" })
+  const local = FlowControl.make({ cwd: directory, environment, approvals: approving.approvals! })
+  try {
+    const runId = await local.start(await local.plan("hello", {}, key()))
+    expect(await local.watch(runId, () => {}).done).toEqual({ kind: "done", answer: "Hello from the saved flow." })
+    expect(seen.length).toBeGreaterThan(0)
+    expect(new Set(seen)).toEqual(new Set([`Bearer ${typed}`]))
+    // The stores are closed, so everything they hold is on disk.
+    await local.dispose()
+    expect(Object.values(process.env)).not.toContain(typed)
+    const files = readdirSync(directory, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name))
+    expect(files.some((file) => file.endsWith("control.db"))).toBe(true)
+    expect(files.filter((file) => readFileSync(file).includes(typed))).toEqual([])
+  } finally {
+    await local.dispose()
+    await approving.dispose()
+    await server.stop(true)
     rmSync(directory, { recursive: true, force: true })
   }
 }, 120_000)

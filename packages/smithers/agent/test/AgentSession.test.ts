@@ -43,6 +43,7 @@ import { NodeRuntime } from "@smthrs/platform-node"
 import * as AtomicFileSystem from "@smthrs/platform-node/AtomicFileSystem"
 import * as Descriptor from "@smthrs/registry/Descriptor"
 import * as Executable from "@smthrs/registry/Executable"
+import * as MarkdownFlow from "@smthrs/registry/MarkdownFlow"
 import * as Registry from "@smthrs/registry/Registry"
 import { RunStore } from "@smthrs/run-store"
 import type * as Fixture from "@smthrs/testing/Fixture"
@@ -3178,6 +3179,71 @@ ctx.done(JSON.stringify(decision))`
 
     expect(entries.length).toBe(1)
     expect(entries[0]!.payload).toMatchObject({ fields: ["args"], arguments: "## args\n\ns16-marker" })
+  })
+
+  it("puts a flow's declared inputs in its instructions, and refuses input it cannot read before any model call", async () => {
+    const requests: Array<ModelRequest.ModelRequest> = []
+    const recording = Model.make({
+      stream: (request) =>
+        Stream.suspend(() => {
+          requests.push(request)
+          return Stream.fail(new ModelError.ModelError({ code: "authentication", message: "no credential" }))
+        })
+    })
+    const body = MarkdownFlow.loadBody(
+      "---\nmetadata:\n  smithers.input.file: src/math.js\n  smithers.input.check: npm test\n---\n" +
+        "Fix [args.file], then run [args.check].",
+      "/flows/agents/notes"
+    )
+    const start = (args: string) =>
+      Effect.runPromise(
+        Effect.gen(function*() {
+          const gate = yield* Deferred.make<void>()
+          return yield* Effect.gen(function*() {
+            const control = yield* Control.Control
+            const journal = yield* Journal.Journal
+            const card = yield* control.plan({ flowId: "agents/notes", input: { args } })
+            yield* control.approve(card.approval)
+            const receipt = yield* control.run({
+              _tag: "Plan",
+              planId: card.planId,
+              digest: card.digest,
+              envelope: card.envelope,
+              idempotencyKey: `run:inputs:${card.planId}`
+            })
+            if (receipt._tag !== "Accepted" || receipt.runId === undefined) {
+              return yield* Effect.die("expected an accepted run")
+            }
+            yield* control.watch({ runId: receipt.runId }).pipe(
+              Stream.filter((event) => event.kind === "control.run.failed"),
+              Stream.take(1),
+              Stream.runDrain
+            )
+            yield* journal.flush
+            return (yield* journal.entries({ runId: JournalEvent.RunId.make(receipt.runId), limit: 200 })).entries
+          }).pipe(Effect.provide(stack({
+            resolve: seat(recording),
+            notes: [],
+            gate,
+            bare: true,
+            registry: { ...registryService, loadBody: () => Effect.succeed(body) }
+          })))
+        }).pipe(Effect.scoped)
+      )
+
+    const entries = await start("{\"file\":\"src/tax.js\"}")
+    const prose = JSON.stringify(requests)
+    expect(prose).toContain("Fix src/tax.js, then run npm test.")
+    expect(prose).not.toContain("[args.")
+    expect(prose).not.toContain("src/math.js")
+    expect(prose).not.toContain("# Arguments")
+    expect(entries.find((entry) => entry.eventType === "control.agent.prompt-rendered")?.payload)
+      .toMatchObject({ fields: ["file", "check"], arguments: "## args\n\n{\"file\":\"src/tax.js\"}" })
+
+    requests.length = 0
+    const refused = await start("{\"file\":")
+    expect(requests).toEqual([])
+    expect(JSON.stringify(refused)).toContain("This flow's inputs are file, check.")
   })
 
   it.each(

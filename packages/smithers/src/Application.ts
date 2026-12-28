@@ -7,6 +7,8 @@
 import { rpcUrl } from "./internal/RemoteUrl.ts"
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
+import type * as SeatResolver from "@smthrs/agent/SeatResolver"
+import type * as SeatRouter from "@smthrs/agent/SeatRouter"
 import type { ApprovalAuthority, Control, ControlExecutor, ControlSchema, Health } from "@smthrs/control"
 import { ControlClient, ControlRuntime } from "@smthrs/control"
 import type * as ReplayOnly from "@smthrs/engine-store/ReplayOnly"
@@ -14,6 +16,7 @@ import type { Journal } from "@smthrs/journal"
 import * as TestJournal from "@smthrs/journal/test/TestJournal"
 import type * as McpClient from "@smthrs/mcp/McpClient"
 import type * as Evaluator from "@smthrs/model/Evaluator"
+import type * as RequestExecutor from "@smthrs/model/RequestExecutor"
 import type { NotificationQueue } from "@smthrs/notifications"
 import { Registry } from "@smthrs/registry"
 import type * as Descriptor from "@smthrs/registry/Descriptor"
@@ -52,6 +55,20 @@ export interface Databases {
 export interface Config {
   /** An explicitly supplied judge; otherwise the native host requires its gateway key. */
   readonly evaluator?: Layer.Layer<Evaluator.Evaluator> | undefined
+  /**
+   * The model resolver this host's prompt flows run on; otherwise the native
+   * host resolves seats from the process environment. An interactive host
+   * supplies one that holds a credential typed for its session. It replaces the
+   * host's own layer, so it also provides the catalog an undeclared or `auto`
+   * seat is routed over.
+   *
+   * Trusted local host configuration, never decoded from command arguments. A
+   * project's module flows do not receive it: they are arbitrary code, so they
+   * keep the process environment's resolver.
+   */
+  readonly seats?:
+    | Layer.Layer<SeatResolver.SeatResolver | SeatRouter.Catalog, never, RequestExecutor.RequestExecutor>
+    | undefined
   /**
    * Whether this composition may start or resume a run.
    *

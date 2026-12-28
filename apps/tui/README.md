@@ -92,8 +92,40 @@ smthrs tui /path/to/project
 `--help` and `--print` do not load OpenTUI, so their success does not verify interactive startup. Launch without either flag in a terminal to check it.
 
 With no model connected, an interactive start shows a setup menu before the TUI
-opens. It lists what each sign-in still needs, runs a practice repair that needs
-no account, and checks again when asked. When Codex or Claude Code is installed
+opens. With no provider CLI installed it reads:
+
+```text
+  1  Use an OpenAI API key for this session; billed as API usage
+  2  Use an Anthropic API key for this session; billed as API usage
+  3  Watch a practice repair; no account needed
+  4  Check again
+  q  Quit
+
+Start with 1, or 3 if you have no account.
+```
+
+Choose a key provider and paste the key: the TUI opens in the same terminal,
+with no restart. The key is typed with echo off and checked with the provider's
+model list, which bills nothing; every model call after that is billed to the
+key's API account. A refused key, a key for another provider, an empty line or
+Ctrl+C returns to the menu to try again. Smithers keeps the key in memory for
+that session. It writes it to no file, and shell commands, workers' commands,
+Claude Code and Codex do not receive it. The menu does not offer a key that a
+key file, `SMITHERS_OPENAI_AUTH=chatgpt`, an account pool or a model proxy would
+override, or when input or output is not a terminal.
+
+Markdown flows run on the same key in the same terminal, including one you save
+with `/save-flow` and start with **r**. Keep the suggested model when you save:
+with only a provider key, nothing can pick a model for a flow that names none.
+Module flows (`flow.ts`) do not receive the key, because they are project code
+that could read it. To run a module flow's model steps on a key, or to skip the
+menu, export `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` before you start Smithers.
+They do not receive a ChatGPT login chosen at the menu either: export
+`SMITHERS_OPENAI_AUTH=chatgpt` first.
+A flow run you resume in a later session needs the key again, typed or exported.
+
+The menu also lists what each sign-in still needs, runs a practice repair that
+needs no account, and checks again when asked. When Codex or Claude Code is installed
 and signed out, the menu can run `codex login` (`codex login --device-auth` over
 SSH) or `claude auth login` on the same terminal. That command has the terminal
 until it ends; Ctrl+C cancels it and returns to the menu. A ChatGPT login, saved
@@ -459,7 +491,9 @@ Delegation takes `{id, title, prompt}`, persists before launch, and returns a
 `requested` receipt immediately. Reusing the id deduplicates the request.
 A worker with no chosen model is routed by Jev through the routing graph to a
 seat, its backups, and a system-prompt variant; retry and restart keep the
-route, and a seat picked in the retry picker drops it. A worker routed to a
+route, and a seat picked in the retry picker drops it. An interactive session
+whose only credentials are provider API keys has no judge, so its workers run
+on the worker seat instead. A worker routed to a
 panel (an important plan or review) runs Opus, Fable, and Sol as parallel
 workers, then Fable merges their answers; a member that fails is left out.
 Members only answer: they cannot publish, delegate, wait or ask. Only the

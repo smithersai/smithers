@@ -212,6 +212,7 @@ export default Flow.make("wave6/flow", {
             "body_unavailable",
             "execution_changed",
             "not_prompt_flow",
+            "invalid_input",
             "invalid_pack",
             "incompatible_pack",
             "unreadable_pack_range",

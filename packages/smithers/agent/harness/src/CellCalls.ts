@@ -183,16 +183,18 @@ export const make = (options: Options): Resolver => ({
         if (decoded._tag === "Failure") {
           return refusal("invalid_input", `Flow ${call.flowName} takes { args: string }.`)
         }
-        const text = yield* options.registry.runPrompt(call.flowName, decoded.success).pipe(
-          Effect.mapError((cause) =>
-            new HarnessError({
-              code: "engine_failed",
-              message: `The body of markdown flow ${call.flowName} could not be loaded`,
-              cause
-            })
-          )
-        )
-        return yield* prompt({ call, descriptor, text })
+        const rendered = yield* Effect.result(options.registry.runPrompt(call.flowName, decoded.success))
+        if (rendered._tag === "Failure") {
+          const cause = rendered.failure
+          // The message lists the flow's inputs, so the cell can correct its args.
+          if (cause.code === "invalid_input") return refusal("invalid_input", cause.message)
+          return yield* new HarnessError({
+            code: "engine_failed",
+            message: `The body of markdown flow ${call.flowName} could not be loaded`,
+            cause
+          })
+        }
+        return yield* prompt({ call, descriptor, text: rendered.success })
       }
 
       const implementation = options.implementations?.get(call.flowName)

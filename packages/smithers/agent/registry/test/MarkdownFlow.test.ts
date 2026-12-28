@@ -1,6 +1,6 @@
 import * as CoreMarkdown from "@smthrs/core/Markdown"
 import { Flow as Durable } from "@smthrs/flow"
-import { Context, Duration, Option, Schema } from "effect"
+import { Context, Duration, Option, Result, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Descriptor from "../src/Descriptor.ts"
 import * as MarkdownFlow from "../src/MarkdownFlow.ts"
@@ -1098,5 +1098,121 @@ body`)
     expect(withoutArguments).toContain("- Base directory: /flows/review")
     expect(withArguments).toContain("- Base directory: /flows/review")
     expect(withArguments.endsWith("\n\n4821")).toBe(true)
+  })
+})
+
+describe("declared inputs", () => {
+  const source = [
+    "---",
+    "description: Fix a file",
+    "capabilities: []",
+    "metadata:",
+    "  author: Example",
+    "  smithers.input.file: src/math.js",
+    "  smithers.input.check: \"npm test\"",
+    "---",
+    "Fix [args.file], then run [args.check]. Say what changed in [args.file]."
+  ].join("\n")
+  const body = MarkdownFlow.loadBody(source, "/flows/fix")
+  const filled = (input: unknown, from = body): string =>
+    Result.match(MarkdownFlow.fillInputs(from, input), {
+      onFailure: (problem) => `refused: ${problem}`,
+      onSuccess: ({ text }) => text
+    })
+
+  it("reads the inputs a flow declares, in order, without a warning", () => {
+    const result = fromMarkdown(source, { naming: "path" })
+    const descriptor = Option.getOrThrow(result.descriptor)
+
+    expect(result.warnings).toEqual([])
+    expect(MarkdownFlow.inputsOf(descriptor)).toEqual([
+      { name: "file", default: "src/math.js" },
+      { name: "check", default: "npm test" }
+    ])
+    expect(body.inputs).toEqual(MarkdownFlow.inputsOf(descriptor))
+    // A default is part of what an approval covers.
+    const other = Option.getOrThrow(
+      fromMarkdown(source.replace("npm test", "npm run lint"), { naming: "path", contentDigest: "0".repeat(64) })
+        .descriptor
+    )
+    const same = Option.getOrThrow(
+      fromMarkdown(source, { naming: "path", contentDigest: "0".repeat(64) }).descriptor
+    )
+    expect(Descriptor.executionDigest(other)).not.toBe(Descriptor.executionDigest(same))
+  })
+
+  it.each([
+    ["an object", { file: "src/tax.js", check: "npm run lint" }],
+    ["args", { args: MarkdownFlow.writeArgs({ file: "src/tax.js", check: "npm run lint" }) }]
+  ])("puts new text where the old text was when given as %s", (_label, input) => {
+    expect(filled(input)).toBe("Fix src/tax.js, then run npm run lint. Say what changed in src/tax.js.")
+  })
+
+  it.each([
+    ["nothing", undefined],
+    ["null", null],
+    ["an empty object", {}],
+    ["blank args", { args: " \n" }],
+    ["blank text", { file: "", check: "  " }]
+  ])("uses every default for %s", (_label, input) => {
+    expect(filled(input)).toBe("Fix src/math.js, then run npm test. Say what changed in src/math.js.")
+  })
+
+  it("defaults only the inputs a launch leaves out, and reads plain args as the first input", () => {
+    expect(filled({ check: "make" })).toBe("Fix src/math.js, then run make. Say what changed in src/math.js.")
+    expect(filled({ args: "src/tax.js" })).toBe("Fix src/tax.js, then run npm test. Say what changed in src/tax.js.")
+  })
+
+  it("keeps text that looks like a placeholder, a replacement pattern or code exactly as given", () => {
+    expect(filled({ file: "[args.check]", check: "$& $1 ${process.env.HOME} `id`" })).toBe(
+      "Fix [args.check], then run $& $1 ${process.env.HOME} `id`. Say what changed in [args.check]."
+    )
+  })
+
+  it.each([
+    ["text that starts as JSON and is not", { args: "{\"file\": \"private-value\"" }],
+    ["a value that is not text", { args: "{\"file\":{\"private-value\":1}}" }],
+    ["args that are not text", { args: 7 }],
+    ["an input the flow does not declare", { "private-value": "x" }],
+    ["args beside a named input", { args: "private-value", file: "x" }],
+    ["a list", ["private-value"]],
+    ["bare text", "private-value"]
+  ])("refuses %s without repeating it", (_label, input) => {
+    expect(filled(input)).toBe(
+      "refused: This flow's inputs are file, check. Give them as text by name, such as {\"file\":\"text\"}"
+    )
+  })
+
+  it("refuses a body that names an input it does not declare", () => {
+    const wrong = new Descriptor.FlowBodyPrompt({ ...body, text: "Fix [args.file] and [args.File]." })
+    expect(filled({}, wrong)).toBe("refused: This flow's instructions say [args.File], an input it does not declare")
+  })
+
+  it("leaves a flow that declares no input alone", () => {
+    const plain = MarkdownFlow.loadBody("---\ndescription: Fix\n---\nFix [args.file] and [args].", "/flows/fix")
+    expect(plain).not.toHaveProperty("inputs")
+    expect(Result.getOrThrow(MarkdownFlow.fillInputs(plain, { args: "x" }))).toBe(plain)
+  })
+
+  it.each([
+    ["an uppercase name", "  smithers.input.File: a"],
+    ["no name", "  smithers.input.: a"],
+    ["the name that carries every input", "  smithers.input.args: a"],
+    ["a default that is not text", "  smithers.input.file:\n    - a"]
+  ])("does not discover a flow whose input has %s", (_label, member) => {
+    const result = fromMarkdown(`---\ndescription: Fix\ncapabilities: []\nmetadata:\n${member}\n---\nbody`)
+
+    expect(Option.isNone(result.descriptor)).toBe(true)
+    expect(result.warnings).toContainEqual(expect.objectContaining({
+      code: "invalid_metadata",
+      message: expect.stringContaining("the flow is not discovered")
+    }))
+  })
+
+  it("reads only a JSON object of text as named values", () => {
+    expect(MarkdownFlow.readArgs("{\"file\":\"a\"}")).toEqual({ file: "a" })
+    for (const args of ["src/math.js", "[\"a\"]", "\"a\"", "{\"file\":1}", "{"]) {
+      expect(MarkdownFlow.readArgs(args)).toBeUndefined()
+    }
   })
 })

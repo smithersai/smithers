@@ -178,6 +178,7 @@ export const DOCS_PAGES: ReadonlyMap<string, ReadonlyMap<string, string>> = new 
     ["/reference/cli/seats/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/reference/cli/seats.md"],
     ["/reference/cli/tui/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/reference/cli/tui.md"],
     ["/save-as-flow/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/save-as-flow.md"],
+    ["/terminal-install/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md"],
     ["/troubleshooting/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/troubleshooting.md"],
   ])],
   ["control", new Map([

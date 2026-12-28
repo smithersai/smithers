@@ -105,19 +105,35 @@ export interface Conversation {
 }
 
 /**
- * What the person asks the drafted flow to be.
+ * Text in the chosen instructions that changes between runs.
  *
  * @category models
  * @since 1.0.0
  */
-export interface Request {
+export interface Varying {
+  readonly vary: string
+  /** The new text the offline check puts in its place. */
+  readonly example?: string | undefined
+}
+
+/**
+ * What the person asks the drafted flow to be. Its `vary` alone becomes the
+ * `args` input.
+ *
+ * With `also` or `names`, every changing text becomes a named input instead. A
+ * run puts each one's new text where the old text was, and an input the run
+ * leaves out keeps the old text.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export interface Request extends Varying {
   readonly name: string
   /** Numbers of {@link Conversation.instructions}, kept in conversation order. */
   readonly instructions: ReadonlyArray<number>
-  /** Text in those instructions that becomes the `args` input. */
-  readonly vary: string
-  /** The second value the offline check renders. */
-  readonly example?: string | undefined
+  readonly also?: ReadonlyArray<Varying> | undefined
+  /** The inputs' names, `vary` first. Without them, each is named after the text it replaces. */
+  readonly names?: ReadonlyArray<string> | undefined
   readonly access: Access
   readonly description?: string | undefined
   /** The `provider:model` every run uses. Without it, each run chooses one. */
@@ -137,7 +153,9 @@ export interface Proposal {
   readonly flow: string
   readonly vary: string
   readonly example: string
-  /** The exact task the flow hands an agent when `args` is `example`. */
+  /** Every named input, `vary` first. Absent when the flow takes one `args` text. */
+  readonly inputs?: ReadonlyArray<SavedFlow.Input>
+  /** The exact task the flow hands an agent when everything that varies has its example. */
   readonly changed: string
   /** The model the flow names, when the person chose one. */
   readonly model?: string | undefined
@@ -316,7 +334,7 @@ const exclusionOf = (turn: Turn, { by, text }: Said, shown: string): Exclusion |
     ? "redacted"
     : SavedFlow.unshareable(shown) !== undefined || leavesProject(shown)
     ? "private"
-    : shown.includes(SavedFlow.placeholder)
+    : /\[args[\].]/.test(shown)
     ? "has_input"
     : undefined
 
@@ -410,16 +428,39 @@ export const load = Effect.fn("ConversationPromote.load")(function*(file: string
   return conversation
 })
 
-/** One instruction as it was said, or several as ordered steps. Only the person's own words take the input. */
-const templateOf = (texts: ReadonlyArray<string>, vary: string): string => {
-  const steps = texts.map((text) => text.replaceAll(vary, SavedFlow.placeholder))
-  const task = steps.length === 1
+/**
+ * The person's own words with each changing text replaced by its placeholder.
+ * One pass takes the longest text first, so none is replaced inside another.
+ */
+const parameterized = (
+  texts: ReadonlyArray<string>,
+  slots: ReadonlyArray<{ readonly vary: string; readonly placeholder: string }>
+): ReadonlyArray<string> => {
+  const placeholders = new Map(slots.map(({ placeholder, vary }) => [vary, placeholder]))
+  const longest = [...placeholders.keys()].sort((a, b) => b.length - a.length)
+  const pattern = new RegExp(longest.map(SavedFlow.escaped).join("|"), "g")
+  return texts.map((text) => text.replace(pattern, (found) => placeholders.get(found)!))
+}
+
+/** One instruction as it was said, or several as ordered steps. */
+const taskOf = (steps: ReadonlyArray<string>): string =>
+  steps.length === 1
     ? steps[0]!
     : [
       "Do these steps in order. Later steps build on earlier ones.",
       ...steps.map((step, index) => `## Step ${index + 1}\n\n${step}`)
     ].join("\n\n")
-  return `${task}\n\n${SavedFlow.inputNote}`
+
+/** Names each input after the text it replaces, or by its position when that gives no name or one already used. */
+const namesFor = (texts: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const names: Array<string> = []
+  for (const text of texts) {
+    const words = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^[^a-z]+/, "").slice(0, 32).replace(/-$/, "")
+    let position = names.length + 1
+    while (names.includes(`input-${position}`)) position++
+    names.push(MarkdownFlow.isInputName(words) && !names.includes(words) ? words : `input-${position}`)
+  }
+  return names
 }
 
 const cut = (text: string, length: number): string => [...text].slice(0, length).join("")
@@ -484,24 +525,65 @@ export const propose = Effect.fn("ConversationPromote.propose")(function*(
   }
   if (chosen.length === 0) return yield* refused("instructions_required", "Choose at least one instruction.")
   const portable = SavedFlow.relativeTo(root)
-  const vary = portableText(portable, request.vary)
-  const example = portableText(portable, request.example ?? SavedFlow.defaultExample)
-  if (vary === "") return yield* refused("vary_required", "Say what text changes between runs.")
-  yield* shareable(vary, example)
-  if (!chosen.some(({ text }) => text.includes(vary))) {
-    return yield* refused("vary_not_found", `The chosen instructions never say ${JSON.stringify(vary)}.`)
+  const { also = [], names } = request
+  const varying = [request, ...also].map((each, index) => ({
+    vary: portableText(portable, each.vary),
+    example: portableText(
+      portable,
+      each.example ?? `${SavedFlow.defaultExample}${index === 0 ? "" : `-${index + 1}`}`
+    )
+  }))
+  const { example, vary } = varying[0]!
+  if (varying.some((each) => each.vary === "")) {
+    return yield* refused("vary_required", "Say what text changes between runs.")
   }
-  const template = templateOf(chosen.map(({ text }) => text), vary)
-  const changed = SavedFlow.taskFor(template, example)
-  if (example === "" || changed.includes(vary)) {
+  yield* shareable(...varying.flatMap((each) => [each.vary, each.example]))
+  const named = also.length === 0 && names === undefined
+    ? undefined
+    : names ?? namesFor(varying.map((each) => each.vary))
+  if (
+    named !== undefined &&
+    (named.length !== varying.length || new Set(named).size !== named.length || !named.every(MarkdownFlow.isInputName))
+  ) {
+    return yield* refused(
+      "input_name_invalid",
+      "Give each changing text its own name: a lowercase letter, then up to 31 lowercase letters, digits, - or _. " +
+        "The name args is taken."
+    )
+  }
+  const inputs = named?.map((name, index) => ({
+    name,
+    default: varying[index]!.vary,
+    example: varying[index]!.example
+  }))
+  const slots = varying.map((each, index) => ({
+    vary: each.vary,
+    placeholder: named === undefined ? SavedFlow.placeholder : MarkdownFlow.inputPlaceholder(named[index]!)
+  }))
+  const steps = parameterized(chosen.map(({ text }) => text), slots)
+  const unsaid = slots.find(({ placeholder }) => !steps.some((step) => step.includes(placeholder)))
+  if (unsaid !== undefined) {
+    return yield* refused(
+      "vary_not_found",
+      `The chosen instructions never say ${JSON.stringify(unsaid.vary)}${
+        also.length === 0 ? "" : " outside the other changing text"
+      }.`
+    )
+  }
+  const template = inputs === undefined ? `${taskOf(steps)}\n\n${SavedFlow.inputNote}` : taskOf(steps)
+  const varied: SavedFlow.Varied = { template, vary, example, inputs }
+  const tasks = SavedFlow.casesOf(varied).map(({ task }) => task)
+  const changed = tasks.at(-1)!
+  const kept = varying.find((each) => each.example === "" || changed.includes(each.vary))
+  if (kept !== undefined) {
     return yield* refused(
       "input_not_separated",
-      `With ${JSON.stringify(example)} as input the task still says ${JSON.stringify(vary)}. ` +
+      `With ${JSON.stringify(kept.example)} as input the task still says ${JSON.stringify(kept.vary)}. ` +
         "Use longer varying text, or a new value that does not contain it."
     )
   }
   const description = cut(
-    request.description?.trim() || summaryOf(chosen[0]!.text.replaceAll(vary, SavedFlow.placeholder)),
+    request.description?.trim() || summaryOf(steps[0]!),
     MarkdownFlow.maximumDescriptionLength
   )
   const capabilities = access[request.access]
@@ -513,20 +595,25 @@ export const propose = Effect.fn("ConversationPromote.propose")(function*(
     `description: ${JSON.stringify(description)}`,
     ...(model === undefined ? [] : [`model: ${JSON.stringify(model)}`]),
     `capabilities: ${JSON.stringify(capabilities)}`,
+    ...(inputs === undefined ? [] : [
+      `metadata: ${
+        JSON.stringify(
+          Object.fromEntries(inputs.map((input) => [`${MarkdownFlow.inputKey}${input.name}`, input.default]))
+        )
+      }`
+    ]),
     // A person starts a drafted flow. Deleting this line offers it to agents too.
     "disable-model-invocation: true",
     "---"
   ].join("\n")
-  yield* shareable(description, template, changed)
+  yield* shareable(description, template, ...tasks)
   if (Buffer.byteLength(template, "utf8") > SavedFlow.maximumTaskBytes) {
     return yield* refused("task_too_large", `The task is over ${SavedFlow.maximumTaskBytes} bytes. ${choose}`)
   }
   const files = SavedFlow.filesOf({
+    ...varied,
     name: request.name,
     header,
-    template,
-    vary,
-    example,
     source: { conversation: conversation.id }
   })
   const drafted = { conversation: conversation.id, flow: request.name, files }
@@ -536,11 +623,12 @@ export const propose = Effect.fn("ConversationPromote.propose")(function*(
     instructions: chosen.map(({ number }) => number),
     vary,
     example,
+    ...(inputs === undefined ? {} : { inputs }),
     changed,
     ...(model === undefined ? {} : { model }),
     capabilities,
     digest: digestOf(drafted, root),
-    check: yield* SavedFlow.rehearse(request.name, files, capabilities)
+    check: yield* SavedFlow.rehearse(request.name, files, capabilities, inputs)
   }
   return proposal
 })
@@ -630,7 +718,11 @@ export const render = (value: Conversation | Proposal | Saved): string => {
     )
   }
   const facts = [
-    `Input         args, in place of ${JSON.stringify(value.vary)}`,
+    ...(value.inputs === undefined
+      ? [`Input         args, in place of ${JSON.stringify(value.vary)}`]
+      : value.inputs.map((input) =>
+        `Input         ${input.name}, in place of ${JSON.stringify(input.default)}, its default`
+      )),
     ...(value.model === undefined ? [] : [`Model         ${value.model}`]),
     `Capabilities  ${value.capabilities.join(", ")}`,
     `Source        instructions ${value.instructions.join(", ")} of conversation ${value.conversation}`,
@@ -644,7 +736,10 @@ export const render = (value: Conversation | Proposal | Saved): string => {
       "",
       ...facts,
       "",
-      `--- the task when args is ${JSON.stringify(value.example)}`,
+      `--- the task when ${
+        (value.inputs ?? [{ name: "args", example: value.example }])
+          .map(({ example, name }) => `${name} is ${JSON.stringify(example)}`).join(" and ")
+      }`,
       value.changed.trimEnd(),
       ...value.files.flatMap((file) => ["", `--- ${file.path}`, file.contents.trimEnd()]),
       "",

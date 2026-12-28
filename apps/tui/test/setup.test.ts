@@ -2,7 +2,7 @@
 import { Refused } from "@smthrs/cli/CliError"
 import * as Try from "@smthrs/cli/Try"
 import { afterAll, describe, expect, test } from "bun:test"
-import { Effect } from "effect"
+import { Effect, Redacted } from "effect"
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -95,7 +95,9 @@ describe("the setup menu", () => {
       detect: (current) => ++checks === 1 ? Models.detect(current, undefined, true) : Effect.succeed(found)
     })
     expect(checks).toBe(2)
-    expect(available).toBe(found)
+    // A provider key cannot judge, so its workers run on the worker seat instead of being routed.
+    expect(available).toEqual({ ...found, unjudged: true })
+    expect(available?.environment).toBe(found.environment)
     expect(unread).toEqual(["unread"])
   })
 
@@ -244,6 +246,131 @@ while :; do /bin/sleep 0.05; done`
   })
 })
 
+/**
+ * A person who types `typed` at the hidden prompts, where `cancelled` and
+ * `unhidden` stand for those outcomes, and a provider that refuses `refuses`.
+ */
+const person = (typed: ReadonlyArray<string>, refuses: ReadonlyArray<string> = []) => {
+  const input = [...typed]
+  const prompts: Array<string> = []
+  const checked: Array<readonly [string, string, string]> = []
+  const keys: Setup.Keys = {
+    read: (prompt) =>
+      Effect.sync(() => {
+        prompts.push(prompt)
+        const line = input.shift()
+        return line === undefined || line === "cancelled" || line === "unhidden" ? line : Redacted.make(line)
+      }),
+    refused: (variable, { url }, key) =>
+      Effect.sync(() => {
+        checked.push([variable, url, Redacted.value(key)])
+        return refuses.includes(Redacted.value(key))
+      })
+  }
+  return { keys, prompts, checked }
+}
+const openaiKey = "sk-proj-synthetic-openai"
+const anthropicKey = "sk-ant-synthetic-anthropic"
+
+describe("typing an API key for one session", () => {
+  test.each([
+    ["OpenAI", "1", "OPENAI_API_KEY", openaiKey, "https://api.openai.com/v1/models", "openai:"],
+    ["Anthropic", "2", "ANTHROPIC_API_KEY", anthropicKey, "https://api.anthropic.com/v1/models", "anthropic:"]
+  ])("starts on %s with the key, and shows and copies it nowhere", async (name, choice, variable, key, url, seat) => {
+    const environment = bare(signedOut)
+    const { checked, keys, prompts } = person([` ${key} `])
+    const { available, screen } = await drive([choice], environment, { keys })
+
+    expect(screen).toContain(`${choice}  Use an ${name} API key for this session; billed as API usage`)
+    expect(screen).toContain("Start with 1, or 3 if you have no account.")
+    expect(prompts[0]).toContain(new URL(url).host)
+    expect(prompts[0]).toContain("never saved")
+    expect(checked).toEqual([[variable, url, key]])
+
+    expect(available?.defaultSeat).toStartWith(seat)
+    expect(available?.workerSeat).toStartWith(seat)
+    expect(available?.unjudged).toBe(true)
+    expect(available?.environment[variable]).toBe(key)
+    expect({ ...available?.environment }).toEqual(environment)
+    expect(JSON.stringify(available)).not.toContain(key)
+    expect(screen + prompts.join()).not.toContain(key)
+    expect(environment).toEqual(bare(signedOut))
+    expect(process.env[variable]).not.toBe(key)
+  })
+
+  test("asks for no key until one is chosen, and offers none where nobody can type it unseen", async () => {
+    const { checked, keys, prompts } = person([openaiKey])
+    expect((await drive(["", "q"], bare(signedOut), { keys })).available).toBeUndefined()
+    expect(prompts).toEqual([])
+    expect(checked).toEqual([])
+
+    const piped = await drive(["q"], bare(signedOut))
+    expect(piped.screen).not.toContain("API key for this session")
+    expect(piped.screen).toContain("Start with 1; it needs no account.")
+  })
+
+  test("a refused key returns to the menu, where the next one works", async () => {
+    const { checked, keys } = person(["sk-synthetic-refused", openaiKey], ["sk-synthetic-refused"])
+    const { available, screen } = await drive(["1", "1"], bare(signedOut), { keys })
+    expect(screen).toContain("api.openai.com refused that key. Check it, then try again.")
+    expect(checked).toHaveLength(2)
+    expect(available?.environment.OPENAI_API_KEY).toBe(openaiKey)
+    expect(screen).not.toContain("sk-synthetic-refused")
+  })
+
+  test.each([
+    ["1", "cancelled", "No key was used."],
+    ["1", "  ", "No key was used."],
+    ["1", "unhidden", "This terminal cannot hide what you type. Set OPENAI_API_KEY in your shell"],
+    // Another provider's key, a menu answer typed ahead, and a paste that is not a key.
+    ["1", anthropicKey, "That is not an OpenAI API key, so it was not sent."],
+    ["1", "sk-or-synthetic", "That is not an OpenAI API key, so it was not sent."],
+    ["1", "q", "That is not an OpenAI API key, so it was not sent."],
+    ["1", "sk-synthetic key", "That is not an OpenAI API key, so it was not sent."],
+    ["2", openaiKey, "That is not an Anthropic API key, so it was not sent."]
+  ])("choice %s then %p sends nothing and returns to the menu", async (choice, typed, heading) => {
+    const { checked, keys } = person([typed])
+    const { available, screen } = await drive([choice, "q"], bare(signedOut), { keys })
+    expect(screen).toContain(heading)
+    expect(checked).toEqual([])
+    expect(available).toBeUndefined()
+  })
+
+  test("quits when input ends at the key prompt", async () => {
+    const { keys } = person([])
+    const { available, unread } = await drive(["1", "unread"], bare(signedOut), { keys })
+    expect(available).toBeUndefined()
+    expect(unread).toEqual(["unread"])
+  })
+
+  test.each<[string, NodeJS.ProcessEnv, ReadonlyArray<string>]>([
+    ["nothing set", {}, ["OpenAI", "Anthropic"]],
+    ["an OpenAI key file", { OPENAI_API_KEY_FILE: "/absent" }, ["Anthropic"]],
+    ["an explicit ChatGPT sign-in", { SMITHERS_OPENAI_AUTH: "chatgpt" }, ["Anthropic"]],
+    ["an explicit API key mode", { SMITHERS_OPENAI_AUTH: "api-key" }, ["OpenAI", "Anthropic"]],
+    ["an account pool", { SMITHERS_ACCOUNT_POOL_URL: "https://pool.test" }, []],
+    ["a model proxy", { SMITHERS_MODEL_PROXY_URL: "https://proxy.test" }, []],
+    ["an endpoint that would send the key in the clear", {
+      SMITHERS_OPENAI_COMPATIBLE_BASE_URL: "http://models.test"
+    }, ["Anthropic"]]
+  ])("with %s, offers only a key this machine would use", (_name, settings, offered) => {
+    const variables = { OpenAI: "OPENAI_API_KEY", Anthropic: "ANTHROPIC_API_KEY" } as const
+    expect(
+      (["OpenAI", "Anthropic"] as const).filter((name) => Models.keyCheck(variables[name], settings) !== undefined)
+    ).toEqual([...offered] as Array<"OpenAI" | "Anthropic">)
+  })
+
+  test("a named OpenAI-compatible endpoint is where the key goes, whatever shape it has", async () => {
+    const { checked, keys, prompts } = person(["local-synthetic"])
+    const environment = { ...bare(signedOut), SMITHERS_OPENAI_COMPATIBLE_BASE_URL: "http://127.0.0.1:9" }
+    const { available } = await drive(["1"], environment, { keys })
+    expect(checked).toEqual([["OPENAI_API_KEY", "http://127.0.0.1:9/v1/models", "local-synthetic"]])
+    expect(prompts[0]).toContain("127.0.0.1:9")
+    expect(prompts[0]).not.toContain("platform.openai.com")
+    expect(available?.defaultSeat).toStartWith("openai:")
+  })
+})
+
 describe("what counts as connected", () => {
   test("an exported opt-in with no login behind it is not the default over Claude, nor swapped for a key", async () => {
     const { environment } = providers({ claude: claudeStub })
@@ -271,6 +398,18 @@ test("lines that arrive together are answered in order, then input ends", async 
   const terminal = Setup.lines(input, new PassThrough())
   input.end("1\nq\n")
   expect([await terminal.line(), await terminal.line(), await terminal.line()]).toEqual(["1", "q", undefined])
+  terminal.close()
+})
+
+test("a read nobody waits for any more leaves its line to the next one", async () => {
+  const input = new PassThrough()
+  const terminal = Setup.lines(input, new PassThrough())
+  const cancelled = terminal.line()
+  const next = terminal.line()
+  input.end("1\nq\n")
+  expect(await next).toBe("1")
+  expect(await cancelled).toBe("1")
+  expect([await terminal.line(), await terminal.line()]).toEqual(["q", undefined])
   terminal.close()
 })
 

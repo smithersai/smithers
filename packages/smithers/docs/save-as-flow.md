@@ -15,6 +15,8 @@ These commands require the source version of Smithers. Install a [source checkou
 4. Press Enter. Review the example, access and both files. Your selected words and both input values go into the project. Check them for private details. Esc lets you go back. Press **y** to write the files.
 5. Press **t** to check both inputs offline. Press **r** and enter another filename to start a new run. To remove an unchanged draft from the saved screen, press **u**.
 
+If more than one thing changes between runs, fill in **Also change** and **Changed to** at the end of the form. Each text then becomes [a named input](#change-more-than-one-thing). Pressing **r** shows every input with its current text, so you edit only what differs.
+
 **Before running a flow that edits files**, make sure the project is a Jujutsu workspace. Smithers uses `jj` to take a snapshot before an edit. If you want to enable Jujutsu in a plain directory or a Git checkout, run `jj git init --colocate` at the project root. Chat, saving the files and checking prompts offline do not need this setup.
 
 The flow gives one agent the selected instructions in order. It leaves out replies, tool results and earlier approvals. Make sure the steps make sense without the rest of the conversation. The offline check verifies the task text. Only a real run can show whether a model solves the task.
@@ -37,6 +39,40 @@ Review the proposal. Repeat the second command with `--digest` and the printed d
 smthrs flow test fix-addition
 smthrs flow start fix-addition --data '{"args":"other.js"}' --wait
 ```
+
+### Change more than one thing
+
+Repeat `--vary` for each text that changes. Give one `--example` and one `--as` name for each, in the same order. Without `--as`, each input is named after its text, such as `math-js`. This example assumes you asked “Fix the addition bug in math.js, then run npm test”.
+
+```sh
+smthrs flow draft "$conversation" --name fix-file --instructions 1 --access run --model openai:gpt-4o-mini \
+  --vary math.js --example total.js --as file \
+  --vary "npm test" --example "npm run check" --as check
+```
+
+The proposal holds your sentence with each text replaced by its input. The old text becomes the default.
+
+```md
+---
+description: "Fix the addition bug in [args.file], then run [args.check] (draft from a conversation)"
+model: "openai:gpt-4o-mini"
+capabilities: ["fs:read:**","fs:write:**","proc:spawn:*"]
+metadata: {"smithers.input.file":"math.js","smithers.input.check":"npm test"}
+disable-model-invocation: true
+---
+
+Fix the addition bug in [args.file], then run [args.check]
+```
+
+Start it with text by name. An input you leave out, or leave blank, has its default.
+
+```sh
+smthrs flow start fix-file --data '{"file":"other.js"}' --wait
+```
+
+The agent gets “Fix the addition bug in other.js, then run npm test”. Smithers puts each text in place once and evaluates nothing in it. It refuses a name the flow does not declare before it asks for approval. `smthrs flow test fix-file` checks every input changed, the first one changed with the others at their defaults, and the original text. It also lists each input and its default.
+
+You can declare inputs in any Markdown flow by hand. Add `smithers.input.<name>` keys to `metadata` and write `[args.<name>]` in the instructions. A flow without these keys works as before. If you open such a flow as an agent tab in `smthrs`, the agent reads the defaults with the instructions and takes other values from your messages.
 
 ## Save a completed run
 
@@ -156,8 +192,8 @@ smthrs flow start test-summary --data '{"args":"Two tests failed"}' --wait
 | Checked | Not checked |
 | --- | --- |
 | The flow is discovered and loads | Whether a model answers well |
-| Each of two inputs produces its exact task text | Whether the provider or credential works |
-| The first input is gone from the second task | Whether the capabilities are enough for the task |
+| Each recorded input produces its exact task text | Whether the provider or credential works |
+| The original text is gone from the changed task | Whether the capabilities are enough for the task |
 
 It exits 1 when the task text differs from the contract, and names the case and the first line that differs. If you edit `flow.mdx` on purpose, update the `task` text of each case in `fixtures/contract.json` too.
 
@@ -178,7 +214,8 @@ A run must meet all of these:
 | `run_not_found` | Check the ID with `smthrs runs list`, in the same project. |
 | `run_not_saveable` | Read the reason in the message. Usually, run the flow again and save the new run. |
 | `vary_required`, `vary_not_found` | Pass `--vary` with text copied exactly from the task. |
-| `already_parameterized` | The flow already takes `[args]`. Start it with other input. |
+| `input_name_invalid` | Give each `--as` its own lowercase name of up to 32 letters, digits, `-` or `_`, starting with a letter. `args` is taken. |
+| `already_parameterized` | The flow already takes `[args]` or named inputs. Start it with other input. |
 | `template_without_input` | Add `[args]` to your `--template`. |
 | `input_not_separated` | The second input still contains the first. Change `--example` or `--template`. |
 | `private_text` | Remove the credential, machine path or hidden character. Use `--template` if it is in the task. |

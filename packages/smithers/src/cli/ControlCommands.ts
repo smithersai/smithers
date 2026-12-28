@@ -13,6 +13,7 @@ import * as RunTrace from "@smthrs/gateway/RunTrace"
 import * as Journal from "@smthrs/journal/Journal"
 import * as Redaction from "@smthrs/journal/Redaction"
 import { BudgetOnExceeded } from "@smthrs/registry/Descriptor"
+import * as MarkdownFlow from "@smthrs/registry/MarkdownFlow"
 import { Clock, Effect, Option, Schema } from "effect"
 import { Cli, z } from "incur"
 import { randomUUID } from "node:crypto"
@@ -207,10 +208,16 @@ const requireLocal = (verb: string, connection: Bridge.ConnectionOptions, runtim
   }
 }
 
-const startSaved = (flow: string, args: string): Presentation.Next => ({
-  command: `flow start ${Presentation.quote(flow)} --data ${Presentation.quote(JSON.stringify({ args }))} --wait`,
+const startSaved = (flow: string, input: Readonly<Record<string, string>>): Presentation.Next => ({
+  command: `flow start ${Presentation.quote(flow)} --data ${Presentation.quote(JSON.stringify(input))} --wait`,
   description: "Run it with a model and new input"
 })
+
+/** The last checked input as `--data` takes it. Named inputs are its fields, not text inside `args`. */
+const lastInput = ({ cases, inputs }: FlowContract.Report): Readonly<Record<string, string>> => {
+  const { args } = cases.at(-1)!
+  return (inputs === undefined ? undefined : MarkdownFlow.readArgs(args)) ?? { args }
+}
 
 /**
  * The flow catalog and explicit plan/start lifecycle.
@@ -434,7 +441,7 @@ export const createFlowCli = (runtime: Bridge.Runtime = {}) =>
               }]
               : [
                 { command: `flow test ${Presentation.quote(value.flow)}`, description: "Check it again, offline" },
-                startSaved(value.flow, value.check.cases.at(-1)!.args)
+                startSaved(value.flow, lastInput(value.check))
               ]
           })
         })
@@ -455,7 +462,7 @@ export const createFlowCli = (runtime: Bridge.Runtime = {}) =>
         }, {
           render: (report) => ({
             human: FlowContract.describe(report),
-            next: [startSaved(report.flow, report.cases.at(-1)!.args)]
+            next: [startSaved(report.flow, lastInput(report))]
           })
         })
     })
@@ -470,10 +477,16 @@ export const createFlowCli = (runtime: Bridge.Runtime = {}) =>
           "New flow name: letters, digits, '-' and '_'. Without it, lists the instructions you can choose"
         ),
         instructions: z.string().optional().describe("Instruction numbers to keep, such as 1,3"),
-        vary: z.string().optional().describe(
-          "Text in those instructions that changes between runs; it becomes the args input"
+        vary: z.array(z.string()).optional().describe(
+          "Text in those instructions that changes between runs; it becomes the args input. " +
+            "Repeat it to give each text its own named input, which keeps the old text when a run leaves it out"
         ),
-        example: z.string().optional().describe("Second args value the offline check uses"),
+        example: z.array(z.string()).optional().describe(
+          "New text the offline check uses; one for each --vary, in the same order"
+        ),
+        as: z.array(z.string()).optional().describe(
+          "Input name, such as file; one for each --vary, in the same order. Defaults to a name from the text"
+        ),
         access: z.enum(["read", "edit", "run"]).optional().describe(
           "What the flow may do in this project: read files, also edit them, or also run commands"
         ),
@@ -487,7 +500,7 @@ export const createFlowCli = (runtime: Bridge.Runtime = {}) =>
       run: (c) =>
         guard(c, async () => {
           requireLocal("flow draft", c.options, runtime)
-          const { access, description, digest, example, model, name, vary } = c.options
+          const { access, as: names, description, digest, example = [], model, name, vary: texts = [] } = c.options
           const { root } = Bridge.configuration(c.options, runtime)
           return Bridge.local(
             Effect.gen(function*() {
@@ -495,14 +508,20 @@ export const createFlowCli = (runtime: Bridge.Runtime = {}) =>
               const conversation = yield* ConversationPromote.load(c.args.conversation, root)
               if (name === undefined) return conversation
               const instructions = (c.options.instructions ?? "").split(",").map((each) => each.trim())
-              if (access === undefined || vary === undefined || instructions.some((each) => !/^\d+$/.test(each))) {
+              const [first, ...also] = texts.map((vary, index) => ({ vary, example: example[index] }))
+              if (access === undefined || first === undefined || instructions.some((each) => !/^\d+$/.test(each))) {
                 return yield* new CliError.UsageError({
                   message: "A draft needs --instructions (numbers such as 1,3), --vary and --access"
                 })
               }
+              if ([example, names ?? []].some(({ length }) => length !== 0 && length !== texts.length)) {
+                return yield* new CliError.UsageError({
+                  message: "Give one --example and one --as for each --vary, in the same order, or leave them out"
+                })
+              }
               const proposal = yield* ConversationPromote.propose(
                 conversation,
-                { name, instructions: instructions.map(Number), vary, example, access, description, model },
+                { ...first, also, names, name, instructions: instructions.map(Number), access, description, model },
                 root
               )
               return digest === undefined ? proposal : yield* ConversationPromote.accept(proposal, digest, root)
@@ -519,7 +538,10 @@ export const createFlowCli = (runtime: Bridge.Runtime = {}) =>
             next: value.status === "saved"
               ? [
                 { command: `flow test ${Presentation.quote(value.flow)}`, description: "Check it again, offline" },
-                startSaved(value.flow, "new input")
+                startSaved(
+                  value.flow,
+                  Object.fromEntries((value.inputs ?? [{ name: "args" }]).map(({ name }) => [name, "new input"]))
+                )
               ]
               : value.status === "listed"
               ? [{ command: "flow draft --help", description: "Name the flow, and choose what it keeps and varies" }]

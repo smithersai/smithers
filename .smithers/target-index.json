@@ -7720,6 +7720,10 @@
       },
       {
         "kind": "file",
+        "path": "packages/smithers/docs/terminal-install.md"
+      },
+      {
+        "kind": "file",
         "path": "packages/smithers/docs/troubleshooting.md"
       },
       {
@@ -158192,6 +158196,14 @@
       {
         "kind": "file",
         "path": "packages/smithers/scripts/install-cli.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/scripts/install-terminal.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/scripts/install-terminal.sh"
       },
       {
         "kind": "file",

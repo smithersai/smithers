@@ -1,6 +1,5 @@
 import { testRender } from "@opentui/react/test-utils"
 import { afterEach, beforeEach, expect, test } from "bun:test"
-import { Schema } from "effect"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -93,7 +92,8 @@ const mount = async (
       : []
   const port: Port = {
     discover: async () => listed(),
-    input: async () => Schema.Struct({ args: Schema.String }),
+    // Like FlowControl.input, Markdown flows accept the input that the saved form collects.
+    input: async () => undefined,
     body: async () => {
       throw new Error("not read")
     },
@@ -209,6 +209,41 @@ test("a ChatGPT chat saves a flow on that login, tests it and runs it with new i
   const deadline = Date.now() + 5000
   while (planned.length === 0 && Date.now() < deadline) await settle()
   expect(planned).toEqual([{ flow, input: { args: "src/tax.ts" } }])
+}, 30_000)
+
+test("a second changing text makes named inputs, which the run form shows with their defaults", async () => {
+  await mount(chatgpt.seat, [chatgpt])
+  await openForm()
+  await fillForm()
+  // Past Model, to the optional pair. Text nobody said is refused at the field that holds it.
+  await press("TAB", "TAB")
+  await type("a tests")
+  await press("RETURN")
+  await shows("The chosen steps do not say that text.")
+  await press("BACKSPACE", "TAB")
+  await type("a benchmark")
+  await press("RETURN")
+  await shows("Inputs, and the text each has when left alone src-cart-ts: \"src/cart.ts\" a-test: \"a test\"")
+  await shows("Now add a benchmark for src/price.ts")
+  await save()
+  const text = readFileSync(source(), "utf8")
+  expect(text).toContain("Summarize what changed in [args.src-cart-ts]")
+  expect(text).toContain("Now add [args.a-test] for [args.src-cart-ts]")
+
+  await press("t")
+  await shows("Prompt checks passed (3). No model ran, so the task is untested.")
+  await press("r")
+  await shows(`Run ${flow}`)
+  await shows("src/cart.ts")
+  await shows("a test")
+  await press("TAB")
+  await type(" and a benchmark")
+  await press("RETURN")
+  const deadline = Date.now() + 5000
+  while (planned.length === 0 && Date.now() < deadline) await settle()
+  expect(planned).toEqual([
+    { flow, input: { "src-cart-ts": "src/cart.ts", "a-test": "a test and a benchmark" } }
+  ])
 }, 30_000)
 
 test("the person can let each run choose; esc keeps that choice and undo takes the files back", async () => {

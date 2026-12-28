@@ -21,7 +21,7 @@ import * as Descriptor from "@smthrs/registry/Descriptor"
 import * as Executable from "@smthrs/registry/Executable"
 import * as MarkdownFlow from "@smthrs/registry/MarkdownFlow"
 import * as Registry from "@smthrs/registry/Registry"
-import { Effect, Layer, Option, Schema } from "effect"
+import { Effect, Layer, Option, Result, Schema } from "effect"
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import * as CliError from "../CliError.ts"
@@ -96,6 +96,8 @@ export interface Report {
   readonly executionDigest: string
   readonly passed: true
   readonly cases: ReadonlyArray<{ readonly name: string; readonly args: string }>
+  /** The named inputs the flow declares, with their defaults. Absent when it takes one `args` text. */
+  readonly inputs?: ReadonlyArray<Descriptor.PromptInput>
   readonly tested: string
   readonly notTested: string
 }
@@ -104,6 +106,12 @@ const refused = (code: string, message: string): CliError.Refused =>
   new CliError.Refused({ fault: "user", code, message })
 
 const unique = (values: ReadonlyArray<string>): boolean => new Set(values).size === values.length
+
+/** Whether a task holds what its args give: that text, or each named input's text. */
+const says = (task: string, args: string): boolean => {
+  const named = Object.values(MarkdownFlow.readArgs(args) ?? {})
+  return task.includes(args) || (named.length > 0 && named.every((text) => text.trim() !== "" && task.includes(text)))
+}
 
 /** Why a well-formed contract would prove nothing, or `undefined` when it can fail. */
 const vacuous = ({ cases, input }: Contract): string | undefined => {
@@ -114,7 +122,7 @@ const vacuous = ({ cases, input }: Contract): string | undefined => {
   if (input.args !== cases[0]!.input.args) return "its example input is not the first case's"
   for (const { absent, input: { args }, name, task } of cases) {
     if (args.trim() === "") return `case ${name} has empty args`
-    if (!task.includes(args)) return `case ${name} expects a task without its args`
+    if (!says(task, args)) return `case ${name} expects a task without its args`
     if (absent.some((text) => task.includes(text))) return `case ${name} expects text it also forbids`
   }
   return undefined
@@ -172,7 +180,15 @@ const renderLayer = Layer.unwrap(Effect.map(Registry.Registry, (registry) =>
   Render.toLayer(
     ({ executionDigest, flow, input }) =>
       registry.loadBody(flow, executionDigest).pipe(
-        Effect.map((body) => body._tag === "Prompt" ? AgentSession.prompt(body.text, input).text : ""),
+        // Input the flow would refuse has no task, so the case shows why instead.
+        Effect.map((body) =>
+          body._tag === "Prompt"
+            ? Result.match(AgentSession.promptBody(body, input), {
+              onFailure: (problem) => problem,
+              onSuccess: ({ text }) => text
+            })
+            : ""
+        ),
         Effect.orDie
       ),
     { implementationVersion }
@@ -241,7 +257,22 @@ export const check = Effect.fn("FlowContract.check")(function*(flow: string) {
   if (descriptor.body._tag !== "Markdown" || executionDigest === undefined) {
     return yield* refused("flow_not_markdown", `Flow ${flow} is not a Markdown flow, so it has no task text to check.`)
   }
-  const { cases } = yield* decode(yield* read(descriptor))
+  const { cases, input, source } = yield* decode(yield* read(descriptor))
+  const inputs = MarkdownFlow.inputsOf(descriptor)
+  // A conversation's original case supplies every named value explicitly.
+  // Check their defaults too, including the first value that every case sets.
+  if ("conversation" in source && inputs.length > 0) {
+    const original = MarkdownFlow.readArgs(input.args)
+    if (
+      original === undefined || Object.keys(original).length !== inputs.length ||
+      inputs.some(({ name, default: value }) => original[name] !== value)
+    ) {
+      return yield* refused(
+        "flow_contract_failed",
+        `The defaults of flow ${flow} differ from the original input. Repair the flow, or review ${path}.`
+      )
+    }
+  }
   const tasks = yield* render(descriptor, executionDigest, cases.map((entry) => entry.input.args))
   for (const [index, { name, task }] of cases.entries()) {
     const actual = String(tasks[index])
@@ -257,6 +288,7 @@ export const check = Effect.fn("FlowContract.check")(function*(flow: string) {
     executionDigest,
     passed: true,
     cases: cases.map(({ input, name }) => ({ name, args: input.args })),
+    ...(inputs.length === 0 ? {} : { inputs }),
     tested: "The exact task text this flow hands an agent for each recorded input.",
     notTested: "A model's answer. No model was called."
   }
@@ -274,8 +306,10 @@ export const describe = (report: Report): string =>
     [
       `Flow ${report.flow} passed ${report.cases.length} offline cases.`,
       "",
-      ...report.cases.map(({ args, name }) => `  ${name}  args ${clip(args)}`),
+      // Named inputs are already quoted text by name.
+      ...report.cases.map(({ args, name }) => `  ${name}  args ${report.inputs === undefined ? clip(args) : args}`),
       "",
+      ...(report.inputs ?? []).map(({ default: usual, name }) => `Input         ${name}, ${clip(usual)} when left out`),
       `Tested        ${report.tested}`,
       `Not tested    ${report.notTested}`
     ].join("\n")

@@ -10,6 +10,7 @@ import * as Diagnosis from "@smthrs/gateway/Diagnosis"
 import * as RequestExecutor from "@smthrs/model/RequestExecutor"
 import { executionDigest, projectFlowsDirectory } from "@smthrs/registry/Descriptor"
 import * as Executable from "@smthrs/registry/Executable"
+import * as MarkdownFlow from "@smthrs/registry/MarkdownFlow"
 import * as Registry from "@smthrs/registry/Registry"
 import { Cause, Context, Effect, Exit, Layer, type ManagedRuntime, Schema, Stream } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -105,6 +106,12 @@ export const make = (options: {
         : RequestExecutor.layer.pipe(Layer.provide(FetchHttpClient.layer))
     )
   )
+  // The session's model access, which may include a key typed at the menu. Only the
+  // resolver reads it: the host's own environment and the project's modules never see it.
+  const seats = Layer.merge(
+    NodeControl.layerSeatResolver(options.environment),
+    NodeControl.layerSeatCatalog(options.environment)
+  )
   const registry = () => NativeControl.layerRegistry(options.cwd)
   let opening: Promise<Opened> | undefined
   let notices: ReadonlyArray<string> = []
@@ -139,6 +146,7 @@ export const make = (options: {
             startsRuns: true,
             approvalChannel: true,
             evaluator: judge,
+            seats,
             ...(options.stateRoot === undefined ? {} : { stateRoot: options.stateRoot })
           },
           undefined,
@@ -252,9 +260,16 @@ export const make = (options: {
             return yield* Effect.fail(new FlowError("refused", `${flow} has no prompt body`, { subject: flow }))
           }
           const declared = descriptor.value.frontmatter["capabilities"]
+          // A worker reads these instructions once and then talks, so its inputs come from the messages.
+          const inputs = body.inputs?.map((input) =>
+            `- ${MarkdownFlow.inputPlaceholder(input.name)}: ${JSON.stringify(input.default)}`
+          )
           return {
             descriptor: Extension.project(descriptor.value),
-            text: body.text,
+            text: inputs === undefined
+              ? body.text
+              : `${body.text.trimEnd()}\n\n# Inputs\n\n${inputs.join("\n")}\n\n` +
+                "Read each as this text, unless a message gives other text for it.",
             baseDirectory: body.baseDirectory,
             digest: executionDigest(descriptor.value) ?? "",
             ...(Array.isArray(declared) && declared.every((each) => typeof each === "string")

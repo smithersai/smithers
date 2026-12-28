@@ -109,8 +109,14 @@ const Draft = Schema.Struct({
   example: Schema.String,
   access: Schema.Literals(["read", "edit", "run"]),
   /** A `provider:model`, or {@link everyRun}. Absent when this chat's model cannot be named. */
-  model: Schema.optionalKey(Schema.String)
+  model: Schema.optionalKey(Schema.String),
+  vary2: Schema.optionalKey(Schema.String),
+  example2: Schema.optionalKey(Schema.String),
+  vary3: Schema.optionalKey(Schema.String),
+  example3: Schema.optionalKey(Schema.String)
 })
+/** Other text that changes, with its example. Both may stay blank; text in either makes every input named. */
+const others = [["vary2", "example2"], ["vary3", "example3"]] as const
 /** The Model choice that names none, so each run picks one. */
 const everyRun = "each-run"
 const accessLabels: Readonly<Record<Promote.Access, string>> = {
@@ -124,7 +130,11 @@ const draftFields = Form.formFieldsFor(Draft, {
     vary: { label: "Text to change" },
     example: { label: "Changed to" },
     access: { label: "Access" },
-    model: { label: "Model" }
+    model: { label: "Model" },
+    vary2: { label: "Also change" },
+    example2: { label: "Changed to" },
+    vary3: { label: "Also change" },
+    example3: { label: "Changed to" }
   }
 }).map((field) =>
   field.name === "access"
@@ -141,7 +151,24 @@ const fieldsFor = (model: string | undefined): FlowForm["fields"] =>
     }]
   )
 const Run = Schema.Struct({ args: Schema.String })
-const runFields = Form.formFieldsFor(Run, { fields: { args: { label: "New input" } } })
+/** What a saved flow's run asks for: one new text, or each named input, which holds its default until it is changed. */
+export const runFormOf = (inputs: Promote.Proposal["inputs"]): Pick<FlowForm, "fields" | "draft"> & {
+  readonly schema: Schema.Top
+} => {
+  if (inputs === undefined) {
+    return { schema: Run, fields: Form.formFieldsFor(Run, { fields: { args: { label: "New input" } } }), draft: {} }
+  }
+  const schema = Schema.Struct(
+    Object.fromEntries(inputs.map(({ name }) => [name, Schema.optionalKey(Schema.String)]))
+  )
+  return {
+    schema,
+    fields: Form.formFieldsFor(schema, {
+      fields: Object.fromEntries(inputs.map(({ name }) => [name, { label: name }]))
+    }),
+    draft: Object.fromEntries(inputs.map(({ default: usual, name }) => [name, usual]))
+  }
+}
 
 export interface Note {
   readonly text: string
@@ -173,14 +200,18 @@ const because = (error: unknown): string =>
     : Failures.line("save", error)
 
 /** The field a refusal is about, so the person types there next. */
-const fieldOf = (error: unknown): number => {
-  const { code } = (error ?? {}) as { readonly code?: unknown }
-  const name = code === "vary_not_found" || code === "input_not_separated"
-    ? "vary"
+const fieldOf = (error: unknown, values: typeof Draft.Type): string => {
+  const { code, message } = (error ?? {}) as { readonly code?: unknown; readonly message?: unknown }
+  const other = others.find(([vary, example]) => {
+    const text = values[vary]?.trim() ?? ""
+    // An example without its text, or the text the refusal quotes.
+    return text === "" ? Boolean(values[example]?.trim()) : String(message).includes(JSON.stringify(text))
+  })
+  return code === "vary_required" || code === "vary_not_found" || code === "input_not_separated"
+    ? other?.[0] ?? "vary"
     : code === "model_not_portable"
     ? "model"
     : "name"
-  return draftFields.findIndex((field) => field.name === name)
 }
 
 export const useSaveFlow = (options: {
@@ -235,15 +266,17 @@ export const useSaveFlow = (options: {
       (error: unknown) => failed(generation.current === mine, error)
     )
   }
-  const openForm = (values: FlowForm["draft"], problem?: { readonly error: string; readonly focus: number }) =>
+  const openForm = (values: FlowForm["draft"], problem?: { readonly error: string; readonly field: string }) => {
+    const fields = fieldsFor(work.current?.model)
     latest.current.changeForm({
       id: draftForm,
       flow: "Save as flow",
-      fields: fieldsFor(work.current?.model),
+      fields,
       draft: values,
-      focus: 0,
-      ...problem
+      focus: problem === undefined ? 0 : fields.findIndex(({ name }) => name === problem.field),
+      ...(problem === undefined ? {} : { error: problem.error })
     })
+  }
 
   /** `/save-flow`: reads this conversation's steps and opens the checklist. */
   const open = () => {
@@ -282,9 +315,16 @@ export const useSaveFlow = (options: {
     if (work.current === undefined) return
     work.current = { ...work.current, values }
     const { conversation, instructions } = work.current
-    const { model, ...rest } = values
+    const { access, example, model, name, vary } = values
     const request: Promote.Request = {
-      ...rest,
+      name,
+      vary,
+      example,
+      access,
+      also: others.flatMap(([text, changed]) => {
+        const pair = { vary: values[text]?.trim() ?? "", example: values[changed]?.trim() || undefined }
+        return pair.vary === "" && pair.example === undefined ? [] : [pair]
+      }),
       instructions,
       ...(model === undefined || model === everyRun ? {} : { model })
     }
@@ -295,7 +335,7 @@ export const useSaveFlow = (options: {
     }, (current, error) => {
       if (!current) return
       close()
-      openForm(values, { error: because(error), focus: fieldOf(error) })
+      openForm(values, { error: because(error), field: fieldOf(error, values) })
     })
   }
 
@@ -308,14 +348,18 @@ export const useSaveFlow = (options: {
     open,
     choose,
     close,
-    schema: (id: string): Schema.Top => (id === runForm ? Run : Draft),
+    schema: (id: string): Schema.Top => {
+      if (id === draftForm) return Draft
+      return runFormOf(live.current?.at === "saved" ? live.current.proposal.inputs : undefined).schema
+    },
     /** A submitted form: drafts the flow, or runs the saved one. */
     fill: (id: string, payload: Record<string, unknown>) => {
       if (id === draftForm) return draft(payload as typeof Draft.Type)
       const saved = live.current
       if (saved?.at !== "saved") return
       close()
-      latest.current.run(saved.proposal.flow, { args: String(payload.args) })
+      // The payload holds exactly what the run form asked for.
+      latest.current.run(saved.proposal.flow, payload)
     },
     /** Esc: from a draft back to its form, from a saved flow back to the chat. A write under way finishes first. */
     back: () => {
@@ -361,13 +405,8 @@ export const useSaveFlow = (options: {
     again: () => {
       const from = live.current
       if (from?.at !== "saved" || from.busy === true) return
-      latest.current.changeForm({
-        id: runForm,
-        flow: `Run ${from.proposal.flow}`,
-        fields: runFields,
-        draft: {},
-        focus: 0
-      })
+      const { draft, fields } = runFormOf(from.proposal.inputs)
+      latest.current.changeForm({ id: runForm, flow: `Run ${from.proposal.flow}`, fields, draft, focus: 0 })
     },
     /** Removes the files this save wrote, unless they changed since. */
     undo: () => {

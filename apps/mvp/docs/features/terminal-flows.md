@@ -1,12 +1,16 @@
 # Reuse a coding conversation
 
-Open `smthrs` in the project. If you need a model, the menu offers sign-in
-through an installed Codex or Claude Code. Ask Smithers to fix a file.
+The [terminal installer](../../../../packages/smithers/docs/terminal-install.md) runs the published CLI. The following steps use the source build.
+
+Open `smthrs` in the project. Sign in with an installed Codex or Claude Code,
+enter an OpenAI or Anthropic key for this session or try a practice repair. Ask Smithers to fix a file.
 Inspect the proposed edit before approving it. To pick up where you left
 off, run `smthrs -c` in the same directory.
 
 When the change works, enter `/save-flow`. Choose the instructions to keep
-and the text to replace on each run. Review the access, example and files.
+and the text to replace on each run. For multiple inputs, add a second or
+third change. Each keeps its original text as a default. Review the access,
+examples and files.
 Press **y** to save. The project now has a Markdown flow and a fixture in
 `.smithers/flows/<name>/`. Each run uses a fresh plan. A flow that edits files needs a Jujutsu workspace for snapshots.
 

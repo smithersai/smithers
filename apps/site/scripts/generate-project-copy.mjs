@@ -83,6 +83,16 @@ Smithers runs coding-agent backpressure as a typed **flow** on [Effect 4](https:
 
 ## Start in your terminal
 
+On macOS or Linux, install Smithers for your account. The installer downloads and checks Node.js if needed. It leaves your shell profile alone.
+
+\`\`\`sh
+curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh
+\`\`\`
+
+Open your project and run \`~/.smthrs/bin/smthrs\`. The terminal asks before edits and commands. You still need a model for coding. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+
+### With npm and an existing login
+
 Run a coding agent in a repository you already have. You need Node.js ${terminal.node} or later and a model login.
 
 \`\`\`bash
@@ -112,9 +122,9 @@ smthrs      # open the agent, which asks before edits and most commands
 smthrs -c   # continue the latest conversation in this directory
 \`\`\`
 
-If no model is connected, \`smthrs\` offers to sign you in through Codex or Claude Code in the same terminal, when you have that tool installed.
+If no model is connected, \`smthrs\` offers to sign you in through Codex or Claude Code in the same terminal, when you have that tool installed. You can also enter an OpenAI or Anthropic key for this session. To try it without an account, choose the practice repair.
 
-After the task finishes, type [\`/save-flow\`](./packages/smithers/docs/save-as-flow.md) to reuse your instructions on a different input.
+After the task finishes, type [\`/save-flow\`](./packages/smithers/docs/save-as-flow.md) to reuse your instructions. Pick the parts that change, such as a filename and a test command. You can keep their original values as defaults.
 
 ## Change a flow and keep the work
 

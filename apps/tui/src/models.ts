@@ -13,10 +13,13 @@ import * as NodeControl from "@smthrs/cli/NodeControl"
 import * as Providers from "@smthrs/cli/Providers"
 import * as GrantStore from "@smthrs/kernel/GrantStore"
 import * as KernelHttpClient from "@smthrs/kernel/HttpClient"
+import * as Auth from "@smthrs/model/Auth"
 import * as Endpoint from "@smthrs/model/Endpoint"
+import { ModelError } from "@smthrs/model/ModelError"
 import * as RequestExecutor from "@smthrs/model/RequestExecutor"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Redacted } from "effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import type { Tab } from "./workspace.ts"
@@ -71,6 +74,57 @@ export interface Available {
   readonly workerSeat: string | undefined
   /** The process environment plus what the chosen credentials need. */
   readonly environment: Record<string, string | undefined>
+  /** Nothing here can judge, so a worker with no chosen model runs on `workerSeat` instead of being routed. */
+  readonly unjudged?: true
+}
+
+/** The provider keys a person can type for one session, by the variable the seat resolver reads. */
+export type KeyVariable = "OPENAI_API_KEY" | "ANTHROPIC_API_KEY"
+const keyVariables: ReadonlyArray<KeyVariable> = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"]
+
+/**
+ * `environment` with a key typed for this session. The seat resolver reads the
+ * key by name; it is not enumerable, so a child's environment, a spread and
+ * JSON all leave it out.
+ */
+export const withSessionKey = (
+  environment: NodeJS.ProcessEnv,
+  variable: KeyVariable,
+  key: Redacted.Redacted<string>
+): NodeJS.ProcessEnv =>
+  Object.defineProperty({ ...environment }, variable, { get: () => Redacted.value(key), enumerable: false })
+
+/** A copy of `environment` that keeps a key {@link withSessionKey} hid in it, still hidden. */
+const copyOf = (environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
+  const copy = { ...environment }
+  for (const variable of keyVariables) {
+    const held = Object.getOwnPropertyDescriptor(environment, variable)
+    if (held?.enumerable === false) Object.defineProperty(copy, variable, held)
+  }
+  return copy
+}
+
+/** Where a typed key is checked, and whether that is the provider itself or an endpoint this machine names instead. */
+export interface KeyCheck {
+  readonly url: string
+  readonly own: boolean
+}
+
+/**
+ * Where a key typed for `variable` would be checked, or `undefined` when this
+ * machine's settings would not use one: a key file, another OpenAI sign-in, an
+ * account pool or a model proxy already decides, or the endpoint is not safe
+ * to send a key to.
+ */
+export const keyCheck = (variable: KeyVariable, environment: NodeJS.ProcessEnv): KeyCheck | undefined => {
+  const provider = variable === "OPENAI_API_KEY" ? "openai" : "anthropic"
+  const set = (name: string): string | undefined => environment[name] === "" ? undefined : environment[name]
+  if (set(`${variable}_FILE`) !== undefined || set("SMITHERS_ACCOUNT_POOL_URL") !== undefined) return undefined
+  if (provider === "openai" && (set("SMITHERS_OPENAI_AUTH") ?? "api-key") !== "api-key") return undefined
+  if (Endpoint.proxyOrigin(provider, environment) !== undefined) return undefined
+  const named = provider === "openai" ? set("SMITHERS_OPENAI_COMPATIBLE_BASE_URL") : undefined
+  const endpoint = Endpoint.makeSecure({ url: named ?? Endpoint.providerOrigins[provider], path: "/v1/models" })
+  return endpoint._tag === "Success" ? { url: endpoint.success.url, own: named === undefined } : undefined
 }
 
 const hostOf = (environment: NodeJS.ProcessEnv, recheck = false): Providers.Host => ({
@@ -93,6 +147,34 @@ const poolTransport = RequestExecutor.layer.pipe(
   Layer.provide(GrantStore.layerNoop),
   Layer.provide(FetchHttpClient.layer)
 )
+
+/**
+ * Whether the provider refuses `key`, asked by listing its models, which bills
+ * nothing. Only a 401 is a refusal: a restricted key may not list models, and
+ * an unreachable provider says nothing about the key.
+ */
+export const keyRefused = (
+  variable: KeyVariable,
+  { url }: KeyCheck,
+  key: Redacted.Redacted<string>,
+  executor: Layer.Layer<RequestExecutor.RequestExecutor> = poolTransport
+): Effect.Effect<boolean> => {
+  const auth = variable === "OPENAI_API_KEY" ? Auth.bearer(key) : Auth.apiKeyHeader("x-api-key", key)
+  const version: Record<string, string> = variable === "OPENAI_API_KEY" ? {} : { "anthropic-version": "2023-06-01" }
+  return Effect.gen(function*() {
+    const headers = yield* auth.sign({ accept: "application/json", ...version })
+    const { execute } = yield* RequestExecutor.RequestExecutor
+    yield* execute(HttpClientRequest.get(url, { headers }), { modelId: "models" })
+    return false
+  }).pipe(
+    Auth.withRedaction(auth),
+    Effect.scoped,
+    Effect.provideService(RequestExecutor.Retries, 0),
+    Effect.provide(executor),
+    Effect.timeout(5000),
+    Effect.catch((error) => Effect.succeed(error instanceof ModelError && error.httpStatus === 401))
+  )
+}
 
 /** `recheck` asks Claude Code again instead of repeating a recent signed-out answer. */
 export const detect = (
@@ -142,11 +224,18 @@ const subscribed = (model: Model): boolean => model.provider === "Codex subscrip
 export const onlyOptedIn = (available: Available): boolean =>
   available.models.some((model) => model.seat === available.defaultSeat) && available.models.every(subscribed)
 
+/** What `NodeControl.layerSeatEvaluator` can judge on: a gateway key, an account pool, a subscription or OpenRouter. */
+const canJudge = ({ environment, models }: Available): boolean =>
+  ["AI_GATEWAY_API_KEY", "AI_GATEWAY_API_KEY_FILE", "SMITHERS_ACCOUNT_POOL_URL"].some((name) =>
+    (environment[name] ?? "") !== ""
+  ) || models.some((model) => subscribed(model) || /^(claude-code|openrouter):/.test(model.seat))
+
 /**
  * What can answer here, or `undefined` when nothing can. An opt-in with no
  * login behind it brings no model, and must not stay the default over one that
  * is connected. The opt-in itself stays set, so an OpenAI key beside it is not
- * billed in its place.
+ * billed in its place. The judge never runs on a provider's API key, so a
+ * session with nothing else is marked `unjudged`.
  */
 export const answering = (
   available: Available,
@@ -154,12 +243,15 @@ export const answering = (
 ): Effect.Effect<Available | undefined> =>
   Effect.gen(function*() {
     if (available.defaultSeat === undefined) return undefined
-    if (!available.models.some(subscribed)) return available
-    const { codex } = yield* readLogins(available.environment)
-    if (codex.available) return available
-    return onlyOptedIn(available)
-      ? undefined
-      : withModels(available.models.filter((model) => !subscribed(model)), available.environment)
+    let usable = available
+    if (available.models.some(subscribed)) {
+      const { codex } = yield* readLogins(available.environment)
+      if (!codex.available) {
+        if (onlyOptedIn(available)) return undefined
+        usable = withModels(available.models.filter((model) => !subscribed(model)), available.environment)
+      }
+    }
+    return canJudge(usable) ? usable : { ...usable, unjudged: true as const }
   })
 
 /** The key-backed seats when a synchronous host is built without a startup scan. */
@@ -178,7 +270,7 @@ export const detectWithoutClaude = (environment: NodeJS.ProcessEnv): Available =
   if ((environment.ANTHROPIC_API_KEY ?? "") !== "") {
     for (const model of anthropic) models.push({ ...model, provider: "Anthropic" })
   }
-  return withModels(models, { ...environment })
+  return withModels(models, copyOf(environment))
 }
 
 const withModels = (models: ReadonlyArray<Model>, environment: NodeJS.ProcessEnv): Available => ({
@@ -242,8 +334,9 @@ const graphSeats = (available: Available): ReadonlyArray<SeatRouter.GraphSeat> =
 }
 
 /**
- * The catalog a worker routes over, when it may route: the host is judged
- * and `SMITHERS_TUI_WORKER_SEAT`, an operator's explicit choice, is unset.
+ * The catalog a worker routes over, when it may route: the host is judged,
+ * something here can judge (`Available.unjudged`), and
+ * `SMITHERS_TUI_WORKER_SEAT`, an operator's explicit choice, is unset.
  * The routing graph's seats that run here, less those `spent` says have no
  * credit, and the default system-prompt variants, picked in the same call.
  */
@@ -253,7 +346,7 @@ export const routing = (
   judged: boolean,
   spent: (seat: string) => boolean = () => false
 ): SeatRouter.Service | undefined =>
-  !judged || environment.SMITHERS_TUI_WORKER_SEAT !== undefined
+  !judged || available.unjudged === true || environment.SMITHERS_TUI_WORKER_SEAT !== undefined
     ? undefined
     : {
       // Read at each route, so a model that ran out of credit is skipped from then on.

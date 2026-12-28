@@ -9,8 +9,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices"
 import * as AgentSession from "@smthrs/agent/AgentSession"
 import * as Redaction from "@smthrs/journal/Redaction"
 import * as Descriptor from "@smthrs/registry/Descriptor"
+import * as MarkdownFlow from "@smthrs/registry/MarkdownFlow"
 import * as Registry from "@smthrs/registry/Registry"
-import { Effect, Exit, FileSystem, Option } from "effect"
+import { Effect, Exit, FileSystem, Option, Result } from "effect"
 import { createHash } from "node:crypto"
 import {
   lstatSync,
@@ -83,7 +84,13 @@ export const inputNote = "# Input\n\n" +
 export const refused = (code: string, message: string): CliError.Refused =>
   new CliError.Refused({ fault: "user", code, message })
 
-const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+/**
+ * Text as a pattern that matches exactly it.
+ *
+ * @since 1.0.0
+ * @category flows
+ */
+export const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 /**
  * Rewrites this project's own absolute paths as project-relative ones.
@@ -143,6 +150,30 @@ export const shareable = (advice: string, ...texts: ReadonlyArray<string>): Effe
 export const directoryOf = (name: string): string => `${Descriptor.projectFlowsDirectory}/${name}`
 
 /**
+ * One named input of a saved flow: the text it replaces, which is its default,
+ * and the new text the offline check gives it.
+ *
+ * @since 1.0.0
+ * @category models
+ */
+export interface Input extends Descriptor.PromptInput {
+  readonly example: string
+}
+
+/**
+ * What a saved flow varies: one `args` text, or with `inputs`, each of them by name.
+ *
+ * @since 1.0.0
+ * @category models
+ */
+export interface Varied {
+  readonly template: string
+  readonly vary: string
+  readonly example: string
+  readonly inputs?: ReadonlyArray<Input> | undefined
+}
+
+/**
  * The exact task a saved template hands an agent for one input.
  *
  * @since 1.0.0
@@ -150,29 +181,58 @@ export const directoryOf = (name: string): string => `${Descriptor.projectFlowsD
  */
 export const taskFor = (template: string, args: string): string => AgentSession.prompt(template, { args }).text
 
+/** What the flow file declares: each input without its example. */
+const declaredOf = (inputs: ReadonlyArray<Input>): ReadonlyArray<Descriptor.PromptInput> =>
+  inputs.map(({ default: usual, name }) => ({ name, default: usual }))
+
+/**
+ * The inputs an offline check gives a saved flow and the exact task each must
+ * produce. The last one changes everything that varies. With several inputs,
+ * another changes only the first, so the others must have their defaults.
+ *
+ * @since 1.0.0
+ * @category flows
+ */
+export const casesOf = ({ example, inputs, template, vary }: Varied): FlowContract.Contract["cases"] => {
+  if (inputs === undefined) {
+    return [
+      { name: "original", input: { args: vary }, task: taskFor(template, vary), absent: [] },
+      { name: "changed", input: { args: example }, task: taskFor(template, example), absent: [vary] }
+    ]
+  }
+  const body = new Descriptor.FlowBodyPrompt({ text: template, baseDirectory: "", inputs: declaredOf(inputs) })
+  const caseOf = (name: string, given: ReadonlyArray<readonly [string, string]>, absent: ReadonlyArray<string>) => {
+    const input = { args: MarkdownFlow.writeArgs(Object.fromEntries(given)) }
+    return { name, input, task: Result.getOrThrow(AgentSession.promptBody(body, input)).text, absent }
+  }
+  const changed = inputs.map((input) => [input.name, input.example] as const)
+  return [
+    caseOf("original", inputs.map((input) => [input.name, input.default] as const), []),
+    ...(inputs.length === 1 ? [] : [caseOf("defaults", changed.slice(0, 1), [])]),
+    caseOf("changed", changed, inputs.map((input) => input.default))
+  ]
+}
+
 /**
  * The two files of a saved flow, the contract first, so discovery never sees a flow without one.
  *
  * @since 1.0.0
  * @category flows
  */
-export const filesOf = (saved: {
-  readonly name: string
-  readonly header: string
-  readonly template: string
-  readonly vary: string
-  readonly example: string
-  readonly source: FlowContract.Contract["source"]
-}): ReadonlyArray<File> => {
-  const { example, header, name, source, template, vary } = saved
+export const filesOf = (
+  saved: Varied & {
+    readonly name: string
+    readonly header: string
+    readonly source: FlowContract.Contract["source"]
+  }
+): ReadonlyArray<File> => {
+  const { header, name, source, template } = saved
+  const cases = casesOf(saved)
   const contract: FlowContract.Contract = {
     format: "smithers/flow-contract/v1",
-    input: { args: vary },
+    input: cases[0]!.input,
     source,
-    cases: [
-      { name: "original", input: { args: vary }, task: taskFor(template, vary), absent: [] },
-      { name: "changed", input: { args: example }, task: taskFor(template, example), absent: [vary] }
-    ]
+    cases
   }
   return [
     { path: `${directoryOf(name)}/${FlowContract.path}`, contents: `${JSON.stringify(contract, null, 2)}\n` },
@@ -225,7 +285,12 @@ export const available = (root: string, name: string) =>
  * @since 1.0.0
  * @category flows
  */
-export const rehearse = (name: string, files: ReadonlyArray<File>, capabilities: ReadonlyArray<string>) =>
+export const rehearse = (
+  name: string,
+  files: ReadonlyArray<File>,
+  capabilities: ReadonlyArray<string>,
+  inputs: ReadonlyArray<Input> = []
+) =>
   Effect.gen(function*() {
     const fs = yield* FileSystem.FileSystem
     const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "smithers-flow-save-" }))
@@ -239,7 +304,8 @@ export const rehearse = (name: string, files: ReadonlyArray<File>, capabilities:
       const descriptor = Option.getOrUndefined(yield* registry.getOption(name))
       if (
         warning !== undefined || descriptor === undefined || descriptor.modelInvocable ||
-        JSON.stringify(descriptor.capabilities) !== JSON.stringify(capabilities)
+        JSON.stringify(descriptor.capabilities) !== JSON.stringify(capabilities) ||
+        JSON.stringify(MarkdownFlow.inputsOf(descriptor)) !== JSON.stringify(declaredOf(inputs))
       ) {
         return yield* new CliError.Refused({
           fault: "bug",

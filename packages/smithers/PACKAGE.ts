@@ -456,6 +456,7 @@ const cliBundle = Smithers.NodeTest({
 }).provide(lib)
 
 /**
+ * The terminal installer pairs a public CLI with a compatible Node runtime.
  * The CLI's release installer: `install-cli.mjs` installs a packed release
  * closure with relocatable installation receipts, and `build-cli.mjs` packs
  * and installs the CLI for the distribution and offline boxes. They build
@@ -465,8 +466,12 @@ const cliBundle = Smithers.NodeTest({
  * @category test
  */
 const cliInstall = Smithers.NodeTest({
-  runner: Smithers.testRunner([Smithers.file("//packages/smithers/scripts/install-cli.test.mjs")]),
+  runner: Smithers.testRunner([
+    Smithers.file("//packages/smithers/scripts/install-cli.test.mjs"),
+    Smithers.file("//packages/smithers/scripts/install-terminal.test.mjs")
+  ]),
   srcs: [
+    Smithers.file("//packages/smithers/scripts/install-terminal.sh"),
     Smithers.file("//packages/smithers/scripts/install-cli.mjs"),
     Smithers.file("//packages/smithers/scripts/build-cli.mjs")
   ]
