@@ -238,3 +238,42 @@ test("copying refuses a regular file used as a directory component", () => {
     f.cleanup()
   }
 })
+
+test("mixed truncated writes leave room for a later complete save and seed", (t) => {
+  const f = fixture()
+  t.after(f.cleanup)
+  const writer = f.workspace("writer")
+  f.cache("seed", writer)
+  const partition = partitionOf(f.environment.SMITHERS_CHECK_CACHE_DIR, toolIdentity(f.environment))
+  const shard = join(partition, "cd")
+  mkdirSync(shard)
+  const results = new Map()
+  let seed = 0xc8401ad2
+  for (let i = 0; i < 96; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    const key = "cd" + i.toString(16).padStart(2, "0")
+    const value = JSON.stringify({ key, log: "line\n".repeat(seed % 20), exitOk: i % 2 === 0 })
+    results.set(key, value)
+    // Cross absent, truncated and valid destinations with incomplete and complete writes.
+    if (i % 3 !== 0) writeFileSync(join(shard, key + ".json"), i % 3 === 1 ? "{" : "null")
+    f.entry(writer, key, i % 2 === 0 ? value : value.slice(0, seed % value.length))
+  }
+  assert.match(f.cache("save", writer), /saved 32 new entries/)
+  const partial = f.workspace("partial")
+  assert.match(f.cache("seed", partial), /seeded 64 entries/)
+  for (const [key, value] of results) {
+    const i = parseInt(key.slice(2), 16)
+    if (i % 3 === 2) assert.equal(f.read(partial, key), "null")
+    else if (i % 2 === 0) assert.equal(f.read(partial, key), value)
+    else assert.equal(existsSync(join(partial, ".flows", "cache", "cd", key + ".json")), false)
+    f.entry(writer, key, value)
+  }
+  assert.match(f.cache("save", writer), /saved 32 new entries/)
+  assert.match(f.cache("save", writer), /saved 0 new entries/)
+  const reader = f.workspace("reader")
+  assert.match(f.cache("seed", reader), /seeded 96 entries/)
+  assert.equal(readdirSync(shard).length, results.size)
+  for (const [key, value] of results) {
+    assert.equal(f.read(reader, key), parseInt(key.slice(2), 16) % 3 === 2 ? "null" : value)
+  }
+})
