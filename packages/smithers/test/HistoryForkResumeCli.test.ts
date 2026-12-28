@@ -150,6 +150,14 @@ it("resumes the retained module snapshot, replays carried steps and settles only
     expect(replay).toHaveProperty("position")
     expect(readFileSync(join(workspace, "executed.jsonl"), "utf8")).toBe("finish\n")
     expect((await run("runs", "show", runId)).status).toBe("parked")
+    // Each run answers for the work it did: the fork's copied records are its parent's.
+    expect(await run("runs", "effects", forkId)).toMatchObject({
+      forkedFrom: runId,
+      effects: [{ action: "steps/Finish", outcome: "ran" }]
+    })
+    const origin = await run("runs", "effects", runId)
+    expect(origin).toMatchObject({ effects: [{ action: "steps/First", outcome: "ran" }] })
+    expect(origin).not.toHaveProperty("forkedFrom")
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

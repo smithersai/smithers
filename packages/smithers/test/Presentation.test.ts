@@ -4,7 +4,7 @@ import { Cli } from "incur"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterAll, describe, expect, it } from "vitest"
+import { afterAll, describe, expect, it, vi } from "vitest"
 import { agentArguments, formattedLogArguments, legacyArguments } from "../src/cli/Compatibility.ts"
 import * as Presentation from "../src/cli/Presentation.ts"
 import * as CliError from "../src/CliError.ts"
@@ -223,6 +223,25 @@ describe("shared command presentation", () => {
       .not.toContainEqual(expect.objectContaining({ command: "runs resume run-1" }))
     expect(Presentation.nextActions({ ...shown, status: "running" }, {}, Presentation.runs({ show: false })))
       .not.toContainEqual(expect.objectContaining({ command: "runs resume run-1" }))
+  })
+
+  it("leads with the run's effects after a lost worker or receipt, for local history only", () => {
+    const stopped = { runId: "run-1", status: "failed", recovery: { reason: "outcome-unknown" } }
+    const commands = (value: unknown, options = {}) =>
+      Presentation.nextActions(value, { options }).map((action) => action.command)
+    expect(commands(stopped)).toEqual([
+      "runs effects run-1",
+      "runs show run-1",
+      "runs logs run-1 --format jsonl"
+    ])
+    expect(commands(stopped, { remote: "https://example.invalid" }).join()).not.toContain("runs effects")
+    vi.stubEnv("SMITHERS_REMOTE", "https://example.invalid")
+    try {
+      expect(commands(stopped).join()).not.toContain("runs effects")
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    expect(commands({ ...stopped, recovery: undefined }).join()).not.toContain("runs effects")
   })
 
   it("retains bounded approval guidance for a parked run and ignores non-record results", () => {

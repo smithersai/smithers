@@ -10,6 +10,7 @@ import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { afterAll, describe, expect, it } from "vitest"
 import { appendHistoryCommands } from "../src/cli/HistoryCommands.ts"
+import * as Effects from "../src/history/Effects.ts"
 import * as History from "../src/history/History.ts"
 import * as HistoryMigrations from "../src/history/Migrations.ts"
 import * as Workspace from "../src/history/Workspace.ts"
@@ -481,6 +482,8 @@ describe("durable history CLI", () => {
       const root = await fixture(true)
       const jj = (...args: Array<string>) =>
         execFileSync("jj", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+      // As `smthrs init` writes it. A captured database would be restored over the rewound one.
+      await writeFile(join(root, ".gitignore"), ".flows/\n")
       // A bookmark on a closed change, so it does not follow later working-copy captures.
       jj("commit", "--message=base")
       jj("bookmark", "create", "release", "-r", "@-")
@@ -527,6 +530,22 @@ describe("durable history CLI", () => {
 
       expect(result).toHaveProperty("auditId")
       expect(jj("log", "--no-graph", "-r", "release", "-T", "commit_id")).toBe(before)
+      // The rewind archived the effect; the run still has to answer for it.
+      expect(await Effects.read(root, "run-1")).toMatchObject({
+        effects: [{ id: "move", action: "jj", outcome: "ran", rewound: true }]
+      })
+      // Had this run been a fork, copies of its parent's records would sit on both sides of the rewind.
+      editDatabase(root, "engine", (db) => {
+        db.exec(`INSERT INTO flows_time_travel_archive
+          SELECT run_id, generation, 5, 'fork:run-1:' || event_id, source_id, 5, emitted_at_ms, event_type,
+                 replace(payload_json, '"move"', '"parent"'), meta_json, archived_at_ms
+          FROM flows_time_travel_archive WHERE event_id = 'effect'`)
+        db.exec(`INSERT INTO flows_journal_events
+          (run_id, seq, event_id, source_id, source_seq, emitted_at_ms, event_type, payload_json, meta_json)
+          SELECT run_id, 4, event_id, source_id, 4, emitted_at_ms, event_type, payload_json, meta_json
+          FROM flows_time_travel_archive WHERE seq = 5`)
+      })
+      expect((await Effects.read(root, "run-1")).effects.map((effect) => effect.id)).toEqual(["move"])
     }
   )
 
@@ -541,6 +560,20 @@ describe("durable history CLI", () => {
     const db = new DatabaseSync(join(root, ".flows", "engine.db"), { readOnly: true })
     expect(db.prepare("SELECT name FROM sqlite_master WHERE name='flows_time_travel_audits'").get()).toBeUndefined()
     db.close()
+  })
+
+  it("does not call a run's effects settled while a child it detached is unfinished", async () => {
+    const root = await fixture()
+    editDatabase(root, "engine", (db) => {
+      db.exec("UPDATE flows_runs SET status='completed', finished_at_ms=1 WHERE run_id='run-1'")
+    })
+    expect((await Effects.read(root, "run-1")).verdict).toBe("settled")
+    editDatabase(root, "engine", (db) => {
+      db.exec(`INSERT INTO flows_runs(run_id,status,created_at_ms,state_json)
+        SELECT 'child-1','suspended',0,state_json FROM flows_runs WHERE run_id='run-1'`)
+      db.exec("INSERT INTO flows_run_parents(child_id,parent_id,seq) VALUES('child-1','run-1',1)")
+    })
+    expect(await Effects.read(root, "run-1")).toMatchObject({ status: "completed", verdict: "active" })
   })
 
   it("rejects absent frames and bounded reads", async () => {

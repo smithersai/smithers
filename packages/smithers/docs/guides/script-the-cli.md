@@ -108,9 +108,17 @@ executor available to resume it.
 
 A request key can prevent duplicate CLI requests. An action can still write to
 a destination and lose its receipt when the worker exits. Before resuming,
-confirm the old worker has stopped, check `smthrs runs show "$run_id" --json`
-and `smthrs runs logs "$run_id" --audience human --json`, and reconcile each
-write at its destination. A dead worker can leave a run marked `running`.
+confirm the old worker has stopped, then list what the run changed:
+
+```bash
+smthrs runs effects "$run_id" --json | jq -e '.counts.running == 0 and .verdict != "unknown" and .compacted == []'
+```
+
+The check fails while a write is still running, while one has no recorded
+outcome, once compaction has removed older history, and when the command itself
+fails. Reconcile each `unknown` effect at its destination. The check cannot see
+a write inside a `sealed` action, which is the default tier. A dead worker can
+leave a run marked `running`.
 
 Use `smthrs runs resume "$run_id"` once for the same run only when the plan is
 unchanged and every unfinished action is safe to repeat. A destination can

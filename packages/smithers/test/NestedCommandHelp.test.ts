@@ -49,6 +49,7 @@ describe("supported nested command help", () => {
         "signal",
         "steer",
         "inspect",
+        "effects",
         "replay",
         "verify"
       ]],

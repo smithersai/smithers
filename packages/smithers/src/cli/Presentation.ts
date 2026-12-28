@@ -19,6 +19,7 @@ import { AsyncLocalStorage } from "node:async_hooks"
 import { Writable } from "node:stream"
 import { stripVTControlCharacters } from "node:util"
 import * as CliError from "../CliError.ts"
+import * as Environment from "../Environment.ts"
 import * as Failure from "../internal/Failure.ts"
 import * as ShellQuote from "../internal/ShellQuote.ts"
 
@@ -173,6 +174,8 @@ export interface Next {
   readonly description: string
   /** `false` when the command takes neither `--root` nor `--remote`, so neither is appended. */
   readonly connection?: false | undefined
+  /** The command reads local history, so it is not offered for a remote control plane. */
+  readonly local?: true | undefined
 }
 
 /**
@@ -211,6 +214,14 @@ export const runs = (
   if (data["status"] === "parked" && data["waitingReason"] === "released") {
     actions.push({ command: `runs resume ${quote(runId)}`, description: "Restart the released executions" })
   }
+  // A lost worker or receipt leaves one question first: what already happened outside.
+  if (data["recovery"] !== undefined) {
+    actions.push({
+      command: `runs effects ${quote(runId)}`,
+      description: "List the outside effects that ran and the ones nobody can confirm",
+      local: true
+    })
+  }
   if (options.show !== false) {
     actions.push({
       command: `runs show ${quote(runId)}`,
@@ -245,8 +256,9 @@ export const nextActions = (value: unknown, context: Context = {}, next: FollowU
       if (!url.username && !url.password && !url.search && !url.hash) connection += ` --remote ${quote(remote)}`
     } catch { /* Malformed connection arguments are handled before execution. */ }
   }
+  const local = remote === undefined && Environment.read(process.env, "SMITHERS_REMOTE") === undefined
   const declared = typeof next === "function" ? next(asRecord(value), context.args ?? {}) : next
-  return declared.slice(0, 3).map((action) => ({
+  return declared.filter((action) => local || action.local !== true).slice(0, 3).map((action) => ({
     command: action.connection === false ? action.command : action.command + connection,
     description: action.description
   }))

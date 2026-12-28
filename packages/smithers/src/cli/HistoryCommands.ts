@@ -5,6 +5,7 @@
 
 import { type Cli, z } from "incur"
 import * as Environment from "../Environment.ts"
+import * as Effects from "../history/Effects.ts"
 import * as History from "../history/History.ts"
 import * as Verify from "../history/Verify.ts"
 import * as Project from "../Project.ts"
@@ -53,6 +54,24 @@ export const appendHistoryCommands = (cli: Cli.Cli, runtime: Bridge.Runtime = {}
               runtime.signal
             ),
           refusal
+        )
+      }
+    })
+    .command("effects", {
+      description: "List what a run changed outside Smithers: what ran, what is unknown, and what to check",
+      mcp: { annotations: { readOnlyHint: true } },
+      args,
+      options: Bridge.connectionOptions,
+      run(c) {
+        return Presentation.guard(
+          c,
+          () =>
+            Effects.read(
+              Project.localRoot(c.options, runtime.environment ?? process.env),
+              c.args.run,
+              runtime.signal
+            ),
+          { ...refusal, next: Presentation.runs(), render: (report) => ({ human: Effects.render(report) }) }
         )
       }
     })

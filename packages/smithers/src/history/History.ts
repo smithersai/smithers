@@ -84,7 +84,13 @@ const requireDatabase = (root: string): string => {
   return file
 }
 
-const readStorage = (root: string) =>
+/**
+ * The execution store of `root`, opened read-only.
+ * @since 1.0.0
+ * @category layers
+ * @private
+ */
+export const readStorage = (root: string) =>
   Layer.mergeAll(SqlJournal.layer({ capacity: 1024, overflow: "reject" }), RunStore.layer, CacheStore.layer).pipe(
     Layer.provideMerge(
       DurableWriter.layer().pipe(Layer.provideMerge(NodeDatabase.layer({
@@ -122,7 +128,13 @@ const writerLayer = (root: string, workspace: string) => {
   )
 }
 
-const runEffect = async <A, E>(effect: Effect.Effect<A, E>, signal?: AbortSignal): Promise<A> => {
+/**
+ * Runs one history program, throwing its first failure.
+ * @since 1.0.0
+ * @category combinators
+ * @private
+ */
+export const runEffect = async <A, E>(effect: Effect.Effect<A, E>, signal?: AbortSignal): Promise<A> => {
   const exit = await Effect.runPromiseExit(effect, { signal })
   if (Exit.isFailure(exit)) throw Cause.squash(exit.cause)
   return exit.value

@@ -151,6 +151,30 @@ what ends the wait:
   `smthrs runs cancel <run-id>`, or run the flow from the host program that
   registers its delegates.
 
+## Did it change anything outside?
+
+A worker can die after a request leaves and before the answer is stored. List
+the run's outside effects before you resume it or start the work again:
+
+```bash
+smthrs runs effects <run-id>
+```
+
+```text
+run-1 · failed
+1 effect may or may not have happened. Check before you start this work again.
+
+unknown Send  2026-12-28 17:17:39 UTC
+        Check the destination. Smithers will not run it again, because it has no idempotency key.
+
+1 sealed step also started. Smithers records no effect for a sealed step, so a write inside one is not listed.
+```
+
+`runs show` offers this command first when a worker was lost.
+[The CLI reference](../reference/cli/README.md) defines each outcome and
+verdict. To make the next lost answer find itself, write through
+[`Action.once`](../../flows/flow/docs/guides/implement-an-action.md).
+
 ## Where did the time and tokens go?
 
 ```bash
