@@ -40,6 +40,12 @@
   padding: 0;
 }
 
+/* Browsers give these their own font. Geist Mono joins -- and // unless ligatures are off. */
+:where(code, pre, kbd, samp) {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+}
+
 html,
 body,
 #root {
