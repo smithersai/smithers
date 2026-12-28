@@ -478,7 +478,7 @@
         "internal/FailureJson.d.ts": "62b5950656597d38d251c96bd5fbe4bd49ea165d43636c609c94d6f47b555ef3",
         "internal/FailureSummary.d.ts": "a84d1f32bddf4258b6e5c8f14004c34c849410bcf28e3309dd4f77b7a78753a0",
         "internal/ModelStep.d.ts": "847769731252da1cb6e44eb67b679b7543971c7063967c58994bd4cc50e6051e",
-        "internal/OnDemandSeat.d.ts": "b6a3857ac8c826ec5bf4d0d8abaf5aa131dd0030ffe73d5871e859a402dafdd2",
+        "internal/OnDemandSeat.d.ts": "f05af2efcae02b2a35377ea196832e00db0c2d298c70a644a70678ce8f920b81",
         "internal/PendingApproval.d.ts": "455ba27c8af497bdc77807cdca1d1482f8dcb2dd79249f18e50ef8a593122b39",
         "internal/PromptChild.d.ts": "6e0f42bfff3fc048e51502661048f32c1aacce2bc4ce13fea848dac0e212e662",
         "internal/RetryStep.d.ts": "63de4ce183ee2b0698e504a2b393a57ade5ff04c15047819714f58409ad73e9f",
@@ -6513,7 +6513,7 @@
       },
       "declarations": {
         "CallFact.d.ts": "1893657bd36b34cdfa6e9ba6c229b036988b29d463736cba0bd83a1854f848d1",
-        "Consensus.d.ts": "ccb320b70a75ba2a082d6886fa0a968a8c3db5a8b4d72e3d33e85c0426ab890e",
+        "Consensus.d.ts": "3ca99124dd634dc2b93395535a1ce927d85806b92a3233ad3995637ec70e92ca",
         "EngineEvent.d.ts": "f1c3ef819966a4856bd777e91ee2f7eebf74646c52c7a74f83223b86e542e7b5",
         "ExecutionFact.d.ts": "1dc910672517f4a0fa3a4ffe7e06c504518979f96441354aa9dc097b658128f8",
         "Journal.d.ts": "63da5e4b4ea8621abfd14940cc11f28599d4c1cbc6f5affb82c64149f9de301b",
