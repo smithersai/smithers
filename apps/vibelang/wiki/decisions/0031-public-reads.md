@@ -27,6 +27,9 @@ wiki, issues, history ── PublicReads (the object's client)
   it. `GITHUB_TOKEN` is gone: the site holds no GitHub credential.
 - A read GitHub or smithers.sh refuses answers the last good copy. `/api/wiki` and `/api/issues` then carry
   `stale: <ms when GitHub last confirmed it>`. With no copy the answers are unchanged: `rate-limited` or `unavailable`.
+- A proposal's pull and files skip that cache, because GitHub's answers about them are compared with each other. An
+  issue read keeps the last comparison that finished under `issues/review/<pull>` and answers from it, marked stale,
+  while GitHub refuses (2026-12-28). Before, one proposal in the list failed the whole read. A write never uses it.
 - The issues pane (list and issue) and the wiki editor show a `Stale` badge whose tooltip says when GitHub last
   confirmed the copy (`As of 2026-11-10 13:40 UTC`). The wiki reading pane shows the build's pages, never an API copy,
   so it needs no mark.

@@ -131,7 +131,9 @@ it.live("wiki/served-failures", () => run("wiki/served-failures", Served, (input
       : fail(new WikiFailure({ reason: input.reason, ...(input.unwritten ? { unwritten: true } : {}) }))),
   }
   const authority: WikiAuthority.Shape = { current: () => succeed({ id: "7", login: "fuzz", role: "maintainer" as const }), ...(input.authorize ? { authorize: () => Effect.void } : {}) }
-  const body = { op: input.op, page, base: SOURCE, text: "Edited.", key: "served-1", ...(input.recovery === "none" ? {} : { recovery: input.recovery }) }
+  // A read names no text: one that does is refused as invalid before the host runs.
+  const edit = input.op === "read" ? { base: "", text: "" } : { base: SOURCE, text: "Edited." }
+  const body = { op: input.op, page, ...edit, key: "served-1", ...(input.recovery === "none" ? {} : { recovery: input.recovery }) }
   const serve = effect {
     const web = try HttpClientRequest.toWeb(HttpClientRequest.bodyText(HttpClientRequest.post("https://fuzz.invalid/api/wiki"), JSON.stringify(body)))
     const response = try Effect.provideService(serveWiki("served", storage, repo)

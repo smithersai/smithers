@@ -53,8 +53,38 @@ const DECLINED = "vibelang:declined"
 const decodeIssue = Schema.decodeUnknownEffect(GitHub.IssueChanges.WithAssignees)
 const markedVip = /<!-- vibelang:vip path=(docs\/design\/vips\/[A-Za-z0-9._-]+\.md) review=(https:\/\/github\.com\/[^\s]+) -->/g
 
-/** A body marker is only a claim: verify the native PR, its numeric author and document before classifying it. */
-export effect function verifiedVip(repo: Repository, body: string, author: number) {
+const VIPS = "docs/design/vips/"
+/** What a marker is checked against: a proposal's author and VIP documents, and when GitHub gave them. */
+const KeptReview = Schema.Struct({ author: Schema.Number, files: Schema.Array(GitHub.Proposals.ReviewFile), confirmed: Schema.Number })
+
+/**
+ * A proposal's evidence for a reader. GitHub's answers about it are compared with each other, so none comes from the
+ * public cache: while GitHub can't give them, the last comparison that finished stands in, marked stale (0031).
+ */
+effect function keptReview(repo: Repository, storage: Storage, number: number) {
+  const key = `issues/review/${number}`
+  const asked = try Effect.result(GitHub.Proposals.documentReview(repo.owner, repo.name, number))
+  if (asked._tag === "Failure") {
+    const kept = Schema.decodeUnknownOption(KeptReview)(try promise(() => storage.get(key)))
+    if (Option.isNone(kept) || !carriesCode(issueFailureOf(asked.failure).reason)) throw asked.failure
+    try (try GitHub.ReadCache.Stale).mark(kept.value.confirmed)
+    return Option.some({ author: kept.value.author, files: kept.value.files })
+  }
+  if (Option.isNone(asked.success)) {
+    try promise(() => storage.delete(key))
+    return Option.none<Pick<typeof KeptReview.Type, "author" | "files">>()
+  }
+  const { author, files } = asked.success.value
+  const confirmed = try Clock.currentTimeMillis
+  try promise(() => storage.put(key, { author, files: files.filter((file) => file.filename.startsWith(VIPS)), confirmed }))
+  return Option.some({ author, files })
+}
+
+/**
+ * A body marker is only a claim: verify the native PR, its numeric author and document before classifying it. A read
+ * passes the storage its last evidence is kept in; a write passes none, so GitHub answers it or it fails.
+ */
+export effect function verifiedVip(repo: Repository, body: string, author: number, storage?: Storage) {
   const match = Array.from(body.matchAll(markedVip)).at(-1)
   if (match === undefined || !personId(Number.isSafeInteger(author), author)) return undefined
   const prefix = `https://github.com/${repo.owner}/${repo.name}/pull/`
@@ -62,7 +92,7 @@ export effect function verifiedVip(repo: Repository, body: string, author: numbe
   const tail = reviewNumberText(review, prefix)
   const number = Number(tail)
   if (tail === "" || !Number.isSafeInteger(number)) return undefined
-  const observed = try GitHub.Proposals.documentReview(repo.owner, repo.name, number)
+  const observed = storage === undefined ? try GitHub.Proposals.documentReview(repo.owner, repo.name, number) : try keptReview(repo, storage, number)
   if (Option.isNone(observed) || !Number.isSafeInteger(observed.value.author) || !vipDocumentMatches(author, observed.value.author, match[1]!, observed.value.files)) return undefined
   return { raw: match[0], at: match.index, path: match[1]!, review, number }
 }
@@ -88,7 +118,7 @@ export effect function githubHost(repo: Repository = repository, observe?: (item
   const reads = try Effect.serviceOption(PublicReads)
   let revision = 0
   let touched = false
-  effect function read(number = 0) {
+  effect function read(number = 0, kept?: Storage) {
     const raw: Array<unknown> = []
     let cursor: string | null = null
     let pages = 0
@@ -121,7 +151,7 @@ export effect function githubHost(repo: Repository = repository, observe?: (item
       const prefix = `${repo.api}/repos/${repo.owner}/${repo.name}/issues/`
       const parent = parentInRepository(parentUrl, prefix) ? Number(parentUrl.slice(prefix.length)) : 0
       const body = try Effect.try(() => GitHub.Issues.withoutWriteMarker(i.body ?? ""))
-      const vip = try verifiedVip(repo, body, i.user?.id ?? 0)
+      const vip = try verifiedVip(repo, body, i.user?.id ?? 0, kept)
       // verifiedVip admits only this repository's pull URL with a positive safe-integer number.
       if (number === i.number && vip !== undefined) {
         const reviews = try GitHub.Pulls.listReviews(repo.owner, repo.name, vip.number)
@@ -158,7 +188,7 @@ export effect function githubHost(repo: Repository = repository, observe?: (item
       const work = effect {
         if (request.op === "read") {
           // A signed-out read GitHub refused answers the last good copy, marked with when GitHub last confirmed it (0031).
-          const observed = try GitHub.ReadCache.observeStale(read(request.number), { patience: READ_PATIENCE })
+          const observed = try GitHub.ReadCache.observeStale(read(request.number, Option.isSome(reads) ? storage : undefined), { patience: READ_PATIENCE })
           return observed.stale === undefined ? observed.value : { ...observed.value, stale: observed.stale }
         }
         if (actor === undefined || writeKeyMissing(request.key)) throw new IssueFailure({ reason: "sign-in" })

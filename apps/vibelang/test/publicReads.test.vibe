@@ -27,6 +27,8 @@ interface World {
   readonly seen: Array<{ readonly path: string; readonly authorization: string | undefined; readonly etag: string | undefined }>
   /** How long GitHub takes to answer: production's 100-issue pages take about 0.85 seconds, a 304 of one as long. */
   delay?: Duration.Input
+  /** The one issue's proposal, pull 9: its author, `private` (GitHub forbids it) or `gone`. */
+  proposal?: number | "private" | "gone"
   /** How many pages the issue list spans, linked as GitHub links them: by repository id, with a cursor. */
   readonly pages?: number
 }
@@ -50,6 +52,15 @@ function github(world: World): HttpClient.HttpClient {
         return { id: number, node_id: `I_${number}`, number, title: `Issue ${number}`, body: "", state: "open", user: { id: 1, login: "ada" }, labels: [], assignees: [], comments: 0, created_at: "2026-11-10T00:00:00Z", updated_at: "2026-11-10T00:00:00Z", closed_at: null }
       })
       return etag === tag ? answer(request, 304, "", { etag: tag }) : answer(request, 200, JSON.stringify(items), { etag: tag, ...(page < world.pages ? { link: `<${next}>; rel="next"` } : {}) })
+    }
+    if (world.proposal !== undefined) {
+      const base = "/repos/smithersai/vibelang"
+      const side = { ref: "main", sha: "a".repeat(40) }
+      const ada = { id: 1, login: "ada" }
+      if (path === `${base}/issues`) return answer(request, 200, JSON.stringify([{ id: 5, node_id: "I_5", number: 5, title: "A proposal", body: `One feature.\n<!-- vibelang:vip path=docs/design/vips/a.md review=https://github.com/smithersai/vibelang/pull/9 -->`, state: "open", user: ada, labels: [], assignees: [], comments: 0, created_at: "2026-11-10T00:00:00Z", updated_at: "2026-11-10T00:00:00Z", closed_at: null }]), { etag: `"list"` })
+      if (world.proposal === "private" && path.startsWith(`${base}/pulls/9`)) return answer(request, 403, JSON.stringify({ message: "Forbidden" }))
+      if (world.proposal !== "gone" && path === `${base}/pulls/9`) return answer(request, 200, JSON.stringify({ id: 9, number: 9, node_id: "PR_9", title: "VIP", body: "", state: "open", draft: false, merged: false, mergeable: true, html_url: "https://github.com/smithersai/vibelang/pull/9", user: { ...ada, id: world.proposal }, base: side, head: { ...side, ref: "vip" }, changed_files: 2, created_at: "2026-11-10T00:00:00Z", updated_at: "2026-11-10T00:00:00Z", closed_at: null }), { etag: `"pull"` })
+      if (world.proposal !== "gone" && path === `${base}/pulls/9/files`) return answer(request, 200, JSON.stringify([{ filename: "docs/design/vips/a.md", status: "added" }, { filename: "src/other.vibe", status: "modified" }]), { etag: `"files"` })
     }
     const tag = `"${path.length}"`
     if (etag === tag) return answer(request, 304, "", { etag: tag })
@@ -135,6 +146,41 @@ describe("signed-out reads through smithers.sh", () => {
       expect(world.seen.every((seen) => seen.authorization === "Bearer ghs_installation_2")).toBe(true)
     })
   })
+
+  it.live("issues: a proposal in the list answers as GitHub last confirmed it while GitHub refuses, and only then", () => effect {
+    const world: World = { limited: false, seen: [], proposal: 1 }
+    const { storage, reads } = try object(world)
+    const read = effect () => {
+      // The cache's copies count as fresh for 30 seconds: ask as if they were older.
+      const copies = try promise(() => storage.list({ prefix: "github-read/" }))
+      for (const [key, value] of copies) try promise(() => storage.put(key, { ...(value as object), confirmed: 1 }))
+      const { status, body } = try get(publicIssues("issues-public-proposal", storage, reads), "/api/issues")
+      return [status, (body.items as Array<{ vip: string }> | undefined)?.map((item) => item.vip), body.stale !== undefined]
+    }
+    const fresh = try read()
+    const kept = try promise(() => storage.get("issues/review/9"))
+    world.limited = true
+    const refused = try read()
+    world.limited = false
+    world.proposal = "private"
+    const forbidden = try read()
+    world.proposal = 2
+    const another = try read()
+    world.proposal = "gone"
+    const gone = try read()
+    const left = try promise(() => storage.get("issues/review/9"))
+    try Effect.try(() => {
+      expect(fresh).toEqual([200, ["In review"], false])
+      expect(refused).toEqual([200, ["In review"], true])
+      // Only an outage or a rate limit is answered from the copy: GitHub forbidding the pull is an answer.
+      expect(forbidden).toEqual([403, undefined, false])
+      // GitHub's own answer always wins: another author's pull proves nothing, and a deleted one leaves no copy.
+      expect(another).toEqual([200, [""], false])
+      expect(gone).toEqual([200, [""], false])
+      // Only the files a marker can name are stored.
+      expect([kept, left]).toEqual([{ author: 1, files: [{ filename: "docs/design/vips/a.md", status: "added" }], confirmed: expect.any(Number) }, undefined])
+    })
+  }, 60_000)
 
   it.effect("issues: production's shape, five pages at 0.9 seconds each, answers within the read deadline from the copies it holds", () => scoped(effect {
     const world: World = { limited: false, seen: [], pages: 5 }

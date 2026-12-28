@@ -1328,6 +1328,7 @@ worker/Issues.vibe	githubHost/read/callback	findIndex (value as { readonly numbe
 worker/Issues.vibe	issueFailureOf	value details?.incomplete === true	Observation: one comparison of a field with a literal, empty text or another field, passed whole to a proved function, which decides on it (batch 70)
 worker/Issues.vibe	issueFailureOf	value details?.outcomeUnknown === true	Observation: one comparison of a field with a literal, empty text or another field, passed whole to a proved function, which decides on it (batch 70)
 worker/Issues.vibe	issueFailureOf	value details?.rateLimited === true	Observation: one comparison of a field with a literal, empty text or another field, passed whole to a proved function, which decides on it (batch 70)
+worker/Issues.vibe	keptReview/callback/callback	filter file.filename.startsWith(VIPS)	Host boundary: a prefix test; keeps only the files a marker can name, so the stored evidence stays small and vipDocumentMatches answers the same
 worker/Issues.vibe	keyOf	?? actor?.id	Default: filler read only when absent; the proved actorRole, actorKind or execution-actor rule decides the absent case
 worker/Issues.vibe	kindOf	?? actor?.kind	Default: filler read only when absent; the proved actorRole, actorKind or execution-actor rule decides the absent case
 worker/Issues.vibe	roleOf	?? actor?.role	Default: filler read only when absent; the proved actorRole, actorKind or execution-actor rule decides the absent case
