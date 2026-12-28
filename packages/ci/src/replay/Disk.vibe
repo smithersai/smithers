@@ -52,6 +52,30 @@ export const floorOf = (total: number): number => Math.max(floorBytes, total * f
 export const defaultDiskTick: Duration.Input = "2 seconds"
 
 /**
+ * How long the watch waits after a walk of the replay's folder that took
+ * `walk` milliseconds: twenty times as long, at least `tick` and at most a
+ * minute. A walk asks about every file of every job's machine. With no such
+ * wait one walk followed another for as long as a job ran, and the job's
+ * steps shared the disk and a core with them. It walks sooner where enough of
+ * the disk was taken since that the most it held may be more
+ * ({@link grownBy}).
+ *
+ * @category constants
+ * @since 1.0.0
+ */
+export const restAfter = (walk: number, tick: Duration.Input): Duration.Duration =>
+  Duration.max(Duration.fromInputUnsafe(tick), Duration.millis(Math.min(walk * 20, 60_000)))
+
+/**
+ * How much of the disk must be taken since a walk for the next not to wait:
+ * a tenth of the most the replay held, at least 0.1 GB.
+ *
+ * @category constants
+ * @since 1.0.0
+ */
+export const grownBy = (most: number): number => Math.max(most, gigabyte) / 10
+
+/**
  * The disk as a replay reads it: `space` gives the free space and the size of
  * the file system that holds a path, or `undefined` where the machine does
  * not say, and `held` the bytes the files under a path take on it.
@@ -209,9 +233,20 @@ export effect function diskWatch(
   fork.scoped watching()
   // A large directory walk must never delay a free-space check or the emergency stop.
   effect function sampling() {
+    let next = 0
+    let soonest = 0
+    let freeThen = free
     while (first !== undefined && stoppedAt === undefined && free >= floor / 2) {
       try sleep(tick)
-      if (stoppedAt === undefined && free >= floor / 2) try sampleHeld()
+      if (stoppedAt !== undefined || free < floor / 2) return
+      const began = try Clock.currentTimeMillis
+      if (began < next && (began < soonest || free > freeThen - grownBy(most))) continue
+      freeThen = free
+      try sampleHeld()
+      const ended = try Clock.currentTimeMillis
+      // Another program that keeps filling the disk brings the next walk forward, never to follow at once.
+      soonest = ended + 2 * (ended - began)
+      next = ended + Duration.toMillis(restAfter(ended - began, tick))
     }
   }
   fork.scoped sampling()

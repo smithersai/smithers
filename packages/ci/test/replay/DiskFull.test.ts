@@ -132,10 +132,11 @@ const stoppedHere = process.platform === "darwin"
 
 describe("a replay on a disk its jobs would fill", () => {
   it("starts a job only once what the jobs before it left is gone, and says the most it held", async () => {
-    // One job at a time; each holds 6 GB in its temporary directory for a second more, so the disk is read while it
-    // holds it, and the job's machine is gone when the job ends, before the next starts.
+    // One job at a time; each holds 6 GB in its temporary directory for some seconds more, so the disk is read while
+    // it holds it, and the job's machine is gone when the job ends, before the next starts. This disk walks the
+    // folder to say what is free, which takes long on a busy host, and only then is the folder walked for its size.
     const root = track(
-      makeSmallRepository([job("first", `${ballast(6000)} && sleep 1`), job("second", `${ballast(6000)} && sleep 1`)])
+      makeSmallRepository([job("first", `${ballast(6000)} && sleep 4`), job("second", `${ballast(6000)} && sleep 4`)])
     )
     const { said, result } = await replay(root, 1, gb(9), ["baseline"], 1)
     const report = result as ReplayReport
