@@ -86,10 +86,15 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 <!-- commits:1.0.0-rc.30 -->
 
-692 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
+766 commits since [v1.0.0-rc.29](https://github.com/smithersai/smithers/commit/53f6a431ca).
 
 ### ✨ Features
 
+- **evidence:** check push deadlines against a pinned commit ([02d50d72b4](https://github.com/smithersai/smithers/commit/02d50d72b4a89d280b0a3448aba0139557837672))
+- **harness:** add public and workflow evals with an offline comparison report ([ff868d2277](https://github.com/smithersai/smithers/commit/ff868d227711275d327b39890e39429ffe3e4beb))
+- **factory:** compare recorded recipe edits and pin the local Git reviewer ([732cb1956f](https://github.com/smithersai/smithers/commit/732cb1956fc2081791e70d6340868b7102f661c2))
+- **ui:** refine product navigation, package search and public setup guides ([10346ab9c5](https://github.com/smithersai/smithers/commit/10346ab9c5e90f56083c02a3912f82849abad269))
+- **factory:** review verified recipe diffs and download checked Git patches ([6d376c66d0](https://github.com/smithersai/smithers/commit/6d376c66d0f95f17f41d793ab9bbc19f666ca56d))
 - **factory:** replay real Smithers CI rules and export verifiable builds ([7d5c5b52a1](https://github.com/smithersai/smithers/commit/7d5c5b52a1f423637947d85a92c9cb9593322197))
 - **research:** grow and synthesize research trees on Cloudflare cron ([7de31edadc](https://github.com/smithersai/smithers/commit/7de31edadcd4f299bd7a2e7c016b600057d71465))
 - **ci:** compare recorded Actions jobs and artifacts against cold and warm runs ([d3c3c45348](https://github.com/smithersai/smithers/commit/d3c3c4534838c3ccbe64571aa4c19cc6d304a6c7))
@@ -127,6 +132,39 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🐛 Bug fixes
 
+- **ui-styleguide:** keep keyboard outlines visible and disabled hover styles stable ([05865af292](https://github.com/smithersai/smithers/commit/05865af292aef8a1e57da4b7a8df4b710f3aeefb))
+- **repo-view:** preserve file line endings and map editor offsets ([d83201cb20](https://github.com/smithersai/smithers/commit/d83201cb20154f1bab4d77bbfc00e67c455fdbda))
+- **engine:** include VibeLang reference inputs and verify proxy refusals ([5af2c56467](https://github.com/smithersai/smithers/commit/5af2c56467a0fc5c16b2d7363371fcc9dfe51e3b))
+- **journal:** renew permits through cancellation cleanup and match drive letter case ([04c61278e8](https://github.com/smithersai/smithers/commit/04c61278e8cb2db6519f0f46b414823271c1c344))
+- **evidence:** verify job results behind a pinned push ([8602164dba](https://github.com/smithersai/smithers/commit/8602164dbad19739cbea7a09b2a49ac76f09a4f7))
+- **database:** publish committed updates through cancellation and roll back rejected reads ([d3a2fec409](https://github.com/smithersai/smithers/commit/d3a2fec409fcc82deb928d5585ff3785eaf2f3e2))
+- **flow:** deliver synchronous queue failures and keep suspended races open ([94008041ee](https://github.com/smithersai/smithers/commit/94008041eecdfa8c85231ca55023ea19ec8a1e33))
+- **time-travel:** check live ancestors and isolate memory store builds ([c5bbdd0aab](https://github.com/smithersai/smithers/commit/c5bbdd0aabfc9872b5a8f946b3cd983c454ab7f4))
+- **engine-store:** reject deferred and clock captures below the journal floor ([33576ccfad](https://github.com/smithersai/smithers/commit/33576ccfade610948316832f608c55d326510190))
+- **merge-queue:** wake resumed runs when remaining checks finish ([2fa58453b9](https://github.com/smithersai/smithers/commit/2fa58453b995f52fa9e30ca179782c0607d9c46a))
+- **uphill:** match the dashboard type declarations in bun.lock ([1e86ccd01a](https://github.com/smithersai/smithers/commit/1e86ccd01a80051a59c6c16165039f6564a301c0))
+- **ci:** link the Linux history proof and reconcile reviewed SDK declarations ([ae2b069645](https://github.com/smithersai/smithers/commit/ae2b069645ed8c4a3f67c37eb9d9462eb52e3830))
+- **ci:** honor full checkout history when all jobs request it ([c9f92ac851](https://github.com/smithersai/smithers/commit/c9f92ac85149a9cb06b4d279b461fe0b0ab9fec4))
+- **platform-bun:** close a rejected native window before retry ([06e285b480](https://github.com/smithersai/smithers/commit/06e285b480ca83dd0942ffb7751d559010656e69))
+- **sync:** keep downstream compaction from advancing local cursors ([9507b57f4d](https://github.com/smithersai/smithers/commit/9507b57f4d768d576a002e8bc841063cc769c619))
+- **patterns:** preserve completed landings and bound worker counts ([152790efce](https://github.com/smithersai/smithers/commit/152790efce034f649f48feaa154c14b0dfffdd7b))
+- **ci:** restore a requested job output directory after complete local checks ([2492185e9e](https://github.com/smithersai/smithers/commit/2492185e9ed870a415b35b0b63f235a1a8d66a62))
+- **ci:** preserve setup-zig v2 cache paths when remote caching is off ([4289098a92](https://github.com/smithersai/smithers/commit/4289098a9205d315378b461043f4151269f89847))
+- **triggers:** recover only live predecessors and keep newer buffered work ([11433a279a](https://github.com/smithersai/smithers/commit/11433a279ac00036d6075d413d601dbd5b0f287b))
+- **sh:** keep nested package search results in view on phones ([9c55e88e16](https://github.com/smithersai/smithers/commit/9c55e88e1646939e5446345ebae812532cf1c30b))
+- **site:** send docs editors and support readers to the current sources ([77cc07896c](https://github.com/smithersai/smithers/commit/77cc07896c61730c1d8c0ee2d6f1a73032c284a3))
+- **ci-site:** preserve keyboard focus and history for homepage section links ([ff9f693901](https://github.com/smithersai/smithers/commit/ff9f6939013d231433e209f984e730c71e8bc34f))
+- **triggers:** preserve failed catch-up claims and the registration boundary ([e4bf37574d](https://github.com/smithersai/smithers/commit/e4bf37574d8da2dda73e8779754259550ffababa))
+- **release:** keep the terminal UI engine requirement out of strict CLI installs ([0103ec9d65](https://github.com/smithersai/smithers/commit/0103ec9d65b308ca176478566996d4e7dff43b35))
+- **recovery:** surface exited workers and block duplicate writes after a lost receipt ([6543d19424](https://github.com/smithersai/smithers/commit/6543d194241a966f32873ac330f3b66a8c8281c0))
+- **core:** reject unknown nested Markdown fields and accept whitespace on opening fences ([b52014c520](https://github.com/smithersai/smithers/commit/b52014c5200829f6bfcb7b500cd2c2639509a475))
+- **std:** require an explicit matching pass before reporting a test fixed ([7d6258b144](https://github.com/smithersai/smithers/commit/7d6258b14462ff7994ebf2760713862a83ed5dc3))
+- **ci:** verify target reuse before comparing cold and warm timings ([8d21f1288d](https://github.com/smithersai/smithers/commit/8d21f1288dec7fc84cfefbb9d38cae7e93659c47))
+- **smthrs:** give runnable migration steps and test installed entries ([acc124c4bc](https://github.com/smithersai/smithers/commit/acc124c4bced2cedfdd254e974bd58cfade222b7))
+- **errors:** expose single-read codes for consumers across module copies ([cdeaac73f0](https://github.com/smithersai/smithers/commit/cdeaac73f0ac29df3e91ea593b32071c0707a483))
+- **factory:** follow literal imports and asset bindings in the pinned source tree ([bbb722249c](https://github.com/smithersai/smithers/commit/bbb722249ce3be9b65c3744c07c5e6af4dcec9b6))
+- **build:** key exported files on the machine paths the job sees ([560dc5ecbf](https://github.com/smithersai/smithers/commit/560dc5ecbff5d25b279f57090886c28c115cde65))
+- **errors:** classify foreign failures once and reconcile uncertain deliveries before retrying ([2f9d9553bc](https://github.com/smithersai/smithers/commit/2f9d9553bc4c29e25541de67785282b90cdd66df))
 - **build-cli:** distinguish socket cleanup from a missing input ([982e5cc53f](https://github.com/smithersai/smithers/commit/982e5cc53f206234b5ecb003701f2c8807ed88d6))
 - **plan:** restore array compatibility for action payloads and build targets ([9ce10e71f2](https://github.com/smithersai/smithers/commit/9ce10e71f26e415b6801dbb7e55e57c0bf99e44c))
 - **jj:** recognize existing index locks and clarify optional operations ([5394e4cfb2](https://github.com/smithersai/smithers/commit/5394e4cfb2441d6b1fa76248bd7f93287f788711))
@@ -381,6 +419,8 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### ⚡ Performance
 
+- **ci:** remember failed TUI attempts and verify fresh package tests ([ae57479f43](https://github.com/smithersai/smithers/commit/ae57479f43f357b88b4addefc4a733025820121a))
+- **tui:** track the example flow read by terminal tests ([feb3b500b0](https://github.com/smithersai/smithers/commit/feb3b500b09128656357ade6e68f0a3c67e6665b))
 - **sh:** index native commit receipts while projecting sandbox history ([2a60ddea4d](https://github.com/smithersai/smithers/commit/2a60ddea4d3be8144525b26be13f17e7bcdc2265))
 - **cli:** skip the full command registry for local jj operations ([28243a04e9](https://github.com/smithersai/smithers/commit/28243a04e947e9f2f1a455a771057bc899a00889))
 - **build:** reuse Vitest transforms across CI file units ([8be9e8fb23](https://github.com/smithersai/smithers/commit/8be9e8fb23033e0b24621e8c31f3eed6caa1994e))
@@ -560,8 +600,16 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 - **ci:** reuse checksum-verified Zig archives across runners ([06fa553022](https://github.com/smithersai/smithers/commit/06fa5530224d1882963b17c1522b10b3440aaa42))
 - **engine-store:** declare scripts and CommonJS inputs for confined matrix tests ([1611d054d3](https://github.com/smithersai/smithers/commit/1611d054d3b6fcf7b69ea845457afe4de20ddc63))
 
+### ♻️ Refactors
+
+- **ci:** share the install step across generated package checks ([814e9a17df](https://github.com/smithersai/smithers/commit/814e9a17df96d9e845d2fda9a9859981335cd6be))
+- **sync:** reuse @smthrs/canonical and share Effect lifecycle contracts ([00e4e7a059](https://github.com/smithersai/smithers/commit/00e4e7a05958921c59b8425434b745b26abf4895))
+
 ### 📝 Documentation
 
+- **kernel:** distinguish root-only namespaces from importable subpaths ([67e2c60854](https://github.com/smithersai/smithers/commit/67e2c60854b4f9d31be133472115607566d36182))
+- fix the Cerebras pricing link and sync the SDK reference ([9c34c3fa19](https://github.com/smithersai/smithers/commit/9c34c3fa19e7dfd5f0fe34350682e074ad8e36e6))
+- **errors:** preserve the classified reason in integration logs ([5e45b77e7e](https://github.com/smithersai/smithers/commit/5e45b77e7ef7695ae5e46e192d0b6b80a475e6f8))
 - use the example verification flow and refresh generated API references ([ab7522c5be](https://github.com/smithersai/smithers/commit/ab7522c5be238e56566a4f6a515e57cc3c2d4ec9))
 - **run-store:** cover every run counter and explain progress clock corrections ([1896bab5c0](https://github.com/smithersai/smithers/commit/1896bab5c037241cbf6331a1db9912877d2c0981))
 - **ci:** record reviewed prerequisite documentation in the declaration baseline ([757dfeb5c9](https://github.com/smithersai/smithers/commit/757dfeb5c9bdc1d3dbf795a080e7183f9c26a62d))
@@ -594,6 +642,7 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 🧹 Chores
 
+- record the shard serializer documentation and response scope in generated SDK metadata ([2a60b89e14](https://github.com/smithersai/smithers/commit/2a60b89e149a92144b650f20d98c0d6c977c1c7e))
 - **release:** reconcile CI scheduling and interrupted retry declarations ([73cdabf0c9](https://github.com/smithersai/smithers/commit/73cdabf0c910d582aafd368fc28edfb9b363600b))
 - **build:** record reviewed cache economics declaration ([cb3e00a5e9](https://github.com/smithersai/smithers/commit/cb3e00a5e97122a44b4738220718857cb8c2f669))
 - **cli:** format flow startup and index FlowProject for documentation checks ([02fa02840b](https://github.com/smithersai/smithers/commit/02fa02840b73c2fb3cede2bee3e16ae85f125bf0))
@@ -601,6 +650,34 @@ Smithers CI avoids rebuilding cache archives for steps that repeatedly depend on
 
 ### 📦 Other changes
 
+- **test(release):** verify installed recovery at both sides of a write ([b310865d67](https://github.com/smithersai/smithers/commit/b310865d670442e1622c31f797df19058c9c7066))
+- Document predictive CI commands and check them against CLI help ([1dc8262945](https://github.com/smithersai/smithers/commit/1dc826294517bade1964552f40f7e0a5694eee19))
+- **test(regression):** distinguish fresh read-only demands from prompt history ([3c3b65a283](https://github.com/smithersai/smithers/commit/3c3b65a2834c1c3d185bff0e9758912db05c0f11))
+- Run native workspace checks for sandbox-only changes ([8327341415](https://github.com/smithersai/smithers/commit/83273414158369ab263725df0d28df5b1a68fc36))
+- Explain when CI replay preserves cache snapshots ([28440e06d2](https://github.com/smithersai/smithers/commit/28440e06d2f377e00faf288f19a22873a9892437))
+- **test(patterns):** isolate rendering and release failures across shuffled landing queues ([c937f0f8e8](https://github.com/smithersai/smithers/commit/c937f0f8e8405da78606772f81f814bee0167e92))
+- Document partial tool arguments after output limits and filtered responses ([cc753f65ab](https://github.com/smithersai/smithers/commit/cc753f65abcf9a0cf049455638d79ca2fdaadfef))
+- Check the pinned pnpm version before installing the Flows quickstart ([b947fee4c4](https://github.com/smithersai/smithers/commit/b947fee4c4eba86b575bcf836a2b5655e344f8c2))
+- Test both shared draft choices and undo notices on phone and desktop ([e5ea0de4e7](https://github.com/smithersai/smithers/commit/e5ea0de4e7cbe851d1d6d461aba00b7c9512a752))
+- Describe the active Flows workspace and preserve agent status on declined dialogs ([e2cb65275f](https://github.com/smithersai/smithers/commit/e2cb65275ff1e8bcdc284d26b173f708b942310c))
+- Preserve Flows block identities and unresolved warnings across undo and redo ([45b0aa9447](https://github.com/smithersai/smithers/commit/45b0aa94471d0e0c32f5d47855a1c92754a4b037))
+- **test(ci):** check warm receipt keys and restored output through the command API ([ed17561f8a](https://github.com/smithersai/smithers/commit/ed17561f8a7a38da5c4db392f200585bfb936be6))
+- Format completed JSON after expanding a partial Flows response ([3ed54acbd9](https://github.com/smithersai/smithers/commit/3ed54acbd92f5f9293942d617256db39d03f19c2))
+- **test(build-cli):** record reviewed CI checkout declarations ([4b86776a17](https://github.com/smithersai/smithers/commit/4b86776a17a5519bb65f740b600781fca8e8dc24))
+- Start the Flows clipboard write from the Share click before compressing the link ([b08e0ec14b](https://github.com/smithersai/smithers/commit/b08e0ec14b9fa2b2cd033d9b9400ac733e8432d0))
+- Describe the scripted model and completion check in the agent quickstart ([3b26e01fa3](https://github.com/smithersai/smithers/commit/3b26e01fa3bd5bdf59dfa4532448c67bd380407f))
+- Preserve local Flows drafts when another tab saves the same variant ([fbfae46bc0](https://github.com/smithersai/smithers/commit/fbfae46bc048582d3caa3fc1a64fe136d746cb3b))
+- Check the served read models and refresh the HTTP and Patterns references ([30da86707e](https://github.com/smithersai/smithers/commit/30da86707e216db0a4c95889ae8056318d06f9d7))
+- **test(targets):** verify nested property suggestions, ordering and display limits ([697bcb6603](https://github.com/smithersai/smithers/commit/697bcb6603692dfbf5589b4b384da8cc20d6997e))
+- Use the configured web app origin in deployment checks ([66af964868](https://github.com/smithersai/smithers/commit/66af964868bf15e9206e35ab445f2bf3a4cae824))
+- Keep Flows exports, installation and skill imports consistent with the preview ([f05557f12c](https://github.com/smithersai/smithers/commit/f05557f12c94ffb674071efa91b86836fc34c531))
+- **test(targets):** replay directory scheduling and Bun suite input regressions ([670e04cc86](https://github.com/smithersai/smithers/commit/670e04cc86a1f9442f4699ff954e25b907b98b35))
+- **test(ci):** align release declarations with workflow inputs and reuse evidence ([a56d6abdbd](https://github.com/smithersai/smithers/commit/a56d6abdbd2f419661c57c7fc644b3fffbece7a4))
+- **style:** format typed command surface assertion ([6b0db57ec3](https://github.com/smithersai/smithers/commit/6b0db57ec348a4a3396c532fc7fa0316f4619a09))
+- **test(targets):** verify digest buffer budgets and invocation costs against Lean ([2e5aeef4a1](https://github.com/smithersai/smithers/commit/2e5aeef4a1f7f6477c67cea77e8ee85020fd2038))
+- Fix interrupted retry guidance and preview setup, share failed eval comparisons, and accelerate CI checkout exports ([36d3de6a64](https://github.com/smithersai/smithers/commit/36d3de6a641b6a34e1d133256238355cdd9892be))
+- **test(targets):** verify release evidence through the CLI ([5c8e03a90c](https://github.com/smithersai/smithers/commit/5c8e03a90c90a2fdb86b5ced8523864c6c00b367))
+- **test(targets):** run nested ESLint plans and verify shell selection against Lean ([462eda6ade](https://github.com/smithersai/smithers/commit/462eda6adeedd7011d054584f2749350556c8457))
 - Keep the docs title, product menu and Search usable at enlarged text sizes ([91dc3abbf9](https://github.com/smithersai/smithers/commit/91dc3abbf9550735c96a260d88fd3286753538ee))
 - **test(observability):** align the declaration baseline with the OTLP exporter ([dd209745a9](https://github.com/smithersai/smithers/commit/dd209745a9e3eb7b97779d1badbe518212a1a5c6))
 - **test(targets):** verify ignore precedence, walk budgets and plan timeouts against Lean ([14d98d058d](https://github.com/smithersai/smithers/commit/14d98d058d86f833e032f15ff7c4335aafd115a0))
