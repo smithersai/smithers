@@ -2,6 +2,7 @@ import {
   BuildAndCheckTypeScriptPackage,
   ReviewDocsAgainstCode,
   ReviewJsdocAgainstCode,
+  TestSources,
   WorkspaceSources
 } from "@smthrs/repo-targets"
 /** Standard package targets plus package-owned documentation generation. */
@@ -10,9 +11,14 @@ import * as Input from "@smthrs/targets/Input"
 
 const cwd = "packages/smithers/flows/patterns"
 const workspaceSources = WorkspaceSources({ cwd })
+const testSources = TestSources({
+  cwd,
+  imports: ["@smthrs/engine", "@smthrs/engine-store", "@smthrs/journal", "@smthrs/kernel"]
+})
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
   reads: Object.values(workspaceSources),
+  testDeps: Object.values(testSources),
   // examples/ is type-checked, linted and formatted with the sources, and run
   // by test/examples.test.ts.
   sources: Input.glob("{src,examples}/**/*.{ts,vibe}"),
@@ -201,6 +207,7 @@ export const Package = Smithers.Package({
     reviewJsdocAgainstCode,
     test,
     ...securityReview,
+    ...testSources,
     ...workspaceSources
   }
 })

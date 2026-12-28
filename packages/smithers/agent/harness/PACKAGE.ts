@@ -3,6 +3,7 @@ import {
   ImportRules,
   ReviewDocsAgainstCode,
   ReviewJsdocAgainstCode,
+  TestSources,
   WorkspaceSources
 } from "@smthrs/repo-targets"
 import { Smithers } from "@smthrs/targets"
@@ -10,10 +11,12 @@ import * as Input from "@smthrs/targets/Input"
 
 const cwd = "packages/smithers/agent/harness"
 const workspaceSources = WorkspaceSources({ cwd })
+const testSources = TestSources({ cwd, imports: ["@smthrs/std"] })
 
 const standard = BuildAndCheckTypeScriptPackage({
   cwd,
   reads: [...Object.values(workspaceSources)],
+  testDeps: Object.values(testSources),
   sources: Input.glob("{src,examples}/**/*.{ts,vibe}"),
   examples: [{
     page: Input.file("docs/quickstart.md"),
@@ -253,6 +256,7 @@ export const Package = Smithers.Package({
     reviewJsdocAgainstCode,
     test,
     ...securityReview,
+    ...testSources,
     ...workspaceSources
   }
 })

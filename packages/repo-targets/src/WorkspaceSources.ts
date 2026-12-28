@@ -64,24 +64,31 @@ const versionOf = (path: string): string | undefined => {
   return stat && `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`
 }
 
-const reach = ({ byName, byDir }: Workspace, cwd: string) => {
+const runtimeFields = ["dependencies", "optionalDependencies", "peerDependencies"]
+
+const reach = ({ byName, byDir }: Workspace, cwd: string, imports: ReadonlyArray<string> = []) => {
   const own = byDir.get(cwd)
   if (own === undefined) return undefined
-  if (own.reached !== undefined) return { own, members: own.reached }
+  if (own.reached !== undefined && imports.length === 0) return { own, members: own.reached }
   const reached = new Map<string, Member>()
-  const visit = (manifest: Member["manifest"], fields: ReadonlyArray<string>): void => {
-    for (const field of fields) {
-      for (const name of Object.keys((manifest as Record<string, Record<string, string> | undefined>)[field] ?? {})) {
-        const member = byName.get(name)
-        if (member === undefined || member === own || reached.has(member.dir)) continue
-        reached.set(member.dir, member)
-        visit(member.manifest, ["dependencies", "optionalDependencies", "peerDependencies"])
-      }
+  const add = (names: ReadonlyArray<string>): void => {
+    for (const name of names) {
+      const member = byName.get(name)
+      if (member === undefined || member === own || reached.has(member.dir)) continue
+      reached.set(member.dir, member)
+      visit(member.manifest, runtimeFields)
     }
   }
-  visit(own.manifest, ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"])
-  own.reached = [...reached.values()].sort((left, right) => left.dir < right.dir ? -1 : 1)
-  return { own, members: own.reached }
+  const visit = (manifest: Member["manifest"], fields: ReadonlyArray<string>): void => {
+    for (const field of fields) {
+      add(Object.keys((manifest as Record<string, Record<string, string> | undefined>)[field] ?? {}))
+    }
+  }
+  visit(own.manifest, ["devDependencies", ...runtimeFields])
+  add(imports)
+  const members = [...reached.values()].sort((left, right) => left.dir < right.dir ? -1 : 1)
+  if (imports.length === 0) own.reached = members
+  return { own, members }
 }
 
 const current = (member: Member): boolean => member.version === versionOf(member.manifestPath)
@@ -101,11 +108,11 @@ const sourceKeys = (packages: ReadonlyArray<WorkspacePackage>) => {
 
 // Reuse the sorted reach while the manifests that supplied its edges are
 // unchanged. A cache hit only checks the caller and its reached packages.
-const reachedMembers = (root: string, cwd: string) => {
+const reachedMembers = (root: string, cwd: string, imports: ReadonlyArray<string> = []) => {
   const version = versionOf(join(root, "pnpm-workspace.yaml"))
   const hit = cachedWorkspaces.get(root)
   if (hit !== undefined && hit.version === version) {
-    const previous = reach(hit, cwd)
+    const previous = reach(hit, cwd, imports)
     if (previous === undefined) return undefined
     if (current(previous.own) && previous.members.every(current)) return previous.members
   }
@@ -123,7 +130,7 @@ const reachedMembers = (root: string, cwd: string) => {
     byDir: new Map(members.map((member) => [member.dir, member]))
   }
   cachedWorkspaces.set(root, workspace)
-  return reach(workspace, cwd)?.members
+  return reach(workspace, cwd, imports)?.members
 }
 
 /**
@@ -215,8 +222,15 @@ export const reachedSources = (
 ): Readonly<Record<string, ReturnType<typeof Filegroup>>> | undefined => {
   const root = options.root ?? repoRoot
   const reached = reachedMembers(root, options.cwd)
-  if (reached === undefined) return undefined
-  const files = options.files ?? ["src/**", "bin/**", "package.json", "{tsconfig,jsconfig,vibe.config}.json"]
+  return reached === undefined ? undefined : groupsOf(root, reached, options.files)
+}
+
+const groupsOf = (
+  root: string,
+  members: ReadonlyArray<Member>,
+  given: ReadonlyArray<string> | undefined
+): Readonly<Record<string, ReturnType<typeof Filegroup>>> => {
+  const files = given ?? ["src/**", "bin/**", "package.json", "{tsconfig,jsconfig,vibe.config}.json"]
   const filesKey = files.join("\0")
   const srcsFor = (member: Member) => {
     let candidates = member.candidates.get(filesKey)
@@ -227,6 +241,44 @@ export const reachedSources = (
     return candidates.filter(({ paths }) => paths.length === 0 || paths.some(existsSync)).map(({ source }) => source)
   }
   return Object.fromEntries(
-    reached.map((member) => [member.sourceKey, Filegroup({ srcs: srcsFor(member), cwd: member.dir })])
+    members.map((member) => [member.sourceKey, Filegroup({ srcs: srcsFor(member), cwd: member.dir })])
   )
+}
+
+/**
+ * Options accepted by {@link TestSources}.
+ *
+ * @category models
+ * @since 0.1.0
+ */
+export interface TestSourcesOptions extends Options {
+  /** The workspace packages the tests import and the package's manifest does not reach, such as `@smthrs/agent`. */
+  readonly imports: ReadonlyArray<string>
+}
+
+/**
+ * The file groups only a package's tests read, for `testDeps`.
+ *
+ * The repository root links every workspace package, so a test can import one
+ * that its own package does not depend on. {@link WorkspaceSources} reads the
+ * manifest and misses it, and the confined run of the suite cannot load it.
+ * These are the groups of each imported package and of what it reaches,
+ * without those {@link WorkspaceSources} already gives. The library and the
+ * type check keep their own inputs, so an edit to a package only the tests
+ * import does not rebuild the library.
+ *
+ * @category macros
+ * @since 0.1.0
+ */
+export const TestSources = (options: TestSourcesOptions): Readonly<Record<string, ReturnType<typeof Filegroup>>> => {
+  const root = options.root ?? repoRoot
+  const own = new Set(reachedMembers(root, options.cwd)?.map(({ dir }) => dir))
+  const all = reachedMembers(root, options.cwd, options.imports)
+  if (all === undefined) throw new TypeError(`TestSources: ${options.cwd} is not a workspace package`)
+  for (const name of options.imports) {
+    const member = all.find((candidate) => candidate.name === name)
+    if (member === undefined) throw new TypeError(`TestSources: ${name} is not another workspace package`)
+    if (own.has(member.dir)) throw new TypeError(`TestSources: the manifest of ${options.cwd} already reaches ${name}`)
+  }
+  return groupsOf(root, all.filter(({ dir }) => !own.has(dir)), options.files)
 }

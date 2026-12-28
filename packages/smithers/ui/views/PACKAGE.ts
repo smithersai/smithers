@@ -3,6 +3,7 @@ import {
   ReviewDocsAgainstCode,
   ReviewJsdocAgainstCode,
   SdkRules,
+  TestSources,
   WorkspaceSources
 } from "@smthrs/repo-targets"
 /** Standard package targets for generated views, its import rules, and a security review of the realm and frame. */
@@ -15,9 +16,11 @@ import { Package as flowPackage } from "../../flows/flow/PACKAGE.ts"
 const cwd = "packages/smithers/ui/views"
 
 const workspaceSources = WorkspaceSources({ cwd })
+const testSources = TestSources({ cwd, imports: ["@smthrs/targets"] })
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
   reads: [...Object.values(workspaceSources)],
+  testDeps: Object.values(testSources),
   testData: [Smithers.file("//.smithers/home.json"), "test/fixtures/vibelang-llms.txt"],
   sources: Input.glob("{src,examples}/**/*.ts"),
   cwd
@@ -132,6 +135,7 @@ export const Package = Smithers.Package({
     reviewJsdocAgainstCode,
     sourceFiles,
     test,
+    ...testSources,
     ...workspaceSources,
     ...securityReview
   }
