@@ -47,7 +47,7 @@ host or a Cloudflare box through `run-heavy`: [0016, "Measuring every gate"](wik
 ```sh
 pnpm dev            # http://localhost:5178
 pnpm typecheck      # vibelang -p tsconfig.json
-pnpm test           # properties, integration, scenes, surfaces (mock backend)
+pnpm test           # the landing check (test:landing), then properties, integration, scenes, surfaces on the mock (test:unit)
 pnpm test:workerd   # the API Worker's Durable Objects in local workerd, through LiveFactory, the protocol and the CLI
 pnpm test:sandboxes-live   # real Cloudflare Containers in the vl-test stage, on demand (0024: deploy:sandboxes-test first)
 pnpm agent-context  # regenerate worker/agentContext.vibe after a VibeLang upgrade

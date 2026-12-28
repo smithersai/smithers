@@ -438,6 +438,8 @@ gate_tools() {
     project-copy) echo 'js' ;;
     maintainer-site) echo 'js jj' ;;
     research) echo 'js' ;;
+    mvp-static) echo 'js' ;;
+    vibelang-app) echo 'js' ;;
     site) echo 'js' ;;
     docs) echo 'js' ;;
     review-eval) echo 'js' ;;
@@ -649,6 +651,12 @@ run_gate() {
       ;;
     research)
       pnpm exec smthrs ci '//apps/research/...' --known-red '.github/ci-known-red.json' --verbose
+      ;;
+    mvp-static)
+      pnpm exec smthrs test '//apps/mvp:typecheck' '//apps/mvp:lint' '//apps/mvp:failureLintTests' '//apps/mvp:workerIoLintTests' --jobs 2 --known-red '.github/ci-known-red.json' --verbose
+      ;;
+    vibelang-app)
+      pnpm exec smthrs test '//apps/vibelang:typecheck' '//apps/vibelang:test' --jobs 2 --known-red '.github/ci-known-red.json' --verbose
       ;;
     site)
       pnpm exec smthrs ci '//apps/site/...' --known-red '.github/ci-known-red.json' --verbose

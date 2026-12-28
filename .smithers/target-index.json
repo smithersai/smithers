@@ -62953,6 +62953,57 @@
     }
   },
   {
+    "label": "//apps/vibelang:landing",
+    "package": "apps/vibelang",
+    "name": "landing",
+    "rule": "Shell.Test",
+    "kinds": [
+      "test"
+    ],
+    "summary": "Refuse a tree with an unproved decision, a stale inventory or mutation, or a mutant that no longer typechecks.",
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "apps/vibelang/verify/*.{sh,py,cjs,json}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/vibelang/src/**/*.vibe",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/vibelang/worker/**/*.vibe",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/vibelang/scripts/**/*.vibe",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "apps/vibelang/tsconfig.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/vibelang/wiki/**/*",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "apps/vibelang/package.json"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "apps/vibelang/PACKAGE.ts"
+    }
+  },
+  {
     "label": "//apps/vibelang:test",
     "package": "apps/vibelang",
     "name": "test",

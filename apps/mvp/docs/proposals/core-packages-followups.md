@@ -19,4 +19,6 @@ This proposal records the small set of `packages/*` and root-CI follow-ups surfa
 
 ## 4. Root CI & `PACKAGE.ts` Registration (`#5450`)
 
-- **Need:** Wire `apps/mvp` typecheck, lint (`--max-warnings=0`), unit/deploy tests, and `apps/site` doc checks into root `PACKAGE.ts` and `.github/workflows/ci.yml` once the Smithers CI pipeline rollout completes.
+- **Wired:** The `repository` job in `.github/workflows/ci.yml` runs the `apps/mvp` typecheck, ESLint and lint-rule tests, and the `apps/vibelang` typecheck and Node suites. The release gates mirror both steps.
+- **Need:** `//apps/mvp:test` and `//apps/mvp:testStack` start Postgres, PgBouncer and Electric with Docker Compose. They run in no CI job until #5450 decides on a job for them. `packages/repo-targets/contracts/test-script-wiring.test.mjs` names both.
+- **Need:** `//apps/mvp:importRules` fails on `main`, so it runs in no CI job. Fix each violation or give it a named exception, then add the target to the same step.

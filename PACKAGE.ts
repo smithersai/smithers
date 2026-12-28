@@ -469,6 +469,28 @@ const repositorySteps = [
   // The maintainer site's suites; the revision suite reads jj history.
   { name: "Maintainer site", verb: Smithers.Verb.Ci, pattern: "//apps/maintainer-site/..." },
   { name: "Research app", verb: Smithers.Verb.Ci, pattern: "//apps/research/..." },
+  // The checks of apps/mvp that need no database. Its Vitest suite starts
+  // Postgres, PgBouncer and Electric with Docker Compose and stays outside CI.
+  {
+    name: "MVP app typecheck and lint",
+    verb: Smithers.Verb.Test,
+    pattern: "//apps/mvp:typecheck",
+    additionalPatterns: [
+      "//apps/mvp:lint",
+      "//apps/mvp:failureLintTests",
+      "//apps/mvp:workerIoLintTests"
+    ],
+    parallelism: 2
+  },
+  // Name the suites. A recursive pattern would add the two-hour proof
+  // mutations, the network fuzz run and the red landing check to this job.
+  {
+    name: "VibeLang app typecheck and tests",
+    verb: Smithers.Verb.Test,
+    pattern: "//apps/vibelang:typecheck",
+    additionalPatterns: ["//apps/vibelang:test"],
+    parallelism: 2
+  },
   { name: "Project copy drift", verb: Smithers.Verb.Lint, pattern: "//:projectCopy" },
   // smithers.sh: the landing page and the Starlight docs. `astro check`
   // and `astro build` over apps/site/src/content/docs.
@@ -776,8 +798,9 @@ const ci = Smithers.GithubCiGen({
       name: "repository flows, apps and evals",
       runsOn: ubuntu,
       // Run 36691217680: these steps took ~24 min inside the workspace graph;
-      // leave room for the package builds they no longer share with it.
-      timeoutMinutes: 60,
+      // leave room for the package builds they no longer share with it, and
+      // for the MVP and VibeLang app checks, up to 25 min on a cold cache.
+      timeoutMinutes: 90,
       toolchain: deriveJobToolchain(repositorySteps, ciTools),
       steps: repositorySteps
     },

@@ -140,6 +140,14 @@ export const AUDITED_TARGET_PROFILES: Readonly<Record<string, PartialToolCapabil
   // The research suite runs esbuild and Miniflare from its Node dependencies.
   "//apps/research:test": {},
   "//apps/sh:canaryTest": {},
+  // The MVP app's checks that need neither a database nor a browser.
+  "//apps/mvp:failureLintTests": {},
+  "//apps/mvp:lint": {},
+  "//apps/mvp:typecheck": {},
+  "//apps/mvp:workerIoLintTests": {},
+  // The VibeLang app's Node suites run on the mock backend; one seeds real jj repositories.
+  "//apps/vibelang:test": { jj: true },
+  "//apps/vibelang:typecheck": {},
   "//packages/repo-targets:bunCoverage": { bun: true },
   "//packages/repo-targets:test": {},
   "//packages/repo-targets:webBundleContract": {},

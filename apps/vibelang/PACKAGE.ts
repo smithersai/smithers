@@ -68,16 +68,32 @@ const typecheck = Smithers.Shell.Test({
 })
 
 /**
- * `pnpm test`: properties, integration, scenes, runtime and agent surfaces, on the mock backend.
+ * `pnpm test:landing`: the landing check over the inventory, the mutation cases and every mutant's types, without
+ * Dafny. It installs the pinned LemmaScript when `verify/.tools` lacks it, so it needs the network.
+ *
+ * @since 1.0.0
+ * @category test
+ */
+const landing = Smithers.Shell.Test({
+  summary: "Refuse a tree with an unproved decision, a stale inventory or mutation, or a mutant that no longer typechecks.",
+  shell: "cd apps/vibelang && pnpm test:landing",
+  data: proofs,
+  timeout: "10m",
+  sandbox: { network: true }
+})
+
+/**
+ * `pnpm test:unit`: properties, integration, scenes, runtime and agent surfaces, on the mock backend. With `landing`,
+ * it is everything `pnpm test` runs.
  *
  * @since 1.0.0
  * @category test
  */
 const test = Smithers.Shell.Test({
   summary: "Run the property, integration, scene, runtime and surface suites on the mock backend.",
-  shell: "cd apps/vibelang && pnpm test",
+  shell: "cd apps/vibelang && pnpm test:unit",
   data: sources,
-  timeout: "20m"
+  timeout: "40m"
 })
 
 /**
@@ -221,4 +237,4 @@ const fuzzCoverage = Smithers.Shell.Test({
   exclusive: true
 })
 
-export const Package = Smithers.Package({ targets: { typecheck, test, coverage, browserCoverage, workerd, workerdCoverage, verify, verifyBroken, bench, benchFull, benchCoverage, benchLive, fuzz, fuzzCoverage } })
+export const Package = Smithers.Package({ targets: { typecheck, landing, test, coverage, browserCoverage, workerd, workerdCoverage, verify, verifyBroken, bench, benchFull, benchCoverage, benchLive, fuzz, fuzzCoverage } })

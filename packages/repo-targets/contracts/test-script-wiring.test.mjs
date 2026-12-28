@@ -99,9 +99,18 @@ export const unreachedMembers = (directories, rows, patterns, exempt) =>
  * reason. A suite here never runs in CI, so the default is a target and a CI
  * step, not an entry.
  */
-const unreachedExemptions = new Map([
-  ["apps/mvp", "Its suites need the Postgres stack and no ci.yml job selects them; #5450 decides whether they join CI."],
-  ["apps/vibelang", "No ci.yml job selects its suites; #5450 decides whether they join CI."]
+const unreachedExemptions = new Map()
+
+/**
+ * Suites no required CI job selects although their member is reached through
+ * another target, with the reason. Without an entry, a member's typecheck
+ * would hide that its main suite never runs.
+ */
+const suitesOutsideCi = new Map([
+  ["//apps/mvp:test", "It starts Postgres, PgBouncer and Electric with Docker Compose; #5450 decides whether that joins CI."],
+  ["//apps/mvp:importRules", "It fails on main: apps/mvp breaks its own import rules, and each break needs a fix or a named exception."],
+  ["//apps/mvp:testStack", "It starts the same Docker Compose stack twice; #5450 decides whether that joins CI."],
+  ["//apps/vibelang:landing", "It fails on main: worker/Wiki.vibe and later shell branches have no proof or recorded reason, and the inventory is stale."]
 ])
 
 describe("test-script wiring", () => {
@@ -122,6 +131,18 @@ describe("test-script wiring", () => {
         unreachedMembers([directory], inventory, requiredTestPatterns(ciWorkflow), new Map()),
         [],
         `${directory} is reached by CI now; drop its exemption`
+      )
+    }
+  })
+
+  it("names each suite CI leaves out of a member it reaches, until a job selects it", () => {
+    const patterns = requiredTestPatterns(ciWorkflow)
+    for (const label of suitesOutsideCi.keys()) {
+      const row = inventory.find((candidate) => candidate.label === label)
+      assert.ok(row?.kinds.includes("test"), `${label} is no longer a test target`)
+      assert.ok(
+        !patterns.some((pattern) => selects(pattern, row.package, row.name)),
+        `${label} is selected by CI now; drop its entry`
       )
     }
   })

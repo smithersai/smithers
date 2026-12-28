@@ -132,6 +132,20 @@ export const releaseGates = [
   { name: "Bug worker", verb: "ci", target: "//apps/bug-worker/..." },
   { name: "Maintainer site", verb: "ci", target: "//apps/maintainer-site/..." },
   { name: "Research app", verb: "ci", target: "//apps/research/..." },
+  {
+    name: "MVP app typecheck and lint",
+    verb: "test",
+    target: "//apps/mvp:typecheck",
+    additionalTargets: ["//apps/mvp:lint", "//apps/mvp:failureLintTests", "//apps/mvp:workerIoLintTests"],
+    jobs: 2
+  },
+  {
+    name: "VibeLang app typecheck and tests",
+    verb: "test",
+    target: "//apps/vibelang:typecheck",
+    additionalTargets: ["//apps/vibelang:test"],
+    jobs: 2
+  },
   { name: "Project copy drift", verb: "lint", target: "//:projectCopy" },
   { name: "Site", verb: "ci", target: "//apps/site/..." },
   { name: "Review eval suite (offline, baseline-gated)", verb: "test", target: "//.smithers/flows/review/seeded-bugs/..." },

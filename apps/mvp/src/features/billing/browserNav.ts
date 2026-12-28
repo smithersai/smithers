@@ -30,13 +30,17 @@ export function purchaseKeys() {
     try {
       id = sessionStorage.getItem(name) || id
       sessionStorage.setItem(name, id)
-    } catch { /* Storage unavailable. Keep retries stable for this page. */ }
+    } catch {
+      // expected: unavailable session storage keeps the attempt id in memory for this page
+    }
     attempts.set(key, id)
     return id
   }
   const forget = (key: string) => {
     attempts.delete(key)
-    try { sessionStorage.removeItem("smithers:compute:" + key) } catch { /* In-memory only. */ }
+    try { sessionStorage.removeItem("smithers:compute:" + key) } catch {
+      // expected: unavailable session storage never held the id
+    }
   }
   return { current, forget }
 }
@@ -47,6 +51,8 @@ export function returnedOrder() {
 }
 
 export function checkoutDestination(value: string): boolean {
-  try { return new URL(value).origin === "https://checkout.stripe.com" }
-  catch { return false }
+  try { return new URL(value).origin === "https://checkout.stripe.com" } catch {
+    // expected: a malformed address is not the checkout page
+    return false
+  }
 }
