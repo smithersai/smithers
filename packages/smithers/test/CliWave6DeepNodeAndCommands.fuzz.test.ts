@@ -686,7 +686,7 @@ try {
                 const daemonEnv = Layer.merge(stubCollectors, FetchHttpClient.layer)
 
                 // 1. once: true
-                await Effect.runPromise(
+                const passed = await Effect.runPromiseExit(
                   NodeDaemon.runDaemon({
                     mcp: cfg,
                     intervalMs: 50,
@@ -695,6 +695,10 @@ try {
                     collectCfbox: doCfbox,
                     once: true
                   }).pipe(Effect.provide(daemonEnv))
+                )
+                assertInv(
+                  Exit.isSuccess(passed) === Exit.isSuccess(exit),
+                  `one pass ends as its server answers, in ${mode}`
                 )
 
                 // 2. continuous daemon forked and interrupted cleanly after one cycle

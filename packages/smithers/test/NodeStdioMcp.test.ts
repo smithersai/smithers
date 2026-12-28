@@ -103,10 +103,10 @@ test("smthrs node serve answers a stdio MCP client from its SQLite shard and ref
     const db = new DatabaseSync(file, { readOnly: true })
     try {
       const { state } = db.prepare("SELECT state FROM node_shard WHERE id = 1").get() as { state: string }
-      const saved = JSON.parse(state) as { head: { head: number }; entries: ReadonlyArray<unknown> }
-      expect(saved.head.head).toBe(1)
-      expect(saved.entries).toHaveLength(1)
-      expect(JSON.stringify(saved.entries[0])).toContain("\"side\":\"local\"")
+      expect((JSON.parse(state) as { head: { head: number } }).head.head).toBe(1)
+      const entries = db.prepare("SELECT seq, entry FROM node_entry").all() as Array<{ seq: number; entry: string }>
+      expect(entries.map(({ seq }) => seq)).toEqual([1])
+      expect(entries[0]!.entry).toContain("\"side\":\"local\"")
     } finally {
       db.close()
     }

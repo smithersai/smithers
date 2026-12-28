@@ -33,8 +33,8 @@ const claimAll = { profiles: ["coder"], free: 1, running: [], waitSeconds: 0 }
 const done: AgentRunner.Outcome = { _tag: "Done", changes: { additions: [], deletions: [] }, summary: "ok", usage: {} }
 const HOUR = 3_600_000
 
-/** What fails while it is set: the store's writes (`rename`), its appends, or its reads. */
-const faults = new Set<"rename" | "append" | "read">()
+/** What fails while it is set: the store's writes (`rename`), its appends, whole or half written, or its reads. */
+const faults = new Set<"rename" | "append" | "torn" | "read">()
 /** How many writes the store tried. */
 let renames = 0
 const fault = (method: string) =>
@@ -49,7 +49,17 @@ const faulty = Layer.effect(
         return faults.has("rename") ? fault("rename") : fs.rename(from, to)
       },
       writeFileString: (path, data, options) =>
-        faults.has("append") && options?.flag === "a" ? fault("writeFile") : fs.writeFileString(path, data, options),
+        options?.flag !== "a"
+          ? fs.writeFileString(path, data, options)
+          : faults.has("append")
+          ? fault("writeFile")
+          // A disk that fills up part way through takes the first half.
+          : faults.has("torn")
+          ? Effect.andThen(
+            fs.writeFileString(path, data.slice(0, Math.floor(data.length * 0.75)), options),
+            fault("writeFile")
+          )
+          : fs.writeFileString(path, data, options),
       readFileString: (path, encoding) => faults.has("read") ? fault("readFile") : fs.readFileString(path, encoding)
     }))
 ).pipe(Layer.provide(NodeServices.layer))
@@ -307,6 +317,49 @@ describe("LocalJobs", () => {
     )
     expect(rowFiles().filter((name) => name.startsWith("."))).toEqual([])
     expect(rowFiles()).toHaveLength(3)
+  })
+
+  test("a file that doesn't decode is never written over: a start or a cancel of its job is refused", async () => {
+    await run(({ jobs }) => jobs.start(task(), "kept#g1"))
+    const file = join(stateDir, "jobs", `${LocalJobs.fileOf("kept#g1")}.json`)
+    const cut = readFileSync(file, "utf8").slice(0, 40)
+    writeFileSync(file, cut)
+    await run(({ host, jobs }) =>
+      Effect.gen(function*() {
+        const unavailable = { _tag: "@smthrs/agent/AgentRunner/AgentJobsUnavailable" }
+        expect(yield* Effect.flip(jobs.start(task(), "kept#g1"))).toMatchObject(unavailable)
+        expect(yield* Effect.flip(jobs.cancel("kept#g1"))).toMatchObject(unavailable)
+        expect(yield* host.claim(claimAll)).toBeNull()
+        // Another job of the same store is not held up by it.
+        yield* jobs.start(task(), "next#g1")
+        expect((yield* host.claim(claimAll))?.key).toBe("next#g1")
+      })
+    )
+    expect(readFileSync(file, "utf8")).toBe(cut)
+  })
+
+  test("an append that wrote part of its events is taken up where the file ends, each event kept once", async () => {
+    const text = "h\u00e9llo \u{1F600} ".repeat(4)
+    const event = (seq: number) => ({ seq, at: seq, kind: "agent_message_chunk", update: { text: `${text}${seq}` } })
+    const events = [event(0), event(1), event(2), event(3)]
+    const file = join(stateDir, "transcripts", `${LocalJobs.fileOf("torn#g1")}.jsonl`)
+    const seqs = () => readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line).seq)
+    await run(({ host, jobs }) =>
+      Effect.gen(function*() {
+        yield* jobs.start(task(), "torn#g1")
+        expect(yield* host.events({ key: "torn#g1", claim: "c", events: [event(0)] })).toEqual({ next: 1 })
+        faults.add("torn")
+        expect(yield* Effect.flip(host.events({ key: "torn#g1", claim: "c", events })))
+          .toMatchObject({ code: "unavailable", route: "events" })
+        faults.delete("torn")
+        expect(readFileSync(file, "utf8").endsWith("\n")).toBe(false)
+        // The runner sends what it wasn't told is kept, in the same process.
+        expect(yield* host.events({ key: "torn#g1", claim: "c", events })).toEqual({ next: 4 })
+        expect(seqs()).toEqual([0, 1, 2, 3])
+      })
+    )
+    expect(readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line).update.text))
+      .toEqual(events.map(({ update }) => update.text))
   })
 
   test("a failed write changes nothing: the step and the claim loop are told the store is unavailable", () =>

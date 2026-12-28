@@ -11,16 +11,17 @@ import { fileURLToPath } from "node:url"
 import { afterAll, describe, expect, it } from "vitest"
 import {
   apartArguments,
-  commandOf,
   divide,
   findProgram,
   pipeName,
   plan,
   receive,
+  runsTargets,
   startVariables,
   targetCommands,
   tokenName
 } from "../bin/apart.mjs"
+import { buildOnlyVerbs } from "../bin/launcher.mjs"
 
 const made: Array<string> = []
 afterAll(() => made.forEach((path) => rmSync(path, { recursive: true, force: true })))
@@ -61,12 +62,21 @@ const started = (args: ReadonlyArray<string>, more: Readonly<Record<string, stri
     env: { PATH: searchPath, HOME: process.env["HOME"], [tokenName]: canary, OTHER: canary, ...more }
   })
 
-describe("the command a start names", () => {
-  it("is its first argument that is no flag", () => {
-    expect(commandOf(["ci", "//..."])).toBe("ci")
-    expect(commandOf(["--ui", "plain"])).toBe("plain")
-    expect(commandOf(["--help"])).toBeUndefined()
-    expect([...targetCommands].sort()).toEqual(["build", "ci", "docs", "lint", "review", "run", "test"])
+describe("a start that runs targets", () => {
+  it("names any command the launcher gives the build program, or one that only the full program has", () => {
+    expect([...targetCommands].sort()).toEqual([...buildOnlyVerbs, "clean", "install", "review", "run"].sort())
+    for (const verb of targetCommands) {
+      expect(runsTargets([verb, "//..."]), verb).toBe(true)
+      // The launcher finds the command after a flag's value, so this does too.
+      expect(runsTargets(["--ui", "plain", verb]), verb).toBe(true)
+    }
+  })
+
+  it("is not one whose command runs none, though an argument of its is a verb's name", () => {
+    expect(runsTargets(["cache", "status"])).toBe(false)
+    expect(runsTargets(["skills", "install", "test"])).toBe(false)
+    expect(runsTargets(["--help"])).toBe(false)
+    expect(runsTargets([])).toBe(false)
   })
 })
 
@@ -200,8 +210,13 @@ describe("the variables of a second start", () => {
 })
 
 describe.skipIf(!holds)("smthrs started with the token to run targets", () => {
-  it("starts again where no process holds the token, and still reads it by name", () => {
-    const ran = started(["ci"])
+  it.each([
+    [["ci"]],
+    [["target"]],
+    [["install"]],
+    [["--ui", "plain", "ci"]]
+  ])("starts again where no process holds the token, and still reads it by name (%j)", (args) => {
+    const ran = started(args)
     expect(ran.status, ran.stderr).toBe(0)
     const seen = JSON.parse(ran.stdout) as Seen
     // bubblewrap, the program and what it started: nothing of the machine's.

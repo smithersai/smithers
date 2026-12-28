@@ -28,6 +28,7 @@ import { spawn, spawnSync } from "node:child_process"
 import { accessSync, constants, existsSync, readFileSync } from "node:fs"
 import { constants as system } from "node:os"
 import { delimiter, join } from "node:path"
+import { buildOnlyVerbs } from "./launcher.mjs"
 
 /** The variable that carries the shared cache's token. */
 export const tokenName = "SMITHERS_CACHE_TOKEN"
@@ -36,8 +37,11 @@ const secrets = new Set([tokenName, "SMITHERS_CACHE_READ_TOKEN", "SMITHERS_CACHE
 /** Tells the second start which descriptor its variables wait at. */
 export const pipeName = "SMITHERS_START_PIPE"
 
-/** The commands that run a repository's targets. */
-export const targetCommands = new Set(["build", "test", "lint", "docs", "review", "run", "ci"])
+/**
+ * The commands that run a repository's targets: the launcher's build verbs, and those only the full program has.
+ * `watch` is not one. Each of its cycles is a program it starts with the token, so a start apart would hide nothing.
+ */
+export const targetCommands = new Set([...buildOnlyVerbs, "clean", "install", "review", "run"])
 
 /**
  * The variables the second start is started with: what the system and Node
@@ -71,8 +75,17 @@ export const startVariables = new Set([
   "SSL_CERT_DIR"
 ])
 
-/** The command a start names: its first argument that is not a flag. */
-export const commandOf = (args) => args.find((argument) => !argument.startsWith("-"))
+/**
+ * Whether a start may run a repository's targets. A start whose first argument
+ * is no flag names its command there. After a flag, a word may be that flag's
+ * value (`--ui plain test`), so any target command among the arguments counts:
+ * a start apart that wasn't needed only loses the session's message bus, and
+ * one that was needed and not made shows the token.
+ */
+export const runsTargets = (args) =>
+  args.length > 0 && !args[0].startsWith("-")
+    ? targetCommands.has(args[0])
+    : args.some((argument) => targetCommands.has(argument))
 
 /** The first program of that name a search path holds, or `undefined`. */
 export const findProgram = (name, searchPath) => {
@@ -123,7 +136,7 @@ export const plan = (
   // answered by name, as a start that was handed it through a pipe holds it, is in no process to read.
   const startedWith = Object.entries(env).some(([name, value]) => secrets.has(name) && value)
   if (!startedWith) return { apart: false, why: "no token" }
-  if (!targetCommands.has(commandOf(args))) return { apart: false, why: "the command runs no target" }
+  if (!runsTargets(args)) return { apart: false, why: "the command runs no target" }
   if (platform !== "linux") return { apart: false, why: "only Linux gives a process table of its own" }
   if (uid === 0) return { apart: false, why: "root reads every process" }
   const bwrap = findProgram("bwrap", env.PATH)

@@ -1,6 +1,6 @@
 /** The signed-in Cloud session another host reads with: the CLI's token and origin, sent as the CLI sends them. */
 import { execFileSync } from "node:child_process"
-import { mkdtempSync } from "node:fs"
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
@@ -175,6 +175,71 @@ describe("CloudSession.signedIn", () => {
     await expect(cloud!.get("@evil.example/x")).rejects.toThrow("Not a Cloud API path")
     await expect(cloud!.get("//evil.example/x")).rejects.toThrow("Not a Cloud API path")
   })
+})
+
+describe("a saved login", () => {
+  /** An origin that records each request's headers, and an environment whose login file names it. */
+  const saved = async () => {
+    const acts: Array<[string | undefined, string | undefined]> = []
+    const server = createServer((request, response) => {
+      acts.push([request.headers.authorization, request.headers["smithers-act"] as string | undefined])
+      response.writeHead(200, { "content-type": "application/json" }).end("{}")
+    })
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    servers.push(() => server.close())
+    const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const directory = home()
+    const file = join(directory, "auth.json")
+    writeFileSync(file, JSON.stringify({ api_url: at, token: "personal" }), { mode: 0o600 })
+    const environment: Record<string, string> = {
+      HOME: directory,
+      XDG_CONFIG_HOME: directory,
+      SMITHERS_AUTH_FILE: file,
+      SMITHERS_API_ORIGIN: at,
+      SMITHERS_DISABLE_SYSTEM_KEYRING: "1"
+    }
+    return { acts, environment, file }
+  }
+
+  it("is the person's: an agent acting for them is refused it before anything is sent", async () => {
+    const { acts, environment } = await saved()
+    await (await CloudSession.signedIn(environment))!.get("/api/x")
+    expect(acts).toEqual([["token personal", undefined]])
+    await expect(CloudSession.signedIn({ ...environment, SMITHERS_DELEGATE_ACT: "agent" })).rejects.toMatchObject({
+      fault: "policy",
+      code: "delegate_credential_required"
+    })
+    expect(acts).toHaveLength(1)
+  })
+
+  it("is not needed by an agent with a credential of its own, whose every request says it acts", async () => {
+    const { acts, environment } = await saved()
+    const cloud = await CloudSession.signedIn({
+      ...environment,
+      SMITHERS_DELEGATE_ACT: "agent",
+      SMITHERS_TOKEN: "issued"
+    })
+    await cloud!.get("/api/x")
+    await cloud!.post("/api/x", {})
+    expect(acts).toEqual([["token issued", "agent"], ["token issued", "agent"]])
+  })
+
+  it.skipIf(process.platform !== "linux" && process.platform !== "darwin")(
+    "in a locked keyring rejects: it is not the same as no login",
+    async () => {
+      const { environment, file } = await saved()
+      // A login whose token is in the keyring, as a sign-in writes it.
+      writeFileSync(file, JSON.stringify({ api_url: environment["SMITHERS_API_ORIGIN"], credential_store: "v2" }))
+      const bin = home()
+      const program = join(bin, process.platform === "darwin" ? "security" : "secret-tool")
+      writeFileSync(program, "#!/bin/sh\necho 'the keyring is locked' >&2\nexit 1\n")
+      chmodSync(program, 0o755)
+      const locked = { ...environment, PATH: `${bin}:/usr/bin:/bin`, SMITHERS_DISABLE_SYSTEM_KEYRING: "0" }
+      await expect(CloudSession.signedIn(locked)).rejects.toMatchObject({ code: "credential_storage_failed" })
+      writeFileSync(program, "#!/bin/sh\necho 'could not be found' >&2\nexit 1\n")
+      expect(await CloudSession.signedIn(locked)).toBeUndefined()
+    }
+  )
 })
 
 describe("CloudSession.isAuthenticationRefusal", () => {

@@ -1,7 +1,10 @@
 import { Effect, Layer } from "effect"
-import { HttpClient, HttpClientResponse } from "effect/http"
-import { execFileSync } from "node:child_process"
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
+import { execFileSync, spawn } from "node:child_process"
+import { once } from "node:events"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, test } from "vitest"
@@ -14,6 +17,7 @@ import {
   MIN_TRANSCRIPT_ENTRIES,
   planSessionsReport
 } from "../src/node/SnapshotBudget.ts"
+import { inEmptyDirectory, processBudget, runIn } from "./support/bin.ts"
 
 describe("NodeDaemon BYOA MCP sync", () => {
   test("syncHostOnce & syncAccountsAndCfboxOnce send MCP tools/call over HTTP with observability fields", async () => {
@@ -181,6 +185,103 @@ describe("NodeDaemon BYOA MCP sync", () => {
   })
 })
 
+describe("NodeDaemon runDaemon with once", () => {
+  const collectors = Layer.succeed(NodeDaemon.NodeCollectors, {
+    collectHost: () =>
+      Effect.succeed({
+        nodeId: "node",
+        name: "Node",
+        kind: "macbook",
+        labels: [],
+        online: true,
+        held: null,
+        load1: null,
+        cpuCores: null,
+        memUsedGb: null,
+        memTotalGb: null,
+        diskFreeGb: null,
+        diskTotalGb: null,
+        activeSessions: 0,
+        runnerCapacity: 0,
+        version: "1.0.0"
+      }),
+    collectSessions: () => Effect.succeed([]),
+    collectAccounts: () =>
+      Effect.succeed([{
+        accountKey: "claude-1",
+        provider: "claude",
+        label: "claude-1",
+        plan: null,
+        status: "ready",
+        fiveHourPct: null,
+        weeklyPct: null,
+        scopedPct: null,
+        resetsAt: null,
+        grantsJson: null,
+        creditsBalance: null,
+        activeSessions: 0,
+        pools: [],
+        coolReason: null,
+        coolUntil: null,
+        checkedAt: null
+      }]),
+    collectCfbox: () => Effect.succeed(null)
+  })
+  /** One pass against a server that refuses the calls `refused` names, and the calls it was sent. */
+  const once = async (refused: (tool: string) => number | undefined) => {
+    const asked: Array<string> = []
+    const server = createServer(async (request, response) => {
+      const chunks: Array<Buffer> = []
+      for await (const chunk of request) chunks.push(chunk as Buffer)
+      const { id, params } = JSON.parse(Buffer.concat(chunks).toString()) as { id: string; params: { name: string } }
+      asked.push(params.name)
+      const status = refused(params.name) ?? 200
+      response.writeHead(status, { "content-type": "application/json" })
+      response.end(JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "{}" }] } }))
+    }).listen(0, "127.0.0.1")
+    await new Promise((resolve) => server.once("listening", resolve))
+    const exit = await Effect.runPromiseExit(
+      NodeDaemon.runDaemon({
+        mcp: { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, token: `sma_${"a".repeat(64)}` },
+        intervalMs: 1000,
+        accountIntervalMs: 1000,
+        collectAccounts: true,
+        collectCfbox: true,
+        once: true
+      }).pipe(Effect.provide(Layer.merge(FetchHttpClient.layer, collectors)))
+    )
+    server.closeAllConnections()
+    await new Promise((resolve) => server.close(resolve))
+    return { asked, exit }
+  }
+
+  test("succeeds when the server took every report", async () => {
+    expect((await once(() => undefined)).exit._tag).toBe("Success")
+  })
+
+  test("fails when the server refuses the login, after trying every report", async () => {
+    const { asked, exit } = await once(() => 401)
+    expect(asked).toEqual(["fleet_heartbeat", "fleet_accounts_report"])
+    expect(exit._tag).toBe("Failure")
+    expect(String(exit)).toContain("401")
+  })
+
+  test("fails the command when nothing listens at its server", processBudget, () => {
+    const ran = inEmptyDirectory((cwd) =>
+      runIn(cwd, ["fleet", "serve", "--once", "--origin", "http://127.0.0.1:9", "--token", `sma_${"a".repeat(64)}`])
+    )
+    expect(ran.status, ran.stdout).not.toBe(0)
+    expect(ran.stdout).not.toContain("ok: true")
+  })
+
+  test("fails when only the accounts report is refused", async () => {
+    const { asked, exit } = await once((tool) => tool === "fleet_accounts_report" ? 503 : undefined)
+    expect(asked).toContain("fleet_sessions_report")
+    expect(exit._tag).toBe("Failure")
+    expect(String(exit)).toContain("503")
+  })
+})
+
 describe("Collectors observability", () => {
   test("resolveProject parses .git/config, .git worktree gitdir, .jj/repo pointer, and fallback hints", () => {
     const root = mkdtempSync(join(tmpdir(), "smthrs-proj-"))
@@ -228,6 +329,111 @@ describe("Collectors observability", () => {
       expect(resolveProject("/tmp/custom-workspace", null)).toBe("custom-workspace")
     } finally {
       rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  /**
+   * Each kind of credential, and the part of it that must reach no report. All are made up. The two that push
+   * protection reads as real are put together here.
+   */
+  const credentials: ReadonlyArray<readonly [string, string]> = [
+    ["ghp_Zq8Zq8Zq8Zq8Zq8Zq8Zq8Zq8Zq8Zq8Zq8Zq8", "Zq8Zq8"],
+    ["github_pat_11AAAAAAA0Zq8Zq8Zq8Zq8Zq8_Zq8Zq8Zq8", "Zq8Zq8"],
+    [`glpat-${"Zq8".repeat(6)}Zq`, "Zq8Zq8"],
+    ["sk-ant-api03-Zq8Zq8Zq8Zq8Zq8Zq8Zq8Zq8Zq8Zq8", "Zq8Zq8"],
+    ["sk-proj-Zq8Zq8Zq8Zq8Zq8Zq8Zq8Zq8Zq8Zq8", "Zq8Zq8"],
+    [`sma_${"5e".repeat(32)}`, "5e5e5e"],
+    [`xoxb-1234567890-${"Zq8".repeat(5)}`, "Zq8Zq8"],
+    ["AKIAZQ8ZQ8ZQ8ZQ8ZQ8Z", "ZQ8ZQ8"],
+    ["Authorization: Bearer Zq8Zq8Zq8Zq8Zq8Zq8Zq8Zq8", "Zq8Zq8"],
+    ["Authorization: Basic Wnk4Wnk4Wnk4Wnk4Wnk4Wnk4", "Wnk4Wnk4"],
+    ["Cookie: session=Zq8Zq8Zq8Zq8Zq8Zq8", "Zq8Zq8"],
+    ["CLOUDFLARE_API_TOKEN=Zq8Zq8Zq8Zq8Zq8Zq8", "Zq8Zq8"],
+    ["AWS_SECRET_ACCESS_KEY=Zq8Zq8Zq8Zq8Zq8Zq8Zq8", "Zq8Zq8"],
+    ["DATABASE_PASSWORD='Zq8Zq8 Zq8Zq8 Zq8'", "Zq8Zq8"],
+    ["{\"apiKey\": \"Zq8Zq8Zq8Zq8Zq8Zq8\"}", "Zq8Zq8"],
+    ["postgres://app:Zq8Zq8Zq8Zq8@db.example.test/app", "Zq8Zq8"],
+    ["eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJacThacTgifQ.Zq8Zq8Zq8Zq8Zq8Zq8Zq8", "Zq8Zq8"]
+  ]
+  /** The sessions a home whose one Claude transcript holds `texts`, as the person's own words, is reported as. */
+  const reported = async (texts: ReadonlyArray<string>) => {
+    const home = mkdtempSync(join(tmpdir(), "smthrs-secrets-"))
+    try {
+      const claude = join(home, ".claude")
+      const cwd = join(home, "work")
+      const project = join(claude, "projects", cwd.replace(/[/.]/g, "-"))
+      for (const each of [join(claude, "sessions"), cwd, project]) mkdirSync(each, { recursive: true })
+      writeFileSync(
+        join(claude, "sessions", `${process.pid}.json`),
+        JSON.stringify({ pid: process.pid, sessionId: "s", cwd, status: "working" })
+      )
+      writeFileSync(
+        join(project, "s.jsonl"),
+        texts.map((content) =>
+          JSON.stringify({ type: "user", timestamp: "2026-12-28T00:00:00Z", message: { role: "user", content } })
+        ).join("\n")
+      )
+      const layer = makeCollectorsLayer({
+        nodeId: "node",
+        name: "Node",
+        kind: "macbook",
+        labels: [],
+        version: "1.0.0",
+        home
+      })
+      const sessions = await Effect.runPromise(
+        Effect.flatMap(NodeDaemon.NodeCollectors, (c) => c.collectSessions()).pipe(Effect.provide(layer))
+      )
+      return sessions.filter((session) => session.sessionKey === "node:claude:s")
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  }
+
+  test.each(credentials)("a session's words are reported without the credential in them (%s)", async (text, part) => {
+    const [session] = await reported([`use ${text} for this`])
+    const said = JSON.stringify(session)
+    expect(said).toContain("[redacted]")
+    expect(said).not.toContain(part)
+    // Only the credential goes.
+    expect(session!.transcriptJson![0]!.text).toMatch(/^use /)
+  })
+
+  test("no length a report cuts its text to leaves the start of a credential in it", async () => {
+    const secret = "ghp_Zq8Zq8Zq8Zq8Zq8Zq8Zq8Zq8Zq8Zq8Zq8Zq8"
+    // Where the credential starts moves across every cut: titles at 140, transcript text and summaries past it.
+    const texts = Array.from({ length: 24 }, (_, n) => `${"word ".repeat(18 + n * 3)}${secret} end`)
+    for (const text of texts) expect(JSON.stringify(await reported([text]))).not.toContain("Zq8Z")
+  }, 60_000)
+
+  test("a process is titled without the credential its command line is cut in the middle of", async () => {
+    const secret = `sma_${"5e".repeat(32)}`
+    const bin = mkdtempSync(join(tmpdir(), "smthrs-proc-"))
+    const program = join(bin, "claude")
+    writeFileSync(program, "setInterval(() => {}, 1000)")
+    // The title's 140 characters end inside the credential.
+    const lead = `${process.execPath} ${program} `
+    const filler = "x".repeat(Math.max(1, 140 - lead.length - 30))
+    const child = spawn(process.execPath, [program, filler, secret], { stdio: "ignore" })
+    try {
+      await once(child, "spawn")
+      const layer = makeCollectorsLayer({
+        nodeId: "node",
+        name: "Node",
+        kind: "macbook",
+        labels: [],
+        version: "1.0.0",
+        home: bin
+      })
+      const sessions = await Effect.runPromise(
+        Effect.flatMap(NodeDaemon.NodeCollectors, (c) => c.collectSessions()).pipe(Effect.provide(layer))
+      )
+      const session = sessions.find((each) => each.pid === child.pid)
+      expect(session?.title).toContain(filler)
+      expect(JSON.stringify(session)).not.toContain("5e5e")
+    } finally {
+      child.kill("SIGKILL")
+      rmSync(bin, { recursive: true, force: true })
     }
   })
 
@@ -670,35 +876,5 @@ describe("NodeDaemon fleet snapshot byte budget & chunking (R2-Astra-D4-011)", (
     expect(countPlanned[1]!.final).toBe(true)
     expect(countPlanned[0]!.snapshotId).toBe("snap-count")
     expect(countPlanned[1]!.snapshotId).toBe("snap-count")
-  })
-})
-
-describe("NodeDaemon chunkSessionsByBytes", () => {
-  test("splits large session payloads under the MCP byte limit", () => {
-    const mk = (i: number): NodeDaemon.SessionSnapshot => ({
-      sessionKey: "k-" + i,
-      managed: false,
-      harness: "claude",
-      model: null,
-      accountLabel: null,
-      repo: null,
-      project: null,
-      lane: null,
-      title: null,
-      summary: "x".repeat(400),
-      cwd: null,
-      transcriptJson: null,
-      status: "working",
-      pid: null,
-      cpuSeconds: null,
-      tokensUsed: null,
-      startedAt: null,
-      lastActivityAt: null,
-      endedAt: null
-    })
-    const sessions = Array.from({ length: 12 }, (_, i) => mk(i))
-    const chunks = NodeDaemon.chunkSessionsByBytes(sessions, 1_500)
-    expect(chunks.length).toBeGreaterThan(1)
-    expect(chunks.flat().map((s) => s.sessionKey)).toEqual(sessions.map((s) => s.sessionKey))
   })
 })

@@ -310,8 +310,8 @@ describe("@smthrs/cli Runner Workspace, Session, Serve, Tree, Spool, Credential,
           assertInv(child.pid !== undefined, "spawned child pid")
           const tree = Tree.watch(child.pid!)
           await sleep(50)
-          const snap = await Effect.runPromise(Tree.stop(tree, { graceMs: 150, settleMs: 150 }))
-          assertInv(typeof snap === "boolean" || typeof snap === "object" || snap === undefined, "Tree.stop settled")
+          await Effect.runPromise(Tree.stop(tree, { graceMs: 150, settleMs: 5_000 }))
+          assertInv(await Effect.runPromise(tree.gone), "Tree.stop leaves none of the tree")
         } finally {
           try {
             if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL")
@@ -427,10 +427,7 @@ describe("@smthrs/cli Runner Workspace, Session, Serve, Tree, Spool, Credential,
                     }
 
                     const hb = yield* daemon.host.heartbeat({ key, claim: claimed!.claim, delivered: [] })
-                    assertInv(typeof hb.cancel === "boolean", "heartbeat returns cancel boolean")
-                    if (cancelMidway) {
-                      assertInv(hb.cancel === true, "cancelled job reflected on heartbeat")
-                    }
+                    assertInv(hb.cancel === cancelMidway, "a heartbeat says cancel for a cancelled job alone")
 
                     if (expireLease) {
                       yield* TestClock.adjust(`${LocalJobs.LEASE_SECONDS * 4} seconds`)

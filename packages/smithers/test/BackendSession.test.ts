@@ -6,7 +6,7 @@ import { inspect } from "node:util"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Client } from "../src/internal/backend/Client.ts"
 import { NotFound, type Result } from "../src/internal/backend/Process.ts"
-import { normalizeOrigin, observeOrigin, Session } from "../src/internal/backend/Session.ts"
+import { isLoopback, normalizeOrigin, observeOrigin, Session } from "../src/internal/backend/Session.ts"
 const spawn = vi.fn<(command: string, args: ReadonlyArray<string>, options: any) => Promise<Result>>()
 const commands = {
   run: (command: string, args: ReadonlyArray<string>, options: any) =>
@@ -73,6 +73,24 @@ describe("native login stores", () => {
     expect(await readFile(session.authPath, "utf8")).not.toContain("native-secret")
     spawn.mockReturnValue(result("native-secret"))
     expect(await session.require()).toMatchObject({ source: "keyring", token: "native-secret" })
+  })
+  it.each([
+    ["linux", 1, "", "no Secret Service on this session"],
+    ["darwin", 44, "", "a keychain that is gone"],
+    ["win32", 1, "The specified module could not be found.", "an assembly PowerShell can't load"],
+    ["linux", 1, "Object does not exist: cannot find collection", "a collection that is gone"]
+  ])("says a login wasn't stored when %s exits %i %j (%s)", async (os, code, stderr) => {
+    Object.defineProperty(process, "platform", { value: os })
+    const { session } = await fixture()
+    spawn.mockReturnValue(result("", code, stderr))
+    await expect(session.keyring("set", "example.test", "unsaved-secret")).rejects.toMatchObject({
+      code: "credential_storage_failed"
+    })
+    // The same answer to a lookup or a deletion is what it says: the entry isn't there.
+    expect(await session.keyring("get", "example.test")).toBe("")
+    expect(await session.keyring("delete", "example.test")).toBe("")
+    // So a sign-in says it failed, rather than that it is saved.
+    await expect(session.save("https://api.example.test", "unsaved-secret")).rejects.toThrow("Secure credential")
   })
   it("surfaces a locked store and preserves an existing fallback login", async () => {
     const { session } = await fixture()
@@ -160,6 +178,33 @@ describe("native login stores", () => {
       )
     }
   )
+})
+
+describe("this machine's own origins", () => {
+  it.each([
+    "http://localhost:4000",
+    "http://127.0.0.1",
+    "http://127.8.9.1:80",
+    "http://[::1]:4000"
+  ])("%s is loopback", (origin) => expect(isLoopback(origin)).toBe(true))
+  it.each([
+    "http://localhost.example.com",
+    "http://127.example.com",
+    "http://127.0.0.1.example.com",
+    "http://[::2]",
+    "http://10.0.0.1",
+    "not an origin"
+  ])("%s is not", (origin) => expect(isLoopback(origin)).toBe(false))
+  it.each([
+    ["localhost.example.com", "https://api.localhost.example.com"],
+    ["127.example.com", "https://api.127.example.com"],
+    ["127.0.0.1.example.com", "https://api.127.0.0.1.example.com"],
+    ["127.0.0.1:4000", "http://127.0.0.1:4000"],
+    ["[::1]:4000", "http://[::1]:4000"]
+  ])("the host %s is reached at %s", async (host, expected) => {
+    const { session } = await fixture()
+    expect(session.target(host).api_url).toBe(expected)
+  })
 })
 
 describe("authenticated transport boundaries", () => {

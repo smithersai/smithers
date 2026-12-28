@@ -214,10 +214,10 @@ describe("@smthrs/cli CloudSandbox, CloudSession, McpRemote, NativeEquipment, Pr
                     SMITHERS_DISABLE_SYSTEM_KEYRING: "1"
                   }
                   const signed = await CloudSession.signedIn(env)
-                  assertInv(signed !== undefined || signed === undefined, "CloudSession.signedIn resolved")
+                  assertInv(signed?.origin === mcpOrigin, "a token in the environment is a session at its origin")
                   assertInv(
-                    typeof CloudSession.isAuthenticationRefusal(new Error("unauthorized")) === "boolean",
-                    "isAuthenticationRefusal"
+                    !CloudSession.isAuthenticationRefusal(new Error("unauthorized")),
+                    "an error's words are no refusal of the login"
                   )
 
                   // 5. ExecutionEnvironment.plan & ExecutionEnvironment.run (local profile)
@@ -306,7 +306,7 @@ describe("@smthrs/cli CloudSandbox, CloudSession, McpRemote, NativeEquipment, Pr
               assertInv(typeof expanded === "string", "expandSeat returns string")
               const desc = Providers.describeSeat(seatInput)
               assertInv(desc === undefined || typeof desc === "object", "describeSeat shape")
-              assertInv(typeof Providers.isDecisionSeat(seatInput) === "boolean", "isDecisionSeat boolean")
+              assertInv(Providers.isDecisionSeat(seatInput) === (seatInput === "jev"), `only jev decides: ${seatInput}`)
               const refusal = Providers.seatRefusal(seatInput)
               assertInv(refusal === undefined || typeof refusal === "string", "seatRefusal shape")
               assertInv(typeof Providers.codexModel("gpt-5.4") === "string", "codexModel")

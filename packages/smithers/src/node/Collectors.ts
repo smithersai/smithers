@@ -14,6 +14,7 @@
  * @since 1.0.0
  */
 
+import * as Redaction from "@smthrs/journal/Redaction"
 import { Effect, Layer } from "effect"
 import { execFileSync } from "node:child_process"
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs"
@@ -27,14 +28,20 @@ import {
   type TranscriptEntry
 } from "./NodeDaemon.vibe"
 
+/** Every mark the journal's rules leave where a credential was: `[REDACTED]`, `[REDACTED_TOKEN]` and the like. */
+const REDACTED_RE = /\[REDACTED(?:_[A-Z_]+)?\]/g
+
+/** The journal's rules define a credential. This adds what they leave alone: a token already cut short, or a short one. */
 const SECRET_RE =
   /(gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|sk-ant-[A-Za-z0-9_-]+|sk-[A-Za-z0-9_-]{16,}|sma_[0-9a-f]{32,}|xox[baprs]-[A-Za-z0-9-]+|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._-]{12,}|(?:TOKEN|SECRET|PASSWORD|API_KEY)\s*=\s*\S+)/gi
 
 const MAX_TRANSCRIPT_ITEMS = 20
 
+/** `s` with its credentials removed, then cut to `max`: a credential cut first is no longer recognized as one. */
 const scrub = (s: string | null | undefined, max = 140): string | null => {
   if (!s) return null
-  const out = s.replace(SECRET_RE, "[redacted]").replace(/[\r\n\t]+/g, " ").trim()
+  const out = String(Redaction.redactDiagnostic(s)).replace(SECRET_RE, "[redacted]")
+    .replace(REDACTED_RE, "[redacted]").replace(/[\r\n\t]+/g, " ").trim()
   return out.length === 0 ? null : out.slice(0, max)
 }
 
@@ -1024,7 +1031,7 @@ const discoverProcessSessions = (
         repo: null,
         project: inferProjectFromText(cmd),
         lane: null,
-        title: scrub(cmd.slice(0, 140), 140),
+        title: scrub(cmd, 140),
         summary: scrub(cmd, 320),
         cwd: null,
         transcriptJson: null,
@@ -1051,7 +1058,7 @@ const discoverProcessSessions = (
         repo: null,
         project: inferProjectFromText(cmd),
         lane: null,
-        title: scrub(cmd.slice(0, 140), 140),
+        title: scrub(cmd, 140),
         summary: scrub(cmd, 320),
         cwd: null,
         transcriptJson: null,
@@ -1079,7 +1086,7 @@ const discoverProcessSessions = (
         repo: null,
         project: inferDaemonProject(cmd),
         lane: null,
-        title: scrub(cmd.slice(0, 140), 140),
+        title: scrub(cmd, 140),
         summary: buildDaemonSummary(cmd),
         cwd: null,
         transcriptJson: null,

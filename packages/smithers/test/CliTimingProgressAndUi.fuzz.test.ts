@@ -525,7 +525,11 @@ describe("@smthrs/cli RunTiming, RunProgress, RunActivity, RunHistory, Forensics
 
             const foundVerb = Verb.find(verb)
             const selected = Verb.select([verb, flag])
-            assertInv(typeof Verb.startsRuns([verb]) === "boolean", "Verb.startsRuns")
+            assertInv(foundVerb !== undefined || Verb.startsRuns([verb]), "an unknown command may start a run")
+            assertInv(
+              !Verb.startsRuns(["ps"]) && Verb.startsRuns(["up"]),
+              "listing runs starts none, and up starts one"
+            )
             if (foundVerb) assertInv(foundVerb.name === verb, "Verb.find matches")
             if (selected) assertInv(typeof selected.name === "string", "Verb.select matches")
 
@@ -548,10 +552,13 @@ describe("@smthrs/cli RunTiming, RunProgress, RunActivity, RunHistory, Forensics
 
             // Update & Doctor.satisfiesNode
             const isNew = Update.isNewer(ver, "1.0.0-rc.18")
-            assertInv(typeof isNew === "boolean", "Update.isNewer")
+            const later = ["1.0.0", "2.0.0", "18.0.0", "22.19.0"].includes(ver)
+            // Only `compare` reads a tag, and it drops one that is no version before it asks which is newer.
+            assertInv(ver === "invalid" || isNew === later, `a release is newer than its own candidate: ${ver}`)
             const cmp = Update.compare("1.0.0-rc.18", { latest: ver, next: "1.0.0-rc.19" })
+            assertInv(cmp.available === (later ? ver : "1.0.0-rc.19"), `the newest version is offered: ${ver}`)
             assertInv(typeof Update.render(cmp) === "string", "Update.render")
-            assertInv(typeof Doctor.satisfiesNode(ver) === "boolean", "Doctor.satisfiesNode")
+            assertInv(Doctor.satisfiesNode(ver) === (ver === "22.19.0"), `only 22.19.0 is new enough: ${ver}`)
 
             // Serve loopback refusal policy
             const isLoop = Serve.isLoopback(bindHost)
@@ -576,7 +583,7 @@ describe("@smthrs/cli RunTiming, RunProgress, RunActivity, RunHistory, Forensics
             // Providers & Agents & Init pure helpers
             const expanded = Providers.expandSeat(seat)
             assertInv(typeof expanded === "string", "Providers.expandSeat")
-            assertInv(typeof Providers.isDecisionSeat(seat) === "boolean", "Providers.isDecisionSeat")
+            assertInv(Providers.isDecisionSeat(seat) === (seat === "jev"), `only jev decides: ${seat}`)
             const desc = Providers.describeSeat(seat)
             assertInv(desc === undefined || typeof desc.label === "string", "Providers.describeSeat")
             assertInv(
@@ -588,7 +595,10 @@ describe("@smthrs/cli RunTiming, RunProgress, RunActivity, RunHistory, Forensics
               typeof Agents.manualInstructions([Agents.agents[0]!.id], {}) === "string",
               "Agents.manualInstructions"
             )
-            assertInv(typeof Init.isValidName(flowName) === "boolean", "Init.isValidName")
+            assertInv(
+              Init.isValidName(flowName) === ["my-flow", "valid_1"].includes(flowName),
+              `a flow name is one plain path segment: ${flowName}`
+            )
             if (Init.isValidName(flowName)) {
               const tmpl = Init.template(flowName, { seat: "openai:gpt-5", variable: "OPENAI_API_KEY", resolved: true })
               assertInv(tmpl.includes(flowName), "Init.template includes flowName")
@@ -684,7 +694,11 @@ describe("@smthrs/cli RunTiming, RunProgress, RunActivity, RunHistory, Forensics
                   legacyPaths
                 })
                 assertInv(typeof Doctor.render(docReport) === "string", "Doctor.render")
-                assertInv(typeof Doctor.failed(docReport) === "boolean", "Doctor.failed")
+                assertInv(
+                  !Doctor.failed({ ...docReport, checks: [{ name: "x", level: "warn", detail: "" }] }) &&
+                    Doctor.failed({ ...docReport, checks: [{ name: "x", level: "fail", detail: "" }] }),
+                  "a report fails by a failed check, not by a warning"
+                )
 
                 // McpRemote token store roundtrip
                 const normOrigin = McpRemote.normalizeOrigin(origin)

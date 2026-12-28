@@ -142,11 +142,13 @@ describe("@smthrs/cli Wave-7C McpRemote, RunProgress, RunActivity, Presentation,
             if (mode !== "timeout") {
               // Wait for stderr to print the authorize URL with redirect_uri
               let redirectUri: string | null = null
+              let state = ""
               for (let i = 0; i < 40; i++) {
                 const text = errOut.read()
                 const m = /redirect_uri=([^&\s]+)/.exec(text)
                 if (m && m[1]) {
                   redirectUri = decodeURIComponent(m[1])
+                  state = /[?&]state=([^&\s]+)/.exec(text)![1]!
                   break
                 }
                 await new Promise((r) => setTimeout(r, 10))
@@ -156,15 +158,22 @@ describe("@smthrs/cli Wave-7C McpRemote, RunProgress, RunActivity, Presentation,
               if (oauthMode === "404-then-denied") {
                 const r404 = await fetch(`${cbBase}/not-callback`)
                 expect(r404.status).toBe(404)
-                const rDeny = await fetch(`${redirectUri!}?error=access_denied`)
+                const rDeny = await fetch(`${redirectUri!}?error=access_denied&state=${state}`)
                 expect(rDeny.status).toBe(400)
               } else {
-                const rMissing = await fetch(`${redirectUri!}?state=only`)
+                const rMissing = await fetch(`${redirectUri!}?state=${state}`)
                 expect(rMissing.status).toBe(400)
               }
             }
-            const err = await loginResult
-            expect(err).toBeInstanceOf(Error)
+            expect(await loginResult).toMatchObject({
+              code: {
+                "404-then-denied": "mcp_oauth_denied",
+                "missing-code": "mcp_oauth_invalid",
+                timeout: "mcp_oauth_timeout"
+              }[
+                mode
+              ]
+            })
           }
 
           // 3. Real loopback Streamable HTTP MCP bridge: 202 accepted, 401 auth required, 200 JSON-RPC reply, unreachable origin, AbortSignal

@@ -733,11 +733,8 @@ describe("@smthrs/cli ClaudeCode, CodexLogin, NativeEquipment, Providers, Ui, Ru
           SMITHERS_AUTH_FILE: join(root, "no-auth.json"),
           SMITHERS_DISABLE_SYSTEM_KEYRING: "1"
         })
-        assertInv(signed === undefined || typeof signed === "object", "CloudSession.signedIn")
-        assertInv(
-          typeof CloudSession.isAuthenticationRefusal(new Error("nope")) === "boolean",
-          "CloudSession.isAuthenticationRefusal"
-        )
+        assertInv(signed === undefined, "no origin and no login is no session")
+        assertInv(!CloudSession.isAuthenticationRefusal(new Error("nope")), "an untyped error is no refusal")
 
         // StoreCopy postgres location detection + SQLite copy
         assertInv(StoreCopy.postgres(join(root, "a.sqlite")) === undefined, "StoreCopy.postgres sqlite undefined")

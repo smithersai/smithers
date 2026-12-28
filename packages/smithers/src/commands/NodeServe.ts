@@ -7,15 +7,15 @@
 
 import { Core, McpAdapter, Principal } from "@smthrs/app-core"
 import { ShardClient, ShardProtocol, ShardServer } from "@smthrs/sync"
-import { Effect, Schema } from "effect"
+import { Effect, Logger, Schema } from "effect"
 import { Cli, z } from "incur"
 import { once } from "node:events"
 import { createServer, type IncomingMessage } from "node:http"
-import { DatabaseSync } from "node:sqlite"
 import type { Readable, Writable } from "node:stream"
 import { normalizeOrigin } from "../cli/McpRemote.ts"
 import * as McpStdio from "../cli/McpStdio.ts"
 import * as CliError from "../CliError.ts"
+import * as NodeShardStore from "../internal/NodeShardStore.ts"
 
 const appendCapability = "shard:append"
 const scopedCapability = (operation: "read" | "sync" | "replicate", shard: string) => `shard:${operation}:${shard}`
@@ -26,6 +26,17 @@ const bodyLimit = 1_048_576
 const refused = (fault: CliError.Fault, code: string, message: string) => new CliError.Refused({ fault, code, message })
 
 class RequestTooLarge extends Error {}
+/** What the caller sent can't be read as this node's protocol. */
+class BadRequest extends Error {}
+
+/** `decode`, whose failure is the caller's. */
+const sent = <A>(decode: () => A): A => {
+  try {
+    return decode()
+  } catch (cause) {
+    throw new BadRequest("The request is not one this node reads", { cause })
+  }
+}
 
 const readBody = async (request: IncomingMessage): Promise<string> => {
   if (Number(request.headers["content-length"]) > bodyLimit) throw new RequestTooLarge()
@@ -37,7 +48,7 @@ const readBody = async (request: IncomingMessage): Promise<string> => {
     if (bytes > bodyLimit) throw new RequestTooLarge()
     chunks.push(buffer)
   }
-  return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, bytes))
+  return sent(() => new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, bytes)))
 }
 
 /**
@@ -65,10 +76,16 @@ export const httpTransport = (origin: string, token: string): NodeHub => {
           headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
           ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) })
         })
-        if (!response.ok) throw refused("dependency", "hub_shard_refused", "Hub refused shard request")
+        if (!response.ok) {
+          throw refused("dependency", "hub_shard_refused", `Hub refused shard request (HTTP ${response.status})`)
+        }
         return decode(await response.json())
       },
-      catch: () => new ShardProtocol.ShardError({ reason: "out_of_range", message: "Hub shard request failed" })
+      catch: (error) =>
+        new ShardProtocol.ShardError({
+          reason: "out_of_range",
+          message: error instanceof CliError.Refused ? error.message : "Hub shard request failed"
+        })
     })
   return {
     origin: base,
@@ -81,19 +98,6 @@ export const httpTransport = (origin: string, token: string): NodeHub => {
         Schema.decodeUnknownSync(ShardProtocol.SnapshotResponse)
       )
   }
-}
-
-type AuthorityRun = Core.Requested & { readonly position: ShardProtocol.ShardPosition }
-
-interface Data {
-  readonly shard: string
-  readonly node: string
-  readonly mode: "authority" | "replica"
-  readonly head: ShardServer.Head
-  readonly entries: ReadonlyArray<ShardProtocol.Entry>
-  readonly receipts: Readonly<Record<string, ShardServer.Receipt>>
-  readonly authorityRuns?: Readonly<Record<string, AuthorityRun>>
-  readonly client: ShardClient.ClientState
 }
 
 /**
@@ -133,6 +137,20 @@ export interface NodeStdio {
  */
 export type StdioEnd = "closed" | "mcp_input_too_large"
 
+/** Logs a request this node could not answer, on stderr: stdout carries the agent's MCP frames. */
+const reportFailure = (request: IncomingMessage, code: string, reason: string) =>
+  Effect.runPromise(
+    Effect.logWarning("node.request").pipe(
+      Effect.annotateLogs({
+        method: request.method ?? "",
+        path: (request.url ?? "").split("?", 1)[0]!.slice(0, 200),
+        code,
+        reason
+      }),
+      Effect.provideService(Logger.LogToStderr, true)
+    )
+  )
+
 /**
  * Opens the SQLite shard, starts the engine and binds the loopback HTTP listener.
  * @category constructors
@@ -145,123 +163,19 @@ export const startNode = async (options: NodeOptions) => {
   const shard = decodeShard(options.shard)
   const stream = decodeStream(options.shard)
   const hubOrigin = options.hub === undefined ? null : normalizeOrigin(options.hub.origin)
-  const db = new DatabaseSync(options.file)
+  const store = NodeShardStore.open(options.file, { shard, node: options.node, hubOrigin })
   try {
-    db.exec("PRAGMA locking_mode = EXCLUSIVE")
-    db.exec("BEGIN EXCLUSIVE; COMMIT")
-    db.exec("CREATE TABLE IF NOT EXISTS node_shard (id INTEGER PRIMARY KEY CHECK (id = 1), state TEXT NOT NULL)")
-    db.exec(
-      "CREATE TABLE IF NOT EXISTS node_replica_metadata (id INTEGER PRIMARY KEY CHECK (id = 1), hub_origin TEXT NOT NULL)"
-    )
-    const select = db.prepare("SELECT state FROM node_shard WHERE id = 1")
-    const write = db.prepare("INSERT OR REPLACE INTO node_shard (id, state) VALUES (1, ?)")
-    const saved = select.get() as { state: string } | undefined
-    const mode = options.hub === undefined ? "authority" : "replica"
-    let data: Data = saved === undefined
-      ? {
-        shard,
-        node: options.node,
-        mode,
-        head: { epoch: 0, head: 0, floor: 0, snapshot: null },
-        entries: [],
-        receipts: {},
-        client: ShardClient.initialState
-      }
-      : JSON.parse(saved.state) as Data
-    if (data.shard !== shard || data.node !== options.node || data.mode !== mode) {
-      throw refused("user", "node_sqlite_mismatch", "SQLite belongs to a different shard, node or mode")
-    }
-    const metadata = db.prepare("SELECT hub_origin FROM node_replica_metadata WHERE id = 1")
-      .get() as { hub_origin: string } | undefined
-    if (mode === "replica" && saved !== undefined && metadata?.hub_origin !== hubOrigin) {
-      throw refused(
-        "user",
-        "node_replica_hub_mismatch",
-        "SQLite replica belongs to another hub or has no recorded hub identity"
-      )
-    }
-    if (saved === undefined) {
-      db.exec("BEGIN IMMEDIATE")
-      write.run(JSON.stringify(data))
-      if (hubOrigin !== null) {
-        db.prepare("INSERT INTO node_replica_metadata (id, hub_origin) VALUES (1, ?)").run(hubOrigin)
-      }
-      db.exec("COMMIT")
-    }
-    const atomic = <A>(body: () => A): A => {
-      const previous = data
-      db.exec("BEGIN IMMEDIATE")
-      try {
-        const value = body()
-        if (data !== previous) write.run(JSON.stringify(data))
-        db.exec("COMMIT")
-        return value
-      } catch (error) {
-        data = previous
-        db.exec("ROLLBACK")
-        throw error
-      }
-    }
-    const keyOf = (key: ShardProtocol.CommandKey) => JSON.stringify(key)
-    const local = ShardServer.make({
-      shard,
-      store: {
-        atomic,
-        head: () => data.head,
-        setHead: (head) => {
-          data = { ...data, head }
-        },
-        receipt: (key) => data.receipts[keyOf(key)],
-        putReceipt: (key, receipt) => {
-          data = { ...data, receipts: { ...data.receipts, [keyOf(key)]: receipt } }
-        },
-        append: (entry) => {
-          data = { ...data, entries: [...data.entries, entry] }
-        },
-        read: (after, limit) => data.entries.filter((entry) => entry.seq > after).slice(0, limit),
-        dropThrough: (seq) => {
-          data = { ...data, entries: data.entries.filter((entry) => entry.seq > seq) }
-        }
-      }
-    })
+    const local = ShardServer.make({ shard, store: store.server })
     const replica = options.hub === undefined ? undefined : await Effect.runPromise(ShardClient.make({
       shard,
       node: options.node,
       transport: options.hub,
-      store: {
-        load: Effect.sync(() => data.client),
-        modify: (f) =>
-          Effect.sync(() =>
-            atomic(() => {
-              const [value, client] = f(data.client)
-              data = { ...data, client }
-              return value
-            })
-          )
-      },
-      apply: (delivery) =>
-        Effect.sync(() =>
-          atomic(() => {
-            if (delivery._tag === "Reset") {
-              const { position, state } = delivery.snapshot
-              data = {
-                ...data,
-                head: { epoch: position.epoch, head: position.seq, floor: position.seq, snapshot: state },
-                entries: []
-              }
-            } else {
-              data = {
-                ...data,
-                head: { ...data.head, head: delivery.through.seq, epoch: delivery.through.epoch },
-                entries: [...data.entries.filter((entry) => entry.seq < delivery.entries[0]!.seq), ...delivery.entries]
-              }
-            }
-          })
-        )
+      store: store.client,
+      apply: (delivery) => Effect.sync(() => store.apply(delivery))
     }))
     const sync = Effect.gen(function*() {
       const position = yield* (replica?.sync ?? local.head)
-      return { position, terminalFailures: data.client.terminalFailures ?? [] }
+      return { position, terminalFailures: store.clientState().terminalFailures ?? [] }
     })
     const verify = options.verify ?? Principal.sessions({
       [options.token]: { kind: "mcp", subject: options.node, session: options.node, capabilities: [appendCapability] }
@@ -285,8 +199,7 @@ export const startNode = async (options: NodeOptions) => {
           epoch,
           command: { key, stream, payload }
         }, (position) => {
-          const run = { ...atSequence(position.seq), position }
-          data = { ...data, authorityRuns: { ...data.authorityRuns, [keyOf(key)]: run } }
+          store.putRun(key, { ...atSequence(position.seq), position })
         }).pipe(Effect.mapError(commitRefused))
         // Duplicate is returned only after checking the stored command hash.
         if (
@@ -294,7 +207,7 @@ export const startNode = async (options: NodeOptions) => {
           result.key[0] !== key[0] || result.key[1] !== key[1] || result.position.shard !== shard
         ) return yield* commitRefused()
 
-        const saved = data.authorityRuns?.[keyOf(key)]
+        const saved = store.run(key)
         if (saved !== undefined) {
           return { _tag: result._tag === "Accepted" ? "Committed" : "Duplicate", run: saved } as const
         }
@@ -305,11 +218,11 @@ export const startNode = async (options: NodeOptions) => {
       })
     const engine = await Effect.runPromise(Core.make({
       credentials,
-      initialJournalSeq: replica === undefined ? data.head.head : data.client.nextCommand,
+      initialJournalSeq: replica === undefined ? store.server.head().head : store.clientState().nextCommand,
       ...(replica === undefined
         ? {
           commit: commitAuthority,
-          initialReceipts: Object.values(data.authorityRuns ?? {}).map(({ cause }) => ({ receipt: cause }))
+          initialReceipts: store.runs().map(({ cause }) => ({ receipt: cause }))
         }
         : { persist: (run: Core.Requested) => Effect.asVoid(replica.enqueue(stream, run.output)) }),
       flows: [{
@@ -374,6 +287,7 @@ export const startNode = async (options: NodeOptions) => {
       }
     }
     const server = createServer(async (request, response) => {
+      const failed = (code: string, reason: string) => reportFailure(request, code, reason)
       try {
         const host = request.headers.host?.toLowerCase()
         const port = request.socket.localPort
@@ -429,7 +343,8 @@ export const startNode = async (options: NodeOptions) => {
             response.writeHead(403).end()
             return
           }
-          const submit = decodeSubmit(JSON.parse(await readBody(request)))
+          const body = await readBody(request)
+          const submit = sent(() => decodeSubmit(JSON.parse(body)))
           if (
             submit.command.key[0] !== authority.subject || submit.command.stream !== stream || submit.shard !== shard
           ) {
@@ -442,11 +357,9 @@ export const startNode = async (options: NodeOptions) => {
             response.writeHead(403).end()
             return
           }
-          json(
-            await Effect.runPromise(
-              local.pull(await Effect.runPromise(ShardProtocol.decodePullQuery(url.searchParams)))
-            )
-          )
+          const query = await Effect.runPromise(Effect.result(ShardProtocol.decodePullQuery(url.searchParams)))
+          if (query._tag === "Failure") throw new BadRequest(query.failure.message)
+          json(await Effect.runPromise(local.pull(query.success)))
         } else if (request.method === "GET" && url.pathname === "/api/shard/snapshot") {
           if (!holds("read") || url.searchParams.get("shard") !== shard) {
             response.writeHead(403).end()
@@ -458,15 +371,26 @@ export const startNode = async (options: NodeOptions) => {
             response.writeHead(403).end()
             return
           }
-          json(await Effect.runPromise(sync))
+          const synced = await Effect.runPromise(Effect.result(sync))
+          if (synced._tag === "Success") {
+            json(synced.success)
+            return
+          }
+          await failed("hub_unavailable", synced.failure.message)
+          response.writeHead(502, { "content-type": "application/json" })
+            .end(JSON.stringify({ error: "hub_unavailable", message: synced.failure.message }))
         } else {
           response.writeHead(404).end()
         }
       } catch (error) {
         if (error instanceof RequestTooLarge) {
           response.writeHead(413, { connection: "close" }).end()
-        } else {
+        } else if (error instanceof BadRequest) {
           response.writeHead(400).end()
+        } else if (!request.readableAborted) {
+          // The node's own fault. What it was is in its log, never in an answer.
+          await failed("internal", error instanceof Error ? error.name : typeof error)
+          response.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "internal" }))
         }
       }
     })
@@ -487,14 +411,14 @@ export const startNode = async (options: NodeOptions) => {
       close: () =>
         new Promise<void>((resolve, reject) =>
           server.close((error) => {
-            db.close()
+            store.close()
             if (error === undefined) resolve()
             else reject(error)
           })
         )
     }
   } catch (error) {
-    db.close()
+    store.close()
     throw error
   }
 }

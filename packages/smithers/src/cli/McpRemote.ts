@@ -5,42 +5,32 @@
  * @since 1.0.0
  */
 
-import * as Environment from "@smthrs/integrations/Environment"
 import { spawn } from "node:child_process"
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
-import { homedir } from "node:os"
-import { dirname, isAbsolute, join } from "node:path"
+import { createHash, randomBytes } from "node:crypto"
+import { lstatSync } from "node:fs"
+import { isAbsolute } from "node:path"
 import type { Readable, Writable } from "node:stream"
 import * as CliError from "../CliError.ts"
-import { forwardFrames, writeLine } from "./McpRemoteStdio.ts"
+import { browserCommand } from "../internal/OpenBrowser.ts"
+import { listenForCallback } from "./McpCallback.ts"
+import { forwardFrames, MAX_FRAME_BYTES, readBounded, writeLine } from "./McpRemoteStdio.ts"
+import {
+  checkTokenStore,
+  findStoredToken,
+  type StoredMcpToken,
+  tokenPattern,
+  tokenStorePath,
+  writeStoredToken
+} from "./McpTokenStore.ts"
+
+export { type StoredMcpToken, tokenStorePath, writeStoredToken } from "./McpTokenStore.ts"
 
 const DEFAULT_ORIGIN = "https://smithers.sh"
 const DEFAULT_SCOPE = "mcp:read mcp:write"
 const DEFAULT_CLIENT_NAME = "smithers-cli"
 const REPO_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,99})\/[A-Za-z0-9](?:[A-Za-z0-9._-]{0,99})$/
-const TOKEN_PATTERN = /^sma_[0-9a-f]{64}$/
-
-/**
- * One stored MCP bearer token entry on disk (`0600`).
- *
- * @category mcp
- * @since 1.0.0
- */
-export interface StoredMcpToken {
-  readonly origin: string
-  readonly repo: string | null
-  readonly token: string
-  readonly scope: string
-  readonly expiresAt: string | null
-  readonly updatedAt: string
-}
-
-interface TokenStoreFile {
-  readonly version: 1
-  readonly tokens: Record<string, StoredMcpToken>
-}
+/** How long a sign-in waits for each answer of the MCP server. */
+const LOGIN_REQUEST_MS = 30_000
 
 /**
  * Validates and normalizes an MCP origin (`https:` or loopback `http:`).
@@ -98,58 +88,6 @@ export const mcpEndpointUrl = (origin: string, repo?: string): string => {
 }
 
 /**
- * Default path for stored MCP bearer tokens (`$XDG_CONFIG_HOME/smithers/mcp-tokens.json`).
- *
- * @category mcp
- * @since 1.0.0
- */
-export const tokenStorePath = (
-  env: Readonly<Record<string, string | undefined>> = Environment.ambientEnvironment()
-): string => {
-  const xdg = env["XDG_CONFIG_HOME"]?.trim()
-  const base = xdg && xdg.length > 0 ? xdg : join(env["HOME"] ?? homedir(), ".config")
-  return join(base, "smithers", "mcp-tokens.json")
-}
-
-const storeKey = (origin: string, repo: string | null): string =>
-  `${origin.toLowerCase()}|${repo === null ? "*" : repo.toLowerCase()}`
-
-const readStoreFile = (filePath: string): TokenStoreFile => {
-  if (!existsSync(filePath)) return { version: 1, tokens: {} }
-  try {
-    const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Partial<TokenStoreFile>
-    if (parsed && typeof parsed === "object" && parsed.tokens && typeof parsed.tokens === "object") {
-      return { version: 1, tokens: { ...parsed.tokens } }
-    }
-  } catch {
-    // Corrupted store resets cleanly on next write.
-  }
-  return { version: 1, tokens: {} }
-}
-
-/**
- * Writes one MCP token atomically with `0700` dir and `0600` file permissions.
- *
- * @category mcp
- * @since 1.0.0
- */
-export const writeStoredToken = (filePath: string, entry: StoredMcpToken): void => {
-  const dir = dirname(filePath)
-  mkdirSync(dir, { recursive: true, mode: 0o700 })
-  try {
-    chmodSync(dir, 0o700)
-  } catch {
-    // Best-effort on filesystems without POSIX chmod.
-  }
-  const store = readStoreFile(filePath)
-  store.tokens[storeKey(entry.origin, entry.repo)] = entry
-  const tempPath = `${filePath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`
-  writeFileSync(tempPath, `${JSON.stringify(store, null, 2)}\n`, { mode: 0o600 })
-  chmodSync(tempPath, 0o600)
-  renameSync(tempPath, filePath)
-}
-
-/**
  * Reads the most specific non-expired token for `(origin, repo)` (repo-pinned first, then global `*`).
  *
  * @category mcp
@@ -160,43 +98,23 @@ export const readStoredToken = (
   origin: string,
   repo?: string,
   nowMs = Date.now()
-): StoredMcpToken | undefined => {
-  const store = readStoreFile(filePath)
-  const cleanOrigin = normalizeOrigin(origin)
-  const cleanRepo = normalizeRepo(repo) ?? null
-  const candidates = cleanRepo === null
-    ? [store.tokens[storeKey(cleanOrigin, null)]]
-    : [store.tokens[storeKey(cleanOrigin, cleanRepo)], store.tokens[storeKey(cleanOrigin, null)]]
-  for (const entry of candidates) {
-    if (!entry || typeof entry.token !== "string" || !TOKEN_PATTERN.test(entry.token)) continue
-    if (entry.expiresAt !== null) {
-      const expiresAtMs = Date.parse(entry.expiresAt)
-      if (Number.isFinite(expiresAtMs) && expiresAtMs <= nowMs) continue
-    }
-    return entry
-  }
-  return undefined
-}
+): StoredMcpToken | undefined => findStoredToken(filePath, normalizeOrigin(origin), normalizeRepo(repo) ?? null, nowMs)
 
 const base64Url = (buf: Buffer): string =>
   buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "")
 
 const pkceS256 = (verifier: string): string => base64Url(createHash("sha256").update(verifier).digest())
 
-const safeEqual = (a: string, b: string): boolean => {
-  const ba = Buffer.from(a, "utf8")
-  const bb = Buffer.from(b, "utf8")
-  return ba.length === bb.length && timingSafeEqual(ba, bb)
-}
-
-const openInBrowser = (url: string): void => {
-  const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open"
-  const args = process.platform === "win32" ? ["/c", "start", "", url] : [url]
+/** Opens `url`, or does nothing: the caller printed it. */
+const openInBrowser = (url: string, env: Readonly<Record<string, string | undefined>>): void => {
+  const { args, command } = browserCommand(url, env, process.platform)
   try {
-    const child = spawn(cmd, args, { detached: true, stdio: "ignore" })
+    const child = spawn(command, args, { detached: true, stdio: "ignore" })
+    // A missing program is reported here, after `spawn` returned.
+    child.on("error", () => {})
     child.unref()
   } catch {
-    // Caller prints the authorize URL as fallback.
+    // The printed URL is the way in.
   }
 }
 
@@ -242,28 +160,66 @@ interface AuthServerMetadata {
   readonly registration_endpoint: string
 }
 
-const discoverAuthServer = async (
-  origin: string,
-  fetchImpl: (input: string | URL | Request, init?: RequestInit) => Promise<Response>
-): Promise<AuthServerMetadata> => {
-  const fallback: AuthServerMetadata = {
-    authorization_endpoint: `${origin}/api/mcp/oauth/authorize`,
-    token_endpoint: `${origin}/api/mcp/oauth/token`,
-    registration_endpoint: `${origin}/api/mcp/oauth/register`
+type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+
+/** One request of a sign-in: its status and its JSON body, `undefined` for a body that is no JSON object. */
+const ask = async (
+  fetchImpl: Fetch,
+  url: string,
+  init: RequestInit
+): Promise<{ readonly status: number; readonly ok: boolean; readonly body: Readonly<Record<string, unknown>> }> => {
+  try {
+    const response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(LOGIN_REQUEST_MS) })
+    const text = await readBounded(response, MAX_FRAME_BYTES) ?? ""
+    let body: unknown
+    try {
+      body = JSON.parse(text)
+    } catch {
+      body = undefined
+    }
+    return {
+      status: response.status,
+      ok: response.ok,
+      body: typeof body === "object" && body !== null ? body as Record<string, unknown> : {}
+    }
+  } catch (error) {
+    const slow = (error as { readonly name?: unknown } | undefined)?.name === "TimeoutError"
+    throw Object.assign(
+      new CliError.Refused({
+        fault: "dependency",
+        code: "mcp_server_unreachable",
+        message: slow
+          ? `${new URL(url).origin} did not answer within ${LOGIN_REQUEST_MS / 1000} seconds`
+          : `Could not reach ${new URL(url).origin}`
+      }),
+      { cause: error }
+    )
   }
-  const res = await fetchImpl(`${origin}/.well-known/oauth-authorization-server`, {
+}
+
+const discoverAuthServer = async (origin: string, fetchImpl: Fetch): Promise<AuthServerMetadata> => {
+  const { body, ok } = await ask(fetchImpl, `${origin}/.well-known/oauth-authorization-server`, {
     headers: { accept: "application/json", "user-agent": "smithers-cli/1.0" }
   })
-  if (!res.ok) return fallback
-  const body = (await res.json()) as Partial<AuthServerMetadata>
+  // The browser opens one of these and the token comes from another, so each is as safe as an origin must be.
+  const endpoint = (name: keyof AuthServerMetadata, path: string): string => {
+    const named = ok ? body[name] : undefined
+    if (typeof named !== "string") return `${origin}${path}`
+    const url = URL.parse(named)
+    if (url === null) {
+      throw new CliError.Refused({
+        fault: "dependency",
+        code: "mcp_metadata_invalid",
+        message: `${origin} names an invalid ${name}`
+      })
+    }
+    normalizeOrigin(`${url.protocol}//${url.host}`)
+    return url.href
+  }
   return {
-    authorization_endpoint: typeof body.authorization_endpoint === "string"
-      ? body.authorization_endpoint
-      : fallback.authorization_endpoint,
-    token_endpoint: typeof body.token_endpoint === "string" ? body.token_endpoint : fallback.token_endpoint,
-    registration_endpoint: typeof body.registration_endpoint === "string"
-      ? body.registration_endpoint
-      : fallback.registration_endpoint
+    authorization_endpoint: endpoint("authorization_endpoint", "/api/mcp/oauth/authorize"),
+    token_endpoint: endpoint("token_endpoint", "/api/mcp/oauth/token"),
+    registration_endpoint: endpoint("registration_endpoint", "/api/mcp/oauth/register")
   }
 }
 
@@ -284,108 +240,30 @@ export const loginMcpRemote = async (options: McpLoginOptions = {}): Promise<Mcp
   const filePath = options.storePath ?? tokenStorePath(options.env)
   const timeoutMs = options.timeoutMs ?? 300_000
 
+  checkTokenStore(filePath)
   const metadata = await discoverAuthServer(origin, fetchImpl)
-
-  // Start ephemeral loopback callback server on 127.0.0.1:0
-  let resolveCallback!: (params: { readonly code: string; readonly state: string | null }) => void
-  let rejectCallback!: (err: Error) => void
-  const callbackPromise = new Promise<{ readonly code: string; readonly state: string | null }>((resolve, reject) => {
-    resolveCallback = resolve
-    rejectCallback = reject
-  })
-
-  let settled = false
-  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-    const parsed = new URL(req.url ?? "/", "http://127.0.0.1")
-    if (parsed.pathname !== "/callback") {
-      res.writeHead(404, { "content-type": "text/plain; charset=utf-8" })
-      res.end("Not found")
-      return
-    }
-    if (settled) {
-      res.writeHead(400, { "content-type": "text/plain; charset=utf-8" })
-      res.end("Authorization already handled.")
-      return
-    }
-    settled = true
-    const oauthError = parsed.searchParams.get("error")
-    const code = parsed.searchParams.get("code")
-    const state = parsed.searchParams.get("state")
-    if (oauthError) {
-      res.writeHead(400, { "content-type": "text/html; charset=utf-8" })
-      res.end("<!doctype html><html><body><h2>Authorization denied</h2><p>You can close this tab.</p></body></html>")
-      rejectCallback(
-        new CliError.Refused({
-          fault: "user",
-          code: "mcp_oauth_denied",
-          message: `Authorization failed (${oauthError})`
-        })
-      )
-      return
-    }
-    if (!code) {
-      res.writeHead(400, { "content-type": "text/plain; charset=utf-8" })
-      res.end("Missing authorization code.")
-      rejectCallback(
-        new CliError.Refused({
-          fault: "user",
-          code: "mcp_oauth_invalid",
-          message: "Callback did not include an authorization code"
-        })
-      )
-      return
-    }
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" })
-    res.end(
-      "<!doctype html><html><body><h2>Connected to Smithers</h2><p>You can close this tab and return to your terminal.</p></body></html>"
-    )
-    resolveCallback({ code, state })
-  })
-
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject)
-    server.listen(0, "127.0.0.1", () => resolve())
-  })
-
-  const timer = setTimeout(() => {
-    if (!settled) {
-      settled = true
-      rejectCallback(
-        new CliError.Refused({
-          fault: "user",
-          code: "mcp_oauth_timeout",
-          message: "Timed out waiting for browser authorization"
-        })
-      )
-    }
-  }, timeoutMs)
-
+  const state = base64Url(randomBytes(24))
+  const callback = await listenForCallback(state, timeoutMs)
   try {
-    const address = server.address()
-    if (!address || typeof address === "string") {
-      throw new CliError.UnsupportedError({ message: "Failed to bind loopback callback server" })
-    }
-    const redirectUri = `http://127.0.0.1:${address.port}/callback`
-
     // Dynamic Client Registration (RFC 7591)
-    const regRes = await fetchImpl(metadata.registration_endpoint, {
+    const registered = await ask(fetchImpl, metadata.registration_endpoint, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json", "user-agent": "smithers-cli/1.0" },
       body: JSON.stringify({
         client_name: clientName,
-        redirect_uris: [redirectUri],
+        redirect_uris: [callback.redirectUri],
         token_endpoint_auth_method: "none"
       })
     })
-    if (!regRes.ok) {
+    if (!registered.ok) {
       throw new CliError.Refused({
         fault: "dependency",
         code: "mcp_dcr_failed",
-        message: `Dynamic client registration failed with HTTP ${regRes.status}`
+        message: `Dynamic client registration failed with HTTP ${registered.status}`
       })
     }
-    const regBody = (await regRes.json()) as { readonly client_id?: unknown }
-    if (typeof regBody.client_id !== "string" || regBody.client_id.length === 0) {
+    const clientId = registered.body["client_id"]
+    if (typeof clientId !== "string" || clientId.length === 0) {
       throw new CliError.Refused({
         fault: "dependency",
         code: "mcp_dcr_invalid",
@@ -394,17 +272,14 @@ export const loginMcpRemote = async (options: McpLoginOptions = {}): Promise<Mcp
     }
 
     const codeVerifier = base64Url(randomBytes(32))
-    const codeChallenge = pkceS256(codeVerifier)
-    const expectedState = base64Url(randomBytes(24))
-
     const authorizeUrl = new URL(metadata.authorization_endpoint)
     authorizeUrl.searchParams.set("response_type", "code")
-    authorizeUrl.searchParams.set("client_id", regBody.client_id)
-    authorizeUrl.searchParams.set("redirect_uri", redirectUri)
-    authorizeUrl.searchParams.set("code_challenge", codeChallenge)
+    authorizeUrl.searchParams.set("client_id", clientId)
+    authorizeUrl.searchParams.set("redirect_uri", callback.redirectUri)
+    authorizeUrl.searchParams.set("code_challenge", pkceS256(codeVerifier))
     authorizeUrl.searchParams.set("code_challenge_method", "S256")
     authorizeUrl.searchParams.set("scope", scope)
-    authorizeUrl.searchParams.set("state", expectedState)
+    authorizeUrl.searchParams.set("state", state)
     if (repo !== null) {
       authorizeUrl.searchParams.set("repo", repo)
       authorizeUrl.searchParams.set("resource", mcpEndpointUrl(origin, repo))
@@ -414,26 +289,18 @@ export const loginMcpRemote = async (options: McpLoginOptions = {}): Promise<Mcp
     options.onAuthorizeUrl?.(authorizeHref)
     stderr.write(`Authorize Smithers MCP in your browser:\n  ${authorizeHref}\n`)
     if (!options.noOpen) {
-      ;(options.openBrowser ?? openInBrowser)(authorizeHref)
-    }
-
-    const callback = await callbackPromise
-    if (callback.state === null || !safeEqual(callback.state, expectedState)) {
-      throw new CliError.Refused({
-        fault: "user",
-        code: "mcp_oauth_state_mismatch",
-        message: "OAuth callback state did not match; aborting login"
-      })
+      if (options.openBrowser === undefined) openInBrowser(authorizeHref, options.env ?? process.env)
+      else options.openBrowser(authorizeHref)
     }
 
     const form = new URLSearchParams({
       grant_type: "authorization_code",
-      client_id: regBody.client_id,
-      redirect_uri: redirectUri,
-      code: callback.code,
+      client_id: clientId,
+      redirect_uri: callback.redirectUri,
+      code: await callback.code,
       code_verifier: codeVerifier
     })
-    const tokenRes = await fetchImpl(metadata.token_endpoint, {
+    const granted = await ask(fetchImpl, metadata.token_endpoint, {
       method: "POST",
       headers: {
         "content-type": "application/x-www-form-urlencoded",
@@ -442,50 +309,36 @@ export const loginMcpRemote = async (options: McpLoginOptions = {}): Promise<Mcp
       },
       body: form.toString()
     })
-    if (!tokenRes.ok) {
+    if (!granted.ok) {
       throw new CliError.Refused({
         fault: "dependency",
         code: "mcp_token_exchange_failed",
-        message: `Token exchange failed with HTTP ${tokenRes.status}`
+        message: `Token exchange failed with HTTP ${granted.status}`
       })
     }
-    const tokenBody = (await tokenRes.json()) as {
-      readonly access_token?: unknown
-      readonly expires_in?: unknown
-      readonly scope?: unknown
-    }
-    if (typeof tokenBody.access_token !== "string" || !TOKEN_PATTERN.test(tokenBody.access_token)) {
+    const { access_token: token, expires_in: expiresIn, scope: named } = granted.body
+    if (typeof token !== "string" || !tokenPattern.test(token)) {
       throw new CliError.Refused({
         fault: "dependency",
         code: "mcp_token_invalid",
         message: "Token endpoint returned an unexpected access_token format"
       })
     }
-    const expiresAt = typeof tokenBody.expires_in === "number" && Number.isFinite(tokenBody.expires_in)
-      ? new Date(Date.now() + tokenBody.expires_in * 1000).toISOString()
+    const expiresAt = typeof expiresIn === "number" && Number.isFinite(expiresIn)
+      ? new Date(Date.now() + expiresIn * 1000).toISOString()
       : null
-    const grantedScope = typeof tokenBody.scope === "string" && tokenBody.scope.trim() !== "" ? tokenBody.scope : scope
-
+    const grantedScope = typeof named === "string" && named.trim() !== "" ? named : scope
     writeStoredToken(filePath, {
       origin,
       repo,
-      token: tokenBody.access_token,
+      token,
       scope: grantedScope,
       expiresAt,
       updatedAt: new Date().toISOString()
     })
-
-    return {
-      status: "authenticated",
-      origin,
-      repo,
-      scope: grantedScope,
-      expiresAt,
-      tokenStorePath: filePath
-    }
+    return { status: "authenticated", origin, repo, scope: grantedScope, expiresAt, tokenStorePath: filePath }
   } finally {
-    clearTimeout(timer)
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await callback.close()
   }
 }
 
@@ -510,6 +363,29 @@ export interface McpServeOptions {
   readonly signal?: AbortSignal | undefined
 }
 
+const isMessage = (value: unknown): boolean =>
+  typeof value === "object" && value !== null && (value as { readonly jsonrpc?: unknown }).jsonrpc === "2.0"
+
+/** `text` as one line, when it is a JSON-RPC message or a batch of them. */
+const messageLine = (text: string): string | undefined => {
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    return undefined
+  }
+  const message = Array.isArray(value) ? value.length > 0 && value.every(isMessage) : isMessage(value)
+  return message ? JSON.stringify(value) : undefined
+}
+
+/** The ids `frame` expects an answer to: its requests', not a notification's nor an answer's. */
+const requestIds = (frame: unknown): ReadonlyArray<unknown> =>
+  (Array.isArray(frame) ? frame : [frame]).flatMap((message: { readonly id?: unknown; readonly method?: unknown }) =>
+    typeof message === "object" && message !== null && message.id !== undefined && message.method !== undefined
+      ? [message.id]
+      : []
+  )
+
 /**
  * Bridges newline-delimited JSON-RPC 2.0 on `stdin`/`stdout` to a remote Smithers Streamable HTTP MCP endpoint.
  *
@@ -530,16 +406,16 @@ export const serveMcpStdioBridge = async (options: McpServeOptions = {}): Promis
   const resolveToken = (): string | undefined => {
     if (options.agentGrant !== undefined) return options.agentGrant.token
     const direct = options.token?.trim() || env["SMITHERS_MCP_TOKEN"]?.trim()
-    if (direct && TOKEN_PATTERN.test(direct)) return direct
+    if (direct && tokenPattern.test(direct)) return direct
     return readStoredToken(filePath, origin, repo)?.token
   }
 
   const handleFrame = async (raw: string, signal: AbortSignal): Promise<void> => {
     const trimmed = raw.trim()
     if (trimmed === "") return
-    let parsed: { readonly id?: unknown }
+    let parsed: unknown
     try {
-      parsed = JSON.parse(trimmed) as { readonly id?: unknown }
+      parsed = JSON.parse(trimmed)
     } catch {
       await writeLine(
         output,
@@ -555,10 +431,14 @@ export const serveMcpStdioBridge = async (options: McpServeOptions = {}): Promis
     const token = resolveToken()
     if (token !== undefined) headers["authorization"] = `Bearer ${token}`
 
+    const asked = requestIds(parsed)
+    /** Answers every request of this frame with one error. A notification, or an answer of the client's, gets none. */
     const replyError = async (code: number, message: string, data?: { code: string }) => {
-      if (signal.aborted || parsed?.id === undefined) return
-      await writeLine(output, JSON.stringify({ jsonrpc: "2.0", id: parsed.id, error: { code, message, data } }))
+      if (signal.aborted || asked.length === 0) return
+      const errors = asked.map((id) => ({ jsonrpc: "2.0", id, error: { code, message, data } }))
+      await writeLine(output, JSON.stringify(Array.isArray(parsed) ? errors : errors[0]))
     }
+    let status: number
     let text: string | undefined
     try {
       const response = await fetchImpl(endpoint, {
@@ -568,16 +448,24 @@ export const serveMcpStdioBridge = async (options: McpServeOptions = {}): Promis
         body: trimmed,
         signal
       })
-      if (signal.aborted || response.status === 202) return
-      if (response.status !== 401) text = (await response.text()).trim()
+      status = response.status
+      if (signal.aborted || status === 202) return
+      if (status !== 401) text = await readBounded(response, MAX_FRAME_BYTES)
     } catch {
       return replyError(-32000, `Could not reach Smithers MCP endpoint at ${endpoint}`)
     }
 
     if (signal.aborted) return
-    if (text !== undefined) {
-      if (text !== "") await writeLine(output, text)
-      return
+    if (status !== 401) {
+      // What a proxy, a gateway or a failing server says is no message of the protocol, whatever its status.
+      const answer = text === undefined ? undefined : messageLine(text)
+      if (answer !== undefined) return writeLine(output, answer)
+      return replyError(
+        -32000,
+        text === undefined
+          ? `Smithers MCP endpoint answered HTTP ${status} with more than ${MAX_FRAME_BYTES / 1024 / 1024} MiB`
+          : `Smithers MCP endpoint answered HTTP ${status} without a JSON-RPC message`
+      )
     }
     if (options.agentGrant !== undefined) return replyError(-32001, "Agent grant refused")
     const hint = repo === undefined

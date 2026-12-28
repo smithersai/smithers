@@ -119,7 +119,9 @@ Each claimed job is a durable flow, `runner/Job`, on the runner's journal:
    logging `runner.quiet` with how long it waited, then stops the agent's
    process tree, and reads the change: each added or modified
    file whole, and each deleted path. A change over the job's limits fails
-   `too_large`.
+   `too_large`. Only those limits decide: jj's own 1 MiB limit on a new file
+   and the mirror's configuration, which the agent can write, leave no file
+   out.
 2. **Settle.** The runner reports the outcome, fenced by its claim, retrying
    while the host can't be reached. A final outcome then forgets the checkout;
    a retryable one keeps it for the next generation.
@@ -167,6 +169,8 @@ hasn't read yet. The runner hands each one over once, in order:
   takes a message.
 - **As the next turn.** A steer that arrives after the turn ended, before the
   change is collected, starts the next turn the same way.
+- **Not at all,** once the runner has started to collect the change. The host
+  keeps the steer, unread, for whoever continues the work.
 
 The agent read a steer once it sends its next update after it; the runner then
 lists the steer as `delivered` on every heartbeat until the host stops handing it
@@ -223,7 +227,9 @@ time, so a quiet build isn't mistaken for a stuck agent.
   (`SIGINT`, then `SIGKILL` after 5 s), detached ones included: the runner
   watches the agent's descendants by pid and start time while it runs. The
   job settles `Cancelled` with `processTreeGone` true only when none is left;
-  a process table the runner couldn't read never counts as none left. Each
+  a process table the runner couldn't read never counts as none left. The
+  table is `/proc` on Linux, so an image without `ps` works, and `/bin/ps`
+  elsewhere. Each
   stop logs `runner.tree` with how many processes it saw, signalled and
   killed, whether any was left, and how many table reads failed.
 - **Lost claim.** A heartbeat that says the claim no longer holds the job stops
@@ -318,7 +324,9 @@ to a temporary file and renamed, so a kill leaves the last whole write. It
 has the hosted store's rules: a cancel before a job starts wins, a job past
 its agent's hours ends `timeout`, and a retryable end past its restarts ends
 `exhausted`. A file that doesn't decode is logged and left; nothing claims
-its job. One `serve` owns a state directory.
+its job, and its start, status and cancel fail as unavailable. A transcript
+line that a kill or a full disk cut short is dropped, and the next append
+continues after the last whole one. One `serve` owns a state directory.
 
 ### Jobs from other flow hosts
 

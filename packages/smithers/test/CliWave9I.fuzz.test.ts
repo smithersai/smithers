@@ -14,11 +14,11 @@ import * as SqlTriggerStore from "@smthrs/triggers/SqlTriggerStore"
 import * as Trigger from "@smthrs/triggers/Trigger"
 import * as TriggerStore from "@smthrs/triggers/TriggerStore"
 import { Cause, Effect, Exit, Fiber, Layer } from "effect"
-import { execFileSync, spawn } from "node:child_process"
+import { spawn } from "node:child_process"
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { basename, join, resolve } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
@@ -444,14 +444,20 @@ export default Flow.make("steps", {
         })
         victim.unref()
         const pid = victim.pid!
-        // Read elapsed time from ps so reapGroups matches and SIGKILLs the process group
-        const psOut = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8" }).trim()
-        writeFileSync(join(groupsDir, "job-victim.json"), JSON.stringify({ pid, started: psOut }))
-        await Effect.runPromise(Workspace.reapGroups(stateDir))
-        // Ensure victim is dead
+        const ended = new Promise((done) => victim.once("exit", (_code, signal) => done(signal)))
+        writeFileSync(
+          join(groupsDir, "job-victim.json"),
+          JSON.stringify({ pid, owner: 1 << 30, command: basename(process.execPath), startedAt: Date.now() })
+        )
         try {
-          process.kill(-pid, "SIGKILL")
-        } catch {}
+          await Effect.runPromise(Workspace.reapGroups(stateDir))
+          expect(existsSync(join(groupsDir, "job-victim.json"))).toBe(false)
+          expect(await ended).toBe("SIGKILL")
+        } finally {
+          try {
+            process.kill(-pid, "SIGKILL")
+          } catch {}
+        }
 
         // Unreadable groups dir -> logs warning
         if (process.getuid?.() !== 0) {

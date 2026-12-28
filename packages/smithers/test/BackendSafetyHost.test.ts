@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { once } from "node:events"
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { createServer, type ServerResponse } from "node:http"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
@@ -19,7 +19,9 @@ const fixture = (backend = "#!/bin/sh\nprintf receipt") => {
   mkdirSync(join(bundle, "bin"), { recursive: true })
   const files = ["bin/smithers-server", "bin/smithers-backend", "bin/msb"].map((path) => {
     const content = path === "bin/smithers-backend" ? backend : "#!/bin/sh\nexit 0\n"
-    writeFileSync(join(bundle, path), content, { mode: 0o755 })
+    writeFileSync(join(bundle, path), content)
+    // The manifest declares this mode, so the umask must not narrow it.
+    chmodSync(join(bundle, path), 0o755)
     return { path, sha256: createHash("sha256").update(content).digest("hex"), stage: "test", mode: 0o755 }
   })
   writeFileSync(

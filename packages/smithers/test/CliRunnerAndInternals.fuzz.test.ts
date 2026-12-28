@@ -161,7 +161,12 @@ describe("@smthrs/cli Runner, ClaudeMirror, Internals & Commands fuzz invariants
                 updatedAt: nowMs,
                 steers: []
               } as never
-              assertInv(typeof LocalJobs.expired(jobRow, nowMs) === "boolean", "LocalJobs.expired")
+              const queued = { ...jobRow, status: "queued" } as LocalJobs.Row
+              assertInv(
+                !LocalJobs.expired({ ...queued, deadline: nowMs + 1 }, nowMs) &&
+                  LocalJobs.expired({ ...queued, deadline: nowMs }, nowMs),
+                "a queued job expires at its deadline"
+              )
               assertInv(typeof LocalJobs.standingOf(jobRow, nowMs) === "object", "LocalJobs.standingOf")
 
               // Temp state dir operations
@@ -278,7 +283,10 @@ describe("@smthrs/cli Runner, ClaudeMirror, Internals & Commands fuzz invariants
               assertInv(typeof Failure.sentence(taggedErr) === "string", "Failure.sentence")
               assertInv(typeof Failure.operatorSentence(taggedErr) === "string", "Failure.operatorSentence")
               assertInv(typeof Failure.displayName(taggedErr) === "string", "Failure.displayName")
-              assertInv(typeof Failure.isDesigned(taggedErr) === "boolean", "Failure.isDesigned")
+              assertInv(
+                Failure.isDesigned(taggedErr) && !Failure.isDesigned(new TypeError(rawText)),
+                "a refusal is designed and a TypeError is a fault"
+              )
 
               // 2. CodexLogin.parse & unusable & locate
               const parsed = CodexLogin.parse(codexJson)
@@ -334,7 +342,10 @@ describe("@smthrs/cli Runner, ClaudeMirror, Internals & Commands fuzz invariants
               assertInv(readRev === undefined || typeof readRev === "string", "SourceRevision.read")
 
               // 7. NodeVersion, SupervisorMemory, NativeEquipment, ApprovalScope, FeaturedFlows, CloudSession
-              assertInv(typeof NodeVersion.satisfies(nodeVer) === "boolean", "NodeVersion.satisfies")
+              assertInv(
+                NodeVersion.satisfies(nodeVer) === ["v22.19.0", "v24.0.0"].includes(nodeVer),
+                `22.19.0 is the oldest Node that runs this: ${nodeVer}`
+              )
               const nvRef = NodeVersion.refusal(nodeVer, "/usr/bin/node")
               if (nodeVer === "v18.12.0") assertInv(typeof nvRef === "string", "NodeVersion.refusal rejects old node")
               const stn = SupervisorMemory.stance({ SMITHERS_MEMORY_STANCE: stanceEnv })
@@ -352,8 +363,8 @@ describe("@smthrs/cli Runner, ClaudeMirror, Internals & Commands fuzz invariants
               const trigDecl = ApprovalScope.triggerDeclaration("trig-1")
               assertInv(typeof trigDecl === "object", "ApprovalScope.triggerDeclaration")
               assertInv(
-                typeof CloudSession.isAuthenticationRefusal(taggedErr) === "boolean",
-                "CloudSession.isAuthenticationRefusal"
+                !CloudSession.isAuthenticationRefusal(taggedErr),
+                "a refusal the cloud didn't make is none of the login"
               )
 
               // FeaturedFlows

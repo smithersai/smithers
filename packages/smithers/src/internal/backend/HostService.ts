@@ -402,22 +402,33 @@ export const install = async (
       }
       await waitStopped(system, job.stdout)
     }
-    const temporary = mkdtempSync(`${file}.`)
-    try {
-      writeFileSync(join(temporary, "agent.plist"), content, { mode: 0o600, flag: "wx" })
-      renameSync(join(temporary, "agent.plist"), file)
-      rmSync(`${file}.stopped`, { force: true })
-    } finally {
-      rmSync(temporary, { recursive: true, force: true })
+    const start = (plist: string) => {
+      const temporary = mkdtempSync(`${file}.`)
+      try {
+        writeFileSync(join(temporary, "agent.plist"), plist, { mode: 0o600, flag: "wx" })
+        renameSync(join(temporary, "agent.plist"), file)
+      } finally {
+        rmSync(temporary, { recursive: true, force: true })
+      }
+      return system.launchctl(["bootstrap", system.domain, file])
     }
-    const result = system.launchctl(["bootstrap", system.domain, file])
+    const result = start(content)
     if (result.status !== 0) {
+      // The host that was serving is this call's to give back: it stopped it.
+      const restored = isLoaded && previous !== undefined ? start(previous) : undefined
       throw new Refused({
         fault: "infra",
         code: "host_start_failed",
-        message: `launchctl bootstrap failed: ${result.stderr.trim()}`
+        message: `launchctl bootstrap failed: ${result.stderr.trim()}` + (
+          restored === undefined
+            ? ""
+            : restored.status === 0
+            ? "; the previous host is running again"
+            : `; the previous host did not start again either: ${restored.stderr.trim()}`
+        )
       })
     }
+    rmSync(`${file}.stopped`, { force: true })
     return isLoaded ? "reloaded" : "installed"
   })
 }

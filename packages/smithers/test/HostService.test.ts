@@ -32,7 +32,9 @@ const fixture = () => {
   mkdirSync(join(bundle, "bin"), { recursive: true })
   const files = ["bin/smithers-server", "bin/smithers-backend", "bin/msb"].map((path) => {
     // Unit-only bytes, never used as a launcher or a repository process.
-    writeFileSync(join(bundle, path), path, { mode: 0o755 })
+    writeFileSync(join(bundle, path), path)
+    // The manifest declares this mode, so the umask must not narrow it.
+    chmodSync(join(bundle, path), 0o755)
     return { path, sha256: createHash("sha256").update(path).digest("hex"), stage: "fixture", mode: 0o755 }
   })
   writeFileSync(
@@ -348,6 +350,48 @@ describe("restored launchd service", () => {
     expect(readFileSync(Host.plistFile(f.system), "utf8")).toBe(before)
     await expect(Host.stop(f.system)).rejects.toThrow("bootout failed")
   })
+  it("starts the previous host again when the new one can't start", async () => {
+    const f = fixture()
+    await Host.install(f.options, f.system)
+    const file = Host.plistFile(f.system)
+    const before = readFileSync(file, "utf8")
+    const refusing = (bootstraps: ReadonlyArray<string>) => {
+      const answers = [...bootstraps]
+      const loaded: Array<string> = []
+      return {
+        loaded,
+        system: {
+          ...f.system,
+          launchctl: (args: ReadonlyArray<string>) => {
+            const refusal = args[0] === "bootstrap" ? answers.shift() : undefined
+            if (args[0] === "bootstrap") loaded.push(readFileSync(args[2]!, "utf8"))
+            return refusal ? { status: 5, stdout: "", stderr: `${refusal}\n` } : f.system.launchctl(args)
+          }
+        }
+      }
+    }
+    const changed = { ...f.options, stateDir: join(f.root, "other-state") }
+    const once = refusing(["Input/output error"])
+    await expect(Host.install(changed, once.system)).rejects.toMatchObject({
+      code: "host_start_failed",
+      message: "launchctl bootstrap failed: Input/output error; the previous host is running again"
+    })
+    expect(once.loaded).toEqual([Host.hostPlist(changed), before])
+    expect(readFileSync(file, "utf8")).toBe(before)
+    expect(Host.loaded(f.system)).toBe(true)
+    // The same install over the restored host changes nothing.
+    expect(await Host.install(f.options, f.system)).toBe("unchanged")
+
+    const twice = refusing(["Input/output error", "Operation not permitted"])
+    await expect(Host.install(changed, twice.system)).rejects.toMatchObject({
+      message: "launchctl bootstrap failed: Input/output error; " +
+        "the previous host did not start again either: Operation not permitted"
+    })
+    // Its settings are back in place all the same, for the next start.
+    expect(readFileSync(file, "utf8")).toBe(before)
+    expect(Host.loaded(f.system)).toBe(false)
+  })
+
   it("reports bootstrap failure and permits the next unloaded retry", async () => {
     const f = fixture(), launch = f.system.launchctl
     f.system.launchctl = (args) => args[0] === "bootstrap" ? { status: 5, stdout: "", stderr: "refused" } : launch(args)

@@ -109,7 +109,10 @@ describe("@smthrs/cli Wave-6B Deep Entry, RunEventStream, Settlement, ControlBri
             Effect.promise(async () => {
               // 1. Settlement pure functions & helpers
               const isSettled = Settlement.settled(kind)
-              assertInv(typeof isSettled === "boolean", "settled returns boolean")
+              assertInv(
+                isSettled === !["control.run.parked", "control.run.started", "control.run.superseded"].includes(kind),
+                "a run is settled once it ended or waits for an answer"
+              )
 
               const settlement: Settlement.Settlement = {
                 runId: "r-settle-1",
@@ -347,7 +350,7 @@ describe("@smthrs/cli Wave-6B Deep Entry, RunEventStream, Settlement, ControlBri
                   "isRemote matches remote"
                 )
                 const hasRec = ControlBridge.hasRecords(opts, { environment: {} })
-                assertInv(typeof hasRec === "boolean", "hasRecords boolean")
+                assertInv(hasRec || !remote, "a remote host has records")
 
                 const ac = new AbortController()
                 ac.abort(new Error("aborted-by-user"))

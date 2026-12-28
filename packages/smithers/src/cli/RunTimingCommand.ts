@@ -35,7 +35,7 @@ export const appendRunTiming = (cli: Cli.Cli, runtime: Bridge.Runtime = {}): Cli
   if (show === undefined || !("run" in show)) {
     throw new CliError.Refused({ fault: "bug", code: "runs_show_unregistered", message: "runs show is not registered" })
   }
-  const timing = (c: any) =>
+  const timing = (c: Parameters<typeof show.run>[0]) =>
     Presentation.guard(c, async () => {
       const runId: string = c.args.run
       if (!Bridge.hasRecords(c.options, runtime)) {
@@ -69,7 +69,7 @@ export const appendRunTiming = (cli: Cli.Cli, runtime: Bridge.Runtime = {}): Cli
     options: (show.options ?? z.object({})).extend({
       timing: z.boolean().default(false).describe("Report where the run's time and tokens went")
     }),
-    run: (c: any) => c.options.timing ? timing(c) : show.run(c)
+    run: (c) => c.options.timing ? timing(c) : show.run(c)
   })
   return cli
 }

@@ -1392,14 +1392,11 @@ rl.on("line", (line) => {
         )
         const child1 = spawn(process.execPath, [trapChild], { detached: true, stdio: "ignore" })
         await new Promise((r) => setTimeout(r, 40))
-        const termPosix = await Effect.runPromise(Detached.terminate(child1, 40))
+        const termPosix = await Effect.runPromise(Detached.terminate(child1, 500))
         const child2 = spawn(process.execPath, [trapChild], { stdio: "ignore" })
         await new Promise((r) => setTimeout(r, 40))
-        const termWin = await Effect.runPromise(Detached.terminate(child2, 40, "win32"))
-        assertInv(
-          typeof termPosix === "boolean" && typeof termWin === "boolean",
-          "Detached.terminate POSIX + win32 handled"
-        )
+        const termWin = await Effect.runPromise(Detached.terminate(child2, 500, "win32"))
+        assertInv(termPosix && termWin, "Detached.terminate ends a child that ignores SIGTERM")
 
         // 8. Operators deep: Integrations doctor (with version:1 + SMITHERS_INTEGRATION_TOKEN_ENV!), Triggers, Memory compact, LocalJobs runEnded, RunnerLane/Job, CronTargets
         const opDeep = join(dir, "op-deep")

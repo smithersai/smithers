@@ -33,7 +33,7 @@
 import type * as AgentRunner from "@smthrs/agent/AgentRunner"
 import { resolveJjBinary } from "@smthrs/jj/node/resolveJjBinary"
 import { Cause, Effect, Option, Schema, Semaphore } from "effect"
-import { spawn, spawnSync } from "node:child_process"
+import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
   accessSync,
@@ -56,6 +56,7 @@ import {
 } from "node:fs"
 import { devNull, tmpdir } from "node:os"
 import { basename, delimiter, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path"
+import * as Tree from "./Tree.ts"
 
 /**
  * A jj command failed, or a path left the checkout.
@@ -284,25 +285,6 @@ const trackGroup = (
   }
 }
 
-/** What `ps` says of process `pid`: gone, its command and seconds since it started, or `uncertain` if `ps` couldn't tell. */
-const processOf = (pid: number) => {
-  const ran = spawnSync("ps", ["-o", "etime=,comm=", "-p", String(pid)], {
-    encoding: "utf8",
-    timeout: 5000,
-    maxBuffer: 64 * 1024
-  })
-  const line = (ran.stdout ?? "").trim()
-  // `ps` exits 1 and prints nothing for a process that isn't there; anything else says nothing about it.
-  if (ran.error !== undefined || ran.status === null || ran.status > 1) return { _tag: "uncertain" } as const
-  if (line === "") return { _tag: "gone" } as const
-  const [etime, ...command] = line.split(/\s+/)
-  const [days, clock] = etime!.includes("-") ? etime!.split("-") as [string, string] : ["0", etime!]
-  const parts = clock.split(":").map(Number)
-  while (parts.length < 3) parts.unshift(0)
-  const elapsedSeconds = Number(days) * 86_400 + parts[0]! * 3_600 + parts[1]! * 60 + parts[2]!
-  return { _tag: "running", command: basename(command.join(" ")), elapsedSeconds } as const
-}
-
 /** Whether process `pid` exists: one this user can't signal counts, so nothing is taken from a runner still there. */
 const isAlive = (pid: number): boolean => {
   try {
@@ -357,14 +339,13 @@ const settleGroup = (path: string): { readonly outcome: string; readonly step?: 
   const { command, owner, pid, startedAt } = record
   // Another runner on this state directory, still alive, owns its groups and its records.
   if (Number.isInteger(owner) && owner > 1 && owner !== process.pid && isAlive(owner)) return { outcome: "owned" }
-  if (!Number.isInteger(pid) || pid <= 1) return kept("read", "malformed")
-  const running = processOf(pid)
-  if (running._tag === "uncertain") return kept("inspect", "ps")
+  if (!Number.isInteger(pid) || pid <= 1 || typeof command !== "string" || !Number.isFinite(startedAt)) {
+    return kept("read", "malformed")
+  }
+  const found = Tree.identify({ pid, command, startedAt })
+  if (found === "uncertain") return kept("inspect", "process_table")
   let outcome = "not_ours"
-  if (
-    running._tag === "running" && running.command === command &&
-    Math.abs(running.elapsedSeconds - (Date.now() - startedAt) / 1000) <= 10
-  ) {
+  if (found === "same") {
     try {
       process.kill(-pid, "SIGKILL")
       outcome = "reaped"
@@ -1022,9 +1003,9 @@ const parseSummary = (line: string): { readonly added: Array<string>; readonly d
  * path's contents, and the change protocol carries no links. `undefined` for a
  * path that is not a regular file. Throws a `read` {@link WorkspaceError} on a
  * link in any component, and when the path changed between its checks and its
- * read.
+ * read. `too_large`, unread, for one over `most` bytes.
  */
-const readRegular = (root: string, path: string): Buffer | undefined => {
+const readRegular = (root: string, path: string, most: number): Buffer | "too_large" | undefined => {
   const file = join(root, path)
   // Each parent must be a real directory; `lstat` never follows the last component.
   const unlinked = (): Stats => {
@@ -1047,6 +1028,7 @@ const readRegular = (root: string, path: string): Buffer | undefined => {
     if (!opened.isFile() || opened.dev !== reached.dev || opened.ino !== reached.ino) {
       throw new WorkspaceError({ step: "read" })
     }
+    if (opened.size > most) return "too_large"
     return readFileSync(fd)
   } finally {
     closeSync(fd)
@@ -1056,7 +1038,9 @@ const readRegular = (root: string, path: string): Buffer | undefined => {
 /**
  * The checkout's change against `base`: each added or modified file's
  * contents in base64, and each deleted path; `undefined` when the change
- * exceeds `limits`. Fails at `read` when an added path is a symbolic link or
+ * exceeds `limits`, which alone decide what is left out: jj's own limit on a
+ * new file, 1 MiB, and the mirror's configuration, which is the agent's to
+ * write, would each leave a file out of the change without failing. Fails at `read` when an added path is a symbolic link or
  * lies under one: the change can't carry a link, and following it would
  * upload the link's target. The diff snapshots the checkout into `mirror`'s
  * repository, so it waits its turn on the mirror.
@@ -1072,13 +1056,28 @@ export const changes = (
 ): Effect.Effect<AgentRunner.Changes | undefined, WorkspaceError> =>
   Effect.gen(function*() {
     // Run inside the checkout: the summary's paths are relative to the working directory.
-    const summary = yield* exclusive(mirror)(jj(
-      ["-R", checkout.dir, "diff", "--summary", "--from", base, "--to", "@"],
+    const diffed = yield* exclusive(mirror)(jj(
+      [
+        "-R",
+        checkout.dir,
+        "diff",
+        "--summary",
+        "--from",
+        base,
+        "--to",
+        "@",
+        "--config",
+        // Zero would be no limit.
+        `snapshot.max-new-file-size=${Math.max(1, limits.bytes)}`,
+        "--config",
+        "snapshot.auto-track=\"all()\""
+      ],
       120_000,
       checkout.dir
-    )).pipe(
-      Effect.flatMap(ok("diff"))
-    )
+    ))
+    const summary = yield* ok("diff")(diffed)
+    // jj leaves out a new file over the size it was given, and only warns: that file alone is over the job's limit.
+    if (diffed.stderr.includes("Refused to snapshot")) return undefined
     const added = new Set<string>()
     const deleted = new Set<string>()
     for (const line of summary.split("\n")) {
@@ -1098,12 +1097,12 @@ export const changes = (
         return yield* new WorkspaceError({ step: "read" })
       }
       const read = yield* Effect.try({
-        try: () => readRegular(root, path),
+        try: () => readRegular(root, path, limits.bytes - bytes),
         catch: () => new WorkspaceError({ step: "read" })
       })
       if (read === undefined) continue
+      if (read === "too_large") return undefined
       bytes += read.byteLength
-      if (bytes > limits.bytes) return undefined
       additions.push({ path, contents: read.toString("base64") })
     }
     return { additions, deletions: [...deleted].sort() }

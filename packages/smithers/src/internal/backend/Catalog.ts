@@ -336,7 +336,7 @@ export const mountCatalog = (cli: Cli.Cli<any, any, any, any>, runtime: Runtime)
         : local && "run" in local && local.options
         ? z.object(optionalKeepingMeta(local.options.shape)).extend(options)
         : z.object(options),
-      run: (context: any) => {
+      run: (context) => {
         if (local && "run" in local && !targetsInstall(context, runtime)) {
           return local.run({ ...context, options: local.options?.parse(context.options) ?? context.options })
         }

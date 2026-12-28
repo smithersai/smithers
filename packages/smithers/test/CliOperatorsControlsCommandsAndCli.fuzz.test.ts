@@ -442,7 +442,10 @@ describe("@smthrs/cli Operator CLIs, ControlCommands, Command/Cli/Entry, Launch,
             ({ kind, verbIdx }) =>
               Effect.sync(() => {
                 const isSettled = Settlement.settled(kind)
-                assertInv(typeof isSettled === "boolean", "Settlement.settled boolean")
+                assertInv(
+                  isSettled === !["control.run.started", "flows.engine.step-started"].includes(kind),
+                  "a run is settled once it ended or waits"
+                )
                 const wf = Settlement.watchFailure(
                   new CliError.Refused({ fault: "infra", code: "lost", message: "lost" }),
                   "run-1",

@@ -572,16 +572,7 @@ export class Client {
     const credential = !options.anonymous && options.token == null
       ? await this.credential(origin, requestSignal)
       : undefined
-    // Decision 0017 §9: a delegate uses only a credential handed to its own process. The person's saved login
-    // (keyring, login file, config) is never a fallback, so the request fails closed before anything is sent.
-    if (this.delegated && credential !== undefined && !["env", "token_file"].includes(credential.resolved.source)) {
-      throw new Refused({
-        fault: "policy",
-        code: "delegate_credential_required",
-        message:
-          "An agent cannot use the saved personal login. Give it a credential issued for the agent in SMITHERS_TOKEN."
-      })
-    }
+    if (this.delegated && credential !== undefined) refuseSavedLogin(credential.resolved.source)
     const token = options.anonymous ? undefined : options.token ?? credential?.resolved.token
     if (token) this.protect(token)
     const remember = (value: unknown) => {
@@ -880,6 +871,23 @@ export class Client {
   }
 }
 
+/**
+ * Decision 0017 §9: a delegate uses only a credential handed to its own
+ * process. The person's saved login (keyring, login file, config) is never a
+ * fallback, so this refuses one before anything is sent.
+ *
+ * @private
+ * @since 1.0.0
+ */
+export const refuseSavedLogin = (source: string): void => {
+  if (["env", "token_file"].includes(source)) return
+  throw new Refused({
+    fault: "policy",
+    code: "delegate_credential_required",
+    message:
+      "An agent cannot use the saved personal login. Give it a credential issued for the agent in SMITHERS_TOKEN."
+  })
+}
 /** @private
  * @since 1.0.0
  */

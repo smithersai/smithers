@@ -242,7 +242,7 @@ describe("@smthrs/cli Wave-8A Deep Control, OwnerLock, SnapshotBudget, NodeDaemo
                   rmSync(lockPath, { force: true })
                 }
 
-                // 2. SnapshotBudget: trimTranscripts & planSessionsReport & chunkSessionsByBytes
+                // 2. SnapshotBudget: trimTranscripts & planSessionsReport
                 const sessions: Array<NodeDaemon.SessionSnapshot> = Array.from({ length: sessionCount }, (_, i) => ({
                   sessionKey: `sess-${nonce}-${i}`,
                   managed: i % 2 === 0,
@@ -287,15 +287,6 @@ describe("@smthrs/cli Wave-8A Deep Control, OwnerLock, SnapshotBudget, NodeDaemo
                   assertInv(plan[0]!.final === false, "first chunk is not final")
                   const totalOut = plan.reduce((acc, p) => acc + p.sessions.length, 0)
                   assertInv(totalOut === sessions.length, "chunks preserve all sessions")
-                }
-
-                const byteChunks = NodeDaemon.chunkSessionsByBytes(sessions, maxBytes)
-                assertInv(byteChunks.length >= 1, "chunkSessionsByBytes non-empty")
-                if (sessions.length === 0) {
-                  assertInv(byteChunks.length === 1 && byteChunks[0]!.length === 0, "empty chunks")
-                } else {
-                  const totalChunked = byteChunks.reduce((acc, c) => acc + c.length, 0)
-                  assertInv(totalChunked === sessions.length, "chunkSessionsByBytes preserves all sessions")
                 }
 
                 // 3. RunListing: request, count, label

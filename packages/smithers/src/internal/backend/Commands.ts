@@ -205,7 +205,7 @@ export const mount = (cli: Cli.Cli<any, any, any, any>, runtime: Runtime) => {
         ? options.extend({ cloud: z.boolean().default(false).describe("Use repository flows and runs on the backend") })
         : options,
       alias: { ...previous?.alias, ...(Object.hasOwn(definition.options.shape, "repo") ? { repo: "R" } : {}) },
-      run: (context: any) => {
+      run: (context: Parameters<NonNullable<typeof previous>["run"]>[0]) => {
         if (previous && !targetsInstall(context, runtime)) {
           return previous.run({ ...context, options: previous.options?.parse(context.options) ?? context.options })
         }

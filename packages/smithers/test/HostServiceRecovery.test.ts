@@ -2,7 +2,16 @@ import { Effect, Metric } from "effect"
 import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { once } from "node:events"
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
@@ -20,7 +29,9 @@ const fixture = () => {
   mkdirSync(join(bundle, "bin"), { recursive: true })
   const content = "#!/bin/sh\nprintf '%s\\n' \"$0\" \"$@\"\n"
   const files = ["bin/smithers-server", "bin/smithers-backend", "bin/msb"].map((path) => {
-    writeFileSync(join(bundle, path), content, { mode: 0o755 })
+    writeFileSync(join(bundle, path), content)
+    // The manifest declares this mode, so the umask must not narrow it.
+    chmodSync(join(bundle, path), 0o755)
     return { path, sha256: createHash("sha256").update(content).digest("hex"), stage: "test", mode: 0o755 }
   })
   writeFileSync(

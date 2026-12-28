@@ -42,7 +42,7 @@ import * as AgentRunner from "@smthrs/agent/AgentRunner"
 import * as Transcript from "@smthrs/agent/Transcript"
 import * as RetryPolicy from "@smthrs/flow/RetryPolicy"
 import * as ScopedProcess from "@smthrs/platform-node/ScopedProcess"
-import { Cause, Deferred, Effect, Exit, Fiber, type Latch, Option, Queue, Schema, Stream } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, type Latch, Option, Queue, Schema, Semaphore, Stream } from "effect"
 import {
   chmodSync,
   closeSync,
@@ -823,14 +823,20 @@ const session = (options: {
         yield* prompt(steer)
         yield* steerLog(steer.id, { mode, outcome: "handed", durationMs: Date.now() - startedAt })
       })
+    // One hand-over at a time, and none once the change is being collected: a steer taken then stays out of the ledger,
+    // unread, so the host still lists it for whoever continues the work.
+    const handing = Semaphore.makeUnsafe(1)
+    let collecting = false
     yield* Effect.gen(function*() {
-      while (true) {
+      while (!collecting) {
         const steer = yield* Queue.take(control.steers)
-        // Never twice: one handed over before a restart, read or not, is the agent's already.
-        if (ledger[steer.id] !== undefined) continue
-        ledger[steer.id] = "handed"
-        yield* save()
-        yield* handOver(steer)
+        yield* handing.withPermits(1)(Effect.gen(function*() {
+          // Never twice: one handed over before a restart, read or not, is the agent's already.
+          if (collecting || ledger[steer.id] !== undefined) return
+          ledger[steer.id] = "handed"
+          yield* save()
+          yield* handOver(steer)
+        }))
       }
     }).pipe(Effect.forkScoped)
     let stop: Acp.StopReason
@@ -878,6 +884,17 @@ const session = (options: {
       ])
       if (settled === "steered") continue
       if (settled !== "quiet") return yield* stopped(settled, sessionId, undefined)
+      // A steer being handed over as the quiet ended starts a turn, which is waited on like any other.
+      const last = yield* Effect.raceFirst(
+        handing.withPermits(1)(Effect.gen(function*() {
+          const started = yield* Queue.clear(turns)
+          collecting = started.length === 0
+          return collecting ? "collect" as const : "steered" as const
+        })),
+        signal
+      )
+      if (last === "steered") continue
+      if (last !== "collect") return yield* stopped(last, sessionId, undefined)
       break
     }
     // A Stop, the claim lost, a suspension, or the deadline still wins while the tree stops and the change is

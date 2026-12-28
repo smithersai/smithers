@@ -504,6 +504,47 @@ describe("smthrs runner serve", () => {
     expect(row.delivered).toEqual(["steer-3"])
   }, 90_000)
 
+  test("a steer that comes while the change is being collected isn't taken from the host", async () => {
+    configure()
+    const reached = join(root, "diff-reached")
+    const release = join(root, "diff-release")
+    const jj = join(root, "jj-waits-in-diff")
+    writeFileSync(
+      jj,
+      `#!/bin/sh\ncase " $* " in *" diff "*) touch "${reached}"; while [ ! -e "${release}" ]; do sleep 0.1; done;; esac\n` +
+        `exec "${resolveJjBinary().path}" "$@"\n`
+    )
+    chmodSync(jj, 0o755)
+    const before = process.env["SMITHERS_JJ_PATH"]
+    process.env["SMITHERS_JJ_PATH"] = jj
+    try {
+      const row = host.enqueue(Host.task({ base: mirror.base, prompt: "add the line `alpha` to `NOTES.md`" }))
+      serveInProcess()
+      await until(() => existsSync(reached), 60_000)
+      const beats = row.heartbeats
+      row.steers = [{ id: "steer-late", text: "add the line `late` to `NOTES.md`" }]
+      // Two heartbeats answer with the steer, so the session has it.
+      await until(() => row.heartbeats >= beats + 3)
+      writeFileSync(release, "")
+      const outcome = await host.settled(row, 60_000)
+      expect(outcome._tag).toBe("Done")
+      if (outcome._tag !== "Done") return
+      expect(outcome.changes.additions.map((file) => [file.path, decode(file.contents)])).toEqual([
+        ["NOTES.md", "alpha\n"]
+      ])
+      // The host still lists it for whoever continues the work, and no transcript says the agent was given it.
+      expect(row.delivered).toEqual([])
+      expect(row.steers.map((steer) => steer.id)).toEqual(["steer-late"])
+      const { events } = await host.transcribed(row)
+      expect(events.filter((event) => event.kind === Transcript.KINDS.steer)).toEqual([])
+      expect(events.at(-1)?.kind).toBe(Transcript.KINDS.end)
+    } finally {
+      writeFileSync(release, "")
+      if (before === undefined) delete process.env["SMITHERS_JJ_PATH"]
+      else process.env["SMITHERS_JJ_PATH"] = before
+    }
+  }, 120_000)
+
   test(
     "a cancel that orphans a command started deep in the tree, after its parent was seen, still ends it",
     async () => {

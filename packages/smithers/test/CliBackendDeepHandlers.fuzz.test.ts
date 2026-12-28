@@ -610,7 +610,10 @@ describe("@smthrs/cli Backend Deep Handlers (HostService, Auth, Session, Workspa
           }
           assertInv(typeof History.stateLabel(item) === "string", "stateLabel")
           assertInv(["needs-you", "working", "done"].includes(History.groupOf(item)), "groupOf")
-          assertInv(typeof History.outOfLanes(item) === "boolean", "outOfLanes")
+          assertInv(
+            History.outOfLanes(item) === ["proposed", "blocked", "cancelled"].includes(state),
+            `only a proposal or ended work is out of the lanes: ${state}`
+          )
           assertInv(typeof History.itemLine(item, [{ id: "c1", description: "desc" }]) === "string", "itemLine")
           assertInv(typeof History.receiptLine(item) === "string", "receiptLine")
           assertInv(typeof History.machineLine(item) === "string", "machineLine")

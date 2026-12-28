@@ -166,6 +166,37 @@ Embedded `makeCli` hosts may supply `mcpStdio: { input, output }`; the CLI
 provides these streams as its Effect transport service. EOF, input failure and
 abort release the input pipe and listeners. The default uses process stdio.
 
+## Connect to a hosted server
+
+`smthrs mcp login --origin <origin> [--repo <owner/name>]` signs in to a hosted
+Smithers MCP server in your browser and stores its token in
+`$XDG_CONFIG_HOME/smithers/mcp-tokens.json`, mode `0600`, one per origin and
+repository. `smthrs mcp serve` with the same options then bridges an MCP client's
+stdio to that server:
+
+```json
+{ "command": "smthrs", "args": ["mcp", "serve", "--repo", "acme/app"] }
+```
+
+The browser returns to a listener on `127.0.0.1`. Only an answer that carries this
+sign-in's state ends it; any other request is refused and the sign-in goes on
+waiting, for up to 5 minutes. Without a browser, open the printed URL yourself.
+
+| Refusal | Meaning |
+| --- | --- |
+| `mcp_server_unreachable` | The server didn't answer within 30 seconds, or couldn't be reached. |
+| `mcp_metadata_invalid` | The server names a sign-in address that isn't a URL. |
+| `mcp_oauth_denied` | The person refused, or the server did. |
+| `mcp_oauth_invalid` | The server's answer had no authorization code. |
+| `mcp_oauth_timeout` | Nobody finished the sign-in in time. |
+| `mcp_token_store_invalid` | The token file is damaged or from a later version. It is left as it is; move it away and sign in again. |
+| `mcp_token_store_busy` | Another process held the token file for 5 seconds. |
+
+The bridge writes one JSON-RPC message per line. When the server answers a request
+with anything else, such as a proxy's error page or more than 10 MiB, the client gets
+a JSON-RPC error that names the HTTP status. A 401 answers error `-32001` with the
+`mcp login` command to run.
+
 ## The other direction
 
 `--mcp-config <path>` is not this feature. It names a JSON array of MCP servers

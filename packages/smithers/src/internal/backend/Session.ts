@@ -72,6 +72,17 @@ export const normalizeOrigin = (raw: string): string => {
   return url.origin
 }
 /**
+ * Whether an origin's host is this machine: `localhost`, `127.0.0.0/8` or
+ * `::1`, whole. `localhost.example.com` is another machine.
+ *
+ * @private
+ * @since 1.0.0
+ */
+export const isLoopback = (origin: string): boolean => {
+  const host = URL.parse(origin)?.hostname
+  return host === "localhost" || host === "[::1]" || (host !== undefined && /^127(?:\.\d{1,3}){3}$/.test(host))
+}
+/**
  * @private
  * @since 1.0.0
  */
@@ -390,7 +401,7 @@ export class Session {
     }
     if (!origin.includes("://")) {
       if (configured && new URL(configured).hostname.replace(/^api\./, "") === origin) origin = configured
-      else {origin = /^(localhost|127\.|\[::1\])/.test(origin)
+      else {origin = isLoopback(`http://${origin}`)
           ? `http://${origin}`
           : `https://${origin.startsWith("api.") ? origin : `api.${origin}`}`}
     }
@@ -506,6 +517,8 @@ export class Session {
       }
       checkLookup(signal)
       if (result.code === 0) return result.stdout.trim() || ""
+      // "Not found" answers a lookup or a deletion: the entry isn't there. A store that says it kept nothing.
+      if (action === "set") throw storageFailed(action)
       if (
         result.code === 44 || /not found|could not be found|cannot find/i.test(result.stderr || "") ||
         (process.platform === "linux" && result.code === 1 && !result.stderr)

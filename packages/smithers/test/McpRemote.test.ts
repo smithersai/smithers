@@ -199,6 +199,78 @@ describe("remote MCP framing", () => {
     }
   })
 
+  /** What the bridge writes for one line of input, answered by `response`. */
+  const bridged = async (line: string, response: () => Response) => {
+    const input = new PassThrough()
+    const output = new PassThrough()
+    const running = serveMcpStdioBridge({ input, output, token, fetchImpl: async () => response() })
+    input.end(`${line}\n`)
+    await running
+    return String(output.read() ?? "")
+  }
+  const failed = (id: unknown, status: number, what = "without a JSON-RPC message") => ({
+    jsonrpc: "2.0",
+    id,
+    error: { code: -32000, message: `Smithers MCP endpoint answered HTTP ${status} ${what}` }
+  })
+
+  test.each<[string, () => Response, number]>([
+    ["a gateway's HTML page", () => new Response("<html>\n502\n</html>", { status: 502 }), 502],
+    ["an empty failure", () => new Response("", { status: 500 }), 500],
+    ["an empty success", () => new Response("", { status: 200 }), 200],
+    ["a rate limiter's JSON", () => Response.json({ error: "rate_limited" }, { status: 429 }), 429],
+    ["a JSON string", () => Response.json("upstream unavailable"), 200],
+    ["an empty batch", () => Response.json([]), 200]
+  ])("%s becomes one JSON-RPC error for the request", async (_name, response, status) => {
+    const written = await bridged(ping(4), response)
+    expect(written.split("\n")).toHaveLength(2)
+    expect(JSON.parse(written)).toEqual(failed(4, status))
+  })
+
+  test("a message printed over several lines reaches the client on one", async () => {
+    const message = { jsonrpc: "2.0", id: 4, result: { text: "a\nb" } }
+    const written = await bridged(ping(4), () => new Response(JSON.stringify(message, null, 2)))
+    expect(written).toBe(`${JSON.stringify(message)}\n`)
+  })
+
+  test("a server's own JSON-RPC error passes unchanged, whatever its HTTP status", async () => {
+    const message = { jsonrpc: "2.0", id: 4, error: { code: -32602, message: "bad argument" } }
+    expect(JSON.parse(await bridged(ping(4), () => Response.json(message, { status: 400 })))).toEqual(message)
+  })
+
+  test("a failed batch answers each request in it, and nothing that asked for no answer", async () => {
+    const batch = `[${ping(1)},{"jsonrpc":"2.0","method":"notifications/initialized"},${ping(2)}]`
+    const written = await bridged(batch, () => new Response("down", { status: 503 }))
+    expect(JSON.parse(written)).toEqual([failed(1, 503), failed(2, 503)])
+  })
+
+  test.each([
+    ["a notification", "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"],
+    ["an answer of the client's", "{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{}}"]
+  ])("%s that fails is not answered", async (_name, line) => {
+    expect(await bridged(line, () => new Response("down", { status: 503 }))).toBe("")
+    expect(await bridged(line, () => new Response("", { status: 401 }))).toBe("")
+  })
+
+  test("a response over the frame limit is cut off and answered as an error", async () => {
+    let sent = 0
+    let cancelled = false
+    const body = () =>
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          sent++
+          controller.enqueue(new Uint8Array(1024 * 1024).fill(0x20))
+        },
+        cancel() {
+          cancelled = true
+        }
+      })
+    const written = await bridged(ping(4), () => new Response(body()))
+    expect(JSON.parse(written)).toEqual(failed(4, 200, "with more than 10 MiB"))
+    expect(cancelled).toBe(true)
+    expect(sent).toBeLessThan(20)
+  })
+
   test.each(["abort", "close"])("stops without late writes during a pending request (%s)", async (mode) => {
     const input = new PassThrough()
     const output = new PassThrough()

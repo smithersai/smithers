@@ -175,6 +175,35 @@ const refusedAt = (
     )
   )
 
+test("the job's own limits decide what a change holds, not jj's nor the agent's configuration", async () => {
+  const mirror = Host.mirror(root)
+  const checkout = Workspace.of(join(root, "state"), "sized")
+  expect(made(await Effect.runPromise(Effect.exit(Workspace.create(mirror.path, mirror.base, checkout))))).toBe("made")
+  const roomy = { files: 10, bytes: 4 * 1024 * 1024 }
+  const read = (job: typeof roomy) => Effect.runPromise(Workspace.changes(checkout, mirror.base, job, mirror.path))
+  const sizes = (changes: Awaited<ReturnType<typeof read>>) =>
+    changes?.additions.map((file) => [file.path, Buffer.from(file.contents, "base64").byteLength])
+
+  // jj leaves a new file over 1 MiB out by default, and says so only in a warning.
+  writeFileSync(join(checkout.dir, "large.bin"), Buffer.alloc(2 * 1024 * 1024, 7))
+  writeFileSync(join(checkout.dir, "small.txt"), "small\n")
+  expect(sizes(await read(roomy))).toEqual([["large.bin", 2 * 1024 * 1024], ["small.txt", 6]])
+
+  // The agent can write the mirror's configuration: neither key it might set takes a file out of the change.
+  const jj = (args: Array<string>) => execFileSync(resolveJjBinary().path, args, { cwd: checkout.dir, stdio: "pipe" })
+  jj(["config", "set", "--repo", "snapshot.max-new-file-size", "10"])
+  jj(["config", "set", "--repo", "snapshot.auto-track", "none()"])
+  writeFileSync(join(checkout.dir, "after.txt"), "written after\n")
+  expect(sizes(await read(roomy))).toEqual([["after.txt", 14], ["large.bin", 2 * 1024 * 1024], ["small.txt", 6]])
+
+  // One new file over the job's limit, and files that are over it only together.
+  writeFileSync(join(checkout.dir, "huge.bin"), Buffer.alloc(roomy.bytes + 1, 7))
+  expect(await read(roomy)).toBeUndefined()
+  rmSync(join(checkout.dir, "huge.bin"))
+  expect(await read({ files: 10, bytes: 2 * 1024 * 1024 + 19 })).toBeUndefined()
+  expect(sizes(await read({ files: 10, bytes: 2 * 1024 * 1024 + 20 }))).toHaveLength(3)
+}, 120_000)
+
 test("an added symbolic link fails the read and uploads nothing of its target", async () => {
   const mirror = Host.mirror(root)
   const checkout = Workspace.of(join(root, "state"), "linked")
@@ -894,6 +923,24 @@ test("reaping ends only a dead runner's group, led by the process it recorded", 
   expect(readdirSync(groups)).toEqual([`${liveRunners.pid!}.json`])
 }, 60_000)
 
+test("a record that doesn't say which process it means is kept, and the others are still settled", async () => {
+  const stateDir = join(root, "state")
+  const groups = join(stateDir, "groups")
+  mkdirSync(groups, { recursive: true })
+  const leader = spawn("sleep", ["300"], { detached: true, stdio: "ignore" })
+  children.push(leader)
+  const orphan = spawn("sleep", ["300"], { detached: true, stdio: "ignore" })
+  children.push(orphan)
+  const whole = { owner: 1 << 30, command: "sleep", startedAt: Date.now() }
+  writeFileSync(join(groups, "1-no-command.json"), JSON.stringify({ ...whole, pid: leader.pid, command: undefined }))
+  writeFileSync(join(groups, "2-no-start.json"), JSON.stringify({ ...whole, pid: leader.pid, startedAt: undefined }))
+  writeFileSync(join(groups, "3-whole.json"), JSON.stringify({ ...whole, pid: orphan.pid }))
+  await Effect.runPromise(Workspace.reapGroups(stateDir))
+  await until(() => !alive(orphan.pid!), 10_000)
+  expect(alive(leader.pid!)).toBe(true)
+  expect(readdirSync(groups).sort()).toEqual(["1-no-command.json", "2-no-start.json"])
+}, 60_000)
+
 // Astra's review of the route-on stack: the record of a finished command was unlinked unguarded in the child's event
 // callback, so an error under groups/ escaped and could end the runner; and a record that couldn't be read, or a process
 // that couldn't be inspected, was dropped, losing the only way to reap a group still running.
@@ -938,14 +985,16 @@ test(
     }
     expect(existsSync(record)).toBe(true)
     expect(alive(leader.pid!)).toBe(true)
-    // The process can't be inspected: no `ps` on the path.
+    // No `ps` on the path. Linux reads its process table itself; elsewhere the process can't be inspected.
     const empty = join(root, "no-tools")
     mkdirSync(empty)
     await withEnv({ PATH: empty }, () => Effect.runPromise(Workspace.reapGroups(stateDir)))
-    expect(existsSync(record)).toBe(true)
-    expect(alive(leader.pid!)).toBe(true)
-    // Both clear: reaped.
-    await Effect.runPromise(Workspace.reapGroups(stateDir))
+    if (process.platform !== "linux") {
+      expect(existsSync(record)).toBe(true)
+      expect(alive(leader.pid!)).toBe(true)
+      // Both clear: reaped.
+      await Effect.runPromise(Workspace.reapGroups(stateDir))
+    }
     await until(() => !alive(leader.pid!), 10_000)
     expect(existsSync(record)).toBe(false)
   },

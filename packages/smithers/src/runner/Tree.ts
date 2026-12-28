@@ -11,10 +11,17 @@
  */
 
 import { Effect } from "effect"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
+import { readdirSync, readFileSync } from "node:fs"
+import { basename } from "node:path"
 
-/** One process: its parent, whether it is a zombie, its CPU seconds so far, and its start time as `ps` prints it. */
-interface Entry {
+/**
+ * One process: its parent, whether it is a zombie, its CPU seconds so far, and its start time as the host gives it.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export interface Entry {
   readonly ppid: number
   readonly zombie: boolean
   readonly cpu: number
@@ -35,8 +42,58 @@ export const cpuOf = (text: string): number => {
   return Number(days) * 86_400 + parts.reduce((total, part) => total * 60 + part, 0)
 }
 
+/** Linux counts a process's CPU time and its start in these on every machine Node runs on. */
+const TICKS_PER_SECOND = 100
+
+/** Linux cuts a process's name to this many bytes. */
+const NAME_BYTES = 15
+
+/**
+ * A `/proc/<pid>/stat` line, `pid (name) state ppid ...`: its name, which may hold spaces and parentheses of its own,
+ * and the fields after it.
+ */
+const splitStat = (text: string): { readonly name: string; readonly fields: ReadonlyArray<string> } => ({
+  name: text.slice(text.indexOf("(") + 1, text.lastIndexOf(")")),
+  fields: text.slice(text.lastIndexOf(")") + 2).split(" ")
+})
+
+/**
+ * Every process on a Linux host by pid, from `/proc`, which a slim image without `ps` has too. A `proc` that doesn't
+ * list this process answers for none.
+ *
+ * @category constructors
+ * @since 1.0.0
+ */
+export const procTable = (proc = "/proc"): ReadonlyMap<number, Entry> | undefined => {
+  const entries = new Map<number, Entry>()
+  let names: ReadonlyArray<string>
+  try {
+    names = readdirSync(proc)
+  } catch {
+    return undefined
+  }
+  for (const name of names) {
+    if (!/^\d+$/.test(name)) continue
+    let text: string
+    try {
+      text = readFileSync(`${proc}/${name}/stat`, "latin1")
+    } catch {
+      // It exited since the directory was read.
+      continue
+    }
+    const { fields } = splitStat(text)
+    entries.set(Number(name), {
+      ppid: Number(fields[1]),
+      zombie: fields[0] === "Z",
+      cpu: (Number(fields[11]) + Number(fields[12])) / TICKS_PER_SECOND,
+      started: fields[19] ?? ""
+    })
+  }
+  return entries.has(process.pid) ? entries : undefined
+}
+
 /** Every process on the host by pid, or none when `ps` can't answer: a table it couldn't read proves nothing gone. */
-const table = (): Map<number, Entry> | undefined => {
+const psTable = (): ReadonlyMap<number, Entry> | undefined => {
   const entries = new Map<number, Entry>()
   let text: string
   try {
@@ -61,6 +118,79 @@ const table = (): Map<number, Entry> | undefined => {
     }
   }
   return entries
+}
+
+const table = process.platform === "linux" ? procTable : psTable
+
+/** A process running now: its name, and the seconds since it started. */
+interface Running {
+  readonly name: string
+  readonly elapsedSeconds: number
+}
+
+/** Process `pid` from `proc`: `undefined` when it ended, `uncertain` when the table can't say. */
+const procProcess = (pid: number, proc: string): Running | "uncertain" | undefined => {
+  const read = (of: number) => splitStat(readFileSync(`${proc}/${of}/stat`, "latin1"))
+  try {
+    // Both starts count from the machine's own, so their difference holds whatever uptime a container is shown.
+    const own = Number(read(process.pid).fields[19])
+    try {
+      const { fields, name } = read(pid)
+      if (fields[0] === "Z") return undefined
+      return { name, elapsedSeconds: process.uptime() + (own - Number(fields[19])) / TICKS_PER_SECOND }
+    } catch (error) {
+      return ["ENOENT", "ESRCH"].includes((error as NodeJS.ErrnoException).code ?? "") ? undefined : "uncertain"
+    }
+  } catch {
+    return "uncertain"
+  }
+}
+
+/** Process `pid` as `ps` prints it: `undefined` when it isn't there, `uncertain` when `ps` can't say. */
+const psProcess = (pid: number): Running | "uncertain" | undefined => {
+  const ran = spawnSync("ps", ["-o", "etime=,comm=", "-p", String(pid)], {
+    encoding: "utf8",
+    timeout: 5000,
+    maxBuffer: 64 * 1024
+  })
+  const line = (ran.stdout ?? "").trim()
+  // `ps` exits 1 and prints nothing for a process that isn't there; anything else says nothing about it.
+  if (ran.error !== undefined || ran.status === null || ran.status > 1) return "uncertain"
+  if (line === "") return undefined
+  const [elapsed, ...command] = line.split(/\s+/)
+  return { name: basename(command.join(" ")), elapsedSeconds: cpuOf(elapsed!) }
+}
+
+/**
+ * A process a runner started: its id, the name of the program it ran, and when, in milliseconds since the epoch.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export interface Started {
+  readonly pid: number
+  readonly command: string
+  readonly startedAt: number
+}
+
+/**
+ * Whether the process with a recorded id is still the recorded one: an id is used again, so its name and its age must
+ * agree too. `uncertain` when the host's process table can't be read, which proves nothing gone. `proc` is where that
+ * table is, on a host that has one; the others are asked through `ps`.
+ *
+ * @category predicates
+ * @since 1.0.0
+ */
+export const identify = (
+  { command, pid, startedAt }: Started,
+  proc = process.platform === "linux" ? "/proc" : undefined
+): "same" | "other" | "uncertain" => {
+  const found = proc === undefined ? psProcess(pid) : procProcess(pid, proc)
+  if (found === "uncertain") return "uncertain"
+  const name = proc === undefined ? command : Buffer.from(command).subarray(0, NAME_BYTES).toString("latin1")
+  return found?.name === name && Math.abs(found.elapsedSeconds - (Date.now() - startedAt) / 1000) <= 10
+    ? "same"
+    : "other"
 }
 
 const alive = (pid: number): boolean => {

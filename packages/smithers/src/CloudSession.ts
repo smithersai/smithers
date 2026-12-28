@@ -11,8 +11,9 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import * as CliError from "./CliError.ts"
 import { processHost, resolveRepo } from "./commands/Open.ts"
+import * as Delegate from "./Delegate.ts"
 import { auth } from "./internal/backend/Auth.ts"
-import { chunksOf, Client } from "./internal/backend/Client.ts"
+import { chunksOf, Client, refuseSavedLogin } from "./internal/backend/Client.ts"
 import { Session } from "./internal/backend/Session.ts"
 
 /**
@@ -85,7 +86,10 @@ export interface Cloud {
 }
 
 /**
- * The signed-in session, or undefined when there is no origin or no login.
+ * The signed-in session, or undefined when there is no origin or no login. A
+ * login that can't be read, such as one in a locked keychain, rejects: it is
+ * not the same as none. An agent acting for the person is refused their saved
+ * login, as the CLI's own client refuses it, and each request says it acts.
  *
  * @category constructors
  * @since 1.0.0
@@ -95,10 +99,13 @@ export const signedIn = async (env: Readonly<Record<string, string | undefined>>
   let resolved: Awaited<ReturnType<Session["resolve"]>>
   try {
     resolved = await session.resolve()
-  } catch {
-    return undefined
+  } catch (error) {
+    if (error instanceof CliError.Refused && error.code === "not_configured") return undefined
+    throw error
   }
   if (resolved === undefined) return undefined
+  const delegated = Delegate.principalOf(env) === "agent"
+  if (delegated) refuseSavedLogin(resolved.source)
   const { api_url: origin, token } = resolved
   const call = async (method: "GET" | "POST", path: string, body: unknown, signal?: AbortSignal): Promise<unknown> => {
     // Only a path on this origin: the token never goes to another host.
@@ -115,6 +122,7 @@ export const signedIn = async (env: Readonly<Record<string, string | undefined>>
       headers: {
         authorization: `token ${token}`,
         accept: "application/json",
+        ...(delegated ? { "Smithers-Act": "agent" } : {}),
         ...(method === "POST" ? { "content-type": "application/json" } : {})
       },
       ...(method === "POST" ? { body: JSON.stringify(body) } : {}),

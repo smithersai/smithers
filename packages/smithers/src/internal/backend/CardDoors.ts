@@ -26,7 +26,7 @@ export const mountCardDoors = (cli: Cli.Cli<any, any, any, any>, runtime: Runtim
     const door = Cli.create("root").command(name, {
       description: row.summary,
       mcp: false,
-      run: (context: any) =>
+      run: (context) =>
         Presentation.guard(context, async () => {
           if (Presentation.current()?.transport === "mcp") {
             throw new Refused({

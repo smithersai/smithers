@@ -18,6 +18,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -26,7 +28,7 @@ import {
 } from "node:fs"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { PassThrough } from "node:stream"
 import { describe, expect, it } from "vitest"
@@ -119,11 +121,18 @@ describe("@smthrs/cli Wave-9D Deep Runner, History, Operators, Evaluation, Claud
         if (sleeper.pid !== undefined) {
           writeFileSync(
             join(stateDir, "groups", "live.json"),
-            JSON.stringify({ pid: sleeper.pid, startedAt: Date.now() })
+            JSON.stringify({
+              pid: sleeper.pid,
+              owner: 1 << 30,
+              command: basename(process.execPath),
+              startedAt: Date.now()
+            })
           )
         }
         try {
           await Effect.runPromise(Workspace.reapGroups(stateDir))
+          // A record that can't be read, or names no command, stays; the live orphan is killed and its record goes.
+          expect(readdirSync(join(stateDir, "groups")).sort()).toEqual(["bad.json", "dead.json"])
         } finally {
           try {
             if (sleeper.pid !== undefined) process.kill(-sleeper.pid, "SIGKILL")
@@ -854,14 +863,19 @@ describe("@smthrs/cli Wave-9D Deep Runner, History, Operators, Evaluation, Claud
         const tokFile = join(tmp, "mcp-tokens.json")
         writeFileSync(tokFile, "{bad")
         expect(McpRemote.readStoredToken(tokFile, "https://example.com")).toBeUndefined()
-        McpRemote.writeStoredToken(tokFile, {
+        const expired = {
           origin: "https://example.com",
           repo: null,
           token: "tok-expired",
           scope: "mcp",
           expiresAt: new Date(Date.now() - 5000).toISOString(),
           updatedAt: new Date(Date.now() - 10000).toISOString()
-        })
+        }
+        // A file it can't read may hold other logins: it is left as it was.
+        expect(() => McpRemote.writeStoredToken(tokFile, expired)).toThrow("is not a token file this version can read")
+        expect(readFileSync(tokFile, "utf8")).toBe("{bad")
+        rmSync(tokFile)
+        McpRemote.writeStoredToken(tokFile, expired)
         expect(McpRemote.readStoredToken(tokFile, "https://example.com")).toBeUndefined()
 
         // Local loopback server for OAuth login & stdio bridge
@@ -949,10 +963,11 @@ describe("@smthrs/cli Wave-9D Deep Runner, History, Operators, Evaluation, Claud
           await expect(
             McpRemote.loginMcpRemote({ origin, storePath: tokFile, openBrowser: autoCallback })
           ).rejects.toThrow()
+          // A callback that carries another state is no answer: the login goes on waiting for its own.
           mode = "bad_state"
           await expect(
-            McpRemote.loginMcpRemote({ origin, storePath: tokFile, openBrowser: autoCallback })
-          ).rejects.toThrow()
+            McpRemote.loginMcpRemote({ origin, storePath: tokFile, openBrowser: autoCallback, timeoutMs: 300 })
+          ).rejects.toMatchObject({ code: "mcp_oauth_timeout" })
           mode = "tok_fail"
           await expect(
             McpRemote.loginMcpRemote({ origin, storePath: tokFile, openBrowser: autoCallback })

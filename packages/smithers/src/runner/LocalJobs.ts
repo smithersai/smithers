@@ -18,7 +18,7 @@
  * temporary file and renamed over the old one, so a kill at any point leaves
  * the last complete write. The store reads them all when it opens and keeps
  * them in memory; only this process writes them. A file that doesn't decode
- * is left where it is and logged: its job's status fails
+ * is left where it is and logged: its job's start, status and cancel fail
  * {@link AgentRunner.AgentJobsUnavailable} and nothing claims it.
  *
  * A job's transcript events are appended, once each and in order, to
@@ -278,8 +278,15 @@ export const make = (stateDir: string, options: Options = {}) =>
         )
       )
 
+    /** Refuses a key whose file didn't decode: the file is the only record of its job, so nothing replaces it. */
+    const readable = (key: string) =>
+      Effect.suspend(() =>
+        corrupt.has(`${fileOf(key)}.json`) ? Effect.fail(new AgentRunner.AgentJobsUnavailable()) : Effect.void
+      )
+
     const cancelKey = (key: string) =>
       Effect.gen(function*() {
+        yield* readable(key)
         const row = rows.get(key)
         const now = yield* Clock.currentTimeMillis
         if (row === undefined) {
@@ -336,6 +343,7 @@ export const make = (stateDir: string, options: Options = {}) =>
     const jobs = AgentRunner.AgentJobs.of({
       start: (task, key) =>
         Effect.gen(function*() {
+          yield* readable(key)
           if (rows.has(key)) return
           const { origin, generation } = AgentRunner.parseKey(key)
           const now = yield* Clock.currentTimeMillis
@@ -364,7 +372,7 @@ export const make = (stateDir: string, options: Options = {}) =>
         }).pipe(unavailableJobs),
       status: (key) =>
         Effect.gen(function*() {
-          if (corrupt.has(`${fileOf(key)}.json`)) return yield* new AgentRunner.AgentJobsUnavailable()
+          yield* readable(key)
           yield* learnQueue
           const row = rows.get(key)
           // A key with no job was never queued: another generation.
@@ -458,6 +466,8 @@ export const make = (stateDir: string, options: Options = {}) =>
             lines += `${encodeEvent(event)}\n`
             next++
           }
+          // An append that fails may have written part of its text, so what the file holds is read from it again.
+          nexts.delete(request.key)
           if (lines !== "") yield* fs.writeFileString(file, lines, { flag: "a", mode: 0o600 })
           nexts.set(request.key, next)
           return { next }
@@ -498,15 +508,15 @@ export const make = (stateDir: string, options: Options = {}) =>
       )
 
     /**
-     * The next seq a transcript file lacks: one past its last whole line. A line a kill cut short is dropped, so the
-     * next append starts on a line of its own.
+     * The next seq a transcript file lacks: one past its last whole line. A line a kill or a full disk cut short is
+     * dropped in place, so the next append starts on a line of its own and no whole line is ever written again.
      */
     const readNext = (file: string) =>
       Effect.gen(function*() {
         if (!(yield* fs.exists(file))) return 0
         const text = yield* fs.readFileString(file)
         const whole = text.slice(0, text.lastIndexOf("\n") + 1)
-        if (whole !== text) yield* fs.writeFileString(file, whole, { mode: 0o600 })
+        if (whole !== text) yield* fs.truncate(file, Buffer.byteLength(whole))
         const last = whole.trimEnd().split("\n").at(-1)!
         return Option.match(decodeEvent(last), { onNone: () => 0, onSome: (event) => event.seq + 1 })
       })

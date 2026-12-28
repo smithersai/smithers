@@ -22,7 +22,7 @@ afterEach(async () => {
   for (const host of hosts.splice(0).reverse()) await host.close()
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
 })
-const fixture = async (env: Record<string, string> = {}) => {
+const fixture = async (env: Record<string, string> = {}, write: (text: string) => void = () => {}) => {
   const home = await mkdtemp(join(tmpdir(), "one-cli-auth-"))
   dirs.push(home)
   const controller = new AbortController()
@@ -36,7 +36,7 @@ const fixture = async (env: Record<string, string> = {}) => {
       ...env
     },
     signal: controller.signal,
-    stderr: { write: () => {}, isTTY: false, columns: 80 }
+    stderr: { write, isTTY: false, columns: 80 }
   })
   return { c, home, controller }
 }
@@ -133,6 +133,21 @@ describe("browser consent", () => {
     const { c, controller } = await fixture()
     await expect(browserLogin(c, "https://api.example.test", false, "", () => controller.abort())).rejects.toThrow(
       "cancelled"
+    )
+  })
+  it.each([
+    ["http://lan-a:4000", true],
+    ["http://localhost.example.com:4000", true],
+    ["http://127.0.0.1:4000", false],
+    ["http://localhost:4000", false],
+    ["https://api.example.test", false]
+  ])("warns before a login token goes to %s in the clear: %s", async (origin, warned) => {
+    let written = ""
+    const { c } = await fixture({ SMITHERS_API_ORIGIN: origin }, (text) => void (written += text))
+    Object.defineProperty(process, "stdin", { configurable: true, value: Readable.from(["a-token"]) })
+    expect(await auth["auth login"]!(c, {}, { "with-token": true })).toMatchObject({ status: "logged_in" })
+    expect(written).toBe(
+      warned ? `Warning: ${origin} is not encrypted. Anyone on the network can read the login token.\n` : ""
     )
   })
   it("refuses an Observe login before browser consent when observe_url is not configured", async () => {

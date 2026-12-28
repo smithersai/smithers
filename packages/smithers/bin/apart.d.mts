@@ -12,8 +12,8 @@ export declare const targetCommands: ReadonlySet<string>
 /** The variables the second start is started with. */
 export declare const startVariables: ReadonlySet<string>
 
-/** The command a start names: its first argument that is not a flag. */
-export declare const commandOf: (args: ReadonlyArray<string>) => string | undefined
+/** Whether a start may run a repository's targets, whatever flags come before its command. */
+export declare const runsTargets: (args: ReadonlyArray<string>) => boolean
 
 /** The first program of that name a search path holds, or `undefined`. */
 export declare const findProgram: (name: string, searchPath: string | undefined) => string | undefined

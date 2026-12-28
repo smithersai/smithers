@@ -188,6 +188,10 @@ for automation. `SMITHERS_TOKEN_FILE` reads a token from a fixed file path after
 the command. A 401 clears only that file resolution; the next explicit command
 rereads it without replaying the failed request.
 
+`login` fails when the system keyring doesn't store the token. An `http://`
+origin on another machine prints a warning, because anyone on the network can
+read the token.
+
 `auth connections [--org <organization>]` lists connected subscriptions.
 `auth revoke <id>` revokes the named connection. These use the saved install
 login. Provider connection and native sign-in are described below.
@@ -746,6 +750,21 @@ scripts. The Claude mirror protocol is hidden as `internal claude`.
 - [The command surface](../../concepts/command-surface.md): how the shipped
   and removed verb lists are both kept closed.
 
+### Local node and fleet commands
+
+`smthrs node serve --file <db> --shard <id> --node <id>` serves one shard from a
+local SQLite file over stdio MCP and loopback HTTP. With `--hub`, it replicates to
+the hub that `SMITHERS_HUB_ORIGIN` approves. A file from an earlier version is
+converted when it is opened, and that version can't read it afterwards.
+
+Over HTTP, a request the node can't read answers 400. A sync whose hub failed
+answers 502 with `hub_unavailable`, and a fault of the node's own answers 500. Both
+are logged on standard error as `node.request`.
+
+`smthrs fleet serve` reports this machine's coding sessions and health to a Smithers
+server, with credentials removed from every title, summary and transcript. `--once`
+reports one time and fails when the server didn't take a report.
+
 ### Workspace commands
 
 `smthrs workspace create --ref NAME` checks out one of your pushed refs
@@ -799,7 +818,8 @@ as a `.plist.stopped` recovery receipt outside launchd's discovery path, so
 restore uses the same custom bundle. Service changes take an exclusive
 `.plist.lock` directory and refuse overlapping operations with `host_service_busy`.
 If a process crashes while holding it, confirm no service operation is running
-before removing that lock directory. Active agents start at login and
+before removing that lock directory. When launchd refuses a changed bundle or
+setting, `host start` fails and starts the previous service again. Active agents start at login and
 restarts after a crash. These commands require an unprivileged macOS user;
 never run them with sudo.
 

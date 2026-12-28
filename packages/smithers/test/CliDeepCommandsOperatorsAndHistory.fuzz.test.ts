@@ -215,7 +215,12 @@ describe("@smthrs/cli Alerts, Tui, Claude, Suggest, Generate, History Fork/Rewin
           avx2: () => true,
           musl: () => false
         }
-        assertInv(typeof Tui.checkout(pathToFileURL(`${pkgDir}/`), tuiHostMock) === "boolean", "Tui.checkout")
+        const checkedOut = (found: boolean) =>
+          Tui.checkout(pathToFileURL(`${pkgDir}/`), {
+            ...tuiHostMock,
+            exists: (path) => found && path.endsWith("pnpm-workspace.yaml")
+          })
+        assertInv(checkedOut(true) && !checkedOut(false), "a checkout is a package inside a workspace")
         assertInv(typeof Tui.entry(pathToFileURL(`${pkgDir}/`), false, tuiHostMock) === "string", "Tui.entry")
         const launched = Tui.launch(
           { ...process.env, SMITHERS_TUI_BIN: fakeBin },

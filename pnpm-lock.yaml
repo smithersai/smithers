@@ -2148,9 +2148,6 @@ importers:
       '@smthrs/triggers':
         specifier: 1.0.0-rc.30
         version: link:agent/triggers
-      '@types/ws':
-        specifier: 8.18.2
-        version: 8.18.2
       diff:
         specifier: 9.0.0
         version: 9.0.0
@@ -2221,6 +2218,9 @@ importers:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
       '@vitest/coverage-v8':
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)

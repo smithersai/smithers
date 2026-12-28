@@ -5,7 +5,27 @@
 import { type Readable, Writable } from "node:stream"
 import * as CliError from "../CliError.ts"
 
-const MAX_FRAME_BYTES = 10 * 1024 * 1024
+/** The longest frame the bridge carries, in either direction.
+ * @since 1.0.0
+ * @category constants
+ */
+export const MAX_FRAME_BYTES = 10 * 1024 * 1024
+
+/** The text of `response`, or `undefined` once it passes `limit` bytes: the rest is never read.
+ * @since 1.0.0
+ * @category utilities
+ */
+export const readBounded = async (response: Response, limit: number): Promise<string | undefined> => {
+  const chunks: Array<Uint8Array> = []
+  let size = 0
+  // Leaving the loop early cancels the body.
+  for await (const chunk of response.body ?? []) {
+    size += chunk.byteLength
+    if (size > limit) return undefined
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks).toString("utf8")
+}
 
 /** Wait for the actual write, including any failure after backpressure.
  * @since 1.0.0

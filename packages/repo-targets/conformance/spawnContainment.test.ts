@@ -293,8 +293,8 @@ describe("child-process containment conformance", () => {
     ],
     [
       "smithers/src/cli/McpRemote.ts",
-      "Interactive `smthrs mcp login` browser launcher: spawns the OS URL opener (`open`, `xdg-open`, "
-      + "`cmd /c start`) detached and unref'd during OAuth PKCE authorization outside any durable run."
+      "Interactive `smthrs mcp login` browser launcher: spawns `$BROWSER` or the OS URL opener (`open`, `xdg-open`, "
+      + "`rundll32`), never a shell, detached and unref'd during OAuth PKCE authorization outside any durable run."
     ],
     [
       "smithers/build/build-cli/src/internal/PackageRunner.ts",

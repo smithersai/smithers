@@ -7,9 +7,10 @@ import { randomBytes, timingSafeEqual } from "node:crypto"
 import { createServer, type IncomingMessage } from "node:http"
 import { Refused, UsageError } from "../../CliError.ts"
 import * as Failure from "../Failure.ts"
+import { browserCommand } from "../OpenBrowser.ts"
 import { APIError, type Client, object, str, type Values, withCause } from "./Client.ts"
 import type { Handler } from "./Resources.ts"
-import { invalidToken, observeOrigin } from "./Session.ts"
+import { invalidToken, isLoopback, observeOrigin } from "./Session.ts"
 
 const refused = (fault: "user" | "infra", code: string, message: string) => new Refused({ fault, code, message })
 
@@ -17,11 +18,8 @@ const equal = (a: string, b: string) =>
   Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 const open = async (c: Client, url: string) => {
   try {
-    await c.exec(
-      c.env.BROWSER ||
-        (process.platform === "darwin" ? "open" : process.platform === "win32" ? "rundll32" : "xdg-open"),
-      process.platform === "win32" ? ["url.dll,FileProtocolHandler", url] : [url]
-    )
+    const { args, command } = browserCommand(url, c.env, process.platform)
+    await c.exec(command, args)
   } catch {
     c.write(`Open ${url}\n`)
   }
@@ -178,6 +176,9 @@ auth["auth login"] = async (c, a, o) => {
     }
   }
   if (o.observe) observeOrigin(str(c.session.config().observe_url))
+  if (target.api_url.startsWith("http://") && !isLoopback(target.api_url)) {
+    c.write(`Warning: ${target.api_url} is not encrypted. Anyone on the network can read the login token.\n`)
+  }
   const value = o["with-token"]
     ? { token: await c.stdin("Login token") }
     : await browserLogin(c, target.api_url, admin, str(o.ttl), undefined, undefined, agent)

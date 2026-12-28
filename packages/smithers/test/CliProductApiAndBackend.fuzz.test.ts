@@ -333,10 +333,10 @@ describe("@smthrs/cli ProductApi, Backend Client, Session, History, HostService 
               assertInv(typeof parsedRev === "object", "Local.parseRevision")
               assertInv(typeof Commands.commandPath(cmdName) === "string", "Commands.commandPath")
               assertInv(
-                typeof Destination.targetsInstall({ args: {}, options: { repo: "octo/app" } }, {
+                Destination.targetsInstall({ args: {}, options: { repo: "octo/app" } }, {
                   environment: { HOME: tmpHome }
-                }) === "boolean",
-                "Destination.targetsInstall"
+                }),
+                "a command that names a repository goes to the install"
               )
               const wsBody = Workspaces.workspaceBody({ name: "dev", image: "ubuntu", cpu: "4" })
               assertInv(typeof wsBody === "object", "Workspaces.workspaceBody")

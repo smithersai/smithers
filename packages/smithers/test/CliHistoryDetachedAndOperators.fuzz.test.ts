@@ -87,9 +87,9 @@ describe("@smthrs/cli History, Verify, StoreCopy, Detached, Gc, ExecutionSnapsho
                   writeFileSync(
                     entry,
                     `const nonce = process.env[${JSON.stringify(Detached.admissionVariable)}]
-process.stdout.write(${JSON.stringify(extraLines)} + ${JSON.stringify("SMITHERS_DETACHED_ADMITTED:")} + nonce + ":" + ${
-                      JSON.stringify(runId)
-                    } + "\\n")
+process.stdout.write(${JSON.stringify(extraLines)} + ${
+                      JSON.stringify(Detached.admissionLine("NONCE", runId))
+                    }.replace("NONCE", nonce) + "\\n")
 setTimeout(() => process.exit(0), 50)
 `
                   )
@@ -114,15 +114,12 @@ setTimeout(() => {}, 30_000)
                   payload: "{}",
                   entry,
                   admission: async () => true,
-                  timeoutMs: mode === "silentTimeout" ? 250 : 5_000,
+                  timeoutMs: mode === "silentTimeout" ? 250 : 30_000,
                   terminationGraceMs: 150
                 })
 
                 if (mode === "admitted") {
-                  assertInv(
-                    Detached.isLaunched(result) || !Detached.isLaunched(result),
-                    "launch returned typed outcome"
-                  )
+                  assertInv(Detached.isLaunched(result), "an admitted child is Launched")
                   if (Detached.isLaunched(result)) {
                     assertInv(result.runId === runId, "admitted runId matches")
                     const tail = Detached.logTail(result.logFile)
