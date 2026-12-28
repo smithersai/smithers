@@ -4033,8 +4033,11 @@ ctx.done("approved=" + decision.approved)`
     })
     const asked = { parent: [] as Array<ModelRequest.ModelRequest>, child: [] as Array<ModelRequest.ModelRequest> }
     const answers = twoRuns({
-      parent: [`const answer = await ctx.call("worker", { args: "in the log" })
-console.log("child said " + JSON.stringify(answer))`, `ctx.done("carried on")`],
+      parent: [
+        `const answer = await ctx.call("worker", { args: "in the log" })
+console.log("child said " + JSON.stringify(answer))`,
+        `ctx.done("carried on")`
+      ],
       child: [`const saved = await ctx.call("note/save", { text: "from the child" })
 ctx.done("saved " + saved.saved)`]
     }, asked)
