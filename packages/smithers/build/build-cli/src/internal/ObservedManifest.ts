@@ -18,6 +18,7 @@ import * as NodePath from "node:path"
 import { pipeline as piped, Readable, Transform } from "node:stream"
 import { pipeline } from "node:stream/promises"
 import * as Zlib from "node:zlib"
+import { inBlocks } from "./LineBlocks.ts"
 import { byCodeUnit } from "./Text.ts"
 
 /**
@@ -324,7 +325,7 @@ export const write = async (cas: string, draft: Draft): Promise<Reference> => {
   const count = { bytes: 0 }
   try {
     await pipeline(
-      Readable.from(linesOf(draft)),
+      Readable.from(inBlocks(linesOf(draft))),
       Zlib.createGzip(),
       tap(hash, count),
       NodeFs.createWriteStream(temporary, { flags: "wx" })
