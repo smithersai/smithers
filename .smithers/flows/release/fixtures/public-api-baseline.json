@@ -7914,7 +7914,7 @@
         "Model.d.ts": "2bfc4eb246303a86e0f924213bfabee83dca25b16a98334fb282988ad39a59b6",
         "ModelCatalog.d.ts": "e516b680507f300ff6e4ffa35d5b55a78794074508e37f9f50ae076f6bcef3a2",
         "ModelError.d.ts": "dcc013f03b5b75d2ebee53a2fde60996c27aaeee3afebd830820c566f1c5644a",
-        "ModelEvent.d.ts": "80dd66fe09ab4fa3866e5c0aa6c4d8afc7dc5113d01cfbf6adda534737e94553",
+        "ModelEvent.d.ts": "a1ab8e12b0e237981468f1a5ac5e2c64b0cf150474815999c306606f6c180a9c",
         "ModelProxy.d.ts": "d77c4abfc975e31da4f4cb1f032977f6f7234b63205a7ae212aeca25f503ab1c",
         "ModelRequest.d.ts": "3d428fc13c3e5693776f4fe086a89a53019636ce6a43679dee8e2eb777bf14b3",
         "OpenAIChatCompletions.d.ts": "ea82cf2e2bb77d30fbb370cc70cae34b952f9f4aee986a45ef74c5cbc2e1be13",
