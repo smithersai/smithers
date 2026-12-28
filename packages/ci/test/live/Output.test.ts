@@ -134,6 +134,18 @@ it("refuses ambiguous, nonportable and reserved output roots", () => {
   }
 })
 
+it("removes the staged tree when a nested output has a reserved name", async () => {
+  const kept = keep(temporary("kept"))
+  const checkout = keep(temporary("caller"))
+  const source = join(kept, "lib", "nested")
+  mkdirSync(source, { recursive: true })
+  writeFileSync(join(source, "index.js"), "built")
+  writeFileSync(join(source, "node_modules"), "reserved")
+  await expect(publishOutput(kept, checkout, "lib")).rejects.toThrow("Unsafe output entry")
+  expect(readdirSync(checkout)).toEqual([])
+  expect(readFileSync(join(source, "index.js"), "utf8")).toBe("built")
+})
+
 it("never publishes a missing, empty or linked tree and preserves an existing destination", async () => {
   const kept = keep(temporary("kept"))
   const checkout = keep(temporary("caller"))
