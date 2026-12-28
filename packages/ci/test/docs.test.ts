@@ -178,6 +178,14 @@ describe("quickstart report", () => {
 describe("command reference", () => {
   const reference = read("docs/reference/cli.md")
 
+  it("explains when replay keeps a cache snapshot", () => {
+    const paragraph = reference.split(/\n\n/).find((text) => text.startsWith("Before each measured commit"))
+    const policy = paragraph?.replace(/\s+/g, " ")
+    expect(policy).toContain("Selecting `--variant` or `--targets` keeps the snapshot")
+    expect(policy).toContain("a single `--job` without a shared cache")
+    expect(policy).not.toContain("with `--no-apply-check`")
+  })
+
   it("documents exactly the commands, flags, defaults, exit codes and variables of contract 7", () => {
     expect(documented(reference)).toEqual(contract)
   })
