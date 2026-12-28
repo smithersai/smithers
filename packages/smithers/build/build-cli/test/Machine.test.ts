@@ -65,7 +65,7 @@ describe("where machines are kept", () => {
   it("is the directory the variable names, else the user's state directory, by the workspace's path", () => {
     const named = Machine.holding("/work/repo", { [Machine.holdingVariable]: "/kept" })
     expect(Path.dirname(named)).toBe("/kept")
-    expect(Path.basename(named)).toMatch(/^[0-9a-f]{16}$/)
+    expect(Path.basename(named)).toMatch(/^[0-9a-z]{8}$/)
     expect(Machine.holding("/work/other", { [Machine.holdingVariable]: "/kept" })).not.toBe(named)
     expect(Path.dirname(Machine.holding("/work/repo", { XDG_STATE_HOME: "/state", HOME: "/home/me" })))
       .toBe("/state/smthrs/machines")
@@ -167,20 +167,34 @@ describe("where machines are kept", () => {
       home: Path.join(one.directory, "home"),
       tmp: Path.join(one.directory, "tmp")
     })
-    expect(Path.basename(one.directory)).toMatch(/^[0-9a-f]{16}$/)
+    expect(Path.basename(one.directory)).toMatch(/^[0-9a-z]{8}$/)
     // Two names that read alike once their marks are replaced are still two machines.
     expect(Machine.named("/kept", "/work/repo", "ci.yml/lint (node 22)").directory).not.toBe(one.directory)
   })
 
   posixIt("keeps long matrix jobs distinct with space for a socket in the temporary directory", () => {
-    const kept = "/tmp/smithers-ci-replay-123456/machines/ddc5e473a09bd156"
+    const kept = "/tmp/smithers-ci-replay-123456/machines/o3k907yu"
     const name = "package-manager-ci.yml:pnpm node-version=24 os=ubuntu-latest pnpm-version=10"
     const one = Machine.named(kept, "/work/repo", name)
     expect(one.name).toBe(name)
-    expect(one.tmp).toBe(`${kept}/2f7ac5e53a5789d8/tmp`)
+    expect(one.tmp).toBe(`${kept}/152u9l94/tmp`)
     expect(`${one.tmp}/fastify-server.socket`.length).toBeLessThan(104)
     expect(Machine.named(kept, "/work/repo", name + "0").directory).not.toBe(one.directory)
-    expect(Machine.named(kept, "/work/repo", "test").tmp).toMatch(/\/test-[0-9a-f]{8}\/tmp$/)
+    expect(Machine.named(kept, "/work/repo", "test").directory).not.toBe(one.directory)
+  })
+
+  posixIt("leaves Chrome room for its socket on a hosted runner and in a replay", () => {
+    // Chrome makes a directory of its own in TMPDIR for its socket, and ends at start, so no driver ever connects,
+    // when that path is longer than the 107 bytes a Unix socket path holds.
+    const socket = "com.google.Chrome.XXXXXX/SingletonSocket"
+    const bases = [
+      Machine.holding("/home/runner/work/react-toastify/react-toastify", { HOME: "/home/runner" }),
+      Machine.holding("/work/repo", { [Machine.holdingVariable]: "/tmp/smithers-ci-replay-123456/machines" })
+    ]
+    for (const kept of bases) {
+      const { tmp } = Machine.named(kept, "/work/repo", "build.yaml:build")
+      expect(Buffer.byteLength(Path.join(tmp, socket)), tmp).toBeLessThanOrEqual(107)
+    }
   })
 
   posixIt("is made empty before a build: what an earlier build left is removed", async () => {

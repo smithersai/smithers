@@ -4,6 +4,7 @@ import { test } from "node:test"
 import {
   apply,
   assignments,
+  briefsFor,
   canonicalUrl,
   next,
   normalize,
@@ -86,8 +87,15 @@ test("assignment limits and distinct research angles", () => {
     assert.equal(new Set(jobs.map((job) => JSON.stringify(job))).size, count)
   }
   assert.equal(assignments({ briefs: briefs.slice(0, 10) }, 100).length, 50)
-  assert.throws(() => Plan.make({ briefs: briefs.slice(0, 9) }))
-  for (const maxResearchers of [49, 100.1, 101]) assert.throws(() => Request.make({ topic: root, maxResearchers }))
+  assert.throws(() => Plan.make({ briefs: [] }))
+  assert.deepEqual([5, 7, 50, 53, 100].map((count) => briefsFor(count)), [
+    { least: 1, most: 1 },
+    { least: 2, most: 2 },
+    { least: 10, most: 10 },
+    { least: 10, most: 11 },
+    { least: 10, most: 20 }
+  ])
+  for (const maxResearchers of [4, 100.1, 101]) assert.throws(() => Request.make({ topic: root, maxResearchers }))
 })
 
 test("rank is stable and evidence must have a usable citation and bounded scores", () => {

@@ -43,6 +43,24 @@ Check that your build supports `smithers-ci setup --help` and `smithers-ci repro
   supported jobs from Actions instead.
   Each script runs independently and always runs fresh. Setup refuses to
   replace conflicting files.
+- In a trusted Bun workspace, `smithers-ci setup --bun` writes build, lint,
+  test and dev tasks for each package. They run every time until
+  `.smithers/build.json` says what each can reuse:
+
+  ```json
+  {
+    "inputs": ["tsconfig.base.json", ".eslintrc"],
+    "outputs": { "packages/web": ["dist"] },
+    "reusable": ["lint"]
+  }
+  ```
+
+  `inputs` names files outside the package that its tasks read. `outputs`
+  names the directories a package's build writes, so a hit restores them.
+  `reusable` accepts `lint` and `test`. A pass is reused until a file in the
+  package, a declared input or a build it depends on changes. A failure
+  always runs again. List a task only if nothing else can change its result:
+  a test that calls a live service must keep running.
 - Run `smithers-ci reproduce [COMMIT_SHA] [--json]` in a trusted checkout
   with the original dependencies installed. Without a SHA, the revision,
   working tree and runtime must match the last recorded failure. With a

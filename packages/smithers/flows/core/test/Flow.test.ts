@@ -90,6 +90,17 @@ it("retains annotation overrides on lowered signatures", () => {
   expect(Flow.isFlow(undefined)).toBe(false)
 })
 
+it("snapshots an annotated capability list", () => {
+  const base = Markdown.lowerMarkdown({ name: "annotated-capabilities" }, "Prompt")
+  const capabilities: Array<string> = ["net"]
+  const annotated = Flow.annotate(base, Durable.Capabilities, capabilities)
+  capabilities.push("fs")
+  for (const signature of [annotated, Flow.withFlows(annotated, [])]) {
+    expect(signature.capabilities).toEqual(["net"])
+    expect(Option.getOrUndefined(Context.getOption(signature.annotations, Durable.Capabilities))).toEqual(["net"])
+  }
+})
+
 it("replaces an earlier placement and keeps the latest one when collaborators are rebound", () => {
   const base = Markdown.lowerMarkdown({ name: "replaced", flows: ["helper"] }, "Prompt")
   const first = Flow.within(base, Placement.sandbox({ profile: "first" }))

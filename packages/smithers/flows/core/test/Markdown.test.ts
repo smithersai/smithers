@@ -139,7 +139,9 @@ describe("Markdown", () => {
     ["an unknown effect mode", { effects: { mode: "loose" } }, /"refused" effects is invalid/],
     ["an unknown conflict strategy", { effects: { onConflict: "race" } }, /"refused" effects is invalid/],
     ["an unknown effect tier", { effects: { tier: "bogus" } }, /"refused" effects is invalid/],
-    ["a non-string write path", { effects: { writes: [7] } }, /"refused" effects is invalid/]
+    ["a non-string write path", { effects: { writes: [7] } }, /"refused" effects is invalid/],
+    ["an unknown effects key", { effects: { write: ["dist"] } }, /"refused" effects is invalid/],
+    ["an unknown sandbox key", { sandbox: { provider: "vercel", memoryMiB: 512 } }, /"refused" sandbox is invalid/]
   ])("refuses %s instead of lowering it", (_label, fields, message) => {
     const lower = () => Markdown.lowerMarkdown({ name: "refused", ...fields } as never, "Prompt")
     expect(lower).toThrow(RangeError)
@@ -157,6 +159,22 @@ describe("Markdown", () => {
     const result = Markdown.parseSkill("---\nname: example\n---\n")
 
     expect(Result.isFailure(result) && result.failure.code).toBe("skill_missing_description")
+  })
+
+  it.each([" ", "\t"].flatMap((suffix) => ["\n", "\r\n"].map((newline) => ({ suffix, newline }))))(
+    "accepts trailing whitespace on the opening fence: %j",
+    ({ newline, suffix }) => {
+      const text = [`---${suffix}`, "name: example", "description: Example", "---", "Body"].join(newline)
+      const skill = Result.getOrThrow(Markdown.parseSkill(text))
+
+      expect(skill.name).toBe("example")
+      expect(skill.body).toBe("Body")
+    }
+  )
+
+  it.each(["----", "---name", "--- name"])("does not read %j as an opening fence", (fence) => {
+    const text = `${fence}\nname: example\ndescription: Example\n---\nBody`
+    expect(Markdown.splitFrontmatter(text)).toEqual({ frontmatter: undefined, body: text })
   })
 
   it("keeps untyped skill extras out of lowering and uses the smart default seat", () => {

@@ -91,6 +91,7 @@ const signalable = (send: (pid: number, signal: 0) => void, pid: number): boolea
  *   process its pid names is the claimant itself: a host restarted under the
  *   same pid, as a container entry point always is, is a later incarnation of
  *   the crashed one, whose runs it must reclaim.
+ *   A nonce missing on either side proves no restart, so the pid is probed.
  * - Any other owner from **this host** is dead only when the signal-0 probe
  *   reports `ESRCH`. Every other result preserves liveness.
  *
@@ -135,6 +136,8 @@ const earlierIncarnation = (owner: Owner, claimant: Owner | undefined): boolean 
   claimant !== undefined &&
   owner.hostId === claimant.hostId &&
   owner.pid === claimant.pid &&
+  owner.nonce !== undefined &&
+  claimant.nonce !== undefined &&
   owner.nonce !== claimant.nonce
 
 /**

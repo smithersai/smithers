@@ -30,6 +30,7 @@ run-kind targets; `flow start` starts durable flows.
 | `flow draft/save/test/skill` | [Save a terminal conversation, a repeated instruction or a completed agent run](../../save-as-flow.md) as a reusable Markdown flow, check it offline, or export it as a skill. |
 | `pack list/inspect/try/keep/share/remove` | Try, keep and share Markdown flows as one local file ([packs](../../packs.md)). |
 | `runs list/show/logs/output/cancel/cancel-all/resume/retry/signal/steer` | Inspect and operate durable runs. |
+| `runs export/import <directory>` | [Move unfinished runs to another machine](../../guides/move-a-run-to-another-machine.md) and finish them there. |
 | `runs inspect/replay/fork/rewind` | Read frames, branch history, or restore an earlier frame. |
 | `runs effects <run>` | List what a run changed outside Smithers: what ran, what is unknown, and what to check. |
 | `approvals list/approve/deny/grant` | Inspect pending decisions, answer them, or grant a build target's revision. |
@@ -38,6 +39,7 @@ run-kind targets; `flow start` starts durable flows.
 | `install`, `git-hooks [--write]` | Use the declared installation toolchain and Git hooks. |
 | `cache status/prune/clear`, `cache steps`, `clean [patterns...]`, `gc` | Maintain target results, step results, declared cleanup targets, or terminal run history. |
 | `environment add/list/view/remove/exec/shell/forward` | Save an execution location and run commands there. |
+| `worktrees create/list/status/diff/clean/gc` | Give each branch or agent its own folder without another copy of the repository ([worktrees](../../guides/worktrees.md)). |
 | `memory`, `credentials`, `triggers`, `integrations`, `eval`, `alerts` | Operate the persistent agent features described below. |
 | `open [dir]`, `.` | Open the checkout's `owner/repo` in the Smithers app (`smithers://open/<owner>/<repo>`), or print its smithers.sh page. |
 | `host start [--bundle <dir>] [--bind <addr>] [--origin <url>]`, `host stop`, `host status` | Run a verified server bundle as an unprivileged macOS LaunchAgent, stop it, or inspect its health. |

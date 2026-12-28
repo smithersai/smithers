@@ -286,6 +286,8 @@ separately, because the base run carries the same shape:
 | `exitCode`         | number                         | The runner's exit code.                                           |
 | `passed`           | number                         | Tests reported passing, possibly incomplete.                      |
 | `failed`           | array of string                | Ids reported failing or erroring.                                 |
+| `reruns`           | number, optional               | Failed attempts the runner repeated.                              |
+| `recovered`        | array, optional                | `{ id, attempts }` for each test that passed only on a repeat.    |
 | `parsed`           | boolean                        | Whether the complete report could be read.                        |
 | `tail`             | string                         | The end of the runner's combined output.                          |
 | `tailTruncated`    | boolean                        | Whether `tail` is a fragment.                                     |

@@ -46,6 +46,8 @@ A host without a checkout registers the rounds from `src/workflow/reviewFlow.ts`
 
 `comparisonSnapshot` turns GitHub's comparison of two commits (`GET /repos/{owner}/{repo}/compare/{base}...{head}`, its `files` and whether it was cut at GitHub's file limit) into the same snapshot `loadReviewSnapshot` reads from git: a `range` review of `base..head` whose records match git's diff of the same change. A file GitHub sends without a patch is binary when it counts no lines, and is skipped as `patch_withheld` when it counts lines GitHub would not show. The repository's `.opencodereview/rule.json` is not read, because a comparison carries no file contents.
 
+In a Git repository, `repo` may be a subdirectory: the review still covers the whole repository, and paths are relative to its root.
+
 The typed result retains findings, coverage gaps, warnings, story and artifact receipts, the base and head commits as `target.revision`, and a `verdict` read from the post-verification review:
 
 | `verdict`    | When                                                                                                                                                                                   |

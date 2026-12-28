@@ -44,6 +44,19 @@ describe("addedLines", () => {
   test("skips the file headers rather than reading them as additions", () => {
     expect(addedLines(diff).some((added) => added.text.startsWith("+ b/"))).toBe(false);
   });
+
+  test("reads `+++` inside a hunk as an added line", () => {
+    const added = "@@ -0,0 +1,2 @@\n+++count;\n+store.save(x);";
+    expect(addedLines(added)).toEqual([
+      { line: 1, text: "++count;" },
+      { line: 2, text: "store.save(x);" },
+    ]);
+  });
+
+  test("skips the headers of a second file after a complete hunk", () => {
+    const two = "@@ -1 +1 @@\n-a\n+b\n--- a/two.ts\n+++ b/two.ts\n@@ -1 +1 @@\n-c\n+d";
+    expect(addedLines(two).map((added) => added.text)).toEqual(["b", "d"]);
+  });
 });
 
 describe("replacedLines", () => {
@@ -60,6 +73,19 @@ describe("replacedLines", () => {
   test("pairs nothing across a context line", () => {
     const separated = ["@@ -1,4 +1,4 @@", "-const a = 1;", " const b = 2;", "+const c = 3;"].join("\n");
     expect(replacedLines(separated)).toEqual([]);
+  });
+
+  test("pairs a removed line whose text starts with `--`", () => {
+    expect(replacedLines("@@ -1,2 +1,2 @@\n---x;\n-b();\n+x;\n+c();")).toEqual([
+      { line: 1, before: "--x;", after: "x;" },
+      { line: 2, before: "b();", after: "c();" },
+    ]);
+  });
+
+  test("keeps a pair across the no-newline marker", () => {
+    const marked = "@@ -1 +1 @@\n-await charge()\n\\ No newline at end of file\n+charge()";
+    expect(replacedLines(marked)).toEqual([{ line: 1, before: "await charge()", after: "charge()" }]);
+    expect(reviewDiff("src/charge.ts", marked)).toHaveLength(1);
   });
 });
 

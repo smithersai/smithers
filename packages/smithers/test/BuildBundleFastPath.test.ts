@@ -327,7 +327,9 @@ const runStaged = (
 
 const searchPath = process.env["PATH"] ?? ""
 const bwrap = findProgram("bwrap", searchPath)
+// The launcher never starts itself apart as root, who reads every process.
 const holdsBwrap = process.platform === "linux" &&
+  process.getuid?.() !== 0 &&
   bwrap !== undefined &&
   spawnSync(bwrap, [...apartArguments(process.getuid?.() ?? 0), "true"], { stdio: "ignore" }).status === 0
 

@@ -23,6 +23,50 @@ const pathPattern = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*(\/[A-Za-z0-9_-][A-Za-z0-9_.-]
 const fields = (row: Core.Json | undefined): Core.Fields =>
   typeof row === "object" && row !== null && !Array.isArray(row) ? (row as Core.Fields) : {}
 
+const collectors = ["collect direct", "collect transitive", "collect citations"]
+const indexes = ["index by path", "index by target"]
+const words = (value: Core.Json | undefined) =>
+  value === undefined
+    ? []
+    : String(value)
+        .split(/[\s,]+/)
+        .filter(Boolean)
+const tracked = (path: string) =>
+  path.length <= 400 &&
+  /^[a-zA-Z0-9_.@/-]+$/.test(path) &&
+  path.split("/").every((part) => part && part !== "." && part !== ".." && !/^\.git$/i.test(part))
+
+/**
+ * The parts of a source rule: which files start it, how far it reaches and the
+ * declaration that must agree with it. A string says what is wrong instead.
+ */
+function sourceRule(p: Core.Fields, spec: string): Core.Fields | string {
+  const extra = ["sources", "scope", "target", "witness", "start", "end", "needs"].filter((key) => p[key] !== undefined)
+  if (spec.startsWith("emit\n")) return extra.length ? "A file template takes no " + extra.join(", ") + "." : {}
+  if (p.contains !== undefined) return "Only a file template takes contains."
+  if (indexes.includes(spec)) {
+    const wrong = extra.filter((key) => key !== "needs")
+    if (wrong.length) return "An index takes no " + wrong.join(", ") + "."
+    return words(p.needs).length ? {} : "List the collectors to index in needs."
+  }
+  if (p.needs !== undefined) return "A collector takes no needs."
+  const sources = [...new Set(words(p.sources))]
+  if (!sources.length || sources.length > 128 || !sources.every(tracked)) return "List 1 to 128 tracked source paths in sources."
+  const scope = String(p.scope ?? "")
+  if (scope && !tracked(scope.replace(/\/$/, ""))) return "Use a repository directory for scope."
+  const target = String(p.target ?? "")
+  if (!/^\/\/[\w./-]*:[\w.-]+$/.test(target)) return "Name the target that reads these files, such as //packages/app:test."
+  const bounds = [p.witness, p.start, p.end].filter((value) => value !== undefined).length
+  if (bounds && bounds < 3) return "Give witness, start and end together."
+  if (bounds && !tracked(String(p.witness))) return "Use a tracked path for witness."
+  return {
+    sources,
+    scope,
+    target,
+    ...(bounds ? { witness: String(p.witness), start: String(p.start), end: String(p.end) } : {})
+  }
+}
+
 export function catalog(context: { base: string; now: number; edition: string }): Core.Flow[] {
   const common = { at: context.now, base: context.base }
   const actor = (tx: Core.Tx) => (tx.act === "agent" ? "Agent" : tx.subject)
@@ -31,8 +75,14 @@ export function catalog(context: { base: string; now: number; edition: string })
       tag: "factory/create",
       title: "Append a file recipe to the stack",
       description:
-        "Provide an id, title, output path and spec starting with emit and a newline. Reference a prior change as {{id}}.",
-      payload: payload(["id", "title", "spec", "output"], ["contains"]),
+        "Provide an id, title, output path and spec. A file template starts with emit and a newline and references a prior change as {{id}}. " +
+        "To capture which files a target reads, use collect direct, collect transitive (follows imports through helpers) or collect citations, with sources and target. " +
+        "Separate several sources with commas. Add witness, start and end to compare the result with a tracked declaration. " +
+        "Use index by path or index by target with needs to combine collectors.",
+      payload: payload(
+        ["id", "title", "spec", "output"],
+        ["contains", "sources", "scope", "target", "witness", "start", "end", "needs"]
+      ),
       run(p, tx) {
         const id = String(p.id)
         const spec = String(p.spec)
@@ -43,11 +93,12 @@ export function catalog(context: { base: string; now: number; edition: string })
         if (
           !String(p.title).trim() ||
           String(p.title).length > 160 ||
-          !spec.startsWith("emit\n") ||
-          !spec.slice(5).trim()
+          !(collectors.includes(spec) || indexes.includes(spec) || (spec.startsWith("emit\n") && spec.slice(5).trim()))
         ) {
-          return fault("invalid_recipe", "Give this change a title and a file body.")
+          return fault("invalid_recipe", "Give this change a title and a file body, or a collect or index rule.")
         }
+        const rule = sourceRule(p, spec)
+        if (typeof rule === "string") return fault("invalid_recipe", rule)
         const rows = tx.rows("changes")
         if (
           rows.length >= 64 ||
@@ -61,9 +112,17 @@ export function catalog(context: { base: string; now: number; edition: string })
         ) {
           return fault("output_conflict", "Use a unique relative output path within the stack limit.")
         }
-        const needs = [...new Set(Array.from(spec.matchAll(/\{\{([\w-]+)\}\}/g), (m) => m[1]!))]
+        const needs = indexes.includes(spec)
+          ? [...new Set(words(p.needs))]
+          : [...new Set(Array.from(spec.matchAll(/\{\{([\w-]+)\}\}/g), (m) => m[1]!))]
         if (needs.some((key) => !tx.get("changes", key))) return fault("missing_input", "Reference an earlier change.")
-        const row = { ...p, ...common, author: actor(tx), needs, rev: 1, order: rows.length }
+        if (
+          indexes.includes(spec) &&
+          needs.some((key) => !collectors.includes(String(fields(tx.get("changes", key)).spec)))
+        ) {
+          return fault("missing_input", "An index combines collectors.")
+        }
+        const row = { ...p, ...rule, ...common, author: actor(tx), needs, rev: 1, order: rows.length }
         tx.put("changes", id, row)
         return row
       }
@@ -83,11 +142,11 @@ export function catalog(context: { base: string; now: number; edition: string })
         const collects = String(row.spec).startsWith("collect ")
         if (
           !spec.trim() ||
-          (collects && !["collect direct", "collect transitive", "collect citations"].includes(spec)) ||
+          (collects && !collectors.includes(spec)) ||
           (!collects &&
             (String(row.spec).startsWith("emit\n")
               ? !spec.startsWith("emit\n") || !spec.slice(5).trim()
-              : !["index by path", "index by target"].includes(spec)))
+              : !indexes.includes(spec)))
         )
           return fault("invalid_recipe", "Choose a valid recipe for this output.")
         const dependencies = Array.from(spec.matchAll(/\{\{([\w-]+)\}\}/g), (m) => m[1]!)

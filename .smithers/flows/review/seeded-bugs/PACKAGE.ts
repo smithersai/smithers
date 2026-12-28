@@ -70,6 +70,7 @@ const test = Smithers.NodeTest({
     "deterministicReviewer.test.ts",
     "fixtureRepo.test.ts",
     "review-seeded-bugs.eval.test.ts",
+    "run.test.ts",
     "security-completion-score.test.ts",
     "security-completion-cli.test.ts",
     "security-reproduction.test.ts"

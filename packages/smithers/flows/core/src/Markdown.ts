@@ -249,6 +249,7 @@ export class MarkdownError extends Schema.TaggedError<MarkdownError>()("flows/co
  * four names, an `effects` field outside its schema, or a sandbox selection
  * beside another placement, throws a `RangeError` naming the flow and the
  * field, like `Flow.make`'s own construction errors.
+ * An undeclared key in `effects` or `sandbox` is refused the same way.
  *
  * @category constructors
  * @since 0.0.0

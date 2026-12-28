@@ -208,6 +208,27 @@ test(
       await close()
       await page.reload()
       await visible('[data-do="change:guide"]')
+      // Capture a rule from the form. Only the fields its kind uses are shown.
+      await click("new")
+      assert.deepEqual([await page.isVisible("#filebody"), await page.isVisible("#sourcerule")], [true, false])
+      await page.selectOption("#kind", "collect transitive")
+      assert.deepEqual([await page.isVisible("#filebody"), await page.isVisible("#sourcerule")], [false, true])
+      await page.fill("#title", "Files the money check reads")
+      await page.fill("#id", "money")
+      await page.fill("#output", "inputs/money.json")
+      await page.fill("#sources", "apps/mvp/scripts/factory/explain.mjs")
+      await page.fill("#target", "//apps/mvp:money")
+      await page.fill("#scope", "apps/mvp/")
+      await page.click("#editing button.primary")
+      await visible("#modal .tabs")
+      const { spec, sources, target, scope } = app.snapshot().changes.at(-1)
+      assert.deepEqual({ spec, sources, target, scope }, {
+        spec: "collect transitive",
+        sources: ["apps/mvp/scripts/factory/explain.mjs"],
+        target: "//apps/mvp:money",
+        scope: "apps/mvp/"
+      })
+      await close()
       await page.setViewportSize({ width: 390, height: 844 })
       await click("goto:Code")
       await visible(".source-box")

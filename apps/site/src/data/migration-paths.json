@@ -14,7 +14,6 @@
     "graph": "the `@smthrs/time-travel` library; see [Time travel](/docs/concepts/time-travel/).",
     "timeline": "the `@smthrs/time-travel` library; see [Time travel](/docs/concepts/time-travel/).",
     "diff": "the `@smthrs/time-travel` library; see [Time travel](/docs/concepts/time-travel/).",
-    "worktrees": "`smthrs runs fork` retains an isolated workspace under `.flows/forks/`; separate worktree list/prune commands are not exposed.",
     "hijack": "control a live run with `smthrs runs steer`, `smthrs runs signal`, `smthrs approvals approve`, `smthrs approvals deny`, or `smthrs runs cancel`, and resume a parked one with `smthrs runs resume`; see [Steering runs](/docs/guides/steering/).",
     "pause": "`smthrs runs cancel` ends a run and `smthrs runs resume` resumes a parked one; see [Steering runs](/docs/guides/steering/).",
     "gateway": "bare `smthrs gateway` survives as an alias of `smthrs serve`, which hosts the control server for the project; see [Control plane](/docs/guides/control-plane/).",

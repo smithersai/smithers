@@ -1,6 +1,12 @@
 import { runCommand } from "./runCommand.ts"
 
 /**
+ * Options that keep `git diff` and `git show` output parseable whatever the user's Git config says about
+ * prefixes, external diff programs and color.
+ */
+export const gitDiffFormat = ["--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"]
+
+/**
  * Runs one `git` command in `repoDir` with unquoted paths, returning stdout and
  * throwing on a non-zero exit.
  */

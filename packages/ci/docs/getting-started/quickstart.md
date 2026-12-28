@@ -582,11 +582,11 @@ the replay `PATH`. Keep isolation enabled. Retry on Linux with working
 bubblewrap before drawing conclusions about cache reuse.
 
 If `pnpm install` ends with `. prepare: Failed`, check the preceding script
-output. A Git hook installer such as Lefthook can refuse to run because
-Smithers sets `core.hooksPath` to prevent pushes during replay. Leave that
-protection in place. Check how the original CI handles hook installation.
-If you cannot reproduce its setup safely, report the job as blocked and
-leave cache hits and timings unknown.
+output. In a bubblewrap jail a Git hook installer such as Lefthook or
+pre-commit runs as it does on a GitHub runner, and Smithers refuses pushes
+by rewriting their address. Without a jail Smithers sets `core.hooksPath` to
+refuse them, and such an installer can stop with `core.hooksPath is set`.
+Leave that protection in place and replay on Linux with working bubblewrap.
 
 A mismatch is the result to look at first: it means a mode would have changed
 what your CI reports. A target that failed and then passed when run again is
@@ -772,8 +772,12 @@ reporter per run. An initially dirty checkout gets only the job summary.
 Smithers checks that the PR is open in the same repository and both the
 trigger and tested revision still match its head or merge commit. A new
 push leaves the PR comment for the next run and cancels the old attempt's
-open check. If the local checkout changes while a live report is open,
-the reporter marks it stale. A hard-killed runner can leave a pending
+open check. When only the base branch moves, GitHub rebuilds the merge commit
+without a new run, so the result is still reported on the merge commit that
+was tested. If GitHub's reply to a final result is lost, the reporter reads the
+check back and sends the result again only when it is missing. It stops after
+three tries or 15 seconds. If the local checkout changes while a live report is
+open, the reporter marks it stale. A hard-killed runner can leave a pending
 report. The next attempt replaces its comment and gets a new check.
 
 ## Next

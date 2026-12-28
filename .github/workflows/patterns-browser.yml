@@ -5,6 +5,10 @@ on:
     paths:
       - .github/workflows/patterns-browser.yml
       - apps/patterns-site/**
+      - .smithers/flows/factory/**
+      - apps/mvp/scripts/factory/**
+      - apps/mvp/plugins/factory/src/production/**
+      - packages/smithers/build/build-cli/src/**
       - .node-version
       - package.json
       - pnpm-lock.yaml
@@ -13,6 +17,10 @@ on:
     paths:
       - .github/workflows/patterns-browser.yml
       - apps/patterns-site/**
+      - .smithers/flows/factory/**
+      - apps/mvp/scripts/factory/**
+      - apps/mvp/plugins/factory/src/production/**
+      - packages/smithers/build/build-cli/src/**
       - .node-version
       - package.json
       - pnpm-lock.yaml
@@ -46,3 +54,30 @@ jobs:
             apps/patterns-site/code-selection-browser.test.mjs \
             apps/patterns-site/create-flow-theme.test.mjs \
             apps/patterns-site/menu-guide-browser.test.mjs
+  # One change through Factory, Flows and Smithers CI, then a second edit to a different helper.
+  journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install jj
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/jj.tar.gz" https://github.com/jj-vcs/jj/releases/download/v0.39.0/jj-v0.39.0-x86_64-unknown-linux-musl.tar.gz
+          echo "8da8d96e9c8696c21ad47847a63d533e249acb0449d9af0f0562b5ea7b024f04  $RUNNER_TEMP/jj.tar.gz" | sha256sum --check --strict -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/jj.tar.gz" -C "$RUNNER_TEMP/bin" ./jj
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Install the Factory host
+        run: node apps/mvp/scripts/factory/setup.mjs "$RUNNER_TEMP/factory-host"
+      - name: Run the journey and the Factory suite
+        run: |
+          FACTORY_ROOT="$RUNNER_TEMP/factory-host" node --test apps/mvp/scripts/factory/journey.test.mjs
+          node --test --test-concurrency=1 "$RUNNER_TEMP/factory-host/apps/mvp/scripts/factory/factory.test.mjs"

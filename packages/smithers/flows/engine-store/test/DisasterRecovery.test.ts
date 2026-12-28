@@ -836,6 +836,56 @@ describe("fence", () => {
       })
     }))
 
+  it.effect("journals the release of each engine run, so an explicit resume can grant its retry", () =>
+    Effect.gen(function*() {
+      const { manifest, restored } = yield* restoredStore()
+      const state = { version: 1, flowName: "release-proof", payload: { from: "backup" } }
+      const read = Effect.gen(function*() {
+        const sql = yield* Effect.service(SqlClient.SqlClient)
+        return yield* sql<{ readonly run_id: string; readonly seq: number; readonly payload_json: string }>`
+          SELECT run_id, seq, payload_json FROM flows_journal_events
+          WHERE event_type = 'flows.engine.run-decision' ORDER BY run_id, seq
+        `
+      })
+      const result = yield* Effect.gen(function*() {
+        const sql = yield* Effect.service(SqlClient.SqlClient)
+        for (
+          const [id, status, json] of [
+            ["engine-running", "running", JSON.stringify(state)],
+            ["engine-parked", "suspended", JSON.stringify(state)],
+            ["control-running", "running", JSON.stringify({ runId: "control-running", status: "running" })]
+          ] as const
+        ) {
+          yield* sql`
+            INSERT INTO flows_runs (
+              run_id, status, created_at_ms, owner_host_id, owner_pid, owner_nonce, heartbeat_at_ms, state_json
+            ) VALUES (
+              ${id}, ${status}, 0,
+              ${status === "running" ? "dead-host" : null}, ${status === "running" ? 7 : null},
+              ${status === "running" ? "old-fence" : null}, ${status === "running" ? 10 : null}, ${json}
+            )
+          `
+        }
+        yield* DisasterRecovery.fence(manifest)
+        const first = yield* read
+        // A second fence finds nothing running, so it releases nothing again.
+        yield* DisasterRecovery.fence(manifest)
+        return { first, second: yield* read }
+      }).pipe(Effect.provide(restoredDatabase(restored.databaseFile)))
+
+      expect(result.first.map((row) => ({ ...row, payload_json: JSON.parse(row.payload_json) }))).toEqual([{
+        run_id: "engine-running",
+        seq: 0,
+        payload_json: {
+          decision: "interrupt-released",
+          owner: { hostId: "dead-host", pid: 7, nonce: "old-fence" },
+          cause: { kind: "interrupted" },
+          state
+        }
+      }])
+      expect(result.second).toEqual(result.first)
+    }))
+
   it.effect("rotates the change-feed source so a cursor from before the restore is refused", () =>
     Effect.gen(function*() {
       const { manifest, restored } = yield* restoredStore()

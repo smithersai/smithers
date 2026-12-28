@@ -69,6 +69,12 @@ it("reports invalid JavaScript configuration before constructing injected servic
   }
 })
 
+it("names the optional flow when a host-driven sweep is refused", () => {
+  expect(() => Runtime.validate({ ...options, sweep: { host: "hello-1", flow: "" } })).toThrow(
+    "Runtime sweep must be \"process\" or { host: <execution id>, flow?: <non-empty flow name> }"
+  )
+})
+
 it("records each runtime construction phase without payload or database details", async () => {
   const phases: Array<string> = []
   let registrationParent = ""

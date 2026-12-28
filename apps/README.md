@@ -12,6 +12,7 @@ The applications in this repository, as pnpm workspace members (`apps/*` in
 | [`apps/tui/`](tui/README.md) | `smithers-tui` | The terminal coding agent (`smthrs tui`). |
 | [`apps/debugger/`](debugger/README.md) | `@smthrs/debugger` | Local proof-of-concept Smithers script debugger over MCP with an optional `@effect/ui` debugger. |
 | [`apps/maintainer-site/`](maintainer-site/README.md) | `@smthrs/maintainer-site` | The maintainers' local site: the decision queue, work board, docs knowledge base, and e2e GIFs. |
+| [`apps/signal/`](signal/README.md) | — | Signal, a change digest that keeps what it read. Dependency-free command line and static site (`signal.smithers.sh`). |
 | [`apps/bug-worker/`](bug-worker/README.md) | `@smthrs/bug-worker` | The `bug.smithers.sh` intake that `smthrs bug` and `/demo` post to. |
 | `apps/bazel-site/` | — | Unlisted marketing page for Bazel engineers. |
 | `apps/patterns-site/` | — | [Smithers Flows](https://flows.smithers.sh/) and its Patterns library. See the [product brief](../docs/flow-builder/README.md). |

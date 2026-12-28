@@ -87,10 +87,12 @@ export interface TargetReport {
    */
   readonly rights?: ReadonlyArray<string> | undefined
   /**
-   * Why a stored result of this target was not reused: the first thing its
-   * run read that no longer holds what the run left there, such as
-   * `src/a.ts changed`. Present for a target reused from what its run read
-   * that had a stored result and ran again.
+   * Why a target with an earlier result ran again, such as `src/a.ts changed`.
+   * A target reused from what its run read names the first thing that no
+   * longer holds what the run left there. Any other target names what differs
+   * from the last result it stored or replayed in this cache: up to three
+   * files or targets, then a count. Absent for a first run, for a target
+   * whose result is never reused, and when no difference is known.
    */
   readonly notReused?: string | undefined
   /**

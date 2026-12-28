@@ -242,8 +242,8 @@ describe("Wave-6 testing scripts, models, server, CLI, process table & CLI drive
           const r9 = script.respond([{ role: "system", content: BuiltinScript.teachings["review/verify"] }])
           expect(r9?.name).toBe("review/verify")
 
-          // 7. conflict resolution (uses remembered fileDirectives or prompt directive)
-          const targetFile = dirs.file ?? "JOURNEY.md"
+          // 7. conflict resolution (uses the directives remembered for a file the edit writes)
+          const targetFile = s.flowEdit ? ".smithers/flows/todo/flow.ts" : dirs.file ?? "JOURNEY.md"
           const r10 = script.respond([
             { role: "user", content: `${BuiltinScript.teachings.conflict} "${targetFile}"` }
           ])

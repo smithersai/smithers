@@ -2482,7 +2482,7 @@ test("mobile sheets contain focus, restore focus on Escape, respect dialogs and 
   assert.equal(await desktop.evaluate(() => document.querySelector("#canvas").inert), false)
 })
 
-for (const width of [390, 1280]) test("Code mode edits canvas instructions and protects unsupported drafts at " + width, async t => {
+for (const width of [390, 1280]) test("Code mode edits canvas instructions and keeps code the canvas cannot draw at " + width, async t => {
   const page = await open(t, width)
   const initial = await draft(page)
   assert.ok(await page.locator('[data-action="code"]').isHidden())
@@ -2508,23 +2508,94 @@ for (const width of [390, 1280]) test("Code mode edits canvas instructions and p
   const updated = structuredClone(initial)
   updated.steps[0].text = next
   assert.equal(await raw.inputValue(), exportTypeScript(updated))
-  const unsupported = edited + "\nthrow Error('must never run')"
-  await raw.fill(unsupported)
+  // Code the canvas cannot draw stays where it was typed, and the view marks it.
+  const helper = "/** Keep this. */\nexport const helper = (value: string) => value.trim()\n\n"
+  const custom = exportTypeScript(updated).replace("const FlowState = ", () => helper + "const FlowState = ")
+  await raw.fill(custom)
+  await button("apply")
+  assert.ok(await raw.isHidden())
+  assert.match(await page.locator(".source-status").innerText(), /Custom code on 3 lines/)
+  assert.equal(await page.locator(".source-row.custom").count(), 3)
+  await action(page, "canvas")
+  const kept = await draft(page)
+  assert.deepEqual({ ...kept, code: undefined }, { ...updated, code: undefined })
+  assert.equal(exportTypeScript(kept), custom)
+  await action(page, "undo")
+  assert.deepEqual(await draft(page), updated)
+  await action(page, "redo")
+  assert.deepEqual(await draft(page), kept)
+  // Refused text stays in the editor until it is fixed or discarded.
+  const editCode = async () => {
+    await page.click("#more")
+    await action(page, "code")
+    await button("edit")
+  }
+  await editCode()
+  const refused = " \n"
+  await raw.fill(refused)
   await page.keyboard.press("Escape")
   assert.ok(await page.locator(".source-status.error").isVisible())
   await action(page, "canvas")
-  assert.equal(await raw.inputValue(), unsupported)
+  assert.equal(await raw.inputValue(), refused)
   const [file] = await Promise.all([page.waitForEvent("download"), button("save")])
-  assert.equal(readFileSync(await file.path(), "utf8"), unsupported)
+  assert.equal(readFileSync(await file.path(), "utf8"), refused)
   page.once("dialog", dialog => dialog.dismiss())
   await button("cancel")
-  assert.equal(await raw.inputValue(), unsupported)
+  assert.equal(await raw.inputValue(), refused)
   page.once("dialog", dialog => dialog.accept())
   await button("cancel")
   await action(page, "canvas")
-  assert.deepEqual(await draft(page), updated)
-  await action(page, "undo")
-  assert.deepEqual(await draft(page), initial)
+  assert.deepEqual(await draft(page), kept)
+  // A canvas edit to a neighboring step keeps the helper. One that would
+  // rewrite a line the person changed is put back, and the notice names it.
+  await editCode()
+  const wording = JSON.stringify(next)
+  const claimed = custom.split("\n").map(line => line.includes(wording) ? line + " // Keep this wording." : line).join("\n")
+  await raw.fill(claimed)
+  await button("apply")
+  await action(page, "canvas")
+  const instruction = async (node, text) => {
+    await page.locator('[data-node="' + node + '"]').click()
+    await page.locator("#inspector textarea").first().fill(text)
+    // On a phone the inspector covers the toolbar.
+    await page.keyboard.press("Escape")
+  }
+  await instruction(2, "Post a short summary.")
+  assert.equal(exportTypeScript(await draft(page)), claimed.replaceAll(initial.steps[1].text, "Post a short summary."))
+  const before = await draft(page)
+  await instruction(1, "Different wording.")
+  const line = claimed.split("\n").findIndex(row => row.includes("Keep this wording")) + 1
+  assert.match(await page.locator("#notice").innerText(), new RegExp("^Edit undone\\. This edit would change your code at flow\\.ts line " + line + "\\."))
+  assert.deepEqual(await draft(page), before)
+})
+
+test("a draft that no longer fits its custom code opens for repair", async t => {
+  const page = await open(t, 1280)
+  const flow = await draft(page)
+  // The generator has renamed an action since this code was saved.
+  const base = exportTypeScript(flow).replaceAll("ReviewChanges", "OldReview")
+  const stuck = { ...flow, code: { base, edited: base + "export const mine = OldReview\n" } }
+  await page.evaluate(flow => localStorage.setItem("smithers.patterns.draft.v1", JSON.stringify(flow)), stuck)
+  await page.reload()
+  await page.waitForSelector("#world .node")
+  // Canvas edits still work. They did not cause this.
+  await page.locator('[data-node="1"]').click()
+  await page.locator("#inspector textarea").first().fill("Follow every import.")
+  await page.keyboard.press("Escape")
+  await page.click("#more")
+  await action(page, "code")
+  assert.match(await page.locator(".source-status").innerText(), /Your code uses OldReview at flow\.ts line \d+\. .*Choose Edit code to fix it\./)
+  await page.click('[data-source="edit"]')
+  const raw = page.locator("#source textarea")
+  const text = await raw.inputValue()
+  assert.ok(text.includes("Follow every import.") && text.includes("export const mine = OldReview"))
+  await raw.fill(text.replace("mine = OldReview", "mine = ReviewChanges"))
+  await page.click('[data-source="apply"]')
+  assert.match(await page.locator(".source-status").innerText(), /Custom code on 1 line$/)
+  await action(page, "canvas")
+  const fixed = await draft(page)
+  assert.equal(fixed.steps[0].text, "Follow every import.")
+  assert.ok(exportTypeScript(fixed).endsWith("export const mine = ReviewChanges\n"))
 })
 
 test("skill agent picker copies the selected instructions and keeps other formats accessible", async t => {

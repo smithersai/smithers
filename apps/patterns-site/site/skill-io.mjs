@@ -1,6 +1,6 @@
 import { installPanel } from "./onboarding.mjs"
 import { liveDefinition } from "./live.mjs"
-import { exportTypeScript, flowManifest, installCommand, installPrompt, installTargets, skillBundleZip } from "./codegen.mjs"
+import { codeProblem, exportTypeScript, flowManifest, installCommand, installPrompt, installTargets, skillBundleZip } from "./codegen.mjs"
 import { diagnose, executableProblem, exportSkill, readDraft, walk } from "./flow.mjs"
 import { importSkill } from "./import-skill.mjs"
 import { icon } from "./icons.mjs"
@@ -38,7 +38,7 @@ function facts(flow, { trigger, uses, dependencies }) {
     trigger.on === "manual" ? "Manual trigger" : "Trigger stays inactive",
     refs ? `${refs} reusable ${refs === 1 ? "dependency" : "dependencies"}` : "",
     ...dependencies.services,
-    "No code bundled"
+    flow.code ? "Includes custom code" : "No code bundled"
   ].filter(Boolean)
 }
 
@@ -62,7 +62,7 @@ export function skillFiles({ client, current, load, modal, popup, guide, notify,
       const flow = current()
       const issue = diagnose(flow)
       if (issue) return reportIssue(issue)
-      const message = executableProblem(flow)
+      const message = executableProblem(flow) || codeProblem(flow)
       if (message) return notify(message)
       draft = structuredClone(flow)
       output = exportSkill(draft)

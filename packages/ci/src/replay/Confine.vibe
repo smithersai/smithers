@@ -20,6 +20,7 @@ import {
   withEnvironment,
   daemonEnvironment,
   gitConfig,
+  jailedGitConfig,
   hooksDirectory,
   jobHomeVariable,
   type Place,
@@ -62,7 +63,7 @@ export type Way = "baseline" | "normal" | "fast" | "trial"
  * @since 0.1.0
  */
 export interface Confined extends Place {
-  /** A home as every job's starts: the configuration that names the sealed hook, `links`, and nothing else. Never written. */
+  /** A home as every job's starts: the configuration that refuses a push, `links`, and nothing else. Never written. */
   readonly template: string
   /** The links every home of a step starts with, from the home: where a version manager looks for its versions. */
   readonly links: ReadonlyArray<{ readonly path: string; readonly target: string }>
@@ -169,14 +170,23 @@ effect function unlockWork(work: string) {
 }
 
 /**
- * Makes `home` a home for steps: the configuration pointing at the shared pre-push hook, `links`, and
- * nothing else. A version manager looks for its versions under the home, so each link leads to where they are.
+ * The Git configuration a home of `place` holds: what refuses a push there, with a jail or without one.
+ *
+ * @category rendering
+ * @since 1.0.0
  */
-effect function furnish(home: string, links: Confined["links"], hooks: string) {
+export const configurationOf = (place: Pick<Confined, "hooks" | "jail">): string =>
+  place.jail === undefined ? gitConfig(place.hooks) : jailedGitConfig
+
+/**
+ * Makes `home` a home for steps: the configuration that refuses a push, `links`, and nothing else. A version
+ * manager looks for its versions under the home, so each link leads to where they are.
+ */
+effect function furnish(home: string, links: Confined["links"], configuration: string) {
   const fs = try FileSystem.FileSystem
   const path = try Path.Path
   try fs.makeDirectory(home, { recursive: true })
-  try fs.writeFileString(path.join(home, ".gitconfig"), gitConfig(hooks))
+  try fs.writeFileString(path.join(home, ".gitconfig"), configuration)
   for (const link of links) {
     try fs.makeDirectory(path.dirname(path.join(home, link.path)), { recursive: true })
     try fs.symlink(link.target, path.join(home, link.path))
@@ -292,12 +302,13 @@ export effect function confine(
   const links = "refusal" in found ? found.homes ?? [] : found.tools.homes
   // What Smithers build starts the home of each job's machine from, in normal and fast mode.
   const template = path.join(homes, "template")
-  try furnish(template, links, hooks)
+  const configuration = "refusal" in found ? gitConfig(hooks) : jailedGitConfig
+  try furnish(template, links, configuration)
   effect function make(way: Way) {
     const home = path.join(homes, way)
     const tmp = path.join(tmps, way)
     try fs.makeDirectory(tmp)
-    try furnish(home, links, hooks)
+    try furnish(home, links, configuration)
     return {
       home,
       tmp,
@@ -728,7 +739,7 @@ export effect function machine(place: Confined, home: string, tmp: string, alone
   const work = (try Path.Path).dirname(place.guard)
   try fresh(home, work)
   try fresh(tmp, work)
-  try furnish(home, place.links, place.hooks)
+  try furnish(home, place.links, configurationOf(place))
   const own = alone ? place.caches ?? [] : []
   return {
     ...place,
@@ -797,7 +808,7 @@ export effect function renew(place: Confined) {
   try unlock(work, [place.home, place.tmp])
   try emptyDirectory(place.home, work)
   try emptyDirectory(place.tmp, work, temporaryMounts(place.jail))
-  try furnish(place.home, place.links, place.hooks)
+  try furnish(place.home, place.links, configurationOf(place))
 }
 
 /**

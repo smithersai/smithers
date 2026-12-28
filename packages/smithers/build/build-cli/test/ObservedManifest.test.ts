@@ -1086,9 +1086,14 @@ describe("ObservedOverlay and ObservedReads.changed preflight semantics", () => 
       )
     expect(check(record, restricted, initial)).toBeUndefined()
     expect(check(record, initial, restricted)).toBe("out/tool changed")
-    expect(check(record, linked)).toBe("out/tool cannot be verified")
-    // The producer only archives one of the links. Even a matching count requires a restore.
-    expect(check({ ...record, stats: [["out/tool", 0o755, 2]] }, linked)).toBe("out/tool cannot be verified")
+    expect(check(record, linked)).toBe("out/tool changed")
+    // The run saw two names and the producer left two: nothing has to be put back to say so, though the producer
+    // only archives one of them. A count the producer did not leave is still another input.
+    const twice: ObservedReads.Record = { ...record, stats: [["out/tool", 0o755, 2]] }
+    expect(check(twice, linked)).toBeUndefined()
+    expect(check(twice, initial)).toBe("out/tool changed")
+    const special: ObservedManifest.Manifest = { ...linked, stats: new Map([["out/tool", [0o4755, 2]]]) }
+    expect(check({ ...record, stats: [["out/tool", 0o4755, 2]] }, special)).toBe("out/tool cannot be verified")
     expect(check(record, initial, legacy)).toBe("out cannot be verified")
     expect(check(record, legacy, initial)).toBeUndefined()
     expect(NodeFs.existsSync(Path.join(root, "out"))).toBe(false)

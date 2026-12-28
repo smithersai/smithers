@@ -102,6 +102,7 @@ describe("PR comment protocol", () => {
         response.writeHead(403).end("{}")
       } else if (request.method === "GET") {
         reads.push(path)
+        if (path.includes("/git/commits/")) return response.writeHead(404).end("{}")
         if (more) response.setHeader("link", `<${path}?page=2>; rel="next"`)
         response.end(JSON.stringify(path.endsWith("/comments") ? comments : pull))
       } else {

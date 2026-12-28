@@ -8,10 +8,9 @@ import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { execFileSync } from "node:child_process"
-import { createHash } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
 import { cli } from "../../src/cli/Cli.vibe"
 import { layer } from "../../src/cli/Host.vibe"
@@ -20,6 +19,7 @@ import { pushRefused } from "../../src/replay/Environment.ts"
 import { Options } from "../../src/replay/index.vibe"
 import { replayRoot } from "../../src/replay/Jail.ts"
 import { probe, unjailed } from "../../src/replay/Jail.ts"
+import { machinePaths } from "../../src/replay/Summary.vibe"
 import { git, hostRunner, recorder, remove, temporary } from "./repo.ts"
 
 const made: Array<string> = []
@@ -137,10 +137,9 @@ describe("smithers-ci on a repository whose CI pushes", () => {
     const byStep = new Map<string, Set<string>>()
     for (const line of lines) {
       const [step, home] = line.split(" ran; home=") as [string, string]
-      // Each full job ID exceeds seven characters, so its machine uses the short hashed directory name.
       const job = step === "explicit-url" ? "pushes" : step
-      const leaf = createHash("sha256").update(`ci.yml:${job}`).digest("hex").slice(0, 16)
-      expect(home).toMatch(new RegExp(`/${replayRoot.prefix}[a-zA-Z0-9]{6}/machines/[0-9a-f]{16}/${leaf}/home$`))
+      const leaf = basename(machinePaths("/machines", "/repo", `ci.yml:${job}`).directory)
+      expect(home).toMatch(new RegExp(`/${replayRoot.prefix}[a-zA-Z0-9]{6}/machines/[0-9a-z]{8}/${leaf}/home$`))
       byStep.set(step, new Set([...(byStep.get(step) ?? []), home]))
     }
     expect([...byStep.values()].map((each) => each.size)).toEqual([...byStep.values()].map(() => 1))

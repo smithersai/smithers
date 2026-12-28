@@ -308,7 +308,9 @@ const validatePrinted = (
     )
   }
   const findings: Array<string> = []
-  for (const match of text.matchAll(/(?<![\w@/.-])smthrs +(?=\S)/g)) {
+  // One space joins a command to its name. Help aligns the description of a
+  // bare `smthrs` with several, and that description is not a command.
+  for (const match of text.matchAll(/(?<![\w@/.-])smthrs (?=\S)/g)) {
     const before = text.slice(0, match.index)
     let after = text.slice(match.index + match[0].length)
     // These source strings name the executable, rather than an invocation.
@@ -410,7 +412,8 @@ describe("complete printed command validation", () => {
     "smthrs runs --json view run-1",
     "smthrs runs view run-1",
     "smthrs environment rn local",
-    "smthrs environment remote rn"
+    "smthrs environment remote rn",
+    "  smthrs         Open the terminal\n  smthrs runz    Read your history"
   ])(
     "rejects a command that cannot dispatch: %s",
     (text) => {
@@ -420,6 +423,7 @@ describe("complete printed command validation", () => {
   )
   it.each([
     "smthrs runs show run-1",
+    "  smthrs         Open the terminal",
     "smthrs .",
     "Use `smthrs .` to open the checkout.",
     "smthrs '//packages/x:test'",

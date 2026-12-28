@@ -279,6 +279,8 @@ export const layerNode = (config: {
   readonly evaluator?: Layer.Layer<Evaluator.Evaluator> | undefined
   readonly environment?: Readonly<Record<string, string | undefined>> | undefined
   readonly seat?: string | undefined
+  /** The host's own seat routing, such as the CLI's subscription seats. */
+  readonly seats?: Layers.HostSeats | undefined
   readonly flowsDir?: string | undefined
   readonly reportDir?: string | undefined
   readonly state?: Options.State | undefined
@@ -293,6 +295,7 @@ export const layerNode = (config: {
     ...(config.evaluator === undefined ? {} : { evaluator: config.evaluator }),
     ...(config.environment === undefined ? {} : { environment: config.environment }),
     ...(config.seat === undefined ? {} : { seat: config.seat }),
+    ...(config.seats === undefined ? {} : { seats: config.seats }),
     ...(config.flowsDir === undefined ? {} : { flowsDir: config.flowsDir }),
     ...(config.reportDir === undefined ? {} : { reportDir: config.reportDir }),
     ...(config.state === undefined ? {} : { state: config.state }),
@@ -368,6 +371,8 @@ export const runNode = (
   config: {
     readonly evaluator?: Layer.Layer<Evaluator.Evaluator> | undefined
     readonly environment?: Readonly<Record<string, string | undefined>> | undefined
+    /** The host's own seat routing; without it `--seat` takes an API-key provider only. */
+    readonly seats?: Layers.HostSeats | undefined
     readonly verifyRead?: ReadonlyArray<string> | undefined
     readonly verifyUnconfined?: boolean | undefined
   } = {}
@@ -384,6 +389,7 @@ export const runNode = (
         // rules deny the same run-state paths the report names.
         ...(options.state === undefined ? {} : { state: options.state }),
         ...(options.seat === undefined ? {} : { seat: options.seat }),
+        ...(config.seats === undefined ? {} : { seats: config.seats }),
         ...(config.environment === undefined ? {} : { environment: config.environment }),
         // The host verifies and spawns with the same commands the units do.
         ...(options.commands === undefined ? {} : { commands: options.commands }),
