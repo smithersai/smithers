@@ -43,3 +43,12 @@ test("personal flows, settings and chat belong to the separate web app", () => {
     assert.doesNotMatch(page(name), /https:\/\/smithers\.sh\/app\/(?:flows|settings)/)
   }
 })
+
+test("web app upgrade checks use the deployment origin", () => {
+  const guide = read("../../mvp/docs/infrastructure.md")
+  const upgrade = guide.split("### Device data across a deploy")[1].split("### The deploy smoke")[0]
+  assert.doesNotMatch(upgrade, /https:\/\/smithers\.sh\b/)
+  assert.match(upgrade, /E2E_PROD_URL.*\/version\.json/)
+  assert.match(upgrade, /APP_DOMAIN/)
+  assert.match(upgrade, /workers\.dev/)
+})

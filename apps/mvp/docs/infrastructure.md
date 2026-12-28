@@ -416,7 +416,9 @@ Once the device's owner is checked, the new build brings the device's OPFS store
      sh -c 'OLD_BUILD_DIR=$HOME/Desktop/smithers-mvp/builds/<build> node e2e/deviceCheck.ts --replacing <build>'
    ```
 
-   `<build>` is what `https://smithers.sh/version.json` serves before the deploy. Each spec skips locally without an old build; `e2e/deviceCheck.ts` fails instead, on a missing or different `OLD_BUILD_DIR` (its `version.json` must name `<build>`) on any test in either spec that skipped, failed, was flaky or didn't run, and on a Playwright run that exited nonzero or reported an error outside a test, such as a failed global teardown, naming `OLD_BUILD_DIR` and the build. "1 passed, 2 skipped" is a failed check.
+   Set `E2E_PROD_URL` to the [web app origin](#deployed) you are replacing.
+   Read `<build>` from `${E2E_PROD_URL%/}/version.json` before the deploy.
+   Each spec skips locally without an old build; `e2e/deviceCheck.ts` fails instead, on a missing or different `OLD_BUILD_DIR` (its `version.json` must name `<build>`) on any test in either spec that skipped, failed, was flaky or didn't run, and on a Playwright run that exited nonzero or reported an error outside a test, such as a failed global teardown, naming `OLD_BUILD_DIR` and the build. "1 passed, 2 skipped" is a failed check.
 
    **Getting the old build.** Before the deploy, mirror it from the site: every path in its `sw.js` precache list, plus `sw.js`, its `workbox-*.js` and `assets/wa-sqlite-*.wasm`, into `~/Desktop/smithers-mvp/builds/<build>`. The site answers `/index.html` with a redirect, so take `index.html` from `/app`, and check that its MD5 is the revision `sw.js` precaches for it. Once production has moved on, the site no longer serves it: build it from its revision instead, on the mini, and copy `dist` to that path on both machines:
 
@@ -432,7 +434,12 @@ After the deploy, each device's engine leader runs `device/prepare` once: Worker
 
 ### Deployed
 
-The production app is https://smithers.sh. Our hosted deployment's settings and deploy log are private: they belong in a private `smithers-infra` repository (Will, 2026-10-20 18:08: "we should have the deployment info private in smithers-infra repo"; [rulings §18](rulings.md#18-open-questions-no-ruling-yet)), and this repository keeps only the generic stack.
+Use the web app’s [configured domain](#domain) as the production origin.
+For a custom domain, set `E2E_PROD_URL` to `https://<APP_DOMAIN>`.
+With `APP_DOMAIN=workers.dev`, use the site Worker’s full `workers.dev` URL.
+The public `smithers.sh/app` route opens the [terminal client](../../sh/README.md).
+
+Our hosted deployment's settings and deploy log are private: they belong in a private `smithers-infra` repository (Will, 2026-10-20 18:08: "we should have the deployment info private in smithers-infra repo"; [rulings §18](rulings.md#18-open-questions-no-ruling-yet)), and this repository keeps only the generic stack.
 
 ### The deploy smoke
 
@@ -508,7 +515,7 @@ such as two-person sharing or secrets egress, rather than waiving them. Ordinary
 When no personal model key is supplied in a developer run, the setup's personal-model test reports **skipped**,
 with the declared `personalModelKey` reason. It cannot report a successful zero-work setup.
 
-**Settings.** The run's `E2E_*` variables, such as its scratch repositories, runner mirror and keys, can live in `e2e.env` beside the stored session (`~/.smithers-e2e/<host>/e2e.env`), outside every checkout, so each workspace reads the same ones and none is committed (`e2e/settings.ts`). It is dotenv: one `NAME=value` per line, `#` comments. A variable the environment sets wins over the file. The run prints the names it took from the file, never their values, and refuses a file others can read: `chmod 600` it. For smithers.sh:
+**Settings.** The run's `E2E_*` variables, such as its scratch repositories, runner mirror and keys, can live in `e2e.env` beside the stored session (`~/.smithers-e2e/<host>/e2e.env`), outside every checkout, so each workspace reads the same ones and none is committed (`e2e/settings.ts`). It is dotenv: one `NAME=value` per line, `#` comments. A variable the environment sets wins over the file. The run prints the names it took from the file, never their values, and refuses a file others can read: `chmod 600` it. For the selected deployment, supply these settings.
 
 ```sh
 E2E_ISSUES_REPOSITORY=<owner>/<scratch>   # issue writes and Make TODO; synced when the App is installed there
@@ -787,7 +794,7 @@ part of this change. Keep raw plan/state/API outputs private; publish only hashe
    `$PROD_HEALTH_CHECK` is the lander's existing private `prod-health/check.py`. Add the new runtime script to that
    private probe's analytics script selection. The gate probes one device, stops on the first failed probe, and
    compares provider start/instance before, during and after 15 minutes. Save its exit code and counts; require zero
-   503s and zero other 5xx, signed in and signed out. This is a health check, never a load run against smithers.sh.
+   503s and zero other 5xx, signed in and signed out. Limit this check to health probes against the selected deployment.
 5. Restore `invocationLogs: true`, plan and deploy; again require runtime/container noop and unchanged provider
    lifecycle receipt. Run the existing gateway/sync/recovery deployment specs. Keep the proof receipts with the
    deployment record. No live restart-survival or zero-503 claim is made until this lander gate passes.
