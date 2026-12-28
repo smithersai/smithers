@@ -7,9 +7,10 @@ import {
   ASSET_HEADERS,
   checkAssetHeaders,
   checkBuiltSite,
-  checkLandingActions,
+  checkRoutes,
   releaseReferences
 } from "./check-built-site.mjs"
+import { readRedirects, redirectOf } from "./site-routes.mjs"
 
 function fixture(t, files) {
   const root = mkdtempSync(join(tmpdir(), "smithers-built-site-"))
@@ -52,25 +53,6 @@ test("the first redirect overrides an existing asset and preserves explicit frag
   assert.deepEqual(checkBuiltSite(root, ["/old#old"]).failures, [])
 })
 
-test("splat redirects and literal exceptions resolve in file order", (t) => {
-  const root = fixture(t, {
-    "index.html": "<a href=\"/api/renamed#current\">Old link</a><a href=\"/api/other\">Other API</a>",
-    "docs/current/index.html": "<h2 id=\"current\">Current API</h2>",
-    "docs/api/other/index.html": "<h1>Other API</h1>",
-    "_redirects": "/api/renamed /docs/current/ 301\n/api/* /docs/api/:splat/ 301\n"
-  })
-  assert.deepEqual(checkBuiltSite(root).failures, [])
-})
-
-test("more than 100 rules after the first splat rule fail, matching Cloudflare's dynamic-rule limit", (t) => {
-  const literals = Array.from({ length: 101 }, (_, i) => `/old${i} /new/ 301`).join("\n")
-  const pages = { "new/index.html": "<h1>New</h1>", "api/x/index.html": "<h1>x</h1>" }
-  const late = fixture(t, { ...pages, "_redirects": `/api/* /api/:splat/ 301\n${literals}\n` })
-  assert.throws(() => checkBuiltSite(late), /102 rules from the first splat rule onward count as dynamic/)
-  const ordered = fixture(t, { ...pages, "_redirects": `${literals}\n/api/* /api/:splat/ 301\n` })
-  assert.deepEqual(checkBuiltSite(ordered).failures, [])
-})
-
 test("missing redirect destinations and cycles fail even without a page linking them", (t) => {
   const root = fixture(t, {
     "index.html": "<h1>Home</h1>",
@@ -91,6 +73,47 @@ test("page links and assets retain their existing checks", (t) => {
   assert.equal(failures.length, 2)
   assert.ok(failures.some((failure) => /missing anchor \/guide#absent/.test(failure)))
   assert.ok(failures.some((failure) => /missing \/missing\.png/.test(failure)))
+})
+
+test("references in single quotes and in a srcset are checked, with their character references read", (t) => {
+  const root = fixture(t, {
+    "docs/index.html": "<h2 id='present'>Docs</h2><a href='#present'>Here</a><a href='/docs/absent/'>Gone</a>" +
+      "<a href=\"/docs/guide/?a=1&#38;b=2\">Query</a><a href=\"/docs/guide/#q&#x26;a\">Heading</a>" +
+      "<img srcset=\"/media/one.webp 1x, /media/two.webp 2x\" src='/media/one.webp'>",
+    "docs/guide/index.html": "<h2 id=\"q&amp;a\">Q&amp;A</h2>",
+    "media/one.webp": "one"
+  })
+  assert.deepEqual(checkBuiltSite(root).failures, [
+    "docs/index.html: missing /docs/absent/ (resolved to /docs/absent/)",
+    "docs/index.html: missing /media/two.webp (resolved to /media/two.webp)"
+  ])
+})
+
+test("a malformed percent escape is one named failure, and every other reference is still checked", (t) => {
+  const root = fixture(t, {
+    "docs/index.html": "<h2 id=\"present\">Docs</h2><a href=\"/docs/%ZZ/\">Path</a><a href=\"#%E0%A4%A\">Fragment</a>" +
+      "<a href=\"/docs/absent/\">Gone</a>"
+  })
+  assert.deepEqual(checkBuiltSite(root).failures, [
+    "docs/index.html: malformed percent escape: /docs/%ZZ/",
+    "docs/index.html: malformed percent escape: #%E0%A4%A",
+    "docs/index.html: missing /docs/absent/ (resolved to /docs/absent/)"
+  ])
+})
+
+test("a page or redirect at a path the app answers fails, because production never asks this build for it", (t) => {
+  const root = fixture(t, {
+    "index.html": "<h1>Landing</h1>",
+    "404.html": "<h1>Page not found</h1>",
+    "docs/index.html": "<h1>Docs</h1>",
+    "pricing/index.html": "<h1>Pricing</h1>",
+    "_redirects": "# retired\n/quickstart /docs/ 301\n/docs/old /docs/ 301\n"
+  })
+  assert.deepEqual(checkRoutes(root).sort(), [
+    "_redirects:2: the app answers /quickstart, not this build",
+    "index.html: the app answers /index.html, not this build",
+    "pricing/index.html: the app answers /pricing/index.html, not this build"
+  ])
 })
 
 /*
@@ -193,45 +216,31 @@ test("the source public/_headers the build copies into dist already passes, so t
   assert.deepEqual(Object.keys(ASSET_HEADERS), ["cache-control"])
 })
 
-test("the landing carries both quickstarts and its Docs and Source buttons", (t) => {
-  const buttons =
-    '<nav aria-label="Start"><a class="landing-button" href="/docs/installation/">Docs</a><a class="landing-button" href="https://github.com/smithersai/smithers">Source</a></nav>'
-  const sdk = '<pre><code>Flow.make({ implementationVersion })</code></pre>'
-  const ci = '<pre><code>npx --yes smithers-ci@1.0.0-rc.29 --commits 10</code></pre>'
-  const copy = '<button type="button" data-copy-example>Copy</button>'
-  const landing = "<h1>Smithers 1.0</h1>" + sdk + ci + copy + buttons
-  const check = (html) => checkLandingActions(fixture(t, { "index.html": html }))
-  assert.deepEqual(check(landing), [])
-  assert.deepEqual(check(landing.replace(copy, "")), ["index.html: missing the quickstart Copy buttons"])
-  assert.deepEqual(check(landing.replace('/docs/installation/', '/')), ["index.html: missing the /docs/installation/ button"])
-  assert.deepEqual(check(landing.replace(sdk, "")), ["index.html: missing the versioned SDK example"])
-  assert.deepEqual(check(landing.replace(ci, "")), ["index.html: missing the CI replay command"])
-  assert.deepEqual(checkLandingActions(fixture(t, {})), ["index.html: missing from the build"])
-})
-
 test("legacy quickstart and support matrix URLs point to their respective guides", (t) => {
-  const redirects = readFileSync(new URL("../public/_redirects", import.meta.url), "utf8")
-  const rules = redirects
-    .split("\n").filter((line) => line.trim() && !line.startsWith("#"))
-    .map((line) => line.trim().split(/\s+/))
-  for (const suffix of ["", "/"]) {
-    for (const [path, target] of [
-      ["/docs/cli-quickstart", "/docs/local-quickstart/"],
-      ["/docs/reference/support-matrix", "https://github.com/smithersai/smithers/blob/main/apps/site/docs/reference/support-matrix.md"]
-    ]) {
-      assert.deepEqual(rules.find(([source]) => source === path + suffix), [path + suffix, target, "301"])
-    }
+  const text = readFileSync(new URL("../public/_redirects", import.meta.url), "utf8")
+  const rules = readRedirects(text)
+  const moved = [
+    ["/docs/cli-quickstart", "https://smithers.sh/docs/local-quickstart/"],
+    [
+      "/docs/reference/support-matrix",
+      "https://github.com/smithersai/smithers/blob/main/apps/site/docs/reference/support-matrix.md"
+    ]
+  ]
+  for (const [path, target] of moved) {
+    for (const source of [path, path + "/"]) assert.equal(redirectOf(rules, source)?.href, target, source)
   }
   assert.match(readFileSync(new URL("../docs/reference/support-matrix.md", import.meta.url), "utf8"), /## Runtimes/)
   const root = fixture(t, {
-    "_redirects": rules.filter(([source]) => /^\/docs\/(?:cli-quickstart|reference\/support-matrix)\/?$/.test(source))
-      .map((rule) => rule.join(" ")).join("\n"),
-    "docs/local-quickstart/index.html": '<h2 id="install">Install</h2>'
+    "_redirects": moved.flatMap(([path, target]) => [`${path} ${target} 301`, `${path}/ ${target} 301`]).join("\n"),
+    "docs/local-quickstart/index.html": "<h2 id=\"install\">Install</h2>"
   })
-  assert.deepEqual(checkBuiltSite(root, [
-    "/docs/cli-quickstart/#install",
-    "/docs/reference/support-matrix/#runtimes"
-  ]).failures, [])
+  assert.deepEqual(
+    checkBuiltSite(root, [
+      "/docs/cli-quickstart/#install",
+      "/docs/reference/support-matrix/#runtimes"
+    ]).failures,
+    []
+  )
 })
 
 test("Starlight edit links resolve each page from the site root", () => {
@@ -319,7 +328,7 @@ test("the bug door can link to the app-owned report route, but unknown app paths
 test("only terminal entry points can be linked as hosted onboarding pages", (t) => {
   const root = fixture(t, {
     "docs/guide/index.html":
-      '<a href="https://smithers.sh/app">Open a sandbox</a><a href="https://smithers.sh/host">Host a repo</a>'
+      "<a href=\"https://smithers.sh/app\">Open a sandbox</a><a href=\"https://smithers.sh/host\">Host a repo</a>"
   })
   assert.deepEqual(checkBuiltSite(root).failures, [])
   for (const path of ["/app/flows", "/app/settings", "/app#missing", "/host/missing"]) {
@@ -329,7 +338,7 @@ test("only terminal entry points can be linked as hosted onboarding pages", (t) 
 
 test("ecosystem links in HTML and Markdown reach the directory served by the main site", (t) => {
   const root = fixture(t, {
-    "docs/ecosystem/index.html": '<a href="https://smithers.sh/open-source">Directory</a>',
+    "docs/ecosystem/index.html": "<a href=\"https://smithers.sh/open-source\">Directory</a>",
     "docs/ecosystem.md": "[Directory](https://smithers.sh/open-source)"
   })
   const entry = readFileSync(new URL("../../sh/vite.config.ts", import.meta.url), "utf8")

@@ -1,69 +1,25 @@
 /**
- * Targets for smithers.sh: the Astro site with the landing page, the /demo
- * request page, the Starlight documentation under /docs and the release
- * changelogs under /changelogs; and the docs redirect Worker in
+ * Targets for the smithers.sh pages the app does not serve: the Starlight
+ * documentation under /docs, the release changelogs under /changelogs, the
+ * /demo request page and the legal pages; and the docs redirect Worker in
  * docs-redirect/, which answers the retired `<slug>.smithers.sh` docs sites.
  *
- * The media the hero plays (public/media) is recorded, not built:
- * `scripts/record-tape.sh` runs real flows through vhs. It needs a provider
- * and a display, so it is not a target; the build ships whatever recordings
- * the tree carries.
+ * The recordings in public/media are not built: `scripts/record-tape.sh` runs
+ * real flows through vhs. It needs a provider and a display, so it is not a
+ * target; the build ships whatever recordings the tree carries.
  *
  * @since 1.0.0
  */
 import { Smithers } from "@smthrs/targets"
-import { Package as errorsPackage } from "../../packages/errors/PACKAGE.ts"
+import { existsSync } from "node:fs"
 import { Package as repoTargetsPackage } from "../../packages/repo-targets/PACKAGE.ts"
-import { workspacePackages } from "../../packages/repo-targets/scripts/workspace-packages.mjs"
-import { Package as chainPackage } from "../../packages/smithers/agent/chain/PACKAGE.ts"
-import { Package as evalsPackage } from "../../packages/smithers/agent/evals/PACKAGE.ts"
-import { Package as fsPackage } from "../../packages/smithers/agent/fs/PACKAGE.ts"
-import { Package as harnessPackage } from "../../packages/smithers/agent/harness/PACKAGE.ts"
-import { Package as integrationsPackage } from "../../packages/smithers/agent/integrations/PACKAGE.ts"
-import { Package as memoryPackage } from "../../packages/smithers/agent/memory/PACKAGE.ts"
-import { Package as modelPackage } from "../../packages/smithers/agent/model/PACKAGE.ts"
-import { Package as agentPackage } from "../../packages/smithers/agent/PACKAGE.ts"
-import { Package as pluginPackage } from "../../packages/smithers/agent/plugin/PACKAGE.ts"
-import { Package as registryPackage } from "../../packages/smithers/agent/registry/PACKAGE.ts"
-import { Package as scorersPackage } from "../../packages/smithers/agent/scorers/PACKAGE.ts"
-import { Package as stdPackage } from "../../packages/smithers/agent/std/PACKAGE.ts"
-import { Package as triggersPackage } from "../../packages/smithers/agent/triggers/PACKAGE.ts"
-import { Package as buildCliPackage } from "../../packages/smithers/build/build-cli/PACKAGE.ts"
-import { Package as buildPackage } from "../../packages/smithers/build/PACKAGE.ts"
+import { libraryPackages, workspacePackages } from "../../packages/repo-targets/scripts/workspace-packages.mjs"
+import { WorkspaceSources } from "../../packages/repo-targets/src/index.ts"
 import { Package as targetsPackage } from "../../packages/smithers/build/targets/PACKAGE.ts"
-import { Package as controlPackage } from "../../packages/smithers/control/PACKAGE.ts"
-import { Package as artifactsPackage } from "../../packages/smithers/flows/artifacts/PACKAGE.ts"
-import { Package as canonicalPackage } from "../../packages/smithers/flows/canonical/PACKAGE.ts"
-import { Package as capabilityPackage } from "../../packages/smithers/flows/capability/PACKAGE.ts"
-import { Package as corePackage } from "../../packages/smithers/flows/core/PACKAGE.ts"
-import { Package as cryptoPackage } from "../../packages/smithers/flows/crypto/PACKAGE.ts"
-import { Package as databasePackage } from "../../packages/smithers/flows/database/PACKAGE.ts"
-import { Package as engineStorePackage } from "../../packages/smithers/flows/engine-store/PACKAGE.ts"
 import { Package as enginePackage } from "../../packages/smithers/flows/engine/PACKAGE.ts"
 import { Package as flowPackage } from "../../packages/smithers/flows/flow/PACKAGE.ts"
-import { Package as jjPackage } from "../../packages/smithers/flows/jj/PACKAGE.ts"
-import { Package as journalPackage } from "../../packages/smithers/flows/journal/PACKAGE.ts"
-import { Package as kernelPackage } from "../../packages/smithers/flows/kernel/PACKAGE.ts"
-import { Package as keysPackage } from "../../packages/smithers/flows/keys/PACKAGE.ts"
-import { Package as observabilityPackage } from "../../packages/smithers/flows/observability/PACKAGE.ts"
-import { Package as flowsPackage } from "../../packages/smithers/flows/PACKAGE.ts"
-import { Package as patternsPackage } from "../../packages/smithers/flows/patterns/PACKAGE.ts"
-import { Package as planStorePackage } from "../../packages/smithers/flows/plan-store/PACKAGE.ts"
-import { Package as planPackage } from "../../packages/smithers/flows/plan/PACKAGE.ts"
-import { Package as platformBrowserPackage } from "../../packages/smithers/flows/platform-browser/PACKAGE.ts"
 import { Package as platformBunPackage } from "../../packages/smithers/flows/platform-bun/PACKAGE.ts"
-import { Package as platformNodePackage } from "../../packages/smithers/flows/platform-node/PACKAGE.ts"
-import { Package as runStorePackage } from "../../packages/smithers/flows/run-store/PACKAGE.ts"
-import { Package as sandboxPackage } from "../../packages/smithers/flows/sandbox/PACKAGE.ts"
-import { Package as stepCachePackage } from "../../packages/smithers/flows/step-cache/PACKAGE.ts"
-import { Package as syncPackage } from "../../packages/smithers/flows/sync/PACKAGE.ts"
-import { Package as timeTravelPackage } from "../../packages/smithers/flows/time-travel/PACKAGE.ts"
-import { Package as gatewayPackage } from "../../packages/smithers/gateway/PACKAGE.ts"
-import { Package as mcpPackage } from "../../packages/smithers/mcp/PACKAGE.ts"
-import { Package as migratePackage } from "../../packages/smithers/migrate/PACKAGE.ts"
-import { Package as notificationsPackage } from "../../packages/smithers/notifications/PACKAGE.ts"
 import { Package as cliPackage } from "../../packages/smithers/PACKAGE.ts"
-import { Package as testingPackage } from "../../packages/testing/PACKAGE.ts"
 import { Package as mvpPackage } from "../mvp/PACKAGE.ts"
 
 const cwd = "apps/site"
@@ -114,16 +70,47 @@ const sources = [
   Smithers.file("//apps/site/tsconfig.json")
 ]
 
+/** What a script that imports site-routes.mjs reads: the app's own list of the paths this site serves. */
+const siteRoutes = [Smithers.file("scripts/site-routes.mjs"), Smithers.file("//apps/mvp/src/pwa.ts")]
+
 /** Package metadata used by documentation projections. */
 const docsKit = Smithers.Filegroup({
   srcs: [
     Smithers.file("//.smithers/flows/docs-sync/package-docs.mjs"),
     Smithers.file("//packages/repo-targets/scripts/workspace-packages.mjs"),
+    Smithers.file("//packages/repo-targets/scripts/workspace-root.mjs"),
     Smithers.file("//pnpm-workspace.yaml"),
     ...workspacePackages().map(({ dir }) => Smithers.file(`//${dir}/package.json`))
   ],
   cwd
 })
+
+/** The release roster, pack-release.mjs, and what it imports. */
+const releaseRoster = Smithers.Filegroup({
+  srcs: [
+    ...[
+      "build-release",
+      "pack-release",
+      "packed-export-targets",
+      "private-vibe-runtime",
+      "publish-release",
+      "published-packages",
+      "release-native-helpers"
+    ].map((name) => Smithers.file(`//.smithers/flows/release/${name}.mjs`)),
+    Smithers.file("//packages/smithers/bin/affected/package.json"),
+    Smithers.file("//packages/smithers/build/build-cli/scripts/build-observe.mjs"),
+    Smithers.file("//packages/smithers/build/build-cli/src/internal/RecordedCalls.ts"),
+    docsKit
+  ],
+  cwd
+})
+
+/** What running the source CLI loads: its sources, and those of every workspace package it reaches. */
+const cliRuntime = [
+  cliPackage.docsSources,
+  Smithers.Filegroup({ cwd: "packages/smithers", srcs: [Smithers.glob("src/**/*.{json,vibe}")] }),
+  ...Object.values(WorkspaceSources({ cwd: "packages/smithers" }))
+]
 
 /** `astro check`: the pages, components and scripts typecheck against the package tsconfig. */
 const check = Smithers.ToolRun({
@@ -146,7 +133,9 @@ const build = Smithers.ToolBuild({
     ...sources,
     appDocsImages,
     Smithers.file("//CHANGELOG.md"),
-    // site.css and Starlight load shared styles and fonts outside the site package.
+    ...siteRoutes,
+    // The pages load the shared menu, styles and fonts from outside the site package.
+    Smithers.file("//packages/smithers/ui/design/product-menu.js"),
     Smithers.file("//packages/smithers/ui/design/type.css"),
     Smithers.file("//packages/smithers/ui/design/identity.css"),
     Smithers.file("//packages/ci/scripts/site/fonts/Geist.woff2"),
@@ -170,7 +159,7 @@ const build = Smithers.ToolBuild({
 const referenceIngest = Smithers.Generate({
   summary: "Copy colocated package reference pages into the docs tree; check drift under lint.",
   script: Smithers.file("scripts/ingest-reference.mjs"),
-  data: [flowPackage.referencePages, enginePackage.referencePages, targetsPackage.referencePages],
+  data: [docsKit, flowPackage.referencePages, enginePackage.referencePages, targetsPackage.referencePages],
   changes: ["src/content/docs/docs/reference/api/**"]
 })
 // --- end reference docs pipeline ------------------------------------------
@@ -187,13 +176,10 @@ const cliData = Smithers.Generate({
   summary:
     "Regenerate CLI help captures, version pins, and the removed-command anchor contract; check drift under lint.",
   script: Smithers.file("scripts/gen-cli-data.mjs"),
-  // `cliPackage.docsSources` is the CLI's src tree, README, docs, and
-  // package.json by label. A `//packages/smithers/src/**` glob declared here
-  // expands to nothing: input globs are package scoped, so a start inside
-  // another package yields no files and the edge is vacuous.
   data: [
-    cliPackage.docsSources,
-    Smithers.file("src/data/migration-paths.json")
+    ...cliRuntime,
+    Smithers.file("src/data/migration-paths.json"),
+    Smithers.file("scripts/migration-guide.mjs")
   ],
   changes: [
     "src/data/versions.json",
@@ -227,21 +213,35 @@ const cliReference = Smithers.Generate({
   changes: ["src/content/docs/docs/reference/cli.md", "public/docs/reference/cli.md"]
 })
 
+/** The CLI data generator: captures, removal of stale ones, and a failed run that leaves the tree alone. */
+const cliDataTest = Smithers.Shell.Test({
+  shell: "node --test apps/site/scripts/gen-cli-data.test.mjs",
+  data: [
+    ...cliRuntime,
+    Smithers.file("scripts/gen-cli-data.mjs"),
+    Smithers.file("scripts/gen-cli-data.test.mjs"),
+    Smithers.file("scripts/migration-guide.mjs"),
+    Smithers.file("src/data/migration-paths.json")
+  ]
+})
+
 /** The CLI reference generator: fixture help and manifest in, Markdown sections out, plus write, check and drift. */
 const cliReferenceTest = Smithers.Shell.Test({
   shell: "node --test apps/site/scripts/gen-cli-reference.test.mjs",
   data: [
     Smithers.file("scripts/gen-cli-reference.mjs"),
     Smithers.file("scripts/gen-cli-reference.test.mjs"),
+    Smithers.file("//packages/smithers/docs/save-as-flow.md"),
     ...cliReferenceInputs
   ]
 })
 
-/** Real docs projections and installed npm consumer regressions. */
+/** Published docs against the source they describe. */
 const docsRegressionTest = Smithers.Shell.Test({
   shell: "node --test apps/site/scripts/regressions/*.test.mjs",
   data: [
     Smithers.glob("scripts/regressions/*.test.mjs"),
+    ...["terms", "privacy", "refunds"].map((name) => Smithers.file(`src/pages/${name}.md`)),
     Smithers.file("scripts/gen-cli-reference.mjs"),
     Smithers.file("scripts/sync-app-docs.mjs"),
     Smithers.file("scripts/docs-text.mjs"),
@@ -252,79 +252,46 @@ const docsRegressionTest = Smithers.Shell.Test({
     Smithers.glob("docs/app/diagrams/*"),
     Smithers.file("docs/app/toc.ts"),
     Smithers.file("src/styles/starlight.css"),
-    Smithers.file("//packages/smithers/flows/docs/quickstart.md"),
     Smithers.file("//packages/smithers/docs/reference/cli/tui.md"),
     Smithers.file("//apps/mvp/src/flows/registry.vibe"),
     Smithers.file("//apps/mvp/src/screens/settings/SettingsScreen.tsx")
   ]
 })
 
-// --- API reference pages ---------------------------------------------------
-// One page per published package, stitched from its colocated docs/api.md by
-// scripts/sync-api-docs.mjs. The script discovers packages off disk (a
-// public @smthrs/* manifest beside a docs/api.md); this map is the same set
-// as declared edges, keyed by the page slug the script writes. Each entry is
-// the package's `docsFiles` filegroup (docs/**\/*.md, README, package.json),
-// which is what makes `smithers-build lint //apps/site:apiDocs` rerun when a
-// package's api.md or description moves. flow, engine, and targets are
-// absent on purpose: ingest-reference.mjs owns their pages through
-// `referenceIngest`, and the sync script skips those slugs.
-const apiPackages = {
-  agent: agentPackage,
-  artifacts: artifactsPackage,
-  build: buildPackage,
-  "build-cli": buildCliPackage,
-  canonical: canonicalPackage,
-  capability: capabilityPackage,
-  chain: chainPackage,
-  cli: cliPackage,
-  control: controlPackage,
-  core: corePackage,
-  crypto: cryptoPackage,
-  database: databasePackage,
-  "engine-store": engineStorePackage,
-  errors: errorsPackage,
-  evals: evalsPackage,
-  flows: flowsPackage,
-  fs: fsPackage,
-  gateway: gatewayPackage,
-  harness: harnessPackage,
-  integrations: integrationsPackage,
-  jj: jjPackage,
-  journal: journalPackage,
-  kernel: kernelPackage,
-  keys: keysPackage,
-  mcp: mcpPackage,
-  memory: memoryPackage,
-  migrate: migratePackage,
-  model: modelPackage,
-  notifications: notificationsPackage,
-  observability: observabilityPackage,
-  patterns: patternsPackage,
-  plan: planPackage,
-  "plan-store": planStorePackage,
-  "platform-browser": platformBrowserPackage,
-  "platform-bun": platformBunPackage,
-  "platform-node": platformNodePackage,
-  plugin: pluginPackage,
-  registry: registryPackage,
-  "run-store": runStorePackage,
-  sandbox: sandboxPackage,
-  scorers: scorersPackage,
-  std: stdPackage,
-  "step-cache": stepCachePackage,
-  sync: syncPackage,
-  testing: testingPackage,
-  "time-travel": timeTravelPackage,
-  triggers: triggersPackage
-}
+/**
+ * The install commands the guides show, run against npm. The registry is an
+ * input no key covers, so a verdict is never reused. The suites' deadlines
+ * leave room for a runner that shares its cores with the rest of the lane.
+ */
+const publishedInstallTest = Smithers.NodeTest({
+  runner: Smithers.testRunner([
+    Smithers.file("//apps/site/scripts/npm/published-cli-types.test.mjs"),
+    Smithers.file("//apps/site/scripts/npm/published-quickstart.test.mjs")
+  ]),
+  srcs: [
+    Smithers.file("//packages/smithers/docs/installation.md"),
+    Smithers.file("//packages/smithers/flows/docs/quickstart.md")
+  ],
+  cache: false
+})
+
+/** Every library's colocated API page. A new page becomes an input when the graph next loads. */
+const packageApiPages = libraryPackages()
+  .map(({ dir }) => `${dir}/docs/api.md`)
+  .filter((path) => existsSync(new URL(`../../${path}`, import.meta.url)))
+  .map((path) => Smithers.file(`//${path}`))
+
+/**
+ * One API reference page per published package, stitched from its colocated
+ * docs/api.md. ingest-reference.mjs owns the flow, engine and targets pages
+ * through `referenceIngest`, and the sync script skips those slugs.
+ */
 const apiDocs = Smithers.Generate({
   summary: "Stitch every published package's docs/api.md into a reference page; check drift under lint.",
   script: Smithers.file("scripts/sync-api-docs.mjs"),
-  data: Object.values(apiPackages).map((pkg) => pkg.docsFiles),
-  changes: Object.keys(apiPackages).map((slug) => `src/content/docs/docs/reference/api/${slug}.mdx`)
+  data: [Smithers.file("scripts/docs-text.mjs"), docsKit, ...packageApiPages],
+  changes: ["src/content/docs/docs/reference/api/*.mdx"]
 })
-// --- end API reference pages -----------------------------------------------
 
 /**
  * The compact agent index and full plain-text documentation bundle. Both read
@@ -343,22 +310,51 @@ const llms = Smithers.Generate({
     Smithers.file("src/data/project.json"),
     Smithers.file("src/data/versions.json"),
     Smithers.glob("src/data/help/**/*.txt"),
-    Smithers.file("scripts/docs-text.mjs")
+    Smithers.file("scripts/docs-text.mjs"),
+    Smithers.file("//packages/smithers/docs/guides/change-code.md"),
+    docsKit
   ],
   changes: ["public/llms.txt", "public/llms-full.txt"]
 })
 
+/** What check-docs.mjs reads: every authored page, the package catalog and the paths the site answers. */
+const docsLintInputs = [
+  Smithers.glob("//apps/site/src/content/**/*"),
+  Smithers.glob("//apps/site/src/pages/**/*"),
+  Smithers.file("//apps/site/src/data/versions.json"),
+  Smithers.file("//apps/site/public/_redirects"),
+  Smithers.file("//apps/site/scripts/check-docs.mjs"),
+  Smithers.file("//apps/site/scripts/catalog-publication.mjs"),
+  Smithers.file("//apps/site/scripts/app-docs-integration.mjs"),
+  Smithers.file("//apps/site/scripts/sync-app-docs.mjs"),
+  Smithers.file("//apps/site/scripts/docs-text.mjs"),
+  ...siteRoutes,
+  releaseRoster,
+  // The screenshots a page shows are checked against docs/app/images.
+  ...appDocsInputs,
+  appDocsImages
+]
+
 /**
- * Checks documentation text extraction, install guidance, public CLI page
- * selection, and built release URLs, including redirects and migration anchors,
- * and where site copy says a repository's flows live (M-49).
+ * Checks documentation text extraction, the docs source rules, and built
+ * release URLs, including the sitemap, redirects and migration anchors, and
+ * where site copy says a repository's flows live (M-49).
  */
 const docsTextTest = Smithers.Shell.Test({
   shell:
-    "node --test --test-concurrency=1 apps/site/scripts/docs-text.test.mjs apps/site/scripts/inline-comment.test.mjs apps/site/scripts/built-site.test.mjs apps/site/scripts/gen-cli-data.test.mjs apps/site/scripts/flows-location.test.mjs",
+    "node --test --test-concurrency=1 apps/site/scripts/docs-text.test.mjs apps/site/scripts/inline-comment.test.mjs apps/site/scripts/check-docs.test.mjs apps/site/scripts/site-routes.test.mjs apps/site/scripts/built-site.test.mjs apps/site/scripts/filter-sitemap.test.mjs apps/site/scripts/flows-location.test.mjs",
   data: [
-    Smithers.file("scripts/flows-location.test.mjs"),
+    Smithers.file("scripts/check-docs.test.mjs"),
+    ...docsLintInputs,
+    Smithers.file("scripts/site-routes.test.mjs"),
     Smithers.file("src/data/migration-paths.json"),
+    Smithers.file("src/data/mintlify-paths.json"),
+    Smithers.file("scripts/filter-sitemap.mjs"),
+    Smithers.file("scripts/filter-sitemap.test.mjs"),
+    Smithers.file("package.json"),
+    Smithers.file("docs/reference/support-matrix.md"),
+    Smithers.file("public/_headers"),
+    Smithers.file("scripts/flows-location.test.mjs"),
     Smithers.file("src/components/HeroStage.astro"),
     Smithers.file("//packages/smithers/build/targets/docs/guides/review-isolation.md"),
     Smithers.file("scripts/docs-text.mjs"),
@@ -376,9 +372,6 @@ const docsTextTest = Smithers.Shell.Test({
     Smithers.file("//packages/smithers/migrate/src/Scan.ts"),
     Smithers.file("//packages/smithers/flows/flow/src/DurableClock.ts"),
     Smithers.file("scripts/check-built-site.mjs"),
-    Smithers.file("scripts/public-install.mjs"),
-    Smithers.file("//.node-version"),
-    Smithers.file("src/data/project.json"),
     Smithers.file("scripts/built-site.test.mjs"),
     Smithers.file("astro.config.mjs"),
     Smithers.file("//apps/sh/vite.config.ts"),
@@ -386,14 +379,14 @@ const docsTextTest = Smithers.Shell.Test({
     Smithers.file("//apps/mvp/src/router.tsx"),
     Smithers.file("//apps/mvp/src/features/bugs/contract.ts"),
     Smithers.file("public/robots.txt"),
-    Smithers.file("scripts/gen-cli-data.mjs"),
-    Smithers.file("scripts/gen-cli-data.test.mjs"),
-    cliPackage.docsSources,
-    Smithers.file("//packages/smithers/build/build-cli/src/effect-resolution.js")
+    cliPackage.docsSources
   ]
 })
 
-/** Changes to screenshots, stylesheets and fonts must invalidate the site build. */
+/**
+ * Every site suite runs in a target or a named workflow, every target declares
+ * what its suites and scripts read, and an asset change invalidates the build.
+ */
 const buildInputsTest = Smithers.Shell.Test({
   shell: "node --test apps/site/scripts/build-inputs.test.mjs",
   data: [repoTargetsPackage.repositoryInputs]
@@ -415,6 +408,7 @@ const checkExitTest = Smithers.Shell.Test({
       "generate-llms",
       "generate-project-copy",
       "ingest-reference",
+      "package-doc-links",
       "sync-api-docs",
       "sync-app-docs",
       "sync-support-docs"
@@ -426,10 +420,14 @@ const checkExitTest = Smithers.Shell.Test({
     Smithers.file("public/llms.txt"),
     Smithers.file("public/llms-full.txt"),
     docsKit,
-    // The copied tree carries every member manifest and each documented
-    // package's docs; explicit files cross package boundaries, a glob cannot.
-    ...workspacePackages().map(({ dir }) => Smithers.file(`//${dir}/package.json`)),
-    ...[...Object.values(apiPackages), flowPackage, enginePackage, targetsPackage].map((pkg) => pkg.docsFiles)
+    Smithers.file("//packages/smithers/docs/guides/change-code.md"),
+    // The copied tree carries every API page and the three ingested docs trees.
+    ...packageApiPages,
+    flowPackage.docsFiles,
+    enginePackage.docsFiles,
+    targetsPackage.docsFiles,
+    Smithers.file("//packages/smithers/build/targets/docs/guides/review-credentials.md"),
+    Smithers.file("//packages/smithers/build/targets/docs/guides/review-isolation.md")
   ]
 })
 
@@ -443,6 +441,7 @@ const projectCopyTest = Smithers.Shell.Test({
     Smithers.file("scripts/generate-project-copy.test.mjs"),
     Smithers.file("src/data/project.json"),
     Smithers.file("docs/installation.mdx"),
+    Smithers.file("docs/app/pages/welcome.md"),
     Smithers.file("//README.md"),
     Smithers.file("//package.json")
   ]
@@ -485,6 +484,51 @@ const appDocsTest = Smithers.Shell.Test({
   ]
 })
 
+/** The API reference and package guides name the exports, entry points and versions the source has. */
+const apiReferenceTest = Smithers.Shell.Test({
+  shell: "node --test apps/site/scripts/api-reference.test.mjs",
+  data: [repoTargetsPackage.repositoryInputs]
+})
+
+/** Product pages, the migration guide and the agent index against the app, the CLI data and the repository home. */
+const productDocsTest = Smithers.Shell.Test({
+  shell:
+    "node --test --test-concurrency=1 apps/site/scripts/flow-terms.test.mjs apps/site/scripts/llms-order.test.mjs apps/site/scripts/local-model-accuracy.test.mjs apps/site/scripts/migration-guide.test.mjs apps/site/scripts/product-copy.test.mjs apps/site/scripts/repository-install-link.test.mjs",
+  data: [
+    ...[
+      "flow-terms",
+      "llms-order",
+      "local-model-accuracy",
+      "migration-guide",
+      "product-copy",
+      "repository-install-link"
+    ]
+      .map((name) => Smithers.file(`scripts/${name}.test.mjs`)),
+    Smithers.file("scripts/migration-guide.mjs"),
+    ...siteRoutes,
+    ...appDocsInputs,
+    Smithers.file("public/_redirects"),
+    Smithers.file("public/llms.txt"),
+    Smithers.file("public/llms-full.txt"),
+    Smithers.file("src/data/removed-commands.json"),
+    Smithers.file("src/pages/migration/1.0.md"),
+    Smithers.file("//.smithers/home.json"),
+    mvpPackage.deploymentSources
+  ]
+})
+
+/** The /demo form's script against the intake's own schema, and the retired /bug page. */
+const intakeTest = Smithers.Shell.Test({
+  shell: "node --test apps/site/scripts/demo-form.test.mjs apps/site/scripts/bug-redirect.test.mjs",
+  data: [
+    Smithers.file("scripts/demo-form.test.mjs"),
+    Smithers.file("scripts/bug-redirect.test.mjs"),
+    Smithers.file("src/pages/demo/index.astro"),
+    Smithers.file("src/pages/bug.astro"),
+    Smithers.file("//apps/bug-worker/src/demoRequestSchema.ts")
+  ]
+})
+
 /** Preserve checkout state while recording against an owned detached worktree. */
 const recordTapeTest = Smithers.Shell.Test({
   shell: "node --test apps/site/scripts/record-tape.test.mjs",
@@ -508,14 +552,17 @@ const catalogPublicationTest = Smithers.Shell.Test({
     Smithers.file("scripts/catalog-publication.test.mjs"),
     Smithers.file("docs/reference/api/index.mdx"),
     Smithers.glob("src/content/docs/docs/reference/api/*.mdx"),
-    Smithers.file("//.smithers/flows/release/pack-release.mjs"),
-    Smithers.file("//packages/repo-targets/scripts/workspace-packages.mjs"),
-    Smithers.file("//pnpm-workspace.yaml"),
     // The roster is checked against what every member manifest declares, so a
     // manifest flipping `private` has to re-run this.
-    ...workspacePackages().map(({ dir }) => Smithers.file(`//${dir}/package.json`))
+    releaseRoster
   ]
 })
+
+/** The built pages carry their titles, descriptions, theme colors and previews. */
+const pageMetadataTest = Smithers.NodeTest({
+  runner: Smithers.testRunner([Smithers.file("//apps/site/scripts/page-metadata.test.mjs")]),
+  srcs: [Smithers.file("//packages/smithers/ui/src/design/tokens.ts")]
+}).provide(build)
 
 /** The API index must link every published package; keep this in the docs verb. */
 const docs = Smithers.DocsParity({
@@ -536,12 +583,10 @@ const publishedLinksUnit = Smithers.NodeTest({
   runner: Smithers.testRunner([Smithers.file("//apps/site/scripts/published-links.test.mjs")]),
   srcs: [
     ...sources,
-    Smithers.file("//.smithers/flows/release/pack-release.mjs"),
-    Smithers.file("//packages/repo-targets/scripts/workspace-packages.mjs"),
-    Smithers.file("//pnpm-workspace.yaml")
+    Smithers.file("//apps/mvp/src/pwa.ts")
   ],
   cwd
-})
+}).provide(releaseRoster)
 
 /** Verify the support claims against the release workflow and complete workspace inventory. */
 const supportMatrixTest = Smithers.Shell.Test({
@@ -551,6 +596,9 @@ const supportMatrixTest = Smithers.Shell.Test({
     Smithers.file("//.smithers/flows/release/smoke-release.mjs"),
     Smithers.file("//packages/repo-targets/browser/browser-contract.mjs"),
     Smithers.file("//packages/repo-targets/contracts/fault-gaps.md"),
+    Smithers.file("//CONTRIBUTING.md"),
+    Smithers.file("//.smithers/flows/bench/README.md"),
+    Smithers.file("src/data/removed-commands.json"),
     Smithers.file("src/data/versions.json"),
     Smithers.file("scripts/sync-support-docs.mjs"),
     Smithers.glob("docs/**/*"),
@@ -559,88 +607,43 @@ const supportMatrixTest = Smithers.Shell.Test({
     Smithers.file("src/content/docs/changelogs/1.0.0-rc.0.mdx"),
     Smithers.file("//.github/workflows/ci.yml"),
     Smithers.file("//.github/workflows/release.yml"),
-    Smithers.file("//pnpm-workspace.yaml"),
-    ...["pack-gates", "pack-release", "packed-export-targets", "publish-release", "release-rehearsal"].map(
-      (name) => Smithers.file(`//.smithers/flows/release/${name}.mjs`)
-    ),
-    Smithers.file("//packages/repo-targets/scripts/workspace-packages.mjs"),
-    // The shared reader parses every member before selecting public packages.
-    // Explicit files cross package boundaries; a site-scoped glob cannot.
-    ...workspacePackages().map(({ dir }) => Smithers.file(`//${dir}/package.json`)),
+    Smithers.file("//.node-version"),
+    Smithers.file("//.smithers/flows/release/pack-gates.mjs"),
+    Smithers.file("//.smithers/flows/release/release-rehearsal.mjs"),
+    releaseRoster,
     platformBunPackage.docsFiles,
     Smithers.file("//packages/smithers/flows/README.md")
   ]
 })
 
-/** Validate deployment entry points offline. */
+/** Validate every stack under apps/ offline: the suite scans the directory and follows each stack's imports. */
 const docsRuntimeTests = Smithers.Shell.Test({
   shell: "node --test --test-concurrency=1 apps/site/scripts/deployment.test.mjs",
-  data: [
-    Smithers.file("scripts/deployment.test.mjs"),
-    Smithers.file("package.json"),
-    Smithers.file("docs-redirect/alchemy.run.ts"),
-    Smithers.file("//apps/bazel-site/alchemy.run.ts"),
-    Smithers.file("//apps/bazel-site/site/index.html"),
-    Smithers.file("//apps/patterns-site/alchemy.run.ts"),
-    // The stack typecheck follows the dynamic import of the patterns site builder.
-    Smithers.file("//apps/patterns-site/build.mjs"),
-    Smithers.file("//apps/patterns-site/catalog.mjs"),
-    Smithers.file("//apps/patterns-site/site/live-request.mjs"),
-    Smithers.file("//apps/patterns-site/site/index.html"),
-    Smithers.file("docs-redirect/src/deploymentConfig.ts"),
-    Smithers.file("docs-redirect/src/docsRedirectMap.ts"),
-    Smithers.file("infra/Deployment.ts"),
-    Smithers.file("infra/Alchemy.ts"),
-    Smithers.file("//apps/bug-worker/alchemy.run.ts"),
-    Smithers.file("//apps/bug-worker/infra/Deployment.ts"),
-    Smithers.file("//apps/bug-worker/README.md"),
-    Smithers.file("//apps/bug-worker/package.json"),
-    mvpPackage.deploymentSources,
-    cliPackage.docsSources,
-    flowPackage.docsSources,
-    enginePackage.docsSources,
-    agentPackage.lib,
-    flowsPackage.lib,
-    targetsPackage.lib
-  ]
+  data: [repoTargetsPackage.repositoryInputs]
 })
 
 const docsLint = Smithers.Shell.Test({
   script: Smithers.file("scripts/check-docs.mjs"),
-  data: [
-    Smithers.glob("//apps/site/src/content/**/*"),
-    Smithers.glob("//apps/site/src/pages/**/*"),
-    Smithers.file("//apps/site/src/data/versions.json"),
-    Smithers.file("//apps/site/public/_redirects"),
-    Smithers.file("//apps/site/scripts/catalog-publication.mjs"),
-    Smithers.file("//apps/site/scripts/app-docs-integration.mjs"),
-    Smithers.file("//apps/site/scripts/sync-app-docs.mjs"),
-    Smithers.file("//apps/site/scripts/docs-text.mjs"),
-    Smithers.file("//.smithers/flows/release/pack-release.mjs"),
-    // The screenshots a page shows are checked against docs/app/images.
-    ...appDocsInputs,
-    appDocsImages
-  ]
+  data: docsLintInputs
 })
 
 /**
- * The docs redirect Worker's sources and what its tests read: the slug roster
- * from the docs-sync generator, which loads the workspace package list on
- * import, and its Alchemy stack. The map's freshness against the docs is
+ * The docs redirect Worker's sources and what its tests read, beside the slug
+ * roster and package list in `docsKit`. The map's freshness against the docs is
  * //.smithers/flows:packageDocs (`pnpm docs:check`).
  */
 const docsRedirectSources = [
   Smithers.glob("docs-redirect/src/**/*.ts"),
+  Smithers.file("infra/Alchemy.ts"),
   Smithers.file("infra/Deployment.ts"),
   Smithers.file("docs-redirect/scripts/workerd.mjs"),
   Smithers.file("docs-redirect/alchemy.run.ts"),
   Smithers.file("//packages/ci/scripts/site/fonts/Geist.woff2"),
   Smithers.file("//packages/ci/scripts/site/fonts/GeistMono.woff2"),
   Smithers.file("public/apple-touch-icon.png"),
-  Smithers.file("//.smithers/flows/docs-sync/package-docs.mjs"),
   Smithers.file("//.smithers/flows/docs-sync/package-docs.d.mts"),
-  Smithers.file("//packages/repo-targets/scripts/workspace-packages.mjs"),
-  Smithers.file("//pnpm-workspace.yaml")
+  // The agent page shows a change record in the agent package's own format.
+  Smithers.file("//packages/smithers/agent/src/ChangeRecord.ts")
 ]
 
 /**
@@ -655,11 +658,11 @@ const docsRedirectCheck = Smithers.Typecheck({
   buildMode: false,
   incremental: false,
   cwd
-})
+}).provide(docsKit)
 
 /**
- * The docs redirect Worker's suite under Bun: the decision, pass-through and
- * DNS cases, the config, and the bundle run in workerd.
+ * The docs redirect Worker's suite under Bun: the decision and pass-through
+ * cases, the config, and the bundle run in workerd.
  *
  * @since 1.0.0
  * @category test
@@ -670,9 +673,9 @@ const docsRedirectCheck = Smithers.Typecheck({
 const docsRedirectTests = Smithers.NodeTest({
   runtime: Smithers.Runtime.Bun({ version: ">=1.4.0" }),
   runner: Smithers.testSuite(["docs-redirect/src"]),
-  srcs: docsRedirectSources,
+  srcs: [...docsRedirectSources, Smithers.file("docs-redirect/tsconfig.json"), Smithers.file("//bunfig.toml")],
   cwd
-})
+}).provide(docsKit)
 
 /**
  * Security review for the public site: the /demo intake form, the
@@ -768,12 +771,6 @@ const securityReview = Smithers.SecurityReview({
 })
 
 /**
- * Build and documentation targets for the public site.
- *
- * @since 1.0.0
- * @category packages
- */
-/**
  * Every smithers.sh URL a published package ships or prints lands on a built
  * page about the URL's own path: directly, or through one production redirect
  * that keeps every path segment, with the fragment present on the page.
@@ -797,10 +794,10 @@ const smithersLinks = Smithers.NodeTest({
   runner: Smithers.testRunner([Smithers.file("//apps/site/scripts/smithers-links.test.mjs")]),
   srcs: [
     Smithers.file("//apps/site/scripts/published-links.mjs"),
-    Smithers.file("//.smithers/flows/release/pack-release.mjs"),
-    Smithers.file("//packages/repo-targets/scripts/workspace-packages.mjs")
+    Smithers.file("//apps/site/scripts/site-routes.mjs"),
+    Smithers.file("//apps/mvp/src/pwa.ts")
   ]
-}).provide(build)
+}).provide(build, releaseRoster)
 
 const bench = Smithers.NodeBench({
   entry: Smithers.file("bench/run.mjs"),
@@ -815,9 +812,16 @@ const apiReferenceSources = Smithers.Filegroup({
   cwd
 })
 
+/**
+ * Build and documentation targets for the public site.
+ *
+ * @since 1.0.0
+ * @category packages
+ */
 export const Package = Smithers.Package({
   targets: {
     apiReferenceSources,
+    apiReferenceTest,
     bench,
     check,
     build,
@@ -828,7 +832,9 @@ export const Package = Smithers.Package({
     cliData,
     cliReference,
     cliReferenceTest,
+    cliDataTest,
     docsRegressionTest,
+    publishedInstallTest,
     apiDocs,
     docsLint,
     docsTextTest,
@@ -836,6 +842,9 @@ export const Package = Smithers.Package({
     checkExitTest,
     projectCopyTest,
     installPageTest,
+    productDocsTest,
+    intakeTest,
+    pageMetadataTest,
     recordTapeTest,
     supportMatrixTest,
     publishedLinksUnit,

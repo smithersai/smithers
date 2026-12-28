@@ -58754,106 +58754,268 @@
       {
         "kind": "file",
         "path": "apps/site/scripts/sync-api-docs.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/docs-text.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/effect-code-storage/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/effect-electric/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/effect-tanstack-db/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/errors/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/fuzz/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/chain/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/evals/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/fs/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/harness/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/integrations/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/memory/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/model/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/plugin/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/registry/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/scorers/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/std/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/triggers/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/app-core/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/build-cli/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/targets/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/control/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/artifacts/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/canonical/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/capability/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/core/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/crypto/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/database/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/engine/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/engine-store/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/flow/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/jj/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/journal/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/kernel/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/keys/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/merge-queue/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/observability/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/patterns/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/plan/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/plan-store/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/platform-browser/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/platform-bun/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/platform-cloudflare/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/platform-node/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/run-store/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/sandbox/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/secrets/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/step-cache/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/sync/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/time-travel/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/gateway/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/mcp/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/migrate/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/notifications/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/repo-view/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/terminal-frame/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/ui-styleguide/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/views/docs/api.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/testing/docs/api.md"
       }
     ],
     "outputs": [
-      "apps/site/src/content/docs/docs/reference/api/agent.mdx",
-      "apps/site/src/content/docs/docs/reference/api/artifacts.mdx",
-      "apps/site/src/content/docs/docs/reference/api/build-cli.mdx",
-      "apps/site/src/content/docs/docs/reference/api/build.mdx",
-      "apps/site/src/content/docs/docs/reference/api/canonical.mdx",
-      "apps/site/src/content/docs/docs/reference/api/capability.mdx",
-      "apps/site/src/content/docs/docs/reference/api/chain.mdx",
-      "apps/site/src/content/docs/docs/reference/api/cli.mdx",
-      "apps/site/src/content/docs/docs/reference/api/control.mdx",
-      "apps/site/src/content/docs/docs/reference/api/core.mdx",
-      "apps/site/src/content/docs/docs/reference/api/crypto.mdx",
-      "apps/site/src/content/docs/docs/reference/api/database.mdx",
-      "apps/site/src/content/docs/docs/reference/api/engine-store.mdx",
-      "apps/site/src/content/docs/docs/reference/api/errors.mdx",
-      "apps/site/src/content/docs/docs/reference/api/evals.mdx",
-      "apps/site/src/content/docs/docs/reference/api/flows.mdx",
-      "apps/site/src/content/docs/docs/reference/api/fs.mdx",
-      "apps/site/src/content/docs/docs/reference/api/gateway.mdx",
-      "apps/site/src/content/docs/docs/reference/api/harness.mdx",
-      "apps/site/src/content/docs/docs/reference/api/integrations.mdx",
-      "apps/site/src/content/docs/docs/reference/api/jj.mdx",
-      "apps/site/src/content/docs/docs/reference/api/journal.mdx",
-      "apps/site/src/content/docs/docs/reference/api/kernel.mdx",
-      "apps/site/src/content/docs/docs/reference/api/keys.mdx",
-      "apps/site/src/content/docs/docs/reference/api/mcp.mdx",
-      "apps/site/src/content/docs/docs/reference/api/memory.mdx",
-      "apps/site/src/content/docs/docs/reference/api/migrate.mdx",
-      "apps/site/src/content/docs/docs/reference/api/model.mdx",
-      "apps/site/src/content/docs/docs/reference/api/notifications.mdx",
-      "apps/site/src/content/docs/docs/reference/api/observability.mdx",
-      "apps/site/src/content/docs/docs/reference/api/patterns.mdx",
-      "apps/site/src/content/docs/docs/reference/api/plan-store.mdx",
-      "apps/site/src/content/docs/docs/reference/api/plan.mdx",
-      "apps/site/src/content/docs/docs/reference/api/platform-browser.mdx",
-      "apps/site/src/content/docs/docs/reference/api/platform-bun.mdx",
-      "apps/site/src/content/docs/docs/reference/api/platform-node.mdx",
-      "apps/site/src/content/docs/docs/reference/api/plugin.mdx",
-      "apps/site/src/content/docs/docs/reference/api/registry.mdx",
-      "apps/site/src/content/docs/docs/reference/api/run-store.mdx",
-      "apps/site/src/content/docs/docs/reference/api/sandbox.mdx",
-      "apps/site/src/content/docs/docs/reference/api/scorers.mdx",
-      "apps/site/src/content/docs/docs/reference/api/std.mdx",
-      "apps/site/src/content/docs/docs/reference/api/step-cache.mdx",
-      "apps/site/src/content/docs/docs/reference/api/sync.mdx",
-      "apps/site/src/content/docs/docs/reference/api/testing.mdx",
-      "apps/site/src/content/docs/docs/reference/api/time-travel.mdx",
-      "apps/site/src/content/docs/docs/reference/api/triggers.mdx"
+      "apps/site/src/content/docs/docs/reference/api/*.mdx"
     ],
-    "dependencies": [
-      "//packages/errors:docsFiles",
-      "//packages/smithers/agent/chain:docsFiles",
-      "//packages/smithers/agent/evals:docsFiles",
-      "//packages/smithers/agent/fs:docsFiles",
-      "//packages/smithers/agent/harness:docsFiles",
-      "//packages/smithers/agent/integrations:docsFiles",
-      "//packages/smithers/agent/memory:docsFiles",
-      "//packages/smithers/agent/model:docsFiles",
-      "//packages/smithers/agent/plugin:docsFiles",
-      "//packages/smithers/agent/registry:docsFiles",
-      "//packages/smithers/agent/scorers:docsFiles",
-      "//packages/smithers/agent/std:docsFiles",
-      "//packages/smithers/agent/triggers:docsFiles",
-      "//packages/smithers/agent:docsFiles",
-      "//packages/smithers/build/build-cli:docsFiles",
-      "//packages/smithers/build:docsFiles",
-      "//packages/smithers/control:docsFiles",
-      "//packages/smithers/flows/artifacts:docsFiles",
-      "//packages/smithers/flows/canonical:docsFiles",
-      "//packages/smithers/flows/capability:docsFiles",
-      "//packages/smithers/flows/core:docsFiles",
-      "//packages/smithers/flows/crypto:docsFiles",
-      "//packages/smithers/flows/database:docsFiles",
-      "//packages/smithers/flows/engine-store:docsFiles",
-      "//packages/smithers/flows/jj:docsFiles",
-      "//packages/smithers/flows/journal:docsFiles",
-      "//packages/smithers/flows/kernel:docsFiles",
-      "//packages/smithers/flows/keys:docsFiles",
-      "//packages/smithers/flows/observability:docsFiles",
-      "//packages/smithers/flows/patterns:docsFiles",
-      "//packages/smithers/flows/plan-store:docsFiles",
-      "//packages/smithers/flows/plan:docsFiles",
-      "//packages/smithers/flows/platform-browser:docsFiles",
-      "//packages/smithers/flows/platform-bun:docsFiles",
-      "//packages/smithers/flows/platform-node:docsFiles",
-      "//packages/smithers/flows/run-store:docsFiles",
-      "//packages/smithers/flows/sandbox:docsFiles",
-      "//packages/smithers/flows/step-cache:docsFiles",
-      "//packages/smithers/flows/sync:docsFiles",
-      "//packages/smithers/flows/time-travel:docsFiles",
-      "//packages/smithers/flows:docsFiles",
-      "//packages/smithers/gateway:docsFiles",
-      "//packages/smithers/mcp:docsFiles",
-      "//packages/smithers/migrate:docsFiles",
-      "//packages/smithers/notifications:docsFiles",
-      "//packages/smithers:docsFiles",
-      "//packages/testing:docsFiles"
-    ],
+    "dependencies": [],
     "source": {
       "file": "apps/site/PACKAGE.ts"
     }
@@ -58874,6 +59036,24 @@
     ],
     "outputs": [],
     "dependencies": [],
+    "source": {
+      "file": "apps/site/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//apps/site:apiReferenceTest",
+    "package": "apps/site",
+    "name": "apiReferenceTest",
+    "rule": "Shell.Test",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [],
+    "outputs": [],
+    "dependencies": [
+      "//packages/repo-targets:repositoryInputs"
+    ],
     "source": {
       "file": "apps/site/PACKAGE.ts"
     }
@@ -59044,6 +59224,18 @@
       },
       {
         "kind": "file",
+        "path": "apps/site/scripts/site-routes.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/mvp/src/pwa.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/product-menu.js"
+      },
+      {
+        "kind": "file",
         "path": "packages/smithers/ui/design/type.css"
       },
       {
@@ -59113,370 +59305,6 @@
         "kind": "glob",
         "pattern": "apps/site/src/content/docs/docs/reference/api/*.mdx",
         "exclude": []
-      },
-      {
-        "kind": "file",
-        "path": ".smithers/flows/release/pack-release.mjs"
-      },
-      {
-        "kind": "file",
-        "path": "packages/repo-targets/scripts/workspace-packages.mjs"
-      },
-      {
-        "kind": "file",
-        "path": "pnpm-workspace.yaml"
-      },
-      {
-        "kind": "file",
-        "path": ".smithers/flows/package.json"
-      },
-      {
-        "kind": "file",
-        "path": ".smithers/flows/coding/package.json"
-      },
-      {
-        "kind": "file",
-        "path": ".smithers/flows/review/package.json"
-      },
-      {
-        "kind": "file",
-        "path": ".smithers/flows/review/seeded-bugs/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/bug-worker/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/debugger/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/maintainer-site/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/mvp/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/research/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/sh/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/site/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/tui/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/vibelang/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "evals/authoring/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/ci/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/effect-code-storage/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/effect-electric/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/effect-tanstack-db/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/errors/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/fuzz/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/repo-targets/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/rpc/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/chain/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/evals/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/fs/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/harness/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/harness-detect/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/harness/benchmarks/swebench/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/integrations/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/memory/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/model/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/model-host/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/plugin/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/registry/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/regression/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/scorers/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/std/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/triggers/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/app-core/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/app-state/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/build/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/build/build-cli/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/build/infra/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/build/targets/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/control/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/artifacts/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/canonical/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/capability/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/core/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/crypto/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/database/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/engine/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/engine-store/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/flow/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/jj/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/journal/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/kernel/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/keys/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/merge-queue/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/observability/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/patterns/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/plan/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/plan-store/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/platform-browser/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/platform-bun/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/platform-cloudflare/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/platform-node/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/run-store/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/sandbox/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/secrets/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/step-cache/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/sync/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/time-travel/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/gateway/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/mcp/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/migrate/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/notifications/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/repo-view/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/terminal-frame/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/ui-css/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/ui-styleguide/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/views/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smthrs-deprecation/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/testing/package.json"
       }
     ],
     "outputs": [],
@@ -59578,6 +59406,10 @@
       },
       {
         "kind": "file",
+        "path": "apps/site/scripts/package-doc-links.mjs"
+      },
+      {
+        "kind": "file",
         "path": "apps/site/scripts/sync-api-docs.mjs"
       },
       {
@@ -59618,409 +59450,274 @@
       },
       {
         "kind": "file",
-        "path": ".smithers/flows/package.json"
+        "path": "packages/smithers/docs/guides/change-code.md"
       },
       {
         "kind": "file",
-        "path": ".smithers/flows/coding/package.json"
+        "path": "packages/effect-code-storage/docs/api.md"
       },
       {
         "kind": "file",
-        "path": ".smithers/flows/review/package.json"
+        "path": "packages/effect-electric/docs/api.md"
       },
       {
         "kind": "file",
-        "path": ".smithers/flows/review/seeded-bugs/package.json"
+        "path": "packages/effect-tanstack-db/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "apps/bug-worker/package.json"
+        "path": "packages/errors/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "apps/debugger/package.json"
+        "path": "packages/fuzz/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "apps/maintainer-site/package.json"
+        "path": "packages/smithers/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "apps/mvp/package.json"
+        "path": "packages/smithers/agent/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "apps/research/package.json"
+        "path": "packages/smithers/agent/chain/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "apps/sh/package.json"
+        "path": "packages/smithers/agent/evals/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "apps/site/package.json"
+        "path": "packages/smithers/agent/fs/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "apps/tui/package.json"
+        "path": "packages/smithers/agent/harness/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "apps/vibelang/package.json"
+        "path": "packages/smithers/agent/integrations/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "evals/authoring/package.json"
+        "path": "packages/smithers/agent/memory/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/ci/package.json"
+        "path": "packages/smithers/agent/model/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/effect-code-storage/package.json"
+        "path": "packages/smithers/agent/plugin/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/effect-electric/package.json"
+        "path": "packages/smithers/agent/registry/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/effect-tanstack-db/package.json"
+        "path": "packages/smithers/agent/scorers/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/errors/package.json"
+        "path": "packages/smithers/agent/std/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/fuzz/package.json"
+        "path": "packages/smithers/agent/triggers/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/repo-targets/package.json"
+        "path": "packages/smithers/app-core/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/rpc/package.json"
+        "path": "packages/smithers/build/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/package.json"
+        "path": "packages/smithers/build/build-cli/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/agent/package.json"
+        "path": "packages/smithers/build/targets/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/agent/chain/package.json"
+        "path": "packages/smithers/control/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/agent/evals/package.json"
+        "path": "packages/smithers/flows/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/agent/fs/package.json"
+        "path": "packages/smithers/flows/artifacts/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/agent/harness/package.json"
+        "path": "packages/smithers/flows/canonical/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/agent/harness-detect/package.json"
+        "path": "packages/smithers/flows/capability/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/agent/harness/benchmarks/swebench/package.json"
+        "path": "packages/smithers/flows/core/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/agent/integrations/package.json"
+        "path": "packages/smithers/flows/crypto/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/agent/memory/package.json"
+        "path": "packages/smithers/flows/database/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/agent/model/package.json"
+        "path": "packages/smithers/flows/engine/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/agent/model-host/package.json"
+        "path": "packages/smithers/flows/engine-store/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/agent/plugin/package.json"
+        "path": "packages/smithers/flows/flow/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/agent/registry/package.json"
+        "path": "packages/smithers/flows/jj/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/agent/regression/package.json"
+        "path": "packages/smithers/flows/journal/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/agent/scorers/package.json"
+        "path": "packages/smithers/flows/kernel/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/agent/std/package.json"
+        "path": "packages/smithers/flows/keys/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/agent/triggers/package.json"
+        "path": "packages/smithers/flows/merge-queue/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/app-core/package.json"
+        "path": "packages/smithers/flows/observability/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/app-state/package.json"
+        "path": "packages/smithers/flows/patterns/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/build/package.json"
+        "path": "packages/smithers/flows/plan/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/build/build-cli/package.json"
+        "path": "packages/smithers/flows/plan-store/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/build/infra/package.json"
+        "path": "packages/smithers/flows/platform-browser/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/build/targets/package.json"
+        "path": "packages/smithers/flows/platform-bun/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/control/package.json"
+        "path": "packages/smithers/flows/platform-cloudflare/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/package.json"
+        "path": "packages/smithers/flows/platform-node/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/artifacts/package.json"
+        "path": "packages/smithers/flows/run-store/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/canonical/package.json"
+        "path": "packages/smithers/flows/sandbox/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/capability/package.json"
+        "path": "packages/smithers/flows/secrets/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/core/package.json"
+        "path": "packages/smithers/flows/step-cache/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/crypto/package.json"
+        "path": "packages/smithers/flows/sync/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/database/package.json"
+        "path": "packages/smithers/flows/time-travel/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/engine/package.json"
+        "path": "packages/smithers/gateway/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/engine-store/package.json"
+        "path": "packages/smithers/mcp/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/flow/package.json"
+        "path": "packages/smithers/migrate/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/jj/package.json"
+        "path": "packages/smithers/notifications/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/journal/package.json"
+        "path": "packages/smithers/ui/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/kernel/package.json"
+        "path": "packages/smithers/ui/repo-view/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/keys/package.json"
+        "path": "packages/smithers/ui/terminal-frame/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/merge-queue/package.json"
+        "path": "packages/smithers/ui/ui-styleguide/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/observability/package.json"
+        "path": "packages/smithers/ui/views/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/patterns/package.json"
+        "path": "packages/testing/docs/api.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/plan/package.json"
+        "path": "packages/smithers/build/targets/docs/guides/review-credentials.md"
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/plan-store/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/platform-browser/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/platform-bun/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/platform-cloudflare/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/platform-node/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/run-store/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/sandbox/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/secrets/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/step-cache/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/sync/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/time-travel/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/gateway/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/mcp/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/migrate/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/notifications/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/repo-view/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/terminal-frame/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/ui-css/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/ui-styleguide/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/views/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smthrs-deprecation/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/testing/package.json"
+        "path": "packages/smithers/build/targets/docs/guides/review-isolation.md"
       }
     ],
     "outputs": [],
     "dependencies": [
-      "//packages/errors:docsFiles",
-      "//packages/smithers/agent/chain:docsFiles",
-      "//packages/smithers/agent/evals:docsFiles",
-      "//packages/smithers/agent/fs:docsFiles",
-      "//packages/smithers/agent/harness:docsFiles",
-      "//packages/smithers/agent/integrations:docsFiles",
-      "//packages/smithers/agent/memory:docsFiles",
-      "//packages/smithers/agent/model:docsFiles",
-      "//packages/smithers/agent/plugin:docsFiles",
-      "//packages/smithers/agent/registry:docsFiles",
-      "//packages/smithers/agent/scorers:docsFiles",
-      "//packages/smithers/agent/std:docsFiles",
-      "//packages/smithers/agent/triggers:docsFiles",
-      "//packages/smithers/agent:docsFiles",
-      "//packages/smithers/build/build-cli:docsFiles",
       "//packages/smithers/build/targets:docsFiles",
-      "//packages/smithers/build:docsFiles",
-      "//packages/smithers/control:docsFiles",
-      "//packages/smithers/flows/artifacts:docsFiles",
-      "//packages/smithers/flows/canonical:docsFiles",
-      "//packages/smithers/flows/capability:docsFiles",
-      "//packages/smithers/flows/core:docsFiles",
-      "//packages/smithers/flows/crypto:docsFiles",
-      "//packages/smithers/flows/database:docsFiles",
-      "//packages/smithers/flows/engine-store:docsFiles",
       "//packages/smithers/flows/engine:docsFiles",
-      "//packages/smithers/flows/flow:docsFiles",
-      "//packages/smithers/flows/jj:docsFiles",
-      "//packages/smithers/flows/journal:docsFiles",
-      "//packages/smithers/flows/kernel:docsFiles",
-      "//packages/smithers/flows/keys:docsFiles",
-      "//packages/smithers/flows/observability:docsFiles",
-      "//packages/smithers/flows/patterns:docsFiles",
-      "//packages/smithers/flows/plan-store:docsFiles",
-      "//packages/smithers/flows/plan:docsFiles",
-      "//packages/smithers/flows/platform-browser:docsFiles",
-      "//packages/smithers/flows/platform-bun:docsFiles",
-      "//packages/smithers/flows/platform-node:docsFiles",
-      "//packages/smithers/flows/run-store:docsFiles",
-      "//packages/smithers/flows/sandbox:docsFiles",
-      "//packages/smithers/flows/step-cache:docsFiles",
-      "//packages/smithers/flows/sync:docsFiles",
-      "//packages/smithers/flows/time-travel:docsFiles",
-      "//packages/smithers/flows:docsFiles",
-      "//packages/smithers/gateway:docsFiles",
-      "//packages/smithers/mcp:docsFiles",
-      "//packages/smithers/migrate:docsFiles",
-      "//packages/smithers/notifications:docsFiles",
-      "//packages/smithers:docsFiles",
-      "//packages/testing:docsFiles"
+      "//packages/smithers/flows/flow:docsFiles"
     ],
     "source": {
       "file": "apps/site/PACKAGE.ts"
@@ -60046,6 +59743,10 @@
       {
         "kind": "file",
         "path": "apps/site/src/data/migration-paths.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/migration-guide.mjs"
       }
     ],
     "outputs": [
@@ -60056,6 +59757,41 @@
       "apps/site/src/data/versions.json",
       "apps/site/src/pages/migration/1.0.md"
     ],
+    "dependencies": [
+      "//packages/smithers:docsSources"
+    ],
+    "source": {
+      "file": "apps/site/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//apps/site:cliDataTest",
+    "package": "apps/site",
+    "name": "cliDataTest",
+    "rule": "Shell.Test",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/gen-cli-data.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/gen-cli-data.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/migration-guide.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/src/data/migration-paths.json"
+      }
+    ],
+    "outputs": [],
     "dependencies": [
       "//packages/smithers:docsSources"
     ],
@@ -60124,6 +59860,10 @@
       {
         "kind": "file",
         "path": "apps/site/scripts/gen-cli-reference.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/docs/save-as-flow.md"
       },
       {
         "kind": "file",
@@ -60206,6 +59946,10 @@
       },
       {
         "kind": "file",
+        "path": "apps/site/scripts/check-docs.mjs"
+      },
+      {
+        "kind": "file",
         "path": "apps/site/scripts/catalog-publication.mjs"
       },
       {
@@ -60222,7 +59966,11 @@
       },
       {
         "kind": "file",
-        "path": ".smithers/flows/release/pack-release.mjs"
+        "path": "apps/site/scripts/site-routes.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/mvp/src/pwa.ts"
       },
       {
         "kind": "glob",
@@ -60267,6 +60015,10 @@
       },
       {
         "kind": "file",
+        "path": "apps/site/infra/Alchemy.ts"
+      },
+      {
+        "kind": "file",
         "path": "apps/site/infra/Deployment.ts"
       },
       {
@@ -60291,19 +60043,11 @@
       },
       {
         "kind": "file",
-        "path": ".smithers/flows/docs-sync/package-docs.mjs"
-      },
-      {
-        "kind": "file",
         "path": ".smithers/flows/docs-sync/package-docs.d.mts"
       },
       {
         "kind": "file",
-        "path": "packages/repo-targets/scripts/workspace-packages.mjs"
-      },
-      {
-        "kind": "file",
-        "path": "pnpm-workspace.yaml"
+        "path": "packages/smithers/agent/src/ChangeRecord.ts"
       },
       {
         "kind": "file",
@@ -60333,6 +60077,10 @@
       },
       {
         "kind": "file",
+        "path": "apps/site/infra/Alchemy.ts"
+      },
+      {
+        "kind": "file",
         "path": "apps/site/infra/Deployment.ts"
       },
       {
@@ -60357,19 +60105,19 @@
       },
       {
         "kind": "file",
-        "path": ".smithers/flows/docs-sync/package-docs.mjs"
-      },
-      {
-        "kind": "file",
         "path": ".smithers/flows/docs-sync/package-docs.d.mts"
       },
       {
         "kind": "file",
-        "path": "packages/repo-targets/scripts/workspace-packages.mjs"
+        "path": "packages/smithers/agent/src/ChangeRecord.ts"
       },
       {
         "kind": "file",
-        "path": "pnpm-workspace.yaml"
+        "path": "apps/site/docs-redirect/tsconfig.json"
+      },
+      {
+        "kind": "file",
+        "path": "bunfig.toml"
       }
     ],
     "outputs": [],
@@ -60392,6 +60140,18 @@
         "kind": "glob",
         "pattern": "apps/site/scripts/regressions/*.test.mjs",
         "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/src/pages/terms.md"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/src/pages/privacy.md"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/src/pages/refunds.md"
       },
       {
         "kind": "file",
@@ -60438,10 +60198,6 @@
       },
       {
         "kind": "file",
-        "path": "packages/smithers/flows/docs/quickstart.md"
-      },
-      {
-        "kind": "file",
         "path": "packages/smithers/docs/reference/cli/tui.md"
       },
       {
@@ -60468,89 +60224,10 @@
       "test"
     ],
     "cacheable": false,
-    "inputs": [
-      {
-        "kind": "file",
-        "path": "apps/site/scripts/deployment.test.mjs"
-      },
-      {
-        "kind": "file",
-        "path": "apps/site/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/site/docs-redirect/alchemy.run.ts"
-      },
-      {
-        "kind": "file",
-        "path": "apps/bazel-site/alchemy.run.ts"
-      },
-      {
-        "kind": "file",
-        "path": "apps/bazel-site/site/index.html"
-      },
-      {
-        "kind": "file",
-        "path": "apps/patterns-site/alchemy.run.ts"
-      },
-      {
-        "kind": "file",
-        "path": "apps/patterns-site/build.mjs"
-      },
-      {
-        "kind": "file",
-        "path": "apps/patterns-site/catalog.mjs"
-      },
-      {
-        "kind": "file",
-        "path": "apps/patterns-site/site/live-request.mjs"
-      },
-      {
-        "kind": "file",
-        "path": "apps/patterns-site/site/index.html"
-      },
-      {
-        "kind": "file",
-        "path": "apps/site/docs-redirect/src/deploymentConfig.ts"
-      },
-      {
-        "kind": "file",
-        "path": "apps/site/docs-redirect/src/docsRedirectMap.ts"
-      },
-      {
-        "kind": "file",
-        "path": "apps/site/infra/Deployment.ts"
-      },
-      {
-        "kind": "file",
-        "path": "apps/site/infra/Alchemy.ts"
-      },
-      {
-        "kind": "file",
-        "path": "apps/bug-worker/alchemy.run.ts"
-      },
-      {
-        "kind": "file",
-        "path": "apps/bug-worker/infra/Deployment.ts"
-      },
-      {
-        "kind": "file",
-        "path": "apps/bug-worker/README.md"
-      },
-      {
-        "kind": "file",
-        "path": "apps/bug-worker/package.json"
-      }
-    ],
+    "inputs": [],
     "outputs": [],
     "dependencies": [
-      "//apps/mvp:deploymentSources",
-      "//packages/smithers/agent:lib",
-      "//packages/smithers/build/targets:lib",
-      "//packages/smithers/flows/engine:docsSources",
-      "//packages/smithers/flows/flow:docsSources",
-      "//packages/smithers/flows:lib",
-      "//packages/smithers:docsSources"
+      "//packages/repo-targets:repositoryInputs"
     ],
     "source": {
       "file": "apps/site/PACKAGE.ts"
@@ -60568,11 +60245,108 @@
     "inputs": [
       {
         "kind": "file",
-        "path": "apps/site/scripts/flows-location.test.mjs"
+        "path": "apps/site/scripts/check-docs.test.mjs"
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/site/src/content/**/*",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/site/src/pages/**/*",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/src/data/versions.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/public/_redirects"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/check-docs.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/catalog-publication.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/app-docs-integration.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/sync-app-docs.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/docs-text.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/site-routes.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/mvp/src/pwa.ts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/site/docs/app/pages/*.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/site/docs/app/diagrams/*",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/docs/app/toc.ts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/site/docs/app/images/*",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/site-routes.test.mjs"
       },
       {
         "kind": "file",
         "path": "apps/site/src/data/migration-paths.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/src/data/mintlify-paths.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/filter-sitemap.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/filter-sitemap.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/package.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/docs/reference/support-matrix.md"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/public/_headers"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/flows-location.test.mjs"
       },
       {
         "kind": "file",
@@ -60644,18 +60418,6 @@
       },
       {
         "kind": "file",
-        "path": "apps/site/scripts/public-install.mjs"
-      },
-      {
-        "kind": "file",
-        "path": ".node-version"
-      },
-      {
-        "kind": "file",
-        "path": "apps/site/src/data/project.json"
-      },
-      {
-        "kind": "file",
         "path": "apps/site/scripts/built-site.test.mjs"
       },
       {
@@ -60681,18 +60443,6 @@
       {
         "kind": "file",
         "path": "apps/site/public/robots.txt"
-      },
-      {
-        "kind": "file",
-        "path": "apps/site/scripts/gen-cli-data.mjs"
-      },
-      {
-        "kind": "file",
-        "path": "apps/site/scripts/gen-cli-data.test.mjs"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/build/build-cli/src/effect-resolution.js"
       }
     ],
     "outputs": [],
@@ -60801,6 +60551,43 @@
     }
   },
   {
+    "label": "//apps/site:intakeTest",
+    "package": "apps/site",
+    "name": "intakeTest",
+    "rule": "Shell.Test",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/demo-form.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/bug-redirect.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/src/pages/demo/index.astro"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/src/pages/bug.astro"
+      },
+      {
+        "kind": "file",
+        "path": "apps/bug-worker/src/demoRequestSchema.ts"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "apps/site/PACKAGE.ts"
+    }
+  },
+  {
     "label": "//apps/site:llms",
     "package": "apps/site",
     "name": "llms",
@@ -60857,6 +60644,10 @@
       {
         "kind": "file",
         "path": "apps/site/scripts/docs-text.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/docs/guides/change-code.md"
       }
     ],
     "outputs": [
@@ -60864,6 +60655,126 @@
       "apps/site/public/llms.txt"
     ],
     "dependencies": [],
+    "source": {
+      "file": "apps/site/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//apps/site:pageMetadataTest",
+    "package": "apps/site",
+    "name": "pageMetadataTest",
+    "rule": "NodeTest",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/page-metadata.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/src/design/tokens.ts"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [
+      "//apps/site:build"
+    ],
+    "source": {
+      "file": "apps/site/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//apps/site:productDocsTest",
+    "package": "apps/site",
+    "name": "productDocsTest",
+    "rule": "Shell.Test",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/flow-terms.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/llms-order.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/local-model-accuracy.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/migration-guide.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/product-copy.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/repository-install-link.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/migration-guide.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/site-routes.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/mvp/src/pwa.ts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/site/docs/app/pages/*.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/site/docs/app/diagrams/*",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/docs/app/toc.ts"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/public/_redirects"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/public/llms.txt"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/public/llms-full.txt"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/src/data/removed-commands.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/src/pages/migration/1.0.md"
+      },
+      {
+        "kind": "file",
+        "path": ".smithers/home.json"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [
+      "//apps/mvp:deploymentSources"
+    ],
     "source": {
       "file": "apps/site/PACKAGE.ts"
     }
@@ -60896,11 +60807,48 @@
       },
       {
         "kind": "file",
+        "path": "apps/site/docs/app/pages/welcome.md"
+      },
+      {
+        "kind": "file",
         "path": "README.md"
       },
       {
         "kind": "file",
         "path": "package.json"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "apps/site/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//apps/site:publishedInstallTest",
+    "package": "apps/site",
+    "name": "publishedInstallTest",
+    "rule": "NodeTest",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/npm/published-cli-types.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/npm/published-quickstart.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/docs/installation.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/docs/quickstart.md"
       }
     ],
     "outputs": [],
@@ -60957,15 +60905,7 @@
       },
       {
         "kind": "file",
-        "path": ".smithers/flows/release/pack-release.mjs"
-      },
-      {
-        "kind": "file",
-        "path": "packages/repo-targets/scripts/workspace-packages.mjs"
-      },
-      {
-        "kind": "file",
-        "path": "pnpm-workspace.yaml"
+        "path": "apps/mvp/src/pwa.ts"
       }
     ],
     "outputs": [],
@@ -61251,11 +61191,11 @@
       },
       {
         "kind": "file",
-        "path": ".smithers/flows/release/pack-release.mjs"
+        "path": "apps/site/scripts/site-routes.mjs"
       },
       {
         "kind": "file",
-        "path": "packages/repo-targets/scripts/workspace-packages.mjs"
+        "path": "apps/mvp/src/pwa.ts"
       }
     ],
     "outputs": [],
@@ -61327,6 +61267,18 @@
       },
       {
         "kind": "file",
+        "path": "CONTRIBUTING.md"
+      },
+      {
+        "kind": "file",
+        "path": ".smithers/flows/bench/README.md"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/src/data/removed-commands.json"
+      },
+      {
+        "kind": "file",
         "path": "apps/site/src/data/versions.json"
       },
       {
@@ -61360,7 +61312,7 @@
       },
       {
         "kind": "file",
-        "path": "pnpm-workspace.yaml"
+        "path": ".node-version"
       },
       {
         "kind": "file",
@@ -61368,375 +61320,7 @@
       },
       {
         "kind": "file",
-        "path": ".smithers/flows/release/pack-release.mjs"
-      },
-      {
-        "kind": "file",
-        "path": ".smithers/flows/release/packed-export-targets.mjs"
-      },
-      {
-        "kind": "file",
-        "path": ".smithers/flows/release/publish-release.mjs"
-      },
-      {
-        "kind": "file",
         "path": ".smithers/flows/release/release-rehearsal.mjs"
-      },
-      {
-        "kind": "file",
-        "path": "packages/repo-targets/scripts/workspace-packages.mjs"
-      },
-      {
-        "kind": "file",
-        "path": ".smithers/flows/package.json"
-      },
-      {
-        "kind": "file",
-        "path": ".smithers/flows/coding/package.json"
-      },
-      {
-        "kind": "file",
-        "path": ".smithers/flows/review/package.json"
-      },
-      {
-        "kind": "file",
-        "path": ".smithers/flows/review/seeded-bugs/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/bug-worker/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/debugger/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/maintainer-site/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/mvp/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/research/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/sh/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/site/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/tui/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "apps/vibelang/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "evals/authoring/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/ci/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/effect-code-storage/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/effect-electric/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/effect-tanstack-db/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/errors/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/fuzz/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/repo-targets/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/rpc/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/chain/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/evals/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/fs/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/harness/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/harness-detect/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/harness/benchmarks/swebench/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/integrations/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/memory/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/model/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/model-host/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/plugin/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/registry/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/regression/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/scorers/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/std/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/agent/triggers/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/app-core/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/app-state/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/build/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/build/build-cli/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/build/infra/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/build/targets/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/control/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/artifacts/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/canonical/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/capability/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/core/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/crypto/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/database/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/engine/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/engine-store/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/flow/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/jj/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/journal/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/kernel/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/keys/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/merge-queue/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/observability/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/patterns/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/plan/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/plan-store/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/platform-browser/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/platform-bun/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/platform-cloudflare/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/platform-node/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/run-store/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/sandbox/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/secrets/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/step-cache/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/sync/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/flows/time-travel/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/gateway/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/mcp/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/migrate/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/notifications/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/repo-view/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/terminal-frame/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/ui-css/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/ui-styleguide/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smithers/ui/views/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/smthrs-deprecation/package.json"
-      },
-      {
-        "kind": "file",
-        "path": "packages/testing/package.json"
       },
       {
         "kind": "file",

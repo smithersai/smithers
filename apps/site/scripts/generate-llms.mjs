@@ -125,14 +125,12 @@ for (const { label, list } of guides) {
   if (rest.length > 0) sections.push(`## ${label}\n\n` + rest.map(link).join("\n"))
 }
 for (const g of groups) {
-  if (g === "examples") continue
   const list = byGroup(g)
   if (list.length > 0) sections.push(`## ${groupLabel[g]}\n\n` + list.map(link).join("\n"))
 }
 sections.push("## Package documentation\n\n" + libraryPackages().filter(({ manifest }) => !manifest.private).map(({ name, dir, manifest }) =>
   `- [${name}](https://github.com/smithersai/smithers/tree/main/${dir}/docs)${manifest.description ? `: ${manifest.description}` : ""}`
 ).join("\n"))
-sections.push("## Optional\n\n" + byGroup("examples").map(link).join("\n"))
 const llmsTxt = sections.join("\n\n").trimEnd() + "\n"
 
 const ordered = [...start, ...[...listed].filter((p) => p !== install), ...root, ...groups.flatMap((g) => byGroup(g))]

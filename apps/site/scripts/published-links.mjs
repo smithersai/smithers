@@ -37,9 +37,7 @@ import { extname, join } from "node:path"
 
 import { readWorkspaceManifests } from "../../../.smithers/flows/release/pack-release.mjs"
 import { isMain, repoRoot } from "../../../packages/repo-targets/scripts/workspace-packages.mjs"
-
-/** The only origin this gate answers for. */
-export const ORIGIN = "https://smithers.sh"
+import { APP_ROUTES, decoded, ORIGIN, readRedirects, redirectOf } from "./site-routes.mjs"
 
 /** A smithers.sh URL in running text, up to the first character a URL in prose or code cannot hold. */
 const urlPattern = /https?:\/\/smithers\.sh(?![\w-]|\.[\w-])[^\s<>"'`)\]}\\|]*/g
@@ -125,25 +123,11 @@ export const composed = (root = repoRoot) => {
   return table.anchors.map((anchor) => ({ file, line: line + 1, url: `${table.migrationUrl}#${anchor}` }))
 }
 
-/**
- * The rules of one `_redirects` file, in file order: literal paths and paths
- * ending in one splat, which is all this site writes.
- *
- * @param {string} text
- * @returns {ReadonlyArray<{ source: string, destination: string, splat: boolean }>}
- */
-export const readRedirects = (text) =>
-  text.split("\n").map((line) => line.trim()).filter((line) => line.length > 0 && !line.startsWith("#")).map((line) => {
-    const [source, destination] = line.split(/\s+/)
-    const splat = source.endsWith("/*")
-    return { source: splat ? source.slice(0, -1) : source, destination, splat }
-  })
-
 const trimSlash = (pathname) => pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname
 
 /** A path's segments as a slug spells them: lower case, dots dropped (`1.0.0-rc.0` is the slug `100-rc0`). */
 const segments = (pathname) =>
-  pathname.split("/").filter((segment) => segment.length > 0).map((segment) => decodeURIComponent(segment).toLowerCase().replaceAll(".", ""))
+  pathname.split("/").filter((segment) => segment.length > 0).map((segment) => (decoded(segment) ?? segment).toLowerCase().replaceAll(".", ""))
 
 /**
  * Whether a redirect's destination is still about the path it was asked for:
@@ -159,23 +143,6 @@ export const keepsPath = (source, destination) => {
   return matched === wanted.length
 }
 
-/**
- * The first rule that answers `pathname`, with its destination resolved. A
- * literal rule answers its path with or without the trailing slash.
- *
- * @param {ReadonlyArray<{ source: string, destination: string, splat: boolean }>} rules
- * @param {string} pathname
- * @returns {URL | undefined}
- */
-export const redirectOf = (rules, pathname) => {
-  for (const rule of rules) {
-    if (rule.splat ? pathname.startsWith(rule.source) : trimSlash(rule.source) === trimSlash(pathname)) {
-      return new URL(rule.destination.replaceAll(":splat", rule.splat ? trimSlash(pathname.slice(rule.source.length)) : ""), ORIGIN)
-    }
-  }
-  return undefined
-}
-
 const idsIn = (html) => new Set([...html.matchAll(/\bid=(?:"([^"]*)"|'([^']*)')/g)].map((match) => match[1] ?? match[2]))
 
 /**
@@ -183,11 +150,11 @@ const idsIn = (html) => new Set([...html.matchAll(/\bid=(?:"([^"]*)"|'([^']*)')/
  * directory's `index.html`, or `<path>.html`.
  *
  * @param {string} dist
- * @param {string} pathname
+ * @param {string} pathname with its percent escapes read
  * @returns {string | undefined}
  */
 export const servedFile = (dist, pathname) => {
-  const base = join(dist, decodeURIComponent(pathname))
+  const base = join(dist, pathname)
   for (const candidate of [base, join(base, "index.html"), `${trimSlash(base)}.html`]) {
     if (existsSync(candidate) && statSync(candidate).isFile()) return candidate
   }
@@ -200,7 +167,7 @@ export const servedFile = (dist, pathname) => {
  *
  * @param {string} reference an absolute smithers.sh URL
  * @param {string} dist the built site
- * @param {ReadonlyArray<{ source: string, destination: string, splat: boolean }>} rules
+ * @param {ReturnType<typeof readRedirects>} rules
  * @returns {string | undefined}
  */
 export const failure = (reference, dist, rules) => {
@@ -209,16 +176,21 @@ export const failure = (reference, dist, rules) => {
   let landing = url
   const redirect = redirectOf(rules, url.pathname)
   if (redirect !== undefined) {
+    if (redirect.origin !== ORIGIN) return `redirects off the site, to ${redirect.origin}`
     if (!keepsPath(url.pathname, redirect.pathname)) return `redirects to an unrelated page, ${redirect.pathname}`
     if (redirectOf(rules, redirect.pathname) !== undefined) return `redirects through a chain at ${redirect.pathname}`
     // An HTTP redirect without a fragment of its own keeps the one it was asked for.
     if (redirect.hash === "") redirect.hash = url.hash
     landing = redirect
   }
-  const file = servedFile(dist, landing.pathname)
+  if (APP_ROUTES.includes(landing.pathname) && landing.hash === "") return undefined
+  const pathname = decoded(landing.pathname)
+  const fragment = decoded(landing.hash.slice(1))
+  if (pathname === undefined || fragment === undefined) return "has a malformed percent escape"
+  const file = servedFile(dist, pathname)
   if (file === undefined) return `has no page at ${landing.pathname}`
-  if (landing.hash !== "" && file.endsWith(".html") && !idsIn(readFileSync(file, "utf8")).has(decodeURIComponent(landing.hash.slice(1)))) {
-    return `has no element with id "${decodeURIComponent(landing.hash.slice(1))}" on ${landing.pathname}`
+  if (fragment !== "" && file.endsWith(".html") && !idsIn(readFileSync(file, "utf8")).has(fragment)) {
+    return `has no element with id "${fragment}" on ${landing.pathname}`
   }
   return undefined
 }
@@ -229,14 +201,17 @@ export const failure = (reference, dist, rules) => {
  * hand so each hop is judged.
  *
  * @param {URL} asked
- * @param {(url: string, init: { redirect: "manual" }) => Promise<Response>} request
+ * @param {(url: string, init: { redirect: "manual", signal: AbortSignal }) => Promise<Response>} request
  * @returns {Promise<{ reason: string } | { pathname: string, hash: string, ids: ReadonlySet<string> }>}
  */
 const liveLanding = async (asked, request) => {
   let current = new URL(`${asked.origin}${asked.pathname}${asked.search}`)
   let moved = false
   for (let hop = 0; hop < 4; hop++) {
-    const response = await request(`${current.origin}${current.pathname}${current.search}`, { redirect: "manual" })
+    const response = await request(`${current.origin}${current.pathname}${current.search}`, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(20_000)
+    })
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       await response.body?.cancel()
       const next = new URL(response.headers.get("location") ?? "", current)
@@ -266,7 +241,7 @@ const liveLanding = async (asked, request) => {
  * commands, which share one page, cost one request.
  *
  * @param {string} reference an absolute smithers.sh URL
- * @param {(url: string, init: { redirect: "manual" }) => Promise<Response>} [request]
+ * @param {(url: string, init: { redirect: "manual", signal: AbortSignal }) => Promise<Response>} [request]
  * @param {Map<string, ReturnType<typeof liveLanding>>} [landings]
  * @returns {Promise<string | undefined>}
  */
@@ -274,10 +249,13 @@ export const liveFailure = async (reference, request = fetch, landings = new Map
   const asked = new URL(reference)
   if (asked.origin !== ORIGIN) return `is not a ${ORIGIN} URL`
   const key = `${asked.pathname}${asked.search}`
-  if (!landings.has(key)) landings.set(key, liveLanding(asked, request))
+  if (!landings.has(key)) {
+    landings.set(key, liveLanding(asked, request).catch((error) => ({ reason: `does not answer: ${error.message}` })))
+  }
   const landing = await landings.get(key)
   if ("reason" in landing) return landing.reason
-  const fragment = decodeURIComponent((landing.hash === "" ? asked.hash : landing.hash).slice(1))
+  const fragment = decoded((landing.hash === "" ? asked.hash : landing.hash).slice(1))
+  if (fragment === undefined) return "has a malformed percent escape"
   return fragment !== "" && !landing.ids.has(fragment) ? `has no element with id "${fragment}" on ${landing.pathname}` : undefined
 }
 

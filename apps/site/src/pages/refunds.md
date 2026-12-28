@@ -1,11 +1,10 @@
 ---
+# COUNSEL REVIEW PENDING: draft by Tevm Inc., 2026-09-25. Not reviewed by a lawyer.
 layout: ../layouts/Legal.astro
 title: Refund Policy
 description: How Smithers handles unused compute reservations and Pro refunds.
 updated: December 18, 2026
 ---
-
-<!-- COUNSEL REVIEW PENDING: draft by Tevm Inc., 2026-09-25. Not reviewed by a lawyer. -->
 
 ## Prepaid compute
 

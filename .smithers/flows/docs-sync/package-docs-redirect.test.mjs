@@ -5,22 +5,22 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { repoRoot } from "../../../packages/repo-targets/scripts/workspace-packages.mjs"
 import {
-  aggregatePagesOf, aggregateSites, expectedLocation, GENERATED_MODULE, nestedDocsDirs, pageMapOf, pagesOf, README_URL,
+  aggregatePagesOf, aggregateSites, expectedLocation, GENERATED_MODULE, nestedDocsDirs, pageMapOf, pagesOf,
   redirectMapOf, renderModule, sitePathOf
 } from "./package-docs.mjs"
 
 const REPO = "https://github.com/smithersai/smithers"
 
-test("legacy hosts map to package docs folders; unknown slugs map to README", () => {
+test("legacy hosts map to package docs folders; a host outside the roster maps nowhere", () => {
   for (const [slug, dir] of [
     ["flow", "packages/smithers/flows/flow"],
     ["engine", "packages/smithers/flows/engine"],
     ["smithers-patterns", "packages/smithers/flows/patterns"],
     ["smithers-sync", "packages/smithers/flows/sync"]
   ]) assert.equal(expectedLocation(slug, null), `${REPO}/tree/main/${dir}/docs`)
-  assert.equal(expectedLocation(null, null), README_URL)
-  assert.equal(README_URL, `${REPO}/blob/main/README.md`)
-  assert.throws(() => expectedLocation("constructor", null), /not a retired docs site/)
+  for (const slug of ["constructor", "unknown-docs-slug"]) {
+    assert.throws(() => expectedLocation(slug, null), /not a retired docs site/)
+  }
   assert.ok(Object.keys(redirectMapOf()).length >= 48)
 })
 

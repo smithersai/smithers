@@ -18,7 +18,8 @@ import { fileURLToPath } from "node:url"
 import { libraryPackages } from "../../../packages/repo-targets/scripts/workspace-packages.mjs"
 import { mapMarkdownProse } from "./docs-text.mjs"
 
-const packageDocsByName = new Map(libraryPackages().map(({ name, dir }) => [name, `https://github.com/smithersai/smithers/tree/main/${dir}/docs`]))
+const members = libraryPackages()
+const packageDocsByName = new Map(members.map(({ name, dir }) => [name, `https://github.com/smithersai/smithers/tree/main/${dir}/docs`]))
 const apiShortBySiteSlug = new Map([["smithers-patterns", "patterns"], ["smithers-sync", "sync"]])
 
 const siteRoot = join(dirname(fileURLToPath(import.meta.url)), "..")
@@ -34,34 +35,20 @@ const checkMode = process.argv.includes("--check")
  */
 const foreignOwned = new Set(["flow", "engine", "targets"])
 
-/** Discover published packages carrying a colocated docs/api.md. */
-function discover() {
-  const roots = [join(repoRoot, "packages")]
-  const found = []
-  const walk = (dir, depth) => {
-    if (depth > 4) return
-    if (dir.includes("node_modules") || dir.includes("/dist")) return
-    const pkgPath = join(dir, "package.json")
-    if (existsSync(pkgPath)) {
-      try {
-        const pkg = JSON.parse(readFileSync(pkgPath, "utf8"))
-        const apiPath = join(dir, "docs", "api.md")
-        if (pkg.publishConfig?.access === "public" && pkg.name?.startsWith("@smthrs/") && existsSync(apiPath)) {
-          found.push({ name: pkg.name, description: pkg.description ?? "", dir, apiPath, manifest: pkg })
-        }
-      } catch {
-        /* not a parseable package.json; keep walking */
-      }
-    }
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules" && entry.name !== "dist") {
-        walk(join(dir, entry.name), depth + 1)
-      }
-    }
-  }
-  for (const root of roots) walk(root, 0)
-  return found.sort((a, b) => a.name.localeCompare(b.name))
-}
+/** The published packages that carry a colocated docs/api.md. */
+const discover = () =>
+  members
+    .map(({ name, dir, manifest }) => ({
+      name,
+      description: manifest.description ?? "",
+      dir: join(repoRoot, dir),
+      apiPath: join(repoRoot, dir, "docs", "api.md"),
+      manifest
+    }))
+    .filter(({ name, apiPath, manifest }) =>
+      manifest.publishConfig?.access === "public" && name?.startsWith("@smthrs/") && existsSync(apiPath)
+    )
+    .sort((a, b) => a.name.localeCompare(b.name))
 
 const yamlQuote = (s) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, "\\\"").replace(/\s+/g, " ").trim()}"`
 

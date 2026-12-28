@@ -17,12 +17,13 @@ const scrollableTables = `const tables = new ResizeObserver(entries => {
 document.querySelectorAll(".sl-markdown-content table").forEach(table => tables.observe(table))`
 
 /**
- * smithers.sh: the landing page at `/` (src/pages/index.astro), the demo
- * request page at `/demo`, and the Starlight documentation at `/docs/**` with
- * the release changelogs under `/changelogs/**`.
+ * The pages smithers.sh serves beside the app: the Starlight documentation at
+ * `/docs/**`, the release changelogs under `/changelogs/**`, the migration
+ * guide, the demo request page and the legal pages. `/` is the app's
+ * (DOCS_SITE_PATHS in apps/mvp/src/pwa.ts), so no page here has that path.
  *
  * Starlight content is authored under src/content/docs/docs/ so every route
- * carries the /docs prefix and the root stays a plain Astro page. The guides
+ * carries the /docs prefix. The guides
  * come from apps/site/docs/app: scripts/sync-app-docs.mjs projects each page
  * and writes the sidebar from its toc.ts, and appDocsAssets serves their
  * screenshots at /images/docs/.
@@ -40,9 +41,9 @@ export default defineConfig({
     // package's tsconfig.
     plugins: [vibelang()],
     build: {
-      // The home page's stylesheet is about 7.5 kB, over Vite's 4 kB default;
+      // A plain page's stylesheet is about 7.5 kB, over Vite's 4 kB default;
       // raising the limit lets `build.inlineStylesheets: "auto"` inline it and
-      // removes the last render-blocking request on `/`. Fonts never inline:
+      // removes that page's last render-blocking request. Fonts never inline:
       // @fontsource's non-latin subsets are under 8 kB each, and as files their
       // unicode-range keeps a Latin visitor from downloading them at all,
       // while inlined they add ~180 kB of base64 to every page's CSS.

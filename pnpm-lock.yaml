@@ -1103,6 +1103,9 @@ importers:
       '@types/react':
         specifier: ^19.3.4
         version: 19.3.4
+      alchemy:
+        specifier: 2.0.0-beta.85
+        version: 2.0.0-beta.85(patch_hash=32cafa1a4611a2e5a676c64a67de43d30408f883b68ab8efd9e9551d42df13b7)(3ec0c775969701cc40ce34bbf63e584a)
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)

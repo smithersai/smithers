@@ -21,11 +21,10 @@ import {
   keepsPath,
   liveFailure,
   offenders,
-  readRedirects,
-  redirectOf,
   shippedTextFiles,
   urlsIn
 } from "./published-links.mjs"
+import { readRedirects } from "./site-routes.mjs"
 
 const fixture = (t, files) => {
   const root = mkdtempSync(join(tmpdir(), "smithers-published-links-"))
@@ -85,15 +84,41 @@ describe("where a published URL lands on the built site", () => {
   it("refuses a chain and a destination that was never built", (t) => {
     const dist = fixture(t, { "docs/reference/api/flow/index.html": "<h1>flow</h1>" })
     const rules = readRedirects(
-      "/reference/api/flow /docs/reference/api/flow/ 301\n/api/flow /reference/api/flow 301\n/reference/api/* /docs/reference/api/:splat/ 301\n"
+      "/reference/api/flow /docs/reference/api/flow/ 301\n/api/flow /reference/api/flow 301\n/reference/api/plan/ /docs/reference/api/plan/ 301\n"
     )
     assert.equal(failure("https://smithers.sh/reference/api/flow", dist, rules), undefined)
     assert.equal(failure("https://smithers.sh/api/flow", dist, rules), "redirects through a chain at /reference/api/flow")
     assert.equal(failure("https://smithers.sh/reference/api/plan/", dist, rules), "has no page at /docs/reference/api/plan/")
   })
 
-  it("refuses another origin", (t) => {
-    assert.equal(failure("https://smithers.sh:8443/", fixture(t, { "index.html": "" }), []), "is not a https://smithers.sh URL")
+  it("refuses another origin, asked for or redirected to", (t) => {
+    const dist = fixture(t, { "docs/index.html": "" })
+    assert.equal(failure("https://smithers.sh:8443/", dist, []), "is not a https://smithers.sh URL")
+    const rules = readRedirects("/docs/old https://example.com/docs/old 301\n")
+    assert.equal(failure("https://smithers.sh/docs/old", dist, rules), "redirects off the site, to https://example.com")
+  })
+
+  it("matches a rule's whole path, as the host does: the other slash form is a different URL", (t) => {
+    const dist = fixture(t, { "docs/new/index.html": "" })
+    const rules = readRedirects("/new /docs/new/ 301\n")
+    assert.equal(failure("https://smithers.sh/new", dist, rules), undefined)
+    assert.equal(failure("https://smithers.sh/new/", dist, rules), "has no page at /new/")
+  })
+
+  it("leaves the app's own pages to the app, and only those", (t) => {
+    const dist = fixture(t, { "docs/index.html": "" })
+    for (const url of ["https://smithers.sh", "https://smithers.sh/", "https://smithers.sh/app"]) {
+      assert.equal(failure(url, dist, []), undefined, url)
+    }
+    assert.equal(failure("https://smithers.sh/pricing", dist, []), "has no page at /pricing")
+    assert.equal(failure("https://smithers.sh/#install", dist, []), "has no page at /")
+  })
+
+  it("names a malformed percent escape", (t) => {
+    const dist = fixture(t, { "docs/index.html": "" })
+    for (const url of ["https://smithers.sh/docs/%ZZ", "https://smithers.sh/docs/#%E0%A4%A"]) {
+      assert.equal(failure(url, dist, []), "has a malformed percent escape", url)
+    }
   })
 })
 
@@ -109,16 +134,6 @@ describe("whether a destination is about the path that was asked for", () => {
     assert.equal(keepsPath("/docs/concepts/retries", "/docs/installation/"), false)
   })
 
-  it("answers a literal rule with either slash form and a splat rule with its tail", () => {
-    const rules = readRedirects("# comment\n\n/old  /new/  301\n/api/*  /docs/api/:splat/  301\n")
-    assert.deepEqual(rules, [
-      { source: "/old", destination: "/new/", splat: false },
-      { source: "/api/", destination: "/docs/api/:splat/", splat: true }
-    ])
-    assert.equal(redirectOf(rules, "/old/")?.pathname, "/new/")
-    assert.equal(redirectOf(rules, "/api/flow/")?.pathname, "/docs/api/flow/")
-    assert.equal(redirectOf(rules, "/older"), undefined)
-  })
 })
 
 describe("which URLs a package ships", () => {
@@ -194,7 +209,8 @@ describe("where production sends a published URL", () => {
     text: async () => body
   })
   const host = (routes, seen = []) => async (url, init) => {
-    assert.deepEqual(init, { redirect: "manual" })
+    assert.equal(init.redirect, "manual")
+    assert.ok(init.signal instanceof AbortSignal, "a request without a deadline can hang the gate")
     seen.push(new URL(url).pathname)
     return routes[new URL(url).pathname] ?? response(404)
   }
@@ -233,6 +249,18 @@ describe("where production sends a published URL", () => {
     })
     assert.equal(await liveFailure("https://smithers.sh/reference/api/flow", request), undefined)
     assert.equal(await liveFailure("https://smithers.sh/a/flow", request), "redirects through a chain at /c/b/a/flow/")
+  })
+
+  it("reports a path that does not answer in time and goes on to the next", async () => {
+    const answers = host({ "/migration/1.0": response(200, { body: guide }) })
+    const request = async (url, init) => {
+      if (new URL(url).pathname === "/slow") throw new DOMException("The operation was aborted due to timeout", "TimeoutError")
+      return answers(url, init)
+    }
+    const references = ["/slow", "/migration/1.0"].map((path) => ({ file: "README.md", line: 1, url: `https://smithers.sh${path}` }))
+    assert.deepEqual(await offenders(references, (url) => liveFailure(url, request)), [
+      "README.md:1 https://smithers.sh/slow does not answer: The operation was aborted due to timeout"
+    ])
   })
 
   it("names an error status, a redirect off the site and a loop", async () => {

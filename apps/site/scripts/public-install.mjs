@@ -10,13 +10,13 @@ const project = "apps/site/src/data/project.json"
 const number = String.raw`(?:0|[1-9]\d*)`
 const version = String.raw`${number}\.${number}\.${number}(?:-rc\.${number})?`
 const exact = new RegExp("^" + version + "$")
-const spec = new RegExp(String.raw`(smithers-ci@|@smthrs/(?:[\w-]+|<name>)@|^ARG SMITHERS_VERSION=)${version}(?![\w+-]|\.[\w])`, "gm")
+const spec = new RegExp(String.raw`(smithers-ci@|npx --yes smthrs@|@smthrs/(?:[\w-]+|<name>)@|^ARG SMITHERS_VERSION=)${version}(?![\w+-]|\.[\w])`, "gm")
 const paths = [
   project, "README.md", "PRERELEASE.md", "docs/blog/smithers-ci-launch.md", "docs/libraries.md",
   "apps/bazel-site/site/index.html", "apps/sh/infra/sandbox/Dockerfile",
   "apps/site/docs/app/{pages/*.md,diagrams/install-paths.*}", "apps/site/docs/{installation,reference/api/index}.mdx",
   "apps/site/public/{llms-full.txt,docs/*.md}", "apps/site/src/content/docs/docs/{*.md,installation.mdx,reference/api/index.mdx}",
-  "apps/site/src/data/landingCopy.ts", "apps/site/scripts/{built-site.test,quickstart-accuracy.test}.mjs",
+  "apps/site/docs-redirect/src/agent/Page.ts", "apps/site/scripts/quickstart-accuracy.test.mjs",
   "packages/ci/{README.md,docs/**/*.md,docs/splash/index.html,scripts/npm-readme.md,scripts/site/*.{svg,md}}",
   "packages/ci/test/package/registry.test.ts", "packages/ci/evals/customer-onboarding/{prompt,runner}.ts",
   ".smithers/flows/evals/customer-onboarding/runtime.ts",

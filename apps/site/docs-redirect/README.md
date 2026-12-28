@@ -9,7 +9,6 @@ Run `bun scripts/agent-browser.mjs` with Playwright Chromium installed to
 exercise keyboard navigation, both color schemes, narrow and wide screens,
 the failing and passing checks, and all three downloadable test revisions.
 
-
 T-DOC-04 ([#3510](https://github.com/smithersai/smithers/issues/3510)) retires the 48
 generated `<slug>.smithers.sh` library sites. A small separate Worker answers their
 hostnames with a 301 to the same page in the package's colocated `docs/` folder on
@@ -18,20 +17,24 @@ GitHub, or to the folder when the path names no page:
 ```
 https://flows.smithers.sh/quickstart/
   -> 301 https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/docs/quickstart.md
-https://flows.smithers.sh/
+https://flows.smithers.sh/no-such-page/
   -> 301 https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/docs
 ```
+
+Two roots are product pages instead: `agent.smithers.sh/`, above, and
+`flows.smithers.sh/`, which the `patterns-site` stack's Worker serves once
+`FLOWS_STUDIO_ENABLED` binds it ([Deploy](#deploy)).
 
 | Piece | File |
 | --- | --- |
 | Slug roster, folder map and page map, from the workspace package list and each package's `docs/` | `.smithers/flows/docs-sync/package-docs.mjs` (`node .smithers/flows/docs-sync/package-docs.mjs` prints both maps) |
 | The Worker's copy of the maps (generated) | `src/docsRedirectMap.ts` (`node .smithers/flows/docs-sync/package-docs.mjs --write`; `pnpm docs:sync` runs it) |
 | Generator tests and the map's freshness against the docs | `.smithers/flows/docs-sync/package-docs-redirect.test.mjs` (`//.smithers/flows:packageDocs`; `pnpm docs:check` runs `--check`) |
-| Handler (pure decision, pass-through, DNS check) | `src/docsRedirect.ts` |
+| Handler (page lookup, Flows site, pass-through, outage logs) | `src/docsRedirect.ts` |
 | Entry (default export only; workerd refuses other exports) | `src/worker.ts` |
-| Config: name, 48 routes, `UNKNOWN_SLUGS` switch | `alchemy.run.ts` |
-| Unit and workerd tests | `src/docsRedirect.test.ts`, `src/docsRedirect.workerd.test.ts` |
-| Live acceptance probe (12 URLs: 301, exact Location, target 200) | `node apps/site/docs-redirect/scripts/probe.mjs` |
+| Config: name, 48 routes, Flows site switch | `src/deploymentConfig.ts`, applied by `alchemy.run.ts` |
+| Unit and workerd tests | `src/*.test.ts` |
+| Live acceptance probe (13 URLs: 301, exact Location, target 200) | `scripts/probe.mjs` |
 
 The redirect Worker deploys independently of the site through the
 [deployment PR controller](../../../.smithers/flows/rollout/delivery.md).
@@ -66,8 +69,11 @@ It moved here from the retired `apps/server` on 2026-10-21.
    only a lookup key into that slug's page map; the query and every header are dropped.
    No request text is copied into the answer, and every target is under
    `https://github.com/smithersai/smithers/`, so this is not an open redirect.
-4. **Unknown slugs are off by default** (`UNKNOWN_SLUGS: "off"`). Today an unknown name
-   has no DNS record (NXDOMAIN) and never reaches Cloudflare. See "Unknown slugs".
+4. **A host outside the map passes through unchanged.** An unknown name has no DNS record
+   (NXDOMAIN), so a request for one never reaches Cloudflare.
+5. **Every 502 and 503 leaves a log line.** `origin_unreachable` is the pass-through origin
+   and `flows_unavailable` the Flows site. Each `docs_redirect.outage` line names the host
+   and the failure, never the path, query or headers.
 
 ## Page paths
 
@@ -160,12 +166,12 @@ Routes edit on the account that holds the `smithers.sh` zone, run from a clean
 
 ```sh
 bun test src/docsRedirect.test.ts src/docsRedirect.workerd.test.ts
-export DOCS_REDIRECT_ZONE=smithers.sh
+export DOCS_REDIRECT_ZONE=smithers.sh FLOWS_STUDIO_ENABLED=true
 ../../bug-worker/node_modules/.bin/alchemy deploy --stage "${ALCHEMY_STAGE:?set ALCHEMY_STAGE}"
-node scripts/probe.mjs   # 11/12: the unknown slug needs DNS
+node scripts/probe.mjs   # 13 pass; 0 fail
 ```
 
-The stack reads `CLOUDFLARE_API_TOKEN` and `ALCHEMY_PASSWORD` from the deployment environment. Without `DOCS_REDIRECT_ZONE` it claims no routes. Set `DOCS_REDIRECT_WORKER_NAME` to override the physical Worker name.
+The stack reads `CLOUDFLARE_API_TOKEN` and `ALCHEMY_PASSWORD` from the deployment environment. Without `DOCS_REDIRECT_ZONE` it claims no routes. With it, `FLOWS_STUDIO_ENABLED` is required: `true` binds the `patterns-site` stack's Worker, which serves the Flows site at `flows.smithers.sh/`, and `false` redirects that root to the package's docs. The probe reads the same variable. Set `DOCS_REDIRECT_WORKER_NAME` to override the physical Worker name.
 
 Then rerun the snapshot above and compare it with the inventory. After the probe
 passes, the old site Workers (one `smithers-docs-<slug>` Worker per slug)
@@ -185,29 +191,3 @@ curl -X POST "https://api.cloudflare.com/client/v4/zones/<smithers.sh zone ID>/d
 **Rollback:** `../../bug-worker/node_modules/.bin/alchemy destroy --stage "${ALCHEMY_STAGE:?set ALCHEMY_STAGE}"`
 removes the Worker and its routes; the docs-site Custom Domains under them answer again,
 as long as those Workers have not been destroyed.
-
-## Unknown slugs
-
-The ticket sends unknown slugs to the README. An unknown name has no DNS record, so
-it needs a wildcard record, and the Worker needs a `*.smithers.sh/*` route, which runs
-it on every proxied subdomain without a more specific route. The Worker passes every
-such request through with `fetch(request)` unless DNS proves the name is unclaimed:
-
-- Cloudflare: "A wildcard record applies only when no exact record exists at the queried
-  name", of any type
-  ([wildcard records](https://developers.cloudflare.com/dns/manage-dns-records/reference/wildcard-dns-records/)).
-- So a wildcard TXT record `*.smithers.sh TXT "smithers-unclaimed=docs-redirect"` is
-  visible at a name only when nothing else claims it. The Worker asks
-  `cloudflare-dns.com` for the name's TXT (2 s deadline, 5-minute cache) and sends the
-  README only when that exact marker answers for that exact name. Any DNS failure
-  passes through.
-
-The cost is real: every other proxied subdomain then runs through this Worker (one
-pass-through `fetch`, plus one cached DNS query per host), sharing its CPU, request
-quota and failure modes. That is a product call for the token holder, not a default.
-To turn it on, in one change:
-
-1. DNS: proxied `AAAA * 100::` and `TXT * "smithers-unclaimed=docs-redirect"`.
-2. In `src/deploymentConfig.ts`, add a wildcard route for the configured zone
-   and set `UNKNOWN_SLUGS` to `"txt-marker"`; update the config test.
-3. Deploy, run the probe (12/12), rerun the snapshot and compare every inventoried host.

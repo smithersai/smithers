@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { legacySites, README_URL as SCRIPT_README_URL } from "../../../../.smithers/flows/docs-sync/package-docs.mjs"
-import { answerIsUnclaimed, decide, handleDocsRedirect, MAX_UNCLAIMED_CACHE_ENTRIES, pageKey, UNCLAIMED_MARKER, unclaimedCacheSize } from "./docsRedirect"
+import { legacySites } from "../../../../.smithers/flows/docs-sync/package-docs.mjs"
+import { handleDocsRedirect, locationFor, pageKey } from "./docsRedirect"
 import type { DocsRedirectEnv } from "./docsRedirect"
-import { DOCS_PAGES, DOCS_REDIRECTS, README_URL } from "./docsRedirectMap"
+import { DOCS_PAGES, DOCS_REDIRECTS } from "./docsRedirectMap"
 import { Transport, transportFrom } from "./Http"
 import * as ConfigProvider from "effect/ConfigProvider"
 import { deployment } from "./deploymentConfig"
@@ -15,7 +15,7 @@ const REPO = "https://github.com/smithersai/smithers/"
 
 type Seen = { readonly url: string; readonly host: string | null }
 
-/** Runs the handler over a recording transport; `answer` stands in for origins and DNS. */
+/** Runs the handler over a recording transport; `answer` stands in for the origin. */
 const run = (request: Request, env: DocsRedirectEnv, answer: (url: URL) => Response = () => new Response("origin", { status: 200 })) => {
   const seen: Array<Seen> = []
   const transport = transportFrom((input) => {
@@ -27,18 +27,25 @@ const run = (request: Request, env: DocsRedirectEnv, answer: (url: URL) => Respo
     .then(response => ({ response, seen }))
 }
 
-const OFF: DocsRedirectEnv = { UNKNOWN_SLUGS: "off" }
-const ON: DocsRedirectEnv = { UNKNOWN_SLUGS: "txt-marker" }
+const ENV: DocsRedirectEnv = {}
 
-const dnsAnswer = (hostname: string, data: string, status = 0) =>
-  Response.json({ Status: status, Answer: [{ name: `${hostname}.`, type: 16, TTL: 300, data: JSON.stringify(data) }] })
+/** What `answer` answers, with every line it logged. */
+const logged = async (answer: () => Promise<Response>) => {
+  const spy = spyOn(console, "error").mockImplementation(() => {})
+  try {
+    const response = await answer()
+    return { response, lines: spy.mock.calls.map(([line]) => JSON.parse(String(line)) as unknown) }
+  } finally {
+    spy.mockRestore()
+  }
+}
 
 const FLOWS = `${REPO}blob/main/packages/smithers/flows/docs`
 const FLOWS_FOLDER = `${REPO}tree/main/packages/smithers/flows/docs`
 
 /** The Location one request answers with, asserting a 301 that never reached the network. */
 const locationOf = async (url: string) => {
-  const { response, seen } = await run(new Request(url), OFF)
+  const { response, seen } = await run(new Request(url), ENV)
   expect(response.status).toBe(301)
   expect(seen).toEqual([])
   return response.headers.get("location")
@@ -138,7 +145,7 @@ describe("known slugs", () => {
 
   test("the legacy aliases keep their old hostnames", async () => {
     for (const [host, dir] of [["smithers-patterns", "packages/smithers/flows/patterns"], ["smithers-sync", "packages/smithers/flows/sync"], ["cli", "packages/smithers"]]) {
-      const { response } = await run(new Request(`https://${host}.smithers.sh/`), OFF)
+      const { response } = await run(new Request(`https://${host}.smithers.sh/`), ENV)
       expect(response.headers.get("location")).toBe(`${REPO}tree/main/${dir}/docs`)
     }
   })
@@ -146,7 +153,7 @@ describe("known slugs", () => {
   test("the path never reaches the Location: traversal, encoded and scheme-relative paths", async () => {
     const expected = DOCS_REDIRECTS.get("flow")
     for (const path of ["/../../evil", "/%2e%2e/%2e%2e/evil", "/..%2f..%2fevil", "//evil.example/x", "/%0d%0aSet-Cookie:x=1", "/@evil.example", "/\\evil.example"]) {
-      const { response } = await run(new Request(`https://flow.smithers.sh${path}`), OFF)
+      const { response } = await run(new Request(`https://flow.smithers.sh${path}`), ENV)
       expect(response.status).toBe(301)
       expect(response.headers.get("location")).toBe(expected!)
     }
@@ -159,7 +166,6 @@ describe("known slugs", () => {
       expect(location).not.toContain(`${slug}.smithers.sh`)
       expect(new URL(location).host).toBe("github.com")
     }
-    expect(README_URL).toBe(`${REPO}blob/main/README.md`)
   })
 
   test("every page Location is a file or folder inside that slug's own docs folder, or for flows a nested package's", () => {
@@ -180,7 +186,7 @@ describe("known slugs", () => {
   })
 
   test("hostname casing and an explicit default port select the same slug", async () => {
-    const { response } = await run(new Request("https://FLOW.Smithers.SH:443/"), OFF)
+    const { response } = await run(new Request("https://FLOW.Smithers.SH:443/"), ENV)
     expect(response.headers.get("location")).toBe(DOCS_REDIRECTS.get("flow")!)
   })
 })
@@ -189,16 +195,12 @@ describe("every other hostname passes through unchanged", () => {
   test("non-slug hosts, look-alikes and deeper names reach their origin untouched", async () => {
     for (const url of ["https://smithers.sh/docs", "https://build.smithers.sh/cache", "https://status.smithers.sh/",
       "https://flow.smithers.sh.evil.example/", "https://evilflow.smithers.sh/", "https://x.flow.smithers.sh/",
-      "https://flow.smithers.sh./", "https://flow.example.com/"]) {
-      for (const env of [OFF, ON]) {
-        // Under txt-marker a single-label name is first checked in DNS; no marker, so it still passes.
-        const { response, seen } = await run(new Request(url, { method: "POST", body: "payload" }), env,
-          target => target.host === "cloudflare-dns.com" ? Response.json({ Status: 0 }) : new Response("origin", { status: 207 }))
-        expect(response.status).toBe(207)
-        expect(await response.text()).toBe("origin")
-        expect(seen.filter(s => s.host !== "cloudflare-dns.com")).toEqual([{ url, host: new URL(url).host }])
-        if (env === OFF) expect(seen).toHaveLength(1)
-      }
+      "https://unknown-docs-slug.smithers.sh/deep", "https://flow.smithers.sh./", "https://flow.example.com/"]) {
+      const { response, seen } = await run(new Request(url, { method: "POST", body: "payload" }), ENV,
+        () => new Response("origin", { status: 207 }))
+      expect(response.status).toBe(207)
+      expect(await response.text()).toBe("origin")
+      expect(seen).toEqual([{ url, host: new URL(url).host }])
     }
   })
 
@@ -210,72 +212,21 @@ describe("every other hostname passes through unchanged", () => {
       return new Response(null, { status: 204 })
     })
     const response = await Effect.runPromise(handleDocsRedirect(
-      new Request("https://status.smithers.sh/api", { method: "PUT", body: "x=1", headers: { cookie: "a=b" } }), OFF
+      new Request("https://status.smithers.sh/api", { method: "PUT", body: "x=1", headers: { cookie: "a=b" } }), ENV
     ).pipe(Effect.provide(Layer.succeed(Transport, transport))))
     expect(response.status).toBe(204)
     expect(received).toEqual({ method: "PUT", body: "x=1", cookie: "a=b" })
   })
 
-  test("an unreachable origin is a 502, not a redirect", async () => {
-    const transport = transportFrom(() => Promise.reject(new Error("connect refused")))
-    const response = await Effect.runPromise(handleDocsRedirect(new Request("https://status.smithers.sh/"), OFF)
-      .pipe(Effect.provide(Layer.succeed(Transport, transport))))
+  test("an unreachable origin is a 502, not a redirect, and one log line that names the host and the failure", async () => {
+    const transport = transportFrom(() => Promise.reject(new TypeError("connect refused by 10.0.0.7 for token=private")))
+    const { response, lines } = await logged(() =>
+      Effect.runPromise(handleDocsRedirect(new Request("https://status.smithers.sh/private?token=private"), ENV)
+        .pipe(Effect.provide(Layer.succeed(Transport, transport)))))
     expect(response.status).toBe(502)
-  })
-})
-
-describe("unknown slugs", () => {
-  test("off by default: an unknown single-label host passes through and DNS is never asked", async () => {
-    for (const env of [OFF, {}]) {
-      const { response, seen } = await run(new Request("https://unknown-docs-slug.smithers.sh/deep"), env)
-      expect(response.status).toBe(200)
-      expect(seen.map(s => s.host)).toEqual(["unknown-docs-slug.smithers.sh"])
-    }
-  })
-
-  test("txt-marker: a name that only the wildcard answers goes to the README", async () => {
-    const { response, seen } = await run(new Request("https://unknown-a.smithers.sh/deep/path"), ON,
-      url => dnsAnswer(url.searchParams.get("name")!, UNCLAIMED_MARKER))
-    expect(response.status).toBe(301)
-    expect(response.headers.get("location")).toBe(README_URL)
-    expect(seen.map(s => s.host)).toEqual(["cloudflare-dns.com"])
-  })
-
-  test("txt-marker: a name with its own record (no marker) passes through", async () => {
-    const { response, seen } = await run(new Request("https://claimed-b.smithers.sh/"), ON,
-      url => url.host === "cloudflare-dns.com" ? Response.json({ Status: 0 }) : new Response("claimed", { status: 401 }))
-    expect(response.status).toBe(401)
-    expect(seen.map(s => s.host)).toEqual(["cloudflare-dns.com", "claimed-b.smithers.sh"])
-  })
-
-  test("txt-marker: DNS failure reads as claimed and passes through", async () => {
-    for (const [host, dns] of [["dns-down-c", () => new Response("", { status: 503 })], ["dns-garbage-d", () => new Response("not json")]] as const) {
-      const { response, seen } = await run(new Request(`https://${host}.smithers.sh/`), ON,
-        url => url.host === "cloudflare-dns.com" ? dns() : new Response("origin"))
-      expect(response.status).toBe(200)
-      expect(seen.at(-1)?.host).toBe(`${host}.smithers.sh`)
-    }
-  })
-
-  test("txt-marker: a scan of 5,000 random names keeps the DNS cache at its cap, and a recent name stays cached", async () => {
-    const answer = (url: URL) => url.host === "cloudflare-dns.com" ? Response.json({ Status: 0 }) : new Response("origin")
-    for (let i = 0; i < 5_000; i++) {
-      await run(new Request(`https://scan-${i}.smithers.sh/`), ON, answer)
-      expect(unclaimedCacheSize()).toBeLessThanOrEqual(MAX_UNCLAIMED_CACHE_ENTRIES)
-    }
-    expect(unclaimedCacheSize()).toBe(MAX_UNCLAIMED_CACHE_ENTRIES)
-    const { seen } = await run(new Request("https://scan-4999.smithers.sh/"), ON, answer)
-    expect(seen.map(s => s.host)).toEqual(["scan-4999.smithers.sh"])
-    const evicted = await run(new Request("https://scan-0.smithers.sh/"), ON, answer)
-    expect(evicted.seen.map(s => s.host)).toEqual(["cloudflare-dns.com", "scan-0.smithers.sh"])
-  })
-
-  test("the marker must answer for the queried name, with the exact data and NOERROR", () => {
-    expect(answerIsUnclaimed("a.smithers.sh", { Status: 0, Answer: [{ name: "a.smithers.sh.", type: 16, data: `"${UNCLAIMED_MARKER}"` }] })).toBe(true)
-    expect(answerIsUnclaimed("a.smithers.sh", { Status: 0, Answer: [{ name: "b.smithers.sh.", type: 16, data: `"${UNCLAIMED_MARKER}"` }] })).toBe(false)
-    expect(answerIsUnclaimed("a.smithers.sh", { Status: 0, Answer: [{ name: "a.smithers.sh.", type: 16, data: `"other"` }] })).toBe(false)
-    expect(answerIsUnclaimed("a.smithers.sh", { Status: 3, Answer: [{ name: "a.smithers.sh.", type: 16, data: `"${UNCLAIMED_MARKER}"` }] })).toBe(false)
-    expect(answerIsUnclaimed("a.smithers.sh", null)).toBe(false)
+    expect(lines).toEqual([
+      { event: "docs_redirect.outage", code: "origin_unreachable", host: "status.smithers.sh", failure: "TypeError" }
+    ])
   })
 })
 
@@ -284,20 +235,16 @@ describe("the map, the routes and the package list agree", () => {
 
   // .smithers/flows/docs-sync/package-docs-redirect.test.mjs holds docsRedirectMap.ts to a fresh generation:
   // its target declares every docs file the map is built from.
-  test("docsRedirectMap.ts carries the generator's README target", () => {
-    expect(README_URL).toBe(SCRIPT_README_URL)
-  })
-
   test("the Worker claims exactly the retired docs-site hostnames: no wildcard, no other host", () => {
     expect(config.name).toBe("smithers-docs-redirect")
     expect(config.main).toBe("src/worker.ts")
     expect(config.routes).toEqual(legacySites.map(([slug]) => ({ pattern: `${slug}.smithers.sh/*`, zoneName: "smithers.sh" })))
     expect([...DOCS_REDIRECTS.keys()]).toEqual(legacySites.map(([slug]) => slug))
-    expect(config.env).toEqual({ UNKNOWN_SLUGS: "off", DOCS_REDIRECT_ZONE: "smithers.sh" })
+    expect(config.env).toEqual({ DOCS_REDIRECT_ZONE: "smithers.sh" })
   })
 
   test("a configured zone serves the retired sites and passes other zones through", async () => {
-    const env = { DOCS_REDIRECT_ZONE: "example.org", UNKNOWN_SLUGS: "off" }
+    const env = { DOCS_REDIRECT_ZONE: "example.org" }
     const match = await run(new Request("https://flow.example.org/"), env)
     expect(match.response.headers.get("location")).toBe(DOCS_REDIRECTS.get("flow")!)
     const other = await run(new Request("https://flow.smithers.sh/"), env)
@@ -320,12 +267,12 @@ describe("the map, the routes and the package list agree", () => {
     for (const other of others) expect(hosts).not.toContain(other === "smithers.sh" ? other : `${other}.smithers.sh`)
   })
 
-  test("decide: the hostname picks the site, the path only a page of it", () => {
-    expect(decide(new URL("https://flow.smithers.sh/anything"))).toEqual({ kind: "redirect", location: DOCS_REDIRECTS.get("flow")! })
-    expect(decide(new URL("https://flow.smithers.sh/quickstart/"))).toEqual({ kind: "redirect", location: DOCS_PAGES.get("flow")!.get("/quickstart/")! })
-    expect(decide(new URL("https://build.smithers.sh/quickstart/"))).toEqual({ kind: "unknown-slug", hostname: "build.smithers.sh" })
-    expect(decide(new URL("https://nope.smithers.sh/"))).toEqual({ kind: "unknown-slug", hostname: "nope.smithers.sh" })
-    expect(decide(new URL("https://a.b.smithers.sh/"))).toEqual({ kind: "pass" })
+  test("the hostname picks the site, the path only a page of it", () => {
+    expect(locationFor(new URL("https://flow.smithers.sh/anything"))).toBe(DOCS_REDIRECTS.get("flow")!)
+    expect(locationFor(new URL("https://flow.smithers.sh/quickstart/"))).toBe(DOCS_PAGES.get("flow")!.get("/quickstart/")!)
+    for (const host of ["build.smithers.sh", "nope.smithers.sh", "a.b.smithers.sh", "x.flow.smithers.sh", "smithers.sh"]) {
+      expect(locationFor(new URL(`https://${host}/quickstart/`))).toBeUndefined()
+    }
   })
 })
 
@@ -340,6 +287,17 @@ test("the Flows service handles the canvas, assets and MCP while keeping library
     expect(response.status).toBe(301)
     expect(response.headers.get("location")).toStartWith(REPO)
   }
+})
+
+test("an unavailable Flows service is a 503 and one log line without the request's path, query or the failure's message", async () => {
+  const env = { FLOWS_STUDIO: { fetch: async () => { throw new RangeError("session 4f2a is gone") } } }
+  const { response, lines } = await logged(async () =>
+    (await run(new Request("https://flows.smithers.sh/api/sessions/4f2a/ws?key=private"), env)).response)
+  expect(response.status).toBe(503)
+  expect(await response.text()).toBe("Flows unavailable")
+  expect(lines).toEqual([
+    { event: "docs_redirect.outage", code: "flows_unavailable", host: "flows.smithers.sh", failure: "RangeError" }
+  ])
 })
 
 test("Flows forwards a Cloud run POST with its body intact", async () => {
@@ -381,7 +339,7 @@ describe("Smithers Agent", () => {
       expect(head.status).toBe(200)
       expect(await head.text()).toBe("")
     }
-    const { response } = await run(new Request("https://agent.smithers.sh/", { method: "POST" }), OFF)
+    const { response } = await run(new Request("https://agent.smithers.sh/", { method: "POST" }), ENV)
     expect(response.status).toBe(405)
     expect(response.headers.get("allow")).toBe("GET, HEAD")
     expect(await locationOf("https://agent.smithers.sh/quickstart/")).toBe(DOCS_PAGES.get("agent")!.get("/quickstart/")!)

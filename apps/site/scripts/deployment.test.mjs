@@ -87,7 +87,7 @@ test("site stacks default to generic installations and preserve static assets an
   assert.equal(isolated.name, "smithers-docs-redirect")
   assert.equal(isolated.workersDev, false)
   assert.deepEqual(isolated.routes, [])
-  assert.deepEqual(isolated.env, { UNKNOWN_SLUGS: "off" })
+  assert.deepEqual(isolated.env, {})
   assert.deepEqual(isolated.compatibility, { date: "2026-08-01", flags: ["nodejs_compat"] })
   assert.equal(isolated.observability.enabled, true)
   assert.equal(base.observability.enabled, true)
@@ -102,6 +102,26 @@ test("site stacks default to generic installations and preserve static assets an
     assert.equal(resolveDeployment(program, { [name]: "another-worker" }).name, "another-worker")
     assert.throws(() => resolveDeployment(program, { [key]: "*.example.org" }))
   }
+})
+
+test("a docs redirect deploy that claims a zone must say whether the Flows site is live", async () => {
+  const { deployedStudio } = await import(pathToFileURL(redirectEntry).href)
+  const zone = { DOCS_REDIRECT_ZONE: "example.org" }
+  assert.equal(resolveDeployment(deployedStudio, {}), false)
+  assert.throws(() => resolveDeployment(deployedStudio, zone), /FLOWS_STUDIO_ENABLED/)
+  assert.throws(() => resolveDeployment(deployedStudio, { ...zone, FLOWS_STUDIO_ENABLED: "sometimes" }), /FLOWS_STUDIO_ENABLED/)
+  for (const [value, live] of [["true", true], ["1", true], ["false", false]]) {
+    assert.equal(resolveDeployment(deployedStudio, { ...zone, FLOWS_STUDIO_ENABLED: value }), live, value)
+  }
+})
+
+test("the docs redirect probe asks only for hostnames the Worker answers", async () => {
+  const { cases } = await import(pathToFileURL(join(dirname(redirectEntry), "scripts/probe.mjs")).href)
+  const { deployment } = await import(pathToFileURL(redirectEntry).href)
+  const { routes } = resolveDeployment(deployment, { DOCS_REDIRECT_ZONE: "smithers.sh" })
+  const answered = new Set(routes.map(({ pattern }) => pattern.replace("/*", "")))
+  assert.ok(cases.length > 0)
+  assert.deepEqual(cases.map(([url]) => new URL(url).hostname).filter((host) => !answered.has(host)), [])
 })
 
 test("all deployment entry points import as Alchemy 2 stack effects", async () => {

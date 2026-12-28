@@ -22,9 +22,9 @@ export const CLIENT_DISCONNECTED_STATUS = 499
 export const UNEXPECTED_FAILURE_MESSAGE = "Smithers could not complete this request. Try again in a moment."
 
 /*
- * The boundary's own answers are JSON with COOP same-origin and COEP
- * require-corp, so a 499 or 500 can never be framed or read as a page from
- * another origin.
+ * The boundary's own answers are JSON. COOP same-origin cuts an answer that a
+ * browser opens as a page off from the window that opened it. Neither header
+ * stops another page from framing it.
  */
 const answer = (status: number, code: WorkerFailureCodes.WorkerFailureCode, message: string): Response =>
   new Response(JSON.stringify({ status: "error", code, message }), {

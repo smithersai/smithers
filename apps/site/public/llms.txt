@@ -149,5 +149,3 @@
 - [@smthrs/views](https://github.com/smithersai/smithers/tree/main/packages/smithers/ui/views/docs): Generated views as safe arbitrary output: check a model-written TSX module, render it to HTML in a QuickJS presentation realm, and frame it behind a pinned CSP and a validated MessageChannel bridge
 - [smthrs](https://github.com/smithersai/smithers/tree/main/packages/smthrs-deprecation/docs): The `smthrs` command for npx, and a migration notice for Smithers 1.0: importing this package throws.
 - [@smthrs/testing](https://github.com/smithersai/smithers/tree/main/packages/testing/docs): Testing and conformance library for flows
-
-## Optional

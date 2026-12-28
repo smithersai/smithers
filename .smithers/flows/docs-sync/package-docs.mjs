@@ -29,9 +29,6 @@ import { isMain, repoRoot, workspacePackages } from "../../../packages/repo-targ
 /** The repository every redirect lands in. Targets are built from this and the map only. */
 export const REPOSITORY_URL = "https://github.com/smithersai/smithers"
 
-/** Where an unknown slug lands. */
-export const README_URL = `${REPOSITORY_URL}/blob/main/README.md`
-
 /** The zone every slug is a subdomain of. */
 export const ZONE = "smithers.sh"
 
@@ -282,15 +279,13 @@ export const pageMapOf = () => (checkoutPages ??= buildPageMap())
 /**
  * The Location the deployed Worker answers on `slug` for a request that names
  * old page `path`: that page's file, or with a null `path` the docs folder.
- * A null `slug` is a host outside the roster, which lands on the README.
- * Throws for a page this checkout does not map, so a caller never expects a
- * page that would land on the folder.
+ * Throws for a host outside the roster, and for a page this checkout does not
+ * map, so a caller never expects a page that would land on the folder.
  *
- * @param {string | null} slug
+ * @param {string} slug
  * @param {string | null} path
  */
 export const expectedLocation = (slug, path) => {
-  if (slug === null) return README_URL
   if (!Object.hasOwn(redirectMapOf(), slug)) throw new Error(`${slug}.${ZONE} is not a retired docs site`)
   if (path === null) return redirectMapOf()[slug]
   const pages = pageMapOf()[slug]
@@ -322,8 +317,6 @@ export const renderModule = (map, pages) => [
     "  ])],"
   ]),
   "])",
-  "",
-  `export const README_URL = ${JSON.stringify(README_URL)}`,
   ""
 ].join("\n")
 

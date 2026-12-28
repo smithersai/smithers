@@ -147,6 +147,10 @@ test("public install commands match and the next refresh preserves historical ev
     "packages/ci/docs/README.md", "packages/ci/docs/getting-started/quickstart.md",
     "apps/site/public/llms-full.txt", "packages/ci/evals/customer-onboarding/prompt.ts", "README.md"
   ]) assert.ok(changed.get(path)?.includes(next), path)
+  const agentPage = changed.get("apps/site/docs-redirect/src/agent/Page.ts")
+  assert.ok(agentPage?.includes(`npx --yes smthrs@${next} tui`), "agent.smithers.sh must follow the public release")
+  assert.ok(agentPage.includes(`npm i @smthrs/agent@${next} `))
+  assert.ok(changed.get(llms).includes("`smthrs@0.35.0"), "a version quoted from history stays as written")
   const installer = "packages/smithers/scripts/install-terminal.sh"
   assert.ok(changed.get(installer)?.includes("@smthrs/cli@" + next), "the per-user installer must follow the public release")
   assert.ok(!changed.get(installer).includes("@smthrs/cli@" + current))

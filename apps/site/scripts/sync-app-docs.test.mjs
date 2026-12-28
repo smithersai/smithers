@@ -48,6 +48,28 @@ test("sibling page links publish under /docs, with welcome at the index", () => 
     "[Flows](https://smithers.sh/docs/flows/#pin) [home](https://smithers.sh/docs/#a) [top](#top)")
 })
 
+test("a sibling link keeps its title", () => {
+  const body = "[Flows](flows.md#pin \"How flows run\") and [home](welcome.md 'Start')\n"
+  assert.equal(siteBody(body), "[Flows](/docs/flows/#pin \"How flows run\") and [home](/docs/ 'Start')\n")
+  assert.equal(copyBody(body),
+    "[Flows](https://smithers.sh/docs/flows/#pin \"How flows run\") and [home](https://smithers.sh/docs/ 'Start')\n")
+})
+
+test("a diagram inside a list item stays inside it, every line of its SVG included", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "sync-app-docs-diagram-"))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, "loop.svg"), "<svg>\n<path d=\"M0 0\"/>\n\n</svg>\n")
+  writeFileSync(join(dir, "loop.txt"), "a -> b\n\nb -> a\n")
+  const item = "1. Run it.\n\n   ![The loop](diagrams/loop.svg)\n\n2. Read it.\n"
+  for (const text of [siteBody(item, dir), copyBody(item, dir)]) {
+    for (const line of text.split("\n").filter((line) => line !== "" && !/^\d\. /.test(line))) {
+      assert.ok(line.startsWith("   "), JSON.stringify(line))
+    }
+    const [list, ...rest] = fromMarkdown(text).children
+    assert.deepEqual([list.type, list.children.length, rest.length], ["list", 2, 0], "one list holds both steps")
+  }
+})
+
 test("a block screenshot becomes a framed light and dark pair, each shown in its own theme", () => {
   const img = (variant, hidden, alt) => `<img src="/images/docs/repo-home.${variant}.webp" alt="${alt}" width="1440" height="900" loading="lazy" decoding="async" class="${hidden}:sl-hidden" />`
   const figure = (alt, indent = "") => [`<figure class="docs-shot">`, img("light", "dark", alt), img("dark", "light", alt), "</figure>"].map((line) => indent + line).join("\n")

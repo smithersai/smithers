@@ -6,7 +6,8 @@ const title = "Get a demo | Smithers"
 const description =
   "Scope a Smithers flow pilot or measured CI replay in a 30-minute technical call."
 
-// apps/bug-worker serves bug.smithers.sh; demo requests are a route on it.
+// apps/bug-worker serves bug.smithers.sh; demo requests are a route on it. The
+// fields' limits below are its schema's (src/demoRequestSchema.ts there).
 const endpoint = "https://bug.smithers.sh/api/demo-requests"
 ---
 
@@ -28,26 +29,28 @@ const endpoint = "https://bug.smithers.sh/api/demo-requests"
         <div class="row">
           <label>
             First name <em>*</em>
-            <input name="firstName" type="text" placeholder="Jane" required autocomplete="given-name" />
+            <input name="firstName" type="text" placeholder="Jane" required maxlength="200" autocomplete="given-name" />
           </label>
           <label>
             Last name <em>*</em>
-            <input name="lastName" type="text" placeholder="Smith" required autocomplete="family-name" />
+            <input name="lastName" type="text" placeholder="Smith" required maxlength="200" autocomplete="family-name" />
           </label>
         </div>
         <label>
           Work email <em>*</em>
-          <input name="workEmail" type="email" placeholder="jane@company.com" required autocomplete="email" />
+          <input name="workEmail" type="email" placeholder="jane@company.com" required maxlength="320" pattern=".+@.+\.[A-Za-z]{2,}" title="An address like jane@company.com" autocomplete="email" />
         </label>
         <label>
           Message <em>*</em>
-          <textarea name="message" rows="5" placeholder="Tell us how we can help..." required></textarea>
+          <textarea name="message" rows="5" placeholder="Tell us how we can help..." required maxlength="5000"></textarea>
         </label>
         <button class="btn primary" type="submit">
           <span data-label>Continue</span>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8h9m-4-4 4 4-4 4" /></svg>
         </button>
         <p class="status" data-status role="status" aria-live="polite"></p>
+        <noscript><p class="status error">This form needs JavaScript. Email will@smithers.sh instead.</p></noscript>
+        <p class="fine"><a href="/privacy/">Privacy policy</a></p>
       </form>
 
       <div class="thanks" data-thanks hidden>
@@ -99,6 +102,8 @@ const endpoint = "https://bug.smithers.sh/api/demo-requests"
   .card .btn[disabled] { opacity: 0.6; cursor: progress; transform: none; box-shadow: none; }
   .status { margin: 0; font-size: 0.85rem; min-height: 1.2em; }
   .status.error { color: #e06c75; }
+  .fine { margin: 0; font-size: 0.85rem; color: var(--text-muted); }
+  .fine a { text-decoration: underline; text-underline-offset: 3px; }
 
   .thanks { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 2.2rem 1.8rem; box-shadow: var(--shadow-2); }
   .thanks h2 { margin: 0 0 0.6rem; font-size: 1.25rem; }
@@ -139,14 +144,22 @@ const endpoint = "https://bug.smithers.sh/api/demo-requests"
   // such as an HTML page from a misrouted request, did not store it.
   const RECEIPT_ID = /^[0-9a-z]{26}$/
 
+  const problem = (error) => {
+    if (error?.name === "TimeoutError" || error?.name === "AbortError") return "Sending timed out. Your entries are still here. Try again"
+    if (error?.status === 400 || error?.status === 413) return "The form was not accepted. Check your entries"
+    if (error?.status === 429) return "Too many requests. Try again in an hour"
+    return "Something went wrong sending that. Try again"
+  }
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault()
     if (form.hidden || button.disabled) return
     status.textContent = ""
     status.classList.remove("error")
 
+    // The intake trims, so a blank entry has to read as empty to `required`.
+    for (const field of form.querySelectorAll("input, textarea")) field.value = field.value.trim()
     const data = readFields()
-    for (const key of Object.keys(data)) data[key] = String(data[key]).trim()
     if (!form.reportValidity()) return
 
     const sentId = submissionId
@@ -159,7 +172,7 @@ const endpoint = "https://bug.smithers.sh/api/demo-requests"
         body: JSON.stringify({ ...data, submissionId: sentId }),
         signal: AbortSignal.timeout(20_000),
       })
-      if (res.status !== 201) throw new Error(`intake answered ${res.status}`)
+      if (res.status !== 201) throw Object.assign(new Error(`intake answered ${res.status}`), { status: res.status })
       const receipt = await res.json()
       if (typeof receipt?.id !== "string" || !RECEIPT_ID.test(receipt.id)) throw new Error("intake answered without a receipt")
       readFields()
@@ -167,9 +180,7 @@ const endpoint = "https://bug.smithers.sh/api/demo-requests"
       form.hidden = true
       thanks.hidden = false
     } catch (error) {
-      status.textContent = error?.name === "TimeoutError" || error?.name === "AbortError"
-        ? "Sending timed out. Your entries are still here. Try again, or email will@smithers.sh."
-        : "Something went wrong sending that. Try again, or email will@smithers.sh."
+      status.textContent = `${problem(error)}, or email will@smithers.sh.`
       status.classList.add("error")
     } finally {
       button.disabled = false

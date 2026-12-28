@@ -25,9 +25,9 @@ test("API and LLM generators preserve inline HTML-comment code", () => {
       put(path, readFileSync(join(repo, path), "utf8"))
     }
     symlinkSync(join(repo, "apps/site/node_modules"), join(root, "apps/site/node_modules"), "dir")
-    put("packages/repo-targets/scripts/workspace-packages.mjs", 'export const libraryPackages = () => [{ name: "@smthrs/integrations", dir: "packages/integrations", manifest: {} }]\n')
+    const manifest = { name: "@smthrs/integrations", description: "Integrations", publishConfig: { access: "public" } }
+    put("packages/repo-targets/scripts/workspace-packages.mjs", `export const libraryPackages = () => [${JSON.stringify({ name: manifest.name, dir: "packages/integrations", manifest })}]\n`)
     put("apps/site/scripts/package-doc-links.mjs", 'export const outputRelFor = (value) => value; export const routeFor = (value) => value\n')
-    put("packages/integrations/package.json", JSON.stringify({ name: "@smthrs/integrations", description: "Integrations", publishConfig: { access: "public" } }))
     put("packages/integrations/docs/api.md", '# API\n\n| Export | Value |\n| --- | --- |\n| `stickyMarker` | `<!-- smithers:key=KEY -->` |\n\n<!-- prose-only comment -->\n\n[Guide](./guide.md#usage)\n')
     put("apps/site/src/data/project.json", JSON.stringify({ description: "Smithers" }))
     put("apps/site/src/data/versions.json", "{}")

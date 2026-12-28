@@ -1,56 +1,31 @@
 #!/usr/bin/env node
 /** Check built links, assets, redirects, and URLs emitted outside the site. */
-import { installedPin } from "./public-install.mjs"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { dirname, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import { APP_ROUTES, decoded, isDocsPath, ORIGIN, readRedirects, redirectOf } from "./site-routes.mjs"
 
 const siteRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
-const origin = "https://smithers.sh"
-const decode = (value) => value.replaceAll("&amp;", "&").replaceAll("&#39;", "'").replaceAll("&quot;", "\"")
 
-// This site's _redirects uses literal paths and one-splat paths. Fail on new
-// syntax until the checker supports it, rather than silently ignoring a rule.
-// https://developers.cloudflare.com/workers/static-assets/redirects/
-function readRedirects(root) {
-  const path = join(root, "_redirects")
-  if (!existsSync(path)) return []
-  const rules = readFileSync(path, "utf8").split("\n").flatMap((line, index) => {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith("#")) return []
-    const [source, destination, status = "302", extra] = trimmed.split(/\s+/)
-    const destinationPath = destination?.replace(/^https:\/\/[a-z0-9.-]+(?=\/)/i, "")
-    if (
-      !source.startsWith("/") || source.startsWith("//") || /[:?#]/.test(source) ||
-      source.split("*").length > 2 || !destinationPath?.startsWith("/") ||
-      destinationPath.startsWith("//") || !["301", "302", "303", "307", "308"].includes(status) || extra ||
-      /:[A-Za-z]/.test(destinationPath.replaceAll(":splat", "")) ||
-      (destination.includes(":splat") && !source.includes("*"))
-    ) {
-      throw new Error(`_redirects:${index + 1}: unsupported redirect: ${trimmed}`)
-    }
-    const pattern = new RegExp(
-      "^" + source.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("(.*)") + "$"
-    )
-    return [{ source, destination, pattern, line: index + 1 }]
-  })
-  // Cloudflare counts every rule from the first dynamic (splat) rule onward as
-  // dynamic and refuses publish past 100 dynamic or 2,000 static rules
-  // (error 100324, 2026-10-03). Keep splat rules at the end of the file.
-  const firstDynamic = rules.findIndex((rule) => rule.source.includes("*"))
-  const dynamic = firstDynamic === -1 ? 0 : rules.length - firstDynamic
-  if (dynamic > 100) {
-    throw new Error(
-      `_redirects:${
-        rules[firstDynamic].line
-      }: ${dynamic} rules from the first splat rule onward count as dynamic (Cloudflare limit 100); move splat rules to the end`
-    )
-  }
-  if (rules.length - dynamic > 2000) {
-    throw new Error(`_redirects: ${rules.length - dynamic} static rules exceed Cloudflare's 2,000 limit`)
-  }
-  return rules
-}
+const entities = { amp: "&", apos: "'", gt: ">", lt: "<", quot: "\"" }
+/** Attribute text with its character references read, each once. */
+const decode = (value) =>
+  value.replace(
+    /&(?:#(\d+)|#x([\da-f]+)|([a-z]+));/gi,
+    (reference, decimal, hex, name) =>
+      name !== undefined
+        ? entities[name] ?? reference
+        : String.fromCodePoint(Number.parseInt(decimal ?? hex, decimal ? 10 : 16))
+  )
+
+/** The values of one attribute in a page's markup, in either quote style. */
+const attribute = (html, name) =>
+  [...html.matchAll(new RegExp(`(?<![\\w-])${name}=(?:"([^"]*)"|'([^']*)')`, "g"))].map((match) =>
+    decode(match[1] ?? match[2])
+  )
+
+/** The URLs of one `srcset`: a width or density descriptor may follow each. */
+const candidates = (srcset) => srcset.split(/,\s+/).map((candidate) => candidate.trim().split(/\s+/)[0])
 
 /*
  * The static-asset headers file, as Cloudflare reads it: a path rule line
@@ -100,27 +75,6 @@ export function checkAssetHeaders(root) {
   return failures
 }
 
-/** The static landing carries both quickstarts and its Docs and Source buttons. */
-export function checkLandingActions(root) {
-  const landing = join(root, "index.html")
-  if (!existsSync(landing)) return ["index.html: missing from the build"]
-  const html = readFileSync(landing, "utf8")
-  if (!/<button\b[^>]*data-copy-example/.test(html)) return ["index.html: missing the quickstart Copy buttons"]
-  const failures = []
-  for (const href of ["/docs/installation/", "https://github.com/smithersai/smithers"]) {
-    if (!new RegExp(`<a class="landing-button[^"]*" href="${href.replace(/[?.]/g, "\\$&")}"`).test(html)) {
-      failures.push(`index.html: missing the ${href} button`)
-    }
-  }
-  if (!html.includes("implementationVersion") || !html.includes("Flow.make(")) {
-    failures.push("index.html: missing the versioned SDK example")
-  }
-  if (!new RegExp("npx --yes smithers-ci@" + installedPin().replaceAll(".", "\\.") + " --commits 10\\b").test(html)) {
-    failures.push("index.html: missing the CI replay command")
-  }
-  return failures
-}
-
 export async function releaseReferences(repoRoot) {
   const { migrationUrl, removedVerbs, removedFlags } = await import(
     pathToFileURL(join(repoRoot, "packages/smithers/src/Unsupported.ts"))
@@ -159,16 +113,43 @@ export async function releaseReferences(repoRoot) {
   ]
 }
 
+const redirectsOf = (root) => {
+  const path = join(root, "_redirects")
+  return existsSync(path) ? readRedirects(readFileSync(path, "utf8")) : []
+}
+
+const pageUrl = (root, page) =>
+  new URL(relative(root, page).split(sep).map((segment) => encodeURIComponent(segment)).join("/"), ORIGIN + "/")
+
+/**
+ * The pages and redirects of a build that production never asks for, because
+ * the app answers their paths. The host serves `404.html` for a missing page,
+ * so it needs no path of its own.
+ */
+export function checkRoutes(root) {
+  const failures = []
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    const page = join(entry.parentPath, entry.name)
+    if (!entry.name.endsWith(".html") || relative(root, page) === "404.html") continue
+    const { pathname } = pageUrl(root, page)
+    if (!isDocsPath(pathname)) failures.push(`${relative(root, page)}: the app answers ${pathname}, not this build`)
+  }
+  for (const { source, line } of redirectsOf(root)) {
+    if (!isDocsPath(source)) failures.push(`_redirects:${line}: the app answers ${source}, not this build`)
+  }
+  return failures
+}
+
 /**
  * Every same-site reference a built page, a docs Markdown copy, a required
- * release URL or a literal `_redirects` source names must land on a file of
- * this build, through at most the redirects `_redirects` declares, with its
+ * release URL or a `_redirects` source names must land on a file of this
+ * build, through at most the redirects `_redirects` declares, with its
  * fragment present on the page.
  */
 export function checkBuiltSite(root, requiredReferences = []) {
   const pages = new Map()
   const failures = new Set()
-  const redirects = readRedirects(root)
+  const redirects = redirectsOf(root)
   // The docs pages' Markdown copies (scripts/sync-app-docs.mjs) link pages and
   // screenshots by absolute smithers.sh URL; each must land in this build.
   const markdown = new Map()
@@ -184,9 +165,10 @@ export function checkBuiltSite(root, requiredReferences = []) {
       } else if (entry.name.endsWith(".html")) {
         const html = readFileSync(path, "utf8")
         pages.set(path, {
-          ids: new Set([...html.matchAll(/\bid="([^"]*)"/g)].map((match) => decode(match[1]))),
+          ids: new Set(attribute(html, "id")),
           references: [
-            ...[...html.matchAll(/\b(?:href|src)="([^"]*)"/g)].map((match) => decode(match[1])),
+            ...attribute(html, "(?:href|src)"),
+            ...attribute(html, "srcset").flatMap(candidates),
             // Social crawlers fetch these images; a missing file renders a blank card.
             ...[...html.matchAll(/<meta\s+(?:property|name)="(?:og|twitter):image"\s+content="([^"]*)"/g)]
               .map((match) => decode(match[1]))
@@ -209,9 +191,9 @@ export function checkBuiltSite(root, requiredReferences = []) {
     } catch {
       return undefined
     }
-    return url.origin === origin ? url : undefined
+    return url.origin === ORIGIN ? url : undefined
   }
-  function check(reference, source, base = origin) {
+  function check(reference, source, base = ORIGIN) {
     let url = siteUrl(reference, base)
     if (url === undefined) {
       failures.add(`${source}: required URL leaves the site: ${reference}`)
@@ -224,24 +206,26 @@ export function checkBuiltSite(root, requiredReferences = []) {
         return
       }
       visited.add(url.pathname)
-      const rule = redirects.find((rule) => rule.pattern.test(url.pathname))
-      if (!rule) break
-      const match = rule.pattern.exec(url.pathname)
-      const destination = new URL(rule.destination.replaceAll(":splat", () => match[1] ?? ""), origin)
-      if (destination.origin !== origin) return
+      const destination = redirectOf(redirects, url.pathname)
+      if (destination === undefined) break
+      if (destination.origin !== ORIGIN) return
       // HTTP redirects without an explicit fragment inherit the original one.
-      if (!rule.destination.includes("#")) destination.hash = url.hash
+      if (destination.hash === "") destination.hash = url.hash
       url = destination
     }
-    // These exact app-owned routes share the origin and are not docs assets.
-    // Regression tests pin them to app declarations and reject unknown paths.
-    if (["/app/bugs/report", "/app", "/host", "/open-source"].includes(url.pathname) && !url.hash) return
-    let target = join(root, decodeURIComponent(url.pathname))
+    if (APP_ROUTES.includes(url.pathname) && !url.hash) return
+    const pathname = decoded(url.pathname)
+    const fragment = decoded(url.hash.slice(1))
+    if (pathname === undefined || fragment === undefined) {
+      failures.add(`${source}: malformed percent escape: ${reference}`)
+      return
+    }
+    let target = join(root, pathname)
     if (existsSync(target) && statSync(target).isDirectory()) target = join(target, "index.html")
     if (!existsSync(target)) failures.add(`${source}: missing ${reference} (resolved to ${url.pathname})`)
     else if (
-      url.hash && !(visited.size > 1 && url.pathname === "/docs/installation/") && pages.has(target) &&
-      !pages.get(target).ids.has(decodeURIComponent(url.hash.slice(1)))
+      fragment && !(visited.size > 1 && url.pathname === "/docs/installation/") && pages.has(target) &&
+      !pages.get(target).ids.has(fragment)
     ) {
       failures.add(`${source}: missing anchor ${reference} (resolved to ${url.pathname}${url.hash})`)
     }
@@ -251,15 +235,16 @@ export function checkBuiltSite(root, requiredReferences = []) {
     // Every internal form reaches the same check that way, whether the page
     // writes a full site URL (the social card), a root-relative path, a
     // document-relative path, or a bare fragment naming its own headings.
-    const base = new URL(
-      relative(root, page).split(sep).map((segment) => encodeURIComponent(segment)).join("/"),
-      origin + "/"
-    )
+    const base = pageUrl(root, page)
     for (const reference of references) {
       if (/^https:\/\/github\.com\/apps\/smithers(?:[/?#]|$)/.test(reference)) {
         failures.add(`${relative(root, page)}: retired GitHub App URL: ${reference}`)
       }
-      if (reference.startsWith("https://github.com/smithersai/smithers/edit/main/apps/site/src/content/docs/src/content/docs/")) {
+      if (
+        reference.startsWith(
+          "https://github.com/smithersai/smithers/edit/main/apps/site/src/content/docs/src/content/docs/"
+        )
+      ) {
         failures.add(`${relative(root, page)}: duplicated edit path: ${reference}`)
       }
       if (siteUrl(reference, base) === undefined) continue
@@ -270,9 +255,7 @@ export function checkBuiltSite(root, requiredReferences = []) {
     for (const reference of references) check(reference, relative(root, file))
   }
   for (const reference of requiredReferences) check(reference, "release URL")
-  for (const rule of redirects) {
-    if (!rule.source.includes("*")) check(rule.source, "_redirects")
-  }
+  for (const { source } of redirects) check(source, "_redirects")
   return { pageCount: pages.size, requiredReferenceCount: requiredReferences.length, failures: [...failures] }
 }
 
@@ -286,7 +269,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     root,
     [
       ...await releaseReferences(resolve(siteRoot, "../..")),
-      ...legacy.paths.flatMap((path) => path === "/" ? [path] : [path, path + "/"])
+      ...legacy.paths.flatMap((path) => [path, path + "/"])
     ]
   )
   // The files a static host needs beyond the pages: the 404 page it serves for
@@ -295,7 +278,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (!existsSync(join(root, file))) result.failures.push(`${file}: missing from the build`)
   }
   result.failures.push(...checkAssetHeaders(root))
-  result.failures.push(...checkLandingActions(root))
+  result.failures.push(...checkRoutes(root))
   for (const name of ["llms.txt", "llms-full.txt"]) {
     if (
       !existsSync(join(root, name)) ||

@@ -6,7 +6,7 @@
  * scripts/check-docs.mjs to the apps/site page tree. Fails (exit 1) when any
  * rule fires:
  *
- *   1. no em-dash or en-dash outside fenced code
+ *   1. no em-dash or en-dash outside code blocks
  *   2. frontmatter title and description on every page
  *   3. no body H1 (frontmatter title owns the page heading)
  *   4. every internal link resolves to a page that exists
@@ -30,7 +30,9 @@ import { readdirSync, readFileSync, existsSync } from "node:fs"
 import { join, dirname, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { catalogPublicationErrors } from "./catalog-publication.mjs"
+import { splitMarkdownCodeBlocks } from "./docs-text.mjs"
 import { IMAGE_PREFIX, publishedImages } from "./app-docs-integration.mjs"
+import { readRedirects } from "./site-routes.mjs"
 import { publishedPackages } from "../../../.smithers/flows/release/pack-release.mjs"
 
 const siteRoot = join(dirname(fileURLToPath(import.meta.url)), "..")
@@ -41,7 +43,7 @@ const errors = []
 const err = (file, msg) => errors.push(`${relative(siteRoot, file)}: ${msg}`)
 
 // --- collect pages ---------------------------------------------------------
-const pages = [] // { path, rel, route, frontmatter, headings:Set, prose }
+const pages = [] // { path, rel, route, text, codeBlocks, prose, headingIds: Set }
 function walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) walk(join(dir, entry.name))
@@ -69,26 +71,27 @@ function load(path) {
   route = "/docs" + (route === "/" ? "/" : route + "/")
   // Frontmatter is metadata, not prose: its comments are not page content.
   const body = text.replace(/^---\n[\s\S]*?\n---\n/, "")
-  const noFences = body.replace(/```[\s\S]*?```/g, "")
+  // Prose and code blocks alternate, starting with prose.
+  const parts = splitMarkdownCodeBlocks(body)
+  const prose = parts.filter((_, index) => index % 2 === 0).join("")
+  const codeBlocks = parts.filter((_, index) => index % 2 === 1)
   const ids = new Set()
   const counts = new Map()
-  for (const m of noFences.matchAll(/^#{2,6}\s+(.+)$/gm)) {
+  for (const m of prose.matchAll(/^#{2,6}\s+(.+)$/gm)) {
     const base = slugger(m[1])
     const n = counts.get(base) ?? 0
     counts.set(base, n + 1)
     ids.add(n === 0 ? base : `${base}-${n}`)
   }
-  return { path, rel, route, text, body, noFences, headingIds: ids }
+  return { path, rel, route, text, codeBlocks, prose, headingIds: ids }
 }
 walk(docsRoot)
 const routes = new Set(pages.map((p) => p.route))
 const byRoute = new Map(pages.map((p) => [p.route, p]))
 // Held pages may still link retired URLs. Check their literal redirect target
 // rather than requiring a removed projection to exist.
-const redirects = new Map(readFileSync(join(siteRoot, "public/_redirects"), "utf8")
-  .split("\n").filter((line) => line.trim() && !line.trim().startsWith("#"))
-  .map((line) => line.trim().split(/\s+/)).filter(([source]) => !source.includes("*"))
-  .map(([source, destination]) => [source, destination]))
+const redirects = new Map(readRedirects(readFileSync(join(siteRoot, "public/_redirects"), "utf8"))
+  .map(({ source, destination }) => [source, destination]))
 function redirectTarget(path) {
   const seen = new Set()
   while (redirects.has(path)) {
@@ -99,7 +102,7 @@ function redirectTarget(path) {
   return path
 }
 const screenshots = new Set(publishedImages())
-const staticRoutes = new Set(["/", "/download/", "/demo/", "/pricing/", "/terms/", "/privacy/", "/refunds/", "/migration/1.0", "/migration/1.0/", "/llms.txt", "/llms-full.txt"])
+const staticRoutes = new Set(["/", "/demo/", "/terms/", "/privacy/", "/refunds/", "/migration/1.0", "/migration/1.0/", "/llms.txt", "/llms-full.txt"])
 
 // --- repo package roster (any @smthrs/* package that exists in the tree) ---
 const roster = new Set()
@@ -158,32 +161,28 @@ function resolvesSubpath(spec, root) {
  */
 function labelsPrivate(page, name) {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-  return new RegExp(`\`${escaped}\`[^\n]*workspace-private|workspace-private[^\n]*\`${escaped}\``).test(page.noFences)
+  return new RegExp(`\`${escaped}\`[^\n]*workspace-private|workspace-private[^\n]*\`${escaped}\``).test(page.prose)
 }
 
 // --- rules -------------------------------------------------------------------
 for (const p of pages) {
   // 1. dashes
-  const dash = p.noFences.match(/[—–]/)
-  if (dash) err(p.path, `em/en dash in prose: ${JSON.stringify(p.noFences.split("\n").find((l) => /[—–]/.test(l))).slice(0, 120)}`)
+  const dash = p.prose.match(/[—–]/)
+  if (dash) err(p.path, `em/en dash in prose: ${JSON.stringify(p.prose.split("\n").find((l) => /[—–]/.test(l))).slice(0, 120)}`)
   // 2. frontmatter
   if (!fm(p.text, "title")) err(p.path, "missing frontmatter title")
   if (!fm(p.text, "description")) err(p.path, "missing frontmatter description")
   // 3. body H1
-  if (/^#\s+\S/m.test(p.noFences)) err(p.path, "body H1 (frontmatter title owns the page heading)")
+  if (/^#\s+\S/m.test(p.prose)) err(p.path, "body H1 (frontmatter title owns the page heading)")
   // Fences without a language lose highlighting and hide accidental prose/code boundaries.
-  let fenceOpen = false
-  for (const line of p.body.split("\n")) {
-    const match = /^\s*(`{3,}|~{3,})(.*)$/.exec(line)
-    if (!match) continue
-    if (!fenceOpen && match[2].trim() === "") err(p.path, "code fence has no language")
-    fenceOpen = !fenceOpen
+  for (const block of p.codeBlocks) {
+    if (/^[ \t]*(?:`{3,}|~{3,})[ \t]*(?:\n|$)/.test(block)) err(p.path, "code fence has no language")
   }
   // 7. coming soon
-  const soon = p.noFences.match(/coming soon|capture needed/i)
+  const soon = p.prose.match(/coming soon|capture needed/i)
   if (soon) err(p.path, `banned phrase: ${soon[0]}`)
   // 11. The terminal host resolves /app/:sandboxId as a sandbox.
-  if (/https?:\/\/smithers\.sh\/app\/(?:flows|settings)\b/i.test(p.noFences)) {
+  if (/https?:\/\/smithers\.sh\/app\/(?:flows|settings)\b/i.test(p.prose)) {
     err(p.path, "use the organization's web app deployment for Flows and Settings")
   }
   // 12. publication. A heading or an install command sells a package as one
@@ -194,8 +193,8 @@ for (const p of pages) {
   }
   // 4/5. links and anchors
   const links = [
-    ...p.noFences.matchAll(/\]\(([^)\s]+)\)/g),
-    ...p.noFences.matchAll(/\b(?:href|src)=["']([^"']+)["']/g)
+    ...p.prose.matchAll(/\]\(([^)\s]+)(?:\s+(?:"[^"]*"|'[^']*'))?\)/g),
+    ...p.prose.matchAll(/\b(?:href|src)=["']([^"']+)["']/g)
   ]
   for (const m of links) {
     const target = m[1]
@@ -237,8 +236,9 @@ for (const p of pages) {
   }
   // 6. imports in ts fences: our own packages must exist (catches typos and
   // references to removed 0.x packages); third-party imports are allowed.
-  for (const fence of p.text.matchAll(/```(?:ts|tsx|js|jsx)(?:[^\n]*)\n([\s\S]*?)```/g)) {
-    for (const im of fence[1].matchAll(/from\s+"(@smthrs\/[^"]+)"/g)) {
+  for (const block of p.codeBlocks) {
+    if (!/^[ \t]*(?:`{3,}|~{3,})[ \t]*(?:ts|tsx|js|jsx)\b/.test(block)) continue
+    for (const im of block.matchAll(/from\s+"(@smthrs\/[^"]+)"/g)) {
       const spec = im[1]
       const root = spec.split("/").slice(0, 2).join("/")
       if (!roster.has(root)) err(p.path, `import does not resolve to a package in this repo: ${spec}`)
@@ -257,7 +257,7 @@ for (const p of pages) {
 const apiIndex = byRoute.get("/docs/reference/api/")
 if (apiIndex) {
   const source = "apps/site/docs/reference/api/index.mdx"
-  for (const line of apiIndex.noFences.split("\n")) {
+  for (const line of apiIndex.prose.split("\n")) {
     const row = /^\|\s*\[`(@smthrs\/[a-z0-9-]+)`\]\([^)]*\)([^|]*)\|/.exec(line)
     if (!row) continue
     const pkg = packagePaths.get(row[1])

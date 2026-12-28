@@ -22,7 +22,8 @@ import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, it } from "node:test"
 
-import { collect, composed, failure, offenders, readRedirects } from "./published-links.mjs"
+import { collect, composed, failure, offenders } from "./published-links.mjs"
+import { readRedirects } from "./site-routes.mjs"
 import { repoRoot as root } from "../../../packages/repo-targets/scripts/workspace-packages.mjs"
 
 const output = join(root, "apps", "site", "dist")

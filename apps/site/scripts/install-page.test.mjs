@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url"
 import test from "node:test"
 import { MARKER, parseToc, route } from "./sync-app-docs.mjs"
 import { MARKER as CLI_MARKER } from "./gen-cli-reference.mjs"
+import { readRedirects } from "./site-routes.mjs"
 
 const site = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const root = resolve(site, "../..")
@@ -216,15 +217,13 @@ test("the published docs tree holds the app's pages, installation, the CLI refer
   for (const path of projected) assert.ok(readFileSync(join(content, path), "utf8").includes(MARKER), `${path} must be projected from apps/site/docs/app`)
   const retired = JSON.parse(read("apps/site/docs/retired-projections.json"))
   for (const path of retired) assert.equal(existsSync(join(root, path)), false, `retired projection exists: ${path}`)
-  const redirects = read("apps/site/public/_redirects")
   const live = new Set([...toc.flatMap(({ pages }) => pages).map(route), "/docs/reference/cli/"].flatMap((path) => [path, path.slice(0, -1)]))
-  for (const line of redirects.split("\n").filter(line => line && !line.startsWith("#"))) {
-    const [source, destination] = line.split(/\s+/)
-    assert.ok(!live.has(source), `redirect hides a published docs page: ${line}`)
+  for (const { source, destination } of readRedirects(read("apps/site/public/_redirects"))) {
+    assert.ok(!live.has(source), `redirect hides a published docs page: ${source}`)
     if (destination.startsWith("/docs/")) {
       assert.ok(live.has(destination) || destination === "/docs/installation/" ||
         destination === "/docs/reference/http-api/" || destination.startsWith("/docs/reference/api/"),
-      `redirect points at a retired page: ${line}`)
+      `redirect points at a retired page: ${source} ${destination}`)
     }
   }
   for (const [, destination] of installation.matchAll(/\]\(([^)]+)\)/g)) {
@@ -270,7 +269,7 @@ test("the CLI install, diagrams and active prerelease instructions agree on the 
   assert.ok(read("apps/site/docs/reference/api/index.mdx").includes(`npm install ${flows}`))
   const runtime = `@smthrs/platform-node@${version} ${flows}`
   for (const path of [
-    "README.md", "apps/site/src/data/landingCopy.ts", "packages/smithers/flows/docs/README.md",
+    "README.md", "packages/smithers/flows/docs/README.md",
     "packages/smithers/flows/docs/installation.md", "packages/smithers/flows/docs/quickstart.md",
     "packages/smithers/flows/docs/concepts/how-it-works.md",
     "packages/smithers/flows/docs/guides/change-a-flow-and-keep-the-work.md"

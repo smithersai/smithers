@@ -117,6 +117,9 @@ export function parsePage(text, name) {
   return { title: values.title, summary: values.summary, markdown: lines.slice(close + 1).join("\n").replace(/^(?:[ \t]*\n)+/, "") }
 }
 
+/** `lines` at a list item's indentation. A line may itself hold several, such as an SVG's. */
+const indented = (indent, lines) => lines.join("\n").split("\n").map((line) => line === "" ? "" : indent + line).join("\n")
+
 const attribute = (value) => value.replaceAll("&", "&amp;").replaceAll("\"", "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 const unescape = (text) => text.replace(/\\([!-/:-@[-`{-~])/g, "$1")
 
@@ -149,9 +152,9 @@ export function rewrite(markdown, { image, diagram, page }) {
       if (at + 1 < source.length && !blank(source[at + 1], at + 2 === source.length)) lines.push("")
     })
     return mapInlineProse(lines.join("\n"), (prose) =>
-      prose.replace(/(!?)\[([^\]]*)\]\(([^)\s]+)\)/g, (link, bang, label, target) => {
+      prose.replace(/(!?)\[([^\]]*)\]\(([^)\s]+)(\s+(?:"[^"]*"|'[^']*'))?\)/g, (link, bang, label, target, title = "") => {
         const sibling = bang ? undefined : PAGE_LINK.exec(target)
-        return sibling ? `[${label}](${page(sibling[1], sibling[2] ?? "")})` : link
+        return sibling ? `[${label}](${page(sibling[1], sibling[2] ?? "")}${title})` : link
       }))
   }).join("")
 }
@@ -173,20 +176,20 @@ function readSvg(id, dir) {
 export const siteBody = (markdown, diagramsDir = appDocsDiagrams) =>
   rewrite(markdown, {
     page: (slug, hash) => route(slug) + hash,
-    image: (alt, id, indent) => [
+    image: (alt, id, indent) => indented(indent, [
       `<figure class="docs-shot">`,
       ...[["light", "dark"], ["dark", "light"]].map(([variant, hidden]) =>
         `<img src="/images/docs/${id}.${variant}.webp" alt="${attribute(unescape(alt))}" width="${SHOT.width}" height="${SHOT.height}" loading="lazy" decoding="async" class="${hidden}:sl-hidden" />`),
       `</figure>`
-    ].map((line) => indent + line).join("\n"),
-    diagram: (alt, id, indent) => [
+    ]),
+    diagram: (alt, id, indent) => indented(indent, [
       `<figure class="docs-diagram not-content">`,
       `<div class="diagram-canvas">`,
       readSvg(id, diagramsDir),
       `</div>`,
       `<figcaption>${attribute(unescape(alt))}</figcaption>`,
       `</figure>`
-    ].map((line) => indent + line).join("\n")
+    ])
   })
 
 /** The Markdown copy: absolute smithers.sh links, light screenshots, and plain-text diagram equivalents. */
@@ -197,14 +200,13 @@ export const copyBody = (markdown, diagramsDir = appDocsDiagrams) =>
     diagram: (alt, id, indent) => {
       const txt = join(diagramsDir, `${id}.txt`)
       if (existsSync(txt)) {
-        const lines = readFileSync(txt, "utf8").trimEnd().split(/\r?\n/)
-        return [
+        return indented(indent, [
           "```text",
-          ...lines,
+          ...readFileSync(txt, "utf8").trimEnd().split(/\r?\n/),
           "```",
           "",
           `_${unescape(alt)}_`
-        ].map((line) => (line === "" ? "" : indent + line)).join("\n")
+        ])
       }
       return `${indent}> Diagram: ${unescape(alt)}`
     }

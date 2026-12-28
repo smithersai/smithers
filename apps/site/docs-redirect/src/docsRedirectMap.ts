@@ -1324,5 +1324,3 @@ export const DOCS_PAGES: ReadonlyMap<string, ReadonlyMap<string, string>> = new 
     ["/troubleshooting/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/agent/triggers/docs/troubleshooting.md"],
   ])],
 ])
-
-export const README_URL = "https://github.com/smithersai/smithers/blob/main/README.md"

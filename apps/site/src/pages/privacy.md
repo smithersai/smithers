@@ -1,11 +1,10 @@
 ---
+# COUNSEL REVIEW PENDING: draft by Tevm Inc., 2026-09-25. Not reviewed by a lawyer.
 layout: ../layouts/Legal.astro
 title: Privacy Policy
 description: What Smithers collects, why, and who processes it.
-updated: December 18, 2026
+updated: December 28, 2026
 ---
-
-<!-- COUNSEL REVIEW PENDING: draft by Tevm Inc., 2026-09-25. Not reviewed by a lawyer. -->
 
 **Tevm Inc.**, a Delaware corporation doing business as **Smithers**, runs smithers.sh and Smithers Cloud. This policy says what we collect, why, and who else handles it. We do not sell personal information.
 
@@ -20,9 +19,9 @@ updated: December 18, 2026
 | Usage: model calls, credit used, sandbox time | The Service | Metering, limits and billing |
 | Technical logs: IP address, browser, errors | Your browser and our servers | Security and debugging |
 
-## Smithers CI invitations and inquiries
+## Invitations, demo requests and inquiries
 
-We use your email and public GitHub repository URL to review your [Cloud invitation request](https://ci.smithers.sh/invite) and contact you about it. For consulting inquiries, we use your name, email, service selection and message to respond. Cloudflare stores these forms privately for 90 days after each record was last saved. Email [support@smithers.sh](mailto:support@smithers.sh) to withdraw a request.
+We use your email and public GitHub repository URL to review your [Cloud invitation request](https://ci.smithers.sh/invite) and contact you about it. For consulting inquiries, we use your name, email, service selection and message to respond. For [demo requests](/demo/), we use your name, work email and message to respond. Cloudflare stores these forms privately for 90 days after each record was last saved. Email [support@smithers.sh](mailto:support@smithers.sh) to withdraw a request.
 
 ## How your code is handled
 

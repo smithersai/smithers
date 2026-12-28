@@ -12,7 +12,7 @@ for await (const chunk of process.stdin) script += chunk
 const runtime = new Miniflare(convertV4MiniflareOptions({
   workers: [
     { name: "redirect", modules: true, script, compatibilityDate: "2026-08-01", compatibilityFlags: ["nodejs_compat"],
-      bindings: { UNKNOWN_SLUGS: "off" }, outboundService: "origin" },
+      outboundService: "origin" },
     { name: "origin", modules: true, script: 'export default { fetch(request) { return new Response("origin:" + new URL(request.url).host, { status: 203 }) } }' }
   ]
 }))

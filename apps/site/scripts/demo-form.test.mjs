@@ -3,14 +3,25 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import { setImmediate } from "node:timers/promises"
 import { runInNewContext } from "node:vm"
+import { demoRequestSchema } from "../../bug-worker/src/demoRequestSchema.ts"
 
 const page = readFileSync(new URL("../src/pages/demo/index.astro", import.meta.url), "utf8")
 const script = page.match(/<script define:vars=\{\{ endpoint \}\}>([\s\S]*?)<\/script>/)[1]
+const attribute = (tag, name) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]
+/** The form's fields as the page declares them. */
+const fields = [...page.matchAll(/<(?:input|textarea)\b[^>]*>/g)].map(([tag]) => ({
+  name: attribute(tag, "name"),
+  required: /\srequired\b/.test(tag),
+  maxLength: Number(attribute(tag, "maxlength")),
+  pattern: attribute(tag, "pattern")
+}))
 
 let submissions = 0
 const RECEIPT = "01kabcdefghjkmnpqrstvwxyz0"
 /** The intake's receipt for a stored request. */
 const stored = () => ({ ok: true, status: 201, json: async () => ({ id: RECEIPT }) })
+
+const trimmed = (values) => Object.fromEntries(Object.entries(values).map(([name, value]) => [name, value.trim()]))
 
 function mount(t, fetch, timeoutName = "TimeoutError") {
   t.mock.timers.enable({ apis: ["setTimeout"] })
@@ -24,8 +35,11 @@ function mount(t, fetch, timeoutName = "TimeoutError") {
   const form = {
     hidden: false,
     values,
-    reportValidity: () => true,
+    // What a browser enforces when it validates the page's own attributes.
+    reportValidity: () => fields.every(({ name, required, pattern }) =>
+      values[name] === "" ? !required : pattern === undefined || new RegExp(`^(?:${pattern})$`, "v").test(values[name])),
     querySelector: (selector) => selector === "[data-status]" ? status : button,
+    querySelectorAll: () => fields.map(({ name }) => ({ get value() { return values[name] }, set value(value) { values[name] = value } })),
     addEventListener: (name, handler) => listeners.set(name, handler)
   }
   runInNewContext(script, {
@@ -55,7 +69,7 @@ for (const timeoutName of ["TimeoutError", "AbortError"]) {
         signal?.addEventListener("abort", () => reject(signal.reason), { once: true })
       })
     }, timeoutName)
-    const entered = { ...ui.form.values }
+    const entered = trimmed(ui.form.values)
     const pending = ui.submit()
     assert.equal(ui.button.disabled, true)
     assert.equal(ui.label.textContent, "Sending…")
@@ -104,7 +118,7 @@ for (const failure of ["network", "http"]) {
       if (failure === "network") throw new TypeError("Failed to fetch")
       return { ok: false, status: 503 }
     })
-    const entered = { ...ui.form.values }
+    const entered = trimmed(ui.form.values)
     await ui.submit()
     assert.equal(ui.button.disabled, false)
     assert.equal(ui.label.textContent, "Continue")
@@ -123,7 +137,7 @@ for (const [name, answer] of [
 ]) {
   test(`${name} is not a stored request: the form stays and says so`, async (t) => {
     const ui = mount(t, async () => answer)
-    const entered = { ...ui.form.values }
+    const entered = trimmed(ui.form.values)
     await ui.submit()
     assert.match(ui.status.textContent, /Something went wrong/)
     assert.equal(ui.form.hidden, false)
@@ -131,6 +145,56 @@ for (const [name, answer] of [
     assert.deepEqual(ui.form.values, entered)
   })
 }
+
+for (const [status, message] of [
+  [400, /not accepted\. Check your entries, or email/],
+  [413, /not accepted\. Check your entries, or email/],
+  [429, /Too many requests\. Try again in an hour, or email/],
+  [409, /Something went wrong/],
+  [503, /Something went wrong/]
+]) {
+  test(`an intake answer of ${status} says what to do next`, async (t) => {
+    const ui = mount(t, async () => ({ ok: false, status }))
+    await ui.submit()
+    assert.match(ui.status.textContent, message)
+    assert.match(ui.status.textContent, /will@smithers\.sh\.$/)
+    assert.equal(ui.classes.has("error"), true)
+    assert.equal(ui.form.hidden, false)
+    assert.equal(ui.button.disabled, false)
+  })
+}
+
+for (const [field, value] of [
+  ["firstName", "   "], ["lastName", "\t"], ["message", " \n "], ["workEmail", " "], ["workEmail", "jane@localhost"]
+]) {
+  test(`${field} ${JSON.stringify(value)}, which the intake refuses, never leaves the page`, async (t) => {
+    let requests = 0
+    const ui = mount(t, async () => { requests++; return stored() })
+    ui.form.values[field] = value
+    assert.equal(demoRequestSchema.safeParse(ui.form.values).success, false)
+    await ui.submit()
+    assert.equal(requests, 0)
+    assert.equal(ui.form.hidden, false)
+    assert.equal(ui.button.disabled, false)
+    assert.equal(ui.label.textContent, "Continue")
+  })
+}
+
+test("each field stops at the longest entry the intake accepts", () => {
+  const request = { firstName: "Jane", lastName: "Smith", workEmail: "jane@example.com", message: "A demo, please" }
+  const entry = (name, length) => name === "workEmail" ? "@example.com".padStart(length, "j") : "a".repeat(length)
+  assert.deepEqual(fields.map(({ name }) => name), Object.keys(demoRequestSchema.shape))
+  for (const { name, maxLength } of fields) {
+    assert.equal(demoRequestSchema.safeParse({ ...request, [name]: entry(name, maxLength) }).success, true, name)
+    assert.equal(demoRequestSchema.safeParse({ ...request, [name]: entry(name, maxLength + 1) }).success, false, name)
+  }
+})
+
+test("a visitor without JavaScript gets an address, and every visitor a link to the privacy policy", () => {
+  const form = page.match(/<form\b[\s\S]*?<\/form>/)[0]
+  assert.match(form, /<noscript>[^]*will@smithers\.sh[^]*<\/noscript>/)
+  assert.match(form, /<a href="\/privacy\/">/)
+})
 
 test("a retry after a lost response resends the same submission id and accepts the original receipt", async (t) => {
   const bodies = []

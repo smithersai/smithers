@@ -6,7 +6,7 @@ import { join } from "node:path"
 import test from "node:test"
 
 test("se4-npm-4: an installed CLI import passes strict declaration checking", {
-  timeout: 180_000,
+  timeout: 420_000,
 }, async t => {
   const dir = mkdtempSync(join(tmpdir(), "smithers-cli-types-"))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -14,12 +14,12 @@ test("se4-npm-4: an installed CLI import passes strict declaration checking", {
   const guide = readFileSync(new URL("../../../../packages/smithers/docs/installation.md", import.meta.url), "utf8")
   const install = guide.match(/^npm install -g (@smthrs\/cli@\d+\.\d+\.\d+-rc\.\d+)$/m)
   assert.ok(install, "the CLI guide pins a published candidate")
-  execFileSync("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", install[1], "typescript@5.9.3", "@types/node@22"], { cwd: dir, stdio: "pipe", timeout: 120_000 })
+  execFileSync("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", install[1], "typescript@5.9.3", "@types/node@22"], { cwd: dir, stdio: "pipe", timeout: 240_000 })
   writeFileSync(join(dir, "consumer.ts"), 'import { Command } from "@smthrs/cli";\nexport const command = Command;\n')
   writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({ compilerOptions: {
     strict: true, noEmit: true, target: "ES2022", module: "ESNext", moduleResolution: "bundler", types: ["node"],
   }, files: ["consumer.ts"] }))
-  const result = spawnSync(process.execPath, [join(dir, "node_modules/typescript/bin/tsc"), "-p", dir], { cwd: dir, encoding: "utf8", timeout: 45_000 })
+  const result = spawnSync(process.execPath, [join(dir, "node_modules/typescript/bin/tsc"), "-p", dir], { cwd: dir, encoding: "utf8", timeout: 120_000 })
   assert.equal(result.error, undefined)
   if (result.status === 0) return
 

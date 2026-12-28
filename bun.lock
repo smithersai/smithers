@@ -422,6 +422,7 @@
         "@smthrs/ui": "workspace:*",
         "@types/bun": "1.4.5",
         "@types/react": "^19.3.4",
+        "alchemy": "2.0.0-beta.85",
         "effect": "4.1.1",
         "mdast-util-from-markdown": "2.1.0",
         "typescript": "~5.9.3",

@@ -42,29 +42,16 @@ code, pre, kbd { font-family: var(--font-mono); }
 .nav a:hover { color: var(--text); }
 
 /* ── Buttons ── */
-.actions { display: flex; flex-wrap: wrap; gap: 0.7rem; justify-content: center; }
 .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.72rem 1.25rem; border-radius: 999px; font-weight: 600; font-size: 0.95rem; border: 1px solid var(--text-faint); background: var(--surface); color: var(--text); transition: transform 180ms var(--ease), box-shadow 180ms var(--ease), background 180ms var(--ease); }
 .btn:hover { box-shadow: var(--shadow-2); }
 @media (prefers-reduced-motion: no-preference) { .btn:hover { transform: translateY(-1px); } }
 .btn.primary { background: var(--brand); color: var(--brand-ink); border-color: transparent; }
-.btn.ghost { background: transparent; }
 .btn svg { width: 16px; height: 16px; }
 
 /* ── Hero ── */
 .hero { text-align: center; padding: 3.2rem 0 1.6rem; }
 .hero h1 { font-size: clamp(2.3rem, 6vw, 4.2rem); line-height: 1.02; letter-spacing: -0.035em; margin: 0 0 1rem; font-weight: 700; }
-.hero h1 em { font-style: normal; color: var(--brand); }
 .hero p.sub { font-size: clamp(1.05rem, 1.6vw, 1.3rem); color: var(--text-muted); max-width: 44rem; margin: 0 auto 1.8rem; line-height: 1.5; }
-.hero .fine { margin-top: 1rem; font-size: 0.85rem; color: var(--text-faint); }
-.hero .fine a { text-decoration: underline; text-underline-offset: 3px; }
-
-/* ── Home hero: only content on the page, so it fills the viewport ── */
-.hero.home { min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; padding: 2rem 0; }
-.hero.home h1 { font-size: clamp(3.2rem, 11vw, 7.5rem); margin-bottom: 1.4rem; }
-.hero.home p.sub { font-size: clamp(1.25rem, 2.6vw, 1.8rem); max-width: 52rem; margin-bottom: 2.6rem; }
-.hero.home .actions { gap: 0.9rem; }
-.hero.home .btn { padding: 0.95rem 1.7rem; font-size: 1.08rem; }
-.hero.home .btn svg { width: 18px; height: 18px; }
 
 /* ── Footer ── */
 .foot { margin-top: auto; padding: 2.5rem 0 2rem; font-size: 0.85rem; color: var(--text-faint); display: flex; flex-wrap: wrap; gap: 1rem 1.6rem; justify-content: center; }

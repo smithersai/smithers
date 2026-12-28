@@ -1,11 +1,10 @@
 ---
+# COUNSEL REVIEW PENDING: draft by Tevm Inc., 2026-09-25. Not reviewed by a lawyer.
 layout: ../layouts/Legal.astro
 title: Terms of Service
 description: The terms for using Smithers, operated by Tevm Inc.
 updated: December 18, 2026
 ---
-
-<!-- COUNSEL REVIEW PENDING: draft by Tevm Inc., 2026-09-25. Not reviewed by a lawyer. -->
 
 These terms are an agreement between you and **Tevm Inc.**, a Delaware corporation doing business as **Smithers** ("Smithers", "we"). They cover smithers.sh, the Smithers app and Smithers Cloud (the "Service"). By creating an account or using the Service you accept them. If you use the Service for a company, you accept them for that company.
 

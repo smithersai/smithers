@@ -12,6 +12,23 @@ test("terms explain the waitlist without advertising plans or weakening existing
   }
 })
 
+test("a legal page keeps its review note out of the HTML readers get", () => {
+  for (const name of ["terms", "privacy", "refunds"]) {
+    const page = readFileSync(new URL(`../../src/pages/${name}.md`, import.meta.url), "utf8")
+    const [, frontmatter, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(page)
+    assert.match(frontmatter, /^# COUNSEL REVIEW PENDING/m, name)
+    assert.doesNotMatch(body, /<!--/, name)
+  }
+})
+
+test("the privacy policy states what a demo request holds, why and for how long", () => {
+  const policy = readFileSync(new URL("../../src/pages/privacy.md", import.meta.url), "utf8")
+  const section = policy.split("## Invitations, demo requests and inquiries\n")[1].split("\n## ")[0]
+  for (const phrase of ["[demo requests](/demo/)", "name, work email and message", "90 days", "withdraw a request"]) {
+    assert.ok(section.includes(phrase), phrase)
+  }
+})
+
 test("CI invite notice states the fields, retention, withdrawal and internal alert boundary", () => {
   const policy = readFileSync(new URL("../../src/pages/privacy.md", import.meta.url), "utf8")
   for (const phrase of ["email and public GitHub repository URL", "90 days", "withdraw a request", "Resend", "exclude submitted form content"]) {

@@ -16,9 +16,12 @@ pnpm exec smthrs docs //apps/site:docs
 including the API and LLM inline-comment regression. The publication check
 validates every `@smthrs/*` package in each install command.
 
-The cached `//apps/site:build` target tracks screenshots in `docs/app/images/*`,
-the shared `type.css` and `identity.css` stylesheets in `packages/smithers/ui/design`
-and both Geist fonts in `packages/ci/scripts/site/fonts`. Declare new assets
-outside the site package explicitly in the build inputs. `buildInputsTest`
-checks that edits to styles or fonts and changes to screenshots invalidate
-the build.
+Targets are cached by the files they declare, and an undeclared read is not an
+error. When a page, script or suite reads a new file, declare it on the target
+in `PACKAGE.ts`, and add each new suite to a target. `buildInputsTest` fails on
+a suite no target runs, and on a file named by a relative path that the target
+doesn't declare. It can't see a path a script builds from parts.
+
+This site answers only the paths in `DOCS_SITE_PATHS` (`apps/mvp/src/pwa.ts`).
+The app serves the rest of smithers.sh, so the build refuses a page or a
+`_redirects` rule anywhere else.

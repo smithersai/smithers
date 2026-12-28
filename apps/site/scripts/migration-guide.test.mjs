@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
 import { marker, removedTable, renderMigrationPage } from "./migration-guide.mjs"
+import { readRedirects, redirectOf } from "./site-routes.mjs"
 
 const removed = {
   migrationUrl: "https://smithers.sh/migration/1.0",
@@ -49,7 +50,6 @@ test("the committed guide carries every anchor the CLI links and the run-data se
 })
 
 test("no redirect shadows the guide", () => {
-  const rules = readFileSync(new URL("../public/_redirects", import.meta.url), "utf8").split("\n")
-    .filter((line) => line.trim() && !line.trim().startsWith("#")).map((line) => line.trim().split(/\s+/)[0])
-  assert.ok(!rules.some((source) => /^\/migration\/1\.0\/?$/.test(source) || source === "/migration/*" || source === "/*"))
+  const rules = readRedirects(readFileSync(new URL("../public/_redirects", import.meta.url), "utf8"))
+  for (const path of ["/migration/1.0", "/migration/1.0/"]) assert.equal(redirectOf(rules, path), undefined, path)
 })
