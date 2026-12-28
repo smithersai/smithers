@@ -78,6 +78,11 @@
 
 ### Changed
 
+- A shape with `rowAccess` is requested with `replica=full`. Electric's default
+  sends only an update's changed columns, so a guard read `undefined` for the
+  rest: `row.private !== "t"` let a denied row's new text through, and
+  `row.owner === "me"` dropped an allowed row's update for good. This changes
+  the shape's definition: each device fetches a guarded shape again once.
 - `ShapeProxy` sends Electric a canonical URL: the forwarded protocol
   parameters and the host's shape and credentials sorted by name, each encoded
   once, so the same shape at the same point of its log is one URL whatever

@@ -176,8 +176,11 @@ export interface Options<R = never> extends Connection {
   readonly shape: Shape | Effect.Effect<Shape, Refused, R>
   /**
    * Guard cached JSON log values against current authorization. Pair with a stable database projection so changes
-   * withheld during uncertainty are emitted again on recovery. Deletes carry only the named primary keys, and no
-   * message carries `old_value`: a row's earlier values were never shown to `allows`.
+   * withheld during uncertainty are emitted again on recovery. The proxy asks Electric for whole rows
+   * (`replica=full`), so `allows` and `retryIfDenied` see every column of an update, not only those it changed. An
+   * update that turns a denied row into an allowed one still arrives as an update, of a row the browser never had:
+   * the projection must insert it. Deletes carry only the named primary keys, and no message carries `old_value`: a
+   * row's earlier values were never shown to `allows`.
    * SSE is refused with this guard; finite long polls retain their handle, offset and control messages.
    * Every response is `private, no-store` without Electric's validators, whatever `cache` says. A successful answer
    * other than a 200 JSON log or a bodyless 204, 205 or 304 is a bodyless 502: the guard never saw its rows.
@@ -489,6 +492,8 @@ export const make = <R = never>(
       ...(shape.where === undefined ? [] : [["where", Redacted.make(shape.where)] as const]),
       ...Object.entries(shape.params ?? {}).map(([key, value]) => [`params[${key}]`, Redacted.make(value)] as const),
       ...(shape.columns === undefined ? [] : [["columns", shape.columns.join(",")] as const]),
+      // Electric sends only an update's changed columns by default, and a guard can't judge a row from those.
+      ...(options.rowAccess === undefined ? [] : [["replica", "full"] as const]),
       // Redacted likewise: the span shows `secret=REDACTED`; the request carries the value.
       ...(options.secret === undefined || options.secretAs === "bearer" ? [] : [["secret", options.secret] as const]),
       ...(options.sourceId === undefined ? [] : [["source_id", options.sourceId] as const])

@@ -107,7 +107,9 @@ The proxy builds every upstream request itself from:
 2. The host's shape: `table`, `where` and its `params` when `shape` sets them,
    as `params[1]`, `params[2]` and so on, and `columns`, comma-separated, when
    `shape` lists them.
-3. `secret` and `source_id`, when the connection has them; `secret` only when
+3. `replica=full`, when the shape has `rowAccess`. Electric's default sends only
+   an update's changed columns, and a guard can't judge a row from those.
+4. `secret` and `source_id`, when the connection has them; `secret` only when
    `secretAs` is `"parameter"`, the default.
 
 The URL is canonical: its parameters are sorted by name and each value is
@@ -262,6 +264,8 @@ Bodyless upstream answers retain their status and headers and record a complete 
 For a JSON `rowAccess` guard whose authorization can change during a poll, provide `rowAccess.validate` to prepare one current authorization snapshot after the upstream body is buffered and before `allows` evaluates any value. The snapshot can populate the subject set used by `allows`; validation runs once per buffered poll, including bodyless 204/205/304 responses. In particular, an idle 204 live response must still let a host reconcile suppressed membership; otherwise restored authority cannot produce the insert needed to wake the subscriber. Bodyless polls apply the same failure and cursor fences, without calling `allows`. A false result or failed check returns 503 with Retry-After: 1 and no upstream handle, offset, cursor or body. The client retries its original cursor instead of acknowledging inserts the stale guard withheld. A superseded decision records `upstream: access`, `outcome: superseded`; a failed check records `outcome: failed`. Repeated confirmations of the same decision should validate successfully.
 
 A guarded shape answers in three forms only: a 200 JSON log, filtered; a bodyless 204, 205 or 304; or Electric's own error status with its error body. Any other successful answer, for example a 206 from a cache between the proxy and Electric, is a bodyless 502 with no cursor: the guard never saw its rows. A guarded 200 body is counted as it arrives, before any JSON is decoded: one larger than `maxGuardedBodyBytes` (16 MiB, `ShapeProxy.defaultMaxGuardedBodyBytes`, unless set) is cancelled and answered with the same bodyless, no-store 502, without calling `validate` or `allows`. Every emitted message has `old_value` removed, since `allows` judges a row's current values only; a delete keeps its key columns and nothing else of the row.
+
+The guard judges whole rows: the proxy asks Electric for `replica=full`, so an update carries every column of the row, not only those it changed. One case needs the projection's help. An update that turns a denied row into an allowed one arrives as an update of a row the browser never had: a shape resumed from the device stops on it, and any other skips it. Make the projection delete the row while it is denied and insert it again when it is allowed. Adding `rowAccess` to a shape, or upgrading from a version that didn't send `replica=full`, changes the shape's definition, so each device fetches that shape again once.
 
 When a denied value remains stored without a projection transition that will replay it, provide `retryIfDenied(value)`. It runs only for denied insert/update values, against the snapshot prepared by `validate`. If any returns true, the proxy answers private no-store 503 with Retry-After: 1 and no body or Electric cursor headers, preserving the caller's original cursor. Deletes still reduce to keys and never request replay. Ordinary skips retain cursor progress. This callback performs no extra authority read.
 

@@ -1113,7 +1113,8 @@ describe.skipIf(!electricUp)("through Electric", () => {
     test.each(["pass", "superseded", "failed"] as const)(
       "a real idle live poll validates once before answering %s",
       async (outcome) => {
-        const initial = harness({ shape: { table } })
+        // From a guarded shape too: its handle names a shape with whole-row updates.
+        const initial = harness({ shape: { table }, rowAccess: { keyColumns: ["id"], allows: () => true } })
         let cursor = new URLSearchParams({ offset: "-1" })
         for (;;) {
           const response = await initial.request(`?${cursor}`)
