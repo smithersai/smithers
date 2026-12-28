@@ -66,6 +66,7 @@ export const commands: ReadonlyArray<Command> = [
   { name: "name", args: "<name>", description: "Name this conversation" },
   { name: "copy", description: "Copy the last answer" },
   { name: "summary", description: "Review this conversation" },
+  { name: "save-flow", description: "Save what you asked as a flow" },
   { name: "chat", description: "Return to chat" },
   { name: "filter", description: "Show or hide kinds of rows" },
   { name: "grep", args: "[text]", description: "Show only rows containing text" },

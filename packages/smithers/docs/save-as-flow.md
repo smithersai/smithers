@@ -1,11 +1,46 @@
 ---
-title: "Save a run as a flow"
-description: "Turn a completed agent run into a Markdown flow that takes new input: review the files, accept their digest, check them offline, rerun, and undo."
+title: "Save a conversation or run as a flow"
+description: "Choose instructions from a terminal chat or use a completed agent run. Review the Markdown flow, test it offline and run it on another input."
 ---
 
-`smthrs flow save` turns one completed agent run into a Markdown flow. The flow keeps the task and replaces the part you name with an input called `args`. It writes nothing until you accept the digest of the files you reviewed.
+When a coding task works, you can repeat it on another file. Use `/save-flow` in chat or `smthrs flow draft` from the shell. If you already have a completed Markdown run, skip to [saving a run](#save-a-completed-run).
 
-`flow save` and `flow test` are not in the published CLI yet. Install a [source checkout](https://github.com/smithersai/smithers/blob/main/CONTRIBUTING.md) and its dependencies, then run these commands in your own project with `node /path/to/smithers/packages/smithers/bin/smithers.mjs` in place of `smthrs`.
+These commands require the source version of Smithers. Install a [source checkout](https://github.com/smithersai/smithers/blob/main/CONTRIBUTING.md) and its dependencies. Use Node.js 26.4 or newer, or set `export SMITHERS_BUN="$(command -v bun)"` with Bun installed. From your project directory, use `node /path/to/smithers/packages/smithers/bin/smithers.mjs` in place of `smthrs`.
+
+## Start with a conversation
+
+1. Open `smthrs` in your project. Ask “Fix the addition bug in math.js”. After it finishes, ask “Explain why the test failed before the fix”.
+2. Type `/save-flow`. The latest eligible instruction you typed starts checked. Older chats did not record who sent a message. Those steps start unchecked because a button or agent may have supplied them. Use the arrows and Space to check the first one too. Press Enter.
+3. Name it `fix-addition`. Tab through the fields. Leave `math.js` as the text to change, enter `total.js` as an example and choose read and edit access. Choose command access only if the task needs to run commands. Keep the current model when offered, or let each run choose one. The flow omits account names.
+4. Press Enter. Review the example, access and both files. Your selected words and both input values go into the project. Check them for private details. Esc lets you go back. Press **y** to write the files.
+5. Press **t** to check both inputs offline. Press **r** and enter another filename to start a new run. To remove an unchanged draft from the saved screen, press **u**.
+
+**Before running a flow that edits files**, make sure the project is a Jujutsu workspace. Smithers uses `jj` to take a snapshot before an edit. If you want to enable Jujutsu in a plain directory or a Git checkout, run `jj git init --colocate` at the project root. Chat, saving the files and checking prompts offline do not need this setup.
+
+The flow gives one agent the selected instructions in order. It leaves out replies, tool results and earlier approvals. Make sure the steps make sense without the rest of the conversation. The offline check verifies the task text. Only a real run can show whether a model solves the task.
+
+### From the shell
+
+Use `/conversation` in the chat to find its file. Set `conversation` to the file path. From the same project, list the eligible instructions, then use the numbers in that list. This example assumes an OpenAI API key and two eligible instructions.
+
+```sh
+smthrs flow draft "$conversation"
+smthrs flow draft "$conversation" --name fix-addition --instructions 1,2 \
+  --vary math.js --example total.js --access edit --model openai:gpt-4o-mini
+```
+
+The access options are `read`, `edit` and `run`. Each includes the preceding permissions. Choose a configured `provider:model` without an account suffix. Omitting `--model` uses normal flow routing, which may require another provider.
+
+Review the proposal. Repeat the second command with `--digest` and the printed digest to write the exact files. Changing a choice requires a new review. Then try the saved flow.
+
+```sh
+smthrs flow test fix-addition
+smthrs flow start fix-addition --data '{"args":"other.js"}' --wait
+```
+
+## Save a completed run
+
+`smthrs flow save` turns one completed agent run into a Markdown flow. The flow keeps the task and replaces the part you name with an input called `args`. It writes nothing until you accept the digest of the files you reviewed.
 
 ```text
 completed run

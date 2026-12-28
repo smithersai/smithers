@@ -359,6 +359,12 @@ describe("private text", () => {
     }
   })
 
+  it("does not include a shared system path, so a completed run that names one still saves", async () => {
+    const proposal = await run(propose({}, `${task} for /opt/team and /tmp/name`))
+    expect(proposal).toMatchObject({ status: "proposed", vary: task })
+    expect(contents(proposal, "flow.mdx")).toContain("/opt/team and /tmp/name")
+  })
+
   it("is not echoed when the varying text is missing", async () => {
     const refusal = await refusalOf({ vary: undefined }, { args: `${task} for ${token}`, tone: "short" }) as Error
     expect(refusal).toMatchObject({ code: "vary_required" })

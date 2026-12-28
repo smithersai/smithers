@@ -99,6 +99,8 @@ describe("unified process entry with the real command tree", () => {
   it.each(
     [
       [["tui"], false],
+      [[], false],
+      [["-c"], false],
       [["--ui", "plain", "tui"], false],
       [["--ui=plain", "tui"], false],
       [["--audience", "human", "tui"], false],
@@ -135,7 +137,13 @@ describe("unified process entry with the real command tree", () => {
       })
       const connected = once(server, "connection", { signal: AbortSignal.timeout(10_000) })
       let settled = false
-      const running = main(host).finally(() => {
+      // A bare command starts a session only for a person at a terminal.
+      const running = main({
+        ...host,
+        stdin: { isTTY: true },
+        stdout: { ...host.stdout, isTTY: true },
+        stderr: { ...host.stderr, isTTY: true }
+      }).finally(() => {
         settled = true
       })
       let socket: Socket | undefined

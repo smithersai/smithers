@@ -1054,6 +1054,36 @@ test.each(
   expect(event.defaultPrevented).toBe(true)
 })
 
+test.each(
+  [
+    ["y", "draft", ["save"]],
+    ["t", "draft", []],
+    ["r", "draft", []],
+    ["u", "draft", []],
+    ["escape", "draft", ["close"]],
+    ["down", "draft", [[1, false]]],
+    ["y", "saved", []],
+    ["t", "saved", ["test"]],
+    ["r", "saved", ["run"]],
+    ["u", "saved", ["undo"]],
+    ["escape", "saved", ["close"]]
+  ] as const
+)("/save-flow %s on a %s flow", (name, at, expected) => {
+  const calls: unknown[] = []
+  const event = key(name)
+  Dispatch.savingKey(event, {
+    ...(at === "draft" ? { save: () => calls.push("save") } : {
+      test: () => calls.push("test"),
+      run: () => calls.push("run"),
+      undo: () => calls.push("undo")
+    }),
+    close: () => calls.push("close"),
+    scroll: (by, page) => calls.push([by, page])
+  })
+  expect<ReadonlyArray<unknown>>(calls).toEqual(expected)
+  expect(event.defaultPrevented).toBe(true)
+})
+
 test("a declared panel action executes only after the action key, without sending chat text", () => {
   const calls: unknown[] = []
   const actionPanel: Panel = {

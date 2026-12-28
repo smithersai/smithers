@@ -68,6 +68,8 @@ export const context = (state: {
   readonly picker: boolean
   /** A run's full-height diff shows. */
   readonly review: boolean
+  /** `/save-flow` shows its draft, or the flow it wrote; a form over it keeps the keys. */
+  readonly saving?: "draft" | "saved" | undefined
   readonly inspecting: boolean
   readonly form: boolean
   readonly approvals: boolean
@@ -86,6 +88,7 @@ export const context = (state: {
   if (state.checklist) return "checklist"
   if (state.picker) return "picker"
   if (state.review) return "review"
+  if (state.saving !== undefined && !state.form) return state.saving
   if (state.inspecting) return "selection"
   if (state.form) return "form"
   if (state.approvals && state.empty) return "approval"
@@ -372,7 +375,33 @@ export const reviewKey = (key: KeyEvent, act: {
   if (key.name === "pageup" || key.name === "pagedown") return act.scroll(key.name === "pageup" ? -1 : 1, true)
 }
 
-/** The undo checklist: arrows move, space checks a file, enter undoes the checked ones, esc goes back. */
+/**
+ * `/save-flow`'s full-height view. `y` writes the draft it shows; once written,
+ * `t` tests the flow, `r` runs it and `u` takes it back. Each act is present
+ * only while it applies. Takes every key.
+ */
+export const savingKey = (key: KeyEvent, act: {
+  readonly save?: (() => void) | undefined
+  readonly test?: (() => void) | undefined
+  readonly run?: (() => void) | undefined
+  readonly undo?: (() => void) | undefined
+  readonly close: () => void
+  /** Lines, or a half page with `page`. */
+  readonly scroll: (by: number, page: boolean) => void
+}) => {
+  const chosen = key.name === "y" ? act.save : key.name === "t" ? act.test : key.name === "r" ? act.run : undefined
+  if (chosen !== undefined) {
+    key.preventDefault()
+    return chosen()
+  }
+  reviewKey(key, { undo: act.undo, close: act.close, scroll: act.scroll })
+}
+
+/**
+ * A dialog's checklist: arrows move, space checks a row, enter acts on the
+ * checked ones (undoes those files, or drafts a flow from those steps), esc
+ * goes back.
+ */
 export const checklistKey = (key: KeyEvent, state: { readonly rows: number }, act: {
   readonly close: () => void
   readonly select: (update: (selected: number) => number) => void

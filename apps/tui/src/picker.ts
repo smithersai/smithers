@@ -10,6 +10,7 @@ import * as Failures from "./failures.ts"
 import * as Fuzzy from "./fuzzy.ts"
 import type * as Models from "./models.ts"
 import * as Palette from "./palette.ts"
+import * as SaveFlow from "./save-flow.ts"
 import * as Search from "./search.ts"
 import * as Session from "./session.ts"
 import { color } from "./theme.ts"
@@ -57,6 +58,13 @@ export type Picker =
     /** The worker whose run this is; the chat's own turn otherwise. */
     readonly tab?: string
   }
+  | SaveFlow.Checklist
+
+/** A dialog that is a checklist or a question: it has no filter, so typing never becomes a query. */
+export const unfiltered = (
+  picker: Picker
+): picker is Extract<Picker, { readonly kind: "undo" | "stop" | "save-flow" }> =>
+  picker.kind === "undo" || picker.kind === "stop" || picker.kind === "save-flow"
 
 /** A `text:` search in the palette, from launch through its real settlement. */
 export interface TextSearch {
@@ -172,6 +180,7 @@ export const rows = (
       value: entry.path
     }))
   }
+  if (picker.kind === "save-flow") return SaveFlow.rows(picker)
 
   return Palette.sessionRows(picker.sessions, picker.query, Date.now()).map(({ file, ...row }) => ({
     ...row,
@@ -193,6 +202,8 @@ export const title = (picker: Picker, truncated: boolean): string =>
     ? `Stop ${picker.title}?`
     : picker.kind === "undo"
     ? `Undo ${picker.title}?`
+    : picker.kind === "save-flow"
+    ? "Save as flow: choose the steps"
     : "Resume session"
 
 /** What the dialog says with no rows. */

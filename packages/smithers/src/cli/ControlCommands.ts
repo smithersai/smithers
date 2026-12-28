@@ -20,6 +20,7 @@ import { readFile } from "node:fs/promises"
 import { dirname } from "node:path"
 import * as CliError from "../CliError.ts"
 import { cancelAll, unexpectedRunList } from "../commands/CancelAll.ts"
+import * as ConversationPromote from "../commands/ConversationPromote.ts"
 import * as FlowCatalog from "../commands/FlowCatalog.ts"
 import * as FlowContract from "../commands/FlowContract.ts"
 import * as Globals from "../commands/Globals.ts"
@@ -455,6 +456,74 @@ export const createFlowCli = (runtime: Bridge.Runtime = {}) =>
           render: (report) => ({
             human: FlowContract.describe(report),
             next: [startSaved(report.flow, report.cases.at(-1)!.args)]
+          })
+        })
+    })
+    .command("draft", {
+      description:
+        "Draft a reusable flow from a terminal conversation; writes nothing until you pass the reviewed --digest",
+      // Accepting a draft is a person's decision, so no part of it is a served tool.
+      mcp: false,
+      args: z.object({ conversation: z.string().min(1).describe("Conversation file (.jsonl)") }),
+      options: options.extend({
+        name: z.string().min(1).optional().describe(
+          "New flow name: letters, digits, '-' and '_'. Without it, lists the instructions you can choose"
+        ),
+        instructions: z.string().optional().describe("Instruction numbers to keep, such as 1,3"),
+        vary: z.string().optional().describe(
+          "Text in those instructions that changes between runs; it becomes the args input"
+        ),
+        example: z.string().optional().describe("Second args value the offline check uses"),
+        access: z.enum(["read", "edit", "run"]).optional().describe(
+          "What the flow may do in this project: read files, also edit them, or also run commands"
+        ),
+        model: z.string().optional().describe(
+          "Model every run uses, as provider:model, such as openai:gpt-4o-mini or claude-code:opus. " +
+            "Without it, each run chooses one"
+        ),
+        description: z.string().optional().describe("One-line description shown by flow list"),
+        digest: z.string().optional().describe("Digest of the draft you reviewed; writes exactly those files")
+      }),
+      run: (c) =>
+        guard(c, async () => {
+          requireLocal("flow draft", c.options, runtime)
+          const { access, description, digest, example, model, name, vary } = c.options
+          const { root } = Bridge.configuration(c.options, runtime)
+          return Bridge.local(
+            Effect.gen(function*() {
+              yield* checks(c.options, runtime)
+              const conversation = yield* ConversationPromote.load(c.args.conversation, root)
+              if (name === undefined) return conversation
+              const instructions = (c.options.instructions ?? "").split(",").map((each) => each.trim())
+              if (access === undefined || vary === undefined || instructions.some((each) => !/^\d+$/.test(each))) {
+                return yield* new CliError.UsageError({
+                  message: "A draft needs --instructions (numbers such as 1,3), --vary and --access"
+                })
+              }
+              const proposal = yield* ConversationPromote.propose(
+                conversation,
+                { name, instructions: instructions.map(Number), vary, example, access, description, model },
+                root
+              )
+              return digest === undefined ? proposal : yield* ConversationPromote.accept(proposal, digest, root)
+            }).pipe(
+              Effect.provideService(Delegate.Principal, Delegate.principalOf(runtime.environment ?? process.env))
+            ),
+            c.options,
+            runtime
+          )
+        }, {
+          // No follow-up repeats the conversation's own words: they are text to read, never part of a command.
+          render: (value) => ({
+            human: ConversationPromote.render(value),
+            next: value.status === "saved"
+              ? [
+                { command: `flow test ${Presentation.quote(value.flow)}`, description: "Check it again, offline" },
+                startSaved(value.flow, "new input")
+              ]
+              : value.status === "listed"
+              ? [{ command: "flow draft --help", description: "Name the flow, and choose what it keeps and varies" }]
+              : []
           })
         })
     })

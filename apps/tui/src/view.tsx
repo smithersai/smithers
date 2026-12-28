@@ -46,15 +46,22 @@ export const bar = {
   cross: ""
 }
 
+/** A first question any project can answer. The home screen shows it as text; the composer stays empty. */
+const firstPrompt = "Where do I edit the startup code, and which test covers it?"
+
 export function Home(props: {
   readonly width: number
-  /** The directory's declared flows and agents, each with its keys; none keeps the screen quiet. */
+  /** The directory's declared flows and agents, each with its keys; none shows an example prompt instead. */
   readonly flows?: ReadonlyArray<{ readonly name: string; readonly keys: ReadonlyArray<string> }>
   /** Rows that fit; the rest are one `/flows` away. */
   readonly rows?: number
   readonly onRun?: (name: string) => void
 }) {
-  const flows = (props.flows ?? []).slice(0, Math.max(0, props.rows ?? Infinity))
+  const rows = Math.max(0, props.rows ?? Infinity)
+  const flows = (props.flows ?? []).slice(0, rows)
+  // The example takes the rows one flow would, and shows whole or not at all.
+  const example = (props.flows ?? []).length === 0 && rows > 0 &&
+    props.width >= stringWidth(`Try: ${firstPrompt}`)
   const nameWidth = Math.min(32, Math.max(0, ...flows.map((flow) => stringWidth(flow.name))) + 2)
   return (
     <box
@@ -108,6 +115,13 @@ export function Home(props: {
             </>
           )}
       </text>
+      {example
+        ? (
+          <text fg={color.faint} wrapMode="none" style={{ marginTop: 1 }}>
+            Try: <span fg={color.muted}>{firstPrompt}</span>
+          </text>
+        )
+        : null}
     </box>
   )
 }

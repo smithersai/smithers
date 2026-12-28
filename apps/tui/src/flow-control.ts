@@ -109,9 +109,20 @@ export const make = (options: {
   let opening: Promise<Opened> | undefined
   let notices: ReadonlyArray<string> = []
   // The module flows the opened host imported; a flow file added later needs a restart.
+  // A markdown flow this session wrote needs only a new host, opened when nothing uses the old one.
+  const changed = new Set<string>()
+  /** Runs the host may still be driving. */
+  const live = new Set<string>()
+  /** Launches from their approval to their receipt; one may wait on a person. */
+  let launching = 0
+  /** Calls into the host that have not returned; each ends on its own. */
+  const calls = new Set<Promise<unknown>>()
+  let closing: Promise<void> = Promise.resolve()
 
   const open = (): Promise<Opened> => {
-    opening ??= (async () => {
+    if (opening !== undefined) return opening
+    const pending: Promise<Opened> = (async () => {
+      await closing
       let catalog: Executable.Catalog | undefined
       const modules = Executable.layer({ delegates: [], refreshable: () => false }).pipe(
         Layer.orDie,
@@ -143,17 +154,24 @@ export const make = (options: {
         throw error
       }
     })().catch((error) => {
-      opening = undefined
+      if (opening === pending) opening = undefined
       throw typed(error)
     })
-    return opening
+    opening = pending
+    return pending
   }
 
-  const control = async <A>(use: (control: Control.Service) => Effect.Effect<A, unknown>): Promise<A> => {
-    const { runtime } = await open()
-    const exit = await runtime.runPromiseExit(Control.Control.pipe(Effect.flatMap(use)))
-    if (Exit.isSuccess(exit)) return exit.value
-    throw typed(Cause.squash(exit.cause))
+  const control = <A>(use: (control: Control.Service) => Effect.Effect<A, unknown>): Promise<A> => {
+    const call = (async () => {
+      const { runtime } = await open()
+      const exit = await runtime.runPromiseExit(Control.Control.pipe(Effect.flatMap(use)))
+      if (Exit.isSuccess(exit)) return exit.value
+      throw typed(Cause.squash(exit.cause))
+    })()
+    calls.add(call)
+    const settled = () => void calls.delete(call)
+    call.then(settled, settled)
+    return call
   }
 
   /** A flow's body kind in a fresh registry read; absent when no file declares it. */
@@ -168,6 +186,25 @@ export const make = (options: {
 
   const events = (runId: string): Promise<ReadonlyArray<ControlEvent>> =>
     control((service) => service.watch({ runId, follow: false }).pipe(Stream.runCollect)).then((events) => [...events])
+
+  /** Closes the host that listed its flows before `flow` was written, unless closing it would stop work. */
+  const renew = async (flow: string): Promise<void> => {
+    if (!changed.has(flow)) return
+    for (const runId of live) {
+      if ((await events(runId)).some((event) => terminal.has(event.kind))) live.delete(runId)
+    }
+    while (launching === 0 && calls.size > 0) await Promise.allSettled(calls)
+    if (live.size > 0 || launching > 0) {
+      throw new FlowError("busy", `${flow} was saved after the flow host opened, and other flows are using it`, {
+        subject: flow
+      })
+    }
+    // Nothing awaits between that check and this: a later call opens the next host.
+    const current = opening
+    opening = undefined
+    changed.clear()
+    if (current !== undefined) closing = current.then(({ runtime }) => runtime.dispose()).catch(() => {})
+  }
 
   return {
     warm: () => existsSync(join(options.cwd, projectFlowsDirectory)) ? control(() => Effect.void) : Promise.resolve(),
@@ -254,58 +291,70 @@ export const make = (options: {
       if (declared === "module") throw new FlowError("unloaded", `${flow} was added after start`, { subject: flow })
       throw new FlowError("unknown_flow", `Unknown flow ${flow}`, { subject: flow })
     },
-    plan: (flow, input, key) =>
-      control((service) => service.plan({ flowId: flow, input, idempotencyKey: key })).then((card) => ({
-        // Wildcards take the same y/n/a rows as every consequential envelope, in `start`.
-        raw: card
-      })),
-    start: async (card, source = "chat", signal) => {
-      const raw = card.raw as ControlSchema.PlanCard
-      try {
-        await options.approvals.authorize(
-          Approvals.project(raw.flowId, raw.envelope.capabilities, options.cwd, source, raw.digest),
-          signal
-        )
-        if (signal?.aborted) throw new FlowError("stopped", "Stopped")
-      } catch (error) {
-        if (signal?.aborted || (error instanceof FlowError && error.code === "stopped")) {
-          throw new FlowError("stopped", "Stopped")
-        }
-        const wrapped = typed(error)
-        // The approval row's own denial, or a store that could not ask.
-        const denied = wrapped.message.startsWith(Approvals.deniedPrefix)
-        throw new FlowError(denied ? "denied" : "refused", wrapped.message, { cause: error, subject: raw.flowId })
-      }
-      return control((service) =>
-        Effect.gen(function*() {
-          const raw = card.raw as ControlSchema.PlanCard
-          // Scope `run`, as `smthrs up`: this launch and its whole run, not every future launch.
-          const approval = { ...raw.approval, scope: "run" as const }
-          yield* service.approve(approval)
-          const target = approval.target
-          if (target._tag !== "Plan") return yield* Effect.fail(new FlowError("launch", "Not a plan approval"))
-          const receipt = yield* service.run({
-            _tag: "Plan",
-            planId: target.planId,
-            digest: target.digest,
-            envelope: target.envelope,
-            idempotencyKey: approval.idempotencyKey
-          })
-          if ((receipt._tag === "Accepted" || receipt._tag === "AlreadyApplied") && receipt.runId !== undefined) {
-            return receipt.runId
-          }
-          return yield* Effect.fail(
-            new FlowError(
-              "launch",
-              receipt._tag === "Terminal"
-                ? `Run ${receipt.status}`
-                : receipt._tag === "Conflict"
-                ? receipt.message
-                : `Launch ${receipt._tag}`
-            )
+    changed: (flow) => {
+      // A host that has not opened reads the file when it does.
+      if (opening !== undefined) changed.add(flow)
+    },
+    plan: async (flow, input, key) => {
+      await renew(flow)
+      const card = await control((service) => service.plan({ flowId: flow, input, idempotencyKey: key }))
+      // Wildcards take the same y/n/a rows as every consequential envelope, in `start`.
+      return { raw: card }
+    },
+    start: (card, source = "chat", signal) => {
+      // Counted from the approval on: the host that planned this card stays open to launch it.
+      launching++
+      return (async () => {
+        const raw = card.raw as ControlSchema.PlanCard
+        try {
+          await options.approvals.authorize(
+            Approvals.project(raw.flowId, raw.envelope.capabilities, options.cwd, source, raw.digest),
+            signal
           )
-        })
-      )
+          if (signal?.aborted) throw new FlowError("stopped", "Stopped")
+        } catch (error) {
+          if (signal?.aborted || (error instanceof FlowError && error.code === "stopped")) {
+            throw new FlowError("stopped", "Stopped")
+          }
+          const wrapped = typed(error)
+          // The approval row's own denial, or a store that could not ask.
+          const denied = wrapped.message.startsWith(Approvals.deniedPrefix)
+          throw new FlowError(denied ? "denied" : "refused", wrapped.message, { cause: error, subject: raw.flowId })
+        }
+        const runId = await control((service) =>
+          Effect.gen(function*() {
+            // Scope `run`, as `smthrs up`: this launch and its whole run, not every future launch.
+            const approval = { ...raw.approval, scope: "run" as const }
+            yield* service.approve(approval)
+            const target = approval.target
+            if (target._tag !== "Plan") return yield* Effect.fail(new FlowError("launch", "Not a plan approval"))
+            const receipt = yield* service.run({
+              _tag: "Plan",
+              planId: target.planId,
+              digest: target.digest,
+              envelope: target.envelope,
+              idempotencyKey: approval.idempotencyKey
+            })
+            if ((receipt._tag === "Accepted" || receipt._tag === "AlreadyApplied") && receipt.runId !== undefined) {
+              return receipt.runId
+            }
+            return yield* Effect.fail(
+              new FlowError(
+                "launch",
+                receipt._tag === "Terminal"
+                  ? `Run ${receipt.status}`
+                  : receipt._tag === "Conflict"
+                  ? receipt.message
+                  : `Launch ${receipt._tag}`
+              )
+            )
+          })
+        )
+        live.add(runId)
+        return runId
+      })().finally(() => {
+        launching--
+      })
     },
     approve: (approval) =>
       control((service) =>
@@ -321,9 +370,9 @@ export const make = (options: {
         service.resume({ runId, idempotencyKey: `tui:resume:${runId}:${Date.now()}` })
       )
       if (receipt._tag !== "Terminal") {
-        return "runId" in receipt && receipt.runId !== undefined
-          ? { runId: receipt.runId }
-          : { runId }
+        const resumed = "runId" in receipt && receipt.runId !== undefined ? receipt.runId : runId
+        live.add(resumed)
+        return { runId: resumed }
       }
       // The engine finished before the TUI recorded it; the answer is in the journal.
       if (receipt.status === "completed") return { kind: "done", answer: answerOf(await events(runId)) }
@@ -335,6 +384,8 @@ export const make = (options: {
       // Nothing is retained while the run streams: a long run's history is read
       // from its journal once, when the answer or error is needed.
       const controller = new AbortController()
+      // Closing the watch does not stop the run, so only its end releases the host.
+      live.add(runId)
       const done = open().then(({ runtime }) => {
         if (controller.signal.aborted) return new Promise<never>(() => {})
         const program = Control.Control.pipe(
@@ -357,6 +408,7 @@ export const make = (options: {
         }
         const event = exit.value._tag === "Some" ? exit.value.value : undefined
         if (event === undefined) throw new FlowError("control", "Control watch ended")
+        live.delete(runId)
         if (event.kind === "control.run.completed") return { kind: "done", answer: answerOf(await events(runId)) }
         if (event.kind === "control.run.cancelled") return { kind: "cancelled" }
         if (event.kind === "control.run.pending") return { kind: "failed", message: "Declined" }
@@ -410,6 +462,7 @@ export const make = (options: {
     dispose: async () => {
       const current = opening
       opening = undefined
+      await closing
       if (current === undefined) return
       const { runtime } = await current.catch(() => ({ runtime: undefined }))
       await runtime?.dispose()

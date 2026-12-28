@@ -44,6 +44,17 @@ bun run tui --record             # latest saved conversation and its workers as 
 bun run tui --model openai:gpt-6.1-sol
 ```
 
+At a terminal, `smthrs` with no command starts `smthrs code`, which asks before
+consequential calls. `smthrs -c` continues the latest conversation and
+`smthrs -r` picks one. A pipe, CI or an agent harness gets the command help
+instead. These shortcuts are not in the published CLI yet.
+
+After a successful turn, type [`/save-flow`](../../packages/smithers/docs/save-as-flow.md)
+to choose your instructions, choose what changes between runs and review
+the files. Keep the suggested model or let each run choose. The flow never
+names your account. Check the access before you press **y** to save, then
+press **t** to test offline or **r** to run on a new input.
+
 It runs on Bun or on Node 26.4 or later. `smthrs tui` (and `npx smthrs tui`)
 takes the same flags and picks the runtime: `SMITHERS_TUI_BIN`, then an
 installed compiled binary, then Bun (`SMITHERS_BUN`, or a CLI already on Bun),
@@ -82,11 +93,14 @@ smthrs tui /path/to/project
 
 With no model connected, an interactive start shows a setup menu before the TUI
 opens. It lists what each sign-in still needs, runs a practice repair that needs
-no account, and checks again after you sign in from another terminal. If Codex
-has a saved ChatGPT login, the menu can use it for that session; set
-`SMITHERS_OPENAI_AUTH=chatgpt` to keep using it. The menu signs nobody in and
-writes no settings. Print mode prints what is missing and exits 1, and
-`--model` skips the menu.
+no account, and checks again when asked. When Codex or Claude Code is installed
+and signed out, the menu can run `codex login` (`codex login --device-auth` over
+SSH) or `claude auth login` on the same terminal. That command has the terminal
+until it ends; Ctrl+C cancels it and returns to the menu. A ChatGPT login, saved
+or new, is used for that session only; set `SMITHERS_OPENAI_AUTH=chatgpt` to
+keep using it. The menu runs no sign-in until you choose it, installs nothing
+and writes no Smithers settings. Print mode prints what is missing and exits 1,
+and `--model` skips the menu.
 
 Interactive chat prefers `cerebras:qwen-3.8-27b` with low reasoning effort
 when `CEREBRAS_API_KEY` is configured, falling back to an available provider.
@@ -242,7 +256,7 @@ With an empty editor, PageUp/PageDown scroll a pending approval; Home/End
 jump to its start/end.
 
 `/model [query]`, `/new`, `/resume`, `/conversation`, `/compact`,
-`/name <name>`, `/copy`, `/summary`, `/chat`, `/filter`,
+`/name <name>`, `/copy`, `/summary`, `/save-flow`, `/chat`, `/filter`,
 `/grep [text]`, `/smithers`, `/flows`, `/flow <name> [json|key=value|prompt]`,
 `/quit`, `/exit`. After `/model` and `/flow`
 the menu completes the argument, and the `/` menu lists the directory's flows.

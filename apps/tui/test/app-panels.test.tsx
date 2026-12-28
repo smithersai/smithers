@@ -317,14 +317,36 @@ test("a contributed global key queues its prompt only when invoked and leaves th
   expect(
     records().filter((record) => record.type === "queued").map((record) => ({
       text: record.prompt.text,
-      scope: record.prompt.scope
+      scope: record.prompt.scope,
+      by: record.prompt.by
     }))
-  ).toEqual([{ text: "Run contributed checks", scope: "chat" }])
+  ).toEqual([{ text: "Run contributed checks", scope: "chat", by: "action" }])
   expect(frame()).toContain("Unsent draft")
   expect(turns).toHaveLength(1)
   await complete()
   expect(turns.map((turn) => turn.input.prompt)).toEqual(["Publish views", "Run contributed checks"])
+  expect(records().filter((record) => record.type === "user").map((record) => record.by)).toEqual(["user", "action"])
   expect(frame()).toContain("Unsent draft")
+})
+
+test("a row action that steers a running turn is never recorded as the person's, nor the turn it leaves", async () => {
+  await publish({
+    kind: "panel",
+    placement: "tab",
+    panel: panel([{ id: "steer", label: "Steer row", details: [], action: { label: "Steer", prompt: "Row words" } }])
+  })
+  await openView("Audit view")
+  await key("a")
+  expect(turns).toHaveLength(1)
+  await complete()
+  expect(turns.map((turn) => turn.input.prompt)).toEqual(["Publish views", "Row words"])
+  expect(
+    records().filter((record) => record.type === "user").map(({ by, steered, text }) => ({ text, steered, by }))
+  ).toEqual([
+    { text: "Publish views", steered: undefined, by: "user" },
+    { text: "Row words", steered: true, by: "action" },
+    { text: "Row words", steered: undefined, by: "action" }
+  ])
 })
 
 test.each(["tab", "card"] as const)(

@@ -2589,6 +2589,16 @@
             "types": "./dist/cjs/diagnosis/WhyRender.d.ts",
             "default": "./dist/cjs/diagnosis/WhyRender.js"
           }
+        },
+        "./commands/ConversationPromote": {
+          "import": {
+            "types": "./dist/esm/commands/ConversationPromote.d.ts",
+            "default": "./dist/esm/commands/ConversationPromote.js"
+          },
+          "require": {
+            "types": "./dist/cjs/commands/ConversationPromote.d.ts",
+            "default": "./dist/cjs/commands/ConversationPromote.js"
+          }
         }
       },
       "declarations": {
@@ -2640,7 +2650,7 @@
         "cli/Argv.d.ts": "19e448a8cdbdbb1b8d0afa4b316699ea05812d525e19e4fb4b2af3bc0f0399a7",
         "cli/Compatibility.d.ts": "31ea85295c7d3797d164206af0c69a5cf9e0d08010c3d5673330b27df7664b96",
         "cli/ControlBridge.d.ts": "d85ba5e11894eafcc31637bb875d4b9877b54580d5663f510442494a5fab1f24",
-        "cli/ControlCommands.d.ts": "b7af530622d0a3b612af0aa49af255e0facba6cdc5045ee90a5c41bd78f8046e",
+        "cli/ControlCommands.d.ts": "f2574c83855fb1a36d727fd7e409d233a6624f5877d46c50c518fc25bc76d9b7",
         "cli/Entry.d.ts": "d1286bd696761c92a8aa9f04a0aabf19b8fdc45005af113bb1aa5046801e56ad",
         "cli/EnvironmentCommands.d.ts": "435f6477828bd1253ba9c8954fdfc5923be3148e2ee14d40c9b2132d00caf58d",
         "cli/EstimateCommand.d.ts": "232c3701121aa51d6e1ba7431e3f5ab9c6a4d124a45e34745538a8990bbe1748",
@@ -2669,9 +2679,10 @@
         "commands/Bug.d.ts": "6ca67d746c57ec0996765e1f01dde242219fc6f11883b4b79918bcf8921cd4da",
         "commands/CancelAll.d.ts": "9cccf7a0a258e6f21d2cd74793f02cc7fa9ee3d0951136e5e6d153de33e96831",
         "commands/Claude.d.ts": "5b9b7db2b7d36356631ce70d5f6a9b9c24837dfc1fe265b24a66177e8881633e",
+        "commands/ConversationPromote.d.ts": "427bbb5c1d0ee2ac96f1e84fa443ab3434826774aa2c16b4df516f0f64b2713d",
         "commands/Doctor.d.ts": "a5a29ca678751d6c3cea8107dcdb4620269eacc36095eed5d3c4cf7056a10b7a",
         "commands/FlowCatalog.d.ts": "f4831a29ba2f4d33726feda6be6124e248ef2ce4b0b499275139d614127aca64",
-        "commands/FlowContract.d.ts": "185a2182e3c34a83aed76b0b386c01e425f619b883dada28a3034f1283575154",
+        "commands/FlowContract.d.ts": "c9f6c76eb80a69711e76f8875bc0f903e1c3e2f86c0830136c15c684a5d885fd",
         "commands/Gc.d.ts": "0c5d5d72305e585a409adf81a9e547ba810bc7aa10671ec79ccedd844038bade",
         "commands/Globals.d.ts": "148dcc92eece252a45cd2b0b020efc4bd369b73d5bd31a93950902e139429e91",
         "commands/Launch.d.ts": "632ff50ec78738a1aed1debd9193a2adc46bf1cd897d68a3c47cda053e2d0650",
@@ -2683,7 +2694,7 @@
         "commands/Removed.d.ts": "d86550a4f4162299181bd52fc30fabf5538148966c0e3d86e6e55be45448141d",
         "commands/RunControl.d.ts": "fbba88ac81f54ab9a49d7c210ba3fca267fe6c2eea0c294bd4960c89fe057c5d",
         "commands/RunHandoff.d.ts": "07c67cd5d3dd194fa219d470e0ef92dfafaaf5a8b7eb003b3303630f7684d746",
-        "commands/RunPromote.d.ts": "99348c598d194552d1308e3993d46a9a4b1a4b5a9c37a88732f50e53100c09f9",
+        "commands/RunPromote.d.ts": "cf56b1aa1eed6de1e5c6a23275f9d76850324df012905fe48a2e044bc40a5ccf",
         "commands/RunReads.d.ts": "dc6eda7be823dd15ae42c56c88590c29f2abdec8b3592f25f2480222781bf334",
         "commands/Runner.d.ts": "ab0dd1fcd198b81e8906ef1b668e6b7d511dfdff75b2811a64277c795e78fd50",
         "commands/Settlement.d.ts": "9c3ef9ff9a919cb003b4384456679a9d805b3e901027125e178b6b11dbf6a937",
@@ -2762,6 +2773,7 @@
         "internal/RetiredSkills.d.ts": "f788fe203ab61857b559473a1d169dc5d1a065e0f9dfe38d73aa0cdcbb81310b",
         "internal/RoleProfile.d.ts": "51dcf009ca2cae4be552adc1b99ef5c8dc9c39bcb5f96534d7108b34561c83bf",
         "internal/RunListing.d.ts": "70c998981d8be23d0db0b5ef51cbd3aa474700b5965193061c0a38e0574aac7d",
+        "internal/SavedFlow.d.ts": "be4477fc845cededa89b24be31d595832391af72b48afa14c468d210ad0f1c4b",
         "internal/ShellQuote.d.ts": "5f1d7aa7b8a04df211c529838879291d963b50c9466d4782dd9a2da2b5510e94",
         "internal/SourceRevision.d.ts": "b11a30db31eb0fdb50b26381fe0404bab829ec6ee69f88ad108f08055ca952a3",
         "internal/SqliteTable.d.ts": "7f9a0b7d48e42c0f8b26730e1aa505adfeb6fd3073090380bcfe782d02eddcdf",

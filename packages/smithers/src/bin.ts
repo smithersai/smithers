@@ -96,6 +96,7 @@ const start = async (): Promise<void> => {
     await main({
       argv: agentAlias ?? original,
       env: process.env,
+      stdin: process.stdin,
       stdout: process.stdout,
       stderr: process.stderr,
       on: (signal, listener) => {

@@ -523,6 +523,39 @@ for (const next of ["admit", "stop", "stop-after-admit"] as const) {
   }, 120_000)
 }
 
+it("plans a markdown flow this session wrote without a restart, and never by stopping another run", async () => {
+  const directory = project("tui-saved-flow-", { held })
+  const local = FlowControl.make({ cwd: directory, environment: {}, approvals: host.approvals! })
+  const planned = (name: string) => local.plan(name, { args: "new" }, key()).catch((error: unknown) => error)
+  const save = (name: string) => {
+    mkdirSync(join(directory, ".smithers", "flows", name))
+    writeFileSync(
+      join(directory, ".smithers", "flows", name, "flow.mdx"),
+      `---\ndescription: ${name}\ncapabilities: ["fs:read:**"]\n---\n\nReview $ARGUMENTS.\n`
+    )
+  }
+  try {
+    const runId = await local.start(await local.plan("held", {}, key()))
+    save("saved")
+    // The open host lists its flows once, so it does not know this one yet.
+    expect(await planned("saved")).toBeInstanceOf(FlowError)
+    local.changed!("saved")
+    expect(await planned("saved")).toMatchObject({ code: "busy", subject: "saved" })
+    expect(["accepted", "running"]).toContain((await local.runs!()).find((run) => run.runId === runId)!.status)
+    // Its watch closed, as after switching conversations: only the run's own end frees the host.
+    local.watch(runId, () => {}).close()
+    expect(await planned("saved")).toMatchObject({ code: "busy" })
+    await local.cancel(runId)
+    expect(await local.watch(runId, () => {}).done).toEqual({ kind: "cancelled" })
+    expect(await planned("saved")).toMatchObject({ raw: { flowId: "saved" } })
+    // The new host still holds the old one's runs.
+    expect((await local.events(runId)).map((event) => event.kind)).toContain("control.run.cancelled")
+  } finally {
+    await local.dispose()
+    rmSync(directory, { recursive: true, force: true })
+  }
+}, 120_000)
+
 it("shows a module flow's steps as the run's rows, from its engine journal", async () => {
   const directory = project("tui-steps-", { pipeline })
   const local = FlowControl.make({ cwd: directory, environment: {}, approvals: host.approvals! })

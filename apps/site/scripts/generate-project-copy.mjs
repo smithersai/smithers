@@ -104,6 +104,19 @@ ${terminal.task}
 
 The agent edits files and runs commands without asking. Start with \`${terminal.start} --approve ask\` to confirm each one.
 
+### Unreleased: start with \`smthrs\`
+
+These commands are not in the published CLI yet. Install a [source checkout](./CONTRIBUTING.md) and its dependencies. Use Node.js 26.4 or newer, or set \`export SMITHERS_BUN="$(command -v bun)"\` with Bun installed. From your project directory, use \`node /path/to/smithers/packages/smithers/bin/smithers.mjs\` in place of \`smthrs\`.
+
+\`\`\`bash
+smthrs      # open the agent, which asks before edits and most commands
+smthrs -c   # continue the latest conversation in this directory
+\`\`\`
+
+If no model is connected, \`smthrs\` offers to sign you in through Codex or Claude Code in the same terminal, when you have that tool installed.
+
+After the task finishes, type [\`/save-flow\`](./packages/smithers/docs/save-as-flow.md) to reuse your instructions on a different input.
+
 ## Change a flow and keep the work
 
 Zero build step on Node.js 22.19+ (using the published release candidate and its Effect peer):

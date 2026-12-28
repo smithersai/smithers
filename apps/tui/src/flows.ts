@@ -81,6 +81,11 @@ export interface Port {
   /** A markdown flow's body; a module flow is refused. */
   readonly body: (flow: string) => Promise<Body>
   /**
+   * This session wrote or removed a markdown flow's file. The host plans from
+   * the flows it listed when it opened, so it opens again before planning this one.
+   */
+  readonly changed?: (flow: string) => void
+  /**
    * Plans under `key`. The same key returns the same plan, so launching it
    * again returns the run the control plane already admitted.
    */
@@ -127,6 +132,7 @@ export const discoveryNotice = (
 export type FlowErrorCode =
   | "unknown_flow"
   | "unloaded"
+  | "busy"
   | "refused"
   | "person_only"
   | "denied"

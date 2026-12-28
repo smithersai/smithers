@@ -60,6 +60,8 @@ import * as Panels from "./panels.ts"
 import * as Pickers from "./picker.ts"
 import { ReviewView } from "./review-view.tsx"
 import * as RunCard from "./run-card.ts"
+import { SaveFlowView } from "./save-flow-view.tsx"
+import * as SaveFlow from "./save-flow.ts"
 import * as Scrubber from "./scrubber.ts"
 import * as Session from "./session.ts"
 import * as Shell from "./shell.ts"
@@ -110,6 +112,8 @@ interface TurnState {
   readonly handle: Host.Turn
   readonly startedAt: number
   readonly steering: Steering.Queue
+  /** A view's action steered this turn, so what it leaves undelivered is not all a person's words. */
+  acted?: true
 }
 
 type Picker = Pickers.Picker
@@ -168,7 +172,7 @@ export function App(props: AppProps) {
   const [shell, setShell] = useState<Shell.Running | undefined>()
   /** When an undo started; set from the confirm until its real settlement. */
   const [undoing, setUndoing] = useState<number | undefined>()
-  const [followUps, setFollowUps] = useState<ReadonlyArray<PromptQueue.Prompt>>(restored.current?.queued ?? [])
+  const [followUps, setFollowUps] = useState<ReadonlyArray<Session.Queued>>(restored.current?.queued ?? [])
   const [picker, setPicker] = useState<Picker | undefined>(
     props.pickSession === true
       ? { kind: "resume", query: "", selected: 0, sessions: Session.list(props.host.cwd) }
@@ -343,6 +347,20 @@ export function App(props: AppProps) {
     showTab,
     stepTab
   } = Surfaces.useSurface()
+  /** `/save-flow`, from its form on; its checklist is a picker. */
+  const saveFlow = SaveFlow.useSaveFlow({
+    cwd: props.host.cwd,
+    file: () => writer.current.file,
+    model: () => Models.portableSeat(live.current.seat, props.models),
+    openChecklist: (next) => setPicker((current) => current ?? next),
+    changeForm,
+    setStatus,
+    changed: (flow) => {
+      props.flows?.changed?.(flow)
+      runsRef.current?.refresh()
+    },
+    run: (flow, input) => startRun(flow, input)
+  })
   const [whichKey, setWhichKey] = useState(false)
   const whichKeyRef = useRef(false)
   const keyScroll = useRef<ScrollBoxRenderable | null>(null)
@@ -497,15 +515,14 @@ export function App(props: AppProps) {
         ? workspace.asks.get(open.id.slice(askForm.length))?.holder === Asks.person
         : open.id.startsWith(capForm)
         ? capped?.status === "failed" && Budget.capped(capped.failure)
-        : runs.get(open.id)?.status === "input"
-      // An explicitly opened worker form owns the keys while other calls await approval.
-      if (!live || (approvals.length > 0 && !open.id.startsWith(askForm) && !open.id.startsWith(capForm))) {
-        changeForm(undefined)
-      }
+        : SaveFlow.isForm(open.id) || runs.get(open.id)?.status === "input"
+      // An explicitly opened form owns the keys while other calls await approval.
+      const explicit = open.id.startsWith(askForm) || open.id.startsWith(capForm) || SaveFlow.isForm(open.id)
+      if (!live || (approvals.length > 0 && !explicit)) changeForm(undefined)
       return
     }
     // Never pull the keyboard away from a draft, a dialog or an approval; a later render opens it.
-    if (draft !== "" || picker !== undefined || approvals.length > 0) return
+    if (draft !== "" || picker !== undefined || approvals.length > 0 || saveFlow.step !== undefined) return
     for (const run of flowRuns) {
       const key = `${run.id}:${run.status}`
       if (!userRuns.current.has(run.id) || run.status !== "input") continue
@@ -513,7 +530,7 @@ export function App(props: AppProps) {
       formOpened.current.add(key)
       return openForm(run.id)
     }
-  }, [revision, runs, openForm, changeForm, approvals, picker, draft])
+  }, [revision, runs, openForm, changeForm, approvals, picker, draft, saveFlow.step])
   const snapshot = workspace.snapshot()
   const { search, parsed: parsedPalette } = Pickers.useSearch({ picker, setPicker, cwd: props.host.cwd, setStatus })
   // One shared clock drives foreground and background progress through settlement.
@@ -703,6 +720,11 @@ export function App(props: AppProps) {
   useEffect(() => {
     if (review !== undefined && reviewTab === undefined) setReview(undefined)
   }, [reviewTab, review])
+  /** The flow being saved belongs to the chat: another tab hides it, and the chat shows it again. */
+  const savingHere = surface === "chat" && reviewTab === undefined
+  const saving = savingHere ? saveFlow.step : undefined
+  /** A full-height view covers the surface, so the composer and its rows make way. */
+  const covered = reviewTab !== undefined || saving !== undefined
   /** The follow-ups the shown composer queued: the chat's, or this agent's. */
   const shownQueue = PromptQueue.inScope(followUps, queueScope(workerTab))
   const continued = workerTab !== undefined &&
@@ -890,11 +912,14 @@ export function App(props: AppProps) {
     panelFocus,
     width
   })
-  /** Each answer's program hint: `ctrl+o program · 11s` beneath it. */
-  const programHints = useMemo(
-    () => new Map([...Transcript.programs(viewedTranscript)].map(([id, span]) => [id, RunCard.programHint(span)])),
-    [viewedTranscript]
-  )
+  /** Each answer's program hint, `ctrl+o program · 11s` beneath it; the one that just finished also names `/save-flow`. */
+  const programHints = useMemo(() => {
+    const newest = turn === undefined ? viewedTranscript.items.at(-1)?.id : undefined
+    return new Map([...Transcript.programs(viewedTranscript)].map(([id, span]) => [
+      id,
+      `${RunCard.programHint(span)}${id === newest ? " · /save-flow to reuse" : ""}`
+    ]))
+  }, [viewedTranscript, turn])
   const settlements = useMemo(() => new Toasts.Settlements(workspace.snapshot().tabs, runs.snapshot()), [
     workspace,
     runs
@@ -1090,33 +1115,34 @@ export function App(props: AppProps) {
   }
 
   /** Sets the follow-up queue for the screen and for keys handled before the next render. */
-  const setQueue = useCallback((next: ReadonlyArray<PromptQueue.Prompt>) => {
+  const setQueue = useCallback((next: ReadonlyArray<Session.Queued>) => {
     live.current.followUps = next
     setFollowUps(next)
   }, [])
   /** Admits a follow-up for the chat, or for the agent tab `scope` names: recorded in the session file, then shown. */
-  const enqueue = useCallback((text: string, scope = "chat") => {
-    const next = PromptQueue.enqueue(live.current.followUps, { id: crypto.randomUUID(), text, scope })
+  const enqueue = useCallback((text: string, scope: string, by: Session.By) => {
+    const prompt: Session.Queued = { id: crypto.randomUUID(), text, scope, by }
+    const next = PromptQueue.enqueue(live.current.followUps, prompt)
     if (next === live.current.followUps) return
     writer.current.append({ type: "queued", at: Date.now(), prompt: next.at(-1)! })
     setQueue(next)
   }, [setQueue])
   /** Takes the scope's oldest follow-up for its turn; the record precedes the turn's own prompt. */
-  const dequeue = useCallback((scope = "chat"): string | undefined => {
+  const dequeue = useCallback((scope = "chat"): Session.Queued | undefined => {
     const first = PromptQueue.next(live.current.followUps, scope)
     if (first === undefined) return undefined
     writer.current.append({ type: "dequeued", at: Date.now(), id: first.id, reason: "started" })
     setQueue(PromptQueue.remove(live.current.followUps, first.id))
-    return first.text
+    return first
   }, [setQueue])
   // An agent's queued message starts its next turn once it finishes; a stopped agent keeps its queue.
   useEffect(() => {
     for (const tab of workspace.snapshot().tabs) {
       if (tab.status !== "done" && tab.status !== "failed") continue
-      const text = dequeue(queueScope(tab))
-      if (text === undefined) continue
+      const next = dequeue(queueScope(tab))
+      if (next === undefined) continue
       try {
-        workspace.continue(tab.id, text)
+        workspace.continue(tab.id, next.text)
       } catch (error) {
         setStatus(Failures.line("worker", error), "warning")
       }
@@ -1217,11 +1243,12 @@ export function App(props: AppProps) {
     }
   }, [quit])
 
-  const startTurn = useCallback((prompt: string) => {
+  /** `by` is undefined only for a follow-up an older version queued: its turn stays unmarked too. */
+  const startTurn = useCallback((prompt: string, by: Session.By | undefined) => {
     const steering = Steering.make()
     const steered: Array<string> = []
     const startedAt = Date.now()
-    writer.current.append({ type: "user", at: startedAt, text: prompt })
+    writer.current.append({ type: "user", at: startedAt, text: prompt, ...(by === undefined ? {} : { by }) })
     setTranscript((current) => Transcript.user(current, prompt, false, startedAt))
     const handle = props.host.run({
       prompt,
@@ -1310,8 +1337,11 @@ export function App(props: AppProps) {
       if (outcome._tag === "cancelled") return
       // Steers no boundary reached, then follow-ups, go next, one turn each.
       const undelivered = steering.take()
-      const next = undelivered.length > 0 ? undelivered.join("\n\n") : dequeue()
-      if (next !== undefined) startTurnRef.current(next)
+      if (undelivered.length > 0) {
+        return startTurnRef.current(undelivered.join("\n\n"), state.acted ? "action" : "user")
+      }
+      const next = dequeue()
+      if (next !== undefined) startTurnRef.current(next.text, next.by)
     })
   }, [props.host, props.flows, workspace, runs, monitors, contribute, dequeue])
   const startTurnRef = useRef(startTurn)
@@ -1434,7 +1464,7 @@ export function App(props: AppProps) {
         setUndoing(undefined)
         // A prompt sent while undoing waited, so the model never races the undo's writes.
         const next = live.current.turn === undefined ? dequeue() : undefined
-        if (next !== undefined) startTurnRef.current(next)
+        if (next !== undefined) startTurnRef.current(next.text, next.by)
       })
   }
 
@@ -1468,6 +1498,7 @@ export function App(props: AppProps) {
     runsRef.current = nextRuns
     // Everything below belongs to one session; none of it may leak into the next.
     changeForm(undefined)
+    saveFlow.close()
     userRuns.current = new Set()
     formOpened.current = new Set()
     setQueue(state.queued)
@@ -1602,6 +1633,10 @@ export function App(props: AppProps) {
     switch (verb) {
       case "summary":
         showTab("summary")
+        return true
+      case "save-flow":
+        showTab("chat")
+        saveFlow.open()
         return true
       case "smithers":
         if (smithersPanel === undefined) setStatus("No Smithers repository or apps here")
@@ -1781,13 +1816,14 @@ export function App(props: AppProps) {
   ])
 
   /** A prompt for the agent, taken literally: never a `!` shell line or a `/` command. */
-  const send = useCallback((text: string, followUp = false) => {
+  const send = useCallback((text: string, followUp: boolean, by: Session.By) => {
     const running = live.current.turn
-    if (running === undefined && live.current.undoing !== undefined) return enqueue(text)
-    if (running === undefined) return startTurn(text)
-    if (followUp) return enqueue(text)
+    if (running === undefined && live.current.undoing !== undefined) return enqueue(text, "chat", by)
+    if (running === undefined) return startTurn(text, by)
+    if (followUp) return enqueue(text, "chat", by)
     running.steering.steer(text)
-    writer.current.append({ type: "user", at: Date.now(), text, steered: true })
+    if (by === "action") running.acted = true
+    writer.current.append({ type: "user", at: Date.now(), text, steered: true, by })
     setTranscript((current) => Transcript.user(current, text, true, Date.now()))
   }, [startTurn, enqueue])
 
@@ -1833,7 +1869,7 @@ export function App(props: AppProps) {
     }
     // A wrapped agent reads no steering, and an unstarted one nothing yet: both get it once they finish.
     if (route._tag === "steer" && (followUp || target!.harness !== undefined || target!.status !== "running")) {
-      return enqueue(text, queueScope(target))
+      return enqueue(text, queueScope(target), "user")
     }
     if (route._tag === "steer") {
       if (!workspace.steer(target!.id, text)) {
@@ -1847,7 +1883,7 @@ export function App(props: AppProps) {
       return
     }
     if (route._tag === "command" && command(text)) return
-    send(text, followUp)
+    send(text, followUp, "user")
   }, [setText, runShell, command, send, workspace, setStatus, enqueue])
 
   /**
@@ -1861,9 +1897,9 @@ export function App(props: AppProps) {
       case "prompt":
         setPanelFocus(false)
         if (live.current.turn === undefined && live.current.undoing === undefined) {
-          return startTurnRef.current(action.prompt)
+          return startTurnRef.current(action.prompt, "action")
         }
-        return enqueue(action.prompt)
+        return enqueue(action.prompt, "chat", "action")
       case "flow":
         return startRun(action.flow, action.input ?? {})
       case "agent":
@@ -1926,7 +1962,8 @@ export function App(props: AppProps) {
     // A flow added after launch runs only after a restart; its row says so and stays.
     if (open.kind === "flows" && runs.unloaded(value)) return
     setPicker(undefined)
-    if (open.kind === "undo") return
+    // A checklist acts through its own keys.
+    if (open.kind === "undo" || open.kind === "save-flow") return
     if (open.kind === "stop") {
       const tab = workspace.snapshot().tabs.find((each) => each.id === open.id)
       if (
@@ -1991,11 +2028,13 @@ export function App(props: AppProps) {
   }, [switchSeat, openSession, setStatus, workspace, runs, setText, command])
 
   /** Which keys act right now, in the order `handleKey` tries them. */
-  const keyContext = (): Keys.KeyContext =>
-    Dispatch.context({
-      checklist: live.current.picker?.kind === "undo",
+  const keyContext = (): Keys.KeyContext => {
+    const shown = savingHere ? saveFlow.current() : undefined
+    return Dispatch.context({
+      checklist: live.current.picker?.kind === "undo" || live.current.picker?.kind === "save-flow",
       picker: live.current.picker !== undefined,
       review: reviewTab !== undefined,
+      saving: shown === undefined ? undefined : shown.at === "saved" ? "saved" : "draft",
       inspecting: activeInspection !== undefined,
       form: liveForm.current !== undefined,
       approvals: Approvals.armed(arming.current, live.current.approvals[0]?.requestId, live.current.now),
@@ -2008,6 +2047,7 @@ export function App(props: AppProps) {
       // An agent tab's composer addresses the agent, never Chat's running turn.
       turn: live.current.turn !== undefined && live.current.workerTab === undefined
     })
+  }
 
   /** `u`: those changes are not all undone, and nothing runs that the writes could race. */
   const canUndo = (tab: Tab | undefined): tab is Tab => canDiff(tab) && !undoBlocked() && Undo.possible(runOf(tab))
@@ -2124,6 +2164,19 @@ export function App(props: AppProps) {
         scroll: (by, page) => reviewScroll.current?.(by, page)
       })
     }
+    const shown = savingHere ? saveFlow.current() : undefined
+    if (
+      shown !== undefined && open === undefined && liveForm.current === undefined &&
+      !key.ctrl && !key.meta && !key.option
+    ) {
+      return Dispatch.savingKey(key, {
+        ...(shown.at === "saved"
+          ? { test: saveFlow.test, run: () => flushSync(saveFlow.again), undo: saveFlow.undo }
+          : { save: saveFlow.save }),
+        close: () => flushSync(saveFlow.back),
+        scroll: (by, page) => reviewScroll.current?.(by, page)
+      })
+    }
     if (
       inspectionInterrupted && open === undefined &&
       (key.name === "escape" || (key.ctrl && key.name === "t" && !showActivity))
@@ -2201,6 +2254,8 @@ export function App(props: AppProps) {
         setPanelFocus(false)
         setCardFocus(undefined)
         setReview(undefined)
+        saveFlow.close()
+        if (liveForm.current !== undefined && SaveFlow.isForm(liveForm.current.id)) changeForm(undefined)
         setText("")
       })
       return
@@ -2213,9 +2268,15 @@ export function App(props: AppProps) {
           // Retarget the native input before later bytes in the same terminal
           // read arrive. Advancing only the ref leaves typing on the old field.
           change: (next) => flushSync(() => changeForm(next)),
-          schema: (id) => id.startsWith(capForm) ? capOffer(id.slice(capForm.length))?.schema : runs.schema(id),
-          input: (id) => id.startsWith(capForm) ? {} : runs.get(id)?.input,
+          schema: (id) =>
+            SaveFlow.isForm(id)
+              ? saveFlow.schema(id)
+              : id.startsWith(capForm)
+              ? capOffer(id.slice(capForm.length))?.schema
+              : runs.schema(id),
+          input: (id) => id.startsWith(capForm) || SaveFlow.isForm(id) ? {} : runs.get(id)?.input,
           fill: (id, payload) => {
+            if (SaveFlow.isForm(id)) return flushSync(() => saveFlow.fill(id, payload))
             if (id.startsWith(askForm)) {
               return void workspace.asks.answer(id.slice(askForm.length), String(payload.answer))
             }
@@ -2574,7 +2635,7 @@ export function App(props: AppProps) {
         undo: (row) => undoFrom(row, undefined),
         scroll: (direction) => panelScroll.current?.(direction),
         navigate: setNavigation,
-        send: (prompt) => send(prompt),
+        send: (prompt) => send(prompt, false, "action"),
         perform
       })
     }
@@ -2601,6 +2662,24 @@ export function App(props: AppProps) {
         }
       })
     }
+    if (open?.kind === "save-flow") {
+      return Dispatch.checklistKey(key, { rows: rows.length }, {
+        close: () => flushSync(() => setPicker(undefined)),
+        select: (update) =>
+          flushSync(() =>
+            setPicker((current) => current === undefined ? current : { ...current, selected: update(current.selected) })
+          ),
+        toggle: () =>
+          flushSync(() => setPicker((current) => current?.kind === "save-flow" ? SaveFlow.toggle(current) : current)),
+        undo: () => {
+          if (open.checked.size === 0) return
+          flushSync(() => {
+            setPicker(undefined)
+            saveFlow.choose(open)
+          })
+        }
+      })
+    }
     if (open !== undefined) {
       return Dispatch.dialogKey(key, open, { rows: rows.length, composerFocused: composer.current?.focused === true }, {
         close: () => flushSync(() => setPicker(undefined)),
@@ -2611,7 +2690,7 @@ export function App(props: AppProps) {
         type: (typed) =>
           flushSync(() =>
             setPicker((current) =>
-              current === undefined || current.kind === "undo" || current.kind === "stop"
+              current === undefined || Pickers.unfiltered(current)
                 ? current
                 : { ...current, query: current.query + typed, selected: 0 }
             )
@@ -2689,7 +2768,8 @@ export function App(props: AppProps) {
   // The front row's keys, as the row and the footer both offer them.
   const offered = approvals[0] === undefined ? [] : Approvals.choices(approvals[0], !reservedApprovalKeys.includes("a"))
   const approvalReady = approvals[0] !== undefined && picker === undefined && form === undefined &&
-    activeInspection === undefined && Approvals.ready(arming.current, approvals[0].requestId, now, draft)
+    activeInspection === undefined && saving === undefined &&
+    Approvals.ready(arming.current, approvals[0].requestId, now, draft)
   /** A worker action's registry binding, as a footer hint. */
   const actionHints = (tab: Tab) =>
     Tabs.actions(tab).flatMap((action) =>
@@ -2699,13 +2779,19 @@ export function App(props: AppProps) {
       }))
     )
   const cardHint = (id: string) => Keys.registry.filter((binding) => binding.id === id)
-  /** The undo checklist's keys, in its dialog and the footer: Enter names what it writes, and only while a file is checked. */
+  /** A checklist's keys, in its dialog and the footer: Enter names what it does, and only while a row is checked. */
   const checklistKeys = picker?.kind === "undo"
     ? [
       ...cardHint("undo-files").flatMap((binding) => {
         const files = Undo.chosen(picker.plan, picker.checked)
         return files.length === 0 ? [] : [{ ...binding, label: Undo.label(files) }]
       }),
+      ...cardHint("undo-back")
+    ]
+    : picker?.kind === "save-flow"
+    ? [
+      ...cardHint("undo-toggle").map((binding) => ({ ...binding, label: "Check" })),
+      ...(picker.checked.size === 0 ? [] : cardHint("undo-files").map((binding) => ({ ...binding, label: "Next" }))),
       ...cardHint("undo-back")
     ]
     : undefined
@@ -2740,6 +2826,9 @@ export function App(props: AppProps) {
     ? checklistKeys
     : footerContext === "review" && reviewTab !== undefined
     ? [...(canUndo(reviewTab) ? cardHint("review-undo") : []), ...cardHint("review-close")]
+    // Only what the keys do now: nothing saves before the draft is checked, or while it is written.
+    : footerContext === "draft" && !(saving?.at === "draft" && saving.writing !== true)
+    ? cardHint("draft-back")
     : footerContext === "card" && focusedWorker !== undefined
     ? [
       ...(canDiff(focusedWorker) ? cardHint("card-diff") : []),
@@ -2783,7 +2872,12 @@ export function App(props: AppProps) {
       ...cardHint("close-form").map((binding) => ({ ...binding, label: "Back" }))
     ]
     : footerContext === "form" && form !== undefined
-    ? Keys.formHints(form.fields[form.focus]?.kind)
+    ? Keys.formHints(form.fields[form.focus]?.kind).map((binding) =>
+      // The draft's form leads to its review; only the saved flow's own form runs it.
+      binding.id === "run-form" && SaveFlow.isForm(form.id) && saving === undefined
+        ? { ...binding, label: "Review" }
+        : binding
+    )
     : footerContext === "picker" && picker?.kind === "flows"
     ? Keys.catalogHints(rows.length > 0 && !runs.unloaded(rows[Math.min(picker.selected, rows.length - 1)]!.value))
     : footerContext === "overview"
@@ -2838,7 +2932,7 @@ export function App(props: AppProps) {
   const composerHeight = Math.max(1, Math.floor(chatHeight / (short ? 4 : 3)))
   const controlsHeight = chatHeight - composerHeight - 7 -
     Math.min(toastLimit, View.toastStackRows(toastRows, mainWidth, short))
-  const menuVisible = menu !== undefined && !panelFocus && form === undefined && reviewTab === undefined
+  const menuVisible = menu !== undefined && !panelFocus && form === undefined && !covered
   const queueRows = short ? 1 : Math.max(
     1,
     Math.min(
@@ -2849,7 +2943,7 @@ export function App(props: AppProps) {
   )
   const visibleQueue = shownQueue.slice(-queueRows)
   const compactQueue = short || visibleQueue.length < shownQueue.length
-  const queueHeight = shownQueue.length === 0 || reviewTab !== undefined ? 0 : visibleQueue.length + 2
+  const queueHeight = shownQueue.length === 0 || covered ? 0 : visibleQueue.length + 2
   const completionRows = Math.max(
     1,
     Math.min(
@@ -2950,6 +3044,16 @@ export function App(props: AppProps) {
                 <ReviewView
                   title={tabTitle(reviewTab)}
                   changes={Undo.changes(Undo.run(workspace.transcript(reviewTab.id)))}
+                  scrollRef={reviewScroll}
+                />
+              ) :
+              saving !== undefined ?
+              (
+                <SaveFlowView
+                  step={saving}
+                  cwd={props.host.cwd}
+                  approvals={props.host.approvals?.mode}
+                  nameable={saveFlow.nameable()}
                   scrollRef={reviewScroll}
                 />
               ) :
@@ -3096,14 +3200,14 @@ export function App(props: AppProps) {
                     : null}
                 </scrollbox>
               )}
-            {expanded && reviewTab === undefined
+            {expanded && !covered
               ? (
                 <text fg={color.faint} wrapMode="none" style={{ height: 1, flexShrink: 0, paddingLeft: 2 }}>
                   {AppView.usageDetails(AppView.sessionUsage(transcript, snapshot.tabs, workspace.transcript))}
                 </text>
               )
               : null}
-            {activeInspection === undefined || monitored === undefined || reviewTab !== undefined ?
+            {activeInspection === undefined || monitored === undefined || covered ?
               null :
               (
                 <box style={{ position: "absolute", top: 0, left: 0, height: 1, width }}>
@@ -3120,7 +3224,7 @@ export function App(props: AppProps) {
                 </box>
               )}
           </box>
-          {shownQueue.length === 0 || reviewTab !== undefined ?
+          {shownQueue.length === 0 || covered ?
             null :
             (
               <box style={{ marginTop: 1, paddingLeft: 2, flexShrink: 0 }}>
@@ -3156,7 +3260,7 @@ export function App(props: AppProps) {
               }}
             />
           )}
-          {menu === undefined || panelFocus || form !== undefined || reviewTab !== undefined ?
+          {menu === undefined || panelFocus || form !== undefined || covered ?
             null :
             (
               <CompletionMenu
@@ -3190,8 +3294,8 @@ export function App(props: AppProps) {
             />
           )}
           <box
-            // Kept mounted under a form or a full-height diff, so a draft survives it.
-            visible={form === undefined && reviewTab === undefined}
+            // Kept mounted under a form or a full-height view, so a draft survives it.
+            visible={form === undefined && !covered}
             style={{ border: ["left"], flexShrink: 0 }}
             borderColor={accent}
             customBorderChars={View.bar}
@@ -3203,7 +3307,7 @@ export function App(props: AppProps) {
               <textarea
                 ref={composer}
                 selectionOccupancy="boundary"
-                focused={picker === undefined && !panelFocus && form === undefined && reviewTab === undefined}
+                focused={picker === undefined && !panelFocus && form === undefined && !covered}
                 placeholder={workerTab !== undefined && driven === undefined
                   ? `Continue ${tabTitle(workerTab)}`
                   : driven !== undefined
@@ -3286,12 +3390,12 @@ export function App(props: AppProps) {
       {picker === undefined ? null : (
         <PickerDialog
           title={Pickers.title(picker, parsedPalette?.mode === "text" && search?.truncated === true)}
-          query={picker.kind === "undo" || picker.kind === "stop" ? undefined : picker.query}
+          query={Pickers.unfiltered(picker) ? undefined : picker.query}
           onQuery={(query) =>
             flushSync(() =>
               setPicker((
                 current
-              ) => (current === undefined || current.kind === "undo" || current.kind === "stop"
+              ) => (current === undefined || Pickers.unfiltered(current)
                 ? current
                 : { ...current, query, selected: 0 })
               )

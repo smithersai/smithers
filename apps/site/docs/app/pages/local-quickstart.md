@@ -42,6 +42,23 @@ Find an untested edge case, add a test for it, then run the tests and show me th
 
 Read the diff and run the tests yourself before you commit.
 
+### Unreleased: start with `smthrs`
+
+The commands in this section are not in the published CLI yet. Install a [source checkout](https://github.com/smithersai/smithers/blob/main/CONTRIBUTING.md) and its dependencies. Use Node.js 26.4 or newer, or set `export SMITHERS_BUN="$(command -v bun)"` with Bun installed. From your project directory, use `node /path/to/smithers/packages/smithers/bin/smithers.mjs` in place of `smthrs`.
+
+```sh
+cd path/to/your/repo
+smthrs
+```
+
+The agent asks before edits and most commands. Press **y** to allow one or **n** to refuse it.
+
+If no model is connected, a menu opens first. When Codex or Claude Code is installed and signed out, the menu can run its sign-in command in the same terminal. Press Ctrl+C to cancel a sign-in and return to the menu. A ChatGPT login you choose there lasts for that session; set `SMITHERS_OPENAI_AUTH=chatgpt` to keep using it.
+
+Continue the latest conversation in the directory with `smthrs -c`, or pick one with `smthrs -r`.
+
+To repeat the task on another file, type `/save-flow`. Choose your instructions, the text to change and the access the task needs. Review the files and press **y** to save. Press **t** to test the inputs offline or **r** to run the flow.
+
 ## Build a durable coding flow
 
 The rest of this guide runs a coding agent as a flow you can inspect and resume. It does not use the terminal agent.

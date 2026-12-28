@@ -13,6 +13,7 @@ import * as NodeControl from "@smthrs/cli/NodeControl"
 import * as Providers from "@smthrs/cli/Providers"
 import * as GrantStore from "@smthrs/kernel/GrantStore"
 import * as KernelHttpClient from "@smthrs/kernel/HttpClient"
+import * as Endpoint from "@smthrs/model/Endpoint"
 import * as RequestExecutor from "@smthrs/model/RequestExecutor"
 import { Effect, Layer } from "effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
@@ -24,6 +25,8 @@ export interface Model {
   readonly seat: string
   readonly label: string
   readonly provider: string
+  /** The model proxy signs for this ChatGPT seat, so it proves no Codex login on this machine. */
+  readonly proxied?: boolean
 }
 
 export const delegateModels = {
@@ -130,24 +133,47 @@ export const logins = (environment: NodeJS.ProcessEnv): Effect.Effect<Logins> =>
   }, { concurrency: "unbounded" })
 }
 
+const subscribed = (model: Model): boolean => model.provider === "Codex subscription"
+
 /**
  * Whether the default model rests only on `SMITHERS_OPENAI_AUTH=chatgpt`. The
  * variable opts in to a Codex login; it does not prove there is one.
  */
 export const onlyOptedIn = (available: Available): boolean =>
-  available.models.some((model) => model.seat === available.defaultSeat) &&
-  available.models.every((model) => model.provider === "Codex subscription")
+  available.models.some((model) => model.seat === available.defaultSeat) && available.models.every(subscribed)
+
+/**
+ * What can answer here, or `undefined` when nothing can. An opt-in with no
+ * login behind it brings no model, and must not stay the default over one that
+ * is connected. The opt-in itself stays set, so an OpenAI key beside it is not
+ * billed in its place.
+ */
+export const answering = (
+  available: Available,
+  readLogins: (environment: NodeJS.ProcessEnv) => Effect.Effect<Logins>
+): Effect.Effect<Available | undefined> =>
+  Effect.gen(function*() {
+    if (available.defaultSeat === undefined) return undefined
+    if (!available.models.some(subscribed)) return available
+    const { codex } = yield* readLogins(available.environment)
+    if (codex.available) return available
+    return onlyOptedIn(available)
+      ? undefined
+      : withModels(available.models.filter((model) => !subscribed(model)), available.environment)
+  })
 
 /** The key-backed seats when a synchronous host is built without a startup scan. */
 export const detectWithoutClaude = (environment: NodeJS.ProcessEnv): Available => {
   const host = hostOf(environment)
   const detections = Providers.detect(host).filter((detection) => detection.available)
   const subscribed = detections.some((detection) => detection.id === "codex-subscription")
+  const proxied = Endpoint.proxyOrigin("chatgpt", environment) !== undefined
   const models: Array<Model> = []
   for (const detection of detections) {
     // One OpenAI route at a time: the subscription wins over an API key.
     if (detection.id === "openai" && subscribed) continue
-    for (const model of byProvider[detection.id]) models.push({ ...model, provider: detection.label })
+    const route = detection.id === "codex-subscription" && proxied ? { proxied } : {}
+    for (const model of byProvider[detection.id]) models.push({ ...model, provider: detection.label, ...route })
   }
   if ((environment.ANTHROPIC_API_KEY ?? "") !== "") {
     for (const model of anthropic) models.push({ ...model, provider: "Anthropic" })
@@ -346,4 +372,45 @@ export const routeOf = (seat: string, available: ReadonlyArray<Model>): string =
   if (provider !== "anthropic" || bare.startsWith("anthropic:")) return provider
   const keyed = available.some((model) => model.seat.startsWith("anthropic:"))
   return keyed || !available.some((model) => model.seat.startsWith("claude-code:")) ? provider : "claude-code"
+}
+
+/** The providers whose model names mean the same on every machine. */
+const portableProviders: ReadonlySet<string> = new Set([
+  "anthropic",
+  "claude-code",
+  "codex",
+  "openai",
+  "openrouter",
+  ...Object.keys(Providers.compatible)
+])
+
+/**
+ * `seat` as a flow file other people run may name it, or `undefined` when the
+ * file cannot: a replay, an unknown provider, or a ChatGPT account only a pool
+ * or the model proxy holds, since `codex:` needs a Codex login on the machine.
+ * An account pin is dropped, but the kind of login is kept: a ChatGPT login
+ * stays `codex:` and a Claude subscription `claude-code:`, because `openai:`
+ * and `anthropic:` bill an API key where one is set.
+ */
+export const portableSeat = (seat: string, available: ReadonlyArray<Model>): string | undefined => {
+  const at = seat.indexOf("@")
+  const pinned = at >= 0
+  const bare = (pinned ? seat.slice(0, at) : seat).trim()
+  const expanded = Providers.expandSeat(bare)
+  const provider = providerOf(expanded)
+  const model = expanded.slice(provider.length + 1)
+  if (model === "" || !portableProviders.has(provider) || Providers.isDecisionSeat(expanded)) return undefined
+  if (provider === "openai") {
+    if (pinned) return `codex:${model}`
+    const chatgpt = available.find(subscribed)
+    if (chatgpt !== undefined) return chatgpt.proxied === true ? undefined : `codex:${model}`
+    const pooled = available.some((each) => each.provider === "Account pool" && providerOf(each.seat) === "openai")
+    return pooled ? undefined : expanded
+  }
+  if (provider === "anthropic") {
+    const alias = expanded !== bare
+    const keyed = !alias || available.some((each) => providerOf(each.seat) === "anthropic")
+    return keyed && !pinned ? expanded : `claude-code:${alias ? bare.toLowerCase() : model}`
+  }
+  return expanded
 }

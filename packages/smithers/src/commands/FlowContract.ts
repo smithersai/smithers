@@ -68,8 +68,11 @@ export const Contract = Schema.Struct({
   format: Schema.Literal("smithers/flow-contract/v1"),
   /** The first case's input, where pack commands look for an example. */
   input: MarkdownFlow.Input,
-  /** The flow whose completed run this one was saved from. */
-  source: Schema.Struct({ flow: Schema.NonEmptyString, executionDigest: Schema.NonEmptyString }),
+  /** The flow whose completed run this one was saved from, or the conversation that gave its instructions. */
+  source: Schema.Union([
+    Schema.Struct({ flow: Schema.NonEmptyString, executionDigest: Schema.NonEmptyString }),
+    Schema.Struct({ conversation: Schema.NonEmptyString })
+  ]),
   cases: Schema.Array(Case)
 })
 

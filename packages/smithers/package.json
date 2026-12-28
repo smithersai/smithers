@@ -134,7 +134,8 @@
     "./BackendCommands": "./src/BackendCommands.ts",
     "./IssueTodoDraft": "./src/IssueTodoDraft.ts",
     "./diagnosis/Why": "./src/diagnosis/Why.ts",
-    "./diagnosis/WhyRender": "./src/diagnosis/WhyRender.ts"
+    "./diagnosis/WhyRender": "./src/diagnosis/WhyRender.ts",
+    "./commands/ConversationPromote": "./src/commands/ConversationPromote.ts"
   },
   "files": [
     "bin/**/*.mjs",
@@ -877,6 +878,16 @@
         "require": {
           "types": "./dist/cjs/diagnosis/WhyRender.d.ts",
           "default": "./dist/cjs/diagnosis/WhyRender.js"
+        }
+      },
+      "./commands/ConversationPromote": {
+        "import": {
+          "types": "./dist/esm/commands/ConversationPromote.d.ts",
+          "default": "./dist/esm/commands/ConversationPromote.js"
+        },
+        "require": {
+          "types": "./dist/cjs/commands/ConversationPromote.d.ts",
+          "default": "./dist/cjs/commands/ConversationPromote.js"
         }
       }
     }

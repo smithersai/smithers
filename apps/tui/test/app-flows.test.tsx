@@ -148,7 +148,7 @@ test("discovery names flows left in a retired root flows/ directory", async () =
   await waitFor(() => frame().replace(/[\s┃]/g, "").includes(notice.replace(/\s/g, "")))
 })
 
-test("a directory that declares no flows keeps the quiet home screen", async () => {
+test("a directory that declares no flows shows the hints, then one example prompt", async () => {
   listed = []
   loaded = undefined
   await mount()
@@ -156,8 +156,12 @@ test("a directory that declares no flows keeps the quiet home screen", async () 
   const words = frame().split("\n").map((line) => line.trim()).filter((line) => line !== "")
   const logo = words.indexOf("smithers")
   expect(logo).toBeGreaterThanOrEqual(0)
-  // The hint line follows the logo directly: nothing is invented to fill the space.
+  // The hint line follows the logo directly: no flow is invented to fill the space.
   expect(words[logo + 1]).toMatch(/^\/ commands/)
+  expect(words[logo + 2]).toBe("Try: Where do I edit the startup code, and which test covers it?")
+  // The example is only text: the composer still shows its placeholder and nothing was sent.
+  expect(frame()).toContain("Ask Smithers to change this repository")
+  expect(records()).toEqual([])
 })
 
 test("/flows shows inputs and keys; a flow added after launch says Restart to load and Enter keeps the list", async () => {

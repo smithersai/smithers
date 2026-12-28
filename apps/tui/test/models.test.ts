@@ -41,6 +41,79 @@ describe("seatOf", () => {
   })
 })
 
+describe("portableSeat", () => {
+  const model = (seat: string, provider: string): Models.Model => ({ seat, label: seat, provider })
+  const chatgpt = [model("openai:gpt-6.1-sol", "Codex subscription")]
+  const proxy = [{ ...model("openai:gpt-6.1-sol", "Codex subscription"), proxied: true }]
+  const openaiKey = [model("openai:gpt-6.1-sol", "OpenAI")]
+  const claude = [model("claude-code:opus", "Claude Code")]
+  const anthropicKey = [model("anthropic:claude-opus-5-5", "Anthropic")]
+  const pool = [model("openai:gpt-6-luna", "Account pool")]
+  const opus = Models.aliases.opus!
+
+  test.each<[string, string, ReadonlyArray<Models.Model>, string | undefined]>([
+    // A subscription never becomes a seat an API key could pay for.
+    ["a ChatGPT login", "openai:gpt-6.1-sol", chatgpt, "codex:gpt-6.1-sol"],
+    ["another model on that login", "openai:gpt-6-luna", chatgpt, "codex:gpt-6-luna"],
+    ["an alias on that login", "sol", chatgpt, "codex:gpt-6.1-sol"],
+    ["a Codex seat", "codex:sol", chatgpt, "codex:sol"],
+    ["a Claude Code seat", "claude-code:opus", claude, "claude-code:opus"],
+    ["a Claude alias with no key", "opus", claude, "claude-code:opus"],
+    ["a Claude alias nothing shows a key for", " Opus ", [], "claude-code:opus"],
+    // The pin goes; the kind of login stays, even beside a key.
+    ["a pinned ChatGPT account", "sol@codex-work", openaiKey, "codex:gpt-6.1-sol"],
+    ["a pinned OpenAI seat", "openai:gpt-6.1-sol@codex-default", openaiKey, "codex:gpt-6.1-sol"],
+    ["a pinned Claude account", "opus@claude-work", anthropicKey, "claude-code:opus"],
+    ["a pinned Claude Code seat", "claude-code:opus@claude-work", claude, "claude-code:opus"],
+    // A seat that names the local login keeps it, even beside a proxy.
+    ["a pinned ChatGPT account beside a proxy", "sol@codex-work", proxy, "codex:gpt-6.1-sol"],
+    ["a Codex seat beside a proxy", "codex:gpt-6.1-sol", proxy, "codex:gpt-6.1-sol"],
+    // A key-backed chat stays on its provider.
+    ["an OpenAI key", "openai:gpt-6.1-sol", openaiKey, "openai:gpt-6.1-sol"],
+    ["an Anthropic key", opus, anthropicKey, opus],
+    ["a Claude alias on a key", "opus", anthropicKey, opus],
+    ["a compatible provider", Models.delegateModels.cerebras, [], Models.delegateModels.cerebras],
+    ["a gateway", "openrouter:openai/gpt-6-sol", [], "openrouter:openai/gpt-6-sol"],
+    // Nothing a file can name.
+    ["a pooled ChatGPT account", "openai:gpt-6-luna", pool, undefined],
+    ["a proxied ChatGPT session", "openai:gpt-6.1-sol", proxy, undefined],
+    ["an alias on a proxied ChatGPT session", "sol", proxy, undefined],
+    ["a replay", "replay:/tmp/fix-add.jsonl", [], undefined],
+    ["an unknown provider", "custom:chat", [], undefined],
+    ["a bare model id", "claude-opus-5-5", [], undefined],
+    ["a provider with no model", "openai:", [], undefined],
+    ["the decision model", "jev", [], undefined]
+  ])("%s: %s", (_name, seat, available, expected) => {
+    expect(Models.portableSeat(seat, available)).toBe(expected)
+  })
+
+  const optedIn = { PATH: "", SMITHERS_OPENAI_AUTH: "chatgpt", OPENAI_API_KEY: "fixture-key" }
+  const proxyUrl = "https://proxy.test/model"
+  test.each<[string, Record<string, string>, string | undefined]>([
+    ["names no model when the proxy serves ChatGPT", { ...optedIn, SMITHERS_MODEL_PROXY_URL: proxyUrl }, undefined],
+    [
+      "names no model when the proxy's allowlist includes ChatGPT",
+      { ...optedIn, SMITHERS_MODEL_PROXY_URL: proxyUrl, SMITHERS_MODEL_PROXY_PROVIDERS: "anthropic, chatgpt" },
+      undefined
+    ],
+    [
+      "keeps the Codex login when the proxy leaves ChatGPT out",
+      { ...optedIn, SMITHERS_MODEL_PROXY_URL: proxyUrl, SMITHERS_MODEL_PROXY_PROVIDERS: "anthropic" },
+      "codex:gpt-6.1-sol"
+    ],
+    ["keeps the Codex login with no proxy", optedIn, "codex:gpt-6.1-sol"],
+    [
+      "keeps an API key on its provider beside a proxy",
+      { PATH: "", OPENAI_API_KEY: "fixture-key", SMITHERS_MODEL_PROXY_URL: proxyUrl },
+      "openai:gpt-6.1-sol"
+    ]
+  ])("%s", async (_name, environment, expected) => {
+    const { defaultSeat, models } = await detect(environment)
+    expect(defaultSeat).toBe("openai:gpt-6.1-sol")
+    expect(Models.portableSeat(defaultSeat!, models)).toBe(expected)
+  })
+})
+
 describe("default chat seat", () => {
   test("prefers Cerebras, then Sol, then another available provider", async () => {
     expect((await detect({ CEREBRAS_API_KEY: "test", OPENAI_API_KEY: "test" })).defaultSeat).toBe(
