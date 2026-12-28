@@ -1123,7 +1123,9 @@ export const makeWith = (transport: Transport, options: MakeOptions = {}): Effec
           Effect.provideService(Headers.CurrentRedactedNames, redactedNames),
           Effect.updateService(
             HttpClient.SpanNameGenerator,
-            (name) => (sent) => name(redactedRequest(sent, redactedNames))
+            // Effect 4.2 also passes the request's template. Forward what this Effect passes,
+            // since the published peer range admits versions on both sides of that change.
+            (name) => (sent, ...rest) => name(redactedRequest(sent, redactedNames), ...rest)
           ),
           Effect.updateService(Tracer.Tracer, withRedactedUrl(request)),
           Effect.mapError((error) => mapHttpError(error, redactedNames))

@@ -2412,6 +2412,28 @@ describe("RequestExecutor", () => {
       expect(span.name).toContain(`POST ${redactedUrl}`)
     })
 
+    it("hands a host's span namer the template a newer Effect passes beside the request", async () => {
+      type Namer = (...args: [HttpClientRequest.HttpClientRequest, ...Array<unknown>]) => string
+      const received: Array<Parameters<Namer>> = []
+      const { telemetry } = await traced(
+        (attempted) =>
+          Effect.gen(function*() {
+            // The tested Effect passes the request alone. Call the namer as Effect 4.2 does.
+            const name: Namer = yield* HttpClient.SpanNameGenerator
+            name(attempted, { template: "/v1/:resource" })
+            return response(attempted, { status: 200, body: "{}" })
+          }),
+        (...args: Parameters<Namer>) => {
+          received.push(args)
+          return args[0].method
+        }
+      )
+
+      expect(received.at(-1)?.slice(1)).toEqual([{ template: "/v1/:resource" }])
+      expect(received.at(-1)?.[0].url).toBe(redactedUrl)
+      for (const secret of secrets) expect(telemetry).not.toContain(secret)
+    })
+
     it("records a defect on the span as its class name alone, and fails the caller with it", async () => {
       const defect = new Error("client bug")
       const { exit, spanFailure } = await traced(() => Effect.die(defect))
