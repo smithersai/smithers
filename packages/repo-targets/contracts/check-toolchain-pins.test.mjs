@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
-import { check, environmentFindings, findings, rustFindings, satisfies } from "./check-toolchain-pins.mjs"
+import { actionFindings, check, environmentFindings, findings, rustFindings, satisfies } from "./check-toolchain-pins.mjs"
 import { compare, floorOf, toolchainRefusal } from "./require-toolchain.mjs"
 
 const workspace = {
@@ -19,13 +19,11 @@ const packageJson = JSON.stringify({
   devDependencies: { pnpm: "11.21.0" },
   engines: { node: ">=26.4.0", bun: ">=1.3.0" }
 })
-const flake = `pnpmPinned = pkgs: pkgs.stdenvNoCC.mkDerivation rec {
-  pname = "pnpm";
-  version = "11.21.0";
-};
-packages = [ pkgs.nodejs_26 (pnpmPinned pkgs) ];
-assert pkgs.bun.version == "1.3.14";
-assert pkgs.jujutsu.version == "0.39.0";`
+const flake = [["nodejs", "26.4.0"], ["pnpm", "11.21.0"], ["bun", "1.3.14"], ["jujutsu", "0.39.0"]]
+  .map(([name, version]) => `pkgs.stdenvNoCC.mkDerivation rec {
+  pname = "${name}";
+  version = "${version}";
+};`).join("\n")
 // Quoted keys and values, because that is what the generator emits; a fixture
 // in bare YAML let the ci.yml half of this gate pass while matching nothing.
 const ci = `      - uses: "actions/setup-node@v4"
@@ -63,7 +61,7 @@ test("every file that disagrees is named with both values", () => {
   const drifted = findings({
     workspace,
     packageJson: JSON.stringify({ packageManager: "pnpm@11.20.0", engines: { node: ">=22.0.0", bun: ">=1.2.0" } }),
-    flake: flake.replace("11.21.0", "11.19.0").replace("nodejs_26", "nodejs_24"),
+    flake: flake.replace("11.21.0", "11.19.0").replace("26.4.0", "24.4.1"),
     ci: ci.replace("1.3.14", "1.2.9"),
     nodeVersion: "20.11.0\n"
   })
@@ -72,20 +70,68 @@ test("every file that disagrees is named with both values", () => {
     "package.json devDependencies.pnpm is undefined; WORKSPACE.ts declares pnpm@11.21.0",
     "package.json engines.node is \">=22.0.0\"; WORKSPACE.ts declares >=26.4.0",
     "package.json engines.bun is \">=1.2.0\"; WORKSPACE.ts declares >=1.3.0",
+    "flake.nix pins nodejs 24.4.1; .node-version declares 20.11.0",
     "flake.nix pins pnpm 11.19.0; WORKSPACE.ts declares 11.21.0",
-    "flake.nix uses nodejs_24; WORKSPACE.ts declares Node >=26.4.0",
     ".node-version pins node 20.11.0; WORKSPACE.ts declares >=26.4.0",
     "ci.yml installs bun 1.2.9; WORKSPACE.ts declares >=1.3.0",
     "ci.yml pins bun 1.2.9; WORKSPACE.ts declares 1.3.14"
   ])
 })
 
-test("a flake without the pnpm pin or a Node package is a finding, not a pass", () => {
+test("a flake that pins none of the toolchain is a finding for each tool, not a pass", () => {
   assert.deepEqual(findings({ workspace, packageJson, flake: "{ }", ci, nodeVersion }), [
-    "flake.nix pins no pnpm tarball (expected pname = \"pnpm\"; version = \"...\")",
-    "flake.nix names no nodejs_<major> package",
-    "flake.nix pins no bun version assertion",
-    "flake.nix pins no jujutsu version assertion"
+    "flake.nix pins no nodejs archive (expected pname = \"nodejs\"; version = \"...\")",
+    "flake.nix pins no pnpm archive (expected pname = \"pnpm\"; version = \"...\")",
+    "flake.nix pins no bun archive (expected pname = \"bun\"; version = \"...\")",
+    "flake.nix pins no jujutsu archive (expected pname = \"jujutsu\"; version = \"...\")"
+  ])
+})
+
+// The flake once asserted `pkgs.bun.version == "1.4.1"` and took `pkgs.nodejs_26`. This gate read both strings and
+// passed, while flake.lock resolved Bun 1.3.13, jj 0.44.0 and Node 26.8.1, so `nix develop` failed for everyone.
+test("a toolchain package taken from nixpkgs is a finding, whatever version text sits beside it", () => {
+  const moving = `${flake}
+packages = [
+  pkgs.nodejs_26
+  (assert pkgs.bun.version == "1.3.14"; pkgs.bun)
+  pkgs.jujutsu
+  pkgs.ripgrep
+];`
+  assert.deepEqual(findings({ workspace, packageJson, flake: moving, ci, nodeVersion }), [
+    "flake.nix uses pkgs.nodejs_26, which moves with flake.lock; use the pinned nodejs archive",
+    "flake.nix uses pkgs.bun, which moves with flake.lock; use the pinned bun archive",
+    "flake.nix uses pkgs.bun, which moves with flake.lock; use the pinned bun archive",
+    "flake.nix uses pkgs.jujutsu, which moves with flake.lock; use the pinned jujutsu archive"
+  ])
+})
+
+test("every workflow action is pinned to a commit or an image digest", () => {
+  const sha = "11d5960a326750d5838078e36cf38b85af677262"
+  const pinned = `      - uses: actions/checkout@${sha}
+      - "uses": 'acme/tools/setup@${sha}' # v4
+        uses: "docker://acme/lint@sha256:${"a".repeat(64)}"
+      - uses: ./.github/actions/local
+      # - uses: actions/checkout@v4
+      - run: echo "uses: actions/checkout@v4"
+`
+  assert.deepEqual(actionFindings({ "ci.yml": pinned }), [])
+  for (const action of [
+    "actions/checkout@v4",
+    "acme/uphill@main",
+    "actions/checkout",
+    `actions/checkout@${sha.slice(0, 39)}`,
+    `actions/checkout@${sha}0`,
+    "docker://acme/lint:1.7",
+    "docker://acme/lint@sha256:abc"
+  ]) {
+    for (const line of [`      - uses: ${action}\n`, `        "uses": "${action}"\n`, `- uses: '${action}' # pinned\n`]) {
+      assert.deepEqual(actionFindings({ "ci.yml": pinned, "uphill.yml": line }), [
+        `uphill.yml uses ${action}; pin it to a 40-character commit SHA`
+      ])
+    }
+  }
+  assert.deepEqual(actionFindings({ "empty.yml": "      - uses:\n        with: {}\n" }), [
+    "empty.yml uses no action; pin it to a 40-character commit SHA"
   ])
 })
 
@@ -151,7 +197,9 @@ test("the node file must hold one exact release", () => {
 test("the node file may run ahead of the floor the workspace declares", () => {
   // The floor is the oldest Node the code supports; the file is the exact
   // release every environment runs, and the maintainer's is newer than that.
-  assert.deepEqual(findings({ workspace, packageJson, flake, ci, nodeVersion: "26.10.0\n" }), [])
+  // The flake follows the file, so `nix develop` runs that release too.
+  const ahead = flake.replace("26.4.0", "26.10.0")
+  assert.deepEqual(findings({ workspace, packageJson, flake: ahead, ci, nodeVersion: "26.10.0\n" }), [])
 })
 
 test("every Rust toolchain a build file names is the rust-toolchain.toml channel", () => {
@@ -262,8 +310,8 @@ test("Bun and jj pins are required in the flake and CI", () => {
     ["", "", "flake.nix pins no bun"],
     ["", "", "flake.nix pins no jujutsu"],
     ["", "", "ci.yml installs no jj-cli"],
-    ['\nassert pkgs.bun.version == "1.2.0";', ci, "flake.nix pins bun 1.2.0"],
-    ['\nassert pkgs.jujutsu.version == "0.38.0";', ci, "flake.nix pins jujutsu 0.38.0"],
+    ['\npname = "bun";\nversion = "1.2.0";', ci, "flake.nix pins bun 1.2.0"],
+    ['\npname = "jujutsu";\nversion = "0.38.0";', ci, "flake.nix pins jujutsu 0.38.0"],
     [flake, ci + '\n tool: jj-cli@0.38.0', "ci.yml installs jj 0.38.0"]
   ]) {
     assert.ok(findings({ workspace: declared, packageJson, flake: flakeText, ci: ciText, nodeVersion }).some((item) => item.startsWith(expected)), expected)

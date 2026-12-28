@@ -3,8 +3,8 @@
  *
  * `.smithers/WORKSPACE.ts` declares the Node and Bun runtimes and the pnpm
  * version once. Other files spell the same facts in their own syntax:
- * package.json (`engines`, `packageManager`, `devDependencies.pnpm`), flake.nix (the pinned pnpm
- * tarball and the Node major), `.node-version` (the exact Node every
+ * package.json (`engines`, `packageManager`, `devDependencies.pnpm`), flake.nix (the Node, pnpm,
+ * Bun and jj archives it fetches by digest), `.node-version` (the exact Node every
  * environment runs), and the generated CI workflows (the releases the runners
  * install). This gate reports every disagreement with the declaration.
  *
@@ -15,6 +15,10 @@
  * The prepared microVM environment installs the releases the
  * `Environment.Toolchain` row of `.smithers/target-index.json` pins;
  * `environmentFindings` holds that row to the same sources.
+ *
+ * An action is a tool the runner downloads and executes too, so
+ * `actionFindings` holds every `uses:` in a workflow to one commit or image
+ * digest.
  *
  * Run as `node packages/repo-targets/contracts/check-toolchain-pins.mjs`; `findings` is the pure
  * comparison the test drives with fixtures.
@@ -77,16 +81,24 @@ export const findings = ({ workspace, packageJson, flake, ci, nodeVersion }) => 
   if (manifest.engines?.bun !== bunRuntime.version) {
     out.push(`package.json engines.bun is ${JSON.stringify(manifest.engines?.bun)}; WORKSPACE.ts declares ${bunRuntime.version}`)
   }
-  const pnpmPin = /pname = "pnpm";\s*version = "([^"]+)"/.exec(flake)
-  if (pnpmPin === null) out.push("flake.nix pins no pnpm tarball (expected pname = \"pnpm\"; version = \"...\")")
-  else if (pnpmPin[1] !== packageManager.version) {
-    out.push(`flake.nix pins pnpm ${pnpmPin[1]}; WORKSPACE.ts declares ${packageManager.version}`)
-  }
-  const nodeMajor = floorOf(runtime.version)[0]
-  const nodeAttrs = [...new Set([...flake.matchAll(/nodejs_(\d+)/g)].map((match) => match[1]))]
-  if (nodeAttrs.length === 0) out.push("flake.nix names no nodejs_<major> package")
-  for (const major of nodeAttrs) {
-    if (Number(major) !== nodeMajor) out.push(`flake.nix uses nodejs_${major}; WORKSPACE.ts declares Node ${runtime.version}`)
+  // The flake fetches each release itself. A nixpkgs attribute such as
+  // `pkgs.nodejs_26` or `pkgs.bun` is whatever flake.lock resolves, which this
+  // gate cannot read: an assertion on `pkgs.bun.version` passed here while
+  // `nix develop` failed on it.
+  for (const [name, version, source] of [
+    ["nodejs", nodeVersion.trim(), nodeVersionFile],
+    ["pnpm", packageManager.version, "WORKSPACE.ts"],
+    ["bun", workspace.bunVersion, "WORKSPACE.ts"],
+    ["jujutsu", workspace.jjVersion, "WORKSPACE.ts"]
+  ]) {
+    const pins = [...flake.matchAll(new RegExp(`pname = "${name}";\\s*version = "([^"]+)"`, "g"))]
+    if (pins.length === 0) out.push(`flake.nix pins no ${name} archive (expected pname = "${name}"; version = "...")`)
+    for (const [, pin] of pins) {
+      if (pin !== version) out.push(`flake.nix pins ${name} ${pin}; ${source} declares ${version}`)
+    }
+    for (const [use] of flake.matchAll(new RegExp(`\\bpkgs\\.${name}(?:_\\d+)?\\b`, "g"))) {
+      out.push(`flake.nix uses ${use}, which moves with flake.lock; use the pinned ${name} archive`)
+    }
   }
   // The Node the runners install is `.node-version`, which every other
   // environment reads too: `.github/scripts/ci/cloud.sh` bootstraps from it and fnm,
@@ -116,11 +128,6 @@ export const findings = ({ workspace, packageJson, flake, ci, nodeVersion }) => 
       out.push(`ci.yml installs bun ${release}; WORKSPACE.ts declares ${bunRuntime.version}`)
     }
     if (release !== workspace.bunVersion) out.push(`ci.yml pins bun ${release}; WORKSPACE.ts declares ${workspace.bunVersion}`)
-  }
-  for (const [name, version] of [["bun", workspace.bunVersion], ["jujutsu", workspace.jjVersion]]) {
-    const pin = new RegExp(`assert pkgs\\.${name}\\.version == "([^"\\s]+)";`).exec(flake)
-    if (pin === null) out.push(`flake.nix pins no ${name} version assertion`)
-    else if (pin[1] !== version) out.push(`flake.nix pins ${name} ${pin[1]}; WORKSPACE.ts declares ${version}`)
   }
   const jjPins = [...ci.matchAll(/jj-cli@([^"\s]+)/g)]
   if (jjPins.length === 0) out.push("ci.yml installs no jj-cli release")
@@ -169,6 +176,22 @@ export const rustFindings = ({ toolchain, files }) => {
   return out
 }
 
+/** A `uses:` a later push cannot change: a commit, an image digest, or a file of this repository. */
+const fixedAction = /^(?:[\w.-]+\/[\w./-]+@[0-9a-f]{40}|docker:\/\/[^\s@]+@sha256:[0-9a-f]{64}|\.\/\S+)$/
+
+/**
+ * Every `uses:` in `workflows` (path to text) that names a tag or a branch,
+ * one line each. Whoever can move that ref runs code in this repository's CI
+ * with the job's token.
+ */
+export const actionFindings = (workflows) =>
+  Object.entries(workflows).flatMap(([path, text]) =>
+    [...text.matchAll(/^[ \t]*(?:-[ \t]+)?["']?uses["']?:[ \t]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s#]*))/gm)]
+      .map(([, double, single, bare]) => double ?? single ?? bare)
+      .filter((action) => !fixedAction.test(action))
+      .map((action) => `${path} uses ${action || "no action"}; pin it to a 40-character commit SHA`)
+  )
+
 /**
  * The disagreements between the index's one `Environment.Toolchain` row and
  * the files that pin the same releases: `.node-version`, WORKSPACE.ts (pnpm,
@@ -205,11 +228,14 @@ export const environmentFindings = ({ index, workspace, nodeVersion, ci, toolcha
   return out
 }
 
-/** Reads the four files of the real repository and compares them. */
+/** Reads the files of the real repository and compares them. */
 export const check = async (root = repoRoot) => {
   const workspace = await import(pathToFileURL(resolve(root, ".smithers/WORKSPACE.ts")).href)
-  const ci = ["ci.yml", "platform.yml"].map((file) =>
-    readFileSync(resolve(root, ".github/workflows", file), "utf8")).join("\n")
+  const workflows = Object.fromEntries(readdirSync(resolve(root, ".github/workflows")).map((name) => {
+    const path = `.github/workflows/${name}`
+    return [path, readFileSync(resolve(root, path), "utf8")]
+  }))
+  const ci = ["ci.yml", "platform.yml"].map((file) => workflows[`.github/workflows/${file}`]).join("\n")
   return findings({
     workspace,
     packageJson: readFileSync(resolve(root, "package.json"), "utf8"),
@@ -218,11 +244,11 @@ export const check = async (root = repoRoot) => {
     nodeVersion: readFileSync(resolve(root, nodeVersionFile), "utf8")
   }).concat(rustFindings({
     toolchain: readFileSync(resolve(root, "rust-toolchain.toml"), "utf8"),
-    files: Object.fromEntries([
-      ...readdirSync(resolve(root, ".github/workflows")).map((name) => `.github/workflows/${name}`),
-      ...rustPinFiles
-    ].map((path) => [path, readFileSync(resolve(root, path), "utf8")]))
-  })).concat(environmentFindings({
+    files: {
+      ...workflows,
+      ...Object.fromEntries(rustPinFiles.map((path) => [path, readFileSync(resolve(root, path), "utf8")]))
+    }
+  })).concat(actionFindings(workflows)).concat(environmentFindings({
     index: readFileSync(resolve(root, ".smithers/target-index.json"), "utf8"),
     workspace,
     nodeVersion: readFileSync(resolve(root, nodeVersionFile), "utf8"),

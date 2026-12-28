@@ -1,4 +1,6 @@
-{ nixpkgs, systems }:
+# `nodePinned` builds the Node release this repository's flake pins. A project
+# that names no `toolchains.node` gets that one, not the lock's moving nodejs.
+{ nixpkgs, systems, nodePinned }:
 # Capture defaults outside the recursive argument set.
 let
   lib = nixpkgs.lib;
@@ -30,7 +32,7 @@ let
         builtins.match glob.include path != null &&
         !builtins.any (exclude: builtins.match exclude path != null) glob.exclude) paths;
       inputsOf = target: target.inputs ++ lib.concatMap matches (target.globs or []);
-      node = toolchains.node or pkgs.nodejs_26;
+      node = toolchains.node or (nodePinned pkgs);
       manager = import ./pnpm.nix {
         inherit pkgs node;
         inherit (graph.pnpm) registry version;
@@ -106,14 +108,14 @@ let
   commands = pkgs: node: import ./cli.nix { inherit pkgs node; };
 in {
   inherit mkProject;
-  affectedCli = pkgs: (commands pkgs pkgs.nodejs_26).cli;
+  affectedCli = pkgs: (commands pkgs (nodePinned pkgs)).cli;
   mkFlake = { src, packages, checks ? {}, devShell ? _: [], shellHook ? "", toolchains ? _: {},
               affected ? false, nixpkgs ? defaultNixpkgs, systems ? defaultSystems }:
     let
       projects = lib.genAttrs systems (system:
         let pkgs = nixpkgs.legacyPackages.${system};
             pins = toolchains pkgs;
-            cli = commands pkgs (pins.node or pkgs.nodejs_26);
+            cli = commands pkgs (pins.node or (nodePinned pkgs));
         in (mkProject { inherit pkgs src; toolchains = pins; }) // { inherit pkgs cli; });
       select = labels: builtins.mapAttrs (_: project:
         builtins.mapAttrs (_: project.build) labels) projects;

@@ -9,8 +9,15 @@ jobs:
       pull-requests: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@v2
-      - uses: wevm/uphill@main
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.1
+      # The action installs the latest Uphill release unless `version` names
+      # one, so the commit alone would leave the binary it runs unpinned.
+      - uses: wevm/uphill@be346eff77ac5027a7ffc0d2467e9eb3a93ea573
+        with:
+          version: 0.0.15
