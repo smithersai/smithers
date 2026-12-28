@@ -241,18 +241,21 @@ export interface Listed {
 export const list = (root: string): Effect.Effect<{ readonly packs: ReadonlyArray<Listed> }, CliError.Refused> =>
   Effect.gen(function*() {
     const flowsOf = (bundle: PackBundle.Bundle) => bundle.files.flatMap((file) => PackBundle.flowOf(file.path) ?? [])
-    const kept = yield* Effect.forEach(yield* PackStore.names(root), (name) =>
-      PackStore.read(root, name).pipe(Effect.match({
-        onFailure: (cause): Listed => ({ name, state: "modified", flows: [], problem: cause.message }),
-        onSuccess: (pack): Listed => ({
-          name,
-          state: "kept",
-          version: pack.manifest.version,
-          digest: pack.digest,
-          source: pack.source,
-          flows: flowsOf(pack)
-        })
-      })))
+    const kept = yield* Effect.forEach(
+      yield* PackStore.names(root),
+      (name) =>
+        PackStore.read(root, name).pipe(Effect.match({
+          onFailure: (cause): Listed => ({ name, state: "modified", flows: [], problem: cause.message }),
+          onSuccess: (pack): Listed => ({
+            name,
+            state: "kept",
+            version: pack.manifest.version,
+            digest: pack.digest,
+            source: pack.source,
+            flows: flowsOf(pack)
+          })
+        }))
+    )
     const builtin = [...(yield* BuiltinPacks.all)].map(([name, bundle]): Listed => ({
       name,
       state: "builtin",
@@ -322,7 +325,9 @@ export const trial = (
     const names = descriptors.map((entry) => entry.name)
     const flow = options.flow ?? (names.length === 1 ? names[0]! : undefined)
     if (flow === undefined || !names.includes(flow)) {
-      return yield* Effect.fail(new CliError.UsageError({ message: `Choose one flow with --flow: ${names.join(", ")}` }))
+      return yield* Effect.fail(
+        new CliError.UsageError({ message: `Choose one flow with --flow: ${names.join(", ")}` })
+      )
     }
     const input = options.data === undefined ? exampleOf(bundle, flow) : yield* parseData(options.data)
     if (input === undefined) {
@@ -387,13 +392,18 @@ export const keep = (
     const flows = inspection.flows.map((flow) => flow.name)
     const outcome = { name, version, digest, source, directory: `${Project.packsDirectory("")}/${name}`, flows }
     if (inspection.problems.length > 0) {
-      return yield* Effect.fail(refused("pack_refused", `Pack ${name} cannot be kept. ${inspection.problems.join(". ")}`))
+      return yield* Effect.fail(
+        refused("pack_refused", `Pack ${name} cannot be kept. ${inspection.problems.join(". ")}`)
+      )
     }
     if ((yield* PackStore.names(options.root)).includes(name)) {
       const existing = yield* PackStore.read(options.root, name)
       if (existing.digest === digest) return { ...outcome, changed: false }
       return yield* Effect.fail(
-        refused("pack_exists", `This project keeps a different pack named ${name}. Run smthrs pack remove ${name} first`)
+        refused(
+          "pack_exists",
+          `This project keeps a different pack named ${name}. Run smthrs pack remove ${name} first`
+        )
       )
     }
     const taken = new Set((yield* (yield* Registry.Registry).list()).map((entry) => entry.name))
@@ -537,7 +547,9 @@ export const share = (
     const undeclared = scanned.descriptors.filter((entry) => !Object.hasOwn(entry.frontmatter, "capabilities"))
       .map((entry) => `Flow ${entry.name} does not declare its capabilities`)
     if (problems.length + undeclared.length > 0) {
-      return yield* Effect.fail(refused("pack_refused", `Nothing was shared. ${[...undeclared, ...problems].join(". ")}`))
+      return yield* Effect.fail(
+        refused("pack_refused", `Nothing was shared. ${[...undeclared, ...problems].join(". ")}`)
+      )
     }
     // Opening a pack file bounds its encoded size, which JSON escaping can raise
     // well past the raw contents `PackBundle.make` measured.
@@ -556,7 +568,9 @@ export const share = (
     const file = resolve(options.cwd, options.output)
     yield* Effect.try({
       try: () => {
-        if (!statSync(dirname(file)).isDirectory()) throw refused("unsafe_pack_path", `${dirname(file)} is not a directory`)
+        if (!statSync(dirname(file)).isDirectory()) {
+          throw refused("unsafe_pack_path", `${dirname(file)} is not a directory`)
+        }
         writeFileSync(file, text, { encoding: "utf8", flag: "wx" })
       },
       catch: (cause) =>

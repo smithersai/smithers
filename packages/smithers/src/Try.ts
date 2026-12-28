@@ -104,8 +104,7 @@ export class Checker extends Context.Service<Checker, {
   readonly check: (directory: string) => Effect.Effect<Check, CliError.Refused>
 }>()("@smthrs/cli/Try/Checker") {}
 
-const unavailable = (message: string) =>
-  new CliError.Refused({ fault: "infra", code: "practice_unavailable", message })
+const unavailable = (message: string) => new CliError.Refused({ fault: "infra", code: "practice_unavailable", message })
 
 /**
  * The check on this process's own runtime. The child receives none of the

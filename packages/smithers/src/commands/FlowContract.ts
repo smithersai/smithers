@@ -194,8 +194,11 @@ const render = (descriptor: Descriptor.FlowDescriptor, executionDigest: string, 
     const executable = yield* Executable.fromDescriptor(descriptor, { delegates: [offline] })
     return yield* Effect.gen(function*() {
       const runtime = yield* FlowRuntime.FlowRuntime
-      return yield* Effect.forEach(inputs, (args, index) =>
-        runtime.execute(executable.flow, { payload: { input: { args } }, executionId: `flow-contract/${index}` }))
+      return yield* Effect.forEach(
+        inputs,
+        (args, index) =>
+          runtime.execute(executable.flow, { payload: { input: { args } }, executionId: `flow-contract/${index}` })
+      )
     }).pipe(
       Effect.provide(
         Layer.mergeAll(executable.layer, renderLayer).pipe(

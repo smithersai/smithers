@@ -165,10 +165,13 @@ describe("a pack bundle", () => {
     ["a fixture that is not JSON", [flowFile, { path: "flows/triage/fixtures/a.json", contents: "{" }]],
     ["paths a case-insensitive disk would merge", [flowFile, { ...flowFile, path: "flows/Triage/flow.mdx" }]],
     ["no flow", []],
-    ["too many files", Array.from({ length: PackBundle.maximumFiles + 1 }, (_, index) => ({
-      ...flowFile,
-      path: `flows/f${index}/flow.mdx`
-    }))],
+    [
+      "too many files",
+      Array.from({ length: PackBundle.maximumFiles + 1 }, (_, index) => ({
+        ...flowFile,
+        path: `flows/f${index}/flow.mdx`
+      }))
+    ],
     ["too many bytes", [{ ...flowFile, contents: "x".repeat(PackBundle.maximumBytes + 1) }]]
   ])("refuses %s", async (_label, files) => {
     expect(await refusal(bundleOf(files))).toMatchObject({ code: "invalid_pack" })
@@ -305,7 +308,13 @@ Read the report.\u001b[2J
 
   it("stops loading an edited pack, says so, keeps the other flows, and never deletes the edit", async () => {
     const root = author(markdown("capabilities: []", "The project's own flow."))
-    await pack(root, "keep", "release-notes", "--digest", (await pack(root, "inspect", "release-notes")).document["digest"])
+    await pack(
+      root,
+      "keep",
+      "release-notes",
+      "--digest",
+      (await pack(root, "inspect", "release-notes")).document["digest"]
+    )
     const flow = join(root, ".smithers/packs/release-notes/flows/release-notes/flow.mdx")
     const original = readFileSync(flow, "utf8")
     const items = async () => {
@@ -497,32 +506,39 @@ describe("consent at a terminal", () => {
 describe("a host that stays up", () => {
   it("sees a pack kept, edited, made incompatible and removed at each refresh", async () => {
     const root = project()
-    const names = await Effect.runPromise(Effect.gen(function*() {
-      const registry = yield* Registry.Registry
-      const seen: Array<ReadonlyArray<string>> = []
-      const look = Effect.gen(function*() {
-        yield* registry.refresh()
-        seen.push((yield* registry.list()).map((entry) => entry.name))
-        return (yield* registry.warnings()).map((warning) => warning.message)
-      })
-      yield* look
-      const flows: ReadonlyArray<Pack.File> = [{ path: "flows/notes/flow.mdx", contents: markdown() }]
-      const good = yield* PackBundle.make(PackBundle.manifest("notes", "1.0.0"), flows)
-      yield* PackStore.write(root, good, "notes.pack.json")
-      yield* look
-      expect(yield* registry.runPrompt("notes", { args: "hello" })).toContain("hello")
-      const flow = join(root, ".smithers/packs/notes/flows/notes/flow.mdx")
-      writeFileSync(flow, markdown("capabilities: [\"net:*\"]"))
-      expect((yield* look).join()).toContain("not loaded")
-      writeFileSync(flow, markdown())
-      yield* PackStore.remove(root, "notes")
-      const future = new Pack.Manifest({ name: "notes", version: "9.0.0", flows: ["flows"], requires: { smithers: ">=99" } })
-      yield* PackStore.write(root, yield* PackBundle.make(future, flows), "notes.pack.json")
-      expect((yield* look).join()).toContain("requires Smithers >=99")
-      yield* PackStore.remove(root, "notes")
-      yield* look
-      return seen
-    }).pipe(Effect.provide(NodeControl.layerRegistry(root))))
+    const names = await Effect.runPromise(
+      Effect.gen(function*() {
+        const registry = yield* Registry.Registry
+        const seen: Array<ReadonlyArray<string>> = []
+        const look = Effect.gen(function*() {
+          yield* registry.refresh()
+          seen.push((yield* registry.list()).map((entry) => entry.name))
+          return (yield* registry.warnings()).map((warning) => warning.message)
+        })
+        yield* look
+        const flows: ReadonlyArray<Pack.File> = [{ path: "flows/notes/flow.mdx", contents: markdown() }]
+        const good = yield* PackBundle.make(PackBundle.manifest("notes", "1.0.0"), flows)
+        yield* PackStore.write(root, good, "notes.pack.json")
+        yield* look
+        expect(yield* registry.runPrompt("notes", { args: "hello" })).toContain("hello")
+        const flow = join(root, ".smithers/packs/notes/flows/notes/flow.mdx")
+        writeFileSync(flow, markdown("capabilities: [\"net:*\"]"))
+        expect((yield* look).join()).toContain("not loaded")
+        writeFileSync(flow, markdown())
+        yield* PackStore.remove(root, "notes")
+        const future = new Pack.Manifest({
+          name: "notes",
+          version: "9.0.0",
+          flows: ["flows"],
+          requires: { smithers: ">=99" }
+        })
+        yield* PackStore.write(root, yield* PackBundle.make(future, flows), "notes.pack.json")
+        expect((yield* look).join()).toContain("requires Smithers >=99")
+        yield* PackStore.remove(root, "notes")
+        yield* look
+        return seen
+      }).pipe(Effect.provide(NodeControl.layerRegistry(root)))
+    )
     expect(names).toEqual([[], ["notes"], [], [], []])
   })
 })

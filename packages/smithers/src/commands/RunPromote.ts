@@ -215,9 +215,9 @@ export const evidence = Effect.fn("RunPromote.evidence")(function*(runId: string
 /**
  * The flow name to suggest when a completed run is worth saving: one of this
  * project's Markdown flows, not already a saved flow, that {@link propose}
- * accepts under this name with no other option. Anything else, including a
- * failed read, is `undefined`, so a suggestion never names a save that would be
- * refused and never changes how the verb that asked for it ends.
+ * accepts under this name with no other option. Anything else, including a read
+ * that fails with a typed error, is `undefined`, so a suggestion never names a
+ * save that would be refused. Cancellation and defects still reach the caller.
  *
  * @category getters
  * @since 1.0.0
@@ -240,7 +240,7 @@ export const suggestedName = (
       Effect.provide(NodeServices.layer)
     )
     return name
-  }).pipe(Effect.catchCause(() => Effect.succeed(undefined)))
+  }).pipe(Effect.catch(() => Effect.succeed(undefined)))
 
 /** The run's flow, exactly as it ran. */
 const sourceOf = (evidence: Evidence) =>
@@ -614,7 +614,9 @@ export const accept = Effect.fn("RunPromote.accept")(function*(proposal: Proposa
         : new CliError.Refused({
           fault: "infra",
           code: "flow_not_written",
-          message: `The flow could not be written (${(cause as NodeJS.ErrnoException).code ?? "unknown"}). Nothing was kept.`
+          message: `The flow could not be written (${
+            (cause as NodeJS.ErrnoException).code ?? "unknown"
+          }). Nothing was kept.`
         })
   })
   const check = yield* registry.refresh().pipe(

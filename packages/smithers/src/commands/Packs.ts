@@ -37,7 +37,9 @@ export const renderInspection = (pack: PackManager.Inspection): string =>
   page([
     `${pack.name} ${pack.version} (${pack.source.kind}: ${pack.source.label})`,
     `Digest  ${pack.digest}`,
-    `Needs   Smithers ${pack.requires ?? "any version"}; this is ${pack.runtime}${pack.compatible ? "" : " (not compatible)"}`,
+    `Needs   Smithers ${pack.requires ?? "any version"}; this is ${pack.runtime}${
+      pack.compatible ? "" : " (not compatible)"
+    }`,
     "Flows",
     ...pack.flows.flatMap((flow) => [`  ${flow.name}: ${flow.description}`, `    ${authority(flow)}`]),
     "Files",
@@ -48,9 +50,11 @@ export const renderInspection = (pack: PackManager.Inspection): string =>
   ])
 
 const renderList = (packs: ReadonlyArray<PackManager.Listed>): string =>
-  page(packs.map((pack) =>
-    `${pack.name} ${pack.version ?? ""} [${pack.state}] ${pack.problem ?? pack.flows.join(", ")}`.replace("  ", " ")
-  ))
+  page(
+    packs.map((pack) =>
+      `${pack.name} ${pack.version ?? ""} [${pack.state}] ${pack.problem ?? pack.flows.join(", ")}`.replace("  ", " ")
+    )
+  )
 
 /**
  * Create the pack command group. Handlers load the pack modules on first use,

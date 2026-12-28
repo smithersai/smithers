@@ -7,7 +7,7 @@ import * as AgentSession from "@smthrs/agent/AgentSession"
 import { Control, type ControlSchema } from "@smthrs/control"
 import * as Descriptor from "@smthrs/registry/Descriptor"
 import * as Registry from "@smthrs/registry/Registry"
-import { Effect, Option, Stream } from "effect"
+import { Cause, Effect, Exit, Option, Stream } from "effect"
 import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -222,6 +222,19 @@ describe("suggesting a save", () => {
 
   it("stays silent when the control plane cannot answer", async () => {
     expect(await run(RunPromote.suggestedName(runId, root))).toBeUndefined()
+  })
+
+  it.each<[string, Effect.Effect<never>, (cause: Cause.Cause<never>) => boolean]>([
+    ["cancellation", Effect.interrupt, Cause.hasInterruptsOnly],
+    ["a defect", Effect.die("broken control plane"), Cause.hasDies]
+  ])("does not swallow %s", async (_name, stopped, matches) => {
+    const exit = await run(Effect.gen(function*() {
+      const control = Control.make({ ...(yield* Control.Control), list: () => stopped })
+      return yield* Effect.exit(
+        RunPromote.suggestedName(runId, root).pipe(Effect.provideService(Control.Control, control))
+      )
+    }))
+    expect(Exit.isFailure(exit) && matches(exit.cause)).toBe(true)
   })
 })
 

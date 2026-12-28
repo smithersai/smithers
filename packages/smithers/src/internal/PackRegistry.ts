@@ -9,7 +9,7 @@
  * @since 1.0.0
  */
 
-import { type Descriptor, Discovery, type ExecutionSnapshot, Registry } from "@smthrs/registry"
+import { type Descriptor, type Discovery, type ExecutionSnapshot, Registry } from "@smthrs/registry"
 import { Effect, type FileSystem, Layer, type Path, Ref, Semaphore } from "effect"
 import { packageVersion } from "../Version.ts"
 import * as PackStore from "./PackStore.ts"

@@ -41,7 +41,9 @@ type Reply = {
   readonly result?: {
     readonly isError?: boolean
     readonly content?: ReadonlyArray<{ readonly text: string }>
-    readonly tools?: ReadonlyArray<{ readonly name: string; readonly annotations?: { readonly readOnlyHint?: boolean } }>
+    readonly tools?: ReadonlyArray<
+      { readonly name: string; readonly annotations?: { readonly readOnlyHint?: boolean } }
+    >
     readonly instructions?: string
   }
 }

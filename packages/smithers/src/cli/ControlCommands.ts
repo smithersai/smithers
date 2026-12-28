@@ -50,20 +50,21 @@ import * as TargetApprovals from "./TargetApprovals.ts"
 const saves = new WeakMap<object, Presentation.Next>()
 
 /** Reads whether the completed local run an answer names is worth saving, and remembers the follow-up if so. */
-const offerSave = (connection: Bridge.ConnectionOptions, runtime: Bridge.Runtime) =>
-(answer: unknown): Effect.Effect<void, never, Control.Control> => {
-  const document = asRecord(answer)
-  const { runId, status } = document
-  if (status !== "completed" || typeof runId !== "string" || Bridge.isRemote(connection, runtime)) return Effect.void
-  return Effect.map(RunPromote.suggestedName(runId, Bridge.configuration(connection, runtime).root), (name) => {
-    if (name !== undefined) {
-      saves.set(document, {
-        command: `flow save ${Presentation.quote(runId)} --name ${name}`,
-        description: "Save as flow: reuse this task with new input. Shows the proposed files, and writes nothing"
-      })
-    }
-  })
-}
+const offerSave =
+  (connection: Bridge.ConnectionOptions, runtime: Bridge.Runtime) =>
+  (answer: unknown): Effect.Effect<void, never, Control.Control> => {
+    const document = asRecord(answer)
+    const { runId, status } = document
+    if (status !== "completed" || typeof runId !== "string" || Bridge.isRemote(connection, runtime)) return Effect.void
+    return Effect.map(RunPromote.suggestedName(runId, Bridge.configuration(connection, runtime).root), (name) => {
+      if (name !== undefined) {
+        saves.set(document, {
+          command: `flow save ${Presentation.quote(runId)} --name ${name}`,
+          description: "Save as flow: reuse this task with new input. Shows the proposed files, and writes nothing"
+        })
+      }
+    })
+  }
 
 /** A verb's usual follow-ups, then the one {@link offerSave} remembered for its answer. */
 const withSave = (usual: Presentation.FollowUps): Presentation.FollowUps => (data, args) => {
