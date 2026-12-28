@@ -1,8 +1,8 @@
 import { DEVICE_PERSON_HEADER, ROLES, SESSION_ROUTE, SIGN_IN, SIGN_IN_FAILED, SIGN_IN_FAILED_PARAM, signInHref } from "@smthrs/mvp/contracts/auth"
 import { Schema } from "effect"
-import { MCP_OAUTH_AUTHORIZE_ROUTE, MCP_SCOPES, type McpConsentDetails } from "../../../mvp/src/features/mcp/contract.ts"
-import * as Copy from "../../../mvp/src/features/mcp/copy.ts"
-import { consentView, verifiedRedirect } from "../../../mvp/src/features/mcp/view.ts"
+import { MCP_OAUTH_AUTHORIZE_ROUTE, MCP_SCOPES, type McpConsentDetails } from "@smthrs/mvp/contracts/mcp"
+import * as Copy from "@smthrs/mvp/mcp/copy"
+import { consentView, verifiedRedirect } from "@smthrs/mvp/mcp/view"
 import "./cloud.css"
 
 // The terminal client shares the MCP contract and presentation with the repository app.

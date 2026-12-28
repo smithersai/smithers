@@ -33,6 +33,8 @@ export default {
   plugins: [],
   test: {
     ...original.test,
+    // Startup clears a stale cache. Clearing the package's own would break the files that run beside this one.
+    fsModuleCachePath: resolve(process.cwd(), ".vitest-transforms"),
     globalSetup: original.test.globalSetup.map(hook),
     setupFiles: original.test.setupFiles.map(hook),
     include: ["probe.test.js"],

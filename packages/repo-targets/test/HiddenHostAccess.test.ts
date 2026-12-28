@@ -235,6 +235,23 @@ describe("hiddenHostAccess", () => {
     ])
   })
 
+  it("passes a host module name that is only compared, and still reports one that is loaded or kept", () => {
+    const bundle = [
+      "// packages/lib/src/a.ts",
+      "if (name === \"node:module\" || \"bun:ffi\" != name) count++;",
+      "if (name.startsWith(\"node:\") || name.startsWith(\"bun:\")) builtins.push(name);",
+      "const id = name === \"node:fs\" ? \"node:fs\" : fallback;",
+      "load(\"node:vm\"); names.push(\"node:os\"); startsWith(\"node:net\"); id || \"node:dns\";"
+    ].join("\n")
+    expect(findings(bundle, workspace)).toEqual([
+      "4 host-module packages/lib/src/a.ts \"node:fs\"",
+      "5 host-module packages/lib/src/a.ts \"node:vm\"",
+      "5 host-module packages/lib/src/a.ts \"node:os\"",
+      "5 host-module packages/lib/src/a.ts \"node:net\"",
+      "5 host-module packages/lib/src/a.ts \"node:dns\""
+    ])
+  })
+
   it("cuts a long access to 80 characters", () => {
     const [access] = hiddenHostAccess(`import(${"x".repeat(100)})`, () => false)
     expect(access?.call).toHaveLength(80)

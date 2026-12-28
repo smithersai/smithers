@@ -24,6 +24,7 @@ run-kind targets; `flow start` starts durable flows.
 | `affected <verb> [patterns...]` | Select changed targets and dependents; `--list` previews selection. |
 | `watch <verb> [patterns...]` | Replan and rerun after workspace changes; `--once` runs one cycle. |
 | `explain <label>` | Show the planned key and local cache state without running the target. |
+| `code [directory]` | Start Smithers Agent in the terminal. `-c` continues the latest session in the directory and `-r` picks one. |
 | `try` | Repair a labeled practice bug in a scratch directory, with no account or project. See [First run, saved flows and packs](#first-run-saved-flows-and-packs). |
 | `flow list/show/plan/start/execute` | Discover flows, compile plans, start flows, or execute approved payloads. |
 | `flow draft/save/test` | [Save a terminal conversation or a completed agent run](../../save-as-flow.md) as a reusable Markdown flow, or check a saved flow offline. |

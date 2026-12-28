@@ -584,6 +584,17 @@ describe("BrowserEngine.runs", () => {
       })
     }).pipe(Effect.scoped))
 
+  it.live("passes a defect in a read to the reader instead of ending it normally", () =>
+    Effect.gen(function*() {
+      const engine = yield* Engines.tab(Engines.name())
+      const exit = yield* engine.runs({ within: "no such window" as never }).pipe(
+        Stream.runDrain,
+        Effect.exit,
+        Effect.timeout("2 seconds")
+      )
+      expect(Exit.hasDies(exit)).toBe(true)
+    }).pipe(Effect.scoped))
+
   it.live("logs an unavailable engine's reason when the tab's worker failed", () => {
     const telemetry = Telemetry.make()
     return telemetry.observed(

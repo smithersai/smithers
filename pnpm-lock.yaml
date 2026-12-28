@@ -882,6 +882,9 @@ importers:
       '@effect/ui':
         specifier: file:../../patches/effect-ui-e0ea92fc40.tar.gz
         version: file:patches/effect-ui-e0ea92fc40.tar.gz(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c))
+      '@smithers/site':
+        specifier: workspace:*
+        version: link:../site
       '@smthrs/engine-store':
         specifier: workspace:*
         version: link:../../packages/smithers/flows/engine-store

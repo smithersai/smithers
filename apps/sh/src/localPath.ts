@@ -1,4 +1,4 @@
-import project from "../../site/src/data/project.json" with { type: "json" }
+import project from "@smithers/site/project.json" with { type: "json" }
 
 const { cli, terminal } = project.install
 

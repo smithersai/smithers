@@ -131,9 +131,12 @@ else {
     trees: (kind) => existsSync(join(root, kind)) ? readdirSync(join(root, kind)).sort() : [],
     shell: (line, extra = {}) => spawnSync("/bin/sh", ["-c", line], options(extra)),
     smthrs: (args = [], extra = {}) => spawnSync(command, args, options(extra)),
-    /** Runs the command on a real terminal, with `typed` waiting as its input. */
+    /**
+     * Runs the command on a real terminal, with `typed` waiting as its input. `script` starts a shell for the line, and
+     * `exec` replaces it: a person's shell is not in the command's process group, so Ctrl+C must not end one here.
+     */
     terminal: (args = [], extra = {}, { redirect = "", typed = "" } = {}) => {
-      const line = [command, ...args].map(quote).join(" ") + redirect
+      const line = `exec ${[command, ...args].map(quote).join(" ")}${redirect}`
       const config = { ...options(extra), input: typed }
       // macOS script rejects Node's socket as stdin. Give it a pipe, then consume
       // the leading EOF it sends for non-terminal input and a blank header line.

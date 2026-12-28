@@ -2794,6 +2794,70 @@
         }
       },
       "reason": "Use the existing homepage schema from build declarations without loading the renderer and agent harness."
+    },
+    {
+      "name": "@smthrs/cli",
+      "subpath": "./Try",
+      "development": "./src/Try.ts",
+      "published": {
+        "import": {
+          "types": "./dist/esm/Try.d.ts",
+          "default": "./dist/esm/Try.js"
+        },
+        "require": {
+          "types": "./dist/cjs/Try.d.ts",
+          "default": "./dist/cjs/Try.js"
+        }
+      },
+      "reason": "Run the practice repair that `smthrs try` opens, with a check in a new process and no account or project."
+    },
+    {
+      "name": "@smthrs/cli",
+      "subpath": "./commands/ConversationPromote",
+      "development": "./src/commands/ConversationPromote.ts",
+      "published": {
+        "import": {
+          "types": "./dist/esm/commands/ConversationPromote.d.ts",
+          "default": "./dist/esm/commands/ConversationPromote.js"
+        },
+        "require": {
+          "types": "./dist/cjs/commands/ConversationPromote.d.ts",
+          "default": "./dist/cjs/commands/ConversationPromote.js"
+        }
+      },
+      "reason": "Draft a Markdown flow from selected terminal instructions and accept only the reviewed digest."
+    },
+    {
+      "name": "@smthrs/agent",
+      "subpath": "./ChangeRecord",
+      "development": "./src/ChangeRecord.ts",
+      "published": {
+        "import": {
+          "types": "./dist/esm/ChangeRecord.d.ts",
+          "default": "./dist/esm/ChangeRecord.js"
+        },
+        "require": {
+          "types": "./dist/cjs/ChangeRecord.d.ts",
+          "default": "./dist/cjs/ChangeRecord.js"
+        }
+      },
+      "reason": "Decide what a recorded check proves about the identified inputs, without reading files or running commands."
+    },
+    {
+      "name": "@smthrs/agent",
+      "subpath": "./CodingAgent",
+      "development": "./src/CodingAgent.ts",
+      "published": {
+        "import": {
+          "types": "./dist/esm/CodingAgent.d.ts",
+          "default": "./dist/esm/CodingAgent.js"
+        },
+        "require": {
+          "types": "./dist/cjs/CodingAgent.d.ts",
+          "default": "./dist/cjs/CodingAgent.js"
+        }
+      },
+      "reason": "Embed a coding agent as a typed prompt flow whose application owns the runtime, seats, evaluator and spend budget."
     }
   ],
   "removed": [

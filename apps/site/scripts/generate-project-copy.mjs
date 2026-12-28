@@ -113,18 +113,7 @@ ${terminal.task}
 
 The agent edits files and runs commands without asking. Start with \`${terminal.start} --approve ask\` to confirm each one.
 
-### Unreleased: start with \`smthrs\`
-
-These commands are not in the published CLI yet. Install a [source checkout](./CONTRIBUTING.md) and its dependencies. Use Node.js 26.4 or newer, or set \`export SMITHERS_BUN="$(command -v bun)"\` with Bun installed. From your project directory, use \`node /path/to/smithers/packages/smithers/bin/smithers.mjs\` in place of \`smthrs\`.
-
-\`\`\`bash
-smthrs      # open the agent, which asks before edits and most commands
-smthrs -c   # continue the latest conversation in this directory
-\`\`\`
-
-If no model is connected, \`smthrs\` offers to sign you in through Codex or Claude Code in the same terminal, when you have that tool installed. You can also enter an OpenAI or Anthropic key for this session. To try it without an account, choose the practice repair.
-
-After the task finishes, type [\`/save-flow\`](./packages/smithers/docs/save-as-flow.md) to reuse your instructions. Pick the parts that change, such as a filename and a test command. You can keep their original values as defaults.
+To try commands that are not in this release, such as \`smthrs -c\` and \`/save-flow\`, see [Unreleased](https://github.com/smithersai/smithers/blob/main/apps/site/docs/app/pages/local-quickstart.md#unreleased-start-with-smthrs).
 
 ## Change a flow and keep the work
 
