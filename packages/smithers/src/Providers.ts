@@ -456,11 +456,13 @@ const keyed = (
   }
 }
 
+const installCodex = "install Codex (https://developers.openai.com/codex/cli)"
+
 const codex = (host: Host): Detection => ({
   id: "codex-subscription",
   label: labels["codex-subscription"],
   seat: defaultSeat["codex-subscription"],
-  setupHint: "install Codex, then run `codex login --device-auth` and set SMITHERS_OPENAI_AUTH=chatgpt",
+  setupHint: `${installCodex}, then run \`codex login --device-auth\` and set SMITHERS_OPENAI_AUTH=chatgpt`,
   environment: { SMITHERS_OPENAI_AUTH: "chatgpt" },
   available: Environment.read(host.environment, "SMITHERS_OPENAI_AUTH") === "chatgpt",
   reason: Environment.read(host.environment, "SMITHERS_OPENAI_AUTH") === "chatgpt"
@@ -728,7 +730,7 @@ export const codexSubscription = async (host: Host): Promise<CodexSubscription> 
   const signedIn = CodexLogin.unusable(file, host.readFile(file)) === undefined
   const optedIn = Environment.read(host.environment, "SMITHERS_OPENAI_AUTH") === "chatgpt"
   const steps = [
-    ...(signedIn || installed ? [] : ["install Codex"]),
+    ...(signedIn || installed ? [] : [installCodex]),
     ...(signedIn ? [] : ["run `codex login --device-auth`"]),
     ...(optedIn ? [] : ["set SMITHERS_OPENAI_AUTH=chatgpt"])
   ]

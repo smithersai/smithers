@@ -39,7 +39,8 @@ describe.skipIf(process.platform === "win32")("Providers.codexSubscription", () 
       optedIn: false,
       available: false,
       reason: "Codex is not installed",
-      setupHint: "install Codex, then run `codex login --device-auth`, then set SMITHERS_OPENAI_AUTH=chatgpt"
+      setupHint:
+        "install Codex (https://developers.openai.com/codex/cli), then run `codex login --device-auth`, then set SMITHERS_OPENAI_AUTH=chatgpt"
     })
   })
 

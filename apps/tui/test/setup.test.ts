@@ -233,7 +233,9 @@ while :; do /bin/sleep 0.05; done`
     expect(piped.screen).toContain("run `claude auth login`")
 
     const oneTool = await drive(["q"], environment, here)
-    expect(oneTool.screen).toContain("Codex is not installed; install Codex")
+    expect(oneTool.screen).toContain(
+      "Codex is not installed; install Codex (https://developers.openai.com/codex/cli), then run"
+    )
     expect(oneTool.screen).not.toContain("Sign in to ChatGPT")
 
     // The key wins over a subscription, so signing in would change nothing.
@@ -428,7 +430,11 @@ test("a paused terminal reads nothing until it is resumed", async () => {
 })
 
 test.each([
-  ["signed out", signedOut, "Codex is not installed; install Codex, then run `codex login --device-auth`"],
+  [
+    "signed out",
+    signedOut,
+    "Codex is not installed; install Codex (https://developers.openai.com/codex/cli), then run `codex login --device-auth`"
+  ],
   ["signed in", signedIn, "Smithers is not set to use it; set SMITHERS_OPENAI_AUTH=chatgpt"]
 ])("print mode with an empty home, %s, exits 1 and says what is missing", (_name, codexHome, expected) => {
   const result = spawnSync(
