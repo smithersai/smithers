@@ -30,13 +30,14 @@ const manifestsFor = (cwd: string | undefined): ReadonlyArray<Input.Declared> =>
     ? [Input.file("//package.json")]
     : [Input.file("//package.json"), Input.file(`//${cwd}/package.json`)]
 
+// Named, because the inferred type reaches `@smthrs/build` by a path that exists only in this repository.
 /**
  * Install the workspace from its checked-in root `bun.lock`.
  *
  * @category targets
  * @since 1.0.0
  */
-export const Install = () => InstallRule.Install({ lockfilePath: "//bun.lock" })
+export const Install = (): ReturnType<typeof InstallRule.Install> => InstallRule.Install({ lockfilePath: "//bun.lock" })
 
 /**
  * Run a Bun package script against the installed tree. Include {@link Install}

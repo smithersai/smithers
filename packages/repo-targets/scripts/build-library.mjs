@@ -203,6 +203,25 @@ export const portableDeclarationFiles = (directory) => {
 }
 
 /**
+ * Fails when a declaration names a module outside the package's `dist`. The
+ * compiler writes an inferred type of a neighbouring workspace package as a
+ * path between the two source trees. That path resolves here and nowhere the
+ * package is installed. Naming the type in the source keeps it a package import.
+ */
+export const assertSelfContainedDeclarations = (directory) => {
+  if (!existsSync(directory)) return
+  const escapes = files(directory).filter((file) => /\.d\.[cm]?ts$/.test(file)).flatMap((file) => {
+    const text = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "")
+    return [...text.matchAll(/\b(?:from|import)\s*\(?\s*(["'])(\.{1,2}\/.*?)\1/g)]
+      .filter(([, , specifier]) => relative(directory, resolve(dirname(file), specifier)).startsWith(".."))
+      .map(([, , specifier]) => `${file}: ${specifier}`)
+  })
+  if (escapes.length > 0) {
+    throw new Error(`declarations name modules outside dist; annotate the exported type:\n${escapes.join("\n")}`)
+  }
+}
+
+/**
  * Runs the package compiler over the package's `tsconfig.json`: the ESM
  * branch, its declarations and maps. The compiler's diagnostics go to this
  * process's output.
@@ -223,6 +242,7 @@ export const compilePackage = (packageRoot, { timeoutMs = 90_000 } = {}) => {
   if (result.error) throw new Error(`package compiler failed: ${result.error.message}`, { cause: result.error })
   if (result.status !== 0) throw new Error(`package compiler exited ${result.status ?? result.signal}`)
   portableDeclarationFiles(join(packageRoot, "dist"))
+  assertSelfContainedDeclarations(join(packageRoot, "dist"))
   return compiler
 }
 
@@ -305,6 +325,7 @@ export const buildLibrary = async (
   compilePackage(packageRoot, { timeoutMs: declarationTimeoutMs })
   const cjs = join(packageRoot, "dist/cjs")
   copyInputDeclarations(src, esm)
+  assertSelfContainedDeclarations(join(packageRoot, "dist"))
   const input = vibe ? esm : src
   const excluded = new Set(
     esmOnly.map((path) =>
