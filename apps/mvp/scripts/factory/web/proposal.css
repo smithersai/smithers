@@ -1,0 +1,100 @@
+.patch-check {
+  color: var(--green);
+  font-weight: 560;
+  margin: 22px 0 4px;
+}
+.patch-check + p {
+  margin-top: 4px;
+}
+.patch-file {
+  margin-top: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.patch-file summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: var(--side);
+  margin: 0;
+  padding: 12px;
+}
+.patch-file summary::-webkit-details-marker {
+  display: none;
+}
+.patch-file summary code {
+  flex: 1;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.patch-file summary b {
+  color: var(--green);
+}
+.patch-file summary strong {
+  color: var(--danger);
+}
+.patch-file[open] summary {
+  border-bottom: 1px solid var(--edge);
+}
+.patch-file[open] summary svg {
+  transform: rotate(90deg);
+}
+.patch-lines {
+  overflow: auto;
+  max-height: min(55dvh, 520px);
+}
+.patch-lines > div {
+  display: flex;
+  width: 100%;
+  padding-right: 12px;
+  white-space: pre;
+  font:
+    12px/22px GeistMono,
+    monospace;
+}
+.patch-lines code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  padding-left: 10px;
+  font: inherit;
+}
+.patch-lines i {
+  flex-shrink: 0;
+  width: 4ch;
+  box-sizing: content-box;
+  text-align: right;
+  padding: 0 7px;
+  border-right: 1px solid var(--line);
+  color: var(--sub);
+  user-select: none;
+  font-style: normal;
+}
+.patch-lines .remove {
+  background: var(--blush);
+}
+.patch-lines .insert {
+  background: var(--mint);
+}
+.patch-lines .range {
+  color: var(--link);
+  background: var(--hover);
+}
+.patch-file p {
+  padding: 0 12px;
+}
+.patch-help pre {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .patch-lines i {
+    padding: 0 3px;
+    width: 3ch;
+  }
+  .patch-file summary {
+    gap: 6px;
+    padding: 10px 8px;
+  }
+}

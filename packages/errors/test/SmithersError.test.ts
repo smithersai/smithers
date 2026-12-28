@@ -1,3 +1,4 @@
+import { readSmithersErrorCode, type SmithersErrorShape } from "@smthrs/errors"
 import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -12,7 +13,6 @@ import {
   type SmithersErrorDefinition,
   smithersErrorDefinitions
 } from "../src/ErrorCode.ts"
-import type { SmithersErrorShape } from "../src/index.ts"
 import {
   hasSmithersErrorShape,
   isSmithersError,
@@ -444,12 +444,42 @@ describe("error refinements", () => {
     expect(value).not.toHaveProperty("toJSON")
   })
 
+  it("dispatches on the captured foreign code without repeating a getter", () => {
+    let reads = 0
+    const error = Object.assign(new Error("failed"), { summary: "failed", docsUrl: "d" })
+    Object.defineProperty(error, "code", {
+      get() {
+        if (reads++ > 0) throw new Error("code read twice")
+        return "INTEGRATION_ERROR"
+      }
+    })
+
+    expect(readSmithersErrorCode(error)).toBe("INTEGRATION_ERROR")
+    expect(reads).toBe(1)
+    expect(readSmithersErrorCode(Object.assign(new Error("partial"), { code: "INVALID_INPUT" }))).toBeUndefined()
+  })
+
   it("rejects errors with incomplete structural fields", () => {
     expect(hasSmithersErrorShape(Object.assign(new Error("partial"), { code: "INVALID_INPUT" }))).toBe(false)
     expect(hasSmithersErrorShape(Object.assign(new Error("partial"), {
       code: "INVALID_INPUT",
       summary: "x"
     }))).toBe(false)
+  })
+
+  it("leaves lazy details unread until the required fields match", () => {
+    let reads = 0
+    const error = Object.defineProperty(new Error("f"), "details", {
+      get() {
+        reads++
+        return {}
+      }
+    })
+    expect(hasSmithersErrorShape(error)).toBe(false)
+    expect(reads).toBe(0)
+    Object.assign(error, { code: "INVALID_INPUT", summary: "f", docsUrl: ERROR_REFERENCE_URL })
+    expect(hasSmithersErrorShape(error)).toBe(true)
+    expect(reads).toBe(1)
   })
 
   it("rejects structurally invalid details", () => {
@@ -674,7 +704,7 @@ describe("published module formats", () => {
   // checkouts can still run the rest of the suite without generated files.
   it.skipIf(
     !existsSync(new URL("../dist/esm/index.js", import.meta.url))
-      || !existsSync(new URL("../dist/cjs/index.js", import.meta.url))
+      && !existsSync(new URL("../dist/cjs/index.js", import.meta.url))
   )("recognizes mixed-loader errors structurally across the module-copy boundary", () => {
     // Native Node loaders avoid Vitest transforming or deduplicating the modules.
     execFileSync(process.execPath, [
@@ -683,14 +713,19 @@ describe("published module formats", () => {
       `
         import assert from "node:assert/strict"
         import { createRequire } from "node:module"
-        import * as esm from "./dist/esm/index.js"
-        const cjs = createRequire(import.meta.url)("./dist/cjs/index.js")
-        assert.notEqual(esm.SmithersError, cjs.SmithersError)
-        for (const [producer, consumer] of [[cjs, esm], [esm, cjs]]) {
-          const error = new producer.SmithersError("INVALID_INPUT", "bad input")
-          assert.equal(producer.isSmithersError(error), true)
-          assert.equal(consumer.isSmithersError(error), false)
-          assert.equal(consumer.hasSmithersErrorShape(error), true)
+        const require = createRequire(import.meta.url)
+        const entries = require("./package.json").publishConfig.exports
+        for (const subpath of [".", "./SmithersError"]) {
+          const esm = await import(entries[subpath].import.default)
+          const cjs = require(entries[subpath].require.default)
+          assert.notEqual(esm.SmithersError, cjs.SmithersError)
+          for (const [producer, consumer] of [[cjs, esm], [esm, cjs]]) {
+            const error = new producer.SmithersError("INVALID_INPUT", "bad input")
+            assert.equal(producer.isSmithersError(error), true)
+            assert.equal(consumer.isSmithersError(error), false)
+            assert.equal(consumer.hasSmithersErrorShape(error), true)
+            assert.equal(consumer.readSmithersErrorCode(error), "INVALID_INPUT")
+          }
         }
       `
     ], { cwd: fileURLToPath(new URL("..", import.meta.url)), timeout: 20_000 })

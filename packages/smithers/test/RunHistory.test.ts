@@ -19,6 +19,28 @@ const event = (
 })
 
 describe("streamed run diagnosis", () => {
+  it("retains the root's unresolved write outside the window until a new lifecycle starts", async () => {
+    const failure = {
+      tag: "@smthrs/flow/IrreversibleRetryRequiresIdempotencyKey",
+      attempts: 1,
+      message: "[object]",
+      retryable: false
+    }
+    const transition = event(1, {
+      executionId: "large",
+      eventType: "flows.engine.run-decision",
+      payload: { decision: "transitioned", status: "failed", failure }
+    }, "control.engine.event")
+    const read = (kind: string) =>
+      Effect.runPromise(RunHistory.read(Stream.make(transition, event(2, {}, kind)), "large", {
+        maxEvents: 1,
+        maxBytes: 1024,
+        maxEventBytes: 1024
+      }))
+    expect((await read("control.run.failed")).terminalFailure?.message).toContain("may have completed")
+    expect((await read("control.run.resumed")).terminalFailure).toBeUndefined()
+  })
+
   it("counts JSON bytes without constructing a serialized record", () => {
     for (const value of [null, true, 1, [], {}, "é😀\ud800\n\t", { a: ["é", "😀", "\ud800"], b: null }]) {
       expect(RunHistory.jsonBytes(value)).toBe(Buffer.byteLength(JSON.stringify(value)))

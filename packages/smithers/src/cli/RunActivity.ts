@@ -16,7 +16,8 @@ import {
   type Failure,
   Failure as FailureSchema,
   type ReleaseCause,
-  releaseCauseOf
+  releaseCauseOf,
+  writeRecovery
 } from "@smthrs/engine-store/RunState"
 import { clip, type Digest, firstLine, resolvedOutput } from "@smthrs/gateway/Diagnosis"
 import { statusRollup } from "@smthrs/gateway/GatewayProjection"
@@ -46,7 +47,9 @@ export const failureOf = (events: ReadonlyArray<ControlSchema.ControlEvent>, run
     if (!Schema.is(FailureSchema)(payload.failure)) continue
     // Root settlement carries the originating site's persisted coordinates.
     // A failed child that was caught never supplies this terminal diagnosis.
-    failure = Redaction.redactDiagnostic(payload.failure) as Failure
+    const safe = Redaction.redactDiagnostic(payload.failure) as Failure
+    const recovery = writeRecovery(safe.tag)
+    failure = recovery === undefined ? safe : { ...safe, message: recovery.message, retryable: false }
   }
   return failure
 }

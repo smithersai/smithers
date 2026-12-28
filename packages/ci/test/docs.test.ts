@@ -238,7 +238,7 @@ const anchors = (markdown: string): ReadonlyArray<string> =>
 // The executable dispatches these before entering the versioned replay parser.
 // A pinned registry example still has to match contract 7.
 const executableFlags: Readonly<Record<string, ReadonlyArray<string>>> = {
-  compare: ["whatsabi"],
+  compare: ["whatsabi", "evidence", "require-reuse", "require-change"],
   setup: ["hosted", "check", "help"],
   reproduce: ["json", "help"],
   check: [
@@ -420,10 +420,14 @@ describe("every docs page", () => {
       expect(copy).toContain("GITHUB_RUN_ID")
       expect(copy).toMatch(/flaky: 0.*mismatches: 0/)
       expect(copy).not.toMatch(/or `flaky` is present|or flaky is present/)
-      expect(copy).toContain(`npm view smithers-ci@${pin} version`)
+      if (copy === prompt) {
+        expect(copy).toContain(`npm view smithers-ci@${pin} version engines.node --json`)
+      } else {
+        expect(copy).toContain(`spec=smithers-ci@${pin}`)
+        expect(copy).toContain('npm view "$spec" version engines.node bin.smithers-ci --json')
+      }
       expect([...copy.matchAll(/smithers-ci@([^\s")]+)/g)].map((match) => match[1]))
         .toEqual([pin, "$preview"])
-      expect(copy).toContain("version engines.node --json")
       expect(copy).toContain("npm install --no-audit --no-fund --prefix \"$tool\" \"smithers-ci@$preview\"")
       expect(copy).toContain("\"$launcher\" \"$cli\" inventory --json")
       const plan = copy.indexOf("apply --check --json")
@@ -449,6 +453,8 @@ describe("every docs page", () => {
     expect(problems(" bench --mode both")).toEqual([])
     expect(problems(" resume ID --json")).toEqual([])
     expect(problems(" compare --whatsabi")).toEqual([])
+    expect(problems(" compare --evidence ci.yml runs.json --require-reuse")).toEqual([])
+    expect(problems(" compare --evidence ci.yml runs.json --require-change")).toEqual([])
     expect(problems(" compare --fast")).toHaveLength(1)
     expect(problems(" check --commits 3")).toHaveLength(1)
     expect(problems(" bench --background --mode both")).toHaveLength(1)

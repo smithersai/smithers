@@ -37,6 +37,9 @@
 
 ### Fixed
 
+- Explain a missing receipt for an irreversible write in failure diagnostics.
+  `RunState.writeRecovery` gives callers the same guidance for past runs.
+
 - Event recovery now skips an incompatible run state and continues waking
   later ready runs. The skipped run keeps its completion for a compatible worker.
 - A declared action error keeps its tag and fields on a host with no proxy

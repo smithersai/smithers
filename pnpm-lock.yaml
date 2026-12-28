@@ -227,6 +227,9 @@ importers:
 
   .smithers/flows:
     dependencies:
+      '@babel/parser':
+        specifier: 7.29.20
+        version: 7.29.20
       '@effect/platform-bun':
         specifier: 4.1.1
         version: 4.1.1(effect@4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c))
@@ -326,6 +329,9 @@ importers:
       '@smthrs/ui-styleguide':
         specifier: workspace:*
         version: link:../../packages/smithers/ui/ui-styleguide
+      '@typescript-eslint/scope-manager':
+        specifier: 8.76.0
+        version: 8.76.0
       effect:
         specifier: 4.1.1
         version: 4.1.1(patch_hash=4a17bc9f99b9479cb68e3fa970a1c0f4a43386ac5960f7c43aba1d98a1af3e9c)
@@ -354,6 +360,9 @@ importers:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
+      '@typescript-eslint/types':
+        specifier: 8.76.0
+        version: 8.76.0
       dprint:
         specifier: 0.67.1
         version: 0.67.1
@@ -6761,6 +6770,9 @@ importers:
 
   packages/smithers/flows/sync:
     dependencies:
+      '@smthrs/canonical':
+        specifier: 1.0.0-rc.30
+        version: link:../canonical
       '@smthrs/flow':
         specifier: 1.0.0-rc.30
         version: link:../flow

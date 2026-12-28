@@ -19662,6 +19662,17 @@ checks after the call. Use it for a value that crossed a module-instance
 boundary. It cannot distinguish a correct instance from a deliberate forgery
 that sets the same four fields.
 
+### readSmithersErrorCode
+
+```ts
+const readSmithersErrorCode: (value: unknown) => SmithersErrorCode | undefined
+```
+
+Checks the same fields as `hasSmithersErrorShape` and returns the code captured
+during inspection, or `undefined` if inspection fails. Use the returned value
+for dispatch or catalog lookup when reading `value.code` again could invoke a
+getter a second time. The function leaves the original value typed as `unknown`.
+
 ## ErrorCode
 
 The code table, the type derived from it, and the lookups over it.
@@ -26865,12 +26876,12 @@ https://smithers.sh/docs/reference/api/kernel/
 
 > **Related APIs:** [`@smthrs/capability`](/docs/reference/api/capability/) · [`@smthrs/crypto`](/docs/reference/api/crypto/) · [`@smthrs/jj`](/docs/reference/api/jj/) · [`@smthrs/journal`](/docs/reference/api/journal/)
 
-The root entry point re-exports every module as a namespace, and each module is
-also importable from `@smthrs/kernel/<Module>`:
+Import any public namespace from `@smthrs/kernel`. Within this package,
+`Capability` and `Permission` are available only at the root. The other
+namespaces also have a `@smthrs/kernel/<Module>` subpath.
 
 ```ts
-import { CapabilitySet, GrantStore, HostServices, Workspace } from "@smthrs/kernel"
-// or
+import { Capability, Permission } from "@smthrs/kernel"
 import * as GrantStore from "@smthrs/kernel/GrantStore"
 ```
 
@@ -35983,10 +35994,10 @@ The `TypeId` symbol is interned, so a value that crossed a module boundary is st
 ```ts
 type Planned<T> =
   & { readonly [TypeId]: Identity<T> }
-  & ([T] extends [object] ? { readonly [K in keyof T as K]: Planned<T[K]> } : unknown)
+  & ([T] extends [object] ? { readonly [K in keyof T]: Planned<T[K]> } : unknown)
 ```
 
-A step result that has not been produced yet. The mapped half keeps field access typed, so `result.files` is a `Planned` of the field. If the field is an array, `result.files.length` is a `Planned<number>`. Compute on the array only inside `Node.map` or a runtime branch predicate.
+A step result that has not been produced yet. The mapped half keeps field access typed, so `result.files` is a `Planned` of the field. TypeScript retains the array surface, but `result.files.length` records a path at plan time. Compute on the array only inside `Node.map` or a runtime branch predicate.
 
 ### Planned.Reference and Planned.Identity
 
@@ -46501,7 +46512,7 @@ https://smithers.sh/docs/reference/api/sync/
 
 > **Source:** [implementation](https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/sync/src) · [reference source](https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/sync/docs/api.md) · [package docs](https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/sync/docs)
 
-> **Related APIs:** [`@smthrs/flow`](/docs/reference/api/flow/) · [`@smthrs/journal`](/docs/reference/api/journal/)
+> **Related APIs:** [`@smthrs/canonical`](/docs/reference/api/canonical/) · [`@smthrs/flow`](/docs/reference/api/flow/) · [`@smthrs/journal`](/docs/reference/api/journal/)
 
 ```ts
 import { JournalEvent } from "@smthrs/journal"

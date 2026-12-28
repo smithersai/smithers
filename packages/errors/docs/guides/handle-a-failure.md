@@ -28,9 +28,28 @@ try {
 Rethrow what you did not recognize. An error you cannot classify is not yours
 to summarize, and swallowing it hides a defect somewhere else.
 
-If the error may have crossed a module boundary, use `hasSmithersErrorShape`
-instead of `isSmithersError`. See
-[Detect an error across module copies](./detect-an-error-across-module-copies.md).
+If the error may have crossed a module boundary, dispatch on the code captured
+by `readSmithersErrorCode`. Checking `hasSmithersErrorShape(error)` and then
+reading `error.code` invokes a code getter twice. The second read can return a
+different code or throw.
+
+```ts
+import { readSmithersErrorCode } from "@smthrs/errors"
+
+const routeFailure = (error: unknown) => {
+  switch (readSmithersErrorCode(error)) {
+    case "INVALID_INPUT":
+      return handleInvalidInput(error)
+    case "INTEGRATION_ERROR":
+      return classifyProviderFailure(error)
+    default:
+      throw error
+  }
+}
+```
+
+These handlers receive `unknown` and check any additional fields they need.
+See [Detect an error across module copies](./detect-an-error-across-module-copies.md).
 
 ## Branch on the code, never on the message
 
@@ -67,11 +86,17 @@ For `INTEGRATION_ERROR`, use the refinement and the helpers that
 import { Core } from "@smthrs/integrations"
 
 if (Core.IntegrationError.isIntegrationError(error)) {
+  if (error.details?.["outcomeUnknown"] === true) return reconcileReceipt(error)
   if (Core.IntegrationError.isRetryable(error)) return retryLater(error)
   if (error.reason === "permission-denied") return forbidden(error.summary)
   if (error.reason === "invalid-signature") return Core.IntegrationError.toUnauthorized(error)
 }
 ```
+
+Here `reconcileReceipt` checks the durable receipt for the original send.
+When the delivery outcome is unknown, the provider may already have applied
+it. Confirm that the write was not applied before repeating it, even when
+`isRetryable` returns true.
 
 `isIntegrationError` accepts an instance that crossed a module-instance
 boundary and refuses one whose `reason` this build cannot encode, which
@@ -99,10 +124,18 @@ the class again.
 
 ## Log the summary and the details
 
+For a recognized integration error, log `error.reason` separately. A failure
+classified as `permission-denied` can carry `details.reason` of `rate-limited`.
+The top-level `reason` records the classification used for handling, while
+`details` preserves the caller's context.
+
 ```ts
+import { Core } from "@smthrs/integrations"
+
 logger.warn("integration call failed", {
   code: error.code,
   summary: error.summary,
+  ...(Core.IntegrationError.isIntegrationError(error) ? { reason: error.reason } : {}),
   details: error.details
 })
 ```

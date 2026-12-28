@@ -107,6 +107,46 @@
 .repo-meta span:last-child {
   margin-left: auto;
 }
+.repo-manifest {
+  border-top: 1px solid var(--edge);
+  font-size: 13px;
+}
+.repo-manifest summary {
+  padding: 12px 24px;
+  background: var(--side);
+  font-weight: 600;
+  cursor: pointer;
+}
+.repo-manifest summary code {
+  margin: 0 8px;
+  overflow-wrap: anywhere;
+  font: 12px GeistMono, monospace;
+}
+.repo-manifest summary span:first-of-type {
+  color: var(--green);
+}
+.repo-manifest summary span + span {
+  margin-left: 5px;
+  color: var(--danger);
+}
+.repo-manifest .line:not(.del, .ins) {
+  display: none;
+}
+.repo-manifest a {
+  display: inline-block;
+  margin: 8px 24px;
+  color: var(--link);
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .repo-manifest summary {
+    padding: 10px 16px;
+  }
+  .repo-manifest summary code {
+    display: block;
+    margin: 5px 0;
+  }
+}
 .repo-grid {
   display: grid;
   grid-template-columns: minmax(308px, 32%) minmax(0, 1fr);

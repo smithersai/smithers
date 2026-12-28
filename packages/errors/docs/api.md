@@ -183,6 +183,17 @@ checks after the call. Use it for a value that crossed a module-instance
 boundary. It cannot distinguish a correct instance from a deliberate forgery
 that sets the same four fields.
 
+### readSmithersErrorCode
+
+```ts
+const readSmithersErrorCode: (value: unknown) => SmithersErrorCode | undefined
+```
+
+Checks the same fields as `hasSmithersErrorShape` and returns the code captured
+during inspection, or `undefined` if inspection fails. Use the returned value
+for dispatch or catalog lookup when reading `value.code` again could invoke a
+getter a second time. The function leaves the original value typed as `unknown`.
+
 ## ErrorCode
 
 The code table, the type derived from it, and the lookups over it.

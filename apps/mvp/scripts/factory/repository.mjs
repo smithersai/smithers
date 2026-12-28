@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
-import { filePath, references } from "../../../../.smithers/flows/factory/recipe.ts"
+import { dependencies, filePath } from "../../../../.smithers/flows/factory/recipe.ts"
 
 export const digest = (data) => createHash("sha256").update(data).digest("hex")
 const maximum = 524288
@@ -60,19 +60,22 @@ export function prepare(change, tree, outputs) {
   const { id, spec, sources = [], scope = "", needs = [], target } = change
   const upstream = Object.fromEntries(needs.map((key) => [key, outputs.get(key).body]))
   const files = Object.create(null)
-  const queue = new Set(sources)
   let bytes = 0
-  for (const path of queue) {
+  const read = (path) => {
     const body = tree.read(path)
     bytes += Buffer.byteLength(body)
-    if (queue.size > 128 || bytes > 1048576) throw new Error("Input closure exceeds the recipe limit")
+    if (bytes > 1048576) throw new Error("Input closure exceeds the recipe limit")
     files[path] = body
-    if (spec === "collect citations") continue
-    for (const ref of references(path, body)) {
-      if (!ref.startsWith(scope) || !tree.files.has(ref)) continue
-      if (spec === "collect transitive" && /\.(m?js|ts)$/.test(ref)) queue.add(ref)
-      else if (!Object.hasOwn(files, ref)) files[ref] = tree.files.get(ref).oid
+    return body
+  }
+  if (spec === "collect direct" || spec === "collect transitive") {
+    for (const { inputs } of dependencies(change, read, (path) => tree.files.has(path))) {
+      for (const ref of inputs) if (!Object.hasOwn(files, ref)) files[ref] = tree.files.get(ref).oid
     }
+  } else {
+    const unique = new Set(sources)
+    if (unique.size > 128) throw new Error("Input closure exceeds the recipe limit")
+    for (const path of unique) read(path)
   }
   const packet = JSON.stringify({ recipe: { id, spec, scope, sources, needs, target }, files, upstream })
   if (Buffer.byteLength(packet) > 1500000) throw new Error("Recipe packet too large")

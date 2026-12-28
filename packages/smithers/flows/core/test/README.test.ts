@@ -22,6 +22,12 @@ const publicApiRows = (): ReadonlyMap<string, ReadonlySet<string>> => {
 }
 
 describe("README public API table", () => {
+  it("lists the Effects constructor input and explains lowerMarkdown failures", () => {
+    expect(publicApiRows().get("Effects")).toContain("MakeOptions")
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8")
+    expect(readme).toMatch(/\|\s*`Markdown\.lowerMarkdown`.*`RangeError`/)
+  })
+
   it("authors every flow example with the canonical tagged constructor", () => {
     const docs = new URL("../docs/", import.meta.url)
     const files = [new URL("../README.md", import.meta.url)]

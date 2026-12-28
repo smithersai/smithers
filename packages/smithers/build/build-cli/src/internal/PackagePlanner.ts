@@ -3951,9 +3951,19 @@ const visit = async (
   const machine = rule === "Shell.Test" || rule === "Shell.Build"
     ? attrMember(attrs, "machine") as string | undefined
     : undefined
+  // spawnNode gives a machine its own home and temporary directories. Only explicit overrides
+  // survive. Retain the old host constraint for portable records used outside their original tree.
+  const shadowed = machine === undefined ?
+    [] :
+    ["HOME", "TMPDIR", "TEMP", "TMP", "XDG_CACHE_HOME"].filter((name) =>
+      !(name in declaredEnvironment) && !observedVariables.includes(name)
+    )
   const observed = observe === undefined || observe === false
     ? undefined
     : {
+      ...(machine === undefined ? {} : {
+        machineHost: sha256Hex(JSON.stringify(shadowed.map((name) => [name, spawnEnvironment[name]])))
+      }),
       key: Planner.keyOf({
         body: keyMaterial.body,
         inputs: {
@@ -3966,7 +3976,7 @@ const visit = async (
           execution: {
             environment: Object.fromEntries(
               Object.entries(spawnEnvironment).flatMap(([name, value]) =>
-                observedVariables.includes(name)
+                observedVariables.includes(name) || shadowed.includes(name)
                   ? []
                   : [[name, String(value).replaceAll(context.root, workspaceRootToken)]]
               )

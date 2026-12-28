@@ -268,13 +268,14 @@ describe("TestRun", () => {
 
   it("bounds captured output and includes capture loss in the returned tail count", async () => {
     const spawns: Array<ReadonlyArray<string>> = []
-    const output = "x".repeat(8_000_100)
+    const output = "x".repeat(8_000_100) + "\ntests/test_a.py::test_a PASSED\n1 passed in 0.1s\n"
     const result = await execute(Effect.provide(
       TestRun.run({}),
       Layer.merge(host(spawns, [["pytest", { stdout: output }]]), runner)
     ))
 
     expect(TestRun.MAX_CAPTURE_BYTES).toBe(8_000_000)
+    expect(result).toMatchObject({ parsed: false, passed: 1 })
     expect(result.tail).toHaveLength(MAX_SHELL_OUTPUT_BYTES)
     expect(result.tailDroppedBytes).toBe(output.length - MAX_SHELL_OUTPUT_BYTES)
   })

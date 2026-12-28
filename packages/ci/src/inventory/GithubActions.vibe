@@ -190,6 +190,8 @@ interface JobState extends Shape {
   checkedOut: boolean
   /** Variables a setup action that ran would have set. */
   readonly setupNames: Set<string>
+  /** Whether setup-zig set both cache paths relative to this job's checkout. */
+  zigCacheDirs: boolean
   /** True once a step of the job set Python up: the steps after it find `python` and `pip` (`Runner.StepFacts`). */
   python: boolean
   /** How many commands of the job have a place among its steps: every one but those a replay may leave out. */
@@ -778,6 +780,12 @@ const addRun = (
     action: context.action,
     limit: secondsOf(context.limit),
     store: context.store,
+    ...(state.zigCacheDirs
+      ? {
+        zigGlobal: !env.entries.has("ZIG_GLOBAL_CACHE_DIR"),
+        zigLocal: !env.entries.has("ZIG_LOCAL_CACHE_DIR")
+      }
+      : {}),
     ...(state.python ? { python: true } : {})
   }
   const written = write(state.runner, facts, command)
@@ -1450,6 +1458,12 @@ const readUses = (context: StepContext, raw: Record<string, unknown>, uses: stri
     )
     // An action that sets Python up leaves `python` and `pip` on the PATH of the steps after it. Its own cache
     // step, which is part of it, asks the machine's tools.
+    // setup-zig v2 exports both paths even when the action does not restore or save the cache.
+    // Model the unconditional setup before user commands, separately for each job.
+    if (
+      unwrapped === "mlugg/setup-zig@v2" && !state.userRan && ran.kind === "always" &&
+      setup.problem === undefined && (zigCache === false || zigCache === "false")
+    ) state.zigCacheDirs = true
     if (setup.tools[0]?.name === "python") state.python = true
     // An input can make the action run a command too, such as installing what a lockfile names.
     if (setup.command === undefined) return kept ?? recordOf(ran, notRun, undefined)
@@ -2117,6 +2131,7 @@ const readJob = (workflow: WorkflowContext, key: string, raw: unknown): Readonly
     told: [],
     outcomes: new Set(),
     setupNames: new Set(),
+    zigCacheDirs: false,
     python: false,
     keeps: [],
     actions: 0,

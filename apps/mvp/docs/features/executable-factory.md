@@ -103,7 +103,8 @@ The four input recipes cover replay documentation, customer onboarding fixtures,
 ## What runs
 
 - `.smithers/flows/factory/stack.json` seeds a worktree once. Use `--repo PATH` to target another trusted Git checkout and optionally `--stack PATH` on first use. Start with no changes if neither manifest exists. To replay another manifest independently use another Git worktree.
-- **New change** accepts a literal file template, optional required text and references like `{{impact}}` to earlier outputs. CLI and MCP specs start with `emit` and a newline. Source recipes also support `collect direct`, `collect transitive`, `collect citations`, `index by path` and `index by target`. Collection follows supported literal paths. It is not a language resolver or a dynamic dependency tracer.
+- **New change** accepts a literal file template, optional required text and references like `{{impact}}` to earlier outputs. CLI and MCP specs start with `emit` and a newline. Source recipes also support `collect direct`, `collect transitive`, `collect citations`, `index by path` and `index by target`.
+- **Collect inputs** follows exact tracked paths in scope. It reads relative imports and re-exports, including types and literal `import()` calls. It also follows literal assets in `new URL("data.json", import.meta.url)` and `join(import.meta.dirname, "fixtures", "case.json")`. Comments, example strings and computed paths add no inputs. Use explicit filenames and extensions. The collector reads JavaScript and TypeScript syntax, including compatible `.vibe` files. Unsupported syntax stops collection and identifies the source file.
 - Smithers Flows runs the data-only `factory/Produce` action. A fresh Smithers CI workspace checks `//:verify` with target caching disabled. It checks file integrity, nonempty bytes, required text, JSON parsing, JavaScript syntax and erasable TypeScript syntax as applicable. JSX is unsupported. Other extensions are text. Generated code never runs in this gate. A passing build says nothing about the rest of the repository's test suite.
 - Local limits are 64 ordered recipes, 512 KiB per file and 128 source paths per recipe. The reviewer sees the current output. The run snapshot preserves its exact recipes, files, check outcomes, timing and digests. `status` includes the last 60 runs. `run REQUEST` looks up any stored request.
 - The worktree Git directory contains `smithers-factory/factory.db` for journal entries, revisions, reviews and runs, and `engine.db` for the Flows runtime. A host exit during a run leaves evidence the next process marks failed. Start a new request to recover using eligible cached results.
@@ -117,6 +118,46 @@ A collector can opt into exact reconstruction with `declaration` set to `paths` 
 Factory computes Git blob IDs for the assembled sources, removes their entries from a temporary index of the pinned tree and inserts the recomputed IDs with the original modes. It stores candidate blobs in a temporary object directory and compares the resulting tree ID to Git and includes the complete reconstructed sources in the fresh syntax and integrity check. On mismatch the run records both IDs and identifies each affected block with its first differing line. Temporary objects disappear after the comparison. Four blocks across three tracked files are generated. Other source bytes come from the base commit. A matching tree measures reproduction of these blocks. It does not measure the ability to predict a new product requirement or run every package test. The separate generated impact map is outside this comparison.
 
 The stack seeds a worktree once. To try new declaration rules from a newer checkout without disturbing an older local stack, start with a fresh worktree.
+
+## Review a Git patch
+
+In a local Smithers checkout, edit **Generate the CI impact map** from
+`index by path` to `index by target`. Run the factory. Open **Outputs →
+Files changed** with the private link. The default patch changes one
+line in `.smithers/flows/factory/stack.json`. Choose **Recipe + outputs**
+to include the resulting files under `factory-output/`. Files already in
+Git with matching content drop out of the diff. A recipe that already
+matches Git produces no recipe patch.
+
+Review pending revisions in **Reviews**. Accept each checked output in
+the local workspace. Reopen **Files changed** to download the patch.
+Factory applies the patch in a temporary index and compares the resulting
+tree with the proposed tree. It checks the edition, run and patch digest
+again when you download. A change to the tracked recipe since the journal
+started requires a fresh checkout. A changed Git base requires a new run.
+
+```sh
+node ../factory-host/factory.mjs diff > ../review.json
+node ../factory-host/factory.mjs patch > ../factory.patch
+```
+
+Use `--with-outputs` on both commands to include generated files. The
+JSON includes the base, tree ID, SHA-256 digest, file counts and a preview
+of up to 200 lines or 32,768 characters per file. The CLI emits only patch
+bytes on standard output for a successful `patch`. In a separate, clean
+checkout at the exact base, compare the last command's result with
+`tree` in the JSON before committing.
+
+```sh
+git apply --check ../factory.patch
+git apply --index ../factory.patch
+git write-tree
+```
+
+The stdio tool `factory__proposal` and CLI `factory/proposal` report the
+current edition, build request, verification state, revision digests and
+pending reviews. Neither can approve a change. The private local server
+does not open a pull request or push to a remote.
 
 ## Export
 

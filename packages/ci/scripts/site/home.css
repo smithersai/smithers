@@ -1,3 +1,7 @@
+#cloud { scroll-margin-top: 24px }
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth }
+}
 .pitch { padding: clamp(44px, 6.4vh, 80px) 28px 0; text-align: center }
 .hero h1 { margin: 0 auto 22px; font-size: clamp(50px, 6.7vw, 86px); font-weight: 700; line-height: 1.08; letter-spacing: -.056em; word-spacing: .035em }
 .hero h1 em, .hero h1 span { display: inline-block; white-space: nowrap }
@@ -309,9 +313,11 @@
   .mechanism .lead { font-size: 15px }
   .summary .metric { font-size: min(9vw, 40px) }
 }
-@media(max-width:388px) {
-  .local-actions { display: grid; grid-template-columns: max-content }
-  .home .prompt { justify-content: center }
+@media (max-width: 560px) {
+  .home .local-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 360px; margin-inline: auto; gap: 8px }
+  .local-actions .prompt { grid-column: 1 / -1; justify-content: center }
+  .local-actions .prompt button:not([hidden]) { width: 100%; justify-content: center }
+  .home .local-actions .preview-link { justify-content: center; padding-inline: 4px }
 }
 .summary .sample-size { font-size: 13px; color: var(--muted); margin-top: var(--space-2) }
 @media (max-width: 374px) {

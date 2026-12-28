@@ -18,6 +18,28 @@ const option = (value: number, result = "0") =>
 const outside = [`it reached a program outside the run on local port ${localPort}`]
 
 describe("trace socket endpoints", () => {
+  it("distinguishes Unix socket cleanup after an overlapping bind from a pre-existing input", () => {
+    const path = "/workspace/sock"
+    const endpoint = "{sa_family=AF_UNIX, sun_path=\"/workspace/sock\"}"
+    const begin = bind(endpoint).replace(") = 0", " <unfinished ...>")
+    const end = "100 <... bind resumed>) = 0"
+    const client = connect(endpoint).replace(/^100/, "101")
+    const refused = client.replace("= 0", "= -1 ECONNREFUSED (Connection refused)")
+    const unlink = "102 unlink(\"/workspace/sock\") = 0"
+    const cleaned = read([begin, refused, end, client, unlink])
+    expect(cleaned.made.has(path)).toBe(true)
+    expect(cleaned.removed.has(path)).toBe(true)
+    expect(cleaned.found.has(path)).toBe(false)
+    expect(cleaned.outside).toEqual([])
+    expect(read([refused, unlink, begin, end, unlink]).found.has(path)).toBe(true)
+    expect(read([begin, refused, unlink, end]).found.has(path)).toBe(true)
+    const lookup = client.replace(") = 0", " <unfinished ...>")
+    const resumed = "101 <... connect resumed>) = -1 ECONNREFUSED (Connection refused)"
+    expect(read([lookup, begin, end, resumed, unlink]).found.has(path)).toBe(false)
+    expect(read([lookup, begin, end, unlink, resumed]).found.has(path)).toBe(true)
+    expect(read([begin, refused, end, unlink, bind(endpoint), unlink]).found.has(path)).toBe(false)
+  })
+
   it("refuses a native Unix connection that may have overlapped a later bind", () => {
     const endpoint = "{sa_family=AF_UNIX, sun_path=\"/workspace/sock\"}"
     const listener = bind(endpoint)

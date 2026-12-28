@@ -148,12 +148,9 @@ const statusObserver: Ownership.OwnerId = Object.freeze({
   nonce: "cli-status-observer"
 })
 
-const unclaimed = (run: ControlSchema.RunSummary, now: number): Effect.Effect<boolean> => {
-  if (run.status !== "accepted" || run.waitingReason !== undefined) return Effect.succeed(false)
-  if (now - run.updatedAt < executorHandoffWindowMillis) return Effect.succeed(false)
-  if (run.ownerId === undefined) return Effect.succeed(true)
+const ownerExited = (ownerId: string, now: number): Effect.Effect<boolean> => {
   try {
-    const owner = Schema.decodeUnknownSync(Ownership.OwnerId)(JSON.parse(run.ownerId))
+    const owner = Schema.decodeUnknownSync(Ownership.OwnerId)(JSON.parse(ownerId))
     if (owner.hostId !== statusObserver.hostId) return Effect.succeed(false)
     return HostLiveness.sameHostPidProbe(owner, {
       claimant: statusObserver,
@@ -163,6 +160,36 @@ const unclaimed = (run: ControlSchema.RunSummary, now: number): Effect.Effect<bo
   } catch {
     return Effect.succeed(false)
   }
+}
+
+const unclaimed = (run: ControlSchema.RunSummary, now: number): Effect.Effect<boolean> => {
+  if (run.status !== "accepted" || run.waitingReason !== undefined) return Effect.succeed(false)
+  if (now - run.updatedAt < executorHandoffWindowMillis) return Effect.succeed(false)
+  return run.ownerId === undefined ? Effect.succeed(true) : ownerExited(run.ownerId, now)
+}
+
+const interrupted = {
+  reason: "local-worker-exited",
+  message: "Interrupted. The recorded local worker exited.",
+  next: "Check unfinished writes at their destination. Resume only when repeating them is safe."
+} as const
+
+/**
+ * Read-only evidence about the recorded owner. Never infer an expired lease
+ * or permission to reissue a write from a missing process.
+ * @category queries
+ * @since 1.0.0
+ */
+export const interruption = (
+  run: ControlSchema.RunSummary,
+  now: number,
+  local: boolean
+): Effect.Effect<typeof interrupted | undefined> => {
+  if (
+    !local || run.status !== "running" || (run.recordedStatus ?? run.status) !== "running" ||
+    run.waitingReason !== undefined || run.ownerId === undefined
+  ) return Effect.succeed(undefined)
+  return Effect.map(ownerExited(run.ownerId, now), (gone) => gone ? interrupted : undefined)
 }
 
 /**
@@ -175,12 +202,22 @@ const unclaimed = (run: ControlSchema.RunSummary, now: number): Effect.Effect<bo
  * @category combinators
  * @since 1.0.0
  */
-export const label = (listed: ControlSchema.ListResponse, now: number): Effect.Effect<ControlSchema.ListResponse> =>
+export const label = (
+  listed: ControlSchema.ListResponse,
+  now: number,
+  local = false
+): Effect.Effect<ControlSchema.ListResponse> =>
   listed._tag === "runs"
     ? Effect.map(
       Effect.forEach(
         listed.items,
-        (run) => Effect.map(unclaimed(run, now), (missing) => missing ? { ...run, waitingReason: "executor" } : run)
+        (run) =>
+          run.status === "running"
+            ? Effect.map(
+              interruption(run, now, local),
+              (recovery) => recovery === undefined ? run : { ...run, recovery }
+            )
+            : Effect.map(unclaimed(run, now), (missing) => missing ? { ...run, waitingReason: "executor" } : run)
       ),
       (items) => ({ ...listed, items })
     )

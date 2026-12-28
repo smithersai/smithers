@@ -119,6 +119,22 @@ Local and self-hosted CI are free. Smithers Cloud is an invite-only private alph
 | [Benchmarks](docs/about/benchmarks.md)                      | Measured repository replays and recording overhead.                    |
 | [Untrusted repositories](docs/about/untrusted.md)           | Replaying untrusted code inside a Cloudflare Sandbox.                  |
 
+## Keep a build directory after a local check
+
+In a source checkout, find the exact job machine name in `.smithers/WORKSPACE.smithers`. For example, to keep
+the `lib` directory produced by the `checks` job in `ci.yml`, run
+
+```sh
+smithers-ci check --output-machine ci.yml:checks --output-root lib --json
+```
+
+This runs the full graph. A successful check on an unchanged checkout copies just that directory, including
+restored files on cache hits. Look for `output.files` in the JSON report. Without either flag the default check
+keeps its existing behavior. Supply the pair together, without `--base` or `--remote`. Use a fresh checkout or
+move an existing output aside first. The command refuses an existing destination, a missing machine, an empty
+directory, links and special files. Use portable file names made of letters, numbers, underscores, hyphens and
+internal dots. Compare the result with the original build before relying on it. Keep Actions required.
+
 ## Compare existing Actions checks offline
 
 Keep GitHub Actions required. From a source checkout, run
@@ -143,8 +159,50 @@ command checks their consistency. It cannot authenticate them or infer job resul
   identities and results), and `artifacts` (digest of the sorted manifest of artifact names and content hashes,
   even for an empty list). Use lowercase hexadecimal SHA-256 digests throughout. Only successful warm jobs may be reused.
 
-Exit 0 means all recorded outcomes match the expectation, including a deliberately failing control. It does not
-authorize replacing a required check. Exit 1 blocks the comparison on missing, duplicate, excluded, mismatched
-or unsupported evidence. Branch and path filters, conditional jobs and reusable workflows need separate review.
-Exit 2 indicates a usage error. Only matching passing runs show cold and warm deltas in milliseconds.
-Positive values mean the original checks finished sooner.
+`matched` records parity on this revision, including detection of a deliberately planted failure. When every
+warm job ran fresh, parity can still match with `reuse.status` of `none`. A bare `reused` claim gives `unknown`.
+Neither produces timing deltas. Exit 0 means `accepted` is true for the requested comparison. Exit 1 blocks
+missing, duplicate, excluded, mismatched or unsupported evidence. Exit 2 indicates a usage error. Branch and
+path filters, conditional jobs and reusable workflows need separate review.
+
+### Verify reuse of a specific target
+
+Append `--require-reuse` to fail if the proof is missing. Choose the job, typed variant and target before
+running the experiment. For example, add this field to the top-level results object.
+
+```json
+{ "probe": { "job": "test", "matrix": { "node": 22 }, "target": "//:test" } }
+```
+
+1. Run `smithers-ci check --json` for this job in a clean checkout with an empty cache. Attach the complete
+   JSON as `check` on this job in `cold.jobs`. Set `cold.generation` to the SHA-256 of the immutable cache
+   snapshot identifier recorded by your trusted collector. Use an isolated cache with no other readers or
+   writers and no fallback to shared results.
+2. Start the warm run with a copy of this snapshot. Set `warm.source` to the same digest and attach its
+   `check` to that job in `warm.jobs`. Record a partially reused job as `ran`. The selected target must
+   hit with the same effective key. Both receipts must cover the same labels and agree on each key.
+3. Inspect `reuse.status`. A verified hit identifies the target, typed leg, key and source generation.
+   A fresh target, skipped or cancelled sibling, inconsistent retry verdict, stale or dirty checkout,
+   disabled cache or missing key blocks the proof. Only accepted proofs include `coldDeltaMs` and
+   `warmDeltaMs` for the original passing revision. Positive values mean the original checks finished sooner.
+
+### Verify a changed input and recovery
+
+Use `--require-change` to also require a failing edit and a second, passing edit. Pick a declared input and a
+separate cacheable target in the same invocation that does not depend on it. Add a top-level `change` object.
+
+- Set `control` to the independent label, `path` to the SHA-256 of the repository-relative input path and
+  `before` to the SHA-256 of its original contents. Change only that file between revisions.
+- Set `broken` and `recovered` to two more complete comparison objects with the same workflow, event and
+  job identities. Each needs `path` and `input` for that file's path and new contents digests. Use three
+  distinct commits, contents and cold generations. Give **every** warm run a separate copy of the original
+  cold snapshot. Keep the cold runs isolated from each other and from those copies.
+- On the broken revision set `expectedFailure` to the assertion digest. The selected job alone must catch it,
+  with only the chosen target failing in both Smithers receipts. On recovery set `expectedFailure` to null.
+  The consumer must execute with a different key on each edit. The control must hit the original key in all
+  three warm runs.
+
+The report lists both trials under `change`. The comparator validates any supplied `probe` or `change`
+even without a flag. Use the flag in automation so a missing section also fails. A verified change documents
+the observed reruns under these conditions. It cannot establish why an observed-read record was rejected.
+An unchanged declaration key is insufficient for this experiment. Keep the original checks required.

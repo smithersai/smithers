@@ -259,6 +259,9 @@ export function checkBuiltSite(root, requiredReferences = []) {
       if (/^https:\/\/github\.com\/apps\/smithers(?:[/?#]|$)/.test(reference)) {
         failures.add(`${relative(root, page)}: retired GitHub App URL: ${reference}`)
       }
+      if (reference.startsWith("https://github.com/smithersai/smithers/edit/main/apps/site/src/content/docs/src/content/docs/")) {
+        failures.add(`${relative(root, page)}: duplicated edit path: ${reference}`)
+      }
       if (siteUrl(reference, base) === undefined) continue
       check(reference, relative(root, page), base)
     }

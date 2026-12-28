@@ -414,7 +414,7 @@ const localHelp = new Map([
   ["resume", "resume ID [--json]"],
   ["setup", "setup [--hosted | --bun [--workflow=FILE...]] [--check]"],
   ["reproduce", "reproduce [COMMIT_SHA] [--json]"],
-  ["compare", "compare [--whatsabi | --evidence WORKFLOW RESULTS]"],
+  ["compare", "compare [--whatsabi | --evidence WORKFLOW RESULTS [--require-reuse | --require-change]]"],
   ["github", "github start|finish"],
   ["mcp", "mcp [--allow-run]"]
 ])

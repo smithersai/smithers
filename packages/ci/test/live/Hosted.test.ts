@@ -78,6 +78,18 @@ describe("hosted Smithers CI", () => {
     }
   })
 
+  it("shares one install definition for package jobs and keeps the commands in the plan", () => {
+    const workflow = hostedWorkflow(ordinary(["pnpm-lock.yaml"]))
+    expect(workflow.match(/CI=true pnpm install --frozen-lockfile/g)).toHaveLength(1)
+    expect(workflow).toContain("CiJob.make(name,")
+    expect(workflow).toContain(".call(target)")
+    expect(workflow).toContain("return Node.all({")
+    for (const name of ["test", "lint", "typecheck", "build"]) {
+      expect(workflow).toContain(`"${name}": check("${name}", "CI=true pnpm run ${name}")`)
+    }
+    expect(workflow).not.toContain("publish")
+  })
+
   it("emits only inert script names, no script bodies, operator credentials or fleet configuration", () => {
     const input = {
       ...ordinary(),

@@ -100,7 +100,10 @@ nothing widens it at runtime:
 
 - `INVALID_INPUT`: the call is wrong, and no retry makes it right.
 - `INTEGRATION_ERROR`: a provider call, a webhook read, or a listener
-  reconciliation failed. `details.reason` says which, and whether to retry.
+  reconciliation failed. After `Core.IntegrationError.isIntegrationError`
+  succeeds, use `error.reason` for classification. Caller-supplied
+  `details.reason` can differ. [Check the delivery outcome](./guides/handle-a-failure.md#read-the-reason-on-a-provider-failure)
+  before using `Core.IntegrationError.isRetryable` to decide whether to retry.
 
 [Error code reference](./reference/error-codes.md) names current construction sites,
 the `details` they attach, and the caller's move.

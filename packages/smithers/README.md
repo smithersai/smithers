@@ -26,6 +26,8 @@ Run `smthrs config set api_origin https://your-api-host` and `smthrs auth login`
 
 Node 22.19.0 or later is required. The package installs one executable under two names, `smthrs` and its `smithers` alias.
 
+If npm enforces `engine-strict`, use Node 26.4 or later for the pinned preview above. Its terminal UI dependency requires that version, and the agent harness depends on `zembed`, which requires Node 23.6 or later. Keep optional dependencies enabled to run the Node-based terminal UI. If you installed on an older Node version, reinstall after upgrading.
+
 ## The shortest real example
 
 With pnpm installed and a provider key configured, initialize a workspace, discover targets, and start a flow:

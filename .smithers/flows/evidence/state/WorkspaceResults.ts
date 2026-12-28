@@ -471,7 +471,7 @@ export function compareWorkspaceKeys(
   baseline: ReadonlyArray<WorkspaceShard>,
   { budgetMs }: { readonly budgetMs?: number } = {}
 ) {
-  const sample = workspaceResults(expected, current, new Map(), { budgetMs })
+  const sample = workspaceResults(expected, current, new Map(), budgetMs === undefined ? {} : { budgetMs })
   if (!sample || !workspaceResults(expected, baseline)?.complete) return undefined
   const earlier = new Map<string, Map<string, boolean>>()
   const bucket = () => ({ rows: 0, ms: 0, atLeastBudget: 0 })

@@ -4,6 +4,13 @@ import { expect, it } from "vitest"
 import { bound, record, site, withinState } from "../src/internal/FailureDiagnostic.ts"
 import * as HostReflection from "../src/internal/HostReflection.ts"
 
+it("bounds a lost receipt as an unknown external outcome without changing the tagged defect", () => {
+  const tag = "@smthrs/flow/IrreversibleRetryRequiresIdempotencyKey"
+  const failure = { tag, message: "[object]", attempts: 1, retryable: false }
+  expect(bound(failure)).toEqual({ ...failure, message: expect.stringContaining("may have completed") })
+  expect(bound({ ...failure, tag: "other", message: tag }).message).toBe(tag)
+})
+
 it("never runs a proxy trap on portable hosts without native proxy detection", () => {
   let reads = 0
   const value = new Proxy({ executionId: "run", attempts: 1 }, {

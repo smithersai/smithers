@@ -37,6 +37,8 @@ execFileSync(
     "--no-audit",
     "--no-fund",
     ...packages,
+    "@babel/parser@7.29.20",
+    "@typescript-eslint/scope-manager@8.76.0",
     "effect@4.1.1",
     "@iconify-json/lucide@1.2.168"
   ],

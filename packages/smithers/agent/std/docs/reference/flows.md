@@ -284,7 +284,7 @@ separately, because the base run carries the same shape:
 | ------------------ | ------------------------------ | ----------------------------------------------------------------- |
 | `command`          | string                         | The logical invocation, without container transport arguments.    |
 | `exitCode`         | number                         | The runner's exit code.                                           |
-| `passed`           | number                         | Tests reported passing. Zero when `parsed` is false.              |
+| `passed`           | number                         | Tests reported passing, possibly incomplete.                      |
 | `failed`           | array of string                | Ids reported failing or erroring.                                 |
 | `parsed`           | boolean                        | Whether the complete report could be read.                        |
 | `tail`             | string                         | The end of the runner's combined output.                          |
@@ -297,7 +297,7 @@ separately, because the base run carries the same shape:
 | `base`        | `Outcome` plus `ref` and `commit`, optional | The baseline run.                          |
 | `introduced`  | array of string, optional                   | Failing here and not on the base tree.     |
 | `preexisting` | array of string, optional                   | Failing on both trees.                     |
-| `fixed`       | array of string, optional                   | Failing on the base tree and passing here. |
+| `fixed`       | array of string, optional                   | Base failures with a unique matching pass. |
 
 Attribution is omitted unless both reports parsed. `invalidProbe` is Jev's
 answer, asked through the `Evaluator` service, so the flow also needs an

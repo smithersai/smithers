@@ -122,6 +122,69 @@ describe("a machine the build is told to keep", () => {
     expect(logs).toContain(`smthrs: machine job is kept in ${kept("0")}`)
   })
 
+  tracedIt("ignores only the host defaults the machine replaces", async () => {
+    const { base, environment, keep, kept, run } = await fixture({
+      implicit: on("job", "echo \"$HOME\" > implicit"),
+      explicit: S.Shell.Test({
+        shell: "echo \"$HOME\" > explicit",
+        machine: "other",
+        inheritEnv: ["HOME"],
+        sandbox: "none",
+        observe: true,
+        data: [S.glob("**")]
+      })
+    })
+    keep({ job: kept("job"), other: kept("other") })
+    const before = process.env["HOME"]
+    try {
+      process.env["HOME"] = environment["HOME"]
+      const targets = ["implicit", "explicit"]
+      expect(await run(targets)).toEqual({ implicit: "ran", explicit: "ran" })
+      const read = (job: string, file: string) => Fs.readFile(Path.join(kept(job), file), "utf8")
+      const home = await read("job", "implicit")
+      expect(await read("other", "explicit")).toBe(environment["HOME"] + "\n")
+      const changed = Path.join(base, "another")
+      await Fs.mkdir(changed)
+      process.env["HOME"] = changed
+      environment["HOME"] = changed
+      expect(await run(targets)).toEqual({ implicit: "hit", explicit: "ran" })
+      expect(await read("job", "implicit")).toBe(home)
+      expect(await read("other", "explicit")).toBe(changed + "\n")
+    } finally {
+      if (before === undefined) delete process.env["HOME"]
+      else process.env["HOME"] = before
+    }
+  })
+
+  tracedIt("exports only results from the same machine tree, even when a prior run kept no checkout", async () => {
+    const { base, environment, keep, kept, root, run } = await fixture({
+      report: on("job", "cat a.txt > /dev/null && echo \"$HOME $PWD $TMPDIR $XDG_CACHE_HOME\" > paths")
+    })
+    const output = Path.join(kept("report"), "paths")
+    const expected = () => {
+      const machine = Machine.named(Machine.holding(root, environment), root, "job")
+      return [machine.home, machine.tree, machine.tmp, Path.join(machine.home, ".cache")].join(" ") + "\n"
+    }
+    keep({ job: kept("report") })
+    expect(await run(["report"])).toEqual({ report: "ran" })
+    expect(await Fs.readFile(output, "utf8")).toBe(expected())
+    expect(await run(["report"])).toEqual({ report: "hit" })
+    environment[Machine.holdingVariable] = Path.join(base, "elsewhere")
+    expect(await run(["report"])).toEqual({ report: "ran" })
+    expect(await Fs.readFile(output, "utf8")).toBe(expected())
+    expect(await run(["report"])).toEqual({ report: "hit" })
+    environment[Machine.holdingVariable] = Path.join(base, "machines")
+    expect(await run(["report"])).toEqual({ report: "hit" })
+    expect(await Fs.readFile(output, "utf8")).toBe(expected())
+    keep({})
+    await Fs.writeFile(Path.join(root, "a.txt"), "another input\n")
+    expect(await run(["report"])).toEqual({ report: "ran" })
+    environment[Machine.holdingVariable] = Path.join(base, "third")
+    keep({ job: kept("report") })
+    expect(await run(["report"])).toEqual({ report: "ran" })
+    expect(await Fs.readFile(output, "utf8")).toBe(expected())
+  })
+
   tracedIt("holds what its steps left when the cache answered every one of them", async () => {
     const { kept, keep, logs, root, run } = await fixture((() => {
       const install = on("job", "mkdir -p deps && cp a.txt deps/a")

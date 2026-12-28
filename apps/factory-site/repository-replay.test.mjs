@@ -1,8 +1,16 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { runInNewContext } from "node:vm"
 import data from "./recordings/smithers-repository.json" with { type: "json" }
-import { validateRepository } from "./repository-build.mjs"
+import { replayScript, validateRepository } from "./repository-build.mjs"
 import { replay, checkBytes } from "./repository-replay.mjs"
+
+test("the bundled generator replays all requests without Node globals", async () => {
+  const page = { crypto: globalThis.crypto, TextEncoder }
+  runInNewContext(replayScript(), page)
+  const { replay, checkBytes } = page.repositoryReplay
+  for (const run of data.runs) await checkBytes(replay(data, run.request))
+})
 
 test("replay the five MCP requests with the Flow generator and compare every emitted byte", async () => {
   await validateRepository(data)

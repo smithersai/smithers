@@ -101,14 +101,22 @@ answer, then resumes the operation it was authorized for. The
 
 ## Public API
 
-The root entry point exports these namespaces, and each is also importable from
-`@smthrs/kernel/<Module>`. Every export, with its signature and its bounds, is
-on the [API reference](https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/kernel/docs/api.md).
+Import any namespace below from `@smthrs/kernel`. The two marked **(root)**
+are available only at the package root. All others also have a
+`@smthrs/kernel/<Module>` subpath.
+
+```ts
+import { Capability, Permission } from "@smthrs/kernel"
+import * as GrantStore from "@smthrs/kernel/GrantStore"
+```
+
+See the [API reference](https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/kernel/docs/api.md)
+for signatures and limits.
 
 | Namespace             | What it is                                                                                                   |
 | --------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `Capability`          | The vocabulary a decision is made in: actions, exact capabilities, patterns, matching, and effect tiers.     |
-| `Permission`          | The typed failure contract, plus policy rules and their evaluation.                                          |
+| `Capability` (root)   | The vocabulary a decision is made in: actions, exact capabilities, patterns, matching, and effect tiers.     |
+| `Permission` (root)   | The typed failure contract, plus policy rules and their evaluation.                                          |
 | `CapabilitySet`       | The authority ceiling. `attenuate` narrows it; no public operation widens it again.                          |
 | `GrantStore`          | The service that decides: check a capability, park a request, reply to it, and the bounds every value obeys. |
 | `JournalGrantStore`   | A grant store that replays and persists its decisions through `Journal`.                                     |
@@ -128,8 +136,8 @@ on the [API reference](https://github.com/smithersai/smithers/blob/main/packages
 
 `ChildProcessEnvironment` builds a replacement environment from bootstrap names plus explicit declarations, withholding credential-shaped ambient values.
 
-`Capability` and `Permission` are re-exports; their modules live in
-[`@smthrs/capability`](https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/capability/docs).
+If you depend directly on [`@smthrs/capability`](https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/capability/docs),
+you can also import `@smthrs/capability/Capability` and `@smthrs/capability/Permission`.
 
 Two test helpers ship in the package's export map, not as dev-only files:
 `@smthrs/kernel/test/TestGrantStore` for allow, deny, and scripted grant-store

@@ -138,6 +138,8 @@ const e2eTests = Smithers.NodeTest({
   srcs: [
     ...sources,
     Smithers.file("//apps/tui/tsconfig.json"),
+    // The navigation and review tests copy this whole tree into scratch repositories.
+    Smithers.glob("//apps/tui/examples/custom-agent/.smithers/flows/**/*"),
     // Both bundle builders and their local helper modules affect the shipped bytes.
     Smithers.file("//apps/tui/package.json"),
     Smithers.file("//packages/smithers/package.json"),

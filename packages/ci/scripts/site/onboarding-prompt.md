@@ -28,11 +28,21 @@ Optimize this repository’s build graph, prove which work Smithers can safely r
    ```sh
    set -eu
    tool=$(mktemp -d /tmp/smithers-tool.XXXXXXXX)
-   (cd "$tool" && npm view smithers-ci@1.0.0-rc.29 version engines.node --json > release.json)
-   preview=$(cd "$tool" && node -p 'require("./release.json").version')
+   spec=smithers-ci@1.0.0-rc.29
+   preview=${spec#*@}
    : "${tool:?missing tool directory}" "${preview:?missing preview}"
+   (cd "$tool" && npm view "$spec" version engines.node bin.smithers-ci --json > release.json)
+   (cd "$tool" && node -e '
+     const release = require("./release.json")
+     const engine = release["engines.node"]
+     if (release.version !== process.argv[1]) throw Error("Expected npm version " + process.argv[1])
+     if (typeof engine !== "string" || !engine.trim()) throw Error("Missing npm engines.node")
+     if (!["bin/smithers-ci.mjs", "./bin/smithers-ci.mjs"].includes(release["bin.smithers-ci"])) {
+       throw Error("Expected the smithers-ci executable at bin/smithers-ci.mjs")
+     }
+     console.log("Required Node range", engine)
+   ' "$preview")
    printf 'tool=%s\npreview=%s\n' "$tool" "$preview"
-   (cd "$tool" && node -p 'require("./release.json")["engines.node"]')
    ```
 
    If your agent starts a new shell, restore the recorded values before continuing. Never substitute another version. Keep `SMITHERS_CI_REQUIRE_JAIL=1` exported in every shell that runs replay. Use the repository's Node to launch Smithers when it satisfies that requirement. Otherwise select a compatible Node for the CLI only. Select it in the temporary tool directory so a workspace shim cannot change it. Save its absolute path before changing PATH for the jobs.
@@ -47,7 +57,7 @@ Optimize this repository’s build graph, prove which work Smithers can safely r
    printf 'launcher=%s\ncli=%s\n' "$launcher" "$cli"
    ```
 
-   Confirm the registry response matches the requested pin before installing. Verify the CLI reports exactly `$preview`. Record it and reuse that installation throughout, even if a newer version is published. Do not replace the project's Node to satisfy Smithers.
+   If any check fails, stop and check the configured npm registry. The default package may have no executable. Keep the exact pin. Verify the CLI reports exactly `$preview`. Record it and reuse that installation throughout, even if a newer version is published. Do not replace the project's Node to satisfy Smithers.
 
 ## 3. Optimize and verify
 

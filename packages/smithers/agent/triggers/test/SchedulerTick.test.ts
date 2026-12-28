@@ -282,6 +282,42 @@ describe("Scheduler.tick", () => {
     expect(runner.starts).toHaveLength(1)
   })
 
+  it("retries a failed catch-up claim before a later fire can advance lastFiredAt past it", async () => {
+    const runner = runs()
+    const attempts: Array<number> = []
+    const seen = await run(Effect.gen(function*() {
+      const store = yield* TriggerStore.TriggerStore
+      yield* store.register(hourly({ catchUp: "all", maxCatchUp: 5 }))
+      yield* store.register(hourly({ id: "sibling" }))
+      const flaky = TriggerStore.TriggerStore.of({
+        ...store,
+        claimFire: (fire) =>
+          Effect.suspend(() => {
+            if (fire.triggerId === "hourly") {
+              attempts.push(fire.occurrence)
+              if (fire.occurrence === hour && attempts.length === 1) {
+                return Effect.fail(new TriggerError({ code: "store", message: "claim failed" }))
+              }
+            }
+            return store.claimFire(fire)
+          })
+      })
+      const ticked = (options: Scheduler.TickOptions) =>
+        tick(runner, options).pipe(Effect.provideService(TriggerStore.TriggerStore, flaky))
+      yield* TestClock.setTime(2 * hour + 1_000)
+      const failed = yield* ticked({ since: 30 * minute })
+      const firstStarts = runner.starts.map((start) => start.idempotencyKey)
+      yield* TestClock.setTime(2 * hour + 2_000)
+      const retried = yield* ticked({ since: failed.watermark })
+      return { failed, firstStarts, retried, outcomes: yield* outcomes(store) }
+    }))
+    expect(attempts).toEqual([hour, hour, 2 * hour])
+    expect(seen.failed.watermark).toBe(30 * minute)
+    expect(seen.firstStarts).toEqual(["sibling:1970-01-01T02:00:00.000Z"])
+    expect(seen.retried.watermark).toBe(2 * hour + 2_000)
+    expect(seen.outcomes).toEqual([[hour, "launched"], [2 * hour, "skipped"]])
+  })
+
   // A row that never decodes used to mark every tick unclean, so the lineage
   // re-sent one `since` for as long as the row stayed corrupt and every healthy
   // trigger was asked about an interval that only grew.

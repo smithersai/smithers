@@ -1,0 +1,51 @@
+{
+  "bbh": {
+    "revision": "9ee07bd481feebf959a6b59d61ea57bdcf30964d",
+    "scores": {
+      "boolean_expressions": [92.8, 88.4],
+      "date_understanding": [87.2, 63.6],
+      "disambiguation_qa": [76.0, 67.2],
+      "logical_deduction_seven_objects": [38.8, 26.0],
+      "multistep_arithmetic_two": [47.6, 1.2],
+      "navigate": [96.4, 50.4],
+      "object_counting": [93.2, 45.2],
+      "penguins_in_a_table": [79.5, 66.4],
+      "reasoning_about_colored_objects": [91.6, 67.6],
+      "temporal_sequences": [96.8, 77.6],
+      "tracking_shuffled_objects_seven_objects": [85.6, 14.4],
+      "web_of_lies": [95.2, 51.6]
+    }
+  },
+  "suites": {
+    "aime25": {
+      "title": "AIME 2025",
+      "family": "Competition math",
+      "url": "https://huggingface.co/deepseek-ai/DeepSeek-R1-0528#2-evaluation-results",
+      "method": "DeepSeek model card · pass@1",
+      "scores": [["DeepSeek-R1-0528", 87.5], ["DeepSeek-R1", 70]]
+    },
+    "crux": {
+      "title": "CRUXEval-O",
+      "family": "Python output prediction",
+      "url": "https://arxiv.org/abs/2401.03065",
+      "method": "Gu et al. · pass@1, rounded in abstract",
+      "scores": [["GPT-4 · CoT", 81], ["Code Llama 34B", 46]]
+    },
+    "gsm8k": {
+      "title": "GSM8K",
+      "family": "Grade school math",
+      "url": "https://arxiv.org/pdf/2303.08774#page=7",
+      "method": "GPT-4 technical report · Table 2, few-shot. GPT-4 training included GSM8K training examples.",
+      "scores": [["GPT-4", 92], ["GPT-3.5", 57.1]]
+    },
+    "cell": {
+      "title": "Record transforms",
+      "family": "Smithers",
+      "url": "https://github.com/smithersai/smithers/blob/0103ec9d65b308ca176478566996d4e7dff43b35/packages/smithers/agent/harness/benchmarks/cell-comparison/observed-2026-11-05/summary.json",
+      "method": "Smithers · November 2026, low effort with tools",
+      "scores": [["GPT-6 Luna · cell", 100], ["GPT-6 Luna · tools", 82]]
+    },
+    "affected": {"title": "Affected packages", "family": "Smithers", "scores": []},
+    "retries": {"title": "Retry eligibility", "family": "Smithers", "scores": []}
+  }
+}

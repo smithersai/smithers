@@ -14,8 +14,16 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildA
     example: Input.file("examples/quickstart.vibe"),
     test: Input.file("test/quickstart.test.vibe")
   }],
-  // The suite checks the API, installation instructions and contributor guide.
-  testData: ["docs/api.md", "docs/guides/add-an-error-code.md", "docs/installation.md"],
+  // The suite checks the API, installation instructions and guides.
+  testData: [
+    "docs/README.md",
+    "docs/api.md",
+    "docs/concepts/error-shape.md",
+    "docs/guides/add-an-error-code.md",
+    "docs/guides/handle-a-failure.md",
+    "docs/guides/raise-an-error.md",
+    "docs/installation.md"
+  ],
   cwd
 })
 

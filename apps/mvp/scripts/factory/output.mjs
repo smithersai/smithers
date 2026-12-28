@@ -1,22 +1,74 @@
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
+import { isDeepStrictEqual } from "node:util"
+import { proposalStatus } from "../../plugins/factory/src/production/proposal.ts"
+import { compose } from "./compose.mjs"
 import { reconstruct } from "./reconstruct.mjs"
 import { digest, stackPath } from "./repository.mjs"
+import { seed } from "./store.mjs"
 
-function approved(app) {
-  const { base, edition, runs, changes, artifacts } = app.snapshot()
+const recipe = ({ rev, order, author, at, base, ...spec }) => spec
+
+function manifestFor(tree, changes) {
+  const original = tree.files.has(stackPath) ? tree.read(stackPath) : null
+  const source = original ? JSON.parse(original) : { version: 1, changes: [] }
+  const known = seed(source)
+  const specs = changes.map(recipe)
+  if (original && isDeepStrictEqual(known.map(recipe), specs)) return original
+  const past = new Map(known.map((row, i) => [row.id, source.changes[i]]))
+  if (known.some((old) => !specs.some((spec) => spec.id === old.id)))
+    throw new Error("This stack omits tracked rules. Start from the current Git recipe.")
+  // Preserve repository annotations that are not executable fields.
+  const rows = specs.map((spec) => ({ ...past.get(spec.id), ...spec }))
+  const next = { ...source, changes: rows }
+  if (!isDeepStrictEqual(seed(next).map(recipe), specs))
+    throw new Error("The proposed manifest changes tracked requirements. Review the Git recipe first.")
+  const text = JSON.stringify(next, null, 2) + "\n"
+  if (Buffer.byteLength(text) > 524288) throw new Error("Recipe exceeds the 512 KiB input limit")
+  return text
+}
+
+function checked(app, snapshot, { preview = false, portable = false } = {}) {
+  const { base, edition, runs, changes, artifacts } = snapshot
   const run = runs[0]
+  const status = proposalStatus(snapshot)
   if (
-    !changes.length ||
-    run?.edition !== edition ||
-    run.state !== "Passed" ||
-    !run.ci ||
-    artifacts.some((row) => row.state !== "Accepted" || digest(row.body) !== row.digest)
+    !(preview ? status.verified : status.accepted) ||
+    artifacts.length !== changes.length ||
+    artifacts.some(
+      (row, i) =>
+        row.output !== changes[i].output ||
+        row.id !== changes[i].id ||
+        row.rev !== changes[i].rev ||
+        typeof row.body !== "string" ||
+        digest(row.body) !== row.digest
+    )
   ) {
-    throw new Error("Verify and accept every current output before export")
+    throw new Error(
+      preview
+        ? "Run the current stack and pass CI before comparing files"
+        : "Verify and accept every current output before export"
+    )
   }
-  const manifest = { version: 1, changes: changes.map(({ rev, order, author, at, base, ...spec }) => spec) }
+  const seals = new Map()
+  for (const [index, change] of changes.entries()) {
+    const { seal, input, digest: hash } = artifacts[index]
+    const parents = (change.needs ?? []).map((key) => seals.get(key))
+    if (seal !== digest(JSON.stringify([change, base, run.toolchain, parents, input, hash])))
+      throw new Error("Review evidence changed. Rebuild before exporting.")
+    seals.set(change.id, seal)
+  }
+  const tree = app.repo.snapshot(base)
+  if (
+    !portable &&
+    app.seedBase !== base &&
+    app.repo.snapshot(app.seedBase).files.get(stackPath)?.oid !== tree.files.get(stackPath)?.oid
+  )
+    throw new Error("The tracked recipe changed since this workspace opened. Review it in a fresh checkout.")
+  const manifest = portable
+    ? JSON.stringify({ version: 1, changes: changes.map(recipe) }, null, 2) + "\n"
+    : manifestFor(tree, changes)
   const evidence = {
     base,
     edition,
@@ -26,15 +78,15 @@ function approved(app) {
     ...(run.proof ? { proof: run.proof } : {}),
     outputs: artifacts.map(({ id, output, digest, rev, seal }) => ({ id, output, digest, rev, seal }))
   }
-  const rebuilt = reconstruct(app.repo, app.repo.snapshot(base), changes, artifacts)
+  const rebuilt = reconstruct(app.repo, tree, changes, artifacts)
   if (rebuilt?.actual !== run.proof?.actual) throw new Error("Reconstruction evidence changed")
-  return { manifest: JSON.stringify(manifest, null, 2) + "\n", evidence, artifacts, rebuilt }
+  return { manifest, evidence, artifacts, rebuilt }
 }
 
 /** Destination must be new. Never write through an existing user's directory. */
 export function exportStack(app, destination) {
   if (!destination) throw new Error("Choose a new output directory")
-  const { manifest, evidence, artifacts, rebuilt } = approved(app)
+  const { manifest, evidence, artifacts, rebuilt } = checked(app, app.snapshot(), { portable: true })
   const path = resolve(destination)
   mkdirSync(path, { mode: 0o700 })
   try {
@@ -65,26 +117,40 @@ export function tree(app) {
     const tree = execFileSync("git", ["-C", app.repo.root, "rev-parse", base + "^{tree}"], { encoding: "utf8" }).trim()
     return { tree, base, edition: snapshot.edition, paths: [] }
   }
-  const { manifest, evidence, artifacts } = approved(app)
-  const work = mkdtempSync(join(app.repo.dir, "compose-"))
-  try {
-    const git = (args, input) =>
-      execFileSync("git", ["-C", app.repo.root, ...args], {
-        input,
-        encoding: "utf8",
-        env: { ...process.env, GIT_INDEX_FILE: join(work, "index") }
-      }).trim()
-    const files = [[stackPath, manifest], ...artifacts.map((row) => ["factory-output/" + row.output, row.body])]
-    git(["read-tree", evidence.base])
-    const lines = files.map(
-      ([path, body]) => "100644 " + git(["hash-object", "-w", "--stdin"], body) + "\t" + path + "\n"
-    )
-    git(["update-index", "--index-info"], lines.join(""))
-    const tree = git(["write-tree"])
-    return { tree, base: evidence.base, edition: evidence.edition, paths: files.map(([path]) => path) }
-  } finally {
-    rmSync(work, { recursive: true, force: true })
+  return compose(app.repo, checked(app, snapshot), { outputs: true, persist: true })
+}
+
+function assertCurrent(snapshot, expected) {
+  if (expected.edition !== snapshot.edition || expected.request !== snapshot.runs[0]?.request)
+    throw new Error("This comparison is stale. Reopen Files changed.")
+}
+
+/** Pin both the build and selected file set. Regenerate and recheck on every download. */
+export function proposal(app, expected, download = false) {
+  if (typeof expected.outputs !== "boolean") throw new Error("Choose which files to include")
+  const snapshot = app.snapshot()
+  assertCurrent(snapshot, expected)
+  const result = compose(app.repo, checked(app, snapshot, { preview: !download }), { outputs: expected.outputs })
+  const current = app.snapshot()
+  assertCurrent(current, expected)
+  const { accepted, pending } = proposalStatus(current)
+  if (download) {
+    if (!accepted || result.digest !== expected.digest) throw new Error("The patch changed. Compare files again.")
+    if (!result.patch) throw new Error("No files changed")
+    return result
   }
+  const { patch, ...summary } = result
+  // Never send the patch download through the preview endpoint.
+  const hunks = patch.split(/^diff --git /m).slice(1)
+  if (hunks.length !== result.stats.length) throw new Error("Unable to match the changed files to their diffs")
+  const files = result.stats.map((stat, i) => {
+    const hunk = hunks[i]
+    const start = hunk.indexOf("\n@@ ")
+    const body = start < 0 ? "" : hunk.slice(start + 1, -1)
+    const lines = body ? body.slice(0, 32768).split("\n").slice(0, 200) : []
+    return { ...stat, lines, truncated: lines.join("\n").length < body.length }
+  })
+  return { ...summary, files, accepted, pending }
 }
 
 /** Maintainer feed. Excludes file bodies, specs, error details and host paths. */

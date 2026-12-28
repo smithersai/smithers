@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Eval results · Smithers</title>
+  <style>
+    /* FONTS */
+    /* PAPER */
+    * { box-sizing: border-box }
+    body, h1, h2, p { margin: 0 }
+    button, select, input { font: inherit; color: inherit }
+    button, select { cursor: pointer }
+    button { background: transparent; border: none; padding: 0 }
+    a { color: var(--sm-brand); text-underline-offset: 3px }
+    .width { max-width: 1380px; margin: auto; padding-inline: clamp(16px,4.4vw,64px) }
+    .inline { display: flex; align-items: center; gap: 10px }
+    .spaced { display: flex; align-items: center; justify-content: space-between; gap: 16px }
+    header { border-bottom: 1px solid var(--sm-line) }
+    header .width { min-height: 64px }
+    header svg { width: 32px; height: 32px }
+    header strong { font-size: 18px; letter-spacing: -.7px }
+    .slash { color: var(--sm-rule); margin: 0 4px }
+    .small, time, #hint, .subtitle { font-size: 13px; color: var(--sm-muted) }
+    .mono, .label, time { font: 12px/1.5 var(--sm-mono); font-variant-numeric: tabular-nums }
+    .label { text-transform: uppercase; letter-spacing: .075em; font-weight: 550; color: var(--sm-muted); font-size: 11px }
+    .hero { padding-block: 32px 30px; flex-wrap: wrap }
+    h1 { font-size: clamp(32px,3vw,42px); line-height: 1.12; letter-spacing: -.055em; font-weight: 610; margin-bottom: 12px }
+    #run { color: var(--sm-muted); font-family: var(--sm-mono); font-size: 13px }
+    .metrics { display: flex; align-items: center; gap: clamp(16px,2.8vw,44px) }
+    .metric { display: grid; gap: 6px; padding-left: 20px; border-left: 1px solid var(--sm-line) }
+    .number { font-size: clamp(23px,2.3vw,32px); font-weight: 540; line-height: 1; letter-spacing: -.05em; font-variant-numeric: tabular-nums }
+    .tools { padding: 16px 0; border-top: 1px solid var(--sm-line); flex-wrap: wrap }
+    #tabs { gap: 4px; padding: 4px; border-radius: 8px; background: var(--sm-wash); border: 1px solid var(--sm-line) }
+    #tabs button { line-height: 30px; font-size: 13px; padding: 0 14px; border-radius: 5px; color: var(--sm-muted); font-weight: 520 }
+    #tabs [aria-pressed=true] { background: var(--sm-ink); color: var(--sm-paper) }
+    input, select, .action { border: 1px solid var(--sm-line); background: var(--sm-surface); font-size: 13px; border-radius: 6px; padding: 9px 12px }
+    .action { font-weight: 550 }
+    .search { position: relative }
+    .search svg { width: 17px; position: absolute; left: 11px; top: 11px; color: var(--sm-muted) }
+    input { padding-left: 36px; width: 250px; max-width: 100% }
+    .layout { display: grid; grid-template-columns: minmax(0,1.65fr) minmax(340px,1fr); gap: 24px; align-items: start }
+    .panel { border: 1px solid var(--sm-line); border-radius: 10px; overflow: hidden }
+    .columns, .row { display: grid; grid-template-columns: minmax(0,1fr) 75px 105px 92px 54px; align-items: center; gap: 12px; width: 100%; text-align: right; padding: 0 20px }
+    .columns { height: 42px; background: var(--sm-wash) }
+    .columns > :first-child, .row > :first-child { text-align: left }
+    .columns button { text-align: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; white-space: nowrap }
+    .row { position: relative; min-height: 67px; border-top: 1px solid var(--sm-line); font-variant-numeric: tabular-nums }
+    .row:focus-visible { outline-offset: -4px }
+    .row:hover, .action:hover, .columns button:hover { color: var(--sm-brand); background: var(--sm-wash) }
+    .row[aria-pressed=true] { background: color-mix(in srgb,var(--sm-brand) 6%,var(--sm-surface)); box-shadow: inset 3px 0 var(--sm-brand) }
+    .row strong { font-weight: 570; letter-spacing: -.02em }
+    .row .subtitle { display: block; font-size: 12px; margin-top: 1px }
+    .result { font-size: 15px; font-weight: 600; color: var(--sm-brand); letter-spacing: -.03em }
+    .miss { color: var(--sm-danger); font-weight: 530 }
+    .ref { color: var(--sm-muted); font-size: 13px; font-weight: 550 }
+    .ref small { display:block; font-size: 10px; font-weight: 400 }
+    .zero { color: var(--sm-rule) }
+    aside { position: sticky; top: 16px; background: var(--sm-surface) }
+    .section { padding: 22px 24px }
+    .section + .section { border-top: 1px solid var(--sm-line) }
+    h2 { font-size: 24px; letter-spacing: -.04em; line-height: 1.2; font-weight: 590; margin-top: 6px }
+    .bar { height: 12px; border-radius: 3px; margin: 7px 0; background: var(--sm-wash); position: relative; overflow: hidden }
+    .bar span { height: 100%; display: block; border-radius: 3px; background: var(--sm-rule) }
+    .bar.ours span { background: var(--sm-brand) }
+    .series { margin-top: 22px }
+    .series .spaced { font-weight: 560; font-size: 14px; font-variant-numeric: tabular-nums }
+    .series.ours .spaced { color: var(--sm-brand) }
+    .series .small { font-size: 12px }
+    #hint { margin-top: 20px; font-size: 12px }
+    .badge { border-radius: 4px; padding: 4px 8px; font-size: 11px; color: var(--sm-success); background: color-mix(in srgb,var(--sm-success) 8%,var(--sm-paper)); font-weight: 600 }
+    .partial { color: var(--sm-warning); background: var(--sm-wash) }
+    #cases { margin: 14px 0 10px; display: flex; gap: 3px; flex-wrap: wrap; max-height: 132px; overflow-y: auto }
+    #cases i { width: 8px; height: 8px; border-radius: 1px; background: color-mix(in srgb,var(--sm-success) 65%,var(--sm-paper)) }
+    #cases .wrong { background: var(--sm-danger) }
+    #cases .pending { background: var(--sm-line) }
+    details { margin-top: 12px; font-size: 13px }
+    summary { font-weight: 500; cursor: pointer }
+    #ids { max-height: 128px; overflow: auto; padding-top: 8px; color: var(--sm-muted) }
+    .legend { font-size: 12px; font-weight: 500; color: var(--sm-success) }
+    .legend .miss { margin-left: 12px }
+    .part { margin-top: 8px; font-size: 13px }
+    footer { margin: 24px 0 44px; border-top: 1px solid var(--sm-line); padding-top: 16px; flex-wrap: wrap }
+    [hidden] { display: none !important }
+    @media(max-width: 1100px) {
+      .layout { grid-template-columns: minmax(0,1fr) 340px; gap: 14px }
+      .columns, .row { grid-template-columns: minmax(0,1fr) 62px 88px; gap: 8px; padding-inline: 12px }
+      .ref, .columns > :last-child, .row > :last-child { display: none }
+      .section { padding: 16px }
+      .width { padding-inline: 20px }
+    }
+    @media(max-width: 800px) {
+      .layout { grid-template-columns: minmax(0,1fr) }
+      .hero { gap: 22px; padding-block: 24px }
+      .metric:first-child { border: none; padding: 0 }
+      .metrics { width: 100%; justify-content: space-between }
+      .tools { gap: 10px }
+      aside { position: static; order: -1 }
+      .layout.has-selection .panel:first-child { order: -2 }
+      .layout.has-selection aside { position: fixed; inset: auto 0 0; z-index: 4; border-radius: 14px 14px 0 0; max-height: 84dvh; overflow: auto; box-shadow: 0 -12px 80px #0c102a50 }
+      body:has(.layout.has-selection) { overflow: hidden }
+      #shade { position: fixed; inset: 0; background: #09092955; z-index: 3 }
+      #close { display: block; font-size: 14px; font-weight: 600; padding: 6px }
+      .layout:not(.has-selection) aside, .layout:not(.has-selection) #shade { display: none }
+      header .subtitle, .slash, time { display: none }
+      .search, input { width: 100% }
+      .width { padding-inline: 16px }
+      .row { min-height: 72px }
+      #tabs { width: 100% }
+      #tabs button { flex: 1 }
+      #actions { width: 100%; flex-wrap: wrap }
+      #history { max-width: 100% }
+      .number { font-size: 24px }
+      .metric { padding-left: 12px }
+    }
+    @media(min-width: 801px) { #close, #shade { display: none } }
+  </style>
+</head>
+<body class="sm-paper">
+  <header>
+    <div class="width spaced">
+      <div class="inline"><!-- MARK --><strong>Smithers</strong><span class="slash">/</span><span class="subtitle">Evaluations</span></div>
+      <div class="inline"><time id="time"></time><button class="action" id="export">Export CSV ↓</button></div>
+    </div>
+  </header>
+  <main class="width">
+    <div class="hero spaced">
+      <div><h1>Eval results</h1><div id="run"></div></div>
+      <div id="metrics" class="metrics"></div>
+    </div>
+    <div class="tools spaced">
+      <div id="tabs" class="inline" aria-label="Collection" role="group"></div>
+      <div class="inline" id="actions">
+        <select id="history" aria-label="Run" hidden></select>
+        <div class="search">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <input type="search" aria-label="Find an eval" id="search" placeholder="Find an eval">
+        </div>
+      </div>
+    </div>
+    <div class="layout" id="layout">
+      <section class="panel" id="list" aria-label="Results">
+        <div class="columns label">
+          <button data-sort="title">Eval</button><button data-sort="score">Score</button>
+          <span class="ref label">Reference</span><button data-sort="count">Cases</button><button data-sort="missed">Misses</button>
+        </div>
+        <div id="rows"></div>
+      </section>
+      <div id="shade"></div>
+      <aside class="panel" id="detail" aria-label="Comparison" tabindex="-1">
+        <div class="section">
+          <div class="spaced"><div class="label" id="family"></div><div class="inline"><span id="state"></span><button id="close">Close</button></div></div>
+          <h2 id="title"></h2>
+          <div id="chart"></div>
+          <p id="hint"></p>
+        </div>
+        <div class="section">
+          <div class="spaced"><div class="label">Cases</div><div id="legend" class="legend"></div></div>
+          <div id="cases" aria-hidden="true"></div>
+          <div id="parts"></div>
+          <details id="missed"><summary>Missed case IDs</summary><div id="ids" class="mono"></div></details>
+          <div id="usage" class="small" style="margin-top:14px"></div>
+        </div>
+      </aside>
+    </div>
+    <footer class="spaced small"><span id="status" role="status"></span><span class="mono" id="job"></span></footer>
+  </main>
+  <script>
+    const runs = /* RUNS */
+    const el = id => document.getElementById(id)
+    const node = (tag, cls = "", text = "") => {
+      const n = document.createElement(tag)
+      n.className = cls
+      n.textContent = text
+      return n
+    }
+    const fmt = n => n.toLocaleString("en-US")
+    const pct = n => n.toFixed(1) + "%"
+    const small = matchMedia("(max-width:800px)")
+    let index = 0, selected, visible, tab = "All", order = "", direction = 1
+
+    function graph(label, score, note, url) {
+      const series = node("div", "series" + (url ? "" : " ours"))
+      const head = node("div", "spaced")
+      head.append(node("span", "", label), node("span", "mono", pct(score)))
+      const bar = node("div", url ? "bar" : "bar ours")
+      const fill = node("span")
+      fill.style.width = score + "%"
+      bar.append(fill)
+      const info = node("div", "small", note)
+      if (url) {
+        const link = node("a", "", "Source ↗")
+        link.href = url
+        link.target = "_blank"
+        link.rel = "noopener noreferrer"
+        info.append(" · ", link)
+      }
+      series.append(head, bar, info)
+      el("chart").append(series)
+    }
+
+    function show(row) {
+      selected = row.key
+      for (const button of el("rows").querySelectorAll("button")) {
+        button.setAttribute("aria-pressed", button.dataset.key === selected)
+      }
+      const run = runs[index]
+      const complete = row.count === row.total
+      el("title").textContent = row.title
+      el("family").textContent = row.family
+      el("state").className = complete ? "badge" : "badge partial"
+      el("state").textContent = complete ? "Complete" : "Partial"
+      el("chart").replaceChildren()
+      const protocol = row.key === "aime25" ? "One problem per call" : row.key === "crux" ? "Batched · Python literal equality" : "Batched · exact match"
+      graph(run.model, row.score, protocol + " · no tools")
+      if (complete) for (const ref of row.runs) graph(ref.model, ref.score, ref.method, ref.url)
+      el("hint").textContent = !complete ? "Public scores appear when all cases are graded." :
+        row.runs.length ? "Same task set, different protocols. Scores are shown for context." :
+        row.key === "affected" ? "Identify every changed package and its transitive dependents." :
+        "Find jobs eligible to retry after duplicates and out-of-order receipts."
+      const misses = new Set(row.missed)
+      el("legend").replaceChildren(fmt(row.count - misses.size) + " passed")
+      if (misses.size) el("legend").append(node("span", "miss", fmt(misses.size) + " missed"))
+      if (!complete) el("legend").append(node("span", "small", " · " + fmt(row.total - row.count) + " pending"))
+      el("cases").replaceChildren()
+      el("parts").replaceChildren()
+      for (const part of row.parts) {
+        if (row.parts.length > 1) {
+          const line = node("div", "spaced part")
+          line.append(node("span", "", part.name.replace("cell-", "")), node("span", "mono", (part.count - part.misses) + " / " + part.count))
+          el("parts").append(line)
+        }
+        const pending = new Set(part.pending)
+        for (let i = 0; i < part.total; i++) {
+          const id = part.name + "/" + i
+          const item = node("i", pending.has(i) ? "pending" : misses.has(id) ? "wrong" : "")
+          item.title = id + (pending.has(i) ? " · pending" : misses.has(id) ? " · missed" : " · passed")
+          el("cases").append(item)
+        }
+      }
+      el("missed").open = false
+      el("missed").hidden = !misses.size
+      el("ids").textContent = row.missed.join(" · ")
+      el("usage").textContent = fmt(row.tokens) + " reported tokens · " + row.calls + (row.calls === 1 ? " call" : " calls")
+    }
+
+    function closeDetail() {
+      el("layout").classList.remove("has-selection")
+      for (const e of document.querySelectorAll("header,.hero,.tools,#list,footer")) e.inert = false
+      el("rows").querySelector('[aria-pressed="true"]')?.focus()
+    }
+
+    function render() {
+      const run = runs[index]
+      const search = el("search").value.toLowerCase().trim()
+      visible = run.rows.filter(row => (tab === "All" || (tab === "Smithers") === (row.family === "Smithers"))
+        && [row.key, row.title, row.family].join(" ").toLowerCase().includes(search))
+      if (order) visible.sort((a, b) => direction * (order === "title" ? a.title.localeCompare(b.title)
+        : order === "missed" ? a.missed.length - b.missed.length : a[order] - b[order]))
+      for (const b of el("tabs").children) b.setAttribute("aria-pressed", b.textContent === tab)
+      el("rows").replaceChildren()
+      el("detail").hidden = !visible.length
+      for (const row of visible) {
+        const b = node("button", "row")
+        b.dataset.key = row.key
+        const name = node("span")
+        name.append(node("strong", "", row.title), node("span", "subtitle", row.family))
+        const count = fmt(row.count) + (row.total === row.count ? "" : "/" + fmt(row.total))
+        const ref = row.count === row.total ? row.runs[0] : null
+        const reference = node("span", "ref", ref ? pct(ref.score) : "—")
+        if (ref) reference.append(node("small", "", ref.model))
+        b.append(name, node("span", "result", pct(row.score)), reference, node("span", "mono", count),
+          node("span", row.missed.length ? "mono miss" : "mono zero", fmt(row.missed.length)))
+        b.onclick = () => {
+          show(row)
+          if (small.matches) {
+            el("layout").classList.add("has-selection")
+            for (const e of document.querySelectorAll("header,.hero,.tools,#list,footer")) e.inert = true
+            el("detail").scrollTop = 0
+            el("close").focus()
+          }
+        }
+        el("rows").append(b)
+      }
+      if (visible.length) show(visible.find(r => r.key === selected) ?? visible[0])
+      else el("rows").append(node("p", "section small", "No matching evals"))
+      el("status").textContent = visible.length + " of " + run.rows.length + " evals"
+      el("metrics").replaceChildren()
+      const total = fn => visible.reduce((n, row) => n + fn(row), 0)
+      const stats = [["Cases", total(r => r.count)], ["Misses", total(r => r.missed.length)],
+        ["Calls", total(r => r.calls)], ["Tokens", total(r => r.tokens)]]
+      for (const [label, value] of stats) {
+        const m = node("div", "metric")
+        m.append(node("span", "label", label), node("div", "number", label === "Tokens" && value >= 1e6 ? (value / 1e6).toFixed(2) + "M" : fmt(value)))
+        m.title = fmt(value)
+        el("metrics").append(m)
+      }
+      el("run").textContent = run.model + " · " + run.effort
+      el("job").textContent = run.job ? "Cloudflare · " + run.job : ""
+      el("time").textContent = run.observed ? new Date(run.observed).toLocaleDateString("en-US", {month:"short", day:"numeric", year:"numeric", timeZone:"UTC"}) : ""
+    }
+
+    for (const title of ["All", "Public", "Smithers"]) {
+      const button = node("button", "", title)
+      button.onclick = () => { tab = title; render() }
+      el("tabs").append(button)
+    }
+    for (const button of document.querySelectorAll("[data-sort]")) {
+      button.dataset.label = button.textContent
+      button.onclick = () => {
+        direction = order === button.dataset.sort ? -direction : 1
+        order = button.dataset.sort
+        for (const other of document.querySelectorAll("[data-sort]")) {
+          other.textContent = other.dataset.label + (other === button ? direction > 0 ? " ↑" : " ↓" : "")
+        }
+        render()
+      }
+    }
+    if (runs.length > 1) {
+      el("history").hidden = false
+      runs.forEach((r, i) => el("history").add(new Option((i + 1) + " · " + r.model + " · " + r.effort, i)))
+      el("history").onchange = e => { index = Number(e.target.value); render() }
+    }
+    el("search").oninput = render
+    el("shade").onclick = el("close").onclick = closeDetail
+    document.onkeydown = e => { if (e.key === "Escape" && el("layout").classList.contains("has-selection")) closeDetail() }
+    small.onchange = () => { if (el("layout").classList.contains("has-selection")) closeDetail() }
+    el("export").onclick = () => {
+      const lines = [["Eval", "Group", "Model", "Effort", "Correct", "Cases", "Total", "Score (%)",
+        ...[1, 2].flatMap(i => ["Reference " + i, "Score " + i + " (%)", "Method " + i, "Source " + i])]]
+      for (const r of visible) {
+        const refs = r.count === r.total ? r.runs : []
+        lines.push([r.title, r.family, runs[index].model, runs[index].effort, r.count - r.missed.length,
+          r.count, r.total, r.score.toFixed(2), ...[0, 1].flatMap(i => [
+            refs[i]?.model, refs[i]?.score, refs[i]?.method, refs[i]?.url
+          ])])
+      }
+      const quote = v => '"' + String(v ?? "").replace(/^[=+@\-\t\r]/, c => "'" + c).replaceAll('"','""') + '"'
+      const csv = lines.map(row => row.map(quote).join(",")).join("\r\n")
+      const link = node("a")
+      link.href = URL.createObjectURL(new Blob([csv], {type:"text/csv"}))
+      link.download = "smithers-evals.csv"
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    }
+    render()
+  </script>
+</body>
+</html>

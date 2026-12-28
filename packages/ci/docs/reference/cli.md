@@ -61,6 +61,19 @@ Check that your build supports `smithers-ci setup --help` and `smithers-ci repro
 
 Replay leaves your checkout alone unless you direct `--out` there.
 
+### Compare recorded checks
+
+`smithers-ci compare --evidence WORKFLOW RESULTS` reads an Actions workflow and a trusted JSON receipt file
+offline. `matched` records job parity on the original revision. `accepted` controls exit 0. All-fresh parity
+does not establish a warm hit. Append `--require-reuse` to require one specific target to hit the recorded
+cold generation. Append `--require-change` instead to also verify a failing input edit, a successful repair
+and an independent cache hit on all three revisions. Missing proof exits 1.
+
+For the [receipt format](../../README.md#compare-existing-actions-checks-offline), use `smithers-ci check --json`
+from a clean checkout. Its `dirty` and `cacheEnabled` fields describe the invocation. Each result includes the
+effective target `key` and the `verdict` across recorded attempts. A skipped target or a conflicting verdict
+blocks the comparison. Keep existing checks required.
+
 ### Inspect the proposed build graph
 
 Run `smithers-ci apply --check --json` in a source build that lists

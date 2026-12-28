@@ -67,15 +67,16 @@ The result is a reading, not a log:
 | ----------------------------------- | -------------------------------------------------------------------------- |
 | `command`                           | The logical invocation, without container transport arguments.             |
 | `exitCode`                          | The runner's exit code.                                                    |
-| `passed`                            | Tests reported passing. Zero when `parsed` is false.                       |
+| `passed`                            | Tests reported passing, possibly incomplete.                               |
 | `failed`                            | Ids of the tests reported failing or erroring.                             |
 | `parsed`                            | Whether the runner's complete report could be read.                        |
 | `tail`                              | The end of the runner's combined output.                                   |
 | `tailTruncated`, `tailDroppedBytes` | Whether `tail` is a fragment, and by how much.                             |
 | `invalidProbe`                      | Present when the exit code describes the command, not the code under test. |
 
-When `parsed` is false, `tail` is all there is, and base attribution is omitted
-rather than guessed at.
+When `parsed` is false, the counts and names are partial observations.
+Base attribution is omitted. A shorter display tail does not affect a
+complete capture.
 
 Unittest skips and expected failures, and TAP skips and TODO failures, do not
 count as passing or failing tests. A successful TAP TODO counts as passing.
@@ -133,8 +134,13 @@ const attribution = Effect.gen(function*() {
 Provide the host’s `TestRunner`, evaluator, and child-process services at the
 caller boundary before running `attribution`.
 
-That is the whole of attribution, in one call. Without it, the same question
-costs a revert of the very work it was meant to prove.
+Only a matching, unambiguous pass confirms a fix. A skip, a TODO, a missing
+test or a passing count alone cannot do that. If a base failure is absent
+from both `preexisting` and `fixed`, its resolution is unverified. Configure
+verbose output for unittest or pytest, or include pytest's short pass summary
+with `-rA`, to expose passing test ids. TAP uses unique top-level test
+descriptions. Group outcomes remain visible, but a passing group alone
+cannot confirm a fix for its earlier failing child.
 
 The baseline commit is resolved from the runner's `baseRef`, then from
 `TestRunner.captureBase` (`refs/flows/capture-base`), then from `HEAD`. A

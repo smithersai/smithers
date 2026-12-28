@@ -57,16 +57,31 @@ export const isSmithersErrorInstance = (value: unknown, ErrorClass: typeof Smith
  * @category refinements
  * @since 1.0.0
  */
-export const hasSmithersErrorShape = (value: unknown): value is SmithersErrorShape => {
+export const hasSmithersErrorShape = (value: unknown): value is SmithersErrorShape =>
+  readSmithersErrorCode(value) !== undefined
+
+/**
+ * Returns the code captured during structural inspection so a lookup does not
+ * have to invoke a foreign error's code getter again.
+ *
+ * @param value - Any value to inspect.
+ * @returns The checked code, or undefined when inspection fails.
+ * @category getters
+ * @since 1.0.0
+ */
+export const readSmithersErrorCode = (value: unknown): SmithersErrorCode | undefined => {
   try {
-    if (!(value instanceof Error)) return false
+    if (!(value instanceof Error)) return undefined
     const candidate = value as Error & Record<string, unknown>
+    const code = candidate.code
+    if (!isSmithersErrorCode(code) || typeof candidate.summary !== "string" || typeof candidate.docsUrl !== "string") {
+      return undefined
+    }
     const details = candidate.details
-    return isSmithersErrorCode(candidate.code) &&
-      typeof candidate.summary === "string" &&
-      typeof candidate.docsUrl === "string" &&
-      (details === undefined || (typeof details === "object" && details !== null && !Array.isArray(details)))
+    return details === undefined || (typeof details === "object" && details !== null && !Array.isArray(details))
+      ? code
+      : undefined
   } catch {
-    return false
+    return undefined
   }
 }

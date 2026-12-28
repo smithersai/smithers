@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Linux builds that clean up their own Unix socket after a concurrent bind
+  and connection no longer report the socket as a missing input. Earlier or
+  overlapping removals still keep the observation in the record.
+
 - `smthrs units` resolves the cache directory in declared tool environments
   before starting Vitest. Formatters now receive an absolute cache path.
 

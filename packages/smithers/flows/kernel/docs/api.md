@@ -3,12 +3,12 @@ title: "API reference"
 description: "Every public export of @smthrs/kernel: the closed host service list, the guarded decorators over each port, the grant store and its durable events, process containment, and the public test subpaths."
 ---
 
-The root entry point re-exports every module as a namespace, and each module is
-also importable from `@smthrs/kernel/<Module>`:
+Import any public namespace from `@smthrs/kernel`. Within this package,
+`Capability` and `Permission` are available only at the root. The other
+namespaces also have a `@smthrs/kernel/<Module>` subpath.
 
 ```ts
-import { CapabilitySet, GrantStore, HostServices, Workspace } from "@smthrs/kernel"
-// or
+import { Capability, Permission } from "@smthrs/kernel"
 import * as GrantStore from "@smthrs/kernel/GrantStore"
 ```
 

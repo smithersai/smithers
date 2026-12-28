@@ -74,9 +74,14 @@ isSmithersError(error) // false, the prototype is gone
 hasSmithersErrorShape(error) // true, every field still checks out
 ```
 
-The guard narrows an unknown value to `SmithersErrorShape`. Its `code` is a
-`SmithersErrorCode`, so you can switch exhaustively on it. A matching error
+The guard narrows an unknown value to `SmithersErrorShape`. A matching error
 can lack `_tag` and `toJSON()`. Use `isSmithersError` for those members.
+
+The guard checks fields at inspection time. If `code` is a getter, reading it
+after the guard invokes it again. For dispatch or lookup, use
+`readSmithersErrorCode(error)` from `@smthrs/errors` and switch on the returned
+value. It performs the same structural checks and returns the captured code or
+`undefined` when inspection fails.
 
 ## What the structural check still refuses
 

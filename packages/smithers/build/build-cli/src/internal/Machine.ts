@@ -22,6 +22,7 @@ import * as Net from "node:net"
 import * as NodeOs from "node:os"
 import * as NodePath from "node:path"
 import * as PackageTree from "../PackageTree.ts"
+import * as KeptCheckout from "./KeptCheckout.ts"
 import * as ObservedReads from "./ObservedReads.ts"
 import { byCodeUnit } from "./Text.ts"
 
@@ -120,7 +121,7 @@ export const toKeep = (
 export const keep = async (machine: Machine, directory: string): Promise<void> => {
   await remove(directory)
   await Fs.mkdir(NodePath.dirname(directory), { recursive: true })
-  await Fs.cp(machine.tree, directory, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true })
+  await KeptCheckout.copy(machine.tree, directory)
 }
 
 /**

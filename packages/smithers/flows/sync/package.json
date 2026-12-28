@@ -345,6 +345,7 @@
     "coverage": "vitest --coverage"
   },
   "dependencies": {
+    "@smthrs/canonical": "1.0.0-rc.30",
     "@smthrs/flow": "1.0.0-rc.30",
     "@smthrs/journal": "1.0.0-rc.30",
     "yjs": "13.6.33"

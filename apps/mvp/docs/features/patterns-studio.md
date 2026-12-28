@@ -330,6 +330,23 @@ compare the current entry with the recording identified by the original
 run and event. The inspector omits stored result bodies. Review labels and
 other project metadata before sharing the file.
 
+## Review a browser eval failure on another device
+
+Save an eval with **Expected text** blank. Run the edited workflow again
+with the same input. Under **Run history → Evals**, choose **Download
+comparison** beside a failure while both fresh runs remain in history.
+The file contains step identifiers, versions, modes, outcomes and hashes
+of inputs and outputs. A hash can reveal a match to a guessed value.
+Share it only with authorized reviewers. Phrase checks require retained
+text and stay local.
+
+On a fresh device, choose **Run history → Evals → Open comparison**.
+Check the mode and version for each run and the failing step number.
+**Step edited** means its definition changed. The viewer recomputes the
+outcome and output checks locally. It cannot authenticate the file or
+prove a rule was approved. It never executes a workflow, stores the
+imported results or changes the local baseline. Close history to dismiss it.
+
 ## Run project evals
 
 Open the dropdown beside **Play** and select **Project evals** or choose **Project evals** on the **Eval suite**

@@ -217,6 +217,44 @@ img.hero-anim {
 
 .site-title { gap: .6rem; color: var(--sm-ink); }
 .site-title img { width: 34px; height: 34px; }
+
+/* Budget compact controls and a full wordmark when text scales up. */
+@media (width < 50rem) {
+	:root {
+		--sl-menu-button-size: min(2rem, 44px);
+		--sl-nav-pad-x: min(1rem, 10px);
+		--sl-nav-gap: 8px;
+	}
+	.header .title-wrapper {
+		flex: 1;
+		container: docs-title / inline-size;
+	}
+	@container docs-title (width < calc(5.5rem + 108px)) {
+		.docs-brand { gap: 6px; }
+		.docs-brand .site-title { gap: 6px; font-size: 1rem; }
+	}
+	@container docs-title (width < calc(4.5rem + 92px)) {
+		.docs-brand .site-title img { display: none; }
+	}
+}
+
+@media (width >= 50rem) {
+	header.header { container: docs-nav / inline-size; }
+	@container docs-nav (width < 38rem) {
+		.header {
+			grid-template-columns: max-content minmax(0, 1fr) auto;
+			gap: 12px;
+		}
+	}
+	@container docs-nav (width < 32rem) {
+		site-search [data-open-modal] {
+			justify-content: center;
+			padding-inline: 0;
+		}
+		site-search [data-open-modal] :is(span, kbd) { display: none; }
+	}
+}
+
 .sidebar-content a[aria-current="page"] {
   background: color-mix(in srgb, var(--sm-brand) 14%, var(--sm-surface));
   color: var(--sm-ink);
@@ -260,4 +298,22 @@ img.hero-anim {
 	box-shadow: inset 3px 0 var(--sm-signal);
 	color: var(--sm-ink);
 	font-weight: 600;
+}
+
+/* Keep command flags distinct in prose and offer a full target in the drawer. */
+.sl-markdown-content code { font-variant-ligatures: none; }
+.sidebar-content a:focus-visible, .right-sidebar a:focus-visible {
+	outline: 2px solid var(--sm-focus);
+	outline-offset: -2px;
+}
+@media (max-width: 49.99rem), (pointer: coarse) {
+	.sidebar-content :is(a, summary) {
+		display: flex;
+		align-items: center;
+		min-height: var(--sm-target);
+	}
+	.sl-markdown-content .expressive-code .frame .copy button {
+		min-width: var(--sm-target);
+		min-height: var(--sm-target);
+	}
 }

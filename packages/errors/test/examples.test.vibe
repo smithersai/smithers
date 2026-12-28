@@ -25,6 +25,20 @@ it("looks up a recognized failure and leaves unrelated values unclassified", () 
   expect(describeFailure(null)).toBeUndefined()
 })
 
+it("uses the code captured during structural inspection", () => {
+  let reads = 0
+  const failure = Object.assign(new Error("failed"), { summary: "failed", docsUrl: "d" })
+  Object.defineProperty(failure, "code", {
+    get: () => {
+      reads++
+      return reads === 1 ? "INTEGRATION_ERROR" : "INVALID_INPUT"
+    }
+  })
+
+  expect(describeFailure(failure)).toContain("transport status")
+  expect(reads).toBe(1)
+})
+
 it.effect("fails with the constructed failure", effect () => {
   expect(try failureOf(raiseFailure())).toMatchObject({ code: "INTEGRATION_ERROR", _tag: "SmithersError" })
 })

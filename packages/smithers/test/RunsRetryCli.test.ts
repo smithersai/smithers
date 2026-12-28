@@ -210,10 +210,78 @@ export default Flow.make("parallel", {
     expect((await command(["runs", "show", runId])).json.status).toBe("cancelled")
     // A buggy retry would now finish and append all three writes again.
     await writeFile(release, "")
-    const result = await command(["runs", "retry", runId, "--from", "First", "--wait"])
-    expect(await writes()).toEqual(once)
-    expect(result.code).not.toBe(0)
-    expect(result.json, result.stderr).toMatchObject({ code: "InvalidInput" })
-    expect(result.json.message).toContain("scheduled Blocked")
+    for (const from of [[], ["--from", "Blocked"], ["--from", "First"]]) {
+      const result = await command(["runs", "retry", runId, ...from, "--wait"])
+      expect(await writes()).toEqual(once)
+      expect(result.code).not.toBe(0)
+      expect(result.json, result.stderr).toMatchObject({ code: "InvalidInput" })
+      expect(result.json.message).toContain("scheduled Blocked")
+      expect(result.json.message).toContain("Check the journal and external effects")
+    }
+  }, 600_000)
+
+  it("distinguishes an exited worker from an unresolved irreversible write", async () => {
+    const folder = join(root, ".smithers", "flows", "outbox")
+    const file = join(root, "outbox.log")
+    await mkdir(folder, { recursive: true })
+    await writeFile(
+      join(folder, "flow.ts"),
+      `
+import { Action, Flow } from "@smthrs/flow"
+import { Node } from "@smthrs/plan"
+import { Effect, Layer, Schema } from "effect"
+import { appendFileSync, existsSync } from "node:fs"
+const log = ${JSON.stringify(file)}
+const prepare = Action.make("Prepare", { payload: {}, success: Schema.String, implementationVersion: "1" })
+const send = Action.make("Send", {
+  payload: {}, success: Schema.String, tier: "irreversible", implementationVersion: "1"
+})
+export const layer = Layer.mergeAll(
+  prepare.toLayer(() => Effect.succeed("ready"), { implementationVersion: "1" }),
+  send.toLayer(() => Effect.sync(() => {
+    const first = !existsSync(log)
+    appendFileSync(log, "sent\\n")
+    if (first) process.kill(process.pid, "SIGKILL")
+    return "sent"
+  }), { implementationVersion: "1" })
+)
+export default Flow.make("outbox", {
+  description: "Lose the receipt after the write", capabilities: ["fs:write:**"],
+  effects: { reads: [], writes: ["outbox.log"], mode: "expected", onConflict: "serialize", tier: "irreversible" },
+  payload: {}, success: Schema.String,
+  body: Node.capture({}, () => prepare.call({}).pipe(Node.andThen(send.call({}))))
+})
+`
+    )
+    // A foreground worker exits before the next process opens the journal.
+    await command(["flow", "start", "outbox", "--data", "{}", "--wait"])
+    expect(await readFile(file, "utf8")).toBe("sent\n")
+    const listed = await command(["runs", "list", "--flow", "outbox"])
+    expect(listed.json.items, listed.stdout + listed.stderr).toHaveLength(1)
+    const [row] = listed.json.items
+    const id = row.runId
+    const stopped = await command(["runs", "show", id])
+    const resumed = await command(["runs", "resume", id])
+    const observed = await command(["runs", "show", id])
+    const terminal = await command(["runs", "resume", id])
+    const retry = await command(["runs", "retry", id, "--from", "Prepare", "--wait"])
+    expect(await readFile(file, "utf8")).toBe("sent\n")
+    expect(row.recovery).toMatchObject({ reason: "local-worker-exited" })
+    expect(stopped.json).toMatchObject({
+      status: "running",
+      recovery: row.recovery,
+      health: { attention: "unhealthy" }
+    })
+    expect(resumed.code).toBe(1)
+    expect(resumed.json.cause).toContain("may have completed")
+    expect(observed.json).toMatchObject({
+      status: "failed",
+      recovery: { reason: "outcome-unknown" },
+      failure: { action: "Send", retryable: false, message: expect.stringContaining("may have completed") }
+    })
+    expect(terminal.json.next).toContain("destination")
+    expect(terminal.json.next).not.toContain("flow start")
+    expect(retry.code).toBe(1)
+    expect(retry.json.message).toContain("destination")
   }, 600_000)
 })

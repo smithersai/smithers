@@ -35,6 +35,27 @@ describe("Markdown limits", () => {
     expect(flow.budget).toEqual(budget)
   })
 
+  it("projects registry budgets onto ceilings and keeps the top-level deadline", () => {
+    const budget = { tokens: 12, deadline: 300 }
+    const flow = Markdown.lowerMarkdown({ name: "bounded", budget, deadline: 500 }, "Prompt")
+
+    expect(flow.budget).toEqual({ tokens: 12 })
+    expect(Duration.toMillis(flow.flow.deadline!)).toBe(500)
+    expect(budget.deadline).toBe(300)
+  })
+
+  it.each(
+    [
+      ["effects", { effects: { write: ["dist"] } }],
+      ["budget", { budget: { tokens: 12, millseconds: 500 } }],
+      ["sandbox", { sandbox: { provider: "container", memoryMiB: 512 } }]
+    ] as const
+  )("rejects unknown %s fields instead of dropping them", (field, fields) => {
+    const lower = () => Markdown.lowerMarkdown({ name: "mistyped", ...fields } as never, "Prompt")
+    expect(lower).toThrow(RangeError)
+    expect(lower).toThrow(`"mistyped" ${field} is invalid`)
+  })
+
   it.each(
     [
       ["30 minutes", 1_800_000],

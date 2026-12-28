@@ -179,6 +179,27 @@ test("Effect UI renders the public docs, matching copy and reachable local links
   }
 })
 
+test("homepage section links move the next Tab and preserve browser history", async (t) => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH })
+  t.after(() => browser.close())
+  const url = new URL("../docs/splash/index.html", import.meta.url).href
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    const page = await browser.newPage({ reducedMotion })
+    await page.goto(url)
+    await page.locator('a[href="#cloud"]').press("Enter")
+    await page.keyboard.press("Tab")
+    assert.ok(await page.locator('#cloud a[href="/invite"]').evaluate(el => el === document.activeElement), reducedMotion)
+    assert.equal(page.url(), url + "#cloud")
+    await page.locator('a[href="#top"]').press("Enter")
+    await page.keyboard.press("Tab")
+    assert.ok(await page.locator(".skip").evaluate(el => el === document.activeElement), reducedMotion)
+    assert.equal(page.url(), url + "#top")
+    await page.goBack()
+    assert.equal(page.url(), url + "#cloud")
+    await page.close()
+  }
+})
+
 test("Smithers CI landing page works with a keyboard, denied clipboard access and no scripts", async (t) => {
   const pages = await build()
   const server = createServer((request, response) => {
@@ -401,7 +422,7 @@ test("Smithers CI landing page works with a keyboard, denied clipboard access an
   assert.equal(await page.locator("#prompt-try-now").textContent(), instructions)
   for (const part of ["trust this repository", "stop before cloning, setup, or execution", "If tests require secrets",
     "Never substitute offline tests", "trusted branch", "Linux", "bubblewrap", "macOS", "https://ci.smithers.sh/llms.txt",
-    "npm view " + pinned + " version engines.node --json", "Keep my checkout untouched", "mismatches", "Only with my explicit approval",
+    "spec=" + pinned, 'npm view "$spec" version engines.node bin.smithers-ci --json', "Keep my checkout untouched", "mismatches", "Only with my explicit approval",
     "https://bugs.smithers.sh/api/bugs", "omit code, file paths, logs, identifiers, and secrets", "no speedup ratio"]) {
     assert.ok(instructions.includes(part), part)
   }

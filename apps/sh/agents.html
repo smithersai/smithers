@@ -21,8 +21,10 @@
       <h1>Smithers Agents</h1>
       <p>Give an agent a task using your connected model. It can reason over text you provide in an isolated session. It has no access to files or external tools.</p>
     </div>
-    <p id="status" role="status">Checking your account…</p>
-    <a class="action" id="login" href="/auth/github?returnTo=%2Fagents" hidden>Sign in with GitHub</a>
+    <div class="agent-access">
+      <p id="status" role="status">Checking your account…</p>
+      <a class="action" id="login" href="/auth/github?returnTo=%2Fagents" hidden>Sign in with GitHub</a>
+    </div>
     <form id="setup" autocomplete="off" hidden>
       <h2>Connect your first model</h2>
       <p>Use your own API account. Smithers encrypts the key for your account. Connecting makes no model call. Running tasks may incur provider charges.</p>

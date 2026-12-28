@@ -1945,6 +1945,9 @@ const readTrace = (
   }
   /** Names the run removed or moved away. */
   const removed = new Set<string>()
+  // A strace bind can still be unfinished when another thread sees its socket.
+  // Distinguish later cleanup from removal before or during that observation.
+  const socketRemoval = new Map<string, number>()
   /** Names the run took away with `unlink` before it had looked at them or written them ({@link Trace.unlinked}). */
   const unlinked = new Set<string>()
   const removedEmpty = new Set<string>()
@@ -2385,6 +2388,9 @@ const readTrace = (
         madePlain(path)
       }
       if (how === "changed" && removers.has(name)) {
+        if (bound.size > 0 && bound.has(`unix:${path}`)) {
+          if (!removed.has(path) || entered < (socketRemoval.get(path) ?? 0)) socketRemoval.set(path, entered)
+        }
         removed.add(path)
         unbuilt(path)
         plainMade.delete(path)
@@ -3127,8 +3133,16 @@ const readTrace = (
   for (const [path, start] of began) {
     for (const [seen, ends] of [[found, ended], [unfollowed, endedUnfollowed]] as const) {
       const looked = seen.get(path)
-      if (looked === undefined || removed.has(path)) continue
-      if (looked < made.get(path)! && ends.get(path)! > start) seen.delete(path)
+      if (looked === undefined) continue
+      const created = made.get(path)!
+      const end = ends.get(path)
+      if (end === undefined || looked >= created || end <= start) continue
+      if (removed.has(path)) {
+        // Only a successful bind followed strictly later by cleanup proves
+        // that the overlapping lookup did not observe a pre-existing name.
+        if (bound.get(`unix:${path}`) !== start || (socketRemoval.get(path) ?? 0) <= Math.max(created, end)) continue
+      }
+      seen.delete(path)
     }
   }
   // O_CREAT without O_EXCL can open an existing input. Keep the ambiguity only when
@@ -3967,6 +3981,8 @@ export interface Record {
    * value it held, or `-` when the host did not set it. See {@link Variables}.
    */
   readonly variables?: ReadonlyArray<readonly [name: string, held: string]>
+  /** Digests of the machine checkout path and the host defaults it shadowed, never their raw values. */
+  readonly machine?: { readonly tree: string; readonly host: string }
   /** Names this record among the records of its declaration: a digest of everything above. */
   readonly id?: string
 }
@@ -4064,6 +4080,7 @@ export const idOf = (record: Omit<Record, "id">): string =>
       ...(record.made === undefined ? [] : ["made", record.made]),
       // A record with no variable keeps the id it had before records held any.
       ...(record.variables === undefined ? [] : [record.variables]),
+      ...(record.machine === undefined ? [] : ["machine", record.machine.tree, record.machine.host]),
       // A record of a run that left no program and talked to none keeps the id it had before records said so.
       ...(record.running === undefined && record.served === undefined
         ? []
@@ -6244,6 +6261,7 @@ export const anchored = (stored: Record, latest: (label: string) => string | und
     ...(stored.left === true ? { left: true as const } : {}),
     ...(stored.made === undefined ? {} : { made: stored.made }),
     ...(stored.variables === undefined ? {} : { variables: stored.variables }),
+    ...(stored.machine === undefined ? {} : { machine: stored.machine }),
     ...(stored.running === true ? { running: true as const } : {}),
     ...(stored.served === undefined ? {} : { served: stored.served })
   }
@@ -6449,6 +6467,7 @@ const isRecord = (value: unknown): value is Record => {
     left,
     links = [],
     lists,
+    machine,
     made = [],
     reads,
     running,
@@ -6464,6 +6483,11 @@ const isRecord = (value: unknown): value is Record => {
     Number.isInteger(part) && (part as number) >= 0 && (part as number) < (from as ReadonlyArray<unknown>).length
   return Array.isArray(reads) && Array.isArray(lists) && Array.isArray(from) && Array.isArray(given) &&
     typeof id === "string" && (left === undefined || left === true) && isKept(kept) &&
+    (machine === undefined || (
+      typeof machine === "object" && machine !== null &&
+      "tree" in machine && typeof machine.tree === "string" && /^[a-f0-9]{64}$/.test(machine.tree) &&
+      "host" in machine && typeof machine.host === "string" && /^[a-f0-9]{64}$/.test(machine.host)
+    )) &&
     // `changed` walks `served` and `idOf` digests both: a record that holds either as anything else is none.
     (running === undefined || running === true) &&
     Array.isArray(served) && served.every((row) => Array.isArray(row) && row.length === 2 && row.every(text)) &&

@@ -1132,7 +1132,6 @@ const build = (
         const observed = (yield* Ref.get(observedAt)).get(trigger.id) ?? seeded(trigger)
         const due = yield* DueOccurrences.compute(trigger, now, observed, Duration.toMillis(staleAfter))
         let dispatched: number | undefined
-        let interrupted = false
         let stale = false
         for (const occurrence of due.occurrences) {
           const settledHere = yield* attempted(
@@ -1149,11 +1148,15 @@ const build = (
             )
           )
           if (stale) break
-          if (settledHere && !interrupted) dispatched = occurrence
           if (!settledHere) {
-            interrupted = true
+            // A later claim would move the store's lastFiredAt past the
+            // failure, so even a tick retrying from the same since would
+            // miss it. Keep only this trigger's successful prefix.
             clean = false
+            if (dispatched !== undefined) yield* observe(trigger.id, dispatched)
+            return
           }
+          dispatched = occurrence
         }
         if (stale) {
           clean = false
@@ -1173,8 +1176,7 @@ const build = (
           // so the held snapshot no longer describes it.
           return yield* processTrigger(current.value, undefined, true)
         }
-        if (!interrupted) return yield* observe(trigger.id, due.watermark)
-        if (dispatched !== undefined) yield* observe(trigger.id, dispatched)
+        yield* observe(trigger.id, due.watermark)
       }).pipe(Effect.withSpan("Scheduler.processTrigger", { attributes: { triggerId: trigger.id } }))
 
     const host = options.host ?? defaultHost

@@ -2996,3 +2996,57 @@ test("mobile insertion and keyboard wrapping keep the synthesis control reachabl
   await join.press("Enter")
   assert.ok(await page.getByRole("textbox", { name: "Synthesis", exact: true }).evaluate(el => el === document.activeElement))
 })
+
+test("replay a failed saved eval in a clean browser without importing history", async t => {
+  const sender = await open(t)
+  await sender.evaluate(async () => {
+    const { beginHistory } = await import("./history-store.mjs")
+    const { templates, walk } = await import("./flow.mjs")
+    const { revisionOf } = await import("./run-trace.mjs")
+    const flow = templates.review()
+    for (const mode of ["dry", "manual"]) {
+      flow.steps[0].text = "Private instruction " + mode
+      const context = { family: "builtin:" + flow.name, variant: "Private draft" }
+      const run = beginHistory(flow, context, mode, true, [], message => { throw Error(message) })
+      run.event(flow.trigger, "done", "Private input")
+      for (const step of walk(flow.steps)) {
+        run.event(step, "done", step === flow.steps[0] ? "Private output " + mode : "Private result")
+      }
+      run.finish("completed", { revision: revisionOf(flow) })
+    }
+  })
+  await action(sender, "run-history")
+  await sender.locator("[data-record='1']").click()
+  await sender.locator("[data-save]").click()
+  await sender.getByRole("button", { name: "Save eval" }).click()
+  const [file] = await Promise.all([
+    sender.waitForEvent("download"), sender.getByRole("button", { name: "Download comparison" }).click()
+  ])
+  const bytes = readFileSync(await file.path())
+  assert.doesNotMatch(bytes.toString(), /Private|Pull request review/)
+  const reviewer = await open(t, 390)
+  await action(reviewer, "run-history")
+  await reviewer.locator("[data-evals]").click()
+  const openFile = async buffer => {
+    const [picker] = await Promise.all([reviewer.waitForEvent("filechooser"), reviewer.locator("[data-open-replay]").click()])
+    await picker.setFiles({ name: "failed-eval.json", mimeType: "application/json", buffer })
+  }
+  await openFile(bytes)
+  const report = reviewer.locator("[data-replay]")
+  await report.getByText("Fail · Imported comparison · Unverified").waitFor()
+  assert.match(await report.innerText(), /Dry run · simulated/)
+  assert.match(await report.innerText(), /Step 1 · Output differs · Step edited/)
+  for (const outcome of ["skipped", "failed"]) {
+    const updated = JSON.parse(bytes)
+    updated.candidate.mode = "providers"
+    Object.assign(updated.candidate.steps[0], { outcome, output: null })
+    await openFile(Buffer.from(JSON.stringify(updated)))
+    await report.getByText("executed → " + outcome, { exact: false }).waitFor()
+    assert.match(await report.innerText(), /Compared · Live/)
+    assert.doesNotMatch(await report.innerText(), /Step 1 · Output differs/)
+  }
+  await openFile(Buffer.from("{}"))
+  await report.getByText("Choose a valid failed eval comparison.").waitFor()
+  assert.doesNotMatch(await report.innerText(), /Unverified/)
+  assert.deepEqual(await reviewer.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("run-records:"))), [])
+})
