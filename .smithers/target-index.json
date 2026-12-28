@@ -58812,6 +58812,22 @@
       {
         "kind": "file",
         "path": "CHANGELOG.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/type.css"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/identity.css"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
       }
     ],
     "outputs": [

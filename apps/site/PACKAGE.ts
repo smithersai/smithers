@@ -142,7 +142,16 @@ const build = Smithers.ToolBuild({
   tool: "astro",
   command: "pnpm",
   args: ["run", "build"],
-  inputs: [...sources, appDocsImages, Smithers.file("//CHANGELOG.md")],
+  inputs: [
+    ...sources,
+    appDocsImages,
+    Smithers.file("//CHANGELOG.md"),
+    // site.css and Starlight load shared styles and fonts outside the site package.
+    Smithers.file("//packages/smithers/ui/design/type.css"),
+    Smithers.file("//packages/smithers/ui/design/identity.css"),
+    Smithers.file("//packages/ci/scripts/site/fonts/Geist.woff2"),
+    Smithers.file("//packages/ci/scripts/site/fonts/GeistMono.woff2")
+  ],
   outputs: ["dist"],
   env: {},
   cache: true,
@@ -384,7 +393,7 @@ const docsTextTest = Smithers.Shell.Test({
   ]
 })
 
-/** The build keys the screenshot bytes it publishes, as well as the projected site sources. */
+/** Changes to screenshots, stylesheets and fonts must invalidate the site build. */
 const buildInputsTest = Smithers.Shell.Test({
   shell: "node --test apps/site/scripts/build-inputs.test.mjs",
   data: [repoTargetsPackage.repositoryInputs]

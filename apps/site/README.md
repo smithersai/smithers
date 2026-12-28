@@ -16,7 +16,9 @@ pnpm exec smthrs docs //apps/site:docs
 including the API and LLM inline-comment regression. The publication check
 validates every `@smthrs/*` package in each install command.
 
-The cached `//apps/site:build` target includes `docs/app/images/*` alongside
-its projected pages and public assets. Replacing, adding or removing a
-screenshot invalidates the build inputs; `buildInputsTest` checks their
-planned content identity.
+The cached `//apps/site:build` target tracks screenshots in `docs/app/images/*`,
+the shared `type.css` and `identity.css` stylesheets in `packages/smithers/ui/design`
+and both Geist fonts in `packages/ci/scripts/site/fonts`. Declare new assets
+outside the site package explicitly in the build inputs. `buildInputsTest`
+checks that edits to styles or fonts and changes to screenshots invalidate
+the build.

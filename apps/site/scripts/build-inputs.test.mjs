@@ -15,7 +15,7 @@ const { Package } = await import("../PACKAGE.ts")
 const { PackageIndex } = await import("../../../packages/smithers/build/build-cli/src/PackageIndex.ts")
 const { plan } = await import("../../../packages/smithers/build/build-cli/src/internal/PackagePlanner.ts")
 
-test("site build inputs change identity when screenshot bytes or membership change", async () => {
+test("the site build key tracks stylesheets, fonts and screenshots", async () => {
   const root = mkdtempSync(join(tmpdir(), "smithers-site-inputs-"))
   const put = (path, content) => {
     mkdirSync(dirname(join(root, path)), { recursive: true })
@@ -27,7 +27,17 @@ test("site build inputs change identity when screenshot bytes or membership chan
       "apps/site/astro.config.mjs", "apps/site/package.json", "apps/site/tsconfig.json"
     ]) put(path, path.endsWith(".json") ? "{}" : "")
     const screenshot = "apps/site/docs/app/images/settings.light.webp"
-    put(screenshot, "before")
+    const assets = [
+      "packages/smithers/ui/design/type.css",
+      "apps/site/src/styles/starlight.css",
+      "apps/site/src/styles/navigation.css",
+      "apps/site/src/styles/site.css",
+      "packages/smithers/ui/design/identity.css",
+      "packages/ci/scripts/site/fonts/Geist.woff2",
+      "packages/ci/scripts/site/fonts/GeistMono.woff2",
+      screenshot
+    ]
+    for (const path of assets) put(path, "before")
     // Use the build declaration itself, so a dropped input breaks this test.
     // A filegroup isolates input planning from tool discovery and execution.
     const inputs = S.Filegroup({ cwd: "apps/site", srcs: metadata(Package.build).inputs })
@@ -48,12 +58,14 @@ test("site build inputs change identity when screenshot bytes or membership chan
       index, cacheDirectory: ".flows", verb: "auto", patterns: ["//apps/site:inputs"]
     })).nodes.get("//apps/site:inputs")
     const first = await inspect()
-    assert.ok(first.declaredInputs.flatMap((input) => input.files.map((file) => file.path)).includes(screenshot), "the copied screenshot must be a declared build input")
-    put(screenshot, "after!")
-    const changed = await inspect()
-    assert.notEqual(changed.keyPreview, first.keyPreview, "replacing screenshot bytes must invalidate the build inputs")
-    put(screenshot, "before")
-    assert.equal((await inspect()).keyPreview, first.keyPreview)
+    const paths = first.declaredInputs.flatMap((input) => input.files.map((file) => file.path))
+    for (const path of assets) {
+      assert.ok(paths.includes(path), `${path} must be a declared build input`)
+      put(path, "after!")
+      assert.notEqual((await inspect()).keyPreview, first.keyPreview, `editing ${path} must invalidate the build inputs`)
+      put(path, "before")
+      assert.equal((await inspect()).keyPreview, first.keyPreview, `restoring ${path} must restore the original key`)
+    }
     const added = "apps/site/docs/app/images/settings.dark.webp"
     put(added, "dark")
     assert.notEqual((await inspect()).keyPreview, first.keyPreview, "adding a screenshot must invalidate the build inputs")
