@@ -830,7 +830,8 @@ The root entry point exports these namespaces, and each is also importable from
 `@smthrs/agent/<Module>`:
 
 `Acp`, `Agent`, `AgentAction`, `AgentFiles`, `AgentRunner`, `AgentSession`, `Budget`,
-`CellPlugin`, `Checkpointed`, `ChildFlows`, `EngineChildren`, `Estimate`, `EstimateMonitor`, `EventSink`,
+`CellPlugin`, `ChangeRecord`, `Checkpointed`, `ChildFlows`, `CodingAgent`, `EngineChildren`,
+`Estimate`, `EstimateMonitor`, `EventSink`,
 `ExternalAgent`, `FlowEngineLike`, `FlowStore`, `GenerationEvidence`,
 `InMemoryWorkspaceSandbox`,
 `Memory`, `MemoryCalibration`, `MemoryMine`, `MemorySnapshotRecorder`,
