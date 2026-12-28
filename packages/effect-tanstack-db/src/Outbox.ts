@@ -1010,7 +1010,9 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
           if (options.principal !== undefined && sealed(key, await options.storage.get(key))) return false
           // An older build's tab can park a write while this one sends it, and a failed `handoff` can leave `UNPARKED`.
           // A server answered, so nothing parked under its id is unsent.
-          if (answered) await options.storage.delete(`${PARKED_PREFIX}${key.slice(KEY_PREFIX.length)}`)
+          // Read first: a host can tell its other tabs of each deletion, so a send makes one.
+          const parked = `${PARKED_PREFIX}${key.slice(KEY_PREFIX.length)}`
+          if (answered && await options.storage.get(parked) !== null) await options.storage.delete(parked)
           await options.storage.delete(key)
           return true
         })

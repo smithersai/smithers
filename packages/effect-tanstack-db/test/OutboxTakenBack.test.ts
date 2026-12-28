@@ -331,6 +331,28 @@ describe("a write parked or taken back while this tab still holds it", () => {
   })
 })
 
+describe("a sent write", () => {
+  // A host can tell its other tabs of each deletion, and each tab then reads the whole storage.
+  test.each([["with an upgrade", newer], ["without one", undefined]] as const)(
+    "is deleted from the storage once, %s",
+    async (_, upgrade) => {
+      const storage = memoryStorage()
+      const deleted: Array<string> = []
+      await scoped(Effect.gen(function*() {
+        const tab = yield* program({
+          ...world(storage),
+          ...(upgrade === undefined ? {} : { upgrade }),
+          storage: { ...storage, delete: (key) => (deleted.push(key), storage.delete(key)) }
+        })
+        const write = yield* tab.save(note("a", 1))
+        yield* write.settled
+        expect(deleted.filter((key) => key.endsWith(write.id))).toEqual([`tx:${write.id}`])
+      }))
+      expect(stored(storage)).toEqual([])
+    }
+  )
+})
+
 describe("a handoff whose stored write can't be deleted", () => {
   const recipient = Effect.die("recipient must not run")
   const faulty = (storage: ReturnType<typeof memoryStorage>, refuses: (key: string) => boolean) => ({
