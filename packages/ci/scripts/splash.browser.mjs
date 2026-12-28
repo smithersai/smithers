@@ -231,6 +231,14 @@ test("Smithers CI landing page works with a keyboard, denied clipboard access an
   assert.equal(await page.locator("h1").textContent(), "Fail fast Reuse work")
   assert.equal(await page.locator("h1 em").evaluate(el => getComputedStyle(el).fontStyle), "italic")
   assert.equal(await page.locator(".logo svg.product-symbol").getAttribute("viewBox"), "0 0 64 64")
+  const symbol = page.locator(".logo .smithers-s .full")
+  const processor = page.locator(".processor path[stroke='none']")
+  assert.equal(await processor.getAttribute("d"), await symbol.getAttribute("d"))
+  for (const [colorScheme, color] of [["dark", "rgb(189, 170, 255)"], ["light", "rgb(97, 70, 202)"]]) {
+    await page.emulateMedia({ colorScheme })
+    assert.equal(await symbol.evaluate(el => getComputedStyle(el).fill), color)
+    assert.equal(await processor.evaluate(el => getComputedStyle(el).fill), "rgb(97, 70, 202)")
+  }
   assert.equal(await page.locator(".logo b").innerText(), "CI")
   assert.equal(await page.locator(".pipeline, #demo h2, .instrument, form, .measurement").count(), 0)
   assert.equal(await page.locator("nav a[href='/contact']").count(), 1)

@@ -5,10 +5,10 @@
 header, .brand, .toolbar, .devices, .usage > div, nav a, .search, button { display: flex; align-items: center }
 header { grid-column: 1/-1; border-bottom: 1px solid var(--line); padding: 0 28px; gap: 22px; font-weight: 530 }
 .brand { color: inherit; gap: 9px; text-decoration: none }
-.brand svg { width: 95px; fill: currentColor }
+.brand svg:not(.product-symbol) { width: 95px; fill: currentColor }
 .brand b { font: 700 20px/1 var(--sans); letter-spacing: -.045em }
 .brand:has(.product-symbol) svg:not(.product-symbol) { display: none }
-.brand:has(.product-symbol) .product-symbol { width: 34px; height: 34px; flex: none; fill: #ffda31 }
+.brand:has(.product-symbol) .product-symbol { width: 34px; height: 34px; flex: none }
 @media (prefers-color-scheme: dark) {
   .brand .product-symbol { filter: drop-shadow(0 0 1px #fff9) }
 }

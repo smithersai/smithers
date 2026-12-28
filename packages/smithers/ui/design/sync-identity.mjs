@@ -89,3 +89,12 @@ const placeholder = /<!-- Factory sign -->[\s\S]*?<!-- End sign -->/
 if (!placeholder.test(read(panorama))) throw new Error("Missing Factory sign in panorama")
 output(panorama, read(panorama).replace(placeholder,
   "<!-- Factory sign -->\n  " + sign.replaceAll("\n", "\n  ") + "\n  <!-- End sign -->"))
+
+// The processor has a cream face in both themes. Center the full mark on it.
+const circuit = "packages/ci/scripts/site/circuit.svg"
+const processor = /<!-- Double Take -->[\s\S]*?<!-- End mark -->/
+if (!processor.test(read(circuit))) throw new Error("Missing CI processor mark")
+output(circuit, read(circuit).replace(processor,
+  `<!-- Double Take -->
+    <path transform="translate(556 86) scale(1.375)" fill="${violet}" stroke="none" d="${full}"/>
+    <!-- End mark -->`))
