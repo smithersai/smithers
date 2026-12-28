@@ -5,8 +5,8 @@ import type * as SecureRandom from "effect/crypto/SecureRandom"
  * Claude account pools for capacity, lists the open issues, claims the ones
  * that are ours, triages each (`triage.ts`) so only an issue that needs a code
  * change is claimed, fixes each in its own jj workspace (`issue-sweep/work`), lands
- * each result on `main` as its fix finishes, checking up to `landers` changes
- * at once and pushing one at a time, and releases every claim. A finished fix
+ * each result on `main` as its fix finishes, checking and pushing one change at
+ * a time, and releases every claim. A finished fix
  * frees its slot for the next issue. With every account out, the sweep parks
  * until an operator resets accounts and signals
  * `issue-sweep/accounts-reset`.
@@ -50,9 +50,6 @@ import Work, {
   RunnerOptions
 } from "./work/flow.ts"
 
-// The most landings one round runs at once; `landers` picks fewer.
-const maxLanders = 16
-
 export const Input = Schema.Struct({
   ...vmFields,
   repo: Schema.String,
@@ -67,11 +64,7 @@ export const Input = Schema.Struct({
   // microVMs, or as external agent jobs on a Smithers runner (`runner` names
   // its profile and repository; the runner chooses accounts and queues).
   placement: Schema.optional(Schema.Literals(["local", "vm", "cloud", "runner"])),
-  runner: Schema.optional(RunnerOptions),
-  // How many changes run their landing checks at once (default 6); pushes stay serial.
-  landers: Schema.optional(
-    Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(maxLanders))
-  )
+  runner: Schema.optional(RunnerOptions)
 }).check(runnerNamed)
 
 const Issue = Schema.Struct({
@@ -161,7 +154,8 @@ export default Flow.make("issue-sweep", {
     "proc:spawn:claude-as *",
     "model:call:typesafe-ai/jev"
   ],
-  effects: { reads: ["**"], writes: [], mode: "expected", onConflict: "serialize", tier: "compensable" },
+  // It pushes `main` and comments on public issues; neither can be taken back.
+  effects: { reads: ["**"], writes: ["**"], mode: "expected", onConflict: "serialize", tier: "irreversible" },
   modelInvocable: false,
   payload: Input,
   success: Burndown.Result,
@@ -631,13 +625,9 @@ const logRound = (input: typeof Input.Type, round: number, rows: ReadonlyArray<B
       ).catch(() => undefined)
     ))
 
-// One gate per `landers` value: at most that many landings check at once.
-const landGates = new Map<number, Semaphore.Semaphore>()
-const landGate = (landers: number) => {
-  const gate = landGates.get(landers) ?? Semaphore.makeUnsafe(landers)
-  landGates.set(landers, gate)
-  return gate
-}
+// One landing at a time holds the machine's lease from its first fetch through its push. The next one waits here, where
+// waiting has no deadline, and not in the lease's queue, which gives up after an hour.
+const landTurn = Semaphore.makeUnsafe(1)
 
 // Only journaled final rows are candidates; a fresh claim check protects a
 // workspace another run has since acquired. Failed/unknown checks keep it.
@@ -724,13 +714,13 @@ const dispatchOptions: Burndown.RoundOptions<unknown, Item, Worked, Failure, Eng
           settleNoChange(input.repo, args.item.number, verdict))
       ) as Effect.Effect<Worked, Failure, Engine>
     })),
-  landConcurrency: maxLanders,
+  landConcurrency: 1,
   // An issue someone closed while its agent worked is already settled; landing
   // a second fix for it would only duplicate the first. The change's
   // workspace exists only while it lands: release removes it.
   land: ({ input, item, output }) =>
     Semaphore.withPermit(
-      landGate((input as typeof Input.Type).landers ?? 6),
+      landTurn,
       Effect.gen(function*() {
         const state = yield* github(api(`repos/${(input as typeof Input.Type).repo}/issues/${item.number}`, [
           "--jq",

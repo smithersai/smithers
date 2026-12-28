@@ -4,14 +4,25 @@
  * is retested only when the new `main` touched its packages, and a baseline
  * (main commit, label) is measured once.
  */
-import { Effect } from "effect"
+import { Deferred, Duration, Effect, Fiber } from "effect"
+import { TestClock } from "effect/testing"
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
-import { blocking, type Checked, type Checks, LandFailed, makeBaselines, makeLander } from "../land.ts"
+import { expiry } from "../../land/lock.mjs"
+import {
+  blocking,
+  type Checked,
+  type Checks,
+  isAuthority,
+  LandFailed,
+  makeBaselines,
+  makeLander,
+  validationBudget
+} from "../land.ts"
 
 import { type RetryServices, withRetryRuntime } from "./retry-runtime.ts"
 
@@ -78,7 +89,9 @@ const fixture = (t: { after: (fn: () => void) => void }) => {
     return cmd(origin, "jj", "log", "--no-graph", "-r", "::main ~ root()", "-T", "description.first_line() ++ \"\\n\"")
       .trim().split("\n")
   }
-  return { pushElsewhere, change, originMain, subjects, revision }
+  const local = (workspace: string, rev: string) =>
+    cmd(workspace, "jj", "log", "--no-graph", "-r", rev, "-T", "commit_id").trim()
+  return { pushElsewhere, change, originMain, subjects, revision, local }
 }
 
 const index = [{ label: "//a:test", kinds: ["test"] }, { label: "//b:test", kinds: ["test"] }]
@@ -129,6 +142,43 @@ test("two changes validate and publish serially under the shared FIFO lease", { 
   assert.equal(stages[3], "push")
   assert.deepEqual(tested.sort(), ["//a:test", "//b:test"])
   assert.deepEqual(subjects().slice(0, 2).sort(), ["one", "two"])
+})
+
+test("the lease outlasts a full test run on the change and another on main", { timeout: 60_000 }, async (t) => {
+  const { change } = fixture(t)
+  const mine = change("mine", "a/mine.txt")
+  const queue = `${process.env.SMITHERS_LAND_LOCK!}.queue`
+  const seen: Array<string | undefined> = []
+  const { checks } = fakeChecks(() =>
+    Effect.sync(() => {
+      const ticket = join(queue, readdirSync(queue).at(-1)!)
+      const held = Number(readFileSync(join(ticket, "held"), "utf8"))
+      for (const hours of [3, 24]) seen.push(expiry(ticket, held + hours * 3_600_000, 1, 1))
+      return green
+    })
+  )
+  await run(makeLander({ checks })(mine.workspace, mine.id))
+  // Three hours in, only the silent heartbeat could end this lease; a day in, its own bound does.
+  assert.deepEqual(seen, ["heartbeat expired", "max hold expired"])
+})
+
+test("checks that never finish fail the change and free the lease", { timeout: 60_000 }, async (t) => {
+  const { change, originMain } = fixture(t)
+  const mine = change("mine", "a/mine.txt")
+  const before = originMain()
+  const refused = await run(
+    Effect.gen(function*() {
+      const started = yield* Deferred.make<void>()
+      const { checks } = fakeChecks(() => Effect.andThen(Deferred.succeed(started, undefined), Effect.never))
+      const landing = yield* Effect.forkChild(Effect.flip(makeLander({ checks })(mine.workspace, mine.id)))
+      yield* Deferred.await(started)
+      yield* TestClock.adjust(Duration.toMillis(validationBudget))
+      return yield* Fiber.join(landing)
+    }).pipe(Effect.provide(TestClock.layer()))
+  )
+  assert.match(refused.message, /did not finish within/)
+  assert.equal(existsSync(process.env.SMITHERS_LAND_LOCK!), false)
+  assert.equal(originMain(), before)
 })
 
 test("a change tested on an older main lands without retesting when main moved elsewhere", {
@@ -305,6 +355,26 @@ test("a baseline that failed fails its askers and runs again on the next ask", a
   assert.equal(runs, 2)
 })
 
+test("a waiter measures the baseline again when the caller that ran it is interrupted", async () => {
+  await run(Effect.gen(function*() {
+    const started = yield* Deferred.make<void>()
+    let runs = 0
+    const redOn = makeBaselines({
+      measure: (_commit, labels): Effect.Effect<Checked, LandFailed> =>
+        runs++ === 0
+          ? Effect.andThen(Deferred.succeed(started, undefined), Effect.never)
+          : Effect.succeed({ _tag: "Red", failures: labels.map((label) => ({ label, digest: "d" })) })
+    })
+    const owner = yield* Effect.forkChild(redOn("c1", ["//a:test"]))
+    yield* Deferred.await(started)
+    const waiter = yield* Effect.forkChild(redOn("c1", ["//a:test"]))
+    yield* Effect.yieldNow
+    yield* Fiber.interrupt(owner)
+    assert.deepEqual(yield* Fiber.join(waiter), [{ label: "//a:test", digest: "d" }])
+    assert.equal(runs, 2)
+  }))
+})
+
 test("a change to either default pnpmfile is refused before any install runs", { timeout: 60_000 }, async (t) => {
   const { change, originMain } = fixture(t)
   const before = originMain()
@@ -322,6 +392,48 @@ test("a change to either default pnpmfile is refused before any install runs", {
     assert.deepEqual(prepared, [])
   }
   assert.equal(originMain(), before)
+})
+
+test("a change to what decides a landing or a release is refused before any check runs", {
+  timeout: 60_000
+}, async (t) => {
+  const { change, originMain } = fixture(t)
+  const before = originMain()
+  for (
+    const [name, file] of [
+      ["excuse", ".github/ci-known-red.json"],
+      ["workflow", ".github/workflows/release.yml"],
+      ["publisher", ".smithers/flows/release/publish-release.mjs"],
+      ["deploy", ".smithers/flows/rollout/runtime.ts"]
+    ] as const
+  ) {
+    const edited = change(name, file)
+    const { checks, tested } = fakeChecks(() => Effect.succeed(green))
+    const failure = await run(Effect.flip(makeLander({ checks })(edited.workspace, edited.id)))
+    assert.ok(failure.message.includes(`(${file}); land it by hand`), failure.message)
+    assert.deepEqual(tested, [])
+  }
+  // Names that only look alike still land by the ordinary rules.
+  assert.equal(isAuthority(".smithers/flows/release-notes/flow.mdx"), false)
+  assert.equal(isAuthority("docs/.github/workflows/x.yml"), false)
+  assert.equal(originMain(), before)
+})
+
+test("a change that never gets pushed leaves local main where origin has it", { timeout: 60_000 }, async (t) => {
+  const { change, pushElsewhere, originMain, local } = fixture(t)
+  const mine = change("mine", "a/mine.txt")
+  let races = 0
+  const { checks } = fakeChecks(() => Effect.succeed(green))
+  const land = makeLander({
+    checks,
+    // Someone else's push wins every race, after the last fetch and before this one.
+    beforePush: () => Effect.sync(() => void pushElsewhere(`b/race-${races++}.txt`))
+  })
+  const failure = await run(Effect.flip(land(mine.workspace, mine.id)))
+  assert.match(failure.message, /main kept moving/)
+  assert.equal(races, 6)
+  assert.notEqual(originMain(), local(mine.workspace, mine.id))
+  assert.equal(local(mine.workspace, "main"), local(mine.workspace, "main@origin"))
 })
 
 test("sweep refuses protected content without a review receipt and refuses a change without test targets", {

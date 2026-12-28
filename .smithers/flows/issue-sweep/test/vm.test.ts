@@ -13,6 +13,7 @@ import {
   make,
   makeJob,
   niceWrapper,
+  provisionScript,
   reapOrphans,
   refreshLine,
   sh,
@@ -1016,4 +1017,12 @@ test("loading and constructing providers leave machine configuration untouched",
     [...process.execArgv.filter((arg) => arg !== "--test"), "--input-type=module", "--eval", code],
     { env }
   )
+})
+
+test("the image checks every downloaded file's digest and unpacks none of them from a pipe", () => {
+  const script = provisionScript("a".repeat(40))
+  assert.doesNotMatch(script, /curl[^\n]*\| *tar/)
+  const files = [...script.matchAll(/curl -fsSL -o (\S+)/g)].map((match) => match[1]!)
+  assert.deepEqual(files, ["/tmp/jj.tar.gz", "/tmp/gh.tar.gz", "/tmp/go.tar.gz", "/tmp/rustup-init"])
+  for (const file of files) assert.ok(script.includes(`  ${file}" | sha256sum -c -`), file)
 })

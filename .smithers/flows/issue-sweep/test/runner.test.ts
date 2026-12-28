@@ -12,9 +12,18 @@ import { Node } from "@smthrs/plan"
 import { Effect, Exit, Layer, Schema } from "effect"
 import assert from "node:assert/strict"
 import { type ChildProcess, execFileSync, spawn } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
 import { RecordRunnerWork, Report, RunnerFix, runnerFixWith, runnerTask, writeChanges } from "../work/flow.ts"
@@ -53,6 +62,38 @@ test("a runner change that names a path outside the workspace, or its store, wri
       assert.ok(Exit.isFailure(exit), path)
       assert.ok(JSON.stringify(exit.cause).includes("outside the workspace"), path)
       assert.equal(existsSync(join(root, "ok.txt")), false, path)
+    }
+    // A link the checkout already holds must not carry a write out of it, wherever in the path it stands.
+    const away = join(root, "..", `${basename(root)}-away`)
+    mkdirSync(away)
+    writeFileSync(join(away, "kept.txt"), "kept\n")
+    symlinkSync(away, join(root, "linked"))
+    symlinkSync(join(away, "new.txt"), join(root, "dangling.txt"))
+    try {
+      for (
+        const changes of [
+          {
+            additions: [{ path: "ok.txt", contents: "b2sK" }, { path: "linked/x.txt", contents: "b2sK" }],
+            deletions: []
+          },
+          {
+            additions: [{ path: "ok.txt", contents: "b2sK" }, { path: "dangling.txt", contents: "b2sK" }],
+            deletions: []
+          },
+          { additions: [{ path: "ok.txt", contents: "b2sK" }], deletions: ["linked/kept.txt"] }
+        ]
+      ) {
+        const exit = await Effect.runPromiseExit(writeChanges(root, changes))
+        assert.ok(Exit.isFailure(exit))
+        assert.ok(JSON.stringify(exit.cause).includes("crosses a symbolic link"))
+        assert.equal(existsSync(join(root, "ok.txt")), false)
+      }
+      assert.deepEqual(readdirSync(away), ["kept.txt"])
+      await Effect.runPromise(writeChanges(root, { additions: [], deletions: ["linked", "dangling.txt"] }))
+      assert.equal(existsSync(join(root, "linked")), false)
+      assert.deepEqual(readdirSync(away), ["kept.txt"])
+    } finally {
+      rmSync(away, { recursive: true, force: true })
     }
     await Effect.runPromise(
       writeChanges(root, { additions: [{ path: "a/b.txt", contents: "b2sK" }], deletions: ["gone.txt"] })

@@ -6,6 +6,7 @@
  * infrastructure caused (a missing tool, a killed compiler) is never recorded;
  * the next run retries.
  */
+import * as Redaction from "@smthrs/journal/Redaction"
 import { Effect } from "effect"
 import { api } from "./github.ts"
 import { HostFailed } from "./host.ts"
@@ -54,9 +55,12 @@ export const needOf = (report: string): Need =>
     ? "environment"
     : "acceptance"
 
-/** The report, blank runs collapsed, cut at a line once longer than `limit`; it cannot close a fence. */
+/**
+ * The report without any credential it quotes, blank runs collapsed, cut at a line once longer than `limit`; it cannot
+ * close a fence. An agent can read this machine's files and environment, and the comment is public.
+ */
 export const evidenceOf = (report: string, limit = 1500): string => {
-  const text = report.trim().replace(/\n{3,}/g, "\n\n").replaceAll("```", "'''")
+  const text = String(Redaction.redact(report)).trim().replace(/\n{3,}/g, "\n\n").replaceAll("```", "'''")
   if (text.length <= limit) return text
   const cut = text.slice(0, limit)
   const line = cut.lastIndexOf("\n")

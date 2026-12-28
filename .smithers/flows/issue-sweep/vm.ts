@@ -144,8 +144,12 @@ export const provisionScript = (revision: string): string =>
   `set -eux
 mkdir -p ${guestHome}/.config/jj
 printf '[user]\\nname = "issue-sweep agent"\\nemail = "issue-sweep@smithers.invalid"\\n' > ${guestHome}/.config/jj/config.toml
-curl -fsSL https://github.com/jj-vcs/jj/releases/download/v0.39.0/jj-v0.39.0-aarch64-unknown-linux-musl.tar.gz | tar -xz -C /usr/local/bin ./jj
-curl -fsSL https://github.com/cli/cli/releases/download/v2.83.0/gh_2.83.0_linux_arm64.tar.gz | tar -xz -C /tmp
+curl -fsSL -o /tmp/jj.tar.gz https://github.com/jj-vcs/jj/releases/download/v0.39.0/jj-v0.39.0-aarch64-unknown-linux-musl.tar.gz
+echo "15bbb0199adf57929d1e3cd90ae0b47356858cbe374814769815a1fb87d5ad1d  /tmp/jj.tar.gz" | sha256sum -c -
+tar -xzf /tmp/jj.tar.gz -C /usr/local/bin ./jj
+curl -fsSL -o /tmp/gh.tar.gz https://github.com/cli/cli/releases/download/v2.83.0/gh_2.83.0_linux_arm64.tar.gz
+echo "12311e320d4cfdb54d7fa2d58cd1e3a2ccb4c12e1c3abb32b0a2e48bd0f991bf  /tmp/gh.tar.gz" | sha256sum -c -
+tar -xzf /tmp/gh.tar.gz -C /tmp
 install -m755 /tmp/gh_2.83.0_linux_arm64/bin/gh /usr/local/bin/gh
 npm install -g pnpm@11.25.0 bun@1.4.1 @openai/codex @anthropic-ai/claude-code
 npm cache clean --force

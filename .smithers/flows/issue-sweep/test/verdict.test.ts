@@ -61,6 +61,23 @@ test("classifies what a no-change verdict needs", () => {
 
 // evidenceOf / verdictBody ---------------------------------------------------
 
+test("a public verdict quotes no credential the agent read, even one the cut would split", () => {
+  // Synthetic values in the shapes an agent meets in environments, config files and URLs.
+  const secrets = [
+    `ghp_${"a1B2".repeat(9)}`,
+    `sk-ant-api03-${"Zq9x".repeat(12)}`,
+    "hunter2-synthetic-password",
+    "synthetic9value8of7a6header"
+  ]
+  const report = `needs a login: GITHUB_TOKEN=${secrets[0]}\nANTHROPIC_API_KEY=${secrets[1]}\n` +
+    `postgres://app:${secrets[2]}@db.invalid/app\nAuthorization: Bearer ${secrets[3]}\nran \`pnpm test\`: 12 passed`
+  const body = verdictBody(report, "2026-10-01T12:00:00.000Z")
+  for (const secret of secrets) assert.ok(!body.includes(secret), `${secret.slice(0, 8)}… reached the comment`)
+  assert.match(body, /ran `pnpm test`: 12 passed/)
+  const split = evidenceOf(`${"x".repeat(1480)} GITHUB_TOKEN=${secrets[0]}`, 1500)
+  assert.ok(!split.includes(secrets[0]!.slice(0, 8)))
+})
+
 test("evidence keeps a short report whole and trims a long one at a line", () => {
   assert.equal(evidenceOf("  ran `pnpm test`: 12 passed\n\n\n\nno change  "), "ran `pnpm test`: 12 passed\n\nno change")
   const long = Array.from({ length: 400 }, (_, n) => `line ${n} ran a command and it passed`).join("\n")

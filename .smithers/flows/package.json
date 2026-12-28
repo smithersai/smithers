@@ -48,6 +48,7 @@
     "mermaid": "^13.0.0",
     "@smthrs/platform-bun": "workspace:*",
     "@smthrs/jj": "workspace:*",
+    "@smthrs/journal": "workspace:*",
     "@smthrs/fs": "workspace:*",
     "vibelang-runtime": "0.0.16"
   },

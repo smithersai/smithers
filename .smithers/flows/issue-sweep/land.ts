@@ -17,7 +17,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { matchesGlob } from "node:path"
 import { fileURLToPath } from "node:url"
-import { acquireLock, type LandLease } from "../land/lock.mjs"
+import { acquireLock, landHoldMs, type LandLease } from "../land/lock.mjs"
 import { awaitHostDisk, workspaceBytes } from "./disk.ts"
 import { type Exited, type HostFailed, output, repository, ridingOutages, run, tail, workspaces } from "./host.ts"
 
@@ -197,6 +197,21 @@ export const blocking = (
  */
 export const installHooks = [".pnpmfile.mjs", ".pnpmfile.cjs", ".npmrc", "pnpm-workspace.yaml"]
 
+/**
+ * What decides whether a change is good enough to land, or what production and npm receive. No person sees a sweep's
+ * change before it reaches `main`, so the sweep never lands one that edits these.
+ */
+export const isAuthority = (file: string): boolean =>
+  file === ".github/ci-known-red.json" ||
+  [
+    ".github/workflows/",
+    ".smithers/flows/land/",
+    ".smithers/flows/issue-sweep/",
+    ".smithers/flows/release/",
+    ".smithers/flows/release-support/",
+    ".smithers/flows/rollout/"
+  ].some((directory) => file.startsWith(directory))
+
 /** Files outside any package whose change can turn every package's tests red. */
 export const globalInputs = [
   "pnpm-lock.yaml",
@@ -343,8 +358,15 @@ export const indexTargets = (workspace: string) =>
         : Effect.fail(fail(`smthrs index: exit ${exited.code}: ${tail(exited.stderr)}`))
   )).pipe(Effect.map((index) => index.targets))
 
-// The longest one landing's checks may take before the change fails to land.
+// The longest one test run may take before the change fails to land.
 const checkBudget = Duration.minutes(90)
+
+/**
+ * The longest one attempt may validate: the change's tests, its red targets on
+ * `main`, and an install, an index and the docs sync around them. The attempt
+ * holds the landing lease meanwhile, so the lease is asked for this long.
+ */
+export const validationBudget = Duration.sum(Duration.times(checkBudget, 2), Duration.minutes(30))
 
 /** Runs `labels`' tests in `workspace`, sandboxed, against the repository's known-red list. */
 const test = (workspace: string, labels: ReadonlyArray<string>) =>
@@ -411,7 +433,8 @@ type Measured = boolean | string
  * green or red answer is kept in memory and, when `file` is given, in that
  * JSON file for the newest {@link rememberedCommits} commits, so a restarted
  * host keeps it. A run that could not decide (`Broken`) fails its callers
- * and is not kept, so a later request retries it.
+ * and is not kept, so a later request retries it. When the caller that runs a
+ * measurement is interrupted, the others waiting for it measure again.
  */
 export const makeBaselines = <R>(options: {
   readonly file?: string | undefined
@@ -467,7 +490,12 @@ export const makeBaselines = <R>(options: {
       // The file only saves work after a restart; memory still holds the answer.
     }
   }
-  return (commit: string, labels: ReadonlyArray<string>): Effect.Effect<ReadonlyArray<Failure>, LandFailed, R> =>
+  // Tells the waiters that nothing went wrong with the baseline, only with the caller that was running it.
+  const abandoned = fail("the baseline's caller was interrupted")
+  const measured = (
+    commit: string,
+    labels: ReadonlyArray<string>
+  ): Effect.Effect<ReadonlyArray<Failure>, LandFailed, R> =>
     Effect.suspend(() => {
       const answers = known.get(commit) ?? new Map<string, Deferred.Deferred<Measured, LandFailed>>()
       known.set(commit, answers)
@@ -483,7 +511,11 @@ export const makeBaselines = <R>(options: {
               if (exit._tag === "Failure") {
                 // A baseline that failed decides nothing: its askers fail, a later ask runs it again.
                 const failed = Cause.findErrorOption(exit.cause)
-                const error = Option.isSome(failed) ? failed.value : fail(`baseline on ${commit} did not finish`)
+                const error = Option.isSome(failed)
+                  ? failed.value
+                  : Cause.hasInterruptsOnly(exit.cause)
+                  ? abandoned
+                  : fail(`baseline on ${commit} did not finish`)
                 for (const [label, answer] of mine) {
                   answers.delete(label)
                   Deferred.doneUnsafe(answer, Effect.fail(error))
@@ -504,9 +536,9 @@ export const makeBaselines = <R>(options: {
                   failure
                 ) => [failure.label, failure.digest ?? true])
               )
-              const measured = missing.map((label) => [label, red.get(label) ?? false] as const)
-              for (const [label, answer] of measured) Deferred.doneUnsafe(mine.get(label)!, Effect.succeed(answer))
-              save(commit, Object.fromEntries(measured))
+              const answered = missing.map((label) => [label, red.get(label) ?? false] as const)
+              for (const [label, answer] of answered) Deferred.doneUnsafe(mine.get(label)!, Effect.succeed(answer))
+              save(commit, Object.fromEntries(answered))
               for (const old of [...known.keys()].slice(0, -rememberedCommits)) known.delete(old)
             })
           ),
@@ -525,7 +557,10 @@ export const makeBaselines = <R>(options: {
             )
         )
       )
-    })
+    }).pipe(
+      Effect.catch((error) => error === abandoned ? measured(commit, labels) : Effect.fail(error))
+    )
+  return measured
 }
 
 /** The failures of `labels` on `main` at `revision`, measured once per commit and label. */
@@ -683,7 +718,12 @@ export const makeLander = <R>(options: {
           }))
           // A publication decision is single-use. A failed push needs a fresh
           // FIFO ticket and fresh validation, outside this lease's scope.
-          return Result.isSuccess(pushed) ? yield* one(workspace, change, "commit_id") : undefined
+          if (Result.isSuccess(pushed)) return yield* one(workspace, change, "commit_id")
+          // Every workspace shares this bookmark: left on the unpushed commit, it would block their landings.
+          yield* Effect.ignore(
+            write(workspace, ["bookmark", "set", "main", "-r", "main@origin", "--allow-backwards"])
+          )
+          return undefined
         }
         return undefined
       })
@@ -712,7 +752,7 @@ export const makeLander = <R>(options: {
               acquireLock(
                 options.landingLock ?? process.env.SMITHERS_LAND_LOCK ??
                   `${homedir()}/smithers-builders/main-push.lock`,
-                { signal }
+                { signal, maxHoldMs: landHoldMs(Duration.toMillis(validationBudget)) }
               ),
             catch: (error) => fail(String(error))
           })),
@@ -720,7 +760,7 @@ export const makeLander = <R>(options: {
             Effect.gen(function*() {
               yield* write(workspace, ["git", "fetch"])
               const landed = yield* landedAs(workspace, change)
-              if (landed !== "") return landed
+              if (landed !== "") return { landed }
               const main = yield* one(workspace, "main@origin", "commit_id")
               yield* rebase(workspace, change, main)
               const files = yield* changedFiles(workspace, change)
@@ -728,6 +768,12 @@ export const makeLander = <R>(options: {
               const hooks = files.filter((file) => installHooks.includes(file))
               if (hooks.length > 0) {
                 return yield* fail(`change ${change} edits install hooks (${hooks.join(" ")}); land it by hand`)
+              }
+              const authority = files.filter(isAuthority)
+              if (authority.length > 0) {
+                return yield* fail(
+                  `change ${change} edits what decides a landing or a release (${authority.join(" ")}); land it by hand`
+                )
               }
               yield* checks.prepare(workspace, change, files)
               const index = yield* checks.index(workspace)
@@ -742,12 +788,26 @@ export const makeLander = <R>(options: {
                 const blockers = blocking(checked.failures, yield* checks.redOnMain(red, main))
                 if (blockers.length > 0) return yield* fail(`checks red for ${change}: ${blockers.join(" ")}`)
               }
-              return yield* push(lease, workspace, change, main, {
-                packages: [...new Set(labels.map(packageOf))],
-                all: [...new Set(index.map((target) => packageOf(target.label)))],
-                docs: files.some(isDocsSource)
-              })
-            }),
+              return {
+                main,
+                check: {
+                  packages: [...new Set(labels.map(packageOf))],
+                  all: [...new Set(index.map((target) => packageOf(target.label)))],
+                  docs: files.some(isDocsSource)
+                }
+              }
+            }).pipe(
+              Effect.timeoutOrElse({
+                duration: validationBudget,
+                orElse: () =>
+                  Effect.fail(fail(`checks for ${change} did not finish within ${Duration.format(validationBudget)}`))
+              }),
+              Effect.flatMap((validated) =>
+                "landed" in validated
+                  ? Effect.succeed(validated.landed)
+                  : push(lease, workspace, change, validated.main, validated.check)
+              )
+            ),
           (lease) => Effect.promise(() => lease())
         )
         if (pushed !== undefined) return pushed

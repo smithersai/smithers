@@ -20,7 +20,7 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import type { Scope } from "effect/Scope"
 import { existsSync } from "node:fs"
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { posix } from "node:path"
 import {
@@ -231,7 +231,7 @@ export const Adopt = Action.make("issue-sweep/adopt", {
 export const Readopt = Flow.make("issue-sweep/readopt", {
   description: "Applies a remote run's journaled work onto a later main.",
   capabilities: ["proc:spawn:jj -R *", "proc:spawn:git --git-dir *"],
-  effects: { reads: ["**"], writes: [], mode: "expected", onConflict: "serialize", tier: "compensable" },
+  effects: { reads: ["**"], writes: ["**"], mode: "expected", onConflict: "serialize", tier: "compensable" },
   modelInvocable: false,
   payload: Adopt.payloadSchema,
   success: Report,
@@ -308,7 +308,7 @@ export default Flow.make("issue-sweep/work", {
     "proc:spawn:codex-rr cool *",
     "proc:spawn:claude-rr cool *"
   ],
-  effects: { reads: ["**"], writes: [], mode: "expected", onConflict: "serialize", tier: "compensable" },
+  effects: { reads: ["**"], writes: ["**"], mode: "expected", onConflict: "serialize", tier: "compensable" },
   modelInvocable: false,
   payload: Payload,
   success: Report,
@@ -675,7 +675,8 @@ const fix = Fix.toLayer((input) =>
 /**
  * Writes a runner job's files into `directory`, which stands on the job's
  * base: each addition whole, each deletion removed. A path that leaves the
- * workspace is refused before anything is written.
+ * workspace, or crosses a symbolic link, is refused before anything is
+ * written: the link may lead anywhere on this machine.
  */
 export const writeChanges = (directory: string, changes: AgentRunner.Changes) =>
   Effect.gen(function*() {
@@ -691,6 +692,28 @@ export const writeChanges = (directory: string, changes: AgentRunner.Changes) =>
     const outside = paths.find((path) => inside(path) === undefined)
     if (outside !== undefined) {
       return yield* new AgentFailed({ message: `runner change names ${outside}, outside the workspace` })
+    }
+    const isLink = (path: string) =>
+      lstat(path).then((entry) => entry.isSymbolicLink(), (error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT" || error.code === "ENOTDIR") return false
+        throw error
+      })
+    const linked = yield* Effect.tryPromise({
+      try: async () => {
+        for (const path of paths) {
+          const parts = posix.relative(root, inside(path)!).split("/")
+          // Deleting a link removes the link itself; writing one would follow it.
+          const deep = changes.deletions.includes(path) ? parts.length - 1 : parts.length
+          for (let depth = 1; depth <= deep; depth++) {
+            if (await isLink(posix.join(root, ...parts.slice(0, depth)))) return path
+          }
+        }
+        return undefined
+      },
+      catch: (cause) => new AgentFailed({ message: `runner change not checked: ${String(cause)}` })
+    })
+    if (linked !== undefined) {
+      return yield* new AgentFailed({ message: `runner change names ${linked}, which crosses a symbolic link` })
     }
     yield* Effect.tryPromise({
       try: async () => {
