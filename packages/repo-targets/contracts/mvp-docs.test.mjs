@@ -1,12 +1,13 @@
 /**
  * Checks the proposed Mac install ADR, its supersession links and architecture
- * document links. Temporary files exercise the link checks independently of
- * the repository's current documentation.
+ * document links. Temporary files exercise the link and release evidence checks
+ * independently of the repository's current documentation.
  *
  * @since 0.1.0
  */
 
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, extname, join, relative, resolve, sep } from "node:path"
@@ -343,8 +344,145 @@ test("unapproved repository records retain superseded banners and contents", () 
     ["docs/mvp/ENGINEERING.md", ".specs/engineering/README.md"],
     ["docs/mvp/DESIGN.md", ".specs/design/README.md"]
   ]) assert.ok(hasLinkTo(readFileSync(join(root, target), "utf8"), join(root, target), join(root, replacement)))
-  assert.ok(statSync(join(root, "docs/mvp/implementation/release-20260916.md")).isFile())
-  assert.ok(readFileSync(join(root, "packages/repo-targets/contracts/check-release-evidence-tags.mjs"), "utf8").includes("release-20260916.md"))
+})
+
+const evidenceScript = "packages/repo-targets/contracts/check-release-evidence-tags.mjs"
+const evidenceDocument = "docs/mvp/implementation/release-20260916.md"
+
+const runReleaseEvidence = (args = [], directory = root) => {
+  const result = spawnSync(process.execPath, [join(directory, evidenceScript), ...args], {
+    cwd: directory,
+    encoding: "utf8",
+    env: {},
+    timeout: 10_000,
+    killSignal: "SIGKILL"
+  })
+  assert.ifError(result.error)
+  return result
+}
+
+const evidenceFixture = (t, block, after = []) => {
+  const path = "release.md"
+  const markdown = ["## Release state as of 2026-09-16", "", "```", ...block, "```", "", ...after, ""].join("\n")
+  return join(fixture(t, { [path]: markdown }), path)
+}
+
+test("release evidence validates the archived document through the default CLI invocation", () => {
+  const result = runReleaseEvidence()
+  assert.equal(result.status, 0, result.stderr)
+  assert.ok(result.stdout.startsWith(`check-release-evidence-tags: ${evidenceDocument}\n`))
+  assert.match(result.stdout, /^check-release-evidence-tags: 0 violations$/m)
+})
+
+test("release evidence refresh restores a stale report and is stable on repeat", (t) => {
+  const original = readFileSync(join(root, evidenceDocument), "utf8")
+  const stale = original.replace(/^  D: .*$/m, "  D: stale count")
+  assert.notEqual(stale, original)
+  const directory = fixture(t, {
+    [evidenceScript]: readFileSync(join(root, evidenceScript), "utf8"),
+    [evidenceDocument]: stale
+  })
+  const path = join(directory, evidenceDocument)
+
+  const rejected = runReleaseEvidence([], directory)
+  assert.equal(rejected.status, 1)
+  assert.match(rejected.stderr, /pastes a report this run does not produce; re-run with --refresh/)
+  assert.equal(readFileSync(path, "utf8"), stale)
+
+  const refreshed = runReleaseEvidence(["--refresh"], directory)
+  assert.equal(refreshed.status, 0, refreshed.stderr)
+  assert.match(refreshed.stdout, /refreshed \[D\d+\]/)
+  assert.equal(readFileSync(path, "utf8"), original)
+
+  const checked = runReleaseEvidence([], directory)
+  assert.equal(checked.status, 0, checked.stderr)
+  const repeated = runReleaseEvidence(["--refresh"], directory)
+  assert.equal(repeated.status, 0, repeated.stderr)
+  assert.equal(repeated.stdout, checked.stdout)
+  assert.equal(readFileSync(path, "utf8"), original)
+})
+
+test("release evidence requires output for the last command even when it has a loop body and a note", (t) => {
+  const path = evidenceFixture(t, [
+    "[D1] Recorded commands",
+    "$ echo first",
+    "first",
+    "$ for item in first; do",
+    "  :",
+    "done",
+    "# The loop ran quietly."
+  ])
+
+  const result = runReleaseEvidence([path])
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /release\.md:7: \[D1\]'s command has nothing under it, and does not say "\(no output\)"/)
+  assert.match(result.stdout, /2 commands: 0 with a placeholder, 1 with output pasted under them, 0 marked "\(no output\)"; 1 "#" note lines/)
+})
+
+test("release evidence reports placeholders, elided output and contradictory output markers", (t) => {
+  const path = evidenceFixture(t, [
+    "[D1] Incomplete evidence",
+    "$ echo <value>",
+    "value …",
+    "$ echo complete",
+    "complete",
+    "(no output)"
+  ])
+
+  const result = runReleaseEvidence([path])
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /release\.md:5: \[D1\] has a placeholder/)
+  assert.match(result.stderr, /release\.md:5: \[D1\] pastes an elided output line/)
+  assert.match(result.stderr, /release\.md:7: \[D1\]'s command says "\(no output\)" and also pastes output/)
+  assert.match(result.stderr, /^check-release-evidence-tags: 3 violation\(s\)$/m)
+})
+
+test("release evidence rejects duplicate entry tags and dangling prose references", (t) => {
+  const path = evidenceFixture(t, [
+    "[D1] Recorded output",
+    "$ echo first",
+    "first",
+    "[D1] Repeated tag",
+    "$ true",
+    "(no output)"
+  ], ["The second command is recorded in `[D2]`."])
+
+  const result = runReleaseEvidence([path])
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /\[D1\] is declared more than once/)
+  assert.match(result.stderr, /\[D1\] is declared where \[D2\] was expected/)
+  assert.match(result.stderr, /release\.md:12 references \[D2\], which the block does not declare/)
+  assert.match(result.stdout, /1 references in the prose \(1 after the block\), 1 naming no declared entry/)
+})
+
+test("release evidence lists the untagged numeric prose in the release section", (t) => {
+  const path = evidenceFixture(t, [
+    "[D1] Recorded commands",
+    "$ cat <<'END'",
+    "observed [D99]",
+    "END",
+    "observed [D99]",
+    "$ true",
+    "# This command printed nothing.",
+    "(no output)"
+  ], [
+    "The filename is `report-3.log`.",
+    "There were 7 retries. There were 2 fixes `[D1]`.",
+    "| Omitted | Recorded |",
+    "| --- | --- |",
+    "| 3 failures | 4 passes `[D1]` |",
+    "",
+    "## Follow-up",
+    "The next section mentions 17 retries `[D99]`."
+  ])
+
+  const result = runReleaseEvidence([path, "--list"])
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /2 commands: 0 with a placeholder, 1 with output pasted under them, 1 marked "\(no output\)"; 1 "#" note lines/)
+  assert.match(result.stdout, /2 references in the prose \(2 after the block\), 0 naming no declared entry/)
+  assert.match(result.stdout, /2 number-bearing sentences after the block carry no \[Dn\] reference/)
+  const listed = result.stdout.split("\n").filter((line) => line.startsWith("    "))
+  assert.deepEqual(listed.map((line) => line.replace(/^.*release\.md:\d+: /, "")), ["There were 7 retries.", "3 failures"])
 })
 
 test("product index preserves every decision cited by source", () => {
@@ -435,7 +573,7 @@ test("retained card and approval sources no longer cite cut registration docs", 
 // Historical status does not exempt a public document from the operations boundary.
 const historicalDocuments = [
   "docs/flow-builder/engineering.md",
-  "docs/mvp/implementation/release-20260916.md",
+  evidenceDocument,
   "docs/research/coding-loop-derisk-2026-09-15.md"
 ]
 const privateOperations = [
