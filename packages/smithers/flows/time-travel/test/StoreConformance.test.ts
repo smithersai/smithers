@@ -184,7 +184,7 @@ describe("TimeTravelStore conformance", () => {
           yield* store.createFork("run", frame, "fork-child")
           yield* store.createFork("fork-child", frame, "fork-grandchild")
         })
-      const memory = memorySeed()
+      const memory = memorySeed([], new Map())
       yield* exercise(memory)
       const memoryEvents = memory.state().records
         .filter((record) => record.runId === "fork-child" || record.runId === "fork-grandchild")
