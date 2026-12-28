@@ -36,12 +36,16 @@ export interface Attempt {
 }
 
 /**
+ * How a recorded check applies to the current inputs.
+ *
  * @category models
  * @since 1.0.0
  */
 export type Status = "passed" | "failed" | "reused" | "stale" | "unknown" | "not-run"
 
 /**
+ * The result of comparing a check with the current inputs and the reason for it.
+ *
  * @category models
  * @since 1.0.0
  */

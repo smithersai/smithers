@@ -436,7 +436,7 @@
         "AgentSession.d.ts": "ad20dd2745061da914401b3eeb67a57dcc174defaa1a23109e7268a016376b8f",
         "Budget.d.ts": "6133c9cb1b5e51d6bd485404fa92593aa0480bb049b216112e1a35dbe7b6593b",
         "CellPlugin.d.ts": "318db00f2f1d0034818f1c3abe9544a2905f6bafa10d7afbd88c378c80c62ce6",
-        "ChangeRecord.d.ts": "634fa62b09b9e3ae914dfcb0332c21ee8ec6f9424bc702bf99d3e8b8013aa31b",
+        "ChangeRecord.d.ts": "494ad9bfb7445cffc487fcdc175473fc646b89e65c426748f2d27e41c3cb3aab",
         "Checkpointed.d.ts": "dd5b48ea7c34ca25c275e1eabed14ce9c2bfb5dd4efbcfb8f37f96d09eda72f2",
         "ChildFlows.d.ts": "c2be47c68abf4b39752bce205df5246b2eed18fc73395d63b19d5454a18805dc",
         "CodingAgent.d.ts": "8197693615db2d3b2130298cc2cb92391f5403d194ceaabda649207999019893",
