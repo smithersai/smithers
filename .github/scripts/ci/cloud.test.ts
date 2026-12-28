@@ -485,6 +485,33 @@ describe("Local CI gate runner", () => {
       }
     })
 
+    test("per-commit drift checks share two plans and remain individually runnable", () => {
+      const plans = {
+        "drift-generated": ["//...:fmt", "//:targetIndex", "//:factoryProjection", "//:docsDrift"],
+        "drift-hygiene": [
+          "//packages/repo-targets:conflictMarkers",
+          "//packages/repo-targets:trackedHygiene",
+          "//:driftCi",
+          "//:platformCi",
+          "//:ci"
+        ],
+        fmt: ["//...:fmt"],
+        "docs-drift": ["//:docsDrift"],
+        "conflict-markers": ["//packages/repo-targets:conflictMarkers"],
+        "tracked-hygiene": ["//packages/repo-targets:trackedHygiene"],
+        "drift-ci": ["//:driftCi"],
+        "platform-drift": ["//:platformCi"]
+      }
+      for (const [gate, labels] of Object.entries(plans)) {
+        const result = run(gate)
+        expect(result.status).toBe(0)
+        expect(result.stdout.match(/^BOOTSTRAP-\w+$/gm)).toEqual(["BOOTSTRAP-js"])
+        expect(result.stdout.split("\n").filter((line) => line.startsWith("RAN exec smthrs"))).toEqual([
+          `RAN exec smthrs lint ${labels.join(" ")} --known-red .github/ci-known-red.json --verbose`
+        ])
+      }
+    })
+
     test("the real docs lane checks published package content", () => {
       const result = run("docs")
       expect(result.stdout).toContain("RAN exec smthrs test //.smithers/flows:packageDocs")

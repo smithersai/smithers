@@ -444,16 +444,13 @@ gate_tools() {
     docs) echo 'js' ;;
     review-eval) echo 'js' ;;
     review-check) echo 'js' ;;
-    platform-drift) echo 'js' ;;
+    drift-generated) echo 'js' ;;
+    drift-hygiene) echo 'js' ;;
+    fmt|docs-drift|conflict-markers|tracked-hygiene|drift-ci|platform-drift) echo 'js' ;;
     workflow-drift) echo 'js' ;;
     factory-drift) echo 'js' ;;
     target-index) echo 'js' ;;
-    fmt) echo 'js' ;;
-    docs-drift) echo 'js' ;;
     api-baseline) echo 'js' ;;
-    conflict-markers) echo 'js' ;;
-    tracked-hygiene) echo 'js' ;;
-    drift-ci) echo 'js' ;;
     tui) echo 'js jj rust' ;;
     tui-e2e) echo 'js jj rust' ;;
     rust-lint) echo 'js rust' ;;
@@ -513,7 +510,8 @@ bootstrap_for() {
 }
 
 # Gate commands come from ci.yml and platform.yml, and the drift
-# gates from .github/workflows/drift.yml (fmt through drift-ci). Remote cache
+# gates from .github/workflows/drift.yml (drift-generated, drift-hygiene and
+# api-baseline). Remote cache
 # credentials are optional for checks; no task receives publishing credentials.
 # Docker integration cases retain their existing no-daemon skip behavior.
 # Omitted: credentialed cache publishing/model reviews, the macOS/Windows
@@ -670,8 +668,11 @@ run_gate() {
     review-check)
       pnpm exec smthrs build '//.smithers/flows/review/seeded-bugs:check' --known-red '.github/ci-known-red.json' --verbose
       ;;
-    platform-drift)
-      pnpm exec smthrs lint '//:platformCi' --known-red '.github/ci-known-red.json' --verbose
+    drift-generated)
+      pnpm exec smthrs lint '//...:fmt' '//:targetIndex' '//:factoryProjection' '//:docsDrift' --known-red '.github/ci-known-red.json' --verbose
+      ;;
+    drift-hygiene)
+      pnpm exec smthrs lint '//packages/repo-targets:conflictMarkers' '//packages/repo-targets:trackedHygiene' '//:driftCi' '//:platformCi' '//:ci' --known-red '.github/ci-known-red.json' --verbose
       ;;
     workflow-drift)
       pnpm exec smthrs lint '//:ci' --known-red '.github/ci-known-red.json' --verbose
@@ -687,23 +688,8 @@ run_gate() {
       fi
       pnpm exec smthrs lint '//:targetIndex' --known-red '.github/ci-known-red.json' --verbose
       ;;
-    fmt)
-      pnpm exec smthrs lint '//...:fmt' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    docs-drift)
-      pnpm exec smthrs lint '//:docsDrift' --known-red '.github/ci-known-red.json' --verbose
-      ;;
     api-baseline)
       pnpm exec smthrs build '//.smithers/flows:apiBaseline' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    conflict-markers)
-      pnpm exec smthrs lint '//packages/repo-targets:conflictMarkers' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    tracked-hygiene)
-      pnpm exec smthrs lint '//packages/repo-targets:trackedHygiene' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    drift-ci)
-      pnpm exec smthrs lint '//:driftCi' --known-red '.github/ci-known-red.json' --verbose
       ;;
     tui)
       native_jj_export
@@ -763,11 +749,11 @@ run_gate() {
       bun test ./.github/scripts/ci/cloud.test.ts
       ;;
     *)
-      local target
+      local target verb=test
       if target=$(release_target "$1"); then
         target="//.smithers/flows:$target"
       else
-        # The local shortcuts select one member of the repository plan.
+        # The local shortcuts select one member of a shared plan.
         case "$1" in
           canary-tests) target='//apps/sh:canaryTest' ;;
           debugger-tests) target='//apps/debugger:test' ;;
@@ -776,10 +762,16 @@ run_gate() {
           flows-coding-host-size) target='//.smithers/flows:codingHostSize' ;;
           flows-repository) target='//.smithers/flows:repository' ;;
           flows-fixtures) target='//.smithers/flows:fixtures' ;;
+          fmt) verb=lint target='//...:fmt' ;;
+          docs-drift) verb=lint target='//:docsDrift' ;;
+          conflict-markers) verb=lint target='//packages/repo-targets:conflictMarkers' ;;
+          tracked-hygiene) verb=lint target='//packages/repo-targets:trackedHygiene' ;;
+          drift-ci) verb=lint target='//:driftCi' ;;
+          platform-drift) verb=lint target='//:platformCi' ;;
           *) echo "Unknown Cloud CI gate: $1" >&2; return 2 ;;
         esac
       fi
-      pnpm exec smthrs test "$target" --known-red '.github/ci-known-red.json' --verbose
+      pnpm exec smthrs "$verb" "$target" --known-red '.github/ci-known-red.json' --verbose
       ;;
   esac
 }
