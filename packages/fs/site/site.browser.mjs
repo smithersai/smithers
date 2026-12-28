@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { existsSync, globSync, mkdirSync, readFileSync } from "node:fs"
 import { createServer } from "node:http"
-import { join } from "node:path"
+import { extname, join } from "node:path"
 import { after, before, test } from "node:test"
 import { chromium } from "playwright"
 import { build } from "./build.mjs"
@@ -13,9 +13,10 @@ const dir = import.meta.dirname
 const documents = globSync("**/*.md", { cwd: join(dir, "../docs") })
 const files = new Map()
 const failures = []
+const types = { ".woff2": "font/woff2", ".svg": "image/svg+xml", ".webp": "image/webp", ".mp3": "audio/mpeg" }
 const server = createServer((req, res) => {
   const file = files.get(req.url)
-  const type = req.url.endsWith(".woff2") ? "font/woff2" : req.url.endsWith(".svg") ? "image/svg+xml" : "text/html; charset=utf-8"
+  const type = types[extname(req.url)] ?? "text/html; charset=utf-8"
   res.writeHead(file ? 200 : 404, { "Content-Type": type })
   res.end(file)
 })
@@ -27,8 +28,8 @@ before(async () => {
     assert.ok(html === saved, path + " is stale. Run node packages/fs/site/build.mjs")
     files.set(path, saved)
   }
-  for (const font of ["Geist", "GeistMono"]) {
-    const path = "/fonts/" + font + ".woff2"
+  for (const asset of globSync("{fonts/*.woff2,art/*}", { cwd: join(dir, "dist") })) {
+    const path = "/" + asset
     files.set(path, readFileSync(join(dir, "dist", path)))
   }
   files.set("/favicon.svg", read("./dist/favicon.svg"))
@@ -65,7 +66,9 @@ async function open(t, options = {}, path = "/") {
 test("the number, the prompt and what it installs show without a click", async t => {
   for (const javaScriptEnabled of [true, false]) {
     const p = await open(t, { javaScriptEnabled, viewport: { width: 1440, height: 900 } })
-    assert.equal(await p.locator("h1").textContent(), "Stop copying your repo for every agent")
+    assert.equal(await p.locator("h1").textContent(), "Smithers Trees")
+    assert.match(await p.locator(".pitch .lead").textContent(), /Git branch without copying/)
+    assert.deepEqual(await p.locator(".modes a").evaluateAll(nodes => nodes.map(n => n.pathname)), ["/docs/worktrees/", "/docs/quickstart/"])
     assert.equal(await p.locator("#prompt").textContent(), prompt)
     assert.ok(await p.locator("#prompt").isVisible())
     assert.equal(await p.locator("details, dialog, [popover], form, table").count(), 0)
@@ -77,8 +80,59 @@ test("the number, the prompt and what it installs show without a click", async t
     // The bar and the number must not hide what it costs.
     assert.ok(await p.locator(".proof").getByText(proof.cost).isVisible())
     assert.equal(await p.locator("[data-copy]:visible").count(), javaScriptEnabled ? 2 : 0)
-    assert.deepEqual(await p.locator("header nav a").allTextContents(), ["Docs", "GitHub"])
+    assert.deepEqual(await p.locator("header nav a").allTextContents(), ["How it works", "Docs", "GitHub"])
   }
+})
+
+test("seeds, pointer depth, pause, replay and the finished forest", async t => {
+  const p = await open(t)
+  await p.locator("[data-replay]").click()
+  await p.waitForSelector(".growing")
+  await p.mouse.move(75, 150)
+  await p.waitForFunction(() => document.querySelector(".panorama").style.transform.startsWith("translate3d(1"))
+  await p.locator("[data-motion]").click()
+  const still = () => p.locator(".wind").evaluate(canvas => canvas.toDataURL())
+  const stopped = await still()
+  await p.mouse.move(1200, 300)
+  await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  assert.ok(await still() === stopped, "seeds should stay still")
+  await p.getByRole("button", { name: "Play animation" }).click()
+  await p.waitForFunction(() => {
+    const canvas = document.querySelector(".growth")
+    return canvas.width > 0 && canvas.getContext("2d")
+      .getImageData(0, Math.floor(canvas.height * .72), canvas.width, 2).data.some(value => value)
+  })
+  await p.waitForSelector(".growing", { state: "detached", timeout: 12000 })
+  assert.ok(await still() !== stopped, "wind should resume")
+  assert.ok(await p.locator(".canopy").evaluate(img => img.naturalWidth > 0 && getComputedStyle(img).visibility === "visible"))
+})
+
+test("reduced motion, chapters, skip link and opt-in sound work on a phone", async t => {
+  const p = await open(t, { reducedMotion: "reduce", viewport: { width: 390, height: 844 }, hasTouch: true })
+  assert.equal(await p.locator(".growing").count(), 0)
+  assert.equal(await p.locator("[data-motion]").getAttribute("aria-pressed"), "true")
+  assert.ok(await p.locator(".canopy").evaluate(img => img.currentSrc.endsWith("/mobile.webp") && img.naturalHeight > img.naturalWidth))
+  assert.equal(await p.evaluate(() => performance.getEntriesByType("resource").some(r => r.name.endsWith(".mp3"))), false)
+  await p.getByRole("button", { name: "Turn sound on" }).tap()
+  await p.getByRole("button", { name: "Turn sound off" }).tap()
+  await p.getByRole("button", { name: "Turn sound on" }).waitFor()
+  await p.locator(".explore").tap()
+  for (const id of ["water", "bank", "ferns", "seeds", "forest"]) {
+    await p.locator('.rail a[aria-current][href="#' + id + '"]').waitFor()
+    assert.ok(await p.locator("#" + id + " h2").evaluate(h => {
+      const rect = h.getBoundingClientRect()
+      return rect.top > 0 && rect.bottom < innerHeight
+    }))
+    await p.waitForFunction(id => [...document.querySelectorAll(".plates img")].some(img =>
+      img.src.endsWith("/" + id + ".webp") && img.naturalWidth > 0 && getComputedStyle(img).opacity === "1"), id)
+    await p.locator("#" + id + " .next").tap()
+  }
+  assert.equal(new URL(p.url()).hash, "#product")
+  assert.ok(await p.locator("#product").evaluate(n => document.elementFromPoint(innerWidth / 2, 160).closest("#product") === n))
+  await p.locator('.rail a[href="#bank"]').click()
+  await p.locator('.rail a[aria-current][href="#bank"]').waitFor()
+  await p.getByText("Skip to Trees").tap()
+  assert.equal(new URL(p.url()).hash, "#product")
 })
 
 test("the page promises nothing that is not there", async t => {
@@ -100,6 +154,7 @@ test("both buttons copy the prompt, by mouse and keyboard", async t => {
   assert.ok(await p.locator(".pitch [data-copy]:focus").count())
   await p.keyboard.press("Enter")
   await p.getByRole("button", { name: "Copied" }).waitFor()
+  assert.ok(await p.locator(".copied-note").isVisible())
   assert.equal(await p.evaluate(() => navigator.clipboard.readText()), prompt)
   await p.evaluate(() => navigator.clipboard.writeText(""))
   const last = p.locator(".last [data-copy]")
@@ -115,6 +170,7 @@ test("a refused clipboard selects the prompt and never says that it copied", asy
   await p.getByText("Press ⌘C to copy").waitFor()
   assert.equal(await p.evaluate(() => getSelection().toString()), prompt)
   assert.equal(await p.getByText("Copied").count(), 0)
+  assert.ok(await p.locator(".copied-note").isHidden())
 })
 
 test("every page has the Smithers toolbar colors and icon, and code shows every character", async t => {
@@ -180,7 +236,7 @@ test("every local link resolves, external destinations match and pages fit 200 K
 
 test("responsive geometry, zero load shift and screenshots", async t => {
   const p = await open(t)
-  const widths = [360, 375, 390, 480, 560, 561, 640, 760, 761, 768, 860, 861, 1024, 1071, 1280, 1440, 1920]
+  const widths = [320, 360, 375, 390, 480, 560, 561, 640, 760, 761, 768, 860, 861, 1024, 1071, 1280, 1440, 1920]
   for (const path of [...files.keys()].filter(path => path.endsWith("/"))) {
     for (const width of widths) {
       await p.setViewportSize({ width, height: width === 390 ? 844 : 900 })
@@ -198,7 +254,12 @@ test("responsive geometry, zero load shift and screenshots", async t => {
         if (button && button.getBoundingClientRect().bottom > innerHeight) bad.push("button below fold")
         const box = button?.getBoundingClientRect()
         if (box && Math.abs(box.x + box.width / 2 - document.documentElement.clientWidth / 2) > 1) bad.push("button off center")
-        if (number && [390, 1440].includes(innerWidth) && number.getBoundingClientRect().bottom > innerHeight) bad.push("number below fold")
+        if (number) {
+          const hero = document.querySelector(".cover").getBoundingClientRect()
+          const foot = document.querySelector(".foot").getBoundingClientRect()
+          if (hero.height !== innerHeight || foot.bottom > hero.bottom || box?.bottom > foot.top) bad.push("cover fit")
+          if (number.getBoundingClientRect().bottom > document.querySelector(".evidence").getBoundingClientRect().bottom) bad.push("clipped benchmark")
+        }
         for (const label of document.querySelectorAll(".diagram svg text")) {
           if (parseFloat(getComputedStyle(label).fontSize) * label.getScreenCTM().a < 12) bad.push("small label " + label.textContent)
         }

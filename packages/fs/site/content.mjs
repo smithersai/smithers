@@ -9,8 +9,8 @@ export const prompt = read("prompt.txt").replaceAll("SFS_COMMIT", commit)
 
 export const title = "Smithers Trees | Stop copying your repo for every agent"
 export const description = "Every branch is a folder on your machine, and files that branches share are stored once. Free and open source."
-export const headline = ["Stop copying your repo", "for every agent"]
-export const lead = "Every branch is a folder, and files that branches share are stored once — locally with OS copy-on-write worktrees or across ~/s with shared dependencies."
+export const headline = "A folder for every branch"
+export const lead = "Give every agent its own Git branch without copying the whole repo."
 export const copyLabel = "Copy install prompt"
 export const promptNote = "Paste it into Claude Code or Codex, inside your repo. It installs Smithers Trees (sfs), then measures your repo both ways. No account, and nothing is uploaded."
 

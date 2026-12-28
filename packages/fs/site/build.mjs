@@ -3,6 +3,7 @@ import { dirname, join, posix } from "node:path"
 import { deviceHead, fontFamilies, illustrations, layers, Markdown, MarkdownParser, renderView, sheet, typography } from "../../ci/scripts/site/shell.mjs"
 import { slugify } from "../../ci/scripts/site/components.mjs"
 import { close, copyLabel, day, description, headline, installs, lead, prompt, promptNote, proof, questions, read, shared, title } from "./content.mjs"
+import { cover, draw, icons, story } from "./story.mjs"
 
 const github = "https://github.com/smithersai/sfs"
 const link = (h, href, text) => h.a.attr("href", href).children(text)
@@ -35,16 +36,24 @@ function comparison(h) {
 
 function landing(h) {
   return h.main.class("hero").attr("id", "main").children(
-    h.div.class("pitch").children(
-      h.h1.children(h.em.children(headline[0]), " ", h.span.children(headline[1])),
-      h.p.class("lead").children(lead),
-      h.div.class("local-actions").children(copyButton(h)),
-      h.p.class("safety").children(promptNote)
-    ),
+    cover(h, copyButton, lead),
+    story(h),
+    h.section.class("product").attr("id", "product").children(
+      h.p.class("date").children("Smithers Trees"),
+      h.h2.children(headline),
+      h.p.class("lead").children("Run agents side by side. Each can change files, build and test in its own folder. Unchanged files can share space on disk."),
+      h.div.class("modes").children(
+        h.div.children(h.h3.children("Git worktrees"),
+          h.p.children("On macOS and Linux, ", h.code.children("smthrs worktrees"), " shares unchanged files on supported disks. Each branch runs its own install."),
+          link(h, "/docs/worktrees/", "Use the worktrees CLI →")),
+        h.div.children(h.h3.children("Shared dependencies"),
+          h.p.children("On macOS, ", h.code.children("sfs"), " also shares identical dependencies and build output across branches in ", h.code.children("~/s"), "."),
+          link(h, "/docs/quickstart/", "Set up sfs →")))),
     h.div.class("evidence").children(
       comparison(h),
       h.div.class("prompt-text").children(
-        h.p.attr("id", "prompt-label").children("The prompt"),
+        h.p.attr("id", "prompt-label").children("The install prompt"),
+        h.p.class("safety").children(promptNote),
         h.pre.attr("id", "prompt").attr("tabindex", "0").attr("aria-labelledby", "prompt-label").children(prompt))
     ),
     h.section.class("mechanism split top").children(
@@ -66,17 +75,20 @@ function landing(h) {
 }
 
 async function page(name, summary, view, surface = "home") {
+  const guide = surface === "guide"
   const html = await renderView("SmithersTrees", h => h.div.children(
     h.a.class("skip").attr("href", "#main").children("Skip to content"),
     h.header.children(
-      h.a.class("logo").attr("href", "/").attr("aria-label", "Smithers Trees home").children("{{mark}}", h.b.children("Trees")),
-      h.nav.attr("aria-label", "Resources").children(link(h, "/docs/", "Docs"), link(h, github, "GitHub"))
+      h.a.class("logo").attr("href", "/").attr("aria-label", "Smithers Trees home").children("{{mark}}", h.b.children(guide ? "Trees" : "Smithers")),
+      h.nav.attr("aria-label", "Resources").children(...(guide ? [] : [link(h, "#product", "How it works")]),
+        link(h, "/docs/", "Docs"),
+        guide ? link(h, github, "GitHub") : h.a.attr("href", github).children("GitHub", draw(h, "external")))
     ), view(h)
   ))
-  const guide = surface === "guide"
   const styles = (guide ? [...layers.guide, "brand.css"] : layers.home)
     .map(name => name === "fonts" ? typography("/fonts") : sheet(name)).join("\n")
-  const body = illustrations(html.replace("{{modules}}", () => read("modules.svg")))
+  const body = icons(illustrations(html.replace("{{modules}}", () => read("modules.svg"))
+    .replace("{{forest}}", '<picture><source media="(max-aspect-ratio: 4/5)" srcset="/art/mobile.webp"><img class="canopy" fetchpriority="high" src="/art/forest.webp" alt=""></picture>')))
   if (body.includes("{{")) throw new Error("Unresolved picture in " + name)
   return `<!doctype html>
 <html lang="en">
@@ -87,12 +99,14 @@ ${deviceHead}
 <meta name="description" content="${escape(summary)}">
 ${fontFamilies.map(family => `<link rel="preload" as="font" type="font/woff2" href="/fonts/${family}.woff2" crossorigin>`).join("\n")}
 <link rel="icon" href="/favicon.svg">
+${guide ? "" : ["normal", "italic"].map(style => `<link rel="preload" as="font" type="font/woff2" href="/fonts/newsreader-${style}.woff2" crossorigin>`).join("\n")}
 <title>${escape(name)}</title>
-<style>${styles}\n${read("fs.css")}</style>
+<style>${styles}\n${read("fs.css")}
+${guide ? "" : read("forest.css")}</style>
 </head>
-<body class="home fs${guide ? " guide" : ""}">
+<body class="home fs${guide ? " guide" : " trees"}">
 ${body}
-${guide ? "" : "<script>" + read("copy.js") + "</script>"}
+${guide ? "" : "<script>" + read("copy.js") + "\n" + read("forest.js") + "</script>"}
 </body>
 </html>\n`
 }
@@ -172,6 +186,15 @@ if (import.meta.main) {
   for (const family of fontFamilies) {
     const font = "fonts/" + family + ".woff2"
     copyFileSync(join(here, "../../ci/scripts/site", font), join(out, font))
+  }
+  const type = join(here, "../../../apps/factory-site/fonts")
+  for (const style of ["normal", "italic"]) {
+    copyFileSync(join(type, "newsreader-latin-standard-" + style + ".woff2"), join(out, "fonts/newsreader-" + style + ".woff2"))
+  }
+  copyFileSync(join(type, "OFL.txt"), join(out, "fonts/newsreader-OFL.txt"))
+  mkdirSync(join(out, "art"), { recursive: true })
+  for (const file of globSync("*.{webp,mp3}", { cwd: join(here, "art") })) {
+    copyFileSync(join(here, "art", file), join(out, "art", file))
   }
   writeFileSync(join(out, "favicon.svg"), read("../../../apps/site/public/favicon.svg"))
 }

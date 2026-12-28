@@ -1,12 +1,3 @@
-.fs .pitch { padding-top: clamp(40px, 5.5vh, 76px) }
-.fs .hero h1 { font-size: min(7.85vw, 84px); line-height: 1.055; letter-spacing: -.048em }
-.fs .hero h1 em, .fs .hero h1 span { display: block; padding: 0 }
-.fs .hero h1 span { color: var(--green) }
-.fs .hero h1 span::after { content: none }
-.fs .pitch .lead { max-width: 33em }
-.fs .pitch .local-actions { margin-top: 22px; display: flex; flex-direction: row; justify-content: center }
-.fs .pitch .safety { max-width: 60ch; margin: 12px auto 0; font-size: 15px; line-height: 1.5; color: var(--lead); text-wrap: balance }
-.fs [data-copy] { min-width: 232px; white-space: nowrap }
 @media (scripting: none) { .fs [data-copy], .fs .last { display: none } }
 
 /* The number and the prompt side by side, both without a click. */
@@ -91,16 +82,11 @@
   .fs .diagram text { font-size: 22px }
 }
 @media (max-width: 760px) {
-  .fs .hero h1 { font-size: 8.25vw }
   .evidence, .split { grid-template-columns: minmax(0, 1fr); gap: 26px }
   .evidence { padding-block: 32px 44px }
   .fs .diagram { max-width: 460px }
 }
 @media (max-width: 560px) {
-  .fs .pitch { padding: 32px 0 0 }
-  .fs .hero h1 { font-size: 8.75vw; line-height: 1.09; margin-bottom: 16px }
-  .fs .pitch .lead { max-width: 100%; font-size: 16px }
-  .fs .pitch .safety { font-size: 14px }
   .fs .questions { grid-template-columns: minmax(0, 1fr); gap: 24px }
   .facts > div { grid-template-columns: 1fr; gap: 2px }
   #prompt { font-size: 12px; padding-inline: 14px }
