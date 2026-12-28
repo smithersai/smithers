@@ -2122,6 +2122,38 @@ test("tool preflight respects simulation and compact streaming preserves the ful
   assert.equal(await page.innerText("#run-progress"), "")
 })
 
+test("expanding a stream keeps the finished JSON formatted and the receipt raw", async t => {
+  const page = await open(t, 390)
+  const raw = '{"id":9007199254740993,"message":"' + "draft ".repeat(80) + '"}'
+  await page.evaluate(async raw => {
+    const { openRun } = await import("/playback.mjs")
+    const { block } = await import("/flow.mjs")
+    const flow = { name: "Inspect", trigger: block("manual"), steps: [block("agent", "Draft")] }
+    window.__smithersMcp = { runStep: ({ stream }) => new Promise(resolve => {
+      stream(raw.slice(0, -2))
+      window.finishStream = () => resolve(raw)
+    }) }
+    openRun(flow, () => {}, text => { window.receipt = JSON.parse(text) })
+  }, raw)
+  await page.click("[data-run-mode=mcp]")
+  await page.fill("#run-input", "Inspect")
+  await page.click("#start-run")
+  const row = page.locator("#trace details:last-child")
+  await row.getByRole("button", { name: "Show full output" }).click()
+  assert.equal(await row.locator("div").textContent(), raw.slice(0, -2))
+  await page.evaluate(() => window.finishStream())
+  await page.locator("#save-run").waitFor()
+  const toggle = row.locator(".output-toggle")
+  assert.equal(await toggle.textContent(), "Show raw JSON")
+  assert.equal(await toggle.getAttribute("aria-pressed"), "false")
+  assert.match(await row.locator("div").textContent(), /^\{\n  "id": 9007199254740993,/)
+  await toggle.click()
+  assert.equal(await row.locator("div").textContent(), raw)
+  assert.equal(await toggle.textContent(), "Format JSON")
+  await page.click("#save-run")
+  assert.equal(await page.evaluate(() => window.receipt.events.find(e => e.name === "Draft").text), raw)
+})
+
 test("live progress counts completed steps and JSON results toggle safely to raw text", async t => {
   const page = await open(t)
   await prepareRun(page, [runBlock("tool", "Read files", { text: "Read files" }), runBlock("tool", "Inspect data", { text: "Inspect data" })], "Check files")
