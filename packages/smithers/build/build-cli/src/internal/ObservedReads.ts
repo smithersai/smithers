@@ -596,6 +596,11 @@ export interface Trace {
   readonly unlinked?: ReadonlySet<string> | undefined
   /** Directories successfully removed without first observing their entries. */
   readonly removedEmpty?: ReadonlySet<string> | undefined
+  /**
+   * Directories removed with `rmdir`, where nothing was moved from or to the name or a directory above it. Each was
+   * empty then, so the run took away every name it held, one by one, and each has a row of its own.
+   */
+  readonly cleared?: ReadonlySet<string> | undefined
   /** Paths written by a package manager installing what a lockfile pins, or by a process it started. */
   readonly fetched: ReadonlySet<string>
   /** Why what the run read cannot all be known, when it cannot. */
@@ -1532,6 +1537,14 @@ const detachedMark = "<detached ...>"
 const supervisorFirst = "+++ smthrs-observe 1 +++"
 const supervisorLast = "+++ complete +++"
 
+/** Whether a set of paths holds this one or a directory above it. */
+const aboveIn = (paths: ReadonlySet<string>, path: string): boolean => {
+  for (let name = path; paths.size > 0 && name !== "/" && name !== "."; name = NodePath.posix.dirname(name)) {
+    if (paths.has(name)) return true
+  }
+  return false
+}
+
 /** The answers a call that starts a program can have: it started, or it did not and the answer names why. */
 const startAnswer = /^(?:0|-1 E[A-Z0-9]+\b.*)$/
 const racingExec = "a program started while its executable was being replaced"
@@ -1871,16 +1884,16 @@ const readTrace = (
    * path is the run's own under its new name too, made there when the run
    * made it under the old one.
    */
-  const carry = (from: string, to: string, at: number): void => {
+  const carry = (from: string, to: string, at: number, entered: number): void => {
     const moves: Array<readonly [string, string]> = [[from, to]]
     for (let index = 0; index < moves.length; index += 1) {
       const [source, target] = moves[index]!
       for (const path of [...(below.get(source) ?? [])]) {
         const moved = `${target}${path.slice(source.length)}`
         write(moved)
-        replaced(moved)
+        replaced(moved, entered)
         if (symlinks.has(path)) {
-          replaced(path)
+          replaced(path, entered)
           symlinks.add(moved)
           notPlain.add(moved)
         }
@@ -1951,6 +1964,9 @@ const readTrace = (
   /** Names the run took away with `unlink` before it had looked at them or written them ({@link Trace.unlinked}). */
   const unlinked = new Set<string>()
   const removedEmpty = new Set<string>()
+  /** The names `rmdir` removed, and those something was moved from or to ({@link Trace.cleared}). */
+  const cleared = new Set<string>()
+  const shifted = new Set<string>()
   /** The names the run made as a file or a directory and that are still those ({@link Trace.plainMade}). */
   const plainMade = new Set<string>()
   /** The names the run made as a link or moved something onto, until it takes them away: a call may go through them. */
@@ -1958,8 +1974,91 @@ const readTrace = (
   const symlinks = new Set<string>()
   const transientLinks = new Set<string>()
   const renamed = new Set<string>()
-  const replaced = (path: string): void => {
+  /**
+   * The links the run made in a directory it made, while they are there, each leading to something the run did not
+   * make: where it leads, where the call that made it ended, whether the run had put nothing else under the name
+   * before (`first`), and where the last read through it ended. Such a link is the run's own, so a read through it is
+   * a read of its target and is noted as one. A test copies a fixture with links to its dependencies, reads through
+   * them and removes the copy: once the run is over nothing says where those reads led.
+   */
+  const ownLinks = new Map<
+    string,
+    { readonly target: string; readonly made: number; readonly first: boolean; used: number }
+  >()
+  /** The first of {@link ownLinks} on the way to each directory, for as long as the links stay the same. */
+  const ownLinkAbove = new Map<string, string | undefined>()
+  /** A link is no longer what it was. A read under way at the same time may have been led either way. */
+  const unlinkedOwn = (path: string, entered: number): void => {
+    const link = ownLinks.get(path)
+    if (link === undefined) return
+    if (link.used > entered) refusals.add(`${path} was replaced while it was used`)
+    ownLinks.delete(path)
+    ownLinkAbove.clear()
+  }
+  /** The same for every link at or below a name that is given to something else. */
+  const unlinkedBelow = (path: string, entered: number): void => {
+    for (const link of [...ownLinks.keys()]) {
+      if (link === path || link.startsWith(`${path}/`)) unlinkedOwn(link, entered)
+    }
+  }
+  const linkAbove = (directory: string): string | undefined => {
+    if (ownLinkAbove.has(directory)) return ownLinkAbove.get(directory)
+    const slash = directory.lastIndexOf("/")
+    const above = slash <= 0 ? undefined : linkAbove(directory.slice(0, slash))
+    const link = above ?? (ownLinks.has(directory) ? directory : undefined)
+    ownLinkAbove.set(directory, link)
+    return link
+  }
+  /** Whether the name, or a directory on the way to it, is one the run moved something from or to. */
+  const movedAbove = (path: string): boolean => aboveIn(renamed, path)
+  /**
+   * `path` with each of the run's own links on the way replaced by where it leads, and the last name's too when the
+   * call follows it (`follow`). A link made while the call was under way is left as it is named, and so is one at or
+   * above `base`: the call began at that directory, wherever the link led when it was opened.
+   *
+   * smthrs-observe names an open directory as the run did (`opened`), not by where the name led. Only a link that was
+   * the first thing under its name says where: after another link or a moved directory, the name is left as it is.
+   */
+  const throughOwnLinks = (
+    path: string,
+    follow: boolean,
+    entered: number,
+    at: number,
+    base?: string,
+    opened = false
+  ): string => {
+    let current = path
+    for (let hop = 0; ownLinks.size > 0 && hop < maximumLinks; hop += 1) {
+      const slash = current.lastIndexOf("/")
+      const link = (slash <= 0 ? undefined : linkAbove(current.slice(0, slash))) ??
+        (follow && ownLinks.has(current) ? current : undefined)
+      if (link === undefined) return current
+      if (hop === 0 && base !== undefined && (link === base || base.startsWith(`${link}/`))) return path
+      const own = ownLinks.get(link)!
+      if (own.made >= entered || !built.has(NodePath.posix.dirname(link))) return path
+      if (opened && (!own.first || movedAbove(link))) return path
+      own.used = Math.max(own.used, at)
+      current = `${own.target}${current.slice(link.length)}`
+    }
+    return current
+  }
+  /**
+   * Where a link in `directory`, one the run made, leads when its text is `text`: `undefined` where the text alone
+   * does not say. `..` leads to the directory that holds this one while each it leaves is one the run made.
+   */
+  const leadsTo = (text: string, directory: string): string | undefined => {
+    let current = text.startsWith("/") ? "" : directory
+    for (const part of text.split("/")) {
+      if (part === "" || part === ".") continue
+      if (part !== "..") current += `/${part}`
+      else if (built.has(current)) current = NodePath.posix.dirname(current)
+      else return undefined
+    }
+    return current === "" ? undefined : current
+  }
+  const replaced = (path: string, entered: number): void => {
     notPlain.delete(path)
+    unlinkedOwn(path, entered)
     if (symlinks.delete(path)) transientLinks.add(path)
   }
   const madePlain = (path: string): void => {
@@ -2236,6 +2335,8 @@ const readTrace = (
   }
 
   const handle = (pid: number, name: string, body: string, result: string | undefined, entered: number): void => {
+    /** Where the call began, also when the step it is read for began later. */
+    const start = entered
     // A call spanning the seal can observe the later step. Keep it at the start of that window.
     if (after !== undefined && at > after) entered = Math.max(entered, after + 1)
     const cell = cells.get(pid)!
@@ -2271,6 +2372,15 @@ const readTrace = (
       )
     }
 
+    /**
+     * A path a call named ({@link pathOf}), with its last name's link followed too when that is one of the run's own.
+     * The links on the way were followed when the path was read, and one left as it was named then stays so.
+     */
+    const followed = <Path extends string | undefined>(path: Path): Path =>
+      (path === undefined ? undefined : throughOwnLinks(path, true, start, at, NodePath.posix.dirname(path))) as Path
+    /** The directory an open descriptor stands for, as the run's own links led there when it was opened. */
+    const openedAs = (path: string | undefined): string | undefined =>
+      path === undefined ? undefined : throughOwnLinks(path, true, start, at, undefined, true)
     /** The absolute path an argument names from a directory, or `undefined` when it names none. */
     const pathOf = (argument: string | undefined, base: string | undefined): string | undefined => {
       if (argument === undefined || argument === "NULL") {
@@ -2288,14 +2398,18 @@ const readTrace = (
         refusals.add(`its trace holds a path that cannot be read: ${argument.slice(0, 80)}`)
         return undefined
       }
-      if (text.startsWith("/")) return viewed(pid, spelled(text), opened)
+      if (text.startsWith("/")) {
+        const path = viewed(pid, spelled(text), opened)
+        return path === undefined ? undefined : throughOwnLinks(path, false, start, at)
+      }
       // An empty path names the descriptor itself, which the run already opened.
       if (text === "") return base
       if (base === undefined) {
         refusals.add(`its trace does not say which directory ${JSON.stringify(text)} was read from`)
         return undefined
       }
-      return viewed(pid, spelled(`${base}/${text}`), opened)
+      const path = viewed(pid, spelled(`${base}/${text}`), opened)
+      return path === undefined ? undefined : throughOwnLinks(path, false, start, at, base)
     }
     /** The directory a descriptor argument stands for. */
     const baseOf = (argument: string | undefined): string | undefined => {
@@ -2305,7 +2419,7 @@ const readTrace = (
         if (named !== undefined) cell.path = named
         return cell.path
       }
-      return named
+      return openedAs(named)
     }
     /** Whether a path is one a build tool reads for its own bookkeeping, read by the tool itself. */
     const own = (path: string): boolean =>
@@ -2317,7 +2431,8 @@ const readTrace = (
       if (!seen.has(path)) (follow ? ended : endedUnfollowed).set(path, at)
       first(seen, path, entered)
     }
-    const looked = (path: string | undefined, follow = true): void => {
+    const looked = (given: string | undefined, follow = true, through = follow): void => {
+      const path = through ? followed(given) : given
       if (path === undefined || hushed.has(pid)) return
       if (!gone) saw(path, follow)
       else if (!own(path)) first(missing, path, entered)
@@ -2394,16 +2509,24 @@ const readTrace = (
         removed.add(path)
         unbuilt(path)
         plainMade.delete(path)
-        replaced(path)
+        replaced(path, entered)
       }
     }
     /** Notes a link the run made: a name that leads elsewhere. */
-    const linked = (path: string | undefined): void => {
+    const linked = (path: string | undefined, text: string | undefined): void => {
+      const first = path !== undefined && !changed.has(path)
       wrote(path, "made", true)
       if (path === undefined || !ok) return
       symlinks.add(path)
       notPlain.add(path)
       plainMade.delete(path)
+      const directory = NodePath.posix.dirname(path)
+      if (text === undefined || !built.has(directory)) return
+      const target = leadsTo(text, directory)
+      // What the run made itself is read under any name without being an input.
+      if (target === undefined || built.has(target) || built.has(NodePath.posix.dirname(target))) return
+      ownLinks.set(path, { target, made: at, first, used: 0 })
+      ownLinkAbove.clear()
     }
     /** Notes a directory the run made. */
     const madeDirectory = (path: string | undefined): void => {
@@ -2577,7 +2700,8 @@ const readTrace = (
           ok && opened?.startsWith("/") && path !== undefined && !pseudo(path) && !hushed.has(pid) &&
           !/O_WRONLY|O_TRUNC|O_TMPFILE|O_NOFOLLOW/.test(flags)
         ) {
-          opens.push([path, path, spelled(opened)])
+          const named = followed(path)
+          opens.push([named, named, spelled(opened)])
         }
         if (creates && /O_EXCL/.test(flags)) wrote(path, "made", true)
         else if (/O_TRUNC/.test(flags)) {
@@ -2605,7 +2729,7 @@ const readTrace = (
         return
       }
       case "chdir": {
-        const path = pathOf(args[0], cell.path)
+        const path = followed(pathOf(args[0], cell.path))
         looked(path)
         if (ok) cell.path = path
         return
@@ -2654,7 +2778,7 @@ const readTrace = (
         if (path !== undefined && !failed) {
           if ((renameEnds.get(path) ?? -1) > entered) refusals.add(racingExec)
           execEnds.set(path, at)
-          if (!hushed.has(pid)) first(started, path, entered)
+          if (!hushed.has(pid)) first(started, followed(path), entered)
           programs.set(pid, path.slice(path.lastIndexOf("/") + 1))
           // A process that goes on to run another program is that program from here on.
           const locked = words === undefined ? undefined : lockedKind(words, cwd, path)
@@ -2736,17 +2860,22 @@ const readTrace = (
           if ((execEnds.get(to) ?? -1) > entered) refusals.add(racingExec)
           renameEnds.set(to, at)
         }
-        looked(from)
+        looked(from, true, false)
+        if (!linking && ok) {
+          if (from !== undefined) shifted.add(from)
+          if (to !== undefined) shifted.add(to)
+        }
         if (flags.includes("RENAME_EXCHANGE")) {
           // Each name now holds what the other held: both were read, both are written, and neither is gone.
-          looked(to)
+          looked(to, true, false)
           if (!ok || from === undefined || to === undefined) return
           const linkTarget = symlinks.has(to)
           // Neither name holds what the run made there any more.
           for (const path of [from, to]) {
             write(path)
+            unlinkedBelow(path, entered)
             unbuilt(path)
-            replaced(path)
+            replaced(path, entered)
             notPlain.add(path)
             plainMade.delete(path)
           }
@@ -2756,7 +2885,7 @@ const readTrace = (
           return
         }
         // A name there already stops the call: the run found it.
-        if (flags.includes("RENAME_NOREPLACE") && errno === "EEXIST") return looked(to)
+        if (flags.includes("RENAME_NOREPLACE") && errno === "EEXIST") return looked(to, true, false)
         if (!linking && ok && from !== undefined && to !== undefined && from !== to && !built.has(from)) {
           renamed.add(from)
           renamed.add(to)
@@ -2764,15 +2893,19 @@ const readTrace = (
         if (linking) {
           if (from !== undefined && ok) meta.add(from)
         } else wrote(from, "changed")
-        if (to !== undefined && ok) unbuilt(to)
+        if (!linking && ok && from !== undefined) unlinkedBelow(from, entered)
+        if (to !== undefined && ok) {
+          unlinkedBelow(to, entered)
+          unbuilt(to)
+        }
         wrote(to, "made", false, linking || flags.includes("RENAME_NOREPLACE"))
         if (!linking && to !== undefined && ok) {
-          replaced(to)
+          replaced(to, entered)
           notPlain.add(to)
         }
         if (ok && to !== undefined && linkSource) symlinks.add(to)
         if (!linking && to !== undefined) plainMade.delete(to)
-        if (!linking && ok && from !== undefined && to !== undefined && from !== to) carry(from, to, at)
+        if (!linking && ok && from !== undefined && to !== undefined && from !== to) carry(from, to, at, entered)
         return
       }
       case "sendto":
@@ -2870,6 +3003,7 @@ const readTrace = (
           if (!directory) unlinked.add(path)
           else if (!listed.has(path)) removedEmpty.add(path)
         }
+        if (directory && ok && path !== undefined) cleared.add(path)
         return wrote(path, "changed")
       }
       case "change": {
@@ -2885,7 +3019,7 @@ const readTrace = (
       case "make":
         return wrote(pathAt(row.dir, row.path), "made", true)
       case "symlink":
-        return linked(pathAt(row.dir2, row.path2))
+        return linked(pathAt(row.dir2, row.path2), args[0] === undefined ? undefined : unquote(args[0]))
       default:
         return
     }
@@ -2965,6 +3099,7 @@ const readTrace = (
             built,
             aboveBuilt,
             removedEmpty,
+            cleared,
             plainMade
           ]
         ) paths.clear()
@@ -3210,6 +3345,7 @@ const readTrace = (
     removed,
     ...(unlinked.size === 0 ? {} : { unlinked }),
     ...(removedEmpty.size === 0 ? {} : { removedEmpty }),
+    ...(cleared.size === 0 ? {} : { cleared: new Set([...cleared].filter((path) => !aboveIn(shifted, path))) }),
     fetched,
     refusals: [...refusals],
     outside: [...outside],
@@ -3560,7 +3696,7 @@ export const withServed = (own: Trace, served: ReadonlyArray<Trace>): Trace => {
   return {
     ...own,
     // A continuation does not preserve when its writes happened relative to the consumer's rmdir.
-    ...(served.length === 0 ? {} : { removedEmpty: undefined }),
+    ...(served.length === 0 ? {} : { removedEmpty: undefined, cleared: undefined }),
     started: joined((trace) => trace.started),
     found: joined((trace) => trace.found),
     ...(unfollowed.size === 0 ? {} : { unfollowed }),
@@ -3700,6 +3836,26 @@ const unmeasured = "?"
  */
 const nameOnly = "*"
 
+/**
+ * What starts the state of a directory measured before the run ({@link foundAs}), before the digest of its entries.
+ * It stands only for a directory the run removed name by name ({@link Trace.cleared}).
+ */
+const listedBefore = "d:"
+
+/**
+ * What a path holds just before a run that an earlier run changed it in: its state, and for a directory the names
+ * and types in it too. A build that starts with `rm -rf dist` lists `dist` and removes what is there, and a step
+ * before it leaves the same `dist` again.
+ *
+ * @category measuring
+ * @since 1.0.0
+ */
+export const foundAs = (path: string, measured: (path: string) => string, io: Io = defaultIo): string => {
+  const state = measured(path)
+  const digest = state === "d" ? listing(path, [], io, io.mounts?.() ?? []) : undefined
+  return digest === undefined ? state : `${listedBefore}${digest}`
+}
+
 /** Truncation followed this path to a regular file. A new symlink could be dangling or lead to a directory. */
 const regularOnly = "f:*"
 
@@ -3713,11 +3869,13 @@ const unread = (state: string): boolean => state.charCodeAt(0) === 33
  * The state a row holds for a path the run found and then changed, from what was measured there before the run
  * (`before`) and what the run left (`state`). `?`, which nothing matches, stands where the measurement cannot
  * hold the path as the run found it: nothing was there, though the run found something; it could not be read; it
- * was a directory or a symbolic link, whose prior contents or target cannot be measured after replacement;
+ * was a directory not known to be {@link Trace.cleared}, or a symbolic link, whose prior contents or target cannot
+ * be measured after replacement;
  * or the run listed entries whose prior types and names are unknown.
  */
 const priorOf = (before: string, listed: boolean): string =>
-  before === absent || unread(before) || listed || before === "d" || before.startsWith("l:") ?
+  !before.startsWith(listedBefore) &&
+    (before === absent || unread(before) || listed || before === "d" || before.startsWith("l:")) ?
     unmeasured :
     before
 
@@ -5207,6 +5365,12 @@ export const observe = (
       if (path !== undefined) paths.add(path)
     }
   }
+  /** The directories the run removed name by name ({@link Trace.cleared}). */
+  const clearedNames = new Set<string>()
+  for (const raw of trace.cleared ?? []) {
+    const path = pseudo(raw) || tooLong(raw) ? undefined : named(raw)
+    if (path !== undefined) clearedNames.add(path)
+  }
   // A successful first rmdir proves emptiness only when no descendant or ancestor write could hide an earlier
   // entry. Alias rewrites, mount namespaces and another producer's outputs leave such a preimage unverified.
   const emptyBefore = new Set<string>()
@@ -5220,7 +5384,7 @@ export const observe = (
         !takenAway.has(raw) || named(raw) !== raw || resolve(raw) !== raw
       ) continue
       const measured = options.found?.get(raw)
-      if (measured !== undefined && measured !== "d") continue
+      if (measured !== undefined && measured !== "d" && !measured.startsWith(listedBefore)) continue
       let parent = NodePath.posix.dirname(raw)
       while (parent !== "/" && !touched.has(parent)) parent = NodePath.posix.dirname(parent)
       if (parent === "/") emptyBefore.add(raw)
@@ -5415,6 +5579,7 @@ export const observe = (
     // there can never have a preimage of absent.
     const preimage = () => {
       const prior = options.found?.get(path) ?? (place === undefined ? options.before?.(path) : undefined)
+      if (prior?.startsWith(listedBefore) === true && (place !== undefined || !clearedNames.has(path))) return "d"
       return prior === absent ? undefined : prior
     }
     const before = !entry.changed || steady
@@ -5938,6 +6103,8 @@ export const changed = (
           ? same(now, state)
           : other === absent
           ? now === absent || (same(now, state) && leftover(path))
+          : other.startsWith(listedBefore)
+          ? foundAs(abs, () => now, io) === other
           : matchesPrior(now, other)
       ) continue
       if (now === absent) return `${path} is gone`

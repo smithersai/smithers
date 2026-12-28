@@ -765,6 +765,44 @@ describe("an observed target on a machine", () => {
     expect(made()).toEqual([])
   })
 
+  // XO's tests copy a fixture that links to its dependencies into a temporary directory, lint it and remove it. No
+  // result of theirs was kept, so every run of a commit already checked ran the whole suite again, recorded.
+  tracedIt("is answered after it read the checkout through links in a directory it made and removed", async () => {
+    const { logs, run, write } = await fixture(() => ({
+      copies: on(
+        "job",
+        "for name in one two; do d=$(mktemp -d) && mkdir \"$d/node_modules\" && ln -s \"$PWD/docs\" \"$d/node_modules/docs\"" +
+          " && grep -q nothing \"$d/node_modules/docs/readme.md\" && ls \"$d/node_modules/docs\" >/dev/null" +
+          " && (cd \"$d/node_modules/docs\" && ls >/dev/null && grep -q nothing readme.md) && rm -r \"$d\" || exit 1; done"
+      )
+    }))
+    expect(await run(["copies"]), logs.join("\n")).toEqual({ copies: "ran" })
+    expect(await run(["copies"]), logs.join("\n")).toEqual({ copies: "hit" })
+    await write("a.txt", "a, which it does not read\n")
+    expect(await run(["copies"])).toEqual({ copies: "hit" })
+    await write("docs/readme.md", "nothing, edited\n")
+    expect(await run(["copies"])).toEqual({ copies: "ran" })
+    expect(logs).toContain("//:copies  runs again: docs/readme.md changed")
+    expect(await run(["copies"])).toEqual({ copies: "hit" })
+  })
+
+  // XO's install builds `dist`, and its test removes `dist` and builds it again. The step before is one no record
+  // answers, so it runs each time and leaves the same files.
+  tracedIt("is answered after it removed and made again the directory a step before it leaves", async () => {
+    const { logs, run, write } = await fixture(() => {
+      const build = "mkdir -p dist/lib && cp a.txt dist/a.txt && cp b.txt dist/lib/b.txt"
+      const install = S.Shell.Build({ shell: build, cache: false, sandbox: "none", machine: "job" })
+      const test = on("job", `rm -rf dist && ${build} && grep -q a dist/a.txt`, [install])
+      return { install, test }
+    })
+    expect(await run(["test"]), logs.join("\n")).toEqual({ install: "ran", test: "ran" })
+    // The first run did not know what it would find. The second measured it.
+    expect(await run(["test"]), logs.join("\n")).toEqual({ install: "ran", test: "ran" })
+    expect(await run(["test"]), logs.join("\n")).toEqual({ install: "ran", test: "hit" })
+    await write("b.txt", "b, changed\n")
+    expect(await run(["test"])).toEqual({ install: "ran", test: "ran" })
+  })
+
   tracedIt("is answered from the cache with no machine made, while what it read is unchanged", async () => {
     const { logs, made, run, write } = await fixture(() => ({
       reads: on("reads", "grep -q a a.txt && test ! -e ~/.seen && touch ~/.seen && : > \"$TMPDIR/scratch\"")
@@ -800,6 +838,8 @@ describe("an observed target on a machine", () => {
     await write("b.txt", "b, changed\n")
     await write(Path.join(kept, "0123456789abcdef.gone-12-89abcdef", "job", "x"), "")
     await write(Path.join(kept, "fedcba9876543210.lock"), "")
+    await write(Path.join(kept, "0k3x9zq7", "job", "x"), "")
+    await write(Path.join(kept, "7qz9x3k0.gone-12-89abcdef", "job", "x"), "")
     expect(await run(["other", "walks"]), logs.join("\n")).toEqual({ other: "ran", walks: "hit" })
     // A file a person put there is the host's, and the job listed it.
     await write(Path.join(kept, "tsconfig.json"), "{}\n")

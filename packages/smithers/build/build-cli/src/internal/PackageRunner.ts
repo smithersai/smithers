@@ -281,6 +281,14 @@ const treeValues: ReadonlySet<string> = new Set(["Filegroup", "Cargo.AppSet", "G
 /** Rules whose green target ran no process and wrote nothing: the tree values, and the groups of other targets. */
 const writesNothing: ReadonlySet<string> = new Set([...treeValues, "Suite", "Alias"])
 
+/**
+ * Whether the target reads nothing another left in the tree: a group of others, also one whose whole command is the
+ * shell's `:`, which is how a build names several builds and checks at once.
+ */
+const readsNoTree = (node: PackageNode): boolean =>
+  writesNothing.has(node.rule) ||
+  (node.rule === "Shell.Build" && node.argv?.length === 3 && node.argv[1] === "-c" && node.argv[2] === ":")
+
 /** Whether `path` is `directory` or a path under it; the workspace root holds every path. */
 const within = (path: string, directory: string): boolean =>
   directory === "" || path === directory || path.startsWith(`${directory}/`)
@@ -2207,7 +2215,7 @@ const executeWith = (
       // on a machine, only the targets of that machine see.
       const waiting = proven ? undefined : [...dependentsOf(whole.label)].find((label) => {
         const other = byLabel.get(label)!
-        return !writesNothing.has(other.rule) && (whole.machine === undefined || whole.machine === other.machine)
+        return !readsNoTree(other) && (whole.machine === undefined || whole.machine === other.machine)
       })
       unproven.set(whole.label, waiting)
       if (waiting !== undefined) {
@@ -4045,7 +4053,7 @@ const executeWith = (
       const found = new Map<string, string>()
       const measurePreimage = (raw: string): void => {
         const path = raw.startsWith("/") ? raw : NodePath.join(real, raw)
-        const state = seen.measured(path)
+        const state = ObservedReads.foundAs(path, seen.measured, seen.io)
         // Keep absence too: an open with O_CREAT followed by a lookup cannot by itself
         // distinguish a new file from an existing input. Never infer absence from Git.
         found.set(seen.place(path), state)
