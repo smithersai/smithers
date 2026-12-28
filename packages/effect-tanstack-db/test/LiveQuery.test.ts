@@ -1,8 +1,8 @@
 import { LimitOffsetRequireOrderByError } from "@tanstack/db"
-import { Context, Effect, Exit, Fiber, Schema, Scope, Stream } from "effect"
+import { Cause, Context, Effect, Exit, Fiber, Metric, Schema, Scope, Stream } from "effect"
 import { describe, expect, test } from "vitest"
 import { Collection, LiveQuery, Query } from "../src/index.ts"
-import { id, Note, note } from "./fixtures.ts"
+import { id, Note, note, withLogs } from "./fixtures.ts"
 
 const run = <A, E>(program: Effect.Effect<A, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(program))
 
@@ -172,6 +172,87 @@ describe("streams", () => {
       return yield* Fiber.join(fiber)
     }))
     expect(batches.map((batch) => batch.map(({ type, key }) => `${type}:${key}`))).toEqual([["insert:a"], ["insert:c"]])
+  })
+
+  test("rows and changes end as the query's scope closes", async () => {
+    const seen = await run(Effect.gen(function*() {
+      const collection = yield* notes([note("a", 1)])
+      const scope = yield* Scope.make()
+      const query = yield* Scope.provide(LiveQuery.make((q) => q.from({ note: collection.tanstack })), scope)
+      yield* query.preload
+      const rows = yield* query.rows.pipe(
+        Stream.map(ids),
+        Stream.runCollect,
+        Effect.forkChild({ startImmediately: true })
+      )
+      const changes = yield* query.changes().pipe(Stream.runCollect, Effect.forkChild({ startImmediately: true }))
+      yield* Effect.yieldNow
+      yield* Scope.close(scope, Exit.void)
+      return {
+        rows: yield* Fiber.join(rows).pipe(Effect.timeout("2 seconds")),
+        changes: yield* Fiber.join(changes).pipe(Effect.timeout("2 seconds"))
+      }
+    }))
+    expect(seen.rows[0]).toEqual(["a"])
+    expect(seen.changes).toEqual([])
+  })
+})
+
+describe("observeSync", () => {
+  test("a callback that fails while a write publishes is recorded, and neither stops the write nor later calls", async () => {
+    const { logs, result } = await withLogs(
+      Effect.scoped(Effect.gen(function*() {
+        const collection = yield* notes([])
+        const query = yield* LiveQuery.make((q) => q.from({ note: collection.tanstack }))
+        yield* query.preload
+        const seen: Array<number> = []
+        yield* LiveQuery.observeSync(query, (rows) =>
+          Effect.andThen(
+            Effect.sync(() => void seen.push(rows.length)),
+            rows.length === 1
+              ? Effect.die(new TypeError("someone's words"))
+              : rows.length === 2
+              ? Effect.sleep(1)
+              : Effect.void
+          ))
+        for (const key of ["a", "b", "c"]) {
+          yield* Effect.flatMap(collection.insert(note(key, 1)), (transaction) => transaction.persisted)
+        }
+        return {
+          seen,
+          rows: ids(yield* collection.toArray),
+          counted: (yield* Metric.value(
+            Metric.withAttributes(Collection.observerFailures, { collection: "unknown", observer: "observeSync" })
+          )).count
+        }
+      })).pipe(Effect.provideService(Metric.MetricRegistry, new Map()))
+    )
+    expect(result).toMatchObject({ rows: ["a", "b", "c"], counted: 2 })
+    expect([...new Set(result.seen)]).toEqual([0, 1, 2, 3])
+    expect(logs).toHaveLength(2)
+    expect(logs[0]).toMatchObject({
+      message: ["collection observer failed"],
+      level: "Warn",
+      annotations: { collection: "unknown", observer: "observeSync", error: "TypeError" }
+    })
+    expect(JSON.stringify(logs)).not.toContain("words")
+  })
+
+  test("a callback that dies as it registers fails the registration, which then observes nothing", async () => {
+    const seen = await run(Effect.gen(function*() {
+      const collection = yield* notes([note("a", 1)])
+      const query = yield* LiveQuery.make((q) => q.from({ note: collection.tanstack }))
+      yield* query.preload
+      let calls = 0
+      const exit = yield* Effect.exit(Effect.scoped(LiveQuery.observeSync(query, () => {
+        calls++
+        return Effect.die(new Error("callback"))
+      })))
+      yield* collection.insert(note("b", 1))
+      return { exit, calls }
+    }))
+    expect(Exit.isFailure(seen.exit) && Cause.squash(seen.exit.cause)).toMatchObject({ message: "callback" })
+    expect(seen.calls).toBe(1)
   })
 })
 

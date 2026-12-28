@@ -6,6 +6,7 @@
 
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Metric from "effect/Metric"
 
 /**
  * A small, static list of public prefixes for qualified collection ids.
@@ -55,3 +56,36 @@ export const errorCategory = (cause: unknown): string => {
   }
   return "Error"
 }
+
+/**
+ * Observers that failed while TanStack DB published to them, by `collection`
+ * kind and `observer`: `observeSync` or `onSyncCommit`. TanStack DB calls an
+ * observer inside the writer's own call, so its failure is recorded here and
+ * never reaches the write, which was already applied.
+ *
+ * @category metrics
+ * @since 0.4.0
+ */
+export const observerFailures: Metric.Counter<number> = Metric.counter("collection_observer_failures", {
+  description: "Collection observers that failed while a change was published, by collection kind and observer",
+  incremental: true
+})
+
+/**
+ * Logs and counts an observer's failure, by its fixed category alone.
+ *
+ * @private
+ * @since 0.4.0
+ */
+export const observerFailed = (
+  id: string,
+  observer: "observeSync" | "onSyncCommit",
+  cause: unknown
+): Effect.Effect<void> =>
+  Effect.flatMap(telemetryKind(id), (collection) =>
+    Effect.andThen(
+      Metric.update(Metric.withAttributes(observerFailures, { collection, observer }), 1),
+      Effect.logWarning("collection observer failed").pipe(
+        Effect.annotateLogs({ collection, observer, error: errorCategory(cause) })
+      )
+    ))

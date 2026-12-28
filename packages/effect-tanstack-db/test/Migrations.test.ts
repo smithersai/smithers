@@ -177,6 +177,23 @@ describe("declarations", () => {
     expect(refusal(() => Migrations.local({ id: "l", versions: [NoteV1], getKey: (row) => row.id, first: 0 }))).toBe(
       "a version is a whole number from 1"
     )
+    for (const version of [0, 1.5, Number.NaN]) {
+      expect(refusal(() => Migrations.retired({ id: "r", kind: "local", version }))).toBe(
+        "a version is a whole number from 1"
+      )
+    }
+    // A history that starts later is named by its own versions.
+    expect(
+      refusal(() =>
+        Migrations.local({
+          id: "a",
+          first: 3,
+          versions: [NoteV1, NoteV2],
+          migrations: [toV3 as never],
+          getKey: (row) => row.id
+        })
+      )
+    ).toBe("migration 1 must take version 3's schema to version 4's")
   })
 
   test("a store that discards may skip its migrations", () => {
@@ -219,6 +236,29 @@ describe("declarations", () => {
         Migrations.registry({ stores: [], outbox: { payloads: [payload], mutations: [], unstamped: { p: 0 } } })
       )
     ).toBe("p: no payload version 0 for unstamped writes")
+    const versioned = Migrations.payload({ key: "p", versions: [NoteV1, NoteV2], migrations: [toV2] })
+    expect(
+      message(() =>
+        Migrations.registry({ stores: [], outbox: { payloads: [versioned], mutations: [], unstamped: { p: 1.5 } } })
+      )
+    ).toBe("p: no payload version 1.5 for unstamped writes")
+    expect(
+      message(() =>
+        Migrations.registry({ stores: [], outbox: { payloads: [payload], mutations: [], retiredPayloads: ["p"] } })
+      )
+    ).toBe("p: declared and retired")
+  })
+
+  test("a registry refuses a rename that ends nowhere", () => {
+    const renaming = (renamed: Record<string, string>, retired: ReadonlyArray<string> = []) => () =>
+      Migrations.registry({ stores: [], outbox: { payloads: [], mutations: ["save"], renamed, retired } })
+    expect(renaming({ keep: "store", store: "save" })).not.toThrow()
+    expect(renaming({ keep: "gone" }, ["gone"])).not.toThrow()
+    expect(renaming({ keep: "svae" })).toThrow("renamed to svae, which isn't a declared mutation")
+    // An object's own members are no mutation's name.
+    expect(renaming({ keep: "constructor" })).toThrow("renamed to constructor, which isn't a declared mutation")
+    expect(renaming({ keep: "store", store: "keep" })).toThrow("renamed in a circle")
+    expect(renaming({ save: "save" })).toThrow("renamed in a circle")
   })
 
   test("family namespaces cannot shadow active or retired stores", () => {
@@ -259,6 +299,14 @@ describe("declarations", () => {
     for (const epoch of epochs) expect(Number.isSafeInteger(epoch) && epoch >= 0).toBe(true)
     // The same declarations, in any order, are the same epoch.
     expect(Migrations.registry({ stores: [old, notesAt("drafts", 1)], outbox }).epoch).toBe(epochs[0])
+  })
+
+  test("a generation gives the same declarations an epoch of their own", () => {
+    const at = (generation?: number) =>
+      Migrations.registry({ stores: [notesAt("drafts", 1)], ...(generation === undefined ? {} : { generation }) }).epoch
+    expect(new Set([at(), at(1), at(2)]).size).toBe(3)
+    expect(at(2)).toBe(at(2))
+    for (const generation of [0, 1.5, Number.NaN]) expect(() => at(generation)).toThrow(Migrations.InvalidDeclaration)
   })
 
   test("a family names its members, and a declaration is found by id, by family or among the retired", () => {
@@ -546,6 +594,38 @@ describe("apply", () => {
     expect(report.collections[0]).toMatchObject({ outcome: "reset", from: 3, to: 2, kept: 1, migrated: 0 })
     expect((await keptRows(path)).map(({ reason, version }) => [reason, version])).toEqual([["newer", 3]])
     expect(await readLocal(path, notesAt(collection, 2))).toEqual([])
+  })
+
+  test("a device that returns to declarations it prepared for before opens them only under a new generation", async () => {
+    const path = databaseFile()
+    const collection = id("notes")
+    // A host prepares a device once per epoch, as `BrowserRuntime` does.
+    const prepared = new Set<number>()
+    const deploy = async (version: 1 | 2, generation?: number) => {
+      const registry = Migrations.registry({
+        stores: [notesAt(collection, version)],
+        ...(generation === undefined ? {} : { generation })
+      })
+      if (prepared.has(registry.epoch)) return "prepared before"
+      prepared.add(registry.epoch)
+      return (await applyOn(path, registry)).collections[0]?.outcome ?? "new"
+    }
+    expect(await deploy(1)).toBe("new")
+    await writeLocal(path, notesAt(collection, 1), [v1("a", 1)])
+    expect(await deploy(2)).toBe("migrated")
+    // The first build again: its tabs, open or stale, must not set aside what version 2 migrated.
+    expect(await deploy(1)).toBe("prepared before")
+    await expect(readLocal(path, notesAt(collection, 1))).rejects.toMatchObject({ _tag: "LoadFailed" })
+    expect(await readLocal(path, notesAt(collection, 2))).toHaveLength(1)
+    // A rollback says it is one, and version 2's rows are kept aside for it.
+    expect(await deploy(1, 1)).toBe("reset")
+    expect(await readLocal(path, notesAt(collection, 1))).toEqual([])
+    expect((await keptRows(path)).map(({ reason, version }) => [reason, version])).toEqual([["newer", 2]])
+    // Rolling forward returns to declarations it prepared for too.
+    await writeLocal(path, notesAt(collection, 1), [v1("b", 2)])
+    expect(await deploy(2)).toBe("prepared before")
+    expect(await deploy(2, 1)).toBe("migrated")
+    expect(await readLocal(path, notesAt(collection, 2))).toEqual([{ id: "b", text: "b", n: 2, tags: [] }])
   })
 
   test("sets aside the rows of a version with no history, as stored at 0", async () => {

@@ -6,6 +6,10 @@
  * @since 0.2.0
  */
 
+// A name or tag fit for a log line: an identifier, never prose someone wrote.
+const isName = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Za-z@][A-Za-z0-9_./:@-]{0,127}$/.test(value)
+
 /**
  * Names a failure without its message.
  *
@@ -18,5 +22,5 @@ export const errorName = (failure: unknown, unwrap: ReadonlyArray<string> = ["Un
     return errorName((failure as { readonly cause?: unknown }).cause, unwrap)
   }
   const name = typeof failure === "object" && failure !== null && "name" in failure ? failure.name : undefined
-  return tag ?? (typeof name === "string" && /^[A-Za-z@][A-Za-z0-9_./:@-]{0,127}$/.test(name) ? name : typeof failure)
+  return isName(tag) ? tag : isName(name) ? name : typeof failure
 }

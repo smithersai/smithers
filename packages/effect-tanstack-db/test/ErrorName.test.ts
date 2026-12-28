@@ -22,6 +22,12 @@ describe("errorName", () => {
     expect(errorName(null)).toBe("object")
   })
 
+  test("names a tag only by a short identifier too, then falls back to the name", () => {
+    for (const _tag of ["", "private text", "A".repeat(129), 12]) expect(errorName({ _tag })).toBe("object")
+    expect(errorName({ _tag: "private text", name: "QuotaExceededError" })).toBe("QuotaExceededError")
+    expect(errorName({ _tag: "@smthrs/browser/Refused", name: "Error" })).toBe("@smthrs/browser/Refused")
+  })
+
   test("accepts serialized names of 128 characters and rejects 129 characters", () => {
     const name = "A".repeat(128)
     expect(errorName({ name })).toBe(name)

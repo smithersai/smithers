@@ -146,6 +146,27 @@ describe("a stored write", () => {
     expect(write.mutationFnName).toBe("ask")
   })
 
+  test("a mutation renamed twice takes its latest name from either earlier one, or is parked once retired", () => {
+    const declared = (retired: ReadonlyArray<string>) =>
+      Migrations.outbox(Migrations.registry({
+        stores: [],
+        outbox: {
+          payloads: [asking],
+          mutations: retired.length === 0 ? ["ask"] : [],
+          renamed: { wonder: "question", question: "ask" },
+          retired
+        }
+      }))
+    const write = (name: string) =>
+      stored({ name, mutations: [insert({ id: "q1", text: "hi", tags: [] })], versions: { asking: 3 } })
+    for (const name of ["wonder", "question"]) {
+      expect(parse(declared([]).write(write(name))).mutationFnName).toBe("ask")
+      expect(declared(["ask"]).write(write(name))).toEqual({ _tag: "Parked", reason: "mutation" })
+    }
+    // A stored name can be anything, an object's own members included.
+    expect(declared([]).write(write("constructor"))).toEqual({ _tag: "Parked", reason: "mutation" })
+  })
+
   test("is parked when this build can't send it as it was meant, and why", () => {
     const reason = (text: string) => (upgrade.write(text) as { readonly reason?: string }).reason
     expect(reason("{not json")).toBe("unreadable")

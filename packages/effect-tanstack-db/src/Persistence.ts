@@ -13,9 +13,9 @@
  * over it (`createBrowserWASQLitePersistence`), and `coordinator` shares one
  * database between a browser's tabs (`BrowserCollectionCoordinator`).
  *
- * When the database can't open (`open` throws or rejects), collections keep
- * their rows in memory: the layer logs `persistence unavailable` and counts
- * it, and never fails.
+ * When the database can't open (`open` throws or rejects), or `coordinator` or
+ * `make` throws, collections keep their rows in memory: the layer logs
+ * `persistence unavailable` and counts it, and never fails.
  *
  * @since 0.2.0
  */
@@ -37,8 +37,9 @@ import type { Registry } from "./Migrations.ts"
 import type { Lock } from "./Outbox.ts"
 
 /**
- * The database could not be opened: no OPFS, no Web Worker, storage refused,
- * or SQLite failed to open the file. `cause` is what the host reported.
+ * The database could not be opened or shared: no OPFS, no Web Worker, no
+ * `BroadcastChannel`, storage refused, or SQLite failed to open the file.
+ * `cause` is what the host reported.
  *
  * @category errors
  * @since 0.2.0
@@ -238,10 +239,12 @@ export const restoreMs = Metric.histogram("persistence_restore_ms", {
 
 /**
  * Opens the database and builds TanStack DB's persistence over it. When the
- * layer closes, the coordinator is disposed, then the database closed. When
- * `open` fails, collections keep their rows in memory: the layer logs
- * `persistence unavailable` with `error`, the name or tag of what `open`
- * rejected with (never its message), counts `unavailable`, and succeeds.
+ * layer closes, the coordinator is disposed, then the database closed; one that
+ * finishes opening only after the layer was interrupted is closed then. When
+ * `open`, `coordinator` or `make` fails, collections keep their rows in memory:
+ * the layer closes what it opened, logs `persistence unavailable` with `error`,
+ * the name or tag of the failure (never its message), counts `unavailable`,
+ * and succeeds.
  *
  * @category layers
  * @since 0.2.0
@@ -250,11 +253,38 @@ export const layer = <D extends Database>(options: Options<D>): Layer.Layer<Pers
   Layer.effect(
     Persistence,
     Effect.gen(function*() {
+      // The database and coordinator open now, closed with the layer, or at once when persistence can't use them.
+      const held: { closed: boolean; coordinator?: Coordinator; database?: D } = { closed: false }
+      const close = Effect.suspend(() => {
+        const { coordinator, database } = held
+        held.closed = true
+        delete held.coordinator
+        delete held.database
+        return Effect.andThen(
+          Effect.exit(Effect.sync(() => coordinator?.dispose?.())),
+          Effect.ignore(Effect.tryPromise(async () => {
+            await database?.close?.()
+          }))
+        )
+      })
+      yield* Effect.addFinalizer(() => close)
       const opened = yield* Effect.option(
         Effect.tryPromise({
-          try: async () => options.open(),
+          try: async () => {
+            const database = await options.open()
+            // `open` can't be interrupted: the layer closed while it ran, so nobody else closes what it opened.
+            if (held.closed) {
+              await database.close?.()
+              throw new Error("closed while opening")
+            }
+            held.database = database
+            const coordinator = options.coordinator?.()
+            if (coordinator) held.coordinator = coordinator
+            return { database, persistence: options.make(database, coordinator) }
+          },
           catch: (cause) => new PersistenceUnavailable({ cause })
         }).pipe(
+          Effect.tapError(() => close),
           Effect.tapError((error) =>
             Effect.all([
               Metric.update(unavailable, 1),
@@ -275,16 +305,9 @@ export const layer = <D extends Database>(options: Options<D>): Layer.Layer<Pers
       )
       const registry = options.registry === undefined ? {} : { registry: options.registry }
       if (Option.isNone(opened)) return Persistence.of({ persistence: Option.none(), ...registry })
-      const database = opened.value
-      yield* Effect.addFinalizer(() =>
-        Effect.tryPromise(async () => {
-          await database.close?.()
-        }).pipe(Effect.ignore)
-      )
-      const coordinator = options.coordinator?.()
-      if (coordinator?.dispose) yield* Effect.addFinalizer(() => Effect.sync(() => coordinator.dispose!()))
+      const { database, persistence } = opened.value
       return Persistence.of({
-        persistence: Option.some(options.make(database, coordinator)),
+        persistence: Option.some(persistence),
         ...registry,
         ...(options.lock === undefined ? {} : { lock: options.lock }),
         collections: Effect.tryPromise({

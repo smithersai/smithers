@@ -24,15 +24,18 @@ import {
   type QueryBuilder,
   type SingleResult
 } from "@tanstack/db"
+import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Queue from "effect/Queue"
 import type * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 import { type Change, LoadFailed } from "./internal/model.ts"
-import { changes, preload, release, toArray } from "./internal/readers.ts"
+import { changes, endsWith, preload, release, toArray } from "./internal/readers.ts"
+import { observerFailed } from "./internal/telemetry.ts"
 
 /**
  * Any query TanStack DB's builder returns.
@@ -85,9 +88,12 @@ export interface LiveQuery<Q extends AnyQuery> {
   readonly toArray: Effect.Effect<ReadonlyArray<Row<Q>>>
   /** Starts the query and waits for its first result. */
   readonly preload: Effect.Effect<void, LoadFailed>
-  /** The rows when the stream starts, then the current rows after changes; pending notifications coalesce. */
+  /**
+   * The rows when the stream starts, then the current rows after changes; pending notifications coalesce. It ends as
+   * the query's scope closes. A source in error keeps its last rows, and the stream goes on when it recovers.
+   */
   readonly rows: Stream.Stream<ReadonlyArray<Row<Q>>>
-  /** The changes from the moment the stream starts; with `initial`, the current rows first. */
+  /** The changes from the moment the stream starts; with `initial`, the current rows first. It ends as `rows` does. */
   readonly changes: (options?: { readonly initial?: boolean }) => Stream.Stream<ReadonlyArray<Change<Row<Q>>>>
   /**
    * Moves the window of a query with `orderBy` and `limit`. The window moves
@@ -178,7 +184,7 @@ const rows = <Q extends AnyQuery>(collection: TanStackLiveQuery<Q>): Stream.Stre
   // Subscribes first, then reads, so a change between the two is never lost; at worst a result repeats.
   Stream.unwrap(Effect.gen(function*() {
     // Notifications only trigger a read of the current rows; one pending read covers every intervening change.
-    const queue = yield* Queue.sliding<void>(1)
+    const queue = yield* Queue.sliding<void, Cause.Done>(1)
     yield* Effect.acquireRelease(
       // Explicitly no initial state: TanStack DB then delivers every change, not only those to rows it sent.
       Effect.sync(() =>
@@ -186,6 +192,7 @@ const rows = <Q extends AnyQuery>(collection: TanStackLiveQuery<Q>): Stream.Stre
       ),
       (subscription) => Effect.sync(() => subscription.unsubscribe())
     )
+    yield* endsWith(collection, () => Queue.endUnsafe(queue))
     return Stream.concat(Stream.succeed(undefined), Stream.fromQueue(queue)).pipe(
       Stream.map((): ReadonlyArray<Row<Q>> => collection.toArray)
     )
@@ -198,6 +205,11 @@ const rows = <Q extends AnyQuery>(collection: TanStackLiveQuery<Q>): Stream.Stre
  * publication returns to its caller. The callback must not suspend; use `rows`
  * for asynchronous consumers. Closing the registration's scope unsubscribes it.
  *
+ * A callback that dies or suspends as it registers fails the registration.
+ * Later, it runs inside a writer's own call, so its failure never reaches the
+ * write: it is logged as `collection observer failed` and counted in
+ * `Collection.observerFailures`.
+ *
  * @category reads
  * @since 0.2.0
  */
@@ -209,10 +221,15 @@ export const observeSync = <Q extends AnyQuery, R>(
     const context = yield* Effect.context<R>()
     // TanStack invokes this callback at its publication boundary. Keep the
     // caller's services while running the synchronous receipt in that turn.
-    const notify = () => Effect.runSyncWith(context)(onRows(self.tanstack.toArray))
+    const run = Effect.runSyncExitWith(context)
+    const notify = () => run(onRows(self.tanstack.toArray))
+    const published = () => {
+      const exit = notify()
+      if (Exit.isFailure(exit)) run(observerFailed(self.tanstack.id, "observeSync", Cause.squash(exit.cause)))
+    }
     yield* Effect.acquireRelease(
-      Effect.sync(() => self.tanstack.subscribeChanges(notify, { includeInitialState: false })),
+      Effect.sync(() => self.tanstack.subscribeChanges(published, { includeInitialState: false })),
       (subscription) => Effect.sync(() => subscription.unsubscribe())
     )
-    yield* Effect.sync(notify)
+    yield* Effect.suspend(notify)
   })

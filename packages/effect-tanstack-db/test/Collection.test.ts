@@ -1,10 +1,11 @@
 import { type SyncConfig, whenSyncAccepted } from "@tanstack/db"
-import { Cause, Effect, Exit, Fiber, Option, Schema, Scope, Stream } from "effect"
+import { Cause, Effect, Exit, Fiber, Metric, Option, Schema, Scope, Stream } from "effect"
 import { describe, expect, test } from "vitest"
 import { Collection } from "../src/index.ts"
 import { release } from "../src/internal/readers.ts"
 import { errorCategory } from "../src/internal/telemetry.ts"
-import { id, Note, note, withLogs } from "./fixtures.ts"
+import { id, memoryStorage, Note, note, withLogs } from "./fixtures.ts"
+import { offline, program, until, world } from "./outboxProgram.ts"
 
 const run = <A, E>(program: Effect.Effect<A, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(program))
 
@@ -104,6 +105,63 @@ describe("installed sync receipts", () => {
       expect(seen).toHaveLength(2)
     }))
   })
+
+  for (const accepted of ["at once", "later"] as const) {
+    test(`an observer that throws for a commit accepted ${accepted} is recorded, and the adapter goes on`, async () => {
+      const { logs, result } = await withLogs(
+        Effect.scoped(Effect.gen(function*() {
+          let source!: Parameters<SyncConfig<Note, string>["sync"]>[0]
+          let release!: () => void
+          const held = new Promise<void>((resolve) => (release = resolve))
+          let calls = 0
+          const collection = yield* Collection.make(Note, {
+            id: `notes:${id("private")}`,
+            getKey: (row) => row.id,
+            sync: {
+              sync: (params) => {
+                source = params
+                params.markReady()
+              }
+            },
+            onInsert: () => held,
+            onSyncCommit: () => {
+              calls++
+              throw new TypeError("someone's words")
+            }
+          })
+          yield* collection.preload
+          const transaction = accepted === "later" ? yield* collection.insert(note("mine", 1)) : undefined
+          source.begin()
+          source.write({ type: "insert", value: note(accepted === "later" ? "mine" : "a", 1) })
+          const receipt = source.commit()
+          expect(receipt === true).toBe(accepted === "at once")
+          release()
+          if (transaction) yield* transaction.persisted
+          yield* Effect.promise(() => Promise.resolve(receipt))
+          source.begin()
+          source.write({ type: "insert", value: note("b", 2) })
+          expect(source.commit()).toBe(true)
+          return {
+            calls,
+            rows: (yield* collection.toArray).length,
+            counted: (yield* Metric.value(
+              Metric.withAttributes(Collection.observerFailures, { collection: "notes", observer: "onSyncCommit" })
+            )).count
+          }
+        })).pipe(
+          Effect.provideService(Collection.TelemetryKinds, ["notes"]),
+          Effect.provideService(Metric.MetricRegistry, new Map())
+        )
+      )
+      expect(result).toEqual({ calls: 2, rows: 2, counted: 2 })
+      expect(logs).toMatchObject([1, 2].map(() => ({
+        message: ["collection observer failed"],
+        level: "Warn",
+        annotations: { collection: "notes", observer: "onSyncCommit", error: "TypeError" }
+      })))
+      expect(JSON.stringify(logs)).not.toMatch(/words|private/)
+    })
+  }
 })
 
 describe("mutations", () => {
@@ -193,6 +251,54 @@ describe("changes", () => {
       Option.some(["insert:a", "insert:b"])
     )
   })
+
+  test("ends as the collection's scope closes, after the changes already published", async () => {
+    const batches = await Effect.runPromise(Effect.gen(function*() {
+      const scope = yield* Scope.make()
+      const collection = yield* Scope.provide(notes(), scope)
+      const reading = yield* collection.changes().pipe(
+        Stream.runCollect,
+        Effect.forkChild({ startImmediately: true })
+      )
+      yield* collection.insert(note("a", 1))
+      yield* Scope.close(scope, Exit.void)
+      return yield* Fiber.join(reading).pipe(Effect.timeout("2 seconds"))
+    }))
+    expect(batches.map((batch) => batch.map(({ type, key }) => `${type}:${key}`))).toEqual([["insert:a"]])
+  })
+
+  test("goes on across a source's error once it recovers", async () => {
+    const seen = await run(Effect.gen(function*() {
+      let source!: Parameters<SyncConfig<Note, string>["sync"]>[0]
+      const collection = yield* Collection.make(Note, {
+        id: id("recovers"),
+        getKey: (row: Note) => row.id,
+        sync: {
+          sync: (params) => {
+            source = params
+            params.markReady()
+          }
+        }
+      })
+      yield* collection.preload
+      const reading = yield* collection.changes().pipe(
+        // Becoming ready publishes an empty batch.
+        Stream.filter((batch) => batch.length > 0),
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.forkChild({ startImmediately: true })
+      )
+      source.markError(new Error("source lost"))
+      const failed = collection.tanstack.status
+      source.markReady()
+      source.begin()
+      source.write({ type: "insert", value: note("a", 1) })
+      source.commit()
+      const batches = yield* Fiber.join(reading).pipe(Effect.timeout("2 seconds"))
+      return { failed, keys: batches.flat().map(({ key }) => key) }
+    }))
+    expect(seen).toEqual({ failed: "error", keys: ["a"] })
+  })
 })
 
 describe("awaitRow", () => {
@@ -233,6 +339,37 @@ describe("awaitRow", () => {
       return { waited, after: never.asked.count - asked }
     }))
     expect(Exit.isFailure(seen.waited) && Cause.squash(seen.waited.cause)).toMatchObject({ _tag: "TimeoutError" })
+    expect(seen.after).toBe(0)
+  })
+
+  test("a predicate that throws is a defect of its waiter, never of the write it was asked about", async () => {
+    const seen = await run(Effect.gen(function*() {
+      const collection = yield* notes([note("a", 1)])
+      yield* collection.preload
+      const broken = counting((row) => {
+        if (row.id === "bad") throw new Error("predicate")
+        return row.id === "good"
+      })
+      const waiting = yield* Effect.forkChild(Effect.exit(collection.awaitRow(broken.match, "5 seconds")), {
+        startImmediately: true
+      })
+      yield* Effect.flatMap(collection.insert(note("bad", 1)), (transaction) => transaction.persisted)
+      const waited = yield* Fiber.join(waiting)
+      const asked = broken.asked.count
+      yield* collection.insert(note("good", 1))
+      const now = yield* Effect.exit(collection.awaitRow(() => {
+        throw new Error("at once")
+      }, "5 seconds"))
+      return {
+        waited,
+        now,
+        after: broken.asked.count - asked,
+        rows: (yield* collection.toArray).map(({ id }) => id)
+      }
+    }))
+    expect(Exit.isFailure(seen.waited) && Cause.squash(seen.waited.cause)).toMatchObject({ message: "predicate" })
+    expect(Exit.isFailure(seen.now) && Cause.squash(seen.now.cause)).toMatchObject({ message: "at once" })
+    expect(seen.rows).toEqual(["a", "bad", "good"])
     expect(seen.after).toBe(0)
   })
 })
@@ -411,6 +548,33 @@ describe("pending write receipts", () => {
       }))
     })
   }
+
+  test("an outbox's write is pending, not synced, until it settles, and still is after a restart", async () => {
+    const shared = world(memoryStorage())
+    const stateOf = (collection: Collection.Collection<Note, string>) =>
+      Effect.all({
+        pending: Effect.map(collection.pendingWrites("a"), (writes) => writes.length),
+        synced: collection.isSynced("a")
+      })
+    await run(Effect.gen(function*() {
+      const { notes, save } = yield* program({ ...shared, online: offline() })
+      yield* (yield* save(note("a", 1))).admitted
+      expect(yield* stateOf(notes)).toEqual({ pending: 1, synced: false })
+      expect(yield* notes.pendingWrites("b")).toEqual([])
+    }))
+    const network = offline()
+    await run(Effect.gen(function*() {
+      const { notes } = yield* program({ ...shared, online: network })
+      expect(yield* stateOf(notes)).toEqual({ pending: 1, synced: false })
+      const [write] = yield* notes.pendingWrites("a")
+      network.connect()
+      yield* write!.persisted.pipe(Effect.timeout("4 seconds"))
+      yield* Effect.promise(() =>
+        until(async () => expect(await Effect.runPromise(stateOf(notes))).toMatchObject({ pending: 0 }))
+      )
+    }))
+    expect(shared.sent).toEqual(["a"])
+  })
 
   test("a failed actual receipt releases pending state and retains its typed failure", async () => {
     await run(Effect.gen(function*() {

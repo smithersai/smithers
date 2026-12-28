@@ -190,20 +190,16 @@ test("storage clear removes rows and support keys, clears held status and publis
   }))
 })
 
-for (const when of ["recovery", "admission"] as const) {
-  test(`an invalid counter refuses ${when} without storing a new write`, async () => {
-    const storage = memoryStorage()
-    if (when === "recovery") storage.entries.set("outbox:admission-counter", "invalid")
-    await scoped(Effect.gen(function*() {
-      const { save } = yield* start(storage)
-      storage.entries.set("outbox:admission-counter", "invalid")
-      const exit = yield* Effect.exit(save("refused").pipe(Effect.flatMap((write) => write.admitted)))
-      expect(Exit.isFailure(exit)).toBe(true)
-      expect(rows(storage)).toEqual([])
-      expect(storage.entries.get("outbox:admission-counter")).toBe("invalid")
-    }))
-  })
-}
+test("an invalid counter refuses an admission without storing its write", async () => {
+  const storage = memoryStorage()
+  await scoped(Effect.gen(function*() {
+    const { save } = yield* start(storage)
+    storage.entries.set("outbox:admission-counter", "invalid")
+    const exit = yield* Effect.exit(save("refused").pipe(Effect.flatMap((write) => write.admitted)))
+    expect(Exit.isFailure(exit)).toBe(true)
+    expect(rows(storage)).toEqual([])
+  }))
+})
 
 test("legacy ordering recovery retains sealed migration assignments and drops disappeared rows", async () => {
   const storage = memoryStorage()

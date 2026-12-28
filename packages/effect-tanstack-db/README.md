@@ -36,7 +36,9 @@ with its peer dependencies at these exact versions:
 
 Add `@tanstack/offline-transactions` 1.1.3 to use `Outbox`, and a host's
 persistence package, such as `@tanstack/browser-db-sqlite-persistence`
-0.2.36, to use `Persistence`. The package imports no Node built-in and takes
+0.2.36, to use `Persistence`. `Outbox` needs this workspace's patch of
+`@tanstack/offline-transactions` (`patches/`): the published 1.1.3 has no
+`reloadPendingTransactions`. The package imports no Node built-in and takes
 every host capability as an argument, so it runs in a browser, a Worker, Node
 and Bun.
 

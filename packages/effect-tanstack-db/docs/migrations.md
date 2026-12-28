@@ -49,6 +49,13 @@ const drafts = yield * Collection.persisted(Drafts) // the declaration is the co
   declarations with overlapping names fail when the registry is created.
 - Give `Persistence.layer` the registry: a persisted collection it doesn't
   declare, at that version and kind, dies with `Undeclared` as it opens.
+- `renamed` maps a mutation's old name to its new one. Renames chain, so keep
+  each entry when a name changes again: `{ ask: "asked", asked: "ask.v3" }`
+  sends a write queued under either name. A chain must end at a name in
+  `mutations` or `retired`; one that ends elsewhere, or in a circle, throws
+  `InvalidDeclaration`.
+- `retiredPayloads` lists the payload keys no build carries any more. A write
+  naming one is parked.
 
 ## Bring the store forward before anything reads it
 
@@ -90,6 +97,27 @@ BrowserRuntime.run({ name, sqlite, flows, registerFlows, prepare: Migrations.pre
 The leader runs `prepare` as the durable flow `device/prepare`, once per
 `registry.epoch`.
 
+## Rolling back
+
+A rollback deploys an earlier build's declarations again. Their epoch is one
+the device already prepared for, so without more the host skips `apply`, and a
+store the later build migrated fails to open with TanStack DB's schema version
+mismatch. Give the rollback a `generation` no earlier deploy of these
+declarations had:
+
+```ts
+Migrations.registry({ stores: [Drafts, Messages], generation: 2 })
+```
+
+The device then prepares once for the rollback: each local store the later
+build migrated is `reset`, with its rows in `device_kept` as `newer`. Deploying
+the later build's declarations again, once it is fixed, needs a new
+`generation` too: the device prepared for those before the rollback.
+
+The host can't tell a rollback from a tab still open on the earlier build,
+which has the same epoch. That tab must not set aside rows the later build
+migrated, so the epoch alone never runs `apply` again.
+
 ## The outbox
 
 ```ts
@@ -122,6 +150,12 @@ Outbox.layer({
   deletes one. A valid parked record suppresses replay even if the original
   transaction could not be deleted. Discard and feature recovery serialize
   under the transaction lock and remove any remaining transaction first.
+  Handlers run in the background once the outbox has started, one write of a
+  mutation at a time, so one that never answers holds back only its mutation's
+  parked writes.
+- **Take back.** A tab still on an older build parks this build's writes as
+  `newer`. This build returns each one it can send to the queue, as it starts
+  or as the write comes up to be sent.
 
 ## Fail a test on a schema change without a version
 
@@ -140,12 +174,15 @@ Schema document, with keys and required fields in order. `check` reports:
 | `history_changed`         | An older schema was edited or omitted from a local store that keeps rows                              |
 | `version_went_back`       | The store is at a lower version than one recorded                                                     |
 | `kind_changed`            | A store changed between local and synced                                                              |
-| `removed`                 | A recorded store or payload is no longer declared, nor retired                                        |
-| `mutation_removed`        | A recorded mutation name is gone, neither renamed nor retired                                         |
+| `removed`                 | A recorded store or payload is no longer declared, nor in `retired` or `retiredPayloads`              |
+| `mutation_removed`        | A recorded mutation name, or a name it had earlier, is gone, neither renamed nor retired              |
 | `unrecorded`              | A version the lock doesn't have yet                                                                   |
 
-Retirement must preserve the store's kind. Retired fingerprints remain in
-future locks even after the retirement declaration is removed.
+Retirement must preserve the store's kind. Retired fingerprints, a payload's
+included, remain in future locks even after the retirement declaration is
+removed. A renamed mutation's earlier names stay in the lock until they are
+retired, so dropping a rename while writes can still be queued under the old
+name fails the check.
 
 `lock` records new versions beside the old ones and never rewrites a
 fingerprint; with any problem other than `unrecorded`, it returns them as
@@ -161,8 +198,8 @@ longer show) with `collection`, `store`, `outcome`, `from`, `to`, `migrated`,
 `outcome`. After each collection commits, `device_rows_kept` counts rows set
 aside or discarded by `store` and `reason`. A rollback leaves the counter
 unchanged. The whole run is a span `device.migrate` and a `device_migrate_ms`
-sample. The outbox's pass counts `outbox_carried`. None carries a row's
-content.
+sample. The outbox's pass counts `outbox_carried` as `upgraded`, `parked` or
+`restored`. None carries a row's content.
 
 Each local collection's transaction rolls back if `apply` fails, dies or is
 interrupted. Rollback finishes before the interrupted fiber stops, so the host

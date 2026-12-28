@@ -107,9 +107,9 @@ const saveAt = (queuedAt: number) => (outbox: Outbox.Service, notes: Collection.
     }))
   )
 
-// Counter metadata survives an empty queue; assertions about retained writes exclude only that support row.
+// The counter and the ids taken back survive an empty queue; assertions about retained writes exclude those rows.
 const retainedKeys = (storage: ReturnType<typeof memoryStorage>) =>
-  [...storage.entries.keys()].filter((key) => key !== "outbox:admission-counter")
+  [...storage.entries.keys()].filter((key) => key !== "outbox:admission-counter" && key !== "outbox:withdrawn")
 
 const texts = (rows: ReadonlyArray<Note>) => rows.map(({ id }) => id)
 
@@ -430,7 +430,7 @@ describe("admission", () => {
     }
   )
 
-  test("a restored write whose settlement cannot be stored retains its durable record", async () => {
+  test("a restored write whose settlement cannot be stored retains its durable record until the storage works", async () => {
     const world = await setup([new Outbox.Retry({})])
     const collection = id("notes")
     await scoped(Effect.gen(function*() {
@@ -438,13 +438,27 @@ describe("admission", () => {
       yield* (yield* save(outbox, notes, note("a", 1))).admitted
       yield* Effect.promise(() => until(() => expect(world.sent).toHaveLength(1)))
     }))
-    const storage = { ...world.storage, set: () => Promise.reject(new Error("quota")) }
+    let blocked = true
+    const refuse = <A>(allowed: () => Promise<A>) => blocked ? Promise.reject(new Error("quota")) : allowed()
+    const storage = {
+      ...world.storage,
+      set: (key: string, value: string) => refuse(() => world.storage.set(key, value)),
+      delete: (key: string) => refuse(() => world.storage.delete(key))
+    }
     await scoped(Effect.gen(function*() {
       yield* Queue.offer(world.outcomes, "ok")
-      yield* start({ ...world, notes: collection, storage: storage as never })
+      const { notes, outbox } = yield* start({ ...world, notes: collection, storage })
       yield* Effect.promise(() => until(() => expect(world.sent).toHaveLength(2)))
+      // The server took it, so its restored row settles though the record stays.
+      yield* Effect.promise(() =>
+        until(async () => expect(await Effect.runPromise(notes.pendingWrites("a"))).toEqual([]))
+      )
+      expect(retainedKeys(world.storage).length).toBe(1)
+      blocked = false
+      yield* outbox.retryNow
+      yield* Effect.promise(() => until(() => expect(retainedKeys(world.storage)).toEqual([])))
     }))
-    expect(retainedKeys(world.storage).length).toBe(1)
+    expect(world.sent).toHaveLength(2)
   })
 
   test("a storage that can't be read at start is logged, and the outbox starts", async () => {
@@ -559,8 +573,8 @@ describe("handoff", () => {
           }
         })
         expect(yield* notes.toArray).toEqual([])
+        yield* Effect.promise(() => until(() => expect(retainedKeys(world.storage)).toEqual([])))
         expect(yield* outbox.parked).toEqual([])
-        expect(retainedKeys(world.storage)).toEqual([])
       }))
       expect(recovered).toEqual([note("a", 1)])
       expect(world.sent).toEqual([])
@@ -569,26 +583,31 @@ describe("handoff", () => {
 
   test("a crash after recovery is recorded but before removal cannot resend on reload", async () => {
     const world = await setup(["ok"])
-    let refuse = false
+    // What the disk held as the queued copy was about to go: a program that stops there leaves exactly this.
+    const crashed = memoryStorage()
     const storage = {
       ...world.storage,
-      delete: (key: string) =>
-        refuse && key.startsWith("tx:") ? Promise.reject(new Error("disk unavailable")) : world.storage.delete(key)
+      delete: (key: string) => {
+        if (key.startsWith("tx:")) {
+          for (const [name, value] of world.storage.entries) {
+            crashed.entries.set(name, value)
+          }
+        }
+        return world.storage.delete(key)
+      }
     }
     await scoped(Effect.gen(function*() {
       const { outbox, notes } = yield* start({ ...world, storage, online: offline() })
       const write = yield* save(outbox, notes, note("a", 1))
       yield* write.admitted
-      refuse = true
-      const failure = yield* Effect.flip(outbox.handoff("a", Effect.die("recipient must not run")))
-      expect(failure).toMatchObject({ reason: "storage" })
-      expect(world.storage.entries.has(`tx:${write.id}`)).toBe(true)
-      expect(yield* outbox.parked).toHaveLength(1)
+      yield* outbox.handoff("a", Effect.void)
+      expect(retainedKeys(crashed).sort()).toEqual([`parked:${write.id}`, `tx:${write.id}`])
     }))
     const recovered: Array<unknown> = []
     await scoped(Effect.gen(function*() {
       const { outbox, notes } = yield* start({
         ...world,
+        storage: crashed,
         parked: {
           save: (write) =>
             Effect.sync(() => {
@@ -598,8 +617,8 @@ describe("handoff", () => {
         }
       })
       expect(yield* notes.toArray).toEqual([])
+      yield* Effect.promise(() => until(() => expect(retainedKeys(crashed)).toEqual([])))
       expect(yield* outbox.parked).toEqual([])
-      expect(retainedKeys(world.storage)).toEqual([])
     }))
     expect(recovered).toEqual([note("a", 1)])
     expect(world.sent).toEqual([])
@@ -1215,7 +1234,7 @@ describe("lockLeader", () => {
     expect(seen).toBe(1)
   })
 
-  test.each(["residual", "deleted"])("a returning leader skips a withdrawn %s write", async (mode) => {
+  test.each(["residual", "deleted"])("a returning leader fails a withdrawn %s write unsent", async (mode) => {
     const world = await setup([])
     const name = id("outbox")
     const network = offline()
@@ -1257,15 +1276,21 @@ describe("lockLeader", () => {
           online: offline(),
           storage: {
             ...world.storage,
+            // Refuses to delete the write, and to undo the parked copy that then has to stand for it.
+            set: (name, value) =>
+              mode === "residual" && storage.entries.has(name) && name === `parked:${write.id}`
+                ? Promise.reject(new Error("set unavailable"))
+                : world.storage.set(name, value),
             delete: (name) =>
-              mode === "residual" && name === key
+              mode === "residual" && name.endsWith(write.id)
                 ? Promise.reject(new Error("delete unavailable"))
                 : world.storage.delete(name)
           }
         })
         yield* other.take
         if (mode === "residual") {
-          expect(yield* Effect.flip(second.outbox.handoff("a", Effect.void))).toMatchObject({ reason: "storage" })
+          expect(yield* Effect.flip(second.outbox.handoff("a", Effect.fail("disk full")))).toBe("disk full")
+          expect(storage.entries.has(key)).toBe(true)
           expect(storage.entries.has(`parked:${write.id}`)).toBe(true)
         } else {
           yield* second.outbox.withdraw("a")
@@ -1279,7 +1304,9 @@ describe("lockLeader", () => {
       failRead = mode === "deleted"
       network.connect()
       yield* first.outbox.retryNow
-      yield* write.settled.pipe(Effect.timeout(4_000))
+      const failure = yield* Effect.flip(write.settled).pipe(Effect.timeout(4_000))
+      expect(failure).toMatchObject({ _tag: "TransactionFailed", cause: { name: "OutboxWithdrawn" } })
+      expect(yield* first.notes.toArray).toEqual([])
       expect(failRead).toBe(false)
       expect(calls).toBe(1)
     }))
@@ -1328,7 +1355,11 @@ describe("lockLeader", () => {
           return world.storage.withLock(key, action)
         },
         get: async (key: string) => {
-          if (unreadable && key.startsWith("parked:")) {
+          if (unreadable && fault === "ordering recovery" && key === "outbox:admission-counter") {
+            unreadable = false
+            throw new Error("counter unavailable")
+          }
+          if (unreadable && fault === "parking read" && key.startsWith("parked:")) {
             unreadable = false
             throw new Error("parked record unavailable")
           }
@@ -1340,11 +1371,10 @@ describe("lockLeader", () => {
         const write = yield* save(outbox, notes, note("a", 1))
         yield* write.admitted
         const key = `tx:${write.id}`
-        const counter = storage.entries.get("outbox:admission-counter")!
         const row = JSON.parse(storage.entries.get(key)!)
         if (fault === "ordering recovery") {
           leadership(false)
-          storage.entries.set("outbox:admission-counter", "invalid")
+          unreadable = true
           leadership(true)
         } else if (fault === "newer payload") {
           row.metadata.versions = { notes: 2 }
@@ -1358,7 +1388,6 @@ describe("lockLeader", () => {
         expect((yield* Metric.value(deferred)).count).toBe(1)
         const pending = JSON.parse(storage.entries.get(key)!)
         expect(pending.metadata).toEqual(row.metadata)
-        storage.entries.set("outbox:admission-counter", counter)
         if (fault === "newer payload") {
           // Another build now owns this payload. The predecessor must settle without replaying its stale row.
           storage.entries.delete(key)
@@ -1681,8 +1710,13 @@ describe("principal", () => {
       entries.set("parked:a", parked("ann"))
       if (change === "foreign residual") entries.set("tx:a", stored("ben"))
       const offered: string[] = []
+      const locked: string[] = []
       const storage = {
         ...world.storage,
+        withLock: <A>(name: string, action: () => Promise<A>) => {
+          locked.push(name)
+          return world.storage.withLock(name, action)
+        },
         get: async (key: string) => {
           const value = await world.storage.get(key)
           if (key === "tx:a" && change === "switch before offer") state.now = "ben"
@@ -1705,6 +1739,9 @@ describe("principal", () => {
           }
         })
         const accepted = change === "switch during offer" || change === "replacement"
+        // The recovery decides under the write's lock: once it asked for the lock, taking it waits for the decision.
+        yield* Effect.promise(() => until(() => expect(locked).toContain("tx:a")))
+        yield* Effect.promise(() => world.storage.withLock("tx:a", async () => undefined))
         expect(offered).toEqual(accepted ? ["a"] : [])
         const owner = change === "replacement" ? "ben" : "ann"
         expect(entries.get("parked:a")).toBe(parked(owner))
@@ -1740,6 +1777,7 @@ describe("principal", () => {
         principal: as("ben").principal,
         parked: { save: (write) => Effect.sync(() => (offered.push(write.id), false)) }
       })
+      yield* Effect.promise(() => until(() => expect(offered).toEqual(["ben-1"])))
       yield* outbox.discard("ann-1")
       expect(world.storage.entries.has("parked:ann-1")).toBe(true)
       return (yield* outbox.parked).map(({ id }) => id)
@@ -1784,9 +1822,12 @@ describe("principal", () => {
         : undefined
       if (mode === "discard") yield* other.outbox.discard("second")
       else yield* Deferred.await(scanned)
-      yield* Deferred.succeed(release, undefined)
       yield* Fiber.join(starting)
       if (another) yield* Fiber.join(another)
+      yield* Deferred.succeed(release, undefined)
+      yield* Effect.promise(() =>
+        until(() => expect([...world.storage.entries.keys()].filter((key) => key.startsWith("parked:"))).toEqual([]))
+      )
       expect(offered).toEqual(mode === "discard" ? ["first"] : ["first", "second"])
       expect(yield* other.outbox.parked).toEqual([])
     }))
@@ -1813,8 +1854,16 @@ describe("principal", () => {
     await scoped(Effect.gen(function*() {
       const entered = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
-      const starting = yield* start({
+      const reads = { "ann-2": 0 }
+      const { outbox } = yield* start({
         ...world,
+        storage: {
+          ...world.storage,
+          get: (key: string) => {
+            if (key === "parked:ann-2") reads["ann-2"]++
+            return world.storage.get(key)
+          }
+        },
         principal,
         parked: {
           save: (write) =>
@@ -1825,12 +1874,15 @@ describe("principal", () => {
               return false
             })
         }
-      }).pipe(Effect.forkChild)
+      })
       yield* Deferred.await(entered)
       // Ben signs in on this device while the first feature is still deciding about Ann's first write.
       state.now = "ben"
+      const before = reads["ann-2"]
       yield* Deferred.succeed(release, undefined)
-      const { outbox } = yield* Fiber.join(starting)
+      // The outbox looks at the second write again under its lock, and lets it go without offering it.
+      yield* Effect.promise(() => until(() => expect(reads["ann-2"]).toBeGreaterThan(before)))
+      yield* Effect.promise(() => world.storage.withLock("tx:ann-2", async () => undefined))
       // Ann's second write was never handed to a feature running as Ben, and Ben sees neither.
       expect(offered).toEqual(["ann:ann-1"])
       expect(yield* outbox.parked).toEqual([])
@@ -1844,10 +1896,13 @@ describe("principal", () => {
     }))
     // Her next load offers both again.
     offered.length = 0
-    await scoped(start({
-      ...world,
-      principal: as("ann").principal,
-      parked: { save: (write) => Effect.sync(() => (offered.push(write.id), false)) }
+    await scoped(Effect.gen(function*() {
+      yield* start({
+        ...world,
+        principal: as("ann").principal,
+        parked: { save: (write) => Effect.sync(() => (offered.push(write.id), false)) }
+      })
+      yield* Effect.promise(() => until(() => expect(offered).toHaveLength(2)))
     }))
     expect(offered.sort()).toEqual(["ann-1", "ann-2"])
   })

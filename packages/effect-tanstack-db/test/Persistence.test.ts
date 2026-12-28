@@ -1,5 +1,5 @@
 import { createBrowserWASQLitePersistence } from "@tanstack/browser-db-sqlite-persistence"
-import { Cause, Effect, Exit, Layer, Metric, Option, Schedule, Scope } from "effect"
+import { Cause, Effect, Exit, Fiber, Layer, Metric, Option, Schedule, Scope } from "effect"
 import { ConnectionError, SqlError } from "effect/sql/SqlError"
 import { describe, expect, test } from "vitest"
 import { Collection, Persistence } from "../src/index.ts"
@@ -283,6 +283,62 @@ describe("without a database", () => {
       annotations: { error: "SqlError", reason: "ConnectionError", errorCode: "@smthrs/platform-browser/PrepareFailed" }
     }))
     expect(JSON.stringify(logs)).not.toContain("private")
+  })
+
+  for (const step of ["coordinator", "make"] as const) {
+    test(`a ${step} that throws leaves rows in memory too, and closes what was opened`, async () => {
+      const closed: Array<string> = []
+      const broken = (name: string) => {
+        if (name === step) throw new ReferenceError("BroadcastChannel is not defined")
+      }
+      const unavailable = Persistence.layer({
+        open: () => ({ close: () => void closed.push("database") }),
+        coordinator: () => {
+          broken("coordinator")
+          return { dispose: () => void closed.push("coordinator") } as unknown as Persistence.Coordinator
+        },
+        make: () => {
+          broken("make")
+          return {} as never
+        }
+      })
+      const { result, logs } = await withLogs(
+        Effect.scoped(Effect.gen(function*() {
+          const local = yield* notes(id("memory"))
+          yield* local.insert(note("a", 1))
+          // Closed already, while the program that fell back still runs.
+          expect(closed).toEqual(step === "make" ? ["coordinator", "database"] : ["database"])
+          return { rows: texts(yield* local.toArray), counted: (yield* Metric.value(Persistence.unavailable)).count }
+        })).pipe(Effect.provide(unavailable), Effect.provide(ownMetrics()))
+      )
+      expect(result).toEqual({ rows: ["a:a"], counted: 1 })
+      expect(logs).toContainEqual(
+        expect.objectContaining({ message: ["persistence unavailable"], annotations: { error: "ReferenceError" } })
+      )
+      expect(closed).toHaveLength(step === "make" ? 2 : 1)
+    })
+  }
+
+  test("a database that opens after the layer was interrupted is closed", async () => {
+    for (const closeable of [true, false]) {
+      let closed = 0
+      let made = 0
+      let opened!: (database: Persistence.Database) => void
+      const database = new Promise<Persistence.Database>((resolve) => (opened = resolve))
+      const fiber = Effect.runFork(Effect.scoped(Layer.build(Persistence.layer({
+        open: () => database,
+        make: () => {
+          made++
+          return {} as never
+        }
+      }))))
+      await Promise.resolve()
+      await Effect.runPromise(Fiber.interrupt(fiber))
+      opened(closeable ? { close: () => void closed++ } : {})
+      await expect.poll(() => closed).toBe(closeable ? 1 : 0)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      expect(made).toBe(0)
+    }
   })
 
   test("memory keeps every persisted collection in memory", async () => {

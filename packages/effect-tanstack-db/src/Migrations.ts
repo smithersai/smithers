@@ -177,12 +177,19 @@ export interface Retired {
  */
 export type Store = Local<any, any> | Synced<any>
 
-// Checks a history: one migration between each pair of versions, in order.
+const isVersion = (version: number) => Number.isInteger(version) && version >= 1
+
+const mustBeVersion = (store: string, version: number) => {
+  if (!isVersion(version)) throw new InvalidDeclaration({ store, message: "a version is a whole number from 1" })
+}
+
+// Checks a history from version `first`: one migration between each pair of versions, in order.
 const history = (
   store: string,
   versions: ReadonlyArray<Row<any>>,
   migrations: ReadonlyArray<Step>,
-  required: boolean
+  required: boolean,
+  first: number
 ) => {
   if (versions.length === 0) throw new InvalidDeclaration({ store, message: "a store needs at least one version" })
   if (!required && migrations.length === 0) return
@@ -196,7 +203,7 @@ const history = (
     if (migration.from !== versions[index] || migration.to !== versions[index + 1]) {
       throw new InvalidDeclaration({
         store,
-        message: `migration ${index + 1} must take version ${index + 1}'s schema to version ${index + 2}'s`
+        message: `migration ${index + 1} must take version ${first + index}'s schema to version ${first + index + 1}'s`
       })
     }
   })
@@ -233,10 +240,8 @@ export const local = <A extends object, K extends Key>(options: {
 }): Local<A, K> => {
   const migrations = options.migrations ?? []
   const first = options.first ?? 1
-  if (!Number.isInteger(first) || first < 1) {
-    throw new InvalidDeclaration({ store: options.id, message: "a version is a whole number from 1" })
-  }
-  history(options.id, options.versions, migrations, options.discard !== true)
+  mustBeVersion(options.id, first)
+  history(options.id, options.versions, migrations, options.discard !== true, first)
   return {
     _tag: "Local",
     id: options.id,
@@ -263,9 +268,7 @@ export const synced = <A extends object>(options: {
   readonly schema: Row<A>
   readonly family?: boolean | undefined
 }): Synced<A> => {
-  if (!Number.isInteger(options.version) || options.version < 1) {
-    throw new InvalidDeclaration({ store: options.id, message: "a version is a whole number from 1" })
-  }
+  mustBeVersion(options.id, options.version)
   return {
     _tag: "Synced",
     id: options.id,
@@ -295,7 +298,7 @@ export const payload = <A extends object>(options: {
   readonly migrations?: ReadonlyArray<Step> | undefined
 }): Payload<A> => {
   const migrations = options.migrations ?? []
-  history(options.key, options.versions, migrations, true)
+  history(options.key, options.versions, migrations, true, 1)
   return {
     _tag: "Payload",
     key: options.key,
@@ -308,7 +311,8 @@ export const payload = <A extends object>(options: {
 
 /**
  * Declares a store this build no longer keeps, at the last version a build
- * kept it.
+ * kept it. A version that isn't a whole number from 1 throws
+ * `InvalidDeclaration`.
  *
  * @category constructors
  * @since 0.3.0
@@ -318,20 +322,26 @@ export const retired = (options: {
   readonly kind: "local" | "synced"
   readonly version: number
   readonly family?: boolean | undefined
-}): Retired => ({
-  _tag: "Retired",
-  id: options.id,
-  kind: options.kind,
-  family: options.family === true,
-  schemaVersion: options.version
-})
+}): Retired => {
+  mustBeVersion(options.id, options.version)
+  return {
+    _tag: "Retired",
+    id: options.id,
+    kind: options.kind,
+    family: options.family === true,
+    schemaVersion: options.version
+  }
+}
 
 /**
  * What an outbox's writes may name: the payload of each collection, the
  * mutation names, the versions a write stored before stamping carries
  * (`unstamped`, by collection key), mutation names that changed (`renamed`,
- * old to new) and mutation names no build sends any more (`retired`): a write
- * naming one is parked.
+ * old to new), mutation names no build sends any more (`retired`) and
+ * payloads no build carries any more (`retiredPayloads`, by collection key):
+ * a write naming a retired one is parked. Renames chain, so each entry stays
+ * as it was when a name changes again; one that ends at a name that is
+ * neither in `mutations` nor `retired`, or never ends, is refused.
  *
  * @category models
  * @since 0.3.0
@@ -342,14 +352,15 @@ export interface OutboxDeclaration {
   readonly unstamped?: Readonly<Record<string, number>> | undefined
   readonly renamed?: Readonly<Record<string, string>> | undefined
   readonly retired?: ReadonlyArray<string> | undefined
+  readonly retiredPayloads?: ReadonlyArray<string> | undefined
 }
 
 /**
  * Every store a program keeps, the stores it retired and its outbox's
  * writes. `epoch` identifies the declarations: a hash of every store, payload
- * and retired store with its kind and version, so two builds with different
- * declarations have different epochs, even when a later build drops a retired
- * store.
+ * and retired store with its kind and version, and of the `generation` when
+ * there is one, so two builds with different declarations have different
+ * epochs, even when a later build drops a retired store.
  *
  * @category models
  * @since 0.3.0
@@ -361,9 +372,34 @@ export interface Registry {
   readonly epoch: number
 }
 
+// The name a queued write's mutation has now: every rename since it was stored, or `undefined` when they never end.
+const currentName = (renamed: OutboxDeclaration["renamed"], name: string): string | undefined => {
+  const seen = new Set<string>()
+  let current = name
+  for (let next = renameOf(renamed, current); next !== undefined; next = renameOf(renamed, current)) {
+    if (seen.has(current)) return undefined
+    seen.add(current)
+    current = next
+  }
+  return current
+}
+
+// A stored write can name anything, `constructor` included.
+const renameOf = (renamed: OutboxDeclaration["renamed"], name: string): string | undefined =>
+  renamed !== undefined && Object.hasOwn(renamed, name) ? renamed[name] : undefined
+
 /**
  * Collects a program's declarations. Duplicate ids, overlapping family
- * namespaces and unknown unstamped versions throw `InvalidDeclaration`.
+ * namespaces, unknown unstamped versions and renames that don't end at a
+ * declared mutation throw `InvalidDeclaration`.
+ *
+ * A host prepares a device once per `epoch`, so one that already prepared
+ * for these declarations doesn't run again when they return, and a store a
+ * later build migrated stays at a version this build can't open. Deploying
+ * earlier declarations again, as a rollback does, therefore needs a
+ * `generation` no earlier deploy of them had: it gives them an epoch of their
+ * own. A tab still open on the earlier deploy keeps the old epoch, so it
+ * never sets aside rows the later build migrated.
  *
  * @category constructors
  * @since 0.3.0
@@ -372,6 +408,7 @@ export const registry = (options: {
   readonly stores: ReadonlyArray<Store>
   readonly retired?: ReadonlyArray<Retired> | undefined
   readonly outbox?: OutboxDeclaration | undefined
+  readonly generation?: number | undefined
 }): Registry => {
   const retiredStores = options.retired ?? []
   const outbox = options.outbox ?? { payloads: [], mutations: [] }
@@ -386,6 +423,7 @@ export const registry = (options: {
     const overlap = stores.find(({ id }) => id !== store.id && belongs(store, id))
     if (overlap) throw new InvalidDeclaration({ store: overlap.id, message: `overlaps family ${store.id}` })
   }
+  if (options.generation !== undefined) mustBeVersion("generation", options.generation)
   const keys = new Set<string>()
   for (const declared of outbox.payloads) {
     if (keys.has(declared.key)) throw new InvalidDeclaration({ store: declared.key, message: "declared twice" })
@@ -393,8 +431,18 @@ export const registry = (options: {
   }
   for (const [key, version] of Object.entries(outbox.unstamped ?? {})) {
     const declared = outbox.payloads.find((candidate) => candidate.key === key)
-    if (declared === undefined || version < 1 || version > declared.schemaVersion) {
+    if (declared === undefined || !isVersion(version) || version > declared.schemaVersion) {
       throw new InvalidDeclaration({ store: key, message: `no payload version ${version} for unstamped writes` })
+    }
+  }
+  for (const key of outbox.retiredPayloads ?? []) {
+    if (keys.has(key)) throw new InvalidDeclaration({ store: key, message: "declared and retired" })
+  }
+  for (const name of Object.keys(outbox.renamed ?? {})) {
+    const target = currentName(outbox.renamed, name)
+    if (target === undefined) throw new InvalidDeclaration({ store: name, message: "renamed in a circle" })
+    if (!outbox.mutations.includes(target) && outbox.retired?.includes(target) !== true) {
+      throw new InvalidDeclaration({ store: name, message: `renamed to ${target}, which isn't a declared mutation` })
     }
   }
   const declarations = [
@@ -404,7 +452,8 @@ export const registry = (options: {
         : ["synced", store.id, store.family, store.schemaVersion]
     ),
     ...outbox.payloads.map((declared) => ["payload", declared.key, false, declared.schemaVersion]),
-    ...retiredStores.map((store) => [`retired ${store.kind}`, store.id, store.family, store.schemaVersion])
+    ...retiredStores.map((store) => [`retired ${store.kind}`, store.id, store.family, store.schemaVersion]),
+    ...(options.generation === undefined ? [] : [["generation", options.generation]])
   ].map((declaration) => JSON.stringify(declaration)).sort()
   // The hash's first 52 bits, so the epoch stays a safe integer.
   const epoch = Number.parseInt(fnv1a(JSON.stringify(declarations)).slice(0, 13), 16)
@@ -903,7 +952,8 @@ export const apply = (registry: Registry, sql: Sql): Effect.Effect<Report, Migra
  * What a host runs before it serves the device store:
  * `@smthrs/platform-browser`'s `BrowserRuntime.run({ prepare })` runs `run`
  * once per `epoch`, as the durable flow `device/prepare`, whose result is a
- * `Report`.
+ * `Report`. Declarations a device prepared for before need a new
+ * `generation` to run again (`registry`).
  *
  * @category bringing forward
  * @since 0.3.0
@@ -1001,7 +1051,7 @@ const changesOf = (original: Record<string, unknown>, modified: Record<string, u
  * version, which `Outbox.transact` stores with every write, and `write`
  * upgrades a stored write an older build made, by the versions it was
  * stamped with or, for one stored before stamping, the declared `unstamped`
- * versions. A mutation name in `renamed` takes its new name. A write this
+ * versions. A mutation name in `renamed` takes its latest name. A write this
  * build can't send as it means is parked, never changed.
  *
  * @category outbox
@@ -1019,8 +1069,8 @@ export const outbox = (registry: Registry): OutboxUpgrade => {
       return parked("unreadable")
     }
     if (typeof parsed !== "object" || parsed === null || !Array.isArray(parsed.mutations)) return parked("unreadable")
-    const name = declaration.renamed?.[parsed.mutationFnName] ?? parsed.mutationFnName
-    if (!declaration.mutations.includes(name)) return parked("mutation")
+    const name = currentName(declaration.renamed, parsed.mutationFnName)
+    if (name === undefined || !declaration.mutations.includes(name)) return parked("mutation")
     if (parsed.valueEncoding !== undefined && parsed.valueEncoding !== 2 && parsed.valueEncoding !== 3) {
       return parked("unreadable")
     }
@@ -1158,7 +1208,8 @@ export interface LockEntry {
 
 /**
  * Every store's fingerprints by version, as builds recorded them: the file a
- * program commits beside its registry.
+ * program commits beside its registry. `mutations` are the names a queued
+ * write may have: this build's, and each earlier one until it is retired.
  *
  * @category lock
  * @since 0.3.0
@@ -1215,9 +1266,9 @@ export const snapshot = (lock: Snapshot): Snapshot => {
  * - `version_went_back`: the store is at a lower version than recorded;
  * - `kind_changed`: a store changed kind;
  * - `removed`: a store or payload the lock records is no longer declared, nor
- *   retired;
+ *   retired (`Registry.retired`, `OutboxDeclaration.retiredPayloads`);
  * - `mutation_removed`: a mutation name the lock records is gone, neither
- *   renamed nor retired;
+ *   renamed nor retired, or its rename was dropped;
  * - `unrecorded`: a version the lock doesn't have yet; recording it is
  *   `lock`'s job.
  *
@@ -1321,9 +1372,12 @@ export const check = (registry: Registry, lock: Snapshot | undefined): ReadonlyA
     const previous = recorded.stores[id]
     if (previous && previous.kind !== kind) problems.push({ store: id, problem: "kind_changed" })
   }
-  const keys = new Set(registry.outbox.payloads.map((declared) => declared.key))
-  for (const key of Object.keys(recorded.payloads)) {
-    if (!keys.has(key)) problems.push({ store: key, problem: "removed" })
+  const keys = new Set([
+    ...registry.outbox.payloads.map((declared) => declared.key),
+    ...(registry.outbox.retiredPayloads ?? [])
+  ])
+  for (const [key, entry] of Object.entries(recorded.payloads)) {
+    if (!keys.has(key) && entry.retired !== true) problems.push({ store: key, problem: "removed" })
   }
   const names = new Set([
     ...registry.outbox.mutations,
@@ -1347,7 +1401,8 @@ const recordVersions = (declared: ReadonlyArray<Entry>, recorded: Readonly<Recor
  * The lock with `registry`'s new versions recorded beside `previous`'s, or
  * the problems that stop it: recording never rewrites a version's
  * fingerprint, so a changed schema needs a new version first. Retired stores
- * stay, marked retired.
+ * and payloads stay, marked retired, and a renamed mutation's earlier names
+ * stay until they are retired.
  *
  * @category lock
  * @since 0.3.0
@@ -1374,8 +1429,24 @@ export const lock = (
         ...recordVersions(declared.stores, recorded.stores),
         ...retiredStores
       },
-      payloads: recordVersions(declared.payloads, recorded.payloads),
-      mutations: [...new Set(registry.outbox.mutations)]
+      payloads: {
+        ...Object.fromEntries(
+          Object.entries(recorded.payloads).flatMap(([key, entry]) =>
+            entry.retired === true || registry.outbox.retiredPayloads?.includes(key) === true
+              ? [[key, { ...entry, retired: true as const }]]
+              : []
+          )
+        ),
+        ...recordVersions(declared.payloads, recorded.payloads)
+      },
+      mutations: [
+        ...new Set([
+          ...registry.outbox.mutations,
+          ...[...Object.keys(registry.outbox.renamed ?? {}), ...recorded.mutations].filter((name) =>
+            registry.outbox.retired?.includes(name) !== true
+          )
+        ])
+      ]
     }
   }
 }

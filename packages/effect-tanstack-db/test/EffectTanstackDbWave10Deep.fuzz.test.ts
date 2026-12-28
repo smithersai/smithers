@@ -843,9 +843,13 @@ describe("@smthrs/effect-tanstack-db Wave10 Deep Fuzzing", () => {
               )
               const outbox = Context.get(ctx, Outbox.Outbox)
               const res = yield* Effect.exit(
-                outbox.transact("save", { idempotencyKey: "k1" }, Effect.asVoid(notes.insert(note("1", 1))))
+                outbox.transact("save", { idempotencyKey: "k1" }, Effect.asVoid(notes.insert(note("1", 1)))).pipe(
+                  Effect.flatMap((write) => write.settled)
+                )
               )
-              expect(Exit.isFailure(res)).toBe(true)
+              // Recovery rebuilt the counter from the clock and the stored writes.
+              expect(Exit.isSuccess(res)).toBe(true)
+              expect(Number(badCounterStorage.entries.get("outbox:admission-counter"))).toBeGreaterThan(0)
             }).pipe(Effect.provide(silentLogger))
           )
         )

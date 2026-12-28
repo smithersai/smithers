@@ -189,7 +189,7 @@ describe("a write an older build stored", () => {
           const [parked] = yield* outbox.parked
           yield* outbox.discard(parked!.id)
         }
-        expect(yield* outbox.parked).toEqual([])
+        yield* Effect.promise(() => until(async () => expect(await Effect.runPromise(outbox.parked)).toEqual([])))
         expect(sent).toEqual([])
       }), mode === "accept" ? { save: () => Effect.sync(() => ++accepted === 1) } : undefined)
     expect(failed).toBe(true)
@@ -376,7 +376,7 @@ describe("a write an older build stored", () => {
         return { sent, parked: yield* outbox.parked }
       }))
     expect(after).toEqual({ sent: [], parked: [] })
-    expect([...storage.entries.keys()].filter((key) => key !== "outbox:admission-counter")).toEqual([])
+    expect([...storage.entries.keys()].sort()).toEqual(["outbox:admission-counter", "outbox:withdrawn"])
   })
 
   test("parked goes to its feature as the outbox starts: one it takes leaves the outbox, one it leaves stays", async () => {
@@ -387,7 +387,13 @@ describe("a write an older build stored", () => {
       logs.filter(({ message }) => (message as Array<unknown>)[0] === "outbox write parked").map(({ annotations }) =>
         annotations
       )
-    const leaving = await withLogs(nextBuildProgram(storage, ({ outbox }) => outbox.parked, {
+    const leaving = await withLogs(nextBuildProgram(storage, ({ outbox }) =>
+      Effect.gen(function*() {
+        yield* Effect.promise(() => until(() => expect(offered).toHaveLength(1)))
+        // The recovery holds the write's lock until it has decided.
+        yield* Effect.promise(() => storage.withLock(`tx:${offered[0]!.id}`, async () => undefined))
+        return yield* outbox.parked
+      }), {
       save: (write) => Effect.sync(() => (offered.push(write), false))
     }))
     expect(leaving.result).toHaveLength(1)
@@ -396,7 +402,11 @@ describe("a write an older build stored", () => {
       { name: "save", reason: "negative", stage: "upgrade" },
       { name: "save", reason: "negative", stage: "load" }
     ])
-    const taking = await withLogs(nextBuildProgram(storage, ({ outbox }) => outbox.parked, {
+    const taking = await withLogs(nextBuildProgram(storage, ({ outbox }) =>
+      Effect.gen(function*() {
+        yield* Effect.promise(() => until(async () => expect(await Effect.runPromise(outbox.parked)).toEqual([])))
+        return yield* outbox.parked
+      }), {
       save: (write) => Effect.sync(() => (offered.push(write), true))
     }))
     expect(taking.result).toEqual([])

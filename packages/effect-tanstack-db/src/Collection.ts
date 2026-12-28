@@ -31,6 +31,7 @@ import {
 import { persistedCollectionOptions } from "@tanstack/db-sqlite-persistence-core"
 import type * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
+import type * as Context from "effect/Context"
 import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
@@ -43,7 +44,7 @@ import * as Elections from "./internal/elections.ts"
 import { type Change, type Key, LoadFailed, type MutationRefused, type Transaction } from "./internal/model.ts"
 import { oneWriter } from "./internal/oneWriter.ts"
 import { awaitRow, changes, mutate, preload, receipt, release, toArray } from "./internal/readers.ts"
-import { errorCategory, telemetryKind } from "./internal/telemetry.ts"
+import { errorCategory, observerFailed, telemetryKind } from "./internal/telemetry.ts"
 import { wholeTransactions } from "./internal/wholeTransactions.ts"
 import { declared } from "./Migrations.ts"
 import type { Lock } from "./Outbox.ts"
@@ -51,7 +52,7 @@ import { Persistence, restoreFailures, restoreMs, syncRoles, writeFailures } fro
 
 export { LoadFailed, MutationRefused, TransactionFailed } from "./internal/model.ts"
 export type { Change, Key, Transaction } from "./internal/model.ts"
-export { telemetryKind, TelemetryKinds } from "./internal/telemetry.ts"
+export { observerFailures, telemetryKind, TelemetryKinds } from "./internal/telemetry.ts"
 
 /**
  * The schema every row of a collection must satisfy. It checks rows and never
@@ -84,10 +85,14 @@ export interface Collection<A extends object, K extends Key = Key, U extends Uti
   readonly get: (key: K) => Effect.Effect<Option.Option<A>>
   /**
    * Whether the row is there as the sync source has it: present, with no optimistic write of its own pending. A row
-   * a mutation inserted is not synced until its handler persists it and the source delivers it back.
+   * a mutation inserted is not synced until its handler persists it and the source delivers it back. A row an outbox
+   * write changed is not synced until that write settles, in a `local` collection and after a restart too.
    */
   readonly isSynced: (key: K) => Effect.Effect<boolean>
-  /** Actual unsettled write receipts for this key, including optimistic deletion. A read never retries a write. */
+  /**
+   * Actual unsettled write receipts for this key, including optimistic deletion and the writes an outbox restored after
+   * a restart. A read never retries a write.
+   */
   readonly pendingWrites: (key: K) => Effect.Effect<ReadonlyArray<Transaction>>
   /** Starts the collection's sync and waits for its first rows: for a synced collection, the network's. */
   readonly preload: Effect.Effect<void, LoadFailed>
@@ -98,7 +103,8 @@ export interface Collection<A extends object, K extends Key = Key, U extends Uti
   readonly restored: Effect.Effect<void, LoadFailed>
   /**
    * The changes from the moment the stream starts, in the batches TanStack DB
-   * publishes. With `initial`, the current rows are the first batch.
+   * publishes. With `initial`, the current rows are the first batch. The stream ends as the collection's scope closes.
+   * A source in error publishes nothing, and the stream goes on when it recovers; `preload` reports the error.
    */
   readonly changes: (options?: { readonly initial?: boolean }) => Stream.Stream<ReadonlyArray<Change<A, K>>>
   /**
@@ -127,7 +133,10 @@ export type Options<A extends object, K extends Key, U extends UtilsRecord> =
   & Omit<CollectionConfig<A, K, never, U>, "schema" | "gcTime" | "autoIndex" | "defaultIndexType" | "utils">
   & {
     readonly utils?: U
-    /** Called after a sync transaction becomes visible, including shared-database hydration. */
+    /**
+     * Called after a sync transaction becomes visible, including shared-database hydration. One that throws is logged
+     * as `collection observer failed` and counted in `observerFailures`; the rows stay, and the adapter goes on.
+     */
     readonly onSyncCommit?: (commit: SyncCommit) => void
   }
 
@@ -311,31 +320,39 @@ const create = <A extends object, K extends Key, U extends UtilsRecord>(
   config: object
 ): Effect.Effect<Collection<A, K, U>, never, Scope.Scope> =>
   Effect.acquireRelease(
-    Effect.sync(() => {
-      const { onSyncCommit, ...options } = config as Options<A, K, U>
-      // Observe the final adapter, outside persistence and writer election: a watcher's dropped source writes never
-      // reach this commit, while the coordinator's installed transactions do, even when they only carry metadata.
-      const sync = options.sync
-      const observed = onSyncCommit === undefined ? sync : {
-        ...sync,
-        sync: (params: Parameters<SyncConfig<A, K>["sync"]>[0]) =>
-          sync.sync({
-            ...params,
-            commit: (signal) => {
-              // Snapshot this transaction before commit: another transaction may be staged while its receipt waits.
-              const metadata = new Map(params.metadata!.collection.list().map(({ key, value }) => [key, value]))
-              const receipt = params.commit(signal)
-              const installed = () => onSyncCommit({ getMetadata: (key) => metadata.get(key) })
-              if (receipt === true) {
-                installed()
-                return true
+    Effect.contextWith((context: Context.Context<never>) =>
+      Effect.sync(() => {
+        const { onSyncCommit, ...options } = config as Options<A, K, U>
+        // Observe the final adapter, outside persistence and writer election: a watcher's dropped source writes never
+        // reach this commit, while the coordinator's installed transactions do, even when they only carry metadata.
+        const sync = options.sync
+        const observed = onSyncCommit === undefined ? sync : {
+          ...sync,
+          sync: (params: Parameters<SyncConfig<A, K>["sync"]>[0]) =>
+            sync.sync({
+              ...params,
+              commit: (signal) => {
+                // Snapshot this transaction before commit: another transaction may be staged while its receipt waits.
+                const metadata = new Map(params.metadata!.collection.list().map(({ key, value }) => [key, value]))
+                const receipt = params.commit(signal)
+                const installed = () => {
+                  try {
+                    onSyncCommit({ getMetadata: (key) => metadata.get(key) })
+                  } catch (error) {
+                    Effect.runSyncWith(context)(observerFailed(params.collection.id, "onSyncCommit", error))
+                  }
+                }
+                if (receipt === true) {
+                  installed()
+                  return true
+                }
+                return withAcceptedReceipt(receipt.then(installed), whenSyncAccepted(receipt))
               }
-              return withAcceptedReceipt(receipt.then(installed), whenSyncAccepted(receipt))
-            }
-          })
-      }
-      return createCollection({ ...options, sync: observed } as never) as TanStackCollection<A, K, U>
-    }),
+            })
+        }
+        return createCollection({ ...options, sync: observed } as never) as TanStackCollection<A, K, U>
+      })
+    ),
     release
   ).pipe(Effect.map(wrap))
 
@@ -488,37 +505,26 @@ const restored = <A extends object, K extends Key, U extends UtilsRecord>(
 const wrap = <A extends object, K extends Key, U extends UtilsRecord>(
   tanstack: TanStackCollection<A, K, U>
 ): Collection<A, K, U> => {
-  const pending = new Map<string, ReturnType<TanStackCollection<A, K, U>["insert"]>>()
-  const capture = (apply: () => ReturnType<TanStackCollection<A, K, U>["insert"]>) => () => {
-    const transaction = apply()
-    pending.set(transaction.id, transaction)
-    const settled = () => {
-      pending.delete(transaction.id)
-    }
-    // Observe the actual receipt even when the caller stops waiting or never awaits its returned Effect.
-    void transaction.isPersisted.promise.then(settled, settled)
-    return transaction
-  }
+  // Every transaction TanStack DB still holds rows for: one made here, by an outbox, or restored after a restart. A
+  // collection without a source reads all of its rows as synced, whatever writes wait on them.
+  const unsettled = (key: K) =>
+    [...tanstack._state.transactions.values()].filter(({ mutations, state }) =>
+      (state === "pending" || state === "persisting") &&
+      mutations.some((mutation) => mutation.collection.id === tanstack.id && mutation.key === key)
+    )
   return {
     id: tanstack.id,
     tanstack,
     toArray: toArray(tanstack),
     get: (key) => Effect.sync(() => Option.fromUndefinedOr(tanstack.get(key))),
-    isSynced: (key) => Effect.sync(() => tanstack.get(key)?.$synced === true),
-    pendingWrites: (key) =>
-      Effect.sync(() =>
-        [...pending.values()]
-          .filter((transaction) =>
-            transaction.mutations.some((mutation) => mutation.collection.id === tanstack.id && mutation.key === key)
-          )
-          .map(receipt)
-      ),
+    isSynced: (key) => Effect.sync(() => tanstack.get(key)?.$synced === true && unsettled(key).length === 0),
+    pendingWrites: (key) => Effect.sync(() => unsettled(key).map(receipt)),
     preload: preload(tanstack),
     restored: restored(tanstack),
     changes: (options) => changes(tanstack, options),
     awaitRow: (match, timeout) => awaitRow(tanstack, match).pipe(Effect.timeout(timeout)),
-    insert: (rows) => mutate("insert", capture(() => tanstack.insert(Array.isArray(rows) ? [...rows] : rows as A))),
-    update: (key, recipe) => mutate("update", capture(() => tanstack.update(key, recipe))),
-    delete: (keys) => mutate("delete", capture(() => tanstack.delete(Array.isArray(keys) ? [...keys] : keys as K)))
+    insert: (rows) => mutate("insert", () => tanstack.insert(Array.isArray(rows) ? [...rows] : rows as A)),
+    update: (key, recipe) => mutate("update", () => tanstack.update(key, recipe)),
+    delete: (keys) => mutate("delete", () => tanstack.delete(Array.isArray(keys) ? [...keys] : keys as K))
   }
 }

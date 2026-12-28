@@ -60,6 +60,7 @@ import * as Tracer from "effect/Tracer"
 import type { Collection } from "./Collection.ts"
 import { errorName } from "./internal/errorName.ts"
 import { type MutationRefused, TransactionFailed } from "./internal/model.ts"
+import { type Assignment, storedCounter, storedNames, storedPlan } from "./internal/outboxRecords.ts"
 import type { OutboxUpgrade } from "./Migrations.ts"
 
 /**
@@ -107,7 +108,7 @@ export class NotAdmitted extends Data.TaggedError("NotAdmitted")<{
  *   succeeded), or was never made;
  * - `sending`: the write is being sent now, or was just sent or refused and is
  *   leaving the storage; it settles as usual;
- * - `storage`: reading or deleting the outbox's storage failed; the write is
+ * - `storage`: reading or changing the outbox's storage failed; the write is
  *   sent as usual;
  * - `ambiguous`: writes of more than one mutation wait under that idempotency
  *   key and `withdraw` wasn't given the mutation's name, so it can't tell
@@ -186,7 +187,8 @@ export interface Options<R> {
   readonly upgrade?: OutboxUpgrade | undefined
   /**
    * What takes a parked write of each mutation name, as its feature shows it Not sent. A handler that succeeds with
-   * `true` took it, and the outbox deletes it; `false` leaves it parked. Each runs as the outbox starts.
+   * `true` took it, and the outbox deletes it; `false` leaves it parked. Each runs in the background once the outbox
+   * has started, one write of a name after another, so a handler that never answers holds back only its own name's.
    */
   readonly parked?: Readonly<Record<string, (write: Parked) => Effect.Effect<boolean, never, R>>> | undefined
   /**
@@ -264,7 +266,11 @@ export interface Write {
   readonly id: string
   /** Succeeds once the write is stored durably; fails with `NotAdmitted` if the storage refused it. */
   readonly admitted: Effect.Effect<void, NotAdmitted>
-  /** Succeeds once the mutation succeeded; fails with `TransactionFailed` when the write rolled back. */
+  /**
+   * Succeeds once the mutation succeeded, here or in another program that leads, whether or not the storage then let
+   * the sent write go; fails with `TransactionFailed` when the write rolled back. The cause of one taken back before
+   * it was sent, by this program or another, is an error named `OutboxWithdrawn`.
+   */
   readonly settled: Effect.Effect<void, TransactionFailed>
 }
 
@@ -312,7 +318,7 @@ export interface Service {
    * sent. `accept` runs next and must succeed only once its own copy is durable; its success deletes the parked write.
    * When `accept` fails or is interrupted, or the program stops first, the write stays parked, never sent, and
    * `Options.parked` takes it as the outbox next starts. Fails with `accept`'s error, or `NotWithdrawn` as `withdraw`
-   * does, when no parked write was recorded and `accept` didn't run. `name` picks the mutation, as for `withdraw`.
+   * does: the write is queued as before and `accept` didn't run. `name` picks the mutation, as for `withdraw`.
    */
   readonly handoff: <E, R>(
     idempotencyKey: string,
@@ -336,7 +342,8 @@ export class Outbox extends Context.Service<Outbox, Service>()("@smthrs/effect-t
 /**
  * Each send, by `name` and `outcome`: `sent`, `retry`, `held`, `refused` or `defect`; `sent_elsewhere`, a write this
  * program queued that another program sent and deleted while this one followed, settled here without sending it;
- * `withdrawn`, a write `withdraw` took back, settled without sending it; or `sealed`, a write another principal queued
+ * `withdrawn`, a write taken back or parked, by this program or another, settled without sending it; or `sealed`, a
+ * write another principal queued
  * (`Options.principal`), never sent and kept in the storage.
  *
  * @category metrics
@@ -382,13 +389,15 @@ export const leaderChanges = Metric.counter("outbox_leader_changes", {
 
 /**
  * Stored writes an older build made that this build upgraded (`outcome:
- * upgraded`) or parked (`outcome: parked`, with `reason`), by `name`.
+ * upgraded`) or parked (`outcome: parked`, with `reason`), and this build's
+ * own that an older one had parked (`outcome: restored`), by `name`.
  *
  * @category metrics
  * @since 0.3.0
  */
 export const carried = Metric.counter("outbox_carried", {
-  description: "Stored outbox writes from an older build, upgraded or parked, by mutation name, outcome and reason",
+  description:
+    "Stored outbox writes from another build, upgraded, parked or restored, by mutation name, outcome and reason",
   incremental: true
 })
 
@@ -397,8 +406,14 @@ const KEY_PREFIX = "tx:"
 const HELD_INDEX = "outbox:held"
 const ORDER_MIGRATION = "outbox:admission-migration"
 const ADMISSION_COUNTER = "outbox:admission-counter"
+// Writes taken back unsent, newest last. A missing row alone would tell another program its write was sent.
+const WITHDRAWN_INDEX = "outbox:withdrawn"
+const WITHDRAWN_KEPT = 256
 // Where a parked write waits: the library never loads it.
 const PARKED_PREFIX = "parked:"
+// What stands for no parked write where the storage kept a parked copy it was told to delete. An older build reads it
+// as damaged, which parks nothing either.
+const UNPARKED = JSON.stringify({ unparked: true })
 
 /** A parked write as stored: why, its mutation's name, and the write as the library stored it. */
 interface StoredParked {
@@ -464,10 +479,40 @@ const isParked = async (storage: StorageAdapter, id: string) => {
 }
 
 /**
+ * Puts a write an older build parked as `newer` back in the queue when this
+ * build can send it, under the write's lock. The parked copy blocks sending
+ * until it is gone, so a crash in between only leaves the write parked.
+ */
+const restoreNewer = async (
+  storage: StorageAdapter,
+  principal: Principal | undefined,
+  upgrade: OutboxUpgrade,
+  id: string
+): Promise<StoredParked | undefined> => {
+  const key = `${PARKED_PREFIX}${id}`
+  const value = await storage.get(key)
+  const parked = value === null ? undefined : readParked(value)
+  if (parked?.reason !== "newer" || !owns(principal, stampOf(parked.write))) return
+  const upgraded = upgrade.write(parked.write)
+  if (upgraded._tag === "Parked") return
+  await storage.set(`${KEY_PREFIX}${id}`, upgraded._tag === "Upgraded" ? upgraded.value : parked.write)
+  await storage.delete(key)
+  return parked
+}
+
+const restoredNewer = (name: string) =>
+  Effect.andThen(
+    Metric.update(Metric.withAttributes(carried, { name, outcome: "restored", reason: "newer" }), 1),
+    Effect.logInfo("outbox write restored").pipe(Effect.annotateLogs({ name, reason: "newer" }))
+  )
+
+/**
  * Upgrades every stored write an older build made, before the library loads
  * them: rewrites one it can bring forward, and moves one it can't to
- * `parked:<id>`. Each is logged and counted in `carried`; a storage that fails
- * leaves the write as it was, and the pass goes on to the next one.
+ * `parked:<id>`. A write an older build parked as `newer` returns to the
+ * queue when this build can send it. Each is logged and counted in `carried`;
+ * a storage that fails leaves the write as it was, and the pass goes on to the
+ * next one.
  */
 const carry = (storage: Options<never>["storage"], principal: Principal | undefined, upgrade: OutboxUpgrade) => {
   const logged = <E>(effect: Effect.Effect<void, E>) =>
@@ -514,9 +559,19 @@ const carry = (storage: Options<never>["storage"], principal: Principal | undefi
         Effect.annotateLogs({ name, reason: upgraded.reason, stage: "upgrade" })
       )
     })
+  const restore = (id: string) =>
+    Effect.gen(function*() {
+      const parked = yield* Effect.tryPromise(() =>
+        storage.withLock(`${KEY_PREFIX}${id}`, () => restoreNewer(storage, principal, upgrade, id))
+      )
+      if (parked) yield* restoredNewer(parked.name)
+    })
   return logged(Effect.gen(function*() {
     const keys = yield* Effect.tryPromise(() => storage.keys())
     for (const key of keys.filter((key) => key.startsWith(KEY_PREFIX))) yield* logged(one(key))
+    for (const key of keys.filter((key) => key.startsWith(PARKED_PREFIX))) {
+      yield* logged(restore(key.slice(PARKED_PREFIX.length)))
+    }
   })).pipe(Effect.withSpan("outbox.carry"))
 }
 
@@ -542,7 +597,7 @@ const stampedParkedIn = (
     const writes: Array<StampedParked> = []
     for (const key of keys.filter((key) => key.startsWith(PARKED_PREFIX))) {
       const stored = yield* Effect.tryPromise(() => storage.get(key))
-      if (stored === null) continue
+      if (stored === null || stored === UNPARKED) continue
       const parked = readParked(stored)
       if (parked === undefined) {
         yield* Effect.logWarning("outbox parked write unreadable").pipe(
@@ -590,6 +645,9 @@ const thrown = (name: string, message: string): Error => Object.assign(new Error
 
 // A write another principal queued, as it comes up to be sent: its mutation's `name`.
 class Sealed extends Data.TaggedError("Sealed")<{ readonly name: string }> {}
+
+// A write another program took back or parked before it was sent.
+class Taken extends Data.TaggedError("Taken") {}
 
 /**
  * What a write carries besides its rows: when it was made, the span it was made in, and the version of each payload
@@ -655,10 +713,16 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
       let inFlight: { readonly id: string; readonly retry: boolean } | undefined
       // Writes `withdraw` took back that the library hasn't reached yet: when it does, the send settles them unsent.
       const withdrawn = new Set<string>()
-      // Writes a `handoff` parked, until `discard` retires them: never sent, even when deleting the write failed.
+      // Writes a `handoff` parked, until `discard` retires them or a failed `handoff` queues them again: never sent.
       const handedOff = new Set<string>()
       // Each write this program made, until it settles: `withdraw` waits for it, so its rows are gone when it returns.
       const live = new Map<string, Promise<void>>()
+      // Writes that are over, by storage key, while the library retires their stored copies: whether a server answered.
+      const over = new Map<string, boolean>()
+      // The stored copies the storage failed to retire, until it does: never loaded, shown as held or sent again.
+      const residue = new Map<string, boolean>()
+      // The write `withdraw` is deleting, which must hear that the deletion failed.
+      let takingBack: string | undefined
 
       // Admission is the storage write of the write's own key; whoever waits on a write learns of it here.
       const admissions = new Map<string, Deferred.Deferred<void, NotAdmitted>>()
@@ -684,7 +748,7 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
         // Replay must wait for the same recovery barrier as admission after a leadership transfer.
         await sequenceReady
         const keys = (await options.storage.keys()).filter((key) =>
-          !key.startsWith("outbox:") && (sequenceKnown || !key.startsWith(KEY_PREFIX))
+          !key.startsWith("outbox:") && !residue.has(key) && (sequenceKnown || !key.startsWith(KEY_PREFIX))
         )
         // The library loads only writes at this build's versions: one the upgrade pass didn't reach stays stored
         // for a later start to carry.
@@ -733,7 +797,7 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
       const readStatus = (key: string, value: string | null) => {
         heldKeys.delete(key)
         ownedHeld.delete(key)
-        if (!key.startsWith(KEY_PREFIX) || value === null) return
+        if (!key.startsWith(KEY_PREFIX) || value === null || residue.has(key)) return
         const write = storedRow(value)
         if (write && !write.outboxPhase && (write.metadata?.held === true || write.lastError?.name === HELD)) {
           heldKeys.set(key, stampOf(value))
@@ -767,6 +831,18 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
           )
         )
       }
+      // A damaged support row is recomputed from the stored writes, which hold everything it said.
+      const rebuilt = (row: "counter" | "held" | "order") => {
+        run(Effect.logWarning("outbox support row rebuilt").pipe(Effect.annotateLogs({ row })))
+      }
+      // Remembers, or forgets, that a write was taken back unsent, for a program that still holds a copy of it.
+      const noteWithdrawn = (id: string, taken: boolean) =>
+        options.storage.withLock(WITHDRAWN_INDEX, async () => {
+          const others = storedNames(await options.storage.get(WITHDRAWN_INDEX)).entries.filter((other) => other !== id)
+          const ids = taken ? [...others, id].slice(-WITHDRAWN_KEPT) : others
+          if (ids.length > 0) await options.storage.set(WITHDRAWN_INDEX, JSON.stringify(ids))
+          else await options.storage.delete(WITHDRAWN_INDEX)
+        })
       const indexedRow = async (key: string) => {
         const value = await options.storage.get(key)
         const parked = value !== null && await isParked(options.storage, key.slice(KEY_PREFIX.length))
@@ -777,10 +853,9 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
         indexDirty = true
         return options.storage.withLock(HELD_INDEX, async () => {
           // A failed publication can overlap another tab's settlement or hold. Recheck every affected row before repair.
-          const keys = new Set<string>([
-            ...JSON.parse(await options.storage.get(HELD_INDEX) ?? "[]"),
-            ...heldKeys.keys()
-          ])
+          const index = storedNames(await options.storage.get(HELD_INDEX))
+          if (index.damaged) rebuilt("held")
+          const keys = new Set<string>([...index.entries, ...heldKeys.keys()])
           const rows = await Promise.all([...keys].map(indexedRow))
           for (const [key, value] of rows) readStatus(key, value)
           reportHeld()
@@ -791,8 +866,7 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
       }
       const reconcile = async (readOnly = false) => {
         // A durable plan makes a partially written migration resume with the same order after a crash.
-        type Assignment = { key: string; sequence: number }
-        const apply = async (plan: Array<Assignment>) => {
+        const apply = async (plan: ReadonlyArray<Assignment>) => {
           const pending: Array<Assignment> = []
           for (const item of plan) {
             await options.storage.withLock(item.key, async () => {
@@ -812,7 +886,11 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
           else await options.storage.delete(ORDER_MIGRATION)
           return pending
         }
-        const plan: Array<Assignment> = JSON.parse(await options.storage.get(ORDER_MIGRATION) ?? "[]")
+        const { damaged: planDamaged, entries: plan } = storedPlan(await options.storage.get(ORDER_MIGRATION))
+        if (!readOnly && planDamaged) {
+          rebuilt("order")
+          await options.storage.delete(ORDER_MIGRATION)
+        }
         const pending = !readOnly && plan.length > 0 ? await apply(plan) : plan
         const rows: Array<[string, string | null]> = []
         const keys = new Set(await options.storage.keys())
@@ -856,9 +934,11 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
         reportHeld()
         if (!readOnly) {
           // Recovery scans once under the admission lock. The counter never moves backward, even with sealed rows.
-          const counter = await options.storage.get(ADMISSION_COUNTER)
-          let maximum = Number(counter ?? 0)
-          if (!Number.isSafeInteger(maximum) || maximum < 0) throw new Error("Invalid admission counter")
+          const counter = storedCounter(await options.storage.get(ADMISSION_COUNTER))
+          // A sequence is never below the time its write was queued, so the clock and the stored rows, sealed ones
+          // included, cover every sequence a lost counter allowed.
+          if (counter === undefined) rebuilt("counter")
+          let maximum = counter ?? run(Clock.currentTimeMillis)
           for (const [, value] of rows) {
             if (value === null) continue
             const row = storedRow(value)
@@ -866,9 +946,9 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
             const prior = row.metadata?.admissionSequence ?? new Date(row.createdAt).getTime()
             if (Number.isFinite(prior)) maximum = Math.max(maximum, prior)
           }
-          if (maximum > Number(counter ?? 0)) await options.storage.set(ADMISSION_COUNTER, String(maximum))
+          if (maximum !== counter) await options.storage.set(ADMISSION_COUNTER, String(maximum))
         }
-        sequenceKnown = !readOnly || (!ambiguous && plan.length === 0)
+        sequenceKnown = !readOnly || (!ambiguous && !planDamaged && plan.length === 0)
       }
       let invalidated = false
       let refreshing: Promise<void> | undefined
@@ -879,11 +959,11 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
           invalidated = false
           // An incomplete index cannot revoke unpublished local membership. Rows decide whether each hold survives.
           const keys = new Set<string>([
-            ...JSON.parse(await options.storage.get(HELD_INDEX) ?? "[]"),
+            ...storedNames(await options.storage.get(HELD_INDEX)).entries,
             ...heldKeys.keys()
           ])
           const rows = await Promise.all([...keys].map(indexedRow))
-          const indexed = new Set<string>(JSON.parse(await options.storage.get(HELD_INDEX) ?? "[]"))
+          const indexed = new Set(storedNames(await options.storage.get(HELD_INDEX)).entries)
           heldKeys.clear()
           ownedHeld.clear()
           for (const [key, value] of rows) readStatus(key, value)
@@ -924,22 +1004,61 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
           }
         }
       }
+      // Deletes a write's stored copy, whether it was sent, refused or taken back.
+      const remove = (key: string, answered: boolean) =>
+        options.storage.withLock(key, async () => {
+          if (options.principal !== undefined && sealed(key, await options.storage.get(key))) return false
+          // An older build's tab can park a write while this one sends it, and a failed `handoff` can leave `UNPARKED`.
+          // A server answered, so nothing parked under its id is unsent.
+          if (answered) await options.storage.delete(`${PARKED_PREFIX}${key.slice(KEY_PREFIX.length)}`)
+          await options.storage.delete(key)
+          return true
+        })
+      // Retires again what the storage failed to, once an admission, a stored retry or `retryNow` finds it working.
+      // Nothing waits for it: a row's lock can be held as long as a feature takes a parked write.
+      const sweep = () => {
+        for (const [key, answered] of residue) {
+          void track(
+            remove(key, answered).then(() => {
+              residue.delete(key)
+              changed()
+            }).catch(() => undefined)
+          )
+        }
+      }
       // Every admission awaits the executor's original initialization promise. Keep fallible replay
       // outside that promise so a failed first scan can be recovered without replacing the executor.
       let initializing = true
       const storage: StorageAdapter = {
         get: async (key) => {
-          const stored = await options.storage.get(key)
-          return sealed(key, stored) ? null : stored
+          try {
+            const stored = await options.storage.get(key)
+            return sealed(key, stored) ? null : stored
+          } catch (error) {
+            // Without a row to mark as over, the library goes on to delete it.
+            if (over.has(key)) return null
+            throw error
+          }
         },
         keys: () => initializing ? Promise.resolve([]) : ownKeys(),
         delete: (key) =>
           track((async () => {
-            const removed = await options.storage.withLock(key, async () => {
-              if (options.principal !== undefined && sealed(key, await options.storage.get(key))) return false
-              await options.storage.delete(key)
-              return true
-            })
+            const answered = over.get(key) === true
+            let removed = true
+            try {
+              removed = await remove(key, answered)
+            } catch (error) {
+              if (takingBack === key) throw error
+              // The library stops every send and admission for good when it can't retire a write that is over. The
+              // write keeps the answer it got, and the storage is tried again by a later step (`sweep`).
+              residue.set(key, answered)
+              run(
+                Effect.logWarning("outbox couldn't retire a settled write").pipe(
+                  Effect.annotateLogs({ error: errorName(error) })
+                )
+              )
+            }
+            over.delete(key)
             if (removed) await serialize(() => updateHeld(key, null))
           })()),
         clear: async () => {
@@ -970,8 +1089,11 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
                       throw thrown("OutboxNotLeader", "Leadership ended before admission.")
                     }
                     // The shared counter also fences queued callbacks from an earlier leadership term.
-                    const maximum = Number(await options.storage.get(ADMISSION_COUNTER) ?? 0)
-                    if (!Number.isSafeInteger(maximum) || maximum < 0) {
+                    const maximum = storedCounter(await options.storage.get(ADMISSION_COUNTER))
+                    if (maximum === undefined) {
+                      // Recovery rebuilds it, after this admission lets the lock go.
+                      sequenceKnown = false
+                      void recover()
                       throw new Error("Invalid admission counter")
                     }
                     const sequence = Math.max(maximum + 1, write.metadata?.queuedAt ?? 0)
@@ -1023,6 +1145,8 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
                 await options.storage.set(key, value)
               })
             } catch (error) {
+              // The marker only spares a crash from sending again: deleting the row is what retires the write.
+              if (over.has(key)) return null
               if (admission) {
                 run(
                   Deferred.fail(
@@ -1043,7 +1167,7 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
             return persisted
           }
           const operation = key.startsWith(KEY_PREFIX) && admissionMetadata.has(id) ? withAdmission(persist) : persist()
-          return track(operation.then((stored) => serialize(() => updateHeld(key, stored))))
+          return track(operation.then((stored) => serialize(() => updateHeld(key, stored))).then(sweep))
         }
       }
 
@@ -1092,16 +1216,32 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
             if (!sequenceKnown) return "defer" as const
             const key = `${KEY_PREFIX}${id}`
             return options.storage.withLock(key, async () => {
+              // A missing row was sent and deleted by another program, unless one took it back.
+              const missing = async () =>
+                storedNames(await options.storage.get(WITHDRAWN_INDEX)).entries.includes(id)
+                  ? "taken" as const
+                  : "sent_elsewhere" as const
+              // Whether the write is parked for good. An older build's tab parks this build's writes as `newer`, and
+              // this one can still send those, so they go back in the queue.
+              const kept = async () => {
+                if (!await isParked(options.storage, id)) return false
+                const restored = options.upgrade === undefined
+                  ? undefined
+                  : await restoreNewer(options.storage, options.principal, options.upgrade, id)
+                if (restored) run(restoredNewer(restored.name))
+                return restored === undefined
+              }
               let value: string | null
               try {
-                if (await isParked(options.storage, id)) return "withdrawn" as const
+                if (await kept()) return "taken" as const
                 value = await options.storage.get(key)
               } catch {
                 // A retry update for a missing row rejects its live receipt. Confirm absence under
                 // the lock, but never authorize a send from a second read after a failed claim.
-                return await options.storage.get(key) === null ? "sent_elsewhere" as const : "defer" as const
+                if (await kept()) return "taken" as const
+                return await options.storage.get(key) !== null ? "defer" as const : await missing()
               }
-              if (value === null) return "sent_elsewhere" as const
+              if (value === null) return await missing()
               if (sealed(key, value)) return "sealed" as const
               const row = storedRow(value)
               if (row?.outboxPhase !== undefined) return "sent_elsewhere" as const
@@ -1174,9 +1314,10 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
           inFlight = { id, retry: false }
           return "sent" as const
         }))
-        // Succeeds with whether the write reached a server, which clears `failing`: a withdrawn one never did. A sealed
-        // one fails, so its rows roll back; the library's delete leaves it in the storage, which is another's.
-        type Delivery = Effect.Effect<boolean | "defer", Refused | Retry | Sealed, R>
+        // Succeeds with whether the write reached a server, which clears `failing`: one `withdraw` took back here never
+        // did, and its waiter has heard. One another program took back fails, so its waiter hears it wasn't sent. A
+        // sealed one fails, so its rows roll back; the library's delete leaves it in the storage, which is another's.
+        type Delivery = Effect.Effect<boolean | "defer", Refused | Retry | Sealed | Taken, R>
         const program = Effect.flatMap(claim, (claimed): Delivery =>
           claimed === "sent"
             ? Effect.as(sending, true)
@@ -1190,6 +1331,8 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
                 Effect.fail(new Sealed({ name }))
               )
             )
+            : claimed === "taken"
+            ? Effect.andThen(outcome("withdrawn"), Effect.fail(new Taken()))
             : Effect.as(outcome(claimed), claimed === "sent_elsewhere")).pipe(
             Effect.withSpan("outbox.send", {
               attributes: { name, attempt },
@@ -1200,6 +1343,7 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
           if (Exit.isSuccess(exit)) {
             if (exit.value === "defer") throw thrown(RETRY, "The pending write could not be confirmed.")
             sends.delete(id)
+            over.set(`${KEY_PREFIX}${id}`, exit.value)
             if (exit.value) {
               setStatus({ failing: null })
             }
@@ -1216,11 +1360,14 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
             throw thrown(error.value.held ? HELD : RETRY, "The write didn't get through; it is sent again.")
           }
           sends.delete(id)
+          const tag = Option.isSome(error) ? error.value._tag : "Defect"
+          over.set(`${KEY_PREFIX}${id}`, tag === "Refused" || tag === "Defect")
+          if (tag === "Taken") throw thrown(WITHDRAWN, "Another program took the write back before it was sent.")
           setStatus({ failing: null })
-          throw Option.isSome(error)
-            ? error.value._tag === "Sealed"
-              ? thrown("OutboxSealed", "Another principal queued the write; it is never sent as this one.")
-              : thrown("OutboxRefused", "The server refused the write.")
+          throw tag === "Sealed"
+            ? thrown("OutboxSealed", "Another principal queued the write; it is never sent as this one.")
+            : tag === "Refused"
+            ? thrown("OutboxRefused", "The server refused the write.")
             : thrown("OutboxDefect", "The write failed with a defect.")
         })
       }
@@ -1430,6 +1577,16 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
         }).pipe(Semaphore.withPermits(creating, 1))
 
       const notWithdrawn = (reason: NotWithdrawn["reason"]) => new NotWithdrawn({ reason })
+      // Queues a parked write again when the storage kept its queued copy, so a failed `handoff` changes nothing.
+      // False when it stays parked: the queued copy is gone after all, or the storage takes no change.
+      const unpark = (id: string) =>
+        options.storage.withLock(`${KEY_PREFIX}${id}`, async () => {
+          if (await options.storage.get(`${KEY_PREFIX}${id}`) === null) return false
+          const key = `${PARKED_PREFIX}${id}`
+          await options.storage.delete(key).catch(() => options.storage.set(key, UNPARKED))
+          handedOff.delete(id)
+          return true
+        }).catch(() => false)
       const takeBack = (idempotencyKey: string, name: string | undefined, retain = false) =>
         permit.withPermit(Effect.uninterruptible(Effect.gen(function*() {
           // A follower's view of the storage is no lock: the leader may be sending the write.
@@ -1471,15 +1628,34 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
             if (reason !== undefined) return yield* notWithdrawn(reason)
             handedOff.add(write.id)
           }
+          // Another program can hold a copy of a write that wasn't made here, and must hear it wasn't sent.
+          const elsewhere = !live.has(write.id)
           yield* Effect.tryPromise({
-            try: () => executor.removeFromOutbox(write.id),
+            try: async () => {
+              // A handed-off write is noted once its feature has it: until then the parked copy says so.
+              const note = elsewhere && !retain
+              if (note) await noteWithdrawn(write.id, true)
+              takingBack = `${KEY_PREFIX}${write.id}`
+              try {
+                await executor.removeFromOutbox(write.id)
+                return
+              } catch (error) {
+                // Still queued, so it is sent as usual.
+                if (note) await noteWithdrawn(write.id, false)
+                if (!retain || await unpark(write.id)) throw error
+              } finally {
+                takingBack = undefined
+              }
+              // Parked for good, so a stored copy that stays can't be sent.
+              await executor.removeFromOutbox(write.id)
+            },
             catch: () => notWithdrawn("storage")
           })
           withdrawn.add(write.id)
           // Rejects the waiter of a write made here, whose transaction rolls its rows back, or rolls back a restored
           // write's rows at once.
           executor.rejectTransaction(write.id, thrown(WITHDRAWN, "The write was withdrawn before it was sent."))
-          return write
+          return { ...write, elsewhere }
         }))).pipe(
           Effect.tap((write) => Effect.promise(() => live.get(write.id) ?? Promise.resolve())),
           Effect.tap((write) =>
@@ -1501,7 +1677,7 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
 
       // Carry, handoff, recovery and discard all use the transaction lock. No stale scan can deliver a
       // retired record, and a failed residual deletion leaves the recovery record in place.
-      const retire = (id: string, offer?: StampedParked) =>
+      const retire = (id: string, elsewhere: boolean, offer?: StampedParked) =>
         Effect.gen(function*() {
           const key = `${PARKED_PREFIX}${id}`
           const tx = `${KEY_PREFIX}${id}`
@@ -1525,6 +1701,7 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
                 if (await options.storage.get(key) !== stored) return
               }
               if (!owns(options.principal, stampOf(parked.write))) return
+              if (elsewhere) await noteWithdrawn(id, true)
               await options.storage.delete(key)
               handedOff.delete(id)
               return { parked, discarded: true }
@@ -1543,20 +1720,28 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
             Effect.annotateLogs({ error: errorName(error) })
           )
         ))
-      const discard: Service["discard"] = (id) => retire(id)
+      const discard: Service["discard"] = (id) => retire(id, true)
 
+      const offers = new Map<string, Array<StampedParked>>()
       for (const offer of yield* stampedParkedIn(options.storage, options.principal)) {
-        if (!owns(options.principal, offer.stamp)) continue
-        const { id, name, reason } = offer.write
-        if (options.parked?.[name]) yield* retire(id, offer)
+        const { name, reason } = offer.write
+        if (options.parked?.[name]) offers.set(name, [...offers.get(name) ?? [], offer])
         else yield* Effect.logWarning("outbox write parked").pipe(Effect.annotateLogs({ name, reason, stage: "load" }))
       }
+      // A feature takes its writes in turn, beside the others and in the background: one that never answers holds back
+      // only its own, never the outbox.
+      yield* Effect.forEach(
+        offers.values(),
+        (own) => Effect.forEach(own, (offer) => retire(offer.write.id, true, offer), { discard: true }),
+        { concurrency: "unbounded", discard: true }
+      ).pipe(Effect.forkScoped)
 
       return Outbox.of({
         admission: (name, key) => Effect.sync(() => Option.fromUndefinedOr(receipt(name, key))),
         transact,
         status: SubscriptionRef.changes(status),
         retryNow: Effect.sync(() => {
+          sweep()
           // A settled executor has no transaction left to trigger storage repair.
           // The public retry signal stays synchronous for input handlers; storage maintenance joins its existing chain.
           void serialize(async () => {
@@ -1580,7 +1765,7 @@ export const layer = <R>(options: Options<R>): Layer.Layer<Outbox, never, R> =>
           Effect.gen(function*() {
             const write = yield* takeBack(key, name, true)
             yield* accept
-            yield* discard(write.id)
+            yield* retire(write.id, write.elsewhere)
           }),
         parked: parkedIn(options.storage, options.principal),
         discard

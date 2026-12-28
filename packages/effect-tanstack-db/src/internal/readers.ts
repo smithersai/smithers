@@ -10,8 +10,10 @@ import {
   SyncCleanupError,
   type Transaction as TanStackTransaction
 } from "@tanstack/db"
+import type * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Queue from "effect/Queue"
+import type * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 import { type Change, type Key, LoadFailed, MutationRefused, type Transaction, TransactionFailed } from "./model.ts"
 import { telemetryKind } from "./telemetry.ts"
@@ -21,16 +23,41 @@ type Readable<A extends object, K extends Key> = Pick<
   "toArray" | "preload" | "subscribeChanges"
 >
 
+// The streams reading each collection, ended as its scope closes. TanStack DB's own statuses can't end them: a
+// collection in `error` can become `ready` again, and its streams then go on.
+const streams = new WeakMap<object, Set<() => void>>()
+
 /**
- * Cleans a collection up as its scope closes. A cleanup that fails is logged
- * as `collection cleanup failed` with the collection kind and a fixed error
- * category. A cleanup failure never fails the scope.
+ * Runs `end` as `collection`'s scope closes, unless the surrounding scope
+ * closes first.
+ *
+ * @category lifecycle
+ * @since 0.4.0
+ */
+export const endsWith = (collection: object, end: () => void): Effect.Effect<void, never, Scope.Scope> =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const ends = streams.get(collection) ?? new Set()
+      streams.set(collection, ends.add(end))
+      return ends
+    }),
+    (ends) => Effect.sync(() => ends.delete(end))
+  ).pipe(Effect.asVoid)
+
+/**
+ * Cleans a collection up as its scope closes, and ends the streams reading
+ * it. A cleanup that fails is logged as `collection cleanup failed` with the
+ * collection kind and a fixed error category. A cleanup failure never fails
+ * the scope.
  *
  * @category lifecycle
  * @since 0.1.0
  */
 export const release = (collection: Pick<TanStackCollection<any, any, any>, "id" | "cleanup">): Effect.Effect<void> =>
-  Effect.tryPromise(() => collection.cleanup()).pipe(
+  Effect.tryPromise(() => {
+    for (const end of streams.get(collection) ?? []) end()
+    return collection.cleanup()
+  }).pipe(
     Effect.catch((error) =>
       Effect.flatMap(telemetryKind(collection.id), (kind) =>
         Effect.logWarning("collection cleanup failed").pipe(
@@ -64,7 +91,8 @@ export const preload = <A extends object, K extends Key>(
   Effect.tryPromise({ try: () => collection.preload(), catch: (cause) => new LoadFailed({ cause }) })
 
 /**
- * A collection's changes as a `Stream`, subscribed when the stream starts.
+ * A collection's changes as a `Stream`, subscribed when the stream starts and
+ * ended as the collection's scope closes.
  *
  * @category reads
  * @since 0.1.0
@@ -75,7 +103,7 @@ export const changes = <A extends object, K extends Key>(
 ): Stream.Stream<ReadonlyArray<Change<A, K>>> =>
   // Subscribes as the stream starts, in the stream's own fiber, so no change after that is missed.
   Stream.unwrap(Effect.gen(function*() {
-    const queue = yield* Queue.unbounded<ReadonlyArray<Change<A, K>>>()
+    const queue = yield* Queue.unbounded<ReadonlyArray<Change<A, K>>, Cause.Done>()
     yield* Effect.acquireRelease(
       Effect.sync(() =>
         // `false`, not absent: without initial state TanStack DB then delivers every change, including those to
@@ -86,12 +114,14 @@ export const changes = <A extends object, K extends Key>(
       ),
       (subscription) => Effect.sync(() => subscription.unsubscribe())
     )
+    yield* endsWith(collection, () => Queue.endUnsafe(queue))
     return Stream.fromQueue(queue)
   }))
 
 /**
  * The first row that satisfies `match`: one there now, or the first a change
- * then shows. It stops listening once it has one, or is interrupted.
+ * then shows. It stops listening once it has one, is interrupted, or `match`
+ * throws, which is a defect of the waiter alone, never of the write shown.
  *
  * @category reads
  * @since 0.2.0
@@ -104,12 +134,19 @@ export const awaitRow = <A extends object, K extends Key>(
     let found = false
     // TanStack DB hands over the rows there now inside `subscribeChanges`, before it returns the subscription.
     const listening: { subscription?: { readonly unsubscribe: () => void } } = {}
-    const subscription = collection.subscribeChanges((batch) => {
-      const shown = batch.find((message) => message.type !== "delete" && match(message.value))
-      if (shown === undefined) return
+    const settle = (result: Effect.Effect<A>) => {
       found = true
       listening.subscription?.unsubscribe()
-      resume(Effect.succeed(shown.value))
+      resume(result)
+    }
+    const subscription = collection.subscribeChanges((batch) => {
+      // TanStack DB calls this inside the writer's own call, so an error thrown here would refuse a write it applied.
+      try {
+        const shown = batch.find((message) => message.type !== "delete" && match(message.value))
+        if (shown !== undefined) settle(Effect.succeed(shown.value))
+      } catch (error) {
+        settle(Effect.die(error))
+      }
     }, { includeInitialState: true })
     listening.subscription = subscription
     if (found) subscription.unsubscribe()

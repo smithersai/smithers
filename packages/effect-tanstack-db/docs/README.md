@@ -31,7 +31,8 @@ scope.
   every later change, including changes to rows that existed before. With
   `initial`, the current rows come first. `LiveQuery.rows` streams the whole
   result: once when the stream starts, then the current result after changes.
-  Slow consumers coalesce pending notifications into one snapshot.
+  Slow consumers coalesce pending notifications into one snapshot. Streams end
+  as the scope of what they read closes.
 - **Pure query expressions.** `Query` re-exports TanStack DB's comparisons,
   logic, null checks, `coalesce` and `caseWhen` as they are: they build data
   and run nothing. Nothing else from TanStack DB is re-exported.
@@ -39,7 +40,7 @@ scope.
   (OPFS in a tab, a file in Node) through TanStack DB's persistence. A
   collection made with `persist`, or with `Collection.persisted`, restores its
   rows from it before the network answers; `restored` waits for them. When the
-  database can't open, rows stay in memory: the layer logs
+  database can't open or be shared, rows stay in memory: the layer logs
   `persistence unavailable` and never fails. With a `lock`, one of the
   programs sharing the database stores what each synced collection syncs, and
   the others take their rows from the database.
@@ -50,6 +51,8 @@ scope.
   admits a write; a follower gets `NotAdmitted`, never the library's
   online-only path. `withdraw` takes back a write not sent yet, under the lock
   a send claims its write with, so a write is never both sent and taken back.
+  A write another tab parks or takes back fails `settled`. A storage failure
+  or a damaged support row never stops later writes.
 - **Device data across builds.** `Migrations` declares each stored
   collection's and outbox payload's versions, brings an older build's store to
   this build's before anything reads it, upgrades or parks the writes an older

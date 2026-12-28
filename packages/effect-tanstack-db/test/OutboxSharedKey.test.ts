@@ -219,6 +219,7 @@ describe("a parked value the outbox can't read", () => {
           ...shared,
           parked: { save: (write) => Effect.sync(() => (offered.push(write.id), false)) }
         })
+        yield* Effect.promise(() => until(() => expect(offered).toEqual(["good"])))
         const listed = (yield* outbox.parked).map((parked) => parked.id)
         // Whose an unreadable value is can't be told, so discarding it leaves it; a readable one goes.
         for (const [key] of malformed) yield* outbox.discard(key)
@@ -284,9 +285,13 @@ describe("a parked value the outbox can't read", () => {
       })
       const next = yield* outbox.transact("archive", { idempotencyKey: "n" }, Effect.asVoid(notes.insert(note("a", 2))))
       yield* next.settled
+      yield* Effect.promise(() =>
+        until(() =>
+          expect([...shared.storage.entries.keys()].sort()).toEqual(["outbox:admission-counter", "outbox:withdrawn"])
+        )
+      )
     }))
     expect(taken).toEqual(["save"])
     expect(shared.sent).toEqual(["archive:n"])
-    expect([...shared.storage.entries.keys()].filter((key) => key !== "outbox:admission-counter")).toEqual([])
   })
 })

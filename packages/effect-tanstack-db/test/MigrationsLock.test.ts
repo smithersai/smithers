@@ -28,6 +28,7 @@ const registry = (options: {
   readonly retired?: ReadonlyArray<Migrations.Retired>
   readonly renamed?: Readonly<Record<string, string>>
   readonly retiredMutations?: ReadonlyArray<string>
+  readonly retiredPayloads?: ReadonlyArray<string>
 }) =>
   Migrations.registry({
     stores: [
@@ -39,7 +40,8 @@ const registry = (options: {
       payloads: options.payload === undefined ? [] : [options.payload],
       mutations: options.mutations ?? [],
       ...(options.renamed === undefined ? {} : { renamed: options.renamed }),
-      ...(options.retiredMutations === undefined ? {} : { retired: options.retiredMutations })
+      ...(options.retiredMutations === undefined ? {} : { retired: options.retiredMutations }),
+      ...(options.retiredPayloads === undefined ? {} : { retiredPayloads: options.retiredPayloads })
     }
   })
 
@@ -158,9 +160,46 @@ describe("the lock", () => {
     expect(Migrations.check(declared, lock).filter(({ problem }) => problem !== "unrecorded")).toEqual([])
     const next = recorded(declared, lock)
     expect(next.stores["drafts"]).toEqual({ kind: "local", versions: { 1: Migrations.fingerprint(V1) }, retired: true })
-    expect(next.mutations).toEqual(["ask.v2"])
+    expect(next.mutations).toEqual(["ask.v2", "ask"])
     // A retired store stays in the lock, so dropping its declaration later is still no problem.
-    expect(Migrations.check(registry({ payload: asking(1), mutations: ["ask.v2"] }), next)).toEqual([])
+    const later = registry({ payload: asking(1), mutations: ["ask.v2"], renamed: { ask: "ask.v2" } })
+    expect(Migrations.check(later, next)).toEqual([])
+  })
+
+  test("a renamed mutation's earlier names stay recorded until each is retired", () => {
+    const first = recorded(registry({ mutations: ["ask"] }))
+    const second = recorded(registry({ mutations: ["ask.v2"], renamed: { ask: "ask.v2" } }), first)
+    const chained = registry({ mutations: ["ask.v3"], renamed: { ask: "ask.v2", "ask.v2": "ask.v3" } })
+    const third = recorded(chained, second)
+    expect(third.mutations).toEqual(["ask.v3", "ask", "ask.v2"])
+    expect(Migrations.check(chained, third)).toEqual([])
+    // A build that forgets the first rename would park the writes still queued under it.
+    const forgetful = registry({ mutations: ["ask.v3"], renamed: { "ask.v2": "ask.v3" } })
+    expect(Migrations.check(forgetful, third)).toEqual([{ store: "ask", problem: "mutation_removed" }])
+    const retiring = registry({
+      mutations: ["ask.v3"],
+      renamed: { "ask.v2": "ask.v3" },
+      retiredMutations: ["ask", "ask.v3"]
+    })
+    // A declared name stays even when it is listed as retired.
+    expect(recorded(retiring, third).mutations).toEqual(["ask.v3", "ask.v2"])
+  })
+
+  test("a retired payload stays recorded as retired, and its key can't come back with another schema", () => {
+    const lock = recorded(registry({ payload: asking(1), mutations: ["ask"] }))
+    const retiring = registry({ mutations: ["ask"], retiredPayloads: ["asking", "never-recorded"] })
+    expect(Migrations.check(retiring, lock)).toEqual([])
+    const next = recorded(retiring, lock)
+    expect(next.payloads).toEqual({
+      asking: { kind: "payload", versions: { 1: Migrations.fingerprint(V1) }, retired: true }
+    })
+    // A later build may drop the declaration.
+    const later = recorded(registry({ mutations: ["ask"] }), next)
+    expect(later.payloads).toEqual(next.payloads)
+    const reused = registry({ payload: Migrations.payload({ key: "asking", versions: [V2] }), mutations: ["ask"] })
+    expect(Migrations.check(reused, later)).toEqual([
+      { store: "asking", problem: "changed_without_version", version: 1 }
+    ])
   })
 
   test("first cannot erase recorded local history, except for disposable rows", () => {

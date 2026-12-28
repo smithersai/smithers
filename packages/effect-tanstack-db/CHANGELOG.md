@@ -4,6 +4,26 @@
 
 ### Fixed
 
+- One storage failure while retiring a sent write no longer stops the outbox.
+  The write keeps its answer, later writes are sent, and the stored copy is
+  deleted once the storage works. A damaged counter, held index or order plan
+  is rebuilt from the stored writes.
+- `settled` fails with `OutboxWithdrawn` for a write another tab parked or took
+  back. It used to succeed though nothing was sent. A write an older build's tab
+  parked as `newer` returns to the queue.
+- `Options.parked` handlers run in the background and can't stop the outbox
+  from starting. A `handoff` that can't delete the queued write leaves it queued,
+  as its `NotWithdrawn` says. It used to stay parked and settle as sent.
+- An `awaitRow` predicate, `observeSync` callback or `onSyncCommit` that throws
+  no longer refuses the write it observed. Observer failures are counted in
+  `Collection.observerFailures`.
+- `changes` and `rows` streams end with the scope of what they read.
+- `isSynced` and `pendingWrites` count outbox writes, restored ones included.
+- `Persistence.layer` falls back to memory when `coordinator` or `make` throws,
+  and closes a database that opens after an interruption.
+- Mutation renames chain, a rename to nowhere is refused, and the schema lock
+  keeps earlier names until they are retired.
+
 - Closing a journal before its first subscription releases pending cursor
   waits. A source that ends without a snapshot now fails preload.
 - Persisted sync with an open database and a lock rejects missing or blank
@@ -62,6 +82,8 @@
 
 ### Added
 
+- `Migrations.registry({ generation })` lets a rollback prepare a device again,
+  and `OutboxDeclaration.retiredPayloads` retires a payload.
 - `LiveQuery.make(query, { getKey })` keys each result row itself, so a join's
   row keeps its source collection's key.
 - `Persistence`: TanStack DB's SQLite persistence as an Effect service.
