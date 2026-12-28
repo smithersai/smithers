@@ -4,7 +4,8 @@
  * runs the one the person picks, takes a provider's API key for this session,
  * offers the practice repair, and starts the TUI once a model is connected.
  *
- * Nothing here signs anybody in unasked or writes a file. A sign-in is the
+ * Nothing here signs anybody in unasked, and the only file it writes is
+ * `tui.log`, with the raw text of a failure. A sign-in is the
  * provider's own command, run on this terminal, and it keeps what it stores.
  * Using a Codex login takes the person's own choice, and lasts for this
  * session. So does an API key: it is typed with the terminal's echo off, sent
@@ -19,6 +20,8 @@ import { Effect, Redacted } from "effect"
 import { spawn, spawnSync } from "node:child_process"
 import { createInterface } from "node:readline"
 import { tuiRuntime } from "./effect-boundary.ts"
+import * as Failures from "./failures.ts"
+import * as Log from "./log.ts"
 import * as Models from "./models.ts"
 import { which } from "./subprocess.ts"
 import * as Timer from "./timer.ts"
@@ -227,7 +230,7 @@ export const menu = (host: Host, environment: NodeJS.ProcessEnv): Effect.Effect<
       if (choice.act === "practice") {
         const outcome = yield* host.practice.pipe(
           Effect.map(Try.render),
-          Effect.catch((error) => Effect.succeed(error.message))
+          Effect.catch((error) => Effect.sync(() => Failures.line("practice", error, `Details: ${Log.path()}`)))
         )
         terminal.write(`\n${outcome}\n`)
         heading = "No model is connected yet."
@@ -286,7 +289,7 @@ const stopMs = 1000
 export const runSignIn: NonNullable<Host["signIn"]> = ({ args, command, executable }, environment) =>
   Effect.callback((resume) => {
     const unstarted = (error: unknown) =>
-      resume(Effect.succeed(`\`${command}\` could not start: ${error instanceof Error ? error.message : error}`))
+      resume(Effect.sync(() => `\`${command}\` could not start. ${Failures.detailsIn(error, "failure.sign-in")}`))
     try {
       const child = spawn(executable, [...args], { stdio: "inherit", env: environment })
       const ended = new Promise<void>((resolve) => {

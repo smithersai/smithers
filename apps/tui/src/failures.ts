@@ -58,6 +58,7 @@ export type Act =
   | "harness"
   | "memory"
   | "monitor"
+  | "practice"
   | "resume"
   | "retry"
   | "save"
@@ -81,6 +82,7 @@ const unknownSentence: Readonly<Record<Act, string>> = {
   harness: "The workspace could not be reached.",
   memory: "Memory could not be recalled.",
   monitor: "The monitor stopped.",
+  practice: "The practice repair could not run.",
   resume: "That conversation could not be opened.",
   retry: "The retry could not start.",
   save: "The flow was not saved.",
@@ -202,6 +204,15 @@ const saving: Readonly<Record<string, string>> = {
   flow_contract_failed: "The flow no longer matches its fixture."
 }
 
+/** The practice repair's refusals, by the code `smthrs try` gives them. */
+const practice: Readonly<Record<string, string>> = {
+  practice_unavailable: "The practice repair could not run; it needs a writable TMPDIR.",
+  practice_check_unexpected: "The practice check did not fail as it should before the repair.",
+  practice_recheck_failed: "The practice repair did not pass its recheck."
+}
+
+const refused: Readonly<Record<string, string>> = { ...saving, ...practice }
+
 const grant: Readonly<Record<Permission.GrantStoreError["code"], UserFailureCopy>> = {
   duplicate_request: copy("user", "That request was already answered."),
   request_not_found: copy("user", "That request is gone; it was answered or withdrawn."),
@@ -221,7 +232,7 @@ export const registry: UserFailureRegistry<Known> = {
   "/cli/Refused": (failure) =>
     copy(
       failure.fault,
-      Object.hasOwn(saving, failure.code) ? saving[failure.code]! : unknownSentence.command
+      Object.hasOwn(refused, failure.code) ? refused[failure.code]! : unknownSentence.command
     ),
   "@smthrs/capability/GrantStoreError": (failure) => grant[failure.code],
   AgentError: agent,

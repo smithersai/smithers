@@ -1995,7 +1995,7 @@ export const make: Effect.Effect<Service, never, Consensus | DurableWriter | Sql
               const row = (yield* selectRun(sql, runId))[0]
               if (row === undefined) return notFound
               if (!rowMatchesClaim(row, staleClaimant, claimedAtMs)) return claimChanged
-              if (claimedAtMs >= nowMs - heartbeatStaleAfterMs) return claimFresh
+              if (!provesDeath(evidence, observer) && claimedAtMs >= nowMs - heartbeatStaleAfterMs) return claimFresh
               const outcome = yield* consensus.recover(runId, staleClaimant, claimedAtMs, observer, nowMs, evidence)
               if (outcome._tag === "Rejected") {
                 // The strategy refused what the row admitted: as the strategy

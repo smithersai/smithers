@@ -388,7 +388,8 @@ describe("turns", () => {
     await successfulAnswer(started, "Printed")
     // Markdown lays the answer out after its first frame; a program under a second shows no time (b3043817c8).
     const folded = await tui.until(
-      (screen) => /Printed the requested lines\.\s*\n\s+ctrl\+o program(?: · \d+m?s)?\s*\n/.test(screen),
+      (screen) =>
+        /Printed the requested lines\.\s*\n\s+ctrl\+o program(?: · \d+m?s)? · \/save-flow to reuse\s*\n/.test(screen),
       5_000,
       "folded answer"
     )
@@ -494,6 +495,7 @@ describe("turns", () => {
     expect(Session.load(file)).toContainEqual({
       type: "user",
       at: expect.any(Number),
+      by: "user",
       text: "remember this deep project"
     })
     await first.tui.stop()

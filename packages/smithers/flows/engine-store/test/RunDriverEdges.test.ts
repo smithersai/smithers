@@ -245,7 +245,8 @@ describe("RunDriver missing and foreign rows", () => {
     runId: string,
     claimAgeMs: number,
     alive: boolean,
-    wrap: (store: RunStore.RunStore["Service"]) => RunStore.RunStore["Service"] = (store) => store
+    wrap: (store: RunStore.RunStore["Service"]) => RunStore.RunStore["Service"] = (store) => store,
+    crashed: Ownership.OwnerId = { hostId: owner.hostId, pid: 404, nonce: "crashed" }
   ) =>
     Effect.gen(function*() {
       let executions = 0
@@ -257,7 +258,6 @@ describe("RunDriver missing and foreign rows", () => {
         yield* store.create(runId, stateJson(EdgeFlow._tag))
         // A process that crashed between `claim` and `activate`.
         const claimedAtMs = yield* Clock.currentTimeMillis
-        const crashed = { hostId: owner.hostId, pid: 404, nonce: "crashed" }
         yield* store.claim(runId, { status: "pending", owner: null, heartbeatAtMs: null }, crashed, claimedAtMs)
         yield* TestClock.adjust(claimAgeMs)
         yield* driver.register(EdgeFlow, () =>
@@ -292,10 +292,32 @@ describe("RunDriver missing and foreign rows", () => {
       }))
     }))
 
-  it.effect("keeps a claim that is inside its lease or whose claimant is alive", () =>
+  // A process killed between its claim and its activation blocked the run for
+  // the whole lease, although its host could see that it was gone.
+  it.effect("releases a fresh claim at once when a same-host probe proves its claimant gone", () =>
     Effect.gen(function*() {
-      for (const [runId, ageMs, alive] of [["fresh-claim", 29_000, false], ["live-claim", 31_000, true]] as const) {
-        const result = yield* orphanedClaim(runId, ageMs, alive)
+      const result = yield* orphanedClaim("fresh-dead-claim", 0, false)
+      expect(result.executions).toBe(1)
+      expect(result.row.status).toBe("completed")
+      expect(result.decisions).toContainEqual(expect.objectContaining({
+        decision: "claimed-and-activated",
+        recoveredClaim: { claimant: result.crashed, claimedAtMs: result.claimedAtMs }
+      }))
+    }))
+
+  it.effect("keeps a claim whose claimant is alive, and a fresh one that no probe can judge", () =>
+    Effect.gen(function*() {
+      const elsewhere = { hostId: "another-host", pid: 404, nonce: "crashed" }
+      const samePid = { hostId: owner.hostId, pid: owner.pid, nonce: "earlier" }
+      for (
+        const [runId, ageMs, alive, claimant] of [
+          ["fresh-live-claim", 29_000, true, undefined],
+          ["fresh-foreign-claim", 29_000, false, elsewhere],
+          ["fresh-same-pid-claim", 29_000, false, samePid],
+          ["live-claim", 31_000, true, undefined]
+        ] as const
+      ) {
+        const result = yield* orphanedClaim(runId, ageMs, alive, undefined, claimant)
         expect(result.executions).toBe(0)
         expect(result.row.status).toBe("pending")
         expect(result.row.claim).toEqual(result.crashed)

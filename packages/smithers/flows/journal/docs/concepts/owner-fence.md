@@ -73,7 +73,7 @@ and writes nothing, so waiting out the lease adds no safety. A strategy chooses
 where the lease lives and how the fence is checked. The claim lifecycle is
 two-phase — `claim` or `steal` reserves the run and returns a grant
 timestamp, `activate` presents that grant to take ownership, `release` gives
-it back, and `recover` clears a dead claimant's stale claim — and
+it back, and `recover` clears a dead claimant's claim — and
 [`@smthrs/run-store`](/api/run-store) drives it for a durable run, mirroring
 the outcome on the run row in the same transaction.
 

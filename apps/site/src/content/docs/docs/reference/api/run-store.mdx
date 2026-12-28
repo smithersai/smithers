@@ -261,7 +261,10 @@ const recoverClaim: (
 ```
 
 Clears an exact stale claim after matching its claimant and liveness evidence.
-The claim must be older than `heartbeatStaleAfter` relative to `nowMs`.
+The claim must be older than `heartbeatStaleAfter` relative to `nowMs`, unless
+the evidence is `same-host-pid-dead` about a pid other than the observer's: a
+process that is gone can never activate its claim, so the claim is cleared at
+once.
 `claimedAtMs` is compared against the row and is not bound by the skew allowance,
 because the store issued it.
 

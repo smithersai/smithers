@@ -119,13 +119,13 @@ const releaseStaleClaim = (runId: string, observer: OwnerId, check: Ownership.Li
 `Recovered` means the claim columns are clear. Claim the run normally after
 that; recovery does not hand you the run, it only unblocks it.
 
-| Recover outcome       | What it means                                                                      |
-| --------------------- | ---------------------------------------------------------------------------------- |
-| `Recovered`           | The stale claim is cleared. Any process may now claim the run.                     |
-| `ClaimFresh`          | The claim is younger than `heartbeatStaleAfter`. Wait, or leave it alone.          |
-| `ClaimChanged`        | The row no longer carries the claim you named, so someone else already handled it. |
-| `LivenessUnconfirmed` | The evidence did not match the claimant, the host relation, or `nowMs`.            |
-| `NotFound`            | No such run row.                                                                   |
+| Recover outcome       | What it means                                                                                                              |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `Recovered`           | The stale claim is cleared. Any process may now claim the run.                                                             |
+| `ClaimFresh`          | The claim is younger than `heartbeatStaleAfter`, and no same-host probe proved the claimant gone. Wait, or leave it alone. |
+| `ClaimChanged`        | The row no longer carries the claim you named, so someone else already handled it.                                         |
+| `LivenessUnconfirmed` | The evidence did not match the claimant, the host relation, or `nowMs`.                                                    |
+| `NotFound`            | No such run row.                                                                                                           |
 
 An owner that loses its own activation does not need any of this:
 `abandonClaim` releases a claim cooperatively, and it is what
@@ -139,7 +139,8 @@ of your `nowMs`, and `recoverClaim` refuses any claim whose `claimed_at_ms` is
 within the same window. Both compare against the `nowMs` you passed, and both
 refuse a `nowMs` that runs more than `heartbeatSkewAllowance` ahead of the
 store's own clock with `invalid_run`, so no caller can shorten either window by
-reporting a later time.
+reporting a later time. `same-host-pid-dead` evidence about another pid waives
+both windows, because it proves the process gone.
 
 ## Let the engine do it
 
