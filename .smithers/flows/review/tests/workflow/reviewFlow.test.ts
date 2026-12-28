@@ -186,6 +186,55 @@ describe("the review flow", () => {
     expect(asks).toBe(2)
   }, 120_000)
 
+  test("a reviewer cannot turn its own findings or doubts into an incomplete review", async () => {
+    // What live models answered for a real bug: the review ran, found an error in the code, and noted
+    // that another file was out of view.
+    const repo = tempRepo(1)
+    let asks = 0
+    const result = await runReview(repo, { narrate: false, verify: false, out: join(repo, "w.html") }, (ask) => {
+      asks += 1
+      const answer = {
+        ...answerFor()(ask) as object,
+        warnings: [{ file: "package.json", type: "out-of-diff", message: "package.json is not in this diff." }]
+      }
+      return asks === 1 ? { ...answer, status: "completed_with_errors", message: "Found 1 critical issue." } : answer
+    })
+
+    expect(result.review.comments).toHaveLength(1)
+    expect(result.review.warnings).toEqual([])
+    expect(result.verdict).toBe("fail")
+    expect(asks).toBe(2)
+  }, 120_000)
+
+  test("an answer without comments is refused, not read as a clean pass", async () => {
+    const repo = tempRepo(1)
+    let asks = 0
+    const result = await runReview(repo, { narrate: false, verify: false, out: join(repo, "w.html") }, () => {
+      asks += 1
+      return {}
+    })
+    expect(asks).toBeGreaterThan(1)
+    expect(result.review.status).toBe("failed")
+    expect(result.verdict).toBe("incomplete")
+  }, 120_000)
+
+  test("the verifier reads files without findings, but not files a rule excludes", async () => {
+    const repo = tempRepo(3)
+    mkdirSync(join(repo, ".opencodereview"))
+    writeFileSync(join(repo, ".opencodereview/rule.json"), JSON.stringify({ exclude: ["src/file2.ts"] }))
+    let verifierAsk = ""
+    const result = await runReview(repo, { narrate: false, verify: true, out: join(repo, "w.html") }, (ask) => {
+      if (ask.includes("adjudicate code-review findings")) verifierAsk = ask
+      // The rule file is part of the change too, and its reviewer has nothing to report.
+      else if (!ask.includes("Current file path: src/file0.ts")) return { status: "success", comments: [] }
+      return answerFor()(ask)
+    })
+    expect(result.verdict).toBe("fail")
+    expect(verifierAsk).toContain("+export const next0 = 1;")
+    expect(verifierAsk.slice(verifierAsk.indexOf("Rest of the change"))).toContain("+export const next1 = 2;")
+    expect(verifierAsk).not.toContain("next2")
+  }, 120_000)
+
   test.each([1, 2, 8])("bounds file-review calls at concurrency %i", async (concurrency) => {
     const repo = tempRepo(5)
     let inFlight = 0

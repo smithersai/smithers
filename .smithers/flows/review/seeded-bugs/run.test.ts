@@ -66,6 +66,9 @@ describe("the live report", () => {
     const [stamp] = readdirSync(reportRoot);
     const scorecard = readFileSync(join(reportRoot, stamp, "SCORECARD.md"), "utf8");
     expect(scorecard.includes("- clean-refactor: failed")).toBe(expected === 2);
+    expect(scorecard).toContain(
+      expected === 2 ? "- Verdicts: 0 fail, 0 pass, 1 incomplete" : "- Verdicts: 0 fail, 1 pass, 0 incomplete",
+    );
     expect(code).toBe(expected);
   }, 120_000);
 });

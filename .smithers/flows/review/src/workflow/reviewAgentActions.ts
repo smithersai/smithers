@@ -16,7 +16,7 @@ import { arrayOf, withDefault } from "../schema/withDefault.ts"
 import { buildNarratePrompt } from "../walkthrough/buildNarratePrompt.ts"
 import { ChangedFile } from "../walkthrough/changedFileSchema.ts"
 import { Story } from "../walkthrough/storySchema.ts"
-import { NativeReviewAgentOutput } from "./nativeReviewAgentOutputSchema.ts"
+import { FileReviewAnswer } from "./fileReviewAnswerSchema.ts"
 import { OpenCodeReviewInput } from "./openCodeReviewInputSchema.ts"
 import { ReviewComment } from "./reviewCommentSchema.ts"
 import { ReviewMode } from "./reviewModeSchema.ts"
@@ -42,7 +42,7 @@ export const ReviewFile = AgentAction.make("smithers-review/ReviewFile", {
     timeout: OpenCodeReviewInput.fields.timeout,
     seat: withDefault(Schema.String, SEAT.review)
   },
-  output: NativeReviewAgentOutput,
+  output: FileReviewAnswer,
   seat: ({ seat }) => seat,
   timeout: ({ timeout }) => Duration.minutes(timeout),
   system: [
@@ -84,7 +84,11 @@ export const VerifyFindings = AgentAction.make("smithers-review/VerifyFindings",
         endLine: finding.endLine,
         existingCode: finding.existingCode
       })),
-      filesByPath: new Map(files.map((file) => [file.path, { diff: file.diff }]))
+      // A file the review rule excludes stays out of the prompt, even as evidence.
+      filesByPath: new Map(
+        files.filter((file) => file.excludeReason !== "user_exclude")
+          .map((file) => [file.path, { diff: file.diff, status: file.status }])
+      )
     })
 })
 

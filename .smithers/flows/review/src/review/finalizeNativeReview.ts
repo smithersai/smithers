@@ -135,7 +135,7 @@ export function finalizeNativeReview(
       default:
         parsed.status satisfies never
     }
-    warnings.push(...parsed.warnings)
+    warnings.push(...(parsed.warnings ?? []))
     for (const comment of parsed.comments) {
       const path = comment.path.trim()
       if (path && path !== result.file.path) {

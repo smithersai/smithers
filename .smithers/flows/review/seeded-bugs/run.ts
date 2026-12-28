@@ -55,6 +55,7 @@ const corpusDir = join(import.meta.dirname, "corpus");
 const baselinePath = join(import.meta.dirname, "baseline.json");
 
 interface FixtureRun extends FixtureOutcome {
+  verdict: string;
   findings: ReviewFinding[];
 }
 
@@ -79,6 +80,7 @@ export async function runFixture(label: PlantedBugLabel, layer: ReturnType<typeo
     return {
       fixture: label.fixture,
       status: result.review.status,
+      verdict: result.verdict,
       findings: result.review.comments.map((comment) => ({
         path: comment.path,
         startLine: comment.startLine,
@@ -106,7 +108,14 @@ function labelKind(label: PlantedBugLabel): string {
   return label.clean ? "clean" : label.bugClass;
 }
 
-function renderScorecard(labels: readonly PlantedBugLabel[], score: CorpusScore, generatedAt: string): string {
+function renderScorecard(
+  labels: readonly PlantedBugLabel[],
+  runs: readonly FixtureRun[],
+  score: CorpusScore,
+  generatedAt: string,
+): string {
+  const verdicts = new Map(runs.map((run) => [run.fixture, run.verdict]));
+  const verdictCount = (verdict: string) => runs.filter((run) => run.verdict === verdict).length;
   const labelsByFixture = new Map(labels.map((label) => [label.fixture, label]));
   const lines = [
     "# Review Seeded-Bug Scorecard",
@@ -125,16 +134,17 @@ function renderScorecard(labels: readonly PlantedBugLabel[], score: CorpusScore,
     `- Tight-anchor rate: ${percent(score.anchorAccuracy.fractionWithinTightTolerance)}`,
     `- Severity exact-match rate: ${percent(score.severityCalibration.exactSeverityMatchRate)}`,
     `- Mean severity ordinal error: ${numberOrNa(score.severityCalibration.meanAbsoluteOrdinalError)}`,
+    `- Verdicts: ${verdictCount("fail")} fail, ${verdictCount("pass")} pass, ${verdictCount("incomplete")} incomplete`,
     "",
     "## Fixtures",
     "",
-    "| Fixture | Label | Findings | TP | FP | FN |",
-    "| --- | --- | ---: | ---: | ---: | ---: |",
+    "| Fixture | Label | Verdict | Findings | TP | FP | FN |",
+    "| --- | --- | --- | ---: | ---: | ---: | ---: |",
   ];
   for (const fixture of score.fixtures) {
     const label = labelsByFixture.get(fixture.fixture);
     lines.push(
-      `| ${fixture.fixture} | ${label ? labelKind(label) : "unknown"} | ${fixture.findings} | ${fixture.matches} | ${fixture.falsePositives} | ${fixture.falseNegatives} |`,
+      `| ${fixture.fixture} | ${label ? labelKind(label) : "unknown"} | ${verdicts.get(fixture.fixture)} | ${fixture.findings} | ${fixture.matches} | ${fixture.falsePositives} | ${fixture.falseNegatives} |`,
     );
   }
   lines.push("");
@@ -152,7 +162,7 @@ async function runSuite(labels: readonly PlantedBugLabel[], layer: ReturnType<ty
   }
   const score = scoreCorpus(labels, findingsByFixture);
   const generatedAt = new Date().toISOString();
-  const scorecard = renderScorecard(labels, score, generatedAt);
+  const scorecard = renderScorecard(labels, runs, score, generatedAt);
   return { runs, findingsByFixture, score, generatedAt, scorecard };
 }
 
