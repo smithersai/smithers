@@ -279,8 +279,8 @@ describe("memory and the prompt cache", () => {
     // The block reached the model only as a call result in the tail.
     // The print buffer is untrusted data, so the fence arrives entity-escaped.
     expect(textOf(withMemory[0]!)).not.toContain("smithers_memory")
-    expect(textOf(withMemory[1]!)).toContain("&lt;smithers_memory&gt;\nEvidence for this task")
-    expect(textOf(withMemory[1]!)).toContain("@@ file src/a.ts @@\nexport const a = () =&gt; \"the answer lives here\"")
+    expect(textOf(withMemory[1]!)).toContain("<smithers_memory>\nEvidence for this task")
+    expect(textOf(withMemory[1]!)).toContain("@@ file src/a.ts @@\nexport const a = () => \"the answer lives here\"")
     expect(textOf(withMemory[1]!)).not.toContain("src/b.ts @@")
     for (const request of withMemory) expect(systemBytes(request)).not.toContain("smithers_memory")
 
@@ -355,7 +355,7 @@ describe("memory and the prompt cache", () => {
     // The replayed frames asked the model nothing new: three frames, three requests.
     expect(requests).toHaveLength(3)
     const block = (text: string) =>
-      text.slice(text.indexOf("&lt;smithers_memory&gt;"), text.indexOf("&lt;/smithers_memory&gt;"))
+      text.slice(text.indexOf("<smithers_memory>"), text.indexOf("</smithers_memory>"))
     expect(block(textOf(requests[2]!))).toBe(block(textOf(requests[1]!)))
     expect(block(textOf(requests[2]!))).toContain("the answer lives here")
     expect(new Set(requests.map((request) => request.cacheKey)).size).toBe(1)

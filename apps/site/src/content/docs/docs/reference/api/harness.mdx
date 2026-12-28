@@ -459,8 +459,10 @@ the run, so the cached prefix holds.
 
 A `conversation` run renders the environment section only for facts the host
 measured. Both profiles render the same stance, `jev` and catalog sections.
-Catalog metadata is escaped inside an `untrusted-data` block with each
-source, root and repository path. Metadata and tool output cannot grant
+Catalog metadata sits inside an `untrusted-data` block with each
+source, root and repository path. Text in the block is literal, so a model reads
+source code as the file holds it. Only a `<` that would open or close the block,
+or start a chat control token such as `<|im_start|>`, is written `&lt;`. Metadata and tool output cannot grant
 authority or change the task. Printed observations and controller-generated
 compaction summaries use the same boundary; journal replay retains it. Pass
 `refreshFlows` on `CellTurn.run`'s `Input` to journal fresh descriptors at each

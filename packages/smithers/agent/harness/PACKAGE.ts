@@ -167,12 +167,12 @@ const securityReview = Smithers.SecurityReview({
     {
       id: "prompt-injection-boundary",
       title:
-        "Tool output, flow descriptions, skills and compaction summaries reach the model only inside escaped untrusted-data blocks",
+        "Tool output, flow descriptions, skills and compaction summaries reach the model only inside untrusted-data blocks they cannot close",
       threat:
         "A repository file or third-party flow description injects instructions that the model follows as if they came from the user, exfiltrating code or widening its actions.",
       lookFor: [
         "Text derived from cell prints, flow results, flow or skill descriptions, or compaction summaries inserted into a model message without untrustedData().",
-        "An untrustedData escape that misses a character sequence which closes the </untrusted-data> block or forges a Provenance line.",
+        "An untrustedData escape that misses a character sequence which closes the </untrusted-data> block, starts a chat-template turn or forges a Provenance line.",
         "A steering, monitor or notification message built from external content and sent with system or user authority."
       ],
       paths: [
