@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises"
 import { stripTypeScriptTypes } from "node:module"
 import { expect, test } from "vitest"
 
-test("the shared object store writes exact byte views, including empty objects, to R2", async () => {
+test("the shared object store writes exact byte views, including empty objects, to R2 and deletes them", async () => {
   const source = await readFile(new URL("./ObjectBytes.ts", import.meta.url), "utf8")
   const worker = new Miniflare({ workers: [{ config: {
     name: "object-bytes",
@@ -11,11 +11,14 @@ test("the shared object store writes exact byte views, including empty objects, 
     manifest: { mainModule: "worker.js", modules: {
       "ObjectBytes.js": { type: "esm", contents: stripTypeScriptTypes(source) },
       "worker.js": { type: "esm", contents: `
-        import { putR2Bytes, getR2Bytes } from "./ObjectBytes.js"
+        import { deleteR2Bytes, putR2Bytes, getR2Bytes } from "./ObjectBytes.js"
         export default { async fetch(request, env) {
           const bytes = new Uint8Array(await request.arrayBuffer())
           await putR2Bytes(env.ARTIFACTS, "probe", bytes.subarray(1))
           const stored = await getR2Bytes(env.ARTIFACTS, "probe")
+          await deleteR2Bytes(env.ARTIFACTS, "probe")
+          await deleteR2Bytes(env.ARTIFACTS, "probe")
+          if (await getR2Bytes(env.ARTIFACTS, "probe") !== null) return new Response("still stored", { status: 500 })
           return stored === null ? new Response(null, { status: 404 }) : new Response(stored)
         } }
       ` },

@@ -8,12 +8,14 @@
  * - Every write passes through `ExecutionTrust.authorizeObjectWrite` before touching bytes or Postgres.
  * - Untrusted executions can NEVER write `cache` or canonical `mythical`, and their `audit-report` and `wiki`
  *   writes are isolated under `untrusted/<login>/` and `proposed/<login>/` with `gateEligible = false`.
+ * - Bytes reach R2 only inside a write's transaction, once its row, its overwrite guard and the storage limits accepted
+ *   them, and a replaced object's bytes are deleted after the commit.
  * - Every read passes through `ExecutionTrust.canReadCloudObject`; unauthorized reads return 404 (no existence leak).
  * - Content is SHA-256 hashed on write and stored in R2 (with inline Postgres fallback for small <=256 KiB objects when
  *   running without an R2 binding in local dev or tests).
  */
 
-import { getR2Bytes, putR2Bytes, safeJsonStringify, sanitizeServeContentType, sha256BytesAsync } from "./ObjectBytes.ts"
+import { deleteR2Bytes, getR2Bytes, type ObjectBucket, putR2Bytes, safeJsonStringify, sanitizeServeContentType, sha256BytesAsync } from "./ObjectBytes.ts"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { SqlClient } from "effect/sql"
 import { isRepository, repoId } from "../../src/features/repo/contract.ts"
@@ -23,13 +25,16 @@ import {
   isTrustedExecution,
   MAX_INLINE_OBJECT_BYTES,
   MAX_OBJECT_HTTP_BYTES,
+  OBJECT_STORAGE_LIMITS,
   type ObjectNamespace,
+  type ObjectStorageLimits,
 } from "../../src/features/trust/contract.ts"
-import { type Actor, type Role, Sessions } from "../Actor.vibe"
+import { type Actor, rankOf, type Role, Sessions } from "../Actor.vibe"
+import { holdsDeploymentAuthority } from "../DeploymentPolicy.vibe"
 import { codeOf } from "../ErrorCode.ts"
-import type * as Artifacts from "../branch/Artifacts.vibe"
 import { repositoryOf } from "../github/Config.vibe"
-import type { RepoRoles } from "../github/RepoRoles.vibe"
+import { CANT_ACT, REFUSALS, type RepoRoles } from "../github/RepoRoles.vibe"
+import { randomUuid } from "../mcp/OneTimeCrypto.ts"
 import * as Visibility from "../ops/ArtifactVisibility.ts"
 import {
   authorizeObjectWrite,
@@ -55,6 +60,7 @@ export schema error ObjectStoreError {
     | "not_found"
     | "unauthorized"
     | "too_large"
+    | "quota_exceeded"
     | "unavailable"
   readonly message: string
 }
@@ -63,10 +69,11 @@ export schema error ObjectStoreError {
 export interface R2ByteBacking {
   readonly put: (key: string, bytes: Uint8Array) => void!ObjectStoreError
   readonly get: (key: string) => Option.Option<Uint8Array>!ObjectStoreError
+  readonly delete: (key: string) => void!ObjectStoreError
 }
 
-/** Build an `R2ByteBacking` over a Cloudflare R2 bucket binding (`Artifacts.Bucket`). */
-export function r2BackingOf(bucket: Artifacts.Bucket): R2ByteBacking {
+/** Build an `R2ByteBacking` over a Cloudflare R2 bucket binding. */
+export function r2BackingOf(bucket: ObjectBucket): R2ByteBacking {
   return {
     put: effect (key, bytes) => {
       try tryPromise({
@@ -81,11 +88,24 @@ export function r2BackingOf(bucket: Artifacts.Bucket): R2ByteBacking {
       })
       return buf === null ? Option.none<Uint8Array>() : Option.some(buf)
     },
+    delete: effect (key) => {
+      try tryPromise({
+        try: () => deleteR2Bytes(bucket, key),
+        catch: () => new ObjectStoreError({ code: "unavailable", message: "R2 byte delete failed" }),
+      })
+    },
   }
 }
 
-export function r2KeyFor(canonicalRepo: string, namespace: ObjectNamespace, canonicalKey: string, sha256: string): string {
-  return `cloud/${canonicalRepo}/${namespace}/${canonicalKey}@${sha256.slice(0, 16)}`
+/** One write's own R2 key. `writeId` keeps two writes of the same bytes apart, so deleting one never empties the other. */
+export function r2KeyFor(
+  canonicalRepo: string,
+  namespace: ObjectNamespace,
+  canonicalKey: string,
+  sha256: string,
+  writeId: string,
+): string {
+  return `cloud/${canonicalRepo}/${namespace}/${canonicalKey}@${sha256.slice(0, 16)}-${writeId}`
 }
 
 export interface PutObjectInput {
@@ -104,6 +124,8 @@ export interface PutObjectInput {
   readonly runId?: string | null | undefined
   readonly metadata?: Readonly<Record<string, unknown>> | undefined
   readonly policy: Visibility.Policy
+  /** `OBJECT_STORAGE_LIMITS` unless set. */
+  readonly limits?: ObjectStorageLimits | undefined
 }
 
 interface CloudObjectRow {
@@ -151,7 +173,36 @@ const toSummary = (row: CloudObjectRow): CloudObjectSummary => ({
   updatedAt: isoOf(row.updated_at),
 })
 
+const PERSON_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+const failedBytes = effect (outcome: "r2_write_failed" | "r2_delete_failed", namespace: ObjectNamespace, trust: ExecutionTrust): void!! => {
+  const attributes = { op: "put", namespace, trust, outcome }
+  try Metric.update(Metric.withAttributes(objectOps, attributes), 1)
+  try annotateLogs(logWarning(`object_store.${outcome}`), attributes)
+}
+
+/** Fails with `quota_exceeded` when the repository, or a community writer (`personId`), now stores more than `limits`. */
+effect function requireRoom(canonicalRepo: string, personId: string | null | undefined, limits: ObjectStorageLimits) {
+  const sql = try SqlClient.SqlClient
+  const [repository] = try sql<{ readonly bytes: string; readonly community: string }>`
+    SELECT coalesce(sum(bytes), 0)::text AS bytes,
+      coalesce(sum(bytes) FILTER (WHERE execution_trust = 'untrusted_contributor'), 0)::text AS community
+    FROM cloud_objects WHERE repo_id = ${canonicalRepo}`
+  if (Number(repository!.bytes) > limits.repositoryBytes) {
+    throw new ObjectStoreError({ code: "quota_exceeded", message: "This repository's object storage is full" })
+  }
+  if (personId === undefined) return
+  if (Number(repository!.community) > limits.communityBytes) {
+    throw new ObjectStoreError({ code: "quota_exceeded", message: "This repository's community object storage is full" })
+  }
+  const [person] = try sql<{ readonly bytes: string; readonly objects: number }>`
+    SELECT coalesce(sum(bytes), 0)::text AS bytes, count(*)::int AS objects
+    FROM cloud_objects
+    WHERE created_by_person_id = ${personId}::uuid AND execution_trust = 'untrusted_contributor'`
+  if (Number(person!.bytes) > limits.personBytes || person!.objects > limits.personObjects) {
+    throw new ObjectStoreError({ code: "quota_exceeded", message: "Your object storage is full. Overwrite an object you no longer need." })
+  }
+}
 
 /** Stores an object in the shared Smithers Cloud object store after enforcing trust and visibility rules. */
 export effect function putObject(
@@ -207,72 +258,85 @@ export effect function putObject(
     Effect.promise(() => sha256BytesAsync(input.bytes)),
     () => new ObjectStoreError({ code: "unavailable", message: "SHA-256 digest unavailable" }),
   )
-  const r2Key = r2KeyFor(canonicalRepo, authz.namespace, authz.canonicalKey, sha256)
-  if (r2 !== undefined) {
-    try Effect.tapError(r2.put(r2Key, input.bytes), effect () => {
-      const attributes = { op: "put", namespace: authz.namespace, trust: input.trust, outcome: "r2_write_failed" }
-      try Metric.update(Metric.withAttributes(objectOps, attributes), 1)
-      try annotateLogs(logWarning("object_store.r2_write_failed"), attributes)
-    })
-  }
+  const personId = input.actor.subject.kind === "person" && PERSON_ID.test(input.actor.subject.id) ? input.actor.subject.id : null
+  const r2Key = r2KeyFor(canonicalRepo, authz.namespace, authz.canonicalKey, sha256, try sync(() => randomUuid()))
+  const trusted = isTrustedExecution(input.trust)
   const inlineBody = r2 === undefined || input.bytes.byteLength <= MAX_INLINE_OBJECT_BYTES ? input.bytes : null
   const sql = try SqlClient.SqlClient
-  const rows = try Effect.mapError(
-    sql<CloudObjectRow>`
-      INSERT INTO cloud_objects (
-        repo_id, namespace, object_key, r2_key, sha256, content_type, bytes,
-        visibility, execution_trust, gate_eligible, commit_sha, ref_name, run_id,
-        created_by_person_id, created_by_login, approved_public_by, inline_body, metadata
-      ) VALUES (
-        ${canonicalRepo},
-        ${authz.namespace},
-        ${authz.canonicalKey},
-        ${r2Key},
-        ${sha256},
-        ${input.contentType.slice(0, 128) || "application/octet-stream"},
-        ${input.bytes.byteLength},
-        ${visibility},
-        ${input.trust},
-        ${authz.gateEligible},
-        ${input.commitSha ?? null},
-        ${input.refName ?? null},
-        ${input.runId ?? null},
-        ${input.actor.subject.kind === "person" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.actor.subject.id) ? input.actor.subject.id : null},
-        ${input.actor.login ?? null},
-        ${visibility === "public" && input.actor.act === undefined ? (input.actor.login ?? null) : null},
-        ${inlineBody},
-        ${safeJsonStringify(input.metadata ?? {})}::jsonb
-      )
-      ON CONFLICT (repo_id, namespace, object_key) DO UPDATE SET
-        r2_key = EXCLUDED.r2_key,
-        sha256 = EXCLUDED.sha256,
-        content_type = EXCLUDED.content_type,
-        bytes = EXCLUDED.bytes,
-        visibility = EXCLUDED.visibility,
-        execution_trust = EXCLUDED.execution_trust,
-        gate_eligible = EXCLUDED.gate_eligible,
-        commit_sha = EXCLUDED.commit_sha,
-        ref_name = EXCLUDED.ref_name,
-        run_id = EXCLUDED.run_id,
-        created_by_person_id = EXCLUDED.created_by_person_id,
-        created_by_login = EXCLUDED.created_by_login,
-        approved_public_by = EXCLUDED.approved_public_by,
-        inline_body = EXCLUDED.inline_body,
-        metadata = EXCLUDED.metadata,
-        updated_at = now()
-      WHERE ${isTrustedExecution(input.trust)} OR (
-        cloud_objects.execution_trust = 'untrusted_contributor'
-        AND (cloud_objects.created_by_login IS NULL OR lower(cloud_objects.created_by_login) = lower(EXCLUDED.created_by_login))
-      )
-      RETURNING id, repo_id, namespace, object_key, r2_key, sha256, content_type, bytes,
-        visibility, execution_trust, gate_eligible, commit_sha, ref_name, run_id,
-        created_by_person_id, created_by_login, NULL::bytea AS inline_body, metadata, created_at, updated_at
-    `,
-    (cause) => new ObjectStoreError({ code: "unavailable", message: `Database error storing object metadata (${codeOf(cause)})` }),
-  )
-  const stored = rows[0]
-  if (stored === undefined) {
-    throw new ObjectStoreError({ code: "ops_repo_forbidden", message: "Untrusted caller cannot overwrite a trusted or another contributor object" })
+  const { stored, replaced } = try (sql.withTransaction(effect {
+    // A community writer's own lock makes their total exact; the object's lock orders its writers. Always in this order.
+    if (!trusted) try sql`SELECT pg_advisory_xact_lock(hashtextextended(${`cloud-objects:${personId ?? "nobody"}`}, 0))`
+    try sql`SELECT pg_advisory_xact_lock(hashtextextended(${`cloud-object:${canonicalRepo}/${authz.namespace}/${authz.canonicalKey}`}, 0))`
+    const [previous] = try sql<{ readonly r2_key: string }>`
+      SELECT r2_key FROM cloud_objects
+      WHERE repo_id = ${canonicalRepo} AND namespace = ${authz.namespace} AND object_key = ${authz.canonicalKey}`
+    const [row] = try sql<CloudObjectRow>`
+        INSERT INTO cloud_objects (
+          repo_id, namespace, object_key, r2_key, sha256, content_type, bytes,
+          visibility, execution_trust, gate_eligible, commit_sha, ref_name, run_id,
+          created_by_person_id, created_by_login, approved_public_by, inline_body, metadata
+        ) VALUES (
+          ${canonicalRepo},
+          ${authz.namespace},
+          ${authz.canonicalKey},
+          ${r2Key},
+          ${sha256},
+          ${input.contentType.slice(0, 128) || "application/octet-stream"},
+          ${input.bytes.byteLength},
+          ${visibility},
+          ${input.trust},
+          ${authz.gateEligible},
+          ${input.commitSha ?? null},
+          ${input.refName ?? null},
+          ${input.runId ?? null},
+          ${personId},
+          ${input.actor.login ?? null},
+          ${visibility === "public" && input.actor.act === undefined ? (input.actor.login ?? null) : null},
+          ${inlineBody},
+          ${safeJsonStringify(input.metadata ?? {})}::jsonb
+        )
+        ON CONFLICT (repo_id, namespace, object_key) DO UPDATE SET
+          r2_key = EXCLUDED.r2_key,
+          sha256 = EXCLUDED.sha256,
+          content_type = EXCLUDED.content_type,
+          bytes = EXCLUDED.bytes,
+          visibility = EXCLUDED.visibility,
+          execution_trust = EXCLUDED.execution_trust,
+          gate_eligible = EXCLUDED.gate_eligible,
+          commit_sha = EXCLUDED.commit_sha,
+          ref_name = EXCLUDED.ref_name,
+          run_id = EXCLUDED.run_id,
+          created_by_person_id = EXCLUDED.created_by_person_id,
+          created_by_login = EXCLUDED.created_by_login,
+          approved_public_by = EXCLUDED.approved_public_by,
+          inline_body = EXCLUDED.inline_body,
+          metadata = EXCLUDED.metadata,
+          updated_at = now()
+        WHERE ${trusted} OR (
+          cloud_objects.execution_trust = 'untrusted_contributor'
+          AND cloud_objects.created_by_person_id = EXCLUDED.created_by_person_id
+        )
+        RETURNING id, repo_id, namespace, object_key, r2_key, sha256, content_type, bytes,
+          visibility, execution_trust, gate_eligible, commit_sha, ref_name, run_id,
+          created_by_person_id, created_by_login, NULL::bytea AS inline_body, metadata, created_at, updated_at`
+    if (row === undefined) {
+      throw new ObjectStoreError({ code: "ops_repo_forbidden", message: "Untrusted caller cannot overwrite a trusted or another contributor object" })
+    }
+    // Counted with this write's row in place; a refusal rolls the row back.
+    try requireRoom(canonicalRepo, trusted ? undefined : personId, input.limits ?? OBJECT_STORAGE_LIMITS)
+    if (r2 !== undefined) {
+      try Effect.tapError(r2.put(r2Key, input.bytes), () => failedBytes("r2_write_failed", authz.namespace, input.trust))
+    }
+    return { stored: row, replaced: previous?.r2_key }
+  }) |> Effect.mapError(%, (cause) => cause instanceof ObjectStoreError
+    ? cause
+    : new ObjectStoreError({ code: "unavailable", message: `Database error storing object metadata (${codeOf(cause)})` }))
+    |> Effect.tapError(%, (refused) => refused.code === "unavailable"
+      ? Effect.void
+      : Metric.update(Metric.withAttributes(objectOps, { op: "put", namespace: authz.namespace, trust: input.trust, outcome: refused.code }), 1)))
+  if (r2 !== undefined && replaced !== undefined) {
+    // The write is committed, so bytes that outlive it cost storage, not correctness: record it and answer.
+    try (r2.delete(replaced) |> Effect.catch(%, () => failedBytes("r2_delete_failed", authz.namespace, input.trust)))
   }
   try Metric.update(Metric.withAttributes(objectOps, { op: "put", namespace: authz.namespace, trust: input.trust, outcome: "ok" }), 1)
   return toSummary(stored)
@@ -294,49 +358,33 @@ export effect function listObjects(params: {
   const canonicalRepo = repoId(params.owner, params.name)
   const limit = Math.max(1, Math.min(200, params.limit ?? 50))
   const sql = try SqlClient.SqlClient
+  // `canReadCloudObject` as SQL, so the limit counts only objects the caller may see.
+  const ops = try sync(() => Visibility.isOpsRepository({ fullName, private: true }, params.policy))
+  if (ops && (params.actor === undefined || !holdsDeploymentAuthority(params.actor, params.policy.admins))) return []
+  const owner = params.actor !== undefined && params.actor.act === undefined && PERSON_ID.test(params.actor.subject.id)
+    ? params.actor.subject.id
+    : null
+  const member = params.actor !== undefined && rankOf(params.role) >= rankOf("member")
+  const readable = ops ? sql`true` : sql`(
+    (visibility = 'public' AND ${params.isPublicRepo})
+    OR (visibility = 'owner_only' AND created_by_person_id = ${owner}::uuid)
+    OR (visibility <> 'owner_only' AND ${member})
+  )`
   const rows = try Effect.mapError(
-    params.namespace !== undefined && params.trust !== undefined
-      ? sql<CloudObjectRow>`
-          SELECT id, repo_id, namespace, object_key, r2_key, sha256, content_type, bytes,
-            visibility, execution_trust, gate_eligible, commit_sha, ref_name, run_id,
-            created_by_person_id, created_by_login, NULL::bytea AS inline_body, metadata, created_at, updated_at
-          FROM cloud_objects
-          WHERE repo_id = ${canonicalRepo} AND namespace = ${params.namespace} AND execution_trust = ${params.trust}
-          ORDER BY updated_at DESC
-          LIMIT ${limit}
-        `
-      : params.namespace !== undefined
-      ? sql<CloudObjectRow>`
-          SELECT id, repo_id, namespace, object_key, r2_key, sha256, content_type, bytes,
-            visibility, execution_trust, gate_eligible, commit_sha, ref_name, run_id,
-            created_by_person_id, created_by_login, NULL::bytea AS inline_body, metadata, created_at, updated_at
-          FROM cloud_objects
-          WHERE repo_id = ${canonicalRepo} AND namespace = ${params.namespace}
-          ORDER BY updated_at DESC
-          LIMIT ${limit}
-        `
-      : sql<CloudObjectRow>`
-          SELECT id, repo_id, namespace, object_key, r2_key, sha256, content_type, bytes,
-            visibility, execution_trust, gate_eligible, commit_sha, ref_name, run_id,
-            created_by_person_id, created_by_login, NULL::bytea AS inline_body, metadata, created_at, updated_at
-          FROM cloud_objects
-          WHERE repo_id = ${canonicalRepo}
-          ORDER BY updated_at DESC
-          LIMIT ${limit}
-        `,
+    sql<CloudObjectRow>`
+      SELECT id, repo_id, namespace, object_key, r2_key, sha256, content_type, bytes,
+        visibility, execution_trust, gate_eligible, commit_sha, ref_name, run_id,
+        created_by_person_id, created_by_login, NULL::bytea AS inline_body, metadata, created_at, updated_at
+      FROM cloud_objects
+      WHERE repo_id = ${canonicalRepo}
+        AND ${params.namespace === undefined ? sql`true` : sql`namespace = ${params.namespace}`}
+        AND ${params.trust === undefined ? sql`true` : sql`execution_trust = ${params.trust}`}
+        AND ${readable}
+      ORDER BY updated_at DESC, id
+      LIMIT ${limit}`,
     () => new ObjectStoreError({ code: "unavailable", message: "Database error listing cloud objects" }),
   )
-  return rows
-    .filter((row) => canReadCloudObject({
-      repoFullName: fullName,
-      isPublicRepo: params.isPublicRepo,
-      visibility: row.visibility,
-      createdByPersonId: row.created_by_person_id,
-      actor: params.actor,
-      role: params.role,
-      policy: params.policy,
-    }))
-    .map(toSummary)
+  return rows.map(toSummary)
 }
 
 /** Reads one cloud object's metadata and bytes after enforcing visibility and ops-repo rules. */
@@ -356,7 +404,7 @@ export effect function getObject(
   const fullName = `${params.owner}/${params.name}`
   const canonicalRepo = repoId(params.owner, params.name)
   const sql = try SqlClient.SqlClient
-  const rows = try Effect.mapError(
+  const read = Effect.mapError(
     sql<CloudObjectRow>`
       SELECT id, repo_id, namespace, object_key, r2_key, sha256, content_type, bytes,
         visibility, execution_trust, gate_eligible, commit_sha, ref_name, run_id,
@@ -367,28 +415,30 @@ export effect function getObject(
     `,
     () => new ObjectStoreError({ code: "unavailable", message: "Database error reading cloud object" }),
   )
-  const row = rows[0]
-  if (
-    row === undefined
-    || !canReadCloudObject({
-      repoFullName: fullName,
-      isPublicRepo: params.isPublicRepo,
-      visibility: row.visibility,
-      createdByPersonId: row.created_by_person_id,
-      actor: params.actor,
-      role: params.role,
-      policy: params.policy,
-    })
-  ) {
-    throw new ObjectStoreError({ code: "not_found", message: "Object not found" })
+  const readable = (row: CloudObjectRow | undefined): row is CloudObjectRow => row !== undefined && canReadCloudObject({
+    repoFullName: fullName,
+    isPublicRepo: params.isPublicRepo,
+    visibility: row.visibility,
+    createdByPersonId: row.created_by_person_id,
+    actor: params.actor,
+    role: params.role,
+    policy: params.policy,
+  })
+  const bytesOf = effect (row: CloudObjectRow): (Uint8Array | undefined)!ObjectStoreError => {
+    const stored = r2 === undefined ? Option.none<Uint8Array>() : try r2.get(row.r2_key)
+    if (Option.isSome(stored)) return stored.value
+    return row.inline_body === null ? undefined : new Uint8Array(row.inline_body)
   }
-  let bytes: Uint8Array | undefined
-  if (r2 !== undefined) {
-    const fromR2 = try r2.get(row.r2_key)
-    if (Option.isSome(fromR2)) bytes = fromR2.value
-  }
-  if (bytes === undefined && row.inline_body !== null) {
-    bytes = row.inline_body instanceof Uint8Array ? row.inline_body : new Uint8Array(row.inline_body)
+  let row = (try read)[0]
+  if (!readable(row)) throw new ObjectStoreError({ code: "not_found", message: "Object not found" })
+  let bytes = try bytesOf(row)
+  if (bytes === undefined) {
+    // A write that replaced the object after its row was read has deleted those bytes: read what it stored instead.
+    const current = (try read)[0]
+    if (readable(current) && current.r2_key !== row.r2_key) {
+      row = current
+      bytes = try bytesOf(current)
+    }
   }
   if (bytes === undefined) {
     throw new ObjectStoreError({ code: "not_found", message: "Object bytes not found in store" })
@@ -451,15 +501,25 @@ export function makeRoutes<E, R>(options: {
     const target = repositoryOf(`${parsed.owner}/${parsed.name}`)
     const isPublic = try options.isPublicRepo(parsed.owner, parsed.name)
     let role: Role | null = null
+    // Why the caller's role is unknown, when GitHub or Postgres couldn't say. "No role" is an answer; this isn't one.
+    let unanswered: HttpServerResponse.HttpServerResponse | undefined
     if (actor !== undefined) {
       const resolved = try Effect.result(options.roles.resolve(actor, target))
       if (resolved._tag === "Success") role = resolved.success.role
+      else if (!CANT_ACT.has(resolved.failure.code)) {
+        const { code, retryAfterSeconds } = resolved.failure
+        unanswered = HttpServerResponse.jsonUnsafe({ error: code === "rate_limited" ? code : "unavailable" }, {
+          status: REFUSALS[code],
+          headers: { ...NO_STORE, "retry-after": String(retryAfterSeconds ?? 5) },
+        })
+      }
     }
     if (request.method === "GET" && parsed.namespace === undefined) {
       const nsParam = url.searchParams.get("namespace") ?? undefined
       if (nsParam !== undefined && !isObjectNamespace(nsParam)) {
         return HttpServerResponse.jsonUnsafe({ error: "invalid_namespace" }, { status: 400, headers: NO_STORE })
       }
+      if (unanswered !== undefined && !isPublic) return unanswered
       const limitParam = url.searchParams.get("limit")
       const limit = limitParam !== null && /^\d+$/.test(limitParam) ? Number(limitParam) : 50
       const listed = try Effect.result(
@@ -500,6 +560,7 @@ export function makeRoutes<E, R>(options: {
       )
       if (read._tag === "Failure") {
         const isNotFound = read.failure instanceof ObjectStoreError && read.failure.code === "not_found"
+        if (isNotFound && unanswered !== undefined) return unanswered
         return HttpServerResponse.jsonUnsafe(
           { error: isNotFound ? "not_found" : "unavailable" },
           { status: isNotFound ? 404 : 503, headers: NO_STORE },
@@ -528,16 +589,18 @@ export function makeRoutes<E, R>(options: {
       if (secFetchSite === "cross-site") {
         return HttpServerResponse.jsonUnsafe({ error: "forbidden" }, { status: 403, headers: NO_STORE })
       }
-      if (!isPublic && role === null) {
-        return HttpServerResponse.jsonUnsafe({ error: "not_found" }, { status: 404, headers: NO_STORE })
+      if (unanswered !== undefined) return unanswered
+      if (role === null) {
+        return isPublic
+          ? HttpServerResponse.jsonUnsafe({ error: "forbidden" }, { status: 403, headers: NO_STORE })
+          : HttpServerResponse.jsonUnsafe({ error: "not_found" }, { status: 404, headers: NO_STORE })
       }
       const rawBuf = try Effect.result(request.arrayBuffer)
       if (rawBuf._tag === "Failure") {
         return HttpServerResponse.jsonUnsafe({ error: "invalid" }, { status: 400, headers: NO_STORE })
       }
       const bytes = new Uint8Array(rawBuf.success)
-      const sandboxAttested = actor.act?.kind === "sandbox"
-      const trust = classifyExecutionTrust({ role, sandboxAttested })
+      const trust = classifyExecutionTrust({ role })
       const requestedVis = url.searchParams.get("visibility")
       const requestedVisibility: Visibility.Visibility | undefined =
         requestedVis === "public" || requestedVis === "repo_members" || requestedVis === "owner_only"
@@ -569,7 +632,7 @@ export function makeRoutes<E, R>(options: {
         const code = err instanceof ObjectStoreError ? err.code : "unavailable"
         const status = code === "untrusted_cache_write" || code === "untrusted_mythical_write" || code === "ops_repo_forbidden"
           ? 403
-          : code === "too_large"
+          : code === "too_large" || code === "quota_exceeded"
           ? 413
           : code === "invalid_namespace" || code === "invalid_object_key"
           ? 400

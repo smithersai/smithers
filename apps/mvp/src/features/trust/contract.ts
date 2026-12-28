@@ -4,8 +4,8 @@
 import { REPOS_ROUTE } from "../repo/contract.ts"
 
 /**
- * Execution trust tier derived strictly by the server from live identity or sandbox attestation, never from a client body.
- * - `trusted_sandbox`: executed inside a Smithers-controlled sandbox (Cloudflare GateMachine / BranchSandbox / attested runner).
+ * Execution trust tier derived strictly by the server from live identity, never from a client body.
+ * - `trusted_sandbox`: a live Maintainer or Admin's credential that was minted for a sandbox. No machine attests to it.
  * - `trusted_maintainer`: executed or signed by a live Maintainer or Admin of the repository.
  * - `untrusted_contributor`: executed by a non-maintainer contributor or community runner (encouraged, never poisons cache or skips gates).
  */
@@ -46,6 +46,23 @@ export const ONE_TIME_REDEEMED_TOKEN_TTL_SECONDS = 2 * 60 * 60
 export const MAX_OBJECT_HTTP_BYTES = 16 * 1024 * 1024
 export const MAX_OBJECT_MCP_BYTES = 512 * 1024
 export const MAX_INLINE_OBJECT_BYTES = 256 * 1024
+
+/** How much the shared object store keeps. Community uploads have their own share, so they can't crowd out maintainers. */
+export interface ObjectStorageLimits {
+  /** One person's community objects, over every repository. */
+  readonly personBytes: number
+  readonly personObjects: number
+  /** Everyone's community objects in one repository. */
+  readonly communityBytes: number
+  /** Every object in one repository, trusted ones included. */
+  readonly repositoryBytes: number
+}
+export const OBJECT_STORAGE_LIMITS: ObjectStorageLimits = {
+  personBytes: 128 * 1024 * 1024,
+  personObjects: 2_000,
+  communityBytes: 1024 * 1024 * 1024,
+  repositoryBytes: 10 * 1024 * 1024 * 1024,
+}
 
 /** Route for redeeming a single-use sandbox/agent token into an attenuated bearer credential. */
 export const ONE_TIME_AUTH_REDEEM_ROUTE = "/api/auth/one-time/redeem"

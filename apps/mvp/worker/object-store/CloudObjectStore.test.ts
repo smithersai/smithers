@@ -28,8 +28,8 @@ describe("CloudObjectStore routes and keys", () => {
     })
   })
 
-  it("derives deterministic content-addressed R2 keys", () => {
-    const key = r2KeyFor("github/smithersai/smithers", "audit-report", "latest.json", "a".repeat(64))
-    expect(key).toBe("cloud/github/smithersai/smithers/audit-report/latest.json@aaaaaaaaaaaaaaaa")
+  it("names R2 keys by object, content and write", () => {
+    const key = r2KeyFor("github/smithersai/smithers", "audit-report", "latest.json", "a".repeat(64), "w1")
+    expect(key).toBe("cloud/github/smithersai/smithers/audit-report/latest.json@aaaaaaaaaaaaaaaa-w1")
   })
 })

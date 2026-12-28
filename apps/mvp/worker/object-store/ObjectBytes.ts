@@ -51,6 +51,16 @@ export const putR2Bytes = async (bucket: Artifacts.Bucket, key: string, bytes: U
   await bucket.put(key, new Uint8Array(bytes).buffer)
 }
 
+/** The bucket the object store owns: it also deletes, which the shared artifact contract doesn't offer. */
+export interface ObjectBucket extends Artifacts.Bucket {
+  readonly delete: (key: string) => Promise<unknown>
+}
+
+/** Delete one key from an R2 bucket binding. Deleting an absent key succeeds. */
+export const deleteR2Bytes = async (bucket: ObjectBucket, key: string): Promise<void> => {
+  await bucket.delete(key)
+}
+
 /** Read bytes from an R2 bucket binding, or null when absent. */
 export const getR2Bytes = async (bucket: Artifacts.Bucket, key: string): Promise<Uint8Array | null> => {
   const obj = await bucket.get(key)

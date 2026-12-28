@@ -1,7 +1,7 @@
 // The site Worker (worker/index.ts): /api/* goes to ChatApi over its service binding, a bare docs folder on to its
 // slashed form, and every other path to the app's assets. The bindings are Cloudflare's, so they are the seam: each
 // answers with its own name.
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 import site from "./index.ts"
 
 const binding = (name: string, seen: Array<string>) =>
@@ -332,4 +332,24 @@ test("HEAD on app routes and unknown pages skips body and edge first-paint while
   expect(missing.headers.get("x-robots-tag")).toBe("noindex")
   expect(await missing.text()).toBe("")
   expect(apiSeen).toEqual([])
+})
+
+test("a repository's page whose first paint fails is still the app's shell", async () => {
+  const shell = '<!doctype html><html><body><div id="root"></div></body></html>'
+  const env = {
+    // An `/about` whose name isn't text is what the renderer can't paint.
+    CHAT_API: { fetch: async (request: Request) => Response.json(new URL(request.url).pathname.endsWith("/role") ? { public: true } : { name: 5 }) } as unknown as Fetcher,
+    ASSETS: { fetch: async (request: Request) => new URL(request.url).pathname === "/"
+      ? new Response(shell, { headers: { "content-type": "text/html" } })
+      : new Response(null, { status: 404 }) } as unknown as Fetcher,
+  }
+  const failures = vi.spyOn(console, "error").mockImplementation(() => undefined)
+  try {
+    const response = await site.fetch(new Request("https://smithers.test/acme/widgets", { headers: { accept: "text/html" } }) as Parameters<typeof site.fetch>[0], env)
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe(shell)
+    expect(failures.mock.calls).toEqual([[JSON.stringify({ message: "edge.first_paint.failed", error: "TypeError" })]])
+  } finally {
+    failures.mockRestore()
+  }
 })

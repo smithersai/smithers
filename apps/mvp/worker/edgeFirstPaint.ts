@@ -8,6 +8,7 @@
 //   content in the edge HTML, and only `"everyone"` sections are rendered. Every other repository paints only its
 //   neutral `owner / repo` header chrome (plus a sign-in link when no session cookie is present), leaving authorized
 //   private content to the browser's locked first-paint and app runtime (decision 0152).
+import { SESSION_COOKIES } from "../src/features/auth/contract.ts"
 import { isRepository } from "../src/features/repo/contract.ts"
 
 const EDGE_TIMEOUT_MS = 350
@@ -60,33 +61,30 @@ interface EdgeHomeAnswer {
   readonly audience?: string
   readonly curated?: {
     readonly defaultBranch?: string
-    readonly sections?: ReadonlyArray<EdgeSection>
+    readonly sections?: unknown
   } | null
 }
 
 interface EdgeLink {
-  readonly label?: string
-  readonly url?: string
-  readonly href?: string
+  readonly label: string | undefined
+  readonly url: string | undefined
+  readonly href: string | undefined
 }
 
 interface EdgeBlock {
-  readonly type?: string
-  readonly title?: string
-  readonly tagline?: string
-  readonly text?: string
-  readonly install?: string
-  readonly code?: string
-  readonly actions?: ReadonlyArray<EdgeLink>
-  readonly links?: ReadonlyArray<EdgeLink>
-  readonly stats?: ReadonlyArray<{ readonly value?: string; readonly label?: string }>
-  readonly cards?: ReadonlyArray<{ readonly title?: string; readonly text?: string; readonly url?: string }>
+  readonly type: string | undefined
+  readonly title: string | undefined
+  readonly tagline: string | undefined
+  readonly text: string | undefined
+  readonly install: string | undefined
+  readonly actions: ReadonlyArray<EdgeLink>
+  readonly links: ReadonlyArray<EdgeLink>
+  readonly stats: ReadonlyArray<{ readonly value: string | undefined; readonly label: string | undefined }>
+  readonly cards: ReadonlyArray<{ readonly title: string | undefined; readonly text: string | undefined }>
 }
 
 interface EdgeSection {
-  readonly title?: string
-  readonly audience?: string
-  readonly blocks?: ReadonlyArray<EdgeBlock>
+  readonly blocks: ReadonlyArray<EdgeBlock>
 }
 
 interface PublicRepoSnapshot {
@@ -95,33 +93,66 @@ interface PublicRepoSnapshot {
   readonly home: EdgeHomeAnswer | null
 }
 
-/** Extracts strictly public (`audience === "everyone"` or unset) sections from `.smithers/home.json`. */
+type Fields = { readonly [key: string]: unknown }
+
+/** The objects in `value` when it is a list: a repository writes these files, so any entry can be anything. */
+const objectsIn = (value: unknown): ReadonlyArray<Fields> =>
+  Array.isArray(value) ? value.filter((entry): entry is Fields => typeof entry === "object" && entry !== null) : []
+
+const textIn = (fields: Fields, key: string): string | undefined => {
+  const value = fields[key]
+  return typeof value === "string" ? value : undefined
+}
+
+const linksIn = (value: unknown): ReadonlyArray<EdgeLink> =>
+  objectsIn(value).map((link) => ({ label: textIn(link, "label"), url: textIn(link, "url"), href: textIn(link, "href") }))
+
+const blockOf = (block: Fields): EdgeBlock => ({
+  type: textIn(block, "type"),
+  title: textIn(block, "title"),
+  tagline: textIn(block, "tagline"),
+  text: textIn(block, "text"),
+  install: textIn(block, "install"),
+  actions: linksIn(block["actions"]),
+  links: linksIn(block["links"]),
+  stats: objectsIn(block["stats"]).map((stat) => ({ value: textIn(stat, "value"), label: textIn(stat, "label") })),
+  cards: objectsIn(block["cards"]).map((card) => ({ title: textIn(card, "title"), text: textIn(card, "text") })),
+})
+
+/** The sections everyone may see (`audience` unset or `everyone`), keeping only the text and lists a block may hold. */
+const publicSections = (value: unknown): ReadonlyArray<EdgeSection> =>
+  objectsIn(value)
+    .filter((section) => section["audience"] === undefined || section["audience"] === "everyone")
+    .map((section) => ({ blocks: objectsIn(section["blocks"]).map(blockOf) }))
+
+/** Extracts strictly public sections from `.smithers/home.json`. */
 const parsePublicHomeSections = (text: string | null | undefined): ReadonlyArray<EdgeSection> | undefined => {
   if (typeof text !== "string" || text.trim() === "") return undefined
+  let parsed: unknown
   try {
-    const parsed = JSON.parse(text) as { readonly sections?: ReadonlyArray<EdgeSection>; readonly blocks?: ReadonlyArray<EdgeBlock> }
-    if (Array.isArray(parsed.sections) && parsed.sections.length > 0) {
-      const publicSections = parsed.sections.filter(
-        (section) => section.audience === undefined || section.audience === "everyone",
-      )
-      return publicSections.length > 0 ? publicSections : undefined
-    }
-    if (Array.isArray(parsed.blocks) && parsed.blocks.length > 0) return [{ blocks: parsed.blocks }]
+    parsed = JSON.parse(text)
   } catch {
     // expected: malformed home.json falls back to tree/readme preview
+    return undefined
   }
-  return undefined
+  if (typeof parsed !== "object" || parsed === null) return undefined
+  const home = parsed as Fields
+  const sections = Array.isArray(home["sections"]) && home["sections"].length > 0
+    ? publicSections(home["sections"])
+    : Array.isArray(home["blocks"]) && home["blocks"].length > 0
+    ? [{ blocks: objectsIn(home["blocks"]).map(blockOf) }]
+    : []
+  return sections.length > 0 ? sections : undefined
 }
 
 const safeHref = (raw: string | undefined): string | undefined => {
-  if (typeof raw !== "string") return undefined
+  if (raw === undefined) return undefined
   if (raw.startsWith("/") && !raw.startsWith("//")) return raw
   if (/^https?:\/\//i.test(raw)) return raw
   return undefined
 }
 
-const renderLinkList = (links: ReadonlyArray<EdgeLink> | undefined, buttonClass = false): string => {
-  if (!Array.isArray(links) || links.length === 0) return ""
+const renderLinkList = (links: ReadonlyArray<EdgeLink>, buttonClass = false): string => {
   return links
     .map((link, index) => {
       const href = safeHref(link.url ?? link.href)
@@ -138,8 +169,7 @@ const renderLinkList = (links: ReadonlyArray<EdgeLink> | undefined, buttonClass 
 const renderBlocks = (sections: ReadonlyArray<EdgeSection>): string => {
   const parts: Array<string> = []
   for (const section of sections.slice(0, 6)) {
-    const blocks = Array.isArray(section.blocks) ? section.blocks : []
-    for (const block of blocks.slice(0, 8)) {
+    for (const block of section.blocks.slice(0, 8)) {
       if (block.type === "hero" && (block.title || block.tagline || block.text)) {
         const actions = renderLinkList(block.actions, true)
         parts.push(
@@ -162,20 +192,20 @@ const renderBlocks = (sections: ReadonlyArray<EdgeSection>): string => {
             `<section class="edge-repo-card">${block.title ? `<h2>${escapeHtml(block.title)}</h2>` : ""}<div class="edge-repo-links">${items}</div></section>`,
           )
         }
-      } else if (block.type === "stats" && Array.isArray(block.stats) && block.stats.length > 0) {
+      } else if (block.type === "stats") {
         const items = block.stats
           .slice(0, 6)
-          .filter((stat: { readonly value?: string; readonly label?: string }) => Boolean(stat.value || stat.label))
-          .map((stat: { readonly value?: string; readonly label?: string }) =>
+          .filter((stat) => Boolean(stat.value || stat.label))
+          .map((stat) =>
             `<span><strong>${escapeHtml(stat.value ?? "")}</strong> ${escapeHtml(stat.label ?? "")}</span>`,
           )
           .join("")
         if (items) parts.push(`<div class="edge-repo-meta">${items}</div>`)
-      } else if (block.type === "cards" && Array.isArray(block.cards) && block.cards.length > 0) {
+      } else if (block.type === "cards") {
         const items = block.cards
           .slice(0, 6)
-          .filter((card: { readonly title?: string; readonly text?: string }) => Boolean(card.title || card.text))
-          .map((card: { readonly title?: string; readonly text?: string }) =>
+          .filter((card) => Boolean(card.title || card.text))
+          .map((card) =>
             `<li><strong>${escapeHtml(card.title ?? "")}</strong>${card.text ? ` — ${escapeHtml(card.text)}` : ""}</li>`,
           )
           .join("")
@@ -233,7 +263,7 @@ export const renderRepoShell = (
   owner: string,
   name: string,
   snapshot: PublicRepoSnapshot | undefined,
-  hasCookie: boolean,
+  signedIn: boolean,
 ): string => {
   const displayName = snapshot?.publicReadable && snapshot.about?.name ? snapshot.about.name : `${owner}/${name}`
   const slash = displayName.indexOf("/")
@@ -242,7 +272,8 @@ export const renderRepoShell = (
   const headerTitle = `${escapeHtml(shownOwner)} / ${escapeHtml(shownRepo)}`
 
   if (!snapshot?.publicReadable || snapshot.about === null) {
-    const signIn = hasCookie
+    // A repository everyone can read never asks for a sign-in, even while its content couldn't be read.
+    const signIn = signedIn || snapshot?.publicReadable
       ? ""
       : `<div class="edge-repo-card"><a class="edge-btn edge-btn-solid" href="/api/auth/sign-in?return=${encodeURIComponent(`/${owner}/${name}`)}">Sign in with GitHub</a></div>`
     return `<main class="edge-shell edge-repo" aria-label="Repository" data-edge-first-paint="repo-chrome">` +
@@ -256,14 +287,7 @@ export const renderRepoShell = (
   if (typeof about.forks === "number") metaParts.push(`<span>${about.forks.toLocaleString("en-US")} forks</span>`)
 
   const declaredSections = parsePublicHomeSections(about.home)
-  const curatedSections = home?.curated?.sections?.filter(
-    (section) => section.audience === undefined || section.audience === "everyone",
-  )
-  const sectionsHtml = declaredSections
-    ? renderBlocks(declaredSections)
-    : curatedSections && curatedSections.length > 0
-    ? renderBlocks(curatedSections)
-    : ""
+  const sectionsHtml = renderBlocks(declaredSections ?? publicSections(home?.curated?.sections))
 
   const treeEntries = Array.isArray(about.root) ? about.root.slice(0, MAX_TREE_ENTRIES) : []
   const treeHtml = !sectionsHtml && treeEntries.length > 0
@@ -349,7 +373,8 @@ const fetchPublicRepoSnapshot = async (
       const about = publicReadable && aboutRes.ok ? ((await aboutRes.json()) as EdgeAbout) : null
       const home = publicReadable && homeRes.ok ? ((await homeRes.json()) as EdgeHomeAnswer) : null
       const snapshot: PublicRepoSnapshot = { publicReadable, about, home }
-      if (cache !== undefined) {
+      // A public repository whose content couldn't be read is asked for again, not remembered as empty.
+      if (cache !== undefined && (!publicReadable || about !== null)) {
         const stored = new Response(JSON.stringify(snapshot), {
           headers: {
             "content-type": "application/json",
@@ -405,7 +430,17 @@ export const cachedPublicAbout = async (
   return response
 }
 
-/** Injects CDN-speed edge first-paint content into HTML for `/` and `/$owner/$repo` when the shell has `#root`. */
+/** Whether the request carries sign-in's own cookie, valid or not. Any other cookie says nothing about sign-in. */
+const hasSessionCookie = (request: Request): boolean =>
+  (request.headers.get("cookie") ?? "").split(";").some((pair) => {
+    const name = pair.split("=")[0]!.trim()
+    return name === SESSION_COOKIES.secure || name === SESSION_COOKIES.local
+  })
+
+/**
+ * Injects CDN-speed edge first-paint content into HTML for `/` and `/$owner/$repo` when the shell has `#root`.
+ * Replacements are functions, because `String.replace` reads `$&` and `$'` in a replacement string as commands.
+ */
 export const injectEdgeFirstPaint = async (
   html: string,
   url: URL,
@@ -416,26 +451,27 @@ export const injectEdgeFirstPaint = async (
   if (!html.includes(ROOT_PLACEHOLDER)) return html
 
   if (url.pathname === "/") {
-    return html.replace(ROOT_PLACEHOLDER, `<div id="root">${renderLandingShell()}</div>`)
+    return html.replace(ROOT_PLACEHOLDER, () => `<div id="root">${renderLandingShell()}</div>`)
   }
 
   const repo = parseRepoHomePath(url.pathname)
   if (repo === undefined) return html
 
-  const hasCookie = (request.headers.get("cookie") ?? "").trim() !== ""
+  const signedIn = hasSessionCookie(request)
   const snapshot = await fetchPublicRepoSnapshot(chatApi, url.origin, repo.owner, repo.name, ctx)
-  let out = html.replace(ROOT_PLACEHOLDER, `<div id="root">${renderRepoShell(repo.owner, repo.name, snapshot, hasCookie)}</div>`)
+  let out = html.replace(ROOT_PLACEHOLDER, () => `<div id="root">${renderRepoShell(repo.owner, repo.name, snapshot, signedIn)}</div>`)
   if (snapshot?.publicReadable && snapshot.about !== null) {
     const title = `${escapeHtml(snapshot.about.name)} · Smithers`
-    out = out.replace("<title>Smithers</title>", `<title>${title}</title>`)
+    const description = snapshot.about.description
+    out = out.replace("<title>Smithers</title>", () => `<title>${title}</title>`)
     out = out.replace(
       '<meta property="og:title" content="Smithers" />',
-      `<meta property="og:title" content="${title}" />`,
+      () => `<meta property="og:title" content="${title}" />`,
     )
-    if (snapshot.about.description) {
+    if (description) {
       out = out.replace(
         '<meta property="og:description" content="Automate maintaining your codebase" />',
-        `<meta property="og:description" content="${escapeHtml(snapshot.about.description)}" />`,
+        () => `<meta property="og:description" content="${escapeHtml(description)}" />`,
       )
     }
   }

@@ -24,6 +24,7 @@ const memoryR2 = (): R2ByteBacking => {
         const found = store.get(key)
         return found === undefined ? Option.none() : Option.some(new Uint8Array(found))
       }),
+    delete: (key) => Effect.sync(() => void store.delete(key)),
   }
 }
 

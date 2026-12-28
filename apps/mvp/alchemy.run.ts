@@ -8,7 +8,7 @@
  * - Electric: `electricsql/electric:1.8.1` in a Cloudflare Container behind the ElectricGateway Worker, which has no
  *   public URL: ChatApi reaches it through a service binding (infra/ElectricGateway.ts, infra/Electric.ts).
  * - ChatApi (worker/ChatApi.ts): an Effect-native Worker that answers /api/*: questions, the Electric shape proxy,
- *   the browser's telemetry, the model endpoint and sign-in. It reaches Postgres through Hyperdrive. Alchemy runs its
+ *   the browser's telemetry and sign-in. It reaches Postgres through Hyperdrive. Alchemy runs its
  *   handlers.
  * - SessionSecret (infra/SignIn.ts): a random secret Alchemy generates once, bound to ChatApi as SESSION_SECRET; it
  *   signs session cookies and seals GitHub's tokens (docs/features/sign-in.md).

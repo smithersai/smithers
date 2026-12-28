@@ -9,9 +9,11 @@ import { safeJsonStringify } from "./ObjectBytes.ts"
 import {
   type ChangesetEntry,
   type ExecutionTrust,
+  isTrustedExecution,
   type MythicalCommitEntry,
   type MythicalCommitNote,
 } from "../../src/features/trust/contract.ts"
+import { codeOf } from "../ErrorCode.ts"
 import { changesetGateStatus } from "../trust/ExecutionTrust.vibe"
 
 export schema error RepoStateError {
@@ -97,7 +99,10 @@ const toMythical = (row: MythicalRow): MythicalCommitEntry => ({
   updatedAt: isoOf(row.updated_at),
 })
 
-/** Records a verified contribution for `githubLogin` on `owner/name` so their audience upgrades from viewer to contributor. */
+/**
+ * Records that `githubLogin` contributed to `owner/name`, so their home shows the contributor's view. Uploads and
+ * proposals count unreviewed, as an opened issue does: the view is display only and grants no access.
+ */
 export effect function recordContribution(params: {
   readonly owner: string
   readonly name: string
@@ -141,11 +146,14 @@ export effect function contributionCountOf(
       (SELECT COUNT(*)::int FROM items WHERE repo_id = ${canonicalRepo} AND lower(author_login) = ${login})
     ) AS count
   `)
-  if (queried._tag === "Failure") return 0
+  if (queried._tag === "Failure") {
+    try annotateLogs(logWarning("repo_state.contribution_count.failed"), { repoId: canonicalRepo, errorCode: codeOf(queried.failure) })
+    return 0
+  }
   return Number(queried.success[0]?.count ?? 0)
 }
 
-/** Lists stacked changesets for a repository (optionally filtered to one stack key). */
+/** One stack's changesets, all of them (a position is at most 500), or the repository's 200 most recently updated. */
 export effect function listChangesets(
   owner: string,
   name: string,
@@ -159,7 +167,7 @@ export effect function listChangesets(
           SELECT * FROM changeset_stacks
           WHERE repo_id = ${canonicalRepo} AND stack_key = ${stackKey}
           ORDER BY position ASC
-          LIMIT 200
+          LIMIT 500
         `
       : sql<ChangesetRow>`
           SELECT * FROM changeset_stacks
@@ -172,7 +180,10 @@ export effect function listChangesets(
   return rows.map(toChangeset)
 }
 
-/** Creates or updates one changeset entry inside a stack with server-enforced execution trust and gate status. */
+/**
+ * Creates or updates one changeset entry inside a stack. A contributor updates only their own untrusted entries, because
+ * an update keeps the entry's author. The gate status is the caller's own `checksPassed`, which passes only when trusted.
+ */
 export effect function upsertChangeset(params: {
   readonly owner: string
   readonly name: string
@@ -236,13 +247,20 @@ export effect function upsertChangeset(params: {
         artifact_ref = COALESCE(EXCLUDED.artifact_ref, changeset_stacks.artifact_ref),
         metadata = EXCLUDED.metadata,
         updated_at = now()
+      WHERE ${isTrustedExecution(params.trust)} OR (
+        changeset_stacks.execution_trust = 'untrusted_contributor'
+        AND changeset_stacks.author_person_id = EXCLUDED.author_person_id
+      )
       RETURNING *
     `,
     () => new RepoStateError({ code: "unavailable", message: "Database error saving changeset" }),
   )
   const row = rows[0]
   if (row === undefined) {
-    throw new RepoStateError({ code: "unavailable", message: "Changeset row not returned" })
+    throw new RepoStateError({
+      code: "forbidden",
+      message: "This stack position belongs to a maintainer or another contributor. Use your own stackKey or position.",
+    })
   }
   try Effect.ignore(recordContribution({ owner: params.owner, name: params.name, githubLogin: params.authorLogin, kind: "changeset" }))
   return toChangeset(row)

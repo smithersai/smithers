@@ -27,7 +27,6 @@ describe("OneTimeAuth Postgres integration", () => {
         login: "roninjin10",
         role: "maintainer",
         isDeploymentAdmin: true,
-        sandboxAttested: false,
         purpose: "sandbox",
         ttlSeconds: 300,
         label: "ci-sandbox-1",
@@ -75,7 +74,6 @@ describe("OneTimeAuth Postgres integration", () => {
         login: "contributor-bob",
         role: "guest",
         isDeploymentAdmin: false,
-        sandboxAttested: false,
         purpose: "agent",
       }),
     )

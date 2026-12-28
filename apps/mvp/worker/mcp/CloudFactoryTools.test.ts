@@ -49,14 +49,17 @@ const PR2_REPORT = {
   opportunities: [],
 }
 
+/** The person every `principalFor` caller is: storage keeps an object's owner by this id. */
+const PERSON = "55555555-5555-4555-8555-555555555555"
+
 const principalFor = (login: string, role: Role | null): McpPrincipal => ({
   tokenId: `tok-${login}`,
-  personId: `person-${login}`,
+  personId: PERSON,
   login,
   clientName: "MCP",
   repoScope: null,
   scopes: ["mcp:read", "mcp:write"],
-  actor: { subject: { kind: "person", id: `person-${login}` }, role, login, act: { kind: "agent", id: `mcp:tok-${login}` } },
+  actor: { subject: { kind: "person", id: PERSON }, role, login, act: { kind: "agent", id: `mcp:tok-${login}` } },
 })
 
 const authFor = (principal: McpPrincipal, role: Role | null, isPublic: boolean): McpAuthService["Service"] => ({
@@ -86,7 +89,9 @@ const parseResult = (res: { readonly content: ReadonlyArray<{ readonly text: str
 beforeEach(() =>
   runtime.runPromise(
     Effect.flatMap(SqlClient.SqlClient, (sql) =>
-      sql`TRUNCATE feed_documents, cloud_objects, repo_contributors RESTART IDENTITY`,
+      sql`TRUNCATE feed_documents, cloud_objects, repo_contributors RESTART IDENTITY`.pipe(
+        Effect.andThen(sql`INSERT INTO people (id, github_id, github_login) VALUES (${PERSON}, 5005, 'roninjin10') ON CONFLICT (id) DO NOTHING`),
+      ),
     ),
   ),
 )
@@ -225,17 +230,20 @@ describe("audit_report_publish feed mirroring, visibility partitioning, and fail
 
   it("surfaces mirror write failure with safe progress instead of ignoring it, and recovers cleanly on retry", async () => {
     const realSql = await runtime.runPromise(Effect.service(SqlClient.SqlClient))
+    // Storing the report is the first transaction; mirroring it is the second, which fails.
+    let transactions = 0
+    const withTransaction: typeof realSql.withTransaction = (self) =>
+      transactions++ === 0
+        ? realSql.withTransaction(self)
+        : Effect.fail(
+          new SqlError.SqlError({
+            reason: new SqlError.UnknownError({ cause: new Error("sensitive-db-secret-never-shown") }),
+          }),
+        )
     const faultySql = Object.assign(
       ((...args: Parameters<typeof realSql>) => realSql(...args)) as typeof realSql,
       realSql,
-      {
-        withTransaction: () =>
-          Effect.fail(
-            new SqlError.SqlError({
-              reason: new SqlError.UnknownError({ cause: new Error("sensitive-db-secret-never-shown") }),
-            }),
-          ),
-      },
+      { withTransaction },
     )
     const faultyLayer = Layer.succeed(SqlClient.SqlClient, faultySql)
     const healthyLayer = Layer.succeed(SqlClient.SqlClient, realSql)

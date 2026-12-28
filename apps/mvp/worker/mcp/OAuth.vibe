@@ -34,6 +34,7 @@ import { McpAuthError } from "./Contract.vibe"
 import * as Metrics from "./Metrics.vibe"
 import { timingSafeEqualString, validateCodeVerifier } from "./Pkce.ts"
 import * as OAuthCrypto from "./OAuthCrypto.ts"
+import * as TokenStore from "./TokenStore.vibe"
 
 export { timingSafeEqual, timingSafeEqualString, validateCodeVerifier } from "./Pkce.ts"
 
@@ -645,19 +646,7 @@ export const makeOAuthHandlers = effect <E, R, R2>(
       },
     )
 
-  const countActiveTokens = (personId: string) =>
-    withDb(
-      effect {
-        const sql = try SqlClient.SqlClient
-        const [row] = try sql<{ readonly count: number | string }>`
-            SELECT count(*)::int AS count
-            FROM mcp_tokens
-            WHERE person_id = ${personId}::uuid
-              AND revoked_at IS NULL
-              AND expires_at > clock_timestamp()`
-        return Number(row!.count)
-      },
-    )
+  const countActiveTokens = (personId: string) => withDb(TokenStore.countActive(personId))
 
   /** Lists the person's MCP tokens (bounded, newest first; never selects `token_sha256`). */
   const listTokens = (personId: string): ReadonlyArray<McpTokenSummary>!McpAuthError =>
@@ -688,22 +677,21 @@ export const makeOAuthHandlers = effect <E, R, R2>(
         )
       )
 
-  /** Revokes a single active MCP token owned by `personId`. Malformed UUIDs return `false`. */
+  /** Revokes an active MCP token owned by `personId` and every token issued from it. Malformed UUIDs return `false`. */
   const revokeToken = (personId: string, tokenId: string): boolean!McpAuthError =>
     effect {
       if (!UUID_PATTERN.test(tokenId)) return false
-      const rows = try withDb(
-        effect {
-          const sql = try SqlClient.SqlClient
-          return try sql<{ readonly id: string }>`
-              UPDATE mcp_tokens
-              SET revoked_at = clock_timestamp()
-              WHERE id = ${tokenId}::uuid
-                AND person_id = ${personId}::uuid
-                AND revoked_at IS NULL
-              RETURNING id::text AS id`
-        },
-      )
+      const rows = try withDb(Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(effect {
+        const revoked = try sql<{ readonly id: string }>`
+            UPDATE mcp_tokens
+            SET revoked_at = clock_timestamp()
+            WHERE id = ${tokenId}::uuid
+              AND person_id = ${personId}::uuid
+              AND revoked_at IS NULL
+            RETURNING id::text AS id`
+        if (revoked.length > 0) try TokenStore.revokeIssuedBy(tokenId)
+        return revoked
+      })))
       return rows.length === 1
     }
       |> Effect.catchCause(%, (cause) =>
@@ -1292,6 +1280,7 @@ export const makeOAuthHandlers = effect <E, R, R2>(
         if (consumed === undefined) {
           const revoked = try sql`UPDATE mcp_tokens SET revoked_at = clock_timestamp()
               WHERE id = ${tokenId}::uuid AND revoked_at IS NULL RETURNING id`
+          if (revoked.length > 0) try TokenStore.revokeIssuedBy(tokenId)
           try recordEvent("token", revoked.length > 0 ? "code_replay_revoked" : "invalid_grant")
           return errorJson(400, "invalid_grant", "invalid_grant", undefined, TOKEN_RESPONSE_HEADERS)
         }
@@ -1324,14 +1313,7 @@ export const makeOAuthHandlers = effect <E, R, R2>(
         const rawToken = try Effect.orDie(Effect.try(generateMcpToken))
         const tokenSha256 = try Effect.orDie(Effect.try(() => digestSync(rawToken)))
 
-        try sql`SELECT pg_advisory_xact_lock(hashtextextended(${`mcp-tokens:${consumed.personId}`}, 0))`
-        const [countRow] = try sql<{ readonly count: number | string }>`
-            SELECT count(*)::int AS count
-            FROM mcp_tokens
-            WHERE person_id = ${consumed.personId}::uuid
-              AND revoked_at IS NULL
-              AND expires_at > clock_timestamp()`
-        if (Number(countRow!.count) >= MCP_MAX_ACTIVE_TOKENS_PER_PERSON) {
+        if ((try TokenStore.lockActive(consumed.personId)) >= MCP_MAX_ACTIVE_TOKENS_PER_PERSON) {
           try recordEvent("token", "token_limit")
           return errorJson(403, "token_limit", "access_denied", undefined, TOKEN_RESPONSE_HEADERS)
         }

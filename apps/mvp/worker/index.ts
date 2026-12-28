@@ -147,7 +147,12 @@ export default {
     }
     let html = (await response.text()).replaceAll("__SMITHERS_ORIGIN__", url.origin)
     if (status === 200) {
-      html = await injectEdgeFirstPaint(html, url, request, env.CHAT_API, ctx)
+      const shell = html
+      html = await injectEdgeFirstPaint(shell, url, request, env.CHAT_API, ctx).catch((cause: Error) => {
+        // The first paint only saves time: the app renders the same page from the plain shell.
+        console.error(JSON.stringify({ message: "edge.first_paint.failed", error: cause.name }))
+        return shell
+      })
     }
     return new Response(html, {
       status,

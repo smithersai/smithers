@@ -413,6 +413,7 @@ test("fetchPublicRepoSnapshot caches at the edge, handles role.public, non-OK ab
     noAboutApi,
   )
   expect(degraded).toContain('data-edge-first-paint="repo-chrome"')
+  expect(await paint(publicRepository({ description: "Painted uncached" }))).toContain("Painted uncached")
 
   // Slow CHAT_API hits the 350ms timeout and registers background cache fill with ctx.waitUntil
   installEdgeCache()
@@ -492,4 +493,62 @@ test("cachedPublicAbout caches only public 200 GET /api/repos/:owner/:name/about
 
   installEdgeCache({ failMatch: true })
   expect(await cachedPublicAbout(new Request("https://smithers.sh/api/repos/acme/err/about"), api)).toBeUndefined()
+})
+
+/** A public repository whose `/about` answers `about`, or fails. */
+const publicRepository = (about: Record<string, unknown> | null) => ({
+  fetch: async (req: Request) => {
+    const pathname = new URL(req.url).pathname
+    if (pathname.endsWith("/role")) return Response.json({ public: true })
+    if (pathname.endsWith("/about") && about !== null) return Response.json({ name: "acme/tool", ...about })
+    return new Response(null, { status: 503 })
+  },
+}) as unknown as Fetcher
+const paint = (chatApi: Fetcher, headers: Record<string, string> = {}) =>
+  injectEdgeFirstPaint(SHELL, new URL("https://smithers.sh/acme/tool"), new Request("https://smithers.sh/acme/tool", { headers }), chatApi)
+
+test.each([
+  ["a title that is a number", { sections: [{ blocks: [{ type: "hero", title: 5, tagline: "Kept" }] }] }],
+  ["a null block", { sections: [{ blocks: [null, { type: "text", text: "Kept" }] }] }],
+  ["a null section", { sections: [null, { blocks: [{ type: "text", text: "Kept" }] }] }],
+  ["a null link", { sections: [{ blocks: [{ type: "links", links: [null, { label: "Kept", url: "/x" }] }] }] }],
+  ["a link whose label and URL are numbers", { blocks: [{ type: "links", links: [{ label: 1, url: 2 }] }, { type: "text", text: "Kept" }] }],
+  ["null stats and cards", { blocks: [{ type: "stats", stats: [null, { value: 3, label: "Kept" }] }, { type: "cards", cards: [null, { title: {} }] }] }],
+  ["lists that aren't lists", { sections: [{ blocks: "x" }, { blocks: [{ type: "hero", title: "Kept", actions: 7 }] }] }],
+])("a home.json with %s paints the rest of the page", async (_what, home) => {
+  const html = await paint(publicRepository({ home: JSON.stringify(home) }))
+  expect(html).toContain('data-edge-first-paint="repo-public"')
+  expect(html).toContain("Kept")
+})
+
+test.each(["null", "5", "[]", '{"sections":7}'])("a home.json holding only %s falls back to the README", async (home) => {
+  const html = await paint(publicRepository({ home, readme: { path: "README.md", text: "# Tool\nFrom the README" } }))
+  expect(html).toContain("From the README")
+})
+
+test.each(["Run `$` first", "echo $'a'", "cash $& carry", "$$ and $1 and $<name>"])("text holding %j is painted as written, once", async (text) => {
+  const html = await paint(publicRepository({ name: `acme/tool`, description: text, readme: { path: "README.md", text } }))
+  const shown = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("'", "&#39;")
+  expect(html).toContain(`<p class="edge-repo-desc">${shown}</p>`)
+  expect(html).toContain(`<p>${shown}</p>`)
+  expect(html).toContain(`<meta property="og:description" content="${shown}" />`)
+  for (const once of ["<!doctype", '<div id="root">', "<title>", "</html>"]) expect(html.split(once)).toHaveLength(2)
+})
+
+test("a public repository whose content couldn't be read never asks for a sign-in and is read again next time", async () => {
+  const store = installEdgeCache()
+  const failed = await paint(publicRepository(null))
+  expect(failed).toContain('data-edge-first-paint="repo-chrome"')
+  expect(failed).not.toContain("Sign in with GitHub")
+  expect(store.size).toBe(0)
+  expect(await paint(publicRepository({ description: "Back again" }))).toContain("Back again")
+  expect(store.size).toBe(1)
+})
+
+test("only sign-in's own cookie hides the sign-in", async () => {
+  const unreadable = { fetch: async () => Response.json({ readable: false }) } as unknown as Fetcher
+  expect(await paint(unreadable, { cookie: "theme=dark; not_smithers_session=1" })).toContain("Sign in with GitHub")
+  for (const cookie of ["theme=dark; smithers_session=x", "__Host-smithers_session=x"]) {
+    expect(await paint(unreadable, { cookie })).not.toContain("Sign in with GitHub")
+  }
 })

@@ -109,6 +109,8 @@ and tool payloads stay out of logs, traces and metrics.
 | `worker/index.mcp.test.ts` | Both discovery requests reach ChatApi unchanged. The repository POST keeps its authorization header, query and JSON body through the rewrite. The consent and app run paths serve the app shell. |
 | `worker/index.test.ts` | Existing API, alias, custom domain, docs and asset routing. |
 | `worker/mcp/LiveDeps.test.ts` | The public GitHub fallback reads refs, tree, files, issues and pulls. It sends the deployment read token, retries a non-quota 403 anonymously and reports quota exhaustion as `rate_limited`. |
+| `worker/mcp/Authority.integration.test.ts` | What delegated tokens can and can't do, over HTTP and MCP with real Postgres: lineage, expiry, revocation races, scopes, demotion, ownership and the wiki mirror's failure. |
+| `worker/object-store/ObjectStorage.integration.test.ts` | Who may store objects, each quota, replaced bytes, role lookup failures, and that a list agrees with a single read. |
 | `packages/smithers/test/McpRemote.test.ts` | `smthrs mcp login` PKCE and token storage, and the `smthrs mcp serve` stdio bridge. |
 
 To test the full connection, run a real Streamable HTTP client through discovery, registration, consent, exchange,
@@ -119,13 +121,40 @@ To test the full connection, run a real Streamable HTTP client through discovery
 
 Every repository exposes 15 Cloud Factory tools alongside the core BYOA catalog over `/<owner>/<repo>/mcp`:
 
-- **Shared Cloud Object Store**: `artifact_list`, `artifact_get`, `artifact_put` (backed by R2 + Postgres `cloud_objects` with SHA-256 verification and strict cache-write isolation for untrusted callers). R2 receives an exact-length byte body, including for empty objects. Failed R2 writes log `object_store.r2_write_failed` and increment `smithers_cloud_object_ops` with outcome `r2_write_failed`.
-- **Stacked Changesets**: `changeset_stack_list`, `changeset_create` (`changeset_stacks` table, tracking trusted vs untrusted gate status).
-- **Project Wiki**: `wiki_list`, `wiki_read`, `wiki_write` (canonical writes sync live to `feed_documents` `wiki/<page>`, while untrusted contributors write isolated proposals under `proposed/<login>/`).
-- **Mythical History**: `mythical_history_list`, `mythical_history_record` (linear commit narrative with tree-equality verification against `main`; canonical writes require trusted execution).
+- **Shared Cloud Object Store**: `artifact_list`, `artifact_get`, `artifact_put` (backed by R2 + Postgres `cloud_objects` with SHA-256 verification and strict cache-write isolation for untrusted callers). R2 receives an exact-length byte body, including for empty objects. Failed R2 writes log `object_store.r2_write_failed` and increment `smithers_cloud_object_ops` with outcome `r2_write_failed`. See [What the object store keeps](#what-the-object-store-keeps).
+- **Stacked Changesets**: `changeset_stack_list`, `changeset_create` (`changeset_stacks` table, tracking trusted vs untrusted gate status). A maintainer may overwrite any entry; anyone else only their own untrusted one. `checksPassed` is what the caller claims, not a check Smithers ran.
+- **Project Wiki**: `wiki_list`, `wiki_read`, `wiki_write` (canonical writes sync live to `feed_documents` `wiki/<page>`, while untrusted contributors write isolated proposals under `proposed/<login>/`). A page saved without reaching the feed logs `wiki.feed_mirror.failed` and answers `unavailable`; writing it again completes it.
+- **Mythical History**: `mythical_history_list`, `mythical_history_record` (linear commit narrative; canonical writes require trusted execution). `treeEqualToMain` is what the caller claims, not a comparison Smithers made.
 - **Backpressure Audit Reports**: `audit_report_list`, `audit_report_get`, `audit_report_publish` (mirrors trusted audits to `uphill` and untrusted community audits to `uphill/untrusted-<login>` plus its matching visibility-partitioned `uphill-index` or `uphill-index-maintainers` row in one transaction). Importing a Smithers CI report marked as a community execution keeps it in the community feed, including when a maintainer imports it. Failed feed mirrors log `uphill.feed_mirror.failed`, increment `smithers_uphill_feed_mirrors` (`outcome = failed`), and return `unavailable` reporting the persisted object key and SHA-256 for safe retry rather than ignoring the failure.
 - **Pull Requests**: `pull_create` (requires Member access or above, opens a PR attributed to `@<login> (agent)`, and never approves or merges).
-- **One-Time Sandbox & Agent Auth**: `auth_one_time_mint` and `POST /api/repos/:owner/:repo/auth/one-time` print a short-lived single-use `smot_` token plus copy-paste shell and MCP snippets (`cache-control: no-store`). Ephemeral sandboxes redeem it atomically once via `POST /api/auth/one-time/redeem` (or `apps/mvp/scripts/mint-one-time-auth.mjs --redeem`) into an attenuated 2-hour `sma_` bearer token. Non-maintainers always receive `untrusted_contributor` trust.
+- **One-Time Sandbox & Agent Auth**: `auth_one_time_mint` and `POST /api/repos/:owner/:repo/auth/one-time` print a short-lived single-use `smot_` token plus copy-paste shell and MCP snippets (`cache-control: no-store`). Ephemeral sandboxes redeem it atomically once via `POST /api/auth/one-time/redeem` (or `apps/mvp/scripts/mint-one-time-auth.mjs --redeem`) into an attenuated `sma_` bearer token. See [What a one-time token can do](#what-a-one-time-token-can-do).
+
+### What a one-time token can do
+
+| Rule | Detail |
+|---|---|
+| Trust follows the role | Every write reads the person's live role. Maintainers, repository Admins and deployment Admins write as trusted; everyone else, sandbox tokens included, as `untrusted_contributor`. Minting for a sandbox only changes a trusted writer's label to `trusted_sandbox`. |
+| Scopes only narrow | A token holds the scopes asked for, never more than the minting token's. Omitting `scopes` asks for all; an empty, unknown or malformed list is refused. |
+| It ends with its parent | A token redeemed from an agent's mint lasts 2 hours or until the agent's own token expires, whichever is sooner. Revoking the agent's token, or replaying its authorization code, ends it too. |
+| It can't mint | Only a signed-in person or an agent they approved can mint. |
+| One cap | OAuth and redemption share the limit on a person's active tokens. |
+
+A person's expired codes and tokens are deleted 30 days after they expire, the next time that person is issued one.
+
+### What the object store keeps
+
+Storing an object needs a role on the repository. Without one, a public repository answers 403 and a private one 404.
+When GitHub can't say what the role is, the answer is 503 or 429 with `retry-after`, never a write filed as untrusted.
+
+| Limit (`OBJECT_STORAGE_LIMITS`) | Value |
+|---|---|
+| One contributor's untrusted data, over every repository | 128 MiB and 2,000 objects |
+| All untrusted data in one repository | 1 GiB |
+| All data in one repository | 10 GiB |
+
+A write past a limit stores nothing and answers 413 `quota_exceeded`. Replacing an object deletes the bytes it
+replaces; if R2 refuses, the write still succeeds and logs `object_store.r2_delete_failed`. Lists hold only what the
+reader may open, so hidden objects never use up the limit.
 
 ## Repository Plan Tree tools
 

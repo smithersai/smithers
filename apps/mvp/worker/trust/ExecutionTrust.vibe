@@ -2,8 +2,8 @@
  * Server-side execution trust policy for Smithers Cloud.
  *
  * Security invariants:
- * 1. Execution trust is ALWAYS derived server-side from live role, deployment admin authority, or signed sandbox
- *    attestation, NEVER from client-supplied claims.
+ * 1. Execution trust is ALWAYS derived server-side from the person's live role or deployment admin authority, NEVER from
+ *    client-supplied claims or from what a token was granted when it was minted.
  * 2. Untrusted community/contributor executions are allowed and encouraged to run checks, publish untrusted audit
  *    reports, upload artifacts, and propose wiki/changeset updates.
  * 3. Untrusted executions can NEVER write to the trusted `cache` namespace, overwrite canonical trusted audit reports,
@@ -39,16 +39,16 @@ export type TrustWriteRefusal =
 export interface TrustClassificationInput {
   readonly role: Role | null
   readonly isDeploymentAdmin?: boolean | undefined
+  /** The credential was minted for a sandbox. A label only: no machine attests to it, so it never raises trust. */
   readonly sandboxAttested?: boolean | undefined
 }
 
-/** Classifies an execution's trust tier strictly from server-verified provenance. */
+/** Classifies an execution's trust tier: trusted only while the person is a Maintainer, an Admin or a deployment admin. */
 export function classifyExecutionTrust(input: TrustClassificationInput): ExecutionTrust {
-  if (input.sandboxAttested === true) return "trusted_sandbox"
-  if (input.role === "admin" || input.role === "maintainer" || input.isDeploymentAdmin === true) {
-    return "trusted_maintainer"
+  if (input.role !== "admin" && input.role !== "maintainer" && input.isDeploymentAdmin !== true) {
+    return "untrusted_contributor"
   }
-  return "untrusted_contributor"
+  return input.sandboxAttested === true ? "trusted_sandbox" : "trusted_maintainer"
 }
 
 /** A publisher can import a community audit without promoting its execution into the trusted feed. */

@@ -531,6 +531,40 @@ describe("OAuth 2.1 Token Exchange (PKCE S256, replay revocation, token cap, OBS
     ])
   })
 
+  test("replaying a code also ends the sandbox tokens its grant issued, and no other grant's", async () => {
+    const h = await createHarness()
+    const clientId = await registerClient(h)
+    const grant = async () => {
+      const approved = await h.send("POST", `${MCP_OAUTH_AUTHORIZE_ROUTE}?${authorizeParams(clientId)}`, {
+        headers: { "content-type": "application/json", [DEVICE_PERSON_HEADER]: ALICE_ID, origin: ORIGIN },
+        body: JSON.stringify({ decision: "approve" }),
+      })
+      const code = new URL(String(approved.json?.["redirectTo"])).searchParams.get("code")!
+      const exchange = () => h.send("POST", MCP_OAUTH_TOKEN_ROUTE, {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ grant_type: "authorization_code", code, client_id: clientId, redirect_uri: CALLBACK, code_verifier: RFC_VERIFIER }),
+      })
+      const issued = await exchange()
+      expect(issued.status).toBe(200)
+      return { exchange, sha256: digestSync(String(issued.json?.["access_token"])) }
+    }
+    const sandboxFor = (sha256: string, digit: string) => queryDb(sql => sql`
+      WITH parent AS (SELECT * FROM mcp_tokens WHERE token_sha256 = ${sha256}),
+      child AS (INSERT INTO mcp_tokens (person_id, client_id, client_name, token_sha256, scopes, expires_at)
+        SELECT person_id, client_id, 'sandbox', ${digit.repeat(64)}, scopes, expires_at FROM parent RETURNING id)
+      INSERT INTO one_time_auth_tokens (token_sha256, repo_id, person_id, minted_by_login, purpose, execution_trust, scopes, client_name, expires_at, redeemed_at, redeemed_token_id, parent_token_id)
+      SELECT ${digit.repeat(64)}, 'github/evmts/voltaire', parent.person_id, 'alice', 'sandbox', 'untrusted_contributor', parent.scopes, 'sandbox', now() + interval '5 minutes', now(), child.id, parent.id
+      FROM parent, child RETURNING id`)
+    const replayed = await grant()
+    const independent = await grant()
+    await sandboxFor(replayed.sha256, "a")
+    await sandboxFor(independent.sha256, "b")
+    expect((await replayed.exchange()).json).toMatchObject({ error: "invalid_grant" })
+    expect(await queryDb(sql => sql<{ sha256: string }>`SELECT token_sha256 AS sha256 FROM mcp_tokens WHERE revoked_at IS NULL ORDER BY 1`)).toEqual(
+      [independent.sha256, "b".repeat(64)].sort().map((sha256) => ({ sha256 })),
+    )
+  })
+
   test("the deployment ceiling bounds distributed registrations and expires after a minute", async () => {
     const h = await createHarness()
     await queryDb(sql => sql`INSERT INTO mcp_registration_admissions (network_digest)

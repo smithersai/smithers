@@ -1,0 +1,49 @@
+/** The statements every issuer and revoker of `mcp_tokens` shares, so OAuth and one-time redemption keep one cap. */
+
+import { SqlClient } from "effect/sql"
+
+/** How long a person's expired codes and tokens stay on record. */
+const RETENTION_DAYS = 30
+
+/** Deletes the person's codes and tokens that expired more than `RETENTION_DAYS` ago. */
+export effect function prune(personId: string) {
+  const sql = try SqlClient.SqlClient
+  const before = sql`clock_timestamp() - make_interval(days => ${RETENTION_DAYS})`
+  try sql`DELETE FROM mcp_oauth_codes WHERE person_id = ${personId}::uuid AND expires_at < ${before}`
+  try sql`DELETE FROM one_time_auth_tokens WHERE person_id = ${personId}::uuid AND expires_at < ${before}`
+  try sql`DELETE FROM mcp_tokens WHERE person_id = ${personId}::uuid AND expires_at < ${before}`
+}
+
+/** The person's tokens that still authenticate. */
+export effect function countActive(personId: string) {
+  const sql = try SqlClient.SqlClient
+  const [row] = try sql<{ readonly count: number | string }>`
+    SELECT count(*)::int AS count
+    FROM mcp_tokens
+    WHERE person_id = ${personId}::uuid
+      AND revoked_at IS NULL
+      AND expires_at > clock_timestamp()`
+  return Number(row!.count)
+}
+
+/** `countActive` after `prune`, under the person's issuing lock, held until the caller's transaction ends. */
+export effect function lockActive(personId: string) {
+  const sql = try SqlClient.SqlClient
+  try sql`SELECT pg_advisory_xact_lock(hashtextextended(${`mcp-tokens:${personId}`}, 0))`
+  try prune(personId)
+  return try countActive(personId)
+}
+
+/**
+ * Ends every token redeemed from a one-time token `tokenId` minted. Call it after revoking `tokenId`, in the same
+ * transaction: redemption locks the parent row, so a child committed while that revocation waited is visible here.
+ * One level is all there is, because a redeemed token can't mint.
+ */
+export effect function revokeIssuedBy(tokenId: string) {
+  const sql = try SqlClient.SqlClient
+  try sql`
+    UPDATE mcp_tokens
+    SET revoked_at = clock_timestamp()
+    WHERE revoked_at IS NULL
+      AND id IN (SELECT redeemed_token_id FROM one_time_auth_tokens WHERE parent_token_id = ${tokenId}::uuid)`
+}

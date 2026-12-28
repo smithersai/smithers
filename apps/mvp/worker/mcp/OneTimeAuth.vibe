@@ -2,8 +2,8 @@
  * One-time-use authentication for sandboxes, agents, and CI jobs.
  *
  * Flow:
- * 1. An authenticated person (or trusted maintainer agent via MCP) calls `POST /api/repos/:owner/:repo/auth/one-time`
- *    (or the `auth_one_time_mint` MCP tool) to mint a short-lived, single-use `smot_<64 hex>` token.
+ * 1. An authenticated person calls `POST /api/repos/:owner/:repo/auth/one-time`, or their OAuth-approved agent calls the
+ *    `auth_one_time_mint` MCP tool, to mint a short-lived, single-use `smot_<64 hex>` token.
  * 2. Only `SHA-256(token)` is persisted in `one_time_auth_tokens`. The plaintext token is printed ONCE to the caller
  *    with `cache-control: no-store` alongside copy-paste shell and MCP redemption snippets.
  * 3. Inside the sandbox or agent, `POST /api/auth/one-time/redeem` atomically marks the row `redeemed_at = now()`
@@ -11,7 +11,11 @@
  *    `sma_<64 hex>` MCP bearer token in `mcp_tokens` scoped strictly to that repository, purpose, and execution trust.
  * 4. Replay is mathematically impossible: a second redeem of the same token always returns `401 token_already_used`.
  * 5. Trust never escalates: a non-maintainer can mint one-time tokens for untrusted contributor runs (encouraged!),
- *    always stamped `untrusted_contributor`, never `trusted_sandbox` or `trusted_maintainer`.
+ *    always stamped `untrusted_contributor`, never `trusted_sandbox` or `trusted_maintainer`. The stamp grants nothing by
+ *    itself: every write asks for the person's live role (`ExecutionTrust.classifyExecutionTrust`).
+ * 6. A token an agent mints belongs to the agent's own token (`parent_token_id`). It can't be redeemed once that token
+ *    is revoked or expired, what it issues never outlives it, and revoking it revokes what it issued. A redeemed token
+ *    can't mint, so nothing renews itself.
  */
 
 import { generateMcpBearerToken, generateOneTimeToken, randomUuid, sha256Hex } from "./OneTimeCrypto.ts"
@@ -46,6 +50,7 @@ import { repositoryOf } from "../github/Config.vibe"
 import * as Visibility from "../ops/ArtifactVisibility.ts"
 import type { RepoRoles } from "../github/RepoRoles.vibe"
 import { classifyExecutionTrust, mintTrustFor } from "../trust/ExecutionTrust.vibe"
+import * as TokenStore from "./TokenStore.vibe"
 
 export const ONE_TIME_TOKEN_PATTERN = /^smot_[0-9a-f]{64}$/
 const ONE_TIME_OAUTH_CLIENT_ID = "smithers-one-time-auth"
@@ -86,11 +91,11 @@ export function clampTtlSeconds(raw: number | undefined): number {
   return Math.max(ONE_TIME_TOKEN_MIN_TTL_SECONDS, Math.min(ONE_TIME_TOKEN_MAX_TTL_SECONDS, Math.floor(raw)))
 }
 
-export function normalizeScopes(raw: ReadonlyArray<string> | undefined): ReadonlyArray<McpScope> {
-  if (raw === undefined || raw.length === 0) return ["mcp:read", "mcp:write"]
-  const allowed = new Set<string>(MCP_SCOPES)
-  const picked = raw.filter((s): s is McpScope => allowed.has(s))
-  return picked.length > 0 ? Array.from(new Set(picked)) : ["mcp:read"]
+/** Every scope when none is asked for, else the known ones asked for; `undefined` when that leaves none. */
+export function normalizeScopes(raw: ReadonlyArray<string> | undefined): ReadonlyArray<McpScope> | undefined {
+  if (raw === undefined) return MCP_SCOPES
+  const picked = MCP_SCOPES.filter((scope) => raw.includes(scope))
+  return picked.length > 0 ? picked : undefined
 }
 
 export function buildSnippets(params: {
@@ -112,6 +117,32 @@ export function buildSnippets(params: {
   return { redeemUrl, mcpUrl, shellSnippet, mcpSnippet }
 }
 
+/** Refuses to mint for an agent whose own token has ended or was itself redeemed from a one-time token. */
+effect function requireMintingToken(tokenId: string, personId: string): void!OneTimeAuthError!SqlClient.SqlClient {
+  const sql = try SqlClient.SqlClient
+  const rows = try Effect.mapError(
+    sql<{ readonly redeemed: boolean }>`
+      SELECT EXISTS (SELECT 1 FROM one_time_auth_tokens WHERE redeemed_token_id = t.id) AS redeemed
+      FROM mcp_tokens t
+      WHERE t.id = ${tokenId}::uuid
+        AND t.person_id = ${personId}::uuid
+        AND t.revoked_at IS NULL
+        AND t.expires_at > clock_timestamp()
+    `,
+    () => new OneTimeAuthError({ code: "unavailable", message: "Database error reading the minting token" }),
+  )
+  const minting = rows[0]
+  if (minting === undefined) {
+    throw new OneTimeAuthError({ code: "unauthorized", message: "The minting token is revoked or expired" })
+  }
+  if (minting.redeemed) {
+    throw new OneTimeAuthError({
+      code: "forbidden",
+      message: "A token redeemed from a one-time token cannot mint another. Mint from the token you approved in the browser.",
+    })
+  }
+}
+
 /** Mints a single-use `smot_` token stored only as SHA-256 in Postgres. */
 export effect function mintOneTimeToken(params: {
   readonly origin: string
@@ -121,21 +152,22 @@ export effect function mintOneTimeToken(params: {
   readonly login: string
   readonly role: Role | null
   readonly isDeploymentAdmin?: boolean | undefined
-  readonly sandboxAttested?: boolean | undefined
+  /** The MCP token of the agent that asks; absent when a person asks. */
+  readonly parentTokenId?: string | undefined
   readonly purpose: OneTimeAuthPurpose
   readonly scopes?: ReadonlyArray<string> | undefined
   readonly ttlSeconds?: number | undefined
   readonly label?: string | undefined
 }): OneTimeAuthMintResult!OneTimeAuthError!SqlClient.SqlClient {
   const canonicalRepo = try sync(() => repoId(params.owner, params.name))
-  const callerTrust = classifyExecutionTrust({
-    role: params.role,
-    isDeploymentAdmin: params.isDeploymentAdmin,
-    sandboxAttested: params.sandboxAttested,
-  })
+  const callerTrust = classifyExecutionTrust({ role: params.role, isDeploymentAdmin: params.isDeploymentAdmin })
   const executionTrust = mintTrustFor(callerTrust, params.purpose)
   const ttlSeconds = clampTtlSeconds(params.ttlSeconds)
   const scopes = normalizeScopes(params.scopes)
+  if (scopes === undefined) {
+    throw new OneTimeAuthError({ code: "invalid_params", message: `scopes must name at least one of ${MCP_SCOPES.join(", ")}` })
+  }
+  if (params.parentTokenId !== undefined) try requireMintingToken(params.parentTokenId, params.personId)
   const rawToken = try sync(() => generateOneTimeToken())
   const tokenSha256 = try sync(() => sha256Hex(rawToken))
   const clientName = `${params.purpose}:${executionTrust}`.slice(0, 120)
@@ -144,10 +176,10 @@ export effect function mintOneTimeToken(params: {
     : null
   const sql = try SqlClient.SqlClient
   const rows = try Effect.mapError(
-    sql<{ readonly id: string; readonly expires_at: Date | string }>`
+    TokenStore.prune(params.personId) |> Effect.andThen(%, sql<{ readonly id: string; readonly expires_at: Date | string }>`
       INSERT INTO one_time_auth_tokens (
         token_sha256, repo_id, person_id, minted_by_login, purpose,
-        execution_trust, scopes, client_name, label, expires_at
+        execution_trust, scopes, client_name, label, parent_token_id, expires_at
       ) VALUES (
         ${tokenSha256},
         ${canonicalRepo},
@@ -158,10 +190,11 @@ export effect function mintOneTimeToken(params: {
         ${[...scopes]}::text[],
         ${clientName},
         ${safeLabel},
+        ${params.parentTokenId ?? null}::uuid,
         clock_timestamp() + make_interval(secs => ${ttlSeconds})
       )
       RETURNING id, expires_at
-    `,
+    `),
     () => new OneTimeAuthError({ code: "unavailable", message: "Database error minting one-time auth token" }),
   )
   const row = rows[0]
@@ -203,8 +236,7 @@ interface OneTimeRow {
   readonly execution_trust: ExecutionTrust
   readonly scopes: ReadonlyArray<string>
   readonly client_name: string
-  readonly expires_at: Date | string
-  readonly redeemed_at: Date | string | null
+  readonly parent_token_id: string | null
 }
 
 /**
@@ -238,7 +270,7 @@ export effect function redeemOneTimeToken(params: {
           WHERE token_sha256 = ${tokenSha256}
             AND redeemed_at IS NULL
             AND expires_at > clock_timestamp()
-          RETURNING id, repo_id, person_id, minted_by_login, purpose, execution_trust, scopes, client_name, expires_at, redeemed_at
+          RETURNING id, repo_id, person_id, minted_by_login, purpose, execution_trust, scopes, client_name, parent_token_id
         `,
         () => new OneTimeAuthError({ code: "unavailable", message: "Database error redeeming one-time token" }),
       )
@@ -273,23 +305,32 @@ export effect function redeemOneTimeToken(params: {
         })
       }
 
-      // Serialize per-person active token count checks within this transaction.
-      try Effect.mapError(
-        sql`SELECT pg_advisory_xact_lock(hashtext(${claimed.person_id}::text))`,
-        () => new OneTimeAuthError({ code: "unavailable", message: "Database error locking token quota" }),
-      )
+      // The minting token must still authenticate. The lock makes a concurrent revocation wait for this commit, after
+      // which it sees and ends the token issued here; one that came first is seen here.
+      if (claimed.parent_token_id !== null) {
+        const parents = try Effect.mapError(
+          sql<{ readonly live: boolean }>`
+            SELECT revoked_at IS NULL AND expires_at > clock_timestamp() AS live
+            FROM mcp_tokens WHERE id = ${claimed.parent_token_id}::uuid FOR SHARE
+          `,
+          () => new OneTimeAuthError({ code: "unavailable", message: "Database error reading the minting token" }),
+        )
+        if (parents[0]?.live !== true) {
+          try Metric.update(Metric.withAttributes(oneTimeAuthOps, {
+            op: "redeem",
+            purpose: claimed.purpose,
+            trust: claimed.execution_trust,
+            outcome: "parent_ended",
+          }), 1)
+          throw new OneTimeAuthError({ code: "invalid_token", message: "The token that minted this one-time token is revoked or expired" })
+        }
+      }
 
       const active = try Effect.mapError(
-        sql<{ readonly count: number | string }>`
-          SELECT COUNT(*)::int AS count
-          FROM mcp_tokens
-          WHERE person_id = ${claimed.person_id}::uuid
-            AND revoked_at IS NULL
-            AND (expires_at IS NULL OR expires_at > clock_timestamp())
-        `,
+        TokenStore.lockActive(claimed.person_id),
         () => new OneTimeAuthError({ code: "unavailable", message: "Database error checking active MCP tokens" }),
       )
-      if (Number(active[0]?.count ?? 0) >= MCP_MAX_ACTIVE_TOKENS_PER_PERSON) {
+      if (active >= MCP_MAX_ACTIVE_TOKENS_PER_PERSON) {
         try Metric.update(Metric.withAttributes(oneTimeAuthOps, {
           op: "redeem",
           purpose: claimed.purpose,
@@ -330,7 +371,10 @@ export effect function redeemOneTimeToken(params: {
             ${claimed.client_name},
             ${[...claimed.scopes]}::text[],
             ${claimed.repo_id},
-            clock_timestamp() + make_interval(secs => ${ONE_TIME_REDEEMED_TOKEN_TTL_SECONDS})
+            LEAST(
+              clock_timestamp() + make_interval(secs => ${ONE_TIME_REDEEMED_TOKEN_TTL_SECONDS}),
+              (SELECT expires_at FROM mcp_tokens WHERE id = ${claimed.parent_token_id}::uuid)
+            )
           )
           RETURNING id, expires_at
         `,
@@ -478,9 +522,10 @@ export function makeRoutes<E, R>(options: {
     if (!isOneTimePurpose(rawPurpose)) {
       return HttpServerResponse.jsonUnsafe({ error: "invalid_params" }, { status: 400, headers: NO_STORE })
     }
-    const scopes = Array.isArray(body.scopes)
-      ? body.scopes.filter((s): s is string => typeof s === "string")
-      : undefined
+    if (body.scopes !== undefined && !Array.isArray(body.scopes)) {
+      return HttpServerResponse.jsonUnsafe({ error: "invalid_params" }, { status: 400, headers: NO_STORE })
+    }
+    const scopes = body.scopes?.filter((s): s is string => typeof s === "string")
     const ttlSeconds = typeof body.ttlSeconds === "number" ? body.ttlSeconds : undefined
     const label = typeof body.label === "string" ? body.label : undefined
     const target = try sync(() => repositoryOf(fullName))
@@ -502,7 +547,6 @@ export function makeRoutes<E, R>(options: {
         login: actor.login,
         role,
         isDeploymentAdmin: false,
-        sandboxAttested: false,
         purpose: rawPurpose,
         scopes,
         ttlSeconds,

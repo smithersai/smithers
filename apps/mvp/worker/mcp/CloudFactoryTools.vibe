@@ -9,7 +9,7 @@
  *
  * Security invariants:
  * - Every call resolves live repository access through `McpAuthService` (never frozen token roles).
- * - Execution trust is ALWAYS computed server-side from live role / sandbox attestation, never from tool args.
+ * - Execution trust is ALWAYS computed server-side from the live role, never from tool args or a token's stamp.
  * - Untrusted contributors are encouraged to publish untrusted audit reports, artifacts, changesets, and wiki
  *   proposals, while being strictly refused from poisoning `cache`, canonical `mythical`, or trusted merge gates.
  * - Ops repos (`Smithers-Ops`) are fenced to deployment admins acting in person (never exposed through MCP agents).
@@ -27,7 +27,6 @@ import {
   ONE_TIME_AUTH_PURPOSES,
   type MythicalCommitNote,
   type ObjectNamespace,
-  type OneTimeAuthPurpose,
 } from "../../src/features/trust/contract.ts"
 import * as DeploymentPolicy from "../DeploymentPolicy.vibe"
 import { codeOf } from "../ErrorCode.ts"
@@ -170,7 +169,7 @@ export const CLOUD_FACTORY_TOOL_DESCRIPTORS: ReadonlyArray<McpToolDescriptor> = 
   },
   {
     name: "changeset_create",
-    description: "Create or update a changeset in a stack. Gate status is derived server-side from live execution trust.",
+    description: "Create or update a changeset in a stack. Contributors update only their own entries. The gate status records your own checksPassed: Smithers doesn't check the commit, and only a maintainer's reads passed.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -186,7 +185,7 @@ export const CLOUD_FACTORY_TOOL_DESCRIPTORS: ReadonlyArray<McpToolDescriptor> = 
         headSha: { type: "string", maxLength: 64 },
         prNumber: { type: "integer", minimum: 1 },
         status: { type: "string", enum: ["draft", "open", "verified", "merged", "abandoned"] },
-        checksPassed: { type: "boolean" },
+        checksPassed: { type: "boolean", description: "Whether you saw this changeset's checks pass." },
         artifactRef: { type: "string", maxLength: 256 },
       },
     },
@@ -252,7 +251,7 @@ export const CLOUD_FACTORY_TOOL_DESCRIPTORS: ReadonlyArray<McpToolDescriptor> = 
         summary: { type: "string", maxLength: 8000 },
         commitSha: { type: "string", maxLength: 64 },
         mainFoldedSha: { type: "string", maxLength: 64 },
-        treeEqualToMain: { type: "boolean" },
+        treeEqualToMain: { type: "boolean", description: "Whether you compared the folded tree with main and found them equal. Smithers records it unchecked." },
         prNumber: { type: "integer", minimum: 1 },
         notes: {
           type: "array",
@@ -311,7 +310,7 @@ export const CLOUD_FACTORY_TOOL_DESCRIPTORS: ReadonlyArray<McpToolDescriptor> = 
   },
   {
     name: "auth_one_time_mint",
-    description: "Mint and print a single-use short-lived authentication token (smot_) for a sandbox, agent, or CI runner. Never escalates above caller live trust.",
+    description: "Mint and print a single-use short-lived authentication token (smot_) for a sandbox, agent, or CI runner. It ends with your own token, and a token redeemed from it can't mint another.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -394,6 +393,25 @@ const resolveTargetRepo = (
   return Effect.fail(new McpToolError({ code: "invalid_params", message: "Provide owner and repo, or repository: owner/name" }))
 }
 
+/** What each object store refusal tells an agent: change the call, stop, or try again. */
+const STORE_ERROR_CODES = {
+  untrusted_cache_write: "forbidden",
+  untrusted_mythical_write: "forbidden",
+  ops_repo_forbidden: "forbidden",
+  unauthorized: "forbidden",
+  quota_exceeded: "forbidden",
+  invalid_object_key: "invalid_params",
+  invalid_namespace: "invalid_params",
+  too_large: "invalid_params",
+  not_found: "not_found",
+  unavailable: "unavailable",
+} as const satisfies Record<CloudObjectStore.ObjectStoreError["code"], McpToolError["code"]>
+
+const storeError = (error: unknown): McpToolError =>
+  error instanceof CloudObjectStore.ObjectStoreError
+    ? new McpToolError({ code: STORE_ERROR_CODES[error.code], message: error.message })
+    : new McpToolError({ code: "unavailable", message: "Object store unavailable" })
+
 const encoder = new TextEncoder()
 const decoder = new TextDecoder("utf-8", { fatal: false })
 
@@ -461,7 +479,7 @@ export effect function callCloudFactoryTool(
             role: access.role,
             policy: deps.policy,
           }) |> Effect.provide(%, deps.database),
-          (e) => new McpToolError({ code: "unavailable", message: e instanceof CloudObjectStore.ObjectStoreError ? e.message : "Object store unavailable" }),
+          storeError,
         )
         return jsonResult({ repository: `${target.owner}/${target.name}`, objects })
       }
@@ -485,10 +503,7 @@ export effect function callCloudFactoryTool(
             },
             deps.r2,
           ) |> Effect.provide(%, deps.database),
-          (e) => new McpToolError({
-            code: e instanceof CloudObjectStore.ObjectStoreError && e.code === "not_found" ? "not_found" : "unavailable",
-            message: e instanceof CloudObjectStore.ObjectStoreError ? e.message : "Failed to read object",
-          }),
+          storeError,
         )
         const text = try sync(() => decoder.decode(loaded.bytes))
         return jsonResult({ summary: loaded.summary, content: text })
@@ -514,7 +529,7 @@ export effect function callCloudFactoryTool(
             role: access.role,
             policy: deps.policy,
           }) |> Effect.provide(%, deps.database),
-          () => new McpToolError({ code: "unavailable", message: "Failed to list wiki pages" }),
+          storeError,
         )
         return jsonResult({ repository: `${target.owner}/${target.name}`, pages })
       }
@@ -537,10 +552,7 @@ export effect function callCloudFactoryTool(
             },
             deps.r2,
           ) |> Effect.provide(%, deps.database),
-          (e) => new McpToolError({
-            code: e instanceof CloudObjectStore.ObjectStoreError && e.code === "not_found" ? "not_found" : "unavailable",
-            message: "Wiki page not found",
-          }),
+          storeError,
         )
         return jsonResult({ page: loaded.summary.key, summary: loaded.summary, markdown: try sync(() => decoder.decode(loaded.bytes)) })
       }
@@ -565,7 +577,7 @@ export effect function callCloudFactoryTool(
             role: access.role,
             policy: deps.policy,
           }) |> Effect.provide(%, deps.database),
-          () => new McpToolError({ code: "unavailable", message: "Failed to list audit reports" }),
+          storeError,
         )
         return jsonResult({
           repository: `${target.owner}/${target.name}`,
@@ -589,10 +601,7 @@ export effect function callCloudFactoryTool(
             },
             deps.r2,
           ) |> Effect.provide(%, deps.database),
-          (e) => new McpToolError({
-            code: e instanceof CloudObjectStore.ObjectStoreError && e.code === "not_found" ? "not_found" : "unavailable",
-            message: "Audit report not found",
-          }),
+          storeError,
         )
         const text = try sync(() => decoder.decode(loaded.bytes))
         const parsed = try Effect.result(Effect.try(() => JSON.parse(text) as unknown))
@@ -652,12 +661,7 @@ export effect function callCloudFactoryTool(
           },
           deps.r2,
         ) |> Effect.provide(%, deps.database),
-        (e) => new McpToolError({
-          code: e instanceof CloudObjectStore.ObjectStoreError && (
-            e.code === "untrusted_cache_write" || e.code === "untrusted_mythical_write" || e.code === "ops_repo_forbidden"
-          ) ? "forbidden" : "invalid_params",
-          message: e instanceof CloudObjectStore.ObjectStoreError ? e.message : "Object store write failed",
-        }),
+        storeError,
       )
       try Effect.ignore(
         RepoStateStore.recordContribution({
@@ -678,6 +682,9 @@ export effect function callCloudFactoryTool(
       if (stackKey === undefined || position === undefined || title === undefined || branchName === undefined) {
         throw new McpToolError({ code: "invalid_params", message: "stackKey, position, title, and branchName are required" })
       }
+      if (!Number.isInteger(position) || position < 1 || position > 500) {
+        throw new McpToolError({ code: "invalid_params", message: "position must be a whole number from 1 to 500" })
+      }
       const statusRaw = strArg(args, "status")
       const status =
         statusRaw === "draft" || statusRaw === "open" || statusRaw === "verified" || statusRaw === "merged" || statusRaw === "abandoned"
@@ -688,7 +695,7 @@ export effect function callCloudFactoryTool(
           owner: target.owner,
           name: target.name,
           stackKey,
-          position: Math.floor(position),
+          position,
           title,
           summary: strArg(args, "summary") ?? "",
           branchName,
@@ -702,7 +709,9 @@ export effect function callCloudFactoryTool(
           authorLogin: caller.login,
           artifactRef: strArg(args, "artifactRef"),
         }) |> Effect.provide(%, deps.database),
-        () => new McpToolError({ code: "unavailable", message: "Failed to save changeset" }),
+        (e) => e instanceof RepoStateStore.RepoStateError && e.code === "forbidden"
+          ? new McpToolError({ code: "forbidden", message: e.message })
+          : new McpToolError({ code: "unavailable", message: "Failed to save changeset" }),
       )
       return jsonResult(entry)
     }
@@ -735,18 +744,15 @@ export effect function callCloudFactoryTool(
           },
           deps.r2,
         ) |> Effect.provide(%, deps.database),
-        (e) => new McpToolError({
-          code: "forbidden",
-          message: e instanceof CloudObjectStore.ObjectStoreError ? e.message : "Wiki write failed",
-        }),
+        storeError,
       )
       const trustedWiki = try sync(() => isTrustedExecution(trust))
       if (trustedWiki) {
         const feedRepo = `${target.owner}/${target.name}`.toLowerCase()
         const feedName = `wiki/${stored.key}`.slice(0, 200)
         const feedId = `${feedRepo}:${feedName}`
-        const feedBody = JSON.stringify({ path: stored.key, title: strArg(args, "title") ?? stored.key, markdown })
-        try Effect.ignore(
+        const feedBody = safeJsonStringify({ path: stored.key, title: strArg(args, "title") ?? stored.key, markdown })
+        const mirrored = try Effect.exit(
           (effect {
             const sql = try SqlClient.SqlClient
             try sql`
@@ -756,6 +762,16 @@ export effect function callCloudFactoryTool(
             `
           }) |> Effect.provide(%, deps.database),
         )
+        const outcome = Exit.isSuccess(mirrored) ? "ok" : "failed"
+        try Metric.update(Metric.withAttributes(CloudObjectStore.objectOps, { op: "feed_mirror", namespace: "wiki", trust, outcome }), 1)
+        if (Exit.isFailure(mirrored)) {
+          const errorCode = codeOf(Cause.squash(mirrored.cause))
+          try annotateLogs(logError("wiki.feed_mirror.failed"), { repoId: feedRepo, trust, errorCode })
+          throw new McpToolError({
+            code: "unavailable",
+            message: `Wiki page stored at ${stored.key} (sha256 ${stored.sha256}), but the live wiki didn't update (${errorCode}). Retry wiki_write to finish.`,
+          })
+        }
       }
       return jsonResult({
         ...stored,
@@ -868,10 +884,7 @@ export effect function callCloudFactoryTool(
           },
           deps.r2,
         ) |> Effect.provide(%, deps.database),
-        (e) => new McpToolError({
-          code: "forbidden",
-          message: e instanceof CloudObjectStore.ObjectStoreError ? e.message : "Failed to publish audit report",
-        }),
+        storeError,
       )
       // Mirror trusted reports to feed_documents (`uphill`) and untrusted community runs to `uphill/untrusted-<login>`
       // plus its matching visibility-partitioned index (`uphill-index` or `uphill-index-maintainers`) in one transaction
@@ -971,12 +984,12 @@ export effect function callCloudFactoryTool(
     }
 
     case "auth_one_time_mint": {
-      const purposeRaw = strArg(args, "purpose") ?? "sandbox"
-      const purpose: OneTimeAuthPurpose = OneTimeAuth.isOneTimePurpose(purposeRaw) ? purposeRaw : "sandbox"
-      const requestedScopes = Array.isArray(args.scopes)
-        ? args.scopes.filter((s): s is string => typeof s === "string")
-        : [...caller.scopes]
-      const scopes = requestedScopes.filter((s) => (caller.scopes as ReadonlyArray<string>).includes(s))
+      const purpose = strArg(args, "purpose") ?? "sandbox"
+      if (!OneTimeAuth.isOneTimePurpose(purpose) || (args.scopes !== undefined && !Array.isArray(args.scopes))) {
+        throw new McpToolError({ code: "invalid_params", message: `purpose must be one of ${ONE_TIME_AUTH_PURPOSES.join(", ")}, and scopes a list` })
+      }
+      const requestedScopes: ReadonlyArray<unknown> = Array.isArray(args.scopes) ? args.scopes : caller.scopes
+      const scopes = caller.scopes.filter((scope) => requestedScopes.includes(scope))
       if (scopes.length === 0) {
         throw new McpToolError({ code: "forbidden", message: "Requested scopes exceed caller token permissions" })
       }
@@ -989,16 +1002,18 @@ export effect function callCloudFactoryTool(
           login: caller.login,
           role: liveRole,
           isDeploymentAdmin: false,
-          sandboxAttested,
+          parentTokenId: caller.tokenId,
           purpose,
           scopes,
           ttlSeconds: numArg(args, "ttlSeconds"),
           label: strArg(args, "label"),
         }) |> Effect.provide(%, deps.database),
-        (e) => new McpToolError({
-          code: "unavailable",
-          message: e instanceof OneTimeAuth.OneTimeAuthError ? e.message : "Failed to mint one-time auth token",
-        }),
+        (e) => e instanceof OneTimeAuth.OneTimeAuthError
+          ? new McpToolError({
+            code: e.code === "forbidden" || e.code === "invalid_params" ? e.code : e.code === "unauthorized" ? "authentication" : "unavailable",
+            message: e.message,
+          })
+          : new McpToolError({ code: "unavailable", message: "Failed to mint one-time auth token" }),
       )
       return jsonResult(minted)
     }

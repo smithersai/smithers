@@ -12,6 +12,7 @@ import * as ArtifactRoutes from "./ops/ArtifactRoutes.vibe"
 import * as ArtifactVisibility from "./ops/ArtifactVisibility.ts"
 import * as PeerCache from "./object-store/PeerCache.vibe"
 import * as CloudObjectStore from "./object-store/CloudObjectStore.vibe"
+import type { ObjectBucket } from "./object-store/ObjectBytes.ts"
 import * as RepoStateStore from "./object-store/RepoStateStore.vibe"
 import * as PublicFactoryRoutes from "./object-store/PublicFactoryRoutes.vibe"
 import * as OneTimeAuth from "./mcp/OneTimeAuth.vibe"
@@ -525,7 +526,7 @@ const configuredProgram = (options: ProgramOptions, { repoFlows, hostedPerHour, 
       (secret) => Redacted.value(secret).length >= 32,
     ))
     const artifactBucket = yield* Cloudflare.R2.ReadWriteBucket(CiArtifacts)
-    const artifactStorage = artifactBucket?.raw as unknown as Effect.Effect<Artifacts.Bucket, never, RuntimeContext> | undefined
+    const artifactStorage = artifactBucket?.raw as unknown as Effect.Effect<ObjectBucket, never, RuntimeContext> | undefined
     const artifactPolicy = { admins: deploymentAdmins }
     // The edge throttle on the open routes (worker/Throttle.vibe): requests per network per minute, counted per Cloudflare
     // location. Neither number comes from a load test: a busy tab sends about 70 shape requests and 150 telemetry

@@ -80,124 +80,44 @@ export default await WebAssembly.compile(await readFile(new URL(${url})))`
         "plugins/*/src/**/*.ts",
         // Production's hostname and the docs site's routes on it (docs/infrastructure.md#domain).
         "infra/Domain.ts",
-        "worker/ExecutionHost.vibe",
-        "worker/Executions.vibe",
-        "worker/Placement.vibe",
-        "worker/DurableObjectFailure.vibe",
-        "worker/index.ts",
-        "worker/edgeFirstPaint.ts",
-        // Injected development-host fault boundaries used by old and new browser builds.
-        "worker/DevFaults.vibe",
-        "worker/ci/*.{ts,vibe}",
-        "worker/flows/**/*.{ts,vibe}",
-        // External agents on runners (docs/features/agent-runners.md): their routes, store and Admin writes.
-        "worker/runners/*.{ts,vibe}",
-        // The metered model endpoint and admin/SetModel (docs/features/model-endpoint.md).
-        "worker/Pins.vibe",
+        // Every Worker source. `exclude` names the ones with no gate yet, so a new file is measured from its first commit.
+        "worker/**/*.{ts,vibe}",
         "db/migrations/0054_message_pins.ts",
         // The timeline's summaries, once per message (docs/features/timeline.md#cost).
-        "worker/TimelineSummaries.vibe",
         "db/migrations/0066_timeline_summaries.ts",
         "db/migrations/0075_timeline_phases.ts",
-        "worker/Actor.vibe",
-        "worker/AgentSandbox.vibe",
-        "worker/BodyLimits.vibe",
-        "worker/ErrorCode.ts",
-        "worker/ModelSeats.vibe",
-        "worker/ModelRefusal.ts",
         "db/migrations/0059_model_quota_failure.ts",
-        "worker/ModelRoles.vibe",
-        "worker/ModelTiers.vibe",
-        "worker/ModelUsage.vibe",
-        "worker/SetModel.vibe",
-        "worker/HostedModel.vibe",
-        "worker/HostedModelCrypto.ts",
         "db/migrations/0004_model_roles.ts",
         "db/migrations/0057_model_usage_outcome.ts",
         "db/migrations/0058_hosted_model.ts",
         "db/migrations/0055_branch_ref_namespace.ts",
-        "worker/ChatMetrics.vibe",
         // Sign-in (docs/features/sign-in.md).
-        "worker/GitHubAuth.ts",
-        "worker/SessionKeys.vibe",
-        "worker/SessionCrypto.vibe",
-        "worker/SessionCryptoSync.ts",
-        "worker/SessionEnds.vibe",
-        "worker/SessionPrior.vibe",
-        "worker/SocketChecks.vibe",
-        "worker/SshKeyAccess.vibe",
-        "worker/RequestRay.vibe",
-        "worker/RequestBackground.vibe",
-        "worker/SessionSigningKeys.vibe",
-        "worker/SessionStore.vibe",
-        "worker/RunCredentials.vibe",
-        "worker/SignIn.vibe",
-        "worker/SignInPlatform.ts",
-        "worker/SocketAccess.vibe",
-        "worker/SocketRenewal.ts",
         "db/migrations/0005_sign_in.ts",
         // Remote flow starts and request admission (docs/features/remote-flows.md).
-        "worker/Body.vibe",
-        "worker/WriteAdmission.vibe",
-        "worker/WriteAdmissionRequest.ts",
-        "worker/WriteAuthority.vibe",
-        "worker/Flows.vibe",
         "db/migrations/0006_answer_parts.ts",
         // ChatApi stops answering: the browser's agent answers (docs/features/agent.md).
         "db/migrations/0008_browser_answering.ts",
         "db/migrations/0133_byoa_cutover.ts",
         // Repositories: RepoApi, cloning into Code Storage and its spend (docs/features/repo.md).
-        "worker/RepoApi.vibe",
-        "worker/MirrorRefresh.vibe",
-        "worker/RepoConfig.vibe",
-        "worker/RepoMetrics.vibe",
-        "worker/RepoReads.vibe",
-        "worker/Repos.vibe",
-        "worker/RepoUpstream.vibe",
         "db/migrations/0007_repositories.ts",
         // A clone attempt's own id (docs/features/repo.md#the-clone).
         "db/migrations/0009_clone_ids.ts",
         // What GitHub says of a repository, the clone in its asker's feed, and the reclaim mark (docs/features/repo.md).
-        "worker/RepoAbout.vibe",
-        "worker/about/*.{ts,vibe}",
         "db/migrations/0060_repo_about.ts",
         "db/migrations/0098_about_claim_generation.ts",
-        "worker/CloneFeed.vibe",
         "db/migrations/0028_clone_progress.ts",
-        // Who asked each question, which the answer routes require (docs/features/agent.md#the-answer-routes).
-        "worker/Messages.ts",
-        // The conversation's messages as a SQLite shard (decision 0170, slice 3). worker/chat/MessagesShardObject.ts, the
-        // Alchemy Durable Object declaration, runs only under Alchemy's bundle; its handler is proved through these two.
-        "worker/chat/MessagesShard.ts",
-        "worker/chat/MessagesShardRoutes.ts",
-        // ChatApi's own question and answer writes, sequenced into the shard as well (decision 0170, slice 4c).
-        "worker/chat/MessagesShardBridge.ts",
-        // What the bridge is told, read from Postgres after the commit (slice 5a).
-        "worker/chat/MessagesShardSource.ts",
         // The conversation's history in Postgres, replayed once into its shard (slice 5b).
-        "worker/chat/MessagesShardBackfill.vibe",
         "db/migrations/0135_message_note_versions.ts",
         "db/migrations/0011_question_askers.ts",
-        // The edge throttle on the open routes (docs/features/chat.md#throttling).
-        "worker/Throttle.vibe",
-        "worker/waitlist/Waitlist.vibe",
-        "worker/ops/ArtifactRoutes.vibe",
         // The conversation's views and web pages (docs/features/web-pages.md).
-        "worker/ViewRealm.vibe",
-        "worker/Views.vibe",
-        "worker/WebPreview.vibe",
         "db/migrations/0010_views.ts",
         // A repository's docs and the docs view (docs/features/docs.md).
-        "worker/docs/**/*.{ts,vibe}",
-        "worker/profile/{Api,GitHubRead,Metrics,Source,Store}.vibe",
-        "worker/home/Api.vibe",
         "db/migrations/0043_docs_views.ts",
         // A repository's view and its issues view in the conversation (docs/features/views.md).
         "db/migrations/0063_app_template_views.ts",
         // Budget reservations (docs/features/model-endpoint.md#budget).
         "db/migrations/0012_model_reservations.ts",
         // A person's own flows (docs/features/flows.md#your-own-flows).
-        "worker/PersonalFlows.vibe",
         "db/migrations/0015_flows.ts",
         "db/migrations/0087_flow_draft_receipts.ts",
         // Every stored prompt flow converted to flow source (docs/features/flows.md#your-own-flows).
@@ -208,26 +128,17 @@ export default await WebAssembly.compile(await readFile(new URL(${url})))`
         // Unknown model spend keeps its reservation; reservations expire (docs/features/model-endpoint.md#budget).
         "db/migrations/0017_model_charges.ts",
         // Model spend and its alerts to Admins (docs/features/spend-alerts.md).
-        "worker/ModelSpend.vibe",
-        "worker/SpendAlerts.vibe",
         "db/migrations/0019_spend_alerts.ts",
         // Where spend alerts go outside the app, and their receipts (docs/features/spend-alerts.md#channels).
-        "worker/AlertChannels.vibe",
         "db/migrations/0029_alert_channels.ts",
         // Agent status: the runs routes and table (docs/features/agent-status.md).
-        "worker/Runs.vibe",
         "db/migrations/0013_runs.ts",
         // An agent's question to one person and its addressed wait (docs/features/agent-status.md#addressed-waits).
-        "worker/Asks.vibe",
         "db/migrations/0117_wait_address.ts",
         // Notifications: the feed's fold, routes and shape, and the run index's scope (docs/features/notifications.md).
-        "worker/FeedLocks.vibe",
-        "worker/NotificationPolicy.vibe",
-        "worker/Notifications.vibe",
         "db/migrations/0020_notifications.ts",
         // The git loop: GitHub's webhook, the writes route, the issues' shapes and the GitHub flows
-        // (docs/features/issues.md). The scripted GitHub and the fixtures are test support.
-        "worker/github/*.{ts,vibe}",
+        // (docs/features/issues.md).
         "db/migrations/0016_github_issues.ts",
         "db/migrations/0048_github_projection_fences.ts",
         "db/migrations/0049_triage_write_claims.ts",
@@ -237,35 +148,20 @@ export default await WebAssembly.compile(await readFile(new URL(${url})))`
         // Issue triage: its settings, decisions and pins (docs/features/issues.md#triage).
         "db/migrations/0018_triage.ts",
         // Repository secrets: the write routes, the flows, the shape and the sandbox egress (docs/features/secrets.md).
-        "worker/secrets/*.{ts,vibe}",
         "db/migrations/0021_secrets.ts",
         // A person's own model: the routes, the flows, the shape, opening it and its ledger (docs/features/personal-model.md).
-        "worker/personal/*.{ts,vibe}",
         "db/migrations/0056_personal_models.ts",
         "db/migrations/0065_model_tiers.ts",
         // Custom domains: the provider adapters, the flows, the routes and the shape (docs/features/domains.md).
-        "worker/domains/*.{ts,vibe}",
         "db/migrations/0046_domains.ts",
         // TODOs and the stack: its one writer, its route and shapes (docs/features/todos.md).
-        "worker/stack/*.{ts,vibe}",
         "db/migrations/0022_todos.ts",
         "db/migrations/0035_todo_report_receipts.ts",
-        // A TODO's run, watched from the browser (ruling TODO-3, docs/features/runs.md#a-run-on-cloudflare).
-        "worker/RemoteRuns.vibe",
-        "worker/RunAuthority.vibe",
-        // Its transcript object; Alchemy's declaration and WebSocket upgrade are stood in (worker/RunContent.test.ts).
-        "worker/RunContent.vibe",
         // The runs on Cloudflare a person may read, for the Runs page (docs/features/runs.md#runs-on-cloudflare).
-        "worker/CloudRuns.vibe",
         "db/migrations/0036_todo_run.ts",
         // A repository's runs (docs/features/actions.md).
-        "worker/RepoRuns.vibe",
         "db/migrations/0053_repo_runs.ts",
         // The branch workspace: branches, their conversations and terminals (docs/features/branch-workspace.md).
-        "worker/BranchRooms.vibe",
-        // The sandbox object's native container and terminal socket paths run under Alchemy's Workerd bundle.
-        // e2e/branch-workspace.spec.ts drives them, alongside the @smthrs/platform-cloudflare workerd tests.
-        "worker/branch/*.{ts,vibe}",
         "db/migrations/0014_branch_workspace.ts",
         "db/migrations/0023_branch_sharing.ts",
         // Resync (docs/features/branch-publish.md#resync).
@@ -277,20 +173,19 @@ export default await WebAssembly.compile(await readFile(new URL(${url})))`
         // Sandbox budgets: the limits, the ledger and a terminal's wait (docs/features/sandbox-budgets.md).
         "db/migrations/0062_sandbox_budgets.ts",
         // Prepaid cloud compute credits and contributor forks (decision 0175).
-        "worker/billing/*.{ts,vibe}",
         "db/migrations/0136_compute_billing.ts",
         "db/migrations/0137_repo_forks.ts",
         // Sequence-ordered session role receipts (decision 0122).
         "db/migrations/0072_role_observations.ts",
         // Bug reports: filing one, the Admins' read and the reports' shape (docs/features/bugs.md).
-        "worker/bugs/Api.vibe",
         "db/migrations/0064_bug_reports.ts",
         "db/migrations/0067_bug_report_errors.ts",
         // Repository feeds: the collector's writes and answers, a Maintainer's answer and the feeds' shape
         // (docs/features/feeds.md).
-        "worker/feeds/*.{ts,vibe}",
         "db/migrations/0073_feeds.ts",
         "db/migrations/0141_uphill_feed_index.ts",
+        // One-time tokens and the tokens they become (docs/features/mcp.md#what-a-one-time-token-can-do).
+        "db/migrations/0147_one_time_auth_lineage.ts",
         // Co-editing: the texts people edit together (docs/features/coedit.md).
         "db/migrations/0026_text_updates.ts",
         // What the Electric gateway lets through (docs/infrastructure.md).
@@ -302,10 +197,6 @@ export default await WebAssembly.compile(await readFile(new URL(${url})))`
         "infra/ElectricAwake.ts",
         // An overloaded Electric object answered 503, and the gateway's record of each request (docs/infrastructure.md#electric).
         "infra/ElectricRelay.ts",
-        // A shape request the server can't decide is refused, never narrowed (docs/features/chat.md).
-        "worker/ShapeAccess.vibe",
-        "worker/durable/{SocketHost,SocketPumps}.vibe",
-        "worker/attach/{Attach,McpRoute}.vibe",
         // The agent evals' cases, checks, judge and report (docs/features/agent-evals.md). evals/session.ts and
         // evals/agent.eval.ts are the program, which `pnpm eval` runs against the real model.
         "evals/cases.ts",
@@ -340,6 +231,62 @@ export default await WebAssembly.compile(await readFile(new URL(${url})))`
         "plugins/**/*.test.{ts,vibe}",
         "src/test/**",
         "worker/**/*.test.{ts,vibe}",
+        "worker/**/test/**",
+        // Worker sources below 100%. Take a file off when its tests cover it; never add one.
+        // worker/chat/MessagesShardObject.ts runs only under Alchemy's bundle; its handler is proved through
+        // MessagesShard.ts and MessagesShardRoutes.ts. BranchSandboxes.vibe's container and terminal socket paths run
+        // under Alchemy's Workerd bundle, which e2e/branch-workspace.spec.ts drives.
+        "worker/AsksDev.ts",
+        "worker/AuthBroker.vibe",
+        "worker/AuthBrokerHost.vibe",
+        "worker/BranchSandboxes.vibe",
+        "worker/Chat.ts",
+        "worker/ChatApi.ts",
+        "worker/ChatApiProgram.ts",
+        "worker/DatabaseRoutes.ts",
+        "worker/DeploymentPolicy.vibe",
+        "worker/DevChatApi.ts",
+        "worker/GitHubConnection.vibe",
+        "worker/GitHubConnectionHost.vibe",
+        "worker/GitHubConnectionsPage.vibe",
+        "worker/HyperdrivePool.vibe",
+        "worker/PersonalFlowValidation.ts",
+        "worker/ProtectedAuthority.vibe",
+        "worker/PublicReads.vibe",
+        "worker/aliases.ts",
+        "worker/appRoute.ts",
+        "worker/attach/AttachAgentRoutes.ts",
+        "worker/attach/AttachCrypto.ts",
+        "worker/attach/LiveMount.vibe",
+        "worker/attach/McpRouteSync.ts",
+        "worker/chat/MessagesShardObject.ts",
+        "worker/defaultRepository.ts",
+        "worker/durable/SocketPumpsWeb.ts",
+        "worker/fleet/FleetMcpTools.vibe",
+        "worker/fleet/FleetShapes.vibe",
+        "worker/fleet/FleetStore.vibe",
+        "worker/home/Curated.ts",
+        "worker/mcp/AgentRoute.vibe",
+        "worker/mcp/Auth.vibe",
+        "worker/mcp/CloudFactoryTools.vibe",
+        "worker/mcp/OneTimeAuth.vibe",
+        "worker/mcp/PlanTreeTools.vibe",
+        "worker/mcp/Tools.vibe",
+        "worker/object-store/CloudObjectStore.vibe",
+        "worker/object-store/ObjectBytes.ts",
+        "worker/object-store/PeerBytes.ts",
+        "worker/object-store/PeerCache.vibe",
+        "worker/object-store/PublicFactoryRoutes.vibe",
+        "worker/object-store/RepoStateStore.vibe",
+        "worker/ops/ArtifactVisibility.ts",
+        "worker/pins/PinsShard.vibe",
+        "worker/plan/PlanTreeBoundary.ts",
+        "worker/plan/PlanTreeRoutes.vibe",
+        "worker/plan/PlanTreeShard.vibe",
+        "worker/projects/Api.vibe",
+        "worker/projects/Store.vibe",
+        "worker/quickjs-wasm.d.ts",
+        "worker/trust/ExecutionTrust.vibe",
         // The worker's first import, which starts its first session read off the worker's global; src/flows/sessionRead.ts
         // is what reads it, tested.
         "src/flows/sessionStart.worker.ts",

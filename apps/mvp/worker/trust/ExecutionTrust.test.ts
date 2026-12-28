@@ -45,8 +45,13 @@ describe("ExecutionTrust", () => {
     }
   })
 
-  it("classifies sandbox attestation above everything, then maintainer/admin, else untrusted contributor", () => {
-    expect(classifyExecutionTrust({ role: "guest", sandboxAttested: true })).toBe("trusted_sandbox")
+  it("trusts only a live maintainer, admin or deployment admin, whatever the token was minted for", () => {
+    for (const role of [null, "guest", "member"] as const) {
+      expect(classifyExecutionTrust({ role, sandboxAttested: true })).toBe("untrusted_contributor")
+    }
+    expect(classifyExecutionTrust({ role: "maintainer", sandboxAttested: true })).toBe("trusted_sandbox")
+    expect(classifyExecutionTrust({ role: "admin", sandboxAttested: true })).toBe("trusted_sandbox")
+    expect(classifyExecutionTrust({ role: null, isDeploymentAdmin: true, sandboxAttested: true })).toBe("trusted_sandbox")
     expect(classifyExecutionTrust({ role: "maintainer" })).toBe("trusted_maintainer")
     expect(classifyExecutionTrust({ role: "admin" })).toBe("trusted_maintainer")
     expect(classifyExecutionTrust({ role: null, isDeploymentAdmin: true })).toBe("trusted_maintainer")

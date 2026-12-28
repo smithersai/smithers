@@ -125,7 +125,7 @@ describe("ExecutionTrust property invariants (fast-check)", () => {
     await fc.assert(
       fc.property(roleArb, fc.boolean(), fc.boolean(), (role, isDeploymentAdmin, sandboxAttested) => {
         const trust = classifyExecutionTrust({ role, isDeploymentAdmin, sandboxAttested })
-        const expectedTrusted = sandboxAttested || isDeploymentAdmin || role === "maintainer" || role === "admin"
+        const expectedTrusted = isDeploymentAdmin || role === "maintainer" || role === "admin"
         expect(isTrustedExecution(trust)).toBe(expectedTrusted)
         expect(canWriteTrustedCache(trust)).toBe(expectedTrusted)
         expect(canSatisfyGate(trust)).toBe(expectedTrusted)
