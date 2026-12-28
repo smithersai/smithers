@@ -117,6 +117,20 @@ summary { cursor: pointer; padding: 10px 0; width: fit-content; font-weight: 550
 .open-source td, .open-source th { overflow-wrap: anywhere }
 .open-source thead th { padding-block: 11px }
 .open-source .nested table { background: var(--sm-surface) }
+/* Keep the matching package in view on narrow screens. */
+.open-source [data-context] > td,
+.open-source [data-context] > th > :is(small, details),
+.open-source table:has(> tbody > [data-context]):not(:has(> tbody > [data-source]:not([hidden], [data-context]))) > thead { display: none }
+.open-source [data-context] > th { padding-block: 0; border: none }
+.open-source [data-context] > th > a {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 34px;
+  color: var(--muted); font-size: 13px; font-weight: 550;
+}
+.open-source [data-context] > th > a::before {
+  content: ""; width: 6px; height: 6px; border-right: 1.5px solid; border-bottom: 1.5px solid;
+  transform: translateY(-2px) rotate(45deg);
+}
+.open-source [data-context] + .nested > td { padding: 0 0 0 6px; background: transparent; border-left-color: var(--line) }
 @media(max-width: 400px) {
   .project-query { gap: 7px; padding-left: 10px }
   .project-query input::placeholder { font-size: 14px }

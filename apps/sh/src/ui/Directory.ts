@@ -30,6 +30,11 @@ function filter() {
     row.hidden = !match && !descendant
     if (match) matches++
     if (toggle && children) {
+      // Breadcrumb rows retain their source links while the matched rows
+      // below keep the normal description, stats and package controls.
+      const context = !match && descendant
+      row.toggleAttribute("data-context", context)
+      row.cells[0]!.colSpan = context ? row.cells.length : 1
       toggle.hidden = children.hidden = row.hidden
       toggle.open = query ? descendant : expanded.has(toggle)
       // A description may match only the project. Keep its full package

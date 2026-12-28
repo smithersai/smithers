@@ -20,3 +20,7 @@ Bazel adds section links, named copy actions and manual selection if copying
 fails. CI groups phone actions beneath the primary prompt. Cloud separates
 invitation requests from local setup, Agents keeps sign-in beside the account
 status, and Docs provides larger touch controls and visible keyboard focus.
+
+For nested search results, parent projects become compact links. The 320 by
+640 browser check verifies that the matching npm link fits in the viewport
+and that Escape restores the original table columns.
