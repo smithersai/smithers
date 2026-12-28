@@ -10,11 +10,13 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { makeCli } from "../src/Cli.ts"
+import { createPiCli } from "../src/cli/McpProfile.ts"
 
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8")
 const guide = read("../docs/guides/wire-the-mcp-server.md")
 // The standalone docs site was retired for M-35. The npm package retains
 // its MCP guide; verify the documentation users actually receive.
+const piGuide = guide.split("## Read runs without write tools")[1]?.split("\n## ")[0] ?? ""
 const reference = guide.split("## Canonical tools and independent approval")[1]?.split("`approvals_approve`")[0] ?? ""
 
 /** Backticked names in one piece of text, in order. */
@@ -81,6 +83,18 @@ describe("the unified MCP docs", () => {
     expect(listed.filter((name) => !unified.has(name))).toEqual([])
   })
 
+  it("lists precisely the tools served by the read-only Pi profile", () => {
+    expect(piGuide).toMatch(/^pi mcp add smithers --env SMITHERS_MCP_PROFILE=pi -- \S+ --mcp$/m)
+    const pi = Mcp.collectTools(Incur.toCommands.get(createPiCli()) ?? new Map(), [])
+    const table = piGuide.split("\n\n").find((block) => block.startsWith("| Tool |"))
+    // Check every row, including unexpected tools without code formatting.
+    const rows = table?.trim().split("\n").slice(2).map((row) => row.split("|")[1]?.trim())
+    const served = pi.map((tool) => tool.name).sort()
+    expect(served).toEqual(["runs_handoff", "runs_list"])
+    expect(rows?.sort()).toEqual(served.map((name) => `\`${name}\``))
+    expect(names(piGuide).filter((name) => /^(flow|approvals|runs|run)_/.test(name)).sort()).toEqual(served)
+  })
+
   it("never describes an unserved verb as an MCP tool", () => {
     const tools = (text: string) =>
       names(text).filter((name) =>
@@ -88,7 +102,8 @@ describe("the unified MCP docs", () => {
       )
 
     expect(tools(reference)).toEqual([])
-    expect(tools(guide)).toEqual([])
+    // Pi serves a separate catalog. A Pi-only name anywhere else still fails.
+    expect(tools(guide.replace(piGuide, ""))).toEqual([])
     expect(excluded).toEqual(["approvals_approve", "approvals_deny", "flow_start"])
   })
 })

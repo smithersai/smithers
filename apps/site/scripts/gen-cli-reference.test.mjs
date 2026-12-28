@@ -314,3 +314,11 @@ test("a group cannot publish arguments without an invocation schema", () => {
   f.map.set("host", page("smthrs host — Operate the host", "smthrs host <name>", ["Arguments:", "  name"]))
   assert.throws(() => renderBody(f), /help lists arguments or options, but the manifest has no such command/)
 })
+
+test("the save-flow guide is reachable from both the website and the downloadable reference", () => {
+  const guide = "packages/smithers/docs/save-as-flow.md"
+  assert.ok(readFileSync(new URL(`../../../${guide}`, import.meta.url), "utf8").length > 0)
+  const link = `[\`/save-flow\`](https://github.com/smithersai/smithers/blob/main/${guide})`
+  const files = projection()
+  for (const name of [PAGE, COPY]) assert.ok(files.get(name).includes(link), name)
+})

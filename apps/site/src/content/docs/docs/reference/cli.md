@@ -1482,6 +1482,12 @@ smthrs tui [directory] [options]
 
 ### Smithers Agent
 
+At an interactive terminal, run `smthrs` to start coding in the current
+directory. Use `smthrs -c` to continue or `smthrs -r` to pick a session.
+If no model is available, follow the sign-in menu. After a successful turn,
+use [`/save-flow`](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/save-as-flow.md) to reuse your instructions.
+These shortcuts require the source version. Pipes and CI still get help.
+
 `smthrs code [directory]` opens Smithers Agent in the current directory or the
 one you name. It asks before consequential calls. Use `-p` to give it a prompt
 and print one answer. Print mode denies consequential calls by default.

@@ -1512,6 +1512,7 @@
         "internal/TestUnitSchedule.d.ts": "3817d38179557928b5e85762f97c8b474d53a882aa1cfb2547c1f062fc964f4b",
         "internal/Text.d.ts": "4209cf54e358c6eeb6e1d46b308acd14c50ecded8d4cbf2380ce688c90c14b9b",
         "internal/TreeGate.d.ts": "781e686727642cf1b4177955d792bb49a0a1a515488c130065d97a22a94b8219",
+        "internal/TreePacks.d.ts": "5806ce064dd0e387d119b3da91764ad22671be2d9869b4712020571b0275686c",
         "internal/TsDeclarationBoundary.d.ts": "e00e78884bd9a9dde31e6ec4d29386ca2c98db625d889bd65c36543740dc1bed",
         "internal/TsDeclarationConsumerDemand.d.ts": "7a34ec6f64a8326617fdf2b61b11a441eb35d8e8eba1e4c9e6cb0e7ac185753c",
         "internal/TsDeclarationEligibility.d.ts": "593d831f730e2b893ed4d83c4427fe91b3076bf1826487c3856b2b81ade6681a",
