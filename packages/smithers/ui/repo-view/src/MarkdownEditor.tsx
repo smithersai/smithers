@@ -522,7 +522,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         const markdown = lastMarkdownRef.current;
         const textarea = fallbackRef.current;
         if (textarea) {
-          const lines = markdown.split("\n");
+          // Selection offsets use the textarea's value, where CRLF and lone CR become LF.
+          const lines = textarea.value.split("\n");
           if (line < 1 || line > lines.length) return false;
           const offset = lines.slice(0, line - 1).reduce((total, row) => total + row.length + 1, 0);
           textarea.focus();

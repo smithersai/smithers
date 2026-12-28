@@ -254,6 +254,10 @@ Images stay inline Markdown images, so their alt text and title round-trip
 unchanged. Crepe's image block is off because it saves its display ratio as
 the alt text.
 
+In the fallback textarea, `scrollToLine(line)` moves the caret to the start of
+the requested line, counting from 1. LF, CRLF and lone CR each count as one
+line break. Moving the caret preserves the original Markdown line endings.
+
 `MarkdownEditorStyles` ships the Crepe theme in a `<style>` element; every
 editor also injects it in the browser. `MarkdownEditorError` carries a `code`
 and the original `cause`; both codes are described in
