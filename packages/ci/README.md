@@ -119,6 +119,22 @@ Local and self-hosted CI are free. Smithers Cloud is an invite-only private alph
 | [Benchmarks](docs/about/benchmarks.md)                      | Measured repository replays and recording overhead.                    |
 | [Untrusted repositories](docs/about/untrusted.md)           | Replaying untrusted code inside a Cloudflare Sandbox.                  |
 
+## Keep a build directory after a local check
+
+In a source checkout, find the exact job machine name in `.smithers/WORKSPACE.smithers`. For example, to keep
+the `lib` directory produced by the `checks` job in `ci.yml`, run
+
+```sh
+smithers-ci check --output-machine ci.yml:checks --output-root lib --json
+```
+
+This runs the full graph. A successful check on an unchanged checkout copies just that directory, including
+restored files on cache hits. Look for `output.files` in the JSON report. Without either flag the default check
+keeps its existing behavior. Supply the pair together, without `--base` or `--remote`. Use a fresh checkout or
+move an existing output aside first. The command refuses an existing destination, a missing machine, an empty
+directory, links and special files. Use portable file names made of letters, numbers, underscores, hyphens and
+internal dots. Compare the result with the original build before relying on it. Keep Actions required.
+
 ## Compare existing Actions checks offline
 
 Keep GitHub Actions required. From a source checkout, run

@@ -20,7 +20,7 @@ const commands = [
   [["stop"], "stop ID"],
   [["resume"], "resume ID"],
   [["compare"], "compare [--whatsabi | --evidence WORKFLOW RESULTS [--require-reuse | --require-change]]"],
-  [["check"], "check [--base"],
+  [["check"], "--output-machine NAME --output-root DIR"],
   [["predict"], "predict <train"],
   [["worktree"], "worktree create"],
   [["sandbox"], "sandbox start"],
