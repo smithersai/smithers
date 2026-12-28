@@ -737,7 +737,7 @@ property("a CI run decodes to exactly what was sent when every field is well for
 })
 
 // 18
-property("opening returns one scratch sandbox per person, one main per repository and one sandbox per branch, however the request is spelled", async draw => {
+property("opening returns one scratch sandbox per person, one main per repository and one sandbox per person and branch, however the request is spelled", async draw => {
   const store = makeMemoryHubStore()
   const hub = new HubCore({ store, admission, limits: { maxSandboxes: 1_000_000, maxForksPerDay: 1_000_000, maxComputeMinutesPerDay: 1_000_000 } })
   const opened = new Map<string, string>()
@@ -759,12 +759,13 @@ property("opening returns one scratch sandbox per person, one main per repositor
       ...(branch === undefined ? {} : { branch: pad(draw, branch) }),
     }))
     const main = branch === undefined || branch === "main"
-    const key = repo + " at " + (main ? "main" : branch)
+    const key = repo + " at " + (main ? "main" : branch + " for " + who.login)
     assert.equal(sandbox.id, opened.get(key) ?? sandbox.id, key)
     assert(opened.has(key) || ![...opened.values()].includes(sandbox.id), key)
     if (main) assert.equal(sandbox.id, "main-acme-" + repo)
     assert.deepEqual([sandbox.kind, sandbox.repo, sandbox.isMain, sandbox.branch],
       ["repo", { org: "acme", repo, defaultBranch: "main" }, main, main ? "main" : branch])
+    if (!main) assert.equal(sandbox.ownerId, who.id)
     opened.set(key, sandbox.id)
   }
   assert.deepEqual((await run(store.listSandboxes())).map(sandbox => sandbox.id).sort(), [...opened.values()].sort())

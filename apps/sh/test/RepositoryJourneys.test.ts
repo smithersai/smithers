@@ -158,7 +158,7 @@ it("a sibling prefetch keeps duplicate requests and empty content in the request
 it("an interrupted upload can be retried under its promised address before publication", async () => {
   const good = { path: "copy", op: "put", sha256: createHash("sha256").update("complete").digest("hex") }
   const path = "blobs/" + good.sha256
-  await json(request(path, "comple"), 500)
+  await json(request(path, "comple"), 400)
   await json(request(path, "complete"), 201)
   await commit("trunk", [good])
   expect(await (await request(path, undefined, reader)).text()).toBe("complete")

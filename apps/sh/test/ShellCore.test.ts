@@ -276,7 +276,11 @@ describe("driver lease", () => {
     // An agent sharing a human's ID is a different principal.
     lease = joinLease(lease, bot, true, 60)
     expect(lease).toEqual({ driver: a, viewers: [c, b, bot], acquiredAt: 20 })
-    expect([isDriver(lease, "a"), isDriver(lease, "b"), isDriver(emptyLease(), "a")]).toEqual([true, false, false])
+    expect([
+      isDriver(lease, { type: "human", id: "a" }), isDriver(lease, { type: "human", id: "b" }), isDriver(emptyLease(), { type: "human", id: "a" }),
+      // An agent that shares a person's ID is not that person.
+      isDriver(lease, { type: "agent", id: "a" }),
+    ]).toEqual([true, false, false, false])
     const vacated = leaveLease(lease, a)
     expect(vacated).toEqual({ driver: null, viewers: [c, b, bot], acquiredAt: null })
     expect(joinLease(vacated, b, true, 70)).toEqual({ driver: b, viewers: [c, bot], acquiredAt: 70 })

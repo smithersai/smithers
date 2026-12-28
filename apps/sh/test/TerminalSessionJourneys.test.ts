@@ -374,7 +374,7 @@ describe("running commands over HTTP", () => {
     const started = Date.now()
     const timedOut = await call(owner, "POST", "/api/sandboxes/" + sandbox.id + "/exec",
       { command: "echo $$ > pid.txt; sleep 30; echo late > late.txt", timeoutMs: 1500 })
-    expect([timedOut.status, timedOut.json.error]).toEqual([500, "exec_failed"])
+    expect([timedOut.status, timedOut.json.error]).toEqual([504, "exec_timeout"])
     expect(Date.now() - started).toBeLessThan(20_000)
     // The response waits for the process group to be gone, so the shell cannot still write its file.
     const after = await exec(owner, sandbox.id, "ls; kill -0 $(cat pid.txt) 2>/dev/null; echo alive-$?")
@@ -479,7 +479,7 @@ describe("sandbox records", () => {
     }
     // A bearer token, another site's page and a request without an origin are not a person at the keyboard.
     expect(await refusedAs({}, maintainer)).toEqual([403, "person_session_required"])
-    expect(await refusedAs({ ...sessionCookie(maintainer), "sec-fetch-site": "cross-site" })).toEqual([403, "person_session_required"])
+    expect(await refusedAs({ ...sessionCookie(maintainer), "sec-fetch-site": "cross-site" })).toEqual([403, "csrf_rejected"])
     expect(await refusedAs({ ...sessionCookie(maintainer), origin: "https://evil.test" })).toEqual([403, "person_session_required"])
     expect(await refusedAs({ cookie: sessionCookie(maintainer).cookie })).toEqual([403, "person_session_required"])
     expect(await refusedAs(sessionCookie(owner))).toEqual([403, "maintainer_required"])

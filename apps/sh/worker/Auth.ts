@@ -14,6 +14,15 @@ export interface AuthConfig {
   readonly allowDevLogin: boolean
 }
 
+/**
+ * GitHub logins that are maintainers when a deployment names none. A maintainer
+ * has no quota, can drive other people's sandboxes and can merge.
+ */
+export const DEFAULT_MAINTAINER_LOGINS = "fucory,roninjin10"
+
+export const parseLogins = (raw: string): ReadonlySet<string> =>
+  new Set(raw.split(",").map((login) => login.trim().toLowerCase()).filter(Boolean))
+
 export const isAuthFetcher = (v: unknown): v is AuthUpstreamFetcher =>
   typeof v === "object" && v !== null && typeof (v as { fetch?: unknown }).fetch === "function"
 
@@ -32,19 +41,14 @@ export const workerAuthConfig = (env: Readonly<Record<string, unknown>>): AuthCo
   const maintainersRaw =
     typeof env["MAINTAINER_LOGINS"] === "string"
       ? env["MAINTAINER_LOGINS"]
-      : "will,williamcory,evmts,fucory,roninjin10"
+      : DEFAULT_MAINTAINER_LOGINS
 
   return {
     sessionSecret: secret,
     ...(ghClientId ? { githubClientId: ghClientId } : {}),
     ...(ghClientSecret ? { githubClientSecret: ghClientSecret } : {}),
     ...(chatApi ? { chatApi } : {}),
-    maintainerLogins: new Set(
-      maintainersRaw
-        .split(",")
-        .map((s) => s.trim().toLowerCase())
-        .filter(Boolean),
-    ),
+    maintainerLogins: parseLogins(maintainersRaw),
     allowDevLogin: env["AUTH_DEV_MODE"] === "true" && !ghClientId && !chatApi,
   }
 }

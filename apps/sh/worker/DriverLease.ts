@@ -6,7 +6,7 @@ export const emptyLease = (): DriverLease => ({
   acquiredAt: null,
 })
 
-const samePrincipal = (a: DriverPrincipal, b: DriverPrincipal): boolean =>
+const samePrincipal = (a: Pick<DriverPrincipal, "id" | "type">, b: Pick<DriverPrincipal, "id" | "type">): boolean =>
   a.id === b.id && a.type === b.type
 
 const withoutPrincipal = (
@@ -96,5 +96,5 @@ export const leaveLease = (
   }
 }
 
-export const isDriver = (lease: DriverLease, principalId: string): boolean =>
-  lease.driver !== null && lease.driver.id === principalId
+export const isDriver = (lease: DriverLease, principal: Pick<DriverPrincipal, "id" | "type">): boolean =>
+  lease.driver !== null && samePrincipal(lease.driver, principal)

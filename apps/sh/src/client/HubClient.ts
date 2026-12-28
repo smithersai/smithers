@@ -19,7 +19,7 @@ import type {
 
 export interface HubClientService {
   readonly baseUrl: string
-  readonly wsUrlFor: (sandboxId: string, authentication?: "query" | "header") => string
+  readonly wsUrlFor: (sandboxId: string) => string
   readonly session: () => Effect.Effect<SessionInfo, HubTransportError>
   readonly repositorySource: (org: string, repo: string) => Effect.Effect<RepositorySourceStatus, HubTransportError>
   readonly addRepositorySource: (org: string, repo: string) => Effect.Effect<RepositorySourceStatus, HubTransportError>
@@ -130,7 +130,7 @@ export const makeFetchHubClient = (options: FetchHubClientOptions = {}): HubClie
       Effect.mapError((error) => error instanceof HubTransportError ? error : new HubTransportError({ message: "Invalid repository source status." })),
     )
 
-  const wsUrlFor = (sandboxId: string, _authentication: "query" | "header" = "header"): string => {
+  const wsUrlFor = (sandboxId: string): string => {
     const resolvedBase =
       baseUrl ||
       (typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8787")

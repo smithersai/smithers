@@ -32,19 +32,20 @@ function readBoundedBodyBytes(
   maxBytes: number,
   operation: string,
 ): Effect.Effect<Uint8Array, HubStorageError> {
+  const tooLarge = (bytes: number) => new HubStorageError({ operation, reason: "payload_too_large", message: `PAYLOAD_TOO_LARGE:${bytes}:${maxBytes}` })
   return Effect.tryPromise({
     try: async () => {
       const cl = request.headers.get("content-length")
       if (cl !== null) {
         const parsed = Number.parseInt(cl, 10)
         if (Number.isFinite(parsed) && parsed > maxBytes) {
-          throw new Error(`PAYLOAD_TOO_LARGE:${parsed}:${maxBytes}`)
+          throw tooLarge(parsed)
         }
       }
       if (!request.body) {
         const buf = new Uint8Array(await request.arrayBuffer())
         if (buf.byteLength > maxBytes) {
-          throw new Error(`PAYLOAD_TOO_LARGE:${buf.byteLength}:${maxBytes}`)
+          throw tooLarge(buf.byteLength)
         }
         return buf
       }
@@ -59,7 +60,7 @@ function readBoundedBodyBytes(
             total += value.byteLength
             if (total > maxBytes) {
               await reader.cancel()
-              throw new Error(`PAYLOAD_TOO_LARGE:${total}:${maxBytes}`)
+              throw tooLarge(total)
             }
             chunks.push(value)
           }
@@ -76,8 +77,18 @@ function readBoundedBodyBytes(
       }
       return out
     },
-    catch: (cause) => new HubStorageError({ operation, message: String(cause), cause }),
+    // A body that stops arriving is the client's failure, not storage's.
+    catch: (cause) => cause instanceof HubStorageError
+      ? cause
+      : new HubStorageError({ operation, reason: "invalid_input", message: String(cause), cause }),
   })
+}
+
+const jsonObject = async (request: Request, allowEmpty = false): Promise<unknown> => {
+  const text = await request.text()
+  const value: unknown = allowEmpty && text.length === 0 ? {} : JSON.parse(text)
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Expected a JSON object")
+  return value
 }
 
 export interface AuthenticatedPrincipal {
@@ -99,7 +110,7 @@ export function errorToStatus(e: HubError): number {
     case "HubCorruptionError":
       return 500
     case "HubStorageError":
-      return e.message.includes("PAYLOAD_TOO_LARGE:") ? 413 : 400
+      return e.reason === "payload_too_large" ? 413 : e.reason === "invalid_input" ? 400 : 503
     case "HubInvalidInputError":
       return 400
   }
@@ -301,14 +312,14 @@ export function handleHubRequest(
       if (method === "POST" && segments[0] === "v1" && segments[1] === "repos" && segments.length === 2) {
         const body = yield* Effect.tryPromise({
           try: () =>
-            request.json() as Promise<{
+            jsonObject(request) as Promise<{
               readonly org: string
               readonly name: string
               readonly visibility?: "public" | "private"
               readonly defaultBranch?: string
             }>,
           catch: (cause) =>
-            new HubStorageError({ operation: "http.createRepo.json", message: String(cause), cause }),
+            new HubStorageError({ operation: "http.createRepo.json", reason: "invalid_input", message: String(cause), cause }),
         })
         const created = yield* hub.createRepo({
           actor,
@@ -401,7 +412,7 @@ export function handleHubRequest(
         const repoId = `${segments[2]}/${segments[3]}`
         const body = yield* Effect.tryPromise({
           try: () =>
-            request.json() as Promise<{
+            jsonObject(request) as Promise<{
               readonly baseCommitId?: string
               readonly expectedHeadCommitId?: string
               readonly expectedGeneration?: number
@@ -411,7 +422,7 @@ export function handleHubRequest(
               readonly delta: ReadonlyArray<DeltaEntry>
             }>,
           catch: (cause) =>
-            new HubStorageError({ operation: "http.commit.json", message: String(cause), cause }),
+            new HubStorageError({ operation: "http.commit.json", reason: "invalid_input", message: String(cause), cause }),
         })
         if (segments[5] === "verified-tree" && (typeof body.expectedGitTreeOid !== "string" || !/^[0-9a-f]{40}$/.test(body.expectedGitTreeOid))) return yield* Effect.fail(new HubInvalidInputError({ field: "expectedGitTreeOid", message: "Verified commit requires a canonical Git tree OID." }))
         const commitRec = yield* hub.commit({
@@ -446,12 +457,11 @@ export function handleHubRequest(
         const repoId = `${segments[2]}/${segments[3]}`
         const body = yield* Effect.tryPromise({
           try: async () => {
-            const t = await request.text()
-            return t.length > 0 ? (JSON.parse(t) as { baseRef?: string; name?: string }) : {}
+            return await jsonObject(request, true) as { baseRef?: string; name?: string }
           },
           catch: (cause) =>
             new HubStorageError({
-              operation: "http.createStack.json",
+              operation: "http.createStack.json", reason: "invalid_input",
               message: String(cause),
               cause,
             }),
@@ -507,9 +517,9 @@ export function handleHubRequest(
         segments.length === 3
       ) {
         const body = yield* Effect.tryPromise({
-          try: () => request.json() as Promise<{ readonly sha256s: ReadonlyArray<string> }>,
+          try: () => jsonObject(request) as Promise<{ readonly sha256s: ReadonlyArray<string> }>,
           catch: (cause) =>
-            new HubStorageError({ operation: "http.batch.json", message: String(cause), cause }),
+            new HubStorageError({ operation: "http.batch.json", reason: "invalid_input", message: String(cause), cause }),
         })
         const items = yield* hub.getBlobsBatch(actor, body.sha256s, allowedRepos, sandboxScope)
         return new Response(new Uint8Array(encodeBatchResponse(items)), {
@@ -538,7 +548,10 @@ export function handleHubRequest(
       if (method === "PUT" && segments[0] === "v1" && segments[1] === "blobs" && segments.length === 3) {
         const sha256 = segments[2]!
         const bytes = yield* readBoundedBodyBytes(request, maxBodyBytes, "http.putBlob.body")
-        const stored = yield* hub.putBlob(actor, bytes, sha256 === "auto" ? undefined : sha256, sandboxScope)
+        const stored = yield* hub.putBlob(actor, bytes, sha256 === "auto" ? undefined : sha256, sandboxScope).pipe(
+          // The client's bytes do not match its own hash. Nothing stored is corrupt.
+          Effect.catchTag("HubCorruptionError", (error) => Effect.fail(new HubInvalidInputError({ field: "sha256", message: error.message }))),
+        )
         return Response.json(
           { sha256: stored, size: bytes.byteLength },
           { status: 201, headers: { "cache-control": "private, no-store" } },
@@ -569,13 +582,13 @@ export function handleHubRequest(
       ) {
         const body = yield* Effect.tryPromise({
           try: () =>
-            request.json() as Promise<{
+            jsonObject(request) as Promise<{
               readonly sandboxId?: string
               readonly mounts?: ReadonlyArray<{ readonly repoId: string; readonly ref?: string }>
             }>,
           catch: (cause) =>
             new HubStorageError({
-              operation: "http.createSandbox.json",
+              operation: "http.createSandbox.json", reason: "invalid_input",
               message: String(cause),
               cause,
             }),
@@ -603,12 +616,11 @@ export function handleHubRequest(
         const sourceSandboxId = segments[2]!
         const body = yield* Effect.tryPromise({
           try: async () => {
-            const text = await request.text()
-            return text.length > 0 ? (JSON.parse(text) as { newSandboxId?: string }) : {}
+            return await jsonObject(request, true) as { newSandboxId?: string }
           },
           catch: (cause) =>
             new HubStorageError({
-              operation: "http.forkSandbox.json",
+              operation: "http.forkSandbox.json", reason: "invalid_input",
               message: String(cause),
               cause,
             }),
@@ -636,14 +648,14 @@ export function handleHubRequest(
         const sandboxId = segments[2]!
         const body = yield* Effect.tryPromise({
           try: () =>
-            request.json() as Promise<{
+            jsonObject(request) as Promise<{
               readonly mounts?: ReadonlyArray<SandboxMountRecord>
               readonly overlay: ReadonlyArray<OverlayEntryRecord>
               readonly expectedGeneration?: number
             }>,
           catch: (cause) =>
             new HubStorageError({
-              operation: "http.saveOverlay.json",
+              operation: "http.saveOverlay.json", reason: "invalid_input",
               message: String(cause),
               cause,
             }),

@@ -1,4 +1,4 @@
-import { Config, Effect } from "effect"
+import { Effect } from "effect"
 import { ForbiddenError, HubTransportError, QuotaExceededError, UnauthorizedError } from "../src/protocol/Errors.ts"
 import { recoveryMessage, type QuotaUsage, type Sandbox, type User } from "../src/protocol/Schemas.ts"
 
@@ -17,22 +17,6 @@ export const DEFAULT_QUOTA_LIMITS: QuotaLimits = {
   maxComputeMinutesPerDay: 120,
   maxGlobalActiveSandboxes: DEFAULT_MAX_GLOBAL_ACTIVE_SANDBOXES,
 }
-
-export const quotaLimitsConfig = Effect.gen(function* () {
-  const maxSandboxes = yield* Config.Number("NON_MAINTAINER_MAX_SANDBOXES").pipe(
-    Config.withDefault(DEFAULT_QUOTA_LIMITS.maxSandboxes),
-  )
-  const maxForksPerDay = yield* Config.Number("NON_MAINTAINER_MAX_FORKS_PER_DAY").pipe(
-    Config.withDefault(DEFAULT_QUOTA_LIMITS.maxForksPerDay),
-  )
-  const maxComputeMinutesPerDay = yield* Config.Number("NON_MAINTAINER_MAX_COMPUTE_MINUTES_PER_DAY").pipe(
-    Config.withDefault(DEFAULT_QUOTA_LIMITS.maxComputeMinutesPerDay),
-  )
-  const maxGlobalActiveSandboxes = yield* Config.Number("MAX_GLOBAL_ACTIVE_SANDBOXES").pipe(
-    Config.withDefault(DEFAULT_MAX_GLOBAL_ACTIVE_SANDBOXES),
-  )
-  return { maxSandboxes, maxForksPerDay, maxComputeMinutesPerDay, maxGlobalActiveSandboxes } satisfies QuotaLimits
-})
 
 export const isMaintainer = (user: User): boolean => user.role === "maintainer"
 

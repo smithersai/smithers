@@ -25,6 +25,7 @@ import {
   handleCitcHubHttp,
   normalizeCitcActor,
   prepareCitcRepository,
+  requireCitcBranch,
   changesetStorageCallbacks,
 } from "./CitcBridge.ts"
 import {
@@ -78,7 +79,8 @@ import { requestRoute, requestMethod, logRequestOutcome, logRequestFailure, resp
 import { repositoryAdmission } from "./RepositoryAdmission.ts"
 import { resolveSandboxExecution, type SandboxExecutionDescriptor } from "./SandboxExecution.ts"
 import { BoxStorageIdentity, delegateStorageRequest, executionDescriptor, executionFromProps, executionProps, storageBoundaryDecision, storageBoundaryKey } from "./BoxStorageScope.ts"
-import { redactCredentials } from "./Redaction.ts"
+import { putBufferedBlob, putStreamedBlob } from "./EdgeBlob.ts"
+import { collectCommand, execTimeoutMs, MAX_EXEC_OUTPUT_BYTES } from "./SandboxExec.ts"
 
 export class SessionSecret extends Context.Service<
   SessionSecret,
@@ -93,6 +95,9 @@ export class ChatApiService extends Context.Service<
 >()("@smthrs/sh/ChatApiService") { }
 
 export class CloudSales extends Context.Service<CloudSales, { readonly policy: "enabled" | "waitlist" }>()("@smthrs/sh/CloudSales") { }
+
+/** GitHub logins that may drive and merge into main. Without it, `DEFAULT_MAINTAINER_LOGINS` applies. */
+export class MaintainerLogins extends Context.Service<MaintainerLogins, { readonly logins: string }>()("@smthrs/sh/MaintainerLogins") { }
 
 export class PublicRepositoryHosting extends Context.Service<
   PublicRepositoryHosting,
@@ -112,7 +117,6 @@ interface LoopbackExports {
 
 const BOX_PROP = "shBoxId"
 const HUB_INTERCEPT_ADDR = "169.254.1.1:80"
-const MAX_EXEC_OUTPUT_BYTES = 256 * 1024
 const MAX_BATCH_BLOBS = 128
 const MAX_STREAM_BATCH_BYTES = 32 * 1024 * 1024
 const MAX_BATCH_JSON_BYTES = 16 * 1024
@@ -274,6 +278,13 @@ const logStructured = (
   else if (level === "warn") console.warn(line)
   else console.log(line)
 }
+
+const sessionUnavailable = () =>
+  Response.json({ error: "session_unavailable", message: "Could not check your account. Try again." }, { status: 503, headers: { "cache-control": "no-store" } })
+
+/** R2 failed, so the request can be retried. */
+const blobStoreUnavailable = (cause: unknown) =>
+  Response.json({ error: String(cause), tag: "HubStorageError" }, { status: 503, headers: { "cache-control": "no-store" } })
 
 const internalErrorResponse = (
   stage: "sh_api" | "sh_hub",
@@ -532,18 +543,16 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
         logStructured("error", "sh_box.runtime_unavailable", { outcome: "failed", code: ["sandbox_stopped", "legacy_storage_session_requires_migration", "container_unavailable", "repository_filesystem_unavailable", "repository_source_unavailable", "repository_mount_unavailable"].includes(error.code ?? "") ? error.code : "runtime_unavailable" })
       })))
 
-      const runInContainer = (command: string): Effect.Effect<SandboxExecResponse, HubTransportError, RuntimeContext> => Effect.gen(function* () {
-        const started = Date.now()
+      const runInContainer = (command: string, timeoutMs: number): Effect.Effect<SandboxExecResponse, HubTransportError, RuntimeContext> => Effect.gen(function* () {
         const session = yield* prepareContainer()
+        // The limit is the command's own. A cold container start does not use it up.
+        const started = Date.now()
         return yield* Effect.scoped(Effect.gen(function* () {
           const process = yield* serialStartup(Effect.gen(function* () {
             if (yield* state.storage.get<boolean>("terminal-stopped")) return yield* Effect.fail(unavailable("sandbox_stopped", "Sandbox is stopped. Open another sandbox to continue.", 409))
             return yield* session.spawn(command, {})
           }))
-          const [stdout, stderr, exitCode] = yield* Effect.all([
-            collectBoundedText(process.stdout), collectBoundedText(process.stderr), process.exitCode,
-          ], { concurrency: "unbounded" })
-          return { exitCode, output: redactCredentials(stdout + stderr), durationMs: Date.now() - started }
+          return yield* collectCommand(process, { timeoutMs, startedAt: started })
         })).pipe(Effect.catchCause(cause => {
           const failure = Cause.findErrorOption(cause)
           return Option.isSome(failure) && failure.value instanceof HubTransportError
@@ -705,6 +714,7 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
                     sandbox: Sandbox
                     execution: SandboxExecutionDescriptor
                     command: string
+                    timeoutMs?: number
                     label?: string
                   }>,
               )
@@ -719,7 +729,7 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
                 error: "legacy_storage_session_requires_migration", message: "Legacy storage session needs migration before execution.",
               }, { status: 409 }))
               markActivity()
-              const resp = yield* runInContainer(body.command).pipe(Effect.result)
+              const resp = yield* runInContainer(body.command, execTimeoutMs(body.timeoutMs)).pipe(Effect.result)
               if (resp._tag === "Failure") return runtimeFailure(resp.failure)
               return HttpServerResponse.raw(
                 new Response(JSON.stringify(resp.success), {
@@ -739,7 +749,7 @@ export class ShBoxObject extends Cloudflare.DurableObject<ShBoxObject>()(
               const running = yield* requireRunningSandbox(sandbox).pipe(Effect.result)
               if (running._tag === "Failure") return runtimeFailure(running.failure)
               if (!ensureInit(sandbox, JSON.parse(executionHeader), "")) return HttpServerResponse.raw(Response.json({ error: "sandbox_execution_identity_mismatch" }, { status: 403 }))
-              const screen = yield* runInContainer("zmux --no-spawn screen " + terminalName + " --format plain").pipe(Effect.result)
+              const screen = yield* runInContainer("zmux --no-spawn screen " + terminalName + " --format plain", 15_000).pipe(Effect.result)
               if (screen._tag === "Failure") return runtimeFailure(screen.failure)
               if (screen.success.exitCode !== 0) return runtimeFailure(unavailable("terminal_screen_unavailable", "Terminal screen is unavailable. Open the terminal first."))
               return HttpServerResponse.raw(new Response(screen.success.output, { headers: { "x-smithers-request-id": requestId, "cache-control": "no-store" } }))
@@ -831,6 +841,7 @@ export const shHubObjectLive = ShHubObject.make(
         store, admission, changesetStorage: storageCallbacks,
         authorizeRecoveryRead: (user, sandbox) => authorizeCitcSandboxRead(user.login, sandbox, admission).pipe(Effect.provide(citcLayer)),
         prepareRepository: (user, org, repo) => sources.checkOpen(org, repo).pipe(Effect.andThen(prepareCitcRepository(user.login, org, repo, admission)), Effect.provide(citcLayer)),
+        prepareBranch: (user, org, repo, branch) => requireCitcBranch(user.login, org, repo, branch, admission).pipe(Effect.provide(citcLayer)),
         prepareFork: (user, source, fork) => forkCitcSandbox(user.login, source.id, fork, admission).pipe(Effect.provide(citcLayer)),
       })
       hub.setChangesetOperations(yield* makeCloudflareChangesetOperations(
@@ -938,7 +949,8 @@ export const shHubObjectLive = ShHubObject.make(
               return HttpServerResponse.raw(yield* cloud.route(request))
             }
             if (url.pathname === "/api/ci/run" && request.method === "GET") {
-              const actor = yield* authenticateRequest(request, auth)
+              const actor = yield* lookupSession(request, auth)
+              if (actor === undefined) return HttpServerResponse.raw(sessionUnavailable())
               const box = url.searchParams.get("sandboxId") ?? ""
               if (!actor || !paidBox(box) || cloud.active(box)?.owner.id !== actor.id) {
                 return HttpServerResponse.raw(new Response(null, { status: actor ? 403 : 401, headers: { "cache-control": "no-store" } }))
@@ -965,7 +977,8 @@ export const shHubObjectLive = ShHubObject.make(
                 cache(digest(tenant), tenant, digest(reservation.lease), input)))
             }
             const requireTerminalAccess = (sandboxId: string) => Effect.gen(function* () {
-              const user = yield* authenticateRequest(request, auth)
+              const user = yield* lookupSession(request, auth)
+              if (user === undefined) return yield* Effect.fail(new HubTransportError({ status: 503, code: "session_unavailable", message: "Could not check your account. Try again." }))
               if (!user) return yield* Effect.fail(new UnauthorizedError({ message: "Sign in to use sandboxes." }))
               if (paidBox(sandboxId) && cloud.active(sandboxId)?.owner.id !== user.id) return yield* Effect.fail(
                 new HubTransportError({ status: 409, message: "Cloud session is not running." }))
@@ -1074,7 +1087,7 @@ export const shHubObjectLive = ShHubObject.make(
                   command => terminal.exec(sandboxId, command))
               }),
               stop: (id, operation) => cloud.stopAfterRequest(id, stopBox(id, operation, requestId)),
-              exec: (sandboxId, command) =>
+              exec: (sandboxId, command, timeoutMs) =>
                 Effect.gen(function* () {
                   const { sandbox: sb, execution } = yield* requireTerminalAccess(sandboxId)
                   const stub = sandboxes.getByName(sandboxId)
@@ -1092,6 +1105,7 @@ export const shHubObjectLive = ShHubObject.make(
                             sandbox: sb,
                             execution,
                             command,
+                            ...(timeoutMs !== undefined ? { timeoutMs } : {}),
                             actor: sb.ownerLogin,
                           }),
                         }),
@@ -1100,7 +1114,10 @@ export const shHubObjectLive = ShHubObject.make(
                     .pipe(Effect.mapError((e) => new Error(String(e))))
                   const res = HttpServerResponse.toWeb(httpRes)
                   if (!res.ok) {
-                    const body = yield* Effect.promise(() => res.json().catch(() => ({})) as Promise<{ error?: unknown }>)
+                    const body = yield* Effect.promise(() => res.json().catch(() => ({})) as Promise<{ error?: unknown; message?: unknown }>)
+                    if ((body.error === "exec_timeout" || body.error === "exec_output_failed") && typeof body.message === "string") {
+                      return yield* Effect.fail(new HubTransportError({ status: res.status, code: body.error, message: body.message }))
+                    }
                     const legacy = body.error === "legacy_storage_session_requires_migration"
                     return yield* Effect.fail(new HubTransportError({
                       status: res.status,
@@ -1258,6 +1275,8 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
     const hosting = yield* Effect.serviceOption(PublicRepositoryHosting)
     yield* Output.named(Output.literal(Option.isSome(hosting) ? hosting.value.slugs : ""), "SH_PUBLIC_APPROVED_REPOSITORIES")
     yield* Output.named(Output.literal(Option.isSome(hosting) ? hosting.value.provisioners : ""), "SH_REPOSITORY_PROVISIONERS")
+    const maintainers = yield* Effect.serviceOption(MaintainerLogins)
+    if (Option.isSome(maintainers)) yield* Output.named(Output.literal(maintainers.value.logins), "MAINTAINER_LOGINS")
     const sales = yield* Effect.serviceOption(CloudSales)
     yield* Output.named(Output.literal(Option.isSome(sales) ? sales.value.policy : "waitlist"), "SH_CLOUD_SALES")
     yield* Config.option(Config.Redacted("CLOUD_LEASE_KEY")).pipe(Effect.orDie)
@@ -1339,7 +1358,8 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
 
         // Resolve principal identically to Router.ts + citc/Http.ts
         const hasHubBearer = blobRequest.headers.get("authorization")?.startsWith("Bearer sh1.") === true
-        const shUser = fromSandbox || hasHubBearer ? null : yield* authenticateRequest(blobRequest, auth)
+        const shUser = fromSandbox || hasHubBearer ? null : yield* lookupSession(blobRequest, auth)
+        if (shUser === undefined) return attachRequestId(sessionUnavailable(), requestId)
         const verifiedActor = shUser ? normalizeCitcActor(shUser.login) : undefined
         const authRes = yield* Effect.result(
           authenticateHubRequest(
@@ -1417,168 +1437,16 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
             return attachRequestId(authPut, requestId)
           }
 
-          let storedSha: string
-          let gitOid: string
-          let byteLength: number
-
-          if (targetSha !== undefined && declaredLen === 0) {
-            const checkRes = yield* Effect.promise(() => readBoundedBodyInWorker(blobRequest, 0))
-            if (!checkRes.ok) return attachRequestId(checkRes.response, requestId)
-            const shaHex = createHash("sha256").digest("hex")
-            if (shaHex !== targetSha) {
-              return attachRequestId(
-                Response.json(
-                  { error: `sha256 mismatch on put: expected ${targetSha}, got ${shaHex}`, tag: "HubCorruptionError" },
-                  { status: 500 },
-                ),
-                requestId,
-              )
+          const upload = yield* Effect.promise(async () => {
+            if (targetSha !== undefined && declaredLen !== undefined && declaredLen > 0 && blobRequest.body !== null && typeof FixedLengthStream === "function") {
+              return putStreamedBlob(r2, blobRequest.body, targetSha, declaredLen, new FixedLengthStream(declaredLen))
             }
-            gitOid = createHash("sha1").update(edgeEncoder.encode("blob 0\0")).digest("hex")
-            storedSha = targetSha
-            byteLength = 0
-            yield* Effect.tryPromise({
-              try: () => r2.put(`blobs/${storedSha}`, new Uint8Array(0), { sha256: storedSha }),
-              catch: (cause) => cause,
-            }).pipe(Effect.catch(() => Effect.void))
-          } else if (
-            targetSha !== undefined &&
-            declaredLen !== undefined &&
-            declaredLen > 0 &&
-            blobRequest.body !== null &&
-            typeof FixedLengthStream === "function"
-          ) {
-            const streamOutcome = yield* Effect.promise(async (): Promise<
-              | { readonly ok: true; readonly storedSha: string; readonly gitOid: string; readonly byteLength: number }
-              | { readonly ok: false; readonly response: Response }
-            > => {
-              const fixed = new FixedLengthStream(declaredLen)
-              const writer = fixed.writable.getWriter()
-              const sha256Hash = createHash("sha256")
-              const gitHash = createHash("sha1")
-              gitHash.update(edgeEncoder.encode(`blob ${declaredLen}\0`))
-
-              let putError: unknown
-              const putPromise = r2
-                .put(
-                  `blobs/${targetSha}`,
-                  fixed.readable as unknown as ReadableStream<Uint8Array>,
-                  { sha256: targetSha },
-                )
-                .catch((err) => {
-                  putError = err
-                  return null
-                })
-
-              const reader = blobRequest.body!.getReader()
-              let received = 0
-              let hashVerified = false
-              let mismatchMsg: string | undefined
-              let lengthMismatchMsg: string | undefined
-              let readFailure: unknown
-
-              try {
-                for (;;) {
-                  const { done, value } = await reader.read()
-                  if (done) break
-                  if (!value || value.byteLength === 0) continue
-                  received += value.byteLength
-                  if (received > declaredLen) {
-                    lengthMismatchMsg = `Content-Length mismatch: received > ${declaredLen} bytes`
-                    await reader.cancel().catch(() => {})
-                    await writer.abort(new Error(lengthMismatchMsg)).catch(() => {})
-                    break
-                  }
-                  sha256Hash.update(value)
-                  gitHash.update(value)
-                  if (received === declaredLen && !hashVerified) {
-                    hashVerified = true
-                    const actualSha = sha256Hash.digest("hex")
-                    if (actualSha !== targetSha) {
-                      mismatchMsg = `sha256 mismatch on put: expected ${targetSha}, got ${actualSha}`
-                      await writer.abort(new Error(mismatchMsg)).catch(() => {})
-                      await reader.cancel().catch(() => {})
-                      break
-                    }
-                  }
-                  await writer.write(value)
-                }
-              } catch (err) {
-                readFailure = err
-                await writer.abort(err).catch(() => {})
-              } finally {
-                reader.releaseLock()
-              }
-
-              if (mismatchMsg) {
-                await putPromise
-                return { ok: false, response: Response.json({ error: mismatchMsg, tag: "HubCorruptionError" }, { status: 500 }) }
-              }
-              if (lengthMismatchMsg) {
-                await putPromise
-                return { ok: false, response: Response.json({ error: lengthMismatchMsg, tag: "HubInvalidInputError" }, { status: 400 }) }
-              }
-              if (readFailure !== undefined) {
-                await putPromise
-                return { ok: false, response: Response.json({ error: String(readFailure), tag: "HubStorageError" }, { status: 400 }) }
-              }
-              if (received !== declaredLen) {
-                const shortMsg = `Content-Length mismatch: expected ${declaredLen} bytes, received ${received}`
-                await writer.abort(new Error(shortMsg)).catch(() => {})
-                await putPromise
-                return { ok: false, response: Response.json({ error: shortMsg, tag: "HubInvalidInputError" }, { status: 400 }) }
-              }
-
-              try {
-                await writer.close()
-              } catch (err) {
-                await putPromise
-                return { ok: false, response: Response.json({ error: String(err), tag: "HubStorageError" }, { status: 400 }) }
-              }
-              await putPromise
-              if (putError !== undefined) {
-                return { ok: false, response: Response.json({ error: String(putError), tag: "HubStorageError" }, { status: 400 }) }
-              }
-              return {
-                ok: true,
-                storedSha: targetSha,
-                gitOid: gitHash.digest("hex"),
-                byteLength: declaredLen,
-              }
-            })
-            if (!streamOutcome.ok) return attachRequestId(streamOutcome.response, requestId)
-            storedSha = streamOutcome.storedSha
-            gitOid = streamOutcome.gitOid
-            byteLength = streamOutcome.byteLength
-          } else {
-            // Bounded stateless Worker fallback (`sha256 === "auto"` or missing Content-Length): still avoids Hub DO
-            const bodyRead = yield* Effect.promise(() => readBoundedBodyInWorker(blobRequest, DEFAULT_MAX_BLOB_BYTES))
-            if (!bodyRead.ok) return attachRequestId(bodyRead.response, requestId)
-            const bytes = bodyRead.bytes
-            const actualSha = createHash("sha256").update(bytes).digest("hex")
-            if (targetSha !== undefined && targetSha !== actualSha) {
-              return attachRequestId(
-                Response.json(
-                  { error: `sha256 mismatch on put: expected ${targetSha}, got ${actualSha}`, tag: "HubCorruptionError" },
-                  { status: 500 },
-                ),
-                requestId,
-              )
-            }
-            const hGit = createHash("sha1")
-            hGit.update(edgeEncoder.encode(`blob ${bytes.byteLength}\0`))
-            hGit.update(bytes)
-            storedSha = actualSha
-            gitOid = hGit.digest("hex")
-            byteLength = bytes.byteLength
-            const r2PutRes = yield* Effect.tryPromise({
-              try: () => r2.put(`blobs/${storedSha}`, bytes, { sha256: storedSha }),
-              catch: (cause) => Response.json({ error: String(cause), tag: "HubStorageError" }, { status: 400 }),
-            }).pipe(Effect.result)
-            if (r2PutRes._tag === "Failure") {
-              return attachRequestId(r2PutRes.failure, requestId)
-            }
-          }
+            // R2 streams need a length up front, so an `auto` hash or a missing length buffers within a bound.
+            const read = await readBoundedBodyInWorker(blobRequest, DEFAULT_MAX_BLOB_BYTES)
+            return read.ok ? putBufferedBlob(r2, read.bytes, targetSha) : read
+          })
+          if (!upload.ok) return attachRequestId(upload.response, requestId)
+          const { storedSha, gitOid, byteLength } = upload
 
           const commitRes = yield* hubBlobRpc(
             "commit-put",
@@ -1624,7 +1492,7 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
           )
           if (!authRead.ok) return attachRequestId(authRead, requestId)
 
-          const getOutcome = yield* Effect.promise(async (): Promise<Response> => {
+          const getOutcome = yield* Effect.tryPromise({ try: async (): Promise<Response> => {
             const obj = await r2.get(`blobs/${cleanSha}`)
             if (obj === null) {
               return Response.json(
@@ -1694,7 +1562,7 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
                 "content-length": String(bytes.byteLength),
               },
             })
-          })
+          }, catch: blobStoreUnavailable }).pipe(Effect.catch(Effect.succeed))
           return attachRequestId(getOutcome, requestId)
         }
 
@@ -1758,7 +1626,7 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
 
           // Inspect sizes and checksums via R2 head BEFORE emitting HTTP 200 stream
           const metaBySha = new Map<string, { readonly size: number }>()
-          const headRes = yield* Effect.promise(async (): Promise<Response | undefined> => {
+          const headRes = yield* Effect.tryPromise({ try: async (): Promise<Response | undefined> => {
             for (let i = 0; i < uniqueShas.length; i += 16) {
               const slice = uniqueShas.slice(i, i + 16)
               const heads = await Promise.all(slice.map((h) => r2.head(`blobs/${h}`)))
@@ -1795,7 +1663,7 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
               }
             }
             return undefined
-          })
+          }, catch: blobStoreUnavailable }).pipe(Effect.catch(Effect.succeed))
           if (headRes) return attachRequestId(headRes, requestId)
 
           // Fallback to DO if any R2 head omitted size (e.g., synthetic mock bucket)
@@ -2075,8 +1943,14 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
             try { sandboxId = decodeURIComponent(wsMatch[1]!) } catch {
               return HttpServerResponse.raw(Response.json({ error: "bad_request", message: "Invalid sandbox identifier encoding." }, { status: 400, headers: { "x-smithers-request-id": requestId } }))
             }
+            // Any page can open a socket with the person's cookie. Clients without a page send no Origin.
+            const origin = request.headers.get("origin")
+            if (origin !== null && origin !== url.origin) {
+              return attachRequestId(Response.json({ error: "origin_rejected", message: "Cross-origin terminal connections are rejected." }, { status: 403 }), requestId)
+            }
             const auth = workerAuthConfig(env)
-            const user = yield* authenticateRequest(request, auth)
+            const user = yield* lookupSession(request, auth)
+            if (user === undefined) return attachRequestId(sessionUnavailable(), requestId)
             if (!user) {
               return HttpServerResponse.raw(
                 new Response(

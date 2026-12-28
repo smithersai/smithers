@@ -1374,13 +1374,10 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
             visibility: input.visibility ?? "public",
             createdAt: nowMs,
           }
-          const created = yield* meta.createIfAbsent(NS_REPO, id, JSON.stringify(record))
-          if (!created) {
-            return yield* Effect.fail(
-              new HubConflictError({ repo: id, message: `repository ${id} already exists` }),
-            )
-          }
-          yield* meta.put(NS_ACL, aclKey(id, input.actor), JSON.stringify({ role: "maintainer" }))
+          const exists = () => new HubConflictError({ repo: id, message: `repository ${id} already exists` })
+          if ((yield* meta.get(NS_REPO, id)) !== undefined) return yield* Effect.fail(exists())
+          // The repository, its first maintainer and its first commit appear together,
+          // so a failed attempt leaves nothing behind and can be retried.
           yield* publishCommitAtomic({
             actor: input.actor,
             repoId: id,
@@ -1391,10 +1388,17 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
             expectedRefRaw: undefined,
             verifyBlobProvenance: false,
             publication: {
-              checks: [{ namespace: "repository_bootstrap", key: id, expectedJson: undefined }],
-              writes: (commit) => [{ namespace: "repository_bootstrap", key: id, valueJson: JSON.stringify({ commitId: commit.commitId, actor: input.actor }) }],
+              checks: [
+                { namespace: NS_REPO, key: id, expectedJson: undefined },
+                { namespace: "repository_bootstrap", key: id, expectedJson: undefined },
+              ],
+              writes: (commit) => [
+                { namespace: NS_REPO, key: id, valueJson: JSON.stringify(record) },
+                { namespace: NS_ACL, key: aclKey(id, input.actor), valueJson: JSON.stringify({ role: "maintainer" }) },
+                { namespace: "repository_bootstrap", key: id, valueJson: JSON.stringify({ commitId: commit.commitId, actor: input.actor }) },
+              ],
             },
-          })
+          }).pipe(Effect.catchTag("HubConflictError", () => Effect.fail(exists())))
           return record
         }).pipe(Effect.withSpan("Hub.createRepo")),
 
@@ -1948,7 +1952,9 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
 
           const headEntries = yield* decodeCommitEntries(input.repoId, headRef.commitId)
           const sharedPublication = yield* sharedMainPublication(repo, stack.baseRef, targetMain.commitId, input.sharedMain)
-          const landedCommit = yield* publishCommitAtomic({
+          const closedKey = stackKey(input.repoId, stack.stackId)
+          const closedStack: StackRecord = { ...stack, status: "landed", updatedAt: yield* Clock.currentTimeMillis }
+          return yield* publishCommitAtomic({
             actor: input.actor,
             repoId: input.repoId,
             parentIds: [targetMain.commitId],
@@ -1957,22 +1963,12 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
             targetRef: stack.baseRef,
             expectedRefRaw: targetMainRaw,
             verifyBlobProvenance: true,
-            ...(sharedPublication ? { publication: sharedPublication } : {}),
+            // The landing closes its stack in the same transaction, so a landed stack never stays open.
+            publication: {
+              checks: [...(sharedPublication?.checks ?? []), { namespace: NS_STACK, key: closedKey, expectedJson: stackRaw }],
+              writes: (commit) => [...(sharedPublication?.writes(commit) ?? []), { namespace: NS_STACK, key: closedKey, valueJson: JSON.stringify(closedStack) }],
+            },
           })
-
-          const nowMs = yield* Clock.currentTimeMillis
-          const closedStack: StackRecord = {
-            ...stack,
-            status: "landed",
-            updatedAt: nowMs,
-          }
-          yield* meta.compareAndSwap(
-            NS_STACK,
-            stackKey(input.repoId, stack.stackId),
-            stackRaw,
-            JSON.stringify(closedStack),
-          )
-          return landedCommit
         }).pipe(Effect.withSpan("Hub.landStack")),
 
       createSandbox: (input) =>
@@ -2396,7 +2392,7 @@ export const HubLive: Layer.Layer<Hub, never, ObjectStore | MetadataStore> = Lay
           const encoded = yield* Effect.try({
             try: () => encodeSfs1Manifest(input.entries),
             catch: (cause) =>
-              new HubStorageError({ operation: "pkgstore.encode", message: String(cause), cause }),
+              new HubStorageError({ operation: "pkgstore.encode", reason: "invalid_input", message: String(cause), cause }),
           })
           const manifestSha256 = yield* objects.put(encoded)
 

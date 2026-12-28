@@ -7,17 +7,18 @@
 import { ProcessReaper, ScopedProcess } from "@smthrs/platform-node"
 import { createHash, randomUUID } from "node:crypto"
 import { lstat, mkdir, open, readFile, readdir, readlink, rename, unlink } from "node:fs/promises"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
-import { extname, join, resolve, sep } from "node:path"
+import { join } from "node:path"
+import type { Duplex } from "node:stream"
 import { Effect, Exit, Layer, ManagedRuntime, Queue, Result, Scope, Stream } from "effect"
 import { WebSocketServer } from "ws"
 import { HubTransportError } from "../protocol/Errors.ts"
 import type { SandboxStopReceipt } from "../../worker/SandboxStop.ts"
-import type { SandboxExecResponse, TerminalClientMessage, User } from "../protocol/Schemas.ts"
+import type { TerminalClientMessage, User } from "../protocol/Schemas.ts"
 import { TerminalInput } from "../protocol/TerminalInput.ts"
-import { type AuthConfig, authenticateRequest } from "../../worker/Auth.ts"
+import { type AuthConfig, authenticateRequest, DEFAULT_MAINTAINER_LOGINS, parseLogins } from "../../worker/Auth.ts"
 import { repositoryAdmission } from "../../worker/RepositoryAdmission.ts"
 import {
   authorizeCitcSandboxRead,
@@ -25,6 +26,7 @@ import {
   forkCitcSandbox,
   handleCitcHubHttp,
   prepareCitcRepository,
+  requireCitcBranch,
   changesetStorageCallbacks,
 } from "../../worker/CitcBridge.ts"
 import {
@@ -35,7 +37,11 @@ import {
 } from "../../worker/citc/index.ts"
 import type { SandboxTerminalBridge } from "../../worker/CodeModeMcp.ts"
 import { makeDurableObjectHubStore, operatorAddedRepository } from "../../worker/HubObject.ts"
+import { requestMethod, requestRoute } from "../../worker/RequestTelemetry.ts"
+import { collectCommand, execTimeoutMs } from "../../worker/SandboxExec.ts"
+import { isAllowedHost, isAllowedOrigin, LocalRequestError, localSessionSecret, MAX_LOCAL_BODY_BYTES, requireSafeBind, sandboxEnvironment } from "./LocalSecurity.ts"
 import { openLocalStorage } from "./LocalStorage.ts"
+import { makeDiskAssetsFetcher } from "./StaticAssets.ts"
 import { FetchHttpClient } from "effect/http"
 import { repositorySources } from "../../worker/RepositorySource.ts"
 import * as PublicSource from "../../worker/PublicSource.ts"
@@ -44,50 +50,9 @@ import { makeNodeChangesetOperations } from "./NodeChangesetFlowHost.vibe"
 import { HubCore } from "../../worker/HubCore.ts"
 import { handleRequest } from "../../worker/Router.ts"
 import { requireRunningSandbox } from "../../worker/Policy.ts"
-import { redactCredentials, TerminalRedactor } from "../../worker/Redaction.ts"
+import { TerminalRedactor } from "../../worker/Redaction.ts"
 import { SandboxSessionCoordinator } from "../../worker/SandboxObject.ts"
 import { handleSiteRequest, type SiteFetcher } from "../../worker/index.ts"
-
-const MIME_BY_EXT: Readonly<Record<string, string>> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "application/javascript; charset=utf-8",
-  ".mjs": "application/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".zip": "application/zip",
-  ".jpg": "image/jpeg",
-  ".ico": "image/x-icon",
-  ".json": "application/json; charset=utf-8",
-  ".wasm": "application/wasm",
-  ".map": "application/json; charset=utf-8",
-  ".txt": "text/plain; charset=utf-8",
-}
-
-const makeDiskAssetsFetcher = (distDir: string): SiteFetcher => {
-  const root = resolve(distDir)
-  return {
-    fetch: async (request: Request) => {
-      const url = new URL(request.url)
-      let decoded: string
-      try {
-        decoded = decodeURIComponent(url.pathname)
-      } catch {
-        return new Response("Bad request", { status: 400 })
-      }
-      // Match Cloudflare Assets’ extensionless HTML route in the local server.
-      const page = /^\/(pricing|open-source|agents|brand)\/?$/.exec(decoded)
-      const rel = page ? page[1] + ".html" : decoded.replace(/^\/+/, "") || "index.html"
-      const target = resolve(root, rel)
-      if ((target !== root && !target.startsWith(root + sep)) || !existsSync(target) || statSync(target).isDirectory()) {
-        return new Response("Not found", { status: 404 })
-      }
-      const bytes = readFileSync(target)
-      const ct = MIME_BY_EXT[extname(target).toLowerCase()] ?? "application/octet-stream"
-      return new Response(bytes, { status: 200, headers: { "content-type": ct } })
-    },
-  }
-}
 
 interface LocalPtySession {
   readonly coordinator: SandboxSessionCoordinator
@@ -108,6 +73,8 @@ export interface LocalServerOptions {
   readonly auth?: Partial<AuthConfig>
   readonly publicApprovedRepositories?: string
   readonly repositoryProvisioners?: string
+  /** DNS names this server answers to besides loopback names and IP addresses. */
+  readonly allowedHosts?: ReadonlyArray<string>
 }
 
 export const startLocalServer = async (options: LocalServerOptions = {}) => {
@@ -115,6 +82,11 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
   // The port sandboxes are told to reach: the requested one until listen reports the bound one.
   let boundPort = port
   const host = options.host ?? process.env.HOST ?? "127.0.0.1"
+  const ghClientId = options.auth?.githubClientId ?? process.env.GITHUB_CLIENT_ID
+  const allowDevLogin = options.auth?.allowDevLogin ?? (process.env.AUTH_DEV_MODE === "true" && !ghClientId && !options.auth?.chatApi)
+  const configuredSecret = options.auth?.sessionSecret ?? (process.env.SESSION_SECRET || undefined)
+  requireSafeBind(host, { explicitSecret: configuredSecret !== undefined, devLogin: allowDevLogin })
+  const allowedHosts = parseLogins([...(options.allowedHosts ?? []), process.env.SMITHERS_SH_ALLOWED_HOSTS ?? ""].join(","))
   const ownDataDir = options.dataDir === undefined
   const dataDir = options.dataDir ?? mkdtempSync(join(tmpdir(), "smithers-sh-sandboxes-"))
   const staticDir = options.staticDir ?? process.env.SMITHERS_SH_DIST
@@ -144,28 +116,24 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
     store, admission, changesetStorage: storageCallbacks,
     authorizeRecoveryRead: (user, sandbox) => runCitc(authorizeCitcSandboxRead(user.login, sandbox, admission)),
     prepareRepository: (user, org, repo) => sources.checkOpen(org, repo).pipe(Effect.andThen(runCitc(prepareCitcRepository(user.login, org, repo, admission)))),
+    prepareBranch: (user, org, repo, branch) => runCitc(requireCitcBranch(user.login, org, repo, branch, admission)),
     prepareFork: (user, source, fork) => runCitc(forkCitcSandbox(user.login, source.id, fork, admission)),
   })
   hub.setChangesetOperations(await Effect.runPromise(makeNodeChangesetOperations(
     `local-${dataDir}`, join(dataDir, "changeset-flows.sqlite"), store.journal,
     { ...storageCallbacks, finalize: (input, receipt) => hub.finalizeChangesetMerge(input, receipt) },
   )))
-  const ghClientId = options.auth?.githubClientId ?? process.env.GITHUB_CLIENT_ID
   const ghClientSecret = options.auth?.githubClientSecret ?? process.env.GITHUB_CLIENT_SECRET
   const auth: AuthConfig = {
     ...(options.auth?.chatApi ? { chatApi: options.auth.chatApi } : {}),
-    sessionSecret: options.auth?.sessionSecret ?? process.env.SESSION_SECRET ?? "local-dev-smithers-sh-secret",
+    sessionSecret: configuredSecret ?? localSessionSecret(dataDir),
     ...(ghClientId ? { githubClientId: ghClientId } : {}),
     ...(ghClientSecret ? { githubClientSecret: ghClientSecret } : {}),
     maintainerLogins:
       options.auth?.maintainerLogins ??
-      new Set(
-        (process.env.MAINTAINER_LOGINS ?? "will,williamcory,evmts,fucory")
-          .split(",")
-          .map((s) => s.trim().toLowerCase())
-          .filter(Boolean),
-      ),
-    allowDevLogin: options.auth?.allowDevLogin ?? (process.env.AUTH_DEV_MODE === "true" && !ghClientId && !options.auth?.chatApi),
+      // "will" is the default name for development sign-in only.
+      parseLogins(process.env.MAINTAINER_LOGINS ?? (allowDevLogin ? "will," : "") + DEFAULT_MAINTAINER_LOGINS),
+    allowDevLogin,
   }
 
   // Catalog: ScopedProcess contains each local process tree and observes bounded
@@ -235,7 +203,7 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
       reconcilePrevious(sandboxId)
       const cwd = workspaceOf(sandboxId)
       mkdirSync(cwd, { recursive: true })
-      const owned = await spawnOwned(sandboxId, { command: "/bin/sh", cwd, stdin: "pipe", env: { ...process.env, TERM: "xterm-256color", SMITHERS_SANDBOX_ID: sandboxId, SMITHERS_HUB_URL: `http://${host}:${boundPort}` } })
+      const owned = await spawnOwned(sandboxId, { command: "/bin/sh", cwd, stdin: "pipe", env: sandboxEnvironment(process.env, { TERM: "xterm-256color", SMITHERS_SANDBOX_ID: sandboxId, SMITHERS_HUB_URL: `http://${host}:${boundPort}` }) })
       const input = await Effect.runPromise(Queue.bounded<Uint8Array>(256))
       const state: LocalPtySession = { coordinator: null as unknown as SandboxSessionCoordinator, process: owned.handle, input, cwd, scrollback: `\x1b[1;32msmithers.sh\x1b[0m local sandbox \x1b[36m${sandboxId}\x1b[0m (${cwd})\r\n`, cols: 120, rows: 36 }
       // Keep the three producers independent across interleaved reads and
@@ -362,18 +330,15 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
       Effect.tapError(() => Effect.logWarning("sh.local.stop.failed").pipe(Effect.annotateLogs({ sandboxId, operationId, stage: stopStages.get(sandboxId + ":" + operationId) ?? "unknown" }))),
       Effect.withSpan("sh.local.stop"),
     ),
-    exec: (sandboxId, command, timeoutMs = 15_000) => Effect.tryPromise({
+    exec: (sandboxId, command, timeoutMs) => Effect.tryPromise({
       try: async () => {
         const started = Date.now(), session = await getOrCreateSession(sandboxId)
-        const owned = await spawnOwned(sandboxId, { command: "/bin/sh", args: ["-c", command], cwd: session.cwd, env: { ...process.env, SMITHERS_SANDBOX_ID: sandboxId, SMITHERS_HUB_URL: `http://${host}:${boundPort}` } })
+        const owned = await spawnOwned(sandboxId, { command: "/bin/sh", args: ["-c", command], cwd: session.cwd, env: sandboxEnvironment(process.env, { SMITHERS_SANDBOX_ID: sandboxId, SMITHERS_HUB_URL: `http://${host}:${boundPort}` }) })
         try {
-          const chunks: Uint8Array[] = []
-          const collect = (stream: typeof owned.handle.stdout) => Stream.runForEach(stream, (bytes) => Effect.sync(() => { chunks.push(bytes) }))
-          const [, , status] = await Effect.runPromise(Effect.all([
-            collect(owned.handle.stdout), collect(owned.handle.stderr), ScopedProcess.status(owned.handle),
-          ], { concurrency: "unbounded" }).pipe(Effect.timeout(timeoutMs)))
-          const output = redactCredentials(Buffer.concat(chunks.map((bytes) => Buffer.from(bytes))).toString("utf8"))
-          return { exitCode: status.code ?? 1, output, durationMs: Date.now() - started }
+          return await Effect.runPromise(collectCommand({
+            stdout: owned.handle.stdout, stderr: owned.handle.stderr,
+            exitCode: ScopedProcess.status(owned.handle).pipe(Effect.map((status) => status.code ?? 1)),
+          }, { timeoutMs: execTimeoutMs(timeoutMs, 15_000), startedAt: started }))
         } finally { await release(sandboxId, owned) }
       }, catch: (error) => error instanceof Error ? error : new Error("Local command failed"),
     }),
@@ -386,10 +351,36 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
 
   const wss = new WebSocketServer({ noServer: true })
 
-  const server = http.createServer(async (req, res) => {
-    const url = `http://${req.headers.host ?? `${host}:${port}`}${req.url ?? "/"}`
+  const requestUrl = (req: http.IncomingMessage): URL => {
+    let url: URL
+    try { url = new URL(`http://${req.headers.host ?? `${host}:${port}`}${req.url ?? "/"}`) } catch {
+      throw new LocalRequestError(400, "bad_request", "Invalid request address.")
+    }
+    if (!isAllowedHost(url.hostname, allowedHosts)) {
+      throw new LocalRequestError(403, "host_not_allowed", "This server does not answer to that name. Set SMITHERS_SH_ALLOWED_HOSTS to allow it.")
+    }
+    return url
+  }
+  // Every sandbox shell is a child of this process, so one bad request must never end it.
+  const requestFailure = (req: http.IncomingMessage, error: unknown): LocalRequestError => {
+    if (error instanceof LocalRequestError) return error
+    console.error(JSON.stringify({
+      event: "sh.local.request_failed", method: requestMethod(req.method ?? "GET"), route: requestRoute((req.url ?? "/").split("?")[0]!),
+      error: error instanceof Error ? error.name : "unknown",
+    }))
+    return new LocalRequestError(500, "internal_error", "An unexpected error occurred.")
+  }
+
+  const serve = async (req: http.IncomingMessage, res: http.ServerResponse) => {
+    const url = requestUrl(req)
     const chunks: Array<Buffer> = []
-    for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+    let received = 0
+    for await (const chunk of req) {
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      received += bytes.byteLength
+      if (received > MAX_LOCAL_BODY_BYTES) throw new LocalRequestError(413, "payload_too_large", "Request body is too large.")
+      chunks.push(bytes)
+    }
     const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined
 
     const headers = new Headers()
@@ -451,10 +442,21 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
     if (setCookies.length > 0) res.setHeader("set-cookie", setCookies)
     const outBuf = Buffer.from(await webRes.arrayBuffer())
     res.end(outBuf)
+  }
+
+  const server = http.createServer((req, res) => {
+    void serve(req, res).catch((error: unknown) => {
+      const failure = requestFailure(req, error)
+      if (res.headersSent) { res.destroy(); return }
+      // An unread body would otherwise be parsed as the next request.
+      res.writeHead(failure.status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", connection: "close" })
+      res.end(JSON.stringify({ error: failure.code, message: failure.message }), () => { if (!req.complete) req.destroy() })
+    })
   })
 
-  server.on("upgrade", async (req, socket, head) => {
-    const url = new URL(req.url ?? "/", `http://${req.headers.host ?? `${host}:${port}`}`)
+  const upgrade = async (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
+    const url = requestUrl(req)
+    if (!isAllowedOrigin(req.headers.origin, url.host)) throw new LocalRequestError(403, "origin_not_allowed", "Open the terminal from this server's own page.")
     const match = url.pathname.match(/^\/api\/sandboxes\/([^/]+)\/ws$/)
     if (!match) {
       socket.destroy()
@@ -523,6 +525,15 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
         session.coordinator.detach(clientId)
       })
       })().catch(() => ws.close(1011, "Local terminal unavailable"))
+    })
+  }
+
+  server.on("upgrade", (req, socket, head) => {
+    // Node removes its own handler before an upgrade, and an unhandled socket error ends the process.
+    socket.on("error", () => socket.destroy())
+    void upgrade(req, socket, head).catch((error: unknown) => {
+      const failure = requestFailure(req, error)
+      socket.end(`HTTP/1.1 ${failure.status} ${http.STATUS_CODES[failure.status]}\r\nConnection: close\r\n\r\n`)
     })
   })
 

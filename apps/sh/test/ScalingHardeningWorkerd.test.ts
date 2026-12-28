@@ -32,7 +32,7 @@ const decodeBch1 = (buf: Uint8Array): Array<{ readonly sha256: string; readonly 
 }
 
 describe("apps/sh ShApi workerd scaling hardening", () => {
-  it("streams blobs directly to/from R2 in ShApi Worker, rejects 500 corrupt PUT without persisting, enforces 413 & tenant 403, serves stateless /api/health, and enforces fail-open edge rate limits", async () => {
+  it("streams blobs directly to/from R2 in ShApi Worker, rejects a corrupt PUT with 400 without persisting, enforces 413 & tenant 403, serves stateless /api/health, and enforces fail-open edge rate limits", async () => {
     const worker = "scale-" + randomUUID()
     const built = await mkdtemp(join(tmpdir(), "sh-scale-worker-"))
     const sessionSecret = randomUUID() + randomUUID()
@@ -121,7 +121,7 @@ describe("apps/sh ShApi workerd scaling hardening", () => {
       })
       expect(emptyPutRes.status).toBe(201)
 
-      // 4. Corrupt streaming PUT (mismatched sha256) returns 500 and NEVER stores object in R2
+      // 4. Corrupt streaming PUT (mismatched sha256) returns 400 and NEVER stores object in R2
       const wrongData = new TextEncoder().encode("corrupt-payload-bytes")
       const forgedSha = "f".repeat(64)
       const badPutRes = await fetch(`${origin}/api/hub/v1/blobs/${forgedSha}`, {
@@ -129,7 +129,7 @@ describe("apps/sh ShApi workerd scaling hardening", () => {
         headers: { authorization: `Bearer ${willToken}`, "content-length": String(wrongData.byteLength) },
         body: wrongData,
       })
-      expect(badPutRes.status).toBe(500)
+      expect(badPutRes.status).toBe(400)
       expect(await r2.head(`blobs/${forgedSha}`)).toBeNull()
 
       // 5. PUT /auto works in stateless Worker fallback & >16MiB PUT /auto returns 413 cleanly

@@ -525,7 +525,7 @@ describe("the command line client", () => {
     const owner = await person()
     const first = follow(owner, ["attach"])
     await first.seen("local sandbox")
-    const id = /sb-[0-9a-f]{8}/.exec(first.stdout())?.[0] ?? ""
+    const id = /sb-[0-9a-f-]{36}/.exec(first.stdout())?.[0] ?? ""
     expect(await scratchIds(owner)).toEqual([id])
 
     const term = await tab(owner, id)
@@ -557,7 +557,7 @@ describe("the command line client", () => {
     // SMITHERS_TOKEN=<token> smithers-sh attach --url <hub>
     const viewer = follow(paired, ["attach"])
     await viewer.seen("local sandbox")
-    const id = /sb-[0-9a-f]{8}/.exec(viewer.stdout())?.[0] ?? ""
+    const id = /sb-[0-9a-f-]{36}/.exec(viewer.stdout())?.[0] ?? ""
     await viewer.quit()
 
     // The browser session sees the sandbox the command line opened, owned by the same person.
@@ -579,7 +579,8 @@ describe("an agent on the stdio bridge", () => {
     // Blank lines between messages are not messages.
     agent.say("")
     agent.say("   ")
-    expect(await agent.ask({ jsonrpc: "2.0", method: "notifications/initialized" })).toEqual({ jsonrpc: "2.0", id: null, result: {} })
+    // A notification gets no answer: the next line printed belongs to the next request.
+    agent.say(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }))
 
     const listed = await agent.ask({ jsonrpc: "2.0", id: "tools", method: "tools/list" })
     const tools = (listed["result"] as { readonly tools: ReadonlyArray<{ readonly name: string }> }).tools
@@ -619,10 +620,10 @@ describe("an agent on the stdio bridge", () => {
   }, 120_000)
 
   // 15
-  it("passes the hub's refusal through for a missing or forged credential and a parse error for a line that is not JSON", async () => {
+  it("answers under the request's own ID when the hub refuses a missing or forged credential, and reports a line that is not JSON", async () => {
     const owner = await person()
     const ping = { jsonrpc: "2.0", id: 9, method: "ping" }
-    const unauthorized = { error: "UnauthorizedError", message: "Sign in with GitHub to use sandboxes." }
+    const unauthorized = { jsonrpc: "2.0", id: 9, error: { code: -32603, message: "HTTP 401: Sign in with GitHub to use sandboxes." } }
 
     const anonymous = bridge({ SMITHERS_HUB_URL: hub.url })
     expect(await anonymous.ask(ping)).toEqual(unauthorized)
@@ -644,7 +645,7 @@ describe("an agent on the stdio bridge", () => {
     for (const id of [1, 2]) {
       const answer = await agent.ask({ jsonrpc: "2.0", id, method: "ping" })
       const error = answer["error"] as { readonly code: number; readonly message: string }
-      expect([answer["jsonrpc"], answer["id"], error.code, "result" in answer]).toEqual(["2.0", null, -32603, false])
+      expect([answer["jsonrpc"], answer["id"], error.code, "result" in answer]).toEqual(["2.0", id, -32603, false])
       expect(error.message.length).toBeGreaterThan(0)
     }
     expect(await agent.finish()).toEqual({ code: 0, unread: [] })
@@ -670,7 +671,7 @@ describe("an agent on the stdio bridge", () => {
     }
     // The explicit address is used as given: the health route is not Code Mode.
     const misdirected = bridge({ SMITHERS_MCP_URL: hub.url + "/api/health", SMITHERS_HUB_URL: hub.url, SMITHERS_TOKEN: owner.token })
-    expect(await misdirected.ask(whoami)).toEqual({ error: "not_found", message: "Route not found: POST /api/health" })
+    expect(await misdirected.ask(whoami)).toEqual({ jsonrpc: "2.0", id: 1, error: { code: -32603, message: "HTTP 404: Route not found: POST /api/health" } })
     expect((await misdirected.finish()).code).toBe(0)
   }, 120_000)
 
@@ -696,7 +697,7 @@ describe("an agent on the stdio bridge", () => {
 
     // A process in the sandbox holds no credential of its own.
     const bare = await exec(owner, sandbox.id, pipe(""), 45_000)
-    expect([bare.exitCode, JSON.parse(bare.output.trim())]).toEqual([0, { error: "UnauthorizedError", message: "Sign in with GitHub to use sandboxes." }])
+    expect([bare.exitCode, JSON.parse(bare.output.trim())]).toEqual([0, { jsonrpc: "2.0", id: 5, error: { code: -32603, message: "HTTP 401: Sign in with GitHub to use sandboxes." } }])
   }, 120_000)
 
   // 19

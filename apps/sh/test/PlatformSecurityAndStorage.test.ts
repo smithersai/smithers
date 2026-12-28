@@ -688,8 +688,10 @@ describe("Platform Security, Storage, and Protocol Isolated Unit Suite", () => {
       errorToStatus(new HubCorruptionError({ expectedSha256: SHA_A, actualSha256: "0".repeat(64), message: "m" })),
     ).toBe(500)
     expect(errorToStatus(new HubInvalidInputError({ field: "f", message: "m" }))).toBe(400)
-    expect(errorToStatus(new HubStorageError({ operation: "op", message: "PAYLOAD_TOO_LARGE:99:10" }))).toBe(413)
-    expect(errorToStatus(new HubStorageError({ operation: "op", message: "other" }))).toBe(400)
+    expect(errorToStatus(new HubStorageError({ operation: "op", reason: "payload_too_large", message: "PAYLOAD_TOO_LARGE:99:10" }))).toBe(413)
+    expect(errorToStatus(new HubStorageError({ operation: "op", reason: "invalid_input", message: "other" }))).toBe(400)
+    // Storage's own failure is retryable, never the client's fault.
+    expect(errorToStatus(new HubStorageError({ operation: "op", message: "other" }))).toBe(503)
 
     const secret = "citc-http-unit-secret-32-bytes!!"
     const scopedTok = signAuthToken(secret, { actor: "alice", repos: ["acme/a"], iatMs: 1_000, expMs: 90_000 })

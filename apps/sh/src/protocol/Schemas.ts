@@ -151,6 +151,14 @@ export const ForkSandboxRequest = Schema.Struct({
 })
 export type ForkSandboxRequest = typeof ForkSandboxRequest.Type
 
+/** The fork route takes the source sandbox from its path. */
+export const ForkSandboxBody = Schema.Struct({ branch: Schema.optional(Schema.String) })
+
+/** Omit `repos` for every repository the person can reach. An empty list is refused, not widened. */
+export const HubTokenRequest = Schema.Struct({
+  repos: Schema.optional(Schema.NonEmptyArray(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/)))),
+})
+
 export const CreateChangesetRequest = Schema.Struct({
   requestId: Schema.optional(Schema.String),
   sandboxId: Schema.String,
@@ -162,8 +170,9 @@ export type CreateChangesetRequest = typeof CreateChangesetRequest.Type
 export const RecordCommitRequest = Schema.Struct({
   sha: Schema.String,
   message: Schema.String,
-  author: Schema.String,
-  branch: Schema.String,
+  /** The hub fills in the person and the sandbox's branch when these are absent or empty. */
+  author: Schema.optional(Schema.String),
+  branch: Schema.optional(Schema.String),
   timestamp: Schema.optional(Schema.Number),
 })
 export type RecordCommitRequest = typeof RecordCommitRequest.Type
@@ -178,6 +187,8 @@ export const SandboxExecResponse = Schema.Struct({
   exitCode: Schema.Number,
   output: Schema.String,
   durationMs: Schema.Number,
+  /** Present when output passed the limit, so a partial log is never read as complete. */
+  truncated: Schema.optionalKey(Schema.Literal(true)),
 })
 export type SandboxExecResponse = typeof SandboxExecResponse.Type
 

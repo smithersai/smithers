@@ -249,7 +249,7 @@ export const makeDurableObjectHubStore = (sql: DoSqlStorage, transactionSync?: <
           .toArray()
         return rows[0] ? (JSON.parse(String(rows[0]["json"])) as Sandbox) : null
       }),
-    findActiveRepoSandbox: (slug, isMain, branch) =>
+    findActiveRepoSandbox: (slug, isMain, branch, ownerId) =>
       Effect.sync(() => {
         const rows = isMain
           ? sql
@@ -260,9 +260,11 @@ export const makeDurableObjectHubStore = (sql: DoSqlStorage, transactionSync?: <
               .toArray()
           : sql
               .exec(
-                "SELECT json FROM sandboxes WHERE kind = 'repo' AND repo_slug = ? AND is_cloud = 0 AND is_main = 0 AND branch = ? AND status NOT IN ('stopped', 'stopping', 'recovery-required') LIMIT 1",
+                "SELECT json FROM sandboxes WHERE kind = 'repo' AND repo_slug = ? AND is_cloud = 0 AND is_main = 0 AND branch = ? AND (? IS NULL OR owner_id = ?) AND status NOT IN ('stopped', 'stopping', 'recovery-required') LIMIT 1",
                 slug,
                 branch ?? "",
+                ownerId ?? null,
+                ownerId ?? null,
               )
               .toArray()
         return rows[0] ? (JSON.parse(String(rows[0]["json"])) as Sandbox) : null

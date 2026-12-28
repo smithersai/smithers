@@ -102,6 +102,23 @@ export const prepareCitcRepository = (
   ))
 })
 
+/** A branch sandbox mounts that branch, so the branch must exist. */
+export const requireCitcBranch = (
+  actorLogin: string,
+  org: string,
+  name: string,
+  branch: string,
+  admission: RepositoryAdmission,
+): Effect.Effect<void, ForbiddenError | HubTransportError, Hub> => Effect.gen(function* () {
+  const repoId = canonicalSlug(org, name)
+  if (!repoId) return yield* Effect.fail(hostingRefusal())
+  yield* admittedCitcHub(yield* Hub, admission).resolveRef(normalizeCitcActor(actorLogin), repoId, branch).pipe(Effect.mapError((error) =>
+    error._tag === "HubStorageError" || error._tag === "HubCorruptionError"
+      ? new HubTransportError({ message: "Repository service unavailable.", status: 503 })
+      : new HubTransportError({ message: "Branch not found. Open the default branch and fork it.", code: "branch_not_found", status: 404 }),
+  ))
+})
+
 /** Authorize metadata visibility without creating a sandbox or touching compute. */
 export const authorizeCitcSandboxRead = (
   actorLogin: string,
@@ -143,7 +160,8 @@ export const ensureCitcSandbox = (
   if (sandbox.repo && !repoId) return yield* Effect.fail(hostingRefusal())
   if (sandbox.repo) {
     yield* prepareCitcRepository(actorLogin, sandbox.repo.org, sandbox.repo.repo, admission)
-    mounts.push({ repoId: repoId!, ref: sandbox.repo.defaultBranch })
+    // A fork's branch name is its own label. A sandbox opened on a branch mounts that branch.
+    mounts.push({ repoId: repoId!, ref: sandbox.parentSandboxId === null ? sandbox.branch : sandbox.repo.defaultBranch })
   }
   if (sandbox.isMain) {
     if (!repoId || sandbox.id !== `main-${repoId.replace("/", "-")}`) return yield* Effect.fail(hostingRefusal())

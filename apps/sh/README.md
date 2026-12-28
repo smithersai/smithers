@@ -36,7 +36,7 @@ With hosting access, sign in at [smithers.sh/app](https://smithers.sh/app). Run 
 - **Permissions & quotas** — GitHub sign-in required. Only maintainers can drive/commit on `main` or merge changesets into `main`. Non-maintainers can view `main`, fork sandboxes, open empty sandboxes, and create stacked changesets within daily/active quotas.
 - **Sandbox commits** — `sfs commit` on a writable fork returns a CitC commit ID. Sandbox history and changesets read the stored commit receipts.
 - **Single-driver multiplayer** — one principal drives (human today, `agent` principal built in for later), others watch live read-only. Each browser attaches to the sandbox’s retained PTY. A reconnect receives a native terminal snapshot and fresh driver status.
-- **Client-agnostic architecture** — the browser (`smithers.sh`), local CLI (`smithers-sh`), and bare-metal clients (`nyc-01`/`nyc-02`) speak the exact same `HubClient` + WebSocket protocol.
+- **Client-agnostic architecture** — the browser (`smithers.sh`), local CLI (`smithers-sh`), and bare-metal clients speak the exact same `HubClient` + WebSocket protocol.
 - **Bring Your Own Agent + Smithers Code Mode MCP** — run any agent inside the sandbox with preinstalled `smithers-mcp`, or attach an external agent to `/api/mcp` (`smithers_search` + `smithers_execute`).
 - **Pairing without showing the credential** — **MCP / CLI** shows the MCP URL and the attach command; **Copy token** and **Copy command** put the bearer token on the clipboard. The token is never rendered and never held in the app model.
 
@@ -175,7 +175,26 @@ pnpm --filter @smthrs/sh dev:server
 pnpm --filter @smthrs/sh dev
 
 # Optional: attach from your local terminal or bare-metal host
-node apps/sh/src/cli/main.ts attach --url http://127.0.0.1:8787 --token <token>
+# (the environment keeps the token out of the process list)
+SMITHERS_TOKEN=<token> node apps/sh/src/cli/main.ts attach --url http://127.0.0.1:8787
+```
+
+The local server is for one trusted person on one machine. Each shell runs as the operating system user who started the server, so it can read that user's files. Use the hosted app or a container to run code you do not trust.
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `HOST` | `127.0.0.1` | Any other address needs `SESSION_SECRET` and refuses development sign-in |
+| `SMITHERS_SH_ALLOWED_HOSTS` | none | Comma-separated DNS names the server answers to, besides loopback names and IP addresses |
+| `SESSION_SECRET` | random, kept in the data directory with mode 0600 | Signs session cookies and tokens. Changing it signs everyone out |
+| `AUTH_DEV_MODE` | off | `true` signs in without GitHub, on a loopback address only |
+| `MAINTAINER_LOGINS` | the Smithers team | Comma-separated GitHub logins that can drive and merge into `main`. The hosted deployment reads it too |
+
+`POST /api/sandboxes/:id/exec` accepts `timeoutMs`, up to 16 minutes. The local server defaults to 15 seconds and the hosted one to 16 minutes. A command that passes its limit is stopped and returns 504 `exec_timeout`. In a hosted container this ends the command's shell. A process it left in the background can run until the sandbox stops. Output is kept up to 256 KiB per stream. A longer one adds `"truncated": true`.
+
+An agent on your machine can use the preinstalled bridge against the hosted app:
+
+```bash
+SMITHERS_MCP_URL=https://smithers.sh/api/mcp SMITHERS_TOKEN=<token> node apps/sh/infra/sandbox/smithers-mcp.mjs
 ```
 
 ## Container terminal

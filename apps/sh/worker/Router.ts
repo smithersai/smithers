@@ -1,15 +1,17 @@
-import { Effect, Result } from "effect"
+import { Effect, Result, Schema } from "effect"
+import { AddLaunchRequest, JsonRpcEnvelope, readJson } from "./RequestBody.ts"
 import type { ShError } from "../src/protocol/Errors.ts"
 import type { ForbiddenError, HubTransportError } from "../src/protocol/Errors.ts"
 import { HubTransportError as HubTransportFailure } from "../src/protocol/Errors.ts"
-import type {
+import {
   CreateChangesetRequest,
-  ForkSandboxRequest,
+  ForkSandboxBody,
+  HubTokenRequest,
   OpenSandboxRequest,
   RecordCommitRequest,
   SandboxExecRequest,
-  SessionInfo,
-  User,
+  type SessionInfo,
+  type User,
 } from "../src/protocol/Schemas.ts"
 import {
   type AuthConfig,
@@ -113,11 +115,8 @@ const errorResponse = (err: ShError): Response => {
   }
 }
 
-const readJson = <T>(request: Request): Effect.Effect<T, Error> =>
-  Effect.tryPromise({
-    try: () => request.json() as Promise<T>,
-    catch: () => new Error("Invalid JSON request body"),
-  })
+const sessionUnavailable = () =>
+  json({ error: "session_unavailable", message: "Could not check your account. Try again." }, 503)
 
 /**
  * Only relative same-origin paths are valid OAuth redirect destinations; reject `//host`, `/\host`,
@@ -215,7 +214,8 @@ export const handleRequest = (
         const ghUrl = new URL("https://github.com/login/oauth/authorize")
         ghUrl.searchParams.set("client_id", deps.auth.githubClientId)
         ghUrl.searchParams.set("redirect_uri", redirectUri)
-        ghUrl.searchParams.set("scope", "read:user repo")
+        // The token only reads the person's own profile.
+        ghUrl.searchParams.set("scope", "read:user")
         ghUrl.searchParams.set("state", state)
         return new Response(null, {
           status: 302,
@@ -330,11 +330,12 @@ export const handleRequest = (
     // --- Layer 1 CitC Hub HTTP API (`/api/hub/v1/*` and container loopback `/v1/*`) ---
     if (deps.citc && (path.startsWith("/api/hub/v1/") || path.startsWith("/v1/"))) {
       // Authenticate optional smithers.sh session cookie / bearer token (direct `sh1.` tokens verify inside `handleHubRequest`)
-      const maybeShUser = yield* authenticateRequest(request, deps.auth)
+      const maybeShUser = yield* lookupSession(request, deps.auth)
+      if (maybeShUser === undefined) return sessionUnavailable()
       const throttled = yield* enforceRateLimit(maybeShUser?.id)
       if (throttled) return throttled
       const person = yield* authenticatePersonMergeRequest(request, deps.auth)
-      return yield* deps.citc.handleHttp(request, maybeShUser?.login, person && person.id === maybeShUser?.id && person.login === maybeShUser.login ? { personAction: true } : undefined)
+      return yield* deps.citc.handleHttp(request, maybeShUser?.login, person && maybeShUser && person.id === maybeShUser.id && person.login === maybeShUser.login ? { personAction: true } : undefined)
     }
 
     // --- Session info ---
@@ -342,7 +343,7 @@ export const handleRequest = (
       const throttled = yield* enforceRateLimit()
       if (throttled) return throttled
       const maybeUser = yield* lookupSession(request, deps.auth)
-      if (maybeUser === undefined) return json({ error: "session_unavailable", message: "Could not check your account. Try again." }, 503)
+      if (maybeUser === undefined) return sessionUnavailable()
       if (!maybeUser && !deps.auth.chatApi && !deps.auth.githubClientId && !deps.auth.allowDevLogin) {
         return json({ error: "auth_not_configured", message: "GitHub sign-in is unavailable." }, 503)
       }
@@ -357,7 +358,9 @@ export const handleRequest = (
     }
 
     // All remaining /api/* routes require GitHub sign-in
-    const userRes = yield* Effect.result(requireUser(yield* authenticateRequest(request, deps.auth)))
+    const session = yield* lookupSession(request, deps.auth)
+    if (session === undefined) return sessionUnavailable()
+    const userRes = yield* Effect.result(requireUser(session))
     if (Result.isFailure(userRes)) return errorResponse(userRes.failure)
     const user = userRes.success
     const throttled = yield* enforceRateLimit(user.id)
@@ -403,8 +406,8 @@ export const handleRequest = (
         const state = yield* Effect.result(deps.sources.request(person, slug))
         return Result.isFailure(state) ? errorResponse(state.failure) : json(state.success, state.success.state === "ready" ? 200 : 202)
       }
-      const body = yield* Effect.result(readJson<{ requestId?: unknown }>(request))
-      if (Result.isFailure(body) || typeof body.success?.requestId !== "string") return json({ error: "invalid_request", message: "An add request ID is required." }, 400)
+      const body = yield* Effect.result(readJson(request, AddLaunchRequest))
+      if (Result.isFailure(body)) return json({ error: "invalid_request", message: "An add request ID is required." }, 400)
       const state = yield* Effect.result(deps.sources.launch(person, slug, body.success.requestId))
       return Result.isFailure(state) ? errorResponse(state.failure) : json(state.success)
     }
@@ -415,17 +418,20 @@ export const handleRequest = (
       if (!sessionUser || sessionUser.id !== user.id || sessionUser.login !== user.login) {
         return json({ error: "ForbiddenError", code: "session_required", message: "An interactive session is required to mint hub tokens." }, 403)
       }
-      const bodyRes = yield* readJson<{ readonly repos?: ReadonlyArray<string> }>(request).pipe(
-        Effect.catch(() => Effect.succeed({} as { readonly repos?: ReadonlyArray<string> })),
-      )
+      // A scope that cannot be read must not become every repository.
+      const bodyRes = yield* Effect.result(readJson(request, HubTokenRequest, {}))
+      if (Result.isFailure(bodyRes)) {
+        return json({ error: "bad_request", message: "Send { \"repos\": [\"owner/name\"] }, or no body for every repository you can reach." }, 400)
+      }
+      const repos = bodyRes.success.repos
       const actor = normalizeCitcActor(user.login)
-      const hubToken = mintCitcToken(deps.auth.sessionSecret, actor, bodyRes.repos)
+      const hubToken = mintCitcToken(deps.auth.sessionSecret, actor, repos)
       const hubUrl = `${url.origin}/api/hub`
       return json({
         token: hubToken,
         actor,
         hubUrl,
-        ...(bodyRes.repos ? { repos: bodyRes.repos } : {}),
+        ...(repos ? { repos } : {}),
         mountExample: `SFS_HUB_TOKEN=<token> sfsd daemon --hub ${hubUrl} --actor ${actor} --sandbox sb-local --mode nfs`,
       })
     }
@@ -445,14 +451,25 @@ export const handleRequest = (
       })
     }
 
+    // SameSite=Lax cookies still travel from a sibling subdomain, so a page there
+    // must not drive a signed-in person's sandboxes. A client without a page sends no such header.
+    if (method !== "GET" && method !== "HEAD" && !request.headers.has("authorization") &&
+      ["same-site", "cross-site"].includes(request.headers.get("sec-fetch-site") ?? "")) {
+      return json({ error: "csrf_rejected", message: "Cross-origin requests are rejected." }, 403)
+    }
+
     // --- Smithers Code Mode MCP endpoint ---
     if (path === "/api/mcp" && method === "POST") {
-      const bodyRes = yield* Effect.result(readJson<JsonRpcRequest>(request))
-      if (Result.isFailure(bodyRes)) {
+      const parsed = yield* Effect.result(readJson(request, Schema.Unknown))
+      if (Result.isFailure(parsed)) {
         return json(
           { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } },
           400,
         )
+      }
+      const rpc = yield* Effect.result(Schema.decodeUnknownEffect(JsonRpcEnvelope)(parsed.success))
+      if (Result.isFailure(rpc)) {
+        return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } }, 400)
       }
       const citcBridge = deps.citc
         ? {
@@ -492,7 +509,7 @@ export const handleRequest = (
         deps.hub,
         deps.terminal,
         user,
-        bodyRes.success,
+        rpc.success as JsonRpcRequest,
         citcBridge,
       )
       return json(rpcResp)
@@ -515,7 +532,7 @@ export const handleRequest = (
     }
 
     if (path === "/api/sandboxes/open" && method === "POST") {
-      const bodyRes = yield* Effect.result(readJson<OpenSandboxRequest>(request))
+      const bodyRes = yield* Effect.result(readJson(request, OpenSandboxRequest))
       if (Result.isFailure(bodyRes)) {
         return json({ error: "bad_request", message: bodyRes.failure.message }, 400)
       }
@@ -546,13 +563,12 @@ export const handleRequest = (
       }
 
       if (action === "fork" && method === "POST") {
-        const bodyRes = yield* readJson<Partial<ForkSandboxRequest>>(request).pipe(
-          Effect.catch(() => Effect.succeed({} as Partial<ForkSandboxRequest>)),
-        )
+        const bodyRes = yield* Effect.result(readJson(request, ForkSandboxBody, {}))
+        if (Result.isFailure(bodyRes)) return json({ error: "bad_request", message: bodyRes.failure.message }, 400)
         const res = yield* Effect.result(
           deps.hub.forkSandbox(user, {
             sourceSandboxId: sandboxId,
-            ...(bodyRes.branch ? { branch: bodyRes.branch } : {}),
+            ...(bodyRes.success.branch ? { branch: bodyRes.success.branch } : {}),
           }),
         )
         if (Result.isFailure(res)) return errorResponse(res.failure)
@@ -583,7 +599,7 @@ export const handleRequest = (
       }
 
       if (action === "commit" && method === "POST") {
-        const bodyRes = yield* Effect.result(readJson<RecordCommitRequest>(request))
+        const bodyRes = yield* Effect.result(readJson(request, RecordCommitRequest))
         if (Result.isFailure(bodyRes)) {
           return json({ error: "bad_request", message: bodyRes.failure.message }, 400)
         }
@@ -598,7 +614,7 @@ export const handleRequest = (
         if (Result.isFailure(running)) return errorResponse(running.failure)
         const permRes = yield* Effect.result(requireDriveSandbox(user, sbRes.success))
         if (Result.isFailure(permRes)) return errorResponse(permRes.failure)
-        const bodyRes = yield* Effect.result(readJson<SandboxExecRequest>(request))
+        const bodyRes = yield* Effect.result(readJson(request, SandboxExecRequest))
         if (Result.isFailure(bodyRes)) {
           return json({ error: "bad_request", message: bodyRes.failure.message }, 400)
         }
@@ -638,7 +654,7 @@ export const handleRequest = (
     }
 
     if (path === "/api/changesets" && method === "POST") {
-      const bodyRes = yield* Effect.result(readJson<CreateChangesetRequest>(request))
+      const bodyRes = yield* Effect.result(readJson(request, CreateChangesetRequest))
       if (Result.isFailure(bodyRes)) {
         return json({ error: "bad_request", message: bodyRes.failure.message }, 400)
       }

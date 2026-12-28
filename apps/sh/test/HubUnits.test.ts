@@ -208,7 +208,7 @@ describe("hub core over an indexed and a scanned store", () => {
 
     const first = await run(hub.openSandbox(ada, { kind: "empty" }))
     expect(first).toMatchObject({ kind: "empty", branch: "scratch", status: "ready", ownerId: ada.id, repo: null, isMain: false })
-    expect(first.id).toMatch(/^sb-[0-9a-f]{8}$/)
+    expect(first.id).toMatch(/^sb-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
     expect((await run(hub.openSandbox(ada, { kind: "empty" }))).id).toBe(first.id)
     expect((await run(hub.openSandbox(ben, { kind: "empty" }))).id).not.toBe(first.id)
 
@@ -373,7 +373,7 @@ describe("hub core", () => {
     expect((await run(hub.quotaOf(ada))).activeSandboxes).toBe(0)
     const topic = await run(open(ada, "acme", "app", " topic "))
     expect(topic).toMatchObject({ isMain: false, branch: "topic", ownerId: ada.id, parentSandboxId: null })
-    expect(topic.id).toMatch(/^sb-[0-9a-f]{8}$/)
+    expect(topic.id).toMatch(/^sb-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
     expect((await run(open(ada, "ACME", "app.git", "topic"))).id).toBe(topic.id)
     expect((await run(open(ada, "acme", "app", "other"))).id).not.toBe(topic.id)
     expect((await run(hub.quotaOf(ada))).activeSandboxes).toBe(2)

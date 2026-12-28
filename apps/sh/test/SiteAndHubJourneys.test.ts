@@ -389,8 +389,9 @@ describe("signing in", () => {
     // Nothing outside the requested scope is ever listed to this token.
     expect((inventory.json["repos"] as ReadonlyArray<{ readonly id: string }>).filter(repo => repo.id !== "acme/journeys")).toEqual([])
 
-    // Without a body the token is unscoped and says so by omission.
-    const open = await call("POST", "/api/hub/token", { as: owner, body: "not json" })
+    // Without repositories the token is unscoped and says so by omission. An unreadable scope is refused.
+    const open = await call("POST", "/api/hub/token", { as: owner, body: {} })
+    expect((await call("POST", "/api/hub/token", { as: owner, body: "not json" })).status).toBe(400)
     expect([open.status, open.json["actor"], "repos" in open.json]).toEqual([200, "ada-lovelace", false])
     expect(refusal(await call("POST", "/api/hub/token", { as: owner, body: {}, headers: { origin: "https://evil.example" } }))).toEqual([403, "session_required"])
   })

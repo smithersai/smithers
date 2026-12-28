@@ -3,13 +3,17 @@ import * as QuickJSSandbox from "@smthrs/harness/QuickJSSandbox"
 import * as SandboxRuntime from "@smthrs/harness/Sandbox"
 import { Cause, Duration, Effect, Exit, Option, type Schema } from "effect"
 import { ForbiddenError, HubTransportError } from "../src/protocol/Errors.ts"
-import type {
-  Changeset,
-  Sandbox,
-  SandboxExecResponse,
-  User,
+import {
+  type Changeset,
+  CreateChangesetRequest,
+  HubTokenRequest,
+  OpenSandboxRequest,
+  type Sandbox,
+  type SandboxExecResponse,
+  type User,
 } from "../src/protocol/Schemas.ts"
 import { paidBox } from "./cloud/Cloud.ts"
+import { sdkInput } from "./RequestBody.ts"
 import type { HubCore } from "./HubCore.ts"
 import { requireDriveSandbox, requireRunningSandbox } from "./Policy.ts"
 import type { SandboxStopOutcome } from "./SandboxStop.ts"
@@ -104,8 +108,8 @@ export const CODE_MODE_SDK_CATALOG: ReadonlyArray<SdkDocEntry> = [
   {
     name: "smithers.terminal.exec",
     category: "terminal",
-    signature: "smithers.terminal.exec(sandboxId: string, command: string, timeoutMs?: number): Promise<{ exitCode: number; output: string; durationMs: number }>",
-    description: "Run a command in a separate process and return exitCode + output (requires drive permission).",
+    signature: "smithers.terminal.exec(sandboxId: string, command: string, timeoutMs?: number): Promise<{ exitCode: number; output: string; durationMs: number; truncated?: true }>",
+    description: "Run a command in a separate process and return exitCode + output (requires drive permission). It is stopped at timeoutMs. truncated means the output passed 256 KiB per stream.",
   },
   {
     name: "smithers.terminal.send",
@@ -394,7 +398,7 @@ const buildGuestCell = (code: string, runNonce: string, uuids: ReadonlyArray<str
     }),
     citc: Object.freeze({
       listRepos: () => __callSdk("citc/listRepos", null),
-      resolveRef: (org, repo, ref = "main") => __callSdk("citc/resolveRef", { org: org ?? null, repo: repo ?? null, ref }),
+      resolveRef: (org, repo, ref) => __callSdk("citc/resolveRef", { org: org ?? null, repo: repo ?? null, ref: ref ?? null }),
       putBlob: (content) => __callSdk("citc/putBlob", { content: content ?? null }),
       commit: (org, repo, req) => __callSdk("citc/commit", { org: org ?? null, repo: repo ?? null, req: req ?? null }),
       mintSfsToken: (repos) => __callSdk("citc/mintSfsToken", repos === undefined ? null : { repos }),
@@ -649,7 +653,8 @@ export const handleCodeModeMcp = (
             )
           case "sandboxes/open":
             // Like POST /api/sandboxes/open: an opened sandbox has storage before anything forks it.
-            return hub.openSandbox(user, input["req"] as { kind: "empty" | "repo"; org?: string; repo?: string; branch?: string }).pipe(
+            return sdkInput(OpenSandboxRequest, input["req"], "smithers.sandboxes.open(req)").pipe(
+              Effect.flatMap((req) => hub.openSandbox(user, req)),
               Effect.tap((sandbox) => citc?.ensureSandbox ? citc.ensureSandbox(sandbox) : Effect.void),
             )
           case "sandboxes/get":
@@ -734,9 +739,8 @@ export const handleCodeModeMcp = (
           case "changesets/list":
             return hub.listChangesets(String(input["org"] ?? ""), String(input["repo"] ?? ""))
           case "changesets/create":
-            return hub.createChangeset(
-              user,
-              input["req"] as { sandboxId: string; title: string; requestId?: string; parentChangesetId?: string | null },
+            return sdkInput(CreateChangesetRequest, input["req"], "smithers.changesets.create(req)").pipe(
+              Effect.flatMap((req) => hub.createChangeset(user, req)),
             )
           case "changesets/merge":
             return Effect.fail(new ForbiddenError({ code: "person_required", message: "A person must merge this changeset." }))
@@ -753,10 +757,17 @@ export const handleCodeModeMcp = (
               if (!citc) return yield* Effect.fail(new Error("CitC Hub is not enabled on this server"))
               const org = String(input["org"] ?? "")
               const repo = String(input["repo"] ?? "")
-              const ref = typeof input["ref"] === "string" ? input["ref"] : "main"
+              let ref = typeof input["ref"] === "string" ? input["ref"] : undefined
+              if (ref === undefined) {
+                const listed = yield* citc.request("GET", "/api/hub/v1/repos")
+                if (!listed.ok) return yield* Effect.fail(new Error(yield* Effect.promise(() => listed.text())))
+                const { repos } = (yield* Effect.promise(() => listed.json())) as { repos: ReadonlyArray<{ readonly id: string; readonly defaultBranch: string }> }
+                ref = repos.find((entry) => entry.id === `${org}/${repo}`.toLowerCase())?.defaultBranch
+                if (ref === undefined) return yield* Effect.fail(new Error("Repository not found."))
+              }
               const res = yield* citc.request(
                 "GET",
-                `/api/hub/v1/repos/${encodeURIComponent(org)}/${encodeURIComponent(repo)}/refs/${ref}`,
+                `/api/hub/v1/repos/${encodeURIComponent(org)}/${encodeURIComponent(repo)}/refs/${ref.split("/").map(encodeURIComponent).join("/")}`,
               )
               if (!res.ok) return yield* Effect.fail(new Error(yield* Effect.promise(() => res.text())))
               return (yield* Effect.promise(() => res.json())) as Record<string, unknown>
@@ -786,7 +797,7 @@ export const handleCodeModeMcp = (
           case "citc/mintSfsToken":
             return Effect.gen(function* () {
               if (!citc) return yield* Effect.fail(new Error("CitC Hub is not enabled on this server"))
-              const repos = Array.isArray(input["repos"]) ? (input["repos"] as ReadonlyArray<string>) : undefined
+              const { repos } = yield* sdkInput(HubTokenRequest, input["repos"] == null ? {} : { repos: input["repos"] }, "smithers.citc.mintSfsToken(repos)")
               return citc.mintToken(repos)
             })
           case "runtime/sleep": {

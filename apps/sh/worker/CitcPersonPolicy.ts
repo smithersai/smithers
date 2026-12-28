@@ -8,10 +8,14 @@ export const personGuardedCitcHub = (hub: HubService, personActor?: string, isTr
     ? Effect.void
     : Effect.fail(new HubPermissionError({ actor, repo, action: "land", message: "person_only" }))
   const requireDefaultRefPerson = (actor: string, repoId: string, ref: string) => Effect.gen(function* () {
-    const repo = yield* hub.getRepo(actor, repoId).pipe(
-      Effect.catch(() => Effect.succeed(undefined)),
-    )
     // A missing/inaccessible repo is rejected by the normal admission/ACL service below.
+    // Any other failure leaves the default branch unknown, so it must refuse the write.
+    const repo = yield* hub.getRepo(actor, repoId).pipe(
+      Effect.catchTags({
+        HubNotFoundError: () => Effect.succeed(undefined),
+        HubPermissionError: () => Effect.succeed(undefined),
+      }),
+    )
     if (repo && ref === repo.defaultBranch) {
       yield* requirePerson(actor, repoId)
       return { sandboxId: `main-${repo.org}-${repo.name}`, isTrustedOwner }

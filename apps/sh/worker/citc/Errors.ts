@@ -39,6 +39,8 @@ export class HubCorruptionError extends Data.TaggedError("HubCorruptionError")<{
 
 export class HubStorageError extends Data.TaggedError("HubStorageError")<{
   readonly operation: string
+  /** Set when the request caused the failure. Without it, storage failed and the caller can retry. */
+  readonly reason?: "invalid_input" | "payload_too_large"
   readonly message: string
   readonly cause?: unknown
 }> {}

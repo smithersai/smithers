@@ -79,7 +79,7 @@ const validateHexEffect = (
 ): Effect.Effect<string, HubStorageError> =>
   Effect.try({
     try: () => validateSha256(hex),
-    catch: (cause) => new HubStorageError({ operation, message: String(cause), cause }),
+    catch: (cause) => new HubStorageError({ operation, reason: "invalid_input", message: String(cause), cause }),
   })
 
 export function ObjectStoreMemory(maxBytes = DEFAULT_MAX_BLOB_BYTES): Layer.Layer<ObjectStore> {
@@ -94,6 +94,7 @@ export function ObjectStoreMemory(maxBytes = DEFAULT_MAX_BLOB_BYTES): Layer.Laye
               return yield* Effect.fail(
                 new HubStorageError({
                   operation: "objectStore.memory.put",
+                  reason: "payload_too_large",
                   message: `blob size ${bytes.byteLength} exceeds limit ${maxBytes}`,
                 }),
               )
@@ -146,6 +147,7 @@ export function ObjectStoreR2(
           return yield* Effect.fail(
             new HubStorageError({
               operation: "objectStore.r2.put",
+              reason: "payload_too_large",
               message: `blob size ${bytes.byteLength} exceeds limit ${maxBytes}`,
             }),
           )

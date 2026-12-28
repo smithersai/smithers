@@ -92,7 +92,7 @@ export class SandboxSessionCoordinator {
         if (existing.user.id !== client.user.id) continue
         userCount += 1
         oldestUserClient ??= id
-        if (!isDriver(this.#lease, existing.principal.id)) oldestUserViewer ??= id
+        if (!isDriver(this.#lease, existing.principal)) oldestUserViewer ??= id
       }
       if (userCount < this.#maxClientsPerUser) break
       const victimId = oldestUserViewer ?? oldestUserClient
@@ -104,7 +104,7 @@ export class SandboxSessionCoordinator {
     while (!this.#clients.has(clientId) && this.#clients.size >= this.#maxClientsPerSandbox) {
       let victimId: string | undefined
       for (const [id, existing] of this.#clients) {
-        if (!isDriver(this.#lease, existing.principal.id)) {
+        if (!isDriver(this.#lease, existing.principal)) {
           victimId = id
           break
         }
@@ -198,7 +198,7 @@ export class SandboxSessionCoordinator {
       }
 
       case "input": {
-        if (!isDriver(this.#lease, client.principal.id)) {
+        if (!isDriver(this.#lease, client.principal)) {
           this.#send(client, {
             type: "error",
             code: "not_driver",
@@ -213,7 +213,7 @@ export class SandboxSessionCoordinator {
       }
 
       case "resize": {
-        if (!isDriver(this.#lease, client.principal.id)) return
+        if (!isDriver(this.#lease, client.principal)) return
         const cols = Math.max(10, Math.min(400, Math.floor(msg.cols)))
         const rows = Math.max(4, Math.min(200, Math.floor(msg.rows)))
         this.#pty.resize(cols, rows)
@@ -253,7 +253,7 @@ export class SandboxSessionCoordinator {
       this.#send(client, {
         type: "lease",
         lease: this.#lease,
-        youAreDriver: isDriver(this.#lease, client.principal.id),
+        youAreDriver: isDriver(this.#lease, client.principal),
         canDrive: client.canDrive,
       })
     }

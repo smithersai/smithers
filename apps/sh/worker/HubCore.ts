@@ -1,4 +1,4 @@
-import { Effect, Metric } from "effect"
+import { Effect, Metric, Semaphore } from "effect"
 import { projectCommits } from "./CommitProjection.ts"
 import { reconcileChangesetMerge, type ReconcileChangesetMerge } from "./ChangesetReconciliation.ts"
 import type { ChangesetOperations, ChangesetOperationCallbacks, MergeChangesetInput } from "./ChangesetService.ts"
@@ -63,7 +63,8 @@ export interface HubStore {
   ) => Effect.Effect<number>
   readonly countGlobalActiveSandboxes?: () => Effect.Effect<number>
   readonly findActiveEmptySandbox?: (ownerId: string) => Effect.Effect<Sandbox | null>
-  readonly findActiveRepoSandbox?: (slug: string, isMain: boolean, branch?: string) => Effect.Effect<Sandbox | null>
+  /** Without `ownerId`, any person's sandbox matches. */
+  readonly findActiveRepoSandbox?: (slug: string, isMain: boolean, branch?: string, ownerId?: string) => Effect.Effect<Sandbox | null>
   readonly accrueUserCompute?: (userId: string, nowMs: number) => Effect.Effect<UserUsageCounters>
   readonly accrueSandboxCompute?: (sandboxId: string, nowMs: number, stopped: boolean) => Effect.Effect<void>
   readonly getSandbox: (id: string) => Effect.Effect<Sandbox | null>
@@ -190,7 +191,7 @@ export const makeMemoryHubStore = (): HubStore => {
         }
         return best
       }),
-    findActiveRepoSandbox: (slug, isMain, branch) =>
+    findActiveRepoSandbox: (slug, isMain, branch, ownerId) =>
       Effect.sync(() => {
         for (const s of sandboxes.values()) {
           if (
@@ -199,6 +200,7 @@ export const makeMemoryHubStore = (): HubStore => {
             s.repo !== null &&
             repoSlug(s.repo.org, s.repo.repo) === slug &&
             (isMain ? s.isMain : s.branch === branch) &&
+            (ownerId === undefined || s.ownerId === ownerId) &&
             s.status !== "stopped" &&
             s.status !== "stopping" &&
             s.status !== "recovery-required"
@@ -306,6 +308,9 @@ const randomId = (prefix: string): string => {
   return `${prefix}-${raw}`
 }
 
+/** Sandbox IDs name storage and containers for good, so a short random part would eventually repeat. */
+const newSandboxId = (): string => `sb-${crypto.randomUUID()}`
+
 const sanitizeBranch = (raw: string): string =>
   raw
     .trim()
@@ -316,6 +321,8 @@ export interface HubCoreOptions {
   readonly store: HubStore
   readonly admission?: RepositoryAdmission
   readonly prepareRepository?: (user: User, org: string, repo: string) => Effect.Effect<void, ForbiddenError | HubTransportError>
+  /** Refuse a branch that storage does not have, before it takes a sandbox slot. */
+  readonly prepareBranch?: (user: User, org: string, repo: string, branch: string) => Effect.Effect<void, ForbiddenError | HubTransportError>
   readonly prepareFork?: (user: User, source: Sandbox, fork: Sandbox) => Effect.Effect<void, ForbiddenError | HubTransportError>
   readonly authorizeRecoveryRead?: (user: User, sandbox: Sandbox) => Effect.Effect<void, ForbiddenError | HubTransportError>
   readonly changesetOperations?: ChangesetOperations
@@ -339,7 +346,10 @@ export class HubCore {
   readonly #limits: QuotaLimits
   readonly #now: () => number
   readonly #prepareRepository: HubCoreOptions["prepareRepository"]
+  readonly #prepareBranch: HubCoreOptions["prepareBranch"]
   readonly #prepareFork: HubCoreOptions["prepareFork"]
+  /** Held from the quota check until the sandbox is saved, so parallel requests cannot share one free slot. */
+  readonly #admitting = Semaphore.makeUnsafe(1)
   readonly preparesForks: boolean
   #changesetOperations: ChangesetOperations | undefined
   readonly #authorizeRecoveryRead: HubCoreOptions["authorizeRecoveryRead"]
@@ -354,6 +364,7 @@ export class HubCore {
     this.#limits = options.limits ?? DEFAULT_QUOTA_LIMITS
     this.#now = options.now ?? (() => Date.now())
     this.#prepareRepository = options.prepareRepository
+    this.#prepareBranch = options.prepareBranch
     this.#prepareFork = options.prepareFork
     this.preparesForks = options.prepareFork !== undefined
   }
@@ -520,9 +531,8 @@ export class HubCore {
   ): Effect.Effect<Sandbox, QuotaExceededError | ForbiddenError | HubTransportError | ChangesetConflictError | SandboxNotFoundError> {
     const self = this
     return Effect.gen(function* () {
-      const now = self.#now()
-
-      if (req.kind === "empty") {
+      if (req.kind === "empty") return yield* self.#admitting.withPermits(1)(Effect.gen(function* () {
+        const now = self.#now()
         // Reuse the user's most recent active empty sandbox if one already exists
         const existing = self.#store.findActiveEmptySandbox
           ? yield* self.#store.findActiveEmptySandbox(user.id)
@@ -536,7 +546,7 @@ export class HubCore {
         yield* self.#checkGlobalCapacity()
 
         const sandbox: Sandbox = {
-          id: randomId("sb"),
+          id: newSandboxId(),
           kind: "empty",
           repo: null,
           branch: "scratch",
@@ -551,9 +561,8 @@ export class HubCore {
           createdAt: now,
           updatedAt: now,
         }
-        yield* self.#store.saveSandbox(sandbox)
-        return sandbox
-      }
+        return yield* self.#store.insertSandboxIfAbsent(sandbox)
+      }))
 
       const org = (req.org ?? "").trim().toLowerCase()
       const repo = (req.repo ?? "").trim().toLowerCase().replace(/\.git$/, "")
@@ -572,53 +581,63 @@ export class HubCore {
       const targetBranch = req.branch?.trim() || repository.defaultBranch
       const isMain = targetBranch === repository.defaultBranch
       const slug = repoSlug(org, repo)
+      return yield* self.#admitting.withPermits(1)(Effect.gen(function* () {
+        const now = self.#now()
 
-      const existing = self.#store.findActiveRepoSandbox
-        ? yield* self.#store.findActiveRepoSandbox(slug, isMain, isMain ? undefined : targetBranch)
-        : (yield* self.#store.listSandboxes()).find(
-          (s) =>
-            s.kind === "repo" && !s.id.startsWith("cloud-") &&
-            s.repo !== null &&
-            repoSlug(s.repo.org, s.repo.repo) === slug &&
-            (isMain ? s.isMain : s.branch === targetBranch) &&
-            s.status !== "stopped" && s.status !== "stopping" && s.status !== "recovery-required",
-        ) ?? null
-      if (existing) {
-        if (existing.isMain && (existing.branch !== repository.defaultBranch || existing.repo?.defaultBranch !== repository.defaultBranch)) {
-          return yield* self.#store.modifySandbox(existing.id, (current) => current.repo?.defaultBranch === repository.defaultBranch && current.branch === repository.defaultBranch
-            ? current : { ...current, branch: repository.defaultBranch, repo: repository,
-                headCommit: null, storageHeadCommitId: undefined, updatedAt: now })
+        // Main is shared. A branch sandbox belongs to one person, so never hand out another person's.
+        const existing = self.#store.findActiveRepoSandbox
+          ? yield* self.#store.findActiveRepoSandbox(slug, isMain, isMain ? undefined : targetBranch, isMain ? undefined : user.id)
+          : (yield* self.#store.listSandboxes()).find(
+            (s) =>
+              s.kind === "repo" && !s.id.startsWith("cloud-") &&
+              s.repo !== null &&
+              repoSlug(s.repo.org, s.repo.repo) === slug &&
+              (isMain ? s.isMain : s.branch === targetBranch && s.ownerId === user.id) &&
+              s.status !== "stopped" && s.status !== "stopping" && s.status !== "recovery-required",
+          ) ?? null
+        if (existing) {
+          if (existing.isMain && (existing.branch !== repository.defaultBranch || existing.repo?.defaultBranch !== repository.defaultBranch)) {
+            return yield* self.#store.modifySandbox(existing.id, (current) => current.repo?.defaultBranch === repository.defaultBranch && current.branch === repository.defaultBranch
+              ? current : { ...current, branch: repository.defaultBranch, repo: repository,
+                  headCommit: null, storageHeadCommitId: undefined, updatedAt: now })
+          }
+          return existing
         }
-        return existing
-      }
 
-      // Non-maintainers can view/initialize the shared main sandbox (read-only),
-      // while personal branch sandboxes count against quota.
-      if (!isMain) {
-        const quota = yield* self.quotaOf(user)
-        yield* checkSandboxCreateQuota(user, quota)
-        yield* self.#checkGlobalCapacity()
-      }
+        // Non-maintainers can view/initialize the shared main sandbox (read-only),
+        // while personal branch sandboxes count against quota.
+        if (!isMain) {
+          if (self.#prepareBranch) yield* self.#prepareBranch(user, org, repo, targetBranch)
+          const quota = yield* self.quotaOf(user)
+          yield* checkSandboxCreateQuota(user, quota)
+          yield* self.#checkGlobalCapacity()
+        }
 
-      const sandbox: Sandbox = {
-        id: isMain ? `main-${org.toLowerCase()}-${repo.toLowerCase()}` : randomId("sb"),
-        kind: "repo",
-        repo: repository,
-        branch: targetBranch,
-        isMain,
-        parentSandboxId: null,
-        ownerId: user.id,
-        ownerLogin: user.login,
-        status: "ready",
-        headCommit: null,
-        commits: [],
-        lease: emptyLease(),
-        createdAt: now,
-        updatedAt: now,
-      }
-      if (isMain) return yield* self.#store.insertSandboxIfAbsent(sandbox)
-      yield* self.#store.saveSandbox(sandbox)
-      return sandbox
+        const sandbox: Sandbox = {
+          id: isMain ? `main-${org.toLowerCase()}-${repo.toLowerCase()}` : newSandboxId(),
+          kind: "repo",
+          repo: repository,
+          branch: targetBranch,
+          isMain,
+          parentSandboxId: null,
+          ownerId: user.id,
+          ownerLogin: user.login,
+          status: "ready",
+          headCommit: null,
+          commits: [],
+          lease: emptyLease(),
+          createdAt: now,
+          updatedAt: now,
+        }
+        const stored = yield* self.#store.insertSandboxIfAbsent(sandbox)
+        // "a-b/c" and "a/b-c" both read main-a-b-c. Serving one as the other would cross repositories.
+        if (stored.repo === null || repoSlug(stored.repo.org, stored.repo.repo) !== slug) {
+          return yield* Effect.fail(new HubTransportError({
+            status: 409, code: "sandbox_id_conflict", message: "Another repository already uses this sandbox name.",
+          }))
+        }
+        return stored
+      }))
     })
   }
 
@@ -631,40 +650,43 @@ export class HubCore {
     return Effect.gen(function* () {
       const source = yield* self.getSandboxForUser(user, req.sourceSandboxId)
       yield* requireRunningSandbox(source)
-      const quota = yield* self.quotaOf(user)
-      yield* checkForkQuota(user, quota)
-      yield* self.#checkGlobalCapacity()
+      return yield* self.#admitting.withPermits(1)(Effect.gen(function* () {
+        const quota = yield* self.quotaOf(user)
+        yield* checkForkQuota(user, quota)
+        yield* self.#checkGlobalCapacity()
 
-      const now = self.#now()
-      const dayKey = dayKeyOf(now)
-      const counters = yield* self.#store.getUsage(user.id, dayKey)
-      const branchName = sanitizeBranch(
-        req.branch ?? `${user.login}/${randomId("fork").slice(5)}`,
-      )
+        const now = self.#now()
+        const dayKey = dayKeyOf(now)
+        const branchName = sanitizeBranch(
+          req.branch ?? `${user.login}/${randomId("fork").slice(5)}`,
+        )
 
-      const forked: Sandbox = {
-        id: reservedId ?? randomId("sb"),
-        kind: source.kind,
-        repo: source.repo,
-        branch: branchName,
-        isMain: false,
-        parentSandboxId: source.id,
-        ownerId: user.id,
-        ownerLogin: user.login,
-        status: "ready",
-        headCommit: source.headCommit,
-        commits: [...source.commits],
-        lease: emptyLease(),
-        createdAt: now,
-        updatedAt: now,
-      }
-      if (self.#prepareFork) yield* self.#prepareFork(user, source, forked)
-      yield* self.#store.saveSandbox(forked)
-      yield* self.#store.saveUsage(user.id, {
-        ...counters,
-        forksToday: counters.forksToday + 1,
-      })
-      return forked
+        const forked: Sandbox = {
+          id: reservedId ?? newSandboxId(),
+          kind: source.kind,
+          repo: source.repo,
+          branch: branchName,
+          isMain: false,
+          parentSandboxId: source.id,
+          ownerId: user.id,
+          ownerLogin: user.login,
+          status: "ready",
+          headCommit: source.headCommit,
+          commits: [...source.commits],
+          lease: emptyLease(),
+          createdAt: now,
+          updatedAt: now,
+        }
+        if (self.#prepareFork) yield* self.#prepareFork(user, source, forked)
+        yield* self.#store.saveSandbox(forked)
+        // Preparing storage takes time. Read again so compute minutes counted meanwhile are kept.
+        const counters = yield* self.#store.getUsage(user.id, dayKey)
+        yield* self.#store.saveUsage(user.id, {
+          ...counters,
+          forksToday: counters.forksToday + 1,
+        })
+        return forked
+      }))
     })
   }
 

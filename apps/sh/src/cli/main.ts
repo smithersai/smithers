@@ -149,7 +149,7 @@ const main = async () => {
     }
   }
 
-  const ws = new WebSocket(client.wsUrlFor(sandboxId, "header"), {
+  const ws = new WebSocket(client.wsUrlFor(sandboxId), {
     headers: token ? { authorization: `Bearer ${token}` } : {},
   })
   let canSend = false
