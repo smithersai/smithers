@@ -57,3 +57,58 @@ test("pytest cites the first available Python marker in detection order", () => 
     ])
   }
 })
+
+test("unusable aliases leave the next typecheck script available in every package manager", () => {
+  const aliases = ["typecheck", "check-types", "tsc"] as const
+  const choices = [null, " \t\n", "echo no test specified", "tsc --noEmit"] as const
+  for (
+    const [lock, manager] of [
+      ["pnpm-lock.yaml", "pnpm"],
+      ["yarn.lock", "yarn"],
+      ["bun.lock", "bun"],
+      ["package-lock.json", "npm"]
+    ] as const
+  ) {
+    for (let mask = 0; mask < 64; mask++) {
+      const scripts = Object.fromEntries(aliases.map((name, i) => [name, choices[(mask >> (i * 2)) & 3]]))
+      const files = [{ path: "package.json", text: JSON.stringify({ scripts }) }]
+      const winner = aliases.find((name) => scripts[name] === "tsc --noEmit")
+      const actual = checkCommands({ paths: [lock, "package.json"], files })
+      assert.deepEqual(
+        actual,
+        winner === undefined ? [] : [
+          { kind: "typecheck", argv: [manager, "run", winner], source: "package.json" }
+        ]
+      )
+    }
+  }
+})
+
+test("mixed Make declarations preserve the Python fallback and cite its actual marker", () => {
+  let seed = 0x56719e47
+  const next = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed
+  }
+  const markers = ["pyproject.toml", "setup.py", "pytest.ini"]
+  for (let i = 0; i < 512; i++) {
+    const paths = markers.filter((_, bit) => (i & (1 << bit)) !== 0)
+    const source = paths[0]
+    const rule = (i & 8) !== 0
+    const prefix = "test" + " \t".repeat(next() % 9)
+    const lines = [
+      prefix + [":=", "::=", ":::="][next() % 3] + " value",
+      "test-helper: deps",
+      "# test: docs"
+    ]
+    if (rule) lines.splice(next() % 4, 0, prefix + (i & 16 ? "::" : ":") + " deps")
+    const files = [{ path: "Makefile", text: lines.join(i & 32 ? "\r\n" : "\n") }]
+    const actual = checkCommands({ paths: ["Makefile", ...paths.reverse()], files })
+    const expected = rule
+      ? [{ kind: "test", argv: ["make", "test"], source: "Makefile" }]
+      : source === undefined
+      ? []
+      : [{ kind: "test", argv: ["python3", "-m", "pytest", "-q"], source }]
+    assert.deepEqual(actual, expected, "trial " + i)
+  }
+})
