@@ -5,12 +5,8 @@ import * as z from "zod"
 import * as AgentContext from "../src/AgentContext.ts"
 import * as AgentRoles from "../src/AgentRoles.ts"
 import * as AgentTurnJournal from "../src/AgentTurnJournal.ts"
-import * as CardAction from "../src/CardAction.ts"
 import * as Cards from "../src/Cards.ts"
 import * as GatewayWorkspace from "../src/GatewayWorkspace.ts"
-import * as SetupCard from "../src/SetupCard.ts"
-import * as StackView from "../src/StackView.ts"
-import * as UiInstruction from "../src/UiInstruction.ts"
 
 const executions = Number(process.env.EFFECT_FUZZ_EXECUTIONS ?? "80")
 const seed = Number(process.env.EFFECT_FUZZ_SEED ?? "20261130")
@@ -336,10 +332,6 @@ describe("@smthrs/rpc Deep2 Fuzz (AgentContext, Cards migrations, AgentTurnJourn
             if (c.batchMode === "valid" && rejected) return false
             if (c.batchMode !== "valid" && !rejected) return false
 
-            expect(CardAction.ActionSchema).toBeDefined()
-            expect(SetupCard).toBeDefined()
-            expect(StackView).toBeDefined()
-            expect(UiInstruction).toBeDefined()
             return true
           }),
         { seed: seed + 1, executions }

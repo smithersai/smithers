@@ -1487,6 +1487,34 @@ describe("an install's host runs the catalog commands its grant allows, as the t
     ])
   })
 
+  test("a flow edit names the file the catalog read, so a VibeLang flow isn't given a second entry", async () => {
+    const path = ".smithers/flows/docs/api/flow.vibe"
+    const journal = producer(
+      (read) => file(read, JOURNEY),
+      routes({
+        "/api/flows": [200, [{
+          name: "docs/api",
+          system: false,
+          source: { builtin: false, path },
+          versions: [{ id: "d1", state: "active", steps: [] }]
+        }]],
+        "/api/todos": [202, { confirmation: "confirm-7", state: "pending" }]
+      })
+    )
+    const provider = model([execute("flow.edit", "docs/api Run tests")])
+    const turn = { ...install, request: { ...install.request, sharedConversation: true } }
+    await Effect.runPromise(runHostTurn(provider.model, turn, { modelId: "m" }, () => Effect.void, {
+      read: () => Effect.succeed({ code: "unused" }),
+      list: () => Effect.succeed({ code: "unused" }),
+      api: apiCaller("http://callback.test", turn, journal.fetchImpl)
+    }))
+    expect((journal.calls[1]!.body as { readonly payload: unknown }).payload).toEqual({
+      prompt: `Change ${path}: Run tests`,
+      title: "Change the docs/api flow: Run tests",
+      place: { mode: "append" }
+    })
+  })
+
   test("confirmation failures return their HTTP refusal without a success frame", async () => {
     const journal = producer((path) => file(path, JOURNEY), () => Response.json({ code: "denied" }, { status: 403 }))
     const provider = model([execute("todo.drop", "T12")])

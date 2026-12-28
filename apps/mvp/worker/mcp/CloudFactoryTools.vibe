@@ -843,6 +843,14 @@ export effect function callCloudFactoryTool(
             : `Community runner (${caller.login})`,
         },
       }
+      // A report the scorecard can't read would replace the last good one, so it is refused before anything is stored.
+      const read = try sync(() => Uphill.readFeedBody(envelope))
+      if (!read.ok) {
+        throw new McpToolError({
+          code: "invalid_params",
+          message: `report isn't an Uphill report. Fix ${read.paths.slice(0, 5).join(", ")}`,
+        })
+      }
       const serialized = safeJsonStringify(envelope)
       const bytes = try sync(() => encoder.encode(serialized))
       if (bytes.byteLength > MAX_OBJECT_MCP_BYTES) {

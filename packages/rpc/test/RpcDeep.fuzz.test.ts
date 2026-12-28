@@ -172,9 +172,11 @@ describe("@smthrs/rpc ConfiguredModel, UiInstruction, GatewayWorkspace, DocsPage
             // FlowEdit
             const file = FlowEdit.flowFile(flowName)
             const title = FlowEdit.flowTitle(flowName)
-            const prompt = FlowEdit.flowEditPrompt(flowName, "Add tests", "+line")
-            const todoIn = FlowEdit.flowEditTodoInput(flowName, "Add tests")
-            if (!file.includes(flowName) || !prompt.includes("Add tests") || !title || !todoIn) return false
+            const edited = { name: flowName, source: { path: `.smithers/flows/${flowName}/flow.vibe` } }
+            const prompt = FlowEdit.flowEditPrompt(edited, "Add tests", "+line")
+            const todoIn = FlowEdit.flowEditTodoInput(edited, "Add tests")
+            if (!file.includes(flowName) || !prompt.includes(edited.source.path) || prompt.includes(file)) return false
+            if (!title || todoIn.title !== `Change the ${title}: Add tests`) return false
 
             // StackView
             const item = {

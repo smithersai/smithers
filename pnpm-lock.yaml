@@ -1977,7 +1977,7 @@ importers:
   packages/rpc:
     dependencies:
       '@smthrs/canonical':
-        specifier: 1.0.0-rc.30
+        specifier: workspace:*
         version: link:../smithers/flows/canonical
       string-width:
         specifier: 9.0.0

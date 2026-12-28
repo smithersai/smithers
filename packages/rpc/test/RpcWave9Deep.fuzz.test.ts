@@ -2,9 +2,8 @@ import { Fuzz } from "@smthrs/fuzz"
 import { Arbitrary, Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import * as CardAction from "../src/CardAction.ts"
-import * as ConfiguredModel from "../src/ConfiguredModel.ts"
+import * as CatalogTags from "../src/CatalogTags.ts"
 import * as DocsPages from "../src/DocsPages.ts"
-import * as StackView from "../src/StackView.ts"
 import * as TodoCommands from "../src/TodoCommands.ts"
 
 const seed = Number(process.env.EFFECT_FUZZ_SEED ?? "20261180")
@@ -101,7 +100,7 @@ describe("@smthrs/rpc Wave 9 deep fuzzing", () => {
   )
 
   it(
-    "CardAction historical tag mapping, ConfiguredModel helpers, StackView & TodoCommands preserve invariants",
+    "CardAction historical tag mapping and TodoCommands placement preserve invariants",
     async () => {
       const historicalTags = [
         "prs",
@@ -160,7 +159,9 @@ describe("@smthrs/rpc Wave 9 deep fuzzing", () => {
               })
               if (parsedAction.success) {
                 const reg = CardAction.registeredAction(parsedAction.data)
-                expect(typeof reg.tag).toBe("string")
+                // An older tag becomes a current one, and reading the result again changes nothing.
+                expect(CatalogTags.CatalogTagSchema.safeParse(reg.tag).success).toBe(true)
+                expect(CardAction.registeredAction(reg)).toEqual(reg)
               }
               expect(
                 CardAction.FormFieldSchema.safeParse({
@@ -176,8 +177,6 @@ describe("@smthrs/rpc Wave 9 deep fuzzing", () => {
                 ).success
               ).toBe(true)
               expect(TodoCommands.TodoPlacementSchema.safeParse({ after: 1, before: 2 }).success).toBe(false)
-              expect(ConfiguredModel).toBeDefined()
-              expect(StackView).toBeDefined()
               expect(title.length).toBeGreaterThan(0)
               return true
             }),

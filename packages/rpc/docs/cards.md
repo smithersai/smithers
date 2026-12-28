@@ -13,9 +13,17 @@ and sets status to `acted`. Recorded graph, history and other content stays
 opaque and inert; it never restores controls. Existing tombstones preserve their
 body and optional `payload.was` and `payload.recorded`; decoding twice is stable.
 Old tombstones without these fields remain readable. Titles are inert text,
-never saved actions. Recorded model payloads omit the old `apiKey` field and
-recorded environment variable rows omit `value`; historical data never restores
-those stored credentials. The same stripping applies when reloading a retired row.
+never saved actions.
+
+A recorded payload never restores a stored credential. Decoding drops:
+
+- text in a field named for a credential, such as `apiKey`, `refresh_token` or
+  `Authorization`, at any depth;
+- `value` in environment variable rows;
+- the answer to every `write-only` field of a retired flow form.
+
+Credential names, such as `credential: "CEREBRAS_API_KEY"` or `secretName`, and
+token counts are kept. The same stripping applies when reloading a retired row.
 
 Retired flow forms and Linear issue rows use the same retirement path. Cloud
 `agents` inventories decode through their declared repository and sessions schema;
@@ -49,6 +57,13 @@ When both file diagnostics and a total are present, the total must cover
 every returned diagnostic.
 Legacy kinds, including `env`, are not accepted by `CardPatchSchema`.
 Recorded environment rows discard `value` rather than keeping a masked preview.
+
+## Secrets on live cards
+
+`FormFieldSchema` drops the starting `value` of a `secret` field. `ActionSchema`
+drops `value`, `key` and `token` from the `args` of a button that sets a secret:
+`secrets`, and `settings` with `operation: "model-key"`. The person types the
+secret when they press the button.
 
 ## Link fields
 

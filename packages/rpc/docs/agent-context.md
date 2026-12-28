@@ -24,13 +24,18 @@ boundary and the turn is rejected rather than answered.
 
 The model host's turn and stream endpoints parse `context` with this schema and
 refuse a request whose context fails it with `request_invalid`. Render only a
-parsed context: the renderer replaces CRLF, CR, and LF in string metadata with a
+parsed context: the renderer replaces every line break in string metadata with a
 space and truncates each value to 4096 code units, but it interpolates numbers
 and reads required fields as the schema types them. A parsed context cannot
 introduce another top-level instruction line.
 
+A line break is CRLF, CR, LF, vertical tab, form feed, U+0085, U+2028 or U+2029.
+The schema refuses only CR and LF: a title that holds one of the others still
+reaches the model, on one line. Repository updates and selected context are one
+line of JSON, with U+0085, U+2028 and U+2029 escaped.
+
 Wiki bodies, public repository descriptions, and onboarding transcript messages
-accept multiline text. The renderer splits CRLF, CR, and LF and prefixes every
+accept multiline text. The renderer splits at every line break and prefixes every
 body line with `|`, limiting each line's content to 4096 code units without
 splitting a surrogate pair. A wiki note carries a truncation notice if either
 the client or the renderer cut its text. During onboarding, the zero-based

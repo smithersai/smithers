@@ -3,7 +3,7 @@ import { expect, test } from "vitest"
 import * as Rpc from "../src/index.ts"
 import * as UiInstruction from "../src/UiInstruction.ts"
 
-const offRoot = new Set(["index", "FormInstructions.generated"])
+const offRoot = new Set(["index", "FormInstructions"])
 
 test("the root exports every source module as a namespace of the same name", () => {
   const modules = readdirSync(new URL("../src/", import.meta.url))
@@ -14,7 +14,24 @@ test("the root exports every source module as a namespace of the same name", () 
   expect(Rpc.UiInstruction).toBe(UiInstruction)
 })
 
-test("the generated form fields reach the root through UiInstruction", () => {
+test("the listed subpaths resolve, and no other module can be imported past the root", async () => {
+  const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+    readonly exports: Readonly<Record<string, unknown>>
+  }
+  const modules = Object.keys(manifest.exports)
+    .filter((path) => path !== "." && path !== "./package.json" && !path.includes("*"))
+    .map((path) => path.slice("./".length))
+  expect(modules.length).toBeGreaterThan(0)
+  for (const name of modules) {
+    expect(existsSync(new URL(`../src/${name}.ts`, import.meta.url)), name).toBe(true)
+    expect(import.meta.resolve(`@smthrs/rpc/${name}`)).toBe(new URL(`../src/${name}.ts`, import.meta.url).href)
+  }
+  for (const name of ["TodoCard", "FormInstructions", "internal/secretFields", "internal/textPrefix"]) {
+    expect(() => import.meta.resolve(`@smthrs/rpc/${name}`), name).toThrow()
+  }
+})
+
+test("the form fields reach the root through UiInstruction", () => {
   expect(Rpc.UiInstruction.FORM_INSTRUCTION_FIELDS["branch"]).toEqual(["name"])
 })
 

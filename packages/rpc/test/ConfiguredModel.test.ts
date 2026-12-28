@@ -43,6 +43,7 @@ import {
   ModelCredentialListingSchema,
   ModelCredentialNameSchema,
   ModelCredentialRequestSchema,
+  ModelExtraBodySchema,
   modelFailureFault,
   modelFailureRefusalCode,
   modelKindOf,
@@ -74,6 +75,7 @@ import type {
   ModelTestResult
 } from "../src/ConfiguredModel.ts"
 import { PLUE_FAULTS } from "../src/PlueFailureCodes.ts"
+import { faultOfStatus } from "../src/Refusal.ts"
 import { WORKER_FAILURE_CODES } from "../src/WorkerFailureCodes.ts"
 
 const LOOPBACK = "http://127.0.0.1:4010"
@@ -522,6 +524,51 @@ describe("the planner", () => {
       .toEqual({ ok: false, failure: { code: "invalid", field: "extraBody" } })
   })
 
+  test("refuses a credential under any of its usual names, at any depth", () => {
+    for (
+      const name of [
+        ...["api_key", "apiKey", "x-goog-api-key", "client_secret", "password", "passwd", "db_pwd", "passphrase"],
+        ...[
+          "Authorization",
+          "bearer",
+          "byok",
+          "credential",
+          "cookie",
+          "Set-Cookie",
+          "jwt",
+          "private_key",
+          "privateKey"
+        ],
+        ...["token", "access_token", "accessTokenValue", "auth_token", "authToken", "authtoken", "refresh_token"],
+        ...["session_token", "id_token", "idToken", "hf_token", "gatewayToken", "X-Auth-Token"]
+      ]
+    ) {
+      expect([name, ModelExtraBodySchema.safeParse({ [name]: "sk-live" }).success]).toEqual([name, false])
+      expect([name, ModelExtraBodySchema.safeParse({ gateway: [{ [name]: "sk-live" }] }).success]).toEqual([
+        name,
+        false
+      ])
+    }
+  })
+
+  test("keeps the settings whose names only look like a credential's", () => {
+    const extraBody = {
+      max_tokens: 5,
+      maxTokens: 5,
+      max_session_tokens: 5,
+      thinking_token_budget: 5,
+      tokenizer: "qwen",
+      stop_token_ids: [1],
+      eos_token: "</s>",
+      padToken: "<pad>",
+      cost_per_token: 0.1,
+      return_token_type: true,
+      prompt_cache_key: "session-1",
+      author: "will"
+    }
+    expect(ModelExtraBodySchema.parse(extraBody)).toEqual(extraBody)
+  })
+
   test("evaluation refuses body extensions that its adapter cannot send", () => {
     const row = { ...jev, id: "custom", extraBody: { region: "eu" } }
     expect(planModelBinding(bindingOf(row), table)).toEqual({
@@ -616,7 +663,12 @@ describe("the test result", () => {
     expect(modelFailureFault({ code: "refused", status: 401 }, "local")).toBe("user")
     expect(modelFailureFault({ code: "refused", status: 429 }, "local")).toBe("wait")
     expect(modelFailureFault({ code: "refused", status: 503 }, "local")).toBe("dependency")
+    // The provider's own defect is still a dependency's: a refusal of ours with this status is a bug.
+    expect(modelFailureFault({ code: "refused", status: 500 }, "local")).toBe("dependency")
     expect(modelFailureFault({ code: "refused", status: 307 }, "local")).toBe("user")
+    for (let status = 300; status < 500; status++) {
+      expect(modelFailureFault({ code: "refused", status }, "local")).toBe(faultOfStatus(status))
+    }
     expect(modelFailureFault(every.credential_missing, "local")).toBe("user")
     expect(modelFailureFault(every.credential_missing, "cloud")).toBe("infra")
     expect(modelFailureFault({ ...every.host_refused, fault: "wait" } as ModelTestFailure, "cloud")).toBe("wait")
@@ -654,6 +706,29 @@ describe("the test result", () => {
     expect(scrubbed).not.toContain(secret)
     expect(scrubbed.length).toBeLessThanOrEqual(MODEL_TEST_SAMPLE_MAX)
     expect(scrubModelSample("  ok \n", "")).toBe("ok")
+  })
+
+  test("a sample cut at its limit never ends in half a character", () => {
+    const filler = "x".repeat(MODEL_TEST_SAMPLE_MAX - 1)
+    expect(scrubModelSample(`${filler}\u{1F600}`, "no-key-here")).toBe(filler)
+    expect(scrubModelSample(`${filler.slice(1)}\u{1F600}!`, "no-key-here")).toBe(`${filler.slice(1)}\u{1F600}`)
+  })
+
+  test("an endpoint that nests one echo inside another costs time in proportion to its answer", () => {
+    const secret = "sk-abcdef"
+    const nested = (depth: number) => `<${"sk-abc".repeat(depth)}${"def".repeat(depth)}>`
+    expect(cutModelCredential(nested(3), secret)).toBe("<>")
+    // A pass per nesting level took 20 s here. The budget is wide because a shared machine can stall.
+    const started = performance.now()
+    expect(cutModelCredential(nested(40_000), secret)).toBe("<>")
+    expect(performance.now() - started).toBeLessThan(5_000)
+  })
+
+  test("a token nested inside a structured credential's account id leaves neither", () => {
+    const access = JSON.stringify({ accessToken: "private-access", accountId: "private-account" })
+    const text = "a private-aprivate-accessccount b private-accprivate-accountess c"
+    const cut = cutModelCredential(text, access)
+    expect(cut).toBe("a  b  c")
   })
 
   test("cutting the key out cannot assemble it again from what was around it", () => {

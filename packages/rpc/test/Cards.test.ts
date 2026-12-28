@@ -685,6 +685,68 @@ describe("legacy environment persistence", () => {
   })
 })
 
+describe("credentials in recorded cards", () => {
+  const recorded = (kind: string, payload: Record<string, unknown>) => {
+    const decoded = CardSchema.parse({ ...base, kind, payload })
+    expect(JSON.stringify(decoded)).not.toContain("sk-live")
+    expect(CardSchema.parse(decoded)).toEqual(decoded)
+    return (decoded.payload as { readonly recorded: unknown }).recorded
+  }
+
+  test("a retired form keeps its answers and loses its write-only ones, whatever they are called", () => {
+    const fields = [
+      { name: "value", label: "Key", kind: "write-only", required: true },
+      { name: "role", label: "Role", kind: "text", required: true }
+    ]
+    const form = { flow: "agent.create", via: "user", fields }
+    const answers = { value: "sk-live", role: "reviewer" }
+    expect(recorded("flow-form", { ...form, draft: answers, given: answers }))
+      .toEqual({ ...form, draft: { role: "reviewer" }, given: { role: "reviewer" } })
+    expect(recorded("flow-form", { ...form, payloadField: "input", draft: {}, given: { input: answers, repo: "o/r" } }))
+      .toEqual({ ...form, payloadField: "input", draft: {}, given: { input: { role: "reviewer" }, repo: "o/r" } })
+    // A row too old to have these parts, or with another shape in their place, still reads.
+    for (
+      const odd of [
+        { flow: "agent.create" },
+        { ...form, fields: "none", draft: null, given: [1] },
+        { ...form, payloadField: "constructor", given: { role: "reviewer" } }
+      ]
+    ) {
+      expect(recorded("flow-form", odd)).toEqual(odd)
+    }
+  })
+
+  test.each([
+    ["agent-form", { apiKey: "sk-live", label: "Mine" }, { label: "Mine" }],
+    ["provider-accounts", { accounts: [{ id: "a", api_key: "sk-live" }] }, { accounts: [{ id: "a" }] }],
+    ["models", { draft: { modelId: "m", refresh_token: "sk-live" } }, { draft: { modelId: "m" } }],
+    ["connect", { headers: { Authorization: "Bearer sk-live", accept: "json" } }, { headers: { accept: "json" } }]
+  ])("a retired %s loses a credential at any depth", (kind, payload, expected) => {
+    expect(recorded(kind, payload)).toEqual(expected)
+  })
+
+  test("the names of credentials, counts of tokens and lists of secrets are history, not secrets", () => {
+    const payload = {
+      models: [{ credential: "CEREBRAS_API_KEY", maxTokens: 32 }],
+      secretName: "DEPLOY_KEY",
+      swappedSecretNames: ["DEPLOY_KEY"],
+      secrets: [{ name: "DEPLOY_KEY", scope: "main_only" }],
+      usage: { tokens: 1200 }
+    }
+    expect(recorded("models", payload)).toEqual(payload)
+  })
+
+  test("a payload that is a list or a plain value is history too", () => {
+    const row = { ...base, kind: "models", payload: [{ id: "m", apiKey: "sk-live" }] }
+    expect(CardSchema.parse(row).payload).toEqual({ was: "models", recorded: [{ id: "m" }] })
+    expect(CardSchema.parse({ ...row, payload: "text" }).payload).toEqual({ was: "models", recorded: "text" })
+  })
+
+  test("environment rows of another shape are kept as they are", () => {
+    for (const vars of ["none", [null, "TEXT", 7]]) expect(recorded("env", { vars })).toEqual({ vars })
+  })
+})
+
 describe("the run trace card's graph view", () => {
   const trace = (payload: Record<string, unknown>) =>
     CardSchema.safeParse({
@@ -2253,7 +2315,7 @@ describe("every persisted card kind", () => {
       kind: "explain",
       title,
       body: "Private",
-      payload: { secret: "Private" }
+      payload: { answer: "Private" }
     })
     expect(decoded).toEqual({
       ...base,
@@ -2262,7 +2324,7 @@ describe("every persisted card kind", () => {
       status: "acted",
       loading: false,
       body: "Private",
-      payload: { was: "explain", recorded: { secret: "Private" } }
+      payload: { was: "explain", recorded: { answer: "Private" } }
     })
     expect(CardSchema.parse(decoded)).toEqual(decoded)
   })

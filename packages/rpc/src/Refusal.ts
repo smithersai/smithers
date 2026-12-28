@@ -179,7 +179,9 @@ export const refusalEntry = (code: RefusalCode | null): WorkerFailureEntry | nul
  * The verdict for a refusal that named no code this build knows. plue always
  * states a fault now, so this is the shape of an OLDER deployment or of the
  * Worker's own envelope — and a 5xx that reached us unattributed is the
- * platform's problem, not the caller's.
+ * platform's problem, not the caller's. A 408, 425 or 429 is a `wait`: the
+ * same request can succeed later, which is what sets those three apart from
+ * the rest of the 4xx range.
  *
  * @since 1.0.0
  * @category constants
@@ -189,6 +191,7 @@ export const faultOfStatus = (status: number | null): PlueFault => {
   if (status === 502 || status === 504) return "dependency"
   if (status === 500 || status === 501) return "bug"
   if (status >= 500) return "infra"
+  if (status === 408 || status === 425 || status === 429) return "wait"
   return "user"
 }
 

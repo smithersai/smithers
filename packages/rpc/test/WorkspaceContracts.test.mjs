@@ -1,4 +1,5 @@
-// Run from the installed workspace with node --import vibelang/register --test packages/rpc/test/WorkspaceContracts.test.mjs.
+// The //packages/rpc:contractTests target runs this file. By hand, from the installed workspace:
+// node --import vibelang/register --test packages/rpc/test/WorkspaceContracts.test.mjs
 // Keep the build system and the consuming host out of the portable RPC suite's dependency graph.
 import { Smithers } from "@smthrs/targets"
 import { Redacted, Result } from "effect"
@@ -8,8 +9,9 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { createModelProbe, withRoute } from "../../smithers/agent/model-host/src/index.ts"
+import { projectFlowsDirectory } from "../../smithers/agent/registry/src/Descriptor.ts"
 import { Package } from "../PACKAGE.ts"
-import { ConfiguredModel } from "../src/index.ts"
+import { ConfiguredModel, FlowEdit } from "../src/index.ts"
 import cuts from "../src/catalog/cuts.json" with { type: "json" }
 
 test("local catalog discovery agrees with RPC, including inventory overflow", () => {
@@ -45,6 +47,10 @@ test("accepted generation plans construct the host route at the planned URL with
       assert.deepEqual(route, { url: result.plan.url, extraBody })
     }
   }
+})
+
+test("an edited flow is looked for where the registry discovers flows", () => {
+  assert.equal(FlowEdit.projectFlowsDirectory, projectFlowsDirectory)
 })
 
 // Expand real declarations over an isolated tree so restoring a removed file cannot change a checkout.

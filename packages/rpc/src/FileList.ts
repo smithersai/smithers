@@ -9,6 +9,7 @@
 import type { AgentCommand } from "./AgentCommands.ts"
 import type { Card } from "./Cards.ts"
 import { parseFileArgs } from "./FileRead.ts"
+import { jsonLine, LINE_BREAK } from "./internal/lineBreaks.ts"
 
 /**
  * The flow's catalog entry: its name, its summary, its argument hint, and its agent rule: the agent lists a
@@ -95,9 +96,7 @@ export const listingValue = (
   const label = `${path || "/"} in ${repo}`
   if (entries.length === 0 && !truncated) return `${label} is empty.`
   const shown = entries.slice(0, LISTING_VALUE_CAP).map((entry) => {
-    const name = /[\r\n\u2028\u2029]/.test(entry.name)
-      ? JSON.stringify(entry.name).replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029")
-      : entry.name
+    const name = LINE_BREAK.test(entry.name) ? jsonLine(entry.name) : entry.name
     return entry.kind === "dir" ? `${name}/` : name
   })
   const rest = entries.length - shown.length

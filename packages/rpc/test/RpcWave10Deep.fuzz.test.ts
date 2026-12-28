@@ -107,11 +107,9 @@ describe("@smthrs/rpc Wave10 Deep Fuzzing", () => {
                 ? "://not-a-url"
                 : undefined
               const parsedOrigin = ConfiguredModel.modelOriginOf(originInput)
-              if (originKind === "https" || originKind === "http_loopback") {
-                expect(parsedOrigin).toBeDefined()
-              } else {
-                expect(parsedOrigin).toBeUndefined()
-              }
+              expect(parsedOrigin).toBe(
+                originKind === "https" || originKind === "http_loopback" ? originInput : undefined
+              )
               expect(ConfiguredModel.isLoopbackOrigin("://bad")).toBe(false)
               expect(ConfiguredModel.isLoopbackOrigin("http://localhost:1234")).toBe(true)
 
@@ -270,8 +268,7 @@ describe("@smthrs/rpc Wave10 Deep Fuzzing", () => {
               const problem = ConfiguredModel.modelCallProblemOf(draft)
               const input = ConfiguredModel.modelCallInputOf(draft)
               if (problem === undefined) {
-                expect(input).toBeDefined()
-                expect(ConfiguredModel.ModelCallInputSchema.safeParse(input).success).toBe(true)
+                expect(ConfiguredModel.ModelCallInputSchema.parse(input)).toEqual(input)
               } else {
                 expect(input).toBeUndefined()
                 if (draft.kind === "decision") {
@@ -540,10 +537,13 @@ describe("@smthrs/rpc Wave10 Deep Fuzzing", () => {
               expect(AgentRoles.cloudRole(firstCloudId).id).toBe(firstCloudId)
               expect(() => AgentRoles.cloudRole("nope" as any)).toThrow(AgentRoles.UnknownAgentRole)
               expect(AgentRoles.agentRoleTitle(AgentRoles.AGENT_ROLES[0]!)).toContain("·")
-              expect(AgentRoles.knownModelLabel(AgentRoles.AGENT_ROLES[0]!.model.id)).toBeDefined()
+              for (const { model } of AgentRoles.AGENT_ROLES) {
+                expect(AgentRoles.knownModelLabel(model.id)).toBe(model.label)
+              }
               expect(AgentRoles.knownModelLabel("unknown-model-xyz")).toBeUndefined()
 
-              expect(AgentToolResult.boundToolResult("hello", 0)).toBeDefined()
+              expect(AgentToolResult.boundToolResult("hello", 0))
+                .toEqual({ modelOutput: "", truncated: true, totalBytes: 5, totalLines: 1 })
 
               expect(
                 AgentTurnJournal.AgentTurnJournalRequestSchema.safeParse({
@@ -666,8 +666,8 @@ describe("@smthrs/rpc Wave10 Deep Fuzzing", () => {
                 BranchTreeNodeCard.BranchTreeNodeCardSchema.safeParse({
                   name: "main",
                   children: []
-                })
-              ).toBeDefined()
+                }).success
+              ).toBe(false)
               expect(
                 DiffCard.DiffCardSchema.safeParse({
                   path: "a.ts",
@@ -714,8 +714,8 @@ describe("@smthrs/rpc Wave10 Deep Fuzzing", () => {
                 }).success
               ).toBe(false)
               expect(
-                RunCard.RunViewStateSchema.safeParse({ filter: "forks" })
-              ).toBeDefined()
+                RunCard.RunViewStateSchema.parse({ filter: "forks", tab: "run" })
+              ).toEqual({ tab: "run" })
               expect(
                 SetupCard.SetupCardSchema.safeParse({
                   steps: [],

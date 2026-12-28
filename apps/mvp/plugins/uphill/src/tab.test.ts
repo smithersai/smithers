@@ -335,6 +335,40 @@ describe("uphill plugin tab", () => {
     )
   })
 
+  test("shows the tab for a report it can't read, and counts an unreadable community run as unavailable", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const name = "uphill/untrusted-roninjin10"
+          const indexDoc: FeedDocument = {
+            id: "acme/widgets:uphill-index",
+            repo: "acme/widgets",
+            name: Uphill.UPHILL_INDEX_PUBLIC,
+            visibility: "public",
+            updatedAt: "2026-11-27T18:00:00Z",
+            body: { version: 1, previews: [{ name, updatedAt: "2026-11-27T18:00:00Z" }], history: null },
+          }
+          const h = yield* harness({ initialIndex: [{ ...CANONICAL_DOC, body: { report: "later" } }, indexDoc] })
+          const state = h.tab.queries.state(REPO)
+          const stop = state.subscribe(() => {})
+          yield* Effect.yieldNow
+          expect(h.tab.queries.summary(REPO).current()).toMatchObject({ hasFeed: true, overall: null })
+          expect(state.current()).toMatchObject({ status: "ready", unreadable: true, failedPreviews: [] })
+
+          yield* h.pushFeed(name, [{ ...PREVIEW_DOC(82), body: { report: "later" } }])
+          expect(state.current()).toMatchObject({ pendingPreviews: [], failedPreviews: [name], untrustedRuns: [] })
+
+          // Publishing both again clears both notices.
+          yield* h.push([CANONICAL_DOC, indexDoc])
+          yield* h.pushFeed(name, [PREVIEW_DOC(82)])
+          expect(state.current()).toMatchObject({ unreadable: false, overall: 88, failedPreviews: [] })
+          expect(state.current().untrustedRuns).toHaveLength(1)
+          stop()
+        }),
+      ),
+    )
+  })
+
   test("handles subscribing to state before core/feeds finishes initial sync", async () => {
     await Effect.runPromise(
       Effect.scoped(

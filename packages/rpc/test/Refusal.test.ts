@@ -458,6 +458,17 @@ describe("classifying a refusal", () => {
     expect(faultOfStatus(null)).toBe("infra")
   })
 
+  test("a status that asks the caller to wait is a wait, and is retried only when it says how long", () => {
+    for (const status of [408, 425, 429]) {
+      const refusal = refusalOf({ body: {}, status, message: "slow down", retryAfterSeconds: 5 })
+      expect([refusal.fault, refusal.retryAfter, mayAutoRetry(refusal)]).toEqual(["wait", 5, true])
+      expect(mayAutoRetry(refusalOf({ body: {}, status, message: "slow down" }))).toBe(false)
+    }
+    // Its registered code, not its status, says whose problem a 429 is.
+    expect(refusalOf({ body: { code: "quota_exceeded" }, status: 429, message: "no" }).fault).toBe("user")
+    expect([400, 401, 403, 404, 409, 422, 424, 426, 428, 431].map(faultOfStatus)).toEqual(Array(10).fill("user"))
+  })
+
   test("plueFailureCode is the one ingress for a string code", () => {
     expect(plueFailureCode("no_capacity")).toBe("no_capacity")
     expect(plueFailureCode("nope")).toBeNull()

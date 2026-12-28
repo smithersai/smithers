@@ -39,7 +39,7 @@ export const RepositoryHomeText = z.object({
   title: title.optional(),
   text: z.string().min(1).max(4096)
 })
-/* The repository's live mythical stack; the app reads it from `@smthrs/rpc/Mythical`. */
+/* The repository's live mythical stack, `MythicalStackSchema` in `Mythical.ts`. */
 const stack = z.object({ type: z.literal("stack"), title: title.optional() })
 /** Repository-owned links: validated HTTP(S) destinations, or origin-relative paths on the app's own host (`/`, `/bug`), never a scheme-relative `//host`.
  * @category schemas

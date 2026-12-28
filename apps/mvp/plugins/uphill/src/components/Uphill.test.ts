@@ -55,6 +55,7 @@ const BASE_STATE: RepoUphillState = {
   status: "ready",
   hasFeed: false,
   envelope: undefined,
+  unreadable: false,
   overall: null,
   band: "none",
   updatedAt: null,
@@ -177,6 +178,16 @@ describe("Uphill local React render", () => {
       createElement(UphillView, { tab: makeTab(BASE_STATE, BASE_SUMMARY), repository: REPO }),
     )
     expect(emptyHtml).toContain("No backpressure audit published yet")
+
+    const unreadableHtml = renderToStaticMarkup(
+      createElement(UphillView, {
+        tab: makeTab({ ...BASE_STATE, hasFeed: true, unreadable: true }, { ...BASE_SUMMARY, hasFeed: true }),
+        repository: REPO,
+      }),
+    )
+    expect(unreadableHtml).toContain("Audit report can&#x27;t be read")
+    expect(unreadableHtml).not.toContain("No backpressure audit published yet")
+    expect(unreadableHtml).not.toContain("No trusted baseline report yet")
 
     const refusedHtml = renderToStaticMarkup(
       createElement(UphillView, { tab: makeTab({ ...BASE_STATE, status: "refused" }, BASE_SUMMARY), repository: REPO }),

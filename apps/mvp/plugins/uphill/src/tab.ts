@@ -49,6 +49,7 @@ export interface RepoUphillState {
   readonly status: "loading" | "ready" | "refused"
   readonly hasFeed: boolean
   readonly envelope: Uphill.FeedEnvelope | undefined
+  readonly unreadable: boolean
   readonly overall: number | null
   readonly band: Uphill.ScoreBand
   readonly updatedAt: string | null
@@ -88,6 +89,7 @@ const emptyState = (status: "loading" | "refused"): RepoUphillState => ({
   status,
   hasFeed: false,
   envelope: undefined,
+  unreadable: false,
   overall: null,
   band: "none",
   updatedAt: null,
@@ -203,7 +205,7 @@ export const make = (host: PluginHostShape) =>
         .filter((ref) => !hasDoc(ref.name) && !entry.failedRefs.has(ref.name))
         .map((ref) => ref.name)
       const failedPreviews = extracted.indexRefs.previews
-        .filter((ref) => entry.failedRefs.has(ref.name))
+        .filter((ref) => entry.failedRefs.has(ref.name) || extracted.unreadablePreviews.includes(ref.name))
         .map((ref) => ref.name)
       const hasHistoryRef = extracted.indexRefs.history !== null
       const historyFailed = hasHistoryRef && entry.failedRefs.has(Uphill.UPHILL_HISTORY_FEED_NAME)
@@ -223,6 +225,7 @@ export const make = (host: PluginHostShape) =>
         status: "ready",
         hasFeed: extracted.hasFeed,
         envelope: extracted.envelope,
+        unreadable: extracted.unreadable,
         overall: extracted.overall,
         band: extracted.band,
         updatedAt: extracted.updatedAt,

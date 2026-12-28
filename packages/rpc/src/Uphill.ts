@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod"
+import { HttpUrlSchema } from "./WebUrl.ts"
 
 /**
  * The kind of measurement an Uphill metric records.
@@ -341,7 +342,7 @@ export const ProvenanceSchema = z.object({
   cacheWriteAllowed: z.boolean(),
   runner: z.string().nullable().optional().default(null),
   actor: z.string().nullable().optional().default(null),
-  objectUrl: z.string().nullable().optional().default(null),
+  objectUrl: HttpUrlSchema.nullable().optional().default(null),
   sha256: z.string().nullable().optional().default(null)
 })
 /**
@@ -413,6 +414,20 @@ export function overallScore(report: Report): number | null {
   return Math.round(sum / scored.length)
 }
 
+type Unit = readonly [name: string, digits: number]
+
+const BYTE_UNITS: ReadonlyArray<Unit> = [["B", 0], ["kB", 1], ["MB", 2], ["GB", 2]]
+const DURATION_UNITS: ReadonlyArray<Unit> = [["ns", 0], ["µs", 1], ["ms", 2], ["s", 2]]
+
+// The first unit in which the rounded value is under 1,000, so 999,950 bytes is "1 MB" and never "1000 kB".
+function inUnit(value: number, units: ReadonlyArray<Unit>): string {
+  const size = Math.abs(value)
+  const fits = units.findIndex(([, digits], power) => Number((size / 1_000 ** power).toFixed(digits)) < 1_000)
+  const power = fits === -1 ? units.length - 1 : fits
+  const [name, digits] = units[power]!
+  return `${value < 0 ? "-" : ""}${trimFixed(size / 1_000 ** power, digits)} ${name}`
+}
+
 /**
  * Formats a byte count using SI units matching Uphill reports (`B`, `kB`, `MB`, `GB`).
  *
@@ -420,12 +435,7 @@ export function overallScore(report: Report): number | null {
  * @category helpers
  */
 export function formatBytes(bytes: number): string {
-  const abs = Math.abs(bytes)
-  const sign = bytes < 0 ? "-" : ""
-  if (abs < 1_000) return `${sign}${Math.round(abs)} B`
-  if (abs < 1_000_000) return `${sign}${trimFixed(abs / 1_000, 1)} kB`
-  if (abs < 1_000_000_000) return `${sign}${trimFixed(abs / 1_000_000, 2)} MB`
-  return `${sign}${trimFixed(abs / 1_000_000_000, 2)} GB`
+  return inUnit(bytes, BYTE_UNITS)
 }
 
 /**
@@ -435,16 +445,17 @@ export function formatBytes(bytes: number): string {
  * @category helpers
  */
 export function formatDurationNs(ns: number): string {
-  const abs = Math.abs(ns)
-  const sign = ns < 0 ? "-" : ""
-  if (abs < 1_000) return `${sign}${Math.round(abs)} ns`
-  if (abs < 1_000_000) return `${sign}${trimFixed(abs / 1_000, 1)} µs`
-  if (abs < 1_000_000_000) return `${sign}${trimFixed(abs / 1_000_000, 2)} ms`
-  return `${sign}${trimFixed(abs / 1_000_000_000, 2)} s`
+  return inUnit(ns, DURATION_UNITS)
 }
 
 function trimFixed(value: number, digits: number): string {
   return Number(value.toFixed(digits)).toString()
+}
+
+// A check that is nearly complete still fails, so only a complete one reads 100%.
+function formatShare(value: number): string {
+  const percent = Math.round(value * 100)
+  return `${value < 1 ? Math.min(99, percent) : percent}%`
 }
 
 /**
@@ -463,7 +474,7 @@ export function formatMetricValue(
   if (!Number.isFinite(value)) return "–"
   if (kind === "size" || unit === "B") return formatBytes(value)
   if (kind === "time" || unit === "ns") return formatDurationNs(value)
-  if (kind === "check") return `${Math.round(value * 100)}%`
+  if (kind === "check") return formatShare(value)
   const formatted = Number.isInteger(value) ? value.toLocaleString("en-US") : trimFixed(value, 2)
   return unit ? `${formatted} ${unit}` : formatted
 }
@@ -472,31 +483,86 @@ export function formatMetricValue(
 const lighthouseCategory = CategorySchema.extend({ id: z.string(), name: z.undefined().optional() })
   .transform(({ id, ...category }) => ({ ...category, name: id }))
 const feedReport = ReportSchema.extend({ categories: z.array(z.union([CategorySchema, lighthouseCategory])) })
-const feedEnvelope = FeedEnvelopeSchema.extend({ report: feedReport })
+// The report and who ran it are the document, so a bad value there makes it unreadable. In particular a provenance that
+// doesn't decode is never dropped: a reader takes a report without one for a trusted run. The trend and the artifact
+// link only decorate the report, so a bad point or link is left out and the scores stay.
+const feedEnvelope = FeedEnvelopeSchema.extend({
+  report: feedReport,
+  history: z.array(z.unknown()).catch([]).transform((points) =>
+    points.flatMap((point) => {
+      const read = HistoryPointSchema.safeParse(point)
+      return read.success ? [read.data] : []
+    })
+  ),
+  provenance: ProvenanceSchema.extend({ objectUrl: ProvenanceSchema.shape.objectUrl.catch(null) })
+    .nullable().optional().default(null)
+})
+
+/**
+ * What {@link readFeedBody} answers: the document, or the paths of the values that keep it from being read, such as
+ * `report.categories.0.title`. A path never quotes the document.
+ *
+ * @since 1.0.0
+ * @category models
+ */
+export type FeedBodyRead =
+  | { readonly ok: true; readonly envelope: FeedEnvelope }
+  | { readonly ok: false; readonly paths: ReadonlyArray<string> }
+
+const failingPaths = (
+  issues: ReadonlyArray<z.core.$ZodIssue>,
+  parent: ReadonlyArray<PropertyKey> = []
+): Array<string> =>
+  issues.flatMap((issue) => {
+    const path = [...parent, ...issue.path]
+    // A union reports every shape it tried. The one with the fewest problems is the one the value was meant to be.
+    const nearest = issue.code === "invalid_union"
+      ? [...issue.errors].sort((a, b) => a.length - b.length)[0]
+      : undefined
+    return nearest === undefined ? [path.join(".") || "document"] : failingPaths(nearest, path)
+  })
+
+/**
+ * Reads a repository feed document body, and says which values are wrong when it can't. A publisher calls it before
+ * it replaces a good report; a reader that only needs the report calls {@link decodeFeedBody}.
+ *
+ * @since 1.0.0
+ * @category helpers
+ */
+export function readFeedBody(body: unknown): FeedBodyRead {
+  const envelope = feedEnvelope.safeParse(body)
+  if (envelope.success) return { ok: true, envelope: envelope.data }
+  const bare = feedReport.safeParse(body)
+  if (bare.success) {
+    return {
+      ok: true,
+      envelope: {
+        report: bare.data,
+        commit: null,
+        branch: null,
+        updatedAt: null,
+        history: [],
+        rules: null,
+        provenance: null
+      }
+    }
+  }
+  const wrapped = typeof body === "object" && body !== null && "report" in body
+  return { ok: false, paths: [...new Set(failingPaths((wrapped ? envelope : bare).error.issues))] }
+}
 
 /**
  * Decodes a repository feed document body into a normalized {@link FeedEnvelope}.
  * Accepts either a bare Uphill `report.json` or an envelope `{ report, commit, branch, history, rules }`.
+ * A history point or artifact link that doesn't decode is left out. `undefined` means the document can't be read,
+ * which is not the same as no document: {@link readFeedBody} says why.
  *
  * @since 1.0.0
  * @category helpers
  */
 export function decodeFeedBody(body: unknown): FeedEnvelope | undefined {
-  const envelope = feedEnvelope.safeParse(body)
-  if (envelope.success) return envelope.data
-  const bare = feedReport.safeParse(body)
-  if (bare.success) {
-    return {
-      report: bare.data,
-      commit: null,
-      branch: null,
-      updatedAt: null,
-      history: [],
-      rules: null,
-      provenance: null
-    }
-  }
-  return undefined
+  const read = readFeedBody(body)
+  return read.ok ? read.envelope : undefined
 }
 
 /**

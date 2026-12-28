@@ -816,7 +816,7 @@
       "name": "@smthrs/rpc",
       "version": "0.0.0",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30",
+        "@smthrs/canonical": "workspace:*",
         "string-width": "9.0.0",
         "zod": "4.6.7",
       },

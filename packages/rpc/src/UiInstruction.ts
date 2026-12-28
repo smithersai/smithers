@@ -9,8 +9,8 @@
  */
 
 import { z } from "zod"
-import { FORM_INSTRUCTION_FIELDS } from "./FormInstructions.generated.ts"
-export { FORM_INSTRUCTION_FIELDS } from "./FormInstructions.generated.ts"
+import { FORM_INSTRUCTION_FIELDS } from "./FormInstructions.ts"
+export { FORM_INSTRUCTION_FIELDS } from "./FormInstructions.ts"
 
 /**
  * The Appendix B.1 rows the app agent may run for its author, with the payload

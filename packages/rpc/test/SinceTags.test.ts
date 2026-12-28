@@ -31,8 +31,8 @@ describe("the exports in this package", () => {
   })
 })
 
-test("generated form instructions retain their formatting", () => {
-  const path = "src/FormInstructions.generated.ts"
+test("form instructions retain their formatting", () => {
+  const path = "src/FormInstructions.ts"
   const source = readFileSync(join(packageRoot, path), "utf8")
   const format = (input: string) =>
     execFileSync(process.execPath, [fileURLToPath(import.meta.resolve("dprint/bin.cjs")), "fmt", "--stdin", path], {

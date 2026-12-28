@@ -44,11 +44,15 @@ export interface UntrustedUphillRun {
 export interface ExtractedUphill {
   readonly hasFeed: boolean
   readonly envelope: Uphill.FeedEnvelope | undefined
+  /** The trusted report is published, but its document can't be read. */
+  readonly unreadable: boolean
   readonly overall: number | null
   readonly band: Uphill.ScoreBand
   readonly updatedAt: string | null
   readonly history: ReadonlyArray<Uphill.HistoryPoint>
   readonly untrustedRuns: ReadonlyArray<UntrustedUphillRun>
+  /** Community runs that arrived, but whose documents can't be read. */
+  readonly unreadablePreviews: ReadonlyArray<string>
   readonly indexRefs: UphillIndexRefs
   readonly previewCount: number
 }
@@ -121,10 +125,14 @@ export const extractUphill = (
   const mainDoc = byName.get(Uphill.UPHILL_FEED_NAME) ?? byName.get("uphill/latest")
   const historyDoc = byName.get(Uphill.UPHILL_HISTORY_FEED_NAME)
   const untrustedRuns: Array<UntrustedUphillRun> = []
+  const unreadablePreviews: Array<string> = []
   for (const doc of byName.values()) {
     if (!Uphill.isUphillPreviewName(doc.name)) continue
     const decoded = Uphill.decodeFeedBody(doc.body)
-    if (decoded === undefined) continue
+    if (decoded === undefined) {
+      unreadablePreviews.push(doc.name)
+      continue
+    }
     const runOverall = Uphill.overallScore(decoded.report)
     const runFailed = decoded.report.categories.some((c) => c.error != null) && runOverall === null
     untrustedRuns.push({
@@ -145,14 +153,17 @@ export const extractUphill = (
 
   const envelope = mainDoc === undefined ? undefined : Uphill.decodeFeedBody(mainDoc.body)
   if (envelope === undefined) {
+    const unreadable = mainDoc !== undefined
     return {
-      hasFeed: previewCount > 0,
+      hasFeed: unreadable || previewCount > 0,
       envelope: undefined,
+      unreadable,
       overall: null,
       band: "none",
       updatedAt: null,
       history: [],
       untrustedRuns,
+      unreadablePreviews,
       indexRefs,
       previewCount,
     }
@@ -164,11 +175,13 @@ export const extractUphill = (
   return {
     hasFeed: true,
     envelope,
+    unreadable: false,
     overall,
     band: Uphill.scoreBand(overall, failed),
     updatedAt: envelope.updatedAt ?? mainDoc!.updatedAt,
     history,
     untrustedRuns,
+    unreadablePreviews,
     indexRefs,
     previewCount,
   }

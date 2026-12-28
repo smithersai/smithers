@@ -687,7 +687,7 @@ const flowCommand = (row: CatalogDescriptor): Bind => (grant, { api }) => {
       if (row.name === "flow.edit" && model.system) return { refusal: `${FlowEdit.flowTitle(name)} is built in` }
       const now = yield* Clock.currentTimeMillis
       if (row.name === "flow.edit") {
-        const draft = FlowEdit.flowEditTodoInput(name, input.request!, input.diff)
+        const draft = FlowEdit.flowEditTodoInput(model, input.request!, input.diff)
         const request = catalogRequest(catalogDescriptors.find((entry) => entry.name === "todo.new")!, draft)
         return confirmed(yield* api(request.path, { ...request, idempotencyKey: `chat:${grant.turnId}:${ordinal}` }))
       }

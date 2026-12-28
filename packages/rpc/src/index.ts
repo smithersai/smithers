@@ -2,8 +2,8 @@
  * The root entry point of @smthrs/rpc. Consumers import this entry, never a deep path.
  * Each module is a namespace, so names stay qualified (`ConfiguredModel.planModelBinding`).
  *
- * One module stays off the root: `FormInstructions.generated.ts` is generated data whose one
- * export, `FORM_INSTRUCTION_FIELDS`, is part of {@link UiInstruction}.
+ * One module stays off the root: the one export of `FormInstructions.ts`, `FORM_INSTRUCTION_FIELDS`,
+ * is part of {@link UiInstruction}.
  *
  * @since 1.0.0
  */

@@ -253,6 +253,48 @@ describe("uphill plugin model", () => {
       { actor: "bare", overall: null, band: "failed", commit: null },
     ])
     expect(loaded.untrustedRuns[0]!.envelope.provenance?.gateEligible).toBe(false)
+    expect(loaded.unreadable).toBe(false)
+    expect(loaded.unreadablePreviews).toEqual(["uphill/untrusted-invalid"])
+  })
+
+  test("says a published report can't be read instead of claiming there is none", () => {
+    const row = (body: unknown): FeedDocument => ({
+      id: "1",
+      repo: "acme/app",
+      name: "uphill",
+      body,
+      updatedAt: "2026-11-26T18:00:00Z",
+    })
+    const misspelled = { categories: [{ name: "speed", title: "Speed", score: "94" }] }
+    for (const body of [misspelled, { report: misspelled }, { notAReport: true }, null]) {
+      expect(extractUphill([row(body)])).toMatchObject({
+        hasFeed: true,
+        unreadable: true,
+        envelope: undefined,
+        overall: null,
+        band: "none",
+        previewCount: 0,
+      })
+    }
+    expect(extractUphill([row(SAMPLE_REPORT)])).toMatchObject({ hasFeed: true, unreadable: false, overall: 82 })
+  })
+
+  test("keeps the scorecard when a trend point or an artifact link is malformed", () => {
+    const extracted = extractUphill([{
+      id: "1",
+      repo: "acme/app",
+      name: "uphill",
+      body: {
+        ...PR2_COMMUNITY_ENVELOPE,
+        history: [{ commit: "aaa1111", overall: "75" }, { commit: "bbb2222", overall: 80, scores: {} }],
+        provenance: { ...PR2_COMMUNITY_ENVELOPE.provenance, objectUrl: "javascript:alert(1)" },
+      },
+      updatedAt: "2026-11-26T18:00:00Z",
+    }])
+    expect(extracted).toMatchObject({ hasFeed: true, unreadable: false, overall: 82 })
+    expect(extracted.history.map((point) => point.commit)).toEqual(["bbb2222"])
+    expect(extracted.envelope?.provenance).toMatchObject({ gateEligible: false, actor: "roninjin10" })
+    expect(extracted.envelope?.provenance?.objectUrl ?? null).toBeNull()
   })
 
   test("returns empty state when no valid uphill feed exists", () => {
@@ -260,6 +302,7 @@ describe("uphill plugin model", () => {
       { id: "1", repo: "acme/app", name: "wiki", body: { notes: [] }, updatedAt: "2026-11-26T18:00:00Z" },
     ])
     expect(extracted.hasFeed).toBe(false)
+    expect(extracted.unreadable).toBe(false)
     expect(extracted.overall).toBeNull()
     expect(extracted.band).toBe("none")
     expect(extracted.previewCount).toBe(0)

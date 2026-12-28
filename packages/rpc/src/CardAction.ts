@@ -38,7 +38,7 @@ export type CatalogTag =
   | "secrets.bind"
 
 /**
- * An action form field.
+ * An action form field. A `secret` field is empty when it opens, so decoding drops any `value` it carries.
  * @since 1.0.0
  * @category schemas
  */
@@ -50,6 +50,10 @@ export const FormFieldSchema = z.object({
   required: z.boolean(),
   value: z.string().optional(),
   multiline: z.boolean().optional()
+}).overwrite((field) => {
+  if (field.kind !== "secret") return field
+  const { value: _value, ...empty } = field
+  return empty
 })
 
 /**
@@ -108,8 +112,12 @@ const historicalSettings = [
   "settings.setup",
   "settings.fast-model"
 ] as const
-const recordedSecretArgs = (tag: string, args: Readonly<Record<string, string>> = {}): Record<string, string> => {
+const publicSecretArgs = (args: Readonly<Record<string, string>>): Record<string, string> => {
   const { value: _value, key: _key, token: _token, ...publicArgs } = args
+  return publicArgs
+}
+const recordedSecretArgs = (tag: string, args: Readonly<Record<string, string>> = {}): Record<string, string> => {
+  const publicArgs = publicSecretArgs(args)
   const operation = tag.slice("secrets.".length)
   return {
     ...publicArgs,
@@ -125,9 +133,13 @@ const recordedSecretArgs = (tag: string, args: Readonly<Record<string, string>> 
       {})
   }
 }
+// The two doors a person types a secret into. Its value arrives as form input, never as an argument on the button.
+const takesSecret = (tag: string, args: Readonly<Record<string, string>> | undefined): boolean =>
+  tag === "secrets" || tag === "settings.model-key" || (tag === "settings" && args?.operation === "model-key")
 /**
  * An action already filtered for the viewer by its Container. `args` are bound by the Container, such as
- * `{ n: "12", wait: "w-3" }`; the View passes them back unchanged with its form input.
+ * `{ n: "12", wait: "w-3" }`; the View passes them back unchanged with its form input. A button that sets a secret
+ * keeps its name and scope and loses any `value`, `key` or `token` bound to it.
  * @since 1.0.0
  * @category schemas
  */
@@ -154,6 +166,10 @@ export const ActionSchema = z.object({
   disabled: z.object({ reason: z.string() }).optional(),
   input: z.array(FormFieldSchema).optional()
 }).overwrite((action) =>
+  action.args !== undefined && takesSecret(action.tag, action.args)
+    ? { ...action, args: publicSecretArgs(action.args) }
+    : action
+).overwrite((action) =>
   historicalPullNavigation.some((tag) => tag === action.tag) ?
     {
       ...action,

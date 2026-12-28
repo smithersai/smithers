@@ -145,6 +145,90 @@ describe("Uphill wire contracts", () => {
     expect(decoded?.rules).toBe("# Uphill rules")
   })
 
+  describe("a bad value beside a good report", () => {
+    const envelope = {
+      report: sampleReport,
+      commit: "ac66366",
+      provenance: { trust: "trusted_maintainer", gateEligible: true, cacheWriteAllowed: true, actor: "will" }
+    }
+
+    test("loses only the history points that don't decode", () => {
+      const good = { commit: "1111111", overall: 78, scores: { footprint: 65 } }
+      const decoded = Uphill.decodeFeedBody({
+        ...envelope,
+        history: [good, { overall: 80 }, null, { commit: "2222222", scores: { footprint: "high" } }]
+      })
+      expect(decoded?.history.map(({ commit }) => commit)).toEqual(["1111111"])
+      expect(Uphill.overallScore(decoded!.report)).toBe(85)
+    })
+
+    test.each([["an object", { "0": {} }], ["text", "none"], ["null", null]])(
+      "reads a history that is %s as no history",
+      (_name, history) => {
+        const decoded = Uphill.decodeFeedBody({ ...envelope, history })
+        expect(decoded?.history).toEqual([])
+        expect(decoded?.commit).toBe("ac66366")
+      }
+    )
+
+    test("drops an artifact link that isn't http(s), and keeps who ran the report", () => {
+      const withLink = (objectUrl: unknown) =>
+        Uphill.decodeFeedBody({ ...envelope, provenance: { ...envelope.provenance, objectUrl } })?.provenance
+      const url = "https://smithers.sh/objects/report.json"
+      expect(withLink(url)?.objectUrl).toBe(url)
+      for (const bad of ["javascript:alert(1)", "data:text/html,x", "/objects/report.json", 7]) {
+        expect(withLink(bad)).toEqual({
+          trust: "trusted_maintainer",
+          gateEligible: true,
+          cacheWriteAllowed: true,
+          runner: null,
+          actor: "will",
+          objectUrl: null,
+          sha256: null
+        })
+      }
+      expect(Uphill.ProvenanceSchema.safeParse({ ...envelope.provenance, objectUrl: "javascript:alert(1)" }).success)
+        .toBe(false)
+    })
+
+    // A reader takes a report with no provenance for a trusted run, so an unknown trust can't be dropped.
+    test("never turns an unknown trust into no provenance", () => {
+      const body = { ...envelope, provenance: { ...envelope.provenance, trust: "self_declared" } }
+      expect(Uphill.decodeFeedBody(body)).toBeUndefined()
+      expect(Uphill.readFeedBody(body)).toEqual({ ok: false, paths: ["provenance.trust"] })
+    })
+  })
+
+  describe("why a document can't be read", () => {
+    const pathsOf = (body: unknown) => {
+      const read = Uphill.readFeedBody(body)
+      return read.ok ? [] : read.paths
+    }
+
+    test("names each wrong value by its path, in a bare report and in an envelope", () => {
+      expect(pathsOf({ report: {} })).toEqual(["report.categories"])
+      expect(pathsOf({ report: { categories: [{ name: "docs" }] } })).toEqual(["report.categories.0.title"])
+      expect(pathsOf({ report: { categories: [{ id: "docs" }] } })).toEqual(["report.categories.0.title"])
+      expect(pathsOf({ categories: [{ name: "docs", title: "Docs" }, { name: "speed", score: "fast" }] }))
+        .toEqual(["categories.1.title", "categories.1.score"])
+      expect(pathsOf({ report: sampleReport, commit: 7, rules: {} })).toEqual(["commit", "rules"])
+      expect(pathsOf({ notes: [] })).toEqual(["categories"])
+      for (const body of [null, "report", 7, []]) expect(pathsOf(body)).toEqual(["document"])
+    })
+
+    test("names a value once, and never quotes it", () => {
+      const metric = { name: "keys", title: "Keys", kind: "count", items: [{ name: "a", value: "sk-live" }] }
+      const paths = pathsOf({ report: { categories: [{ name: "docs", title: "Docs", metrics: [metric] }] } })
+      expect(paths).toEqual(["report.categories.0.metrics.0.items.0.value"])
+    })
+
+    test("answers the envelope decodeFeedBody does when it can be read", () => {
+      for (const body of [sampleReport, { report: sampleReport, commit: "ac66366", history: [{}] }]) {
+        expect(Uphill.readFeedBody(body)).toEqual({ ok: true, envelope: Uphill.decodeFeedBody(body) })
+      }
+    })
+  })
+
   test("returns undefined for non-uphill payloads", () => {
     expect(Uphill.decodeFeedBody(null)).toBeUndefined()
     expect(Uphill.decodeFeedBody({ notes: [] })).toBeUndefined()
@@ -198,6 +282,37 @@ describe("Uphill formatting edge cases", () => {
     expect(Uphill.formatMetricValue(42, "count", "ops/s")).toBe("42 ops/s")
     expect(Uphill.formatMetricValue(Number.NaN, "count")).toBe("–")
     expect(Uphill.formatMetricValue(undefined, "count")).toBe("–")
+  })
+})
+
+describe("Uphill rounding", () => {
+  test.each([
+    [999.4, "999 B"],
+    [999.5, "1 kB"],
+    [999_949, "999.9 kB"],
+    [999_950, "1 MB"],
+    [-999_950, "-1 MB"],
+    [999_994_999, "999.99 MB"],
+    [999_995_000, "1 GB"],
+    [1_500_000_000_000, "1500 GB"]
+  ])("%d bytes is %s", (bytes, text) => {
+    expect(Uphill.formatBytes(bytes)).toBe(text)
+  })
+
+  test.each([
+    [999.5, "1 µs"],
+    [999_950, "1 ms"],
+    [999_995_000, "1 s"],
+    [90_000_000_000, "90 s"]
+  ])("%d nanoseconds is %s", (ns, text) => {
+    expect(Uphill.formatDurationNs(ns)).toBe(text)
+  })
+
+  test("a check reads 100% only when it is complete", () => {
+    const shown = (value: number) => Uphill.formatMetricValue(value, "check")
+    expect([0.99, 0.995, 0.999999, 1].map(shown)).toEqual(["99%", "99%", "99%", "100%"])
+    // Rounding every value down would show 56% and 28% here: 0.57 * 100 is 56.99999999999999.
+    expect([0, 0.004, 0.29, 0.57, 0.855, 1.2].map(shown)).toEqual(["0%", "0%", "29%", "57%", "86%", "120%"])
   })
 })
 

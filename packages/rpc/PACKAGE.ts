@@ -96,6 +96,32 @@ const unitTests = Smithers.Vitest({
   cwd
 }).provide(catalogCli, catalogTui, removedApp, removedTuiPages)
 
+// The model host's sources and the registry's paths, which the contract suite compares with this package's copies.
+const modelHost = Smithers.Filegroup({
+  cwd: "packages/smithers/agent/model-host",
+  srcs: [Smithers.glob("src/**/*.ts"), Smithers.file("package.json")]
+})
+const registry = Smithers.Filegroup({
+  cwd: "packages/smithers/agent/registry",
+  srcs: [Smithers.file("src/Descriptor.ts")]
+})
+
+/**
+ * What this package promises the model host, and the inputs this file declares. It runs under Node's own test runner,
+ * so the host and the build system stay out of the portable suite's dependency graph.
+ *
+ * @since 1.0.0
+ * @category test
+ */
+const contractTests = Smithers.NodeTest({
+  runtime: Smithers.Runtime.Node({ version: ">=26.15.1", imports: ["vibelang/register"] }),
+  runner: Smithers.testRunner([Smithers.file("test/WorkspaceContracts.test.mjs")]),
+  srcs: [sources, Smithers.file("PACKAGE.ts"), Smithers.file("src/catalog/cuts.json"), ...project],
+  // The suite expands this file's declarations and loads the workspace packages behind the host.
+  cache: false,
+  cwd
+}).provide(modelHost, registry)
+
 /**
  * Incremental performance benchmarks for wire-contract codecs and guards.
  *
@@ -210,13 +236,15 @@ const securityReview = Smithers.SecurityReview({
       lookFor: [
         "A url, htmlUrl, avatarUrl, iconUrl, installUrl or streamUrl field typed z.string() with no scheme refinement.",
         "A link schema in RepositoryHome that accepts a scheme other than http or https.",
-        "MythicalIssueSchema.url or MythicalPullRequestSchema.url typed bare z.string() and rendered as an issue or pull request link."
+        "MythicalIssueSchema.url or MythicalPullRequestSchema.url typed bare z.string() and rendered as an issue or pull request link.",
+        "ProvenanceSchema.objectUrl in Uphill typed bare z.string(), or a feed decoder that keeps one HttpUrlSchema refuses."
       ],
       paths: [
         "src/Cards.ts",
         "src/SubagentCard.ts",
         "src/RepositoryHome.ts",
         "src/Mythical.ts",
+        "src/Uphill.ts",
         "src/WebUrl.ts"
       ]
     },
@@ -283,13 +311,15 @@ const { importRules, jevRules } = SdkRules({
  */
 export const Package = Smithers.Package({
   targets: {
-    ...Smithers.Target.mergeAll({ bench, check, unitTests }).provide(...Object.values(workspaceSources)),
+    ...Smithers.Target.mergeAll({ bench, check, contractTests, unitTests }).provide(...Object.values(workspaceSources)),
     lint,
     fmt,
     docs,
     docsFiles,
     catalogCli,
     catalogTui,
+    modelHost,
+    registry,
     removedApp,
     removedTuiPages,
     importRules,

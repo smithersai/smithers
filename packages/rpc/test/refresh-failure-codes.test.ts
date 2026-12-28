@@ -63,6 +63,22 @@ describe("failure-code refresh CLI", () => {
     }
   })
 
+  test.each([["--from"], ["--check", "--from"], ["--from", "--check"], ["--from", ""]])(
+    "prints how to use it when --from names no source: %s %s",
+    (...args) => {
+      const files = fixture()
+      try {
+        const refused = files.run(...args.filter((arg) => arg !== undefined))
+        expect(refused.status).toBe(1)
+        expect(refused.stderr).toContain("--from <plue checkout")
+        expect(refused.stderr).not.toContain("TypeError")
+        expect(existsSync(files.vendored)).toBe(false)
+      } finally {
+        rmSync(files.root, { recursive: true, force: true })
+      }
+    }
+  )
+
   test("writes a faithful vendored document and checks both generated artifacts without modifying them", () => {
     const files = fixture()
     try {

@@ -228,8 +228,8 @@ const main = async () => {
   const args = process.argv.slice(2)
   const check = args.includes("--check")
   const fromIndex = args.indexOf("--from")
-  const from = fromIndex < 0 ? null : args[fromIndex + 1]
-  if (from === null && !check) {
+  const from = fromIndex < 0 ? null : args[fromIndex + 1] ?? ""
+  if (from === "" || from?.startsWith("--") || (from === null && !check)) {
     console.error("refresh-failure-codes: --from <plue checkout, its docs/failure-codes.json, or an https:// origin> is required")
     process.exit(1)
   }

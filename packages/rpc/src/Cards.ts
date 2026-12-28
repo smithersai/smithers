@@ -31,6 +31,7 @@ import { FactoryRuleSchema } from "./FactoryProjection.ts"
 import { FileCardSchema } from "./FileCard.ts"
 import { gatewayCardPayload, GatewayCardWorkspaceIdSchema } from "./GatewayWorkspace.ts"
 import { StatusRollupSchema } from "./Health.ts"
+import { isSecretField, isSecretReference } from "./internal/secretFields.ts"
 import { HARNESS_IDS } from "./LocalApp.ts"
 import { LSP_DIAGNOSTICS_CAP, LspDiagnosticSchema, LspHoverSchema } from "./LocalLsp.ts"
 import { PLUE_FAULTS } from "./PlueFailureCodes.ts"
@@ -2443,25 +2444,60 @@ export const LEGACY_CARD_KINDS = [
 ] as const
 const retiredKinds = new Set<string>(LEGACY_CARD_KINDS)
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
+const without = (value: unknown, names: ReadonlySet<string>): unknown =>
+  isRecord(value) ? Object.fromEntries(Object.entries(value).filter(([name]) => !names.has(name))) : value
+
+const edit = (
+  value: Record<string, unknown>,
+  name: string,
+  change: (field: unknown) => unknown
+): Record<string, unknown> => Object.hasOwn(value, name) ? { ...value, [name]: change(value[name]) } : value
+
+/** Drops each text field named for a secret, at any depth. A field that only names one, such as `credential`, stays. */
+const withoutSecrets = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(withoutSecrets)
+  if (!isRecord(value)) return value
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([name, field]) =>
+      typeof field === "string" && isSecretField(name) && !isSecretReference(name)
+        ? []
+        : [[name, withoutSecrets(field)]]
+    )
+  )
+}
+
+const writeOnlyNames = (fields: unknown): ReadonlySet<string> =>
+  new Set(
+    Array.isArray(fields)
+      ? fields.flatMap((field) => isRecord(field) && field.kind === "write-only" ? [String(field.name)] : [])
+      : []
+  )
+
+/** A retired form's own write-only fields, whatever they are called: the rule a live form refuses its row for. */
+const withoutWriteOnlyValues = (payload: Record<string, unknown>): Record<string, unknown> => {
+  const names = writeOnlyNames(payload.fields)
+  const drop = (values: unknown): unknown => without(values, names)
+  const nested = payload.payloadField
+  return edit(edit(payload, "draft", drop), "given", (values) => {
+    const given = drop(values)
+    return isRecord(given) && typeof nested === "string" ? edit(given, nested, drop) : given
+  })
+}
+
+const envValue: ReadonlySet<string> = new Set(["value"])
+
 // Preserve historical content without reviving stored credential values.
 const recordedCardPayload = (kind: unknown, value: unknown): unknown => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return value
-  const payload = value as Record<string, unknown>
-  if (kind === "models" || kind === "model-call" || kind === "agent-models") {
-    const { apiKey: _apiKey, ...recorded } = payload
-    return recorded
-  }
-  if (kind === "env" && Array.isArray(payload.vars)) {
-    return {
-      ...payload,
-      vars: payload.vars.map((entry: unknown) => {
-        if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return entry
-        const { value: _value, ...metadata } = entry as Record<string, unknown>
-        return metadata
-      })
-    }
-  }
-  return value
+  if (!isRecord(value)) return withoutSecrets(value)
+  const recorded = kind === "flow-form"
+    ? withoutWriteOnlyValues(value)
+    : kind === "env"
+    ? edit(value, "vars", (vars) => Array.isArray(vars) ? vars.map((entry: unknown) => without(entry, envValue)) : vars)
+    : value
+  return withoutSecrets(recorded)
 }
 
 const retiredFlows = new Set<string>([

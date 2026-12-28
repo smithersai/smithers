@@ -25,7 +25,7 @@ function UphillBody({ tab, repository }: { readonly tab: UphillTab; readonly rep
   const hasCommunitySection = state.untrustedRuns.length > 0 ||
     state.pendingPreviews.length > 0 ||
     state.failedPreviews.length > 0
-  if (!state.hasFeed || (state.envelope === undefined && !hasCommunitySection)) {
+  if (!state.hasFeed || (state.envelope === undefined && !state.unreadable && !hasCommunitySection)) {
     return (
       <EmptyState
         title="No backpressure audit published yet"
@@ -63,6 +63,8 @@ function UphillBody({ tab, repository }: { readonly tab: UphillTab; readonly rep
             onSelectCategory={(category) => tab.actions.selectCategory(repository, category)}
           />
         </>
+      ) : state.unreadable ? (
+        <EmptyState title="Audit report can't be read" description="Publish it again." />
       ) : (
         <EmptyState
           title="No trusted baseline report yet"

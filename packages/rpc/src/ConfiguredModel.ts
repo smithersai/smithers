@@ -21,8 +21,11 @@
 
 import { z } from "zod"
 import { ModelIdSchema } from "./AgentRoles.ts"
+import { isSecretField } from "./internal/secretFields.ts"
+import { textPrefix } from "./internal/textPrefix.ts"
 import { PLUE_FAULTS } from "./PlueFailureCodes.ts"
 import type { PlueFault } from "./PlueFailureCodes.ts"
+import { faultOfStatus } from "./Refusal.ts"
 import type { WorkerFailureCode } from "./WorkerFailureCodes.ts"
 
 /**
@@ -445,19 +448,22 @@ export const ModelCredentialReceiptSchema = z.discriminatedUnion("state", [
  */
 export const MODEL_EXTRA_BODY_MAX_BYTES = 2048
 
-// A field whose name says it holds a credential: a key never rides a record, whose credential is a name.
-const credentialField = /api[-_]?key|secret|password|authorization|bearer|byok|credential|access[-_]?token/i
+// A field whose name says it holds a credential: a key never rides a record, whose credential is a name. A gateway's
+// `byok` and `credential` objects carry keys too, so a record refuses what a recorded card only cuts.
+const isCredentialField = (name: string): boolean => isSecretField(name) || /byok|credential/i.test(name)
 
 const namesCredential = (value: unknown): boolean =>
   Array.isArray(value)
     ? value.some(namesCredential)
     : typeof value === "object" && value !== null &&
-      Object.entries(value).some(([name, field]) => credentialField.test(name) || namesCredential(field))
+      Object.entries(value).some(([name, field]) => isCredentialField(name) || namesCredential(field))
 
 /**
  * Validates provider and gateway extensions to generation requests, such as routing preferences.
  * Evaluation plans refuse this field. The JSON object is limited to {@link MODEL_EXTRA_BODY_MAX_BYTES}
- * bytes and may contain no field named for a credential. The protocol's own fields always win.
+ * bytes and may contain no field named for a credential at any depth: a key, secret, password, cookie, JWT or
+ * token. Counts and tokenizer settings, such as `max_tokens` or `eos_token`, are allowed. The protocol's own fields
+ * always win.
  *
  * @since 1.0.0
  * @category schemas
@@ -630,14 +636,6 @@ export type SeatAssignment = z.infer<typeof SeatAssignmentSchema>
  * @category constants
  */
 export const MODEL_TEST_DEADLINE_MS = 15_000
-/**
- * The ceiling of a test request body: a composed decision request carries a
- * state of up to {@link MODEL_CALL_STATE_MAX_BYTES} plus its questions.
- *
- * @since 1.0.0
- * @category constants
- */
-export const MODEL_TEST_BODY_MAX_BYTES = 64 * 1024
 /**
  * The output a generation test asks for, in tokens.
  *
@@ -1328,7 +1326,8 @@ export type ModelTestFailure = z.infer<typeof ModelTestFailureSchema>
 /**
  * Whose problem a model failure is. An exhaustive switch, so a new code does
  * not compile until it has a fault. An unset key is the reader's own on their
- * machine and the deployment's on the Worker.
+ * machine and the deployment's on the Worker. A provider's 5xx is always the
+ * provider's; {@link faultOfStatus} says which statuses are worth waiting on.
  *
  * @since 1.0.0
  * @category conversions
@@ -1342,7 +1341,7 @@ export const modelFailureFault = (failure: ModelTestFailure, host: ModelHost): P
     case "timeout":
       return "dependency"
     case "refused":
-      return failure.status === 429 ? "wait" : failure.status >= 500 ? "dependency" : "user"
+      return failure.status >= 500 ? "dependency" : faultOfStatus(failure.status)
     case "invalid":
       return "user"
     case "credential_unknown":
@@ -1459,20 +1458,29 @@ export const modelCredentialParts = (secret: string): ReadonlyArray<string> => {
  */
 export const MODEL_CREDENTIAL_CUT_MIN = 6
 
+const endsWith = (out: ReadonlyArray<string>, part: string): boolean => {
+  for (let back = 1; back <= part.length; back++) if (out[out.length - back] !== part[part.length - back]) return false
+  return true
+}
+
 /** Cut every secret and account identity of at least {@link MODEL_CREDENTIAL_CUT_MIN} characters from a provider echo.
+ * Its cost grows with the text's length, however deeply an endpoint nests one echo inside another.
  * @since 1.0.0
  * @category conversions
  */
 export const cutModelCredential = (text: string, secret: string): string => {
   const parts = modelCredentialParts(secret).filter((part) => part.length >= MODEL_CREDENTIAL_CUT_MIN)
   let kept = text
-  // Again until none is left: cutting one echo out can join the halves of another.
-  let previous: string
-  do {
-    previous = kept
-    for (const part of parts) kept = kept.split(part).join("")
-  } while (previous !== kept)
-  return kept
+  for (const part of parts) kept = kept.split(part).join("")
+  if (!parts.some((part) => kept.includes(part))) return kept
+  // Cutting one echo out joined the halves of another. Rebuild the text a character at a time and drop a part as soon
+  // as its last character completes it, so nothing already kept can hold one and one pass is enough.
+  const out: Array<string> = []
+  for (const unit of kept.split("")) {
+    out.push(unit)
+    for (const part of parts) if (endsWith(out, part)) out.length -= part.length
+  }
+  return out.join("")
 }
 
 /**
@@ -1483,7 +1491,7 @@ export const cutModelCredential = (text: string, secret: string): string => {
  * @category conversions
  */
 export const scrubModelSample = (text: string, secret: string): string =>
-  cutModelCredential(text, secret).replace(/\s+/g, " ").trim().slice(0, MODEL_TEST_SAMPLE_MAX)
+  textPrefix(cutModelCredential(text, secret).replace(/\s+/g, " ").trim(), MODEL_TEST_SAMPLE_MAX)
 
 /**
  * Where a model's requests go, once its credential allowed it.

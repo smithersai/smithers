@@ -13,7 +13,8 @@ Built as a first-party UI plugin on the public `@smthrs/plugin` interface (rulin
 - **View (`uphill/scorecard`)**: mounted at `/$owner/$repo/-/uphill`, rendering `@smthrs/ui`'s `<UphillScorecard />` over the repository's eager `core/feeds` index (`uphill`, `uphill-index`, `uphill-index-maintainers`) and on-demand `core/feed` subscriptions (`uphill/untrusted-*` community previews and `uphill/history`, decoded by `@smthrs/rpc`'s `Uphill`). On-demand `core/feed` shapes open only while the scorecard view listens and close when the viewer leaves.
 - **Repository tab (`repo.tabs`)**: listens only to `core/feeds` and shows `Uphill` whenever a canonical `uphill` report or indexed community preview exists, displaying the 0–100 score badge (`good` >= 90, `warn` >= 50, `poor` < 50) strictly for the trusted canonical baseline.
 - **Command & keys**: `/uphill` opens the scorecard; `j` and `k` step through category filters.
-- **Safe progress & failure states**: while indexed previews or history are syncing over `core/feed`, the scorecard shows `LoadingBar` and `Skeleton` progress instead of claiming no report exists; refused on-demand reads surface an explicit unavailable notice.
+- **Safe progress & failure states**: while indexed previews or history are syncing over `core/feed`, the scorecard shows `LoadingBar` and `Skeleton` progress instead of claiming no report exists; refused on-demand reads, and community runs whose documents can't be read, surface an explicit unavailable notice.
+- **Unreadable report**: when `uphill` is published but its document can't be read, the tab stays and the scorecard says so. It never says no report exists. A bad history point or artifact link costs only itself.
 
 ## Index and on-demand feed discovery
 
@@ -22,6 +23,7 @@ Built as a first-party UI plugin on the public `@smthrs/plugin` interface (rulin
 - `worker/feeds/UphillIndex.vibe` maintains two lightweight top-level index documents with identical visibility to the rows they reference: `uphill-index` (`visibility = 'public'`) and `uphill-index-maintainers` (`visibility = 'maintainers'`). Each lists bounded references (`{ version: 1, previews, history }`) to `uphill/untrusted-*` and `uphill/history` of the same visibility, serialized under a per-repository advisory lock, written only when changed, and deleted once empty.
 - Both `POST /api/repos/<owner>/<name>/feeds` (`worker/feeds/Api.vibe`) and MCP `audit_report_publish` (`worker/mcp/CloudFactoryTools.vibe`) update the visibility-partitioned indexes inside the same Postgres transaction as the feed document write.
 - Migration `0141_uphill_feed_index` idempotently backfills `uphill-index` and `uphill-index-maintainers` for pre-existing `uphill/untrusted-*` and `uphill/history` rows.
+- `audit_report_publish` checks a report with `Uphill.readFeedBody` before it stores anything. A report the scorecard can't read is refused with `invalid_params` and the paths to fix, and the last good report stays. The feeds endpoint takes a batch from an external collector and doesn't check bodies.
 - Mirror failures in `audit_report_publish` are never ignored: the tool increments `smithers_uphill_feed_mirrors` (`outcome = failed`), logs `uphill.feed_mirror.failed` with safe metadata only, and returns `unavailable` reporting the persisted object key and SHA-256 so callers can retry idempotently.
 
 ## Sandbox & coding agent
@@ -39,6 +41,7 @@ Publish `.uphill/report.json` (either raw or wrapped as `{ report, commit, branc
 - `packages/smithers/ui/tests/uphill.test.tsx`: `UphillGauge` and `UphillScorecard` rendering, deltas, opportunities, changes, and trend sparkline.
 - `apps/mvp/plugins/uphill/src/model.test.ts`, `tab.test.ts`, and `components/Uphill.test.ts`: 100% coverage of index reference merging, on-demand `core/feed` subscription lifecycle, live updates, refusal handling, and local React rendering.
 - `apps/mvp/worker/feeds/UphillIndex.test.ts` and `worker/mcp/CloudFactoryTools.test.ts`: real Postgres + Electric index upkeep, visibility enforcement, `0141_uphill_feed_index` backfill idempotency, and mirror write failure surfacing.
+- `apps/mvp/worker/mcp/AuditReportShape.test.ts`: an unreadable report is refused before storage and the last good one is kept, over real Postgres.
 - `apps/mvp/tests/UphillDiscovery.test.ts`: end-to-end producer-to-feed-to-view tests over real Postgres, Electric, ChatApi, `PluginsUi`, and local React rendering, covering both an existing backfilled report and live updates.
 
 ## Execution provenance and trust isolation

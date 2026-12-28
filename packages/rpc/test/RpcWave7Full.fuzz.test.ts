@@ -17,7 +17,6 @@ import * as SubagentCard from "../src/SubagentCard.ts"
 import * as TodoCard from "../src/TodoCard.ts"
 import * as TodoCommands from "../src/TodoCommands.ts"
 import * as UiInstruction from "../src/UiInstruction.ts"
-import * as UserFailure from "../src/UserFailure.ts"
 
 const executions = Number(process.env.EFFECT_FUZZ_EXECUTIONS ?? (process.env.EFFECT_FUZZ ? "250" : "100"))
 const seed = Number(process.env.EFFECT_FUZZ_SEED ?? "20261125")
@@ -35,18 +34,21 @@ describe("@smthrs/rpc Wave 7 deep fuzz (Mythical, SubagentCard, StackView, UiIns
         owner: Schema.Literals(["acme", "smithersai", "my-org"]),
         repo: Schema.Literals(["app", "smithers", "svc"]),
         state: Schema.Literals([
-          "pending",
           "queued",
-          "planning",
-          "implementing",
+          "skipped",
+          "declined",
+          "cancelled",
+          "running",
+          "delivering",
           "integrating",
           "verifying",
+          "proposing",
+          "waiting",
           "proposed",
-          "merged",
-          "skipped",
-          "failed",
-          "blocked",
-          "parked"
+          "landed",
+          "rejected",
+          "retrying",
+          "blocked"
         ]),
         durationMs: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 500_000 })),
         placementKind: Schema.Literals(["none", "local", "ssh", "cloud"]),
@@ -92,24 +94,20 @@ describe("@smthrs/rpc Wave 7 deep fuzz (Mythical, SubagentCard, StackView, UiIns
             const mach = Mythical.mythicalMachine(placement as never)
             expect(mach === undefined || typeof mach === "string").toBe(true)
 
-            const routeCheck = Mythical.isMythicalMisroute({
-              target: misrouted ? "main" : "mythical",
-              expected: "mythical",
-              actual: misrouted ? "other" : "mythical",
-              expectedTarget: "mythical",
-              actualTarget: misrouted ? "other" : "mythical"
-            } as never)
-            expect(typeof routeCheck).toBe("boolean")
+            for (const as of ["implement", "bug"] as const) {
+              expect(Mythical.isMythicalMisroute({ as, landed: misrouted ? "close" : "change" })).toBe(misrouted)
+            }
+            expect(Mythical.isMythicalMisroute({ as: "close", landed: misrouted ? "change" : "close" })).toBe(misrouted)
+            expect(Mythical.isMythicalMisroute({ as: "feature", landed: misrouted ? "change" : "close" })).toBe(false)
 
             const item = {
               number: 7,
               title: "Ship fuzzing",
               state,
-              reason: state === "skipped" || state === "failed" ? "policy_refusal" : undefined,
+              reason: state === "skipped" || state === "blocked" ? "policy_refusal" : undefined,
               skipReason: state === "skipped" ? "duplicate" : undefined,
-              failure: state === "failed" ? { code: "test_failed", message: "boom" } : undefined,
               issue: { number: 7, title: "Ship fuzzing", url: "https://github.com/acme/app/issues/7" },
-              pr: state === "proposed" || state === "merged"
+              pr: state === "proposed" || state === "landed"
                 ? { number: 8, url: "https://github.com/acme/app/pull/8", state: "open" }
                 : undefined
             } as unknown as Mythical.MythicalItem
@@ -124,8 +122,10 @@ describe("@smthrs/rpc Wave 7 deep fuzz (Mythical, SubagentCard, StackView, UiIns
               accounts: []
             } as unknown as Mythical.MythicalStack
 
-            expect(typeof Mythical.isSettledItemState(state as never)).toBe("boolean")
-            expect(typeof StackView.settled(item)).toBe("boolean")
+            const settled = ["skipped", "declined", "cancelled", "landed", "rejected", "blocked"].includes(state)
+            expect(Mythical.isSettledItemState(state)).toBe(settled)
+            // An open pull request has left the lanes, though a person still decides it.
+            expect(StackView.settled(item)).toBe(settled || state === "proposed")
             expect(StackView.itemStateLabel(item).length).toBeGreaterThan(0)
             expect(StackView.itemTitle(stack, item).length).toBeGreaterThan(0)
             const reason = StackView.itemReason(item)
@@ -171,13 +171,21 @@ describe("@smthrs/rpc Wave 7 deep fuzz (Mythical, SubagentCard, StackView, UiIns
             const heights = SubagentCard.rowHeights(rows, Array.from({ length: count }, (_, i) => i + 1))
             expect(heights.length).toBe(rows.length)
 
+            const changed = `${added > 0 ? ` +${added}` : ""}${removed > 0 ? ` -${removed}` : ""}`
             const entries: ReadonlyArray<SubagentCard.Entry> = [
-              { kind: "tool", tool: "read", target: "src/index.ts" } as unknown as SubagentCard.Entry,
-              { kind: "tool", tool: "edit", target: "src/app.ts", added, removed } as unknown as SubagentCard.Entry,
-              { kind: "tool", tool: "bash", target: "pnpm test" } as unknown as SubagentCard.Entry
+              { kind: "tool", tool: "read", target: "src/index.ts", state: "done" },
+              { kind: "tool", tool: "edit", target: "src/app.ts", state: "done", added, removed },
+              { kind: "tool", tool: "bash", target: "pnpm test", state: "pending" }
             ]
             const act = SubagentCard.activity(entries, 2)
-            expect(act).toBeDefined()
+            expect([act.hidden, act.earlier, act.rows.map(({ branch }) => branch).join("")]).toEqual([
+              1,
+              "… +1 earlier",
+              "├└"
+            ])
+            expect(act.rows[0]).toMatchObject({ mark: "✓", state: "done" })
+            expect(act.rows[0]!.text.endsWith(` src/app.ts${changed}`)).toBe(true)
+            expect(act.rows[1]!.text.endsWith(" pnpm test…")).toBe(true)
             const fList = SubagentCard.files(
               [
                 { path: "src/a.ts", added, removed },
@@ -185,31 +193,40 @@ describe("@smthrs/rpc Wave 7 deep fuzz (Mythical, SubagentCard, StackView, UiIns
               ] as never,
               open
             )
-            expect(fList).toBeDefined()
+            expect(fList?.line).toBe(
+              `${open ? "▾" : "▸"} 2 files +${added + 1}${removed > 0 ? ` -${removed}` : ""}`
+            )
+            expect(fList?.rows).toEqual(
+              open ? [{ branch: "├", text: `src/a.ts${changed}` }, { branch: "└", text: "src/b.ts +1" }] : []
+            )
 
             const sub: SubagentCard.Subagent = {
-              id: "sub-1",
-              name: "worker-1",
-              role: "Fuzzer",
+              title: "Fuzzer",
               status,
               startedAt: 0,
-              finishedAt: status === "done" || status === "failed" ? Math.max(1, now) : undefined,
+              ...(status === "done" || status === "failed" ? { endedAt: Math.max(1, now) } : {}),
               entries,
               files: [{ path: "src/a.ts", added, removed }]
-            } as unknown as SubagentCard.Subagent
+            }
 
             const built = SubagentCard.card(sub, now, { open })
-            expect(built).toBeDefined()
+            expect(built.title).toBe("Fuzzer")
+            // The title, three entries, the files line with its one row when open, and the footer.
+            expect(built.height).toBe(open ? 7 : 6)
             const hdr = SubagentCard.header([status, "done"], now)
             expect(SubagentCard.headerLine(hdr).length).toBeGreaterThan(0)
             expect(SubagentCard.earlierBatches([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], open).length)
               .toBeGreaterThanOrEqual(0)
             expect(SubagentCard.earlierLine(count)).toContain(String(count))
             expect(SubagentCard.finished("Fuzzer", status).line.length).toBeGreaterThan(0)
-            expect(SubagentCard.toast({ title: "Fuzzer", status, startedAt: 0, endedAt: now }, now)).toBeDefined()
-            expect(SubagentCard.counts(added, removed)).toBeDefined()
+            const toast = SubagentCard.toast({ title: "Fuzzer", status, startedAt: 0, endedAt: now }, now)
+            expect(toast.line).toBe(`${toast.glyph} ${toast.text}`)
+            expect(toast.text.startsWith("Fuzzer · ")).toBe(true)
+            expect(toast.text.endsWith(SubagentCard.duration(now))).toBe(true)
+            expect(SubagentCard.counts(added, removed)).toBe(changed)
             expect(SubagentCard.diffCounts("+a\n+b\n-c\n context\n")).toEqual({ added: 2, removed: 1 })
-            expect(SubagentCard.clip("hello world long string", Math.max(1, width))).toBeDefined()
+            const long = "hello world long string"
+            expect(SubagentCard.clip(long, width)).toBe(long.length <= width ? long : `${long.slice(0, width - 1)}…`)
             expect(SubagentCard.duration(now).length).toBeGreaterThan(0)
             return true
           }),
@@ -222,7 +239,8 @@ describe("@smthrs/rpc Wave 7 deep fuzz (Mythical, SubagentCard, StackView, UiIns
   it("UiInstructionFrameSchema, Refusal helpers, TodoCommands, and Card schemas validate valid/invalid shapes consistently", async () => {
     const arb = Arbitrary.schema(
       Schema.Struct({
-        cmd: Schema.Literals(["runs.trace.view", "todo.new", "unknown.cmd"]),
+        // `todo.new` opens a Draft rather than a form, so it is no instruction.
+        cmd: Schema.Literals(["runs.trace.view", "branch.add-to-stack", "todo.new", "unknown.cmd"]),
         extraField: Schema.Literals(["none", "undeclared", "badState", "validState", "nonStringForm"]),
         status: Schema.Literals([200, 400, 401, 403, 404, 409, 422, 429, 500, 502, 503, 504]),
         retryAfter: Schema.Literals(["none", "5", "invalid", "Wed, 21 Oct 2026 07:28:00 GMT"])
@@ -234,8 +252,8 @@ describe("@smthrs/rpc Wave 7 deep fuzz (Mythical, SubagentCard, StackView, UiIns
         arb,
         ({ cmd, extraField, status, retryAfter }) =>
           Effect.sync(() => {
-            expect(typeof UiInstruction.isUiInstructionCommand(cmd)).toBe("boolean")
-            expect(typeof UiInstruction.isFormInstructionCommand(cmd)).toBe("boolean")
+            expect(UiInstruction.isUiInstructionCommand(cmd)).toBe(cmd === "runs.trace.view")
+            expect(UiInstruction.isFormInstructionCommand(cmd)).toBe(cmd === "branch.add-to-stack")
 
             const frame: Record<string, unknown> = { command: cmd }
             if (extraField === "undeclared") frame["nonexistent_xyz"] = "abc"
@@ -243,12 +261,18 @@ describe("@smthrs/rpc Wave 7 deep fuzz (Mythical, SubagentCard, StackView, UiIns
             else if (extraField === "validState") frame["state"] = null
             else if (extraField === "nonStringForm") frame["title"] = 999
             const parsedFrame = UiInstruction.UiInstructionFrameSchema.safeParse(frame)
-            if (cmd === "unknown.cmd" || extraField === "undeclared") {
-              expect(parsedFrame.success).toBe(false)
-            }
+            const declared = cmd === "runs.trace.view" || cmd === "branch.add-to-stack"
+            const accepted = extraField === "none" || (cmd === "runs.trace.view" && extraField === "validState")
+            expect(parsedFrame.success).toBe(declared && accepted)
 
-            const fault = Refusal.faultOfStatus(status)
-            expect(fault).toBeDefined()
+            const faults: Readonly<Record<number, string>> = {
+              429: "wait",
+              500: "bug",
+              502: "dependency",
+              503: "infra",
+              504: "dependency"
+            }
+            expect(Refusal.faultOfStatus(status)).toBe(faults[status] ?? "user")
             const ra = Refusal.retryAfterHeader({
               get: (name) => (name.toLowerCase() === "retry-after" && retryAfter !== "none" ? retryAfter : null)
             })
@@ -264,8 +288,8 @@ describe("@smthrs/rpc Wave 7 deep fuzz (Mythical, SubagentCard, StackView, UiIns
             const restored = Refusal.refusalFromStored(stored)
             expect(restored.code).toBe(ref.code)
             expect(Refusal.statedWords(ref)).toBe(ref.message)
-            expect(typeof Refusal.isCapacityRefusal(ref)).toBe("boolean")
-            expect(typeof Refusal.mayAutoRetry(ref)).toBe("boolean")
+            expect(Refusal.isCapacityRefusal(ref)).toBe(status === 503)
+            expect(Refusal.mayAutoRetry(ref)).toBe(status === 429 && retryAfter === "5")
 
             // Exercise TodoCommands + Card schema safeParse boundaries
             const tc = TodoCommands.todoCard(1, undefined, 0, 1_700_000_000_000)
@@ -280,7 +304,6 @@ describe("@smthrs/rpc Wave 7 deep fuzz (Mythical, SubagentCard, StackView, UiIns
             expect(RepositoryHome.RepositoryHomeSchema.safeParse({}).success).toBe(false)
             expect(LocalApp.RepoSchema.safeParse({}).success).toBe(false)
             expect(LocalLsp.LspHoverSchema ? LocalLsp.LspHoverSchema.safeParse({}).success : false).toBe(false)
-            expect(UserFailure).toBeDefined()
             return true
           }),
         { executions: Math.min(executions, 140), seed: seed + 2 }

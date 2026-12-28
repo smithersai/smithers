@@ -11,7 +11,7 @@ snake_case. Runtime objects strip unknown fields, and enums reject unknown
 values. Contract tests separately reject unexpected fixture fields. These schemas describe projections; callbacks and clients are separate
 from the data and are never persisted with it.
 
-Import a single module, such as `@smthrs/rpc/TodoCard`. The existing persisted `CardSchema` in `Cards` still decodes
+Import a module from the root: `import { TodoCard } from "@smthrs/rpc"`. The existing persisted `CardSchema` in `Cards` still decodes
 recorded cards; view models do not replace that history decoder.
 
 | Module             | Schema and inferred type                     | Data                                                                      |
@@ -35,9 +35,9 @@ recorded cards; view models do not replace that history decoder.
 | SecretsCard        | SecretsCardSchema, SecretsCard               | Secret names, scopes, bound hosts and row actions; no values              |
 | ProposalCard       | ProposalCardSchema, ProposalCard             | Evidence, references, state and the TODO it became                        |
 
-Each module also exports its View's props type, such as `TodoViewProps` or
-`CodeEditorViewProps`, and any card-specific view state, such as `FileView`
-or `RunView`.
+Each module except `ActorChipCard`, `EntryRowCard` and `BranchTreeNodeCard` also
+exports its View's props type, such as `TodoViewProps` or `CodeEditorViewProps`,
+and any card-specific view state, such as `FileView` or `RunView`.
 
 Shared actor, person, state, tone, machine, merge and evidence schemas live in
 `CardPrimitives`. Every agent doing work, Smithers included (`agent:

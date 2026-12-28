@@ -205,3 +205,45 @@ it("registeredAction binds a current or saved action to its current door and ref
   })
   expect(() => registeredAction({ tag: "unknown", label: "Nope" } as never)).toThrow(ZodError)
 })
+
+it("a button that sets a secret loses any value bound to it, under its old tag or its current one", () => {
+  const secret = { value: "sk-live", key: "sk-live", token: "sk-live" }
+  const scoped = { operation: "set", name: "KEY", scope: "main_only", hosts: "api.example.com" }
+  for (
+    const [tag, args, expected] of [
+      ["secrets", { ...scoped, ...secret }, { tag: "secrets", args: scoped }],
+      ["settings.model-key", { role: "jev", ...secret }, {
+        tag: "settings",
+        args: { operation: "model-key", role: "jev" }
+      }],
+      ["settings", { operation: "model-key", role: "jev", ...secret }, {
+        tag: "settings",
+        args: { operation: "model-key", role: "jev" }
+      }]
+    ] as const
+  ) {
+    const saved = ActionSchema.parse({ tag, label: "Set", args })
+    expect(saved).toEqual({ label: "Set", ...expected })
+    expect(ActionSchema.parse(saved)).toEqual(saved)
+  }
+  expect(ActionSchema.parse({ tag: "secrets", label: "Set" })).toEqual({ tag: "secrets", label: "Set" })
+})
+
+it("other buttons keep arguments of the same names", () => {
+  const args = { operation: "parallel", key: "parallel", value: "4", token: "t" }
+  expect(ActionSchema.parse({ tag: "settings", label: "Set", args }).args).toEqual(args)
+  expect(ActionSchema.parse({ tag: "file", label: "Open", args }).args).toEqual(args)
+})
+
+it("a secret field opens empty; other fields keep the text they start with", () => {
+  const field = { name: "value", label: "Value", required: true, value: "typed before" }
+  const parsed = ActionSchema.parse({
+    tag: "secrets",
+    label: "Replace",
+    input: [{ ...field, kind: "secret" }, { ...field, name: "hosts", kind: "text" }]
+  })
+  expect(parsed.input).toEqual([
+    { name: "value", label: "Value", required: true, kind: "secret" },
+    { ...field, name: "hosts", kind: "text" }
+  ])
+})
