@@ -36,6 +36,11 @@ if (fetched._tag === "Text") {
   own origin, so a server that fetches a page of the index fetches only from
   the host the repository named. `url` drops the query and fragment; `path`
   is its path, which names the page.
+- Links can contain balanced parentheses, as in `- [Map](/api/map_(array).md)`.
+  Percent-encode unmatched parentheses as `%28` or `%29`.
+- A backtick fence opens only if the rest of that line contains no backticks.
+  Inline code surrounded by triple backticks leaves later pages visible.
+  A tilde fence can have backticks in its opening line.
 - A fenced code block closes only on the same marker character, repeated at
   least as many times as the opening fence, with no trailing text.
 - The first page at a path wins; links inside fenced code blocks, and lines

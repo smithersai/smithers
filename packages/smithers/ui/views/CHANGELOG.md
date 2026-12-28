@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- `Docs.parse` keeps pages after inline code surrounded by triple backticks
+  and reads links with balanced parentheses.
 - Ordinary view errors keep their correction details instead of being reported
   as memory or stack limits.
 - Async and generator entry points are refused, and reducer thenables fail
