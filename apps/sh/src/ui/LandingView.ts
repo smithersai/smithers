@@ -68,6 +68,7 @@ export const renderLanding = <Msg>(h: Html.H<Msg>) =>
       h.nav.class("landing-top").attr("aria-label", "Site").children(
         h.a.attr("href", "/pricing").attr("target", "_self").children(cloudSalesEnabled(import.meta.env.SH_CLOUD_SALES) ? "Pricing" : "Waitlist"),
         h.a.attr("href", "/docs").attr("target", "_self").children("Docs"),
+        h.a.attr("href", "/brand").attr("target", "_self").children("Brand"),
         h.a.attr("href", SOURCE_URL).children("GitHub"),
       ),
     ),

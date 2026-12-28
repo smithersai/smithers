@@ -4,6 +4,7 @@ for (const [path, product] of [
   ["/", "Smithers"],
   ["/agents", "Agents"],
   ["/open-source", "Open Source"],
+  ["/brand", "Smithers"],
   ["/pricing", "Cloud"],
   ["/cloud", "Cloud"],
 ] as const) {

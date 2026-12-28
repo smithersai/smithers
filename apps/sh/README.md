@@ -40,6 +40,16 @@ With hosting access, sign in at [smithers.sh/app](https://smithers.sh/app). Run 
 - **Bring Your Own Agent + Smithers Code Mode MCP** — run any agent inside the sandbox with preinstalled `smithers-mcp`, or attach an external agent to `/api/mcp` (`smithers_search` + `smithers_execute`).
 - **Pairing without showing the credential** — **MCP / CLI** shows the MCP URL and the attach command; **Copy token** and **Copy command** put the bearer token on the clipboard. The token is never rendered and never held in the app model.
 
+## Brand assets
+
+The [brand page](https://smithers.sh/brand) is a standalone Vite entry. Edit
+[the shared SVG artwork](../../packages/smithers/ui/design/logos/README.md)
+first. From this directory, run `node scripts/brand-assets.mjs` with librsvg
+and Info-ZIP installed to refresh the fixed SVGs, transparent PNGs and ZIP.
+The site serves the checked-in exports without either tool. Run
+`pnpm exec playwright test e2e/brand.spec.ts` to check both logo styles,
+the download contents and the brand controls.
+
 ## Cloud access
 
 The [Cloud waitlist](https://ci.smithers.sh/invite) is the default. Only the exact operator setting `SH_CLOUD_SALES=enabled` enables the sales UI and opens the checkout and paid fork routes. Build and deploy the site and ShApi together with the same setting. Unset it and rebuild both to return to the waitlist. This switch does not change existing provider subscriptions or external payment links. The billing service has its own controls and must also permit sales. Review the waitlist canary and public terms before enabling purchases.

@@ -15,6 +15,7 @@ it("keeps the HTML pages out of the Cloudflare Worker bundle", async () => {
     index: resolve(root, "index.html"),
     ci: resolve(root, "ci.html"),
     agents: resolve(root, "agents.html"),
+    brand: resolve(root, "brand.html"),
     directory: resolve(root, "open-source.html"),
     pricing: resolve(root, "pricing.html"),
   })

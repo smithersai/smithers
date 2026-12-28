@@ -288,7 +288,7 @@ html:has(.landing, .sh-gate, .cloud) #root {
 }
 
 /* A phone has no room for the wordmark and the site links side by side: the links take their own row. */
-@media (max-width: 520px) {
+@media (max-width: 620px) {
   .landing-id { gap: 12px; }
   .landing-header { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .landing-wordmark { max-width: 232px; }

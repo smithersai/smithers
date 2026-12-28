@@ -35,6 +35,7 @@ const shell = "<!doctype html><title>Smithers</title><div id=\"app\">application
 const pages = {
   "pricing.html": "<!doctype html><title>Pricing</title><h1>pricing fixture</h1>\n",
   "open-source.html": "<!doctype html><title>Open source</title><h1>open source fixture</h1>\n",
+  "brand.html": "<!doctype html><title>Brand</title><h1>brand fixture</h1>\n",
   "agents.html": "<!doctype html><title>Agents</title><h1>agents fixture</h1>\n",
 } as const
 const script = "export const marker = \"asset-fixture\"\n"

@@ -55,6 +55,7 @@ const MIME_BY_EXT: Readonly<Record<string, string>> = {
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".zip": "application/zip",
   ".jpg": "image/jpeg",
   ".ico": "image/x-icon",
   ".json": "application/json; charset=utf-8",
@@ -75,7 +76,7 @@ const makeDiskAssetsFetcher = (distDir: string): SiteFetcher => {
         return new Response("Bad request", { status: 400 })
       }
       // Match Cloudflare Assets’ extensionless HTML route in the local server.
-      const page = /^\/(pricing|open-source|agents)\/?$/.exec(decoded)
+      const page = /^\/(pricing|open-source|agents|brand)\/?$/.exec(decoded)
       const rel = page ? page[1] + ".html" : decoded.replace(/^\/+/, "") || "index.html"
       const target = resolve(root, rel)
       if ((target !== root && !target.startsWith(root + sep)) || !existsSync(target) || statSync(target).isDirectory()) {

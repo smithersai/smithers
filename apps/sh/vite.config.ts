@@ -1,3 +1,4 @@
+import { logoBoards } from "./scripts/brand.mjs"
 import { directory } from "./scripts/open-source.mjs"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -21,6 +22,7 @@ export default defineConfig({
       transformIndexHtml: {
         order: "pre",
         handler(html, context) {
+          if (context.filename.endsWith("/brand.html")) return html.replace("{{logos}}", logoBoards)
           if (context.filename.endsWith("/open-source.html")) return html.replace("{{directory}}", () => directory())
           if (context.filename.endsWith("/index.html")) return fill(html, { ...LOCAL_VALUES, cloudNav: sales ? "Pricing" : "Waitlist" })
           if (!context.filename.endsWith("/pricing.html")) return html
@@ -67,6 +69,7 @@ export default defineConfig({
             index: resolve(import.meta.dirname, "index.html"),
             ci: resolve(import.meta.dirname, "ci.html"),
             agents: resolve(import.meta.dirname, "agents.html"),
+            brand: resolve(import.meta.dirname, "brand.html"),
             directory: resolve(import.meta.dirname, "open-source.html"),
             pricing: resolve(import.meta.dirname, "pricing.html"),
           },
