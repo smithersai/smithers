@@ -915,7 +915,7 @@ const Registry: Context.Service<Registry, Registry>
 | `get`       | One descriptor, or `RegistryError { code: "not_found" }`.                                                                                                                            |
 | `getOption` | One descriptor as an `Option`. It cannot fail.                                                                                                                                       |
 | `loadBody`  | Returns the body locator or prompt, optionally checking the approved execution identity first. Source bytes are checked against the discovery digest; unmeasured bodies are refused. |
-| `runPrompt` | A markdown body rendered as a prompt, its declared inputs filled. A module flow is `not_prompt_flow`; `args` that cannot fill the inputs are `invalid_input`.                       |
+| `runPrompt` | A markdown body rendered as a prompt, its declared inputs filled. A module flow is `not_prompt_flow`; `args` that cannot fill the inputs are `invalid_input`.                        |
 | `refresh`   | Rescans every configured source and replaces the snapshot.                                                                                                                           |
 | `warnings`  | Every discovery and collision diagnostic.                                                                                                                                            |
 
