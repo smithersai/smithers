@@ -1,7 +1,7 @@
 // Pages that can't import the shared stylesheet repeat its colors. Hold every
 // copy to the source so a palette change can't leave a page behind.
 import assert from "node:assert/strict"
-import { readdirSync, readFileSync } from "node:fs"
+import { globSync, readdirSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { test } from "node:test"
 import { paperTokens } from "../src/design/tokens.ts"
@@ -99,4 +99,11 @@ test("docs diagrams fall back to Paper when the site's variables are missing", (
       assert.equal(value, role[key], `${name}: ${key}`)
     }
   }
+})
+
+test("app styles use theme variables without their own copy of a color", () => {
+  // A copied fallback goes stale unseen, or hides a variable the theme does not define.
+  const copies = globSync("apps/mvp/{src,plugins}/**/*.css", { cwd: root }).flatMap(path =>
+    (read(path).match(/var\(--[\w-]+, *#[\da-f]{3,8}\)/gi) ?? []).map(use => path + ": " + use))
+  assert.deepEqual(copies, [])
 })

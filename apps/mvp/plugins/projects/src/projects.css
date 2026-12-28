@@ -35,13 +35,13 @@ a.overview-stat-pill:hover {
 }
 
 .overview-stat-pill[data-tone="warn"] {
-  border-color: var(--warning-border, color-mix(in srgb, var(--warning, #8c5a08) 38%, transparent));
-  background: var(--warning-soft, color-mix(in srgb, var(--warning, #8c5a08) 10%, var(--surface)));
+  border-color: var(--warning-border, color-mix(in srgb, var(--warning) 38%, transparent));
+  background: var(--warning-soft, color-mix(in srgb, var(--warning) 10%, var(--surface)));
 }
 
 .overview-stat-pill[data-tone="active"] {
-  border-color: color-mix(in srgb, var(--brand, #0f766e) 35%, transparent);
-  background: color-mix(in srgb, var(--brand, #0f766e) 9%, var(--surface));
+  border-color: color-mix(in srgb, var(--brand) 35%, transparent);
+  background: color-mix(in srgb, var(--brand) 9%, var(--surface));
 }
 
 .overview-stat-pill[data-tone="muted"] {
@@ -49,7 +49,7 @@ a.overview-stat-pill:hover {
 }
 
 .overview-stat-sub {
-  color: var(--warning, #8c5a08);
+  color: var(--warning);
   font-weight: 600;
 }
 
@@ -63,26 +63,26 @@ a.overview-stat-pill:hover {
 }
 
 .overview-dot[data-tone="warn"] {
-  background: var(--warning, #d97706);
+  background: var(--warning);
   opacity: 1;
 }
 
 .overview-dot[data-tone="active"] {
-  background: var(--brand, #0f766e);
+  background: var(--brand);
   opacity: 1;
 }
 
 .overview-dot[data-tone="ok"] {
-  background: var(--success, #16a34a);
+  background: var(--success);
   opacity: 1;
 }
 
 .overview-dot-pulse {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand, #0f766e) 22%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 22%, transparent);
 }
 
 .overview-dot-pulse[data-tone="warn"] {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning, #d97706) 24%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 24%, transparent);
 }
 
 .overview-updating {
@@ -171,7 +171,7 @@ a.overview-stat-pill:hover {
 }
 
 .overview-row:focus-visible {
-  outline: 2px solid var(--brand, #0f766e);
+  outline: 2px solid var(--brand);
   outline-offset: -2px;
 }
 
@@ -268,12 +268,12 @@ a.overview-stat-pill:hover {
 }
 
 .projects-card[data-attention="true"] {
-  border-color: var(--warning-border, color-mix(in srgb, var(--warning, #8c5a08) 42%, var(--border)));
+  border-color: var(--warning-border, color-mix(in srgb, var(--warning) 42%, var(--border)));
 }
 
 .projects-card[data-filtered="true"] {
-  border-color: var(--brand, #0f766e);
-  box-shadow: 0 0 0 2px var(--ring, color-mix(in srgb, var(--brand, #0f766e) 20%, transparent));
+  border-color: var(--brand);
+  box-shadow: 0 0 0 2px var(--ring, color-mix(in srgb, var(--brand) 20%, transparent));
 }
 
 .projects-card[data-quiet="true"] {
@@ -344,9 +344,9 @@ a.overview-stat-pill:hover {
 }
 
 .projects-pill-attention {
-  background: var(--warning-soft, color-mix(in srgb, var(--warning, #8c5a08) 14%, var(--surface)));
-  border-color: var(--warning-border, color-mix(in srgb, var(--warning, #8c5a08) 38%, transparent));
-  color: var(--warning, #8c5a08);
+  background: var(--warning-soft, color-mix(in srgb, var(--warning) 14%, var(--surface)));
+  border-color: var(--warning-border, color-mix(in srgb, var(--warning) 38%, transparent));
+  color: var(--warning);
 }
 
 .projects-pill-attention:hover {
@@ -354,9 +354,9 @@ a.overview-stat-pill:hover {
 }
 
 .projects-pill-running {
-  background: color-mix(in srgb, var(--brand, #0f766e) 12%, var(--surface));
-  border-color: color-mix(in srgb, var(--brand, #0f766e) 32%, transparent);
-  color: var(--brand, #0f766e);
+  background: color-mix(in srgb, var(--brand) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--brand) 32%, transparent);
+  color: var(--brand);
 }
 
 .projects-card .projects-detail.sui-card-content {
@@ -378,8 +378,8 @@ a.overview-stat-pill:hover {
   overflow: hidden;
   padding: 0.35rem;
   border-radius: var(--r-1, 6px);
-  background: color-mix(in srgb, var(--warning, #8c5a08) 6%, var(--bg, transparent));
-  border: 1px solid color-mix(in srgb, var(--warning, #8c5a08) 20%, var(--border));
+  background: color-mix(in srgb, var(--warning) 6%, var(--bg, transparent));
+  border: 1px solid color-mix(in srgb, var(--warning) 20%, var(--border));
 }
 
 .projects-inline-item {
@@ -406,13 +406,13 @@ a.overview-stat-pill:hover {
   font-weight: 650;
   padding: 0.05rem 0.35rem;
   border-radius: 4px;
-  background: var(--warning-soft, color-mix(in srgb, var(--warning, #8c5a08) 16%, transparent));
-  color: var(--warning, #8c5a08);
+  background: var(--warning-soft, color-mix(in srgb, var(--warning) 16%, transparent));
+  color: var(--warning);
 }
 
 .projects-inline-tag[data-tone="bad"] {
-  background: var(--danger-soft, color-mix(in srgb, var(--danger, #a4442a) 15%, transparent));
-  color: var(--danger, #a4442a);
+  background: var(--danger-soft, color-mix(in srgb, var(--danger) 15%, transparent));
+  color: var(--danger);
 }
 
 .projects-inline-title {

@@ -11,7 +11,7 @@
   z-index: 1;
   margin: -14px -14px 0;
   padding: 10px 14px;
-  background: var(--surface, #fffefa);
+  background: var(--surface);
   border-bottom: 1px solid var(--border, rgba(33, 29, 24, 0.08));
   border-radius: var(--r-2, 10px) var(--r-2, 10px) 0 0;
   font-family: var(--sui-font-mono, monospace);
