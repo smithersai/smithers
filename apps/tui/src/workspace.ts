@@ -249,7 +249,10 @@ export class Workspace {
       chatSeat?: () => string
       /** A worker's status item or key, owned `runtime:<tab id>`; throws a one-line refusal. */
       contribute?: (owner: string, contribution: Extension.Contribution) => void
-      /** Print mode: no result card and no Ctrl+O, so a failure's copy keeps its setup instructions. */
+      /**
+       * Print mode has no screen: no result card and no Ctrl+O, so a failure's copy keeps its setup
+       * instructions, and no agent is offered `ui.publish`.
+       */
       cards?: false
     }
   ) {
@@ -971,11 +974,13 @@ export class Workspace {
         ...(agent === undefined ? {} : { agent }),
         steering: steering.source,
         runtime: {
-          publish: (contribution) =>
-            this.contribute(tab, contribution, writer, (next) => {
-              this.transcripts.set(tab.id, next)
-              this.changed()
-            }),
+          ...(this.options.cards === false ? {} : {
+            publish: (contribution: Extension.Contribution) =>
+              this.contribute(tab, contribution, writer, (next) => {
+                this.transcripts.set(tab.id, next)
+                this.changed()
+              })
+          }),
           delegate: (request) => this.requestChild(tab, request),
           read: (id) => this.read(id.startsWith(`${tab.id}/`) ? id : `${tab.id}/${id}`),
           list: () => this.snapshot().tabs.filter((child) => child.parent === tab.id),

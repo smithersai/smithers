@@ -166,7 +166,7 @@ quota refusal. Every surface names a model as the picker does.
 Print mode (`-p`) runs the prompt as one
 worker on the worker seat, or `--model`: it can delegate and wait like any
 worker, and an ask that reaches the person fails, since nobody is at the
-terminal. A failure prints its headline and what to do, such as the key to set,
+terminal. It has no screen, so its workers are not offered `ui.publish`. A failure prints its headline and what to do, such as the key to set,
 which the interactive card keeps under Ctrl+O. When Smithers cannot name the
 cause, it also prints the path of `tui.log`, which holds the full error.
 A run that uses all 40 frames without completing its task fails and exits 1; it

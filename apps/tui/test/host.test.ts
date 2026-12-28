@@ -36,6 +36,7 @@ import * as Approvals from "../src/approvals.ts"
 import * as FlowControl from "../src/flow-control.ts"
 import * as Host from "../src/host.ts"
 import * as Log from "../src/log.ts"
+import * as Panels from "../src/panels.ts"
 import * as Runtime from "../src/runtime.ts"
 import * as Session from "../src/session.ts"
 import * as Spend from "../src/spend.ts"
@@ -1226,6 +1227,17 @@ describe("turnOptions", () => {
     expect(Host.turnOptions(base, "/repo", standard, true).system).toContain(Host.approvalTeaching)
     expect(Host.turnOptions({ ...base, role: "coordinator", seat: "cerebras:x" }, "/repo", [], true).system)
       .not.toContain(Host.approvalTeaching)
+  })
+
+  test("a worker with no screen is neither offered ui.publish nor told how to use it", async () => {
+    const delegate = () => ({})
+    const shown = Host.turnOptions({ ...base, runtime: { publish: () => {}, delegate } }, "/repo", standard)
+    expect(await names(shown.flows)).toContain("ui.publish")
+    expect(shown.system).toContain(Panels.teaching)
+    const printed = Host.turnOptions({ ...base, runtime: { delegate } }, "/repo", standard)
+    expect(await names(printed.flows)).toContain("agent.delegate")
+    expect(await names(printed.flows)).not.toContain("ui.publish")
+    expect(printed.system.join("\n")).not.toContain("ui.publish")
   })
 
   test("a worker that can ask gets the ask flow pinned beside its runtime flows", async () => {

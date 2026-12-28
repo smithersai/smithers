@@ -525,7 +525,7 @@ test.each(["/flow", "smithers.run", "extension key"] as const)(
         })
       } else {
         await act(async () => {
-          turns[0]!.input.runtime!.publish({
+          turns[0]!.input.runtime!.publish!({
             kind: "key",
             key: {
               id: "count",

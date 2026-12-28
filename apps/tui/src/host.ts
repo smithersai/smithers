@@ -1089,7 +1089,7 @@ export const turnOptions = (
   return {
     system: [
       ...Context.system(cwd, input.history),
-      ...(input.runtime === undefined ? [] : [Panels.teaching]),
+      ...(input.runtime?.publish === undefined ? [] : [Panels.teaching]),
       ...(input.role === "coordinator"
         ? [
           Runtime.coordinatorTeaching + (input.workerSeat ?? input.seat),

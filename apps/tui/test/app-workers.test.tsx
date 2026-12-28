@@ -767,7 +767,7 @@ test.each([false, true])("a contributed panel key keeps its owning worker and ro
   await delegate(turns[0]!.input)
   await delegate(turns[0]!.input, { id: "other", title: "Other review", prompt: "Review another file." })
   await act(async () => {
-    turns[1]!.input.runtime!.publish({
+    turns[1]!.input.runtime!.publish!({
       kind: "key",
       key: { id: "back", key: "alt+z", label: "Back", context: "panel", action: { kind: "open", surface: "chat" } }
     })

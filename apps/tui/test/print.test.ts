@@ -68,6 +68,23 @@ it("runs the prompt as a worker that delegates, waits for its children and print
   expect(await printed).toEqual({ _tag: "done", answer: "billing: 2 defects; auth: clean" })
 })
 
+it("offers no worker the custom terminal UI, since a print run has no screen", async () => {
+  const { host, inputs, controls } = fake()
+  const printed = Print.run({ host, prompt: "Review", workerSeat: "worker:test", delegable: [] })
+  await tick()
+  const delegate = await flow(inputs.get(Print.rootId)!.runtime!, "agent.delegate")
+  await Effect.runPromise(delegate.run({ input: { id: "child", title: "Child", prompt: "x" } } as never))
+  await tick()
+  for (const id of [Print.rootId, `${Print.rootId}/child`]) {
+    const { runtime } = inputs.get(id)!
+    expect(await flow(runtime!, "ui.publish")).toBeUndefined()
+    expect(await flow(runtime!, "agent.wait")).toBeDefined()
+  }
+  controls.get(`${Print.rootId}/child`)!({ _tag: "done", answer: "done" })
+  controls.get(Print.rootId)!({ _tag: "done", answer: "done" })
+  await printed
+})
+
 it("refuses a delegate model this machine cannot reach before any child starts", async () => {
   const { host, inputs, controls } = fake()
   const printed = Print.run({ host, prompt: "Review", workerSeat: "worker:test", delegable: ["sol"] })
