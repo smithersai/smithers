@@ -15,7 +15,6 @@
   <a href="https://smithers.sh/docs/">Docs</a> ·
   <a href="https://smithers.sh/docs/local-quickstart/">Local Quickstart</a> ·
   <a href="https://ci.smithers.sh">Fast CI</a> ·
-  <a href="https://bazel.smithers.sh">Bazel Guide</a> ·
   <a href="https://smithers.sh/migration/1.0/">0.x to 1.0 Migration</a> ·
   <a href="https://smithers.sh">smithers.sh</a>
 </p>

@@ -8,7 +8,7 @@ links: [../../../../packages/smithers/ui/design/product-menu.js]
 ---
 
 Open the grid beside the product name on the homepage, Agents, Cloud,
-Open Source, CI, Bazel or the docs. The current section is highlighted.
+Open Source, CI or the docs. The current section is highlighted.
 Use Tab to browse and Escape to dismiss the picker and continue on the page.
 The menu loads from the same site. Opening it sends no account information.
 

@@ -1705,7 +1705,7 @@ This candidate was tagged but never published to npm. Its changes are included i
 - **sh:** integrate Layer 1 CitC Hub (R2 + DO SQLite) and pure-Zig sfs/sfsd Cloudflare Containers into smithers.sh ([d22e7671ba](https://github.com/smithersai/smithers/commit/d22e7671ba564b5efeb8d9f67125ed007f345005))
 - **sh:** preserve smithers.sh landing page at /, route /app to terminal sandbox app, wire Durable Objects + GitHub App auth, and deploy to smithers.sh ([7a9ede5a9d](https://github.com/smithersai/smithers/commit/7a9ede5a9dc24546c8173900337cdf6dc2c45e08))
 - **sh:** add minimal terminal-first smithers.sh app with @effect/ui, Cloudflare sandboxes, multiplayer driver lease, stacked changesets, and Code Mode MCP ([8a50509115](https://github.com/smithersai/smithers/commit/8a50509115bebace3348b98a66f1aea6d987107e))
-- **bazel-site:** ship bazel.smithers.sh explainer for Bazel engineers ([bbcefca189](https://github.com/smithersai/smithers/commit/bbcefca1899b615f1a2c469ecd12d3c7048e6c0e))
+- **bazel-site:** ship an explainer for Bazel engineers ([bbcefca189](https://github.com/smithersai/smithers/commit/bbcefca1899b615f1a2c469ecd12d3c7048e6c0e))
 - **app:** redesign /app Overview with clickable attention items, live agents, and slide-over chat ([39cb973ac1](https://github.com/smithersai/smithers/commit/39cb973ac111277dc914c9a05afdefaf25f397e1))
 - **app:** make Projects the signed-in home dashboard ([2090c777fe](https://github.com/smithersai/smithers/commit/2090c777fef87d03b9ec3ae82b16c0558b701b08))
 - **mcp:** retry existing failed TODOs through the shared stack writer ([9ba208fd69](https://github.com/smithersai/smithers/commit/9ba208fd69da65eeab36f5bff8eacaed47c3062e))
@@ -1855,7 +1855,7 @@ This candidate was tagged but never published to npm. Its changes are included i
 - **build:** fix stale caching, Bun install, sandbox, and catalog docs with drift gates ([07d0a9913b](https://github.com/smithersai/smithers/commit/07d0a9913b3b913f012ccb1f62c2355bcf397be5))
 - **bazel-site:** document real CacheEvidence caching and Bun install support from main ([22848cb945](https://github.com/smithersai/smithers/commit/22848cb945292f37c7eb0875b05c55137cfef1c9))
 - **bazel-site:** keep only real limits under Current limits and move monorepo note to Generated CI workflows ([e84294fa1c](https://github.com/smithersai/smithers/commit/e84294fa1c0e0780c8b8a9aa1fb8572661f85aeb))
-- **bazel-site:** rewrite bazel.smithers.sh to match docs-skills prose and layout standards ([2cc2bd1df4](https://github.com/smithersai/smithers/commit/2cc2bd1df4f7ddd0300cff921c5e84a98747b5a4))
+- **bazel-site:** rewrite the explainer to match docs-skills prose and layout standards ([2cc2bd1df4](https://github.com/smithersai/smithers/commit/2cc2bd1df4f7ddd0300cff921c5e84a98747b5a4))
 - **app:** record production verification of the projects dashboard ([59ade17051](https://github.com/smithersai/smithers/commit/59ade170512a800ded6596ecca1cbac7e61b28a4))
 - record verified clone and hosted readiness outcomes ([a8302ae811](https://github.com/smithersai/smithers/commit/a8302ae811c9320d5296518519642afcfa536a9c))
 

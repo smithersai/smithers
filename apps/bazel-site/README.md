@@ -12,10 +12,11 @@
 <p align="center"><strong>Map Bazel targets and build files to Smithers.</strong></p>
 
 <p align="center">
-  <a href="https://bazel.smithers.sh/">Bazel guide</a> ·
   <a href="../../packages/smithers/build/README.md">Build library</a> ·
   <a href="../../packages/ci/docs/getting-started/quickstart.md">CI quickstart</a>
 </p>
+
+This unlisted marketing page is for direct sharing only. Keep it out of navigation, public links and sitemaps. Anyone with the URL can open it.
 
 ## Overview
 

@@ -369,7 +369,7 @@ test("each hostname and route has one owning Worker in this repository", async (
   const factoryPaths = ["/", "/tevm", "/smithers", "/tevm/", "/smithers/", "/sw.js"]
   assert.deepEqual(factory.routes, factoryPaths.map(path => ({ pattern: "factory.example.com" + path, zoneName: host.name })))
   const bazel = resolveDeployment((await import(pathToFileURL(bazelEntry).href)).deployment, {
-    BAZEL_SITE_DOMAIN: "bazel.smithers.sh"
+    BAZEL_SITE_DOMAIN: "bazel.example.com"
   })
   claim({ host: bazel.domain, owner: bazel.name, kind: "domain", path: "/*" })
   const patterns = resolveDeployment((await import(pathToFileURL(patternsEntry).href)).deployment, {
@@ -391,7 +391,7 @@ test("each hostname and route has one owning Worker in this repository", async (
     }
   }
   assert.deepEqual([...owners.get("ci.smithers.sh") ?? []], ["smithers-ci-site"])
-  assert.deepEqual([...owners.get("bazel.smithers.sh") ?? []], ["bazel-site"])
+  assert.deepEqual([...owners.get("bazel.example.com") ?? []], ["bazel-site"])
   assert.deepEqual([...owners.get("patterns.smithers.sh") ?? []], ["patterns-site"])
   // An empty static read must not pass for "no conflicts": it sees bug-worker's configured domain.
   for (const host of ["bug.example.com", "bugs.example.com"]) {

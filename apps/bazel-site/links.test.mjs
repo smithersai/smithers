@@ -1,5 +1,5 @@
 /**
- * Every link, asset, metadata tag, and prose-style rule on bazel.smithers.sh passes.
+ * Every link, asset, metadata tag, and prose-style rule on the marketing page passes.
  */
 import assert from "node:assert/strict"
 import { existsSync, readFileSync } from "node:fs"
@@ -21,11 +21,13 @@ const visibleText = html
   .replace(/<script[\s\S]*?<\/script>/g, " ")
   .replace(/<[^>]+>/g, " ")
 
-test("metadata and social tags point to bazel.smithers.sh", () => {
+test("the marketing page stays unlisted and uses local preview assets", () => {
   assert.match(html, /<title>[^<]+<\/title>/)
-  assert.match(html, /<link rel="canonical" href="https:\/\/bazel\.smithers\.sh\/">/)
-  assert.match(html, /<meta property="og:url" content="https:\/\/bazel\.smithers\.sh\/">/)
-  assert.match(html, /<meta property="og:image" content="https:\/\/bazel\.smithers\.sh\/og\.png">/)
+  assert.match(html, /<meta name="robots" content="noindex, nofollow">/)
+  assert.match(readFileSync(join(siteDir, "_headers"), "utf8"), /^\/\*\n  X-Robots-Tag: noindex, nofollow$/m)
+  assert.doesNotMatch(html, /rel="canonical"|property="og:url"|\["bazel",/)
+  assert.match(html, /<meta property="og:image" content="\/og\.png">/)
+  assert.match(html, /<meta name="twitter:image" content="\/og\.png">/)
   assert.match(html, /<meta name="twitter:card" content="summary_large_image">/)
 })
 
@@ -51,9 +53,7 @@ test("every local asset referenced by index.html exists in site/", () => {
   const localRefs = [
     ...extractAttrs(html, "src").map((v) => (v.startsWith("/") ? v : `/${v}`)),
     ...extractAttrs(html, "href").filter((v) => v.startsWith("/") && v !== "/"),
-    ...extractAttrs(html, "content")
-      .filter((v) => v.startsWith("https://bazel.smithers.sh/") && v !== "https://bazel.smithers.sh/")
-      .map((v) => v.slice("https://bazel.smithers.sh".length))
+    ...extractAttrs(html, "content").filter((v) => v.startsWith("/"))
   ]
   assert.ok(localRefs.length >= 2, "expected favicon.svg and og.png references")
   for (const ref of localRefs) {
