@@ -41,7 +41,8 @@ const packageRoots = roots.filter((pattern) =>
 const owned = (pattern: string, label: string) =>
   pattern.endsWith(":*") ? label.split(":")[0] === pattern.slice(0, -2) : label === pattern
 const weights = new Map(packageRoots.map((pattern) => [pattern, Object.entries(timings.durationMs)
-  .filter(([label]) => owned(pattern, label)).reduce((sum, [, duration]) => sum + duration, 0)]))
+  .filter(([label]) => owned(pattern, label) && !label.includes("#test/"))
+  .reduce((sum, [, duration]) => sum + duration, 0)]))
 const testLabels = new Set(inventory.filter((row) => row.kinds.includes("test") && !row.exclusive).map((row) => row.label))
 const testWeights = new Map(packageRoots.map((pattern) => [pattern, Object.entries(timings.durationMs)
   .filter(([label]) => owned(pattern, label) && testLabels.has(label))
@@ -128,6 +129,22 @@ const totals = (first: number, others: number, last = others): Array<number> =>
 const costsOf = (layout: ReadonlyArray<ReadonlyArray<string>>, minutes: ReadonlyArray<number>) =>
   new Map(layout.flatMap((patterns, index) =>
     patterns.map((pattern) => [pattern, minutes[index]! * 60_000 / patterns.length] as const)))
+
+it("measures individual workspace tests alongside the package targets that run them", () => {
+  const entries = Object.entries(timings.durationMs)
+  const files = entries.filter(([label]) => label.includes("#test/"))
+  expect(files.length).toBeGreaterThan(0)
+  const parents = new Set<string>()
+  for (const [label, ms] of files) {
+    const parent = label.split("#")[0]!
+    expect(testLabels.has(parent), label).toBe(true)
+    expect(Object.hasOwn(timings.durationMs, parent), label).toBe(true)
+    expect(ms, label).toBeGreaterThan(0)
+    parents.add(parent)
+  }
+  expect(parents.has("//packages/ci:testReplay")).toBe(true)
+  expect(parents.has("//packages/smithers/build/build-cli:test")).toBe(true)
+})
 
 it("keeps extra runner time with the slow suites after rebalancing", () => {
   const { jobs } = ci()

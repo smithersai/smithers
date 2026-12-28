@@ -12,7 +12,7 @@ import { RunStore } from "@smthrs/run-store"
 import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Exit from "effect/Exit"
-import type { Failure, FailureCoordinates } from "../RunState.ts"
+import { type Failure, type FailureCoordinates, writeRecovery } from "../RunState.ts"
 import * as ExitEncoding from "./ExitEncoding.ts"
 import * as HostReflection from "./HostReflection.ts"
 
@@ -72,7 +72,7 @@ export const site = (
 export const bound = (value: Failure): Failure => ({
   ...(value.executionId === undefined ? {} : { executionId: text(value.executionId) }),
   tag: text(value.tag),
-  message: text(value.message, 8192),
+  message: writeRecovery(value.tag)?.message ?? text(value.message, 8192),
   ...(value.action === undefined ? {} : { action: text(value.action) }),
   ...(value.nodeId === undefined ? {} : { nodeId: text(value.nodeId) }),
   attempts: attempts(value.attempts),

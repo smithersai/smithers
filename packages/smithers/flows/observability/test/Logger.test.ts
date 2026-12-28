@@ -139,6 +139,23 @@ describe("Logger layers", () => {
     expect(records[2]?.annotations).toEqual({ trace_id: "relayed-trace", span_id: "relayed-span" })
   })
 
+  it("never fills a partial caller id pair from the current span", async () => {
+    const annotations: Array<Record<string, unknown>> = []
+    const sink = EffectLogger.make((options) => {
+      annotations.push(Logger.formatStructured.log(options).annotations)
+    })
+    await Effect.runPromise(
+      Effect.gen(function*() {
+        yield* Effect.logInfo("trace only").pipe(Effect.annotateLogs({ trace_id: "remote-trace" }))
+        yield* Effect.logInfo("span only").pipe(Effect.annotateLogs({ span_id: "remote-span" }))
+      }).pipe(
+        Effect.withParentSpan(Tracer.externalSpan({ traceId: "local-trace", spanId: "local-span" })),
+        Effect.provide(EffectLogger.layer([sink]))
+      )
+    )
+    expect(annotations).toEqual([{ trace_id: "remote-trace" }, { span_id: "remote-span" }])
+  })
+
   it("writes the span's ids into each structured JSON line", async () => {
     const { lines, output } = capturedConsole()
     const parent = Tracer.externalSpan({ traceId: "4bf92f3577b34da6a3ce929d0e0e4736", spanId: "00f067aa0ba902b7" })

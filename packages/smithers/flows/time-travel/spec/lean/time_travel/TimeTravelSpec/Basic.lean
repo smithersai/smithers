@@ -71,6 +71,15 @@ def lookup {α : Type} (key : String) : List (String × α) → Option α
   | [] => none
   | (k, v) :: rest => if k = key then some v else lookup key rest
 
+theorem lookup_cons_eq {α : Type} (key : String) (value : α) (rest : List (String × α)) :
+    lookup key ((key, value) :: rest) = some value := by
+  simp [lookup]
+
+theorem lookup_cons_ne {α : Type} (key head : String) (value : α) (rest : List (String × α))
+    (different : head ≠ key) :
+    lookup key ((head, value) :: rest) = lookup key rest := by
+  simp [lookup, different]
+
 /-- A run's journal: its live records, in store order. -/
 def State.journal (s : State) (run : String) : List Record :=
   s.records.filter (fun r => decide (r.run = run))
@@ -86,5 +95,12 @@ def State.Sorted (s : State) (run : String) : Prop :=
 /-- Every archived record was archived under a generation its run has since left. -/
 def State.ArchiveBelow (s : State) : Prop :=
   ∀ entry ∈ s.archived, entry.2 < s.generation entry.1.run
+
+theorem journal_append_other_run (s : State) (run : String) (r : Record)
+    (different : r.run ≠ run) :
+    ({ s with records := s.records ++ [r] }).journal run = s.journal run := by
+  change (s.records ++ [r]).filter (fun a => decide (a.run = run)) = s.journal run
+  rw [List.filter_append]
+  simp [State.journal, different]
 
 end TimeTravelSpec

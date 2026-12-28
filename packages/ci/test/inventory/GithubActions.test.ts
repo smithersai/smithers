@@ -29,6 +29,31 @@ const features = (job: Job) => job.unsupported.map((entry) => entry.feature)
 const details = (job: Job) => job.unsupported.map((entry) => entry.detail)
 
 describe("readWorkflow jobs", () => {
+  it("keeps setup-zig v2 cache paths in the current job when remote caching is disabled", () => {
+    const setup = `      - uses: mlugg/setup-zig@v2
+        with: { version: 0.17.0, use-cache: false }`
+    const workflow = withSteps(`${setup}
+      - run: zig build test
+        working-directory: sub
+      - run: zig env
+        env: { ZIG_LOCAL_CACHE_DIR: custom }
+  other:
+    runs-on: ubuntu-latest
+    steps:
+      - run: zig env`)
+    const { steps } = jobOf(workflow)
+    const globalDir = "export ZIG_GLOBAL_CACHE_DIR=\"$__root/.zig-cache\""
+    const localDir = "export ZIG_LOCAL_CACHE_DIR=\"$__root/.zig-cache\""
+    expect(steps[0]?.runner).toContain(globalDir)
+    expect(steps[0]?.runner).toContain(localDir)
+    expect(steps[1]?.runner).toContain(globalDir)
+    expect(steps[1]?.runner).not.toContain(localDir)
+    expect(jobOf(workflow, "ci.yml:other").steps[0]?.runner).not.toContain(globalDir)
+    const before = jobOf(withSteps(`      - run: zig env
+${setup}`))
+    expect(before.steps[0]?.runner).not.toContain(localDir)
+  })
+
   it("rejects an end-of-options marker before the shell script", () => {
     expect(features(jobOf(withSteps("      - run: echo ok\n        shell: bash -- {0}")))).toContain("shell")
   })

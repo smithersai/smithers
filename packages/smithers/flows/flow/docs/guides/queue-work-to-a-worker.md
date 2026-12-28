@@ -27,6 +27,12 @@ export const Renders = DurableQueue.make({
 the execution ID and occurrence ordinal also contribute to the queue item ID.
 Distinct offers of the same page create distinct items, including within one
 execution. Replaying the same occurrence derives the same ID for queue deduplication.
+Inside an action the dispatch key also contributes to the item ID. Top-level
+offers keep their original IDs. For an already outstanding nested offer from
+an older release, pass `{ identityVersion: "legacy" }` to `process` while
+draining that run. Old tokens cannot distinguish two dispatches that used
+the same key and ordinal. Avoid using legacy mode for new offers.
+
 Business-level deduplication across distinct offers or runs is the caller's job.
 `success` defaults to `Schema.Void` and `error` to `Schema.Never`.
 
@@ -80,7 +86,9 @@ it itself.
 
 The handler's exit is what the waiting flow receives. A handler that fails with
 the queue's declared error type resumes the caller with that typed failure; a
-handler that dies resumes it with a defect. An interrupt-only handler exit records
+handler that dies resumes it with a defect. This includes throwing an exception
+before returning an Effect. The worker records that defect and counts the item
+as completed once it delivers the result. An interrupt-only handler exit records
 nothing: the same step runs the handler again, from half a second up to a minute
 between tries and without a limit, while the worker keeps the item. Mixed
 failures are recorded with interrupt reasons removed.

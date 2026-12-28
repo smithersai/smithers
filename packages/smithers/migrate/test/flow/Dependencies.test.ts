@@ -25,10 +25,11 @@ import { fileURLToPath } from "node:url"
 const packageRoot = fileURLToPath(new URL("../..", import.meta.url))
 const sourceRoot = join(packageRoot, "src")
 
-const specifiers = (file: string): ReadonlyArray<string> => {
+const specifiers = (file: string, runtimeOnly = false): ReadonlyArray<string> => {
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true)
   const found: Array<string> = []
   const visit = (node: ts.Node): void => {
+    if (runtimeOnly && ts.isImportDeclaration(node) && node.importClause?.isTypeOnly) return
     if (
       (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
       node.moduleSpecifier !== undefined &&
@@ -64,14 +65,14 @@ const manifest = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf
 }
 
 /** Every module the root entry point reaches by following relative imports. */
-const reachable = (entry: string): ReadonlyArray<string> => {
+const reachable = (entry: string, runtimeOnly = false): ReadonlyArray<string> => {
   const seen = new Set<string>()
   const queue = [entry]
   while (queue.length > 0) {
     const file = queue.pop()
     if (file === undefined || seen.has(file)) continue
     seen.add(file)
-    for (const specifier of specifiers(file)) {
+    for (const specifier of specifiers(file, runtimeOnly)) {
       if (!specifier.startsWith(".")) continue
       queue.push(resolve(dirname(file), specifier))
     }
@@ -100,6 +101,13 @@ describe("the package's entry point", () => {
       modules.filter((file) => file.startsWith(`${join(sourceRoot, "flow")}${sep}`))
         .map((file) => relative(sourceRoot, file).split(sep).join("/"))
     ).toEqual(["flow/Contract.ts", "flow/Gate.ts", "flow/Options.ts"])
+  })
+
+  it("starts the standalone planner with all optional Smithers packages absent", () => {
+    const modules = reachable(join(sourceRoot, "flow/bin.ts"), true)
+    expect(modules).toContain(join(sourceRoot, "Scan.ts"))
+    expect(modules).toContain(join(sourceRoot, "SqliteStoreNode.ts"))
+    expect(modules.flatMap((file) => specifiers(file, true)).filter((name) => name.startsWith("@smthrs/"))).toEqual([])
   })
 
   it("keeps every @smthrs dependency optional, so an npx scan installs none of them", () => {

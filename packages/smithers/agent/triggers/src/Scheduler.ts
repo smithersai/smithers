@@ -35,6 +35,7 @@ import type * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
 import * as ActiveRuns from "./internal/ActiveRuns.ts"
 import * as DueOccurrences from "./internal/DueOccurrences.ts"
+import * as TickTiming from "./internal/TickTiming.ts"
 import { TriggerError } from "./TriggerError.ts"
 import {
   type Claim,
@@ -378,8 +379,8 @@ export interface Options {
    * How long after a boundary passes a trigger declared `catchUp: "none"`
    * still fires it. An older boundary was missed, by downtime or a stalled
    * tick, and is skipped. Defaults to {@link defaultStaleAfter}; {@link layer}
-   * adds its `pollInterval`, the longest a tick can be waiting to see a
-   * boundary. A host calling {@link make} or {@link tick} less often than
+   * adds its poll interval and any part of `startTimeout` beyond four
+   * minutes. A host calling {@link make} or {@link tick} less often than
    * every five minutes raises it above its own interval.
    */
   readonly staleAfter?: Duration.Input | undefined
@@ -419,7 +420,7 @@ export const defaultFireRetention: Duration.Duration = Duration.days(30)
  * @category constants
  * @since 1.0.0-rc.18
  */
-export const defaultStaleAfter: Duration.Duration = Duration.minutes(5)
+export const defaultStaleAfter: Duration.Duration = TickTiming.defaultStaleAfter
 
 const pruneEvery = 60 * 60 * 1_000
 
@@ -554,7 +555,7 @@ const settings = (options: Options): Effect.Effect<Settings, TriggerError> =>
     return {
       runPollInterval,
       concurrency,
-      startTimeout: yield* duration(options.startTimeout ?? "4 minutes", "startTimeout"),
+      startTimeout: yield* duration(options.startTimeout ?? TickTiming.defaultStartTimeout, "startTimeout"),
       inspectTimeout: yield* duration(options.inspectTimeout ?? "30 seconds", "inspectTimeout"),
       cancelTimeout: yield* duration(options.cancelTimeout ?? "30 seconds", "cancelTimeout"),
       fireRetention: yield* duration(options.fireRetention ?? defaultFireRetention, "fireRetention"),
@@ -1131,7 +1132,6 @@ const build = (
         const observed = (yield* Ref.get(observedAt)).get(trigger.id) ?? seeded(trigger)
         const due = yield* DueOccurrences.compute(trigger, now, observed, Duration.toMillis(staleAfter))
         let dispatched: number | undefined
-        let interrupted = false
         let stale = false
         for (const occurrence of due.occurrences) {
           const settledHere = yield* attempted(
@@ -1148,11 +1148,15 @@ const build = (
             )
           )
           if (stale) break
-          if (settledHere && !interrupted) dispatched = occurrence
           if (!settledHere) {
-            interrupted = true
+            // A later claim would move the store's lastFiredAt past the
+            // failure, so even a tick retrying from the same since would
+            // miss it. Keep only this trigger's successful prefix.
             clean = false
+            if (dispatched !== undefined) yield* observe(trigger.id, dispatched)
+            return
           }
+          dispatched = occurrence
         }
         if (stale) {
           clean = false
@@ -1172,8 +1176,7 @@ const build = (
           // so the held snapshot no longer describes it.
           return yield* processTrigger(current.value, undefined, true)
         }
-        if (!interrupted) return yield* observe(trigger.id, due.watermark)
-        if (dispatched !== undefined) yield* observe(trigger.id, dispatched)
+        yield* observe(trigger.id, due.watermark)
       }).pipe(Effect.withSpan("Scheduler.processTrigger", { attributes: { triggerId: trigger.id } }))
 
     const host = options.host ?? defaultHost
@@ -1466,12 +1469,14 @@ export const layer = (
       // The options every tick is built from are checked once here, as the
       // in-process scheduler checked them when it was built, so a bad
       // `concurrency` refuses the layer instead of failing every tick.
-      yield* settings(options)
-      const pollMillis = Duration.toMillis(pollInterval)
+      const checked = yield* settings(options)
+      const { pollMillis, staleAfter } = TickTiming.forLayer(
+        pollInterval,
+        checked.startTimeout,
+        options.staleAfter === undefined ? undefined : checked.staleAfter
+      )
       const { pollInterval: _pollInterval, runPollInterval: _runPollInterval, ...rest } = options
-      // A boundary can pass just after a tick read the clock and wait a whole
-      // poll for the next one, so the poll is added to the default.
-      const tickOptions = { ...rest, staleAfter: options.staleAfter ?? Duration.sum(pollInterval, defaultStaleAfter) }
+      const tickOptions = { ...rest, staleAfter }
       const host = options.host ?? defaultHost
       const services = yield* Effect.context<Runner | TriggerStore>()
       const fire = (since: number | undefined): Effect.Effect<Ticked, TriggerError> =>

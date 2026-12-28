@@ -1,8 +1,11 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { readFileSync } from "node:fs"
+import { applyInsertComponent, standardLibrary } from "./site/component-ops.mjs"
+import { standardComponents } from "./site/component-library.mjs"
+import { children } from "./site/subflow-editor.mjs"
 import { readCatalog } from "./catalog.mjs"
 import { patternFlow } from "./site/patterns.mjs"
 import { describe, proposal } from "./site/generate.mjs"
@@ -121,7 +124,7 @@ test("untrusted drafts cannot create extra triggers, unknown steps or markup in 
 
 test("safe directory names and escaped YAML preserve user text in the body", () => {
   assert.equal(skillName("  Résumé / review & QA ... "), "resume-review-qa")
-  assert.equal(skillName("中文"), "smithers-flow")
+  assert.match(skillName("中文"), /^smithers-flow-[a-z0-9]+$/)
   assert.equal(skillName("A".repeat(63) + "-B").length, 63)
   const flow = templates.research()
   flow.name = 'Build: "a" <b>'
@@ -566,6 +569,67 @@ test("CLI supports --ts, --install, and --from-skill", () => {
   const round = readDraft(run(md, "--from-skill", "--draft"))
   assert.equal(round.name, flow.name)
   assert.equal(round.steps.length, flow.steps.length)
+})
+
+test("non-Latin flow names produce distinct portable skill directories", () => {
+  const names = ["中文", "审查", "確認", "翻訳", "翻訳".repeat(36) + "甲", "翻訳".repeat(36) + "乙"]
+  const directories = new Set()
+  for (const name of names) {
+    const flow = { ...templates.review(), name }
+    const output = exportSkill(flow)
+    assert.match(output.name, /^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$/)
+    assert.equal(output.trigger.flow, output.name)
+    assert.equal(exportSkill(importSkill(output.markdown)).name, output.name)
+    const dir = installTargets.codex.dir(output.name)
+    assert.ok(installCommand(output, "codex").includes(dir + "/SKILL.md"))
+    directories.add(dir)
+  }
+  assert.equal(directories.size, names.length)
+})
+
+test("skill import keeps activation text from literal and folded descriptions", () => {
+  for (const style of ["|", ">-", "|+", ">"]) {
+    const source = ["---", "name: release", "description: " + style, "  Inspect the diff", "  before release.", "model: reviewer", "---", "# Release", "Check the plan."].join("\n")
+    const flow = importSkill(source)
+    assert.equal(flow.skill.description, "Inspect the diff before release.")
+    assert.equal(flow.skill.model, "reviewer")
+    assert.equal(importSkill(exportSkill(flow).markdown).skill.description, flow.skill.description)
+  }
+})
+
+test("skill import preserves punctuation in role and tool names", () => {
+  const steps = [
+    block("agent", "Review", { role: "Dr. A. Smith", text: "Read the API. Report issues." }),
+    block("agent", "Plan", { role: "node.js developer", text: "Plan the work." }),
+    block("tool", "Read", { role: "fs.read", text: "Read README.md." })
+  ]
+  const flow = { name: "Review", trigger: block("manual"), steps }
+  const restored = importSkill(exportSkill(flow).markdown)
+  assert.deepEqual(restored.steps.map(({ kind, role, text }) => [kind, role, text]),
+    steps.map(({ kind, role, text }) => [kind, role, text]))
+})
+
+test("CLI requires an install target and never writes Markdown for invalid options", () => {
+  const cli = fileURLToPath(new URL("./export.mjs", import.meta.url))
+  for (const args of [["--install"], ["--install", "unknown"]]) {
+    const result = spawnSync(process.execPath, [cli, "-", ...args], { input: JSON.stringify(templates.digest()), encoding: "utf8" })
+    assert.equal(result.status, 1)
+    assert.equal(result.stdout, "")
+    assert.match(result.stderr, /--install.*claude.*codex/)
+  }
+})
+
+test("CLI exports the same standard components as the editor and keeps draft references intact", () => {
+  const cli = fileURLToPath(new URL("./export.mjs", import.meta.url))
+  const { flow } = applyInsertComponent({ name: "Check", trigger: block("pull"), steps: [] },
+    { componentId: standardComponents[0].id }, standardLibrary)
+  const input = JSON.stringify(flow)
+  const run = (...args) => execFileSync(process.execPath, [cli, "-", ...args], { input, encoding: "utf8" })
+  const expanded = children.expand(flow)
+  assert.equal(run(), exportSkill(expanded).markdown)
+  assert.equal(run("--ts"), exportTypeScript(expanded))
+  assert.deepEqual(JSON.parse(run("--manifest")), flowManifest(expanded))
+  assert.deepEqual(JSON.parse(run("--draft")), JSON.parse(input))
 })
 
 test("only the exact live outline gets the executable TypeScript export", () => {

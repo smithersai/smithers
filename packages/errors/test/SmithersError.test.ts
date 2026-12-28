@@ -1,3 +1,4 @@
+import { readSmithersErrorCode, type SmithersErrorShape } from "@smthrs/errors"
 import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -383,9 +384,12 @@ describe("SmithersError", () => {
 describe("error refinements", () => {
   // TaggedFailures.test.vibe covers VibeLang subclass tagging. TypeScript
   // subclasses set their tag and prototype name explicitly.
-  it("accepts a real instance", () => {
-    const error = new SmithersError("INVALID_INPUT", "x")
-    expect(isSmithersError(error)).toBe(true)
+  it("narrows a local instance to the full tagged error", () => {
+    const error: unknown = new SmithersError("INVALID_INPUT", "x")
+    if (!isSmithersError(error)) expect.fail("expected a local instance")
+    expectTypeOf(error).toEqualTypeOf<SmithersError>()
+    expect(error._tag).toBe("SmithersError")
+    expect(error.toJSON().code).toBe("INVALID_INPUT")
     expect(hasSmithersErrorShape(error)).toBe(true)
   })
 
@@ -421,14 +425,38 @@ describe("error refinements", () => {
     expect(hasSmithersErrorShape(error)).toBe(false)
   })
 
-  it("narrows a structurally accepted code to the known vocabulary", () => {
+  it("narrows a foreign Error to the checked fields without promising a tag or serializer", () => {
     const value: unknown = Object.assign(new Error("f"), {
       code: "INVALID_INPUT",
       summary: "s",
       docsUrl: "from-another-package-version"
     })
+    expect(isSmithersError(value)).toBe(false)
     if (!hasSmithersErrorShape(value)) expect.fail("expected a structurally compatible error")
+    expectTypeOf(value).toEqualTypeOf<SmithersErrorShape>()
     expectTypeOf(value.code).toEqualTypeOf<SmithersErrorCode>()
+    expectTypeOf(value.summary).toEqualTypeOf<string>()
+    expectTypeOf(value.docsUrl).toEqualTypeOf<string>()
+    expectTypeOf(value.details).toEqualTypeOf<object | undefined>()
+    expectTypeOf(value).not.toHaveProperty("_tag")
+    expectTypeOf(value).not.toHaveProperty("toJSON")
+    expect(value).not.toHaveProperty("_tag")
+    expect(value).not.toHaveProperty("toJSON")
+  })
+
+  it("dispatches on the captured foreign code without repeating a getter", () => {
+    let reads = 0
+    const error = Object.assign(new Error("failed"), { summary: "failed", docsUrl: "d" })
+    Object.defineProperty(error, "code", {
+      get() {
+        if (reads++ > 0) throw new Error("code read twice")
+        return "INTEGRATION_ERROR"
+      }
+    })
+
+    expect(readSmithersErrorCode(error)).toBe("INTEGRATION_ERROR")
+    expect(reads).toBe(1)
+    expect(readSmithersErrorCode(Object.assign(new Error("partial"), { code: "INVALID_INPUT" }))).toBeUndefined()
   })
 
   it("rejects errors with incomplete structural fields", () => {
@@ -437,6 +465,21 @@ describe("error refinements", () => {
       code: "INVALID_INPUT",
       summary: "x"
     }))).toBe(false)
+  })
+
+  it("leaves lazy details unread until the required fields match", () => {
+    let reads = 0
+    const error = Object.defineProperty(new Error("f"), "details", {
+      get() {
+        reads++
+        return {}
+      }
+    })
+    expect(hasSmithersErrorShape(error)).toBe(false)
+    expect(reads).toBe(0)
+    Object.assign(error, { code: "INVALID_INPUT", summary: "f", docsUrl: ERROR_REFERENCE_URL })
+    expect(hasSmithersErrorShape(error)).toBe(true)
+    expect(reads).toBe(1)
   })
 
   it("rejects structurally invalid details", () => {
@@ -463,6 +506,7 @@ describe("error refinements", () => {
     for (
       const error of [
         Object.assign(new Error("f"), base),
+        Object.assign(new Error("f"), base, { details: undefined }),
         Object.assign(new Error("f"), base, { details: {} }),
         Object.assign(new Error("f"), base, { details: { retryable: true } }),
         Object.assign(new Error("f"), base, { details: new Date(0) }),
@@ -502,6 +546,7 @@ describe("error refinements", () => {
       {}
     )
     revoke()
+    expect(isSmithersError(proxy)).toBe(false)
     expect(() => hasSmithersErrorShape(proxy)).not.toThrow()
     expect(hasSmithersErrorShape(proxy)).toBe(false)
   })
@@ -512,6 +557,7 @@ describe("error refinements", () => {
         throw new Error("prototype lookup failed")
       }
     })
+    expect(isSmithersError(hostile)).toBe(false)
     expect(() => hasSmithersErrorShape(hostile)).not.toThrow()
     expect(hasSmithersErrorShape(hostile)).toBe(false)
   })
@@ -638,10 +684,11 @@ describe("API reference", () => {
 })
 
 describe("published module formats", () => {
-  it("documents the shipped runtime dependency", () => {
+  it("documents the bundled runtime core and its source version", () => {
     const installation = readFileSync(new URL("../docs/installation.md", import.meta.url), "utf8")
     const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"))
     expect(installation).not.toContain("no runtime dependencies")
+    expect(installation).toContain("bundles the runtime core")
     for (const [name, version] of Object.entries(manifest.dependencies)) {
       expect(installation).toContain(`\`${name}\` \`${version}\``)
     }
@@ -657,7 +704,7 @@ describe("published module formats", () => {
   // checkouts can still run the rest of the suite without generated files.
   it.skipIf(
     !existsSync(new URL("../dist/esm/index.js", import.meta.url))
-      || !existsSync(new URL("../dist/cjs/index.js", import.meta.url))
+      && !existsSync(new URL("../dist/cjs/index.js", import.meta.url))
   )("recognizes mixed-loader errors structurally across the module-copy boundary", () => {
     // Native Node loaders avoid Vitest transforming or deduplicating the modules.
     execFileSync(process.execPath, [
@@ -666,14 +713,19 @@ describe("published module formats", () => {
       `
         import assert from "node:assert/strict"
         import { createRequire } from "node:module"
-        import * as esm from "./dist/esm/index.js"
-        const cjs = createRequire(import.meta.url)("./dist/cjs/index.js")
-        assert.notEqual(esm.SmithersError, cjs.SmithersError)
-        for (const [producer, consumer] of [[cjs, esm], [esm, cjs]]) {
-          const error = new producer.SmithersError("INVALID_INPUT", "bad input")
-          assert.equal(producer.isSmithersError(error), true)
-          assert.equal(consumer.isSmithersError(error), false)
-          assert.equal(consumer.hasSmithersErrorShape(error), true)
+        const require = createRequire(import.meta.url)
+        const entries = require("./package.json").publishConfig.exports
+        for (const subpath of [".", "./SmithersError"]) {
+          const esm = await import(entries[subpath].import.default)
+          const cjs = require(entries[subpath].require.default)
+          assert.notEqual(esm.SmithersError, cjs.SmithersError)
+          for (const [producer, consumer] of [[cjs, esm], [esm, cjs]]) {
+            const error = new producer.SmithersError("INVALID_INPUT", "bad input")
+            assert.equal(producer.isSmithersError(error), true)
+            assert.equal(consumer.isSmithersError(error), false)
+            assert.equal(consumer.hasSmithersErrorShape(error), true)
+            assert.equal(consumer.readSmithersErrorCode(error), "INVALID_INPUT")
+          }
         }
       `
     ], { cwd: fileURLToPath(new URL("..", import.meta.url)), timeout: 20_000 })

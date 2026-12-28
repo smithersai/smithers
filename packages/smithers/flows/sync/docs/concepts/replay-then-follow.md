@@ -125,6 +125,11 @@ its progress. The reconnect also reads where a failure came from, not its code
 alone, so an `apply` callback that fails with a `transport_failed` of its own
 fails the subscription as any other consumer failure does.
 
+Only a `compacted` refusal from this subscription's `Sync.Read` or
+`Sync.Subscribe` can trigger `onResync`. If `apply` forwards a compaction
+failure from another subscription, the caller receives that failure unchanged.
+The failed entry stays unacknowledged in both phases.
+
 Transport, authentication, and reconnect all live in this package rather than
 in the application. A follower that had to implement them would have to
 re-derive the cursor rules above to do it safely.

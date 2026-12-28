@@ -2,9 +2,8 @@
 
 Release candidate scope, host requirements and compatibility review are defined in the [library support policy](https://github.com/smithersai/smithers/blob/main/RELEASE_SUPPORT.md).
 
-This package declares `effect` as an exact `4.1.1` peer dependency. Install one
-`effect` release at that version so all Smithers packages share one Effect
-runtime.
+The `effect` peer range is `^4.1.1`. This workspace tests `4.1.1`.
+Use one copy of `effect` across the application so services share a runtime.
 
 **Documentation:** https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/jj/docs
 
@@ -185,10 +184,11 @@ usable binary, or `unsupported_version` when the binary is older than
 `NodeJj.minimumVersion` or prints a version this package cannot parse. Both
 fail the operation; building a CLI layer never probes or fails.
 
-**Feature detection is by error code, never by property absence.** A backend
-that cannot perform an operation keeps the method and answers `not_installed`,
-so `"revert" in jj` tells a caller nothing and the code that comes back tells
-it everything.
+A custom `Jj` may omit `root`, `revert`, or `opRestore`. Check that the method
+is defined before calling it. Every built-in layer defines all three, but a
+requested operation can still fail with `not_installed`. For example, the
+browser layer defines `revert` and always returns that error. Never run a
+revert just to check for support.
 
 ## In a browser tab
 

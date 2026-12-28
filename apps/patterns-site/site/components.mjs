@@ -1,6 +1,7 @@
 // A component is an ordinary child draft with an interface. Settings, slots and
 // output bindings resolve into that same draft before expansion, so a component
 // runs and exports through the subflow mechanism and never through a second model.
+import { publishesScore } from "./conditions.mjs"
 import { block, isFork, isTrigger, problem, readDraft, types, walk } from "./flow.mjs"
 
 export const SLOT_ROLE = "Component slot"
@@ -29,7 +30,7 @@ export const compatible = (from, to) => from === to || from === "Any" || to === 
 export function stepType(step) {
   if (step.kind === "pull") return "PullRequest"
   if (isTrigger(step.kind)) return "Any"
-  if (step.kind === "eval" || step.kind === "suite") return "Verdict"
+  if (publishesScore(step)) return "Verdict"
   return { checklist: "List", json: "JSON", verdict: "Verdict" }[step.format] ?? "Text"
 }
 

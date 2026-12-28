@@ -11,6 +11,22 @@ import { Collection, LiveQuery, Migrations, Outbox, Persistence, Query } from "@
 
 ## `Collection`
 
+### `Collection.TelemetryKinds`
+
+Collection logs and metrics use `collection: "unknown"` by default. To group
+them by public kind, provide a small, static list when creating collections.
+
+```ts
+program.pipe(Effect.provideService(Collection.TelemetryKinds, ["notes", "issue-summaries"]))
+```
+
+`Collection.telemetryKind(id)` returns an Effect that selects a registered kind
+from a qualified id. With the list above, `notes:account:room` reports `notes`.
+An unregistered prefix, a missing or empty suffix, or an invalid kind reports
+`unknown`. Public kinds consist of lowercase ASCII words joined by hyphens,
+at most 32 characters total. Keep names, tenant ids and other runtime values
+out of the list. Storage, locks and synchronization still use the original id.
+
 ### `Collection.local`
 
 ```ts
@@ -43,8 +59,7 @@ An in-memory collection whose rows are kept on the device through
 persisted collection without a sync source. Its writes apply at once, then are
 stored; `preload` and `restored` wait for the stored rows. A write the device
 couldn't store rolls back: it is logged as `persisted write failed` at Warn
-level, with `collection`, `operation` and `error` (the error's name, never its
-message), and counted in `Persistence.writeFailures`. A changed
+level, with `collection`, `operation` and `error` (a fixed error category), and counted in `Persistence.writeFailures`. A changed
 `schemaVersion` does what the persistence's `schemaMismatchPolicy` says.
 Without a database (`Persistence.memory`, or one that couldn't open) it is the
 same as `local`.
@@ -84,8 +99,8 @@ network-first initial rendering that waits for no network
 the network's rows follow. `restored` waits for them, and the milliseconds it
 took are recorded in `Persistence.restoreMs`. A restore that fails, so the
 collection starts without its stored rows, is logged as `persisted restore
-failed` at Warn with `collection` (its kind: the id up to its first `:`) and
-`error` (the error's name, never its message), and counted in
+failed` at Warn with `collection` and
+`error` (a fixed error category), and counted in
 `Persistence.restoreFailures`. Without a database, the rows stay in memory.
 
 Each transaction the sync adapter opens reaches TanStack DB's persisted core
@@ -96,6 +111,10 @@ database does, and Electric keeps a transaction open from a batch that ends
 without `up-to-date` until the next batch. A read of the sync metadata inside a
 transaction hands the core what the transaction holds so far, so the read sees
 its own writes.
+
+If the database opens with a `lock`, give `Collection.make` a stable `id` that
+all programs use for this collection. A missing or blank id causes an immediate
+defect before the election begins.
 
 With `Persistence`'s `lock`, one program of those sharing the database stores
 what the collection's source syncs: the one holding lock
@@ -109,8 +128,7 @@ writing, from what the database stored. A writer that stops lets the lock go
 only once the database has stored, or refused, what it committed, so none of
 its commits lands after the next writer's. A source that throws as it starts
 fails the collection (`markError`), as it would alone, logged as `persisted
-sync failed` at Warn level with `collection` (its kind: the id up to its first
-`:`) and `error` (the error's name, never its message), and the program lets
+sync failed` at Warn level with `collection` and `error` (a fixed error category), and the program lets
 the lock go. Each role a program's source takes is counted in
 `Persistence.syncRoles` and logged as `persisted sync role`, with `collection`
 and `role` (`writer` or `watcher`): at Debug for a first role
@@ -121,6 +139,10 @@ program's snapshot, taken before a row arrived and committed after another
 program stored that row, never erases it. A row reaches a watcher through the
 database, so wait for one with `awaitRow`, not with the sync adapter's own
 receipts, which follow the program's own stream.
+
+Source cleanup can return a promise. Promotion waits for watcher cleanup,
+and shutdown waits for writer cleanup and outstanding receipts before
+releasing the lock. A lock refusal fails the sync and ends role reporting.
 
 ### `Collection.Persist`
 
@@ -239,6 +261,14 @@ type Key = string | number
 | `LoadFailed`        | `cause: unknown`                                                | A live query could not be constructed, or rows could not load. `cause` is the original construction or loading failure.                                |
 
 All three are `Data.TaggedError`s, so `Effect.catchTag` narrows them.
+
+## `JournalCollection`
+
+`initialSync`, `committed` and `reached` track installed batches in order.
+An optimistic handler can finish when TanStack accepts its answer, so it
+can release a batch waiting for installation. An application failure stops
+the journal. A stopped source interrupts outstanding submits, and cleanup
+waits for their finalizers.
 
 ## `LiveQuery`
 
@@ -423,16 +453,16 @@ effect is absent when there is no database.
 
 ### Metrics and errors
 
-| Export                   | Is                                                                                                                                                                |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unavailable`            | Counter `persistence_unavailable`: times the database couldn't open, so rows stayed in memory.                                                                    |
-| `restoreMs`              | Histogram `persistence_restore_ms`, by `collection` (its kind, the id up to its first `:`): milliseconds from making a persisted collection to its rows restored. |
-| `restoreFailures`        | Counter `persistence_restore_failures`, by `collection` (its kind, the id up to its first `:`): persisted collections whose restore failed.                       |
-| `writeFailures`          | Counter `persistence_write_failures`, by `collection` and `operation`: writes to a persisted collection the device couldn't store.                                |
-| `syncRoles`              | Counter `persistence_sync_roles`, by `collection` and `role` (`writer` or `watcher`): roles a synced collection's source took in this program.                    |
-| `LIST_COLLECTIONS`       | SQL statement `SELECT collection_id FROM collection_registry`, used by `Persistence.collections`.                                                                 |
-| `CollectionsUnreadable`  | `Data.TaggedError` with `cause: unknown`: the stored collection registry could not be read.                                                                       |
-| `PersistenceUnavailable` | `Data.TaggedError` with `cause: unknown`: the database couldn't be opened. `cause` is what the host reported.                                                     |
+| Export                   | Is                                                                                                                                             |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unavailable`            | Counter `persistence_unavailable`: times the database couldn't open, so rows stayed in memory.                                                 |
+| `restoreMs`              | Histogram `persistence_restore_ms`, by `collection`: milliseconds from making a persisted collection to its rows restored.                     |
+| `restoreFailures`        | Counter `persistence_restore_failures`, by `collection`: persisted collections whose restore failed.                                           |
+| `writeFailures`          | Counter `persistence_write_failures`, by `collection` and `operation`: writes to a persisted collection the device couldn't store.             |
+| `syncRoles`              | Counter `persistence_sync_roles`, by `collection` and `role` (`writer` or `watcher`): roles a synced collection's source took in this program. |
+| `LIST_COLLECTIONS`       | SQL statement `SELECT collection_id FROM collection_registry`, used by `Persistence.collections`.                                              |
+| `CollectionsUnreadable`  | `Data.TaggedError` with `cause: unknown`: the stored collection registry could not be read.                                                    |
+| `PersistenceUnavailable` | `Data.TaggedError` with `cause: unknown`: the database couldn't be opened. `cause` is what the host reported.                                  |
 
 When `Persistence.layer` cannot open a SQL connection, `persistence unavailable`
 records the SQL reason tag as `reason` and the underlying cause's tag or error
@@ -472,7 +502,8 @@ executor and releases its Web Lock. A reopened default executor therefore cannot
 allocate a counter that an older admission might overwrite. A paused storage
 operation must settle before shutdown can finish; no timeout releases authority
 while that operation can still commit.
-Settlement remains available after disposal so a completed send can persist its
+Once shutdown starts, a write still waiting for its storage check stays queued
+with its original retry schedule. A request already sent can still persist its
 terminal receipt and leave storage without being replayed on reopening.
 The recovery barrier is installed before leadership status is published, so
 subscribers admitting a retained write wait for the correct sequence snapshot.
@@ -557,7 +588,9 @@ parked write.
 Starts the outbox and waits until it has loaded the writes stored earlier,
 restored their rows, and asked to lead; a storage it can't read at start is
 logged as `outbox couldn't load its writes` at Warn level, with `error`, the
-storage error's name. The outbox stops when the layer closes.
+storage error's name. If that first scan fails, the next `transact` or
+`retryNow` reloads the queue before admitting a new write. The outbox stops
+when the layer closes.
 
 A mutation's typed failure becomes the library's retry decision:
 
@@ -733,7 +766,8 @@ as a follower's. A program that answered `false` waits in line, and a lock
 granted later is reported through `onLeadershipChange`. Released before the
 lock manager answers, it answers `false`. A lock manager that refuses the
 request answers `false` too, logged as `outbox lock refused` at Warn level with
-the error's name (`error`); the next `requestLeadership` or `take` asks again.
+the error's name (`error`). The next `requestLeadership` or `take` asks again.
+A pending `take` remains eligible for that grant.
 
 `take` makes this program lead at once, as the tab a person is using should: it
 steals the lock unless this program leads already, and completes once the
@@ -774,7 +808,7 @@ offline.
 | `Retry`                | `Data.TaggedError` with `status?: number` and `held?: boolean`: the write didn't get through (a 5xx, 408 or 429, or no status for the network or a deadline). With `held: true`, it retains a durable hold, reported by `Status.held`; unrelated dependency keys may pass it.                                                                                                                                                                     |
 | `NotAdmitted`          | `Data.TaggedError` with `reason: "follower" \| "storage"`: another program leads, or the storage failed to store the write. Nothing was sent and the write's rows rolled back.                                                                                                                                                                                                                                                                    |
 | `NotWithdrawn`         | `Data.TaggedError` with `reason: "ambiguous" \| "follower" \| "gone" \| "sending" \| "storage"`: `withdraw` didn't take the write back, and nothing changed. See [Taking a write back](#taking-a-write-back).                                                                                                                                                                                                                                     |
-| `attempts`             | Counter `outbox_attempts`, by `name` and `outcome`: `sent`, `retry`, `held` (a durable hold), `refused`, `defect`, `sent_elsewhere` (another program sent the write while this one followed), `withdrawn` (settled unsent after `withdraw`), or `sealed` (another principal queued it; kept, never sent).                                                                                                                                         |
+| `attempts`             | Counter `outbox_attempts`, by `name` and `outcome`: `sent`, `retry`, `held` (a durable hold), `refused`, `defect`, `sent_elsewhere` (another program sent the write while this one followed), `withdrawn` (settled unsent after `withdraw`), `deferred` (pending state could not be confirmed), or `sealed` (another principal queued it; kept, never sent).                                                                                      |
 | `refused`              | Counter `outbox_refused`, by `name` and `status` (`none` without one).                                                                                                                                                                                                                                                                                                                                                                            |
 | `queuedMs`             | Histogram `outbox_queued_ms`, by `name`: milliseconds from a write to its mutation succeeding.                                                                                                                                                                                                                                                                                                                                                    |
 | `leaderChanges`        | Counter `outbox_leader_changes`, by `leader` (`true` or `false`).                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -810,7 +844,7 @@ changes without a new version fails a test. The guide is
 | `migrations`, `rowsKept`, `applyMs`                                        | Counter `device_migrations` by `store` and `outcome`; counter `device_rows_kept` by `store` and `reason`; histogram `device_migrate_ms`.                                                                                                             |
 | `Unmigratable`, `InvalidDeclaration`, `Undeclared`, `MigrationFailed`      | The errors: a migration refused a row; a declaration can't hold; a collection opened undeclared; a statement failed and its collection rolled back.                                                                                                  |
 
-Diagnostic `collection` attributes identify the collection kind (the prefix before `:`), never its repository-qualified storage identity. This applies to writer roles, restore timing and write failures. Storage and coordination continue using the full identity.
+Collection metrics use the public kind selected by `Collection.TelemetryKinds` or `unknown`. This applies to writer roles, restore timing and write failures. Storage and coordination continue using the full identity.
 
 `outbox.admission(name, idempotencyKey)` reads this program's live `Write` receipt. None does not certify absence: a restored write was already durably stored by an earlier program. `transact(name, { idempotencyKey, joinExisting: true }, mutate)` joins a live write of that mutation and key without running `mutate` again. It shares both admission and settlement, including storage refusal. Joining is opt-in; callers allocate a new key for a different operation.
 
@@ -848,11 +882,18 @@ independent of admission and leadership, so a late settlement cannot erase a
 successor hold and a follower can discover it from the shared index. Lock
 acquisition failures leave publication dirty for the existing repair path.
 
+Every send checks ownership, the pending transaction and any parked record
+under the transaction lock before calling the mutation. After a failed read,
+the outbox checks only for deletion. A confirmed deletion settles the local
+receipt without sending. Otherwise the executor defers the send to its retry
+schedule.
+
 Row admission, replacement, deletion and ordering repair take
 `storage.withLock(rowKey, action)`. Clearing takes each stored key's lock before
 deleting it. Different row keys remain independent: a paused retry cannot block
 an unrelated admission. A retry rereads the authoritative row
-inside that lock: it preserves a persisted hold and admission sequence, leaves a
-terminal receipt terminal, and does not recreate a deleted row. The row lock is
+inside that lock. It preserves the stored payload, mutation name, hold,
+versions and admission sequence. Only a later attempt can replace the retry
+schedule. Terminal receipts stay terminal and deleted rows stay deleted. The row lock is
 released before held-index publication acquires its separate lock. A late
 predecessor callback therefore cannot revoke a successor hold or settlement.

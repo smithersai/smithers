@@ -11,10 +11,11 @@ import type * as Typecheck from "@smthrs/targets/Typecheck"
 import type * as Vitest from "@smthrs/targets/Vitest"
 import { Effect, FileSystem, Layer, Path } from "effect"
 import { spawnSync } from "node:child_process"
-import { cpSync, globSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, relative, resolve } from "node:path"
 import { describe, expect, expectTypeOf, it, vi } from "vitest"
+import { Package as HarnessPackage } from "../../smithers/agent/harness/PACKAGE.ts"
 import { Package as ModelPackage } from "../../smithers/agent/model/PACKAGE.ts"
 import { Package as PluginPackage } from "../../smithers/agent/plugin/PACKAGE.ts"
 import { Package as RegistryPackage } from "../../smithers/agent/registry/PACKAGE.ts"
@@ -368,6 +369,18 @@ describe("BuildAndCheckTypeScriptPackage test data", () => {
       expect(paths, name).toContain("test/fixtures/artifact-cjs.cjs")
       if (name === "database") expect(paths).toContain("test/fixtures/artifact-types.mjs")
     }
+  })
+
+  it("makes every repository link checked by the harness suite visible in isolation", () => {
+    const directory = "packages/smithers/agent/harness"
+    const readme = readFileSync(resolve(import.meta.dirname, "../../..", directory, "README.md"), "utf8")
+    const linked = [...readme.matchAll(/\]\(https:\/\/github\.com\/smithersai\/smithers\/blob\/main\/([^ )#]+)\b/g)]
+      .map((match) => match[1]!)
+    const inputs = declaredInputs(HarnessPackage.test).map((path) =>
+      path.startsWith("//") ? path.slice(2) : `${directory}/${path}`
+    )
+    expect(linked.length).toBeGreaterThan(0)
+    expect(linked.filter((path) => !inputs.includes(path))).toEqual([])
   })
 
   it("runs model consumers against the built library and declares the package file checked by the changelog", () => {
@@ -875,6 +888,16 @@ describe("BuildAndCheckTypeScriptPackage option propagation", () => {
 })
 
 describe("BuildAndCheckTypeScriptPackage declaration failures", () => {
+  it("rejects benchHosts when benchProgram selects NodeBench", () => {
+    expect(() =>
+      BuildAndCheckTypeScriptPackage({
+        cwd: "packages/example",
+        benchProgram: Input.file("bench/run.mjs"),
+        benchHosts: ["linux"]
+      })
+    ).toThrow(/benchHosts.*benchProgram/)
+  })
+
   it("rejects a non-integer testTimeoutMs at declaration time, as the README's failure contracts state", () => {
     expect(() =>
       BuildAndCheckTypeScriptPackage({ packageManager, cwd: "packages/smithers/flows/plan", testTimeoutMs: 1.5 })
@@ -987,6 +1010,7 @@ it("forwards VitestBench options to the package bench target", () => {
     readme: extraDep
   })
   expect(Target.metadata(targets.bench).target).toBe("VitestBench")
+  expect(Target.metadata(targets.bench).hosts).toEqual(["linux"])
 })
 
 it("emits a NodeBench target when benchProgram is declared, with and without packageManager", () => {

@@ -32,12 +32,14 @@ const sentOf = (request: HttpClientRequest.HttpClientRequest): Sent => ({
 /** A transport that records each request and answers with `answer`. */
 const transport = (answer: (sent: Sent) => Response) => {
   const sent: Array<Sent> = []
-  const client = HttpClient.make((request) => {
+  const urls: Array<string> = []
+  const client = HttpClient.make((request, url) => {
+    urls.push(url.href)
     const entry = sentOf(request)
     sent.push(entry)
     return Effect.succeed(HttpClientResponse.fromWeb(request, answer(entry)))
   })
-  return { sent, client }
+  return { sent, urls, client }
 }
 
 const json = (value: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -170,6 +172,106 @@ describe("fromSpec", () => {
     }
     expect(refusal(spec)).toMatchObject({ code: "invalid_spec", message: expect.stringContaining("upload") })
     expect(build(spec, { exclude: ["upload"] }).map((f) => f.name)).toEqual(["ok"])
+  })
+
+  it("checks flow name syntax after selection while keeping operation IDs unique", () => {
+    const paths = { "/pets": { get: { operationId: "pets" } }, "/issues": { get: { operationId: "issues/list" } } }
+    const spec = { openapi: "3.0.3", paths }
+    expect(build(spec, { include: ["pets"] }).map((flow) => flow.name)).toEqual(["pets"])
+    expect(build(spec, { exclude: ["issues/list"] }).map((flow) => flow.name)).toEqual(["pets"])
+    expect(refusal(spec, { include: ["issues/list"] })).toMatchObject({ code: "invalid_spec" })
+    expect(refusal({ ...spec, paths: { ...paths, "/other": paths["/issues"] } }, { include: ["pets"] }))
+      .toMatchObject({ code: "invalid_spec", message: expect.stringContaining("not unique") })
+  })
+
+  it("ignores specification extensions beside paths", () => {
+    const paths = { "x-owner": "team", "/pets": { get: { operationId: "list" } } }
+    expect(build({ openapi: "3.1.0", paths })).toMatchObject([{ operationId: "list" }])
+  })
+
+  it("discovers operations on local path items alongside inline operations", () => {
+    const spec = {
+      openapi: "3.1.0",
+      components: { pathItems: { Pets: { get: { operationId: "list" } } } },
+      paths: { "/pets": { $ref: "#/components/pathItems/Pets", post: { operationId: "create" } } }
+    }
+    expect(build(spec)).toMatchObject([{ operationId: "list", pathTemplate: "/pets" }, { operationId: "create" }])
+    expect(refusal({ ...spec, paths: { "/pets": { $ref: "#/components/pathItems/Unknown" } } }))
+      .toMatchObject({ code: "invalid_spec" })
+  })
+
+  it("keeps referenced parameter and array item schemas in the input contract", () => {
+    const kind = { $ref: "#/components/schemas/Kind" }
+    const parameters = [
+      { name: "kinds", in: "query", schema: { $ref: "#/components/schemas/Kinds" } },
+      { name: "kind", in: "query", schema: kind }
+    ]
+    const spec = {
+      openapi: "3.0.3",
+      components: { schemas: { Kind: { enum: ["cat", "dog"] }, Kinds: { type: "array", items: kind } } },
+      paths: { "/pets": { get: { parameters } } }
+    }
+    const accepts = Schema.is(build(spec)[0]!.inputSchema)
+    expect(accepts({ query: { kinds: ["cat", "dog"] } })).toBe(true)
+    expect(accepts({ query: { kinds: ["bird"] } })).toBe(false)
+    expect(accepts({ query: { kind: "bird" } })).toBe(false)
+    expect(refusal({ ...spec, components: {} })).toMatchObject({ code: "invalid_spec" })
+  })
+
+  it("serializes query arrays with their declared delimiters and escapes individual values", async () => {
+    const array = { in: "query", schema: { type: "array", items: { type: "string" } } }
+    const parameters = [
+      { ...array, name: "tag", explode: false },
+      { ...array, name: "spaces", style: "spaceDelimited" },
+      { ...array, name: "pipes", style: "pipeDelimited", explode: false },
+      { ...array, name: "default" },
+      { ...array, name: "extra", style: "form", explode: true },
+      { ...array, name: "empty", explode: false },
+      { in: "query", name: "limit", schema: { type: "integer" } }
+    ]
+    const [list] = build({ openapi: "3.1.0", paths: { "/pets": { get: { parameters } } } })
+    const { urls, client } = transport(() => json([]))
+    await run(list!, {
+      query: {
+        tag: ["a,b", "c&d"],
+        spaces: ["a", "b"],
+        pipes: ["c", "d"],
+        default: ["a b", "c"],
+        extra: ["x", "y"],
+        empty: [],
+        limit: 2
+      }
+    }, client)
+    expect(urls).toEqual([
+      BASE + "pets?tag=a%2Cb,c%26d&spaces=a%20b&pipes=c%7Cd&default=a+b&default=c&extra=x&extra=y&limit=2"
+    ])
+  })
+
+  it("refuses unsupported query array styles instead of silently changing the request", () => {
+    for (const options of [{ style: "deepObject" }, { style: "pipeDelimited", explode: true }, { explode: "false" }]) {
+      const parameters = [{ name: "tags", in: "query", schema: { type: "array" }, ...options }]
+      expect(refusal({ openapi: "3.1.0", paths: { "/pets": { get: { parameters } } } }))
+        .toMatchObject({ code: "invalid_spec" })
+    }
+  })
+
+  it("counts a host header toward required inputs without relaxing other headers", async () => {
+    const version = { name: "X-Api-Version", in: "header", required: true }
+    const spec = {
+      openapi: "3.1.0",
+      paths: {
+        "/pets": { get: { parameters: [version] } },
+        "/owners": { get: { parameters: [version, { ...version, name: "X-Region" }] } }
+      }
+    }
+    const [pets, owners] = build(spec, { headers: { "x-API-version": "1" } })
+    const { sent, client } = transport(() => json([]))
+    await run(pets!, {}, client)
+    await run(pets!, { headers: { "x-api-version": "2" } }, client)
+    expect(await runFailure(owners!, {}, client)).toMatchObject({ code: "invalid_input" })
+    await run(owners!, { headers: { "x-region": "west" } }, client)
+    expect(sent.map((request) => request.headers["x-api-version"])).toEqual(["1", "1", "1"])
+    expect(sent[2]!.headers["x-region"]).toBe("west")
   })
 
   it("bounds the selection with maxOperations", () => {
@@ -329,9 +431,23 @@ describe("execute", () => {
       body: "updated"
     })
     await run(flow, { path: { petId: "café" }, query: { dry: true }, body: [1, 2] }, client)
+    expect(sent[1]!.headers["content-type"]).toBe("application/merge-patch+json")
     expect(sent.map((s) => [s.method, s.url, s.body])).toEqual([
       ["PUT", "https://api.example.test/v1/pets/a%20b?dry=false", undefined],
       ["PUT", "https://api.example.test/v1/pets/caf%C3%A9?dry=true", "[1,2]"]
+    ])
+  })
+
+  it("uses the declared vendor type unless the host binds a static content type", async () => {
+    const requestBody = { required: true, content: { "application/vnd.test+json": {} } }
+    const spec = { openapi: "3.1.0", paths: { "/item": { patch: { operationId: "edit", requestBody } } } }
+    const { sent, client } = transport(() => json({}))
+    await run(byId(build(spec), "edit"), { body: {} }, client)
+    const header = { "Content-Type": "application/host+json" }
+    await run(byId(build(spec, { headers: header }), "edit"), { body: {} }, client)
+    expect(sent.map((item) => item.headers["content-type"])).toEqual([
+      "application/vnd.test+json",
+      "application/host+json"
     ])
   })
 
@@ -505,6 +621,21 @@ describe("execute", () => {
       retryable: true,
       message: expect.stringContaining("20 ms")
     })
+  })
+
+  it("treats HEAD content length as representation metadata", async () => {
+    const list = build({
+      openapi: "3.1.0",
+      paths: {
+        "/file": {
+          head: { operationId: "headFile" },
+          get: { operationId: "getFile" }
+        }
+      }
+    })
+    const { client } = transport(() => new Response(null, { headers: { "content-length": "5000000" } }))
+    expect(await run(byId(list, "headFile"), {}, client)).toEqual({ status: 200, body: null })
+    expect(await runFailure(byId(list, "getFile"), {}, client)).toMatchObject({ code: "response_too_large" })
   })
 
   it("caps the response body", async () => {

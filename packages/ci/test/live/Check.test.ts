@@ -33,6 +33,8 @@ describe("live CI", () => {
       const first = await run("--jobs", "2")
       expect(first.code, first.stderr).toBe(0)
       expect(JSON.parse(first.stdout).results).toHaveLength(3)
+      const fresh = JSON.parse(first.stdout).results.find((row: { label: string }) => row.label === "//:a")
+      expect(fresh).toMatchObject({ status: "ran", key: expect.stringMatching(/^[a-f0-9]{64}$/), verdict: "pass" })
       const unchanged = await run("--base", "HEAD")
       expect(unchanged.code, unchanged.stderr).toBe(0)
       expect(JSON.parse(unchanged.stdout).results).toEqual([])
@@ -40,6 +42,13 @@ describe("live CI", () => {
       expect(cached.stderr).toContain("of predicted risk checked")
       expect(cached.stderr).toContain("awaiting full verification")
       expect(cached.code, cached.stderr).toBe(0)
+      expect(JSON.parse(cached.stdout)).toMatchObject({
+        cacheEnabled: true,
+        dirty: false,
+        results: expect.arrayContaining([
+          expect.objectContaining({ label: "//:a", status: "hit", key: fresh.key, verdict: "pass" })
+        ])
+      })
       expect(JSON.parse(cached.stdout).results.every((row: { status: string }) => row.status === "hit"), cached.stdout)
         .toBe(true)
       commit(root, "fail", { "a.sh": "exit 1\n" })
@@ -48,12 +57,13 @@ describe("live CI", () => {
       expect(failed.stderr).toContain("Retry with smthrs ci //:a")
       expect(JSON.parse(failed.stdout)).toMatchObject({ firstFailureMs: expect.any(Number), stale: false })
       expect(JSON.parse(failed.stdout).results).toEqual(expect.arrayContaining([
-        expect.objectContaining({ label: "//:a", status: "failed" }),
-        expect.objectContaining({ label: "//:b", status: "skipped" })
+        expect.objectContaining({ label: "//:a", status: "failed", verdict: "fail" }),
+        expect.objectContaining({ label: "//:b", status: "skipped", verdict: "skipped" })
       ]))
       writeFileSync(join(root, "a.sh"), "exit 0\n")
       const fixed = await run("--fast", "--no-cache")
       expect(fixed.code, fixed.stderr).toBe(0)
+      expect(JSON.parse(fixed.stdout)).toMatchObject({ cacheEnabled: false, dirty: true })
       expect(fixed.stderr).toContain("prioritizing")
       expect(readFileSync(summary, "utf8")).toContain("Smithers CI · Failed")
       expect(git(root, "status", "--porcelain").trim()).toBe("M a.sh")
@@ -119,6 +129,16 @@ describe("live CI", () => {
     const failed = { label: "x", status: "failed" } as const
     expect(priority([[failed, { ...failed, label: "y" }], [failed]])).toEqual(["x", "y"])
     expect(priority([[failed], ...Array.from({ length: 20 }, () => [])])).toEqual([])
+  })
+
+  it("counts passes before a failure and ignores non-executions when ranking recent failures", () => {
+    const pass = { label: "//:rare", status: "ran", durationMs: 500 } as const
+    const fail = { ...pass, status: "failed" } as const
+    const recent = { ...fail, label: "//:recent" }
+    const clean = Array.from({ length: 18 }, () => [pass])
+    expect(priority(clean)).toEqual([])
+    expect(priority([...clean, [fail, recent], [pass, { ...recent, status: "hit" }]])).toEqual(["//:recent"])
+    expect(priority([[fail], [pass, { ...recent, status: "skipped" }]])).toEqual(["//:rare"])
   })
 
   it("reuses validated affected plans and falls back safely for older smthrs", async () => {

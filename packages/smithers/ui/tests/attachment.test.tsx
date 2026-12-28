@@ -14,7 +14,7 @@ import {
   AttachmentTitle,
   AttachmentTrigger,
 } from "../src/chat/Attachment";
-import { installDarkThemeStyles, removeDarkThemeStyles } from "./theme-test-utils";
+import { installDarkThemeStyles, paper, removeDarkThemeStyles } from "./theme-test-utils";
 
 afterEach(() => {
   document.documentElement.removeAttribute("data-theme");
@@ -76,7 +76,7 @@ describe("Attachment", () => {
     host.innerHTML = renderToStaticMarkup(<Attachment name="dark.txt" />);
     document.body.appendChild(host);
     const attachment = host.querySelector<HTMLElement>('[data-slot="attachment"]')!;
-    expect(getComputedStyle(attachment).backgroundColor).toBe("#131b1a");
+    expect(getComputedStyle(attachment).backgroundColor).toBe(paper.dark.surface);
     host.remove();
   });
 });
@@ -250,7 +250,7 @@ describe("Attachment compound", () => {
     );
     document.body.appendChild(host);
     const attachment = host.querySelector<HTMLElement>('[data-slot="attachment"]')!;
-    expect(getComputedStyle(attachment).backgroundColor).toBe("#131b1a");
+    expect(getComputedStyle(attachment).backgroundColor).toBe(paper.dark.surface);
     host.remove();
   });
 });

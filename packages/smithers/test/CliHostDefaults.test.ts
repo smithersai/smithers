@@ -148,8 +148,112 @@ describe("process boundaries of host commands", () => {
       SMITHERS_DISABLE_SYSTEM_KEYRING: "1",
       ...temporaryEnvironment()
     }
-    return { root, receipt, environment }
+    return { root, receipt, environment, binary: join(commands, "smthrs") }
   }
+
+  it.each(
+    [
+      [["code"], ["--approve", "ask"]],
+      [["code", "my project", "-r"], ["--resume", "--approve", "ask", "my project"]],
+      [["code", "-c", "--approve", "deny"], ["--continue", "--approve", "deny"]],
+      [["code", "-p", "read this"], ["--print", "read this", "--approve", "deny"]],
+      [["code", "--print=explain", "--approve=all"], ["--print", "explain", "--approve", "all"]],
+      [["code", "--record", "my project"], ["--record", "my project"]],
+      [["tui", "--record"], ["--record"]],
+      [["tui", "-p", "read this"], ["--print", "read this"]],
+      [["tui"], []]
+    ] as const
+  )("forwards %j to the terminal and preserves its exit status", async (argv, expected) => {
+    const { receipt, environment, binary } = await fixture()
+    const result = await invoke([...argv], {
+      environment: { ...environment, SMITHERS_TUI_BIN: binary, SMITHERS_TUI_APPROVE: "all" }
+    })
+    expect(result.codes, result.stdout).toEqual([7])
+    expect(JSON.parse(await readFile(receipt, "utf8"))).toEqual(expected)
+  })
+
+  it("keeps a configured denial when starting an interactive coding session", async () => {
+    const { receipt, environment, binary } = await fixture()
+    const result = await invoke(["code"], {
+      environment: { ...environment, SMITHERS_TUI_BIN: binary, SMITHERS_TUI_APPROVE: "deny" }
+    })
+    expect(result.codes, result.stdout).toEqual([7])
+    expect(JSON.parse(await readFile(receipt, "utf8"))).toEqual(["--approve", "deny"])
+  })
+
+  it("leaves stdout to the record even when Incur would render a result envelope", async () => {
+    const { receipt, environment, binary } = await fixture()
+    const result = await invoke(["code", "--record", "--full-output", "--json"], {
+      environment: { ...environment, SMITHERS_TUI_BIN: binary }
+    })
+    expect(result.codes).toEqual([7])
+    expect(JSON.parse(await readFile(receipt, "utf8"))).toEqual(["--record"])
+    expect(result.stdout).toBe("")
+  })
+
+  it.each(
+    [
+      [["-c", "-r"], "Choose --continue or --resume"],
+      [["-r", "-p", "hi"], "--print cannot resume"],
+      [["--continue", "--print", "hi"], "--print cannot resume"],
+      [["-p", "hi", "--approve", "ask"], "--approve ask"],
+      [["-p", "  "], "--print needs a prompt"],
+      [["--record=latest"], "--record takes no value"],
+      [["--record=true"], "--record takes no value"],
+      [["--record", "-p", "hi"], "--record cannot be used with --print"],
+      [["--record", "-r"], "--record cannot be used with --resume"],
+      [["--record", "-c"], "--record cannot be used with --continue"],
+      [["--record", "-m", "test:model"], "--record cannot be used with --model"],
+      [["--record", "--box", "owner/repo/id"], "--record cannot be used with --box"],
+      [["--record", "--budget-tokens", "0"], "--record cannot be used with --budget-tokens"],
+      [["--record", "--budget-daily-tokens", "none"], "--record cannot be used with --budget-daily-tokens"]
+    ] as const
+  )("refuses code %j before resolving the environment", async (flags, reason) => {
+    const result = await invoke(["code", ...flags, "--environment", "missing", "--json"])
+    expect(result.codes, result.stdout).toEqual([2])
+    expect(JSON.parse(result.stdout)).toMatchObject({ code: "UsageError", message: expect.stringContaining(reason) })
+  })
+
+  it("runs code in a saved environment with explicit defaults and the original directory", async () => {
+    const { root, receipt, environment } = await fixture()
+    await invoke(["environment", "add", "dev", "--local", "--directory", root], { environment })
+    const run = await invoke([
+      "code",
+      "project",
+      "--environment",
+      "dev",
+      "-m",
+      "test:model",
+      "-p",
+      "hello",
+      "--budget-tokens",
+      "0",
+      "--budget-daily-tokens",
+      "none",
+      "--box",
+      "owner/repo/id"
+    ], { environment })
+    expect(run.codes, run.stdout).toEqual([7])
+    expect(JSON.parse(await readFile(receipt, "utf8"))).toEqual([
+      "tui",
+      "--model",
+      "test:model",
+      "--print",
+      "hello",
+      "--approve",
+      "deny",
+      "--budget-tokens",
+      "0",
+      "--budget-daily-tokens",
+      "none",
+      "--box",
+      "owner/repo/id",
+      "project"
+    ])
+    const record = await invoke(["code", "project", "--environment", "dev", "--record"], { environment })
+    expect(record.codes, record.stdout).toEqual([7])
+    expect(JSON.parse(await readFile(receipt, "utf8"))).toEqual(["tui", "--record", "project"])
+  })
 
   it("runs the TUI inside a saved environment and exits with its status", async () => {
     const { root, receipt, environment } = await fixture()

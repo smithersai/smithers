@@ -602,6 +602,17 @@ describe("the candidate dirs", () => {
     expect(findBinary("gemini", h)).toBeNull()
   })
 
+  test.each([
+    ["/fixture/first:/fixture/second", "/fixture/first/codex"],
+    ["/fixture/second:/fixture/first", "/fixture/second/codex"]
+  ])("findBinary uses the first matching PATH dir for %s", (path, expected) => {
+    const h = host({
+      binaries: ["/fixture/first/codex", "/fixture/second/codex"],
+      env: { PATH: path }
+    })
+    expect(findBinary("codex", h)).toBe(expected)
+  })
+
   test("an unset PATH leaves the candidate dirs as the whole search", () => {
     const h = host({ binaries: ["/Users/u/.bun/bin/codex", "/usr/bin/claude"], env: { PATH: undefined } })
     expect(findBinary("codex", h)).toBe("/Users/u/.bun/bin/codex")

@@ -60,19 +60,36 @@ export const isWebUrl = (url: string): boolean => {
 
 const urlPattern = /https?:\/\/[^\s"'<>`]+/gi;
 
+const openingOf: Readonly<Record<string, string>> = { ")": "(", "]": "[", "}": "{" };
+
+/** Compute each delimiter's balance at most once, even with a long run of closing punctuation. */
+const extraClosings = (text: string, opening: string, closing: string): number => {
+  let count = 0;
+  for (const character of text) {
+    if (character === opening) count--;
+    if (character === closing) count++;
+  }
+  return count;
+};
+
 /** The web links in one line of terminal text, with the UTF-16 offset each starts at; labels may opt out of the navigation length limit. */
 export const linksIn = (line: string, maxLength = maxUrlLength): Array<{ readonly start: number; readonly url: string }> =>
   Array.from(line.matchAll(urlPattern), (match) => {
-    let url = match[0];
-    // Remove sentence punctuation and closing delimiters supplied by the surrounding text.
-    // A balanced delimiter belongs to the URL (for example Wikipedia article names).
-    while (/[.,;:!?)\]}]$/.test(url)) {
-      const closing = url.at(-1)!;
-      const opening = ({ ")": "(", "]": "[", "}": "{" } as Record<string, string>)[closing];
-      if (opening !== undefined && url.split(opening).length >= url.split(closing).length) break;
-      url = url.slice(0, -1);
+    const text = match[0];
+    // Strip sentence punctuation and unbalanced closing delimiters, preserving e.g. Wikipedia article names.
+    const remaining: Record<string, number> = {};
+    let end = text.length;
+    while (/[.,;:!?)\]}]/.test(text[end - 1]!)) {
+      const last = text[end - 1]!;
+      const opening = openingOf[last];
+      if (opening !== undefined) {
+        const count = remaining[last] ?? extraClosings(text, opening, last);
+        if (count <= 0) break;
+        remaining[last] = count - 1;
+      }
+      end--;
     }
-    return { start: match.index, url };
+    return { start: match.index, url: text.slice(0, end) };
   }).filter(({ url }) => url.length <= maxLength && URL.canParse(url));
 
 /** Whether a key event is one of the page's shortcuts: ⌘K or Ctrl+K, with or without Shift. */

@@ -505,6 +505,62 @@ describe("atomic publication (issues #117, #131, #138)", () => {
   }
 })
 
+describe("read-only artifact reuse", () => {
+  for (const refuseSync of [false, true]) {
+    it.effect(`keeps the payload sync mandatory on a read-only handle (refused: ${refuseSync})`, () =>
+      Effect.gen(function*() {
+        const host = memoryFs({ seed: { [blobPath]: artifact } })
+        const opens: Array<string> = []
+        let synced = false
+        const denied = (method: string) =>
+          Effect.fail(PlatformError.systemError({ _tag: "PermissionDenied", module: "test", method }))
+        const fs: FileSystem.FileSystem = {
+          ...host.fs,
+          open: (path, options) => {
+            if (path !== blobPath) return host.fs.open(path, options)
+            opens.push(options?.flag ?? "r")
+            if (options?.flag === "r+") return denied("open")
+            return host.fs.open(path, options).pipe(Effect.map((file) => ({
+              ...file,
+              sync: Effect.suspend(() => {
+                synced = true
+                return refuseSync ? denied("sync") : file.sync
+              })
+            })))
+          }
+        }
+        const artifacts = ArtifactStore.makeFileSystem(fs, hostPath, { coordination: "process" })
+        const exit = yield* withCrypto(artifacts.put(bytes(artifact))).pipe(Effect.exit)
+        expect(opens).toEqual(["r+", "r"])
+        expect(synced).toBe(true)
+        if (refuseSync) expect(errorOf(exit)).toMatchObject({ code: "unavailable" })
+        else expect(exit).toEqual(Exit.succeed(digest))
+        expect(host.writes).toEqual([])
+      }))
+  }
+
+  it.live.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "publishes the same bytes twice with a read-only payload mode",
+    () =>
+      Effect.scoped(Effect.gen(function*() {
+        const fs = yield* FileSystem.FileSystem
+        const root = yield* fs.makeTempDirectoryScoped({ directory: ".", prefix: "artifact-read-only-" })
+        const directory = `${root}/objects`
+        const artifacts = ArtifactStore.makeFileSystem(fs, hostPath, { directory, fileMode: 0o400 })
+        const address = yield* artifacts.put(bytes(artifact))
+        const fan = `${directory}/${address.slice(0, 2)}`
+        const path = `${fan}/${address}`
+        const original = yield* fs.stat(path)
+        expect(yield* artifacts.put(bytes(artifact))).toBe(address)
+        const reopened = ArtifactStore.makeFileSystem(fs, hostPath, { directory })
+        expect(yield* reopened.put(bytes(artifact))).toBe(address)
+        expect(text(yield* reopened.get(address))).toBe(artifact)
+        expect((yield* fs.stat(path)).ino).toEqual(original.ino)
+        expect(yield* fs.readDirectory(fan)).toEqual([address])
+      })).pipe(Effect.provide(NodeFileSystem.layer), withCrypto)
+  )
+})
+
 describe("verification and healing (issues #132, #144, #145)", () => {
   it.effect("leaves a healthy existing blob unwritten", () =>
     Effect.gen(function*() {

@@ -20,6 +20,14 @@ const apiDoc = read("docs/api.md");
 const barrelSource = read("src/index.ts");
 
 describe("consumer theming guides", () => {
+  test("both READMEs describe the generated Paper theme", () => {
+    for (const path of ["README.md", "src/README.md"]) {
+      const guide = read(path).replace(/\s+/g, " ");
+      expect(guide, path).toContain("src/themes/paper.ts");
+      expect(guide, path).not.toMatch(/16 variants|fucory\.ts|data-palette/);
+    }
+  });
+
   test("contrast guidance describes retained Paper variants and fixed token inputs", () => {
     const guide = read("docs/concepts/contrast-budget.md").replace(/\s+/g, " ");
     expect(guide).toContain("Paper light and dark");
@@ -47,6 +55,19 @@ describe("consumer theming guides", () => {
     expect(guide).not.toContain("the `--check` mode restores");
     expect(guide).toContain("../guides/override-a-token.md");
     expect(guide).toContain("read-only");
+  });
+
+  test("Paper guides match the root selectors emitted by themeCss", () => {
+    const selectors = barrel.themeCss().match(/:root[^{}\s]*(?=\s*\{)/g);
+    const overrides = read("docs/guides/override-a-token.md");
+    const table = [...overrides.matchAll(/^\| `(:root[^`]*)`/gm)].map((row) => row[1]!);
+    expect(table).toEqual(selectors);
+    expect(overrides.replace(/\s+/g, " ")).toContain("does not register a palette");
+    for (const guide of [apiDoc, overrides, read("docs/troubleshooting.md")]) {
+      expect(guide).toContain("`<html>`");
+      for (const selector of table) expect(guide).toContain(selector);
+      expect(guide).not.toContain("[data-palette");
+    }
   });
 
   test("embedding documents defaults before optional attribute overrides", () => {

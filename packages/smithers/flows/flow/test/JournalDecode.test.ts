@@ -32,8 +32,23 @@ describe("safe persisted-step diagnostics", () => {
         expect(error).toMatchObject({ stepTag: "declared-step", objectId: "object", codeVersion: "commit" })
         expect(logs).toHaveLength(1)
         expect(logs[0]).toMatchObject({
-          fields: { stepTag: "declared-step", boundary, objectId: "object", codeVersion: "commit" }
+          fields: {
+            stepTag: "declared-step",
+            boundary,
+            objectId: "object",
+            codeVersion: "commit",
+            action: "declared-step"
+          }
         })
       })
   )
 })
+
+it.effect("counts refusals without an explicit boundary as outcome failures", () =>
+  Effect.gen(function*() {
+    const stepTag = "default-boundary-step"
+    const metric = Metric.withAttributes(JournalDecode.failures, { stepTag, boundary: "outcome" })
+    const before = (yield* Metric.value(metric)).count
+    yield* JournalDecode.report(stepTag)
+    expect((yield* Metric.value(metric)).count - before).toBe(1)
+  }))

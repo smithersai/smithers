@@ -13,29 +13,31 @@
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/src/ui/styles.css" />
     <link rel="stylesheet" href="/src/ui/pricing.css" />
+    <script type="module" src="../../packages/smithers/ui/design/product-menu.js"></script>
   </head>
-  <body class="pricing">
+  <body class="pricing waitlist">
     <header>
       <div class="masthead">
-        <a class="logo" href="/" aria-label="Smithers home">{{mark}}</a>
+        <a class="logo" href="/" aria-label="Smithers home"><img src="/icon.svg" width="34" height="34" alt="">Smithers</a>
+        <smithers-products current="cloud"></smithers-products>
         <nav aria-label="Site">
           <a href="/docs">Docs</a>
           <a href="/cloud">My account</a>
         </nav>
       </div>
       <h1>Smithers Cloud waitlist</h1>
-      <p>Cloud access is by invitation. You can run Smithers CI locally or on your own infrastructure today.</p>
+      <p>Reuse passing checks across pull requests and agent runs when their inputs match.</p>
     </header>
     <main>
       <div class="rates">
         <section class="rate">
           <h2>Smithers Cloud</h2>
-          <p>Join the private waitlist with your email and a public GitHub repository. We review each request and will email you if we can offer an invitation.</p>
+          <p>Request access with your email and a public GitHub repository. We’ll email you if we can offer an invitation.</p>
           <a class="action primary" href="{{waitlist}}">Join the waitlist <span aria-hidden="true">→</span></a>
         </section>
         <section class="rate">
           <h2>Run locally</h2>
-          <p>Try Smithers CI on a trusted TypeScript repository on Linux with bubblewrap. Local and self-hosted CI are free and require no signup.</p>
+          <p>Benchmark a trusted TypeScript repository on Linux with bubblewrap. Local and self-hosted CI are free without signup.</p>
           <a class="action" href="https://ci.smithers.sh/docs/getting-started/quickstart">Try the local benchmark <span aria-hidden="true">→</span></a>
         </section>
       </div>

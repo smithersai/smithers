@@ -29,13 +29,15 @@ export const start = {
 }
 
 /**
- * Resolve the project once and report a missing local flow directory and state store.
+ * Resolve the project once and report one with no local flows, kept packs or state store.
  * @private
  * @since 1.0.0
  */
 export const missingProject = (explicit: string | undefined, cwd: string) => {
   const root = Project.root(explicit, cwd)
-  if (existsSync(Project.flowsDirectory(root)) || existsSync(Project.stateDirectory(root))) return undefined
+  if ([Project.flowsDirectory, Project.packsDirectory, Project.stateDirectory].some((of) => existsSync(of(root)))) {
+    return undefined
+  }
   return new Refused({ fault: "user", code: "no_flows", message: `No flows found in ${root}` })
 }
 

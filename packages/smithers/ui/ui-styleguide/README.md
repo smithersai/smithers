@@ -10,7 +10,7 @@ custom properties plus the base element and component rules that consume them.
 `.smithers/flows/review` embeds the sheets directly.
 
 Private: the package ships only inside the workspace, as TypeScript source with
-no build step and no dependencies. npm has only the earlier 0.35.0 release.
+no build step and no runtime dependencies. npm has only the earlier 0.35.0 release.
 
 ```ts
 import { standaloneThemeCss, themeCss, themeRegistry, workflowUiStyles } from "@smthrs/ui-styleguide";
@@ -30,9 +30,8 @@ The full site is at https://ui-styleguide.smithers.sh. Its sources live in
 - [`docs/README.md`](./docs/README.md) is the landing page.
 - [`docs/api.md`](./docs/api.md) covers every runtime export and type, with the
   input contracts and the failure modes each one throws on.
-- [`docs/theming.md`](./docs/theming.md) covers the `data-palette` and
-  `data-theme` axes, why source order decides the cascade, and the specificity
-  an override has to beat.
+- [`docs/theming.md`](./docs/theming.md) covers how Paper follows the system
+  preference and how `data-theme` overrides it.
 - [`docs/concepts/contrast-budget.md`](./docs/concepts/contrast-budget.md)
   covers the WCAG AA table the tests enforce and the recorded upstream gaps.
 
@@ -79,7 +78,7 @@ These four are the suite's own contracts, and each one has a specific fix.
 
 ### `the generated theme registry` fails after you edit a theme
 
-`src/themes/paper.ts` are byte-for-byte generator output.
+`src/themes/paper.ts` is byte-for-byte generator output.
 `tests/generatedThemes.test.ts` runs the generator in `--check` mode and
 compares. Change `scripts/generate-theme-registry.ts` and regenerate:
 
@@ -92,7 +91,7 @@ revert.
 
 ### A `meets AA` test fails after you add a rule
 
-Your rule paints a pair that misses 4.5:1 in at least one of the 16 variants.
+Your rule paints a pair that misses 4.5:1 in Paper light, Paper dark, or both.
 The test name is `palette/mode/label`, so it says which. Correct the rule or
 the generator's token seed and regenerate. Every audited UI pair must meet AA;
 the table has no UI contrast exemptions.

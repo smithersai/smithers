@@ -368,8 +368,9 @@ describe("@smthrs/plan-store fuzz", () => {
               const grown = yield* Plan.append(otherFlow, [
                 draft("g1", { inputs: [{ _tag: "Pending", from: "root" }] })
               ])
-              const res = yield* Effect.result(store.append(grown))
-              expect(Result.isFailure(res) && res.failure.code === "constraint").toBe(true)
+              const refusal = yield* Effect.flip(store.append(grown))
+              expect(refusal.code).toBe("constraint")
+              expect(refusal.message).toBe(`plan ${v.planId} diverges from the append's flow`)
               break
             }
             case "get-corrupt-plan-row": {
@@ -434,16 +435,16 @@ describe("@smthrs/plan-store fuzz", () => {
                 sql`UPDATE flows_plans SET plan_id = ${`${v.planId}-renamed`}, generation = 1 WHERE plan_id = ${v.planId}`
               )
               expect(Result.isFailure(renamePlan)).toBe(true)
-              const updNode = yield* Effect.result(
-                sql`UPDATE flows_plan_nodes SET kind = merge WHERE plan_id = ${v.planId}`
+              const updNode = yield* Effect.flip(
+                sql`UPDATE flows_plan_nodes SET kind = 'merge' WHERE plan_id = ${v.planId}`
               )
-              expect(Result.isFailure(updNode)).toBe(true)
+              expect(updNode.reason.cause).toMatchObject({ message: "flows_plan_nodes is append-only" })
               const delNode = yield* Effect.result(sql`DELETE FROM flows_plan_nodes WHERE plan_id = ${v.planId}`)
               expect(Result.isFailure(delNode)).toBe(true)
-              const updEdge = yield* Effect.result(
-                sql`UPDATE flows_plan_edges SET to_node = x WHERE plan_id = ${v.planId}`
+              const updEdge = yield* Effect.flip(
+                sql`UPDATE flows_plan_edges SET to_node = 'x' WHERE plan_id = ${v.planId}`
               )
-              expect(Result.isFailure(updEdge)).toBe(true)
+              expect(updEdge.reason.cause).toMatchObject({ message: "flows_plan_edges is append-only" })
               const delEdge = yield* Effect.result(sql`DELETE FROM flows_plan_edges WHERE plan_id = ${v.planId}`)
               expect(Result.isFailure(delEdge)).toBe(true)
               break

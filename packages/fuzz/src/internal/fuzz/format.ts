@@ -100,7 +100,7 @@ export function signature(value: string): string {
  * @internal
  */
 export function decodeEntry(source: string): Entry {
-  const lines = source.split("\n")
+  const lines = source.split(/\r?\n/)
   if (lines[0] !== header && lines[0] !== legacyHeader) throw new Error(`expected "${header}" on the first line`)
   const legacy = lines[0] === legacyHeader
   const fields = new Map<string, string>()

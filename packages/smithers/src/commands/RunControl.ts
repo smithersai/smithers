@@ -166,7 +166,8 @@ export const plan = (flow: string, entries: ReadonlyArray<string>, data: Option.
       return yield* Effect.fail(Unsupported.reservedFlowError("flow plan", flowId))
     }
     const control = yield* ControlService.Control
-    return yield* control.plan({ flowId, input })
+    const { warnings, ...card } = yield* control.plan({ flowId, input })
+    return { ...card, ...FlowCatalog.presentWarnings(warnings) }
   })
 /**
  * Read the complete project flow listing.

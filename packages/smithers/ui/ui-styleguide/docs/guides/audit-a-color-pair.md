@@ -113,8 +113,7 @@ Assert that the array is empty. The failures carry their palette, mode, and
 ratio, so a red test names the variant rather than sending you back to the
 script.
 
-That is the shape of the package's own audit, scaled up: a table of pairs, each
-scored in every palette and every mode, so one row becomes 16 assertions. See
+The package scores each pair in Paper light and dark. See
 [The contrast budget](../concepts/contrast-budget.md) for what the shipped table
 covers.
 
@@ -124,11 +123,8 @@ A rule of your own that fails is a rule to change. Lower the tint percentage,
 pick a different token for the foreground, or drop the tint and paint on a plain
 surface.
 
-The one case that is not yours to fix is a failure that traces to a palette
-value the package inherits from upstream. Those are recorded by name with the
-ratio each one scores, and the suite asserts they still fail at that number, so
-an exemption cannot outlive the defect. See
-[Where the palettes come from](../concepts/palette-sources.md).
+If a shipped pair fails, check the [Paper inputs](../concepts/palette-sources.md)
+and rerun the package audit after adjusting them.
 
 ## Related
 

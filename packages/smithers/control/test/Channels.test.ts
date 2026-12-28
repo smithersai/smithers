@@ -267,6 +267,86 @@ describe("Channels", () => {
     expect(calls).toEqual(["plan", "run", "plan", "run"])
   })
 
+  it("lets unrelated deliveries finish while another verifier waits", async () => {
+    const calls: Array<string> = []
+    await run(
+      Effect.gen(function*() {
+        const channels = yield* Channels.Channels
+        const entered = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+        const channel: Channels.Channel = {
+          name: "alpha",
+          schema: Schema.Unknown,
+          verify: (request) =>
+            request.idempotencyKey === "same"
+              ? Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release)))
+              : Effect.void,
+          decode: () => Effect.succeed(null),
+          map: () => Effect.succeed({ _tag: "Start", flowId: "flow", input: {} }),
+          project: () => ({ cursor: "1", operation: "post", message: {} })
+        }
+        yield* channels.register(channel)
+        yield* channels.register({ ...channel, name: "beta", verify: () => Effect.void })
+        const held = yield* Effect.forkChild(channels.ingest({ channel: "alpha", raw: raw("same") }))
+        yield* Deferred.await(entered)
+        yield* channels.ingest({ channel: "beta", raw: raw("same") })
+        yield* channels.ingest({ channel: "alpha", raw: raw("other") })
+        expect(calls).toEqual(["plan", "run", "plan", "run"])
+        yield* Deferred.succeed(release, undefined)
+        yield* Fiber.join(held)
+      }).pipe(Effect.timeout("2 seconds")),
+      calls
+    )
+    expect(calls).toEqual(["plan", "run", "plan", "run", "plan", "run"])
+  })
+
+  it.each([false, true])("serializes verified duplicates (interrupt first: %s)", async (interrupt) => {
+    const calls: Array<string> = []
+    await run(
+      Effect.gen(function*() {
+        const channels = yield* Channels.Channels
+        const decoding = yield* Deferred.make<void>()
+        const verifiedAgain = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+        let verified = 0
+        yield* channels.register({
+          name: "events",
+          schema: Schema.Unknown,
+          verify: () =>
+            Effect.gen(function*() {
+              if (++verified === 2) yield* Deferred.succeed(verifiedAgain, undefined)
+            }),
+          decode: (request) =>
+            Effect.gen(function*() {
+              if (request.idempotencyKey === "other") return null
+              yield* Deferred.succeed(decoding, undefined)
+              yield* Deferred.await(release)
+              return null
+            }),
+          map: () => Effect.succeed({ _tag: "Start", flowId: "flow", input: {} }),
+          project: () => ({ cursor: "1", operation: "post", message: {} })
+        })
+        const delivery = channels.ingest({ channel: "events", raw: raw() })
+        const first = yield* Effect.forkChild(delivery)
+        yield* Deferred.await(decoding)
+        // Start immediately so the duplicate reaches the held permit before the owner can resume.
+        const second = yield* Effect.forkChild(delivery, { startImmediately: true })
+        yield* Deferred.await(verifiedAgain)
+        const abandoned = yield* Effect.forkChild(delivery, { startImmediately: true })
+        yield* Fiber.interrupt(abandoned)
+        // A different key can commit even while the first decoder owns its permit.
+        yield* channels.ingest({ channel: "events", raw: raw("other") })
+        expect(calls).toEqual(["plan", "run"])
+        if (interrupt) yield* Fiber.interrupt(first)
+        yield* Deferred.succeed(release, undefined)
+        if (!interrupt) expect((yield* Fiber.join(first))._tag).toBe("Accepted")
+        expect((yield* Fiber.join(second))._tag).toBe(interrupt ? "Accepted" : "AlreadyApplied")
+      }).pipe(Effect.timeout("2 seconds")),
+      calls
+    )
+    expect(calls).toEqual(["plan", "run", "plan", "run"])
+  })
+
   it("retains inbound receipts across coordinator reconstruction", async () => {
     const calls: Array<string> = []
     let decoded = 0

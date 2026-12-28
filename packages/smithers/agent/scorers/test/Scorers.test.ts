@@ -72,6 +72,19 @@ describe("built-in scorers", () => {
     const quoted = "--- \"a/\\303\\251 file\"\n+++ \"b/\\303\\251 file\"\n@@ -0,0 +1 @@\n+new\n"
     expect(await Effect.runPromise(Scorers.touchedFiles({ max: 1 }).score(input(quoted)))).toMatchObject({ score: 1 })
   })
+  it("accepts tab suffixes on quoted paths and deduplicates their decoded names", async () => {
+    const name = "caf\\303\\251 menu.txt"
+    const output = `--- "a/${name}"\t\n+++ "b/${name}"\t2026-12-27\n@@ -1 +1 @@\n-old\n+new\n`
+    const repeated = "--- a/café menu.txt\t\n+++ b/café menu.txt\t\n@@ -2 +2 @@\n-two\n+second\n"
+    expect(await Effect.runPromise(Scorers.diffSize({ max: 2 }).score(input(output)))).toMatchObject({
+      score: 1,
+      meta: { added: 1, removed: 1, files: 1 }
+    })
+    expect(await Effect.runPromise(Scorers.touchedFiles({ max: 1 }).score(input(output + repeated)))).toMatchObject({
+      score: 1,
+      meta: { added: 2, removed: 2, files: 1 }
+    })
+  })
   it("refuses malformed/truncated/non-text diffs and invalid budgets", async () => {
     for (const value of ["not a diff", "@@ -1 +1 @@\n-x\n+y", "--- a/a\n+++ b/a\n@@ -2,2 +2 @@\n-x\n+y\n", 4]) {
       expect(await Effect.runPromise(Effect.flip(Scorers.diffSize({ max: 1 }).score(input(value)))))
@@ -85,6 +98,7 @@ describe("built-in scorers", () => {
   it("admits additions, empty hunks, timestamp headers and quoted paths without dropping changes", async () => {
     const fixtures = [
       ["--- /dev/null\n+++ b/new\n@@ -0,0 +1 @@\n+added\n", 1],
+      ["--- \"a/tab\tfile\"\t\n+++ \"b/tab\tfile\"\t\n@@ -1 +1 @@\n-a\n+b\n", 2],
       ["--- a/file\t2026-09-30\n+++ b/file\t2026-09-30\n@@ -1,0 +1,0 @@\n", 0],
       ...["\\a", "\\b", "\\t", "\\n", "\\v", "\\f", "\\r", "\\\"", "\\\\"].map((escaped) =>
         [`--- "a/${escaped}name"\n+++ "b/${escaped}name"\n@@ -1 +1 @@\n-old\n+new\n`, 2] as const

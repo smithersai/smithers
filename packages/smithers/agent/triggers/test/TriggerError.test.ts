@@ -39,6 +39,10 @@ describe("TriggerError", () => {
     const error = fromSchemaError("invalid_trigger", "Nested declaration is invalid", failure)
     expect(error.path).toBe("outer.inner")
     expect(error.message).toContain("at outer.inner")
+    expect(typeof error.cause).toBe("string")
+    expect(error.cause).not.toContain("\n")
+    expect(error.cause).not.toContain("\r")
+    expect(error.message).toBe(`Nested declaration is invalid at outer.inner: ${error.cause}`)
   })
 
   // Serializing a whole `SchemaError` costs roughly five kilobytes of schema
@@ -90,5 +94,23 @@ describe("TriggerError", () => {
     const bare = new TriggerError({ code: "store", message: "no cause" })
     expect(bare.cause).toBeUndefined()
     expect(bare.code).toBe("store")
+  })
+})
+
+describe("TriggerError issue traversal", () => {
+  it("skips pathless siblings and preserves a zero array index", () => {
+    const failure = {
+      issue: {
+        path: ["jobs"],
+        issues: [
+          { issues: [] },
+          { path: [0], issue: { path: ["id"] } },
+          { path: [1], issue: { path: ["name"] } }
+        ]
+      }
+    }
+    const error = fromSchemaError("invalid_trigger", "Trigger declaration is invalid", failure)
+    expect(error.path).toBe("jobs.0.id")
+    expect(error.message).toContain("Trigger declaration is invalid at jobs.0.id:")
   })
 })

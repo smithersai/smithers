@@ -86,7 +86,26 @@ describe("ViewCsp.frameDocument", () => {
     expect(html).toContain(`${ViewCsp.nonceAttribute}="&quot;&gt;&lt;script&gt;&amp;"`)
   })
 
+  it("rejects NUL at the start, middle and end of the runtime and accepts NUL-free input", () => {
+    for (const runtime of ["\0abc", "a\0bc", "abc\0"]) {
+      expect(() => document(runtime)).toThrow(TypeError)
+    }
+    expect(() => document("abc")).not.toThrow()
+  })
+
   it("is sandboxed to scripts alone", () => {
     expect(ViewCsp.sandbox).toBe("allow-scripts")
+  })
+})
+
+describe("ViewCsp.frameDocument newlines", () => {
+  it("writes CRLF and lone CR as LF and pins the hash of the text the parser produces", () => {
+    const runtime = "a()\r\nb()\rc()\n\r\nd('</script\r>')"
+    const written = "a()\nb()\nc()\n\nd('<\\/script\n>')"
+    const html = ViewCsp.frameDocument({ runtime, styles: "", nonce: "n", theme: "light" })
+    const open = "<script>"
+    expect(html.slice(html.indexOf(open) + open.length, html.lastIndexOf("</script>"))).toBe(written)
+    expect(html).toContain(ViewCsp.policy(expectedHash(written)))
+    expect(html).not.toContain(expectedHash(runtime))
   })
 })

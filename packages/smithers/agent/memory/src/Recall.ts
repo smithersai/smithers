@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import { compareText } from "./internal/Canonical.ts"
+import { fitsAlone } from "./internal/Ranking.ts"
 import * as Bank from "./internal/ResolveNamespace.ts"
 import type * as MemoryError from "./MemoryError.ts"
 import * as MemoryStore from "./MemoryStore.ts"
@@ -220,8 +221,9 @@ const ARRAY_BRACKETS_BYTES = 2
 const SEPARATOR_BYTES = 1
 
 /**
- * Applies Smithers' conservative UTF-8 byte cap: complete rows are selected
- * greedily, then only the first overflowing row is truncated by binary search.
+ * Applies the UTF-8 byte cap in rank order. Skip rows that could never fit
+ * even one code point on their own. Take whole rows and truncate only the
+ * first remaining overflow by binary search.
  * `maxTokens` is treated as a byte ceiling because UTF-8 bytes conservatively
  * bound token count without selecting a model-specific tokenizer.
  *
@@ -242,6 +244,7 @@ export const capRecallResults = (results: ReadonlyArray<Result>, maxTokens = DEF
       usedBytes += separatorBytes + rowBytes
       continue
     }
+    if (!fitsAlone(result, byteBudget)) continue
     const characters = [...result.text]
     let low = 0
     let high = characters.length

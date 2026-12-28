@@ -4,7 +4,18 @@
  */
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  mkdirSync,
+  mkdtempSync,
+  opendirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from "node:fs"
 import { build } from "esbuild"
 import { builtinModules, createRequire, registerHooks } from "node:module"
 import { tmpdir } from "node:os"
@@ -18,6 +29,7 @@ import {
   buildFastBundle,
   buildOwnedModules,
   buildOwnedPackages,
+  buildPrinting,
   dependencyChains,
   externalPackages,
   inliningRefusal,
@@ -28,6 +40,7 @@ import {
   ownedPackages,
   packageName,
   packageOf,
+  packViewer,
   publicSpecifiers,
   publishedPath,
   rewriteLocation
@@ -438,20 +451,114 @@ test("package.json declares and packs both precompiled bundles", () => {
   assert.ok(manifest.files.includes("dist/**/*.js"))
 })
 
+test("the build bundle preserves the exact scripts and styles of both Effect API viewers", async () => {
+  const effect = packageOf(fileURLToPath(import.meta.resolve("effect"))).root
+  for (const name of ["Scalar", "Swagger"]) {
+    const path = join(effect, "dist/http-api/internal", `httpApi${name}.js`)
+    const source = readFileSync(path, "utf8")
+    const packed = await packViewer(source)
+    assert.ok(Buffer.byteLength(packed) < Buffer.byteLength(source) / 2, name)
+    assert.equal(packed, await packViewer(source))
+    await withTree({ "viewer.mjs": packed }, async (root) => {
+      const original = await import(pathToFileURL(path).href)
+      const loaded = await import(pathToFileURL(join(root, "viewer.mjs")).href)
+      assert.deepEqual(Object.keys(loaded), Object.keys(original))
+      for (const key of Object.keys(original)) assert.equal(loaded[key], original[key])
+    })
+  }
+})
+
+test("the viewer packer leaves unfamiliar expressions and unpaired surrogates alone", async () => {
+  for (const source of [
+    "export const javascript=load();",
+    'export const css="x" + "y";',
+    'export const css="\\ud800";',
+    'export const other="text";',
+    'export const javascript="a"; export const css=load();',
+    'export const css="x"; console.log(css);',
+    'export let css="x";',
+    'const css="x";',
+    '/* export const css="x";\n */',
+    'export const css="unclosed;'
+  ]) assert.equal(await packViewer(source), source)
+})
+
+test("compact build output keeps diagnostic names and line breaks", async () => {
+  const contents = Array.from({ length: 64 }, (_, i) =>
+    `export function checkTarget${i}() {
+      return "an input with  two spaces"
+    }`
+  ).join("\n")
+  const { outputFiles } = await build({ stdin: { contents }, format: "esm", write: false, ...buildPrinting })
+  const code = outputFiles[0].text
+  assert.ok(code.length < contents.length)
+  assert.ok(code.trim().split("\n").length > 1)
+  const commands = await import(`data:text/javascript,${encodeURIComponent(code)}`)
+  assert.equal(commands.checkTarget17.name, "checkTarget17")
+  assert.equal(commands.checkTarget17(), "an input with  two spaces")
+})
+
+// Match a single emitted tuple. The printer can wrap a row or put many
+// rows on one line. Never borrow the origin of a following entry.
+const buildTable = (text) => {
+  const entries = new Map()
+  const tuple = /\[\s*"([^"\n]+)"\s*,\s*\(\s*\)\s*=>\s*[^\[\]]+?,\s*__smthrsOriginMeta\(\s*"([^"\n]+)"\s*,\s*"([^"\n]+)"\s*\)\s*\]/g
+  // A line limit can split a string literal using a JS line continuation.
+  for (const [, specifier, owner, path] of text.replace(/\\\r?\n/g, "").matchAll(tuple)) {
+    entries.set(specifier, { owner, path })
+  }
+  return entries
+}
+
+test("build table checks bind a lazy import to its own origin across printer line breaks", () => {
+  const rows = buildTable(
+    '["missing",()=>load()],["com\\\npact",()=>init(),__smthrsOriginMeta("pkg","dist/a\\\r\n.js")],\n' +
+    '["spaced", () => (init(), load()),\n __smthrsOriginMeta("other", "dist/b.js")]'
+  )
+  assert.deepEqual([...rows], [
+    ["compact", { owner: "pkg", path: "dist/a.js" }],
+    ["spaced", { owner: "other", path: "dist/b.js" }]
+  ])
+})
+
 test("the lightweight build bundle is smaller, deterministic, and omits the unified command tree", { timeout: 600_000 }, async () => {
   const fullOutdir = mkdtempSync(join(tmpdir(), "smthrs-bundle-full-"))
   const firstOutdir = mkdtempSync(join(tmpdir(), "smthrs-bundle-build-a-"))
   const secondOutdir = mkdtempSync(join(tmpdir(), "smthrs-bundle-build-b-"))
   try {
+    for (const directory of [fullOutdir, firstOutdir]) {
+      mkdirSync(join(directory, "stale"))
+      writeFileSync(join(directory, "stale", "chunk.js"), "stale")
+    }
+    // Linux mounts these outputs separately. Hold each inode open so a
+    // remove-and-recreate cannot accidentally reuse its number.
+    const roots = process.platform === "linux" ? [fullOutdir, firstOutdir] : []
+    const handles = roots.map((root) => opendirSync(root))
+    const inodes = () => roots.map((root) => statSync(root, { bigint: true }).ino)
+    const before = inodes()
     const built = await buildBundle({ outdir: fullOutdir, buildOutdir: firstOutdir, logLevel: "silent" })
+      .finally(() => {
+        for (const handle of handles) handle.closeSync()
+      })
+    assert.deepEqual(inodes(), before)
     assert.ok(built.build !== undefined)
     const second = await buildFastBundle({ outdir: secondOutdir, logLevel: "silent" })
+    assert.deepEqual(readdirSync(fullOutdir), ["bin.js"])
     assert.deepEqual(readdirSync(firstOutdir), ["bin.js"])
     assert.deepEqual(readdirSync(secondOutdir), ["bin.js"])
 
     const fullText = readFileSync(join(fullOutdir, "bin.js"), "utf8")
     const fastText = readFileSync(join(firstOutdir, "bin.js"), "utf8")
     const secondText = readFileSync(join(secondOutdir, "bin.js"), "utf8")
+    // Exercise the loader as well as the standalone transform.
+    const outputs = Object.values(second.metafile.outputs)
+    const assets = outputs.flatMap(({ inputs }) =>
+      Object.entries(inputs).filter(([file]) => /httpApi(?:Scalar|Swagger)\.js$/.test(file))
+    )
+    assert.equal(assets.length, 2)
+    for (const [file, { bytesInOutput }] of assets) {
+      assert.ok(bytesInOutput < readFileSync(nativePath.resolve(cliRoot, file)).length / 2, file)
+    }
     assert.equal(fastText, secondText, "buildFastBundle output must be deterministic")
     assert.ok(
       Buffer.byteLength(fastText) < Buffer.byteLength(fullText),
@@ -523,13 +630,15 @@ if (process.argv[2] === "session") {
 
 
     // Shared declaration packages resolve from the lightweight bundle's table with their published addresses.
+    const table = buildTable(fastText)
     for (const specifier of ["effect", "effect/Schema", "@smthrs/targets", "@smthrs/plan", "@smthrs/core", "@smthrs/flow", "@smthrs/registry/Prompt/jsx-runtime"]) {
-      assert.ok(fastText.includes(`[${JSON.stringify(specifier)}, () => `), `${specifier} is not in the build bundle's table`)
+      assert.ok(table.has(specifier), `${specifier} is not in the build bundle's table`)
     }
-    assert.match(fastText, /\["effect\/Schema", \(\) => [^\n]*__smthrsOriginMeta\("effect@[^"]+", "dist\/Schema\.js"\)\]/)
-    assert.match(fastText, /\["@smthrs\/targets", \(\) => [^\n]*__smthrsOriginMeta\("@smthrs\/targets", "dist\/esm\/[^"]+\.js"\)\]/)
-    const tableEntries = [...fastText.matchAll(/\["([^"]+)", \(\) => [^\n]*__smthrsOriginMeta\(/g)]
-    assert.ok(tableEntries.length > 500, `expected > 500 shared module entries, got ${tableEntries.length}`)
+    assert.match(table.get("effect/Schema").owner, /^effect@.+$/)
+    assert.equal(table.get("effect/Schema").path, "dist/Schema.js")
+    assert.equal(table.get("@smthrs/targets").owner, "@smthrs/targets")
+    assert.match(table.get("@smthrs/targets").path, /^dist\/esm\/.+\.js$/)
+    assert.ok(table.size > 500, `expected > 500 shared module entries, got ${table.size}`)
 
     // Shared targets and journal code import database and control helpers.
     // The unified entry and its optional command groups must stay out.

@@ -15,7 +15,9 @@ const dead = () => Effect.succeed(false)
 const alive = () => Effect.succeed(true)
 const sql = SqlConsensus.layer.pipe(Layer.provide(Layer.provideMerge(Migrations.layer, TestDatabase.layer)))
 
-for (const [name, layer] of [["local", Consensus.layerLocal], ["SQL", sql]] as const) {
+const implementations = [["local", Consensus.layerLocal], ["SQL", sql]] as const
+
+for (const [name, layer] of implementations) {
   describe(`${name} resource permits`, () => {
     it.effect("releases on failure and interruption; cancelled waiters never run", () =>
       Effect.gen(function*() {
@@ -50,6 +52,75 @@ for (const [name, layer] of [["local", Consensus.layerLocal], ["SQL", sql]] as c
         expect(yield* service.withPermit("resource", owner, alive, Effect.succeed("reacquired"))).toBe("reacquired")
         expect(ran).toBe(false)
       }).pipe(Effect.provide(layer)))
+
+    it.effect("rechecks an expired same-host lease after the owner renews during the probe", () =>
+      Effect.gen(function*() {
+        const service = yield* Consensus.Consensus
+        const stamp = yield* Clock.currentTimeMillis
+        yield* service.claim("renewing", owner, stamp)
+        yield* service.activate("renewing", owner, stamp, stamp)
+        yield* TestClock.adjust("31 seconds")
+        const probing = yield* Deferred.make<void>()
+        const resume = yield* Deferred.make<void>()
+        const attempted = yield* Deferred.make<Consensus.ClaimOutcome>()
+        const waiter = yield* Consensus.resourcePermit(
+          {
+            ...service,
+            steal: (...args) => service.steal(...args).pipe(Effect.tap((result) => Deferred.succeed(attempted, result)))
+          },
+          () => Effect.succeed({ owner: { id: owner, grantedAtMs: stamp, heartbeatAtMs: stamp }, claim: undefined }),
+          "renewing",
+          other,
+          (_, context) =>
+            Deferred.succeed(probing, undefined).pipe(
+              Effect.andThen(Deferred.await(resume)),
+              Effect.as(context.heartbeatAtMs! >= context.nowMs - Duration.toMillis(Consensus.heartbeatStaleAfter))
+            ),
+          Effect.die("entered while the owner was live")
+        ).pipe(Effect.forkChild)
+        yield* Deferred.await(probing)
+        const now = yield* Clock.currentTimeMillis
+        expect((yield* service.reconfirm("renewing", owner, now))._tag).toBe("Renewed")
+        yield* Deferred.succeed(resume, undefined)
+        expect(yield* Deferred.await(attempted)).toEqual({ _tag: "Rejected", reason: "owner_live" })
+        yield* Fiber.interrupt(waiter)
+        yield* service.guard("renewing", owner)
+      }).pipe(Effect.provide(layer)))
+
+    it.effect("takes a fresh same-host lease after a negative pid probe", () =>
+      Effect.gen(function*() {
+        const service = yield* Consensus.Consensus
+        const now = yield* Clock.currentTimeMillis
+        yield* service.claim("dead-pid", owner, now)
+        yield* service.activate("dead-pid", owner, now, now)
+        yield* service.withPermit("dead-pid", other, dead, service.guard("dead-pid", other))
+      }).pipe(Effect.provide(layer)))
+
+    for (const stalled of ["read", "probe"] as const) {
+      it.effect(`interrupts a waiter during a stalled ${stalled} without releasing the holder`, () =>
+        Effect.gen(function*() {
+          const service = yield* Consensus.Consensus
+          const now = yield* Clock.currentTimeMillis
+          yield* service.claim("busy", owner, now)
+          yield* service.activate("busy", owner, now, now)
+          const started = yield* Deferred.make<void>()
+          const resume = yield* Deferred.make<void>()
+          const block = Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(resume)))
+          const body = Effect.die("entered")
+          const attempt = stalled === "probe"
+            ? service.withPermit("busy", other, () => Effect.as(block, true), body)
+            : Consensus.resourcePermit(service, () => Effect.as(block, undefined), "busy", other, alive, body)
+          const waiter = yield* Effect.forkChild(attempt)
+          yield* Deferred.await(started)
+          const cancelling = yield* Fiber.interrupt(waiter).pipe(Effect.forkChild)
+          yield* TestClock.adjust("1 second")
+          const exit = waiter.pollUnsafe()
+          yield* Deferred.succeed(resume, undefined)
+          yield* Fiber.join(cancelling)
+          expect(exit !== undefined && Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+          yield* service.guard("busy", owner)
+        }).pipe(Effect.provide(layer)))
+    }
 
     it.effect("keeps stale live owners excluded while unrelated keys proceed", () =>
       Effect.gen(function*() {
@@ -104,8 +175,43 @@ for (const [name, layer] of [["local", Consensus.layerLocal], ["SQL", sql]] as c
           "owner recovered"
         )
       }).pipe(Effect.provide(layer)))
+  })
+}
 
-    it.live("renews through long work and interrupts it when the resource fence is lost", () =>
+it.effect("renews the permit through interrupted cleanup before admitting a peer", () =>
+  Effect.gen(function*() {
+    const service = yield* Consensus.makeLocal
+    const entered = yield* Deferred.make<void>()
+    const cleaning = yield* Deferred.make<void>()
+    const events: Array<string> = []
+    const cleanup = Effect.gen(function*() {
+      yield* Deferred.succeed(cleaning, undefined)
+      yield* Effect.sleep("40 seconds")
+      events.push("cleaned")
+    })
+    const work = Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never), Effect.ensuring(cleanup))
+    const holder = yield* service.withPermit("resource", owner, alive, work).pipe(Effect.forkChild)
+    yield* Deferred.await(entered)
+    const cancelling = yield* Fiber.interrupt(holder).pipe(Effect.forkChild)
+    yield* Deferred.await(cleaning)
+    // A different host can take over only after the heartbeat goes stale.
+    const peer = { ...other, hostId: "remote" }
+    const enter = Effect.sync(() => events.push("entered"))
+    const waiter = yield* service.withPermit("resource", peer, dead, enter).pipe(Effect.forkChild)
+    yield* TestClock.adjust("35 seconds")
+    const duringCleanup = events.slice()
+    yield* TestClock.adjust("7 seconds")
+    yield* Fiber.join(cancelling)
+    expect(duringCleanup).toEqual([])
+    expect(events).toEqual(["cleaned", "entered"])
+    yield* Fiber.join(waiter)
+  }))
+
+// Each live test builds its own layer. Overlap the real lease intervals while
+// keeping the TestClock cases above sequential.
+describe.concurrent("resource permit renewal", () => {
+  for (const [name, layer] of implementations) {
+    it.live(`${name} renews through long work and interrupts it when the resource fence is lost`, () =>
       Effect.gen(function*() {
         const service = yield* Consensus.Consensus
         const entered = yield* Deferred.make<void>()
@@ -132,7 +238,46 @@ for (const [name, layer] of [["local", Consensus.layerLocal], ["SQL", sql]] as c
         expect(Exit.isFailure(result)).toBe(true)
         expect(yield* service.withPermit("resource", other, alive, Effect.succeed("successor"))).toBe("successor")
       }).pipe(Effect.provide(layer)))
-  })
+  }
+})
+
+for (const stalled of ["read", "claim", "activate"] as const) {
+  it.effect(`never starts with an expired heartbeat after a slow ${stalled}`, () =>
+    Effect.gen(function*() {
+      const local = yield* Consensus.makeLocal
+      const started = yield* Deferred.make<void>()
+      const resume = yield* Deferred.make<void>()
+      const entered = yield* Deferred.make<void>()
+      const pause = Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(resume)))
+      const strategy: Consensus.Service = {
+        ...local,
+        claim: (...args) => local.claim(...args).pipe(Effect.tap(() => stalled === "claim" ? pause : Effect.void)),
+        activate: (...args) =>
+          local.activate(...args).pipe(Effect.tap(() => stalled === "activate" ? pause : Effect.void))
+      }
+      const body = yield* Consensus.resourcePermit(
+        strategy,
+        () => stalled === "read" ? Effect.as(pause, undefined) : Effect.succeed(undefined),
+        "slow",
+        owner,
+        alive,
+        Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never))
+      ).pipe(Effect.forkChild)
+      yield* Deferred.await(started)
+      yield* TestClock.adjust("31 seconds")
+      yield* Deferred.succeed(resume, undefined)
+      yield* TestClock.adjust("100 millis")
+      expect(yield* Deferred.isDone(entered)).toBe(true)
+      const now = yield* Clock.currentTimeMillis
+      expect(
+        yield* local.steal("slow", other, now, {
+          expectedOwner: owner,
+          checkedAtMs: now,
+          kind: "lease-expired"
+        })
+      ).toMatchObject({ _tag: "Rejected", reason: "owner_live" })
+      yield* Fiber.interrupt(body)
+    }))
 }
 
 it.effect("refuses resource work when consensus is unavailable", () =>
@@ -188,7 +333,48 @@ for (const outcome of ["lost", "failed"] as const) {
     }))
 }
 
-it.effect("retries when the SQL resource owner releases between a rejected claim and the lease read", () =>
+it.effect("waits when a peer wins the SQL claim after an empty lease read", () =>
+  Effect.gen(function*() {
+    const service = yield* SqlConsensus.make
+    const writer = yield* DurableWriter.DurableWriter
+    const requested = yield* Deferred.make<void>()
+    const resume = yield* Deferred.make<void>()
+    const attempted = yield* Deferred.make<void>()
+    // Pause the contender after its read but before its first write transaction.
+    const contender = yield* SqlConsensus.make.pipe(Effect.provideService(DurableWriter.DurableWriter, {
+      write: (body, options) =>
+        Deferred.succeed(requested, undefined).pipe(
+          Effect.andThen(Deferred.await(resume)),
+          Effect.andThen(writer.write(body, options)),
+          Effect.tap(() => Deferred.succeed(attempted, undefined))
+        )
+    }))
+    const key = "claim-race"
+    const work = yield* contender.withPermit(
+      key,
+      other,
+      alive,
+      service.guard(key, other).pipe(Effect.as("entered"))
+    ).pipe(Effect.forkChild)
+    yield* Deferred.await(requested)
+    yield* Effect.gen(function*() {
+      const now = yield* Clock.currentTimeMillis
+      const grant = yield* service.claim(key, owner, now)
+      if (grant._tag !== "Claimed") throw new Error("peer did not win the claim")
+      expect((yield* service.activate(key, owner, grant.grantedAtMs, now))._tag).toBe("Activated")
+    }).pipe(Effect.ensuring(Deferred.succeed(resume, undefined)))
+    yield* Deferred.await(attempted)
+    yield* service.guard(key, owner)
+    expect(work.pollUnsafe()).toBeUndefined()
+    yield* service.release(key, owner)
+    yield* TestClock.adjust("49 millis")
+    expect(work.pollUnsafe()).toBeUndefined()
+    yield* TestClock.adjust("1 millis")
+    expect(yield* Fiber.join(work)).toBe("entered")
+    expect((yield* Effect.flip(service.guard(key, other))).code).toBe("fence_lost")
+  }).pipe(Effect.provide(Layer.provideMerge(Migrations.layer, TestDatabase.layer))))
+
+it.effect("retries when the SQL resource owner releases before the lease read", () =>
   Effect.gen(function*() {
     const base = yield* Effect.service(SqlClient.SqlClient)
     const service = yield* SqlConsensus.make

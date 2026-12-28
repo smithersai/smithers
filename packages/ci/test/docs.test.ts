@@ -96,6 +96,14 @@ describe("quickstart report", () => {
     commits
   }
 
+  it("verifies live check support in the workspace before adding the workflow step", () => {
+    const live = guide.split("## Report a live check on GitHub")[1]?.split("\n##")[0]
+    const beforeStep = live?.split("```yaml")[0]?.replace(/\s+/g, " ")
+    expect(beforeStep).toContain("version of Smithers CI that supports `smithers-ci check`")
+    expect(beforeStep).toContain("`pnpm exec smithers-ci check --help`")
+    expect(live).toContain("run: pnpm exec smithers-ci check --fast")
+  })
+
   it("saves each launcher's output privately and counts only the ten measured pairs", () => {
     expect(guide.match(/report=\$\(mktemp \/tmp\/smithers-ci\.XXXXXXXX\) &&\n  .+ --commits 10 --json > "\$report"/g))
       .toHaveLength(3)
@@ -178,6 +186,26 @@ describe("quickstart report", () => {
 describe("command reference", () => {
   const reference = read("docs/reference/cli.md")
 
+  it("explains when replay keeps a cache snapshot", () => {
+    const paragraph = reference.split(/\n\n/).find((text) => text.startsWith("Before each measured commit"))
+    const policy = paragraph?.replace(/\s+/g, " ")
+    expect(policy).toContain("Selecting `--variant` or `--targets` keeps the snapshot")
+    expect(policy).toContain("a single `--job` without a shared cache")
+    expect(policy).not.toContain("with `--no-apply-check`")
+  })
+
+  it("lists the predictive subcommands, check flags and ways to disable prioritization", () => {
+    const cli = read(new URL("../src/predictive/Cli.vibe", import.meta.url))
+    const commands = /smithers-ci predict <([^>]+)>/.exec(cli)?.[1]?.split("|")
+    expect(table(reference, "Predictive subcommands").map(([name]) => code(name!))).toEqual(commands)
+    const checks = reference.split("## Predictive checks in a trusted workspace")[1]?.split("\n## ")[0]
+    for (const flag of ["--shadow", "--predict", "--stage", "--json", "--no-cache"]) {
+      expect(checks).toContain(flag)
+    }
+    expect(checks).toContain("SMITHERS_PREDICTIVE_CI=off")
+    expect(checks).toContain("SMITHERS_CI_PREDICTIVE_OFF=1")
+  })
+
   it("documents exactly the commands, flags, defaults, exit codes and variables of contract 7", () => {
     expect(documented(reference)).toEqual(contract)
   })
@@ -238,7 +266,7 @@ const anchors = (markdown: string): ReadonlyArray<string> =>
 // The executable dispatches these before entering the versioned replay parser.
 // A pinned registry example still has to match contract 7.
 const executableFlags: Readonly<Record<string, ReadonlyArray<string>>> = {
-  compare: ["whatsabi"],
+  compare: ["whatsabi", "evidence", "require-reuse", "require-change"],
   setup: ["hosted", "check", "help"],
   reproduce: ["json", "help"],
   check: [
@@ -420,10 +448,14 @@ describe("every docs page", () => {
       expect(copy).toContain("GITHUB_RUN_ID")
       expect(copy).toMatch(/flaky: 0.*mismatches: 0/)
       expect(copy).not.toMatch(/or `flaky` is present|or flaky is present/)
-      expect(copy).toContain(`npm view smithers-ci@${pin} version`)
+      if (copy === prompt) {
+        expect(copy).toContain(`npm view smithers-ci@${pin} version engines.node --json`)
+      } else {
+        expect(copy).toContain(`spec=smithers-ci@${pin}`)
+        expect(copy).toContain("npm view \"$spec\" version engines.node bin.smithers-ci --json")
+      }
       expect([...copy.matchAll(/smithers-ci@([^\s")]+)/g)].map((match) => match[1]))
         .toEqual([pin, "$preview"])
-      expect(copy).toContain("version engines.node --json")
       expect(copy).toContain("npm install --no-audit --no-fund --prefix \"$tool\" \"smithers-ci@$preview\"")
       expect(copy).toContain("\"$launcher\" \"$cli\" inventory --json")
       const plan = copy.indexOf("apply --check --json")
@@ -449,6 +481,8 @@ describe("every docs page", () => {
     expect(problems(" bench --mode both")).toEqual([])
     expect(problems(" resume ID --json")).toEqual([])
     expect(problems(" compare --whatsabi")).toEqual([])
+    expect(problems(" compare --evidence ci.yml runs.json --require-reuse")).toEqual([])
+    expect(problems(" compare --evidence ci.yml runs.json --require-change")).toEqual([])
     expect(problems(" compare --fast")).toHaveLength(1)
     expect(problems(" check --commits 3")).toHaveLength(1)
     expect(problems(" bench --background --mode both")).toHaveLength(1)

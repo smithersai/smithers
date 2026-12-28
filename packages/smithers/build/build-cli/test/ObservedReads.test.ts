@@ -463,6 +463,7 @@ describe("reading a trace", () => {
       "/w/bare",
       "/w/db",
       "/w/locked",
+      "/w/log.txt",
       "/w/two"
     ])
     expect(paths(trace.missing)).toEqual(["/w/gone.txt", "/w/nolog"])
@@ -730,7 +731,7 @@ describe("reading a trace", () => {
     const trace = read([
       // Opened to append with no leave to make it: it was there, and keeps what it held.
       "100 openat(AT_FDCWD</w>, \"log.txt\", O_WRONLY|O_APPEND) = 3",
-      // Opened to append, made if need be: the trace does not say which, and `observe` asks the commit.
+      // An append that can create its file needs its prior state even when no other call names it.
       "100 openat(AT_FDCWD</w>, \"maybe.txt\", O_WRONLY|O_CREAT|O_APPEND, 0666) = 3",
       // The run's own: written first, then changed and removed.
       "100 openat(AT_FDCWD</w>, \"own.txt\", O_WRONLY|O_CREAT|O_TRUNC, 0666) = 3",
@@ -738,7 +739,8 @@ describe("reading a trace", () => {
       "100 unlink(\"/w/own.txt\") = 0",
       "100 unlink(\"/w/stale.txt\") = 0"
     ].join("\n"))
-    expect(paths(trace.found)).toEqual(["/w/log.txt"])
+    expect(paths(trace.found)).toEqual(["/w/log.txt", "/w/maybe.txt"])
+    expect([...trace.possiblyCreated ?? []]).toEqual(["/w/maybe.txt"])
     expect(paths(trace.unfollowed ?? new Map())).toEqual(["/w/stale.txt"])
     // Of the two names it took away, only the one it had never written was there before it.
     expect([...trace.unlinked ?? []]).toEqual(["/w/stale.txt"])
@@ -2741,6 +2743,21 @@ describe("a path a record cannot hold as the run found it", () => {
   const open = (root: string, name: string, flags = "O_RDONLY"): string =>
     `100 openat(AT_FDCWD<${root}>, ${JSON.stringify(name)}, ${flags}) = 3`
 
+  it("refuses a start reported before the rename that supplied the missing program", async () => {
+    const { observe, root } = await fixture()
+    const start = `101 execve("${root}/./p", ["./p"], 0x0 /* vars */)`
+    const moved = `100 renameat2(AT_FDCWD, "${root}/.p0", AT_FDCWD, "${root}/p", 0) = 0`
+    const removed = `100 unlinkat(AT_FDCWD, "${root}/p", 0) = 0`
+    const created = open(root, ".p0", "O_CREAT|O_WRONLY|O_TRUNC")
+    const starts = [`${start} = ?`, `${start} = 0`]
+    const lines = [...starts, created, moved, removed]
+    const absent = { before: () => "-" }
+    expect(observe(lines, absent)).toEqual({ refusal: "a program started while its executable was being replaced" })
+    // The same order is possible for an existing input, and a program installed first can run normally.
+    expect(observe(lines, { before: () => "f:original" })).toHaveProperty("record")
+    expect(observe([created, moved, ...starts, removed], absent)).toHaveProperty("record")
+  })
+
   it("requires a measured regular file when a truncated input is subsequently removed", async () => {
     const { recorded, root } = await fixture()
     const file = Path.join(root, "src/a.txt")
@@ -2852,6 +2869,51 @@ describe("a path a record cannot hold as the run found it", () => {
     expect(changed(new Set(), withoutOutput)).toBe("output changed")
     await Fs.unlink(path)
     expect(changed(new Set())).toBeUndefined()
+  })
+
+  it("requires absence again for a file inspected after a nonexclusive O_CREAT", async () => {
+    const { recorded, root } = await fixture()
+    const path = Path.join(root, "scratch")
+    const lines = [
+      open(root, "scratch", "O_WRONLY|O_CREAT, 0644"),
+      `100 newfstatat(3<${path}>, "", {st_mode=S_IFREG|0644, ...}, AT_EMPTY_PATH) = 0`
+    ]
+    await Fs.writeFile(path, "written")
+    const state = ObservedReads.measure(path)
+    const before = () => "-"
+    const stored = recorded(lines, { before })
+    expect(stored.reads).toEqual([["scratch", "-"]])
+    expect(ObservedReads.changed(stored, root)).toBe("scratch now exists")
+    expect(recorded(lines).reads).toEqual([["scratch", state, "?"]])
+    const found = new Map([[path, "f:input"]])
+    expect(recorded(lines, { before, found }).reads).toEqual([["scratch", state, "f:input"]])
+    const producers = [{ label: "//:generate", id: "generated", made: new Set([path]), touched: new Set([path]) }]
+    expect(recorded(lines, { before, producers }).given).toEqual([["scratch", state, 0, "?"]])
+    expect(recorded([open(root, "scratch"), ...lines], { before }).reads).toEqual([["scratch", state, "?"]])
+    await Fs.writeFile(path, "other input")
+    expect(ObservedReads.changed(stored, root)).toBe("scratch now exists")
+    await Fs.unlink(path)
+    expect(ObservedReads.changed(stored, root)).toBeUndefined()
+  })
+
+  it("uses a pristine machine home, never an outside observation alone, to prove creation", async () => {
+    const { base, recorded, root } = await fixture()
+    const path = Path.join(base, "entry")
+    const lines = [open(base, "entry", "O_RDWR|O_CREAT, 0600")]
+    await Fs.writeFile(path, "cached")
+    const state = ObservedReads.measure(path)
+    const before = (name: string) => name === path ? "-" : undefined
+    const unknown = [[path, state, "?"]]
+    expect(recorded(lines).reads).toEqual(unknown)
+    expect(recorded(lines, { found: new Map([[path, "-"]]) }).reads).toEqual(unknown)
+    expect(recorded([open(base, "entry"), ...lines], { before }).reads).toEqual(unknown)
+    expect(recorded(lines, { before, found: new Map([[path, "f:existing"]]) }).reads)
+      .toEqual([[path, state, "f:existing"]])
+    const stored = recorded(lines, { before })
+    expect(stored.reads).toEqual([[path, "-"]])
+    expect(ObservedReads.changed(stored, root)).toBe(`${path} now exists`)
+    await Fs.unlink(path)
+    expect(ObservedReads.changed(stored, root)).toBeUndefined()
   })
 
   it("resolves ambiguous creation during a lookup only with proof of prior absence", async () => {
@@ -3261,10 +3323,11 @@ describe("a path a record cannot hold as the run found it", () => {
         ]])
       }).reads
     ).toEqual([["src/a.txt", a, "f:before"]])
-    // A name no commit holds is the run's own, as before, and so is every name where git cannot say.
-    expect(recorded([open(root, "src/a.txt", "O_WRONLY|O_CREAT|O_APPEND, 0666")]).reads).toEqual([])
-    expect(recorded([open(root, "src/a.txt", "O_WRONLY|O_CREAT|O_APPEND, 0666")], { held: () => undefined }).reads)
-      .toEqual([])
+    // Git says nothing about bytes in an untracked file. Even an append can depend on them.
+    const append = [open(root, "src/a.txt", "O_WRONLY|O_CREAT|O_APPEND, 0666")]
+    expect(recorded(append).reads).toEqual([["src/a.txt", a, "?"]])
+    expect(recorded(append, { held: () => undefined }).reads).toEqual([["src/a.txt", a, "?"]])
+    expect(recorded(append, { before: () => "-" }).reads).toEqual([["src/a.txt", "-"]])
     // Emptied so in a directory it listed: its bytes are the run's, its name was the commit's. The name counts in
     // the listing, so a commit that takes it away is a change.
     const emptied = recorded([listing, open(root, "src/a.txt", "O_WRONLY|O_CREAT|O_TRUNC, 0666")], { held: tracked })
@@ -5356,6 +5419,7 @@ describe("the stored records", () => {
         { kind: "shell-test" },
         { ...stored, format: "smthrs-observed-reads/5" },
         { ...stored, format: "smthrs-observed-reads/8" },
+        { ...stored, format: "smthrs-observed-reads/9" },
         { ...stored, records: "none" },
         { ...stored, records: [null] },
         { ...stored, records: ["text"] },

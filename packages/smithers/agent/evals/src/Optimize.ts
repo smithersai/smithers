@@ -96,8 +96,9 @@ const invalidOption = (option: string, message: string): EvalError =>
 
 /**
  * Evaluates prompts sequentially, starting at iteration one. The first
- * candidate at a given best score wins ties. A run with no scores fails,
- * and the default exhaustion policy returns the best candidate.
+ * candidate at a given best score wins ties. A run with no scores fails.
+ * A partially scored run with execution failures propagates the first case
+ * error. The default exhaustion policy returns the best candidate.
  *
  * @category runners
  * @since 0.1.0
@@ -138,6 +139,11 @@ export const run = <E, R>(options: Options<E, R>): Effect.Effect<Result, EvalErr
           message: `Iteration ${iteration} produced no scored observations`
         })
       }
+
+      // An executor failure can remove the hardest cases from the mean.
+      // A scorer's inconclusive result alone leaves the candidate eligible.
+      const failure = currentRun.cases.find((row) => row.error !== undefined)?.error
+      if (failure !== undefined) return yield* failure
 
       const attempt = { iteration, prompt, score, run: currentRun }
       history.push(attempt)

@@ -27,7 +27,7 @@ jobs:
       - name: "Validate GitHub Actions workflows"
         uses: "docker://rhysd/actionlint@sha256:6f03470d0152251d7f07f7c4dc019dbe7024c72cd952f839544c7798843efa8f"
         with:
-          "args": ".github/workflows/ci.yml .github/workflows/platform.yml .github/workflows/release.yml .github/workflows/release-auth.yml .github/workflows/npm-dist-tag.yml .github/workflows/distribution.yml .github/workflows/reliability.yml .github/workflows/native-windows.yml .github/workflows/drift.yml .github/workflows/recorder.yml .github/workflows/windows-confinement.yml .github/workflows/canary.yml"
+          "args": ".github/workflows/ci.yml .github/workflows/platform.yml .github/workflows/release.yml .github/workflows/release-auth.yml .github/workflows/npm-dist-tag.yml .github/workflows/distribution.yml .github/workflows/reliability.yml .github/workflows/native-windows.yml .github/workflows/drift.yml .github/workflows/recorder.yml .github/workflows/windows-confinement.yml .github/workflows/canary.yml .github/workflows/design.yml .github/workflows/product.yml .github/workflows/public-install.yml .github/workflows/uphill.yml"
       - name: "Install Go"
         uses: "actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff"
         with:
@@ -119,7 +119,12 @@ jobs:
       - name: "Install system packages"
         run: |
           if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'dbus' 'ffmpeg' 'gnome-keyring' 'libsecret-tools' 'openssh-server' 'strace'
+            SECONDS=0
+            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT index refresh took ${SECONDS}s"
+            SECONDS=0
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'dbus' 'ffmpeg' 'gnome-keyring' 'libsecret-tools' 'openssh-server' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT package installation took ${SECONDS}s"
             if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi
@@ -133,10 +138,10 @@ jobs:
         run: |
           case "$(uname -s)" in
             Linux)
-              sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends postgresql-common
+              sudo apt-get install -y -qq --no-install-recommends postgresql-common -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
               sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
               echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf >/dev/null
-              sudo apt-get install -y -qq --no-install-recommends 'postgresql-18'
+              sudo apt-get install -y -qq --no-install-recommends 'postgresql-18' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
               pg_bin=/usr/lib/postgresql/18/bin path_entry="$pg_bin" floor=18
               ;;
             Darwin)
@@ -199,10 +204,14 @@ jobs:
               if (fs.realpathSync(dir) !== dir) process.exit(0)
             } catch { process.exit(0) }
             for (const row of rows) {
-              if (!Array.isArray(row) || row.length !== 3) continue
+              if (!Array.isArray(row) || (row.length !== 3 && row.length !== 5)) continue
               const [id, build, at] = row
               if (!hex(id) || !hex(build) || !fresh(at)) continue
               const hint = { format, build, at, denied: [], output: ['Prior CI attempt. Output retained only on its runner.'] }
+              if (row.length === 5) {
+                if (!hex(row[3]) || !hex(row[4])) continue
+                hint.test = { key: row[3], digest: row[4] }
+              }
               try {
                 fs.writeFileSync(join(dir, id + '.json'), JSON.stringify(hint), { flag: 'wx', mode: 0o600 })
                 count++
@@ -243,13 +252,20 @@ jobs:
             } catch {}
           }
           const rows = []
+          let bytes = 2
           try {
             if (fs.realpathSync(dir) === dir) for (const name of fs.readdirSync(dir)) {
               if (rows.length >= 4096) break
               if (!name.endsWith('.json') || !hex(name.slice(0, -5))) continue
               const r = read(join(dir, name))
               if (r?.format === format && r.recorder === undefined && hex(r.build) && fresh(r.at)) {
-                rows.push([name.slice(0, -5), r.build, r.at])
+                const row = [name.slice(0, -5), r.build, r.at]
+                if (Array.isArray(r.denied) && !r.denied.length && hex(r.test?.key) && hex(r.test?.digest)) {
+                  row.push(r.test.key, r.test.digest)
+                }
+                bytes += JSON.stringify(row).length + 1
+                if (bytes > 1048576) break
+                rows.push(row)
               }
             }
           } catch {}
@@ -322,7 +338,12 @@ jobs:
       - name: "Install system packages"
         run: |
           if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace'
+            SECONDS=0
+            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT index refresh took ${SECONDS}s"
+            SECONDS=0
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT package installation took ${SECONDS}s"
             if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi
@@ -337,63 +358,9 @@ jobs:
           cd 'packages/smithers/ui'
           pnpm exec playwright install --with-deps 'chromium'
         shell: "bash"
-      - name: "Cloud canary tests"
+      - name: "Repository and app tests"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//apps/sh:canaryTest' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
-        shell: "bash"
-        env:
-          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
-          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
-          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
-          "MSYS2_ARG_CONV_EXCL": "//"
-      - name: "Debugger tests"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//apps/debugger:test' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
-        shell: "bash"
-        env:
-          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
-          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
-          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
-          "MSYS2_ARG_CONV_EXCL": "//"
-      - name: "Repository flows"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//.smithers/flows:pack' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
-        shell: "bash"
-        env:
-          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
-          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
-          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
-          "MSYS2_ARG_CONV_EXCL": "//"
-      - name: "Judge egress"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//.smithers/flows:egress' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
-        shell: "bash"
-        env:
-          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
-          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
-          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
-          "MSYS2_ARG_CONV_EXCL": "//"
-      - name: "Coding host size"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//.smithers/flows:codingHostSize' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
-        shell: "bash"
-        env:
-          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
-          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
-          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
-          "MSYS2_ARG_CONV_EXCL": "//"
-      - name: "Repository flow fixtures"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//.smithers/flows:repository' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
-        shell: "bash"
-        env:
-          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
-          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
-          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
-          "MSYS2_ARG_CONV_EXCL": "//"
-      - name: "Wiki and release fixtures"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//.smithers/flows:fixtures' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
+        run: "pnpm exec smthrs test '//apps/debugger:test' '//.smithers/flows:fixtures' '//.smithers/flows:pack' '//apps/sh:canaryTest' '//.smithers/flows:egress' '//.smithers/flows:codingHostSize' '//.smithers/flows:repository' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
@@ -529,6 +496,15 @@ jobs:
       - name: "Maintainer site"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
         run: "pnpm exec smthrs ci '//apps/maintainer-site/...' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
+        shell: "bash"
+        env:
+          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
+          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
+          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
+          "MSYS2_ARG_CONV_EXCL": "//"
+      - name: "Research app"
+        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
+        run: "pnpm exec smthrs ci '//apps/research/...' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
@@ -678,7 +654,12 @@ jobs:
         id: setup
         run: |
           if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace'
+            SECONDS=0
+            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT index refresh took ${SECONDS}s"
+            SECONDS=0
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT package installation took ${SECONDS}s"
             if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi
@@ -687,6 +668,60 @@ jobs:
             fi
           fi
         shell: "bash"
+      - name: "Restore attempt times"
+        if: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        uses: "actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830"
+        with:
+          "path": "${{ runner.temp }}/confinement-attempts.json"
+          "key": "smthrs-attempts-v1-${{ github.job }}-single-${{ github.run_id }}-${{ github.run_attempt }}"
+          "restore-keys": "smthrs-attempts-v1-${{ github.job }}-single-"
+      - name: "Apply attempt times"
+        if: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        run: |
+          node --input-type=module <<'NODE'
+          import * as fs from 'node:fs'
+          import { join, resolve } from 'node:path'
+          const file = join(process.env.RUNNER_TEMP, 'confinement-attempts.json')
+          const dir = resolve('.flows/evidence')
+          const format = process.env.ATTEMPT_FORMAT
+          const hex = s => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s)
+          const now = Date.now()
+          const fresh = at => Number.isSafeInteger(at) && at <= now && now - at < 86400000
+          function read(path) {
+            try {
+              const st = fs.lstatSync(path)
+              if (st.isFile() && st.size <= 1048576) return JSON.parse(fs.readFileSync(path, 'utf8'))
+            } catch {}
+          }
+          const rows = read(file)
+          let count = 0
+          if (Array.isArray(rows) && rows.length <= 4096 && rows.length) {
+            try {
+              fs.mkdirSync('.flows', { recursive: true })
+              if (fs.realpathSync('.flows') !== resolve('.flows')) process.exit(0)
+              fs.mkdirSync(dir, { recursive: true })
+              if (fs.realpathSync(dir) !== dir) process.exit(0)
+            } catch { process.exit(0) }
+            for (const row of rows) {
+              if (!Array.isArray(row) || (row.length !== 3 && row.length !== 5)) continue
+              const [id, build, at] = row
+              if (!hex(id) || !hex(build) || !fresh(at)) continue
+              const hint = { format, build, at, denied: [], output: ['Prior CI attempt. Output retained only on its runner.'] }
+              if (row.length === 5) {
+                if (!hex(row[3]) || !hex(row[4])) continue
+                hint.test = { key: row[3], digest: row[4] }
+              }
+              try {
+                fs.writeFileSync(join(dir, id + '.json'), JSON.stringify(hint), { flag: 'wx', mode: 0o600 })
+                count++
+              } catch {}
+            }
+          }
+          console.log('Restored attempt times:', count)
+          NODE
+        shell: "bash"
+        env:
+          "ATTEMPT_FORMAT": "smthrs-confined-attempt/1"
       - name: "Verify Lean proofs (verify:lean)"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
         run: "pnpm exec smthrs build '//:verifyLean' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
@@ -804,45 +839,9 @@ jobs:
           "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
           "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
           "MSYS2_ARG_CONV_EXCL": "//"
-      - name: "Release manifest"
+      - name: "Release tooling tests"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//.smithers/flows:packManifest' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
-        shell: "bash"
-        env:
-          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
-          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
-          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
-          "MSYS2_ARG_CONV_EXCL": "//"
-      - name: "Changelog generator"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//.smithers/flows:changelog' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
-        shell: "bash"
-        env:
-          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
-          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
-          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
-          "MSYS2_ARG_CONV_EXCL": "//"
-      - name: "Release cut"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//.smithers/flows:releaseCut' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
-        shell: "bash"
-        env:
-          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
-          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
-          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
-          "MSYS2_ARG_CONV_EXCL": "//"
-      - name: "Release candidate suites"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//.smithers/flows:releaseSuite' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
-        shell: "bash"
-        env:
-          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
-          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
-          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
-          "MSYS2_ARG_CONV_EXCL": "//"
-      - name: "Release publication integrity"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//.smithers/flows:releaseIntegrity' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
+        run: "pnpm exec smthrs test '//.smithers/flows:packManifest' '//.smithers/flows:changelog' '//.smithers/flows:releaseCut' '//.smithers/flows:releaseSuite' '//.smithers/flows:releaseIntegrity' '//.smithers/flows:npmDedupeUnit' '//.smithers/flows:releaseTools' '//.smithers/flows:releaseSteps' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
@@ -867,33 +866,56 @@ jobs:
           "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
           "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
           "MSYS2_ARG_CONV_EXCL": "//"
-      - name: "npm consumer dedupe cells"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//.smithers/flows:npmDedupeUnit' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
+      - name: "Collect attempt times"
+        id: collect_attempts
+        if: ${{ !cancelled() && steps.setup.conclusion == 'success' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        run: |
+          node --input-type=module <<'NODE'
+          import * as fs from 'node:fs'
+          import { join, resolve } from 'node:path'
+          const file = join(process.env.RUNNER_TEMP, 'confinement-attempts.json')
+          const dir = resolve('.flows/evidence')
+          const format = process.env.ATTEMPT_FORMAT
+          const hex = s => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s)
+          const now = Date.now()
+          const fresh = at => Number.isSafeInteger(at) && at <= now && now - at < 86400000
+          function read(path) {
+            try {
+              const st = fs.lstatSync(path)
+              if (st.isFile() && st.size <= 1048576) return JSON.parse(fs.readFileSync(path, 'utf8'))
+            } catch {}
+          }
+          const rows = []
+          let bytes = 2
+          try {
+            if (fs.realpathSync(dir) === dir) for (const name of fs.readdirSync(dir)) {
+              if (rows.length >= 4096) break
+              if (!name.endsWith('.json') || !hex(name.slice(0, -5))) continue
+              const r = read(join(dir, name))
+              if (r?.format === format && r.recorder === undefined && hex(r.build) && fresh(r.at)) {
+                const row = [name.slice(0, -5), r.build, r.at]
+                if (Array.isArray(r.denied) && !r.denied.length && hex(r.test?.key) && hex(r.test?.digest)) {
+                  row.push(r.test.key, r.test.digest)
+                }
+                bytes += JSON.stringify(row).length + 1
+                if (bytes > 1048576) break
+                rows.push(row)
+              }
+            }
+          } catch {}
+          fs.rmSync(file, { force: true })
+          fs.writeFileSync(file, JSON.stringify(rows), { flag: 'wx', mode: 0o600 })
+          console.log('Collected attempt times:', rows.length)
+          NODE
         shell: "bash"
         env:
-          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
-          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
-          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
-          "MSYS2_ARG_CONV_EXCL": "//"
-      - name: "Release tools and host recorders"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//.smithers/flows:releaseTools' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
-        shell: "bash"
-        env:
-          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
-          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
-          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
-          "MSYS2_ARG_CONV_EXCL": "//"
-      - name: "Release step flows"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//.smithers/flows:releaseSteps' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
-        shell: "bash"
-        env:
-          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
-          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
-          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
-          "MSYS2_ARG_CONV_EXCL": "//"
+          "ATTEMPT_FORMAT": "smthrs-confined-attempt/1"
+      - name: "Save attempt times"
+        if: ${{ !cancelled() && steps.collect_attempts.conclusion == 'success' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        uses: "actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830"
+        with:
+          "path": "${{ runner.temp }}/confinement-attempts.json"
+          "key": "smthrs-attempts-v1-${{ github.job }}-single-${{ github.run_id }}-${{ github.run_attempt }}"
       - name: "Collect ci-test-tier-evidence"
         if: always()
         run: |
@@ -943,7 +965,12 @@ jobs:
         id: setup
         run: |
           if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace'
+            SECONDS=0
+            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT index refresh took ${SECONDS}s"
+            SECONDS=0
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT package installation took ${SECONDS}s"
             if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi
@@ -1022,7 +1049,12 @@ jobs:
         id: setup
         run: |
           if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'ffmpeg' 'strace' 'tmux'
+            SECONDS=0
+            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT index refresh took ${SECONDS}s"
+            SECONDS=0
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'ffmpeg' 'strace' 'tmux' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT package installation took ${SECONDS}s"
             if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi
@@ -1031,6 +1063,60 @@ jobs:
             fi
           fi
         shell: "bash"
+      - name: "Restore attempt times"
+        if: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        uses: "actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830"
+        with:
+          "path": "${{ runner.temp }}/confinement-attempts.json"
+          "key": "smthrs-attempts-v1-${{ github.job }}-single-${{ github.run_id }}-${{ github.run_attempt }}"
+          "restore-keys": "smthrs-attempts-v1-${{ github.job }}-single-"
+      - name: "Apply attempt times"
+        if: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        run: |
+          node --input-type=module <<'NODE'
+          import * as fs from 'node:fs'
+          import { join, resolve } from 'node:path'
+          const file = join(process.env.RUNNER_TEMP, 'confinement-attempts.json')
+          const dir = resolve('.flows/evidence')
+          const format = process.env.ATTEMPT_FORMAT
+          const hex = s => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s)
+          const now = Date.now()
+          const fresh = at => Number.isSafeInteger(at) && at <= now && now - at < 86400000
+          function read(path) {
+            try {
+              const st = fs.lstatSync(path)
+              if (st.isFile() && st.size <= 1048576) return JSON.parse(fs.readFileSync(path, 'utf8'))
+            } catch {}
+          }
+          const rows = read(file)
+          let count = 0
+          if (Array.isArray(rows) && rows.length <= 4096 && rows.length) {
+            try {
+              fs.mkdirSync('.flows', { recursive: true })
+              if (fs.realpathSync('.flows') !== resolve('.flows')) process.exit(0)
+              fs.mkdirSync(dir, { recursive: true })
+              if (fs.realpathSync(dir) !== dir) process.exit(0)
+            } catch { process.exit(0) }
+            for (const row of rows) {
+              if (!Array.isArray(row) || (row.length !== 3 && row.length !== 5)) continue
+              const [id, build, at] = row
+              if (!hex(id) || !hex(build) || !fresh(at)) continue
+              const hint = { format, build, at, denied: [], output: ['Prior CI attempt. Output retained only on its runner.'] }
+              if (row.length === 5) {
+                if (!hex(row[3]) || !hex(row[4])) continue
+                hint.test = { key: row[3], digest: row[4] }
+              }
+              try {
+                fs.writeFileSync(join(dir, id + '.json'), JSON.stringify(hint), { flag: 'wx', mode: 0o600 })
+                count++
+              } catch {}
+            }
+          }
+          console.log('Restored attempt times:', count)
+          NODE
+        shell: "bash"
+        env:
+          "ATTEMPT_FORMAT": "smthrs-confined-attempt/1"
       - name: "TUI typecheck, lint and tests"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
         run: "pnpm exec smthrs ci '//apps/tui/...' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
@@ -1049,6 +1135,56 @@ jobs:
           "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
           "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
           "MSYS2_ARG_CONV_EXCL": "//"
+      - name: "Collect attempt times"
+        id: collect_attempts
+        if: ${{ !cancelled() && steps.setup.conclusion == 'success' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        run: |
+          node --input-type=module <<'NODE'
+          import * as fs from 'node:fs'
+          import { join, resolve } from 'node:path'
+          const file = join(process.env.RUNNER_TEMP, 'confinement-attempts.json')
+          const dir = resolve('.flows/evidence')
+          const format = process.env.ATTEMPT_FORMAT
+          const hex = s => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s)
+          const now = Date.now()
+          const fresh = at => Number.isSafeInteger(at) && at <= now && now - at < 86400000
+          function read(path) {
+            try {
+              const st = fs.lstatSync(path)
+              if (st.isFile() && st.size <= 1048576) return JSON.parse(fs.readFileSync(path, 'utf8'))
+            } catch {}
+          }
+          const rows = []
+          let bytes = 2
+          try {
+            if (fs.realpathSync(dir) === dir) for (const name of fs.readdirSync(dir)) {
+              if (rows.length >= 4096) break
+              if (!name.endsWith('.json') || !hex(name.slice(0, -5))) continue
+              const r = read(join(dir, name))
+              if (r?.format === format && r.recorder === undefined && hex(r.build) && fresh(r.at)) {
+                const row = [name.slice(0, -5), r.build, r.at]
+                if (Array.isArray(r.denied) && !r.denied.length && hex(r.test?.key) && hex(r.test?.digest)) {
+                  row.push(r.test.key, r.test.digest)
+                }
+                bytes += JSON.stringify(row).length + 1
+                if (bytes > 1048576) break
+                rows.push(row)
+              }
+            }
+          } catch {}
+          fs.rmSync(file, { force: true })
+          fs.writeFileSync(file, JSON.stringify(rows), { flag: 'wx', mode: 0o600 })
+          console.log('Collected attempt times:', rows.length)
+          NODE
+        shell: "bash"
+        env:
+          "ATTEMPT_FORMAT": "smthrs-confined-attempt/1"
+      - name: "Save attempt times"
+        if: ${{ !cancelled() && steps.collect_attempts.conclusion == 'success' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        uses: "actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830"
+        with:
+          "path": "${{ runner.temp }}/confinement-attempts.json"
+          "key": "smthrs-attempts-v1-${{ github.job }}-single-${{ github.run_id }}-${{ github.run_attempt }}"
       - name: "Collect apps-e2e-artifacts"
         if: always()
         run: |
@@ -1163,7 +1299,12 @@ jobs:
         id: setup
         run: |
           if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace'
+            SECONDS=0
+            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT index refresh took ${SECONDS}s"
+            SECONDS=0
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT package installation took ${SECONDS}s"
             if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi

@@ -1367,8 +1367,11 @@ export function App(props: AppProps) {
   /** Reads what undoing `cells` would restore and opens the checklist; a run with nothing to write says why. */
   const startUndo = (cells: ReadonlyArray<Undo.Cell>, title: string, tab: string | undefined) => {
     if (undoBlocked()) return setStatus(Undo.message({ _tag: "Busy" }), "warning")
+    // Each session adoption creates a fresh writer, even when reopening the same file.
+    const owner = writer.current
     void Undo.plan(props.host.cwd, cells).then(
       (plan) => {
+        if (writer.current !== owner) return
         if ("_tag" in plan) return setStatus(Undo.message(plan), "warning")
         if (plan.entries.length === 0) {
           // Recorded, so `u` is no longer offered for a run that changed nothing in the end.
@@ -1390,6 +1393,7 @@ export function App(props: AppProps) {
         )
       },
       (error) => {
+        if (writer.current !== owner) return
         Log.write("undo", error)
         setStatus(Undo.message({ _tag: "WriteFailed", path: "", message: "", restored: true }), "danger")
       }

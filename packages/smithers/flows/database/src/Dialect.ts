@@ -2,7 +2,7 @@
  * @since 1.0.0
  */
 
-import { Effect, Exit, Option } from "effect"
+import { Effect, Option } from "effect"
 import type { SqlClient } from "effect/sql/SqlClient"
 import type { SqlError } from "effect/sql/SqlError"
 import type { Fragment } from "effect/sql/Statement"
@@ -315,15 +315,17 @@ export const readTransaction = <A, E, R>(
     if (open !== undefined) return open(effect)
     return Effect.scoped(Effect.gen(function*() {
       const connection = yield* sql.reserve
-      return yield* Effect.acquireUseRelease(
-        connection.executeUnprepared(
-          isPostgres(sql) ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" : "BEGIN",
-          [],
-          undefined
-        ),
-        () => effect.pipe(Effect.provideService(sql.transactionService, [connection, 0])),
-        (_, exit) =>
-          connection.executeUnprepared(Exit.isSuccess(exit) ? "COMMIT" : "ROLLBACK", [], undefined).pipe(Effect.orDie)
+      const run = (statement: string) => connection.executeUnprepared(statement, [], undefined)
+      return yield* Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function*() {
+          yield* run(isPostgres(sql) ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" : "BEGIN")
+          // COMMIT can itself fail. Keep its SqlError typed and roll back
+          // before returning the connection, just as for a failed body.
+          return yield* restore(Effect.provideService(effect, sql.transactionService, [connection, 0])).pipe(
+            Effect.tap(() => run("COMMIT")),
+            Effect.onError(() => Effect.orDie(run("ROLLBACK")))
+          )
+        })
       )
     }))
   })

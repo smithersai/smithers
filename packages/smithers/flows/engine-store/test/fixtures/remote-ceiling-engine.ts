@@ -16,6 +16,7 @@ import * as KernelFileSystem from "@smthrs/kernel/FileSystem"
 import * as GrantStore from "@smthrs/kernel/GrantStore"
 import * as Workspace from "@smthrs/kernel/Workspace"
 import * as AtomicFileSystem from "@smthrs/platform-node/AtomicFileSystem"
+import * as HostLiveness from "@smthrs/platform-node/HostLiveness"
 import { Effect, FileSystem, Layer, Option } from "effect"
 import { HttpRouter } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
@@ -65,10 +66,10 @@ const jj = Layer.succeed(
 
 const program = Effect.scoped(Effect.gen(function*() {
   const engine = yield* EngineStore.make({
-    owner: { hostId: `remote-ceiling-${process.pid}` },
+    // Keep this host stable across restarts. The probe verifies the previous process is gone.
+    owner: { hostId: "remote-ceiling" },
     journalSource: "remote-ceiling",
-    // Every earlier serving process is gone, so its claims are reclaimable.
-    isAlive: () => Effect.succeed(false)
+    isAlive: HostLiveness.sameHostPidProbe
   })
   const fs = yield* FileSystem.FileSystem
   yield* engine.register(RemoteWrite, ({ name, waitMs }) =>

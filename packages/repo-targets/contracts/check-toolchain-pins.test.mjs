@@ -16,6 +16,7 @@ const workspace = {
 }
 const packageJson = JSON.stringify({
   packageManager: "pnpm@11.21.0",
+  devDependencies: { pnpm: "11.21.0" },
   engines: { node: ">=26.4.0", bun: ">=1.3.0" }
 })
 const flake = `pnpmPinned = pkgs: pkgs.stdenvNoCC.mkDerivation rec {
@@ -33,7 +34,9 @@ const ci = `      - uses: "actions/setup-node@v4"
       - uses: "oven-sh/setup-bun@v2"
         with:
           "bun-version": "1.3.14"
- "tool": "jj-cli@0.39.0"`
+      - uses: "taiki-e/install-action@v2"
+        with:
+          "tool": "jj-cli@0.39.0"`
 const nodeVersion = "26.4.0\n"
 
 test("an exact release satisfies its floor only within the declared major", () => {
@@ -47,6 +50,15 @@ test("files that agree with the workspace declaration produce no findings", () =
   assert.deepEqual(findings({ workspace, packageJson, flake, ci, nodeVersion }), [])
 })
 
+test("workspace commands must resolve the exact pinned pnpm even when the bootstrap already matches", () => {
+  for (const pnpm of [undefined, "^11.21.0", "11.20.0"]) {
+    const manifest = JSON.stringify({ ...JSON.parse(packageJson), devDependencies: { pnpm } })
+    assert.deepEqual(findings({ workspace, packageJson: manifest, flake, ci, nodeVersion }), [
+      `package.json devDependencies.pnpm is ${JSON.stringify(pnpm)}; WORKSPACE.ts declares pnpm@11.21.0`
+    ])
+  }
+})
+
 test("every file that disagrees is named with both values", () => {
   const drifted = findings({
     workspace,
@@ -57,6 +69,7 @@ test("every file that disagrees is named with both values", () => {
   })
   assert.deepEqual(drifted, [
     "package.json packageManager is \"pnpm@11.20.0\"; WORKSPACE.ts declares pnpm@11.21.0",
+    "package.json devDependencies.pnpm is undefined; WORKSPACE.ts declares pnpm@11.21.0",
     "package.json engines.node is \">=22.0.0\"; WORKSPACE.ts declares >=26.4.0",
     "package.json engines.bun is \">=1.2.0\"; WORKSPACE.ts declares >=1.3.0",
     "flake.nix pins pnpm 11.19.0; WORKSPACE.ts declares 11.21.0",
@@ -87,6 +100,45 @@ test("the workflow must read the node file rather than name a release itself", (
   const elsewhere = ci.replace('".node-version"', '".nvmrc"')
   assert.ok(findings({ workspace, packageJson, flake, ci: elsewhere, nodeVersion })
     .includes("ci.yml reads node from .nvmrc; the repository pins .node-version"))
+})
+
+test("later setup steps must use the Node file and meet both Bun version policies", () => {
+  const inspect = (later) => findings({ workspace, packageJson, flake, ci: `${ci}\n${later}`, nodeVersion })
+  assert.deepEqual(inspect(ci), [])
+  const later = ci.replace(".node-version", ".nvmrc").replace("1.3.14", "1.3.15")
+  assert.deepEqual(inspect(later), [
+    "ci.yml reads node from .nvmrc; the repository pins .node-version",
+    "ci.yml pins bun 1.3.15; WORKSPACE.ts declares 1.3.14"
+  ])
+  assert.deepEqual(inspect(ci.replace("1.3.14", "1.2.9")), [
+    "ci.yml installs bun 1.2.9; WORKSPACE.ts declares >=1.3.0",
+    "ci.yml pins bun 1.2.9; WORKSPACE.ts declares 1.3.14"
+  ])
+  const inline = ci.replace('".node-version"', '".node-version"\n          node-version: 26.4.0')
+  assert.deepEqual(inspect(inline), ["ci.yml pins node 26.4.0 inline; it must read .node-version"])
+})
+
+test("a valid setup cannot supply a missing pin for another step", () => {
+  const inspect = (workflow) => findings({ workspace, packageJson, flake, ci: workflow, nodeVersion })
+  const missingBun = ci.replace('"bun-version": "1.3.14"', '# "bun-version": "1.3.14"')
+  assert.deepEqual(inspect(missingBun), ["ci.yml sets up bun without bun-version"])
+  const missingBoth = missingBun.replace('"node-version-file": ".node-version"', '"cache": "pnpm"')
+  assert.deepEqual(inspect(`${ci}\n${missingBoth}`), [
+    "ci.yml sets up node without node-version-file",
+    "ci.yml sets up bun without bun-version"
+  ])
+  const emptyBun = ci.replace('"bun-version": "1.3.14"', 'bun-version:\n          cache: true')
+  assert.deepEqual(inspect(`${ci}\n${emptyBun}`), ["ci.yml sets up bun without bun-version"])
+})
+
+test("an unreadable Bun release does not suppress later drift", () => {
+  const floating = ci.replace('"bun-version": "1.3.14"', "bun-version: 'latest'")
+  const later = ci.replace("1.3.14", "1.3.15")
+  assert.deepEqual(findings({ workspace, packageJson, flake, ci: `${floating}\n${later}`, nodeVersion }), [
+    "ci.yml installs bun latest; WORKSPACE.ts declares >=1.3.0",
+    "ci.yml pins bun latest; WORKSPACE.ts declares 1.3.14",
+    "ci.yml pins bun 1.3.15; WORKSPACE.ts declares 1.3.14"
+  ])
 })
 
 test("the node file must hold one exact release", () => {
@@ -147,9 +199,29 @@ const environmentPins = {
 const environmentSources = {
   workspace,
   nodeVersion,
-  ci: "      - name: \"Install Go\"\n        with:\n          \"go-version\": \"1.26.8\"\n",
+  ci: `      - name: "Install Go"
+        uses: "actions/setup-go@v5"
+        with:
+          "go-version": "1.26.8"
+`,
   toolchain: "[toolchain]\nchannel = \"1.98.0\"\ncomponents = [\"clippy\", \"rustfmt\"]\ntargets = [\"wasm32-wasip1\"]\n"
 }
+
+test("every Go setup must pin the release in the environment toolchain", () => {
+  const inspect = (workflow) =>
+    environmentFindings({ ...environmentSources, ci: workflow, index: environmentIndex(environmentPins) })
+  const go = environmentSources.ci
+  const bare = go.replace('with:\n          "go-version": "1.26.8"', 'with: { go-version: 1.26.8 }')
+  assert.deepEqual(inspect(go + bare), [])
+  assert.deepEqual(inspect(go + go.replace("1.26.8", "1.26.7") + go.replace("1.26.8", "1.26.6")), [
+    "//:environmentToolchain pins go 1.26.8; .github/workflows/ci.yml pins 1.26.7",
+    "//:environmentToolchain pins go 1.26.8; .github/workflows/ci.yml pins 1.26.6"
+  ])
+  assert.deepEqual(inspect(go + go.replace('"go-version": "1.26.8"', '"cache": false')), [
+    "ci.yml sets up go without go-version"
+  ])
+  assert.deepEqual(inspect(""), ["ci.yml sets up go without go-version"])
+})
 
 test("the environment toolchain row agrees with every file that pins the same release", () => {
   assert.deepEqual(environmentFindings({ ...environmentSources, index: environmentIndex(environmentPins) }), [])
@@ -186,6 +258,7 @@ test("Bun and jj pins are required in the flake and CI", () => {
   const declared = { ...workspace, bunVersion: "1.3.14", jjVersion: "0.39.0" }
   for (const [flakeText, ciText, expected] of [
     ["", "", "ci.yml sets up node without node-version-file"],
+    ["", "", "ci.yml sets up bun without bun-version"],
     ["", "", "flake.nix pins no bun"],
     ["", "", "flake.nix pins no jujutsu"],
     ["", "", "ci.yml installs no jj-cli"],

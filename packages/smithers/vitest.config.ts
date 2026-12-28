@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto"
-import { tmpdir } from "node:os"
+import { availableParallelism, tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import vibelang from "vibelang-vite"
 import { configDefaults, defineConfig } from "vitest/config"
 import CliSequencer from "./test/support/cli-sequencer.ts"
 
+const replay = "test/CliWave9I.fuzz.test.ts"
 const startup = "test/BinFlowStart.test.ts"
 const guides = "test/QuickstartGuides.test.ts"
+const starter = "test/InitCli.test.ts"
 
 export default defineConfig({
   // Tests start Node on source that reaches VibeLang packages; register: true loads .vibe in those processes.
@@ -24,8 +26,9 @@ export default defineConfig({
     // this machine can survive beside them.
     exclude: [...configDefaults.exclude, "test/faults/**"],
     // Measure the ten-second startup checks first. The guides launch several
-    // real CLIs and must finish cleanup within their own deadline. Run them
-    // before the six-worker fanout, in the same invocation and coverage gate.
+    // real CLIs. The replay sweep rebuilds independent stores and can exhaust
+    // its 60 s budget alongside six workers launching process trees. Give each
+    // its own turn before fanout in the same invocation and coverage gate.
     projects: [
       {
         extends: true,
@@ -33,14 +36,27 @@ export default defineConfig({
       },
       {
         extends: true,
-        test: { name: "guides", include: [guides], sequence: { groupOrder: 2 } }
+        test: {
+          name: "guides",
+          // InitCli runs eight dependent commands under one deadline. It owns a
+          // separate project directory and can overlap the guide journeys, but
+          // competes with six process-heavy files in the general pool.
+          include: [guides, starter],
+          sequence: { groupOrder: 2 },
+          // Each journey can run its CLI and a detached child together.
+          maxConcurrency: Math.max(1, Math.min(3, Math.floor(availableParallelism() / 2)))
+        }
+      },
+      {
+        extends: true,
+        test: { name: "replay", include: [replay], sequence: { groupOrder: 3 } }
       },
       {
         extends: true,
         test: {
           name: "cli",
-          include: ["test/**/*.test.{ts,vibe}", `!${startup}`, `!${guides}`],
-          sequence: { groupOrder: 3 }
+          include: ["test/**/*.test.{ts,vibe}", `!${startup}`, `!${guides}`, `!${starter}`, `!${replay}`],
+          sequence: { groupOrder: 4 }
         }
       }
     ],

@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /**
  * Fails when the repository tracks or references something that should not
- * exist. Three rules, one pass over the tracked file list:
+ * exist. Four rules, one pass over the tracked file list:
  *
  *   dangling   A repo-relative path that PACKAGE.ts names in a `workflows:` or
  *              `paths:` array, a `Smithers.file("//...")` source, or a
  *              `.github/workflows/*.yml` argument of an actionlint step must
  *              match a tracked file. A deleted workflow file left in the
  *              actionlint list killed a CI job before it tested anything.
+ *   workflow   The root CI declaration and both actionlint invocations must
+ *              cover every tracked GitHub Actions workflow.
  *   forbidden  A tracked path with a `node_modules` segment (file or
  *              symlink), a bundler temp file `.smithers-<hex>-*.ts`, a file
  *              under the root `scripts/` directory (repository automation is
@@ -283,18 +285,36 @@ export const actionlintArguments = (text) => {
 }
 
 /**
- * `dangling` findings for a file list read through `read(path)`.
+ * Path and workflow coverage findings for a file list read through `read(path)`.
  * Every `PACKAGE.ts` and `.github/workflows/*.yml` in the list is scanned.
  */
 export const danglingFindings = (files, read) => {
   const fileSet = new Set(files)
   const found = []
+  const workflows = files.filter((file) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file))
+  const ci = ".github/workflows/ci.yml"
+  const release = ".github/workflows/release.yml"
+  const checkCoverage = (file, entries) => {
+    for (const workflow of workflows) {
+      if (entries.some((entry) => entry.path === workflow)) continue
+      found.push({
+        path: file,
+        line: entries[0]?.line ?? 1,
+        rule: "workflow",
+        message: `actionlint omits "${workflow}". Update the root workflowLint list, regenerate CI and mirror it in release.yml`
+      })
+    }
+  }
   for (const file of files) {
     const base = posix.basename(file)
     if (base === "PACKAGE.ts" && !fixturePackage.test(file)) {
       const text = read(file)
       const packageDir = dirname(file)
-      for (const { path, line, field, rootOnly } of packageReferences(text)) {
+      const references = packageReferences(text)
+      if (file === "PACKAGE.ts" && fileSet.has(ci) && fileSet.has(release)) {
+        checkCoverage(file, references.filter(({ field }) => field === "workflows"))
+      }
+      for (const { path, line, field, rootOnly } of references) {
         const local = packageDir === "." ? path : posix.join(packageDir, path)
         if (resolves(fileSet, files, path) || (!rootOnly && resolves(fileSet, files, local))) continue
         found.push({
@@ -305,7 +325,9 @@ export const danglingFindings = (files, read) => {
         })
       }
     } else if (/^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) {
-      for (const { path, line } of actionlintArguments(read(file))) {
+      const args = actionlintArguments(read(file))
+      if ((file === ci || file === release) && fileSet.has(ci) && fileSet.has(release)) checkCoverage(file, args)
+      for (const { path, line } of args) {
         if (!resolves(fileSet, files, path)) {
           found.push({
             path: file,

@@ -50,7 +50,18 @@ import type * as OutputStream from "./OutputStream.ts"
 /** Defaults to the real process owner; faults are scoped to the caller's Effect context. */
 const spawn: typeof ScopedProcess.spawn = (options) =>
   Effect.serviceOption(ProcessSpawner).pipe(
-    Effect.flatMap((service) => Option.getOrElse(service, () => ({ spawn: ScopedProcess.spawn })).spawn(options))
+    Effect.flatMap((service) => Option.getOrElse(service, () => ({ spawn: ScopedProcess.spawn })).spawn(options)),
+    // A startup timeout reaps the supervisor before activation. Retry that
+    // handshake once, inside the command's existing deadline. Never replay
+    // Docker create, a hook, or a service that could already have run.
+    Effect.retry({
+      times: 1,
+      while: (error) =>
+        error.reason._tag === "TimedOut" &&
+        error.cause instanceof Error &&
+        "code" in error.cause &&
+        error.cause.code === "startup_timeout"
+    })
   )
 
 /**
@@ -1404,17 +1415,6 @@ const startService = (
       killSignal: parsed.stopSignal,
       forceKillAfter: parsed.stopGraceMs
     }).pipe(
-      // ScopedProcess has reaped the owner and never requested activation on
-      // startup_timeout. Retry only that spawn, leaving setup and Docker
-      // creation outside the retry. An activation timeout may have run code.
-      Effect.retry({
-        times: 1,
-        while: (error) =>
-          error.reason._tag === "TimedOut" &&
-          error.cause instanceof Error &&
-          "code" in error.cause &&
-          error.cause.code === "startup_timeout"
-      }),
       Effect.mapError((cause) =>
         new ServiceError({
           key,

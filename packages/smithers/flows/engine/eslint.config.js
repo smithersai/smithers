@@ -2,7 +2,8 @@ import js from "@eslint/js"
 import importPlugin from "eslint-plugin-import"
 import unicorn from "eslint-plugin-unicorn"
 import tseslint from "typescript-eslint"
-import { ambientAuthority, invariants, swallowedCause, uninstalledSafety } from "../../../../eslint.invariants.js"
+import vibelang from "vibelang/eslint"
+import { mixedSourceLint } from "../../../../eslint.invariants.js"
 import { jsdocConvention, vibeDeclarations } from "../../../../eslint.jsdoc.js"
 
 export default tseslint.config(
@@ -10,9 +11,7 @@ export default tseslint.config(
     // VibeLang emits these declarations beside its sources for TypeScript tools.
     ignores: ["**/dist", "**/build", "**/coverage", ...vibeDeclarations(import.meta.dirname)]
   },
-  js.configs.recommended,
-  importPlugin.flatConfigs.recommended,
-  importPlugin.flatConfigs.typescript,
+  ...mixedSourceLint({ js, importPlugin, tseslint, vibelang }),
   {
     files: ["src/**/*.ts", "examples/**/*.ts"],
     extends: [tseslint.configs.recommended],
@@ -76,6 +75,5 @@ export default tseslint.config(
     rules: {
       "jsdoc/check-tag-names": ["error", { definedTags: ["category", "since"] }]
     }
-  },
-  ...invariants(uninstalledSafety, swallowedCause, ambientAuthority)
+  }
 )

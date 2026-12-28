@@ -49,9 +49,13 @@
 
 ### Fixed
 
-- `runs retry --from` now identifies an interrupted action with no recorded
-  settlement and warns when retrying earlier could repeat completed work.
-  A completed sibling with the same action name is no longer selected silently.
+- Refuse a new retry after the engine stopped an irreversible action without
+  a key, including retries from an earlier step.
+
+- `runs retry` refuses a run with an interrupted action whose outcome is
+  unknown. With or without `--from`, the refusal names every unresolved
+  action and asks you to check for writes before starting another run.
+  Runs with all action outcomes recorded still support `--from`.
 
 - `AgentAction` resolves a fallback seat only when the run reaches it, so an
   unavailable backup no longer fails a step whose primary answers. A fallback

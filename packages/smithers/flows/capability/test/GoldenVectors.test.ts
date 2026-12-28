@@ -28,6 +28,11 @@ describe("capability journal golden vectors", () => {
     expect(Schema.encodeUnknownSync(Rule)(rule)).toEqual(rulePayload)
     expect(Equal.equals(Schema.decodeUnknownSync(Rule)(rulePayload), rule)).toBe(true)
 
+    const denyRule = new Rule({ effect: "deny", pattern })
+    const denyRulePayload = { effect: "deny", pattern: patternPayload }
+    expect(Schema.encodeUnknownSync(Rule)(denyRule)).toEqual(denyRulePayload)
+    expect(Equal.equals(Schema.decodeUnknownSync(Rule)(denyRulePayload), denyRule)).toBe(true)
+
     const required = PermissionRequired.new({
       requestId: "r1",
       runId: "run1",
@@ -84,4 +89,24 @@ describe("capability journal golden vectors", () => {
     expect(recovered).toBe(required)
     expect(recovered).toMatchObject({ requestId: "r1", tier: "sealed", capability })
   })
+})
+
+it("round trips a permission request without a runId through the journal schema", () => {
+  const required = PermissionRequired.new({
+    requestId: "r1",
+    capability,
+    tier: "sealed",
+    meta: {}
+  })
+  const payload = {
+    _tag: "@smthrs/capability/PermissionRequired",
+    code: "permission_required",
+    requestId: "r1",
+    capability: { action: "fs:read", resource: "/a" },
+    tier: "sealed",
+    meta: {}
+  }
+
+  expect(Schema.encodeUnknownSync(PermissionRequired)(required)).toStrictEqual(payload)
+  expect(Equal.equals(Schema.decodeUnknownSync(PermissionRequired)(payload), required)).toBe(true)
 })

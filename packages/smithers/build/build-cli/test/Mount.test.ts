@@ -449,6 +449,28 @@ describe("a mounted overlay", () => {
     expect(await Mount.resolveWorkspace(root, silent)).toEqual({ workspace: root, mount: undefined })
   })
 
+  it("keeps missing descendants of a nested workspace independent of the enclosing overlay", async () => {
+    const root = await temporary("smthrs-mount-nested-")
+    await write(root, {
+      ".smithers/config.ts": "export default {}",
+      "nested/.smithers/WORKSPACE.ts": workspaceFile
+    })
+    const directory = NodePath.join(root, "nested", "generated", "future")
+    expect(await Mount.resolveWorkspace(directory, silent)).toEqual({ workspace: directory, mount: undefined })
+    expect(await exists(root, "nested/generated")).toBe(false)
+    // The same missing path outside the nested workspace still resolves the overlay.
+    const sibling = NodePath.join(root, "other", "future")
+    expect((await mountError(Mount.resolveWorkspace(sibling, silent))).code).toBe("mount_config_invalid")
+  })
+
+  it.skipIf(typeof process.getuid !== "function")("stops the overlay search on a non-directory ancestor", async () => {
+    const root = await temporary("smthrs-mount-stop-")
+    await write(root, { ".smithers/config.ts": "export default {}", file: "keep" })
+    const directory = NodePath.join(root, "file", "child")
+    expect(await Mount.resolveWorkspace(directory, silent)).toEqual({ workspace: directory, mount: undefined })
+    expect(await read(root, "file")).toBe("keep")
+  })
+
   it.each([
     ["does not default-export S.Mounts", "export default { mounts: {} }\n", /must default-export S\.Mounts/],
     ["does not evaluate", "export default S.Mounts(\n", /evaluating \.smithers\/config\.ts failed/]

@@ -16,6 +16,8 @@ browser, a Worker, Node and Bun.
 
 ## Install
 
+For local development, run `node --version` and check for Node.js 26.15.1 or later.
+
 The package is private in this repository. Add it as a workspace dependency,
 with `effect` at this exact version.
 
@@ -28,8 +30,24 @@ with `effect` at this exact version.
 }
 ```
 
-Code Storage needs an organization and a signing key: sign up, create the
-organization, and create a key on its Keys page. There is no anonymous access.
+You can check a public remote before setting up Code Storage. This read-only
+example prints the default branch and commit SHA without creating a repository.
+
+```ts
+import { GitRemote } from "@smthrs/effect-code-storage"
+import * as Effect from "effect/Effect"
+import { FetchHttpClient } from "effect/http"
+
+const head = await Effect.runPromise(
+  GitRemote.head("https://github.com/octocat/Spoon-Knife.git").pipe(
+    Effect.provide(FetchHttpClient.layer)
+  )
+)
+console.log(head.branch, head.sha)
+```
+
+To import the repository, create an organization, then create a signing
+key on its Keys page. Supply `CODE_STORAGE_ORG` and `CODE_STORAGE_KEY` through your environment.
 
 ## Quickstart
 
@@ -67,6 +85,9 @@ Invalid `readFile.maxBytes` fails with `invalid_argument` before any HTTP reques
 with the usual request span and outcome counter. Unknown codes appear in error
 messages only as lowercase identifiers of at most 64 characters. Transient HTTP
 statuses are 500, 502, 503 and 504; documented transient codes still apply.
+
+For a [streamed download](docs/guides/stream-file.md), consume the returned
+stream once or run `yield* file.release` to free an unused response.
 
 Library catalog entry: import a public GitHub repository into git hosting and
 read its files and commits (`@smthrs/effect-code-storage`).

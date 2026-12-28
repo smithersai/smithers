@@ -38,7 +38,7 @@ const on = <A>(root: string, store: string, body: (database: DatabaseSync) => A)
   }
 }
 
-/** A migrated project whose two databases each hold these settled runs and one journal event per run. */
+/** A migrated project whose two databases each hold a suspended run, settled runs and one event per run. */
 const project = async (finishedAgo: Readonly<Record<string, number>>): Promise<string> => {
   const root = mkdtempSync(join(tmpdir(), "smithers-gc-window-"))
   roots.push(root)
@@ -57,7 +57,7 @@ const project = async (finishedAgo: Readonly<Record<string, number>>): Promise<s
   for (const store of stores) {
     on(root, store, (database) => {
       const run = database.prepare(
-        "INSERT INTO flows_runs(run_id,status,created_at_ms,finished_at_ms,state_json) VALUES(?,'completed',?,?,'{}')"
+        "INSERT INTO flows_runs(run_id,status,created_at_ms,finished_at_ms,state_json) VALUES(?,?,?,?,'{}')"
       )
       const event = database.prepare(
         `INSERT INTO flows_journal_events(
@@ -65,9 +65,12 @@ const project = async (finishedAgo: Readonly<Record<string, number>>): Promise<s
         ) VALUES(?,1,?,'fixture',1,0,'example.output','{}','{}')`
       )
       for (const [runId, ago] of Object.entries(finishedAgo)) {
-        run.run(runId, now - 365 * day, now - ago)
+        run.run(runId, "completed", now - 365 * day, now - ago)
         event.run(runId, `event-${runId}`)
       }
+      // Never sweep a suspended run just because it started before the window.
+      run.run("suspended", "suspended", now - 365 * day, null)
+      event.run("suspended", "event-suspended")
     })
   }
   return root
@@ -101,8 +104,8 @@ it.each([
   }
 
   expect(await gc("--dry-run")).toEqual([["expired"], ["expired"]])
-  expect(history(root)).toEqual(holding("expired", "kept"))
+  expect(history(root)).toEqual(holding("expired", "kept", "suspended"))
 
   expect(await gc("--yes")).toEqual([["expired"], ["expired"]])
-  expect(history(root)).toEqual(holding("kept"))
+  expect(history(root)).toEqual(holding("kept", "suspended"))
 })

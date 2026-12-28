@@ -1,5 +1,7 @@
+import './workflow-tests.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { decisionAt, rowAt } from './decision-cases.mjs'
 import { createReader } from './State.ts'
 import { compareWorkspaceKeys, replayResults, workspaceResults } from './WorkspaceResults.ts'
 import { documentJson, endpoint, githubPushHistory, githubWorkflow, htmlPage, npmCommand, npmManifest, npmRollout, recorded, tlsExpiry } from './Sources.ts'
@@ -594,7 +596,8 @@ test('signed-out endpoints must match the expected JSON refusal', async () => {
 const workflowSpec = { repository: 'example/team', branch: 'main', event: 'push', file: 'ci.yml', steps: ['Build'] }
 const run = {
   id: 42, run_attempt: 2, head_branch: 'main', head_sha: 'b'.repeat(40), event: 'push', path: '.github/workflows/ci.yml',
-  status: 'queued', conclusion: null, head_repository: { full_name: workflowSpec.repository }
+  status: 'queued', conclusion: null, repository: { full_name: workflowSpec.repository },
+  head_repository: { full_name: workflowSpec.repository }
 }
 const job = {
   run_attempt: 2, run_id: 42, head_sha: run.head_sha, id: 7, status: 'completed', conclusion: 'failure',
@@ -663,6 +666,40 @@ test('percentage thresholds in long reviewed step names link only exact matches'
   for (const name of [label + 'x', label.slice(0, -1)]) {
     assert.ok(!(await read(name)).headline.includes('Require 100%'))
   }
+})
+
+test('independent failed steps share the primary job link without inflating the job count', async () => {
+  const done = { ...run, status: 'completed', conclusion: 'failure' }
+  const step = (name, conclusion = 'failure') => ({ name, status: 'completed', conclusion })
+  const primary = { ...job, name: 'Checks', steps: [
+    step('Build'), step('do not echo'), step('Verify', 'timed_out'), step('Verify'),
+    step('Publish', 'success'), { ...step('Upload'), status: 'in_progress' }
+  ] }
+  const jobs = [primary, { ...job, id: 8, name: 'Watcher', steps: [step('Report'), step('Upload')] }]
+  const spec = { ...workflowSpec, jobs: ['Checks', 'Watcher'], steps: ['Build', 'Verify', 'Publish', 'Upload', 'Report'] }
+  const { reader, calls } = actions({ total_count: 2, jobs }, done, spec)
+  const result = await answer(reader)
+  assert.equal(result.verdict, 'blocked')
+  assert.match(result.headline, /2 failed, 0 open, 0 other · Build failed · Verify failed · https:.*job\/7/)
+  const [row] = result.evidence
+  assert.match(row.detail, /Failed jobs by step — 1 × Build \| 1 × Report$/)
+  assert.equal(row.references.length, 2)
+  assert.equal(row.references[0].label, 'Failed job · Checks · Build')
+  assert.doesNotMatch(JSON.stringify(result), /do not echo|Upload failed|Publish failed/)
+  assert.equal(calls.length, 2)
+})
+
+test('secondary failure labels yield to existing evidence at the detail limit', async () => {
+  const extras = Array.from({ length: 15 }, (_, i) => ('Step' + i).padEnd(64, 'x'))
+  const steps = ['Build', ...extras]
+  const jobs = [{ ...job, steps: steps.map(name => ({ name, status: 'completed', conclusion: 'failure' })) }]
+  const result = await answer(actions({ total_count: 1, jobs }, run, { ...workflowSpec, steps }).reader)
+  const [row] = result.evidence
+  assert.equal(row.status, 'pending')
+  assert.ok(row.detail.length <= 512)
+  assert.ok(row.detail.includes('Build failed · ' + extras[0] + ' failed'))
+  assert.ok(!row.detail.includes(extras.at(-1)))
+  assert.ok(row.detail.endsWith('https://github.com/example/team/actions/runs/42/job/7'))
 })
 
 test('groups completed failures once per job under reviewed labels only', async () => {
@@ -837,7 +874,7 @@ test('completed and open failures stay attached to their own job links in either
 
 test('the detail limit never separates a failure label from its job link', async () => {
   const repository = 'a'.repeat(39) + '/' + 'b'.repeat(100)
-  const active = { ...run, head_repository: { full_name: repository } }
+  const active = { ...run, repository: { full_name: repository }, head_repository: { full_name: repository } }
   const label = 'C'.repeat(48)
   const open = { ...job, id: 8, status: 'in_progress', conclusion: null, steps: [
     { name: label, status: 'completed', conclusion: 'failure' }
@@ -912,8 +949,14 @@ test('workflow selection is fixed by the host and an empty queue has no release 
   const { reader, calls } = actions(null, null, { ...workflowSpec, activity: 'in_progress' })
   const [empty] = (await answer(reader)).evidence
   assert.equal(empty.subject, undefined)
-  assert.match(empty.detail, /No runs in progress/)
+  assert.equal(empty.detail, 'No runs marked in progress. Queued workflows can already have running jobs.')
   assert.ok(calls[0].endsWith('&status=in_progress'))
+  const queued = actions(null, null, { ...workflowSpec, activity: 'queued' })
+  const [none] = (await answer(queued.reader)).evidence
+  assert.equal(none.detail, 'No queued runs reported. Running workflows can still have queued jobs.')
+  assert.equal(none.subject, undefined)
+  assert.equal(none.status, 'pass')
+  assert.ok(queued.calls[0].endsWith('&status=queued'))
 })
 
 test('an advisory failure on the open attempt is superseded by the final workflow outcome', async () => {
@@ -1838,6 +1881,42 @@ const shard = (index, overrides = {}) => ({
   }
 })
 
+test('separates host isolation limits from failed confinement attempts and actual cache hits', () => {
+  const reason = 'this host cannot confine a run to its declared inputs'
+  const report = shard(0, {
+    results: [
+      { label: 'private build', status: 'ran', durationMs: 9000, notStored: reason },
+      { label: 'other work', status: 'ran', durationMs: 1000 },
+      { label: 'hidden source', status: 'hit' }
+    ],
+    counts: { hit: 1, ran: 2, failed: 0, skipped: 0 },
+    notStored: [{ reason, count: 1 }]
+  })
+  const result = workspaceResults(2, [report])
+  assert.equal(result.complete, false)
+  assert.equal(result.hit, 1)
+  assert.deepEqual(result.causes, [['host isolation unavailable', 1]])
+  assert.match(result.detail, /Unstored rows · 1 host isolation unavailable/)
+  assert.equal(result.timeDetail, 'Summed target time · host isolation unavailable 90.0% (9s)')
+  assert.deepEqual(result.confinement, [])
+  assert.doesNotMatch(JSON.stringify(result), /private build|hidden source|other work/)
+
+  // A count without the associated target cannot establish how much time it took.
+  const aggregate = shard(1, { notStored: [{ reason, count: 1 }] })
+  const both = workspaceResults(2, [report, aggregate])
+  assert.deepEqual(both.causes, [['host isolation unavailable', 2]])
+  assert.equal(both.timeDetail, undefined)
+  report.report.notStored = []
+  assert.equal(workspaceResults(2, [report]), undefined)
+  delete report.report.notStored
+  assert.deepEqual(workspaceResults(2, [report]).causes, [['host isolation unavailable', 1]])
+  assert.equal(workspaceResults(2, [report]).timeDetail, undefined)
+  report.report.results[2].notStored = reason
+  assert.equal(workspaceResults(2, [report]), undefined)
+  const unknown = shard(0, { notStored: [{ reason: reason + ' private', count: 1 }] })
+  assert.deepEqual(workspaceResults(2, [unknown]).causes, [['other', 1]])
+})
+
 test('key comparison follows moved rows without exposing keys or implying hits', () => {
   const keyed = (index, name, key) => shard(index, {
     results: [{ label: name, status: 'ran', durationMs: 42, key }, { label: 'private', status: 'hit', key: 'e'.repeat(64) }]
@@ -1856,6 +1935,41 @@ test('key comparison follows moved rows without exposing keys or implying hits',
     assert.equal(compareWorkspaceKeys(2, baseline, invalid), undefined)
   }
   assert.equal(compareWorkspaceKeys(2, [moved], [changed]), undefined)
+})
+
+test('key costs count executions, including changed failures, before rounding the deadline', () => {
+  const entry = (label, status, durationMs, key = 'a', extra = {}) =>
+    ({ label, key: key.repeat(64), status, durationMs, ...extra })
+  const page = (index, results) => {
+    const counts = { ran: 0, hit: 0, failed: 0, skipped: 0 }
+    for (const row of results) counts[row.status]++
+    return shard(index, { ok: counts.failed === 0, counts, results, notStored: [] })
+  }
+  const baseline = [
+    page(0, [entry('changed', 'ran', 17), entry('moved', 'hit'), entry('ambiguous', 'failed', 6)]),
+    page(1, [entry('ambiguous', 'ran', 5), entry('old', 'ran', 9, 'a', { notStored: 'sensitive' }),
+      entry('new flag', 'ran', 5), entry('tiny', 'ran', 1)])
+  ]
+  const current = [page(1, [
+    entry('moved', 'ran', 300000), entry('changed', 'failed', 300001, 'b'),
+    entry('old', 'ran', 6), entry('new flag', 'ran', 8, 'a', { notStored: 'private reason' }),
+    entry('ambiguous', 'ran', 5), entry('tiny', 'ran', 299999.5), entry('new', 'ran', 20),
+    entry('cached', 'hit', 400000), entry('ignored', 'skipped', 400000)
+  ])]
+  const measured = compareWorkspaceKeys(2, current, baseline, { budgetMs: 300000 })
+  assert.equal(measured.complete, false)
+  assert.deepEqual(measured.execution, {
+    budgetMs: 300000,
+    total: { rows: 7, ms: 900039.5, atLeastBudget: 2 },
+    changed: { rows: 1, ms: 300001, atLeastBudget: 1 },
+    sameKeyPasses: { rows: 2, ms: 599999.5, atLeastBudget: 1 }
+  })
+  assert.deepEqual(compareWorkspaceKeys(2, current, baseline.slice().reverse(), { budgetMs: 300000 }), measured)
+  assert.doesNotMatch(JSON.stringify(measured), /private|sensitive|moved|aaaa/)
+  for (const budgetMs of [0, -1, 0.5, NaN, Infinity]) {
+    assert.equal(compareWorkspaceKeys(2, current, baseline, { budgetMs }), undefined)
+  }
+  assert.equal(compareWorkspaceKeys(2, current, baseline.slice(1), { budgetMs: 1 }), undefined)
 })
 
 test('workspace evidence counts rows, preserves partial coverage and never forwards runner text', () => {
@@ -1891,18 +2005,18 @@ test('a strict target budget counts successful and failed executions on the meas
   const budget = measured(reports).budget
   assert.deepEqual(budget, {
     budgetMs: 300000, shards: 2, ran: 4, failed: 2,
-    longestPassing: { name: 'Replay', ms: 500000, shard: 0 }
+    isolation: { timed: 0, prior: 0, untimed: 0 }, longestPassing: { name: 'Replay', ms: 500000, shard: 0 }
   })
   assert.deepEqual(measured(reports.toReversed()).budget, budget)
   const partial = measured([reports[0]])
   assert.equal(partial.complete, false)
   assert.deepEqual(partial.budget, {
     budgetMs: 300000, shards: 1, ran: 2, failed: 1,
-    longestPassing: { name: 'Replay', ms: 500000, shard: 1 }
+    isolation: { timed: 0, prior: 0, untimed: 0 }, longestPassing: { name: 'Replay', ms: 500000, shard: 1 }
   })
   assert.equal(measured([shard(0), reports[0]]).budget.shards, 1)
   assert.deepEqual(measured([shard(0)]).budget, {
-    budgetMs: 300000, shards: 0, ran: 0, failed: 0, longestPassing: undefined
+    budgetMs: 300000, shards: 0, ran: 0, failed: 0, isolation: { timed: 0, prior: 0, untimed: 0 }, longestPassing: undefined
   })
   const tied = structuredClone(reports)
   tied[1].report.results[0].durationMs = 500000
@@ -1918,6 +2032,31 @@ test('a strict target budget counts successful and failed executions on the meas
   for (const budgetMs of [NaN, Infinity, -1, 0, 0.1, '300000', null, Number.MAX_SAFE_INTEGER + 1]) {
     assert.equal(workspaceResults(2, reports, names, { budgetMs }), undefined)
   }
+})
+
+test('the isolation breakdown uses only slow passes with individual cache reasons', () => {
+  const reason = 'it passed, but failed when confined to its declared inputs'
+  const prior = reason + ', on an earlier run'
+  const pass = (label, notStored, durationMs = 300000) => ({ label, status: 'ran', durationMs, notStored })
+  const report = shard(0, {
+    ok: false, counts: { ran: 6, failed: 1, hit: 1, skipped: 0 },
+    notStored: [{ reason, count: 4 }, { reason: prior, count: 1 }],
+    results: [
+      { ...pass('timed', reason), parts: { ms: { failedConfinement: 0 } } },
+      pass('remembered', prior), pass('older-format', reason),
+      pass('below-limit', reason, 299999.99), pass('no-reason', undefined),
+      pass('private', 'unrecognized runner text'),
+      { ...pass('failed', prior), status: 'failed' }, { ...pass('hit', prior), status: 'hit' }
+    ]
+  })
+  const read = () => workspaceResults(2, [report], undefined, { budgetMs: 300000 })
+  const partial = read()
+  assert.equal(partial.complete, false)
+  assert.equal(partial.budget.ran, 5)
+  assert.deepEqual(partial.budget.isolation, { timed: 1, prior: 1, untimed: 1 })
+  assert.doesNotMatch(JSON.stringify(partial), /unrecognized runner text|private/)
+  report.report.notStored.pop()
+  assert.equal(read(), undefined)
 })
 
 test('rank only explicit confinement retries with approved names, independent of keys and shard order', () => {
@@ -1993,6 +2132,35 @@ test('workspace failures and skips stay visible even when every shard supplied a
   assert.equal(result.failed, 1)
   assert.equal(result.skipped, 1)
   assert.doesNotMatch(result.detail, /Max planning|hidden|secret/)
+})
+
+test('cross-shard comparisons count complete labels without echoing tool or package identities', () => {
+  const a = 'a'.repeat(64), b = 'b'.repeat(64), c = 'c'.repeat(64)
+  const base = { root: a, packages: b, tools: b, commands: a }
+  const run = (label, key, inputDigests = base) => ({ label, key, inputDigests, status: 'ran', durationMs: 8 })
+  const part = (index, results) => shard(index, {
+    shard: { index, count: 3 }, results, counts: { ran: results.length, hit: 0, failed: 0, skipped: 0 }
+  })
+  const first = part(0, [run('private', a), run('tool', b), run('other', a), run('missing', a)])
+  const second = part(1, [
+    run('private', b, { ...base, root: b, packages: a }),
+    run('tool', c, { ...base, commands: c }),
+    run('other', b), run('missing', c, null)
+  ])
+  const third = part(2, [run('private', c, { ...base, packages: c, tools: a }), run('missing', b)])
+  const partial = workspaceResults(3, [first, second])
+  assert.equal(partial.complete, false)
+  assert.deepEqual(partial.inputChanges, { compared: 3, changed: { root: 1, packages: 1, tools: 0, commands: 1 } })
+  const full = workspaceResults(3, [third, second, first])
+  assert.deepEqual(full.inputChanges, { compared: 3, changed: { root: 1, packages: 1, tools: 1, commands: 1 } })
+  assert.deepEqual(full.inputChanges, workspaceResults(3, [first, second, third]).inputChanges)
+  assert.doesNotMatch(JSON.stringify(full), /private|aaaaaa|bbbbbb|cccccc/)
+  for (const invalid of [null, {}, { ...base, root: 'private' }, { ...base, commands: 4 }, { ...base, tools: c }]) {
+    const inconsistent = part(2, [run('private', a, invalid)])
+    assert.equal(workspaceResults(3, [first, part(1, [run('private', b)]), inconsistent]).inputChanges, undefined)
+  }
+  assert.equal(workspaceResults(3, [first, part(1, [run('private', a)])]).inputChanges, undefined)
+  assert.equal(workspaceResults(3, [first, second, part(2, [run('other', 'invalid')])]).inputChanges, undefined)
 })
 
 test('repeated work needs successful runs of the same label and key on different shards', () => {
@@ -2086,6 +2254,76 @@ test('only measured failed bodies contribute discarded time, never the fallback 
   assert.equal(read(), undefined)
 })
 
+test('a final failure resolves only through the matching package and approved group', () => {
+  const key = 'a'.repeat(64)
+  const file = 'test/wrong.test.ts'
+  const row = { label: '//pkg:test', status: 'failed', durationMs: 3500, failedTestKey: key }
+  const part = shard(0, { ok: false, results: [row], notStored: [],
+    counts: { failed: 1, ran: 0, hit: 0, skipped: 0 } })
+  const tests = new Map([[key, file]])
+  const testFiles = new Map([['pkg', tests]])
+  const read = (testGroups) => workspaceResults(2, [part], new Map(), { testFiles, testGroups })
+  const sample = [{ file: 'pkg/' + file, ms: 3500, shard: 0 }]
+  assert.deepEqual(read().failedTests, sample)
+  assert.deepEqual(read().discardedTests, [])
+  assert.deepEqual(workspaceResults(2, [part]).failedTests, [])
+  row.label = '//pkg:test#test/first.test.ts'
+  assert.deepEqual(read().failedTests, [])
+  const groups = new Set(['//pkg:test'])
+  assert.deepEqual(read(groups).failedTests, sample)
+  assert.doesNotMatch(JSON.stringify(read(groups)), /first.test|a{64}/)
+  for (const label of ['//other:test', '//pkg:test#../test/first.test.ts', '//pkg:test#bad']) {
+    row.label = label
+    assert.deepEqual(read(groups).failedTests, [])
+  }
+  row.label = '//pkg:test'
+  tests.set(key, 'test/../private.test.ts')
+  assert.deepEqual(read().failedTests, [])
+  tests.set(key, file)
+  row.failedTestKey = 'test/private.test.ts'
+  assert.deepEqual(read().failedTests, [])
+  row.failedTestKey = key
+  row.status = 'ran'
+  part.report.ok = true
+  part.report.counts = { failed: 0, ran: 1, hit: 0, skipped: 0 }
+  assert.deepEqual(read().failedTests, [])
+})
+
+test('a short discarded attempt still identifies the longest over-budget retry', () => {
+  const reason = 'it passed, but failed when confined to its declared inputs'
+  const key = 'd'.repeat(64)
+  const rows = [1, 2, 3, 4, 5].map(n => ({
+    label: '//pkg:test' + n, durationMs: 700000 / n, status: 'ran', notStored: reason, discardedTestKey: key,
+    parts: { ms: { failedConfinement: n * 1000 } }
+  }))
+  const part = shard(0, { results: rows, counts: { ran: 5, failed: 0, skipped: 0, hit: 0 },
+    notStored: [{ reason, count: 5 }] })
+  const testFiles = new Map([['pkg', new Map([[key, 'test/Storage.test.ts']])]])
+  const read = (budgetMs = 300000) => workspaceResults(2, [part], new Map(), { testFiles, budgetMs })
+  rows[0].discardedCase = { backend: 'sqlite', index: 4, total: 8, title: 'private' }
+  assert.deepEqual(read().discardedTests.map(r => r.ms), [5000, 4000, 3000, 2000])
+  assert.deepEqual(read().slowRetry, { name: 'target', shard: 0, file: 'pkg/test/Storage.test.ts',
+    ms: 1000, targetMs: 700000, matrix: 'sqlite case 4 of 8' })
+  const item = rows[0].discardedCase
+  item.reason = 'assertion'
+  item.ms = 0
+  assert.equal(read().slowRetry.matrix, 'sqlite case 4 of 8 (assertion, 0ms)')
+  for (const ms of [-1, 1001, 0.1, true, 'private', null]) {
+    item.ms = ms
+    assert.equal(read().slowRetry.matrix, 'sqlite case 4 of 8 (assertion)')
+  }
+  item.reason = 'private'
+  item.ms = 50
+  assert.equal(read().slowRetry.matrix, 'sqlite case 4 of 8')
+  assert.equal(read(700001).slowRetry, undefined)
+  for (const data of [{ backend: 'private' }, { index: 0 }, { total: 3 }, { total: 1000000 }, { index: 2.5 }]) {
+    rows[0].discardedCase = { backend: 'postgres', index: 4, total: 8, ...data }
+    assert.equal(read().slowRetry.matrix, undefined)
+  }
+  delete rows[0].parts
+  assert.equal(read(400000).slowRetry, undefined)
+})
+
 test('discarded test names come only from the recorded package and measured retry', () => {
   const reason = 'it passed, but failed when confined to its declared inputs'
   const key = 'b'.repeat(64)
@@ -2111,6 +2349,124 @@ test('discarded test names come only from the recorded package and measured retr
   assert.deepEqual(read().discardedTests, [])
 })
 
+test('grouped retries identify the failing file only from a verified package index', () => {
+  const reason = 'it passed, but failed when confined to its declared inputs'
+  const key = 'a'.repeat(64)
+  const parent = '//pkg:test'
+  const row = { label: parent + '#test/First.test.ts', durationMs: 100, status: 'ran', notStored: reason,
+    discardedTestKey: key, parts: { ms: { failedConfinement: 40 } } }
+  const part = shard(0, { results: [row], counts: { ran: 1, failed: 0, skipped: 0, hit: 0 },
+    notStored: [{ reason, count: 1 }] })
+  const files = new Map([[key, 'test/nested/Failed.test.ts']])
+  const testFiles = new Map([['pkg', files]])
+  const labels = new Map([[parent, 'Unit']])
+  const read = () => workspaceResults(2, [part], labels, { testFiles, testGroups: new Set([parent]) })
+  assert.deepEqual(read().discardedGroups, [{ file: 'pkg/test/nested/Failed.test.ts', ms: 40, shard: 0 }])
+  assert.deepEqual(read().discardedTests, [])
+  assert.doesNotMatch(JSON.stringify(read()), /First|aaaaaa/)
+  assert.deepEqual(workspaceResults(2, [part], labels, { testFiles }).discardedGroups, [])
+  const original = row.label
+  for (const label of ['//pkg:other#test/First.test.ts', '//other:test#test/First.test.ts',
+    parent + '#../First.test.ts', original + '#other', parent + '#', parent + '#/test/First.test.ts']) {
+    row.label = label
+    assert.deepEqual(read().discardedGroups, [])
+  }
+  row.label = original
+  for (const path of ['test/../outside.test.ts', '/test/Failed.test.ts', 'test/Bad\n.test.ts', 'notes.txt']) {
+    files.set(key, path)
+    assert.deepEqual(read().discardedGroups, [])
+  }
+  files.set(key, 'test/nested/Failed.test.ts')
+  row.discardedTestKey = 'b'.repeat(64)
+  assert.deepEqual(read().discardedGroups, [])
+  row.discardedTestKey = key
+  delete row.parts
+  assert.deepEqual(read().discardedGroups, [])
+})
+
+test('slowest test file uses measured time and a revision-bound name, never a batch suffix', () => {
+  const parent = '//pkg:test'
+  const key = 'c'.repeat(64)
+  const sample = { label: parent + '#test/Batch.test.ts', status: 'ran', durationMs: 8400, slowestTest: { key, ms: 2200 } }
+  const config = { testGroups: new Set([parent]), testFiles: new Map([['pkg', new Map([[key, 'test/Actual.test.ts']])]]) }
+  const read = (row, options = config) => workspaceResults(2, [shard(0, {
+    notStored: row.notStored ? [{ reason: row.notStored, count: 1 }] : [],
+    results: [row, { ...sample, label: '//pkg:hit', status: 'hit' }]
+  })], new Map(), options)
+  assert.deepEqual(read(sample).slowTests, [{ file: 'pkg/test/Actual.test.ts', ms: 2200, shard: 0 }])
+  assert.equal(read(sample).slowest.ms, 8400)
+  assert.deepEqual(read(sample, {}).slowTests, [])
+  assert.deepEqual(read(sample, { testFiles: config.testFiles }).slowTests, [])
+  for (const slowestTest of [undefined, null, { key, ms: 999 }, { key, ms: 1000.5 }, { key, ms: 8402 },
+    { key: 'a'.repeat(64), ms: 3000 }, { key: 'test/raw.test.ts', ms: 3000 }]) {
+    assert.deepEqual(read({ ...sample, slowestTest }).slowTests, [])
+  }
+  const retry = { ...sample, notStored: 'it passed, but failed when confined to its declared inputs',
+    parts: { ms: { failedConfinement: 7200 } } }
+  assert.deepEqual(read(retry).slowTests, [])
+})
+
+test('grouped retries and final failures on separate shards retain separate file evidence', () => {
+  const reason = 'it passed, but failed when confined to its declared inputs'
+  const parent = '//pkg:test'
+  const label = parent + '#test/Batch.test.ts'
+  const discarded = 'a'.repeat(64)
+  const failed = 'b'.repeat(64)
+  // Both rows carry stale evidence for the opposite outcome. Only the
+  // measured retry and the final failure on their own shards should count.
+  const retry = { label, status: 'ran', durationMs: 100, notStored: reason,
+    discardedTestKey: discarded, failedTestKey: failed, parts: { ms: { failedConfinement: 40 } } }
+  const final = { label, status: 'failed', durationMs: 200,
+    failedTestKey: failed, discardedTestKey: discarded }
+  const parts = [
+    shard(0, { results: [retry], counts: { ran: 1, hit: 0, failed: 0, skipped: 0 },
+      notStored: [{ reason, count: 1 }] }),
+    shard(1, { ok: false, results: [final], counts: { ran: 0, hit: 0, failed: 1, skipped: 0 }, notStored: [] })
+  ]
+  const config = { testGroups: new Set([parent]), testFiles: new Map([['pkg', new Map([
+    [discarded, 'test/Retried.test.ts'], [failed, 'test/Final.test.ts']
+  ])]]) }
+  const read = shards => workspaceResults(2, shards, new Map(), config)
+  for (const fingerprint of [failed, undefined]) {
+    final.failedTestKey = fingerprint
+    const result = read(parts)
+    assert.deepEqual(read(parts.toReversed()), result)
+    assert.equal(result.complete, true)
+    assert.deepEqual([result.rows, result.ran, result.hit, result.failed, result.skipped], [2, 1, 0, 1, 0])
+    assert.deepEqual(result.causes, [['confinement', 1]])
+    assert.deepEqual(result.discardedGroups, [{ file: 'pkg/test/Retried.test.ts', ms: 40, shard: 0 }])
+    assert.deepEqual(result.failedTests, fingerprint ? [{ file: 'pkg/test/Final.test.ts', ms: 200, shard: 1 }] : [])
+    assert.deepEqual(result.discardedTests, [])
+    assert.deepEqual(result.failedAttempts, [{ name: 'target', ms: 40, shard: 0 }])
+    assert.deepEqual(result.failedShards, [{ shard: 1, count: 1, examples: [{ name: 'target', ms: 200, shard: 1 }] }])
+    assert.doesNotMatch(JSON.stringify(result), /Batch|a{64}|b{64}/)
+  }
+})
+
+test('grouped retry samples are distinct, bounded and independent of shard order', () => {
+  const parent = '//pkg:unit'
+  const reason = 'it passed, but failed when confined to its declared inputs'
+  const files = new Map()
+  const part = (index, times) => {
+    const results = times.map((ms, i) => {
+      const key = String(i).padStart(64, '0')
+      files.set(key, 'test/' + i + '.test.ts')
+      return { label: parent + '#test/group' + i + '.test.ts', durationMs: 100, status: 'ran', notStored: reason,
+        discardedTestKey: key, parts: { ms: { failedConfinement: ms } } }
+    })
+    return shard(index, { results, counts: { ran: results.length, failed: 0, skipped: 0, hit: 0 },
+      notStored: [{ reason, count: results.length }] })
+  }
+  const reports = [part(0, [12, 20, 60, 80, 60, 60]), part(1, [90, 10, 60])]
+  const read = parts => workspaceResults(2, parts, new Map(), {
+    testGroups: new Set([parent]), testFiles: new Map([['pkg', files]])
+  })
+  const expected = [[0, 90, 1], [3, 80, 0], [2, 60, 0], [4, 60, 0]]
+    .map(([i, ms, shard]) => ({ file: 'pkg/test/' + i + '.test.ts', ms, shard }))
+  assert.deepEqual(read(reports).discardedGroups, expected)
+  assert.deepEqual(read(reports.toReversed()).discardedGroups, expected)
+})
+
 test('failing shards retain bounded names and exact counts even outside the global four', () => {
   const failed = (index, n) => ({
     index, report: {
@@ -2132,6 +2488,15 @@ test('failing shards retain bounded names and exact counts even outside the glob
     { shard: 2, count: 8, examples: result.failures }
   ])
   assert.deepEqual(workspaceResults(3, reports.reverse(), names).failedShards, result.failedShards)
+  const expanded = workspaceResults(3, reports, names, { failureExamplesPerShard: 8 })
+  assert.deepEqual(expanded.failures, result.failures)
+  assert.deepEqual(expanded.failedShards[1].examples.map(({ name }) => name), [...Array(7).fill('target'), 'Inventory'])
+  assert.doesNotMatch(JSON.stringify(expanded), /secret|unsafe|runner text/)
+  const limit = n => workspaceResults(3, [failed(1, 18)], names, { failureExamplesPerShard: n })
+  assert.equal(limit(1).failedShards[0].examples.length, 1)
+  assert.equal(limit(16).failedShards[0].examples.length, 16)
+  assert.equal(limit(16).failedShards[0].count, 18)
+  for (const n of [null, 0, -1, 1.5, 17, Infinity, '8']) assert.equal(limit(n), undefined)
   assert.doesNotMatch(JSON.stringify(result), /secret|unsafe|runner text/)
 })
 
@@ -2539,4 +2904,161 @@ test('replay rejects misbound history, scope and contradictory or unsafe totals'
   expected.history[2] = expected.history[1]
   report.commits[1].commit = report.commits[0].commit
   assert.equal(replayResults(expected, report), undefined)
+})
+
+test('a clean replay head preserves earlier failures, omissions and disputes', () => {
+  const failed = { ok: false, counts: { hit: 0, ran: 2, failed: 1, skipped: 0 }, wallMs: 100 }
+  const skipped = { ok: true, counts: { hit: 1, ran: 1, failed: 0, skipped: 1 }, wallMs: 100 }
+  const headOnly = {
+    expected: 2, pairs: 2, passed: 1, bothFailed: 0, disputed: 0, hits: 4, ran: 2, skipped: 0,
+    stopped: false, flaky: 0, otherJobs: 4, incomplete: false, headPassed: true
+  }
+  for (const [name, prior, totals, outcome] of [
+    ['reported mismatch', { mismatches: [{ reason: 'private' }] }, { mismatches: 1 }, { disputed: 1 }],
+    ['baseline failed', { baseline: failed }, {}, { disputed: 1 }],
+    ['both failed', { baseline: failed, normal: failed }, {}, { bothFailed: 1, hits: 2, ran: 3 }],
+    ['normal skipped', { normal: skipped }, {}, { incomplete: true, hits: 3, skipped: 1 }],
+    ['omitted step', { notReplayed: ['private'] }, {}, { incomplete: true }],
+    ['flaky run', {}, { flaky: 1 }, { passed: 2, flaky: 1 }]
+  ]) {
+    const { expected, report } = trial()
+    Object.assign(report.commits[0], prior)
+    Object.assign(report, totals)
+    assert.deepEqual(replayResults(expected, report), { ...headOnly, ...outcome }, name)
+  }
+})
+
+test('a future reference cannot qualify a matching check or block release on an old failure', async () => {
+  for (const status of ['fail', 'pass']) {
+    const decision = await decisionAt([
+      { ...pass(1001), status, subject: 'build' }, { ...pass(1000), subject: 'build' }
+    ], 1000, 100)
+    assert.equal(decision.verdict, 'unknown')
+    assert.deepEqual(decision.progress, { passed: 0, total: 2, excluded: ['ci'] })
+  }
+})
+
+test('only the reference counts when versions differ at the last fresh millisecond', async () => {
+  const decision = await decisionAt([
+    { ...pass(901), subject: '1.0.0' }, { ...pass(901), subject: '1.0.0-rc.1' }
+  ], 1000, 100)
+  assert.match(decision.headline, /unknown .*1\/2 checks passed/)
+  assert.deepEqual(decision.progress, { passed: 1, total: 2, excluded: ['ci'] })
+  assert.deepEqual(decision.conflicts, [['main', 'ci']])
+})
+
+test('seeded final decisions require a fresh reference, exact identity and fresh passes', async () => {
+  let seed = 0x28425d20
+  const choose = n => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return Math.floor(seed * n / 2 ** 32)
+  }
+  for (let i = 0; i < 512; i++) {
+    const at = epoch + choose(86_400_000)
+    const ttl = 1 + choose(60_000)
+    const ages = [-1, 0, ttl - 1, ttl, ttl + 1, choose(ttl)]
+    const rows = ['main', 'ci'].map(() => rowAt(at - ages[choose(ages.length)], choose(4), choose(3)))
+    const fresh = row => row.at <= at && at < row.at + ttl
+    const valid = row => fresh(row) && row.status === 'pass' && row.subject !== undefined
+    const eligible = rows.filter(row => valid(rows[0]) && valid(row) && row.subject === rows[0].subject)
+    const blocked = rows.some(row => fresh(row) && row.status === 'fail')
+    const decision = await decisionAt(rows, at, ttl)
+    const context = JSON.stringify({ i, at, ttl, rows })
+    assert.equal(decision.progress.passed, eligible.length, context)
+    assert.equal(decision.verdict, blocked ? 'blocked' : eligible.length === 2 ? 'verified' : 'unknown', context)
+  }
+})
+
+test('a pinned push never follows a newer commit or picks one of several runs', async () => {
+  const headSha = run.head_sha
+  const spec = { ...workflowSpec, headSha, requiredJobs: ['Build'], budgetSeconds: 300 }
+  const stamp = s => new Date(epoch - s * 1000).toISOString().replace('.000Z', 'Z')
+  const finished = { ...run, run_attempt: 1, status: 'completed', conclusion: 'success',
+    created_at: stamp(310), updated_at: stamp(11) }
+  const build = { ...job, run_attempt: 1, name: 'Build', conclusion: 'success', steps: [],
+    started_at: stamp(280), completed_at: stamp(30) }
+  const { reader, calls } = actions({ total_count: 1, jobs: [build] }, finished, spec)
+  const good = await answer(reader)
+  assert.equal(good.verdict, 'verified')
+  assert.equal(good.evidence[0].subject, headSha)
+  assert.equal(calls[0], 'https://api.github.com/repos/example/team/actions/workflows/ci.yml/runs?branch=main&per_page=1&event=push&head_sha=' + headSha)
+  assert.equal(calls.length, 2)
+  for (const [count, rows] of [[0, []], [1, [{ ...finished, head_sha: 'a'.repeat(40) }]],
+    [2, [finished]], [1, [finished, finished]], [undefined, [finished]], [0, [finished]]]) {
+    const requests = []
+    const pinned = githubWorkflow(info('ci'), async url => {
+      requests.push(url)
+      return Response.json({ total_count: count, workflow_runs: rows })
+    }, spec, now)
+    const result = await answer(createReader(options([pinned])))
+    assert.equal(result.verdict, 'unknown')
+    assert.equal(requests.length, 1)
+    if (rows.length === 0) assert.match(result.evidence[0].detail, /No push run reported/)
+  }
+  const wrong = actions({ total_count: 1, jobs: [{ ...build, head_sha: 'd'.repeat(40) }] }, finished, spec)
+  assert.equal((await answer(wrong.reader)).verdict, 'unknown')
+  for (const change of [{ activity: 'queued' }, { event: 'workflow_dispatch' },
+    ...['', 'abcd', headSha.toUpperCase(), headSha + '&event=push', null, [headSha]].map(headSha => ({ headSha }))]) {
+    assert.throws(() => githubWorkflow(info('ci'), async () => {}, { ...spec, ...change }, now), /Invalid workflow selector/)
+  }
+})
+
+test('a pinned push needs complete jobs from its own attempt even without a required roster', async () => {
+  const spec = { ...workflowSpec, headSha: run.head_sha }
+  const green = { ...run, status: 'completed', conclusion: 'success' }
+  const skipped = { ...job, conclusion: 'skipped' }
+  for (const jobs of [[], [skipped], [built, job], [built, { ...job, conclusion: 'cancelled' }],
+    [built, built], [{ ...built, run_attempt: 1 }], [{ ...built, run_id: 41 }],
+    [{ ...built, head_sha: 'a'.repeat(40) }], [{ ...built, status: 'in_progress', conclusion: null }]]) {
+    const result = await answer(actions({ total_count: jobs.length, jobs }, green, spec).reader)
+    assert.equal(result.verdict, 'unknown', JSON.stringify(jobs))
+    assert.equal(result.evidence[0].status, 'partial')
+    assert.equal(result.evidence[0].subject, run.head_sha)
+  }
+  const page = { total_count: 2, jobs: [built, skipped] }
+  const good = actions(page, green, spec)
+  const verified = await answer(good.reader)
+  assert.equal(verified.verdict, 'verified')
+  assert.deepEqual(await answer(good.reader), verified)
+  assert.equal(good.calls.length, 2)
+  assert.match(good.calls[1], /\/runs\/42\/attempts\/2\/jobs\?per_page=50$/)
+  for (const response of [() => { throw Error('offline') }, () => Response.json(page, { status: 206 })]) {
+    const unavailable = await answer(actions(response, green, spec).reader)
+    assert.equal(unavailable.verdict, 'unknown')
+    assert.match(unavailable.evidence[0].detail, /Job detail unavailable/)
+  }
+})
+
+test('a matching commit and head repository cannot qualify a foreign workflow run', async () => {
+  const spec = { ...workflowSpec, headSha: run.head_sha }
+  for (const repository of [undefined, { full_name: 'other/team' }]) {
+    const green = { ...run, repository, status: 'completed', conclusion: 'success' }
+    const { reader, calls } = actions({ total_count: 1, jobs: [built] }, green, spec)
+    assert.equal((await answer(reader)).verdict, 'unknown')
+    assert.equal(calls.length, 1)
+  }
+  const partial = githubWorkflow(info('ci'), async () => Response.json({
+    total_count: 1, workflow_runs: [{ ...run, status: 'completed', conclusion: 'success' }]
+  }, { status: 206 }), spec, now)
+  assert.equal((await answer(createReader(options([partial])))).evidence[0].status, 'unavailable')
+})
+
+test('a pinned workflow cannot inherit a fresh pass for a different commit', async () => {
+  const other = 'd'.repeat(40)
+  const history = {
+    last: () => ({ ...pass(), subject: other }), blocked: () => false,
+    markIssue() {}, record() { assert.fail('a mismatched result must not enter history') }
+  }
+  let reads = 0
+  const pinned = githubWorkflow(info('ci'), async () => {
+    reads++
+    throw Error('offline')
+  }, { ...workflowSpec, headSha: run.head_sha }, now)
+  const reopened = createReader({ ...options([pinned]), history })
+  const result = await answer(reopened)
+  assert.equal(result.verdict, 'unknown')
+  assert.equal(reads, 1)
+  assert.doesNotMatch(JSON.stringify(result), new RegExp(other))
+  const wrong = { ...pinned, read: async () => ({ ...pass(), subject: other }) }
+  assert.equal((await answer(createReader({ ...options([wrong]), history }))).verdict, 'unknown')
 })

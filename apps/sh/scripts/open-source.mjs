@@ -68,7 +68,15 @@ export function directory({ rows, downloads, start, end, asOf } = catalog) {
         </th>${repositories ? `<td>${number(row.stars)}</td>` : ""}<td>${weekly(row)}</td></tr>
         ${children ? `<tr class="nested"><td colspan="${repositories ? 3 : 2}">${table(row.children, "Packages in " + row.name)}</td></tr>` : ""}`
     }).join("")}</tbody></table>`
-  return `<p>Selected projects we maintain at <a href="https://github.com/smithersai">Smithers</a>. Expand a project to see its packages. Select a package’s download count to open it on npm.</p>
-  <p class="note">Weekly npm downloads cover ${escape(start)} through ${escape(end)}. Project totals add up all listed packages, including dependencies, and can count one install several times. GitHub stars as of ${escape(asOf)}.</p>
+  return `<p>Explore <a href="https://github.com/smithersai">Smithers projects</a>. Expand a project to browse packages or select a download count to visit npm.</p>
+  <details class="note"><summary>How we count downloads and stars</summary><p>Weekly npm downloads cover ${escape(start)} through ${escape(end)}. Project totals add up all listed packages, including dependencies, and can count one install several times. GitHub stars as of ${escape(asOf)}.</p></details>
+  <div id="project-filter" role="search" hidden>
+    <div class="project-query">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+      <input id="project-search" type="search" aria-label="Search projects and packages" placeholder="Find a project or package" autocomplete="off" spellcheck="false">
+      <button id="project-reset" type="button" hidden>Clear</button>
+    </div>
+    <div id="project-results" role="status"></div>
+  </div>
   ${table(roots, "Smithers open source repositories", true)}`
 }

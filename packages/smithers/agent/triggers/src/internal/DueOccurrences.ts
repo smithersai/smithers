@@ -52,6 +52,9 @@ export const boundary = (trigger: Registered, now: number): Effect.Effect<number
     return (yield* Cron.previousAtOrBefore(cron, new Date(now))).getTime()
   })
 
+const atLeast = (cursor: number | undefined, floor: number | undefined): number | undefined =>
+  floor === undefined ? cursor : Math.max(floor, cursor ?? floor)
+
 /**
  * Computes what a trigger owes at `now`, given the watermark this process has
  * already dispatched through, or `undefined` on first sight of the trigger.
@@ -82,7 +85,13 @@ export const compute = (
     // this process started after it: starting from the process instead lost a
     // never-fired trigger's first boundary to every restart across it. Only a
     // row stored before registration was recorded starts from here.
-    const since = observed ?? trigger.lastFiredAt ?? trigger.registeredAt
+    // An observed boundary can predate registration. Editing the cron must
+    // not turn the interval before registration into catch-up work.
+    const cursor = atLeast(observed, trigger.lastFiredAt ?? trigger.registeredAt)
+    // A paused trigger owes no catch-up for its disabled interval. A failing
+    // sibling may have held the shared tick watermark before the pause, and
+    // a process can miss the whole pause between two polls.
+    const since = atLeast(cursor, trigger.resumedAt)
     if (since === undefined || current <= since) {
       return { occurrences: [], watermark: Math.max(current, observed ?? current) }
     }

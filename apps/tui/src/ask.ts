@@ -17,9 +17,6 @@ if (prompt === undefined) {
   console.error("usage: bun src/ask.ts \"<prompt>\" [seat]")
   process.exit(2)
 }
-// SMITHERS_TUI_RECORD=file.jsonl records every event with its arrival time.
-const record = process.env.SMITHERS_TUI_RECORD
-if (record !== undefined) writeFileSync(record, "")
 const available = await tuiRuntime.runPromise(Models.detect(process.env))
 const approvals = Approvals.mode(process.env, { print: true })
 if (typeof approvals === "object") {
@@ -38,6 +35,9 @@ const host = Host.make({
   approvals,
   ...(budget === undefined ? {} : { budget, ledger: Spend.ledger() })
 }, tuiRuntime)
+// SMITHERS_TUI_RECORD=file.jsonl records every event with its arrival time.
+const record = process.env.SMITHERS_TUI_RECORD
+if (record !== undefined) writeFileSync(record, "")
 const turn = host.run({
   prompt,
   seat: process.argv[3] ?? available.defaultSeat ?? Models.delegateModels.sol,

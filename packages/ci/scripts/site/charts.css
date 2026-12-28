@@ -5,23 +5,23 @@
 }
 .timing {
   position: relative; margin: 0; text-align: left; font-variant-numeric: tabular-nums;
-  --signal: var(--green); --baseline: var(--muted)
+  --result: var(--green); --baseline: var(--muted)
 }
-.timing.slower { --signal: var(--warning) }
+.timing.slower { --result: var(--warning) }
 .timing figcaption { font-size: 20px; letter-spacing: -.035em; font-weight: 600 }
 .timing figcaption a { color: var(--ink); text-decoration: none }
-.timing figcaption a span { font-weight: 400; color: var(--green) }
+.timing figcaption a span { font-weight: 400; color: var(--accent) }
 .timing figcaption a::after { position: absolute; inset: 0; content: "" }
 .timing:has(a:hover) .timing-bar { filter: contrast(130%) }
 .timing figcaption a:is(:hover, :focus-visible) { text-decoration: underline }
-.difference { margin: 4px 0 26px; color: var(--signal); font-size: clamp(36px, 4vw, 46px); font-weight: 600;
+.difference { margin: 4px 0 26px; color: var(--result); font-size: clamp(36px, 4vw, 46px); font-weight: 600;
   letter-spacing: -.038em; line-height: 1.2; white-space: nowrap }
 .difference span { margin-left: 3px; font-size: .58em; font-weight: 400; letter-spacing: -.035em }
 .timing-bars { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center;
   gap: 16px 16px; font: 13px/1.4 var(--mono); color: var(--baseline) }
 .timing-lane { display: contents }
 .timing-lane b { text-align: right; font-weight: inherit }
-.timing-lane + .timing-lane { color: var(--signal); font-weight: 700 }
+.timing-lane + .timing-lane { color: var(--result); font-weight: 700 }
 .timing-rail { background: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px 10%);
   display: flex; align-items: center; height: 22px }
 .timing-bar { position: relative; height: 12px;
@@ -32,7 +32,7 @@
   border-radius: 50%; width: 22px; text-align: center; font: bold 14px/22px var(--sans)
 }
 .fail .timing-bar i { font-size: 18px }
-.timing-lane + .timing-lane i { background: var(--signal) }
+.timing-lane + .timing-lane i { background: var(--result) }
 .timing .context { margin: 22px 0 0; color: var(--muted); font-size: 14px }
 .evidence, #reuse-work { scroll-margin-top: 28px }
 .section-heading { display: flex; align-items: center; gap: 12px }
@@ -59,7 +59,7 @@
 .choice label span { display: block; border-radius: var(--r-1); line-height: var(--target); width: var(--target); font-family: var(--mono);
   text-align: center; background: color-mix(in srgb, var(--muted) 7%,transparent); color: var(--ink) }
 .choice label:hover span { background: var(--line) }
-.choice input:checked + span { font-weight: bold; color: var(--paper); background: var(--green) }
+.choice input:checked + span { font-weight: bold; color: var(--paper); background: var(--accent) }
 .worker-result, .estimates { display: none }
 .worker-result { clear: both; margin-top: 14px; padding: 26px 0 0; border-top: 1px solid var(--line) }
 .compare:has(input[value="1"]:checked) .result-1,

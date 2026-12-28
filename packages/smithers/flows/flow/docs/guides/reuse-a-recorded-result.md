@@ -21,6 +21,42 @@ producing execution.
    `boundaryMode: "hard"`.
 3. **A complete environment.** The composition's `Action.CacheEnvironment`.
 
+## Check an interrupted CLI run before reusing work
+
+For a local module flow, inspect `smthrs runs show <run-id> --json` and
+`smthrs runs logs <run-id>`. Check any external writes against their destination.
+A missing completion record can mean a write succeeded just before the host
+stopped. Look for the exact operation ID at the destination.
+
+- `recovery.reason = local-worker-exited` means the recorded process is gone.
+  The journal can still say `running`. Only a local observation can establish
+  that the recorded process exited. A missing warning cannot prove liveness.
+- `recovery.reason = outcome-unknown` means the engine stopped an irreversible
+  action without a key. Check `failure.action` and the destination. A failed
+  run can have a successful write. Starting over can duplicate it.
+- If the destination confirms success, keep the result. If the result is
+  uncertain, leave the write stopped. Resume a recoverable run only when the
+  missing action is safe to repeat. A key must actually prevent duplicates at
+  the destination or allow the action to find its earlier result.
+
+`runs retry` starts a new run. Smithers refuses it across a recorded unresolved
+irreversible write, even from an earlier step. Never use an earlier step to
+work around an interruption.
+
+Run `smthrs plan <flow> --data '<same input JSON>' --json` and compare its
+`executionDigest` with the one on the recorded run. Discovery can detect an
+edit to an imported local helper even when `implementationVersion` is unchanged.
+A missing digest proves nothing. Review changed code and bump the affected
+action version before starting a new execution. This check cannot detect an
+undeclared input or replace the file boundary.
+
+For a crashed host with a resumable run and a confirmed missing write,
+`smthrs runs resume <run-id>` continues the recorded execution. It can finish
+with its original helper even after a fresh plan sees the edit. Check the final
+status and external results. A cancelled run is terminal. If any outcome is
+unknown, avoid starting a replacement run until you know how to prevent
+duplicate effects.
+
 ## Declare how long the result stays good
 
 `Action.withCache` returns a copy of the action annotated with a `CachePolicy`.

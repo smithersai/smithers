@@ -82,6 +82,61 @@ describe("Docs.parse", () => {
     expect(urls.some((url) => url.includes("fenced"))).toBe(false)
   })
 
+  it("keeps pages after inline code while skipping real backtick and tilde fences", () => {
+    const text = [
+      "# X",
+      "",
+      "```npm i x```",
+      "",
+      "- [A](/a.md)",
+      "````md",
+      "- [Example](/example.md)",
+      "````",
+      "~~~example with `code`",
+      "- [Hidden](/hidden.md)",
+      "~~~",
+      "```text with a single `",
+      "## Next",
+      "- [B](/b.md)"
+    ].join("\r\n")
+    expect(Docs.parse(text, INDEX).pages).toEqual([
+      { title: "A", url: "https://docs.example.com/a.md", path: "/a.md" },
+      { title: "B", url: "https://docs.example.com/b.md", path: "/b.md", section: "Next" }
+    ])
+  })
+
+  it("reads balanced parentheses in page links and keeps descriptions separate", () => {
+    const text = [
+      "- [Map](/api/map_(array).md)",
+      "* [Nested](guide(a(b)c)?v=2#top) : See [Map](/api/map_(array).md)",
+      "+ [Again](guide(a(b)c))",
+      "- [Elsewhere](https://other.example.com/(map))"
+    ].join("\n")
+    expect(Docs.parse(text, INDEX).pages).toEqual([
+      { title: "Map", url: "https://docs.example.com/api/map_(array).md", path: "/api/map_(array).md" },
+      {
+        title: "Nested",
+        url: "https://docs.example.com/guide(a(b)c)",
+        path: "/guide(a(b)c)",
+        description: "See [Map](/api/map_(array).md)"
+      }
+    ])
+  })
+
+  it("skips malformed links without consuming the next page", () => {
+    const text = [
+      "- [Empty]()",
+      "- [Space](/a b)",
+      "- [Unclosed](/a(b)",
+      "- [Extra](/b))",
+      "- [Trailing](/c) text",
+      "- [Valid](/d): a (description)"
+    ].join("\n")
+    expect(Docs.parse(text, INDEX).pages).toEqual([
+      { title: "Valid", url: "https://docs.example.com/d", path: "/d", description: "a (description)" }
+    ])
+  })
+
   it("keeps no blob: link, though its origin is the index's", () => {
     const text =
       "# Docs\n\n- [Blob](blob:https://docs.example.com/0b5e): a blob\n- [Page](https://docs.example.com/page.md)"

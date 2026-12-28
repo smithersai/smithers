@@ -18,6 +18,26 @@ describe("diagnostic boundaries", () => {
     expect(diagnostic({ message: "outer", cause: 0 })).toEqual({ name: "Error", message: "outer" })
   })
 
+  it("ignores message and code getters while retaining nested data fallbacks", () => {
+    let messageReads = 0
+    let codeReads = 0
+    const failure = {
+      get message() {
+        messageReads++
+        return "outer"
+      },
+      get code() {
+        codeReads++
+        return "EACCES"
+      },
+      cause: { message: "nested", code: "EIO" }
+    }
+    const result = diagnostic(failure)
+    expect(messageReads).toBe(0)
+    expect(codeReads).toBe(0)
+    expect(result).toEqual({ name: "Error", message: "nested", code: "EIO" })
+  })
+
   it("bounds labels and prefers the outer code over the nested one", () => {
     const result = diagnostic({ name: "n".repeat(129), code: "c".repeat(129), cause: { code: "EIO" } })
     expect(result).toEqual({ name: "n".repeat(128), code: "c".repeat(128), message: "unknown failure" })
@@ -88,5 +108,21 @@ describe("construction inspection", () => {
       expect(Validate.isWellFormedText(value)).toBe(false)
     }
     expect(Validate.isWellFormedText("\ud800\udc00")).toBe(true)
+  })
+})
+
+describe("diagnostic message composition", () => {
+  it("bounds the joined message and stops after one nested cause", () => {
+    const outer = "o".repeat(2_040)
+    const joined = diagnostic({
+      message: outer,
+      cause: { message: "n".repeat(2_048), code: "ENOENT" }
+    })
+    expect(joined).toEqual({ name: "Error", code: "ENOENT", message: `${outer}: ${"n".repeat(6)}` })
+    expect(Schema.decodeUnknownSync(Diagnostic)(joined)).toEqual(joined)
+    expect(diagnostic({ message: "outer", cause: { cause: { message: "deep", code: "EIO" } } })).toEqual({
+      name: "Error",
+      message: "outer"
+    })
   })
 })

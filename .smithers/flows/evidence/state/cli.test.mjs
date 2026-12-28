@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { pages } from './workflow-cases.mjs'
 
 const cli = fileURLToPath(new URL('./cli.mjs', import.meta.url))
 const request = (id, method, params) => JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'
@@ -68,8 +69,8 @@ test('the one-shot demo clearly identifies sample evidence and rejects unknown t
   }
 })
 
-test('an interactive MCP client can initialize, ping, discover and call the demo before EOF', async t => {
-  const child = spawn(process.execPath, [cli, '--mcp'], { timeout: 10_000 })
+function session(t, ...args) {
+  const child = spawn(process.execPath, [cli, '--mcp', ...args], { timeout: 10_000 })
   t.after(() => child.kill())
   const closed = once(child, 'close')
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
@@ -80,6 +81,15 @@ test('an interactive MCP client can initialize, ping, discover and call the demo
     assert.equal(reply.jsonrpc, '2.0')
     return reply.result
   }
+  const close = async () => {
+    child.stdin.end()
+    assert.deepEqual(await closed, [0, null])
+  }
+  return { exchange, close }
+}
+
+test('an interactive MCP client can initialize, ping, discover and call the demo before EOF', async t => {
+  const { exchange, close } = session(t)
   const hello = await exchange(initialize, 1)
   assert.equal(hello.protocolVersion, '2025-06-18')
   assert.deepEqual(hello.capabilities, { tools: {} })
@@ -96,8 +106,67 @@ test('an interactive MCP client can initialize, ping, discover and call the demo
   assert.match(result.content[0].text, /Sample build/)
   assert.ok(result.content[0].text.includes('Answered at ' + result.structuredContent.asOf))
   assert.ok(result.content[0].text.includes('Observed ' + result.structuredContent.evidence[0].observedAt))
-  child.stdin.end()
-  assert.deepEqual(await closed, [0, null])
+  await close()
+})
+
+test('final verification follows a push, a failed check and a lost receipt in one MCP session', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'state-push-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const config = join(dir, 'release.mjs')
+  writeFileSync(config, `
+    import { readFile } from 'node:fs/promises'
+    import { createReader } from ${JSON.stringify(new URL('./State.ts', import.meta.url).href)}
+    const required = ['main', 'ci']
+    export default () => createReader({
+      now: () => 1000,
+      sources: required.map(id => ({
+        id, label: id, owner: 'team', url: 'https://example.org/' + id, ttlMs: 1000,
+        read: async () => JSON.parse(await readFile(new URL(id + '.json', import.meta.url), 'utf8'))
+      })),
+      topics: { release: { label: 'Release', required, match: [required], countMatched: true } }
+    })
+  `)
+  const save = (id, at, subject, status = 'pass') => writeFileSync(join(dir, id + '.json'), JSON.stringify({
+    at, subject, status, detail: id + ' ' + status, references: [{ label: id, path: '/' + id + '/' + at }]
+  }))
+  const old = 'a'.repeat(40)
+  const head = old.slice(0, -1) + 'b'
+  save('main', 900, old)
+  save('ci', 900, old)
+  const { exchange, close } = session(t, '--config', config)
+  await exchange(initialize, 1)
+  await exchange(ready + request(2, 'ping'), 2)
+  const check = async (id, verdict, refresh = true) => {
+    const result = await exchange(call(id, { topic: 'release', refresh }), id)
+    assert.equal(result.isError, false)
+    assert.equal(result.structuredContent.verdict, verdict)
+    assert.ok(result.content[0].text.startsWith('Release — ' + verdict))
+    return result.structuredContent
+  }
+  await check(3, 'verified')
+  save('main', 910, head)
+  const behind = await check(4, 'unknown')
+  assert.match(behind.headline, /1\/2 checks passed/)
+  assert.deepEqual(behind.conflicts, [['main', 'ci']])
+  assert.deepEqual(behind.progress, { passed: 1, total: 2, excluded: ['ci'] })
+  save('ci', 920, head, 'fail')
+  assert.equal((await check(5, 'blocked')).evidence[1].status, 'fail')
+  // A successful one-shot query can also report a blocked release.
+  const once = JSON.parse(run(['--config', config, 'release', '--refresh']).stdout)
+  assert.equal(once.structuredContent.verdict, 'blocked')
+  save('ci', 930, head)
+  assert.equal((await check(6, 'verified')).progress.passed, 2)
+  rmSync(join(dir, 'ci.json'))
+  const lost = (await check(7, 'unknown')).evidence[1]
+  assert.equal(lost.status, 'unavailable')
+  assert.equal(lost.subject, head)
+  assert.equal(lost.observedAt, new Date(930).toISOString())
+  assert.equal(lost.references, undefined)
+  assert.match(lost.detail, /^Last known: ci pass/)
+  save('ci', 940, head, 'fail')
+  const recovered = await check(8, 'blocked', false)
+  assert.equal(recovered.evidence[1].references[0].url, 'https://example.org/ci/940')
+  await close()
 })
 
 test('only local argv selects a trusted reader, whose cache persists until refresh', t => {
@@ -176,4 +245,83 @@ test('a trusted host failure cannot disclose local diagnostics or tear down the 
   const result = replies(initialize + ready + call(2, { topic: 'local' }) + request(3, 'ping'), '--config', config)
   assert.deepEqual(result[1].error, { code: -32603, message: 'State query failed' })
   assert.deepEqual(result[2].result, {})
+})
+
+test('MCP reconciles a clock rollback and different revisions across shared topics', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'state-rollback-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const config = join(dir, 'verify.mjs')
+  writeFileSync(config, `
+    import { createReader } from ${JSON.stringify(new URL('./State.ts', import.meta.url).href)}
+    export default () => {
+      let clock = 1001
+      const topic = (label, id) => ({ label, required: [id, 'ci'], match: [[id, 'ci']], countMatched: true })
+      return createReader({
+        now: () => clock,
+        sources: ['main', 'ci', 'tag'].map(id => ({
+          id, label: id, owner: 'ops', url: 'https://example.org/' + id, ttlMs: 100,
+          read: async () => {
+            if (id === 'tag') clock = 1000
+            return { at: id === 'main' ? 1001 : 1000, subject: id === 'tag' ? 'old' : 'new',
+              status: 'pass', detail: id + ' receipt' }
+          }
+        })),
+        topics: { release: topic('Release', 'main'), publish: topic('Publish', 'tag') },
+        overviews: { ship: { label: 'Ship', topics: ['release', 'publish'] } }
+      })
+    }
+  `)
+  const { exchange, close } = session(t, '--config', config)
+  await exchange(initialize, 1)
+  const warm = await exchange(ready + call(2, { topic: 'release' }), 2)
+  assert.equal(warm.structuredContent.verdict, 'verified')
+  const result = await exchange(call(3, { topic: 'ship' }), 3)
+  const { decisions, evidence, asOf } = result.structuredContent
+  assert.deepEqual(evidence.map(row => row.status), ['invalid', 'pass', 'pass'])
+  assert.deepEqual(decisions.map(d => d.verdict), ['unknown', 'unknown'])
+  assert.deepEqual(decisions.map(d => d.progress), [
+    { passed: 0, total: 2, excluded: ['ci'] }, { passed: 1, total: 2, excluded: ['ci'] }
+  ])
+  assert.equal(asOf, new Date(1000).toISOString())
+  assert.match(result.content[0].text, /Release — unknown .*0\/2 checks passed/)
+  assert.match(result.content[0].text, /Publish — unknown .*1\/2 checks passed/)
+  assert.doesNotMatch(result.content[0].text, /main receipt|verified \(2\/2/)
+  await close()
+})
+
+test('one MCP overview distinguishes advisory failures, required failures and cancelled work', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'state-attempts-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const kinds = ['release', 'budget', 'ran', 'idle', 'pinned']
+  for (const kind of kinds) {
+    const data = pages(kind, kind === 'pinned' ? { jobs: [] } : {})
+    for (const [page, body] of Object.entries(data)) {
+      writeFileSync(join(dir, kind + '-' + page + '.json'), JSON.stringify(body))
+    }
+  }
+  const config = join(dir, 'attempts.mjs')
+  writeFileSync(config, `
+    import { readFile } from 'node:fs/promises'
+    import { createReader } from ${JSON.stringify(new URL('./State.ts', import.meta.url).href)}
+    import { clock, workflow } from ${JSON.stringify(new URL('./workflow-cases.mjs', import.meta.url).href)}
+    const kinds = ${JSON.stringify(kinds)}
+    export default () => createReader({
+      now: clock,
+      sources: kinds.map(kind => workflow(kind, async url => {
+        const page = url.includes('/workflows/') ? 'runs' : 'jobs'
+        return new Response(await readFile(new URL(kind + '-' + page + '.json', import.meta.url)))
+      })),
+      topics: Object.fromEntries(kinds.map(kind => [kind, { label: kind, required: [kind] }])),
+      overviews: { ship: { label: 'Ship', topics: kinds } }
+    })
+  `)
+  const [, { result }] = replies(initialize + ready + call(2, { topic: 'ship' }), '--config', config)
+  const { decisions, evidence } = result.structuredContent
+  assert.deepEqual(decisions.map(d => d.verdict), ['unknown', 'blocked', 'unknown', 'blocked', 'unknown'])
+  assert.deepEqual(evidence.map(row => row.status), ['partial', 'fail', 'pending', 'fail', 'partial'])
+  assert.match(evidence[4].detail, /No jobs reported/)
+  assert.match(evidence[0].references[0].url, /runs\/42\/job\/2$/)
+  assert.match(evidence[1].detail, /Required job failed/)
+  assert.match(result.content[0].text, /First job after 1 min/)
+  assert.match(result.content[0].text, /Cancelled job · job0 · no runner recorded/)
 })

@@ -34,6 +34,11 @@ beforeAll(async () => {
       }
       return
     }
+    if (request.url === "/empty") {
+      response.writeHead(204)
+      response.end()
+      return
+    }
     // A body that breaks off: the connection drops after its first bytes.
     if (request.url?.startsWith("/broken") === true) {
       response.writeHead(200, { "content-type": "application/json", "content-length": "100" })
@@ -84,6 +89,25 @@ describe("the real source", () => {
       clearTimeout(timer)
       heldResponses.get(path)?.()
       await reading
+    }
+  })
+
+  test("a caller abort before headers closes the connection and fails without a status", async () => {
+    const path = `/headers-held?request=${crypto.randomUUID()}`
+    const caller = new AbortController()
+    const fiber = Effect.runFork(
+      Effect.flip(ShapeSource.fetchSource.request(`${origin}${path}`, { signal: caller.signal }))
+    )
+    try {
+      await expect.poll(() => receivedRequests.has(path)).toBe(true)
+      caller.abort()
+      await expect.poll(() => closedRequests.has(path)).toBe(true)
+      const error = await Effect.runPromise(Fiber.join(fiber))
+      expect(error).toBeInstanceOf(ShapeSource.RequestFailed)
+      expect(error.status).toBeUndefined()
+    } finally {
+      await Effect.runPromise(Fiber.interrupt(fiber))
+      heldResponses.get(path)?.()
     }
   })
 
@@ -204,6 +228,21 @@ describe("a gated source", () => {
     expect(Exit.isFailure(exit)).toBe(true)
     expect(sent).toBe(0)
   })
+
+  test("interrupting a request waiting on a closed gate cancels it so opening later never sends it", async () => {
+    let sent = 0
+    const recording: ShapeSource.Source = { request: () => Effect.sync(() => (sent += 1, new Response("[]"))) }
+    await Effect.runPromise(Effect.gen(function*() {
+      const open = yield* SubscriptionRef.make(false)
+      const source = ShapeSource.gated(recording, SubscriptionRef.changes(open))
+      const waiting = yield* Effect.forkChild(source.request("https://example.test/v1/shape?offset=-1", {}))
+      yield* Effect.yieldNow
+      yield* Fiber.interrupt(waiting)
+      yield* SubscriptionRef.set(open, true)
+      yield* Effect.yieldNow
+      expect(sent).toBe(0)
+    }))
+  })
 })
 
 describe("the faulty source", () => {
@@ -300,6 +339,44 @@ describe("the faulty source", () => {
       )
     )
     expect(error._tag).toBe("RequestFailed")
+  })
+
+  test.each(["corrupt", "cut", "drop"] as const)("%s preserves bodyless responses", async (fault) => {
+    const response = await faulty((faults) =>
+      Effect.andThen(fault === "corrupt" ? faults.corrupt() : faults[fault](1), request("/empty"))
+    )
+    expect(response.status).toBe(204)
+    expect(response.body).toBeNull()
+  })
+
+  test.each([204, 205, 304])("body faults preserve bodyless %i responses", async (status) => {
+    const response = new Response(null, { status, headers: { "electric-offset": "1_0" } })
+    const answers = await Effect.runPromise(
+      Effect.gen(function*() {
+        const faults = yield* ShapeSource.Faults
+        const results: Array<Response> = []
+        for (const fault of [faults.cut(1), faults.drop(1), faults.corrupt()]) {
+          yield* fault
+          results.push(yield* request("/v1/shape"))
+        }
+        return results
+      }).pipe(
+        Effect.provide(ShapeSource.layerFaulty()),
+        Effect.provideService(ShapeSource.ShapeSource, { request: () => Effect.succeed(response) })
+      )
+    )
+    for (const answer of answers) expect(answer).toBe(response)
+  })
+
+  test("corrupt cancels a held original body", async () => {
+    const path = `/body-held?request=${crypto.randomUUID()}`
+    try {
+      const response = await faulty((faults) => Effect.andThen(faults.corrupt(), request(path)))
+      expect(await response.text()).toBe("[{")
+      await expect.poll(() => closedRequests.has(path)).toBe(true)
+    } finally {
+      heldResponses.get(path)?.()
+    }
   })
 
   test("corrupt answers with the real status and headers, and a body cut short", async () => {

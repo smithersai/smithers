@@ -246,9 +246,20 @@ never fails the application effect and never surfaces as an unhandled
 rejection. Closing the layer's scope performs the final flush, bounded by
 `shutdownTimeout`.
 
-The exporter acts on a response's status and `retry-after` header only. It
-never reads the response body: each exchange ends when the status arrives, so
-a collector that never finishes its answer cannot stall a signal.
+The exporter reads successful `application/json` replies within the same
+ten-second request deadline and four-request limit. It stops at 8 KiB.
+Other responses end at the headers, preserving status and `retry-after`.
+
+| Sender counter                               | What it counts by `signal`                           | Ambient warning code           |
+| -------------------------------------------- | ---------------------------------------------------- | ------------------------------ |
+| `flows_observability_otlp_rejected`          | Records reported by `partialSuccess`                 | `otlp_export_rejected`         |
+| `flows_observability_otlp_invalid_responses` | Malformed, oversized, failed or stalled JSON replies | `otlp_export_invalid_response` |
+
+The first counter uses `rejectedLogRecords`, `rejectedSpans` or
+`rejectedDataPoints` for the request's signal. Both counters are separate from
+discarded batches. Each warning is limited to once per minute per signal per
+transport and omits the collector's message. Both outcomes advance to the
+next part without replaying records the collector may have accepted.
 
 The shape of what a collector receives is in
 [Export to an OTLP collector](./guides/export-to-a-collector.md#what-the-collector-receives).
@@ -287,7 +298,10 @@ message is the body, span name or metric name; the level follows
 `service.name`, the record's attributes flattened with dotted keys, and as they
 apply `otlp.severity`, `trace_id`, `span_id`, `otlp.parent_span_id`,
 `otlp.duration_ms`, `otlp.status_message`, `otlp.metric_type`, `otlp.unit`,
-`otlp.value`, `otlp.count` and `otlp.sum`. A metric point whose value or sum is
+`otlp.value`, `otlp.count` and `otlp.sum`. Duration requires both integer
+timestamps. For attributes, metric values and counts, the relay keeps decimal
+strings outside JavaScript's safe integer range as strings. Send large integers
+as strings to avoid rounding during JSON parsing. A metric point whose value or sum is
 not a finite number (OTLP/JSON writes it as `"NaN"`, `"Infinity"` or
 `"-Infinity"`; an exporter that leaves it to JSON writes `null`) is relayed
 without that field. A key `Redaction.isSensitiveKey`
@@ -590,8 +604,9 @@ const formatStructured: Logger.Logger<unknown, {
 Effect's structured record of a log line, with the current span's `trace_id`
 and `span_id` among its annotations when the line is logged inside a span.
 They are the names `OtlpRelay` gives a relayed record's ids, so a service's own
-lines and the browser records it relays join on the trace. An annotation the
-caller set under either name wins. Outside a span, the record is Effect's own.
+lines and the browser records it relays join on the trace. When the caller
+sets either id, the formatter adds neither id from the current span.
+Outside a span, the record is Effect's own.
 
 ### Logger.layerNoop
 
@@ -732,7 +747,8 @@ the request. Both layers belong above the exporter so it uses the underlying tra
 
 - A response with status 400 or above failed, and so did a request that got no
   answer (`network`): rejected, or answered with status 0 that isn't an opaque
-  redirect. A request its caller aborted did not fail.
+  redirect. A signal that times out with a `TimeoutError` counts as a network
+  failure. Deliberate cancellation does not count.
 - Recording never changes what the caller gets. When a logger or metric sink
   fails, the response, or the request's own rejection, is returned as it was.
 - Each failure adds one to `failures`, with `retried: "true"` when the same

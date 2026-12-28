@@ -12,6 +12,7 @@
 import { CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from "effect/cli"
 import { WorkflowEvents } from "../apply/Events.vibe"
 import { type Change, check } from "../apply/index.vibe"
+import { Unscheduled, unscheduled } from "../apply/Unscheduled.vibe"
 import * as Surface from "../contract/Command.vibe"
 import {
   allowingDocker,
@@ -43,6 +44,7 @@ import {
 import { reasonsSentence, wholeScriptSentence } from "../contract/Reasons.vibe"
 import { comparisonOf, ReplayReport } from "../contract/ReplayReport.vibe"
 import { path as targetMapPath, TargetMap } from "../contract/TargetMap.vibe"
+import { shellQuote } from "../inventory/Values.vibe"
 import { Progress } from "../replay/index.vibe"
 import { wakeAfter } from "./Signals.ts"
 import { replayClock } from "./Stage.vibe"
@@ -141,6 +143,7 @@ const ApplyPreview = Schema.Struct({
   inventory: Inventory,
   targetMap: TargetMap,
   notReplayed: Schema.Array(NotReplayed),
+  unscheduled: Schema.Array(Unscheduled),
   changes: Schema.Array(Schema.Struct({
     path: Schema.NonEmptyString,
     change: Schema.Literals(["missing", "differs", "unused"])
@@ -318,13 +321,13 @@ const checkOnly = Flag.Boolean("check")
   |> Flag.withDescription(%, helpOf("check"))
 
 /** What `apply --check` prints for one file `apply` would change. */
-const changeLine = (change: Change): string => {
+const changeLine = (change: Change, command: string): string => {
   const what = {
     missing: "is missing",
     differs: "is out of date",
     unused: "is no longer used"
   }[change.change]
-  return `${change.path} ${what}: run ${Surface.name} apply`
+  return `${change.path} ${what}: run ${command}`
 }
 
 /** What `--mode` asks the replay to run. */
@@ -679,6 +682,9 @@ function commandOf<R>(root: string, directory: string, parts: Parts<R>, status: 
     if (Option.isSome(target)) {
       const early = try placeOfOut(target.value)
       if (early.link !== undefined) throw throughLink(target.value, early.link)
+      const fs = try FileSystem.FileSystem
+      const existing = fs.stat(early.canonical) catch () => undefined
+      if (existing?.type === "Directory") throw failed(`could not write ${target.value}: it is a directory`)
     }
     try checkModel(input)
     if (read.unsupported?.some((entry) => entry.feature === uncommitted)) {
@@ -766,6 +772,7 @@ function commandOf<R>(root: string, directory: string, parts: Parts<R>, status: 
         inventory: withStaticExclusions(inventory),
         targetMap,
         notReplayed: notReplayed(inventory),
+        unscheduled: unscheduled(inventory, targetMap),
         changes: checked.changes,
         inventoryMs: Math.max(0, scanned - start),
         planMs: Math.max(0, planned - scanned)
@@ -776,7 +783,9 @@ function commandOf<R>(root: string, directory: string, parts: Parts<R>, status: 
     }
     if (input.check) {
       // What the writes below would change, from the same files: nothing is written.
-      for (const change of checked.changes) try Console.log(changeLine(change))
+      const cached = Option.isSome(input.cache) ? ` --cache ${shellQuote(input.cache.value)}` : ""
+      const command = `${Surface.name} apply${cached}${input.allowDocker ? " --allow-docker" : ""}`
+      for (const change of checked.changes) try Console.log(changeLine(change, command))
       if (checked.changes.length === 0) try Console.log(`${Surface.name}: the generated files are up to date`)
       try settle(checked.changes.length === 0 ? Surface.exitCodes.ok : Surface.exitCodes.mismatch)
       return

@@ -59,7 +59,7 @@ const projectMarkers: ReadonlyArray<string> = ["package.json", ".git", ".jj"]
  * `.flows/` anchors on its own: rc.0 writes that directory and nothing else
  * does, so finding one is proof of the project it belongs to.
  *
- * `.smithers/flows/` anchors only beside a project marker. A bare-name rule
+ * `.smithers/flows/` and `.smithers/packs/` anchor only beside a project marker. A bare-name rule
  * once made a directory called `flows` anchor anywhere, and
  * `packages/smithers/flows` (the `@smthrs/flows` package) then resolved every
  * command under `packages/` to `packages/` and wrote a second
@@ -69,7 +69,7 @@ const projectMarkers: ReadonlyArray<string> = ["package.json", ".git", ".jj"]
  */
 const anchors = (directory: string, exists: (path: string) => boolean): boolean => {
   if (exists(join(directory, ".flows"))) return true
-  return exists(flowsDirectory(directory)) &&
+  return (exists(flowsDirectory(directory)) || exists(packsDirectory(directory))) &&
     projectMarkers.some((marker) => exists(join(directory, marker)))
 }
 
@@ -165,6 +165,15 @@ export const logFile = (projectRoot: string, runId: string): string => join(logD
 export const flowsDirectory = (projectRoot: string): string => join(projectRoot, Descriptor.projectFlowsDirectory)
 
 /**
+ * Where a project keeps the packs a person accepted with `smthrs pack keep`:
+ * `<root>/.smithers/packs`.
+ *
+ * @category getters
+ * @since 1.0.0
+ */
+export const packsDirectory = (projectRoot: string): string => join(projectRoot, ".smithers", "packs")
+
+/**
  * Every 0.x run database beside a project, newest ancestor first.
  *
  * Unlike {@link legacyState} this does not stop at a directory that holds
@@ -228,11 +237,11 @@ const currentDatabaseFiles = new Set([
 const currentPolicyFiles = new Set(["alerts.json"])
 
 /**
- * The `.smithers` subdirectories 1.0 owns: the project's flows (M-49) and the
- * wiki, whose decisions pages agent memory writes under `wiki/decisions/`, and
- * the project's declared check scripts.
+ * The `.smithers` subdirectories 1.0 owns: the project's flows (M-49), the packs
+ * it keeps, the wiki, whose decisions pages agent memory writes under
+ * `wiki/decisions/`, and the project's declared check scripts.
  */
-const currentDirectories = new Set([basename(Descriptor.projectFlowsDirectory), "wiki", "checks"])
+const currentDirectories = new Set([basename(Descriptor.projectFlowsDirectory), "packs", "wiki", "checks"])
 
 /**
  * Directories that belong beside `WORKSPACE.ts` and `FACTORY.ts`.

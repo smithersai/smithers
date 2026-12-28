@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- Bounded reads keep the old local head when the local tier cannot import its
+  replacement. The metrics reference now explains which local reads count.
+
 - `sweepExpired` refuses a bound left out. An `olderThanMs` a JavaScript caller
   or an unset configuration value passed through a cast omitted made a `NaN`
   floor, which deleted nothing on SQLite and would delete every head on

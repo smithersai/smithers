@@ -19,6 +19,7 @@ import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import { CaseExecutor, EvalError, Suite, type Runner as EvalRunner } from "../evals/src/index.ts"
 import { Binding, Scoring as ScorerRunner, Scorer } from "../scorers/src/index.ts"
+import { readOnlyProbe } from "./readOnlyProbe.ts"
 import * as Subject from "./subject.ts"
 
 /**
@@ -182,14 +183,8 @@ const scenarios: Readonly<Record<string, Scenario>> = {
       const recorder = Subject.makeRecorder()
       return Subject.runAgent({
         recorder,
-        // The note the cell records says whether the demand had arrived, so
-        // the case proves the intervention reached the model and not just
-        // that a run ended.
-        respond: (prompt) =>
-          `await ctx.call("probe", { note: ${
-            prompt.includes("Read-only discipline") ? "\"demanded\"" : "\"reading\""
-          } })
-           console.log("still reading")`,
+        respond: readOnlyProbe(false),
+        expectedFailureCode: "read_only_cap",
         maxFrames: 20,
         readOnlyCap: 2,
         flows: [Subject.probeSource(recorder)]
@@ -502,15 +497,13 @@ const scenarios: Readonly<Record<string, Scenario>> = {
 
   "repl-completion-stops-the-calls-after-it": {
     summary:
-      "ctx.done takes effect where it is called: the flow calls a cell would have made after it never reach the boundary, and they fail soft rather than throwing.",
+      "ctx.done takes effect where it is called: the first answer stands and later flow calls never reach the boundary.",
     run: () => {
       const recorder = Subject.makeRecorder()
       return Subject.runAgent({
         recorder,
-        // The output is built from the refused call's own code, so the case
-        // cannot pass by ending some other way: a loop that dispatched the call
-        // anyway would record `probe:after-done`, and one that threw would never
-        // reach the completion at all.
+        // The first completion must stand and the ledger must stay empty.
+        // The sealed answer cannot tell us how the later call was refused.
         respond: () =>
           `ctx.done("sealed")
            const after = await ctx.call("probe", { note: "after-done" })
@@ -529,27 +522,20 @@ const scenarios: Readonly<Record<string, Scenario>> = {
       const recorder = Subject.makeRecorder()
       return Subject.runAgent({
         recorder,
-        // The note the cell records says whether the demand had arrived, so
-        // the case proves the intervention reached the model on this surface
-        // as well, and that the call it names is the way out.
-        respond: (prompt) =>
-          prompt.includes("Read-only discipline")
-            ? `await ctx.call("probe", { note: "demanded" })\nctx.justify("the failing assertion is still unread")`
-            : `await ctx.call("probe", { note: "reading" })`,
+        respond: readOnlyProbe(true),
+        expectedFailureCode: "read_only_cap",
         maxFrames: 20,
         readOnlyCap: 2,
         flows: [Subject.probeSource(recorder)]
       })
     },
-    // The demand arrives at the cap, the
-    // justification buys quiet frames without resetting the counter, and the
-    // run still stops at twice the cap rather than reporting work it never did.
-    // Each frame reads again; see read-only-cap-stops-a-reading-run.
+    // The first demand stays in history. Only the control receives another
+    // one before the hard stop, so a no-op ctx.justify cannot pass both cases.
     expected: failed("/harness/HarnessError", 4, [
       "probe:reading",
       "probe:reading",
       "probe:demanded",
-      "probe:demanded"
+      "probe:reading"
     ])
   },
 

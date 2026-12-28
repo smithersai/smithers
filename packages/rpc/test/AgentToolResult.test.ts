@@ -40,10 +40,46 @@ describe("one tool result is bounded before the next model request", () => {
     expect(bounded.modelOutput).toContain("400 bytes")
   })
 
-  test("zero and marker-only budgets remain deterministic", () => {
-    const bounded = boundToolResult("large", 0, 0)
-    expect(bounded.truncated).toBe(true)
-    expect(bounded.modelOutput).toContain("Tool result truncated")
+  test("line and byte caps preserve literal replacement characters and a leading BOM", () => {
+    expect(boundToolResult("first�\nsecond", 200, 1).modelOutput).toMatch(/^first�\n\n\[/)
+    const prefix = "\uFEFFabc�"
+    const input = `${prefix}🙂${"x".repeat(100)}`
+    const marker = "\n\n[Tool result truncated: 113 bytes, 1 lines total.]"
+    for (const extra of [0, 1, 2, 3, 4]) {
+      const bounded = boundToolResult(input, utf8Bytes(prefix + marker) + extra)
+      expect(bounded.modelOutput).toBe(prefix + (extra === 4 ? "🙂" : "") + marker)
+    }
+  })
+
+  test.each(
+    [
+      [0, "", ""],
+      [1, "", ""],
+      [10, "", ""],
+      [51, "", ""],
+      [52, "", ""],
+      [53, "x", ""],
+      [56, "xxxx", "🙂"]
+    ] as const
+  )("includes the truncation marker within %i bytes", (budget, ascii, emoji) => {
+    const marker = "\n\n[Tool result truncated: 100 bytes, 1 lines total.]"
+    for (const [input, prefix] of [["x".repeat(100), ascii], ["🙂".repeat(25), emoji]] as const) {
+      const bounded = boundToolResult(input, budget)
+      expect(bounded.truncated).toBe(true)
+      expect(bounded.totalBytes).toBe(100)
+      expect(bounded.totalLines).toBe(1)
+      expect(utf8Bytes(bounded.modelOutput)).toBeLessThanOrEqual(budget)
+      expect(bounded.modelOutput).toBe(prefix + marker.slice(0, budget))
+    }
+  })
+
+  test("an exhausted byte and line budget retains only the size metadata", () => {
+    expect(boundToolResult("large", 0, 0)).toEqual({
+      modelOutput: "",
+      truncated: true,
+      totalBytes: 5,
+      totalLines: 1
+    })
   })
 
   test("the default bound is the shared byte limit", () => {

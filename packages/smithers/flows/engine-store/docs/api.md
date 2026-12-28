@@ -1901,9 +1901,13 @@ values remain in their existing protected rows; the journal carries digests.
 | `Rebuilt`                 | Counts: `runs`, `clocks`, `deferreds`, `unexplained`.                                                                                                                                                                                                                      |
 | `rebuild`                 | `() => Effect<Rebuilt, FoldIncomplete \| JournalError \| SqlError \| DatabaseError, Journal \| SqlClient \| DurableWriter>`; validates all joins/digests before transactionally replacing clock rows and completion timestamps. Unexplained completion rows remain intact. |
 
-Use `checkpointState` when compacting: a compacted run without its fold checkpoint
-fails with `checkpoint_missing`. `capture` and `rebuild` read the existing
-migrated database and journal; neither creates another store or executes a flow.
+Use `checkpointState` when compacting. A compacted run without its fold checkpoint
+fails with `checkpoint_missing`. Both `capture` and `checkpointState` reject an
+`upTo` below the compaction floor with `JournalError` code `compacted`. Its
+`checkpointSeq` gives the earliest sequence you can capture. At that sequence
+you get the checkpoint's fold. Later captures also include retained entries
+through `upTo`. Both `capture` and `rebuild` read the existing migrated database
+and journal without creating another store or executing a flow.
 
 The runtime’s optional `recordNode(record, { flush: true })` commits a progress
 record before returning. Burndown uses it for per-item landing and release so

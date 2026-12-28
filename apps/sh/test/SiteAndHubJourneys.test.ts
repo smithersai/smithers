@@ -160,12 +160,18 @@ describe("visiting the site", () => {
   // 1
   it("opens one application shell at the landing page, the app and any repository URL, sealed against framing", async () => {
     const ids = new Set<string>()
-    for (const path of ["/", "/index.html", "/app", "/app/sb-123", "/host", "/acme/journeys", "/acme/journeys/sb-123", "/no/such/page/anywhere"]) {
+    const paths = [
+      "/", "/index.html", "/app", "/app/", "/app/sb-123", "/app/sb-123/", "/apple",
+      "/host", "/acme/journeys", "/acme/journeys/sb-123", "/no/such/page/anywhere",
+    ]
+    for (const path of paths) {
       const page = await call("GET", path)
       expect([path, page.status, page.text]).toEqual([path, 200, shell])
       expect(page.headers).toMatchObject({
         "content-type": "text/html; charset=utf-8",
-        "cache-control": "public, max-age=0, must-revalidate",
+        "cache-control": path.split("/")[1] === "app"
+          ? "public, max-age=0, must-revalidate, no-transform"
+          : "public, max-age=0, must-revalidate",
         "content-security-policy": "frame-ancestors 'none'",
         "x-frame-options": "DENY",
       })
@@ -173,7 +179,7 @@ describe("visiting the site", () => {
       expect(id).toMatch(uuid)
       ids.add(id)
     }
-    expect(ids.size).toBe(8)
+    expect(ids.size).toBe(paths.length)
     // A link checker's HEAD gets the same answer without the document.
     const head = await call("HEAD", "/acme/journeys")
     expect([head.status, head.body.byteLength, head.headers["x-frame-options"]]).toEqual([200, 0, "DENY"])

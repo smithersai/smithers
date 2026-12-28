@@ -29,9 +29,8 @@ mutated after compiling.
 
 ### constraint
 
-**What happened.** One of two checks in `append` refused.
-
-The compare-and-swap matched no row:
+**What happened.** The compare-and-swap in `append` matched no row. A
+missing plan or an unexpected generation produces this message:
 
 ```text
 plan review-4821 was never recorded, or generation 3 was skipped or moved under the append
@@ -40,7 +39,15 @@ plan review-4821 was never recorded, or generation 3 was skipped or moved under 
 Either the plan was never recorded, another writer already advanced it, or the
 generation you are appending is not the next one.
 
-The persisted-prefix check found divergence:
+If the previous generation is current, the message identifies a flow or
+generation-zero base mismatch:
+
+```text
+plan review-4821 diverges from the append's flow
+plan review-4821 diverges from the append's base
+```
+
+If both match but the stored nodes differ, the message is:
 
 ```text
 plan review-4821 recorded plan's nodes diverge from the plan this append was grown from
@@ -49,8 +56,9 @@ plan review-4821 recorded plan's nodes diverge from the plan this append was gro
 Two callers elaborated the same recorded plan independently, and this one is
 grafting nodes onto a history it never saw.
 
-**What to change.** Read the stored plan with `get`, append to that value, and
-retry. Both refusals roll the whole transaction back, so no partial rows
+**What to change.** Confirm the plan id and flow. To grow the stored plan,
+read it with `get` and call `Plan.append` on that value before retrying.
+Each refusal rolls the whole transaction back, so no partial rows
 survive, which matters because the append-only triggers mean stray rows could
 never be removed.
 

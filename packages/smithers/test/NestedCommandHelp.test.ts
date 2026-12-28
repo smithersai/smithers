@@ -52,7 +52,8 @@ describe("supported nested command help", () => {
         "replay",
         "verify"
       ]],
-      ["flow", ["list", "show", "plan", "start", "execute", "edit", "new", "run", "source"]],
+      ["flow", ["list", "show", "plan", "start", "execute", "edit", "new", "run", "source", "save", "test"]],
+      ["pack", ["list", "inspect", "try", "keep", "share", "remove"]],
       ["memory", ["list", "get", "set", "rm", "recall", "compact", "notes", "threads", "messages"]],
       ["memory notes", ["list", "get", "add", "status", "supersede"]],
       ["generate", ["ci", "package", "flow"]]

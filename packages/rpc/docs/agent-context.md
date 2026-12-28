@@ -8,6 +8,14 @@ units. This includes connector fields, repository identifiers and paths, GitHub
 names, cloud usernames, billing strings, wiki titles and paths, tab metadata,
 capabilities, and limitations. Optional and nullable fields retain those forms.
 
+When billing supplies a balance but `lifetimeChargedUsd` is null, the
+instructions report the balance and mark lifetime spend as unknown. An
+explicit `"0"` still renders as `$0 spent`.
+
+`boundToolResult` counts its truncation marker against the UTF-8 byte budget.
+A budget smaller than the marker returns only the part that fits. Even at
+zero bytes, callers can read `truncated`, `totalBytes`, and `totalLines`.
+
 A recent card's `setup` draft is metadata throughout. Its step names and cut
 prompts, `applyTo`, `trigger` and `gate` are user- and model-authored draft text
 with no newline rule of their own, so the client collapses each one's whitespace
@@ -23,4 +31,7 @@ introduce another top-level instruction line.
 
 Wiki bodies, public repository descriptions, and onboarding transcript messages
 accept multiline text. The renderer splits CRLF, CR, and LF and prefixes every
-body line with `|`, limiting each line's content to 4096 code units.
+body line with `|`, limiting each line's content to 4096 code units without
+splitting a surrogate pair. A wiki note carries a truncation notice if either
+the client or the renderer cut its text. During onboarding, the zero-based
+`step` must be below `stepCount`. Omit onboarding once it finishes.

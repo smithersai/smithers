@@ -23,7 +23,7 @@ import * as Schema from "effect/Schema"
 import * as Annotations from "./Annotations.ts"
 import * as Effects from "./Effects.ts"
 import * as Flow from "./Flow.ts"
-import { Budget, SandboxSelection } from "./internal/Limits.ts"
+import { Budget, BudgetCeiling, SandboxSelection } from "./internal/Limits.ts"
 import { build } from "./internal/Signature.ts"
 import * as skillFrontmatter from "./internal/skillFrontmatter.ts"
 import * as Placement from "./Placement.ts"
@@ -260,7 +260,7 @@ export const lowerMarkdown = (
 ): Flow.Flow<typeof input, typeof output> => {
   const placement = decodeField(frontmatter.name, "placement", PlacementName, frontmatter.placement)
   const effects = decodeField(frontmatter.name, "effects", EffectsFrontmatter, frontmatter.effects)
-  const budget = decodeField(frontmatter.name, "budget", Budget, frontmatter.budget)
+  const budget = decodeBudget(frontmatter.name, frontmatter.budget)
   if (
     budget !== undefined && budget.tokens === undefined && budget.milliseconds === undefined &&
     budget.usd === undefined
@@ -332,11 +332,22 @@ const decodeField = <A>(
   value: unknown
 ): A | undefined => {
   if (value === undefined) return undefined
-  const decoded = Schema.decodeUnknownResult(schema)(value)
+  const decoded = Schema.decodeUnknownResult(schema)(value, { onExcessProperty: "error" })
   if (Result.isFailure(decoded)) {
     throw new RangeError(`lowerMarkdown: "${name}" ${field} is invalid: ${decoded.failure.message}`)
   }
   return decoded.success
+}
+
+// A registry FlowBudget can also carry a deadline. Keep projecting just its
+// ceilings here. The native flow reads the top-level deadline separately.
+const BudgetFrontmatter = Schema.Struct({ ...Budget.fields, deadline: Schema.optional(BudgetCeiling) })
+
+const decodeBudget = (name: string, value: unknown): Budget | undefined => {
+  const decoded = decodeField(name, "budget", BudgetFrontmatter, value)
+  if (decoded === undefined) return undefined
+  const { deadline: _deadline, ...budget } = decoded
+  return budget
 }
 
 const fail = (code: MarkdownErrorCode, message: string): Result.Result<never, MarkdownError> =>

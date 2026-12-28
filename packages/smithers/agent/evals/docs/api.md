@@ -350,7 +350,9 @@ so `execution` and `error` can both be present. With `caseTimeout`, a target
 that outlives it fails its own case with an `executor` error at
 `cases['<name>']` whose message says `timed out after <duration>`, and a
 scorer that outlives it produces an inconclusive observation; the other cases
-and the report are unaffected. A case with an attempt that executed but
+and the report are unaffected. If an executor failure cannot be rendered as a
+string, the case keeps the original cause and reports `[unprintable value]`.
+A case with an attempt that executed but
 produced no observation carries `ungraded`.
 
 Trials run sequentially, with the suite's case concurrency within each trial.
@@ -372,7 +374,8 @@ identity or timestamp or a `caseTimeout` that is not a finite positive duration;
 at `options.k` for a `k` outside `1..trials` (both must be integers);
 `invalid_suite` for an unusable sampling policy; `ambiguous_score_job` when
 an order-only runner cannot distinguish two jobs; `scorer_protocol` for a
-batch runner that broke the `ScoreBatchRunner` contract; or
+batch runner that broke the `ScoreBatchRunner` contract (including a
+non-array result from either protocol); or
 `scorer_unavailable` when a correlated runner reports a failed durable
 observation write.
 
@@ -621,7 +624,10 @@ one and use run IDs of the form `<runIdPrefix>-<iteration>`.
 
 Every scored observation contributes equally to the mean. Inconclusive
 observations are skipped. A candidate with no scored observations fails with
-`no_scores`. The earliest candidate wins a tie.
+`no_scores`. If some observations scored but a case failed to execute,
+optimization stops with the first case error in suite order. This prevents
+a candidate from winning by failing its harder cases. The earliest candidate
+wins a tie.
 
 The result includes the best prompt, its score and run, and all evaluated
 attempts. It is tagged `Converged` once a candidate meets `targetScore`.
@@ -634,9 +640,13 @@ on exhaustion. Proposer errors propagate unchanged.
 Use `EstimateBacktest.run` to compare predictions with measured outcomes.
 Join each launch to its outcome by run, launch and attempt. The evaluator
 rejects duplicate launches, variant names and outcome keys before calling
-a predictor. A stopped or
-unfinished run is censored. A completed run without the chosen measurement
-is counted as missing. Neither contributes to the mean absolute error.
+a predictor. Replay inputs pass through suite validation before cloning. A
+function or class instance in a request fails with `invalid_suite` at the
+offending field.
+
+A stopped or unfinished run is censored. A completed run with an absent or
+non-finite measurement counts as missing. Both categories are excluded from
+the mean absolute error and budget classification.
 
 For example, if four completed runs have measured durations and only three
 receive usable predictions, coverage is 75%. The error average uses those

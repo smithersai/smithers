@@ -113,3 +113,34 @@ test("build rejects external note and asset symlinks, symlinked parents and priv
     assert.equal(f.read("assets/data.js"), published)
   }
 })
+
+test("build copies a valid referenced PNG with an uppercase extension", (t) => {
+  const f = fixture(t)
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  )
+  writeFileSync(join(f.work, "diagram.PNG"), png)
+  writeFileSync(join(f.work, "idea.md"), note("idea") + "\n![diagram](diagram.PNG)\n")
+  const result = f.build()
+  assert.equal(result.status, 0, result.stderr)
+  const idea = data(f).notes.find((item) => item.path === "apps/mvp/docs/work/idea.md")
+  assert.ok(idea)
+  assert.match(idea.html, /src="files\/apps\/mvp\/docs\/work\/diagram\.PNG"/)
+  assert.deepEqual(
+    readFileSync(resolve(f.work, "../../../../site/files/apps/mvp/docs/work/diagram.PNG")),
+    png,
+  )
+})
+
+test("build rejects an image with a mismatched signature without replacing the published board", (t) => {
+  const f = fixture(t)
+  assert.equal(f.build().status, 0)
+  const published = f.read("assets/data.js")
+  writeFileSync(join(f.work, "diagram.png"), "not a PNG")
+  writeFileSync(join(f.work, "idea.md"), note("idea") + "\n![diagram](diagram.png)\n")
+  const result = f.build()
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /Rejected image: .*diagram\.png/)
+  assert.equal(f.read("assets/data.js"), published)
+})

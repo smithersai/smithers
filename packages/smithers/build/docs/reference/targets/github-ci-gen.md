@@ -21,7 +21,7 @@ package that owns it.
 ```ts
 import { Smithers } from "@smthrs/targets"
 
-export const runtime = Smithers.Runtime.Node({ version: ">=22.19.0" })
+export const runtime = Smithers.Runtime.Node({ version: ">=26.15.1" })
 export const packageManager = Smithers.PackageManager.Pnpm({ version: "11.21.0", runtime })
 
 const ci = Smithers.GithubCiGen({
@@ -36,7 +36,7 @@ const ci = Smithers.GithubCiGen({
       id: "test",
       runsOn: "ubuntu-latest",
       toolchain: Smithers.CiToolchain.Needs({
-        runtimes: [Smithers.CiToolchain.Node({ runtime, release: "22.19.0" })]
+        runtimes: [Smithers.CiToolchain.Node({ runtime, release: "26.15.1" })]
       }),
       steps: [
         { name: "Workspace targets", verb: Smithers.Verb.Ci, pattern: "//packages/...", parallelism: 2 },
@@ -235,7 +235,8 @@ writes made with read credentials.
 | `matrixNameSuffix` | `"os"`                  | optional                 | Append the generator-owned platform suffix to a named matrix job.                                                        |
 | `timeoutMinutes`   | `number`                | optional                 | A whole number from 1 to 360.                                                                                            |
 | `continueOnError`  | `boolean`               | optional                 | Advisory lane.                                                                                                           |
-| `rememberAttempts` | `boolean`               | `false`                  | Carry retry times across default-branch pushes on sharded `ubuntu-latest` jobs using the default `.flows` directory.     |
+| `rememberAttempts` | `boolean`               | `false`                  | Carry retry times across default-branch pushes on `ubuntu-latest` jobs using the default `.flows` directory.             |
+| `retryOnTestEdit`  | `boolean`               | `false`                  | Retry a changed failing test before the delay expires. Requires `rememberAttempts`.                                      |
 | `shards`           | `number`                | optional                 | Split the job's target steps across this many machines, 2 to 256. See [Shards](#shards). Refused beside `matrix`.        |
 | `toolchain`        | `CiToolchain.Toolchain` | required                 | What the runner must provide before the first target runs. See [CiToolchain](#citoolchain).                              |
 | `steps`            | `Array<TargetStep>`     | required                 | The target invocations this job performs. A job with none is refused.                                                    |
@@ -274,19 +275,25 @@ the cache already holds it. A named job gets the generator's
 `(shard ${{ matrix.shard }}/9)` suffix, one check name per shard. `fail-fast`
 is `false`: one red shard does not cancel the others' verdicts.
 
-With `rememberAttempts: true`, a shard saves the identities and original
+With `rememberAttempts: true`, a Linux job saves the identities and original
 timestamps of failed optional confinement attempts even if another target
 fails. A target records a hint only after its fallback passes. Canceled
 jobs and failed setup skip collection. A failed collector cannot upload
 the restored file. Another push to the default branch can reuse those
-hints for the same job and shard.
+hints for the same job and shard. A job without shards uses a separate
+`single` partition, so changing the shard layout cannot mix those hints
+with a numbered shard. Platform matrices are unsupported.
 A matching declaration and Smithers build can avoid repeating the failed
 attempt for up to 24 hours from the first failure. The full deciding run
 still executes. Required confinement is unchanged. A missing or stale hint
 leaves the ordinary attempt in place.
 
-Only the declaration hash, build hash and timestamp go into the Actions
-cache. The runner keeps logs, paths, permissions, recorder observations and
+By default, remembered attempts contain only the declaration hash, build
+hash and timestamp. Also set `retryOnTestEdit: true` to include the
+relative path hash and content hash of the first failing declared test when
+there were no denied reads. A change to that test triggers a new confined
+attempt before the delay expires. Older hints still honor the delay.
+The runner keeps logs, paths, permissions, recorder observations and
 test results out of the transfer. Pull requests and manual runs skip these
 steps. No Smithers cache write credential is needed.
 

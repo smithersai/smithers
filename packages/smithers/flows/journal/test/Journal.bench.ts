@@ -43,6 +43,14 @@ const cleanPayload = {
   metrics: { durationMs: 142, cacheHit: true, bytes: 8192 }
 }
 
+const workflowEvents = Array.from({ length: 32 }, (_, step) => ({
+  runId: "monitor-workflow",
+  stepId: "heartbeat-" + step,
+  eventType: "step.completed",
+  status: "succeeded",
+  summary: "healthy running"
+}))
+
 const secretPayload = {
   stepId: "deploy",
   headers: {
@@ -116,10 +124,26 @@ describe("@smthrs/journal", () => {
     }).run(opts)
   })
 
+  test("Redaction.redact ordinary workflow events", async ({ bench }) => {
+    await bench("Redaction.redact (32 workflow events)", () => {
+      redactFn(workflowEvents)
+    }).run(opts)
+  })
+
   test("Redaction.lineRedactor 32 log lines", async ({ bench }) => {
     await bench("lineRedactor (32 lines)", () => {
       const lr = makeLineRedactor()
       for (const l of logLines) lr.line(l)
+      lr.flush()
+    }).run(opts)
+  })
+
+  test("Redaction.lineRedactor 64 KiB of plain SSH output", async ({ bench }) => {
+    // Same line length as the two-channel CLI streaming regression, including the newline.
+    const line = "o".repeat(1023)
+    await bench("lineRedactor (64 x 1 KiB lines)", () => {
+      const lr = makeLineRedactor()
+      for (let i = 0; i < 64; i++) lr.line(line)
       lr.flush()
     }).run(opts)
   })

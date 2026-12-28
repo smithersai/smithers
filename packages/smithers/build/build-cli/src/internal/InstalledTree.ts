@@ -634,11 +634,11 @@ parentPort.on("message", ({ id, directory, tasks, limits, settledNs }) => {
 `
 
 const workerUrl = new URL(`data:text/javascript;base64,${Buffer.from(workerScript, "utf8").toString("base64")}`)
-let pool: Array<PoolWorker> | undefined
+const pool = new Set<PoolWorker>()
 let nextRequestId = 1
 
 const spawnPoolWorker = (): PoolWorker => {
-  const worker = new Worker(workerUrl)
+  const worker = new Worker(workerUrl, { name: "smthrs-tree" })
   worker.unref()
   const entry: PoolWorker = { worker, pending: new Map() }
   worker.on("message", (msg: WorkerResponse) => {
@@ -657,27 +657,23 @@ const spawnPoolWorker = (): PoolWorker => {
     waiter.resolve(msg.results!)
   })
   const failAll = (cause: unknown): void => {
-    if (pool !== undefined) {
-      const idx = pool.indexOf(entry)
-      if (idx >= 0) pool.splice(idx, 1)
-    }
+    pool.delete(entry)
     for (const waiter of entry.pending.values()) waiter.reject(cause)
     entry.pending.clear()
   }
   worker.on("error", failAll)
   worker.on("exit", (code) => {
-    if (entry.pending.size > 0) {
-      failAll(new InstalledTreeWorkerError({ message: `installed-tree worker exited unexpectedly with code ${code}` }))
-    }
+    // An idle exit must retire the worker too. Posting to a stopped thread
+    // can silently discard the request and leave the next scan waiting.
+    failAll(new InstalledTreeWorkerError({ message: `installed-tree worker exited unexpectedly with code ${code}` }))
   })
   return entry
 }
 
 const getPool = (needed: number): ReadonlyArray<PoolWorker> => {
   const targetSize = Math.min(needed, Math.min(8, Math.max(2, Os.availableParallelism())))
-  if (pool === undefined) pool = []
-  while (pool.length < targetSize) pool.push(spawnPoolWorker())
-  return pool.slice(0, targetSize)
+  while (pool.size < targetSize) pool.add(spawnPoolWorker())
+  return [...pool].slice(0, targetSize)
 }
 
 /**
@@ -718,8 +714,8 @@ export const identifyAsync = async (
   const outcomes = new Array<WorkerUnitOutcome>(unitNames.length)
   await Promise.all(
     workers.map((pw, bucket) => {
+      // getPool caps the worker count at the unit count, so every bucket has work.
       const tasks = batches[bucket]!
-      if (tasks.length === 0) return Promise.resolve()
       const id = nextRequestId++
       pw.worker.ref()
       return new Promise<void>((resolve, reject) => {

@@ -64,7 +64,7 @@ another produce a server with no matching handlers.
 Set `disableFatalDefects: true` to keep a handler defect scoped to its request
 on a shared RPC connection. See [Troubleshooting](../troubleshooting.md#one-rpc-request-fails-other-pending-requests).
 
-Execute, discard, and resume payloads require an `executionId` with 1 to 4,096
+All four operations require an `executionId` with 1 to 4,096
 UTF-16 code units and no unpaired surrogates. RPC and HTTP schemas reject
 invalid ids before invoking the engine.
 
@@ -72,6 +72,11 @@ Direct library calls to `Flow.execute` may omit the id. A declared
 `idempotencyKey` then selects it; otherwise the default source mints a fresh
 UUID for each invocation. Proxy clients must supply an id and retain it to
 retry or resume the same execution.
+
+Both transports can return `ExecutionIdentityConflict` or `StoreUnavailable`
+from execute and discard. If the store could not record a step, retry with
+the same id and payload when the store recovers. Execute can also return the
+flow's declared error.
 
 ## Serve over HTTP
 

@@ -45,12 +45,13 @@ import * as Versions from "../internal/Versions.ts"
 import { io, make, MigrateError } from "../MigrateError.ts"
 import * as Report from "../Report.ts"
 import * as RunState from "../RunState.ts"
-import * as Scan from "../Scan.ts"
+import type * as Scan from "../Scan.ts"
 import type * as Units from "../Units.ts"
 import * as Archive from "./Archive.ts"
 import * as Checkpoint from "./Checkpoint.ts"
 import * as Gate from "./Gate.ts"
 import * as Canonical from "./internal/Canonical.ts"
+import * as Survey from "./internal/Survey.ts"
 import * as Options from "./Options.ts"
 import * as Repair from "./Repair.ts"
 import * as Transform from "./Transform.ts"
@@ -100,28 +101,6 @@ export const tag = "smithers/migrate-v1"
  */
 export const unitTag = "smithers/migrate-v1/unit"
 
-const scanOptions = (options: Options.MigrateOptions): Scan.Options => ({
-  // The tool's own directory is never project source: it holds the archive
-  // of what a previous run replaced, and a second run must not plan to
-  // migrate the archive.
-  ignore: [Options.reportDir(options)],
-  // The host's state paths reach the scanners here, so the global state
-  // directory and the gateway's temporary files are found by the run's own
-  // scan and not only by a scanner test that passed them by hand.
-  environment: Options.scanEnvironment(options.state),
-  ...(options.state?.tmpdir === undefined ? {} : { runState: { tmpdir: options.state.tmpdir } }),
-  flowsDir: Options.flowsDir(options),
-  ...(options.units === undefined ? {} : { units: options.units }),
-  ...(options.commands === undefined ? {} : {
-    commands: {
-      ...(options.commands.install === undefined ? {} : { install: options.commands.install }),
-      ...(options.commands.format === undefined ? {} : { format: options.commands.format }),
-      ...(options.commands.typecheck === undefined ? {} : { typecheck: options.commands.typecheck }),
-      ...(options.commands.test === undefined ? {} : { test: options.commands.test })
-    }
-  })
-})
-
 /**
  * Why the report directory or the flows directory collides with what the
  * scan found, or `undefined` when neither does.
@@ -135,28 +114,7 @@ const scanOptions = (options: Options.MigrateOptions): Scan.Options => ({
  * @category checks
  * @since 1.0.0-rc.0
  */
-export const layoutConflict = (
-  result: Scan.ScanResult,
-  options: Options.MigrateOptions
-): string | undefined => {
-  const report = Options.reportDir(options)
-  const flows = Options.flowsDir(options)
-  const under = (inner: string, outer: string): boolean => inner === outer || inner.startsWith(`${outer}/`)
-  const paths = Transform.runStatePaths(result)
-  const guarded = [...new Set([...RunState.roots(result.runState), ...paths])].sort()
-  for (const [label, directory] of [["reportDir", report], ["layout.flowsDir", flows]] as const) {
-    for (const root of guarded) {
-      // The flows directory may sit inside a root that is only a database's or
-      // a state file's parent directory: the checkpoint carves it out of that
-      // root (`Checkpoint.carveRoots`). It may not sit inside run state itself.
-      const inside = label === "layout.flowsDir" && !paths.includes(root) ? false : under(directory, root)
-      if (inside || under(root, directory)) {
-        return `${label} "${directory}" overlaps the 0.x run-state path "${root}"`
-      }
-    }
-  }
-  return undefined
-}
+export const layoutConflict = Survey.layoutConflict
 
 /**
  * Scans the project and renders the plan report.
@@ -169,16 +127,7 @@ export const layoutConflict = (
  * @category execution
  * @since 1.0.0-rc.0
  */
-export const scan = (
-  options: Options.MigrateOptions
-): Effect.Effect<Scan.ScanResult, MigrateError, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function*() {
-    yield* Options.validateLayout(options)
-    const result = yield* Scan.scan(options.root, scanOptions(options))
-    const conflict = layoutConflict(result, options)
-    if (conflict !== undefined) return yield* Effect.fail(make("invalid-layout", conflict))
-    return result
-  })
+export const scan = Survey.scan
 
 /**
  * The scan step. Deterministic and read only, so a replay reuses what the
@@ -202,12 +151,7 @@ export const scanAction = Action.make("smithers/migrate-v1/Scan", {
  * @category layers
  * @since 1.0.0-rc.0
  */
-export const scanLayer = scanAction.toLayer(({ generatedAt, options }) =>
-  Effect.map(scan(options), (result) =>
-    Scan.toReport(result, options.mode, generatedAt, {
-      ...(options.acknowledgeRunState === undefined ? {} : { acknowledgeRunState: options.acknowledgeRunState })
-    }))
-)
+export const scanLayer = scanAction.toLayer(({ generatedAt, options }) => Survey.report(options, generatedAt))
 
 /**
  * The gate step: the two operator decisions, evaluated against what this run's

@@ -81,6 +81,7 @@ export const Package = S.Package({ targets: { test } })
     )
     await write(root, "pkg/src/dep.ts", "export const dep = 1\n")
     await write(root, "pkg/src/injected.ts", "export const injected = 2\n")
+    await write(root, "pkg/src/browser.ts", "export const browser = 3\n")
     await write(root, "pkg/src/rare-branch.ts", "export const rare = 3\n")
     await write(root, "pkg/src/side-effect.ts", "export const side = 4\n")
     await write(root, "pkg/src/routes/home.ts", "export const home = \"/\"\n")
@@ -160,6 +161,7 @@ export const Package = S.Package({ targets: { test } })
         },
         transform(code, id) {
           if (id.endsWith("src/dep.ts")) {
+            if (this.environment.name === "client") return `import "./browser.ts";\n${code}`
             return `import { injected } from "./injected.ts";\n${code}\nexport const extra = injected;\n`
           }
         }
@@ -281,6 +283,21 @@ export const Package = S.Package({ targets: { test } })
       const keyV1 = withVite.units.find((u) => u.file === "pkg/test/unrelated.test.ts")!.key
       const keyV2 = withVerified.units.find((u) => u.file === "pkg/test/unrelated.test.ts")!.key
       expect(new Set([keyBaseline, keyV1, keyV2]).size).toBe(3)
+
+      // Each environment transforms the same source into a different set of imports.
+      await server.transformRequest("/src/dep.ts")
+      const environments = { ssr: server.environments.ssr, client: server.environments.client }
+      const both = TestUnits.fromViteModuleGraph({ environments, config: server.config }, { workspaceRoot: root })
+      const combined = await TestUnits.discover({
+        index,
+        target: "//pkg:test",
+        cacheDirectory: ".flows",
+        evidence: both
+      })
+      for (const path of ["pkg/src/browser.ts", "pkg/src/injected.ts"]) {
+        expect(selectedByFile(index, combined, [path])["test/alias.test.ts"]).toEqual(["closure"])
+      }
+      expect(selectedByFile(index, combined, ["pkg/src/unrelated.ts"])).not.toHaveProperty(["test/alias.test.ts"])
     } finally {
       await server.close()
     }
@@ -586,6 +603,18 @@ export const Package = S.Package({ targets: { test } })
       "test/broken.test.ts": ["diagnostic"],
       "test/glob.test.ts": ["glob"]
     })
+
+    // A copy has the same evidence but no in-memory reverse index. Both paths
+    // must select the same readers for multiple additions and an excluded edit.
+    const restored = { ...units }
+    const additions = ["pkg/src/pages/a.ts", "pkg/src/pages/b.ts", "pkg/src/pages/skip.ts"]
+    for (const snapshot of [units, restored]) {
+      expect(selectedByFile(index, snapshot, additions)).toEqual({
+        "test/broken.test.ts": ["diagnostic"],
+        "test/glob.test.ts": ["glob", "glob"],
+        "test/skip.test.ts": ["closure"]
+      })
+    }
 
     // Negative control: clean.ts edit selects ONLY clean.test.ts (+ diagnostic unit), NOT aug/global/glob/etc.
     expect(selectedByFile(index, units, ["pkg/src/clean.ts"])).toEqual({

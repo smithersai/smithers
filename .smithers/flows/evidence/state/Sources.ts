@@ -264,6 +264,8 @@ export type Workflow = {
   readonly file: string
   readonly branch: string
   readonly event: "push" | "workflow_dispatch"
+  /** Select a unique push for this full commit, independently of the latest branch run. */
+  readonly headSha?: string
   /** Inspect open work or a completed window separately from release qualification. */
   readonly activity?: "queued" | "in_progress" | "completed"
   /** For activity reads only. Include up to five matching attempts, newest first. Defaults to one. */
@@ -399,6 +401,7 @@ function jobSummary(
   const failures: Array<number> = []
   const stopped: Array<{ id: number; label: string; check?: { path: string; elapsedMs: number } }> = []
   const failedSteps = new Map<number, string>()
+  const additionalFailures = new Map<number, Set<string>>()
   const activeSteps = new Map<number, string>()
   const oldest = new Map<string, number>()
   // A queued job can already have a started_at equal to its creation time.
@@ -502,7 +505,13 @@ function jobSummary(
           openFailures.add(job.id)
           if (label && !failedSteps.has(job.id)) failedSteps.set(job.id, label)
         } else if (label && failed(job.conclusion) && failed(step.conclusion)) {
-          if (!failedSteps.has(job.id)) failedSteps.set(job.id, label)
+          const primary = failedSteps.get(job.id)
+          if (!primary) failedSteps.set(job.id, label)
+          else if (label !== primary && step.status === "completed") {
+            let additional = additionalFailures.get(job.id)
+            if (!additional) additionalFailures.set(job.id, additional = new Set())
+            additional.add(label)
+          }
         } else if (label && job.status === "in_progress" && step.status === "in_progress" && step.conclusion == null) {
           const name = label + " running"
           activeSteps.set(job.id, name)
@@ -606,6 +615,7 @@ function jobSummary(
     counts,
     activity,
     grouped,
+    additional: first === undefined ? undefined : additionalFailures.get(first),
     extra: open?.id !== first ? open : undefined,
     labels: visible
   }
@@ -737,7 +747,7 @@ export function githubWorkflow(
   config: Workflow,
   now = Date.now
 ): Source {
-  const { repository, file, branch, event, activity, activityLimit = 1, timeoutStep, budgetSeconds } = config
+  const { repository, file, branch, event, activity, activityLimit = 1, timeoutStep, budgetSeconds, headSha } = config
   if (
     [config.steps, config.jobs, config.requiredJobs, config.failurePriority].some((list) =>
       list !== undefined && !Array.isArray(list)
@@ -760,6 +770,8 @@ export function githubWorkflow(
   const required = new Set(config.requiredJobs)
   if (
     !workflowLocation(repository, file, branch) || !["push", "workflow_dispatch"].includes(event) ||
+    (headSha !== undefined &&
+      (typeof headSha !== "string" || !/^[a-f0-9]{40}$/.test(headSha) || event !== "push" || activity !== undefined)) ||
     (activity !== undefined && activity !== "queued" && activity !== "in_progress" && activity !== "completed") ||
     (timeoutStep !== undefined && (activity !== "completed" || !steps.includes(timeoutStep))) ||
     !positive(activityLimit) || activityLimit > 5 || (!activity && activityLimit !== 1) ||
@@ -778,16 +790,28 @@ export function githubWorkflow(
   const path = "/workflows/" + file
   const url = api + path + "/runs?branch=" + encodeURIComponent(branch) + "&per_page=" + activityLimit + "&event=" +
     event +
-    (activity ? "&status=" + activity : "")
-  return recorded({ ...info, url: repo + "/actions" + path }, async (signal) => {
+    (activity ? "&status=" + activity : "") + (headSha ? "&head_sha=" + headSha : "")
+  const pin = headSha ? { expectedSubject: headSha } : {}
+  return recorded({ ...info, ...pin, url: repo + "/actions" + path }, async (signal) => {
     const started = now()
-    const page = await documentJson(await get(url, signal))
+    const page = await documentJson(await get(url, signal), 200)
     const at = now()
     if (!object(page) || !Array.isArray(page.workflow_runs)) return
+    if (headSha !== undefined) {
+      // The provider can return an empty page while the push is registering.
+      // Never fall back to a newer push or choose between duplicate runs.
+      if (page.total_count === 0 && page.workflow_runs.length === 0) {
+        return { at, subject: headSha, status: "partial", detail: "No push run reported for " + headSha.slice(0, 12) }
+      }
+      if (page.total_count !== 1) return
+    }
     const history = activity === "completed"
     if (activity && page.total_count === 0 && !page.workflow_runs.length) {
       if (history) return { at, status: "partial", detail: "No completed runs reported" }
-      return { at, status: "pass", detail: activity === "queued" ? "No queued runs reported" : "No runs in progress" }
+      const detail = activity === "queued"
+        ? "No queued runs reported. Running workflows can still have queued jobs."
+        : "No runs marked in progress. Queued workflows can already have running jobs."
+      return { at, status: "pass", detail }
     }
     if (activity && !positive(page.total_count)) return
     const expected = activity ? Math.min(activityLimit, Number(page.total_count)) : 1
@@ -798,10 +822,12 @@ export function githubWorkflow(
     const seen = new Set<number>()
     for (const row of page.workflow_runs) {
       if (
-        !object(row) || !object(row.head_repository) ||
+        !object(row) || !object(row.repository) || row.repository.full_name !== repository ||
+        !object(row.head_repository) ||
         row.head_repository.full_name !== repository || row.path !== ".github/workflows/" + file ||
         row.head_branch !== branch || row.event !== event || !positive(row.id) || seen.has(row.id) ||
         typeof row.head_sha !== "string" || !/^[a-f0-9]{40}$/.test(row.head_sha) ||
+        (headSha !== undefined && row.head_sha !== headSha) ||
         (activity && row.status !== activity) ||
         (activity && !history && row.conclusion != null) ||
         (history && row.conclusion !== "success" && !failed(row.conclusion) &&
@@ -826,8 +852,9 @@ export function githubWorkflow(
     const complete = row.status === "completed"
     const result = complete ? row.conclusion : row.status
     const success = complete && result === "success"
-    // A reporting lane can fail under continue-on-error on a green dispatch.
-    const inspectSuccess = success && (event === "workflow_dispatch" || required.size > 0)
+    // A green workflow can hide a failed reporting job or have no jobs at all.
+    // Inspect pinned candidates even when the host hasn't named a required roster.
+    const inspectSuccess = success && (headSha !== undefined || event === "workflow_dispatch" || required.size > 0)
     const inspectHistory = (outcome: unknown) =>
       failed(outcome) || outcome === "cancelled" || (event === "workflow_dispatch" && outcome === "success")
     const failure = complete && failed(result)
@@ -849,7 +876,7 @@ export function githubWorkflow(
             detailSignal
           )
           summaries[index] = jobSummary(
-            await documentJson(jobs),
+            await documentJson(jobs, 200),
             run.id,
             run.attempt,
             run.subject,
@@ -1060,6 +1087,14 @@ export function githubWorkflow(
     // All groups must fit together. Never truncate counts or displace links.
     if (summary?.grouped && [...detail, summary.grouped].join(" · ").length <= 512) {
       detail.push(summary.grouped)
+    }
+    // A job may run independent checks even after one fails. Spend only
+    // remaining space on further reviewed failures from the linked job.
+    // Matrix counts and references still attribute each job exactly once.
+    for (const name of summary?.additional ?? []) {
+      const label = name + " failed"
+      if ([...detail, label].join(" · ").length > 512) break
+      detail.splice(detail.indexOf(link), 0, label)
     }
     // Keep the newest run's failures first. A sibling's job counts and
     // outcome never enter the primary run's summary or release decision.

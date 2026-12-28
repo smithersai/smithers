@@ -5,7 +5,7 @@ import test from "node:test"
 const page = path => readFileSync(new URL(`../dist/${path}`, import.meta.url), "utf8")
 const meta = (html, name) => [...html.matchAll(/<meta\b[^>]*>/g)].find(([tag]) => tag.includes(`name="${name}"`) || tag.includes(`property="${name}"`))?.[0]
 
-for (const path of ["smithersai/smithers/index.html", "docs/index.html"]) {
+for (const path of ["index.html", "docs/index.html"]) {
   test(`${path} shares a description and social preview with a resolvable image`, () => {
     const html = page(path)
     for (const name of ["description", "og:title", "og:description", "og:image", "twitter:card", "twitter:image"]) {

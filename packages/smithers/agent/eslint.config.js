@@ -2,16 +2,15 @@ import js from "@eslint/js"
 import importPlugin from "eslint-plugin-import"
 import unicorn from "eslint-plugin-unicorn"
 import tseslint from "typescript-eslint"
-import { ambientAuthority, invariants, swallowedCause, uninstalledSafety } from "../../../eslint.invariants.js"
+import vibelang from "vibelang/eslint"
+import { mixedSourceLint } from "../../../eslint.invariants.js"
 import { jsdocConvention, vibeDeclarations } from "../../../eslint.jsdoc.js"
 
 export default tseslint.config(
   {
     ignores: ["**/dist", "**/build", "**/coverage", ...vibeDeclarations(import.meta.dirname)]
   },
-  js.configs.recommended,
-  importPlugin.flatConfigs.recommended,
-  importPlugin.flatConfigs.typescript,
+  ...mixedSourceLint({ js, importPlugin, tseslint, vibelang }),
   {
     files: ["src/**/*.ts"],
     extends: [tseslint.configs.recommended],
@@ -68,6 +67,5 @@ export default tseslint.config(
       "unicorn/prefer-array-flat-map": "error"
     }
   },
-  ...jsdocConvention,
-  ...invariants(uninstalledSafety, swallowedCause, ambientAuthority)
+  ...jsdocConvention
 )

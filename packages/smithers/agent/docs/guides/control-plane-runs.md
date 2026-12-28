@@ -224,12 +224,24 @@ the same ones. Their signatures are in the
 
 ### Retrying a cancelled parallel run
 
-A scheduled action can be interrupted before the run records its outcome.
-If `runs retry --from` names that action, the command identifies the node
-and explains why there is no finished attempt to retry from. Inspect the
-journal and any external effects before choosing a different node. Retrying
-from an earlier point can repeat a sibling that already finished. If two
-actions share a name, use a specific node ID to select a completed one.
+An interrupted action can finish a write before the run records its outcome.
+In 1.0.0-rc.29, retrying a completed sibling with `--from` can repeat all the
+writes. Avoid retrying cancelled parallel runs on that version. After an
+irreversible write loses its receipt, the same version can refuse resume
+but admit a retry from an earlier step. Never use that retry to get past
+a refusal. Check the destination first.
+
+In the current source, if any scheduled action has no recorded settlement,
+`smthrs runs retry <run-id>`
+lists every unresolved action and refuses the retry. The same check applies
+with `--from`. Selecting a completed sibling by node ID could repeat both
+writes.
+
+Read `smthrs runs logs <run-id>` and check each effect at its destination. Reconcile any
+writes before starting a new run. For example, if two orders were saved and
+a third has no recorded outcome, check all three order IDs and submit only
+the missing orders. If all action outcomes are recorded, you can still retry
+a failed step or explicitly rerun a completed step with `--from`.
 
 ## Frame exhaustion
 

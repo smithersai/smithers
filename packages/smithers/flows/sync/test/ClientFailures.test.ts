@@ -317,6 +317,82 @@ describe("SyncClient failure paths", () => {
       expect(yield* client.progress).toEqual({ delivered: [], applied: [] })
     }))
 
+  for (const phase of ["bootstrap", "live"]) {
+    it.effect(`keeps downstream compaction in apply from advancing the ${phase} cursor`, () =>
+      Effect.gen(function*() {
+        const refusal = new SyncError({
+          code: "compacted",
+          message: "downstream history compacted",
+          resync: { runId: id, checkpointSeq: seq(12), generation: 0 }
+        })
+        const downstream = stubClient({ read: () => Effect.fail(refusal) })
+        let restores = 0
+        const client = stubClient({
+          read: () =>
+            Effect.succeed({
+              entries: phase === "bootstrap" ? [entry(id, 0), entry(id, 1)] : [entry(id, 0)],
+              cursors: [{ generation: 0, runId: id, afterSeq: seq(phase === "bootstrap" ? 1 : 0) }],
+              done: true
+            }),
+          subscribe: () =>
+            Stream.succeed<SyncProtocol.Frame>({
+              _tag: "Entries",
+              generation: 0,
+              runId: id,
+              fromSeq: seq(1),
+              toSeq: seq(1),
+              entries: [entry(id, 1)]
+            })
+        })
+
+        const failure = yield* Effect.flip(
+          client.subscribe({
+            scope,
+            cursors: [],
+            apply: (value) =>
+              value.seq === 0 ? Effect.void : Stream.runDrain(downstream.subscribe({ scope, cursors: [] })),
+            onResync: ({ runId, checkpointSeq }) => {
+              restores++
+              return Effect.succeed({ runId, afterSeq: checkpointSeq })
+            }
+          }).pipe(Stream.runDrain)
+        )
+
+        expect(restores).toBe(0)
+        expect(failure).toBe(refusal)
+        const previous = [{ generation: 0, runId: id, afterSeq: 0 }]
+        expect(yield* client.progress).toEqual({ delivered: previous, applied: previous })
+      }))
+  }
+
+  it.effect("resumes from a compaction reported by the live subscription itself", () =>
+    Effect.gen(function*() {
+      const client = stubClient({
+        read: ({ cursors }) =>
+          cursors.length === 0
+            ? Effect.succeed({ entries: [], cursors: [], done: true })
+            : Effect.succeed({
+              entries: [entry(id, 13)],
+              cursors: [{ generation: 0, runId: id, afterSeq: seq(13) }],
+              done: true
+            }),
+        subscribe: () =>
+          Stream.fail(
+            new SyncError({
+              code: "compacted",
+              message: "live history compacted",
+              resync: { runId: id, checkpointSeq: seq(12), generation: 0 }
+            })
+          )
+      })
+      yield* client.subscribe({
+        scope,
+        cursors: [],
+        onResync: ({ runId, checkpointSeq }) => Effect.succeed({ runId, afterSeq: checkpointSeq })
+      }).pipe(Stream.take(1), Stream.runDrain)
+      expect((yield* client.progress).applied).toEqual([{ generation: 0, runId: id, afterSeq: 12 }])
+    }))
+
   it.effect("stops live work when the consumer cancels the subscription", () =>
     Effect.gen(function*() {
       let calls = 0

@@ -16,7 +16,7 @@ export const reasoningToolsCss = `
 .sui-reasoning-summary-text { min-width:0; color:${t.mutedForeground}; font-size:13px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
 
 .sui-cot-step-trigger { grid-column:2; min-width:0; display:flex; align-items:center; gap:6px; padding:0; border:0; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; border-radius:${t.radiusControl}; }
-.sui-cot-step-trigger:focus-visible { outline:none; box-shadow:0 0 0 3px ${t.ring}; }
+.sui-cot-step-trigger:focus-visible { outline:2px solid ${t.ringBorder}; outline-offset:2px; box-shadow:0 0 0 3px ${t.ring}; }
 .sui-cot-step-icon { flex:none; display:inline-flex; align-items:center; color:${t.mutedForeground}; }
 
 .sui-toolcall-duration { flex:none; color:${t.mutedForeground}; font-size:11px; font-variant-numeric:tabular-nums; }
@@ -34,6 +34,6 @@ export const reasoningToolsCss = `
 .sui-codeblock-tabs { display:inline-flex; align-items:center; gap:2px; min-width:0; }
 .sui-codeblock-tab { min-height:24px; padding:0 8px; border:1px solid transparent; border-radius:${t.radiusControl}; background:transparent; color:${t.mutedForeground}; font:inherit; font-size:11px; font-family:${t.fontMono}; cursor:pointer; }
 .sui-codeblock-tab:hover { background:${t.hoverSubtle}; color:${t.foreground}; }
-.sui-codeblock-tab:focus-visible { outline:none; box-shadow:0 0 0 3px ${t.ring}; }
+.sui-codeblock-tab:focus-visible { outline:2px solid ${t.ringBorder}; outline-offset:2px; box-shadow:0 0 0 3px ${t.ring}; }
 .sui-codeblock-tab[aria-selected='true'] { border-color:${t.borderStrong}; background:${t.card}; color:${t.foreground}; }
 `;

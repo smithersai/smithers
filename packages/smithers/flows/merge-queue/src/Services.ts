@@ -130,7 +130,11 @@ export class Ci extends Context.Service<
     readonly reconcile: (jobs: ReadonlyArray<Job>) => Effect.Effect<void, Unavailable>
     /** Every check of the run that has finished so far. Never blocks. */
     readonly progress: (run: number) => Effect.Effect<Progress, Unavailable>
-    /** Returns once some listed run may have more than `finished` finished checks, or be lost. */
+    /**
+     * Returns when a listed run may be lost or have more results than the
+     * caller saw in `progress`. A restarted service may know only the checks
+     * it was asked to run after the restart.
+     */
     readonly wait: (
       seen: ReadonlyArray<{ readonly run: number; readonly finished: number }>
     ) => Effect.Effect<void>

@@ -110,8 +110,11 @@ export function TerminalFrame({
   latest.current = { options, stream, onInput, onResize, onKey, onLink };
   const port = useRef<MessagePort | undefined>(undefined);
 
-  // A fresh connection for each document, including a replacement runtime.
-  const nonce = useMemo(() => (visible ? newNonce() : ""), [visible, runtime]);
+  // Moving a mounted iframe can replace its window. Give the new document
+  // its own connection without answering an initialize twice for one nonce.
+  const connectedWindow = useRef<Window | null>(null);
+  const [reloads, setReloads] = useState(0);
+  const nonce = useMemo(() => (visible ? newNonce() : ""), [visible, runtime, reloads]);
   const srcDoc = useMemo(
     () =>
       visible
@@ -140,6 +143,7 @@ export function TerminalFrame({
       const channel = new MessageChannel();
       const connected = channel.port1;
       port.current = connected;
+      connectedWindow.current = source;
       connected.onmessage = (message) => route(message.data);
       (source as Window).postMessage({ jsonrpc: "2.0", id: initializeId, result: latest.current.options }, "*", [
         channel.port2,
@@ -157,6 +161,7 @@ export function TerminalFrame({
       globalThis.removeEventListener("message", onMessage);
       port.current?.close();
       port.current = undefined;
+      connectedWindow.current = null;
       teardown?.();
     };
   }, [visible, nonce]);
@@ -187,6 +192,11 @@ export function TerminalFrame({
           sandbox={ViewCsp.sandbox}
           referrerPolicy="no-referrer"
           srcDoc={srcDoc}
+          onLoad={(event) => {
+            if (connectedWindow.current !== null && connectedWindow.current !== event.currentTarget.contentWindow) {
+              setReloads((count) => count + 1);
+            }
+          }}
           style={{ display: "block", width: "100%", height: "100%", border: 0 }}
         />
       )}

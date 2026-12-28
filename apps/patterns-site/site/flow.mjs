@@ -1,5 +1,5 @@
-import { types, formats, lanes, isTrigger, block, isFork, hasPaths } from "./blocks.mjs"
-import { parseCondition, scored } from "./conditions.mjs"
+import { inputToken as token, types, formats, lanes, isTrigger, block, isFork, hasPaths } from "./blocks.mjs"
+import { parseCondition, publishesScore } from "./conditions.mjs"
 import { controlCaption, controlInstruction, controlProblem, invalidControl, isControl, modelHint } from "./controls.mjs"
 import { dependencyNotes } from "./dependencies.mjs"
 export { types, formats, lanes, isTrigger, block, isFork, hasPaths }
@@ -175,7 +175,6 @@ export function sources(flow, target) {
   return find(flow.steps, [flow.trigger]) ?? []
 }
 
-const token = /{{([a-zA-Z0-9_-]+)}}/g
 export const outputKey = step => isTrigger(step.kind) ? "input" : step.key
 
 export function resolve(text, values) {
@@ -290,7 +289,7 @@ export function diagnose(flow) {
     const condition = ["branch", "repeat"].includes(step.kind) && parseCondition(step.text)
     if (condition) {
       const source = conditionSources(flow, step).find(item => item.key === condition.key)
-      if (source && !scored(source)) return { message: `${source.name} has no score. Connect an Eval or Eval suite to ${step.name}.`, step, field: "text" }
+      if (source && !publishesScore(source)) return { message: `${source.name} has no score. Connect an Eval or Eval suite to ${step.name}.`, step, field: "text" }
       if (step.kind === "branch" && step.lists.length !== 2) return { message: `${step.name} needs two paths to use a verdict or score.`, step, field: "text" }
     }
     if (step.role !== undefined && !word(step.role)) {
@@ -324,7 +323,14 @@ export function executableProblem(flow) {
 export function skillName(name) {
   const slug = name.normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-").slice(0, 64).replace(/^-|-$/g, "")
-  return slug || "smithers-flow"
+  if (slug) return slug
+  // A single fallback folder would overwrite unrelated skills. Use the
+  // entire normalized title, including differences beyond the slug limit.
+  let hash = 0xcbf29ce484222325n
+  for (const byte of new TextEncoder().encode(name.trim().normalize("NFC"))) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n)
+  }
+  return "smithers-flow-" + hash.toString(36)
 }
 
 // The public @smthrs/triggers Trigger.ManifestRow shape for contributes.triggers.
@@ -381,7 +387,7 @@ function instructions(list, referenced, indent = "") {
     const saved = step.key && referenced.has(step.key)
     lines.push(indent + marker + "**" + name + "**" + (saved ? " — save the result as `" + step.key + "`." : ""))
     switch (kind) {
-      case "agent": write(`Act as ${role}. ${body}`); break
+      case "agent": write(`Act as ${/\.\s|^"/.test(role) ? JSON.stringify(role) : role}. ${body}`); break
       case "tool": write(`Use the authorized ${role} tool. ${body}`); break
       case "approve": write(`Ask a person for approval. ${text} Stop here unless they explicitly approve.`); break
       case "output": write(`Produce this output. ${body}`); break

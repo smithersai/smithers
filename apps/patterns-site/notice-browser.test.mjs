@@ -4,7 +4,7 @@ import { toolbarAction as action } from "./tour/toolbar-actions.mjs"
 import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
 import { chromium } from "playwright"
-import { startStudioWithMcp } from "./tour/studio-host.mjs"
+import { callTool, startStudioWithMcp } from "./tour/studio-host.mjs"
 
 let browser, host
 before(async () => {
@@ -18,19 +18,20 @@ after(async () => {
 
 const start = new Date("2026-12-22T12:00:00Z").getTime()
 async function open(t, [width, height], path = "/") {
-  const page = await browser.newPage({ viewport: { width, height }, hasTouch: width < 700 })
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 700 })
+  const page = await context.newPage()
   const errors = []
   page.setDefaultTimeout(6000)
   page.on("pageerror", e => errors.push(e.message))
   t.after(async () => {
-    await page.close()
+    await context.close()
     assert.deepEqual(errors, [])
   })
   await page.addInitScript(() => localStorage.setItem("smithers.flows.welcome.v1", "seen"))
   // Timers stay frozen, so a notice that disappears was dismissed, not timed out.
   await page.clock.install({ time: start })
   await page.clock.pauseAt(start + 1000)
-  await page.goto(host.url + path)
+  await page.goto(new URL(path, host.url).href)
   await page.waitForSelector("#world .node")
   return page
 }
@@ -87,6 +88,29 @@ for (const size of [[390, 844], [1366, 768]]) {
     assert.equal(await notice(page), null)
   })
 
+  test("Undo keeps an unresolved warning behind an earlier invalid field" + at, async t => {
+    const page = await open(t, size)
+    await select(page, 1)
+    await instructions(page).fill("")
+    await page.keyboard.press("Escape")
+    await page.fill("#name", "")
+    await page.reload()
+    await page.waitForSelector("#world .node")
+    await page.fill("#name", "Daily update")
+    await action(page, "preview")
+    const warning = await notice(page)
+    assert.match(warning, /Fill in “Instructions” for Review changes/)
+    await page.keyboard.press("Escape")
+    await action(page, "undo")
+    assert.equal(await page.inputValue("#name"), "")
+    assert.equal(await notice(page), warning)
+    await action(page, "redo")
+    assert.equal(await notice(page), warning)
+    await select(page, 1)
+    await instructions(page).fill("Review the changes")
+    assert.equal(await notice(page), null)
+  })
+
   test("a warning never names a different block after a rename" + at, async t => {
     const page = await open(t, size)
     await emptyInstructions(page)
@@ -132,6 +156,35 @@ for (const size of [[390, 844], [1366, 768]]) {
     await page.fill("#name", "Newer edit")
     assert.equal(await notice(page), null)
   })
+
+  for (const [useAgent, offer] of [
+    [false, "Kept this draft. Undo restores the agent’s version."],
+    [true, "Connected to agent session. Undo restores your previous draft."],
+  ]) {
+    test(`Undo clears the offer after keeping the ${useAgent ? "agent" : "local"} draft` + at, async t => {
+      const { studioUrl, mcpToken } = (await callTool(host.url, "create_studio_session", { template: "review" })).payload
+      const page = await open(t, size, studioUrl)
+      const connected = () => page.locator('[data-action="connect"].connected').waitFor()
+      await connected()
+
+      // Keep this tab's session while the agent and a second tab edit the two drafts.
+      await page.goto(host.url + "/icons.mjs")
+      const other = await page.context().newPage()
+      await other.goto(host.url)
+      await other.fill("#name", "Local draft")
+      await other.close()
+      const edited = await callTool(host.url, "rename_workflow", { name: "Agent draft" }, { token: mcpToken })
+      assert.equal(edited.payload.browserConnected, false)
+      page.once("dialog", dialog => useAgent ? dialog.accept() : dialog.dismiss())
+      await page.goto(host.url)
+      await connected()
+      assert.equal(await page.inputValue("#name"), useAgent ? "Agent draft" : "Local draft")
+      assert.equal(await notice(page), offer)
+      await action(page, "undo")
+      assert.equal(await page.inputValue("#name"), useAgent ? "Local draft" : "Agent draft")
+      assert.equal(await notice(page), null)
+    })
+  }
 
   test("move, plan and storage notices survive unrelated edits" + at, async t => {
     const page = await open(t, size, "/?pattern=sequence")

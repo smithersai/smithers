@@ -12,7 +12,8 @@ import type {
   ReviewLint,
   ReviewLintOptions,
   SdkRulesOptions,
-  SdkRulesTargets
+  SdkRulesTargets,
+  WorkspaceSourcesOptions
 } from "../src/index.ts"
 
 const sourceDir = new URL("../src/", import.meta.url)
@@ -46,6 +47,7 @@ describe("@smthrs/repo-targets package entry", () => {
     expectTypeOf(RepoTargets.JevRules).returns.toEqualTypeOf<JevRulesTarget>()
     expectTypeOf(RepoTargets.SdkRules).parameter(0).toEqualTypeOf<SdkRulesOptions>()
     expectTypeOf(RepoTargets.SdkRules).returns.toEqualTypeOf<SdkRulesTargets>()
+    expectTypeOf(RepoTargets.WorkspaceSources).parameter(0).toEqualTypeOf<WorkspaceSourcesOptions>()
     for (const macro of [RepoTargets.ReviewDocsAgainstCode, RepoTargets.ReviewJsdocAgainstCode, RepoTargets.ReviewTagsMigrationsAndKeys]) {
       expectTypeOf(macro).parameter(0).toEqualTypeOf<ReviewLintOptions>()
       expectTypeOf(macro).returns.toEqualTypeOf<ReviewLint>()

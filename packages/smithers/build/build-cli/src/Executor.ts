@@ -65,8 +65,21 @@ export interface TargetReport {
    * no result; the summary counts those.
    */
   readonly notStored?: string | undefined
+  /** SHA-256 of the first recognized Vitest failure path in the run that returned a failed verdict. */
+  readonly failedTestKey?: string | undefined
   /** SHA-256 of the first recognized test path in a failed confined attempt before a passing fallback. */
   readonly discardedTestKey?: string | undefined
+  /** Database and one-based case position in the discarded file, when reported by the storage matrix. */
+  readonly discardedCase?: {
+    readonly backend: "sqlite" | "postgres"
+    /** Category and rounded case time only. The entire failed attempt has its own timer. */
+    readonly reason?: "assertion" | "timeout" | "failure"
+    readonly ms?: number
+    readonly index: number
+    readonly total: number
+  } | undefined
+  /** Longest reported Vitest file of at least one second on the final attempt. */
+  readonly slowestTest?: { readonly key: string; readonly ms: number } | undefined
   /**
    * The programs this target's run started whose file asks for rights
    * (set-user-id, set-group-id, file capabilities) that its jail and its

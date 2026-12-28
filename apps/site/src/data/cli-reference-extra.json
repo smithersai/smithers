@@ -673,7 +673,7 @@
         "type": "object",
         "properties": {
           "directory": {
-            "description": "Working directory; defaults to cwd",
+            "description": "Working directory (defaults to cwd)",
             "type": "string"
           }
         },
@@ -683,7 +683,7 @@
         "type": "object",
         "properties": {
           "model": {
-            "description": "Chat seat as provider:model",
+            "description": "Chat model as provider:model",
             "type": "string"
           },
           "continue": {
@@ -700,8 +700,12 @@
             "description": "Answer one prompt, print it, and exit",
             "type": "string"
           },
+          "record": {
+            "description": "Print the latest session's change record as JSON without a model call",
+            "type": "boolean"
+          },
           "approve": {
-            "description": "Consequential calls: all, ask, or deny",
+            "description": "Approval mode for consequential calls",
             "type": "string",
             "enum": [
               "all",
@@ -710,19 +714,19 @@
             ]
           },
           "budgetTokens": {
-            "description": "Token cap per turn and worker (default 200M; 0 or none disables)",
+            "description": "Token cap per turn and worker (default 200M, 0 or none disables)",
             "type": "string"
           },
           "budgetDailyTokens": {
-            "description": "Token cap per UTC day on this machine (default 2B; 0 or none disables)",
+            "description": "Token cap per UTC day on this machine (default 2B, 0 or none disables)",
             "type": "string"
           },
           "box": {
-            "description": "Run worker tools in a Smithers Cloud workspace: owner/repo/id",
+            "description": "Run worker tools in a Smithers Cloud workspace (owner/repo/id)",
             "type": "string"
           },
           "environment": {
-            "description": "Run the TUI app in a saved execution environment",
+            "description": "Run in a saved execution environment",
             "type": "string"
           },
           "verbose": {

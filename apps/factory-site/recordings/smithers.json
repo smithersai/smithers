@@ -1,0 +1,248 @@
+{
+  "schema": "smithers/explorer/1",
+  "product": "smithers",
+  "variants": [
+    {
+      "profile": "default",
+      "checks": {
+        "compile": true,
+        "acceptance": true,
+        "unit": 4
+      },
+      "demo": [
+        {
+          "values": {
+            "value": 7,
+            "double": 14,
+            "square": 49,
+            "sum": 63
+          },
+          "hits": 0
+        },
+        {
+          "values": {
+            "value": 7,
+            "double": 14,
+            "square": 49,
+            "sum": 63
+          },
+          "hits": 4
+        }
+      ],
+      "steps": [
+        {
+          "id": "contracts-doc",
+          "path": "docs/contracts.md",
+          "key": "key1_5ebb34755b8a6cf10e50db1359a387131396600907282471864b59a2919bf3bc",
+          "sha256": "012e3b19024771bfbfae00f07611548975ca6d397533e7ab4f908e97da1a6439",
+          "text": "# Contracts\n\nA task has id, version, deps of IDs, run(inputs) returning a JSON value and an optional external flag. Expose digest(value) for JSON with canonical object keys, ordered arrays, no undefined, non-finite or cyclic values.\n\n[Reference](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/plan)\n"
+        },
+        {
+          "id": "contracts-test",
+          "path": "tests/contracts.test.mjs",
+          "key": "key1_240b65ee1702b9bc194451a0f58bdb4899128b5151150d0b3f10251010bda169",
+          "sha256": "d4df175e8a89082c7feb6bbc106cd21965949d355c5ccca74c9a796bdc3e033f",
+          "text": "import test from \"node:test\"\nimport assert from \"node:assert/strict\"\nimport {digest} from \"../src/contracts.mjs\"\ntest(\"stable identity\",()=>{\n assert.equal(digest({a:1,b:[2,3]}),digest({b:[2,3],a:1}))\n assert.notEqual(digest([1,2]),digest([2,1]))\n const obj={};obj.self=obj\n for(const x of [obj,NaN,Infinity,new Date(),{x:undefined},Array(2)])assert.throws(()=>digest(x))\n})\n"
+        },
+        {
+          "id": "contracts",
+          "path": "src/contracts.mjs",
+          "key": "key1_0595d6374d1ff8c507428492b18e21c21565cbd08ac6bae29d2b40d66935fffa",
+          "sha256": "ee930fbd0da48bbf401d3ce94bb2846d4cfd554fb893c574fe482cacfbbd7225",
+          "text": "import {createHash} from \"node:crypto\"\nexport function digest(value) {\n const seen=new Set()\n function encode(x){\n if(x===null||typeof x===\"string\"||typeof x===\"boolean\"||Number.isFinite(x))return JSON.stringify(x)\n if(typeof x!==\"object\"||seen.has(x))throw Error(\"Expected JSON\")\n seen.add(x)\n let out\n if(Array.isArray(x)){\n out=\"[\"+Array.from(x,encode).join(\",\")+\"]\"\n }else{\n if(![Object.prototype,null].includes(Object.getPrototypeOf(x)))throw Error(\"Invalid object\")\n out=\"{\"+Object.keys(x).sort().map(k=>JSON.stringify(k)+\":\"+encode(x[k])).join(\",\")+\"}\"\n }\n seen.delete(x);return out\n }\n return createHash(\"sha256\").update(encode(value)).digest(\"hex\")\n}\n"
+        },
+        {
+          "id": "rules",
+          "path": "settings.json",
+          "key": "key1_f5b457567dd358349bd98b31fba991abecc64a5af9c4aec7dd1325c491e04827",
+          "sha256": "92e8889fcd3cd46a1d7d7d596e2801c40c1f384199ea6d2ea8f87ab087b85e23",
+          "text": "{\n  \"jobs\": 4\n}\n"
+        },
+        {
+          "id": "graph-doc",
+          "path": "docs/graph.md",
+          "key": "key1_aa6829db2804640b3db99e5d2e7d43212492a38ebc6a897d1e513f058dd45b74",
+          "sha256": "f24a104cccc3bae26e813babe00d60dfc5c0f2dde54b48c694aa9b86fd221d2f",
+          "text": "# Graph\n\nExport validate(tasks) returning a topological array of original tasks. Reject cycles, dangling edges, duplicate IDs and duplicate edges before execution. Stable input ordering for peers.\n\n[Reference](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/flow)\n"
+        },
+        {
+          "id": "graph-test",
+          "path": "tests/graph.test.mjs",
+          "key": "key1_dbf6b2d9f514f023c680209a5d6564b983cd1ca3992a0a2eb346f46a2dca561b",
+          "sha256": "284cb780602cef72149528f6e6a6167fdf116a2a703c8aa163a5d9ca0d68b728",
+          "text": "import test from \"node:test\"\nimport assert from \"node:assert/strict\"\nimport {validate} from \"../src/graph.mjs\"\ntest(\"topological order\",()=>{\n const task=(id,...deps)=>({id,deps,version:\"v1\",run:()=>1})\n const a=task(\"a\"),b=task(\"b\",\"a\"),c=task(\"c\",\"a\"),d=task(\"d\",\"b\",\"c\")\n assert.deepEqual(validate([d,b,c,a]),[a,b,c,d])\n for(const items of [[a,a],[b],[task(\"b\",\"a\"),task(\"a\",\"b\")],[a,task(\"b\",\"a\",\"a\")]])assert.throws(()=>validate(items))\n})\n"
+        },
+        {
+          "id": "graph",
+          "path": "src/graph.mjs",
+          "key": "key1_9f0f1b72c61f0bad29565d32a5f976e7b6edf6fb6ef8fd8767144c51a79f22a6",
+          "sha256": "d2b4b610bf16dd0662a8bbd5c4c82101e289968b92bd6a645af793b6a89a1466",
+          "text": "export function validate(tasks) {\n const map=new Map(),active=new Set(),done=new Set(),result=[]\n for(const task of tasks){\n if(typeof task.id!==\"string\"||!task.id||map.has(task.id)||!task.version||typeof task.run!==\"function\"||!Array.isArray(task.deps)||new Set(task.deps).size!==task.deps.length)throw Error(\"Invalid task\")\n map.set(task.id,task)\n }\n function visit(id){\n if(active.has(id))throw Error(\"Cycle\")\n if(done.has(id))return\n const task=map.get(id)\n if(!task)throw Error(\"Unknown dependency \"+id)\n active.add(id);task.deps.forEach(visit);active.delete(id)\n done.add(id);result.push(task)\n }\n for(const id of map.keys())visit(id)\n return result\n}\n"
+        },
+        {
+          "id": "journal-doc",
+          "path": "docs/journal.md",
+          "key": "key1_b7beb261fa249fc51442affa5843735d7e322b903af0aa288cf03c24043cd57f",
+          "sha256": "53e0fb8a6d02202bd381e49b865c0bd5ad3c5e0dc60c3a96e18685d32f219f26",
+          "text": "# Journal\n\nExport open(path) returning read(key) and write(key,value) for local persistent JSON evidence. Missing returns undefined. Bind key and content digest. No shared writers.\n\n[Reference](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/journal)\n"
+        },
+        {
+          "id": "journal-test",
+          "path": "tests/journal.test.mjs",
+          "key": "key1_0b8146060813f140c9b921d80d2926d327c4b93882f3d4f2d314e065adb3c7bd",
+          "sha256": "0cef8a856bce67ebdba6ed4ff0443ca31cc57e7fa03c790c47ea92e37c477884",
+          "text": "import test from \"node:test\"\nimport assert from \"node:assert/strict\"\nimport {open} from \"../src/journal.mjs\"\nimport {mkdtempSync,readdirSync,writeFileSync} from \"node:fs\"\nimport {resolve} from \"node:path\"\ntest(\"reopen and reject changed bytes\",()=>{\n const root=mkdtempSync(resolve(\"case-\"))\n assert.equal(open(root).read(\"x\"),undefined)\n open(root).write(\"x\",{count:1});assert.deepEqual(open(root).read(\"x\"),{count:1})\n assert.equal(open(root).read(\"y\"),undefined)\n writeFileSync(resolve(root,readdirSync(root)[0]),'{\"count\":2}')\n assert.throws(()=>open(root).read(\"x\"))\n})\n"
+        },
+        {
+          "id": "journal",
+          "path": "src/journal.mjs",
+          "key": "key1_0e1262e77489424cb2b2279209916e18461a395abec4e064d2d9c72188ed46db",
+          "sha256": "c054d4cef308ffca5675bdde1bad9a17035ebf46a8fb478295678ec6828deebd",
+          "text": "import {digest} from \"./contracts.mjs\"\nimport {mkdirSync,readFileSync,writeFileSync,renameSync} from \"node:fs\"\nimport {join} from \"node:path\"\nimport {randomUUID} from \"node:crypto\"\nexport function open(path){\n mkdirSync(path,{recursive:true,mode:0o700})\n const file=k=>join(path,digest(k)+\".json\")\n return {\n read(key){\n let text\n try{text=readFileSync(file(key),\"utf8\")}catch(err){if(err.code===\"ENOENT\")return undefined;throw err}\n const row=JSON.parse(text)\n if(row.key!==key||digest([key,row.value])!==row.seal)throw Error(\"Invalid evidence\")\n return row.value\n },\n write(key,value){\n const tmp=file(key)+\".\"+randomUUID()\n writeFileSync(tmp,JSON.stringify({key,value,seal:digest([key,value])}),{flag:\"wx\",mode:0o600})\n renameSync(tmp,file(key))\n }\n }\n}\n"
+        },
+        {
+          "id": "integration-doc",
+          "path": "docs/integration.md",
+          "key": "key1_dd9f799566cd16bfd2a9d4725ec7b39aa7b49c8297d90e40c9b72ee1f86f0cbd",
+          "sha256": "e95adaadc8f20a6b702cdaadfd8f140aa9f70ed864453aa8a9d6ae1b0947bee9",
+          "text": "# Integration\n\nExport execute(tasks,path,options={}) returning {values,hits}. Use validate(tasks), open(path) and digest(value). Read jobs from ../settings.json unless options.jobs is given. Schedule each task after only its own deps, bounded by jobs. Pass a map of predecessor results. Key includes id, version, sorted dependencies and their output values. Reject external tasks outright before work.\n\n[Reference](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/engine)\n"
+        },
+        {
+          "id": "integration-test",
+          "path": "tests/integration.test.mjs",
+          "key": "key1_1f99f3e20f99bb71ce2ad0eeacb6137ad13b5fd4c1fd94e75a1440ff750facd1",
+          "sha256": "65ea96d0e2b7ae73e4463ae79aeed7a41ce3022389768654acbf43f9b537d1db",
+          "text": "import test from \"node:test\"\nimport assert from \"node:assert/strict\"\nimport {execute} from \"../src/index.mjs\"\nimport {mkdtempSync} from \"node:fs\"\nimport {resolve} from \"node:path\"\ntest(\"only changed inputs rerun\",async()=>{\n const root=mkdtempSync(resolve(\"dag-\")),calls=[]\n const task=(id,deps,fn)=>({id,deps,version:\"1\",run:inputs=>{calls.push(id);return fn(inputs)}})\n const nodes=[task(\"a\",[],()=>2),task(\"b\",[\"a\"],x=>x.a*3),task(\"c\",[\"a\"],x=>x.a+1),task(\"d\",[\"b\",\"c\"],x=>x.c+x.b)]\n assert.equal((await execute(nodes,root)).values.d,9)\n assert.equal((await execute(nodes,root)).hits,4)\n calls.length=0;nodes[1]={...task(\"b\",[\"a\"],x=>x.a+3),version:\"2\"}\n assert.equal((await execute(nodes,root)).values.d,8)\n assert.deepEqual(calls,[\"b\",\"d\"])\n calls.length=0;await assert.rejects(execute([{...nodes[0],external:true}],root))\n assert.deepEqual(calls,[])\n})\n"
+        },
+        {
+          "id": "integration",
+          "path": "src/index.mjs",
+          "key": "key1_a9096865ffdc9c9656261a4d6557ce189ea92590ebe0ae886345dd794014f3a0",
+          "sha256": "995c168f7cd40e958e9e2c92ff15abc9ac84e714992ef07daa3d0499f77e9703",
+          "text": "import {digest} from \"./contracts.mjs\"\nimport {validate} from \"./graph.mjs\"\nimport {open} from \"./journal.mjs\"\nimport settings from \"../settings.json\" with {type:\"json\"}\nexport async function execute(tasks,path,options={}){\n const ordered=validate(tasks)\n if(ordered.some(t=>t.external))throw Error(\"External effects not supported\")\n const jobs=options.jobs??settings.jobs\n if(!Number.isSafeInteger(jobs)||jobs<1||jobs>64)throw Error(\"Invalid concurrency\")\n const journal=open(path),values=Object.create(null),active=new Set(),waiting=new Set(ordered)\n let hits=0,failure\n async function run(t){\n const inputs=Object.fromEntries(t.deps.map(id=>[id,structuredClone(values[id])]))\n const key=digest({id:t.id,version:t.version,inputs})\n let result=journal.read(key)\n if(result===undefined){\n result=structuredClone(await t.run(inputs))\n journal.write(key,result)\n }else hits++\n values[t.id]=result\n }\n while(waiting.size||active.size){\n for(const task of waiting){\n if(active.size===jobs||failure)break\n if(!task.deps.every(id=>Object.hasOwn(values,id)))continue\n waiting.delete(task)\n const promise=run(task).catch(e=>{failure??={error:e}}).finally(()=>active.delete(promise))\n active.add(promise)\n }\n if(active.size)await Promise.race(active)\n if(failure){await Promise.all(active);throw failure.error}\n }\n return {values,hits}\n}\n"
+        }
+      ]
+    },
+    {
+      "profile": "serial",
+      "checks": {
+        "compile": true,
+        "acceptance": true,
+        "unit": 5
+      },
+      "demo": [
+        {
+          "values": {
+            "value": 7,
+            "double": 14,
+            "square": 49,
+            "sum": 63
+          },
+          "hits": 0
+        },
+        {
+          "values": {
+            "value": 7,
+            "double": 14,
+            "square": 49,
+            "sum": 63
+          },
+          "hits": 4
+        }
+      ],
+      "steps": [
+        {
+          "id": "contracts-doc",
+          "path": "docs/contracts.md",
+          "key": "key1_5ebb34755b8a6cf10e50db1359a387131396600907282471864b59a2919bf3bc",
+          "sha256": "012e3b19024771bfbfae00f07611548975ca6d397533e7ab4f908e97da1a6439",
+          "text": "# Contracts\n\nA task has id, version, deps of IDs, run(inputs) returning a JSON value and an optional external flag. Expose digest(value) for JSON with canonical object keys, ordered arrays, no undefined, non-finite or cyclic values.\n\n[Reference](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/plan)\n"
+        },
+        {
+          "id": "contracts-test",
+          "path": "tests/contracts.test.mjs",
+          "key": "key1_240b65ee1702b9bc194451a0f58bdb4899128b5151150d0b3f10251010bda169",
+          "sha256": "d4df175e8a89082c7feb6bbc106cd21965949d355c5ccca74c9a796bdc3e033f",
+          "text": "import test from \"node:test\"\nimport assert from \"node:assert/strict\"\nimport {digest} from \"../src/contracts.mjs\"\ntest(\"stable identity\",()=>{\n assert.equal(digest({a:1,b:[2,3]}),digest({b:[2,3],a:1}))\n assert.notEqual(digest([1,2]),digest([2,1]))\n const obj={};obj.self=obj\n for(const x of [obj,NaN,Infinity,new Date(),{x:undefined},Array(2)])assert.throws(()=>digest(x))\n})\n"
+        },
+        {
+          "id": "contracts",
+          "path": "src/contracts.mjs",
+          "key": "key1_0595d6374d1ff8c507428492b18e21c21565cbd08ac6bae29d2b40d66935fffa",
+          "sha256": "ee930fbd0da48bbf401d3ce94bb2846d4cfd554fb893c574fe482cacfbbd7225",
+          "text": "import {createHash} from \"node:crypto\"\nexport function digest(value) {\n const seen=new Set()\n function encode(x){\n if(x===null||typeof x===\"string\"||typeof x===\"boolean\"||Number.isFinite(x))return JSON.stringify(x)\n if(typeof x!==\"object\"||seen.has(x))throw Error(\"Expected JSON\")\n seen.add(x)\n let out\n if(Array.isArray(x)){\n out=\"[\"+Array.from(x,encode).join(\",\")+\"]\"\n }else{\n if(![Object.prototype,null].includes(Object.getPrototypeOf(x)))throw Error(\"Invalid object\")\n out=\"{\"+Object.keys(x).sort().map(k=>JSON.stringify(k)+\":\"+encode(x[k])).join(\",\")+\"}\"\n }\n seen.delete(x);return out\n }\n return createHash(\"sha256\").update(encode(value)).digest(\"hex\")\n}\n"
+        },
+        {
+          "id": "rules",
+          "path": "settings.json",
+          "key": "key1_f5b457567dd358349bd98b31fba991abecc64a5af9c4aec7dd1325c491e04827",
+          "sha256": "92e8889fcd3cd46a1d7d7d596e2801c40c1f384199ea6d2ea8f87ab087b85e23",
+          "text": "{\n  \"jobs\": 4\n}\n"
+        },
+        {
+          "id": "graph-doc",
+          "path": "docs/graph.md",
+          "key": "key1_aa6829db2804640b3db99e5d2e7d43212492a38ebc6a897d1e513f058dd45b74",
+          "sha256": "f24a104cccc3bae26e813babe00d60dfc5c0f2dde54b48c694aa9b86fd221d2f",
+          "text": "# Graph\n\nExport validate(tasks) returning a topological array of original tasks. Reject cycles, dangling edges, duplicate IDs and duplicate edges before execution. Stable input ordering for peers.\n\n[Reference](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/flow)\n"
+        },
+        {
+          "id": "graph-test",
+          "path": "tests/graph.test.mjs",
+          "key": "key1_dbf6b2d9f514f023c680209a5d6564b983cd1ca3992a0a2eb346f46a2dca561b",
+          "sha256": "284cb780602cef72149528f6e6a6167fdf116a2a703c8aa163a5d9ca0d68b728",
+          "text": "import test from \"node:test\"\nimport assert from \"node:assert/strict\"\nimport {validate} from \"../src/graph.mjs\"\ntest(\"topological order\",()=>{\n const task=(id,...deps)=>({id,deps,version:\"v1\",run:()=>1})\n const a=task(\"a\"),b=task(\"b\",\"a\"),c=task(\"c\",\"a\"),d=task(\"d\",\"b\",\"c\")\n assert.deepEqual(validate([d,b,c,a]),[a,b,c,d])\n for(const items of [[a,a],[b],[task(\"b\",\"a\"),task(\"a\",\"b\")],[a,task(\"b\",\"a\",\"a\")]])assert.throws(()=>validate(items))\n})\n"
+        },
+        {
+          "id": "graph",
+          "path": "src/graph.mjs",
+          "key": "key1_9f0f1b72c61f0bad29565d32a5f976e7b6edf6fb6ef8fd8767144c51a79f22a6",
+          "sha256": "d2b4b610bf16dd0662a8bbd5c4c82101e289968b92bd6a645af793b6a89a1466",
+          "text": "export function validate(tasks) {\n const map=new Map(),active=new Set(),done=new Set(),result=[]\n for(const task of tasks){\n if(typeof task.id!==\"string\"||!task.id||map.has(task.id)||!task.version||typeof task.run!==\"function\"||!Array.isArray(task.deps)||new Set(task.deps).size!==task.deps.length)throw Error(\"Invalid task\")\n map.set(task.id,task)\n }\n function visit(id){\n if(active.has(id))throw Error(\"Cycle\")\n if(done.has(id))return\n const task=map.get(id)\n if(!task)throw Error(\"Unknown dependency \"+id)\n active.add(id);task.deps.forEach(visit);active.delete(id)\n done.add(id);result.push(task)\n }\n for(const id of map.keys())visit(id)\n return result\n}\n"
+        },
+        {
+          "id": "journal-doc",
+          "path": "docs/journal.md",
+          "key": "key1_b7beb261fa249fc51442affa5843735d7e322b903af0aa288cf03c24043cd57f",
+          "sha256": "53e0fb8a6d02202bd381e49b865c0bd5ad3c5e0dc60c3a96e18685d32f219f26",
+          "text": "# Journal\n\nExport open(path) returning read(key) and write(key,value) for local persistent JSON evidence. Missing returns undefined. Bind key and content digest. No shared writers.\n\n[Reference](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/journal)\n"
+        },
+        {
+          "id": "journal-test",
+          "path": "tests/journal.test.mjs",
+          "key": "key1_0b8146060813f140c9b921d80d2926d327c4b93882f3d4f2d314e065adb3c7bd",
+          "sha256": "0cef8a856bce67ebdba6ed4ff0443ca31cc57e7fa03c790c47ea92e37c477884",
+          "text": "import test from \"node:test\"\nimport assert from \"node:assert/strict\"\nimport {open} from \"../src/journal.mjs\"\nimport {mkdtempSync,readdirSync,writeFileSync} from \"node:fs\"\nimport {resolve} from \"node:path\"\ntest(\"reopen and reject changed bytes\",()=>{\n const root=mkdtempSync(resolve(\"case-\"))\n assert.equal(open(root).read(\"x\"),undefined)\n open(root).write(\"x\",{count:1});assert.deepEqual(open(root).read(\"x\"),{count:1})\n assert.equal(open(root).read(\"y\"),undefined)\n writeFileSync(resolve(root,readdirSync(root)[0]),'{\"count\":2}')\n assert.throws(()=>open(root).read(\"x\"))\n})\n"
+        },
+        {
+          "id": "journal",
+          "path": "src/journal.mjs",
+          "key": "key1_0e1262e77489424cb2b2279209916e18461a395abec4e064d2d9c72188ed46db",
+          "sha256": "c054d4cef308ffca5675bdde1bad9a17035ebf46a8fb478295678ec6828deebd",
+          "text": "import {digest} from \"./contracts.mjs\"\nimport {mkdirSync,readFileSync,writeFileSync,renameSync} from \"node:fs\"\nimport {join} from \"node:path\"\nimport {randomUUID} from \"node:crypto\"\nexport function open(path){\n mkdirSync(path,{recursive:true,mode:0o700})\n const file=k=>join(path,digest(k)+\".json\")\n return {\n read(key){\n let text\n try{text=readFileSync(file(key),\"utf8\")}catch(err){if(err.code===\"ENOENT\")return undefined;throw err}\n const row=JSON.parse(text)\n if(row.key!==key||digest([key,row.value])!==row.seal)throw Error(\"Invalid evidence\")\n return row.value\n },\n write(key,value){\n const tmp=file(key)+\".\"+randomUUID()\n writeFileSync(tmp,JSON.stringify({key,value,seal:digest([key,value])}),{flag:\"wx\",mode:0o600})\n renameSync(tmp,file(key))\n }\n }\n}\n"
+        },
+        {
+          "id": "integration-doc",
+          "path": "docs/integration.md",
+          "key": "key1_c6449dd4fba4b10b1c45774cbe616b5314e5a1b51dbf0053fc5c6084b85a8d78",
+          "sha256": "4beebe5c6b13c85720b8f2d5df2a854286857f9215206ececb5522f9c8f1b7e2",
+          "text": "# Integration\n\nExport execute(tasks,path,options={}) returning {values,hits}. Use validate(tasks), open(path) and digest(value). Read jobs from ../settings.json unless options.jobs is given. Schedule each task after only its own deps, bounded by jobs. Pass a map of predecessor results. Key includes id, version, sorted dependencies and their output values. Reject external tasks outright before work.\n\n[Reference](https://github.com/smithersai/smithers/tree/2687a4663539d6f7d09d87c3de0967fe33e05e9a/packages/smithers/flows/engine)\n\nForce a deterministic single worker even when jobs is higher. Respect all other behavior. Test peak concurrency of one on independent tasks.\n"
+        },
+        {
+          "id": "integration-test",
+          "path": "tests/integration.test.mjs",
+          "key": "key1_b7784e62c177b2d83851b0e4790928c28e161e2b4fed15cf07c3ffa6e5d34ca2",
+          "sha256": "d5bfb0f6c01b8956b8cd2353e2da333feb1c120fb003abf9159ffcb01fef39a2",
+          "text": "import test from \"node:test\"\nimport assert from \"node:assert/strict\"\nimport {execute} from \"../src/index.mjs\"\nimport {mkdtempSync} from \"node:fs\"\nimport {resolve} from \"node:path\"\ntest(\"only changed inputs rerun\",async()=>{\n const root=mkdtempSync(resolve(\"dag-\")),calls=[]\n const task=(id,deps,fn)=>({id,deps,version:\"1\",run:inputs=>{calls.push(id);return fn(inputs)}})\n const nodes=[task(\"a\",[],()=>2),task(\"b\",[\"a\"],x=>x.a*3),task(\"c\",[\"a\"],x=>x.a+1),task(\"d\",[\"b\",\"c\"],x=>x.c+x.b)]\n assert.equal((await execute(nodes,root)).values.d,9)\n assert.equal((await execute(nodes,root)).hits,4)\n calls.length=0;nodes[1]={...task(\"b\",[\"a\"],x=>x.a+3),version:\"2\"}\n assert.equal((await execute(nodes,root)).values.d,8)\n assert.deepEqual(calls,[\"b\",\"d\"])\n calls.length=0;await assert.rejects(execute([{...nodes[0],external:true}],root))\n assert.deepEqual(calls,[])\n})\ntest(\"serial mode never overlaps\",async()=>{\n let peak=0,n=0\n const root=mkdtempSync(resolve(\"sequential-\"))\n await execute([\"a\",\"b\"].map(id=>({id,version:\"v\",deps:[],run:async()=>{peak=Math.max(++n,peak);await new Promise(r=>setTimeout(r,10));n--;return id}})),root,{jobs:2})\n assert.equal(peak,1)\n})\n"
+        },
+        {
+          "id": "integration",
+          "path": "src/index.mjs",
+          "key": "key1_d0efd3913566705cf7eaf64a17302e87ddb6667573062e39262010d42d39cea9",
+          "sha256": "b41f910741d086775928303a99220ade08b451a315bdbc04c281b1851cc3f212",
+          "text": "import {digest} from \"./contracts.mjs\"\nimport {validate} from \"./graph.mjs\"\nimport {open} from \"./journal.mjs\"\nimport settings from \"../settings.json\" with {type:\"json\"}\nexport async function execute(tasks,path,options={}){\n const ordered=validate(tasks)\n if(ordered.some(t=>t.external))throw Error(\"External effects not supported\")\n const jobs=1\n if(!Number.isSafeInteger(jobs)||jobs<1||jobs>64)throw Error(\"Invalid concurrency\")\n const journal=open(path),values=Object.create(null),active=new Set(),waiting=new Set(ordered)\n let hits=0,failure\n async function run(t){\n const inputs=Object.fromEntries(t.deps.map(id=>[id,structuredClone(values[id])]))\n const key=digest({id:t.id,version:t.version,inputs})\n let result=journal.read(key)\n if(result===undefined){\n result=structuredClone(await t.run(inputs))\n journal.write(key,result)\n }else hits++\n values[t.id]=result\n }\n while(waiting.size||active.size){\n for(const task of waiting){\n if(active.size===jobs||failure)break\n if(!task.deps.every(id=>Object.hasOwn(values,id)))continue\n waiting.delete(task)\n const promise=run(task).catch(e=>{failure??={error:e}}).finally(()=>active.delete(promise))\n active.add(promise)\n }\n if(active.size)await Promise.race(active)\n if(failure){await Promise.all(active);throw failure.error}\n }\n return {values,hits}\n}\n"
+        }
+      ]
+    }
+  ]
+}

@@ -8,6 +8,9 @@ const colors = (palette: Record<PaperRole, string>) => `
   --paper: ${palette.paper}; --surface: ${palette.surface}; --wash: ${palette.wash};
   --ink: ${palette.ink}; --muted: ${palette.muted}; --line: ${palette.line};
   --rule: ${palette.rule}; --focus: ${palette.focus}; --green: ${palette.success};
+  --sm-ran: ${palette.ran}; --sm-run: ${palette.run}; --sm-success: ${palette.success};
+  --sm-warning: ${palette.warning}; --sm-ink: ${palette.ink};
+  --signal: ${palette.signal}; --on-signal: ${palette.onSignal}; --accent: ${palette.brand}; --grid-dot: ${palette.gridDot};
   --bad: ${palette.danger}; --warning: ${palette.warning}; --run: ${palette.run}; --ran: ${palette.ran};`
 
 export const tokens = `

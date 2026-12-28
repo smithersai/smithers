@@ -2,6 +2,10 @@
 
 Continuous metrics and Lighthouse-style hill climbing for every repository on Smithers (`wevm/uphill`).
 
+## Smithers product health
+
+The [product report](../../../../.agents/uphill/product/README.md) uses the shared Uphill gauges and feed format for flow execution, journal latency, predictive CI and scripted agent behavior. The scheduled reliability benchmark saves an offline HTML report and a JSON export. Open the report to rank opportunities and compare two runs on the same hardware.
+
 ## Plugin (`plugins/uphill/`)
 
 Built as a first-party UI plugin on the public `@smthrs/plugin` interface (ruling PLUGIN-1, [plugins](plugins.md)):

@@ -15,7 +15,7 @@ import { type CachedResult, entryLimit, openCache, outputMemberLimit, sanitizeKe
 let root: string
 
 beforeEach(async () => {
-  root = await Fs.mkdtemp(NodePath.join(Os.tmpdir(), "smithers-build-cache-entry-"))
+  root = await Fs.realpath(await Fs.mkdtemp(NodePath.join(Os.tmpdir(), "smithers-build-cache-entry-")))
 })
 
 afterEach(async () => {

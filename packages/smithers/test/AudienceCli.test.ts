@@ -47,6 +47,24 @@ const invoke = async (args: Array<string>, env: Record<string, string>, terminal
 }
 
 describe("audience-aware public CLI", { timeout: 90_000 }, () => {
+  it("shows Smithers Agent in root help and explains the coding defaults", async () => {
+    const root = await invoke(["--help"], {})
+    expect(root.stdout).toMatch(/^\s+code\s+Start Smithers Agent/m)
+    const help = await invoke(["code", "--help"], {})
+    expect(help.code, help.stdout + help.stderr).toBe(0)
+    expect(help.stdout).toContain("Usage: smthrs code [directory]")
+    expect(help.stdout).toContain("--approve ask")
+    expect(help.stdout).toContain("--approve deny")
+    expect(help.stdout).toContain("--record")
+    expect(help.stdout).toContain("--print, -p")
+    const tui = await invoke(["tui", "-h"], {})
+    expect(tui.stdout).toContain("--record")
+    expect(tui.stdout).not.toContain("--approve deny")
+    const agent = await invoke(["agent", "--help"], {})
+    expect(agent.stdout).toContain("Usage: smthrs agent")
+    expect(agent.stdout).not.toContain("--record")
+  })
+
   it("omits deferred groups from discovery while explicit help still resolves", async () => {
     const help = await invoke(["--help"], {})
     const manifest = await invoke(["--llms-full", "--format", "json"], {})

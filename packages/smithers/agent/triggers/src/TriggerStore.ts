@@ -33,6 +33,8 @@ export interface Registered extends Trigger {
   readonly revision: number
   readonly lastFiredAt?: number | undefined
   readonly registeredAt?: number | undefined
+  /** Store clock at the last disabled-to-enabled transition. Catch-up starts no earlier than this. */
+  readonly resumedAt?: number | undefined
 }
 /**
  * One scheduled occurrence of a trigger, addressed by its occurrence

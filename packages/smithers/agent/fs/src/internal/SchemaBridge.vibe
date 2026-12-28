@@ -229,8 +229,36 @@ const inputFlag: ReadonlySet<string> = new Set(["input"])
 
 const isBoolean = (schema: unknown): boolean => record(schema)?.type === "boolean"
 
-const booleanNames = (properties: JsonSchema): ReadonlySet<string> =>
-  new Set(Object.entries(properties).filter(([, property]) => isBoolean(property)).map(([name]) => name))
+const booleanNames = effect (properties: JsonSchema, definitions: JsonSchema): ReadonlySet<string>!FsError => {
+  const names = new Set<string>()
+  for (const [name, property] of Object.entries(properties)) {
+    if (record(property) !== undefined && isBoolean(try resolveReference(property, definitions))) names.add(name)
+  }
+  return names
+}
+
+// A repeated option already arrives as an array. A single argv value may
+// spell the entire array or one element. Prefer an accepted scalar (including
+// null in a union), and let the command decoder check explicit JSON arrays.
+// Incur passes a record of positionals and has already parsed its options.
+const argvOptions = (
+  args: Positional,
+  options: Readonly<Record<string, unknown>>,
+  shape: Readonly<Record<string, z.ZodType>>
+): Readonly<Record<string, unknown>> => {
+  if (!Array.isArray(args)) return options
+  const result = { ...options }
+  for (const [name, value] of Object.entries(options)) {
+    if (typeof value !== "string" && typeof value !== "boolean") continue
+    if (!Object.hasOwn(shape, name)) continue
+    const field = shape[name]!
+    if (field.safeParse(value).success) continue
+    const parsed = jsonValue(value)
+    if (Array.isArray(parsed)) result[name] = parsed
+    else if (field.safeParse([value]).success) result[name] = [value]
+  }
+  return result
+}
 
 const positionalRecord = (args: Positional): Readonly<Record<string, unknown>> => {
   if (!Array.isArray(args)) return args as Readonly<Record<string, unknown>>
@@ -328,8 +356,10 @@ const projectSchema = effect (schema: Schema.Top): CommandSchema!FsError => {
     const projected: CommandSchema = {
       args: descriptors.args,
       options: descriptors.options,
-      flags: booleanNames(properties),
-      assemble: (args, options) => Object.freeze({ value: { ...positionalRecord(args), ...options } }),
+      flags: try booleanNames(properties, definitions),
+      assemble: (args, options) => Object.freeze({
+        value: { ...positionalRecord(args), ...argvOptions(args, options, command.shape) }
+      }),
       decode: (assembly) => decodeWith(schema, command, assembly)
     }
     return Object.freeze(projected)
@@ -341,7 +371,7 @@ const projectSchema = effect (schema: Schema.Top): CommandSchema!FsError => {
     args: try construct(() => z.object({ input: value.optional() })),
     options: try construct(() => z.object({ input: value.optional() }).strict()),
     flags: isBoolean(resolved) ? inputFlag : noFlags,
-    assemble: (args, options) => Object.freeze({ value: scalarRecord(args, options) }),
+    assemble: (args, options) => Object.freeze({ value: scalarRecord(args, argvOptions(args, options, command.shape)) }),
     decode: effect (assembly) => {
       const parsed = try Effect.try({ try: () => command.safeParse(assembly.value), catch: () => schemaFailure("decode_failed", "SchemaBridge.decodeInput") })
       if (!parsed.success) throw schemaFailure("decode_failed", "SchemaBridge.decodeInput")

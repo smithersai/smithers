@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import { afterEach, describe, expect, test } from "bun:test";
-import { installDarkThemeStyles, removeDarkThemeStyles } from "./theme-test-utils";
+import { installDarkThemeStyles, paper, removeDarkThemeStyles } from "./theme-test-utils";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import {
@@ -162,6 +162,6 @@ describe("ChangeSummary", () => {
     document.documentElement.dataset.theme = "dark";
     await render(<ChangeSummary additions={1} deletions={0} filesChanged={1} />);
     const element = container!.querySelector<HTMLElement>(".sui-changesum-add")!;
-    expect(getComputedStyle(element).color).toBe("#7fbfb3");
+    expect(getComputedStyle(element).color).toBe(paper.dark.success);
   });
 });

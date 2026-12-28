@@ -263,6 +263,15 @@ const inconclusive = (request: ScoreRequest, reason: string, at: string): Observ
 // a failure with no path leaves a caller nothing to branch on but prose.
 const casePath = (name: string): string => `cases['${name}']`
 
+// A value from an executor or batch adapter can itself fail to stringify.
+const diagnostic = (value: unknown): string => {
+  try {
+    return String(value)
+  } catch {
+    return "[unprintable value]"
+  }
+}
+
 // The executor boundary handles every non-interruption cause, not only typed
 // failures: an executor that wraps a parser in `Effect.sync` dies with a
 // defect, and one case's defect must not abort its siblings or the report.
@@ -280,7 +289,7 @@ const caseError = (suiteCase: Case, cause: Cause.Cause<unknown>): EvalError => {
     })
     : new EvalError({
       code: "executor",
-      message: flattenControlCharacters(`Target failed for case '${suiteCase.name}': ${String(reason)}`),
+      message: flattenControlCharacters(`Target failed for case '${suiteCase.name}': ${diagnostic(reason)}`),
       path: casePath(suiteCase.name),
       cause: reason
     })
@@ -417,7 +426,7 @@ const observationFor = (request: ScoreRequest, result: ScoreObservation, at: str
   if (kind !== "score" && kind !== "inconclusive") {
     return inconclusive(
       request,
-      boundedReason(`Scorer ${label(request.binding)} returned an unusable observation kind '${String(kind)}'`),
+      boundedReason(`Scorer ${label(request.binding)} returned an unusable observation kind '${diagnostic(kind)}'`),
       at
     )
   }
@@ -435,7 +444,7 @@ const observationFor = (request: ScoreRequest, result: ScoreObservation, at: str
   if (typeof score !== "number" || !Number.isFinite(score) || score < 0 || score > 1) {
     return inconclusive(
       request,
-      boundedReason(`Scorer ${label(request.binding)} returned a score outside [0, 1]: ${String(score)}`),
+      boundedReason(`Scorer ${label(request.binding)} returned a score outside [0, 1]: ${diagnostic(score)}`),
       at
     )
   }
@@ -694,6 +703,15 @@ const scoreOrderOnly = (
     const results = yield* Effect.suspend(() => scorer.runBatch(jobs, { concurrency })).pipe(
       Effect.catchCause((cause) => batchFallback(jobs, cause))
     )
+    if (!Array.isArray(results)) {
+      return yield* Effect.fail(
+        new EvalError({
+          code: "scorer_protocol",
+          message: "Order-only scorer batch must return an array",
+          path: "runBatch"
+        })
+      )
+    }
     if (results.length !== jobs.length) {
       return yield* Effect.fail(
         new EvalError({

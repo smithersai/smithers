@@ -38,22 +38,43 @@ const readCi = (): { readonly on: Readonly<Record<string, unknown>>; readonly jo
   return ci
 }
 
+// The generator emits a single command with one or more quoted targets.
+// Use the same grammar for gate ownership and the command allowlist below.
+const targetCommand =
+  /^pnpm exec smthrs (build|test|lint|docs|review|ci)((?: '\/\/[^']*')+)( --jobs \d+)?( --shard \$\{\{ matrix\.shard \}\}\/[1-9]\d*( --timings '[A-Za-z0-9._\/-]+')?)?( --known-red '\.github\/ci-known-red\.json')?( --skip-other-hosts)? --verbose$/
+
+const testTargets = (run: string): ReadonlyArray<string> => {
+  const match = targetCommand.exec(run)
+  if (match?.[1] !== "test") return []
+  // Keep duplicates so a target repeated in the same plan fails the ownership check.
+  return Array.from(match[2]!.matchAll(/'([^']+)'/g), (label) => label[1]!)
+}
+
 describe("ci conformance", () => {
+  it("counts each exact test target in a shared Smithers plan", () => {
+    const pack = "//.smithers/flows:pack"
+    const docs = "//.smithers/flows:packageDocs"
+    const run = `pnpm exec smthrs test '${docs}' '${pack}' --jobs 2 --known-red '.github/ci-known-red.json' --verbose`
+    assert.deepEqual(testTargets(run), [docs, pack])
+    assert.deepEqual(testTargets(run.replace(docs, pack)), [pack, pack])
+    assert.deepEqual(testTargets(run.replace(" test ", " build ")), [])
+    assert.deepEqual(testTargets(`echo setup\n${run}`), [])
+    assert.deepEqual(testTargets(`${run} || true`), [])
+  })
+
   it("workspace, script, docs and repository gates can start independently", () => {
     const ci = readCi()
-    const commands = [
-      ci.jobs.test!.steps.find((step) => step.name === "Workspace targets")!.run!,
-      "pnpm exec smthrs test '//.smithers/flows:issueClaim'",
-      "pnpm exec smthrs test '//.smithers/flows:packageDocs' --known-red '.github/ci-known-red.json' --verbose",
-      "pnpm exec smthrs test '//.smithers/flows:pack'"
-    ]
-    const owners = commands.map((command) => {
-      const matches = Object.entries(ci.jobs).flatMap(([id, job]) =>
-        job.steps
-          .filter((step) => step.run?.startsWith(command))
-          .map((step) => ({ id, job, step }))
-      )
-      assert.equal(matches.length, 1, `${command} must run exactly once`)
+    const workspace = ci.jobs.test!.steps.find((step) => step.name === "Workspace targets")!.run!
+    const commands = Object.entries(ci.jobs).flatMap(([id, job]) =>
+      job.steps.flatMap((step) => {
+        if (step.run === workspace) return [{ id, job, step, target: workspace }]
+        return testTargets(step.run ?? "").map((target) => ({ id, job, step, target }))
+      })
+    )
+    const gates = [workspace, "//.smithers/flows:issueClaim", "//.smithers/flows:packageDocs", "//.smithers/flows:pack"]
+    const owners = gates.map((gate) => {
+      const matches = commands.filter(({ target }) => target === gate)
+      assert.equal(matches.length, 1, `${gate} must run exactly once`)
       const { id, job, step } = matches[0]!
       assert.equal(job["runs-on"], "ubuntu-latest")
       assert.equal(job.needs, undefined, `${id} must not wait behind another gate`)
@@ -151,7 +172,15 @@ describe("ci conformance", () => {
       const manifest = JSON.parse(readFileSync(join(packagesDir, name, "package.json"), "utf8")) as {
         readonly scripts?: Record<string, string>
       }
-      assert.match((manifest.scripts?.test)!, /^vitest(?: run)?$/, `packages/${name}/package.json scripts.test`)
+      // The migration notice tests the installed ESM and CommonJS entries.
+      // Require a fresh build and an unfiltered suite even if dist/ already exists.
+      if (name === "smthrs-deprecation") {
+        assert.equal(manifest.scripts?.build, "node scripts/build.mjs")
+        assert.equal(manifest.scripts?.test, "node scripts/build.mjs && vitest")
+        assert.equal(manifest.scripts?.coverage, "node scripts/build.mjs && vitest --coverage")
+      } else {
+        assert.match((manifest.scripts?.test)!, /^vitest(?: run)?$/, `packages/${name}/package.json scripts.test`)
+      }
     })
   }
 
@@ -220,9 +249,8 @@ describe("ci conformance", () => {
     // programs colocated with the packages they teach, and the eval suites
     // live beside what they measure: the benchmark rigs under the agent
     // harness and the review seeded-bug suite under the review flow. All are
-    // private and unpublished;
-    // the agent regression suite is the one nested member the universe
-    // derivation names as a non-library.
+    // private and unpublished. The inventory names the agent regression
+    // suite and SWE-bench as non-libraries and keeps both in the manifest list.
     //
     // Widened again (2026-11-11, a5af12ec5327): `.smithers/flows/review` is
     // `@smthrs/review`, the review flow whose package root exports its rounds
@@ -398,6 +426,7 @@ describe("ci conformance", () => {
     for (const command of [
       "pnpm install --frozen-lockfile --ignore-scripts",
       "pnpm exec smthrs test '//.smithers/flows:issueClaim' --known-red '.github/ci-known-red.json' --verbose",
+      "pnpm exec smthrs test '//.smithers/flows:packageDocs' --known-red '.github/ci-known-red.json' --verbose",
       "pnpm exec smthrs test '//packages/repo-targets:webBundleContract' --known-red '.github/ci-known-red.json' --verbose",
       "jj git init --colocate"
     ]) assert.ok(commands.includes(command), command)
@@ -455,7 +484,7 @@ describe("ci conformance", () => {
       .flatMap((step) => step.run === undefined || step.run.includes("\n") ? [] : [step.run])
     assert.ok(commands.length > 0)
     const derived = [
-      /^pnpm exec smthrs (?:build|test|lint|docs|review|ci)(?: '\/\/[^']*')+( --jobs \d+)?( --shard \$\{\{ matrix\.shard \}\}\/[1-9]\d*( --timings '[A-Za-z0-9._\/-]+')?)?( --known-red '\.github\/ci-known-red\.json')?( --skip-other-hosts)? --verbose$/,
+      targetCommand,
       /^pnpm install --frozen-lockfile --ignore-scripts$/,
       /^rustup toolchain install$/,
       /^jj git init --colocate$/
@@ -523,11 +552,31 @@ describe("ci conformance", () => {
     assert.ok(Object.hasOwn(ci.on, "pull_request"))
     for (const [id, job] of Object.entries(ci.jobs)) {
       assert.equal(job.if, undefined, `${id} must run on pushes and pull requests`)
+      const remembersAttempts = ["test", "scripts", "apps-e2e"].includes(id)
+      const attempts = job.steps.filter((step) => step.name?.endsWith("attempt times"))
+      if (remembersAttempts) {
+        assert.deepEqual(attempts.map((step) => step.name), [
+          "Restore attempt times", "Apply attempt times", "Collect attempt times", "Save attempt times"
+        ])
+        const checks = job.steps.filter((step) => step.run?.startsWith("pnpm exec smthrs "))
+        assert.ok(checks.length > 0)
+        for (const check of checks) {
+          assert.ok(job.steps.indexOf(attempts[1]!) < job.steps.indexOf(check))
+          assert.ok(job.steps.indexOf(check) < job.steps.indexOf(attempts[2]!))
+        }
+        const partition = id === "test" ? "${{ matrix.shard }}" : "single"
+        const prefix = "smthrs-attempts-v1-${{ github.job }}-" + partition + "-"
+        assert.equal(attempts[0]?.with?.["restore-keys"], prefix)
+        assert.equal(attempts[3]?.with?.["key"], prefix + "${{ github.run_id }}-${{ github.run_attempt }}")
+      } else {
+        assert.equal(attempts.length, 0)
+      }
       for (const step of job.steps) {
         const artifact = /^(?:Collect|Upload) (?:ci-test-tier-evidence|apps-e2e-artifacts|apps-browser-[123]-artifacts|smthrs results)$/.test(step.name ?? "")
         // A gate runs after an earlier red gate, never after failed setup (#2071).
         const gate = step.run?.startsWith("pnpm exec smthrs ") === true
-        const attempt = id === "test" && /^(?:Restore|Apply|Collect|Save) attempt times$/.test(step.name ?? "")
+        const attempt = remembersAttempts &&
+          /^(?:Restore|Apply|Collect|Save) attempt times$/.test(step.name ?? "")
         if (attempt) {
           const branch = "github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
           const prerequisite = step.name === "Collect attempt times" ? "setup" :

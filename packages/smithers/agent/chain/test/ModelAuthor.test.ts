@@ -110,6 +110,18 @@ describe("ModelAuthor", () => {
     })
   })
 
+  it("drops empty context lines and keeps the nonempty lines in order", () => {
+    const request = ModelAuthor.requestFor(config)({ context: ["a", "", " ", "b", ""], prefix: "P" })
+    expect(request.messages[0]).toMatchObject({
+      content: [{ text: "a", type: "text" }, { text: " ", type: "text" }, { text: "b", type: "text" }]
+    })
+  })
+
+  it("uses the placeholder when every context line is empty", () => {
+    const request = ModelAuthor.requestFor(config)({ context: ["", ""], prefix: "P" })
+    expect(request.messages[0]).toMatchObject({ content: [{ text: "(no context was provided)", type: "text" }] })
+  })
+
   it("passes explicit generation params through", () => {
     const params = ModelRequest.GenerationParams.make({ maxTokens: 64, temperature: 0 })
     const request = ModelAuthor.requestFor({ ...config, params })({ context: ["x"], prefix: "P" })

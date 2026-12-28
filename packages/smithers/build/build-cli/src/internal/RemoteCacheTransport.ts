@@ -165,20 +165,18 @@ export const createEndpointTransport = async (options: {
         undiciInit.body = init.body as NonNullable<UndiciRequestInit["body"]>
       }
       if (init.signal !== undefined && init.signal !== null) undiciInit.signal = init.signal
-      const response = await undiciFetch(url, undiciInit)
-      return {
-        status: response.status,
-        headers: response.headers,
-        body: response.body as ReadableStream<Uint8Array> | null
-      }
+      // Undici cancels an unread stream when its Response is collected.
+      // Keep the owner alive until the caller consumes or discards the body.
+      // Node and the ambient web types declare different BYOB overloads.
+      const response = await undiciFetch(url, undiciInit) as TransportResponse
+      return response
     },
     close: async () => {
       if (pool === undefined || pool.destroyed) return
       let timer: ReturnType<typeof setTimeout> | undefined
       try {
-        const closing = pool.close().catch(() => undefined)
         await Promise.race([
-          closing,
+          pool.close(),
           new Promise<void>((resolve) => {
             timer = setTimeout(resolve, 250)
           })
@@ -244,6 +242,8 @@ export const makeFastAdaptiveLimiter = (
     throw new TypeError("limiter permits must be a positive integer")
   }
   let capacity = initial
+  let confirmed = initial
+  let latestTicket = 0
   let seenBusy = false
   let active = 0
   let streak = 0
@@ -255,10 +255,16 @@ export const makeFastAdaptiveLimiter = (
     readonly start: () => void
   }
 
-  const waiting: Array<Waiter> = []
+  let waiting: Array<Waiter> = []
+
+  // A restore can discover chunks after a later tree fills the queue. If
+  // it probes a new slot, a 429 puts it to sleep behind that whole tree.
+  // Keep its place until a confirmed slot opens. A single restore can
+  // still use the entire window, including the newly added slots.
+  const available = (ticket: number): boolean => active < capacity && (active < confirmed || ticket >= latestTicket)
 
   const wake = (): void => {
-    while (active < capacity && waiting.length > 0) {
+    while (waiting.length > 0 && available(waiting[0]!.priority)) {
       active += 1
       waiting.shift()!.start()
     }
@@ -270,13 +276,14 @@ export const makeFastAdaptiveLimiter = (
     signal?: AbortSignal
   ): Promise<A> => {
     if (signal?.aborted) throw signal.reason ?? new LookupCancelled({ reason: "aborted" })
-    if (active < capacity && waiting.length === 0) {
+    latestTicket = Math.max(latestTicket, priority)
+    if (waiting.length === 0 && available(priority)) {
       active += 1
     } else {
       await new Promise<void>((resolve, reject) => {
         const onAbort = (): void => {
-          const index = waiting.indexOf(entry)
-          if (index >= 0) waiting.splice(index, 1)
+          waiting = waiting.filter((waiter) => waiter !== entry)
+          wake()
           reject(signal?.reason ?? new LookupCancelled({ reason: "aborted" }))
         }
         const entry: Waiter = {
@@ -319,16 +326,21 @@ export const makeFastAdaptiveLimiter = (
       if (startedInEpoch !== halvings) return
       halvings += 1
       capacity = Math.max(1, Math.ceil(capacity / 2))
+      confirmed = Math.min(confirmed, capacity)
     },
     admitted: (): void => {
       streak += 1
+      if (streak === capacity && confirmed < capacity) {
+        confirmed = capacity
+        wake()
+      }
       if (capacity >= maximum) return
       if (!seenBusy) {
         // Slow-start: grow quickly once one full wave at the current capacity
         // is admitted without a 429.
         if (streak >= capacity) {
           capacity = Math.min(maximum, capacity * 2)
-          if (capacity > peakCapacity) peakCapacity = capacity
+          peakCapacity = Math.max(peakCapacity, capacity)
           streak = 0
           wake()
         }
@@ -337,7 +349,7 @@ export const makeFastAdaptiveLimiter = (
       // Congestion avoidance after a 429: probe conservatively.
       if (streak >= capacity * 8) {
         capacity += 1
-        if (capacity > peakCapacity) peakCapacity = capacity
+        peakCapacity = Math.max(peakCapacity, capacity)
         streak = 0
         wake()
       }
@@ -369,10 +381,14 @@ const maxDiscardDrainBytes = 8 * 1024
 const maxDiscardDrainChunks = 8
 const discardDrainTimeoutMs = 250
 
+// Infer the zero-argument overload. Bun's ambient default reader also
+// declares readMany, which Node's web streams do not implement.
+const defaultReader = (body: ReadableStream<Uint8Array>) => body.getReader()
+
 const drainSmallBody = async (body: ReadableStream<Uint8Array>): Promise<void> => {
-  let reader: ReadableStreamDefaultReader<Uint8Array>
+  let reader: ReturnType<typeof defaultReader>
   try {
-    reader = body.getReader()
+    reader = defaultReader(body)
   } catch {
     cancelStream(body)
     return
@@ -439,7 +455,7 @@ export const discardResponseBody = (response: TransportResponse): void => {
   const declared = response.headers.get("content-length")
   if (declared !== null && /^\d+$/.test(declared)) {
     const length = Number(declared)
-    if (length >= 0 && length <= maxDiscardDrainBytes && !body.locked) {
+    if (length <= maxDiscardDrainBytes) {
       void drainSmallBody(body)
       return
     }
@@ -682,7 +698,6 @@ export const createSharedOperationGroup = <A>(): SharedOperationGroup<A> => {
 
       const current = entry
       current.waiters += 1
-      if (coalesced) waiter.onJoin?.()
 
       let done = false
       let timer: ReturnType<typeof setTimeout> | undefined
@@ -693,7 +708,9 @@ export const createSharedOperationGroup = <A>(): SharedOperationGroup<A> => {
         clearTimeout(timer)
         current.waiters = Math.max(0, current.waiters - 1)
         if (current.waiters === 0 && !current.settled) {
-          if (inflight.get(key) === current) inflight.delete(key)
+          // Only the last waiter can remove an unsettled entry. Delete
+          // before notifying abort listeners that may start a new one.
+          inflight.delete(key)
           trackDetached(current.promise)
           current.controller.abort(abortReason)
         }
@@ -724,6 +741,19 @@ export const createSharedOperationGroup = <A>(): SharedOperationGroup<A> => {
             cleanupListeners()
             resolve({ _tag: "budget_exceeded", elapsedMs, budgetMs: waiter.budgetMs! })
           }, remaining)
+        }
+
+        // A join observer can cancel synchronously. Subscribe first and
+        // release this waiter if the observer throws.
+        if (coalesced) {
+          try {
+            waiter.onJoin?.()
+          } catch (cause) {
+            detach(cause)
+            cleanupListeners()
+            reject(cause)
+            return
+          }
         }
 
         current.promise.then(

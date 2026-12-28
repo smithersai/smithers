@@ -1349,6 +1349,94 @@ describe("durable signal admission and engine observation", () => {
     }
   })
 
+  it("delivers an early root signal once across restarts before and after a child parks", async () => {
+    const Parent = Flow.make("agent/test/ports/parent", {
+      payload: {},
+      success: Schema.Json,
+      error: WaitFor.WaitForRequestInvalid,
+      body: () => Gated.child({ name: "approval" })
+    })
+    const directory = await mkdtemp(join(tmpdir(), "smithers-early-signal-"))
+    try {
+      const controlLayer = SqlControlRuntime.layer({
+        flows: [{ flowId: "system/test", description: "test", deployClass: false, envelope }],
+        principal: { id: "local", kind: "operator" }
+      }).pipe(
+        Layer.provide(fileBundle(join(directory, "control.db"))),
+        Layer.provide(NodeCrypto.layer),
+        Layer.orDie
+      )
+      const live = Interpreter.layer(Parent).pipe(
+        Layer.provideMerge(makeStack(controlLayer, join(directory, "engine.db")))
+      )
+      const signal = { name: "approval", payload: { approved: true, note: "before the child" } }
+      const submit = (runId: string) =>
+        Effect.gen(function*() {
+          const runtime = yield* ControlRuntime
+          // The caller only admits. A separate executor drains the durable inbox.
+          return yield* Effect.flatMap(Control, (control) =>
+            control.signal({ runId, signal, idempotencyKey: "early-child" })).pipe(
+              Effect.provide(controlLive({ runtime: Layer.succeed(ControlRuntime)(runtime), executor: "absent" }))
+            )
+        })
+      const runId = await Effect.runPromise(
+        Effect.gen(function*() {
+          const runtime = yield* ControlRuntime
+          const root = yield* startControlRun
+          expect((yield* submit(root))._tag).toBe("Accepted")
+          yield* AgentSession.drainRecordedSignals
+          expect(yield* runtime.pendingSignals).toMatchObject([{ runId: root, signal, token: null }])
+          return root
+        }).pipe(Effect.provide(live), Effect.scoped, Effect.orDie)
+      )
+
+      // Reopen both files before the engine has seen this run. Stop again
+      // after the child parks, before any executor has bound the command.
+      const child = await Effect.runPromise(
+        Effect.gen(function*() {
+          const runtime = yield* ControlRuntime
+          const state = yield* DurableEngineState.DurableEngineState
+          yield* AgentSession.drainRecordedSignals
+          expect(yield* runtime.pendingSignals).toMatchObject([{ runId, signal, token: null }])
+          yield* Parent.execute({}, { executionId: runId, discard: true })
+          for (let attempt = 0; attempt < 2_000; attempt++) {
+            const wait = (yield* state.waitingTree(runId)).find((row) => row.runId !== runId && row.token !== null)
+            if (wait && (yield* statusOf(runId)) === "suspended") return wait
+            yield* Effect.yieldNow
+          }
+          return yield* Effect.die("child did not park")
+        }).pipe(Effect.provide(live), Effect.scoped, Effect.orDie)
+      )
+
+      await Effect.runPromise(
+        Effect.gen(function*() {
+          const runtime = yield* ControlRuntime
+          const state = yield* DurableEngineState.DurableEngineState
+          expect(yield* state.waitingTree(runId)).toContainEqual(child)
+          expect(yield* runtime.pendingSignals).toMatchObject([{ runId, signal, token: null }])
+          yield* AgentSession.drainRecordedSignals
+          expect(yield* settled(runId)).toBe("completed")
+          expect(yield* statusOf(child.runId)).toBe("completed")
+          const result = yield* Parent.poll(runId)
+          if (Option.isNone(result) || result.value._tag !== "Complete") return yield* Effect.die("no parent result")
+          expect(result.value.exit).toEqual(Exit.succeed(signal.payload))
+          const receipts = yield* runtime.querySignals({ runId, limit: 2 })
+          expect(receipts.items).toMatchObject([{ receiptId: "early-child", state: "delivered" }])
+          expect((yield* runtime.signalCommand(receipts.items[0]!.commandId))?.token).toBe(child.token)
+
+          expect((yield* submit(runId))._tag).toBe("AlreadyApplied")
+          yield* AgentSession.drainRecordedSignals
+          expect(yield* runtime.querySignals({ runId, limit: 2 })).toEqual(receipts)
+          expect(yield* runtime.pendingSignals).toEqual([])
+          expect(yield* runtime.deliveredSignals(runId)).toEqual([signal])
+          expect(yield* Parent.poll(runId)).toEqual(result)
+        }).pipe(Effect.provide(live), Effect.scoped, Effect.orDie)
+      )
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it("delivers early admission after a wait opens without restarting", async () => {
     await run(Effect.gen(function*() {
       const runtime = yield* ControlRuntime

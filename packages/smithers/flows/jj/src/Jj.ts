@@ -482,5 +482,6 @@ export const isGitLockContention = (error: { readonly message: string }): boolea
   /Could not acquire lock for index file/i.test(error.message)
     && /could not be obtained immediately after \d+ attempt\(s\)/i.test(error.message)
     && /(?:[/\\])index\.lock['" ]/.test(error.message)
+  || /Unable to create '[^\r\n]*[/\\]index\.lock': File exists(?:\.|$)/m.test(error.message)
   || /cannot lock ref '[^']+':/i.test(error.message)
     && /(?:file exists|another git process|reference already locked)/i.test(error.message)

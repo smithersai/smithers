@@ -4,7 +4,7 @@ import { agentAsk } from "./agent-ask.mjs"
 import { blockIds, changeText, diffFlows, landing, planChanges, plans, summarizeDiff, trace } from "./agent-diff.mjs"
 import { agentOverlay } from "./agent-overlay.mjs"
 import { instanceCommands } from "./component-ops.mjs"
-import { esc } from "./icons.mjs"
+import { esc, icon } from "./icons.mjs"
 import { isSubflowRef } from "./subflows.mjs"
 import { indexNodes } from "./workflow-ops.mjs"
 
@@ -32,6 +32,13 @@ export function companion(canvas, sync, host) {
   bar.id = "agent-activity"
   bar.hidden = true
   bar.innerHTML = '<span role="status"></span><button type="button" data-follow></button><button type="button" data-takeover></button>'
+  const readMore = document.createElement("button")
+  readMore.type = "button"
+  readMore.className = "read-activity"
+  readMore.hidden = true
+  readMore.setAttribute("aria-expanded", "false")
+  readMore.setAttribute("aria-controls", "activity-text")
+  readMore.innerHTML = icon("down", 16)
   const jump = document.createElement("button")
   jump.type = "button"
   jump.id = "agent-jump"
@@ -44,7 +51,43 @@ export function companion(canvas, sync, host) {
   card.innerHTML = '<strong role="status"></strong><div></div>'
   canvas.append(bar, jump, card)
   const [label, following, toggle] = bar.children
+  label.id = "activity-text"
+  label.after(readMore)
+  // Keep the same live region when reading a long update. Expanding it
+  // never opts into Follow or moves the camera.
+  function expandActivity(expanded) {
+    bar.classList.toggle("reading", expanded)
+    readMore.setAttribute("aria-expanded", String(expanded))
+    readMore.setAttribute("aria-label", expanded ? "Collapse agent update" : "Read full agent update")
+    readMore.title = readMore.getAttribute("aria-label")
+  }
+  function fitActivity() {
+    if (bar.hidden || bar.classList.contains("reading")) return
+    // Account for the space the disclosure itself takes, to avoid oscillation.
+    const available = label.clientWidth + (readMore.hidden ? 0 : readMore.offsetWidth + 6)
+    readMore.hidden = label.scrollWidth <= available
+  }
+  new ResizeObserver(fitActivity).observe(label)
+  new ResizeObserver(() => {
+    canvas.style.setProperty("--activity-height", bar.offsetHeight + "px")
+  }).observe(bar)
+  expandActivity(false)
+
   const [title, body] = card.children
+  const fold = document.createElement("button")
+  fold.type = "button"
+  fold.className = "fold-request"
+  fold.innerHTML = icon("down", 18)
+  body.id = "request-body"
+  fold.setAttribute("aria-controls", body.id)
+  title.after(fold)
+  function foldRequest(compact) {
+    card.classList.toggle("folded", compact)
+    body.hidden = compact
+    fold.setAttribute("aria-expanded", String(!compact))
+    fold.setAttribute("aria-label", compact ? "Expand agent request" : "Minimize agent request")
+    fold.title = fold.getAttribute("aria-label")
+  }
   const say = (el, value) => { if (el.textContent !== value) el.textContent = value }
 
   const pending = () => proposal?.status === "pending"
@@ -105,12 +148,28 @@ export function companion(canvas, sync, host) {
 
   function proposalCard() {
     const { diff } = proposal.plan, stale = proposal.base !== text()
-    const short = s => s.length > 120 ? s.slice(0, 119) + "…" : s
+    // Center the preview on the first edit and keep both complete values available.
+    function fieldChange({ label, before, after }) {
+      const values = (a, b) => `<del>${esc(a || "empty")}</del> <ins>${esc(b || "empty")}</ins>`
+      const title = `<span>${esc(label)}</span>`
+      if (Math.max(before.length, after.length) <= 140) return `<p>${title} ${values(before, after)}</p>`
+      let start = 0, end = 0
+      const shared = Math.min(before.length, after.length)
+      while (start < shared && before[start] === after[start]) start++
+      while (end < shared - start && before.at(-end - 1) === after.at(-end - 1)) end++
+      const left = Math.max(0, start - 32)
+      const excerpt = s => {
+        const right = Math.min(left + 140, s.length - Math.max(0, end - 32))
+        return (left ? "…" : "") + s.slice(left, right) + (right < s.length ? "…" : "")
+      }
+      return `<p>${title} ${values(excerpt(before), excerpt(after))}</p>
+        <details><summary>Full change</summary>${values(before, after)}</details>`
+    }
     const rename = diff.renamed ? `<li><span>Rename flow to ${esc(diff.renamed)}</span></li>` : ""
     return {
       key: proposal.id, label: "Agent proposes · " + proposal.summary,
       html: `<ol>${diff.changes.map(c => `<li><button type="button" data-proposal="show" data-i="${c.number - 1}"><b class="${c.type}">${c.number}</b><span>${esc(changeText({ ...c, fields: [] }, plans))}</span></button>${
-        c.fields.map(f => `<p><span>${esc(f.label)}</span> <del>${esc(short(f.before) || "empty")}</del> <ins>${esc(short(f.after) || "empty")}</ins></p>`).join("")}</li>`).join("")}${rename}</ol>
+        c.fields.map(fieldChange).join("")}</li>`).join("")}${rename}</ol>
         ${stale ? '<p role="alert">The flow changed since this proposal.</p>' : ""}
         <div class="foot"><button type="button" class="btn primary" data-proposal="accept"${stale ? " disabled" : ""}>Accept</button><button type="button" class="btn" data-proposal="revise">Revise</button><button type="button" class="btn" data-proposal="reject">Reject</button></div>`
     }
@@ -120,13 +179,18 @@ export function companion(canvas, sync, host) {
     const next = ask.active() ? ask.card(online) : pending() ? proposalCard() : ask.card(online)
     card.hidden = !next
     if (!next) { cardKey = ""; body.replaceChildren(); return }
-    say(title, next.label)
     const key = next.key + next.html
-    if (key === cardKey) return
     const opening = card.dataset.for !== next.key || !cardKey
     card.dataset.for = next.key
+    if (opening) {
+      fold.hidden = next.key !== "point"
+      foldRequest(false)
+      queueMicrotask(dock)
+    }
+    const count = !fold.hidden && body.hidden && ask.selectionCount()
+    say(title, count ? `${next.label} · ${count} selected` : next.label)
+    if (key === cardKey) return
     cardKey = key
-    if (opening) queueMicrotask(dock)
     const active = body.contains(document.activeElement) ? document.activeElement : null
     const selection = active?.matches("textarea") ? [active.selectionStart, active.selectionEnd] : null
     const again = active && Object.entries(active.dataset).map(([k, v]) => `[data-${k.replace(/[A-Z]/g, c => "-" + c.toLowerCase())}="${v}"]`).join("")
@@ -154,7 +218,12 @@ export function companion(canvas, sync, host) {
   }
 
   function drawBar() {
-    say(label, paused ? "You have control" : "Agent · " + activity)
+    const update = paused ? "You have control" : "Agent · " + activity
+    if (label.textContent !== update) {
+      if (paused) expandActivity(false)
+      say(label, update)
+      queueMicrotask(fitActivity)
+    }
     say(toggle, paused ? "Resume agent" : "Take over")
     following.hidden = paused
     following.setAttribute("aria-pressed", String(follow === "on"))
@@ -209,7 +278,10 @@ export function companion(canvas, sync, host) {
 
   bar.onclick = jump.onclick = event => {
     event.stopPropagation()
-    if (event.target === toggle) {
+    if (readMore.contains(event.target)) {
+      expandActivity(!bar.classList.contains("reading"))
+      fitActivity()
+    } else if (event.target === toggle) {
       setPaused(!paused)
       sync()
     } else if (event.target === following) {
@@ -264,6 +336,12 @@ export function companion(canvas, sync, host) {
   card.onclick = event => {
     event.stopPropagation()
     const el = event.target.closest("button")
+    if (el === fold) {
+      foldRequest(!body.hidden)
+      drawCard()
+      if (!body.hidden) dock()
+      return
+    }
     if (el?.dataset.ask) ask.act(el.dataset.ask, Number(el.dataset.i))
     if (el?.dataset.proposal) decide(el.dataset.proposal, Number(el.dataset.i))
   }
@@ -295,7 +373,7 @@ export function companion(canvas, sync, host) {
       if (online !== value) {
         online = value
         bar.hidden = !value
-        if (!value) { clear(); activity = "Connected"; follow = "off" }
+        if (!value) { expandActivity(false); clear(); activity = "Connected"; follow = "off" }
       }
       render()
     },

@@ -5,6 +5,7 @@
  */
 
 import { createHash } from "node:crypto"
+import type * as Executor from "../Executor.ts"
 
 /**
  * Prefix used by the observer for failures outside its retained lines.
@@ -51,7 +52,7 @@ export const make = () => {
         return
       }
     }
-    const match = /^(FAIL|❯) +(\S+)(?=\s)/.exec(row)
+    const match = /^(FAIL|❯) +(?:\|[\w.-]{1,64}\| +)?(\S+)(?=\s)/.exec(row)
     if (!match) return
     if (match[1] === "❯" && !/^ +\(\d+ tests? \| [1-9]\d* failed\b/.test(row.slice(match[0].length))) return
     addPath(match[2]!)
@@ -73,9 +74,10 @@ export const attemptDetails = (output: ReadonlyArray<readonly ["stdout" | "stder
   // must match a failure on its own pipe, including after output folding.
   const pipes = { stdout: make(), stderr: make() }
   let frame: string | undefined
+  let discardedCase: Executor.TargetReport["discardedCase"]
   for (const [stream, line] of output) {
     const row = line.trim()
-    const matrix = /^(?:AggregateError: )?Storage matrix failed \((?:postgres|sqlite)\) — /.exec(row)
+    const matrix = /^(?:AggregateError: )?Storage matrix failed \((postgres|sqlite)\) — /.exec(row)
     const start = matrix?.[0] ?? (row.startsWith(omittedPrefix) ? omittedPrefix : undefined)
     if (start === undefined) {
       files.add(line)
@@ -93,24 +95,76 @@ export const attemptDetails = (output: ReadonlyArray<readonly ["stdout" | "stder
       }
       continue
     }
-    const list = row.slice(start.length).split(" · ", 1)[0]!.replace(/ \(\+\d+ more\)$/, "")
+    const [paths, detail] = row.slice(start.length).split(" · ", 2)
+    const list = paths!.replace(/ \(\+\d+ more\)$/, "")
     for (const name of list.split(", ")) {
       files.addPath(name)
       if (frame === undefined) pipes[stream].addPath(name)
+    }
+    // The storage runner numbers the files in this row, independently of
+    // Vitest output on either pipe. Only associate its first case when the
+    // corresponding path is the one that will supply the portable key.
+    const backend = matrix?.[1]
+    if (
+      !discardedCase && (backend === "postgres" || backend === "sqlite") && detail &&
+      list.split(", ", 1)[0] === files.first()
+    ) {
+      const position =
+        /^file 1 case ([1-9]\d{0,5}) of ([1-9]\d{0,5}) \((assertion|timeout|failure)(?:, (\d{1,8})ms)?\)(?:, |$)/
+          .exec(detail)
+      if (position && Number(position[1]) <= Number(position[2])) {
+        const ms = Number(position[4])
+        if (ms >= 86_400_000) continue
+        discardedCase = {
+          backend,
+          index: Number(position[1]),
+          total: Number(position[2]),
+          reason: position[3] as "assertion" | "timeout" | "failure",
+          ...(position[4] === undefined ? {} : { ms })
+        }
+      }
     }
   }
   // Never put a tool-provided path or test title in a portable receipt.
   const first = files.first()
   return {
     summary: files.summary(),
+    ...(discardedCase === undefined ? {} : { discardedCase }),
     ...(frame === undefined ? {} : { frame }),
     key: first === undefined ? undefined : createHash("sha256").update(first).digest("hex")
   }
 }
 
+type MatrixCase = NonNullable<Executor.TargetReport["discardedCase"]>
+
 /**
- * The formatted list for existing callers. Only the separate key from
- * `attemptDetails` may cross the portable receipt boundary.
+ * Project only the position and bounded diagnostic. Older producers only
+ * supplied a position. A bad timer never hides a known failure category.
+ * @category diagnostics
+ * @since 1.0.0
+ */
+export const portableCase = ({ backend, index, ms, reason, total }: MatrixCase): MatrixCase => {
+  const position = { backend, index, total }
+  if (reason !== "assertion" && reason !== "timeout" && reason !== "failure") return position
+  if (ms === undefined || !Number.isInteger(ms) || ms < 0 || ms >= 86_400_000) return { ...position, reason }
+  return { ...position, reason, ms }
+}
+
+/**
+ * Format the first discarded case for the runner's failure summary.
+ * @category diagnostics
+ * @since 1.0.0
+ */
+export const caseSummary = (item: MatrixCase): string => {
+  const { backend, index, ms, reason, total } = portableCase(item)
+  const position = backend + " case " + index + " of " + total
+  if (reason === undefined) return position
+  return position + " (" + reason + (ms === undefined ? "" : ", " + ms + "ms") + ")"
+}
+
+/**
+ * The formatted list for existing callers. Raw paths and frames
+ * stay local. Receipts carry the file key and optional bounded case.
  * @category diagnostics
  * @since 1.0.0
  */

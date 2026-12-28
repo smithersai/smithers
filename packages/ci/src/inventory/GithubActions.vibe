@@ -188,8 +188,12 @@ interface JobState extends Shape {
   userRan: boolean
   /** True once an unconditional checkout has made the repository's files available to setup actions. */
   checkedOut: boolean
+  /** History is a property of the shared checkout, never a change partway through a job. */
+  readonly checkouts: Array<{ where: string; inputs: unknown; full: boolean }>
   /** Variables a setup action that ran would have set. */
   readonly setupNames: Set<string>
+  /** Whether setup-zig set both cache paths relative to this job's checkout. */
+  zigCacheDirs: boolean
   /** True once a step of the job set Python up: the steps after it find `python` and `pip` (`Runner.StepFacts`). */
   python: boolean
   /** How many commands of the job have a place among its steps: every one but those a replay may leave out. */
@@ -552,7 +556,14 @@ const versionOf = (written: string | undefined, scope: Expressions): string | un
 /** The tools a setup action stands for, as the inventory lists them: with the job that needs them. */
 const toolchainsOf = (setup: Setup, uses: string, scope: Expressions, job: Draft): ReadonlyArray<Toolchain> =>
   setup.tools.map((tool) => {
-    const entry = { name: tool.name, source: job.file, job: job.id, action: uses }
+    const entry = {
+      name: tool.name,
+      source: job.file,
+      job: job.id,
+      action: uses,
+      ...(tool.phpComposer ? { phpComposer: true as const } : {}),
+      ...(tool.phpCoverageNone ? { phpCoverageNone: true as const } : {})
+    }
     const version = versionOf(tool.version, scope)
     return version === undefined ? entry : { ...entry, version }
   })
@@ -771,6 +782,12 @@ const addRun = (
     action: context.action,
     limit: secondsOf(context.limit),
     store: context.store,
+    ...(state.zigCacheDirs
+      ? {
+        zigGlobal: !env.entries.has("ZIG_GLOBAL_CACHE_DIR"),
+        zigLocal: !env.entries.has("ZIG_LOCAL_CACHE_DIR")
+      }
+      : {}),
     ...(state.python ? { python: true } : {})
   }
   const written = write(state.runner, facts, command)
@@ -1378,7 +1395,43 @@ const readUses = (context: StepContext, raw: Record<string, unknown>, uses: stri
       scope: context.scope,
       env: context.env
     })
-    const tools = toolchainsOf(setup, uses, listed, job)
+    const zigCache = action === "mlugg/setup-zig" && isRecord(resolvedWith) ? resolvedWith["use-cache"] : undefined
+    const requested = toolchainsOf(setup, uses, listed, job)
+    const tools = zigCache === false || zigCache === "false"
+      ? requested.map((tool) => ({ ...tool, disableZigCache: true as const }))
+      : requested
+    if (setup.problem === undefined && (action === "shivammathur/setup-php" || action === "erlef/setup-beam" || action === "cachix/install-nix-action")) {
+      const rows = state.matrix.variants
+      const repeats = tools.some((tool) =>
+        state.toolchains.some((prior) => prior.job === job.id && prior.name === tool.name)
+      )
+      if (state.userRan || ran.kind !== "always" || repeats) {
+        note(job, "uses", `${uses} requires a single unconditional setup before commands`)
+      }
+      // The generated action runs outside the commands' environment and time budget.
+      const { entries, secretEnv, secrets, unread } = context.env
+      if (raw["env"] !== undefined || entries.size || secretEnv.size || secrets.length || unread.size) {
+        note(job, "uses", `${uses} cannot preserve workflow, job or step environment overrides during setup`)
+      }
+      if (context.limit !== undefined || raw["timeout-minutes"] !== undefined) {
+        note(job, "uses", `${uses} cannot preserve a timeout during setup`)
+      }
+      // A matrix cell is untrusted data, including when it is missing or contains another expression.
+      const valid = (row: Readonly<Record<string, string>>): boolean => {
+        if (action === "cachix/install-nix-action") return true
+        const inputs: Record<string, string> = {}
+        for (const tool of tools) {
+          const key = tool.name === "beam" ? "otp-version" : tool.name + "-version"
+          const value = expand(tool.version ?? "", row)
+          if (!value || value.includes("${{")) return false
+          inputs[key] = value
+        }
+        return readSetup(uses, inputs)?.problem === undefined
+      }
+      if (!(rows.length ? rows : [{}]).every(valid)) {
+        note(job, "uses", `${uses} has an unsupported runtime selection in the matrix`)
+      }
+    }
     if (state.facts.applied && setup.problem === undefined) {
       // Setup runs before the generated targets. It cannot ask their shell to choose a tool version.
       for (const [index, tool] of setup.tools.entries()) {
@@ -1407,6 +1460,12 @@ const readUses = (context: StepContext, raw: Record<string, unknown>, uses: stri
     )
     // An action that sets Python up leaves `python` and `pip` on the PATH of the steps after it. Its own cache
     // step, which is part of it, asks the machine's tools.
+    // setup-zig v2 exports both paths even when the action does not restore or save the cache.
+    // Model the unconditional setup before user commands, separately for each job.
+    if (
+      unwrapped === "mlugg/setup-zig@v2" && !state.userRan && ran.kind === "always" &&
+      setup.problem === undefined && (zigCache === false || zigCache === "false")
+    ) state.zigCacheDirs = true
     if (setup.tools[0]?.name === "python") state.python = true
     // An input can make the action run a command too, such as installing what a lockfile names.
     if (setup.command === undefined) return kept ?? recordOf(ran, notRun, undefined)
@@ -1467,9 +1526,17 @@ const readUses = (context: StepContext, raw: Record<string, unknown>, uses: stri
         ? only.residual
         : textOf(filled.parts)
     }
-    for (const detail of checkoutNotes(raw["with"])) note(job, hostAction, `${where}: ${detail}`)
     const problems = checkoutProblems(raw["with"], state.facts.repository, read)
     state.checkedOut = problems.length === 0 && ran.kind === "always"
+    const inputs = actionInputs(raw["with"])
+    const tags = inputs["fetch-tags"]
+    state.checkouts.push({
+      where,
+      inputs,
+      full: state.checkedOut && !state.ran && context.scope.depth === 0 &&
+        asScalar(inputs["fetch-depth"])?.trim() === "0" &&
+        (tags === undefined || /^(?:true|false)$/i.test(asScalar(tags)?.trim() ?? ""))
+    })
     for (const problem of problems) {
       note(job, "checkout", `${where} ${problem}`)
     }
@@ -2066,6 +2133,7 @@ const readJob = (workflow: WorkflowContext, key: string, raw: unknown): Readonly
     ran: false,
     userRan: false,
     checkedOut: false,
+    checkouts: [],
     placed: 0,
     keys: [],
     apart: false,
@@ -2074,6 +2142,7 @@ const readJob = (workflow: WorkflowContext, key: string, raw: unknown): Readonly
     told: [],
     outcomes: new Set(),
     setupNames: new Set(),
+    zigCacheDirs: false,
     python: false,
     keeps: [],
     actions: 0,
@@ -2126,8 +2195,15 @@ const readJob = (workflow: WorkflowContext, key: string, raw: unknown): Readonly
   if (quotedValue) {
     note(job, "shell", `${name} puts a matrix value holding a quote into a script`)
   }
+  const fullHistory = state.checkouts.length === 1 && state.checkouts[0]?.full === true
+  for (const checkout of state.checkouts) {
+    for (const detail of checkoutNotes(checkout.inputs, fullHistory)) {
+      note(job, hostAction, `${checkout.where}: ${detail}`)
+    }
+  }
   const results = {
     ...job,
+    ...(fullHistory ? { fullHistory: true as const } : {}),
     ...(state.kept.length === 0 ? {} : { kept: state.kept }),
     ...(state.unkept.length === 0 ? {} : { unkept: state.unkept })
   }

@@ -99,8 +99,7 @@ subpaths are blocked, so the migrations are reachable only through the root
 | `Migrations`    | The score-store schema migrations, applied by `SqlScoreStore` or on their own.                        |
 | `Checks`        | Pure text and action checks, and a scorer over a list of them.                                        |
 | `Rubric`        | A model-agnostic LLM rubric judge declared as a scorer, and judge calibration.                        |
-
-| `Scorers` | Built-in normalized equality, containment, sandbox test verdicts, diff budgets and rubric. |
+| `Scorers`       | Equality, containment, `latency`, `schemaAdherence`, sandbox tests, diff budgets and rubric.          |
 
 Every export, with signatures and bounds, is in the
 [API reference](https://github.com/smithersai/smithers/blob/main/packages/smithers/agent/scorers/docs/api.md).

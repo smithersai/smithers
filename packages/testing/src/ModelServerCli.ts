@@ -31,13 +31,13 @@
  * | `--upstream <origin>`   | The OpenAI-compatible origin a miss is sent to, and its gateway judge.  |
  * | `--upstream-model <id>` | The model the upstream is asked for; the fixture keeps the request's.   |
  * | `--key-env <NAME>`      | The environment variable holding the upstream's bearer key.             |
- * | `--hold <regex>`        | Hold a turn whose text matches until its key (group 1) is released.     |
+ * | `--hold <regex>`        | Hold on capture group 1. URL-encode the key when releasing it.          |
  * | `--normalize <regex>`   | Replace every match in a request with `<normalized>` before keying it.  |
  * | `--script builtin`      | Answer with `BuiltinScript` before the fixture.                         |
  * | `--script-config <path>`| `BuiltinScript.Options` as JSON; `todoFlow` is a path to the flow file. |
  * | `--trace <path>`        | Append each turn to this file as one JSON line (`TurnLog`).             |
  * | `--trace-messages`      | Keep every message's text on each traced chat turn.                     |
- * | `--host`, `--port`      | Where to listen: `127.0.0.1` and any free port by default.              |
+ * | `--host`, `--port`      | Defaults to `127.0.0.1` and any free port. Use `::1` for IPv6 loopback. |
  *
  * @since 1.0.0
  */
@@ -47,7 +47,6 @@ import * as Model from "@smthrs/model/Model"
 import { ModelRequest } from "@smthrs/model/ModelRequest"
 import * as RequestExecutor from "@smthrs/model/RequestExecutor"
 import * as Route from "@smthrs/model/Route"
-import { NodeHost } from "@smthrs/platform-node"
 import { Effect, Exit, Layer, Redacted, Result, Scope } from "effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import { existsSync, readFileSync } from "node:fs"
@@ -255,6 +254,16 @@ const normalizer = (patterns: ReadonlyArray<RegExp>): CachedModel.Options["norma
           : value
     ) as RecordedRequestLike
 
+// Only recording needs the Node host layers. Keep their workspace and process
+// dependencies off the startup path for fixture replay and scripted servers.
+const recordingStore = (path: string) =>
+  Effect.gen(function*() {
+    const NodeHost = yield* Effect.promise(() => import("@smthrs/platform-node/NodeHost"))
+    return yield* FixtureStore.makeFile(path).pipe(
+      Effect.provide(Layer.mergeAll(NodeHost.NodeFileSystem.layer, NodeHost.NodePath.layer))
+    )
+  })
+
 /** A replay reads the file once and never writes it, so any number of runs can share it. */
 const replayStore = (path: string) =>
   Effect.gen(function*() {
@@ -277,9 +286,7 @@ export const serve = (config: Config): Effect.Effect<ModelServer.ModelServer, ne
       : record === undefined
       ? yield* replayStore(config.fixture)
       : yield* Effect.acquireRelease(
-        FixtureStore.makeFile(config.fixture).pipe(
-          Effect.provide(Layer.mergeAll(NodeHost.NodeFileSystem.layer, NodeHost.NodePath.layer))
-        ),
+        recordingStore(config.fixture),
         (store) => store.flush()
       )
     const upstream = record === undefined ? undefined : yield* live(record)

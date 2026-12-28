@@ -317,6 +317,66 @@ describe("endpoint-scoped transport pooling and fast concurrency slow-start", ()
     expect(limiter.capacity()).toBe(5)
   })
 
+  it("keeps earlier restores out of speculative slots during growth and after a refusal", async () => {
+    const limit = makeFastAdaptiveLimiter(8, 2)
+    const grow = (count: number) => {
+      for (let i = 0; i < count; i++) limit.admitted()
+    }
+    for (const wave of [2, 16]) {
+      const held = gate()
+      const started: Array<number> = []
+      const transfer = (ticket: number) =>
+        limit(async () => {
+          started.push(ticket)
+          await held.opened
+        }, ticket)
+      const first = transfer(2)
+      const second = transfer(2)
+      const earlier = transfer(1)
+      grow(wave)
+      expect(limit.capacity()).toBeGreaterThan(2)
+      await Promise.resolve()
+      try {
+        expect(started).toEqual([2, 2])
+      } finally {
+        held.open()
+        await Promise.all([first, second, earlier])
+      }
+      expect(started).toEqual([2, 2, 1])
+      limit.busy()
+    }
+  })
+
+  it("releases speculative capacity to later work when a waiting restore cancels", async () => {
+    const limit = makeFastAdaptiveLimiter(4, 2)
+    const held = gate()
+    const controller = new AbortController()
+    const first = limit(() => held.opened, 2)
+    const second = limit(() => held.opened, 2)
+    limit.admitted()
+    limit.admitted()
+    let started = false
+    const earlier = limit(
+      async () => {
+        throw new Error("cancelled transfer started")
+      },
+      1,
+      controller.signal
+    )
+    const later = limit(async () => {
+      started = true
+    }, 3)
+    try {
+      expect(started).toBe(false)
+      controller.abort("cancelled")
+      await expect(earlier).rejects.toBe("cancelled")
+      expect(started).toBe(true)
+    } finally {
+      held.open()
+      await Promise.allSettled([first, second, earlier, later])
+    }
+  })
+
   it("returns a handed-off permit exactly once even when the publisher fails", async () => {
     const limit = makeFastAdaptiveLimiter(1)
     const flush = gate()
@@ -643,6 +703,34 @@ describe("per-caller outputsPresent verified workspace fast path", () => {
 })
 
 describe("adaptive restore-vs-rerun cost, bounded waits, and persisted economics", () => {
+  it("retries a recovered endpoint across new keys before any local execution sample", async () => {
+    const root = await workspace()
+    const boundary = await Fs.realpath(root)
+    const cacheBase = NodePath.join(boundary, ".flows")
+    await Fs.mkdir(cacheBase)
+    const costs = await openEconomicsStore({
+      boundary,
+      cacheBase,
+      endpointKey: endpointIdentifier(endpoint),
+      policy: defaultAdaptiveRestoreOptions
+    })
+    costs.recordMetadataLatency(8_000)
+    costs.recordMetadataLatency(8_000)
+    await costs.flush()
+
+    const { cache } = await open(root, { adaptiveRestore: { probeEverySkips: 2 }, telemetry: true })
+    const hints = { target: "Build", label: "//pkg:compile", expectedExecutionMs: 4_000 }
+    const recovered = buildResult("third", [], hints.target, hints.label)
+    remoteEntry(recovered)
+    expect(await cache.get("first", hints)).toBeNull()
+    expect(await cache.get("second", hints)).toBeNull()
+    expect(await cache.get("other", { ...hints, label: "//pkg:lint" })).toBeNull()
+    expect(exchanges).toEqual([])
+    expect(await cache.get("third", hints)).toEqual(recovered)
+    expect(exchanges.map((request) => request.path)).toEqual(["/ac/third"])
+    expect(cache.telemetry?.().counts).toMatchObject({ adaptiveSkips: 3, remoteHits: 1 })
+  })
+
   it("keeps a local-only lookup off the wire even when the same key exists remotely", async () => {
     const entry = buildResult("on-server", [])
     remoteEntry(entry)
@@ -1450,6 +1538,44 @@ describe("publication under a cobuild lease", () => {
 })
 
 describe("bounded admission and economics bookkeeping", () => {
+  const economics = async () => {
+    const boundary = await Fs.realpath(await workspace())
+    return openEconomicsStore({
+      boundary,
+      cacheBase: NodePath.join(boundary, ".flows"),
+      endpointKey: endpointIdentifier(endpoint),
+      policy: { ...defaultAdaptiveRestoreOptions, persist: false, probeEverySkips: 2 }
+    })
+  }
+
+  it("refreshes a pending miss at capacity without evicting an unrelated execution", async () => {
+    const store = await economics()
+    for (let i = 0; i < 1_024; i++) store.recordPendingMiss(String(i), i)
+    store.recordPendingMiss("1", 1_100)
+    expect(store.consumePendingMiss("0", 1_200)).toBe(1_200)
+    store.recordPendingMiss("new", 1_201)
+    store.recordPendingMiss("overflow", 1_202)
+    expect(store.consumePendingMiss("2", 1_300)).toBeUndefined()
+    expect(store.consumePendingMiss("1", 1_300)).toBe(200)
+    expect(store.consumePendingMiss("1", 1_301)).toBeUndefined()
+  })
+
+  it("probes a slow metadata endpoint after consecutive skips across known keys of the same action", async () => {
+    const store = await economics()
+    const hints = { target: "Build", label: "//pkg:compile", maxRestoreWaitMs: 60 }
+    for (const key of ["first", "second", "third"]) store.recordExecution({ ...hints, key, durationMs: 100 })
+    store.recordMetadataLatency(150)
+    store.recordMetadataLatency(150)
+    const plan = (key: string) => store.planPreMetadata(key, hints, 2)
+    expect(plan("first").action).toBe("skip_slow_restore")
+    expect(plan("second").action).toBe("skip_slow_restore")
+    expect(plan("third")).toMatchObject({ action: "proceed", probe: true, budgetMs: 60, predictedRestoreMs: 150 })
+    expect(store.planHydration("third", hints.target, hints.label, 1, 15, { ...hints, alreadyProbed: true }, 2))
+      .toMatchObject({ action: "proceed", probe: true, budgetMs: 45 })
+    store.recordRestoreHit("third", hints.target, hints.label, 20, 2_048, 1, true)
+    expect(plan("first")).toMatchObject({ action: "proceed", probe: false })
+  })
+
   it("halves once for a wave of refusals admitted under one capacity", () => {
     const limiter = makeFastAdaptiveLimiter(8, 8)
     const wave = limiter.epoch()
@@ -1686,6 +1812,31 @@ describe("bounded admission and economics bookkeeping", () => {
       missingRequested.open()
       watcher.close()
     }
+  })
+
+  it("counts an incomplete remote result as one miss and recognizes recovery on the same key", async () => {
+    const root = await workspace()
+    const blob = Buffer.from("restored output")
+    const digest = digestOf(blob)
+    const entry = buildResult("recovered", [digest])
+    remoteEntry(entry)
+    const events: Array<CacheTelemetryEvent> = []
+    const { cache, warnings } = await open(root, {
+      telemetry: { enabled: true, onEvent: (event) => events.push(event) }
+    })
+    expect(await cache.get(entry.key)).toBeNull()
+    expect(cache.telemetry?.().counts).toMatchObject({ misses: 1, remoteHits: 0, localHits: 0 })
+    expect(events.filter((event) => event.kind === "miss")).toMatchObject([
+      { key: entry.key, label: entry.label, target: entry.target, durationMs: expect.any(Number) }
+    ])
+
+    remoteEntry(entry, [blob])
+    expect(await cache.get(entry.key)).toEqual(entry)
+    expect(await Fs.readFile(casPath(root, digest))).toEqual(blob)
+    expect(await cache.get(entry.key, { localOnly: true })).toEqual(entry)
+    expect(cache.telemetry?.().counts).toMatchObject({ misses: 1, remoteHits: 1, localHits: 1 })
+    expect(count("GET", `/cas/${digest}`)).toBe(2)
+    expect(warnings).toEqual([])
   })
 
   it("fast-fails a restore on a missing blob without stalling on or aborting another caller's shared blob", async () => {

@@ -120,7 +120,32 @@ const importRules = ImportRules({
 
 const tuiSources = Smithers.Filegroup({
   cwd: "apps/tui",
-  srcs: [Smithers.glob("src/**/*.ts"), Smithers.glob("src/**/*.tsx")]
+  srcs: [
+    Smithers.file("package.json"),
+    Smithers.file("tsconfig.json"),
+    Smithers.glob("src/**/*.ts"),
+    Smithers.glob("src/**/*.tsx")
+  ]
+})
+
+// Bin runs the help generator in check mode, including its stale-page checks.
+// UnifiedMcp reads the generated help and SkillsPaths checks the linked script.
+const cliSiteInputs = Smithers.Filegroup({
+  cwd: "apps/site",
+  srcs: [
+    Smithers.file("scripts/gen-cli-data.mjs"),
+    Smithers.file("scripts/migration-guide.mjs"),
+    Smithers.file("scripts/generate-project-copy.mjs"),
+    Smithers.glob("src/data/help/**/*.txt"),
+    Smithers.file("src/data/versions.json"),
+    Smithers.file("src/data/cli-commands.json"),
+    Smithers.file("src/data/removed-commands.json"),
+    Smithers.file("src/data/cli-reference-extra.json"),
+    // The current guide always exists. The other two paths must stay absent.
+    Smithers.glob(
+      "src/{pages/migration/1.0.md,content/docs/docs/migration/1.0.mdx,content/docs/docs/reference/cli/**/*}"
+    )
+  ]
 })
 
 // The CLI imports the product catalog and the Node daemon from TypeScript.
@@ -131,6 +156,12 @@ const runtimeSources = Smithers.Filegroup({
 })
 
 const workspaceSources = WorkspaceSources({ cwd: "packages/smithers" })
+
+// The bundled TUI imports workspace modules that the CLI does not, including
+// @smthrs/rpc and @smthrs/ui. Reuse shared inputs and omit the CLI itself.
+const tuiDependencies = Object.entries(WorkspaceSources({ cwd: "apps/tui" }))
+  .filter(([key]) => key !== "sources-packages-smithers" && !(key in workspaceSources))
+  .map(([, sources]) => sources)
 
 const { bench, check, circular, docs: readmeDocs, docsFiles, fmt, lib, lint } = BuildAndCheckTypeScriptPackage({
   reads: [runtimeSources, ...Object.values(workspaceSources)],
@@ -162,8 +193,8 @@ const { bench, check, circular, docs: readmeDocs, docsFiles, fmt, lib, lint } = 
     Smithers.file("tsconfig.lint.json")
   ],
   lintEnv: { NODE_OPTIONS: "--max-old-space-size=4096" },
-  sources: Smithers.glob("{src,examples}/**/*.ts")
-}).provide(tuiSources)
+  sources: Smithers.glob("{src,examples}/**/*.{ts,vibe}")
+}).provide(tuiSources, ...tuiDependencies)
 
 /** Registered operator commands must remain in the package reference. */
 const docs = Smithers.DocsParity({
@@ -231,7 +262,9 @@ const test = Smithers.Shell.Test({
     "if [ -z \"$SMITHERS_CLI_DISABLE_COMPILE_CACHE\" ] && [ -z \"${NODE_DISABLE_COMPILE_CACHE-}\" ] && " +
     "[ -z \"${NODE_V8_COVERAGE+x}\" ]; then " +
     "node --import=vibelang/register --experimental-strip-types test/fixtures/external-peer-scenario.ts; fi && " +
-    `${vitest} --bail=1 --fileParallelism --maxWorkers=6 --coverage.enabled=true --reporter=github-actions --reporter=verbose`
+    // The default reporter emits file durations for Smithers, even when
+    // project output exceeds the live log limit. Keep GitHub annotations.
+    `${vitest} --bail=1 --fileParallelism --maxWorkers=6 --coverage.enabled=true --reporter=github-actions --reporter=default`
   ].join(" "),
   data: [
     lib,
@@ -239,6 +272,8 @@ const test = Smithers.Shell.Test({
     Smithers.glob("src/**/*.ts"),
     Smithers.glob("test/**/*.test.ts", { exclude: ["test/faults/**"] }),
     Smithers.file("vitest.config.ts"),
+    Smithers.file("test/formal/run-history/check.mjs"),
+    Smithers.file("test/formal/run-history/check.d.mts"),
     Smithers.file("test/support/configuration-race.mjs"),
     Smithers.file("test/support/cli-sequencer.ts"),
     Smithers.file("test/support/node-child.ts"),
@@ -259,8 +294,10 @@ const test = Smithers.Shell.Test({
     Smithers.file("//packages/repo-targets/test-utils/vitest-root-temp.mjs"),
     Smithers.file("//packages/repo-targets/test-utils/effect-property.mjs"),
     Smithers.file("//packages/repo-targets/test-utils/effect-property.d.mts"),
-    // `EvaluationCli.test.ts` lists the repository's shipped suites.
-    repoTargetsPackage.repositoryInputs,
+    repoTargetsPackage.cliRepositoryInputs,
+    cliSiteInputs,
+    // SkillsPaths follows the worker build link from the checked-in skills.
+    Smithers.file("//apps/mvp/infra/WorkerBuild.ts"),
     // `ProductApi.test.ts` checks the generated client against the operations it was generated from.
     Smithers.file("test/fixtures/product-api-operations.json")
   ],
@@ -648,6 +685,7 @@ export const Package = Smithers.Package({
     serveStartup,
     nodeRuntimeMatrix,
     tuiSources,
+    cliSiteInputs,
     bench,
     check,
     circular,

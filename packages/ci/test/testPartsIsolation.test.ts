@@ -125,7 +125,21 @@ describe("//packages/ci testParts isolation and root labels", () => {
       "packages/ci/evals/customer-onboarding/sandbox.mjs",
       "packages/ci/evals/customer-onboarding/schema.ts"
     ]
+    const nativeCases = [
+      "packages/ci/test/native/ReplayEnvironment.test.ts",
+      "packages/ci/test/native/ReplayFailures.test.ts",
+      "packages/ci/test/native/WarmStart.test.ts",
+      "packages/ci/test/native/WarmTrial.test.ts"
+    ]
+    const nativeFixtures = [
+      "packages/ci/test/native/buildCliFixture.ts",
+      "packages/ci/test/native/parityFixture.ts",
+      "packages/ci/test/native/replayFixture.ts",
+      "packages/ci/test/native/warmFixture.ts"
+    ]
     const sampleFiles = [
+      ...nativeCases,
+      ...nativeFixtures,
       ...onboarding,
       "packages/ci/src/index.ts",
       "packages/ci/bin/smithers-ci.mjs",
@@ -175,6 +189,7 @@ describe("//packages/ci testParts isolation and root labels", () => {
       "packages/ci/test/cache/SelfHosted.test.ts",
       "packages/ci/test/closure/zig/Graph.test.ts",
       // Part-private fixtures & helper scripts
+      "packages/ci/test/native/stageBuildCli.mjs",
       "packages/ci/test/cli/stopped.mjs",
       "packages/ci/test/cli/restarted.mjs",
       "packages/ci/test/cli/smthrs-left.sh",
@@ -200,6 +215,11 @@ describe("//packages/ci testParts isolation and root labels", () => {
       testRest: attrsOf(CiPackage.testRest)
     } as const
 
+    // A glob can make a setup file readable but still force the planner to run the whole suite.
+    for (const part of Object.values(parts)) {
+      expect(part.sources).toContainEqual(Input.file("test/cli/replayHome.ts"))
+    }
+
     const testSets = {
       testCli: await expandUnder(root, parts.testCli.tests),
       testReplay: await expandUnder(root, parts.testReplay.tests),
@@ -220,6 +240,7 @@ describe("//packages/ci testParts isolation and root labels", () => {
       ["packages/ci/test/replay/Reach.test.ts", "testReplay"],
       ["packages/ci/test/replay/Replay.fuzz.test.vibe", "testReplay"],
       ["packages/ci/test/native/Replay.test.ts", "testNative"],
+      ...nativeCases.map((file) => [file, "testNative"] as const),
       ["packages/ci/test/docs.test.ts", "testRest"],
       ["packages/ci/scripts/build-launcher.test.mjs", "testRest"],
       ["packages/ci/scripts/cloud-offer.test.mjs", "testRest"],
@@ -233,6 +254,13 @@ describe("//packages/ci testParts isolation and root labels", () => {
       for (const name of Object.keys(parts) as Array<keyof typeof parts>) {
         expect(testSets[name].has(file), `${name}.tests vs ${file}`).toBe(name === owner)
         expect(allInputSets[name].has(file), `${name}.inputs vs ${file}`).toBe(name === owner)
+      }
+    }
+
+    for (const fixture of nativeFixtures) {
+      for (const name of Object.keys(parts) as Array<keyof typeof parts>) {
+        expect(testSets[name].has(fixture), `${name}.tests vs ${fixture}`).toBe(false)
+        expect(allInputSets[name].has(fixture), `${name}.inputs vs ${fixture}`).toBe(name === "testNative")
       }
     }
 
@@ -260,6 +288,16 @@ describe("//packages/ci testParts isolation and root labels", () => {
     }
 
     // Private fixtures never cross-invalidate unrelated parts.
+    // A bundle-builder edit must invalidate native replay even when the helper itself is unchanged.
+    const builder = Input.file("//packages/smithers/scripts/build-bundle.mjs")
+    expect(parts.testNative.sources).toContainEqual(builder)
+    const stage = "packages/ci/test/native/stageBuildCli.mjs"
+    expect(allInputSets.testNative.has(stage)).toBe(true)
+    for (const key of ["testCli", "testReplay", "testRest"] as const) {
+      expect(parts[key].sources).not.toContainEqual(builder)
+      expect(allInputSets[key].has(stage)).toBe(false)
+    }
+
     expect(allInputSets.testCli.has("packages/ci/test/cli/stopped.mjs")).toBe(true)
     expect(allInputSets.testCli.has("packages/ci/test/cli/smthrs-left.sh")).toBe(true)
     expect(allInputSets.testReplay.has("packages/ci/test/cli/stopped.mjs")).toBe(false)
@@ -285,7 +323,6 @@ describe("//packages/ci testParts isolation and root labels", () => {
         "packages/ci/dprint.json",
         "packages/ci/PACKAGE.ts",
         "packages/ci/benchmarks/predictive-repos.json",
-        "packages/ci/scripts/box-replay.sh",
         "packages/ci/scripts/npm-readme.md"
       ]
     ) {
@@ -303,11 +340,13 @@ describe("//packages/ci testParts isolation and root labels", () => {
     expect(allInputSets.testCli.has(quickstart)).toBe(false)
     expect(allInputSets.testNative.has(quickstart)).toBe(false)
 
-    // Runtime-shared scripts/fixtures needed by specific parts remain present.
-    expect(allInputSets.testReplay.has("packages/ci/scripts/box-replay.mjs")).toBe(true)
-    expect(allInputSets.testRest.has("packages/ci/scripts/box-replay.mjs")).toBe(true)
-    expect(allInputSets.testCli.has("packages/ci/scripts/box-replay.mjs")).toBe(false)
-    expect(allInputSets.testNative.has("packages/ci/scripts/box-replay.mjs")).toBe(false)
+    // BoxCollection calls the launcher, which copies the shell script before starting a box.
+    for (const script of ["packages/ci/scripts/box-replay.mjs", "packages/ci/scripts/box-replay.sh"]) {
+      expect(allInputSets.testReplay.has(script), script).toBe(true)
+      expect(allInputSets.testRest.has(script), script).toBe(true)
+      expect(allInputSets.testCli.has(script), script).toBe(false)
+      expect(allInputSets.testNative.has(script), script).toBe(false)
+    }
 
     expect(allInputSets.testRest.has("packages/ci/test/cli/restarted.mjs")).toBe(true)
     expect(allInputSets.testCli.has("packages/ci/test/cli/restarted.mjs")).toBe(true)

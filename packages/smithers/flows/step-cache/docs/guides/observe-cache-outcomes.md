@@ -91,7 +91,9 @@ header.
 `RemoteCacheStore` updates no counters. A lookup that `CombinedCacheStore`
 serves from the shared tier therefore registers one `miss`, for the local tier
 that did not hold it, plus the write-back's `Inserted`. The write-back makes
-the next lookup a `hit`.
+the next lookup a `hit`. With `maxAgeMs`, the store also checks for an expired
+head before write-back. That unbounded read counts as a second `miss` for a
+cold key or a `hit` for a head that the age bound refused.
 
 Fenced lookups also recheck local evidence after write-back, contributing
 another local lookup counter. The hit rate therefore describes local store

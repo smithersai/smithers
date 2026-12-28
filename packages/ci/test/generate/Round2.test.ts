@@ -10,7 +10,7 @@ import { type Ci, type Inventory, type Job, type KeptStep, type Step } from "../
 import { forShell, forText } from "../../src/generate/Expressions.vibe"
 import { files } from "../../src/generate/index.vibe"
 import { keptNotes, keptRuns, keptSteps } from "../../src/generate/Kept.vibe"
-import { notesPath, packagePath, workflowPath } from "../../src/generate/Render.ts"
+import { notesPath, packagePath, renderFiles, workflowPath } from "../../src/generate/Render.ts"
 import { planSteps, type StepTarget } from "../../src/generate/Steps.vibe"
 import * as Yaml from "../../src/generate/Yaml.vibe"
 import { readWorkflow } from "../../src/inventory/GithubActions.vibe"
@@ -213,7 +213,7 @@ describe("a kept step the generated workflow cannot write for a variant", () => 
 })
 
 describe("the notes of the generated files", () => {
-  it("records each checkout setting the shared runner leaves at its default", () => {
+  it.each([true, false])("matches checkout notes to the generated workflow for persist-credentials %s", (persist) => {
     const parsed = readWorkflow(
       ".github/workflows/ci.yml",
       [
@@ -223,20 +223,51 @@ describe("the notes of the generated files", () => {
         "    runs-on: ubuntu-latest",
         "    steps:",
         "      - uses: actions/checkout@v4",
-        "        with: { fetch-depth: 0, fetch-tags: true, persist-credentials: false }",
+        `        with: { fetch-depth: 0, fetch-tags: true, persist-credentials: ${persist} }`,
         "      - run: echo ok"
       ].join("\n")
     )
-    const notes = content(inventory(parsed.jobs), notesPath)
-    for (
-      const setting of [
-        "fetch-depth is left at 1",
-        "fetch-tags is left at false",
-        "persist-credentials is left at true"
-      ]
-    ) {
-      expect(notes).toContain("build step 1: " + setting + " by the generated checkout")
-    }
+    const document = inventory(parsed.jobs)
+    expect(stepsOf(content(document, workflowPath))[0]?.with).toEqual({
+      "persist-credentials": false,
+      "fetch-depth": 0
+    })
+    const notes = content(document, notesPath)
+    expect(notes).not.toContain("fetch-depth is left")
+    expect(notes).not.toContain("fetch-tags is left")
+    if (persist) expect(notes).toContain("build step 1: persist-credentials is set to false by the generated checkout")
+    else expect(notes).not.toContain("persist-credentials")
+  })
+
+  it("fetches full history only for jobs that agree on an initial full checkout", () => {
+    const build = (name: string, depth: string, before = "") =>
+      readWorkflow(
+        ".github/workflows/ci.yml",
+        `on: push
+jobs:
+  ${name}:
+    runs-on: ubuntu-latest
+    steps:
+${before}      - uses: actions/checkout@v4
+        with: { fetch-depth: ${depth} }
+      - run: git rev-list --count HEAD
+`
+      ).jobs[0]!
+    const malformedTags = build("tags", "0, fetch-tags: [true]")
+    const first = build("test", "0")
+    const second = build("lint", "'0'")
+    const shallow = build("build", "1")
+    const checkout = (jobs: ReadonlyArray<Job>) => stepsOf(content(inventory(jobs), workflowPath))[0]?.with
+    const defaults = { "persist-credentials": false }
+    expect(checkout([first, second])).toEqual({ ...defaults, "fetch-depth": 0 })
+    expect(checkout([first, shallow])).toEqual(defaults)
+    expect(checkout([malformedTags])).toEqual(defaults)
+    expect(content(inventory([first, shallow]), notesPath)).toContain("shared checkout keeps fetch-depth at 1")
+    expect(checkout([build("late", "0", "      - run: echo before\n")])).toEqual(defaults)
+    expect(checkout([build("repeat", "0", "      - uses: actions/checkout@v4\n")])).toEqual(defaults)
+    expect(checkout([build("some", "2")])).toEqual(defaults)
+    expect(checkout([build("unknown", "0, fetch-tags: maybe")])).toEqual(defaults)
+    expect(checkout([build("dynamic", "'${{ inputs.depth }}'")])).toEqual(defaults)
   })
 
   it("name each job the inventory leaves out, with why", () => {
@@ -280,6 +311,18 @@ describe("targets too large to be held to their inputs", () => {
     const workflow = content(document, workflowPath)
     expect(workflow).toContain("Give each job its own /tmp")
     expect(workflow).toContain("SMTHRS_MACHINE_OWN_TMP: required")
+  })
+
+  it("validates the replacement setup before emitting a widened plan", () => {
+    const document = inventory([held("a"), held("b")])
+    const narrow = Result.getOrThrow(planSteps(document))
+    const wide = Result.getOrThrow(planSteps(document, false))
+    const tool = { name: "beam", source: "ci.yml", action: "erlef/setup-beam@v1" }
+    const output = renderFiles(document, narrow, {}, () => Result.succeed({ ...wide, toolchains: [tool] }))
+    expect(output).toMatchObject({
+      _tag: "Failure",
+      failure: { code: "unsupported", message: "Invalid runner setup in the plan." }
+    })
   })
 
   it("plans a machine for every job of a workflow when asked for targets not held to their inputs", () => {

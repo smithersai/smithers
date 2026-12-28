@@ -835,4 +835,44 @@ theorem admitStrict_sound (limits : StrictLimits) (boundedText : Bool) (value : 
   simp only [Counters.zero, Nat.zero_add] at b n d
   exact ⟨by simpa [b] using i.1, by simpa [n] using i.2, d⟩
 
+/-- For an open depth, a container fits exactly when its cumulative member count fits.
+The per-container comparison cannot make the inclusive endpoint stricter. -/
+theorem strictOpen_residual (limits : StrictLimits) (path : List Segment)
+    (depth count : Nat) (c : Counters) (room : depth < limits.maxDepth) :
+    strictOpen limits path depth count c =
+      .ok { c with members := c.members + count } ↔ c.members + count ≤ limits.maxMembers := by
+  by_cases fits : c.members + count ≤ limits.maxMembers
+  · have single : count ≤ limits.maxMembers := by omega
+    simp [strictOpen, Nat.not_le.mpr room, fits, single]
+  · simp [strictOpen, Nat.not_le.mpr room, fits]
+
+/-- Even when the width alone would fit, an enclosing container can exhaust the budget.
+No check of item values or structural bytes can change this refusal. -/
+theorem strictArray_overflow (limits : StrictLimits) (path : List Segment)
+    (depth : Nat) (c : Counters) (bounded : Bool) (xs : Items)
+    (room : depth < limits.maxDepth) (node : c.nodes < limits.maxNodes)
+    (over : limits.maxMembers < c.members + xs.length) :
+    strictValue limits bounded (.arr xs) path depth c =
+      .error { code := "members", complaint := s!"exceeds the {limits.maxMembers}-member limit", path } := by
+  simp [strictValue, strictEnter, strictOpen, Nat.not_le.mpr room,
+    Nat.not_lt.mpr (show c.nodes + 1 ≤ limits.maxNodes from node), Nat.not_le.mpr over]
+
+/-- The first impossible object prefix stops listing independently of the suffix. -/
+theorem listMembers_node_cutoff (limits : Limits) (path : List Segment)
+    (c : Counters) (count tail : Nat)
+    (per : count ≤ limits.maxMembers) (total : within (c.members + count) limits.maxTotalMembers = true)
+    (over : limits.maxNodes < c.nodes + count) :
+    listMembers limits true path c count (tail + 1) =
+      .error { code := "nodes", complaint := s!"contains more than {limits.maxNodes} JSON values", path } := by
+  simp [listMembers, per, total, over]
+
+theorem listMembers_byte_cutoff (limits : Limits) (path : List Segment)
+    (c : Counters) (count tail : Nat)
+    (per : count ≤ limits.maxMembers) (total : within (c.members + count) limits.maxTotalMembers = true)
+    (nodes : c.nodes + count ≤ limits.maxNodes)
+    (over : within (c.bytes + 2 + (count - 1) + 4 * count) limits.maxBytes = false) :
+    listMembers limits true path c count (tail + 1) =
+      .error { code := "bytes", complaint := "exceeds the JSON byte limit", path } := by
+  simp [listMembers, per, total, Nat.not_lt.mpr nodes, over]
+
 end CanonicalSpec

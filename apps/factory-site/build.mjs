@@ -1,18 +1,17 @@
+import { explorer } from "./explorer.mjs"
 import { paperTokens } from "../../packages/smithers/ui/src/design/tokens.ts"
 import { mark, plates } from "./plates.mjs"
 import { execFileSync } from "node:child_process"
 import { parsePage, siteBody } from "../site/scripts/sync-app-docs.mjs"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { asset, renderView, typography } from "../../packages/ci/scripts/site/shell.mjs"
+import { Products, asset, renderView, typography } from "../../packages/ci/scripts/site/shell.mjs"
 
 const repo = "https://github.com/smithersai/smithers"
 const docs = "#docs"
 const starter = repo + "/blob/main/.agents/skills/smithers-factory"
 const apron = "https://github.com/smithersai/apron-client-factory"
 const dashboard = "https://factory.smithers.sh/smithersai/vibelang/-/factory"
-const lead =
-  "Smithers Factory builds your app from prompts you keep in Git. Edit one and Smithers reuses every file whose inputs stayed the same. You can rebuild a saved version without calling a model."
 const prompt = `Read ${starter}/SKILL.md and ${starter}/assets/starter.vibe.
 
 Help me build one feature in this repo with Smithers Factory. Ask me what should happen and how to test it. Show me the prompt for each step, the files it reads and the file it writes.
@@ -245,9 +244,11 @@ function view(h) {
         .attr("href", "#main")
         .attr("aria-label", "Smithers Factory home")
         .children("{{mark}}", h.span.attr("translate", "no").children("Smithers Factory")),
+      Products(h).attr("current", "factory"),
       h.nav
         .attr("aria-label", "Resources")
         .children(
+          h.a.attr("href", "#projects").attr("id", "open-projects").attr("hidden", "").children("Factories"),
           h.a.class("home-only").attr("href", docs).children("Documentation"),
           h.a.class("docs-only").attr("href", "#main").children("Home"),
           h.a.attr("href", "#try").children("Run locally"),
@@ -440,7 +441,10 @@ function readingFont() {
   )
 }
 
-export async function build() {
+export async function build(project = "tevm") {
+  const name = project === "smithers" ? "Smithers" : "TEVM"
+  const pageTitle = name + " Factory · Code · Smithers"
+  const description = "Browse " + name + " Factory source, explore mythical history and compare two recorded builds."
   const html = await renderView("SmithersFactory", view)
   const { content, index, mobile } = guideHtml()
   const body = html
@@ -450,6 +454,7 @@ export async function build() {
     .replace("{{mark}}", mark)
     .replace("{{plates}}", () => plates(files))
     .replaceAll("{{copy}}", asset("copy.svg"))
+  const productMenu = readFileSync(join(import.meta.dirname, "../../packages/smithers/ui/design/product-menu.js"), "utf8")
   const paper = readFileSync(join(import.meta.dirname, "../../packages/smithers/ui/design/paper.css"), "utf8")
   const css = readFileSync(join(import.meta.dirname, "factory.css"), "utf8")
   return `<!doctype html>
@@ -459,16 +464,19 @@ export async function build() {
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="${paperTokens.light.paper}" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="${paperTokens.dark.paper}" media="(prefers-color-scheme: dark)">
-<title>Smithers Factory · Build software from editable prompts</title>
-<meta name="description" content="${lead}">
-<meta property="og:title" content="Smithers Factory · Build software from editable prompts">
-<meta property="og:description" content="${lead}">
-<meta property="og:url" content="https://factory.smithers.sh/">
-<link rel="canonical" href="https://factory.smithers.sh/">
+<title>${pageTitle}</title>
+<meta name="description" content="${description}">
+<meta property="og:title" content="${pageTitle}">
+<meta property="og:description" content="${description}">
+<meta property="og:url" content="https://factory.smithers.sh/${project}">
+<link rel="canonical" href="https://factory.smithers.sh/${project}">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(mark.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ').replace("var(--signal)", "#ff6637"))}">
-<style>${typography()}\n${readingFont()}\n${paper}\n${css}\n${plateStyles()}</style>
+<style>${typography()}\n${readingFont()}\n${paper}\n${css}\n${plateStyles()}
+body.loading .page {display:none!important}
+.page[hidden], #projects[hidden], #open-projects[hidden]{display:none!important}
+</style>
 </head>
-<body id="top">${body}<script>${asset("copy.js")}
+<body id="top"><script>document.body.classList.add("loading")</script>${body}<script>${productMenu}</script><script>${asset("copy.js")}
 window.addEventListener("smithers:copy_fallback", () => {
   if (document.activeElement?.closest(".opening")) {
     const text = document.getElementById("prompt")
@@ -489,16 +497,22 @@ window.addEventListener("hashchange", restoreRun)
 for (const radio of options) radio.addEventListener("change", () => {
   history.replaceState(null, "", "#" + radio.id)
 })
-</script></body>
+</script>
+${await explorer(project)}
+<script>document.body.classList.remove("loading")</script></body>
 </html>\n`
 }
 
 if (import.meta.main) {
   const dir = join(import.meta.dirname, "dist")
   mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, "index.html"), await build())
+  writeFileSync(join(dir, "sw.js"), readFileSync(join(import.meta.dirname, "sw.js")))
+  const tevm = await build()
+  writeFileSync(join(dir, "index.html"), tevm)
+  writeFileSync(join(dir, "tevm.html"), tevm)
+  writeFileSync(join(dir, "smithers.html"), await build("smithers"))
   writeFileSync(
     join(dir, "_headers"),
-    "/\n  Cache-Control: public, max-age=300\n  Referrer-Policy: strict-origin-when-cross-origin\n  X-Content-Type-Options: nosniff\n"
+    "/*\n  Cache-Control: public, max-age=0, must-revalidate\n  Referrer-Policy: strict-origin-when-cross-origin\n  X-Content-Type-Options: nosniff\n"
   )
 }

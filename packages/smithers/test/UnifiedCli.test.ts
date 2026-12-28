@@ -76,8 +76,8 @@ describe("unified CLI", { timeout: 240_000 }, () => {
     for (const name of ["hijack", "timetravel", "retry-task", "claude"]) expect(result.output).not.toContain(name)
   })
 
-  it("discovers the five local coding commands in help and the full manifest", async () => {
-    const commands = ["generate flow", "flow start", "runs resume", "change diff", "doctor"]
+  it("discovers the local coding commands in help and the full manifest", async () => {
+    const commands = ["code", "generate flow", "flow start", "runs resume", "change diff", "doctor"]
     const help = await serve(["--help"])
     expect(help.code, help.output).toBe(0)
     for (const name of commands) expect(help.output).toMatch(new RegExp(`^\\s+${name.split(" ")[0]}\\s{2,}`, "m"))

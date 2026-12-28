@@ -323,7 +323,7 @@ jobs:
         if: matrix.lane != 'candidate'
         uses: docker://rhysd/actionlint@sha256:6f03470d0152251d7f07f7c4dc019dbe7024c72cd952f839544c7798843efa8f
         with:
-          args: ".github/workflows/ci.yml .github/workflows/platform.yml .github/workflows/release.yml .github/workflows/release-auth.yml .github/workflows/npm-dist-tag.yml .github/workflows/distribution.yml .github/workflows/reliability.yml .github/workflows/native-windows.yml .github/workflows/drift.yml .github/workflows/recorder.yml .github/workflows/windows-confinement.yml .github/workflows/canary.yml"
+          args: ".github/workflows/ci.yml .github/workflows/platform.yml .github/workflows/release.yml .github/workflows/release-auth.yml .github/workflows/npm-dist-tag.yml .github/workflows/distribution.yml .github/workflows/reliability.yml .github/workflows/native-windows.yml .github/workflows/drift.yml .github/workflows/recorder.yml .github/workflows/windows-confinement.yml .github/workflows/canary.yml .github/workflows/design.yml .github/workflows/product.yml .github/workflows/public-install.yml .github/workflows/uphill.yml"
       - name: Install pinned Rust toolchain
         run: rustup toolchain install
       - name: Install Go
@@ -463,12 +463,20 @@ jobs:
         with:
           tool: ripgrep@14.1.1
       - name: Install filesystem helper for sandboxed package tests
-        run: sudo install -m 0755 "$RUNNER_TEMP/smithers-native/smithers-jj-export" /usr/local/bin/smithers-jj-export
+        run: |
+          sudo install -m 0755 "$RUNNER_TEMP/smithers-native/smithers-jj-export" /usr/local/bin/smithers-jj-export
+          # Sandboxed tests can read the installed helper, but not RUNNER_TEMP.
+          echo 'SMITHERS_WORKSPACE_JJ_EXPORT_BINARY=/usr/local/bin/smithers-jj-export' >> "$GITHUB_ENV"
         shell: bash
       - name: Install system packages
         run: |
           if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'dbus' 'ffmpeg' 'gnome-keyring' 'libsecret-tools' 'openssh-server' 'strace'
+            SECONDS=0
+            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT index refresh took ${SECONDS}s"
+            SECONDS=0
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'dbus' 'ffmpeg' 'gnome-keyring' 'libsecret-tools' 'openssh-server' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT package installation took ${SECONDS}s"
             if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi
@@ -484,10 +492,10 @@ jobs:
         run: |
           case "$(uname -s)" in
             Linux)
-              sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends postgresql-common
+              sudo apt-get install -y -qq --no-install-recommends postgresql-common -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
               sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
               echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf >/dev/null
-              sudo apt-get install -y -qq --no-install-recommends 'postgresql-18'
+              sudo apt-get install -y -qq --no-install-recommends 'postgresql-18' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
               pg_bin=/usr/lib/postgresql/18/bin path_entry="$pg_bin" floor=18
               ;;
             Darwin)

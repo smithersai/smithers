@@ -9,8 +9,8 @@
  * remote returned back into the disk cache so the next lookup is local. An
  * exact local provenance record refused by age stops the lookup with a miss;
  * it never falls through to the shared head. A local head refused by age is
- * replaced by the shared entry that answered, so an expired key is refreshed
- * instead of missing locally forever.
+ * replaced by the shared entry that answered when the local tier supports
+ * head imports. Otherwise, the old head stays available to other readers.
  *
  * **Publication order is the caller's job, not this store's.** A cache entry
  * must never be observable in the shared tier while an artifact it references
@@ -111,6 +111,9 @@ export const make = (options: Options): CacheStore.Service => {
         row.recordedRunId === recordedBy.runId &&
         row.recordedEventSeq === recordedBy.eventSeq
       ) return true
+      // A bounded read must leave the old head available to callers with a
+      // longer bound if this tier cannot install a replacement.
+      if (local.importHead === undefined) return false
       yield* local.evict(keyDigest, { ifRecordedBy: { runId: row.recordedRunId, eventSeq: row.recordedEventSeq } })
       return false
     })

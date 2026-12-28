@@ -490,19 +490,24 @@ is persisted in `row.requeues`; pass the carried `rows` to `round`.
 Each execution of the same round Effect initializes its counts from those
 input rows, without retaining counts from a previous execution.
 `make` passes these rows through `DispatchPayload`, and `layer` forwards them.
-Other failures settle only their own item as `failed`. A worked item enters the landing queue at once: `land`
-runs one item at a time, in the order work finished, while other items still
-work, and a failed landing does not stop the next; without `land`, a worked
-item counts as landed. `release` runs once for every successful claim, as soon
+Other claim, work or landing failures settle only their own item as `failed`.
+Landings start in the order work finished. `landConcurrency` limits concurrent
+landings to one by default. The round starts at most one landing worker per
+selected item. A failed landing does not stop the next.
+
+If `detail` throws after `land` succeeds, the row stays `landed` and
+`release` receives that status with the rendering fault in its detail.
+Without `land`, successful work counts as landed unless `detail` throws,
+in which case the item fails. `release` runs once for every successful claim, as soon
 as the item settles, with its final status. Claim acquisition and registration
 for cleanup form one uninterruptible step; cancellation waits for acquisition
 to finish and releases the acquired claim. Interrupted work settles its item
 `failed` with `work: interrupted` only when the optional `cancelled` member
 answers `true` for a recorded operator cancel; any other interruption, such as
 a child released because its host's lease lapsed, gets a `requeued` row and a
-`requeued` release, and a later round works the item again. A member defect settles only its item as `failed`, including the
-`Fault.of(defect)` class and tag in its detail; siblings continue. This also
-applies to thrown selection, detail, landing, and release callbacks.
+`requeued` release, and a later round works the item again. A member defect
+records the `Fault.of(defect)` class and tag in the item's detail. Siblings
+continue.
 Only typed `Stop({ message })` stops the round; open claims are released.
 A defect containing a `Stop` is still an item defect. Cleanup preserves the
 status and detail of an item that already settled, including one whose release
@@ -511,7 +516,7 @@ is still queued. An item without a settled row is released as `failed` with
 claim is released the same way if `cancelled` answers `true`, and otherwise
 with status `requeued` and `round interrupted`. A release failure is appended to the row's detail. A landed item stays `landed` whatever its release fails with; for any other item, a release defect fails it and a typed infra release failure requeues it within `maxRequeues`. Rows keep
 discovery order. `round` fails with `PatternError` before any member runs for a
-blank `key`, a `concurrency` or `slots` that is not a positive safe integer,
+blank `key`, a `concurrency`, `landConcurrency` or `slots` that is not a positive safe integer,
 a negative or fractional `round`, or an item without a unique nonblank string
 `id`. A duplicate id error carries at most the first 64 UTF-16 code units and
 the id's full length.

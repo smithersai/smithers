@@ -193,6 +193,91 @@ const draft = async page => {
   return readDraft(file.contents)
 }
 
+async function editorTabs(t) {
+  const context = await browser.newContext()
+  context.setDefaultTimeout(6000)
+  t.after(() => context.close())
+  await context.addInitScript(() => localStorage.setItem("smithers.flows.welcome.v1", "seen"))
+  const page = await context.newPage()
+  await page.goto(url)
+  await page.waitForSelector("#world .node")
+  return [page, await context.newPage()]
+}
+
+test("My flows lists and opens another tab’s new variant without reloading", async t => {
+  const [page, other] = await editorTabs(t)
+  await other.goto(url)
+  await other.fill("#name", "Review from the other tab")
+  await myFlows(other)
+  await other.fill("#variant-name", "Team rules")
+  await action(other, "fork-variant")
+
+  await myFlows(page)
+  const list = page.locator("#variant-list")
+  assert.equal(await list.locator("option").filter({ hasText: "Team rules" }).count(), 1)
+  await list.selectOption({ label: "Team rules" })
+  await action(page, "open-variant")
+  assert.equal(await page.inputValue("#name"), "Review from the other tab")
+})
+
+test("My flows keeps a conflicting draft separate from another tab’s saved version", async t => {
+  const [page, other] = await editorTabs(t)
+  await page.fill("#name", "Shared review")
+  // An obsolete pattern link opens the saved draft instead.
+  await other.goto(new URL("?pattern=removed-pattern&view=canvas", url).href)
+  assert.equal(await other.inputValue("#name"), "Shared review")
+  await page.fill("#name", "Published review")
+  // Seeing the updated list must not authorize an overwrite from a stale canvas.
+  await myFlows(other)
+  await other.keyboard.press("Escape")
+  await other.fill("#name", "Draft review")
+  assert.match(await other.textContent("#notice"), /another tab.*fork/i)
+  assert.match(await other.textContent("#saved"), /Draft saved/)
+  assert.equal(new URL(other.url()).search, "?view=canvas")
+  await other.reload()
+  assert.equal(await other.inputValue("#name"), "Draft review")
+  await other.fill("#name", "Edited after reload")
+  await myFlows(other)
+  await other.fill("#variant-name", "Local changes")
+  await action(other, "fork-variant")
+  await myFlows(other)
+  await other.locator("#variant-list").selectOption({ label: "My version" })
+  await action(other, "open-variant")
+  assert.equal(await other.inputValue("#name"), "Published review")
+  await action(other, "undo")
+  assert.equal(await other.inputValue("#name"), "Edited after reload")
+})
+
+test("My flows rejects stale explicit saves after a tab switches variants", async t => {
+  const [page, other] = await editorTabs(t)
+  await page.fill("#name", "Shared review")
+  await myFlows(page)
+  await page.fill("#variant-name", "Team rules")
+  await action(page, "save-current")
+  await other.goto(url)
+  await page.fill("#name", "Published review")
+  await myFlows(page)
+  await action(page, "save-current")
+  await myFlows(page)
+  await page.fill("#variant-name", "New branch")
+  await action(page, "fork-variant")
+
+  await other.fill("#name", "Draft review")
+  await myFlows(other)
+  await action(other, "save-current")
+  assert.match(await other.textContent(".variant-panel [role=alert]"), /another tab.*fork/i)
+  await other.locator("#variant-list").selectOption({ label: "New branch" })
+  await action(other, "open-variant")
+  await action(other, "undo")
+  assert.equal(await other.inputValue("#name"), "Draft review")
+  await myFlows(other)
+  await action(other, "save-current")
+  assert.match(await other.textContent(".variant-panel [role=alert]"), /another tab.*fork/i)
+  await other.locator("#variant-list").selectOption({ label: "Team rules (current)" })
+  await action(other, "open-variant")
+  assert.equal(await other.inputValue("#name"), "Published review")
+})
+
 const choosePattern = async (page, name, use) => {
   await page.locator("#search").fill(name)
   const card = page.locator(".card:visible").filter({ has: page.getByRole("heading", { name, exact: true }) })
@@ -644,6 +729,148 @@ test("export tabs copy exact artifacts, switch install targets and download the 
   assert.equal(await previewText(page), output.markdown)
 })
 
+test("invalid component slots and missing subflows explain why export is blocked", async t => {
+  const page = await open(t)
+  for (const [role, message] of [
+    ["Subflow", "Sub-workflow “missing” is not available."],
+    ["Component slot", "Slots only work inside a component."]
+  ]) {
+    const flow = { name: role, trigger: runBlock("manual"), steps: [runBlock("tool", "Missing", { role, text: "missing" })] }
+    await myFlows(page)
+    await page.locator("#import").setInputFiles({
+      name: "draft.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(flow))
+    })
+    await page.locator("#guide").waitFor({ state: "hidden" })
+    await action(page, "export")
+    assert.equal(await page.locator("#notice").innerText(), message)
+    assert.ok(await page.locator("#notice").isVisible())
+    assert.ok(await page.locator("#popup").isHidden())
+  }
+})
+
+async function enableWorkspace(page) {
+  // Exercise the optional host interface with a real origin-private workspace.
+  await page.evaluate(() => {
+    window.__smithersMcp = {
+      async installSkill(payload) {
+        const root = await navigator.storage.getDirectory()
+        const dir = await root.getDirectoryHandle(payload.name, { create: true })
+        for (const [name, body] of Object.entries({
+          "SKILL.md": payload.markdown, "flow.ts": payload.typescript,
+          "trigger.json": JSON.stringify(payload.trigger), "draft.json": JSON.stringify(payload.draft)
+        })) {
+          const file = await dir.getFileHandle(name, { create: true })
+          const writer = await file.createWritable()
+          await writer.write(body)
+          await writer.close()
+        }
+      },
+      runStep: () => "0 or 1"
+    }
+  })
+}
+
+async function assertWorkspace(page, flow) {
+  const output = exportSkill(flow)
+  const files = await page.evaluate(async name => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(name)
+    const result = {}
+    for await (const [path, file] of dir.entries()) result[path] = await (await file.getFile()).text()
+    return result
+  }, output.name)
+  assert.deepEqual(files, {
+    "SKILL.md": output.markdown, "flow.ts": exportTypeScript(flow),
+    "trigger.json": JSON.stringify(output.trigger), "draft.json": JSON.stringify(flow)
+  })
+}
+
+test("ZIP and workspace install keep the previewed revision across a background edit", async t => {
+  const page = await open(t)
+  const flow = await draft(page)
+  await enableWorkspace(page)
+  await action(page, "preview")
+  await action(page, "install")
+  await page.locator("#name").evaluate(input => {
+    input.value = "Updated elsewhere"
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  await action(page, "mcp-install")
+  await page.locator(".export-status").filter({ hasText: "Installed to workspace" }).waitFor()
+  await assertWorkspace(page, flow)
+  const [zip] = await Promise.all([page.waitForEvent("download"), action(page, "download-zip")])
+  const source = exportTypeScript(flow)
+  assert.deepEqual(readFileSync(await zip.path()), Buffer.from(skillBundleZip(exportSkill(flow), source)))
+  await action(page, "typescript")
+  assert.equal(await previewText(page), source)
+  await page.keyboard.press("Escape")
+  await action(page, "preview")
+  assert.equal(await previewText(page), exportSkill({ ...flow, name: "Updated elsewhere" }).markdown)
+})
+
+test("more export options keeps the selected coding agent in Add to project", async t => {
+  const page = await open(t, 320)
+  const flow = await draft(page)
+  await action(page, "export")
+  await page.locator("#skill-agent").selectOption("codex")
+  await page.locator(".skill-install [data-action=preview]").click()
+  await action(page, "prompt")
+  assert.equal(await previewText(page), installPrompt(flow, "codex"))
+})
+
+test("Share starts a clipboard write during the click while compression finishes", async t => {
+  const page = await open(t)
+  await page.fill("#name", "Shared review 🌿")
+  // WebKit requires the write to begin in the click. Let the real ClipboardItem
+  // resolve its promised text, without touching the system clipboard.
+  const started = await page.evaluate(() => {
+    let writing = false
+    Object.defineProperty(navigator, "clipboard", { value: {
+      async write([item]) {
+        writing = true
+        window.shared = await (await item.getType("text/plain")).text()
+      },
+      async writeText(text) { window.shared = text }
+    } })
+    document.querySelector('[data-action="share"]').click()
+    return writing
+  })
+  assert.equal(started, true)
+  await page.locator("#notice").filter({ hasText: "Share link copied" }).waitFor()
+  const shared = await page.evaluate(() => window.shared)
+  assert.match(new URL(shared).hash, /^#flow=/)
+  await page.goto(shared)
+  await page.locator("#notice").filter({ hasText: "Opened shared flow." }).waitFor()
+  assert.equal(await page.inputValue("#name"), "Shared review 🌿")
+})
+
+test("Share copies plain text when ClipboardItem is unavailable", async t => {
+  const page = await open(t)
+  await page.evaluate(() => {
+    Object.defineProperty(window, "ClipboardItem", { value: undefined })
+    Object.defineProperty(navigator, "clipboard", { value: {
+      async writeText(text) { window.shared = text }
+    } })
+  })
+  await action(page, "share")
+  await page.locator("#notice").filter({ hasText: "Share link copied" }).waitFor()
+  assert.match(new URL(await page.evaluate(() => window.shared)).hash, /^#flow=/)
+})
+
+test("Share selects the completed link if clipboard access is refused immediately", async t => {
+  const page = await open(t)
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: {
+      async write() { throw new Error("Denied") },
+      async writeText() { throw new Error("Denied") }
+    } })
+  })
+  await action(page, "share")
+  const link = page.locator("#popup[open] textarea[readonly]")
+  const value = await link.inputValue()
+  assert.match(new URL(value).hash, /^#flow=/)
+  assert.equal(await link.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), value)
+})
+
 test("a copied flow opens at boot and on hash change, leaving the local draft recoverable", async t => {
   const page = await open(t)
   await grantClipboard(page)
@@ -975,41 +1202,12 @@ test("a deleted input stays disconnected until restored and the trigger caps inp
 test("workspace installation passes the complete archive sources and a malformed connected decision stops playback", async t => {
   const page = await open(t)
   const flow = await draft(page)
-  const output = exportSkill(flow)
-  // Exercise the optional host interface with a real origin-private workspace.
-  // A faulty classifier must never implicitly select a branch.
-  await page.evaluate(() => {
-    window.__smithersMcp = {
-      async installSkill(payload) {
-        const root = await navigator.storage.getDirectory()
-        const dir = await root.getDirectoryHandle(payload.name, { create: true })
-        for (const [name, body] of Object.entries({
-          "SKILL.md": payload.markdown, "flow.ts": payload.typescript,
-          "trigger.json": JSON.stringify(payload.trigger), "draft.json": JSON.stringify(payload.draft)
-        })) {
-          const file = await dir.getFileHandle(name, { create: true })
-          const writer = await file.createWritable()
-          await writer.write(body)
-          await writer.close()
-        }
-      },
-      runStep: () => "0 or 1"
-    }
-  })
+  await enableWorkspace(page)
   await action(page, "preview")
   await action(page, "install")
   await action(page, "mcp-install")
   await page.locator(".export-status").filter({ hasText: "Installed to workspace" }).waitFor()
-  const files = await page.evaluate(async name => {
-    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(name)
-    const result = {}
-    for await (const [path, file] of dir.entries()) result[path] = await (await file.getFile()).text()
-    return result
-  }, output.name)
-  assert.deepEqual(files, {
-    "SKILL.md": output.markdown, "flow.ts": exportTypeScript(flow),
-    "trigger.json": JSON.stringify(output.trigger), "draft.json": JSON.stringify(flow)
-  })
+  await assertWorkspace(page, flow)
   await page.keyboard.press("Escape")
   await page.locator('[data-node="1"]').click()
   await action(page, "delete")
@@ -1922,6 +2120,38 @@ test("tool preflight respects simulation and compact streaming preserves the ful
   await page.click("#save-run")
   assert.equal(await page.evaluate(() => window.receipt.events.find(e => e.name === "Draft").text), "part ".repeat(140) + "end")
   assert.equal(await page.innerText("#run-progress"), "")
+})
+
+test("expanding a stream keeps the finished JSON formatted and the receipt raw", async t => {
+  const page = await open(t, 390)
+  const raw = '{"id":9007199254740993,"message":"' + "draft ".repeat(80) + '"}'
+  await page.evaluate(async raw => {
+    const { openRun } = await import("/playback.mjs")
+    const { block } = await import("/flow.mjs")
+    const flow = { name: "Inspect", trigger: block("manual"), steps: [block("agent", "Draft")] }
+    window.__smithersMcp = { runStep: ({ stream }) => new Promise(resolve => {
+      stream(raw.slice(0, -2))
+      window.finishStream = () => resolve(raw)
+    }) }
+    openRun(flow, () => {}, text => { window.receipt = JSON.parse(text) })
+  }, raw)
+  await page.click("[data-run-mode=mcp]")
+  await page.fill("#run-input", "Inspect")
+  await page.click("#start-run")
+  const row = page.locator("#trace details:last-child")
+  await row.getByRole("button", { name: "Show full output" }).click()
+  assert.equal(await row.locator("div").textContent(), raw.slice(0, -2))
+  await page.evaluate(() => window.finishStream())
+  await page.locator("#save-run").waitFor()
+  const toggle = row.locator(".output-toggle")
+  assert.equal(await toggle.textContent(), "Show raw JSON")
+  assert.equal(await toggle.getAttribute("aria-pressed"), "false")
+  assert.match(await row.locator("div").textContent(), /^\{\n  "id": 9007199254740993,/)
+  await toggle.click()
+  assert.equal(await row.locator("div").textContent(), raw)
+  assert.equal(await toggle.textContent(), "Format JSON")
+  await page.click("#save-run")
+  assert.equal(await page.evaluate(() => window.receipt.events.find(e => e.name === "Draft").text), raw)
 })
 
 test("live progress counts completed steps and JSON results toggle safely to raw text", async t => {
@@ -2995,4 +3225,58 @@ test("mobile insertion and keyboard wrapping keep the synthesis control reachabl
   assert.ok(box.x >= 0 && box.x + box.width <= 390)
   await join.press("Enter")
   assert.ok(await page.getByRole("textbox", { name: "Synthesis", exact: true }).evaluate(el => el === document.activeElement))
+})
+
+test("replay a failed saved eval in a clean browser without importing history", async t => {
+  const sender = await open(t)
+  await sender.evaluate(async () => {
+    const { beginHistory } = await import("./history-store.mjs")
+    const { templates, walk } = await import("./flow.mjs")
+    const { revisionOf } = await import("./run-trace.mjs")
+    const flow = templates.review()
+    for (const mode of ["dry", "manual"]) {
+      flow.steps[0].text = "Private instruction " + mode
+      const context = { family: "builtin:" + flow.name, variant: "Private draft" }
+      const run = beginHistory(flow, context, mode, true, [], message => { throw Error(message) })
+      run.event(flow.trigger, "done", "Private input")
+      for (const step of walk(flow.steps)) {
+        run.event(step, "done", step === flow.steps[0] ? "Private output " + mode : "Private result")
+      }
+      run.finish("completed", { revision: revisionOf(flow) })
+    }
+  })
+  await action(sender, "run-history")
+  await sender.locator("[data-record='1']").click()
+  await sender.locator("[data-save]").click()
+  await sender.getByRole("button", { name: "Save eval" }).click()
+  const [file] = await Promise.all([
+    sender.waitForEvent("download"), sender.getByRole("button", { name: "Download comparison" }).click()
+  ])
+  const bytes = readFileSync(await file.path())
+  assert.doesNotMatch(bytes.toString(), /Private|Pull request review/)
+  const reviewer = await open(t, 390)
+  await action(reviewer, "run-history")
+  await reviewer.locator("[data-evals]").click()
+  const openFile = async buffer => {
+    const [picker] = await Promise.all([reviewer.waitForEvent("filechooser"), reviewer.locator("[data-open-replay]").click()])
+    await picker.setFiles({ name: "failed-eval.json", mimeType: "application/json", buffer })
+  }
+  await openFile(bytes)
+  const report = reviewer.locator("[data-replay]")
+  await report.getByText("Fail · Imported comparison · Unverified").waitFor()
+  assert.match(await report.innerText(), /Dry run · simulated/)
+  assert.match(await report.innerText(), /Step 1 · Output differs · Step edited/)
+  for (const outcome of ["skipped", "failed"]) {
+    const updated = JSON.parse(bytes)
+    updated.candidate.mode = "providers"
+    Object.assign(updated.candidate.steps[0], { outcome, output: null })
+    await openFile(Buffer.from(JSON.stringify(updated)))
+    await report.getByText("executed → " + outcome, { exact: false }).waitFor()
+    assert.match(await report.innerText(), /Compared · Live/)
+    assert.doesNotMatch(await report.innerText(), /Step 1 · Output differs/)
+  }
+  await openFile(Buffer.from("{}"))
+  await report.getByText("Choose a valid failed eval comparison.").waitFor()
+  assert.doesNotMatch(await report.innerText(), /Unverified/)
+  assert.deepEqual(await reviewer.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("run-records:"))), [])
 })

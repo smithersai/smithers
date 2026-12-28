@@ -362,6 +362,22 @@ native_jj_export() {
   export SMITHERS_WORKSPACE_JJ_EXPORT_BINARY="$tools_dir/native/smithers-jj-export"
 }
 
+# Keep the original single-check shortcuts for local diagnosis. The full
+# release gate below mirrors the two-worker GitHub command.
+release_target() {
+  case "$1" in
+    flows-pack-manifest) echo 'packManifest' ;;
+    flows-changelog) echo 'changelog' ;;
+    flows-release-cut) echo 'releaseCut' ;;
+    flows-release-suite) echo 'releaseSuite' ;;
+    flows-release-integrity) echo 'releaseIntegrity' ;;
+    flows-npm-dedupe-unit) echo 'npmDedupeUnit' ;;
+    flows-release-tools) echo 'releaseTools' ;;
+    flows-release-steps) echo 'releaseSteps' ;;
+    *) return 1 ;;
+  esac
+}
+
 # Toolchains each gate needs, one gate per line so the contract test can read
 # them. Every gate needs js; the extras are what makes a group worth batching.
 # An unknown gate returns non-zero here, which is how both modes reject it
@@ -399,23 +415,12 @@ gate_tools() {
     flows-land) echo 'js jj rust' ;;
     flows-land-commit) echo 'js jj rust' ;;
     flows-triage-publish) echo 'js jj rust' ;;
-    flows-pack-manifest) echo 'js jj rust' ;;
-    flows-changelog) echo 'js jj rust' ;;
-    flows-release-cut) echo 'js jj rust' ;;
-    flows-release-suite) echo 'js jj rust' ;;
-    flows-release-integrity) echo 'js jj rust' ;;
+    flows-release-tooling) echo 'js jj rust' ;;
     flows-release-smoke) echo 'js jj rust' ;;
     flows-npm-dedupe) echo 'js jj rust' ;;
-    flows-npm-dedupe-unit) echo 'js jj rust' ;;
-    flows-release-tools) echo 'js jj rust' ;;
-    flows-release-steps) echo 'js jj rust' ;;
-    canary-tests) echo 'js' ;;
-    debugger-tests) echo 'js' ;;
-    flows) echo 'js' ;;
-    flows-egress) echo 'js' ;;
-    flows-coding-host-size) echo 'js' ;;
-    flows-repository) echo 'js jj' ;;
-    flows-fixtures) echo 'js jj' ;;
+    repository-tests) echo 'js jj' ;;
+    canary-tests|debugger-tests|flows|flows-egress|flows-coding-host-size) echo 'js' ;;
+    flows-repository|flows-fixtures) echo 'js jj' ;;
     flows-lint) echo 'js' ;;
     swebench-lint) echo 'js' ;;
     jsdoc) echo 'js' ;;
@@ -432,6 +437,7 @@ gate_tools() {
     bug-worker) echo 'js' ;;
     project-copy) echo 'js' ;;
     maintainer-site) echo 'js jj' ;;
+    research) echo 'js' ;;
     site) echo 'js' ;;
     docs) echo 'js' ;;
     review-eval) echo 'js' ;;
@@ -455,7 +461,7 @@ gate_tools() {
     wasm-build-script) echo 'js' ;;
     web-bundle) echo 'js' ;;
     cloud-contract) echo 'js' ;;
-    *) return 1 ;;
+    *) release_target "$1" >/dev/null || return 1; gate_tools flows-release-tooling ;;
   esac
 }
 
@@ -581,20 +587,8 @@ run_gate() {
     flows-triage-publish)
       pnpm exec smthrs test '//.smithers/flows:triagePublish' --known-red '.github/ci-known-red.json' --verbose
       ;;
-    flows-pack-manifest)
-      pnpm exec smthrs test '//.smithers/flows:packManifest' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    flows-changelog)
-      pnpm exec smthrs test '//.smithers/flows:changelog' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    flows-release-cut)
-      pnpm exec smthrs test '//.smithers/flows:releaseCut' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    flows-release-suite)
-      pnpm exec smthrs test '//.smithers/flows:releaseSuite' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    flows-release-integrity)
-      pnpm exec smthrs test '//.smithers/flows:releaseIntegrity' --known-red '.github/ci-known-red.json' --verbose
+    flows-release-tooling)
+      pnpm exec smthrs test '//.smithers/flows:packManifest' '//.smithers/flows:changelog' '//.smithers/flows:releaseCut' '//.smithers/flows:releaseSuite' '//.smithers/flows:releaseIntegrity' '//.smithers/flows:npmDedupeUnit' '//.smithers/flows:releaseTools' '//.smithers/flows:releaseSteps' --jobs 2 --known-red '.github/ci-known-red.json' --verbose
       ;;
     flows-release-smoke)
       pnpm exec smthrs test '//.smithers/flows:releaseSmoke' --known-red '.github/ci-known-red.json' --verbose
@@ -602,35 +596,8 @@ run_gate() {
     flows-npm-dedupe)
       pnpm exec smthrs test '//.smithers/flows:npmDedupe' --known-red '.github/ci-known-red.json' --verbose
       ;;
-    flows-npm-dedupe-unit)
-      pnpm exec smthrs test '//.smithers/flows:npmDedupeUnit' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    flows-release-tools)
-      pnpm exec smthrs test '//.smithers/flows:releaseTools' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    flows-release-steps)
-      pnpm exec smthrs test '//.smithers/flows:releaseSteps' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    canary-tests)
-      pnpm exec smthrs test '//apps/sh:canaryTest' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    debugger-tests)
-      pnpm exec smthrs test '//apps/debugger:test' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    flows)
-      pnpm exec smthrs test '//.smithers/flows:pack' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    flows-egress)
-      pnpm exec smthrs test '//.smithers/flows:egress' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    flows-coding-host-size)
-      pnpm exec smthrs test '//.smithers/flows:codingHostSize' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    flows-repository)
-      pnpm exec smthrs test '//.smithers/flows:repository' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    flows-fixtures)
-      pnpm exec smthrs test '//.smithers/flows:fixtures' --known-red '.github/ci-known-red.json' --verbose
+    repository-tests)
+      pnpm exec smthrs test '//apps/debugger:test' '//.smithers/flows:fixtures' '//.smithers/flows:pack' '//apps/sh:canaryTest' '//.smithers/flows:egress' '//.smithers/flows:codingHostSize' '//.smithers/flows:repository' --jobs 2 --known-red '.github/ci-known-red.json' --verbose
       ;;
     flows-lint)
       pnpm exec smthrs lint '//.smithers/flows/...' --known-red '.github/ci-known-red.json' --verbose
@@ -679,6 +646,9 @@ run_gate() {
       ;;
     maintainer-site)
       pnpm exec smthrs ci '//apps/maintainer-site/...' --known-red '.github/ci-known-red.json' --verbose
+      ;;
+    research)
+      pnpm exec smthrs ci '//apps/research/...' --known-red '.github/ci-known-red.json' --verbose
       ;;
     site)
       pnpm exec smthrs ci '//apps/site/...' --known-red '.github/ci-known-red.json' --verbose
@@ -785,8 +755,23 @@ run_gate() {
       bun test ./.github/scripts/ci/cloud.test.ts
       ;;
     *)
-      echo "Unknown Cloud CI gate: $1" >&2
-      return 2
+      local target
+      if target=$(release_target "$1"); then
+        target="//.smithers/flows:$target"
+      else
+        # The local shortcuts select one member of the repository plan.
+        case "$1" in
+          canary-tests) target='//apps/sh:canaryTest' ;;
+          debugger-tests) target='//apps/debugger:test' ;;
+          flows) target='//.smithers/flows:pack' ;;
+          flows-egress) target='//.smithers/flows:egress' ;;
+          flows-coding-host-size) target='//.smithers/flows:codingHostSize' ;;
+          flows-repository) target='//.smithers/flows:repository' ;;
+          flows-fixtures) target='//.smithers/flows:fixtures' ;;
+          *) echo "Unknown Cloud CI gate: $1" >&2; return 2 ;;
+        esac
+      fi
+      pnpm exec smthrs test "$target" --known-red '.github/ci-known-red.json' --verbose
       ;;
   esac
 }

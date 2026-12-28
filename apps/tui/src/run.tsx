@@ -26,6 +26,7 @@ import * as Host from "./host.ts"
 import * as Models from "./models.ts"
 import * as Print from "./print.ts"
 import * as Session from "./session.ts"
+import * as Setup from "./setup.ts"
 import * as Spend from "./spend.ts"
 
 /** Start the agent only after the entry point has accepted a workspace and options. */
@@ -42,12 +43,18 @@ export const run = async (parsed: Extract<ReturnType<typeof Cli.configure>, { cw
 
   // Resolve --model first. A print replay needs neither provider logins nor an account pool lookup.
   const requestedSeat = values.model ?? (replay === undefined ? undefined : `replay:${replay}`)
-  const available: Models.Available = values.print !== undefined && requestedSeat?.startsWith("replay:")
+  let available: Models.Available = values.print !== undefined && requestedSeat?.startsWith("replay:")
     ? { models: [], defaultSeat: requestedSeat, workerSeat: requestedSeat, environment: process.env }
     : await tuiRuntime.runPromise(Models.detect(process.env))
+  // Someone at the terminal can connect a model here; an explicit --model is theirs to answer for.
+  if (requestedSeat === undefined && values.print === undefined) {
+    const connected = await Setup.connect(available, process.env)
+    if ("exit" in connected) process.exit(connected.exit)
+    available = connected
+  }
   const seat = requestedSeat ?? available.defaultSeat
   if (seat === undefined) {
-    console.error("No model is available. Run `codex login` for the ChatGPT subscription, or set a provider API key.")
+    console.error(Setup.guidance(await tuiRuntime.runPromise(Models.logins(process.env))))
     process.exit(1)
   }
   // A replay is an offline fixture that spends no tokens, so it stays out of the machine's daily ledger.

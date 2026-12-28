@@ -264,9 +264,12 @@ suite that passes today still passes, and it is cached once it also passes
 confined. A red attempt that the unconfined run turns green prints one line
 naming the paths the confinement closed, and its output is kept in
 `<cacheDirectory>/evidence/<id>.json`, with the build of Smithers build that
-made it. The same build does not repeat the attempt for 24 hours unless the
-declaration changes, so a suite that cannot run confined costs one extra run a
-day. Another build attempts it once more at its first run, so an upgrade that
+made it. The same build waits 24 hours before retrying unless the declaration
+changes or the first failing test changes. For the latter, the runner must have
+reported a directly declared test file and no denied reads. Smithers compares
+the file's planned content digest. Edits to unrelated sources leave the delay
+in place. A retry must pass confined before its result can be reused.
+Another build attempts it once more at its first run, so an upgrade that
 fixes the confinement is not kept waiting. A `Vitest` attempt runs with
 `--bail=1`: an attempt that is going to be discarded stops at its first
 failure.

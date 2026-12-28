@@ -46,9 +46,8 @@ describe("Recall", () => {
     expect(capped[1]?.text.length).toBeLessThan(overflowing.text.length)
   })
 
-  // The previous implementation, kept as the oracle: it re-serialized the
-  // whole selection for every candidate, so its output is the contract the
-  // incremental version must reproduce byte for byte.
+  // Independent oracle: re-serialize the whole selection for each candidate
+  // and check that the incremental cap returns the same rows.
   const capByReserializing = (results: ReadonlyArray<Recall.Result>, maxTokens: number): Array<Recall.Result> => {
     const byteLength = (rows: ReadonlyArray<Recall.Result>) => new TextEncoder().encode(JSON.stringify(rows)).byteLength
     const normalized = results.filter((result) => result.text.length > 0)
@@ -60,6 +59,7 @@ describe("Recall", () => {
         continue
       }
       const characters = [...result.text]
+      if (byteLength([{ ...result, text: characters[0]! }]) > byteBudget) continue
       let low = 0
       let high = characters.length
       while (low < high) {
@@ -130,6 +130,17 @@ describe("Recall", () => {
     const exact = new TextEncoder().encode(JSON.stringify(single)).byteLength
     expect(Recall.capRecallResults(single, exact)).toEqual(single)
     expect(Recall.capRecallResults(single, exact - 1)?.[0]?.text).toBe("tex")
+  })
+
+  it("skips a row that cannot fit even one code point on its own", () => {
+    const row = { bank: "b", key: "k", text: "ok", score: 1 }
+    const large = { ...row, key: "x".repeat(100), text: "🚀launch" }
+    const exact = new TextEncoder().encode(JSON.stringify([{ ...large, text: "🚀" }])).byteLength
+    expect(Recall.capRecallResults([large, row], exact - 1)).toEqual([row])
+    expect(Recall.capRecallResults([row, { ...large, key: "y".repeat(300) }, row], exact)).toEqual([row, row])
+    expect(Recall.capRecallResults([large, row], exact)).toEqual([{ ...large, text: "🚀" }])
+    // A row that would fit alone still stops the selection in rank order.
+    expect(Recall.capRecallResults([row, large, row], exact)).toEqual([row])
   })
 
   it("drops empty-text rows and accepts an empty result set", () => {

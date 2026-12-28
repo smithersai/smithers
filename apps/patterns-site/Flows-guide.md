@@ -20,6 +20,33 @@ Select **Save as eval** on a completed workflow run or a completed step run that
 
 Open **Evals** to check saved evaluations across recorded runs and variants with matching trigger inputs while keeping the workflow idle. Each run row shows its verdict or reused source, run mode, **Original** baseline tag, **Step edited** tag when applicable, and comparison details such as **Different trigger input**, **Result not kept**, **Step missing**, or **Step unfinished**. Select any run button to open that run directly, or select **Remove eval** to delete an evaluation.
 
+For an exact-match failure, select **Download comparison** while the original
+and compared runs are still available. Share the file only with an authorized
+reviewer. It contains fingerprints of inputs, outputs and steps that could
+reveal a match to a guessed value. It omits recorded text and workflow source.
+Phrase checks and reused results stay local.
+
+On another device open **Run history → Evals → Open comparison** and select
+the file. Check the original and compared modes and versions, then look for
+the failed step and **Step edited**. Flows recomputes the comparison without
+running the workflow or changing history. The file is unverified. Confirm the
+source and approved version with the sender before acting on it.
+
+## Follow inputs in Debug
+
+Open a recorded run in **Debug** and select a step. **Planned inputs** shows
+the state passed into that step, earlier outputs named in its instructions,
+and the path results feeding a parallel join. Each status reflects the
+timeline position. Select an input to inspect its producer at the same
+point in the run. Selecting a step this way does not run it again.
+
+Use **View in flow.ts** to highlight the generated action declaration.
+Return to the canvas with **Escape**. The links require the original draft
+and a run that recorded its plan. Installed programs, older recordings
+without this evidence and actions from another revision have no links.
+Some control blocks build inputs dynamically or have no action declaration.
+The plan omits these connections. It does not infer them from event order.
+
 ## Code Mode and Editing Generated Plans
 
 Open the **More** menu to download `flow.ts` or select **Switch to code mode** to inspect `flow.ts` with syntax highlighting, clickable line markers, line wrapping, **Copy**, and **Download**. The status header labels installed programs as **Implementation** and generated plans as **Generated plan · Bind actions before running**.
@@ -60,7 +87,9 @@ When working offline, open the **Export** icon, choose **More export options** a
 
 To hand a workflow off to an agent, open the **Export** icon, choose your coding agent, and select **Copy prompt**. Paste the copied prompt into your agent at the **project root** to install a skill that calls the workflow. Review the **Preview prompt and setup** section beforehand, and review proposed changes before letting the agent enable a trigger.
 
-**More export options** opens tabs for direct file hand-offs.
+**More export options** keeps your coding agent and the version you previewed
+across tabs, ZIP downloads and workspace installs. Close and reopen **Export**
+to include edits made while the preview was open.
 
 - **SKILL.md** — Copy, download `SKILL.md`, or **Download ZIP** for your agent skills folder.
 - **Install** — Pick an install target, **Copy command**, **Download ZIP**, or select **Install to workspace** when available.
@@ -69,9 +98,27 @@ To hand a workflow off to an agent, open the **Export** icon, choose your coding
 
 Use **Skill settings** to set a custom skill name, activation description, allowed tools, capabilities, preferred model, or automatic model invocation toggle. Use **Import SKILL.md** under **New flow → Patterns → My flows** to paste a Markdown skill into the canvas and review the converted steps before installing.
 
+When a title contains no letters or digits that convert to ASCII, Flows adds
+a stable suffix to `smithers-flow` so different titles get their own folders.
+Check **Install** before replacing an older skill. Use **Skill settings** to
+keep an existing name. Imported multiline descriptions appear on one line.
+
+From the repository root, run `node apps/patterns-site/export.mjs draft.json`
+to print the skill with built-in components expanded. Use `--install codex`
+to print the installation command for Codex. Export local subflows from the
+browser where you saved them.
+
+## Edit a saved variant in more than one tab
+
+Reopen **New flow → Patterns → My flows** to see variants saved in another
+tab. If another tab changed the same automatic copy, your edits stay in a
+separate local draft. Name it and choose **Fork new variant** to keep both
+versions before opening a different flow. Only one working draft is stored
+in a browser profile.
+
 ## Create a Workflow
 
-Select **Create a workflow** in the toolbar or [open the creator directly](https://flows.smithers.sh/?create). The creator follows the editor’s light or dark theme.
+Choose **New flow → Describe a workflow** or [open the creator directly](https://flows.smithers.sh/?create). The creator follows the editor’s light or dark theme.
 
 ### Describe
 
@@ -154,7 +201,7 @@ The Lean engineering specification covers gate, isolation, notification, classif
 
 ## Marketing videos
 
-Open **New flow → Patterns → Marketing**. Pick a format and choose **Play**.
+Open **New flow → Patterns** and select **Marketing**. On small screens, open **Filters**, select **Marketing**, then choose **Show results**. Pick a format and choose **Play**.
 
 | Pattern | Cut | Shots |
 |---|---|---|
@@ -179,7 +226,7 @@ The exported TypeScript and the CLI return the same ten-second cut list and WebV
 
 ### Try the ten research workflows
 
-Choose **New flow → Patterns** and search for `research workflows`.
+Choose **New flow → Patterns** and search for `research workflows`. Press **↓** in the search box to focus the first result. From there, **Enter** opens the flow and **↑** returns to search.
 **Ready to run** shows the full set of installed programs. Open a pattern
 and choose **Play** to inspect its example data. Replace the JSON with your
 own records and save the run to keep a copy of the result. The

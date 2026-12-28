@@ -161,7 +161,10 @@ describe.runIf(go !== undefined && process.platform !== "win32")("a workspace th
     const kept = await work.files(work.cache)
     expect(kept.length).toBeGreaterThan(0)
     expect(kept.filter((name) => name.includes("go-build"))).toEqual([])
-    expect(await work.files(work.environment[Machine.holdingVariable]!)).toEqual([])
+    // Machine.discard renames the workspace synchronously and removes it in a
+    // detached process. Wait for the directory itself, including renamed jobs.
+    const machines = work.environment[Machine.holdingVariable]!
+    await expect.poll(() => Fs.readdir(machines), { timeout: 10_000 }).toEqual([])
     expect(await work.files(Path.join(work.environment["HOME"]!, ".cache", "go-build"))).toEqual([])
   }, 240_000)
 

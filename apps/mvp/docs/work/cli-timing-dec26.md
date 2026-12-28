@@ -1,0 +1,7 @@
+# Finding slow CLI test files
+
+The CLI test target runs Vitest inside a shell. The default reporter prints file durations and the GitHub Actions reporter retains annotations. The Smithers runner recognizes a project prefix such as `|cli|` and records the slowest qualifying completed file as a path digest and elapsed milliseconds. A file still running at timeout has no final duration. Check the matching revision before attributing a sample to a path.
+
+To reproduce, run the OutputStream, CacheEvidenceExecution and ReporterNotStored suites in packages/smithers/build/build-cli on Linux with bubblewrap. Include both successful and failing shell commands. In packages/smithers run CliStartupModules, BinRouting, Unsupported, CliChildCaches, BinFlowStart and CliTestLanes. Keep the full coverage gate and worker cap in the CI target.
+
+For plain removed commands the binary can print the migration advice before loading the registry. Compare `smthrs rewind run-1` in empty directories with separate fresh Node and Vibelang caches, then repeat four times per build. On one arm64 Mac the first response fell from 5.89 s to 0.30 s and the median repeat from 1.32 s to 0.15 s. The first command requiring the registry still pays its startup cost. Help, flags and aliases retain their original routing. The 14 process comparisons matched on arguments, output, exit status and directory entries. This measures command startup only. The release metric includes queue time and all hosted jobs.

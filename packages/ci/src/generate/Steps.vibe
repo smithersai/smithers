@@ -40,9 +40,9 @@
  * variant when a version is a matrix value. Each distinct set of versions is
  * a leg of the generated workflow: one machine per runner that installs them
  * and runs their targets. A target's text then names its versions, so its key
- * differs from the same step's under another version. A target waits only for
- * targets of its own leg, as it waits only for targets of its own system: a
- * dependency would run under the wrong versions.
+ * differs from the same step's under another version. A job must wait for every
+ * variant of each prerequisite. Refuse plans that would split a dependency
+ * across runner legs, where the target graph cannot enforce it.
  *
  * A target runs on the runner its job names. A target itself says only which
  * system it runs on, so when two runners of the CI are of one system, or one
@@ -246,6 +246,8 @@ export interface Leg {
  * @since 0.1.0
  */
 export interface StepPlan {
+  /** All jobs agree on an unshallow checkout. */
+  readonly fullHistory?: true
   readonly targets: ReadonlyArray<StepTarget>
   readonly notes: ReadonlyArray<string>
   readonly runners: ReadonlyArray<string>
@@ -580,7 +582,14 @@ const runsOnOf = (job: Job, variant: Variant): string | undefined => {
 
 // The versions a target runs under, as a person reads them.
 const versionsText = (tools: ReadonlyArray<Toolchain>): string =>
-  tools.flatMap((tool) => tool.version === undefined ? [] : [`${tool.name} ${tool.version}`]).join(", ")
+  tools.flatMap((tool) => {
+    if (tool.action !== undefined) {
+      const version = tool.version === undefined ? tool.action : `${tool.action} ${tool.name} ${tool.version}`
+      // Different PHP environments must not share a matrix leg or target key.
+      return [version + (tool.phpComposer ? " tools=composer" : "") + (tool.phpCoverageNone ? " coverage=none" : "")]
+    }
+    return tool.version === undefined ? [] : [`${tool.name} ${tool.version}`]
+  }).join(", ")
 
 const variantSuffix = (variant: Variant): string =>
   Object.keys(variant).sort(compare).map((name) => `--${clean(variant[name] as string)}`).join("")
@@ -728,25 +737,8 @@ export const planSteps = (
     return label
   }
 
-  // The tails of the jobs a job needs that run on its system, under its tool versions. Running one under other
-  // versions would test the wrong thing, so the two run apart and the workflow fails when either fails.
-  const upstreamOf = (job: Job, host: Host | undefined, versions: string): ReadonlyArray<Tail> =>
-    job.needs.flatMap((need) => {
-      const here = (tails.get(need) as ReadonlyArray<Tail>).filter((tail) => {
-        if (tail.host === undefined || tail.host === host) return true
-        if (host === undefined) notes.add(`${job.id}: runs on every system, so it does not wait for ${need}.`)
-        return false
-      })
-      const same = here.filter((tail) => tail.versions === versions)
-      if (same.length > 0) return same
-      for (const tail of here) {
-        notes.add(
-          `${job.id}: runs with ${versions}, so it does not wait for ${need}, which runs with ${tail.versions}. ` +
-            `The workflow still fails when either fails.`
-        )
-      }
-      return []
-    })
+  // A missing runner must not turn an explicit dependency into an empty set of targets.
+  const incomplete = new Set<string>()
 
   const draftOf = (
     job: Job,
@@ -769,6 +761,7 @@ export const planSteps = (
     const cwd = forText(step.cwd, variant)
     const directory = cwd === undefined ? undefined : directoryOf(cwd)
     if (command === undefined || directory === undefined) {
+      incomplete.add(job.id)
       notes.add(`${step.id}: not generated, it uses a value only GitHub Actions can provide.`)
       return undefined
     }
@@ -882,7 +875,12 @@ export const planSteps = (
     })
   ))
 
+  // The plan has one shared checkout. A single job must not deepen every other job's history.
+  const fullHistory = jobs.length > 0 && jobs.every((job) => job.fullHistory === true)
   for (const job of jobs) {
+    if (!fullHistory && job.fullHistory) {
+      notes.add(`${job.id}: the jobs do not all request full history, so the shared checkout keeps fetch-depth at 1.`)
+    }
     for (const feature of job.unsupported) notes.add(`${job.id}: ${feature.feature}: ${feature.detail}`)
     const jobTails: Array<Tail> = []
     tails.set(job.id, jobTails)
@@ -890,6 +888,7 @@ export const planSteps = (
       const runner = runnerOf(job, variant)
       // A variant whose runner the workflow file does not give stays in the repository's own workflow.
       if (unknownRunner(runner)) {
+        incomplete.add(job.id)
         notes.add(`${job.id}: a variant picks its runner from ${runner}, which the workflow file does not give.`)
         continue
       }
@@ -897,8 +896,9 @@ export const planSteps = (
       const host = hostOf(runsOn)
       // The runner the targets are held to, when the system alone does not pick it.
       const held = runsOn !== undefined && exact.has(runsOn) ? runsOn : undefined
-      if (host === "win32") notes.add(`${job.id}: runs only on Windows, which generated targets do not support.`)
-      else if (runsOn !== undefined) runners.add(runsOn)
+      if (host === "win32") {
+        notes.add(`${aloneOf(job, variant)}: no Windows runner is scheduled. Keep this check in the original workflow.`)
+      } else if (runsOn !== undefined) runners.add(runsOn)
       const variantTools = choice.toolsOf(job, variant)
       // A GitHub job starts on a runner of its own, so its targets run on a machine of their own.
       // A job with a step that sends its results out runs on a machine, whose checkout the build keeps for that step.
@@ -908,14 +908,28 @@ export const planSteps = (
         : undefined
       // Two jobs never share a `/tmp`. On Linux each machine has its own, by a mount. A macOS runner has no such
       // mount, so a job with a machine is a runner job of its own there: it is kept apart from every other job,
-      // as targets that need other tool versions are, and waits for no job on another runner.
+      // as targets that need other tool versions are.
       const tools = versionsText(variantTools)
       const versions = [
         tools,
         held === undefined ? "" : `runner ${held}`,
         machine !== undefined && host === "darwin" ? aloneOf(job, variant) : ""
       ].filter((part) => part !== "").join(", ")
-      const upstream = upstreamOf(job, host, versions)
+      const upstream: Array<Tail> = []
+      for (const need of job.needs) {
+        const required = tails.get(need) as ReadonlyArray<Tail>
+        // GitHub needs waits for the entire matrix, even when one row matches this runner.
+        if (incomplete.has(need) || required.some((tail) =>
+          tail.host !== host || tail.versions !== versions
+        )) {
+          return Result.fail({
+            code: "unsupported",
+            message: `${job.id} needs every variant of ${need} on the same runner. Keep this dependency in the original workflow.`,
+            part: "generate"
+          })
+        }
+        upstream.push(...required)
+      }
       let previous = sorted(upstream.flatMap((tail) => tail.labels))
       let sharesTree = job.source !== "github-actions"
       // True while every step that ran before in this working tree names what it reads and what it writes.
@@ -984,8 +998,9 @@ export const planSteps = (
   const sets = new Map(running.map((draft) => [draft.versions, draft.installs]))
   const apart = sets.size > 1
   // The line changes nothing the script does; it puts the versions in the target's text, and so in its key.
+  const keyed = apart || running.some((draft) => draft.installs.some((tool) => tool.phpComposer || tool.phpCoverageNone))
   const underVersions = (versions: string, script: string): string =>
-    apart ? `# Runs under ${versions.replace(/[\r\n\u2028\u2029]+/g, " ")}.\n${script}` : script
+    keyed ? `# Runs under ${versions.replace(/[\r\n\u2028\u2029]+/g, " ")}.\n${script}` : script
 
   const targets = [...drafts.values()].map(
     ({ command, directory, installs: _installs, job, runner: _runner, versions, ...draft }): StepTarget => {
@@ -1024,6 +1039,7 @@ export const planSteps = (
     targets,
     toolchains: (running[0] as Draft).installs,
     legs,
+    ...(fullHistory ? { fullHistory: true as const } : {}),
     notes: sorted([...notes, ...choice.notes]),
     runners: machines,
     triggers: ((found) => found.length === 0 ? ["pull_request", "push"] : found)(

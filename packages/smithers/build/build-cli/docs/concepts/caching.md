@@ -182,6 +182,13 @@ same version string causes a miss on the next invocation. Symlinks are
 followed to their targets. Executables inside the workspace use relative
 paths so a checkout can move without changing its keys.
 
+For `NodeTest` and `NodeBench`, set `SMITHERS_WORKSPACE_JJ_EXPORT_BINARY` to
+the absolute path of the native helper when the workspace needs one. Smithers
+includes the helper's identity in the key and makes the external executable
+available during a confined run without granting its whole directory.
+Replacing the binary changes the key. If Smithers cannot identify it, the
+result cannot be reused.
+
 This covers `Host.bin`, `NodeModule.Bin` entry points, runtime and package
 manager executables and their launchers, Bun, resolved Nix/Mise tools, Go and
 Cargo executables, Cargo plugins, and the shell and leading literal program

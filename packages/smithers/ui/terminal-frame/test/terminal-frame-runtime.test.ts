@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { FitAddon } from "@xterm/addon-fit";
 import { type ILink, type ILinkProvider, type ITerminalOptions, Terminal } from "@xterm/xterm";
-import { Window } from "happy-dom";
+import { type HTMLButtonElement, type IKeyboardEventInit, Window } from "happy-dom";
 import { ViewCsp } from "@smthrs/views";
 import { type FrameWindow, startTerminalFrame } from "../src/frame";
 import { decodeFrameMessage, initializeId, maxInputLength, nonceAttribute } from "../src/protocol";
@@ -41,9 +41,10 @@ const frame = (options: { readonly resize?: "none" | Array<ResizeCallback> } = {
   const observers = options.resize;
   if (observers === "none") (window as unknown as { ResizeObserver: unknown }).ResizeObserver = undefined;
   else if (observers !== undefined) {
+    const callbacks = observers;
     (window as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
       constructor(callback: ResizeCallback) {
-        observers.push(callback);
+        callbacks.push(callback);
       }
       observe() {}
     };
@@ -92,7 +93,7 @@ const line = (term: Terminal, row: number) => term.buffer.active.getLine(row)?.t
 const write = (term: Terminal, text: string) => new Promise<void>((resolve) => term.write(text, resolve));
 
 /** A key a person presses in the terminal. */
-const press = (opened: Opened, init: KeyboardEventInit) => {
+const press = (opened: Opened, init: IKeyboardEventInit) => {
   const event = new opened.window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
   opened.document.querySelector("textarea")!.dispatchEvent(event as never);
   return event;
@@ -145,7 +146,7 @@ describe("the terminal frame runtime", () => {
     expect(Recorded.last).toBeUndefined();
     const { term } = await connect(opened);
     send(answer);
-    expect(Recorded.last).toBe(term);
+    expect<Recorded | undefined>(Recorded.last).toBe(term);
     expect(opened.document.querySelectorAll(".xterm")).toHaveLength(1);
   });
 
@@ -351,6 +352,28 @@ describe("the terminal frame runtime", () => {
     }
   });
 
+  test("offers a URL whole when a wide character wraps early and leaves the last cell empty", async () => {
+    const opened = frame();
+    const { term } = await connect(opened);
+    term.resize(40, 24);
+    const url = "https://example.test/" + "a".repeat(18) + "界/tail";
+    await write(term, url);
+    expect(term.buffer.active.getLine(0)!.getCell(39)!.getChars()).toBe("");
+    for (const y of [1, 2]) {
+      const [link] = (await linksAt(term, y))!;
+      expect(link!.text).toBe(url);
+      expect(link!.range).toEqual({ start: { x: 1, y: 1 }, end: { x: 7, y: 2 } });
+    }
+  });
+
+  test("keeps a typed space before a wide character at the wrap boundary", async () => {
+    const { term } = await connect(frame());
+    term.resize(40, 24);
+    const url = "https://example.test/" + "a".repeat(18);
+    await write(term, url + " 界/tail");
+    expect((await linksAt(term, 2))!.map((link) => link.text)).toEqual([url]);
+  });
+
   test("finds a web link that wraps onto a second row whole, from either row, and offers it with its full range", async () => {
     const opened = frame();
     const { received, term } = await connect(opened);
@@ -498,6 +521,34 @@ describe("terminal access and link destinations", () => {
     term.resize(90, 25);
     await waitFor(() => of(received, "terminal/resize").length === 2);
     expect(of(received, "terminal/link")).toEqual([]);
+  });
+
+  test.each(["Escape", "Escape from the textarea", "terminal focus", "click back"])("%s declines a pending destination and returns to the terminal", async (way) => {
+    const opened = frame();
+    const { term, received } = await connect(opened);
+    const visible = "https://example.test/document";
+    await write(term, visible);
+    const range = { start: { x: 1, y: 1 }, end: { x: visible.length, y: 1 } };
+    term.given.linkHandler!.activate(click(opened), "https://other.test/document", range);
+    const strip = opened.document.querySelector<HTMLButtonElement>("[data-smithers-terminal-link]")!;
+    const pressStrip = (key: string) =>
+      strip.dispatchEvent(new opened.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    pressStrip("a");
+    expect(strip.hidden).toBe(false);
+    if (way === "Escape") pressStrip("Escape");
+    else if (way === "Escape from the textarea") {
+      expect(press(opened, { key: "Escape", keyCode: 27 }).defaultPrevented).toBe(true);
+    } else if (way === "click back") {
+      opened.document.querySelector("[data-smithers-terminal]")!.dispatchEvent(
+        new opened.window.MouseEvent("mousedown", { bubbles: true }),
+      );
+    } else opened.document.querySelector("textarea")!.focus();
+    expect(strip.hidden).toBe(true);
+    expect(opened.document.activeElement?.localName).toBe("textarea");
+    term.resize(90, 25);
+    await waitFor(() => of(received, "terminal/resize").length === 2);
+    expect(of(received, "terminal/link")).toEqual([]);
+    expect(of(received, "terminal/input")).toEqual([]);
   });
 
   test("same-host URL labels open normally and plain URL previews show and clear", async () => {

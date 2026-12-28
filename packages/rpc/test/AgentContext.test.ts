@@ -114,6 +114,22 @@ describe("renderAgentRuntimeContext", () => {
     expect(rendered).toContain("a blank note or a title alone supplies no repository facts")
   })
 
+  test("a local line cut marks only the affected note and leaves complete characters", () => {
+    const render = (body: string) =>
+      renderAgentRuntimeContext(AgentRuntimeContextSchema.parse(contextFixture({
+        worldState: {
+          documentCount: 1,
+          documents: [{ path: "n", title: "N", confidence: 1, body, bodyTruncated: false }]
+        }
+      })))
+    const full = "a".repeat(4096)
+    expect(render(full)).not.toContain("note truncated")
+    const prefix = full.slice(1)
+    const rendered = render(`${full}x\r\n${prefix}🙂\nend`)
+    expect(rendered).toContain(`    | ${full}\n    | ${prefix}\n    | end\n`)
+    expect(rendered.match(/note truncated/g)).toHaveLength(1)
+  })
+
   test("a note-less document list still renders, so an older client is not broken by the new field", () => {
     const rendered = renderAgentRuntimeContext(
       contextFixture({
@@ -185,6 +201,11 @@ describe("renderAgentRuntimeContext", () => {
    * the user has actually seen — chatter defers to the lesson, real work
    * skips the tutorial through onboarding.act finish.
    */
+  test.each([0, 2, 3, 4])("onboarding step %i must identify an existing lesson", (step) => {
+    const context = contextFixture({ onboarding: { step, stepCount: 3, transcript: [] } })
+    expect(AgentRuntimeContextSchema.safeParse(context).success).toBe(step < 3)
+  })
+
   test("an in-progress tutorial is stated with its transcript and the defer-or-skip rule", () => {
     const rendered = renderAgentRuntimeContext(
       contextFixture({
@@ -576,12 +597,20 @@ describe("runtime context branch contracts", () => {
     }
   )
 
-  test("states the balance figure and spending default, and omits absent billing", () => {
+  test("reports a known balance without inventing a lifetime spend", () => {
+    const context = AgentRuntimeContextSchema.parse(contextFixture({
+      billing: { state: "available", totalUsd: "5.19", lifetimeChargedUsd: null, chargeCount: 4 }
+    }))
+    const rendered = renderAgentRuntimeContext(context)
+    expect(rendered).toContain("- Balance: $5.19 left. Lifetime spend across 4 turn(s) is unknown.")
+    expect(rendered).not.toContain("$0 spent")
+  })
+
+  test("states known balance and spending figures including zero, and omits absent billing", () => {
     for (
       const [totalUsd, lifetimeChargedUsd, expected] of [
         ["519", "4", "$519 left; $4"],
-        ["0", "0", "$0 left; $0"],
-        ["519", null, "$519 left; $0"]
+        ["0", "0", "$0 left; $0"]
       ] as const
     ) {
       expect(

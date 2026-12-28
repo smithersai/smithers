@@ -1,0 +1,1210 @@
+{
+  "revision": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+  "commits": {
+    "173f495a348eaf9649ecb8aecdf7847e56f7e927": {
+      "author": "William Cory",
+      "date": "2026-12-16",
+      "subject": "Add tevm factory with two recorded builds, repository interfaces and progressive checks"
+    },
+    "b43b5ab78c6b67991f02345b14b3c4d8302baf68": {
+      "author": "Will Cory",
+      "date": "2026-12-18",
+      "subject": "Upgrade to Node 26.15.1, Smithers rc.28, VibeLang 0.0.16 and Effect 4.2.1"
+    },
+    "81b58d5a5d1cfe6473435ee0e92e16c3008d52bc": {
+      "author": "William Cory",
+      "date": "2026-12-16",
+      "subject": "Run repository checks on Smithers hosted CI for pushes and pull requests"
+    },
+    "20ec5313d2272defc115a0fdbe4cf93d1df8a688": {
+      "author": "William Cory",
+      "date": "2026-12-27",
+      "subject": "Replay both Tevm architecture profiles and exercise clients over real loopback transports"
+    },
+    "ecd1b06e4aadfff7f4d01a57e5344c48bab51a3d": {
+      "author": "William Cory",
+      "date": "2026-12-26",
+      "subject": "Export verified profile replays for the Smithers Factory explorer"
+    },
+    "f9d91dcf60df2ceb05e8597e2172254f0039fb27": {
+      "author": "William Cory",
+      "date": "2026-12-26",
+      "subject": "fix: resume verified partial recordings and preserve CI gate diagnostics"
+    },
+    "745f253f9c8c81fa59fd6613d7712459931b24a4": {
+      "author": "William Cory",
+      "date": "2026-12-27",
+      "subject": "Generate upstream modules from rules and publish per-profile clean build proofs"
+    },
+    "4f6537146ded88152709bf32fb5f2881353989e5": {
+      "author": "William Cory",
+      "date": "2026-12-25",
+      "subject": "test: distinguish empty comparisons from reproducible output"
+    }
+  },
+  "entries": [
+    {
+      "path": ".agents",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927"
+    },
+    {
+      "path": ".agents/skills",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927"
+    },
+    {
+      "path": ".agents/skills/tevm-factory",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927"
+    },
+    {
+      "path": ".agents/skills/tevm-factory/SKILL.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1844
+    },
+    {
+      "path": ".github",
+      "commit": "b43b5ab78c6b67991f02345b14b3c4d8302baf68"
+    },
+    {
+      "path": ".github/workflows",
+      "commit": "b43b5ab78c6b67991f02345b14b3c4d8302baf68"
+    },
+    {
+      "path": ".github/workflows/verify.yml",
+      "commit": "b43b5ab78c6b67991f02345b14b3c4d8302baf68",
+      "bytes": 724
+    },
+    {
+      "path": ".gitignore",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 47
+    },
+    {
+      "path": ".smithers",
+      "commit": "81b58d5a5d1cfe6473435ee0e92e16c3008d52bc"
+    },
+    {
+      "path": ".smithers/WORKSPACE.smithers",
+      "commit": "81b58d5a5d1cfe6473435ee0e92e16c3008d52bc",
+      "bytes": 504
+    },
+    {
+      "path": ".smithers/factory.json",
+      "commit": "81b58d5a5d1cfe6473435ee0e92e16c3008d52bc",
+      "bytes": 250
+    },
+    {
+      "path": ".smithers/workflows",
+      "commit": "81b58d5a5d1cfe6473435ee0e92e16c3008d52bc"
+    },
+    {
+      "path": ".smithers/workflows/ci.ts",
+      "commit": "81b58d5a5d1cfe6473435ee0e92e16c3008d52bc",
+      "bytes": 662
+    },
+    {
+      "path": "Factory.vibe",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 3726,
+      "text": "// One flow for every target. Each action owns exactly one output.\n// Keep dependencies in the plan so Smithers can start a lane as soon as it is ready.\nimport { Action, Flow } from \"@smthrs/flow\"\nimport { FileSet, Node } from \"@smthrs/plan\"\nimport { Schema } from \"effect\"\n\nexport const FACTORY_VERSION = \"smithers-product-factory/v1\"\n\nexport interface Step {\n  id: string\n  actionName: string\n  path: string\n  reads: string[]\n  writes: string[]\n  dependsOn: string[]\n}\n\nfunction declare(step: Step, author: boolean) {\n  const tier = author ? \"irreversible\" as const : \"sealed\" as const\n  return Action.make(step.actionName, {\n    implementationVersion: FACTORY_VERSION,\n    tier,\n    payload: {},\n    success: Schema.String,\n    error: Schema.String,\n    effects: { reads: step.reads, writes: step.writes, tier, mode: \"expected\", onConflict: \"serialize\" },\n    fileBoundary: {\n      readSet: step.reads.map(path => FileSet.Glob.make({include: [path]})),\n      writeSet: step.writes,\n      boundaryMode: \"hard\",\n    },\n  })\n}\n\nexport function buildFactory(steps: Step[], author: boolean) {\n  const actions = Object.fromEntries(steps.map(step => [step.id, declare(step, author)]))\n  const call = (id: string) => actions[id]!.call({})\n  const testsOnly = !actions.integration\n  const lane = (id: string) => {\n    const prepared = Node.andThen(call(id + \"-doc\"), call(id + \"-test\"))\n    return actions[id] ? Node.andThen(prepared, call(id)) : prepared\n  }\n  const features = steps.filter(s => s.id.endsWith(\"-doc\")).map(s => s.id.slice(0, -4))\n    .filter(id => id !== \"contracts\" && id !== \"integration\")\n  const outputs = steps.map(s => s.path)\n  // Integration only needs the published ports when no feature source is in its read set.\n  const independent = testsOnly || !steps.find(s => s.id === \"integration\")!.dependsOn.some(id => features.includes(id))\n  const interfacesOnly = !actions[\"integration-doc\"]\n  const parallel = Node.all({\n    ...Object.fromEntries(features.map(id => [id, lane(id)])),\n    rules: call(\"rules\"),\n    integrationLane: interfacesOnly ? Node.succeed(\"interfaces\") : independent ? lane(\"integration\")\n      : Node.andThen(call(\"integration-doc\"), call(\"integration-test\")),\n  })\n  const tier = author ? \"irreversible\" as const : \"sealed\" as const\n  const flow = Flow.make(interfacesOnly ? \"Product/Interfaces\" : testsOnly ? \"Product/PrepareTests\" : \"Product/Build\", {\n    payload: {}, success: Schema.String, error: Schema.String,\n    effects: { reads: outputs, writes: outputs, tier, mode: \"expected\", onConflict: \"serialize\" },\n    body: Node.capture({ steps, author }, () =>\n      Node.andThen(lane(\"contracts\"), Node.andThen(parallel, independent ? Node.succeed(\"assembled\") : call(\"integration\")))),\n  })\n  return { steps, actions, flow }\n}\n\n// Build once, then run independent correctness checks against the same executable.\nexport function verification(checks: string[], inputs: string[]) {\n  const make = (id: string) => Action.make(\"Product/CI/\" + id, {\n    implementationVersion: FACTORY_VERSION,\n    tier: \"sealed\", payload: {}, success: Schema.String, error: Schema.String,\n    effects: { reads: inputs, writes: [], tier: \"sealed\", mode: \"expected\", onConflict: \"serialize\" },\n  })\n  const actions = Object.fromEntries([\"compile\", ...checks].map(id => [id, make(id)]))\n  const flow = Flow.make(\"Product/CI\", {\n    payload: {}, success: Schema.Unknown, error: Schema.String,\n    effects: { reads: inputs, writes: [], tier: \"sealed\", mode: \"expected\", onConflict: \"serialize\" },\n    body: Node.capture({ checks, inputs }, () => Node.andThen(actions.compile!.call({}),\n      Node.all(Object.fromEntries(checks.map(id => [id, actions[id]!.call({})]))))),\n  })\n  return { actions, flow }\n}\n"
+    },
+    {
+      "path": "LICENSE",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1141,
+      "text": "MIT License\n\nCopyright (c) 2026 Guillotine Factory contributors\nCopyright (c) 2026 Apron Client Factory contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n"
+    },
+    {
+      "path": "NOTICE.md",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 4273,
+      "text": "# Sources and records\n\nThe runtime is vendored from [Chat App Factory](https://github.com/smithersai/chat-app-factory/tree/aa7483a2f5357a3ffc686b501e2e2825120e1ace). It adapts the MIT-licensed [Guillotine Factory](https://github.com/evmts/guillotine-factory/tree/d65386a80f93f97f83a625001dbba233d48e215a) and [Apron Client Factory](https://github.com/smithersai/apron-client-factory/tree/fbc68ff6982ff6528c94a00768968df6a1513ea3). AgentFiles and GenerationEvidence come from [Smithers](https://github.com/smithersai/smithers/tree/8ad0d313f5a017ee075641e4447ab3b37b6032da), under [its license](library/LICENSE). The factory now imports AgentFiles and GenerationEvidence directly from the pinned @smthrs/agent package.\n\nThe portable manifest records individual Smithers actions, one UTF-8 file each. Interactive Codex authored answers against the request packets after reading their upstream inputs. The session identity describes the authoring method. No provider attestation, model spend or interactive writing time is inferred from record durations. Source changes during development were tested before recording the selected answers. The records describe those answers and exclude development attempts. The two small builds have individual test and source records. The repository profiles include independently authored feature tests, local implementations and integration records. Replaying those records counts as reuse. The clean module proofs below do not use them. No client binaries or upstream repository source snapshots are bundled.\n\nTrust a reviewed Git revision. The adjacent digest detects corruption relative to that revision. A replacement manifest and digest from an untrusted source cannot authenticate themselves.\n\nThe module recipes target the public source format, documentation and behavior of the following MIT-licensed modules. The generators operate on local data and templates without fetching an implementation.\n\n[evmts/tevm](https://github.com/evmts/tevm/tree/fe1bab68a0d74c0b5a6955bf2ccf0057c427a179)\n\n```\n(The MIT License)\n\nCopyright 2023\n\nPermission is hereby granted, free of charge, to any person obtaining\na copy of this software and associated documentation files (the\n\"Software\"), to deal in the Software without restriction, including\nwithout limitation the rights to use, copy, modify, merge, publish,\ndistribute, sublicense, and/or sell copies of the Software, and to\npermit persons to whom the Software is furnished to do so, subject to\nthe following conditions:\n\nThe above copyright notice and this permission notice shall be\nincluded in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND,\nEXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF\nMERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.\nIN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,\nTORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE\nSOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n```\n\n[evmts/tevm-effect](https://github.com/evmts/tevm-effect/tree/d65b84429932f192f33ab37e57ad0444d62601c8)\n\n```\nMIT License\n\nCopyright (c) 2026 evmts\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n```\n"
+    },
+    {
+      "path": "README.md",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 7331,
+      "text": "> Read [.agents/skills/tevm-factory/SKILL.md](.agents/skills/tevm-factory/SKILL.md). Build Tevm with the Effect 4 service with an injected request handler. Run both examples, show what changed and verify the difference.\n\n# Tevm Factory\n\nAn EIP-1193 memory client and a selectable VibeLang Effect service with the same local JSON-RPC behavior.\n\n[evmts/tevm](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc) is the default. For [evmts/tevm-effect](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5) select products/effect.json for the working example or products/effect-repository.json for the broader build.\n\n## Run it\n\nUse Node 24 and Bun 1.4.5.\n\n```sh\nbun install --frozen-lockfile --ignore-scripts\nbun run compile\nbun run test\nnode factory.mjs start\nnode factory.mjs start --product products/effect.json\n```\n\nEach command after the tests builds in a fresh workspace, runs Smithers CI and prints a working example. Use createMemoryClient().request({method, params}). The generated JavaScript and VibeLang entry points expose the same local chain ID, balance, manual mining, snapshot and rollback calls. The Effect target also exposes NodeService and requestEffect. Both pass the same 32 snapshot and rollback scenarios.\n\n| Profile | Actions | What is available |\n| --- | ---: | --- |\n| [Default](products/default.json) | 13 | Recorded and runnable offline |\n| [effect](products/effect.json) | 13 | Changes three actions and shares ten |\n| [tevm architecture](products/repository.json) | 52 | Reviewed local modules, 52 reusable actions |\n| [effect architecture](products/effect-repository.json) | 55 | Reviewed local modules, 55 reusable actions |\n\nThese are local development methods. No transaction execution, live Ethereum transport, wallet integration or native ZEVM backend is included in the recorded example.\n\n## Explore both builds\n\n[Open the interactive comparison](https://factory.smithers.sh/#tevm). Choose a step to inspect its recorded output or compare the two integration files.\n\nAfter compiling, run `node tools/explorer.mjs` to regenerate the comparison locally. It runs both bundled profiles in new directories, requires passing CI for the corresponding builds, runs each example and checks every published file against its recorded SHA-256. The last line names the new `explorer.json`. Earlier runs stay under `.vibe`. A missing or changed output stops the export. Inspect the associated run and CI reports before publishing.\n\n## Build the wider architecture\n\n[Browse the source-linked modules](docs/architecture.md) and edit the [Markdown prompts](prompts). Inspect the work before dispatching any author.\n\n```sh\nnode factory.mjs start --product products/repository.json\nnode factory.mjs start --product products/effect-repository.json\nnode tools/interfaces.mjs .vibe/interfaces\nnode factory.mjs plan --records .vibe/interfaces --product products/repository.json --packets .vibe/requests\n```\n\nThe start command materializes the reviewed modules, compiles the output, runs every module test and the independent acceptance gate, then executes the local demo. To replace the feature answers, the last two commands prepare a fresh contract-only baseline and export test requests without dispatching a model. Keep passing `--records .vibe/interfaces` through planning and recording. See the [author guide](docs/author.md) for the packet loop. An unfinished build fails CI.\n\n[Smithers graph](Factory.vibe) · [Acceptance checks](checks/accept.mjs) · [Provenance](NOTICE.md)\n\n## Prove a real module from scratch\n\nThe [common recipe](recipes/common.json) expands a fork schedule and address range into the shared metadata module. The [Effect recipe](recipes/errors.json) generates the complete VibeLang error hierarchy and both RPC mappings. Checks compile it, exercise 13 RPC round trips and test transport fallback.\n\nRun these commands from the factory root after setup. Use fetched clones of the corresponding upstream repositories. A shallow clone with `--filter=blob:none --no-checkout` works.\n\n```sh\ngit -C ../tevm fetch origin main\ngit -C ../tevm-effect fetch origin main\nnode tools/prove.mjs default ../tevm\nnode tools/prove.mjs effect ../tevm-effect\nnode tools/prove.mjs repository ../tevm\nnode tools/prove.mjs repository-replay ../tevm\nnode tools/prove.mjs effect-repository ../tevm-effect\nnode tools/prove.mjs effect-repository-replay ../tevm-effect\n```\n\n| Profile | Scope | Exact source paths | Behavior on both runs |\n| --- | --- | ---: | --- |\n| [default](docs/regeneration/default.json) | recorded-example | 0 / 977 | Passed |\n| [effect](docs/regeneration/effect.json) | recorded-example | 0 / 104 | Passed |\n| [repository](docs/regeneration/repository.json) | module | 1 / 977 | Passed |\n| [effect-repository](docs/regeneration/effect-repository.json) | module | 1 / 104 | Passed |\n| [repository-replay](docs/regeneration/repository-replay.json) | recorded-architecture | 0 / 977 | Passed |\n| [effect-repository-replay](docs/regeneration/effect-repository-replay.json) | recorded-architecture | 0 / 104 | Passed |\n\nEach run writes two clean workspaces under `.vibe`. The module generator reads local rules and templates only. The recorded examples reuse the eight source and test files from their verified actions. The architecture replays validate the broader record sets independently. All paths run behavior checks before inspecting the upstream Git tree. No upstream files are copied or executed. Compiler products are listed separately.\n\nOpen `comparison.json` beside the printed summary for every path. Generated, reused and copied describe origin. Identical, divergent, additional and missing compare paths and Git blobs with the fetched revision. The compact summaries retain the missing count and SHA-256 of the sorted JSON path list. Tests check the published blob IDs offline. To refresh a summary, review the full comparison before replacing its file under `docs/regeneration`.\n\nExit 1 signals a failed check or unstable build. Exit 2 signals upstream drift in an emitted module, or any source difference when `REQUIRE_SOURCE_PARITY=1` is set. These module proofs cover selected files of the wider architecture. The recorded architecture modules use their own public contracts. Their replay is separate from exact upstream regeneration.\n\n## Check regeneration against upstream\n\nAfter installing dependencies and compiling the factory, point it at an existing [evmts/tevm](https://github.com/evmts/tevm) clone. Refresh the remote tracking branch first.\n\n```sh\ngit -C ../tevm fetch origin main\nnode tools/reproduce.mjs ../tevm\n```\n\nThis runs the recorded CI build twice in separate empty output directories. A changed, missing or additional generated source file fails the repeat check. The command saves both runs and a `comparison.json` in the printed evidence directory.\n\nThe report also compares exact relative paths and Git blob IDs against the fetched upstream commit. It includes recognized source and test extensions, excludes symlinks, dependency directories and local build caches, and lists every difference. Upstream code is never executed. Set `REQUIRE_SOURCE_PARITY=1` to exit with code 2 on any upstream source difference. Reproducing the recorded example alone does not establish full behavioral or source parity.\n"
+    },
+    {
+      "path": "agent.json",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 275
+    },
+    {
+      "path": "bun.lock",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 72454
+    },
+    {
+      "path": "checks",
+      "commit": "ecd1b06e4aadfff7f4d01a57e5344c48bab51a3d"
+    },
+    {
+      "path": "checks/accept.mjs",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 870
+    },
+    {
+      "path": "checks/demo.mjs",
+      "commit": "ecd1b06e4aadfff7f4d01a57e5344c48bab51a3d",
+      "bytes": 711
+    },
+    {
+      "path": "compile.mjs",
+      "commit": "b43b5ab78c6b67991f02345b14b3c4d8302baf68",
+      "bytes": 967
+    },
+    {
+      "path": "docs",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688"
+    },
+    {
+      "path": "docs/architecture.md",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 9915,
+      "text": "# Architecture and validation\n\nThe links pin the upstream responsibilities used to write the prompts. The assembly target is a modular reimplementation. It does not reproduce the upstream directory layout.\n\n## Required upstream comparisons\n\nRun a shared request corpus through both entry points and a pinned reference node. Compare typed failures, call and send semantics, contract bindings, trace isolation, replay, provider shutdown and subscription recovery.\n\n## [tevm](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc)\n\nUse `node factory.mjs plan --product products/repository.json`. The contract covers the following additional modules. Each feature owns a Markdown brief, a test file and an implementation. The [contract](../prompts/choices/contracts-repository.md) is shared across these lanes. Integration reads the actual emitted modules.\n\n| Prompt | Responsibility | Source |\n| --- | --- | --- |\n| [common](../prompts/common.md) | Normalize chain configuration, hardfork selection and block tags into immutable client inputs. | [packages/common](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/common) |\n| [errors](../prompts/errors.md) | Map typed client failures to stable JSON-RPC errors and preserve structured causes privately. | [packages/errors](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/errors) |\n| [codec](../prompts/codec.md) | Validate canonical RPC envelopes, IDs, batches and responses independent of transport. | [packages/jsonrpc](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/jsonrpc) |\n| [backend](../prompts/backend.md) | Define a pluggable execution backend for independent local, forked, full and proof-backed nodes. Supply explicit lifetime and cancellation. | [packages/node](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/node) |\n| [transactions](../prompts/transactions.md) | Implement call, gas estimation and transaction submission with explicit state override and commit semantics. | [packages/actions](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/actions) |\n| [blocks](../prompts/blocks.md) | Resolve block tags and hashes, fetch receipts, query logs and track canonical replacement events. | [packages/actions](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/actions) |\n| [abi](../prompts/abi.md) | Encode function calls and decode typed results, events and reverts against an ABI. | [packages/contract](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/contract) |\n| [devtools](../prompts/devtools.md) | Expose isolated balance, code, storage, mining, time and snapshot controls. | [packages/actions](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/actions) |\n| [client](../prompts/client.md) | Bind client actions to the same request interface, allowing explicit transport injection and state isolation. | [packages/memory-client](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/memory-client) |\n| [http](../prompts/http.md) | Serialize HTTP requests and batches with timeouts and response correlation. | [packages/http-client](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/http-client) |\n| [server](../prompts/server.md) | Run loopback HTTP, WebSocket and IPC adapters with a shared dispatcher and bounded per-client queues. | [packages/server](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/server) |\n| [predeploys](../prompts/predeploys.md) | Build reproducible predeploy manifests and resolve chain-specific addresses. | [packages/predeploys](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/predeploys) |\n| [mcp](../prompts/mcp.md) | Expose a capability-scoped local tool catalog over the same actions with strict input schemas. | [packages/mcp](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/mcp) |\n\n## [effect](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5)\n\nUse `node factory.mjs plan --product products/effect-repository.json`. The contract covers the following additional modules. Each feature owns a Markdown brief, a test file and an implementation. The [contract](../prompts/choices/contracts-effect-repository.md) is shared across these lanes. Integration reads the actual emitted modules.\n\n| Prompt | Responsibility | Source |\n| --- | --- | --- |\n| [config](../prompts/effect_config.md) | Provide explicit Effect config and chain context. Keep the core independent of Node and optional native modules. | [src/services/config.vibe](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/services/config.vibe) |\n| [codec](../prompts/effect_codec.md) | Compose checked domain value codecs and typed RPC errors at the service boundary. | [src/services/codec.vibe](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/services/codec.vibe) |\n| [backend](../prompts/effect_backend.md) | Model backend acquisition, resources and shutdown as scoped Effect layers with injectable capabilities. | [src/services/backend.vibe](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/services/backend.vibe) |\n| [storage](../prompts/effect_storage.md) | Implement snapshot-aware state reads with rollback and fork-relative overrides. | [src/services/storage.vibe](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/services/storage.vibe) |\n| [nonce](../prompts/effect_nonce.md) | Serialize per-sender nonce reservation without serializing different senders. | [src/services/nonce.vibe](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/services/nonce.vibe) |\n| [transport](../prompts/effect_transport.md) | Provide injected RPC transport, cancellable requests, safe retry decorators and typed status mapping. | [src/services/transport.vibe](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/services/transport.vibe) |\n| [eth](../prompts/effect_eth.md) | Build typed chain, receipt, balance and call actions over services. | [src/actions/eth.vibe](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/actions/eth.vibe) |\n| [engine](../prompts/effect_engine.md) | Represent engine payload and fork-choice actions with explicit capabilities and versioning. | [src/actions/engine.vibe](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/actions/engine.vibe) |\n| [abi](../prompts/effect_abi.md) | Bind typed contract calls, deployment and event decoding to the injected backend. | [src/actions/contract.vibe](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/actions/contract.vibe) |\n| [light](../prompts/effect_light.md) | Bind proof-backed actions to a verified chain checkpoint and fail closed on unsupported reads. | [src/actions/light.vibe](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/actions/light.vibe) |\n| [replay](../prompts/effect_replay.md) | Record calls and normalized outputs with versioned input identity and deterministic replay. | [src/replay](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/replay) |\n| [streams](../prompts/effect_streams.md) | Expose scoped subscriptions with cursor-based resume and bounded backpressure. | [src/streams](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/streams) |\n| [platform](../prompts/effect_platform.md) | Expose separate Node-native and browser-WASM layers with no ambient platform import in core. | [src/platform](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/platform) |\n| [server](../prompts/effect_server.md) | Adapt the same Effect actions to local JSON-RPC services with scoped listeners. | [src/server](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/server) |\n\n## Run both local architectures\n\nWith the dependencies installed and the factory compiled, run `node factory.mjs start --product products/repository.json` and repeat with `products/effect-repository.json`. Import `assemble` from the printed workspace's `src/index.mjs`, or the compiled `src/index.js` in the Effect build. Inspect the generated tests for packet formats. The [assembled client tests](../tests/architecture.test.mjs) exercise isolated state, rollback, loopback HTTP, WebSocket subscription teardown, scoped release and service injection.\n\nBoth clients expose local EIP-1193 chain, balance, code, storage, time, mining and snapshot controls. The JavaScript ports support an injected execution engine, canonical block fixtures, ABI encoding and decoding, a bounded loopback HTTP/WebSocket listener, HTTP over a local socket, explicit transport injection and a read-only tool catalog. The Effect entry exposes `services(handler)` and `requestEffect(packet)`. It keeps host access behind explicit listener acquisition. Its engine, native/WASM and proof operations require supplied adapters. Without a verifier it refuses proof-backed reads.\n\nThese profiles do not include an EVM engine, sync a live chain or verify Ethereum state proofs themselves. Server listeners are for isolated local use. The cross-module tests do not demonstrate compatibility with arbitrary public providers. The [JavaScript](regeneration/repository-replay.json) and [Effect](regeneration/effect-repository-replay.json) architecture reports classify all recorded source and test files as reuse.\n"
+    },
+    {
+      "path": "docs/author.md",
+      "commit": "f9d91dcf60df2ceb05e8597e2172254f0039fb27",
+      "bytes": 3174,
+      "text": "# Author a change\n\nUse Node 24 and Bun 1.4.5. Install with `bun install --frozen-lockfile --ignore-scripts` and run `bun run compile`. Work from a trusted checkout. Keep runs under .vibe in this checkout so the generated modules resolve pinned dependencies.\n\n1. Edit a product setting or a Markdown requirement. Specify behavior and failure cases in the test brief. Keep test authors independent of the candidate. Use a new run directory each time.\n2. Run `node factory.mjs plan --packets .vibe/q1`. A packet includes its system message, prompt, inputs, requested output and exact stepKey. Put just that file’s UTF-8 contents in `.vibe/answers/STEPKEY.txt` after creating the directory. No Markdown fences. Repeat `node factory.mjs plan --answers .vibe/answers --packets .vibe/q2` with fresh packet directories until nothing needs an author. Independent packets can be written concurrently. The shared contract unlocks tests. Each test unlocks its own implementation. Never supply a target tree as answers.\n3. Run `node factory.mjs record --answers .vibe/answers --out .vibe/candidate`. Inspect workspace, records, .sha256, .identity.json, run-report.json and store/factory.sqlite. Inspect generated code and tests before running them. Run `node factory.mjs ci --records .vibe/candidate/records --reviewed` in an isolated checkout without credentials or external services. Pass the same product and choices throughout. Compare behavior with independent cases. Keep failed reports. Never replace a failing test with a weaker one.\n4. Use `--cold` throughout plan and record for a new unseeded build. Use `--model NAME` to identify a different interactive author. A trusted local executable can instead receive one JSON packet on stdin per call and return raw file contents on stdout. Supply `--agent PATH --model NAME --limit 12 --jobs 4` on plan and record. The executable digest and model are part of the key. Count limits include failures. There is no automatic retry or dollar cap. Use a separately enforced budget before any paid authoring. A fresh directory and limited environment are not a sandbox. Replay never launches an author.\n\n   If recording fails after completing steps, check for `records.sha256` and `records.identity.json` in the failed run directory. Resume with `--records FAILED_RUN/records` and a fresh `--out` directory. Omit `--cold`. For an executable author, pass the same `--agent` and `--model` with a new `--limit`.\n\nThe Smithers graph in [Factory.vibe](../Factory.vibe) declares exact reads and writes. The selected product lists output files in order. The contracts and integration lanes are mandatory. Modules use only the shared interface by default. Set linkSources when integration needs the actual feature sources. Put runtime configuration in settings and read settings.json at execution. Put semantic decisions in prompts/choices and pass `--choice feature=decision`. To add a feature, add its file before integration, its three-part prompt, the relevant public interface, wiring and an independent gate. A changed signature requires updating the contract. Run `bun run compile` again after changing factory code, then `bun run test`.\n"
+    },
+    {
+      "path": "docs/regeneration",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688"
+    },
+    {
+      "path": "docs/regeneration/default.json",
+      "commit": "745f253f9c8c81fa59fd6613d7712459931b24a4",
+      "bytes": 2381,
+      "text": "{\n  \"schema\": \"smithers/regeneration/1\",\n  \"profile\": \"default\",\n  \"upstream\": \"evmts/tevm\",\n  \"revision\": \"fe1bab68a0d74c0b5a6955bf2ccf0057c427a179\",\n  \"scope\": \"recorded-example\",\n  \"counts\": {\n    \"upstream\": 977,\n    \"output\": 8,\n    \"generated\": 0,\n    \"reused\": 8,\n    \"copied\": 0,\n    \"identical\": 0,\n    \"missing\": 977,\n    \"divergent\": 0,\n    \"additional\": 8\n  },\n  \"generated\": [],\n  \"reused\": [\n    \"tests/contracts.test.mjs\",\n    \"src/contracts.mjs\",\n    \"tests/state.test.mjs\",\n    \"src/state.mjs\",\n    \"tests/rpc.test.mjs\",\n    \"src/rpc.mjs\",\n    \"tests/integration.test.mjs\",\n    \"src/index.mjs\"\n  ],\n  \"copied\": [],\n  \"identical\": [],\n  \"missing\": 977,\n  \"divergent\": [],\n  \"additional\": [\n    \"src/contracts.mjs\",\n    \"src/index.mjs\",\n    \"src/rpc.mjs\",\n    \"src/state.mjs\",\n    \"tests/contracts.test.mjs\",\n    \"tests/integration.test.mjs\",\n    \"tests/rpc.test.mjs\",\n    \"tests/state.test.mjs\"\n  ],\n  \"compilerOutputs\": [],\n  \"blobs\": {\n    \"src/contracts.mjs\": {\n      \"output\": \"848470cf0b8bf771250115be24f61dbda7db1265\",\n      \"upstream\": null\n    },\n    \"src/index.mjs\": {\n      \"output\": \"9793a0a8e08caa2ade229a261821c0bcbd1da6e9\",\n      \"upstream\": null\n    },\n    \"src/rpc.mjs\": {\n      \"output\": \"d27c0ebce7c100ff92df1b1d329be8f6b595cafe\",\n      \"upstream\": null\n    },\n    \"src/state.mjs\": {\n      \"output\": \"3c182d18110520e73cbdbd9db436da939c5f5929\",\n      \"upstream\": null\n    },\n    \"tests/contracts.test.mjs\": {\n      \"output\": \"1ad4c6106717aac51c1146391aa7b786a867a75e\",\n      \"upstream\": null\n    },\n    \"tests/integration.test.mjs\": {\n      \"output\": \"9ad5c4bd05e86c6f0d5051b0fc4cb6a0fdab4d10\",\n      \"upstream\": null\n    },\n    \"tests/rpc.test.mjs\": {\n      \"output\": \"f058e183d9533f0efe2e6374fb3af7cde14b7c72\",\n      \"upstream\": null\n    },\n    \"tests/state.test.mjs\": {\n      \"output\": \"3de41cf67386c557fb9124bb7198c76a1b607e52\",\n      \"upstream\": null\n    }\n  },\n  \"repeat\": {\n    \"identical\": 8,\n    \"total\": 8,\n    \"missing\": [],\n    \"extra\": [],\n    \"changed\": [],\n    \"equal\": true,\n    \"passed\": true\n  },\n  \"behavior\": {\n    \"passed\": true,\n    \"first\": {\n      \"compile\": true,\n      \"acceptance\": true,\n      \"unit\": 4\n    },\n    \"second\": {\n      \"compile\": true,\n      \"acceptance\": true,\n      \"unit\": 4\n    }\n  },\n  \"sourceParity\": false,\n  \"missingPathsSha256\": \"e51834ba0194b97961050b1996b078710c331965c5df1d21e7340809713a2a28\"\n}\n"
+    },
+    {
+      "path": "docs/regeneration/effect-repository-replay.json",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 9613,
+      "text": "{\n  \"schema\": \"smithers/regeneration/1\",\n  \"profile\": \"effect-repository-replay\",\n  \"upstream\": \"evmts/tevm-effect\",\n  \"revision\": \"d65b84429932f192f33ab37e57ad0444d62601c8\",\n  \"scope\": \"recorded-architecture\",\n  \"counts\": {\n    \"upstream\": 104,\n    \"output\": 36,\n    \"generated\": 0,\n    \"reused\": 36,\n    \"copied\": 0,\n    \"identical\": 0,\n    \"missing\": 103,\n    \"divergent\": 1,\n    \"additional\": 35\n  },\n  \"generated\": [],\n  \"reused\": [\n    \"tests/contracts.test.mjs\",\n    \"src/contracts.mjs\",\n    \"tests/state.test.mjs\",\n    \"src/state.mjs\",\n    \"tests/rpc.test.mjs\",\n    \"src/rpc.mjs\",\n    \"tests/effect_config.test.mjs\",\n    \"src/effect_config.vibe\",\n    \"tests/effect_codec.test.mjs\",\n    \"src/effect_codec.vibe\",\n    \"tests/effect_backend.test.mjs\",\n    \"src/effect_backend.vibe\",\n    \"tests/effect_storage.test.mjs\",\n    \"src/effect_storage.vibe\",\n    \"tests/effect_nonce.test.mjs\",\n    \"src/effect_nonce.vibe\",\n    \"tests/effect_transport.test.mjs\",\n    \"src/effect_transport.vibe\",\n    \"tests/effect_eth.test.mjs\",\n    \"src/effect_eth.vibe\",\n    \"tests/effect_engine.test.mjs\",\n    \"src/effect_engine.vibe\",\n    \"tests/effect_abi.test.mjs\",\n    \"src/effect_abi.vibe\",\n    \"tests/effect_light.test.mjs\",\n    \"src/effect_light.vibe\",\n    \"tests/effect_replay.test.mjs\",\n    \"src/effect_replay.vibe\",\n    \"tests/effect_streams.test.mjs\",\n    \"src/effect_streams.vibe\",\n    \"tests/effect_platform.test.mjs\",\n    \"src/effect_platform.vibe\",\n    \"tests/effect_server.test.mjs\",\n    \"src/effect_server.vibe\",\n    \"tests/integration.test.mjs\",\n    \"src/index.vibe\"\n  ],\n  \"copied\": [],\n  \"identical\": [],\n  \"missing\": 103,\n  \"divergent\": [\n    \"src/index.vibe\"\n  ],\n  \"additional\": [\n    \"src/contracts.mjs\",\n    \"src/effect_abi.vibe\",\n    \"src/effect_backend.vibe\",\n    \"src/effect_codec.vibe\",\n    \"src/effect_config.vibe\",\n    \"src/effect_engine.vibe\",\n    \"src/effect_eth.vibe\",\n    \"src/effect_light.vibe\",\n    \"src/effect_nonce.vibe\",\n    \"src/effect_platform.vibe\",\n    \"src/effect_replay.vibe\",\n    \"src/effect_server.vibe\",\n    \"src/effect_storage.vibe\",\n    \"src/effect_streams.vibe\",\n    \"src/effect_transport.vibe\",\n    \"src/rpc.mjs\",\n    \"src/state.mjs\",\n    \"tests/contracts.test.mjs\",\n    \"tests/effect_abi.test.mjs\",\n    \"tests/effect_backend.test.mjs\",\n    \"tests/effect_codec.test.mjs\",\n    \"tests/effect_config.test.mjs\",\n    \"tests/effect_engine.test.mjs\",\n    \"tests/effect_eth.test.mjs\",\n    \"tests/effect_light.test.mjs\",\n    \"tests/effect_nonce.test.mjs\",\n    \"tests/effect_platform.test.mjs\",\n    \"tests/effect_replay.test.mjs\",\n    \"tests/effect_server.test.mjs\",\n    \"tests/effect_storage.test.mjs\",\n    \"tests/effect_streams.test.mjs\",\n    \"tests/effect_transport.test.mjs\",\n    \"tests/integration.test.mjs\",\n    \"tests/rpc.test.mjs\",\n    \"tests/state.test.mjs\"\n  ],\n  \"compilerOutputs\": [\n    \"build/effect_abi.js\",\n    \"build/effect_backend.js\",\n    \"build/effect_codec.js\",\n    \"build/effect_config.js\",\n    \"build/effect_engine.js\",\n    \"build/effect_eth.js\",\n    \"build/effect_light.js\",\n    \"build/effect_nonce.js\",\n    \"build/effect_platform.js\",\n    \"build/effect_replay.js\",\n    \"build/effect_server.js\",\n    \"build/effect_storage.js\",\n    \"build/effect_streams.js\",\n    \"build/effect_transport.js\",\n    \"build/index.js\",\n    \"src/effect_abi.d.ts\",\n    \"src/effect_abi.d.vibe.ts\",\n    \"src/effect_abi.js\",\n    \"src/effect_backend.d.ts\",\n    \"src/effect_backend.d.vibe.ts\",\n    \"src/effect_backend.js\",\n    \"src/effect_codec.d.ts\",\n    \"src/effect_codec.d.vibe.ts\",\n    \"src/effect_codec.js\",\n    \"src/effect_config.d.ts\",\n    \"src/effect_config.d.vibe.ts\",\n    \"src/effect_config.js\",\n    \"src/effect_engine.d.ts\",\n    \"src/effect_engine.d.vibe.ts\",\n    \"src/effect_engine.js\",\n    \"src/effect_eth.d.ts\",\n    \"src/effect_eth.d.vibe.ts\",\n    \"src/effect_eth.js\",\n    \"src/effect_light.d.ts\",\n    \"src/effect_light.d.vibe.ts\",\n    \"src/effect_light.js\",\n    \"src/effect_nonce.d.ts\",\n    \"src/effect_nonce.d.vibe.ts\",\n    \"src/effect_nonce.js\",\n    \"src/effect_platform.d.ts\",\n    \"src/effect_platform.d.vibe.ts\",\n    \"src/effect_platform.js\",\n    \"src/effect_replay.d.ts\",\n    \"src/effect_replay.d.vibe.ts\",\n    \"src/effect_replay.js\",\n    \"src/effect_server.d.ts\",\n    \"src/effect_server.d.vibe.ts\",\n    \"src/effect_server.js\",\n    \"src/effect_storage.d.ts\",\n    \"src/effect_storage.d.vibe.ts\",\n    \"src/effect_storage.js\",\n    \"src/effect_streams.d.ts\",\n    \"src/effect_streams.d.vibe.ts\",\n    \"src/effect_streams.js\",\n    \"src/effect_transport.d.ts\",\n    \"src/effect_transport.d.vibe.ts\",\n    \"src/effect_transport.js\",\n    \"src/index.d.ts\",\n    \"src/index.d.vibe.ts\",\n    \"src/index.js\"\n  ],\n  \"blobs\": {\n    \"src/contracts.mjs\": {\n      \"output\": \"55d8029fdf7dc04db560398ac3b568eb6a6ad76e\",\n      \"upstream\": null\n    },\n    \"src/effect_abi.vibe\": {\n      \"output\": \"68d9e150ef0d560a07aa9598e26e4340c9fd891b\",\n      \"upstream\": null\n    },\n    \"src/effect_backend.vibe\": {\n      \"output\": \"9ed01949274b17409072b856d99f051dcfc404cf\",\n      \"upstream\": null\n    },\n    \"src/effect_codec.vibe\": {\n      \"output\": \"85468660e24134f538ee22b5a5c2919716801998\",\n      \"upstream\": null\n    },\n    \"src/effect_config.vibe\": {\n      \"output\": \"1e0e3e162a2b47f7d04b8036c64d0e01977c8eab\",\n      \"upstream\": null\n    },\n    \"src/effect_engine.vibe\": {\n      \"output\": \"31bd7b1b6587698f243a1305d4ee9d88bdbc8c65\",\n      \"upstream\": null\n    },\n    \"src/effect_eth.vibe\": {\n      \"output\": \"4900a404db7214a1e90179e0a4ff7db23021adb7\",\n      \"upstream\": null\n    },\n    \"src/effect_light.vibe\": {\n      \"output\": \"f8d008be36de9886df48586a29b29688b7a4867c\",\n      \"upstream\": null\n    },\n    \"src/effect_nonce.vibe\": {\n      \"output\": \"805c66b97fd39a7eaccc528177d0aad9b187e4a4\",\n      \"upstream\": null\n    },\n    \"src/effect_platform.vibe\": {\n      \"output\": \"83ea9676fd66d8045f02424dbe38b4d49bd682bf\",\n      \"upstream\": null\n    },\n    \"src/effect_replay.vibe\": {\n      \"output\": \"5d8df843975f4c2fc24882cc3a7aa697b4176bd2\",\n      \"upstream\": null\n    },\n    \"src/effect_server.vibe\": {\n      \"output\": \"c5fe4493c739a6b6816dc1316e8e74131255babb\",\n      \"upstream\": null\n    },\n    \"src/effect_storage.vibe\": {\n      \"output\": \"15da2a525fb7ab898ec91f4cfe5fe363286793ae\",\n      \"upstream\": null\n    },\n    \"src/effect_streams.vibe\": {\n      \"output\": \"a894b1a5124866b0fdaa57b84f0a39b35e30ffc9\",\n      \"upstream\": null\n    },\n    \"src/effect_transport.vibe\": {\n      \"output\": \"ac807a579a5bd17be00408bb5f77a44e0b3c5b16\",\n      \"upstream\": null\n    },\n    \"src/index.vibe\": {\n      \"output\": \"f561154dfe0c19093a095e218933e969c7b91ba4\",\n      \"upstream\": \"ba27e75829e6f769528ee7ce8f738b78fa776f22\"\n    },\n    \"src/rpc.mjs\": {\n      \"output\": \"4cd6deefccb9a4d20752bdc31743102d5ab43065\",\n      \"upstream\": null\n    },\n    \"src/state.mjs\": {\n      \"output\": \"68448efd3a15a8768bb502dd5da0f85b167a5558\",\n      \"upstream\": null\n    },\n    \"tests/contracts.test.mjs\": {\n      \"output\": \"c3863a712b7cc8a13b46d1fe1db7bb86098d99eb\",\n      \"upstream\": null\n    },\n    \"tests/effect_abi.test.mjs\": {\n      \"output\": \"33be48936c948a5bf9c638a1f477fced8687050b\",\n      \"upstream\": null\n    },\n    \"tests/effect_backend.test.mjs\": {\n      \"output\": \"6cc91b73a8f6c0be2186a91d5c95da2c50a7d53f\",\n      \"upstream\": null\n    },\n    \"tests/effect_codec.test.mjs\": {\n      \"output\": \"8a1902a08e410abb4edf3c7e2aa3552f43fb265f\",\n      \"upstream\": null\n    },\n    \"tests/effect_config.test.mjs\": {\n      \"output\": \"b920a474b18239896e5b4ac98a4837e11831166f\",\n      \"upstream\": null\n    },\n    \"tests/effect_engine.test.mjs\": {\n      \"output\": \"c69c921265f5d61488a4fcaee9970924af552bcd\",\n      \"upstream\": null\n    },\n    \"tests/effect_eth.test.mjs\": {\n      \"output\": \"440d329349be5cd8d43ee440265885c04791b7d2\",\n      \"upstream\": null\n    },\n    \"tests/effect_light.test.mjs\": {\n      \"output\": \"e8bb179b300c78f098d0c118d366ab819fe12d95\",\n      \"upstream\": null\n    },\n    \"tests/effect_nonce.test.mjs\": {\n      \"output\": \"80e7cdd39aad241835046437444f741ebe5b553f\",\n      \"upstream\": null\n    },\n    \"tests/effect_platform.test.mjs\": {\n      \"output\": \"99529baed7c3bb09688719c058133b68844040ca\",\n      \"upstream\": null\n    },\n    \"tests/effect_replay.test.mjs\": {\n      \"output\": \"41b3b029d943c3711731f1edbeff67b90869545d\",\n      \"upstream\": null\n    },\n    \"tests/effect_server.test.mjs\": {\n      \"output\": \"6be72e76d7c03d2407566661ce3bb91cdac81e4c\",\n      \"upstream\": null\n    },\n    \"tests/effect_storage.test.mjs\": {\n      \"output\": \"f1471d64d27e5d7daa02e7b310381828c0f681a9\",\n      \"upstream\": null\n    },\n    \"tests/effect_streams.test.mjs\": {\n      \"output\": \"f201c641535fabd25fe7ee871511593be50da859\",\n      \"upstream\": null\n    },\n    \"tests/effect_transport.test.mjs\": {\n      \"output\": \"e9dc58a6c9e9c5adda60cec283c670ded53370db\",\n      \"upstream\": null\n    },\n    \"tests/integration.test.mjs\": {\n      \"output\": \"a567e509418f6c989c02f6c8992e156bc0a6a0cc\",\n      \"upstream\": null\n    },\n    \"tests/rpc.test.mjs\": {\n      \"output\": \"e7323546c8c8b2e963ee0b5484f83462dfcca401\",\n      \"upstream\": null\n    },\n    \"tests/state.test.mjs\": {\n      \"output\": \"174b3ba94a31f907a321f714147f734879287d3e\",\n      \"upstream\": null\n    }\n  },\n  \"repeat\": {\n    \"identical\": 36,\n    \"total\": 36,\n    \"missing\": [],\n    \"extra\": [],\n    \"changed\": [],\n    \"equal\": true,\n    \"passed\": true\n  },\n  \"behavior\": {\n    \"passed\": true,\n    \"first\": {\n      \"compile\": true,\n      \"acceptance\": true,\n      \"unit\": 19\n    },\n    \"second\": {\n      \"compile\": true,\n      \"acceptance\": true,\n      \"unit\": 19\n    }\n  },\n  \"sourceParity\": false,\n  \"missingPathsSha256\": \"d3749d03f6620036e9f38b5c6406f5638f0598163ff7370ff566bdbe5a6a8154\"\n}\n"
+    },
+    {
+      "path": "docs/regeneration/effect-repository.json",
+      "commit": "745f253f9c8c81fa59fd6613d7712459931b24a4",
+      "bytes": 1425,
+      "text": "{\n  \"schema\": \"smithers/regeneration/1\",\n  \"profile\": \"effect-repository\",\n  \"upstream\": \"evmts/tevm-effect\",\n  \"revision\": \"d65b84429932f192f33ab37e57ad0444d62601c8\",\n  \"scope\": \"module\",\n  \"counts\": {\n    \"upstream\": 104,\n    \"output\": 1,\n    \"generated\": 1,\n    \"reused\": 0,\n    \"copied\": 0,\n    \"identical\": 1,\n    \"missing\": 103,\n    \"divergent\": 0,\n    \"additional\": 0\n  },\n  \"generated\": [\n    \"src/errors.vibe\"\n  ],\n  \"reused\": [],\n  \"copied\": [],\n  \"identical\": [\n    \"src/errors.vibe\"\n  ],\n  \"missing\": 103,\n  \"divergent\": [],\n  \"additional\": [],\n  \"compilerOutputs\": [\n    \"build/errors.js\",\n    \"src/errors.d.ts\",\n    \"src/errors.d.vibe.ts\"\n  ],\n  \"blobs\": {\n    \"src/errors.vibe\": {\n      \"output\": \"e20dbdf4ce732ae28b3e99300327e8d4d61579ab\",\n      \"upstream\": \"e20dbdf4ce732ae28b3e99300327e8d4d61579ab\"\n    }\n  },\n  \"repeat\": {\n    \"identical\": 1,\n    \"total\": 1,\n    \"missing\": [],\n    \"extra\": [],\n    \"changed\": [],\n    \"equal\": true,\n    \"passed\": true\n  },\n  \"behavior\": {\n    \"passed\": true,\n    \"first\": {\n      \"compile\": true,\n      \"rpcRoundTrips\": 13,\n      \"rejectsNonStringRevertData\": true,\n      \"engineAndUnknown\": true\n    },\n    \"second\": {\n      \"compile\": true,\n      \"rpcRoundTrips\": 13,\n      \"rejectsNonStringRevertData\": true,\n      \"engineAndUnknown\": true\n    }\n  },\n  \"sourceParity\": false,\n  \"missingPathsSha256\": \"262dd3ff8ab5610f566a80384974a729d2fc2550385e38f23856cd4a0c329650\"\n}\n"
+    },
+    {
+      "path": "docs/regeneration/effect.json",
+      "commit": "745f253f9c8c81fa59fd6613d7712459931b24a4",
+      "bytes": 2523,
+      "text": "{\n  \"schema\": \"smithers/regeneration/1\",\n  \"profile\": \"effect\",\n  \"upstream\": \"evmts/tevm-effect\",\n  \"revision\": \"d65b84429932f192f33ab37e57ad0444d62601c8\",\n  \"scope\": \"recorded-example\",\n  \"counts\": {\n    \"upstream\": 104,\n    \"output\": 8,\n    \"generated\": 0,\n    \"reused\": 8,\n    \"copied\": 0,\n    \"identical\": 0,\n    \"missing\": 103,\n    \"divergent\": 1,\n    \"additional\": 7\n  },\n  \"generated\": [],\n  \"reused\": [\n    \"tests/contracts.test.mjs\",\n    \"src/contracts.mjs\",\n    \"tests/state.test.mjs\",\n    \"src/state.mjs\",\n    \"tests/rpc.test.mjs\",\n    \"src/rpc.mjs\",\n    \"tests/integration.test.mjs\",\n    \"src/index.vibe\"\n  ],\n  \"copied\": [],\n  \"identical\": [],\n  \"missing\": 103,\n  \"divergent\": [\n    \"src/index.vibe\"\n  ],\n  \"additional\": [\n    \"src/contracts.mjs\",\n    \"src/rpc.mjs\",\n    \"src/state.mjs\",\n    \"tests/contracts.test.mjs\",\n    \"tests/integration.test.mjs\",\n    \"tests/rpc.test.mjs\",\n    \"tests/state.test.mjs\"\n  ],\n  \"compilerOutputs\": [\n    \"build/index.js\",\n    \"src/index.d.ts\",\n    \"src/index.d.vibe.ts\",\n    \"src/index.js\"\n  ],\n  \"blobs\": {\n    \"src/contracts.mjs\": {\n      \"output\": \"848470cf0b8bf771250115be24f61dbda7db1265\",\n      \"upstream\": null\n    },\n    \"src/index.vibe\": {\n      \"output\": \"942280bc415cda2ce491dd2b7dc1e746801b955f\",\n      \"upstream\": \"ba27e75829e6f769528ee7ce8f738b78fa776f22\"\n    },\n    \"src/rpc.mjs\": {\n      \"output\": \"d27c0ebce7c100ff92df1b1d329be8f6b595cafe\",\n      \"upstream\": null\n    },\n    \"src/state.mjs\": {\n      \"output\": \"3c182d18110520e73cbdbd9db436da939c5f5929\",\n      \"upstream\": null\n    },\n    \"tests/contracts.test.mjs\": {\n      \"output\": \"1ad4c6106717aac51c1146391aa7b786a867a75e\",\n      \"upstream\": null\n    },\n    \"tests/integration.test.mjs\": {\n      \"output\": \"fb0f4a9bed22d3c198a87a225ce6675c8d0c93e3\",\n      \"upstream\": null\n    },\n    \"tests/rpc.test.mjs\": {\n      \"output\": \"f058e183d9533f0efe2e6374fb3af7cde14b7c72\",\n      \"upstream\": null\n    },\n    \"tests/state.test.mjs\": {\n      \"output\": \"3de41cf67386c557fb9124bb7198c76a1b607e52\",\n      \"upstream\": null\n    }\n  },\n  \"repeat\": {\n    \"identical\": 8,\n    \"total\": 8,\n    \"missing\": [],\n    \"extra\": [],\n    \"changed\": [],\n    \"equal\": true,\n    \"passed\": true\n  },\n  \"behavior\": {\n    \"passed\": true,\n    \"first\": {\n      \"compile\": true,\n      \"acceptance\": true,\n      \"unit\": 5\n    },\n    \"second\": {\n      \"compile\": true,\n      \"acceptance\": true,\n      \"unit\": 5\n    }\n  },\n  \"sourceParity\": false,\n  \"missingPathsSha256\": \"d3749d03f6620036e9f38b5c6406f5638f0598163ff7370ff566bdbe5a6a8154\"\n}\n"
+    },
+    {
+      "path": "docs/regeneration/repository-replay.json",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 6808,
+      "text": "{\n  \"schema\": \"smithers/regeneration/1\",\n  \"profile\": \"repository-replay\",\n  \"upstream\": \"evmts/tevm\",\n  \"revision\": \"fe1bab68a0d74c0b5a6955bf2ccf0057c427a179\",\n  \"scope\": \"recorded-architecture\",\n  \"counts\": {\n    \"upstream\": 977,\n    \"output\": 34,\n    \"generated\": 0,\n    \"reused\": 34,\n    \"copied\": 0,\n    \"identical\": 0,\n    \"missing\": 977,\n    \"divergent\": 0,\n    \"additional\": 34\n  },\n  \"generated\": [],\n  \"reused\": [\n    \"tests/contracts.test.mjs\",\n    \"src/contracts.mjs\",\n    \"tests/state.test.mjs\",\n    \"src/state.mjs\",\n    \"tests/rpc.test.mjs\",\n    \"src/rpc.mjs\",\n    \"tests/common.test.mjs\",\n    \"src/common.mjs\",\n    \"tests/errors.test.mjs\",\n    \"src/errors.mjs\",\n    \"tests/codec.test.mjs\",\n    \"src/codec.mjs\",\n    \"tests/backend.test.mjs\",\n    \"src/backend.mjs\",\n    \"tests/transactions.test.mjs\",\n    \"src/transactions.mjs\",\n    \"tests/blocks.test.mjs\",\n    \"src/blocks.mjs\",\n    \"tests/abi.test.mjs\",\n    \"src/abi.mjs\",\n    \"tests/devtools.test.mjs\",\n    \"src/devtools.mjs\",\n    \"tests/client.test.mjs\",\n    \"src/client.mjs\",\n    \"tests/http.test.mjs\",\n    \"src/http.mjs\",\n    \"tests/server.test.mjs\",\n    \"src/server.mjs\",\n    \"tests/predeploys.test.mjs\",\n    \"src/predeploys.mjs\",\n    \"tests/mcp.test.mjs\",\n    \"src/mcp.mjs\",\n    \"tests/integration.test.mjs\",\n    \"src/index.mjs\"\n  ],\n  \"copied\": [],\n  \"identical\": [],\n  \"missing\": 977,\n  \"divergent\": [],\n  \"additional\": [\n    \"src/abi.mjs\",\n    \"src/backend.mjs\",\n    \"src/blocks.mjs\",\n    \"src/client.mjs\",\n    \"src/codec.mjs\",\n    \"src/common.mjs\",\n    \"src/contracts.mjs\",\n    \"src/devtools.mjs\",\n    \"src/errors.mjs\",\n    \"src/http.mjs\",\n    \"src/index.mjs\",\n    \"src/mcp.mjs\",\n    \"src/predeploys.mjs\",\n    \"src/rpc.mjs\",\n    \"src/server.mjs\",\n    \"src/state.mjs\",\n    \"src/transactions.mjs\",\n    \"tests/abi.test.mjs\",\n    \"tests/backend.test.mjs\",\n    \"tests/blocks.test.mjs\",\n    \"tests/client.test.mjs\",\n    \"tests/codec.test.mjs\",\n    \"tests/common.test.mjs\",\n    \"tests/contracts.test.mjs\",\n    \"tests/devtools.test.mjs\",\n    \"tests/errors.test.mjs\",\n    \"tests/http.test.mjs\",\n    \"tests/integration.test.mjs\",\n    \"tests/mcp.test.mjs\",\n    \"tests/predeploys.test.mjs\",\n    \"tests/rpc.test.mjs\",\n    \"tests/server.test.mjs\",\n    \"tests/state.test.mjs\",\n    \"tests/transactions.test.mjs\"\n  ],\n  \"compilerOutputs\": [],\n  \"blobs\": {\n    \"src/abi.mjs\": {\n      \"output\": \"eba989ad61cd91fe3ab10c935d19437e9eff6f6e\",\n      \"upstream\": null\n    },\n    \"src/backend.mjs\": {\n      \"output\": \"2c7c47ee7a4dd92996e3c3aa5ff3df0ba4f06dd3\",\n      \"upstream\": null\n    },\n    \"src/blocks.mjs\": {\n      \"output\": \"8e22748ffc9e2b0a857fef895b40c58347bc809e\",\n      \"upstream\": null\n    },\n    \"src/client.mjs\": {\n      \"output\": \"1f1e6d9fe4a48add94e4feeef62273c710465ffe\",\n      \"upstream\": null\n    },\n    \"src/codec.mjs\": {\n      \"output\": \"059e3ff13939d6422528e1bc1d1520c13deb9387\",\n      \"upstream\": null\n    },\n    \"src/common.mjs\": {\n      \"output\": \"c971dbc5d5557235a085e96de20f97abab84ed16\",\n      \"upstream\": null\n    },\n    \"src/contracts.mjs\": {\n      \"output\": \"ce41312bae63153b2acde3d795d4b3abb4e66320\",\n      \"upstream\": null\n    },\n    \"src/devtools.mjs\": {\n      \"output\": \"06149783ace666e635e6a134146377bcc4512375\",\n      \"upstream\": null\n    },\n    \"src/errors.mjs\": {\n      \"output\": \"b23066b131f135e5d9ec894ed46add99658f7fa0\",\n      \"upstream\": null\n    },\n    \"src/http.mjs\": {\n      \"output\": \"d3cf2c06eac11c5df1faf28a0382e63739048eac\",\n      \"upstream\": null\n    },\n    \"src/index.mjs\": {\n      \"output\": \"1a6106544e11ad6c081633625bc23d3a8edfe705\",\n      \"upstream\": null\n    },\n    \"src/mcp.mjs\": {\n      \"output\": \"b8ffd8b4aee7e09b256f427df7c7c1c2af9ad617\",\n      \"upstream\": null\n    },\n    \"src/predeploys.mjs\": {\n      \"output\": \"73f623cd282aec652653dae76d8df9e96797b964\",\n      \"upstream\": null\n    },\n    \"src/rpc.mjs\": {\n      \"output\": \"462a3d2f70128cd95282d0f584975c8d3d78d12d\",\n      \"upstream\": null\n    },\n    \"src/server.mjs\": {\n      \"output\": \"960bb91961ca4604733319bb794de96373781cc5\",\n      \"upstream\": null\n    },\n    \"src/state.mjs\": {\n      \"output\": \"68448efd3a15a8768bb502dd5da0f85b167a5558\",\n      \"upstream\": null\n    },\n    \"src/transactions.mjs\": {\n      \"output\": \"dcd2af7502f08cd260583cffd5efc6f05141acc0\",\n      \"upstream\": null\n    },\n    \"tests/abi.test.mjs\": {\n      \"output\": \"c03bb180e2916e0233e749867e3bbfe574410eda\",\n      \"upstream\": null\n    },\n    \"tests/backend.test.mjs\": {\n      \"output\": \"0b715c1ae218a63d36f8e6a5c942568fb87d78a3\",\n      \"upstream\": null\n    },\n    \"tests/blocks.test.mjs\": {\n      \"output\": \"ca5ccf5d900a72cf5ccfd47b08e4ab1403d7b423\",\n      \"upstream\": null\n    },\n    \"tests/client.test.mjs\": {\n      \"output\": \"541e1d27f8678b9cf920720ee081dff75858242f\",\n      \"upstream\": null\n    },\n    \"tests/codec.test.mjs\": {\n      \"output\": \"ea8de19a57b085b5d9d62d8838e33d42ff59e3b4\",\n      \"upstream\": null\n    },\n    \"tests/common.test.mjs\": {\n      \"output\": \"2af6e6d2dba3f6ed135c72c28e664c61661384a7\",\n      \"upstream\": null\n    },\n    \"tests/contracts.test.mjs\": {\n      \"output\": \"674a3136f597ff549779e39f1816c33698389e6a\",\n      \"upstream\": null\n    },\n    \"tests/devtools.test.mjs\": {\n      \"output\": \"846811fd90b1c4e6ba9334aa13c32f1e99a4f385\",\n      \"upstream\": null\n    },\n    \"tests/errors.test.mjs\": {\n      \"output\": \"e7ac648df7fb67be79fc2c36e2d4437fd148caf8\",\n      \"upstream\": null\n    },\n    \"tests/http.test.mjs\": {\n      \"output\": \"99fe3236e6ffcfe1cbb91f19c455b97181b780bd\",\n      \"upstream\": null\n    },\n    \"tests/integration.test.mjs\": {\n      \"output\": \"0dcc79983c4dbf8216b202af7eb9acf744cff216\",\n      \"upstream\": null\n    },\n    \"tests/mcp.test.mjs\": {\n      \"output\": \"83ee3b86f0f412e393951181eae18abfd35bf5ec\",\n      \"upstream\": null\n    },\n    \"tests/predeploys.test.mjs\": {\n      \"output\": \"8a0239e15c90280acac7ae27dd00ebd09eeaff95\",\n      \"upstream\": null\n    },\n    \"tests/rpc.test.mjs\": {\n      \"output\": \"e7323546c8c8b2e963ee0b5484f83462dfcca401\",\n      \"upstream\": null\n    },\n    \"tests/server.test.mjs\": {\n      \"output\": \"397eb49e48f6ae586de238fdbcdf477d9e872298\",\n      \"upstream\": null\n    },\n    \"tests/state.test.mjs\": {\n      \"output\": \"174b3ba94a31f907a321f714147f734879287d3e\",\n      \"upstream\": null\n    },\n    \"tests/transactions.test.mjs\": {\n      \"output\": \"366723483f0e5d024a164dc4aa89bb890308351a\",\n      \"upstream\": null\n    }\n  },\n  \"repeat\": {\n    \"identical\": 34,\n    \"total\": 34,\n    \"missing\": [],\n    \"extra\": [],\n    \"changed\": [],\n    \"equal\": true,\n    \"passed\": true\n  },\n  \"behavior\": {\n    \"passed\": true,\n    \"first\": {\n      \"compile\": true,\n      \"acceptance\": true,\n      \"unit\": 18\n    },\n    \"second\": {\n      \"compile\": true,\n      \"acceptance\": true,\n      \"unit\": 18\n    }\n  },\n  \"sourceParity\": false,\n  \"missingPathsSha256\": \"e51834ba0194b97961050b1996b078710c331965c5df1d21e7340809713a2a28\"\n}\n"
+    },
+    {
+      "path": "docs/regeneration/repository.json",
+      "commit": "745f253f9c8c81fa59fd6613d7712459931b24a4",
+      "bytes": 1224,
+      "text": "{\n  \"schema\": \"smithers/regeneration/1\",\n  \"profile\": \"repository\",\n  \"upstream\": \"evmts/tevm\",\n  \"revision\": \"fe1bab68a0d74c0b5a6955bf2ccf0057c427a179\",\n  \"scope\": \"module\",\n  \"counts\": {\n    \"upstream\": 977,\n    \"output\": 1,\n    \"generated\": 1,\n    \"reused\": 0,\n    \"copied\": 0,\n    \"identical\": 1,\n    \"missing\": 976,\n    \"divergent\": 0,\n    \"additional\": 0\n  },\n  \"generated\": [\n    \"packages/common/src/postQuantum.js\"\n  ],\n  \"reused\": [],\n  \"copied\": [],\n  \"identical\": [\n    \"packages/common/src/postQuantum.js\"\n  ],\n  \"missing\": 976,\n  \"divergent\": [],\n  \"additional\": [],\n  \"compilerOutputs\": [],\n  \"blobs\": {\n    \"packages/common/src/postQuantum.js\": {\n      \"output\": \"f94df47df75e919631bad876f0d484b123e66268\",\n      \"upstream\": \"f94df47df75e919631bad876f0d484b123e66268\"\n    }\n  },\n  \"repeat\": {\n    \"identical\": 1,\n    \"total\": 1,\n    \"missing\": [],\n    \"extra\": [],\n    \"changed\": [],\n    \"equal\": true,\n    \"passed\": true\n  },\n  \"behavior\": {\n    \"passed\": true,\n    \"first\": {\n      \"forks\": 3,\n      \"addresses\": 5\n    },\n    \"second\": {\n      \"forks\": 3,\n      \"addresses\": 5\n    }\n  },\n  \"sourceParity\": false,\n  \"missingPathsSha256\": \"bb8b938cc8d562cf063822974a7d5bafc0236f9c998ac1af6e63940439afd778\"\n}\n"
+    },
+    {
+      "path": "factory.mjs",
+      "commit": "f9d91dcf60df2ceb05e8597e2172254f0039fb27",
+      "bytes": 6055
+    },
+    {
+      "path": "factory",
+      "commit": "f9d91dcf60df2ceb05e8597e2172254f0039fb27"
+    },
+    {
+      "path": "factory/bundle.mjs",
+      "commit": "b43b5ab78c6b67991f02345b14b3c4d8302baf68",
+      "bytes": 1491
+    },
+    {
+      "path": "factory/cache.mjs",
+      "commit": "b43b5ab78c6b67991f02345b14b3c4d8302baf68",
+      "bytes": 20010
+    },
+    {
+      "path": "factory/ci.mjs",
+      "commit": "f9d91dcf60df2ceb05e8597e2172254f0039fb27",
+      "bytes": 2985
+    },
+    {
+      "path": "factory/engine.mjs",
+      "commit": "f9d91dcf60df2ceb05e8597e2172254f0039fb27",
+      "bytes": 20931
+    },
+    {
+      "path": "factory/prompts.mjs",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 5984
+    },
+    {
+      "path": "factory/runtime.mjs",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 203
+    },
+    {
+      "path": "library",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927"
+    },
+    {
+      "path": "library/AgentFiles.vibe",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 7737
+    },
+    {
+      "path": "library/GenerationEvidence.vibe",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 20714
+    },
+    {
+      "path": "library/LICENSE",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1105
+    },
+    {
+      "path": "package.json",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 1120,
+      "text": "{\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"@effect/platform-node-shared\": \"4.2.1\",\n    \"@effect/sql-sqlite-node\": \"4.2.1\",\n    \"@ethersproject/abi\": \"5.8.0\",\n    \"@smthrs/agent\": \"1.0.0-rc.28\",\n    \"@smthrs/artifacts\": \"1.0.0-rc.28\",\n    \"@smthrs/database\": \"1.0.0-rc.28\",\n    \"@smthrs/engine\": \"1.0.0-rc.28\",\n    \"@smthrs/evals\": \"1.0.0-rc.28\",\n    \"@smthrs/flow\": \"1.0.0-rc.28\",\n    \"@smthrs/fuzz\": \"1.0.0-rc.28\",\n    \"@smthrs/journal\": \"1.0.0-rc.28\",\n    \"@smthrs/model\": \"1.0.0-rc.28\",\n    \"@smthrs/plan\": \"1.0.0-rc.28\",\n    \"@smthrs/registry\": \"1.0.0-rc.28\",\n    \"@smthrs/scorers\": \"1.0.0-rc.28\",\n    \"@smthrs/step-cache\": \"1.0.0-rc.28\",\n    \"effect\": \"4.2.1\",\n    \"ws\": \"8.21.0\"\n  },\n  \"devDependencies\": {\n    \"vibelang-runtime\": \"0.0.16\",\n    \"vibelang\": \"0.0.16\"\n  },\n  \"overrides\": {\n    \"@effect/platform-node-shared\": \"4.2.1\"\n  },\n  \"name\": \"tevm-factory\",\n  \"scripts\": {\n    \"compile\": \"node compile.mjs\",\n    \"test\": \"node compile.mjs && node --test tests/*.test.mjs\",\n    \"ci\": \"node factory.mjs ci\",\n    \"plan\": \"node factory.mjs plan\",\n    \"start\": \"node factory.mjs start\"\n  }\n}\n"
+    },
+    {
+      "path": "products",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927"
+    },
+    {
+      "path": "products/default.json",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 290,
+      "text": "{\n  \"id\": \"tevm\",\n  \"architecture\": \"memory-client\",\n  \"scope\": \"core\",\n  \"language\": \"javascript\",\n  \"files\": {\n    \"contracts\": \"src/contracts.mjs\",\n    \"state\": \"src/state.mjs\",\n    \"rpc\": \"src/rpc.mjs\",\n    \"integration\": \"src/index.mjs\"\n  },\n  \"settings\": {\n    \"chainId\": 31337\n  }\n}\n"
+    },
+    {
+      "path": "products/effect-repository.json",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1074,
+      "text": "{\n  \"id\": \"tevm\",\n  \"architecture\": \"effect-service\",\n  \"scope\": \"repository\",\n  \"language\": \"javascript\",\n  \"files\": {\n    \"contracts\": \"src/contracts.mjs\",\n    \"state\": \"src/state.mjs\",\n    \"rpc\": \"src/rpc.mjs\",\n    \"effect_config\": \"src/effect_config.vibe\",\n    \"effect_codec\": \"src/effect_codec.vibe\",\n    \"effect_backend\": \"src/effect_backend.vibe\",\n    \"effect_storage\": \"src/effect_storage.vibe\",\n    \"effect_nonce\": \"src/effect_nonce.vibe\",\n    \"effect_transport\": \"src/effect_transport.vibe\",\n    \"effect_eth\": \"src/effect_eth.vibe\",\n    \"effect_engine\": \"src/effect_engine.vibe\",\n    \"effect_abi\": \"src/effect_abi.vibe\",\n    \"effect_light\": \"src/effect_light.vibe\",\n    \"effect_replay\": \"src/effect_replay.vibe\",\n    \"effect_streams\": \"src/effect_streams.vibe\",\n    \"effect_platform\": \"src/effect_platform.vibe\",\n    \"effect_server\": \"src/effect_server.vibe\",\n    \"integration\": \"src/index.vibe\"\n  },\n  \"settings\": {\n    \"chainId\": 31337\n  },\n  \"choices\": {\n    \"contracts\": \"effect-repository\",\n    \"integration\": \"effect-repository\"\n  },\n  \"linkSources\": true\n}\n"
+    },
+    {
+      "path": "products/effect.json",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 340,
+      "text": "{\n  \"id\": \"tevm\",\n  \"architecture\": \"effect-service\",\n  \"scope\": \"core\",\n  \"language\": \"javascript\",\n  \"files\": {\n    \"contracts\": \"src/contracts.mjs\",\n    \"state\": \"src/state.mjs\",\n    \"rpc\": \"src/rpc.mjs\",\n    \"integration\": \"src/index.vibe\"\n  },\n  \"settings\": {\n    \"chainId\": 31337\n  },\n  \"choices\": {\n    \"integration\": \"effect\"\n  }\n}\n"
+    },
+    {
+      "path": "products/repository.json",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 826,
+      "text": "{\n  \"id\": \"tevm\",\n  \"architecture\": \"memory-client\",\n  \"scope\": \"repository\",\n  \"language\": \"javascript\",\n  \"files\": {\n    \"contracts\": \"src/contracts.mjs\",\n    \"state\": \"src/state.mjs\",\n    \"rpc\": \"src/rpc.mjs\",\n    \"common\": \"src/common.mjs\",\n    \"errors\": \"src/errors.mjs\",\n    \"codec\": \"src/codec.mjs\",\n    \"backend\": \"src/backend.mjs\",\n    \"transactions\": \"src/transactions.mjs\",\n    \"blocks\": \"src/blocks.mjs\",\n    \"abi\": \"src/abi.mjs\",\n    \"devtools\": \"src/devtools.mjs\",\n    \"client\": \"src/client.mjs\",\n    \"http\": \"src/http.mjs\",\n    \"server\": \"src/server.mjs\",\n    \"predeploys\": \"src/predeploys.mjs\",\n    \"mcp\": \"src/mcp.mjs\",\n    \"integration\": \"src/index.mjs\"\n  },\n  \"settings\": {\n    \"chainId\": 31337\n  },\n  \"linkSources\": true,\n  \"choices\": {\n    \"contracts\": \"repository\",\n    \"integration\": \"repository\"\n  }\n}\n"
+    },
+    {
+      "path": "project.mjs",
+      "commit": "f9d91dcf60df2ceb05e8597e2172254f0039fb27",
+      "bytes": 2865
+    },
+    {
+      "path": "prompts",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927"
+    },
+    {
+      "path": "prompts/abi.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1151,
+      "text": "# Abi\n\nEncode function calls and decode typed results, events and reverts against an ABI.\n\n[Upstream responsibility](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/contract)\n\nExport create(dependencies) returning methods encode, decode. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nUse overloaded methods, tuple arrays, dynamic bytes, indexed events and malformed return data. Compare with published ABI examples. Import the public API from ../src/abi.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/abi.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/backend.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1215,
+      "text": "# Backend\n\nDefine a pluggable execution backend for independent local, forked, full and proof-backed nodes. Supply explicit lifetime and cancellation.\n\n[Upstream responsibility](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/node)\n\nExport create(dependencies) returning methods open, close. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nExercise two instances, dispose during a read, reject work after close and compare a public transfer fixture on the selected backend. Import the public API from ../src/backend.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/backend.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/blocks.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1154,
+      "text": "# Blocks\n\nResolve block tags and hashes, fetch receipts, query logs and track canonical replacement events.\n\n[Upstream responsibility](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/actions)\n\nExport create(dependencies) returning methods getBlock, getLogs. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nTest a removed log on reorg, bounded range, address arrays and wildcards. Confirm orphan receipts disappear. Import the public API from ../src/blocks.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/blocks.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/choices",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927"
+    },
+    {
+      "path": "prompts/choices/contracts-effect-repository.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 3355,
+      "text": "## Repository interfaces\n\nPreserve the core API above. Additionally publish independently compilable signatures, value types, error contracts and host ports for every subsystem below, using plain ESM contracts with JSDoc consumed by Effect and JavaScript. No implementation bodies for these subsystems belong in the contract. Test that each public port is defined. Test-only doubles must never escape their tests. The public reference is [this pinned tree](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5).\n\n- effect_config (src/effect_config.vibe) — Provide explicit Effect config and chain context. Keep the core independent of Node and optional native modules.\n- effect_codec (src/effect_codec.vibe) — Compose checked domain value codecs and typed RPC errors at the service boundary.\n- effect_backend (src/effect_backend.vibe) — Model backend acquisition, resources and shutdown as scoped Effect layers with injectable capabilities.\n- effect_storage (src/effect_storage.vibe) — Implement snapshot-aware state reads with rollback and fork-relative overrides.\n- effect_nonce (src/effect_nonce.vibe) — Serialize per-sender nonce reservation without serializing different senders.\n- effect_transport (src/effect_transport.vibe) — Provide injected RPC transport, cancellable requests, safe retry decorators and typed status mapping.\n- effect_eth (src/effect_eth.vibe) — Build typed chain, receipt, balance and call actions over services.\n- effect_engine (src/effect_engine.vibe) — Represent engine payload and fork-choice actions with explicit capabilities and versioning.\n- effect_abi (src/effect_abi.vibe) — Bind typed contract calls, deployment and event decoding to the injected backend.\n- effect_light (src/effect_light.vibe) — Bind proof-backed actions to a verified chain checkpoint and fail closed on unsupported reads.\n- effect_replay (src/effect_replay.vibe) — Record calls and normalized outputs with versioned input identity and deterministic replay.\n- effect_streams (src/effect_streams.vibe) — Expose scoped subscriptions with cursor-based resume and bounded backpressure.\n- effect_platform (src/effect_platform.vibe) — Expose separate Node-native and browser-WASM layers with no ambient platform import in core.\n- effect_server (src/effect_server.vibe) — Adapt the same Effect actions to local JSON-RPC services with scoped listeners.\n\n## Public operations\n\nExpose ports, a frozen object mapping each module name to its required method names. Export connect(modules) validating the complete registry, binding method receivers and exposing only declared methods. Reject missing APIs at composition. Each feature module exports create(dependencies) returning that interface. Methods accept a single input object and an optional context. Test the contract with isolated functions.\n\n- effect_config — load, provide\n- effect_codec — decode, encode\n- effect_backend — acquire, release\n- effect_storage — read, write, snapshot\n- effect_nonce — reserve, settle\n- effect_transport — request, cancel\n- effect_eth — balance, call\n- effect_engine — payload, forkchoice\n- effect_abi — encode, decode\n- effect_light — prove, query\n- effect_replay — record, replay\n- effect_streams — subscribe, close\n- effect_platform — native, wasm\n- effect_server — listen, close\n"
+    },
+    {
+      "path": "prompts/choices/contracts-repository.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 2976,
+      "text": "## Repository interfaces\n\nPreserve the core API above. Additionally publish independently compilable signatures, value types, error contracts and host ports for every subsystem below, using JavaScript ESM on Node 24. No implementation bodies for these subsystems belong in the contract. Test that each public port is defined. Test-only doubles must never escape their tests. The public reference is [this pinned tree](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc).\n\n- common (src/common.mjs) — Normalize chain configuration, hardfork selection and block tags into immutable client inputs.\n- errors (src/errors.mjs) — Map typed client failures to stable JSON-RPC errors and preserve structured causes privately.\n- codec (src/codec.mjs) — Validate canonical RPC envelopes, IDs, batches and responses independent of transport.\n- backend (src/backend.mjs) — Define a pluggable execution backend for independent local, forked, full and proof-backed nodes. Supply explicit lifetime and cancellation.\n- transactions (src/transactions.mjs) — Implement call, gas estimation and transaction submission with explicit state override and commit semantics.\n- blocks (src/blocks.mjs) — Resolve block tags and hashes, fetch receipts, query logs and track canonical replacement events.\n- abi (src/abi.mjs) — Encode function calls and decode typed results, events and reverts against an ABI.\n- devtools (src/devtools.mjs) — Expose isolated balance, code, storage, mining, time and snapshot controls.\n- client (src/client.mjs) — Bind client actions to the same request interface, allowing explicit transport injection and state isolation.\n- http (src/http.mjs) — Serialize HTTP requests and batches with timeouts and response correlation.\n- server (src/server.mjs) — Run loopback HTTP, WebSocket and IPC adapters with a shared dispatcher and bounded per-client queues.\n- predeploys (src/predeploys.mjs) — Build reproducible predeploy manifests and resolve chain-specific addresses.\n- mcp (src/mcp.mjs) — Expose a capability-scoped local tool catalog over the same actions with strict input schemas.\n\n## Public operations\n\nExpose ports, a frozen object mapping each module name to its required method names. Export connect(modules) validating the complete registry, binding method receivers and exposing only declared methods. Reject missing APIs at composition. Each feature module exports create(dependencies) returning that interface. Methods accept a single input object and an optional context. Test the contract with isolated functions.\n\n- common — normalize, resolveBlock\n- errors — classify, redact\n- codec — parse, serialize\n- backend — open, close\n- transactions — call, estimateGas, send\n- blocks — getBlock, getLogs\n- abi — encode, decode\n- devtools — snapshot, revert\n- client — extend, request\n- http — post, batch\n- server — listen, close\n- predeploys — resolve, initialize\n- mcp — catalog, invoke\n"
+    },
+    {
+      "path": "prompts/choices/integration-effect-repository.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 2630,
+      "text": "## Wire the repository\n\nKeep all smoke-profile behavior in place. For the Effect target compile src/index.vibe to src/index.js. Also expose requestEffect, NodeService and an injected service Layer behind the same request API. Compose the supplied modules into one usable product, explicitly connect their dependencies and run their real entry points. Use VibeLang with Effect 4. Include no second implementation, canned responses or external dispatches. Do not claim compatibility with untested portions of upstream.\n\nExercise a cross-module scenario through the public entry point for every subsystem. Verify independent clients, failed initialization, cancellation or interrupted work, resource release, and restart where applicable. The module list follows.\n\n- effect_config (src/effect_config.vibe) — Provide explicit Effect config and chain context. Keep the core independent of Node and optional native modules.\n- effect_codec (src/effect_codec.vibe) — Compose checked domain value codecs and typed RPC errors at the service boundary.\n- effect_backend (src/effect_backend.vibe) — Model backend acquisition, resources and shutdown as scoped Effect layers with injectable capabilities.\n- effect_storage (src/effect_storage.vibe) — Implement snapshot-aware state reads with rollback and fork-relative overrides.\n- effect_nonce (src/effect_nonce.vibe) — Serialize per-sender nonce reservation without serializing different senders.\n- effect_transport (src/effect_transport.vibe) — Provide injected RPC transport, cancellable requests, safe retry decorators and typed status mapping.\n- effect_eth (src/effect_eth.vibe) — Build typed chain, receipt, balance and call actions over services.\n- effect_engine (src/effect_engine.vibe) — Represent engine payload and fork-choice actions with explicit capabilities and versioning.\n- effect_abi (src/effect_abi.vibe) — Bind typed contract calls, deployment and event decoding to the injected backend.\n- effect_light (src/effect_light.vibe) — Bind proof-backed actions to a verified chain checkpoint and fail closed on unsupported reads.\n- effect_replay (src/effect_replay.vibe) — Record calls and normalized outputs with versioned input identity and deterministic replay.\n- effect_streams (src/effect_streams.vibe) — Expose scoped subscriptions with cursor-based resume and bounded backpressure.\n- effect_platform (src/effect_platform.vibe) — Expose separate Node-native and browser-WASM layers with no ambient platform import in core.\n- effect_server (src/effect_server.vibe) — Adapt the same Effect actions to local JSON-RPC services with scoped listeners.\n"
+    },
+    {
+      "path": "prompts/choices/integration-effect.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 342,
+      "text": "Use a VibeLang entry compiled to src/index.js. Define an actual Effect 4 Context.Service and Layer for the injected node, and export createMemoryClient() plus a requestEffect(payload) using the service. Verify injectability and errors. Reference https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/services\n"
+    },
+    {
+      "path": "prompts/choices/integration-repository.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 2246,
+      "text": "## Wire the repository\n\nKeep all smoke-profile behavior in place.  Compose the supplied modules into one usable product, explicitly connect their dependencies and run their real entry points. Use JavaScript ESM on Node 24. Include no second implementation, canned responses or external dispatches. Do not claim compatibility with untested portions of upstream.\n\nExercise a cross-module scenario through the public entry point for every subsystem. Verify independent clients, failed initialization, cancellation or interrupted work, resource release, and restart where applicable. The module list follows.\n\n- common (src/common.mjs) — Normalize chain configuration, hardfork selection and block tags into immutable client inputs.\n- errors (src/errors.mjs) — Map typed client failures to stable JSON-RPC errors and preserve structured causes privately.\n- codec (src/codec.mjs) — Validate canonical RPC envelopes, IDs, batches and responses independent of transport.\n- backend (src/backend.mjs) — Define a pluggable execution backend for independent local, forked, full and proof-backed nodes. Supply explicit lifetime and cancellation.\n- transactions (src/transactions.mjs) — Implement call, gas estimation and transaction submission with explicit state override and commit semantics.\n- blocks (src/blocks.mjs) — Resolve block tags and hashes, fetch receipts, query logs and track canonical replacement events.\n- abi (src/abi.mjs) — Encode function calls and decode typed results, events and reverts against an ABI.\n- devtools (src/devtools.mjs) — Expose isolated balance, code, storage, mining, time and snapshot controls.\n- client (src/client.mjs) — Bind client actions to the same request interface, allowing explicit transport injection and state isolation.\n- http (src/http.mjs) — Serialize HTTP requests and batches with timeouts and response correlation.\n- server (src/server.mjs) — Run loopback HTTP, WebSocket and IPC adapters with a shared dispatcher and bounded per-client queues.\n- predeploys (src/predeploys.mjs) — Build reproducible predeploy manifests and resolve chain-specific addresses.\n- mcp (src/mcp.mjs) — Expose a capability-scoped local tool catalog over the same actions with strict input schemas.\n"
+    },
+    {
+      "path": "prompts/client.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1184,
+      "text": "# Client\n\nBind client actions to the same request interface, allowing explicit transport injection and state isolation.\n\n[Upstream responsibility](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/memory-client)\n\nExport create(dependencies) returning methods extend, request. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nRun identical actions over in-process and loopback adapters. Test extension collisions and independent concurrent clients. Import the public API from ../src/client.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/client.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/codec.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1131,
+      "text": "# Codec\n\nValidate canonical RPC envelopes, IDs, batches and responses independent of transport.\n\n[Upstream responsibility](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/jsonrpc)\n\nExport create(dependencies) returning methods parse, serialize. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nCover malformed JSON, notification-only batches, empty batches, null ID and mixed response ordering. Import the public API from ../src/codec.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/codec.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/common.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1172,
+      "text": "# Common\n\nNormalize chain configuration, hardfork selection and block tags into immutable client inputs.\n\n[Upstream responsibility](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/common)\n\nExport create(dependencies) returning methods normalize, resolveBlock. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nCheck a large chain ID, a block at a fork boundary and conflicting options. Never convert a 256-bit quantity through Number. Import the public API from ../src/common.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/common.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/contracts.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 458,
+      "text": "# Contracts\n\nExport address(string) returning lowercase 20-byte address, quantity(hex) returning BigInt from a canonical 0x quantity up to 256 bits, and hex(bigint). Invalid params throw code -32602.\n\n[Reference](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/common)\n\n## Tests first\n\nTest leading zeros, oversized words, mixed-case address and round trips.\n\n## Implementation\n\nImplement strict EIP-1474 style encoders.\n"
+    },
+    {
+      "path": "prompts/devtools.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1152,
+      "text": "# Devtools\n\nExpose isolated balance, code, storage, mining, time and snapshot controls.\n\n[Upstream responsibility](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/actions)\n\nExport create(dependencies) returning methods snapshot, revert. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nSet an account slot, snapshot twice, revert to the first snapshot and verify later IDs expire. Reject unsupported backends. Import the public API from ../src/devtools.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/devtools.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/effect_abi.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1145,
+      "text": "# Abi\n\nBind typed contract calls, deployment and event decoding to the injected backend.\n\n[Upstream responsibility](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/actions/contract.vibe)\n\nExport create(dependencies) returning methods encode, decode. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nTest tuple calls, custom reverts, missing code and incompatible return data. Import the public API from the compiled ../src/effect_abi.js ESM module. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse VibeLang with Effect 4. Own src/effect_abi.vibe. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/effect_backend.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1200,
+      "text": "# Backend\n\nModel backend acquisition, resources and shutdown as scoped Effect layers with injectable capabilities.\n\n[Upstream responsibility](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/services/backend.vibe)\n\nExport create(dependencies) returning methods acquire, release. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nInterrupt initialization, run concurrent reads, close once and verify all handles are released. Import the public API from the compiled ../src/effect_backend.js ESM module. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse VibeLang with Effect 4. Own src/effect_backend.vibe. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/effect_codec.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1177,
+      "text": "# Codec\n\nCompose checked domain value codecs and typed RPC errors at the service boundary.\n\n[Upstream responsibility](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/services/codec.vibe)\n\nExport create(dependencies) returning methods decode, encode. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nRound-trip bytes and BigInt quantities. Reject malformations before backend dispatch. Verify error tags. Import the public API from the compiled ../src/effect_codec.js ESM module. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse VibeLang with Effect 4. Own src/effect_codec.vibe. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/effect_config.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1201,
+      "text": "# Config\n\nProvide explicit Effect config and chain context. Keep the core independent of Node and optional native modules.\n\n[Upstream responsibility](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/services/config.vibe)\n\nExport create(dependencies) returning methods load, provide. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nInject two chain configurations concurrently. Verify one failing layer cannot pollute another. Import the public API from the compiled ../src/effect_config.js ESM module. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse VibeLang with Effect 4. Own src/effect_config.vibe. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/effect_engine.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1197,
+      "text": "# Engine\n\nRepresent engine payload and fork-choice actions with explicit capabilities and versioning.\n\n[Upstream responsibility](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/actions/engine.vibe)\n\nExport create(dependencies) returning methods payload, forkchoice. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nReject unknown payload version, invalid head and missing privileges. Check equivalent callbacks in replay. Import the public API from the compiled ../src/effect_engine.js ESM module. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse VibeLang with Effect 4. Own src/effect_engine.vibe. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/effect_eth.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1164,
+      "text": "# Eth\n\nBuild typed chain, receipt, balance and call actions over services.\n\n[Upstream responsibility](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/actions/eth.vibe)\n\nExport create(dependencies) returning methods balance, call. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nCompare injected results on multiple chains, propagate missing blocks and reject invalid requests before transport. Import the public API from the compiled ../src/effect_eth.js ESM module. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse VibeLang with Effect 4. Own src/effect_eth.vibe. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/effect_light.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1170,
+      "text": "# Light\n\nBind proof-backed actions to a verified chain checkpoint and fail closed on unsupported reads.\n\n[Upstream responsibility](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/actions/light.vibe)\n\nExport create(dependencies) returning methods prove, query. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nChange the checkpoint, repeat an old proof and reject an inconsistent account response. Import the public API from the compiled ../src/effect_light.js ESM module. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse VibeLang with Effect 4. Own src/effect_light.vibe. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/effect_nonce.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1175,
+      "text": "# Nonce\n\nSerialize per-sender nonce reservation without serializing different senders.\n\n[Upstream responsibility](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/services/nonce.vibe)\n\nExport create(dependencies) returning methods reserve, settle. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nRace five submissions, fail the middle reservation and rebase after a reorg. Verify no double allocation. Import the public API from the compiled ../src/effect_nonce.js ESM module. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse VibeLang with Effect 4. Own src/effect_nonce.vibe. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/effect_platform.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1197,
+      "text": "# Platform\n\nExpose separate Node-native and browser-WASM layers with no ambient platform import in core.\n\n[Upstream responsibility](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/platform)\n\nExport create(dependencies) returning methods native, wasm. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nCompile both entry points. Inject a missing backend and compare the same deterministic fixture through both adapters. Import the public API from the compiled ../src/effect_platform.js ESM module. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse VibeLang with Effect 4. Own src/effect_platform.vibe. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/effect_replay.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1168,
+      "text": "# Replay\n\nRecord calls and normalized outputs with versioned input identity and deterministic replay.\n\n[Upstream responsibility](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/replay)\n\nExport create(dependencies) returning methods record, replay. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nReplay offline. Change one argument, truncate the final entry and reject any unrecorded effect. Import the public API from the compiled ../src/effect_replay.js ESM module. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse VibeLang with Effect 4. Own src/effect_replay.vibe. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/effect_server.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1165,
+      "text": "# Server\n\nAdapt the same Effect actions to local JSON-RPC services with scoped listeners.\n\n[Upstream responsibility](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/server)\n\nExport create(dependencies) returning methods listen, close. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nUse a loopback ephemeral port, interrupt during a request, release the port and verify no pending fibers. Import the public API from the compiled ../src/effect_server.js ESM module. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse VibeLang with Effect 4. Own src/effect_server.vibe. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/effect_storage.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1177,
+      "text": "# Storage\n\nImplement snapshot-aware state reads with rollback and fork-relative overrides.\n\n[Upstream responsibility](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/services/storage.vibe)\n\nExport create(dependencies) returning methods read, write, snapshot. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nWrite two versions of a slot, resume a pinned read and interrupt a write. Verify atomicity. Import the public API from the compiled ../src/effect_storage.js ESM module. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse VibeLang with Effect 4. Own src/effect_storage.vibe. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/effect_streams.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1177,
+      "text": "# Streams\n\nExpose scoped subscriptions with cursor-based resume and bounded backpressure.\n\n[Upstream responsibility](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/streams)\n\nExport create(dependencies) returning methods subscribe, close. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nCancel a subscriber, replay duplicate events and deliver removed logs on reorg. Verify resources are reclaimed. Import the public API from the compiled ../src/effect_streams.js ESM module. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse VibeLang with Effect 4. Own src/effect_streams.vibe. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/effect_transport.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1224,
+      "text": "# Transport\n\nProvide injected RPC transport, cancellable requests, safe retry decorators and typed status mapping.\n\n[Upstream responsibility](https://github.com/evmts/tevm-effect/tree/ad718f90b52d77804fc29a2b4531e59c055e3af5/src/services/transport.vibe)\n\nExport create(dependencies) returning methods request, cancel. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nTest cancellation, queue bounds and a transient failure. Ensure submitted writes are never transparently repeated. Import the public API from the compiled ../src/effect_transport.js ESM module. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse VibeLang with Effect 4. Own src/effect_transport.vibe. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/errors.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1164,
+      "text": "# Errors\n\nMap typed client failures to stable JSON-RPC errors and preserve structured causes privately.\n\n[Upstream responsibility](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/errors)\n\nExport create(dependencies) returning methods classify, redact. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nTest unknown method, bad params, deterministic revert data and transport failure. Never leak internal paths or stack traces. Import the public API from ../src/errors.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/errors.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/http.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1141,
+      "text": "# Http\n\nSerialize HTTP requests and batches with timeouts and response correlation.\n\n[Upstream responsibility](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/http-client)\n\nExport create(dependencies) returning methods post, batch. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nReorder results, repeat an ID, abort during a batch and return malformed JSON. Do not silently retry a submitted transaction. Import the public API from ../src/http.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/http.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/integration.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 512,
+      "text": "# Integration\n\nExport createMemoryClient() returning an isolated {request: async(payload)=>result} implementing local EIP-1193 requests.\n\n[Reference](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/memory-client)\n\n## Tests first\n\nCheck two isolated clients, balance writes and reverts plus typed unknown-method errors.\n\n## Implementation\n\nWire state() from ./state.mjs, dispatch(db,chainId,payload) from ./rpc.mjs and ../settings.json chainId. Never forward to another node.\n"
+    },
+    {
+      "path": "prompts/mcp.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1144,
+      "text": "# Mcp\n\nExpose a capability-scoped local tool catalog over the same actions with strict input schemas.\n\n[Upstream responsibility](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/mcp)\n\nExport create(dependencies) returning methods catalog, invoke. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nCall an allowed read and reject an unknown tool and an undeclared write. Verify error redaction and session cleanup. Import the public API from ../src/mcp.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/mcp.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/predeploys.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1152,
+      "text": "# Predeploys\n\nBuild reproducible predeploy manifests and resolve chain-specific addresses.\n\n[Upstream responsibility](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/predeploys)\n\nExport create(dependencies) returning methods resolve, initialize. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nTest address collisions, missing code and a chain switch. Compare resulting initial state to a pinned example. Import the public API from ../src/predeploys.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/predeploys.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/rpc.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 616,
+      "text": "# Rpc\n\nExport dispatch(db,chainId,{method,params=[]}) with eth_chainId, eth_blockNumber, eth_getBalance at latest, anvil_setBalance, evm_mine, evm_snapshot and evm_revert. Unknown method -32601 and invalid input -32602.\n\n[Reference](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/jsonrpc)\n\n## Tests first\n\nExercise unknown methods, malformed quantities, non-latest reads, reversible balances and chain ID.\n\n## Implementation\n\nImport helpers from ./contracts.mjs and consume the injected state port get, set, height, mine, snapshot, revert. Never mutate on a validation failure.\n"
+    },
+    {
+      "path": "prompts/server.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1168,
+      "text": "# Server\n\nRun loopback HTTP, WebSocket and IPC adapters with a shared dispatcher and bounded per-client queues.\n\n[Upstream responsibility](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/server)\n\nExport create(dependencies) returning methods listen, close. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nVerify invalid requests, subscriptions, unsubscribe, backpressure, close and in-flight cancellation with isolated fixtures. Import the public API from ../src/server.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/server.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "prompts/state.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 506,
+      "text": "# State\n\nExport state() with get(address) default 0n, set(address,bigint), mine(), height(), snapshot() returning BigInt and revert(id) returning boolean. Reverting drops that snapshot and later ones.\n\n[Reference](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/node)\n\n## Tests first\n\nTest nested snapshots, invalid IDs, storage isolation and block rollback.\n\n## Implementation\n\nState is per instance. Use persistent snapshots or deep copies, never a shared singleton.\n"
+    },
+    {
+      "path": "prompts/transactions.md",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1213,
+      "text": "# Transactions\n\nImplement call, gas estimation and transaction submission with explicit state override and commit semantics.\n\n[Upstream responsibility](https://github.com/evmts/tevm/tree/ef892d5c3dcd4e28df439c3df15ac376fe9c59dc/packages/actions)\n\nExport create(dependencies) returning methods call, estimateGas, send. Each takes one input object and optional context. Use the shared contracts module for wiring.\n\n## Tests first\n\nAssert call never commits. Compare successful and reverted outputs. Estimate on fresh snapshots and verify no residual nonce change. Import the public API from ../src/transactions.mjs. Exercise failure as well as success. Independently assert public behavior with immutable fixtures. No post-hoc expected values from the candidate. A missing implementation must fail.\n\n## Implementation\n\nUse JavaScript ESM on Node 24. Own src/transactions.mjs. Honor the shared contracts module and use injected ports for other subsystems. Implement the behavior in the brief including the tested failure paths. Use no live network, ambient credentials, or reference implementation. Do not duplicate protocol definitions. Keep transitions deterministic and surface unsupported operations explicitly.\n"
+    },
+    {
+      "path": "recipes",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688"
+    },
+    {
+      "path": "recipes/common.json",
+      "commit": "745f253f9c8c81fa59fd6613d7712459931b24a4",
+      "bytes": 287
+    },
+    {
+      "path": "recipes/effect.mjs",
+      "commit": "745f253f9c8c81fa59fd6613d7712459931b24a4",
+      "bytes": 4183
+    },
+    {
+      "path": "recipes/errors.json",
+      "commit": "745f253f9c8c81fa59fd6613d7712459931b24a4",
+      "bytes": 1097
+    },
+    {
+      "path": "recipes/modules.mjs",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 4683
+    },
+    {
+      "path": "records.sha256",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 65
+    },
+    {
+      "path": "records",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688"
+    },
+    {
+      "path": "records/blobs",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688"
+    },
+    {
+      "path": "records/blobs/06377ac8e00dbcd6d95946f07c72f192dcb008576950a6f2345ed09e703aa0db",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 1025
+    },
+    {
+      "path": "records/blobs/0a635cee6413ca90203a6e8eaf36224342ab31be2ca06a11a78a2cdb51d91a68",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 620
+    },
+    {
+      "path": "records/blobs/146a5e6b942ac2d1e3c88a290050a500eae2ceda78b8ac7e2a229d25bd746900",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 2881
+    },
+    {
+      "path": "records/blobs/148d31ad0a584b32b1725ebd099cb0524fcd13b18caf437ff9f93c61180ec52d",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 1080
+    },
+    {
+      "path": "records/blobs/15825ccddae7a5166258e8f2740e950165f122032734def0d02d83f7ec9a3449",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 327
+    },
+    {
+      "path": "records/blobs/15f664f20e1b0576297be6ec8c852708cd5b1ac661c6e40a2825d354efa94de6",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 412
+    },
+    {
+      "path": "records/blobs/166b079e7e3ccc7637b338057b1893abcda2d6e30a1580bbe1bf85722b582711",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 406
+    },
+    {
+      "path": "records/blobs/18570dc12a1a3a5cbc2d6093a75e2e54ebb5bd1fd35174cb8654e93247a5ca53",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 953
+    },
+    {
+      "path": "records/blobs/1b6c2ccddab0681be5cccd1eedd42c2818a56020809481c1c3930ef81e9d7ee7",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 377
+    },
+    {
+      "path": "records/blobs/1bdaceaf106228a9dd55059de211a5bb415986ee621978e199d576ca6757012a",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 631
+    },
+    {
+      "path": "records/blobs/1c074226ff9ab61b7f17dda3e337e50b5c79dc38ebafca1582fe7eea67516818",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 1781
+    },
+    {
+      "path": "records/blobs/1eaf3357f3c82971f58a67423e0bc08cf76d5705f2c8b30dea63b05ef254ce55",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 627
+    },
+    {
+      "path": "records/blobs/23369bb5422de18173ec69a92a7aed4a715cdaab6c80503163a1a54fa1ca9aa7",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 423
+    },
+    {
+      "path": "records/blobs/2450203ec11b0dad34f3066badb4152b26acf1cb231b80c81339c7a7b8eed282",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 922
+    },
+    {
+      "path": "records/blobs/2708ce8f2196bbd94d683c5fd60ab5fa888ce67250d352cce9a79cf002bf69e6",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 750
+    },
+    {
+      "path": "records/blobs/316596d4a2931e289de86ac30f8a5a7a3eaee09b0531592bd3ee5b9e5df256c1",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 678
+    },
+    {
+      "path": "records/blobs/3249cb87bf72fdc79822ac710f371f5c8bfe96f3c58fa25a07a668a7aaa63f8f",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 377
+    },
+    {
+      "path": "records/blobs/3303e7de4d2ea7dd6456b13037bde3e2a1cc74bec61c116e201b1c1e755262b1",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 926
+    },
+    {
+      "path": "records/blobs/353df17d2b59b7295823e277a11662500ff3ad9ab106f74fb6c6ecb228651f2d",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 415
+    },
+    {
+      "path": "records/blobs/35633c25f6b61985183350201386b49a2937f408c293f1ae25d87d07063157f0",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 376
+    },
+    {
+      "path": "records/blobs/38446f12df40ddb011e546043189cd52e6134632e9a65b5c606703296f62fdbf",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 647
+    },
+    {
+      "path": "records/blobs/3883d0ab9aca39af04edf97be8c38db7bac40136cce0215b5901095af7425fb4",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 630
+    },
+    {
+      "path": "records/blobs/3903b06a018dc1311bef57a3c0d0d7a01109729d3d774d6f1226997027eadb0e",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 1484
+    },
+    {
+      "path": "records/blobs/3b658a0d841cafb18cebfefb42269fde2bf0cf740af8b3c90f8869fe45bd4fea",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 551
+    },
+    {
+      "path": "records/blobs/3caeded94ff7c58ed52ae0208cde700f65516e30ccc06c472debae726d02b031",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 514
+    },
+    {
+      "path": "records/blobs/3d7197ccea8de91ba5217ac20fec6d3769afbf33ff830d54995c378472288189",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 3662
+    },
+    {
+      "path": "records/blobs/3ee8b13838cd2da64b5a6d3d1cb9fef91ff2cad6d385734f777686fe72e6f1c4",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 833
+    },
+    {
+      "path": "records/blobs/413f7efd065e0dd35ec848f2b6d8ca8ef7daa0e696ac2f592bff85714f46dda6",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 628
+    },
+    {
+      "path": "records/blobs/42fc23165fcf8e149095813ac57e551df87e6431b9bf4b63dd2c38470841c841",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 1256
+    },
+    {
+      "path": "records/blobs/4318e88c29f54683b2a1bc80aa8085f601e5bd32c10bda70210f36ea4021973a",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 1068
+    },
+    {
+      "path": "records/blobs/4b77285e1c5045b3ba755baf7895fca337356e3f7ae088958ce9603de0bf3894",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 393
+    },
+    {
+      "path": "records/blobs/4d07aaccf524d46e895a81e9529c6fd081e04de0620e92b4f333cbdd0e5c87bc",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 593
+    },
+    {
+      "path": "records/blobs/4d437c2b52a7b1d057332444e7d4172e80664209b96ffde844a6e2c548aaca58",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 383
+    },
+    {
+      "path": "records/blobs/4f86c8afd3b7e812d1a90a37bf8e67a7fdae05a514a1d9af0bf26bc69c870d5b",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 399
+    },
+    {
+      "path": "records/blobs/5052692a1c4c3b21efe9cc3516ecb33f97bedcda634c12bffc2488e93cfe1842",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 383
+    },
+    {
+      "path": "records/blobs/57e6c23db13f64833f9495938070055f1e98646cb234e4b9cd40b004c18c4505",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1562
+    },
+    {
+      "path": "records/blobs/5826ee30ae8fb3e823a9bc989deb332d10532b8e77e566b2f4f108f7c0f41879",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 257
+    },
+    {
+      "path": "records/blobs/584af69ab49a83f3fc4e9c05c343e652ee6405375a804eda4def289659035b1e",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 439
+    },
+    {
+      "path": "records/blobs/5b773b346058534c20806bcbd183a53142b0fb43c258aee844ce370556d16f56",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 760
+    },
+    {
+      "path": "records/blobs/5e9ccdeb334625c51f6f3faa72a86211392baf4775a28deb2f3578ebdd2b442b",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 643
+    },
+    {
+      "path": "records/blobs/64cf3e83e79724d470812abaf81182f1fe4e62481864b9f73e09b104116c7517",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 667
+    },
+    {
+      "path": "records/blobs/6bc06b20ae1448850adc0742bceda377dcdc568cbe8176f8d1fe60064c0d3f9e",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 1203
+    },
+    {
+      "path": "records/blobs/6c1cd0591fb84be0b656b438eb0e5ecdbe83b35a0ba71399006f30906f0c794b",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 674
+    },
+    {
+      "path": "records/blobs/6cfb450c38a3056ab9ba2ea6dd02dda3963a1a604a2c0a61f2103d2c9e67599b",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 455
+    },
+    {
+      "path": "records/blobs/6d907b715b1ba61d1494d75fcd8bbc3ecce338c7c52dcf1a5b8c7dd26d52c78d",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 668
+    },
+    {
+      "path": "records/blobs/6fccf6a0e9a03ecef3a74e6a46cfff1385993c125fa30fa68542d679d222f562",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 1116
+    },
+    {
+      "path": "records/blobs/71579787ca07b7c6a6eb78cd91a10bef102e19e8fcd4a4e30abed5e423807f47",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 368
+    },
+    {
+      "path": "records/blobs/7196220ad1c581370d4d8391391f3986544550d99f079758841b07164702df2b",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 785
+    },
+    {
+      "path": "records/blobs/7307994086d12b39dbeb2b02a7b8d56bfd635ecbec836c9486e235bfd69636db",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 5531
+    },
+    {
+      "path": "records/blobs/7396e0fe5cef5b63b9a84da95724ddc3d0c3cde9097c894045262b6589b7e0be",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 796
+    },
+    {
+      "path": "records/blobs/73d2d2b4dc7fcd2f388d3575fb9658b9a37b047034960ed05d15897925ea2f11",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 747
+    },
+    {
+      "path": "records/blobs/75f1af7b5720bf6486a61cfe6fd1ef6c5b092d8e2621a76d0be36d537d7115a2",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 384
+    },
+    {
+      "path": "records/blobs/7625490f76915702dcf5fc0082ef83693663f0ad6a280a9253a3828769c8b3ef",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 363
+    },
+    {
+      "path": "records/blobs/77e0aa390660964123def4c4348666453b6d9a535f240950786d1c1026579452",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 559
+    },
+    {
+      "path": "records/blobs/7915a2230b6e606ff5d8a6be987f31e1d45168e7afbd691182af2bb1a5599ef5",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 2192
+    },
+    {
+      "path": "records/blobs/792637eeecb4be776dfa1bfb45cbe881d32a08787ffcd4d88df3862dfb27cfb4",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 2497
+    },
+    {
+      "path": "records/blobs/7d68da1b93b73e64ba0ced228f793a7cf2ba2a8eb67d219b7eaf18de00722522",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 1352
+    },
+    {
+      "path": "records/blobs/7fa729054a4e7c2779753e2a7ddbf5af404d83baa4b6466d123e7224fe7f923e",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 415
+    },
+    {
+      "path": "records/blobs/80ea819358a1830324203225ad4f8439937f90e0743e12c21e944f31a7d6db5d",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 585
+    },
+    {
+      "path": "records/blobs/86b4476fa8ece7545931b44e5438b08f26969f11024c347b2b1c6bc7eeb9bbe5",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 674
+    },
+    {
+      "path": "records/blobs/872af47a247e566706fc8b6ad582e0e8119fa55db6f74c9ffbec7ff796a808ce",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 860
+    },
+    {
+      "path": "records/blobs/8a58164d67d104ec15500ee1cee704e811a7b676df3c63cd6b30550d083f5acf",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 1156
+    },
+    {
+      "path": "records/blobs/8b73fb86726b4ad3165fd4d287c28aa3a81a1f0faf342d2254270b02a3623055",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 3283
+    },
+    {
+      "path": "records/blobs/8e00459b8b1f75cc0609240502b785d1965d14d005d0c63dceca66025355683d",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 412
+    },
+    {
+      "path": "records/blobs/92845c6077b76fee086720fcf6357a074dda73692faad86e0d260d9bb1002b07",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 2101
+    },
+    {
+      "path": "records/blobs/9a60ea0b7856d142161859b5027426e7868dc94cdd045a765486d262b61d7803",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 505
+    },
+    {
+      "path": "records/blobs/9b3f384e147b9d21414335adab4e6435cacbd1dd1f31baa92f2f6a7785d7be9e",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 795
+    },
+    {
+      "path": "records/blobs/9ca427e40a0f8302b78fb7229915bee5041ce182da59a8e0930d7a8627fc1de5",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 544
+    },
+    {
+      "path": "records/blobs/a075ec0c45efae2eb69b9c07d4b1495c3a630f1d9b336b376a40df1b2c717449",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 388
+    },
+    {
+      "path": "records/blobs/a2e6f0c7959555212e8c4e9187ab66648cf97c5576d941224076566db884106d",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 381
+    },
+    {
+      "path": "records/blobs/a32473a0277c33a7fabc6892ba14470cbecc273dab5e63059c83ae42f86deadd",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 959
+    },
+    {
+      "path": "records/blobs/a52fd7f5a7ad11565f64fa2ff3d052219c081238d4005934c921ce34893252d7",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 744
+    },
+    {
+      "path": "records/blobs/a8a53b43a568eef54880b7a9d0628948a02cb030b49df74ff775c9a8245713d8",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 637
+    },
+    {
+      "path": "records/blobs/acd7ec168d10370a321a1a080ca2193b743b58b96fe01405d68cedc9468c56e1",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 1127
+    },
+    {
+      "path": "records/blobs/b1c103080a004c1884024c7ba2a9bc5a4463d9fdbe43e38e3d075ccb8445ec43",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 279
+    },
+    {
+      "path": "records/blobs/b44fc50f9095bfce335f17afca4293ba38e55f75caea6932ccc2bc048292776d",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 862
+    },
+    {
+      "path": "records/blobs/b8948df6a96bf0f6969fc9e0e428ed0e951e88d81d93e2af76b9be70d133c58b",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 389
+    },
+    {
+      "path": "records/blobs/b8fb0387d1dc36f968b948aa6b8acc7f6a87955c6259db301468bc8a5f64b2e7",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 871
+    },
+    {
+      "path": "records/blobs/ba5765704ae516d0a3196bd8f991c999a58b229f47517da8f4ce8b695bf15759",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 412
+    },
+    {
+      "path": "records/blobs/bf07a45687e4ffdc710078d79ab14cbabb3c3c00aaf27dfb2c45c1dc649ed159",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 372
+    },
+    {
+      "path": "records/blobs/c8f91cf5c22a4a04d2e978f0407ca759d9f6fe20aabcb17ae191ed0e8d7d07bb",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 826
+    },
+    {
+      "path": "records/blobs/c957626068c3addb317f89d4b81ee980ec040b5914d8ed361b6dfbcac9514fb3",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 3066
+    },
+    {
+      "path": "records/blobs/cb96481a90be10b30a682fd6eb782b1ad183b3fad5540f45b21178805bec7b49",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 642
+    },
+    {
+      "path": "records/blobs/ccfa4819583a1fcfafb2a654c30b629ba321051f8bfacb999a0863a5a4410927",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 1058
+    },
+    {
+      "path": "records/blobs/cea07c5b288eb92b065f9e39757aa87d0ccd29ba4a9d7db8a025d24d224d3a71",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 591
+    },
+    {
+      "path": "records/blobs/d2a2417cb40f07cd85d3f959dff74a6867096cc286e988c38a7eb9cf8ad9c172",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 573
+    },
+    {
+      "path": "records/blobs/d4a27e9b14461d0f6273281ef97d97d67bc4c1e9adc809d8de4f3e5ddd7c3483",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 1131
+    },
+    {
+      "path": "records/blobs/d4ba4f671eb5415ca8f551e1d9abc773c1cc26acbde8dcc5d6292c9e11be039e",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 368
+    },
+    {
+      "path": "records/blobs/d706998de23872c2b84027a5fcb27098924074b2565d10da867279fb3c654014",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 605
+    },
+    {
+      "path": "records/blobs/d77ec549e25a67dee176c7741e69ab140b95c402b65eff2546518cb64f1bf482",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 23
+    },
+    {
+      "path": "records/blobs/d900170ba537a302952ee3ea6e5c2dd91ab1d85aa858302141610ba872517e43",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 1942
+    },
+    {
+      "path": "records/blobs/d94c2243574314e61258da049514562fe43873f9011a0b6d8b6e08fb2e25c7b3",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 250
+    },
+    {
+      "path": "records/blobs/da8de8443c515f46a4abb0cead330c0b632597bceaa0adabcba1c8adee5ece74",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 649
+    },
+    {
+      "path": "records/blobs/db33204cce7a9990a6102498fc3dcafba898b31c4f58105940ffacee6287f601",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 2310
+    },
+    {
+      "path": "records/blobs/db51674a12e87724b86be5b6dbb97e642b438f3034995d38b3eef41137bf14aa",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 306
+    },
+    {
+      "path": "records/blobs/dbdc0fc6caf94bb34325c41d3a52701dff25e09377be624c61f9d6e0ed005c06",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 766
+    },
+    {
+      "path": "records/blobs/ddc1eb9e0f023af4fdcc7119a7c84a6cff682f6266ecb6da73da80fdccf03950",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 532
+    },
+    {
+      "path": "records/blobs/deb1d851136071edaf1b8beda6e2015c6edc55272e470ad31265c74ab254b56c",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 926
+    },
+    {
+      "path": "records/blobs/e1021a67c6138f38bc69e7972ed1d44e6ec6835c1debda3d79f99858165da3ad",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 305
+    },
+    {
+      "path": "records/blobs/e2f22aa11e01f56512c3b3045ad047f5e1615e851921edafde4290457f15cc63",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 1685
+    },
+    {
+      "path": "records/blobs/e66864233f5bdd2678e505edd7dc9e818c1a159e467f8423e142c1dd1e7ae22f",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 383
+    },
+    {
+      "path": "records/blobs/e6c7ce24ba5e85b75a68d6f6dca9f1250bd03c3c6bc040034724f86989a822a8",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 1593
+    },
+    {
+      "path": "records/blobs/e869c67b557433603714edf9b844f80a80834d104e4cbb50cd31d189de7e53f2",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 470
+    },
+    {
+      "path": "records/blobs/ea3e6885bdc102a1f9aaa936bad87a1c22d70b0f80b0125f353821b631f3ec64",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 405
+    },
+    {
+      "path": "records/blobs/ebdc60f7a633a84bdde554f269d5749ff1e9f2b400dd03ffa5d77c711aa6c531",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 575
+    },
+    {
+      "path": "records/blobs/ec124bd1335b7f3a2644d924a1a3b4bca76b8e247edf8f64dc1f3dc96ed65372",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 363
+    },
+    {
+      "path": "records/blobs/ed7d1e22eb56cc4460374c9ba5763fc39a106ab384ad7ff269cfe911439c4b12",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 831
+    },
+    {
+      "path": "records/blobs/ed7d64ffebf2336d5dd268c26e83f9dc4c851a4abf5a0f0f45e5eb813cc3a1bb",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 392
+    },
+    {
+      "path": "records/blobs/f1681c3efbb8f61c16b06b7537c01e2f1912619f4eb81e6d28a60c6229a4dbca",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 637
+    },
+    {
+      "path": "records/blobs/f5c58e7578178cd395ac419d3b9e71229233817b59a08001dd31e818675e8936",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 411
+    },
+    {
+      "path": "records/blobs/f807a3db6843c5e38c078a9215a8494a9ddf1126c3bae1fe6a5eba3b986a93b7",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 380
+    },
+    {
+      "path": "records/blobs/f9bb6cb158b8d8019c6ff64b5345f601da900ab83a1c3838f0f50521febe26e6",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 369
+    },
+    {
+      "path": "records/blobs/fafda2c89f8711fef401ebe6e13349cb02ed4427ac6666440ff623295e0ba9fc",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 519
+    },
+    {
+      "path": "records/blobs/fcd8c0f3bdd7e0b324e9ec18a5fa539c6fb42954b91fb34447404bd8c627958e",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 391
+    },
+    {
+      "path": "records/manifest.json",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 523852
+    },
+    {
+      "path": "tests",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688"
+    },
+    {
+      "path": "tests/architecture.test.mjs",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 5459
+    },
+    {
+      "path": "tests/cli.test.mjs",
+      "commit": "f9d91dcf60df2ceb05e8597e2172254f0039fb27",
+      "bytes": 5299
+    },
+    {
+      "path": "tests/explorer.test.mjs",
+      "commit": "ecd1b06e4aadfff7f4d01a57e5344c48bab51a3d",
+      "bytes": 1863
+    },
+    {
+      "path": "tests/factory.test.mjs",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 6654
+    },
+    {
+      "path": "tests/prove.test.mjs",
+      "commit": "745f253f9c8c81fa59fd6613d7712459931b24a4",
+      "bytes": 2822
+    },
+    {
+      "path": "tests/reproduce.test.mjs",
+      "commit": "4f6537146ded88152709bf32fb5f2881353989e5",
+      "bytes": 2538
+    },
+    {
+      "path": "tools",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688"
+    },
+    {
+      "path": "tools/explorer.mjs",
+      "commit": "ecd1b06e4aadfff7f4d01a57e5344c48bab51a3d",
+      "bytes": 2760
+    },
+    {
+      "path": "tools/interfaces.mjs",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 1351
+    },
+    {
+      "path": "tools/prove.mjs",
+      "commit": "20ec5313d2272defc115a0fdbe4cf93d1df8a688",
+      "bytes": 6432
+    },
+    {
+      "path": "tools/reproduce.mjs",
+      "commit": "745f253f9c8c81fa59fd6613d7712459931b24a4",
+      "bytes": 4239
+    },
+    {
+      "path": "tsconfig.json",
+      "commit": "173f495a348eaf9649ecb8aecdf7847e56f7e927",
+      "bytes": 261
+    }
+  ]
+}

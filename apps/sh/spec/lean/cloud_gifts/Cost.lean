@@ -30,6 +30,13 @@ theorem spendable_holdback (amount : Nat) : 5 * spendable amount ≤ 4 * amount 
   unfold spendable
   omega
 
+theorem spendable_rounding_loss_bound (amount : Nat) :
+    4 * amount ≤ 5 * spendable amount + 16 := by
+  unfold spendable
+  omega
+
+theorem spendable_rounding_loss_tight : 4 * 4 = 5 * spendable 4 + 16 := by decide
+
 theorem holdback_at_least_fifth (amount : Nat) : amount / 5 ≤ amount - spendable amount := by
   unfold spendable
   omega
@@ -72,5 +79,16 @@ def vectors : List Nat :=
   spendableInputs.map spendable ++
   ceilingInputs.map (fun p => ceiling p.1 p.2) ++
   limitInputs.map (fun p => limitFor p.1 p.2)
+
+theorem spendable_lt_next_limit (budget overhead : Nat) :
+    spendable budget < (limitFor budget overhead + 1) * unitCost overhead := by
+  calc
+    spendable budget = spendable budget % unitCost overhead +
+        unitCost overhead * limitFor budget overhead :=
+      (Nat.mod_add_div _ _).symm
+    _ < unitCost overhead + unitCost overhead * limitFor budget overhead :=
+      Nat.add_lt_add_right (Nat.mod_lt _ (unitCost_pos overhead)) _
+    _ = (limitFor budget overhead + 1) * unitCost overhead := by
+      rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm (limitFor budget overhead), Nat.add_comm]
 
 end Cost

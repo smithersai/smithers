@@ -41,7 +41,8 @@ export const make = (storage: Storage, key: string, owner?: () => string | undef
       const scope = owner?.()
       if (owner !== undefined && scope === undefined) return undefined
       const json = JSON.stringify(owner === undefined ? value : { owner: scope, value })
-      if (json === undefined) return undefined
+      // JSON can omit the entire value property. Check the envelope without invoking the input's toJSON twice.
+      if (json === undefined || (owner !== undefined && json === JSON.stringify({ owner: scope }))) return undefined
       // The versioned receipt distinguishes equal stagings without changing the value JSON.
       const token = `v1:${crypto.randomUUID()}:${json}`
       storage.setItem(key, token)

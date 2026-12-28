@@ -149,15 +149,17 @@ error.name // "AdapterError"
 name, so `Effect.catchTag` routes each adapter's failures to their own handler:
 
 ```ts
-Effect.fail(error).pipe(
-  Effect.catchTag("IntegrationError", (e) => Effect.succeed(e.reason)),
-  Effect.catchTag("SmithersError", (e) => Effect.succeed(e.code))
+import { Effect } from "effect"
+
+const recovered = Effect.fail(error).pipe(
+  Effect.catchTag("AdapterError", (e) => Effect.succeed(e.summary))
 )
+Effect.runSync(recovered) // "bad request"
 ```
 
 A `SmithersError` may be any subclass, so its `_tag` is typed `string`, while a
-subclass's is its own name. Catching `"IntegrationError"` therefore removes
-`IntegrationError` from the failure type, and catching `"SmithersError"`
+subclass's is its own name. Catching `"AdapterError"` therefore removes
+`AdapterError` from the failure type, and catching `"SmithersError"`
 handles base instances and leaves `SmithersError` in it. To handle the whole
 family, match by class: `x catch (e) => match (e) { when SmithersError: … }`.
 

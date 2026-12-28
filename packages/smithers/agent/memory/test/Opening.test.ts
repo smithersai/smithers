@@ -36,6 +36,22 @@ describe("opening selection", () => {
     expect(Opening.shortlist("", candidates, NaN)).toEqual([])
     expect(Opening.shortlist("", candidates, -1)).toEqual([])
   })
+  test("reads each candidate once even when many query terms match", () => {
+    let reads = 0
+    const skill: Opening.Candidate = {
+      kind: "skill",
+      bank: "skills",
+      key: "guide",
+      get text() {
+        reads++
+        return "release guide with examples"
+      }
+    }
+    const ranked = Opening.shortlist("release guide examples code release", [candidates[0]!, skill])
+    expect(reads).toBe(1)
+    expect(ranked.map((item) => item.key)).toEqual(["guide", "release"])
+  })
+
   test("budgets the complete escaped context, skips oversized rows and retains smaller ones", async () => {
     const result = await Effect.runPromise(select({
       candidates: [{ ...candidates[0]!, text: "x".repeat(1000) }, candidates[1]!],

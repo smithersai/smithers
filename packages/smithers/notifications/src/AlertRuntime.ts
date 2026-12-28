@@ -194,14 +194,19 @@ interface Watched {
 const firstId = (alert: Pick<Alert, "coalescingKey" | "since" | "opening">): string =>
   alertId({ coalescingKey: alert.coalescingKey, since: alert.since, opening: alert.opening })
 
-/**
- * The source ending a refusal that holds a page back is recorded under, after
- * its `failed/<code>`. A refusal for good and a named wait each get a record
- * of their own, so neither hides behind an earlier, plainer failure with the
- * same code: the journal keeps one record per source.
- */
-const holdOf = (error: { readonly retryable?: boolean | undefined; readonly retryAfterMillis?: number | undefined }) =>
-  error.retryable === false ? "/final" : error.retryAfterMillis === undefined ? "" : "/wait"
+/** A short id and the full opening it resolves to must each fit the journal. */
+const acknowledgementSource = (id: string): Effect.Effect<JournalEvent.SourceId, NotificationError> =>
+  Option.match(decodeSourceId(recordSourceId(id, "acknowledged")), {
+    onNone: () =>
+      Effect.fail(
+        new NotificationError({
+          code: "notification_invalid",
+          message: `An alert id must form a journal identifier with the alerter's source prefix: ${identifierRule}`,
+          path: "alertId"
+        })
+      ),
+    onSome: Effect.succeed
+  })
 
 /** The same id, read back off a delivery record of any of the alert's pages. */
 const firstIdOf = (pageId: string, reminder: unknown): string => {
@@ -377,7 +382,9 @@ export const layer = (
                 typeof id === "string" && typeof by === "string" &&
                 entry.sourceId === recordSourceId(id, "acknowledged")
               ) {
-                acknowledged = HashMap.set(acknowledged, current(id, undefined), by)
+                // Older journals may contain both the short id and the full id for one opening.
+                const openingId = current(id, undefined)
+                if (!HashMap.has(acknowledged, openingId)) acknowledged = HashMap.set(acknowledged, openingId, by)
               }
             }
             observe(checked, detectors, entry, payload, open)
@@ -415,11 +422,11 @@ export const layer = (
           new JournalEvent.Input({
             runId: JournalEvent.RunId.make(alert.runId),
             sourceId: JournalEvent.SourceId.make(recordSourceId(alertId(alert), source)),
-            sourceSeq: JournalEvent.SourceSeq.make(0),
-            // One record per alert per outcome. Without an explicit identity
-            // the journal allocates a new sequence on every attempt, and a
-            // webhook that stays down appends a row per tick forever.
-            dedupe: "identity",
+            // Plain failures and final outcomes deduplicate. Each positive wait needs a fresh
+            // journal sequence so a later refusal can extend the deadline for this page.
+            ...(outcome.retryAtMs === undefined
+              ? { sourceSeq: JournalEvent.SourceSeq.make(0), dedupe: "identity" as const }
+              : {}),
             eventType,
             payload: {
               runId: alert.runId,
@@ -489,33 +496,34 @@ export const layer = (
           // The acknowledgement is recorded under a source built from the id.
           // One the journal cannot store names no alert this runtime raised,
           // and is refused before the journal is read.
-          if (Option.isNone(decodeSourceId(recordSourceId(id, "acknowledged")))) {
-            return yield* new NotificationError({
-              code: "notification_invalid",
-              message: `An alert id must form a journal identifier with the alerter's source prefix: ${identifierRule}`,
-              path: "alertId"
-            })
-          }
+          const supplied = yield* acknowledgementSource(id)
           const history = yield* observed(runId)
-          const open = Array.from(history.open).some(([condition, opened]) => {
+          let openingId: string | undefined
+          for (const [condition, opened] of history.open) {
             const key = coalescingKey(runId, condition)
-            return firstId({ coalescingKey: key, since: opened.since, opening: history.openings.get(condition) }) ===
-                id ||
-              // What a page called the alert before ids carried the opening's
-              // sequence. The fold reads the record back as this opening's.
-              firstId({ coalescingKey: key, since: opened.since }) === id
-          })
-          if (!open) return false
+            const current = firstId({
+              coalescingKey: key,
+              since: opened.since,
+              opening: history.openings.get(condition)
+            })
+            if (id === current || id === firstId({ coalescingKey: key, since: opened.since })) {
+              openingId = current
+              break
+            }
+          }
+          if (openingId === undefined) return false
+          if (HashMap.has(history.acknowledged, openingId)) return true
+          const sourceId = openingId === id ? supplied : yield* acknowledgementSource(openingId)
           yield* journal.emitDurableUnfenced(
             new JournalEvent.Input({
               runId,
-              sourceId: JournalEvent.SourceId.make(recordSourceId(id, "acknowledged")),
+              sourceId,
               sourceSeq: JournalEvent.SourceSeq.make(0),
               // The first acknowledgement stands. A second person saying the
               // same thing later is the same fact.
               dedupe: "identity",
               eventType: acknowledgedEventType,
-              payload: { runId, alertId: id, by: truncated(by, maxAcknowledgerLength) }
+              payload: { runId, alertId: openingId, by: truncated(by, maxAcknowledgerLength) }
             })
           )
           return true
@@ -589,13 +597,14 @@ export const layer = (
             const outcome = yield* Effect.result(sink.deliver(alert))
             if (Result.isFailure(outcome)) {
               const error = outcome.failure
-              yield* record(failedEventType, alert, `failed/${error.code}${holdOf(error)}`, {
+              const wait = error.retryable === false ? undefined : error.retryAfterMillis
+              const retryAtMs = wait === undefined || wait === 0 ? undefined : (yield* Clock.currentTimeMillis) + wait
+              const suffix = error.retryable === false ? "/final" : retryAtMs === undefined ? "" : "/wait"
+              yield* record(failedEventType, alert, `failed/${error.code}${suffix}`, {
                 code: error.code,
                 status: error.status,
                 retryable: error.retryable === false ? false : undefined,
-                retryAtMs: error.retryable === false || error.retryAfterMillis === undefined
-                  ? undefined
-                  : now + error.retryAfterMillis
+                retryAtMs
               })
               failed.push(alert)
             } else {

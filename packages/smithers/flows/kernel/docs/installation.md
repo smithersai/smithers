@@ -20,7 +20,7 @@ TypeScript declarations. Its Smithers dependencies install with it:
 [`@smthrs/capability`](/api/capability), [`@smthrs/crypto`](/api/crypto),
 [`@smthrs/jj`](/api/jj), and
 [`@smthrs/journal`](/api/journal). The host supplies the
-`effect@4.1.1` peer so the library never installs a second runtime.
+`effect@^4.1.1` peer so the library never installs a second runtime.
 
 The root entry point carries no Node built-ins. A package test bundles the
 whole root dependency graph for the browser and asserts that no
@@ -29,23 +29,23 @@ survives, so the kernel itself runs anywhere its host does.
 
 ## Import forms
 
-The root entry point re-exports every module as a namespace:
+Import the public namespaces from the package root.
 
 ```ts
 import { Capability, CapabilitySet, GrantStore, HostServices, Permission, Workspace } from "@smthrs/kernel"
 ```
 
-Each module is also importable from its own subpath, which is the form the
-API reference uses:
+Within this package, `Capability` and `Permission` are available only at the
+root. The other namespaces also have individual subpaths.
 
 ```ts
 import * as GrantStore from "@smthrs/kernel/GrantStore"
 import * as HostServices from "@smthrs/kernel/HostServices"
 ```
 
-`Capability` and `Permission` are re-exports. Their modules live in
-[`@smthrs/capability`](/api/capability), so their deep import paths are
-`@smthrs/capability/Capability` and `@smthrs/capability/Permission`.
+If your project depends directly on [`@smthrs/capability`](/api/capability),
+you can also import `@smthrs/capability/Capability` and
+`@smthrs/capability/Permission` from that package.
 
 Two subpath shapes are blocked in the export map: `@smthrs/kernel/internal/*`
 and `@smthrs/kernel/*/index`. `@smthrs/kernel/package.json` is exported.
@@ -70,9 +70,15 @@ development dependency:
 npm install --save-dev @smthrs/testing@next
 ```
 
-`test/contract` registers Vitest cases, so importing it requires the declared
-peers, `@effect/vitest` at the same version as your `effect` and `vitest@5.0.0`. Both are optional: a
-consumer that imports only the kernel or `test/TestGrantStore` needs neither.
+`test/contract` registers Vitest cases. Install both test dependencies in the
+project running the contract. Match the `@effect/vitest` version to your
+installed `effect` version. For Effect 4.1.1, run
+
+```bash
+npm install --save-dev @effect/vitest@4.1.1 vitest@5.0.0
+```
+
+Consumers of the kernel root or `test/TestGrantStore` need neither package.
 See [Testing](./testing.md) for what each one covers.
 
 ## What a working host adds

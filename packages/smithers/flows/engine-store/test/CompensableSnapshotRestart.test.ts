@@ -19,8 +19,11 @@ import { Journal } from "@smthrs/journal"
 import { Jj } from "@smthrs/kernel"
 import { HostLiveness } from "@smthrs/platform-node"
 import { Ownership, RunStore } from "@smthrs/run-store"
+import * as Clock from "effect/Clock"
+import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import { TestClock } from "effect/testing"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -89,15 +92,34 @@ const run = (options: {
     })).pipe(Effect.provideService(FlowEngine.SnapshotBoundary, recordingBoundary(first, handleFor)))
     handles = first.filter((event) => event.startsWith("snapshot:")).length
 
-    // Second engine: no in-memory state of the first one takes the run over.
+    // Wait for the restarted engine to schedule the real retry before moving
+    // time. SQL work may still be in flight when the new drive starts.
+    const clock = yield* Clock.Clock
+    const retryMs = 10_000
+    const scheduled = yield* Deferred.make<void>()
+    const observed: Clock.Clock = {
+      ...clock,
+      sleep: (duration) =>
+        Duration.toMillis(duration) === retryMs
+          ? Deferred.succeed(scheduled, undefined).pipe(Effect.andThen(clock.sleep(duration)))
+          : clock.sleep(duration)
+    }
     yield* Effect.scoped(Effect.gen(function*() {
       const engine = yield* makeEngine()
       yield* engine.register(RestartFlow, () => action)
-      yield* engine.execute(RestartFlow, {
+      const drive = yield* engine.execute(RestartFlow, {
         executionId: options.executionId,
         payload: {}
-      })
-    })).pipe(Effect.provideService(FlowEngine.SnapshotBoundary, recordingBoundary(second, handleFor)))
+      }).pipe(Effect.forkChild({ startImmediately: true }))
+      yield* Deferred.await(scheduled)
+      yield* TestClock.adjust(retryMs - 1)
+      expect(dispatches.count).toBe(script.length - 1)
+      yield* TestClock.adjust(1)
+      yield* Fiber.join(drive)
+    })).pipe(
+      Effect.provideService(Clock.Clock, observed),
+      Effect.provideService(FlowEngine.SnapshotBoundary, recordingBoundary(second, handleFor))
+    )
 
     const store = yield* RunStore.RunStore
     return { first, second, dispatches: dispatches.count, row: yield* store.get(options.executionId) }
@@ -109,7 +131,7 @@ const run = (options: {
   )
 
 describe("durable compensable snapshot handle", () => {
-  it.live("restores the original compensable handle after a restart before attempt 2", () =>
+  it.effect("restores the original compensable handle after a restart before attempt 2", () =>
     Effect.gen(function*() {
       const result = yield* run({ executionId: "compensable-restart" })
 
@@ -121,7 +143,7 @@ describe("durable compensable snapshot handle", () => {
       expect(result.row.status).toBe("completed")
     }))
 
-  it.live("keeps the first engine's handle when its unfinished attempt is adopted", () =>
+  it.effect("keeps the first engine's handle when its unfinished attempt is adopted", () =>
     Effect.gen(function*() {
       const result = yield* run({ executionId: "compensable-adopted", script: ["hang", "fail", "succeed"] })
 
@@ -140,7 +162,7 @@ describe("durable compensable snapshot handle", () => {
       expect(result.row.status).toBe("completed")
     }))
 
-  it.live("carries a null handle across the restart as a handle, not as no handle", () =>
+  it.effect("carries a null handle across the restart as a handle, not as no handle", () =>
     Effect.gen(function*() {
       const result = yield* run({
         executionId: "compensable-restart-null",
@@ -152,7 +174,7 @@ describe("durable compensable snapshot handle", () => {
       expect(result.row.status).toBe("completed")
     }))
 
-  it.live("carries an undefined handle across the restart", () =>
+  it.effect("carries an undefined handle across the restart", () =>
     Effect.gen(function*() {
       const result = yield* run({
         executionId: "compensable-restart-undefined",

@@ -132,12 +132,14 @@ export const copyMissing = (from, to) => {
       }
       if (!entry.isFile()) continue
       const exists = regularFile(targetPath)
-      if (exists && (!entry.name.endsWith(".json") || parses(targetPath) || !parses(sourcePath))) continue
+      if (exists && (!entry.name.endsWith(".json") || parses(targetPath))) continue
       directory(target, true)
       const temporary = path.join(target, `.${entry.name}.${randomBytes(6).toString("hex")}.tmp`)
       try {
         // A clone or copy, never a hard link: the export's copy stays private.
         fs.copyFileSync(sourcePath, temporary, fs.constants.COPYFILE_FICLONE)
+        // Validate the exact bytes we publish, including the first write to a key.
+        if (entry.name.endsWith(".json") && !parses(temporary)) continue
         // A corrupt entry is removed first; link(2) then admits exactly one
         // replacement even when two writers repair it at once.
         // Two repairers can still both replace it; each writes a valid result

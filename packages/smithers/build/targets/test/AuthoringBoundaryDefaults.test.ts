@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import type * as Exec from "../src/Exec.ts"
 import * as Install from "../src/Install.ts"
 import * as NewPackage from "../src/NewPackage.ts"
 import * as PackageManager from "../src/PackageManager.ts"
@@ -9,6 +10,13 @@ import * as Target from "../src/Target.ts"
 import { packageManager } from "./toolchain.ts"
 
 describe("public authoring boundary defaults", () => {
+  it("builds concrete non-empty command lines before planning", () => {
+    const prefix: Exec.Payload["argv"] = PackageManager.exec(packageManager, ["biome", "lint"])
+    const shell: Exec.Payload["argv"] = Shell.execPayload({ shell: "echo ready" }).argv
+    expect([...prefix, "src/a.ts"]).toEqual(["pnpm", "exec", "biome", "lint", "src/a.ts"])
+    expect(shell.join("\n")).toBe("/bin/sh\n-c\necho ready")
+  })
+
   it("defaults omitted shell args and environment without mutating caller data", () => {
     expect(Shell.execPayload({ shell: "echo okay" })).toEqual({
       cwd: ".",

@@ -1,5 +1,5 @@
 /**
- * `smthrs tui`: hands the terminal to the Smithers TUI.
+ * `smthrs code` and `smthrs tui` hand the terminal to the Smithers TUI.
  *
  * The TUI renders with `@opentui/core`, whose native library loads through
  * Bun's FFI or through Node's `node:ffi`, which needs Node >= 26.4 started
@@ -51,6 +51,7 @@ export interface Options {
   readonly continue?: boolean | undefined
   readonly resume?: boolean | undefined
   readonly print?: string | undefined
+  readonly record?: boolean | undefined
   readonly approve?: "all" | "ask" | "deny" | undefined
   /** Validated by the TUI. */
   readonly budgetTokens?: string | undefined
@@ -71,6 +72,7 @@ export const argv = (options: Options): Array<string> => [
   ...(options.continue === true ? ["--continue"] : []),
   ...(options.resume === true ? ["--resume"] : []),
   ...(options.print === undefined ? [] : ["--print", options.print]),
+  ...(options.record === true ? ["--record"] : []),
   ...(options.approve === undefined ? [] : ["--approve", options.approve]),
   ...(options.budgetTokens === undefined ? [] : ["--budget-tokens", options.budgetTokens]),
   ...(options.budgetDailyTokens === undefined ? [] : ["--budget-daily-tokens", options.budgetDailyTokens]),
@@ -411,7 +413,7 @@ export const run = async (
     for (const event of forwarded) process.on(event, cancel)
     try {
       return await Environment.run(profile, ["smthrs", "tui", ...argv(options)], environment, {
-        terminal: options.print === undefined,
+        terminal: options.print === undefined && !options.record,
         signal: controller.signal
       })
     } finally {

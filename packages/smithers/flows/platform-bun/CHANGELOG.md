@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- If navigation setup fails, `DesktopWindow.open` now attempts to close the window before returning `DesktopUnavailable`. Only successfully configured windows stay open until the layer closes.
 - File replacements on a raw filesystem now sync the file and its parent directory before reporting success. Sync failures propagate, and a replay retries the durability barriers.
 - Native windows accept an application's title and frame through optional `WindowOptions`; calls without options use generic native defaults.
 

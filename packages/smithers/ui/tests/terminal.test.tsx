@@ -8,6 +8,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { Terminal as XTerminal } from "@xterm/xterm";
+import { paper } from "./theme-test-utils";
 import { Terminal, terminalThemeFor, type TerminalError, type TerminalWriter } from "../src/adapters/terminal";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -140,23 +141,23 @@ describe("<Terminal> headless rendering", () => {
     const ready = await waitFor(() => term);
     await waitFor(() => notifyThemeChanges.length > 0);
     expect(container?.querySelector('[data-slot="terminal"]')?.getAttribute("data-theme-mode")).toBe("light");
-    expect(ready.options.theme?.background).toBe("#f7f4ee");
+    expect(ready.options.theme?.background).toBe(paper.terminal.light.background);
 
     await act(async () => {
       document.documentElement.setAttribute("data-theme", "dark");
       for (const notify of notifyThemeChanges) notify();
       await Promise.resolve();
     });
-    await waitFor(() => ready.options.theme?.background === "#0d1514");
+    await waitFor(() => ready.options.theme?.background === paper.terminal.dark.background);
     expect(container?.querySelector('[data-slot="terminal"]')?.getAttribute("data-theme-mode")).toBe("dark");
-    expect(ready.options.theme?.background).toBe("#0d1514");
+    expect(ready.options.theme?.background).toBe(paper.terminal.dark.background);
   });
 
   test("uses registry terminal palettes", () => {
     for (const mode of ["light", "dark"] as const) {
       const palette = terminalThemeFor("paper", mode);
-      expect(palette.background).toBe(mode === "light" ? "#f7f4ee" : "#0d1514");
-      expect(palette.foreground).toBe(mode === "light" ? "#211d18" : "#ece7db");
+      expect(palette.background).toBe(paper.terminal[mode].background);
+      expect(palette.foreground).toBe(paper.terminal[mode].foreground);
       expect(palette.red).toBeTruthy();
       expect(palette.brightRed).toBeTruthy();
     }

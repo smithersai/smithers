@@ -17,13 +17,16 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
+import { isDeepStrictEqual } from "node:util"
 import { describe, expect, it } from "vitest"
 import {
   answerOwner,
+  applyOptimistic,
   type AppState,
   canonicalHash,
   canonicalJson,
   type Command,
+  decide,
   evolve,
   initialAppState,
   isBridged,
@@ -95,6 +98,9 @@ interface Stats {
   epochAheadCommits: number
   resyncs: number
   hubRestarts: number
+  interiorSplits: number
+  optimisticPlanChanges: number
+  optimisticRefusals: number
   duplicateRows: number
 }
 
@@ -134,6 +140,9 @@ const emptyStats = (): Stats => ({
   epochAheadCommits: 0,
   resyncs: 0,
   hubRestarts: 0,
+  interiorSplits: 0,
+  optimisticPlanChanges: 0,
+  optimisticRefusals: 0,
   duplicateRows: 0
 })
 
@@ -248,6 +257,40 @@ const simulate = (seed: number): Trace => {
     }
     const violations = treeViolations(replica.confirmed.plan)
     if (violations.length > 0) fail(violations.join("; "))
+  }
+
+  // Mirror rebasePending_append and rebasePending_preserves_wf without adding oracle operations.
+  // A separate one-command fold checks each prefix, even if a later command would hide an error.
+  const checkRebase = (confirmed: AppState, commands: ReadonlyArray<Command>): void => {
+    const whole = rebasePending(confirmed, commands)
+    let expectedState = confirmed
+    for (let split = 0; split <= commands.length; split++) {
+      const reject = (reason: string): never => fail(`split ${split}/${commands.length}: ${reason}`)
+      const prefix = rebasePending(confirmed, commands.slice(0, split))
+      const suffix = rebasePending(prefix.state, commands.slice(split))
+      if (prefix.decisions.length !== split || suffix.decisions.length !== commands.length - split) {
+        reject("wrong number of decisions")
+      }
+      if (!isDeepStrictEqual(prefix.state, expectedState)) reject("prefix differs from single-command replay")
+      const violations = treeViolations(prefix.state.plan)
+      if (violations.length > 0) reject(violations.join("; "))
+      if (!isDeepStrictEqual(suffix.state, whole.state)) reject("resuming changed the final state")
+      if (!isDeepStrictEqual([...prefix.decisions, ...suffix.decisions], whole.decisions)) {
+        reject("resuming changed the ordered decisions")
+      }
+      if (split === commands.length) break
+      if (split > 0) stats.interiorSplits++
+      const command = commands[split]!
+      const decision = decide(prefix.state, command)
+      if (!isDeepStrictEqual(decision, whole.decisions[split])) reject("wrong next decision")
+      if (decision._tag === "Refused") {
+        stats.optimisticRefusals++
+        if (rebasePending(prefix.state, [command]).state !== prefix.state) reject("refusal replaced the state")
+      } else {
+        expectedState = applyOptimistic(prefix.state, decision.events)
+        if (expectedState.plan.revision !== prefix.state.plan.revision) stats.optimisticPlanChanges++
+      }
+    }
   }
 
   const exec = (op: Op): string => {
@@ -410,6 +453,8 @@ const simulate = (seed: number): Trace => {
       stats.resyncs++
       needsResync[op.replica] = false
       checkReplica(op.replica)
+    } else if (op.op === "rebase") {
+      checkRebase(world.replicas[op.replica]!.confirmed, op.pending)
     }
     return ran.code
   }

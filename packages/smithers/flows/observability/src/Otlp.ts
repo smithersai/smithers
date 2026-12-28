@@ -20,7 +20,6 @@
 
 import { Redaction } from "@smthrs/journal"
 import * as Cause from "effect/Cause"
-import { Clock } from "effect/Clock"
 import * as ConfigProvider from "effect/ConfigProvider"
 import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -33,16 +32,14 @@ import type * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Layer from "effect/Layer"
-import * as Logger from "effect/Logger"
-import * as Metric from "effect/Metric"
 import * as Otlp from "effect/observability/Otlp"
 import * as Option from "effect/Option"
-import * as References from "effect/References"
 import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"
 import * as Tracer from "effect/Tracer"
 import * as Endpoint from "./Endpoint.ts"
 import * as ExportRedaction from "./internal/exportRedaction.ts"
+import * as OtlpResponse from "./internal/otlpResponse.ts"
 import * as Split from "./internal/split.ts"
 import * as Resource from "./Resource.ts"
 
@@ -69,7 +66,7 @@ export const defaultServiceName = "flows"
  * @category resource
  * @since 0.1.0
  */
-export const defaultServiceVersion = "1.0.0-rc.29"
+export const defaultServiceVersion = "1.0.0-rc.30"
 
 // The upstream logger and tracer each buffer at most one 1,000-record batch.
 // Do not queue at the transport: upstream forks every full batch independently.
@@ -82,7 +79,7 @@ const maxInFlight = 4
  */
 export const maxRequestBytes = 1024 * 1024
 const requestTimeout = "10 seconds"
-const diagnosticIntervalMillis = 60_000
+
 // The envelope around the resource in a metrics request repeats `service.name`
 // as the instrumentation scope name: at most 1,024 code units, at most six
 // bytes each once JSON-escaped, so under 8 KiB together with the envelope's own
@@ -115,9 +112,6 @@ export const maximumEnvelopeBytes = 8 * 1024
  */
 export const reservedBatchBytes = maxRequestBytes - Resource.maximumResourceBytes - maximumEnvelopeBytes
 
-/** Why a batch, or a record in it, never reached the collector. */
-type LossReason = "oversized" | "stalled" | "saturated" | "transform" | "refused" | "failed"
-
 // Effect's OTLP exporter sends a batch once and retries a transient failure
 // three times (`HttpClient.retryTransient({ times: 3 })`) before giving it up.
 const exporterAttempts = 4
@@ -140,91 +134,19 @@ interface Limits {
   readonly maxRecords: number
 }
 
-/**
- * A collector's answer reduced to what the exporter acts on: its status and
- * its `retry-after` delay, with no body.
- *
- * `Response` refuses a status outside 200 to 599 and a malformed header value.
- * Neither is a collector's answer, so `Response.error()` reports it as status
- * 0, which the exporter fails without retrying. A browser already reports a
- * refused redirect that way.
- */
-const withoutBody = (response: HttpClientResponse.HttpClientResponse): HttpClientResponse.HttpClientResponse => {
-  const retryAfter = response.headers["retry-after"]
-  let answer: Response
-  try {
-    answer = new Response(null, {
-      status: response.status,
-      headers: retryAfter === undefined ? {} : { "retry-after": retryAfter }
-    })
-  } catch {
-    answer = Response.error()
-  }
-  return HttpClientResponse.fromWeb(response.request, answer)
-}
-
 const boundedClient = (limits: Limits, transform?: (payload: unknown) => unknown) =>
   Layer.effect(
     HttpClient.HttpClient,
     Effect.gen(function*() {
-      // The exporter reads every response body to its end, after the deadline
-      // and the in-flight limit below have let the request go. A collector that
-      // never ended its answer would stall that signal and grow the buffered
-      // body without bound. So the exchange ends here: the exporter receives the
-      // status and retry delay, and closing the scope aborts the transport with
-      // the body unread.
-      const client = HttpClient.transformResponse(
-        HttpClient.withScope(yield* HttpClient.HttpClient),
-        (exchange) => exchange.pipe(Effect.map(withoutBody), Effect.scoped)
-      )
-      const clock = yield* Clock
-      // The loggers installed when this transport is acquired. The OTLP logger
-      // the same acquisition installs does not exist yet, so a diagnostic pinned
-      // to this set cannot enter the exporter it describes, whichever fiber runs
-      // the export: the interval and shutdown fibers inherit this set anyway,
-      // but a flush requested from application code runs with the application's
-      // loggers, which by then include this exporter.
-      const ambientLoggers = yield* Effect.withFiber((fiber) => Effect.succeed(fiber.getRef(Logger.CurrentLoggers)))
+      const client = yield* HttpClient.HttpClient
+      const scopedClient = HttpClient.withScope(client)
+      const { inspect, report } = yield* OtlpResponse.make(limits.maxRequestBytes)
       const permits = Semaphore.makeUnsafe(maxInFlight)
-      // The counter lives with the transport it describes.
-      const droppedExports = Metric.counter("flows_observability_otlp_dropped")
-      let nextDiagnosticAt = -Infinity
-      // The counter records losses, not records: each oversized record set,
-      // stalled part, and batch discarded or given up counts once. The warning is
-      // the diagnostic the counter cannot be: the counter is exported through
-      // this same transport and shares every outage with it. One warning per
-      // minute keeps a sustained outage from flooding the ambient loggers; the
-      // running total in its annotations carries the volume. Replace ambient
-      // annotations and log spans to bound the diagnostic itself.
-      const report = (reason: LossReason, bytes: number, status?: number) =>
-        Metric.update(droppedExports, 1).pipe(
-          Effect.andThen(Effect.suspend(() => {
-            const now = clock.currentTimeMillisUnsafe()
-            if (now < nextDiagnosticAt) return Effect.void
-            nextDiagnosticAt = now + diagnosticIntervalMillis
-            return Metric.value(droppedExports).pipe(
-              Effect.flatMap((dropped) =>
-                Effect.logWarning("An OTLP export batch was discarded").pipe(
-                  Effect.provideService(References.CurrentLogSpans, []),
-                  Effect.provideService(References.CurrentLogAnnotations, {
-                    code: "otlp_export_discarded",
-                    reason,
-                    ...(status === undefined ? {} : { status }),
-                    bytes,
-                    limit: limits.maxRequestBytes,
-                    dropped: dropped.count
-                  })
-                )
-              ),
-              Effect.provideService(Logger.CurrentLoggers, ambientLoggers)
-            )
-          }))
-        )
       const noContent = (request: HttpClientRequest.HttpClientRequest) =>
         HttpClientResponse.fromWeb(request, new Response(null, { status: 204 }))
       // A local discard is terminal, so it answers success: the upstream retry
       // loop must not retain or retry its payload.
-      const discard = (reason: LossReason, request: HttpClientRequest.HttpClientRequest, bytes: number) =>
+      const discard = (reason: OtlpResponse.LossReason, request: HttpClientRequest.HttpClientRequest, bytes: number) =>
         Effect.as(report(reason, bytes), noContent(request))
       // Fetch must expose redirects before any credential or signal body
       // leaves the configured endpoint, even when the caller enables follow.
@@ -236,11 +158,6 @@ const boundedClient = (limits: Limits, transform?: (payload: unknown) => unknown
               redirect: "manual"
             })
           ))
-      const deadline =
-        (request: HttpClientRequest.HttpClientRequest, bytes: number) =>
-        <E, R>(effect: Effect.Effect<HttpClientResponse.HttpClientResponse, E, R>) =>
-          Effect.timeoutOrElse(effect, { duration: requestTimeout, orElse: () => discard("stalled", request, bytes) })
-      const accepted = (answer: HttpClientResponse.HttpClientResponse) => answer.status >= 200 && answer.status < 300
       // Sanitize the encoded boundary, including upstream log-to-span events
       // and attributes supplied when a span was created. Size/split checks
       // must see the redacted bytes, which can grow for short secrets. Only
@@ -287,10 +204,19 @@ const boundedClient = (limits: Limits, transform?: (payload: unknown) => unknown
           const part = batch.parts[batch.accepted]
           if (part === undefined) return Effect.succeed(noContent(request))
           const one = HttpClientRequest.bodyUint8Array(request, part, "application/json")
-          return confined(client.execute(one)).pipe(
-            deadline(one, part.byteLength),
+          // Headers may confirm delivery before the JSON body stalls. In that case
+          // the outcome is unknown and the same part must never be retried.
+          let timedOut = discard("stalled", one, part.byteLength)
+          return confined(scopedClient.execute(one)).pipe(
+            Effect.flatMap((response) => {
+              const result = inspect(response, one.url)
+              timedOut = result.timedOut
+              return result.read
+            }),
+            Effect.scoped,
+            Effect.timeoutOrElse({ duration: requestTimeout, orElse: () => timedOut }),
             Effect.flatMap((answer) => {
-              if (!accepted(answer)) return Effect.succeed(answer)
+              if (!OtlpResponse.accepted(answer)) return Effect.succeed(answer)
               batch.accepted++
               return batch.accepted === batch.parts.length ? Effect.succeed(answer) : sendFrom(batch, request)
             })
@@ -302,7 +228,7 @@ const boundedClient = (limits: Limits, transform?: (payload: unknown) => unknown
       const attempt = (batch: Batch, request: HttpClientRequest.HttpClientRequest) => {
         batch.attempts++
         const retried = (transient: boolean) => transient && batch.attempts < exporterAttempts
-        const settle = (reason?: LossReason, status?: number) =>
+        const settle = (reason?: OtlpResponse.LossReason, status?: number) =>
           Effect.andThen(
             Effect.sync(() => batches.delete((request.body as HttpBody.Uint8Array).body)),
             reason === undefined ? Effect.void : report(reason, batch.bytes, status)
@@ -312,7 +238,7 @@ const boundedClient = (limits: Limits, transform?: (payload: unknown) => unknown
           Effect.flatMap(Option.match({
             onNone: () => Effect.andThen(settle(), discard("saturated", request, batch.bytes)),
             onSome: (answer) =>
-              accepted(answer)
+              OtlpResponse.accepted(answer)
                 ? Effect.as(settle(), answer)
                 : retried(HttpClient.isTransientResponse(answer))
                 ? Effect.succeed(answer)
@@ -504,8 +430,10 @@ export interface Options {
  * names the reason, the collector's status when it answered, the request
  * size, and the running total through the loggers that were installed when
  * the layer was acquired, never through this exporter.
- * A collector's response body is never read: the exporter acts on the status
- * and the `retry-after` header, and the exchange ends when they arrive.
+ * Successful JSON replies are inspected for OTLP partial success within
+ * the same deadline and an 8 KiB cap. `flows_observability_otlp_rejected`
+ * counts rejected records by signal. `flows_observability_otlp_invalid_responses`
+ * counts unreadable replies. Neither outcome retries the accepted request.
  * With {@link Options.spans}, only the spans it names are exported.
  *
  * **Details**

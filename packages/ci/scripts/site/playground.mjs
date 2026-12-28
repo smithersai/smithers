@@ -36,7 +36,7 @@ function controls(h) {
 }
 
 function foundations(h) {
-  const roles = ["paper", "surface", "wash", "line", "rule", "ink", "lead", "muted", "green", "soft", "fill", "focus", "ran", "run", "bad", "warning"]
+  const roles = ["paper", "surface", "wash", "line", "rule", "ink", "lead", "muted", "accent", "signal", "on-signal", "grid-dot", "green", "soft", "fill", "focus", "ran", "run", "bad", "warning"]
   const sizes = ["space-1", "space-2", "space-3", "space-4", "space-5", "space-6", "r-1", "r-2", "r-3", "r-full"]
   const token = (name, property) => h.button.attr("type", "button").attr("data-token", "--" + name).children(
     h.i.attr("style", property + ":var(--" + name + ")"), h.code.children("--" + name), h.small.children("")

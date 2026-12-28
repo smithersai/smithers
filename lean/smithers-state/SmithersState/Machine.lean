@@ -161,4 +161,28 @@ theorem decide_preserves_wf (s : AppState) (c : Command) (evs : List Event)
   · subst he; exact hwf
   · subst he; exact evolvePlan_preserves_wf _ _ hwf hv
 
+/-- Every prefix of a pending queue preserves the confirmed plan's well-formedness. -/
+theorem rebasePending_preserves_wf (s : AppState) (cs : List Command) (hwf : s.plan.WF) :
+    (rebasePending s cs).1.plan.WF := by
+  induction cs generalizing s with
+  | nil => exact hwf
+  | cons c cs ih =>
+    cases h : decide s c with
+    | accepted evs =>
+      simp only [rebasePending, h]
+      exact ih _ (decide_preserves_wf s c evs hwf h)
+    | refused _ =>
+      simp only [rebasePending, h]
+      exact ih s hwf
+
+/-- Resuming at a queue boundary preserves the final state and every decision in order. -/
+theorem rebasePending_append (s : AppState) (xs ys : List Command) :
+    rebasePending s (xs ++ ys) =
+      let first := rebasePending s xs
+      let rest := rebasePending first.1 ys
+      (rest.1, first.2 ++ rest.2) := by
+  induction xs generalizing s with
+  | nil => rfl
+  | cons c cs ih => simp only [List.cons_append, rebasePending, ih]
+
 end SmithersState

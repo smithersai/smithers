@@ -5,7 +5,7 @@ import { after, before, test } from "node:test"
 import { host } from "./controls-host.mjs"
 import { block, libraryBlock } from "./site/blocks.mjs"
 import { controlTypes } from "./site/controls.mjs"
-import { readDraft } from "./site/flow.mjs"
+import { readDraft, wrapInRepeat } from "./site/flow.mjs"
 
 let app
 before(async () => { app = await host() })
@@ -53,7 +53,13 @@ test("semantic zoom moves from names to inline controls and keeps the selected b
   const page = await open(t, evaluated())
   const visible = selector => page.locator(selector).first().isVisible()
   await node(page, "Eval suite").click({ position: { x: 60, y: 24 } })
-  const before = await node(page, "Eval suite").boundingBox()
+  // Selection can replace the focused button on the next animation frame.
+  const selected = page.locator('#world .node[aria-label="Edit Eval suite"][aria-pressed=true]')
+  const bounds = () => selected.evaluate(el => {
+    const { x, y, width } = el.getBoundingClientRect()
+    return { x, y, width }
+  })
+  const before = await bounds()
   await level(page, "0.5")
   assert.equal(await page.locator("#canvas").getAttribute("data-zoom"), "overview")
   assert.deepEqual([await visible("#world .node .lines b"), await visible("#world .node .lines small"), await visible("#world .pin")], [true, false, false])
@@ -63,7 +69,7 @@ test("semantic zoom moves from names to inline controls and keeps the selected b
   assert.ok(await visible(".inline-fields"))
   await level(page, "2")
   assert.equal(await page.locator("#percent").textContent(), "200%")
-  const later = await node(page, "Eval suite").boundingBox()
+  const later = await bounds()
   const middle = (box, scale) => [box.x + box.width / 2, box.y + 41 * scale]
   const start = before.width / 266
   const [x, y] = middle(before, start), [nextX, nextY] = middle(later, 2)
@@ -132,6 +138,18 @@ test("a pin offers only compatible targets by keyboard and becomes an editable t
   assert.equal(await page.locator("#inspector [data-field=text]").isVisible(), false)
   await page.locator('#inspector [data-condition="source"]').selectOption("")
   assert.ok(await page.locator("#inspector [data-field=text]").isVisible())
+})
+
+test("both pins on a Repeat frame can connect to the following branch", async t => {
+  const flow = evaluated()
+  wrapInRepeat(block("repeat", "Review"), flow.steps, 1)
+  const page = await open(t, flow)
+  for (const pin of ["score", "verdict"]) {
+    const button = page.getByRole("button", { name: "Review " + pin, exact: true })
+    await button.click({ timeout: 5000 })
+    await page.locator("#popup [data-target]").filter({ hasText: "Ship?" }).click()
+    assert.ok((await draft(page)).steps[2].text.includes(" " + pin + " is "))
+  }
 })
 
 test("a dragged pin connects to a decision and refuses other blocks", async t => {

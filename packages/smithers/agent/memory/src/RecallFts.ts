@@ -68,7 +68,8 @@ const run = (input: Recall.Input): Effect.Effect<Recall.Output, MemoryError.Memo
       }
     }
     results.sort(Recall.compareResults)
-    return Recall.capRecallResults(results.slice(0, requested), input.maxTokens)
+    // Empty and unrepresentable rows must not consume a requested slot.
+    return Recall.capRecallResults(results, input.maxTokens).slice(0, requested)
   })
 
 /**

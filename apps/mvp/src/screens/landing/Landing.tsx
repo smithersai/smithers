@@ -1,4 +1,4 @@
-import { Badge, Button, Card, CardContent, Wordmark } from "@smthrs/ui"
+import { Badge, Button, Card, CardContent, ProductMark } from "@smthrs/ui"
 import { useLiveQuery } from "@tanstack/react-db"
 import { useAuth } from "../../features/auth/components/AuthContext"
 import { SignInButton } from "../../features/auth/components/SignInButton"
@@ -23,7 +23,7 @@ export function Landing() {
       <div className="landing-hero">
         <header className="landing-header">
           <h1 className="landing-title" aria-label="Smithers">
-            <Wordmark />
+            <ProductMark />
           </h1>
         </header>
         <main className="landing-body">

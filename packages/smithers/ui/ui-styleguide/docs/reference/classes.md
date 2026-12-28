@@ -24,6 +24,13 @@ geometry scale.
 | `pre`                           | No margin, `overflow: auto`, capped at the container width.                    |
 | `code`, `.mono`                 | `--font-mono`.                                                                 |
 
+Workflow links use `--brand`. The rule
+`:where(p,li,dd,blockquote) :where(a[href])` underlines prose links at rest
+so color alone never has to identify them. The selector has zero specificity,
+so component classes can override it. Plain links underline on hover. Their
+hover and keyboard focus styles also have zero specificity. If you replace
+the outline, keep a visible keyboard indicator in both modes and in forced colors.
+
 `standaloneThemeCss()` covers a different set, for documents that are prose
 rather than an app shell: `body`, `h1` through `h3`, `a` in `--brand`, inline
 `code` on `--surface-2`, `pre` on `--code-bg`, `table` with `--border` rules,
@@ -48,10 +55,14 @@ fill, because the fill is already at the audited 10 percent ceiling. See
 [The contrast budget](../concepts/contrast-budget.md).
 
 All four take `min-height: var(--ctl-h)` (32px), `--r-1` corners, and
-`box-shadow: var(--shadow-1)`. `:focus-visible` sets `--ring-border` and a 3px
-`--ring` glow; the same rule covers `.icon-button`, `.tab`, `.run-row`,
-`.doc-link`, `.segmented`, and every text input. `:disabled` sets
-`cursor: not-allowed` and 45 percent opacity.
+`box-shadow: var(--shadow-1)`. Disabled controls keep their resting fill, border
+and shadow on hover and press, with `cursor: not-allowed` and 45 percent opacity.
+
+Press Tab to reach a control or a borderless `<a class="doc-link" href="#">`.
+Look for a solid 2px outline in `--ring-border` alongside the 3px `--ring` glow.
+The outline remains visible when forced colors suppress shadows. The same
+focus rule covers `.icon-button`, `.tab`, `.run-row`, `.segmented`, inputs,
+textareas and selects.
 
 The solid focus border and 3px glow remain visible on tinted controls, typed
 inputs, and `textarea.prompt`, including during hover and press. Primary hover
@@ -62,8 +73,8 @@ when hover and press coincide. Selected `.run-row.active` and
 ## Inputs
 
 `.input`, `.textarea`, `.prompt`, `textarea.prompt`, `select`, and
-`input[type='text' | 'search' | 'number']` all take a `--line` border, `--r-1`
-corners, `--panel` fill, and `--text`. Single-line controls get
+`input[type='text' | 'search' | 'number']` all take a `--control-border` border,
+`--r-1` corners, `--panel` fill, and `--text`. Single-line controls get
 `min-height: var(--ctl-h)`; textareas get 88px minimum height, vertical resize,
 and 1.45 line height. Placeholders use `--text-placeholder`.
 

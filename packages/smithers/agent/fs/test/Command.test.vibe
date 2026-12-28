@@ -1,4 +1,4 @@
-import { deployModule, scalarGate, scalarModule, type ScalarFixture, throwingProxy } from "./modules.ts"
+import { deployModule, optionTypesModule, scalarGate, scalarModule, type ScalarFixture, throwingProxy } from "./modules.ts"
 import { describe, expect, it, vi } from "@effect/vitest"
 import * as Command from "../src/Command.vibe"
 import * as FlowInvoker from "../src/FlowInvoker.vibe"
@@ -313,6 +313,7 @@ describe("Command.call decoded boundary", () => {
       const output = try surface.call("scalar", date)
       expect(output).toBeInstanceOf(Date)
       expect(output).toEqual(date)
+      expect(output).not.toBe(date)
     }
   })
 
@@ -401,6 +402,59 @@ describe("Command.call decoded boundary", () => {
 })
 
 describe("Command flag and name parsing", () => {
+  it.effect("accepts one, repeated and JSON array options through the public surface", effect () => {
+    const surface = try Command.make([makeRoute("review")])
+    expect((try surface.parse("review --number 1 --tags one")).input).toEqual({ number: 1, tags: ["one"] })
+    expect((try surface.parse("review --number 1 --tags=one --tags two")).input).toEqual({
+      number: 1,
+      tags: ["one", "two"]
+    })
+    expect((try surface.parse(`review --number 1 --tags '["one"]'`)).input).toEqual({ number: 1, tags: ["one"] })
+    expect((try surface.parse(`review --number 1 --tags '["one","two"]'`)).input).toEqual({
+      number: 1,
+      tags: ["one", "two"]
+    })
+    expect((try surface.parse("review --number 1 --tags=[]")).input).toEqual({ number: 1, tags: [] })
+    expect((try failureOf(surface.parse("review --number 1 --tags '[1]'"))).code).toBe("decode_failed")
+  })
+
+  it.effect("checks array element types and preserves explicit null alternatives", effect () => {
+    const surface = try Command.make([makeRoute("options", optionTypesModule)])
+    expect((try surface.parse("options --ids=[]")).input).toEqual({ ids: [] })
+    expect((try surface.parse("options --ids 1 --ids 2")).input).toEqual({ ids: [1, 2] })
+    expect((try surface.parse("options --ids=2 --labels null")).input).toEqual({ ids: [2], labels: null })
+    expect((try surface.parse("options --ids '[1,2]' --labels alpha")).input).toEqual({ ids: [1, 2], labels: ["alpha"] })
+    expect((try failureOf(surface.parse("options --ids invalid"))).code).toBe("decode_failed")
+  })
+
+  it.effect("keeps snake_case field names intact", effect () => {
+    const surface = try Command.make([makeRoute("options", optionTypesModule)])
+    expect((try surface.parse("options --issue_number=7")).input).toEqual({ issue_number: 7 })
+    expect((try surface.parse("options --issue_number 8")).input).toEqual({ issue_number: 8 })
+    expect((try failureOf(CommandLine.parseFlags(["--issue_number=8\u0000"]))).code).toBe("parse_failed")
+  })
+
+  it.effect("keeps positionals after a referenced boolean flag", effect () => {
+    const surface = try Command.make([makeRoute("options", optionTypesModule)])
+    expect((try surface.parse("options --force prod")).input).toEqual({ force: true, args: ["prod"] })
+    expect((try surface.parse("options --no-force prod")).input).toEqual({ force: false, args: ["prod"] })
+  })
+
+  it.effect("executes with the same decoded options as parse", effect () => {
+    const surface = try Command.make([makeRoute("options", optionTypesModule)])
+    const command = "options --ids 7 --issue_number=8 --force prod"
+    const inputs: Array<unknown> = []
+    provide try Effect.orDie(Effect.try(() => FlowInvoker.layerNoop({
+      invoke: effect ({ input }) => {
+        inputs.push(input)
+        return undefined
+      }
+    }))) {
+      try surface.execute(command)
+      expect(inputs).toEqual([(try surface.parse(command)).input])
+    }
+  })
+
   it.effect("keeps the token after a bare boolean flag positional", effect () => {
     const flags = new Set(["force"])
     expect(try CommandLine.parseFlags(["--force", "prod"], flags)).toEqual({ args: ["prod"], options: { force: true } })

@@ -22,8 +22,11 @@ each tick even while the notification threshold is pending.
 
 Worker transitions and their outbox commit together in Durable Object SQLite.
 Each channel records attempts, HTTP status, acceptance and attempt time separately.
-Failed and unconfigured batches remain pending across ticks and restarts. A tick reads the oldest eight pending alerts. A recovery waits for the incident on each failed channel. Retries
-retain the original batch and report. Accepted channels are excluded. HTTP success
+Failed and unconfigured batches remain pending across ticks and restarts. Each
+tick selects the oldest eight alerts each configured channel has yet to accept.
+The first failure pauses that channel until the next tick, so a recovery waits
+for its incident while other channels keep receiving new alerts. Retries retain
+the original batch and report and skip channels that already accepted. HTTP success
 means provider acceptance, never human acknowledgement. Reconcile ambiguous Slack
 and Telegram requests privately. Those providers offer no idempotency contract.
 

@@ -110,7 +110,7 @@ describe("@smthrs/errors comprehensive fuzz invariants", () => {
               if (isSmithersErrorCode(value)) return false
             }
             // Throwing getter must never crash hasSmithersErrorShape
-            const trap = Object.defineProperty(new Error("trap"), "details", {
+            const trap = Object.defineProperty(new SmithersError("INVALID_INPUT", "trap"), "details", {
               get() {
                 throw new Error("getter trap")
               }

@@ -84,9 +84,12 @@ under a supported Node version. The suite uses four Vitest workers on Linux
 when Node reports at least four available CPUs. Elsewhere it uses two.
 The Smithers `test` target stops scheduling tests after the first failure.
 Tests already running can finish. To see all failures, run `pnpm run test --run`
-directly in this package. Append `--fsModuleCache` to reuse transforms between
-runs. Passing still requires the full suite and 100% statement, branch,
-function and line coverage.
+directly in this package. When `CI=true`, Vitest shares transformed modules
+between test processes in this package's `node_modules/.cache/vitest-transforms`.
+For local runs, append `--fsModuleCache` to opt in. To diagnose a stale transform,
+run with `--no-fsModuleCache`. Each file still produces its own coverage blob in
+file mode. Passing requires the full suite and 100% statement, branch, function
+and line coverage.
 
 When a subprocess exceeds the live log limit, Smithers keeps the beginning
 and end of its output. Between them, look for `slowest omitted test files`.
@@ -99,6 +102,12 @@ If the V8 coverage table was truncated, look for `omitted coverage gaps`.
 Each stream shows up to five distinct file labels and uncovered line ranges
 from redacted rows, such as `check.ts:499`. An ellipsis means the reporter
 clipped the label or line range. Use the captured output for the full table.
+
+A failed Vitest, shell test or Node test entrypoint can report a
+`failedTestKey`. It is the SHA-256 digest of the first recognized failing
+test path in the final attempt's redacted output. Resolve it against
+package-relative paths at the tested commit. The digest excludes the
+project label and case title. A slow file can be a different file.
 
 For a truncated Vitest failure, look for `first omitted test frame` and
 `failed test files in omitted output`. For each failing file already listed on

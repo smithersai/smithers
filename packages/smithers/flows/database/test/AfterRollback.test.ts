@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Context, Deferred, Effect, Exit, Fiber, Layer } from "effect"
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer } from "effect"
 import * as SqlClient from "effect/sql/SqlClient"
 import * as SqlError from "effect/sql/SqlError"
 import { TestClock } from "effect/testing"
@@ -143,12 +143,23 @@ describe("DurableWriter.afterRollback", () => {
               : execute(...args)
         })
       }))
-      const fiber = yield* writer.write(set("committed", sql)).pipe(Effect.forkChild({ startImmediately: true }))
+      yield* sql`CREATE TABLE changes_seen (n INTEGER)`
+      const fiber = yield* writer.write(Effect.gen(function*() {
+        yield* sql`INSERT INTO changes_seen VALUES (1)`
+        yield* set("committed", sql)
+        // Publication must be outside the original writer's permit.
+        yield* DurableWriter.afterCommit(
+          writer.write(sql`INSERT INTO changes_seen VALUES (2)`).pipe(Effect.asVoid, Effect.orDie)
+        )
+      })).pipe(Effect.forkChild({ startImmediately: true }))
       yield* Deferred.await(committing)
       const interruption = yield* Fiber.interrupt(fiber).pipe(Effect.forkChild({ startImmediately: true }))
       yield* Deferred.succeed(resume, undefined)
       yield* Fiber.join(interruption)
+      const exit = yield* Fiber.await(fiber)
+      expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
       expect(state).toEqual({ value: "committed", undone: [] })
+      expect(yield* sql`SELECT n FROM changes_seen ORDER BY n`).toEqual([{ n: 1 }, { n: 2 }])
     }).pipe(Effect.provide(NodeDatabase.layer({ filename: ":memory:" }))))
 
   it.effect("hands a savepoint interrupted during its release to the parent that commits", () =>
@@ -171,28 +182,47 @@ describe("DurableWriter.afterRollback", () => {
               : execute(...args)
         })
       }))
+      const published: Array<string> = []
+      const publish = (value: string) =>
+        DurableWriter.afterCommit(Effect.sync(() => {
+          published.push(value)
+        }))
       yield* writer.write(Effect.gen(function*() {
         yield* set("parent", sql)
-        const savepoint = yield* writer.write(set("savepoint", sql)).pipe(Effect.forkChild({ startImmediately: true }))
+        yield* publish("before")
+        const savepoint = yield* writer.write(set("savepoint", sql).pipe(Effect.andThen(publish("child")))).pipe(
+          Effect.forkChild({ startImmediately: true })
+        )
         yield* Deferred.await(releasing)
         const interruption = yield* Fiber.interrupt(savepoint).pipe(Effect.forkChild({ startImmediately: true }))
         yield* Deferred.succeed(resume, undefined)
         yield* Fiber.join(interruption)
+        const exit = yield* Fiber.await(savepoint)
+        expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+        yield* publish("after")
+        expect(published).toEqual([])
         expect(state).toEqual({ value: "savepoint", undone: [] })
       }))
       expect(state).toEqual({ value: "savepoint", undone: [] })
+      expect(published).toEqual(["before", "child", "after"])
 
       // The parent that rolls back undoes the released savepoint with its own change.
+      releasing = yield* Deferred.make<void>()
+      resume = yield* Deferred.make<void>()
       yield* Effect.exit(writer.write(Effect.gen(function*() {
         yield* set("rolled back parent", sql)
-        const savepoint = yield* writer.write(set("rolled back savepoint", sql)).pipe(
-          Effect.forkChild({ startImmediately: true })
-        )
+        const savepoint = yield* writer.write(
+          set("rolled back savepoint", sql).pipe(Effect.andThen(publish("discarded")))
+        ).pipe(Effect.forkChild({ startImmediately: true }))
         yield* Deferred.await(releasing)
-        yield* Fiber.interrupt(savepoint)
+        const interruption = yield* Fiber.interrupt(savepoint).pipe(Effect.forkChild({ startImmediately: true }))
+        yield* Deferred.succeed(resume, undefined)
+        yield* Fiber.join(interruption)
         return yield* Effect.fail("rollback")
       })))
       expect(state.value).toBe("savepoint")
+      expect(state.undone).toEqual(["rolled back savepoint", "rolled back parent"])
+      expect(published).toEqual(["before", "child", "after"])
 
       // A write nested in a raw transaction registered nothing to hand on.
       state.undone.length = 0

@@ -1,6 +1,6 @@
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer"
 import { describe, expect, expectTypeOf, it } from "@effect/vitest"
-import { Action, DurableDeferred, Flow, Interpreter } from "@smthrs/flow"
+import { Action, DurableDeferred, Flow, FlowRuntime, Interpreter } from "@smthrs/flow"
 import { Node } from "@smthrs/plan"
 import {
   Cause,
@@ -460,7 +460,7 @@ describe("FlowProxyServer.layerRpcHandlers", () => {
     )
   })
 
-  effect("refuses an RPC resume that the scope declines to namespace", () => {
+  effect("refuses RPC resume and interrupt when the scope returns no id", () => {
     const { layer, suspendsCalls } = makeLayer((value) => Effect.succeed(value))
     const rawId = "unscoped-resume"
     const namespacedId = `tenant-a:${rawId}`
@@ -475,10 +475,12 @@ describe("FlowProxyServer.layerRpcHandlers", () => {
       yield* Effect.yieldNow
       expect(suspendsCalls()).toBe(1)
 
-      const exit = yield* client["Proxy/SuspendsResume"]({ executionId: namespacedId }).pipe(Effect.exit)
+      for (const operation of ["Proxy/SuspendsResume", "Proxy/SuspendsInterrupt"] as const) {
+        const exit = yield* Effect.exit(client[operation]({ executionId: namespacedId }))
+        expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(FlowProxyServer.FlowHandlerDefect)
+        expect(Exit.isFailure(exit) && Cause.pretty(exit.cause).includes("ExecutionIdRequired")).toBe(true)
+      }
       yield* Effect.yieldNow
-      expect(Exit.isFailure(exit)).toBe(true)
-      expect(Exit.isFailure(exit) && Cause.pretty(exit.cause).includes("ExecutionIdRequired")).toBe(true)
       // the id never reached the engine, so tenant A's parked body did not re-run
       expect(suspendsCalls()).toBe(1)
       const state = yield* Suspends.poll(namespacedId)
@@ -881,7 +883,7 @@ describe("FlowProxyServer.layerHttpApi", () => {
     }).pipe(provide(layer, { executionId: scope }))
   })
 
-  effect("refuses an HTTP resume that the scope declines to namespace", () => {
+  effect("refuses HTTP resume and interrupt when the scope returns no id", () => {
     const { layer, suspendsCalls } = makeLayer((value) => Effect.succeed(value))
     const rawId = "http-unscoped-resume"
     const namespacedId = `tenant-http:${rawId}`
@@ -895,11 +897,11 @@ describe("FlowProxyServer.layerHttpApi", () => {
       yield* Effect.yieldNow
       expect(suspendsCalls()).toBe(1)
 
-      const exit = yield* api.flows["Proxy/SuspendsResume"]({ payload: { executionId: namespacedId } }).pipe(
-        Effect.exit
-      )
+      for (const operation of ["Proxy/SuspendsResume", "Proxy/SuspendsInterrupt"] as const) {
+        const exit = yield* Effect.exit(api.flows[operation]({ payload: { executionId: namespacedId } }))
+        expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(FlowProxyServer.FlowHandlerDefect)
+      }
       yield* Effect.yieldNow
-      expect(Exit.isFailure(exit)).toBe(true)
       // the id never reached the engine, so the parked body did not re-run
       expect(suspendsCalls()).toBe(1)
       const state = yield* Suspends.poll(namespacedId)
@@ -1195,4 +1197,55 @@ it("requires an execution id in both execute and discard proxy payload schemas",
       executionId: "explicit"
     })
   }
+})
+
+effect("both generated clients can retry the same id after a typed recording failure", () => {
+  const work = Flow.make("Record", { payload: {}, success: Schema.Number, body: () => Node.succeed(42) })
+  const served = [work] as const
+  class Api extends HttpApi.make("record").add(FlowProxy.toHttpApiGroup("flows", served)) {}
+  const first = new Set<string>()
+  // The memory driver has no external store. Inject the recording fault at
+  // the runtime seam, then let the actual memory driver admit the retry.
+  const runtime = Layer.effect(FlowRuntime.FlowRuntime)(Effect.gen(function*() {
+    const memory = yield* FlowRuntime.FlowRuntime
+    yield* memory.register(work, () => Effect.succeed(42))
+    return FlowRuntime.FlowRuntime.of({
+      ...memory,
+      execute: (flow, options) => {
+        const { executionId } = options
+        if (first.has(executionId)) return memory.execute(flow, options)
+        first.add(executionId)
+        return Effect.fail(new FlowRuntime.StoreUnavailable({ executionId }))
+      }
+    })
+  })).pipe(Layer.provide(FlowEngine.layerMemory))
+  const handlers = Layer.mergeAll(
+    FlowProxyServer.layerRpcHandlers(served),
+    FlowProxyServer.layerHttpApi(Api, "flows", served)
+  ).pipe(Layer.provideMerge(runtime), Layer.provideMerge(HttpTestServices))
+  return Effect.gen(function*() {
+    const rpc = yield* RpcTest.makeClient(FlowProxy.toRpcGroup(served))
+    const http = yield* HttpApiTest.groups(Api, ["flows"])
+    for (const executionId of ["rpc", "http"]) {
+      const request = { payload: {}, executionId }
+      const ask = (): Effect.Effect<number, unknown> =>
+        executionId === "rpc" ? rpc.Record(request) : http.flows.Record({ payload: request })
+      const exit = yield* Effect.exit(ask())
+      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ code: "store_unavailable", executionId })
+      expect(yield* ask()).toBe(42)
+
+      const submission = { payload: {}, executionId: `${executionId}-discard` }
+      const discard = () =>
+        executionId === "rpc"
+          ? rpc.RecordDiscard(submission)
+          : http.flows.RecordDiscard({ payload: submission })
+      const failure = yield* Effect.flip(discard())
+      expect(failure).toMatchObject({ code: "store_unavailable", executionId: submission.executionId })
+      yield* discard()
+      const value = executionId === "rpc"
+        ? yield* rpc.Record(submission)
+        : yield* http.flows.Record({ payload: submission })
+      expect(value).toBe(42)
+    }
+  }).pipe(Effect.provide(handlers))
 })

@@ -7,8 +7,8 @@
  * correction attempt for invalid output.
  *
  * `AgentAction.Host` supplies the callable registry and sandbox budget.
- * `SeatResolver` supplies a scripted model, so this example needs no provider
- * credential.
+ * `SeatResolver` supplies a scripted model and `ScriptedJudge.layer` checks
+ * completion offline. Neither needs a provider credential.
  */
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as Agent from "@smthrs/agent/Agent"
@@ -155,9 +155,8 @@ const host = AgentAction.layerHost({
 })
 
 /**
- * The credentialed half, and the only seam between this deterministic run and a
- * live one: every declared seat resolves to the scripted model above. A real
- * host answers with a provider route and a real context window instead.
+ * Every seat resolves to the scripted model. A live host supplies a provider
+ * route and context window here and configures the completion judge separately.
  */
 const seats = (model: Model.Model) =>
   SeatResolver.layer({

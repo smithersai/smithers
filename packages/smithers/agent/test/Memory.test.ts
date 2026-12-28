@@ -974,6 +974,30 @@ describe("candidates", () => {
     expect(selection.output.context).not.toContain("SECRET")
   })
 
+  it("counts only eligible files toward the directory limit", async () => {
+    const seed = "src/00-seed.ts"
+    const files: Record<string, string> = {
+      [seed]: "seed",
+      "src/AGENTS.md": "instructions",
+      "src/CLAUDE.md": "instructions"
+    }
+    for (let index = 0; index < Memory.maxFilesPerDir - 3; index++) {
+      files[`src/a${String(index).padStart(2, "0")}.bin`] = "binary"
+    }
+    const name = (index: number) => `src/z${String(index).padStart(2, "0")}.ts`
+    for (let index = 0; index <= Memory.maxFilesPerDir; index++) files[name(index)] = "x"
+    const root = repository(files)
+    const jev = scripted(() => 0.99)
+    const selection = await select({ task: `Inspect ${seed}`, sources: ["repo"], maxBytes: 65536 }, { root }, jev.layer)
+    expect(ids(selection.output.kept.filter((item) => item.decided === "seed"))).toEqual([seed])
+    expect(jev.asked("needed").map((item) => item.id)).toEqual(
+      Array.from({ length: Memory.maxFilesPerDir }, (_, index) => name(index))
+    )
+    const dropped = selection.output.omitted.filter((item) => item.decided === "budget" && item.bytes === 0)
+    expect(ids(dropped)).toEqual([name(Memory.maxFilesPerDir)])
+    expect(dropped.every((item) => item.kind === "file" && item.p === 0)).toBe(true)
+  })
+
   it("omits the files past 64 per directory and 256 in all as budget, unread and unasked", async () => {
     const files: Record<string, string> = {}
     const name = (dir: number, index: number) => `d${dir}/f${String(index).padStart(2, "0")}.ts`

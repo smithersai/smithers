@@ -861,6 +861,24 @@ describe("Selection scope matching", () => {
     })
   }
 
+  it("rejects unrelated prefixes and resolves exact and directory scopes without token visits", () => {
+    const cost = { compilations: 0, steps: 0 }
+    const matches = Selection.makeScopeMatcher(cost)
+    expect(matches("lib/*.ts", "src/file.ts")).toBe(false)
+    expect(matches("lib/?.ts", "library/a.ts")).toBe(false)
+    expect(matches("lib/file.ts", "lib/file.ts")).toBe(true)
+    expect(matches("lib/file.ts", "lib/file.tsx")).toBe(false)
+    expect(matches("lib/**", "lib")).toBe(false)
+    expect(matches("lib/**", "library/x")).toBe(false)
+    expect(matches("lib/**", "lib/")).toBe(true)
+    expect(matches("lib/**", "lib/nested/🚀.ts")).toBe(true)
+    expect(cost).toEqual({ compilations: 4, steps: 0 })
+    expect(matches("lib/?.ts", "lib/🚀.ts")).toBe(true)
+    expect(matches("lib/?.ts", "lib/a/b.ts")).toBe(false)
+    expect(matches("lib/?.ts", "lib/a.ts")).toBe(true)
+    expect(cost.steps).toBeGreaterThan(0)
+  })
+
   for (const operation of ["risk", "select", "proposeReadSet"] as const) {
     it(`${operation} compiles each distinct eligible scope once per invocation at scale`, () => {
       const scopes = Array.from({ length: 250 }, (_, index) => `packages/p${index}/src/**`)
@@ -891,6 +909,7 @@ describe("Selection scope matching", () => {
       expect(cost.compilations).toBe(scopes.length)
       run()
       expect(cost.compilations).toBe(2 * scopes.length)
+      expect(cost.steps).toBe(0)
     })
   }
 

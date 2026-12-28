@@ -139,9 +139,10 @@ before its `launched` result is persisted. A crash or result-write failure in
 that window leaves the occurrence retryable. Lease expiry can also allow another
 attempt while an earlier runner call is still in flight. The stable idempotency
 key, not the reservation token, identifies the run across those attempts. Under
-`supersede`, the reservation also retains the predecessor run id, so recovery
-re-attaches to that run and cancels it before launching the replacement rather
-than leaving two runs alive.
+`supersede`, the reservation retains the predecessor run id. Recovery checks
+that the same trigger still has a launched fire for that run before restoring
+or cancelling it. If the predecessor already finished, the replacement can
+proceed without another cancellation.
 
 ## Results close the loop
 
@@ -184,7 +185,8 @@ claim settles the displaced reservation inside its claim transaction.
 
 ## Buffered compensation is atomic
 
-`claimPending` consumes the pending pointer when it reserves buffered work.
+`claimPending` clears only the occurrence it reserved. If lease recovery
+re-arms a newer occurrence during that claim, the newer one stays pending.
 If dispatch fails, `restorePending({ triggerId, occurrence, reservationId })`
 restores the pointer and releases only that matching unfinished reservation in
 one transaction. It coalesces with newer pending work. A failed write retains
@@ -208,14 +210,17 @@ drag it backwards and replay settled work.
 **The scheduler's watermark is per process and advances only past dispatched
 work.** It moves to the boundary the tick reached, but only past occurrences the
 tick finished dispatching. A claim or a dispatch that failed leaves its
-occurrence available to a later poll, which is what stops a transient store
-failure from silently losing a boundary.
+occurrence available to a later poll. That trigger stops at the failure so
+a later claim cannot advance its durable cursor past the missed occurrence.
+Other triggers continue independently.
 
 The two are different questions. `lastFiredAt` answers "what does this trigger
 owe after downtime". The in-process watermark answers "what has this process
 already handled since it started", and a fresh process has none, which is why
 first sight of a trigger establishes one and computes catch-up from `lastFiredAt`,
-or from `registeredAt` for a trigger that never fired. A bound breach abandons the backlog, never the
+or from `registeredAt` for a trigger that never fired. After a pause, both
+cursors start no earlier than `resumedAt` so a fresh tick skips the pause.
+A bound breach abandons the backlog, never the
 current occurrence: every poll, the first included, dispatches the current
 occurrence subject to overlap. See [Overlap and catch-up](./policies.md).
 

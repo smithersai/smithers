@@ -279,6 +279,10 @@ that changes from outside goes in without coming back out as an edit.
   moves. `collaborators` (`@smthrs/ui`'s `Collaborator`) draws everyone else's
   carets and selections in their colors, flagged with their names, with
   `@smthrs/ui`'s styles on the page. `readOnly` shows the text without editing.
+  Selections and collaborator carets count UTF-16 code units in the file text,
+  so the start of `b` in `"a\r\nb"` is offset 3. Typing `!` after `b` reports
+  `"a\r\nb!"` with base `"a\r\nb"` and caret 5. New lines use the file's
+  first line ending, or LF for a single line. Other line endings stay intact.
 - `LiveMarkdownEditor` is `MarkdownEditor` over a shared document: an outside
   `value` goes in through `setMarkdown`, which keeps the caret. It takes every
   other `MarkdownEditor` prop. It draws no carets: the editor shows rendered

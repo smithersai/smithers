@@ -82,9 +82,9 @@ export const FlowNode = memo(function FlowNode({ data }: NodeProps) {
 
         <div className="fl-node-tag">{spec.title === spec.tag || spec.kind === "trigger" ? spec.summary || spec.id : spec.tag}</div>
 
-        {busy && caption ? (
+        {(busy || state === "failed") && caption ? (
           <div className="fl-node-caption">
-            <span className="fl-node-caret" aria-hidden="true" />
+            {busy ? <span className="fl-node-caret" aria-hidden="true" /> : null}
             {caption}
           </div>
         ) : null}

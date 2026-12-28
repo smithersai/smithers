@@ -402,8 +402,10 @@ and how much it has free, and says to free space on it.
 Each step runs under the tool versions its job sets up, so a matrix over Node
 18 and 20 tests both. Steps that need different versions run on separate
 machines of the generated workflow, and a result made under one version is
-never reused for another. A step does not wait for a job that runs under other
-versions: both run, and the workflow fails when either fails.
+never reused for another. A job with `needs` must wait for every variant of the
+required job. If the generated workflow would place them on separate
+runners, Smithers CI refuses to generate it. Keep that dependency in
+the original workflow.
 
 ### A runner's variables
 

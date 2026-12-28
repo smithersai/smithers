@@ -6,6 +6,7 @@
 import { Cause, Deferred, Effect, Exit, Fiber, Option, Queue, Scope, Stream } from "effect"
 import { describe, expect, test } from "vitest"
 import { JournalCollection } from "../src/index.ts"
+import { applications } from "../src/internal/journalReceipts.ts"
 import { id, Note, note } from "./fixtures.ts"
 
 type Change = JournalCollection.RowChange<Note, string>
@@ -88,6 +89,18 @@ const run = <A, E>(program: Effect.Effect<A, E, Scope.Scope>) => Effect.runPromi
 const texts = (rows: ReadonlyArray<Note>) => rows.map(({ id, text }) => `${id}:${text}`).sort()
 
 describe("JournalCollection", () => {
+  test("the first write starts the projection without a preload or subscriber", async () => {
+    const local = projection()
+    await run(Effect.gen(function*() {
+      const collection = yield* notes(local)
+      const transaction = yield* collection.insert(note("a", 1))
+      yield* transaction.persisted.pipe(Effect.timeout(2_000))
+      yield* collection.reached(1).pipe(Effect.timeout(2_000))
+      expect(texts(yield* collection.toArray)).toEqual(["a:a"])
+    }))
+    expect(local.subscribers.size).toBe(0)
+  })
+
   test("hydrates from the projection's rows and is ready", async () => {
     const local = projection([note("a", 1), note("b", 2)])
     const [rows, status] = await run(Effect.gen(function*() {
@@ -146,6 +159,96 @@ describe("JournalCollection", () => {
       expect(yield* collection.get("a")).toEqual(Option.none())
       expect(local.through()).toBe(3)
     }))
+  })
+
+  test("an accepted batch unblocks its submit but its public cursor waits for visible rows", async () => {
+    const local = projection()
+    await run(Effect.gen(function*() {
+      const answer = yield* Deferred.make<number>()
+      const collection = yield* notes(local, () => Deferred.await(answer))
+      yield* collection.preload
+      const written = yield* collection.insert(note("a", 1))
+      const through = local.commit([
+        { type: "insert", value: note("a", 1) },
+        { type: "insert", value: note("b", 2) }
+      ])
+      const waiting = yield* collection.reached(through).pipe(Effect.forkChild)
+      yield* Effect.sleep(20)
+      expect(waiting.pollUnsafe()).toBeUndefined()
+      expect(yield* collection.committed).toBe(0)
+      expect(yield* collection.get("b")).toEqual(Option.none())
+      yield* Deferred.succeed(answer, through)
+      yield* Fiber.join(waiting).pipe(Effect.timeout(2_000))
+      expect(texts(yield* collection.toArray)).toEqual(["a:a", "b:b"])
+      yield* written.persisted.pipe(Effect.timeout(2_000))
+    }))
+  })
+
+  test("installation receipts publish in order and a rejected receipt blocks every later cursor", async () => {
+    const installed: number[] = []
+    const errors: unknown[] = []
+    const receipts = applications((n) => installed.push(n), (error) => errors.push(error))
+    let release!: () => void
+    receipts.observe(
+      1,
+      new Promise<void>((resolve) => {
+        release = resolve
+      })
+    )
+    receipts.observe(2, true)
+    expect(installed).toEqual([])
+    release()
+    await receipts.drain()
+    expect(installed).toEqual([1, 2])
+    const error = new Error("application refused")
+    receipts.observe(3, Promise.reject(error))
+    receipts.observe(4, Promise.resolve())
+    await receipts.drain()
+    receipts.observe(5, true)
+    receipts.observe(6, Promise.reject(new Error("another failed receipt")))
+    await receipts.drain()
+    expect(errors).toEqual([error])
+    expect(installed).toEqual([1, 2])
+  })
+
+  test.each(["running", "closed"])("a rejected installation respects a %s journal run", async (state) => {
+    await run(
+      Effect.gen(function*() {
+        const local = projection([note("a", 1)])
+        const collection = yield* notes(local)
+        const db = collection.tanstack
+        const { sync } = db.config.sync
+        const started = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+        const observed = yield* Deferred.make<void>()
+        // Abort the actual TanStack commit. Hold its receipt until the reader is waiting or the run has closed.
+        db.config.sync.sync = (params) =>
+          sync({
+            ...params,
+            commit: () => {
+              const receipt = params.commit(AbortSignal.abort())
+              Deferred.doneUnsafe(started, Exit.void)
+              return Promise.resolve(receipt).then(() => undefined, async (error) => {
+                await Effect.runPromise(Deferred.await(release))
+                Deferred.doneUnsafe(observed, Exit.void)
+                throw error
+              })
+            }
+          })
+        db.startSyncImmediate()
+        yield* Deferred.await(started)
+        expect(yield* collection.committed).toBeUndefined()
+        const waiting = yield* Effect.forkChild(Effect.flip(collection.initialSync))
+        if (state === "closed") yield* Effect.promise(() => db.cleanup())
+        yield* Deferred.succeed(release, undefined)
+        yield* Deferred.await(observed)
+        const stopped = yield* Fiber.join(waiting)
+        yield* eventually(() => local.subscribers.size === 0)
+        expect(stopped.reason).toBe(state === "closed" ? "closed" : "failed")
+        expect(db.status).toBe(state === "closed" ? "cleaned-up" : "error")
+        expect(yield* collection.committed).toBeUndefined()
+      }).pipe(Effect.timeout(3_000))
+    )
   })
 
   test("settles at once when the collection already holds the answer", async () => {
@@ -352,7 +455,29 @@ describe("JournalCollection", () => {
         source: { batches, submit }
       })
 
-    test("H1: closing the scope interrupts an in-flight submit and rolls its write back", async () => {
+    test("closing an idle collection releases cursor waiters without starting the source", async () => {
+      const local = projection()
+      await Effect.runPromise(Effect.gen(function*() {
+        const scope = yield* Scope.make()
+        const collection = yield* Scope.provide(notes(local), scope)
+        const waiting = yield* Effect.forkChild(Effect.flip(collection.initialSync), { startImmediately: true })
+        expect(local.subscribers.size).toBe(0)
+        yield* Scope.close(scope, Exit.void)
+        expect((yield* Fiber.join(waiting).pipe(Effect.timeout(2_000))).reason).toBe("closed")
+        expect((yield* Effect.flip(collection.reached(1))).reason).toBe("closed")
+      }))
+    })
+
+    test("an empty source ends both preload and the initial cursor wait", async () => {
+      await run(Effect.gen(function*() {
+        const collection = yield* journal(Stream.empty, () => Effect.never)
+        const failed = yield* Effect.flip(collection.preload).pipe(Effect.timeout(2_000))
+        expect(failed._tag).toBe("LoadFailed")
+        expect((yield* Effect.flip(collection.initialSync)).reason).toBe("ended")
+      }))
+    })
+
+    test.each([true, false])("scope close interrupts an in-flight submit (preload %s)", async (preload) => {
       const result = await Effect.runPromise(Effect.gen(function*() {
         const started = yield* Deferred.make<void>()
         let interrupted = false
@@ -366,7 +491,7 @@ describe("JournalCollection", () => {
             )),
           scope
         )
-        yield* collection.preload
+        if (preload) yield* collection.preload
         const written = yield* collection.insert(note("b", 2))
         yield* Deferred.await(started)
         yield* Scope.close(scope, Exit.void)
@@ -374,6 +499,28 @@ describe("JournalCollection", () => {
         return { reason: stoppedReason(settled), interrupted }
       }))
       expect(result).toEqual({ reason: "closed", interrupted: true })
+    })
+
+    test.each(["ended", "failed"])("a source that %s interrupts and joins a never-ending submit", async (reason) => {
+      await run(Effect.gen(function*() {
+        const source = yield* controlled()
+        const started = yield* Deferred.make<void>()
+        let finalized = false
+        const collection = yield* journal(source.batches, () =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Effect.never),
+            Effect.ensuring(Effect.sync(() => void (finalized = true)))
+          ))
+        yield* collection.preload
+        const write = yield* collection.insert(note("a", 1))
+        yield* Deferred.await(started)
+        if (reason === "ended") yield* Queue.end(source.queue)
+        else yield* Queue.failCause(source.queue, Cause.die(new Error("source stopped")))
+        const exit = yield* Effect.exit(write.persisted).pipe(Effect.timeout(2_000))
+        expect(stoppedReason(exit)).toBe(reason)
+        expect(finalized).toBe(true)
+        expect(yield* collection.get("a")).toEqual(Option.none())
+      }))
     })
 
     test("H1: a write waiting for a cursor rolls back when the stream fails", async () => {

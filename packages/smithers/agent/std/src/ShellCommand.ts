@@ -157,6 +157,38 @@ export const capabilities = [capability("proc:spawn", "*")]
  */
 export const flow = { name, description, input: Input, output: Output, capabilities, effects } as const
 
+// These observations are advice for the caller, never a verdict on whether
+// a check ran. Keep raw process bytes separate and do no extra IO on failure.
+const recoveryContext = (
+  workdir: string | undefined,
+  result: Pick<Exec.ExecResult, "exitCode" | "stdout" | "stderr">
+): ReadonlyArray<string> => {
+  if (result.exitCode === 0) return []
+  const err = result.stderr.slice(0, 2048)
+  const emptySuite = /(?:^|\n)(?:error: )?no (?:test files|tests) found\b/i
+  let check: string
+  if (result.exitCode === 127 && /: (?:command )?not found(?:\r?\n|$)|: command not found: /i.test(err)) {
+    check = "executable lookup in the command environment"
+  } else if (emptySuite.test(err) || emptySuite.test(result.stdout.slice(0, 2048))) {
+    check = "test discovery and the filter relative to the starting directory"
+  } else if (/\b(?:unknown|unrecognized|invalid) (?:option|flag)\b/i.test(err)) {
+    check = "supported options for the installed version"
+  } else if (/\bno such file or directory\b/i.test(err)) {
+    check = "relative paths from the starting directory"
+  } else {
+    return []
+  }
+
+  // Only repeat short, plain relative directory names already supplied by
+  // the caller. Host paths, shell text and process output stay out of hints.
+  const context = workdir === undefined
+    ? "Using default workdir"
+    : /^[a-zA-Z0-9._-][a-zA-Z0-9._/-]{0,63}$/.test(workdir) && !workdir.split("/").includes("..")
+    ? `Requested workdir "${workdir}"`
+    : "Using explicit workdir"
+  return [`Check ${check}. ${context}.`]
+}
+
 /**
  * Executes a shell command through the permission-aware kernel service and
  * renders the Codex model-facing output format.
@@ -206,6 +238,7 @@ export const run = Effect.fn("ShellCommand.run")(function*(
     exitCode: result.value.exitCode,
     output: [
       ...captureNotices,
+      ...(result.timedOut ? [] : recoveryContext(input.workdir, result.value)),
       formatExecOutputForModel({
         durationSeconds,
         exitCode: result.value.exitCode,

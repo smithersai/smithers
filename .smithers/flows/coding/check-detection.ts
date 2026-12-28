@@ -57,14 +57,19 @@ export const checkCommands = (tree: Tree): ReadonlyArray<CheckCommand> => {
       ["build", ["build"]]
     ] as const
   ) {
-    const name = names.find((candidate) => typeof declared[candidate] === "string")
-    if (name !== undefined && !/no test specified/.test(String(declared[name]))) {
+    // A blank script must not shadow a real alias or a Makefile target.
+    const name = names.find((candidate) => {
+      const script = declared[candidate]
+      return typeof script === "string" && script.trim() !== "" && !/no test specified/.test(script)
+    })
+    if (name !== undefined) {
       add(kind, [pm, "run", name], "package.json")
     }
   }
   const makefile = read(tree, "Makefile") ?? ""
   for (const kind of ["test", "lint", "build"] as const) {
-    if (new RegExp(`^${kind}\\s*:`, "m").test(makefile)) add(kind, ["make", kind], "Makefile")
+    // Match single- and double-colon rules, excluding :=, ::= and :::= assignments.
+    if (new RegExp(`^${kind}\\s*:(?!:*=)`, "m").test(makefile)) add(kind, ["make", kind], "Makefile")
   }
   if (has(tree, "Cargo.toml")) {
     add("test", ["cargo", "test", "--quiet"], "Cargo.toml")
@@ -76,8 +81,7 @@ export const checkCommands = (tree: Tree): ReadonlyArray<CheckCommand> => {
     add("lint", ["go", "vet", "./..."], "go.mod")
     add("build", ["go", "build", "./..."], "go.mod")
   }
-  if (has(tree, "pyproject.toml") || has(tree, "setup.py") || has(tree, "pytest.ini")) {
-    add("test", ["python3", "-m", "pytest", "-q"], has(tree, "pyproject.toml") ? "pyproject.toml" : "setup.py")
-  }
+  const python = ["pyproject.toml", "setup.py", "pytest.ini"].find((path) => has(tree, path))
+  if (python !== undefined) add("test", ["python3", "-m", "pytest", "-q"], python)
   return commands
 }

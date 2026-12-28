@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect"
 import * as Metric from "effect/Metric"
 import * as Option from "effect/Option"
 import type * as SqlClient from "effect/sql/SqlClient"
+import { TestClock } from "effect/testing"
 import { CacheStore } from "../src/CacheStore.ts"
 import * as CacheStoreLive from "../src/CacheStore.ts"
 import * as CacheStoreMetrics from "../src/CacheStoreMetrics.ts"
@@ -87,4 +88,52 @@ describe("CacheStoreMetrics", () => {
         expect(yield* count(CacheStoreMetrics.hit)).toBe(1)
       }))
     }))
+
+  const recordedBy = { runId: entry.recordedRunId, eventSeq: entry.recordedEventSeq }
+  const fresh = { ...entry, createdAtMs: 5000 }
+  const maxAgeMs = 1000
+
+  it.effect.each([
+    { name: "cold bounded hit", selector: { maxAgeMs }, stale: false, shared: true, misses: 2, hits: 0 },
+    { name: "expired head", selector: { maxAgeMs }, stale: true, shared: true, misses: 1, hits: 1 },
+    { name: "fenced import", selector: { recordedBy }, stale: false, shared: true, misses: 1, hits: 1 },
+    { name: "absent exact record", selector: { recordedBy, maxAgeMs }, stale: false, shared: false, misses: 2, hits: 0 }
+  ])(
+    "counts each local SQL read for a $name",
+    ({ selector, stale, shared, misses, hits }) =>
+      migrated(Effect.gen(function*() {
+        const local = yield* CacheStore
+        if (stale) yield* local.put({ ...entry, recordedRunId: "older" })
+        yield* TestClock.adjust("5 seconds")
+        const answer = shared ? Option.some(fresh) : Option.none<CacheStoreLive.CacheEntry>()
+        const remote = CacheStoreLive.makeNoop({ get: () => Effect.succeed(answer) })
+        const combined = CombinedCacheStore.make({ local, remote })
+        expect(yield* combined.get(entry.keyDigest, selector)).toEqual(answer)
+        expect(yield* count(CacheStoreMetrics.miss)).toBe(misses)
+        expect(yield* count(CacheStoreMetrics.hit)).toBe(hits)
+        expect(yield* count(CacheStoreMetrics.put.Inserted)).toBe(Number(stale) + Number(shared))
+      }))
+  )
+
+  it.effect("keeps the expired head when the local tier cannot import a replacement", () =>
+    migrated(Effect.gen(function*() {
+      const local = yield* CacheStore
+      yield* local.put(entry)
+      yield* TestClock.adjust("5 seconds")
+      const remote = CacheStoreLive.makeNoop({ get: () => Effect.succeed(Option.some(fresh)) })
+      const combined = CombinedCacheStore.make({ local: { ...local, importHead: undefined }, remote })
+      expect(yield* combined.get(entry.keyDigest, { maxAgeMs })).toEqual(Option.some(fresh))
+      expect(yield* local.get(entry.keyDigest)).toEqual(Option.some(entry))
+      expect(yield* count(CacheStoreMetrics.put.Inserted)).toBe(1)
+    })))
+
+  it.effect("still refuses an expired exact record that appears during a read without write-back", () =>
+    migrated(Effect.gen(function*() {
+      const local = yield* CacheStore
+      yield* TestClock.adjust("5 seconds")
+      const remote = CacheStoreLive.makeNoop({ get: () => local.put(entry).pipe(Effect.as(Option.some(fresh))) })
+      const combined = CombinedCacheStore.make({ local: { ...local, importHead: undefined }, remote })
+      expect(yield* combined.get(entry.keyDigest, { recordedBy, maxAgeMs })).toEqual(Option.none())
+      expect(yield* local.get(entry.keyDigest)).toEqual(Option.some(entry))
+    })))
 })

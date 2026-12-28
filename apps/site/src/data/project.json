@@ -11,6 +11,12 @@
   },
   "install": {
     "cli": "npm install -g @smthrs/cli@1.0.0-rc.29",
+    "terminal": {
+      "node": "26.15.1",
+      "openaiLogin": "export SMITHERS_OPENAI_AUTH=chatgpt",
+      "start": "smthrs tui",
+      "task": "Find an untested edge case, add a test for it, then run the tests and show me the result."
+    },
     "getStarted": [
       "smthrs init change",
       "smthrs flow start change"

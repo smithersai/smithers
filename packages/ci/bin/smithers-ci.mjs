@@ -414,7 +414,7 @@ const localHelp = new Map([
   ["resume", "resume ID [--json]"],
   ["setup", "setup [--hosted | --bun [--workflow=FILE...]] [--check]"],
   ["reproduce", "reproduce [COMMIT_SHA] [--json]"],
-  ["compare", "compare [--whatsabi]"],
+  ["compare", "compare [--whatsabi | --evidence WORKFLOW RESULTS [--require-reuse | --require-change]]"],
   ["github", "github start|finish"],
   ["mcp", "mcp [--allow-run]"]
 ])
@@ -423,7 +423,7 @@ const localToolsFooter = `\nLocal tools
   bench               Pilot one commit here or with --background
   status, report      Inspect a saved benchmark by ID
   stop, resume        Control a saved benchmark by ID
-  compare             Print a comparison workflow (optional --whatsabi)
+  compare             Print comparison YAML or compare local evidence (--evidence WORKFLOW RESULTS)
   github              Publish a trusted GitHub workflow report
   setup               Configure GitHub Actions or Smithers-hosted CI
   reproduce           Rerun failed checks locally without cache

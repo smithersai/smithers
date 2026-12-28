@@ -38,6 +38,11 @@
 
 ### Fixed
 
+- A durable queue worker now delivers a synchronous handler exception to the
+  waiting caller as a defect, just as it does for an Effect that dies.
+- A failed contender no longer settles a durable race while another contender
+  is parked on a signal or timer. Previously recorded results still replay.
+
 - `RetryPolicy.decide` treats a failure's `retryAfterMillis` as a floor under
   the policy's backoff instead of a replacement for it. A server that kept
   answering `Retry-After: 0`, or a date in the past, made the engine re-dispatch

@@ -170,7 +170,7 @@ const host = (world: World, hostId: string, options: HostOptions = {}) => {
 
 /** Runs `effect` on one host, which stops when the effect ends. */
 const onHost = (...args: Parameters<typeof host>) => <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(Effect.provide(host(...args)), Effect.scoped)
+  effect.pipe(Effect.provide(Layer.fresh(host(...args))), Effect.scoped)
 
 const row = (runId: string) => Effect.flatMap(RunStore.RunStore, (store) => store.get(runId))
 
@@ -270,16 +270,41 @@ describe("a cancelled execution's durable cleanup", () => {
             yield* settles("torn", "cancelled")
             yield* settles("cancel:2", "completed")
             expect(JSON.parse((yield* row("torn")).stateJson).cancellation.run).toBe("cancel:2")
-            // Later sweeps find nothing left to start.
+            // A later cancellation proves that the second host actually swept
+            // the queue even when the first host had already completed cleanup.
+            const runtime = yield* FlowRuntime.FlowRuntime
+            yield* runtime.execute(Waits, { executionId: "witness", payload: { job: 6 }, discard: true })
+            yield* settles("witness", "suspended")
+            yield* requestCancel("witness")
             yield* TestClock.adjust("31 seconds")
+            yield* settles("cancel:6", "completed")
             expect((yield* row("cancel:2")).status).toBe("completed")
           }).pipe(onHost(world, "second"))
-          expect(world.stops).toEqual([2])
+          expect(world.stops).toEqual([2, 6])
           // Closing the run never re-entered its body.
-          expect(world.begun).toEqual([2])
+          expect(world.begun).toEqual([2, 6])
         })
       )
   )
+
+  it("starts cleanup once when two live hosts can sweep a parked cancellation", () =>
+    scenario((world) =>
+      Effect.gen(function*() {
+        yield* Effect.gen(function*() {
+          yield* parkWaiting(world, "shared", 7)
+          // Both engines stay registered until the cleanup settles.
+          yield* Effect.gen(function*() {
+            yield* requestCancel("shared")
+            yield* TestClock.adjust("1 second")
+            yield* settles("shared", "cancelled")
+            yield* settles("cancel:7", "completed")
+            yield* TestClock.adjust("31 seconds")
+          }).pipe(onHost(world, "second"))
+        }).pipe(onHost(world, "first"))
+        expect(world.stops).toEqual([7])
+        expect(world.begun).toEqual([7])
+      })
+    ))
 
   it("does not start for a run whose live host lost its lease, and does once that run is cancelled", () =>
     scenario((world) =>
@@ -313,6 +338,8 @@ describe("a cancelled execution's durable cleanup", () => {
           yield* settles("cancel:3", "completed")
         }).pipe(onHost(world, "only", { renews: () => renews }))
         expect(world.stops).toEqual([3])
+        expect(world.begun).toEqual([3])
+        expect(world.dropped).toEqual([3])
       })
     ))
 

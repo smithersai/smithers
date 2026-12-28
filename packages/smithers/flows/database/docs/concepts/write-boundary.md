@@ -83,6 +83,12 @@ short, non-failing process-local update. It runs once, after the outermost
 commit, outside the SQL retry loop. Failed attempts discard their updates;
 a caught savepoint failure discards only that savepoint's updates.
 
+If cancellation arrives while SQL commits, the caller can observe an
+interruption even though the rows committed. The writer still runs the
+updates once, after releasing its permit. A savepoint released during
+cancellation passes its updates to the parent, which publishes them only
+if it commits.
+
 Store implementations should pass their captured SQL client as the second
 argument: `DurableWriter.afterCommit(update, sql)`. This prevents an unrelated
 database's nested transaction from publishing an update before its own

@@ -2,9 +2,8 @@
 
 Release candidate scope, host requirements and compatibility review are defined in the [library support policy](https://github.com/smithersai/smithers/blob/main/RELEASE_SUPPORT.md).
 
-This package declares `effect` as an exact `4.1.1` peer dependency. Install one
-`effect` release at that version so all Smithers packages share one Effect
-runtime.
+The `effect` peer range is `^4.1.1`. This workspace tests `4.1.1`.
+Use one copy of `effect` across the application so services share a runtime.
 
 **Documentation:** https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/run-store/docs
 
@@ -32,7 +31,7 @@ test.
 npm install @smthrs/run-store@next effect
 ```
 
-`effect` is a peer dependency at exactly `4.1.1`. Two copies of `effect` in
+`effect` is a peer dependency in the range `^4.1.1`. Two copies of `effect` in
 one program are two sets of service tags, so a store layer built against one
 copy cannot be provided to a program holding the other.
 
@@ -140,8 +139,12 @@ the matching `@smthrs/run-store/*` subpath. The
 | `RunStore`        | The run lifecycle: create, read, cancel, the six claim operations, heartbeat, and owned transitions, with `layer` over `SqlConsensus` and `layerWith` over an injected strategy. |
 | `AttemptStore`    | Fenced step attempts: start, heartbeat with a checkpoint, finish, patch, and read, with its policy options.                                                                      |
 | `Ownership`       | `OwnerId` and `LivenessEvidence` from the journal, the lease checks, and the heartbeat supervision loop.                                                                         |
-| `RunStoreMetrics` | `flows_run_claims`, `flows_run_heartbeats`, and `flows_run_transitions`, attributed by operation and outcome.                                                                    |
+| `RunStoreMetrics` | `flows_run_claims`, `flows_run_heartbeats`, `flows_run_transitions`, `flows_run_cancellations`, and `flows_run_creations`.                                                       |
 | `Migrations`      | The `flows_runs` and `flows_attempts` migration set, and the runner and layer that install the journal's set ahead of it.                                                        |
+
+Every counter carries `outcome`. Claims and cancellations also carry `op`.
+Transitions include the requested target status as `to`. See
+[Observe store outcomes](./docs/guides/observe-outcomes.md) for the label values.
 
 The root and those subpaths are driver-neutral and bundle for the browser.
 Two subpaths are not namespaces of the root:

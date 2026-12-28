@@ -166,10 +166,25 @@ milliseconds. It overlaps the target duration. A previously remembered
 failure adds `, on an earlier run` to the storage reason and has no timer.
 Older receipts without a timer cannot establish the discarded duration.
 
+Vitest targets and NodeTest entrypoints that emit Vitest file timings can
+include `slowestTest`. When an entrypoint runs several backends, the result
+identifies the longest single file run across them. The times for the same
+file on different backends stay separate. Its `key` is the lowercase
+SHA-256 hex digest of the package-relative path with forward slashes.
+Its `ms` is the longest file time of at least one second reported in the
+final attempt. Match the key against files in the tested revision. This
+optional measurement excludes discarded attempts and can be absent if
+the reporter emits no recognizable file rows. File times overlap target
+time and should never be added to it.
+
 A file batch uses the first file as its target label. When another file
 fails, the terminal names the relative paths reported by Vitest before
 the original error. This hint comes from redacted output and never changes
-the target identity, verdict or results file.
+the target identity or verdict. A failed Vitest target can include
+`failedTestKey` in its results file. This lowercase SHA-256 hex digest
+identifies the first recognized failing test path in the final attempt.
+Match it against UTF-8 package-relative paths with forward slashes at the
+tested revision. A failed group’s duration includes all its files.
 
 When the discarded run reports failed suites, the current `not cached`
 line lists recognized relative test paths from Vitest and storage matrix
@@ -178,6 +193,10 @@ the verdict. A remembered failure has no new test output to report.
 If a path was recognized, `discardedTestKey` is the lowercase hex SHA-256
 of the first such package-relative path (UTF-8 with forward slashes).
 Match it only against tests in the target package at the recorded revision.
+When the storage matrix identifies a case for that file, `discardedCase`
+adds the `backend` (`sqlite` or `postgres`), one-based `index` and `total`
+cases reported for the file. Use the same revision and backend when
+reproducing the failure. Case positions can change between revisions.
 This diagnostic identifies a reported file. It does not establish a cause
 or change the verdict. No path, assertion or title is copied into this field.
 

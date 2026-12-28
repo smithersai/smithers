@@ -115,7 +115,7 @@ export function syntax(path, text, symbols = false) {
     if (ts.isCallExpression(n)) {
       const op = n.expression.getText(file)
       const importing = n.expression.kind === ts.SyntaxKind.ImportKeyword
-      if (importing || /^(require|require.resolve|vi\.(mock|doMock|importActual))$/.test(op)) {
+      if (importing || /^(require|require.resolve|vi\.(mock|doMock|importActual|importMock))$/.test(op)) {
         const arg = unwrap(n.arguments[0])
         if (literal(arg)) {
           edges.push([arg.text])

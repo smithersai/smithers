@@ -13,6 +13,7 @@ import { checkoutOf, nodeProgram, smthrsCommand } from "../cli/Install.ts"
 import { type Environment, split } from "../cli/Restart.ts"
 import { saveLocalRunReport } from "../cli/Saved.ts"
 import { RunRecord, verdictOf } from "../contract/RunRecord.vibe"
+import { keepVariable } from "../generate/Kept.vibe"
 import type { CandidateTarget, PredictiveMode, PredictiveObservation, Stage } from "../predictive/Contract.ts"
 import type { VerificationRecord } from "../predictive/Drift.ts"
 import { planFromStore, recordObservationsSafely } from "../predictive/Engine.vibe"
@@ -23,6 +24,7 @@ import { extractLiveSnapshot } from "../predictive/Snapshot.ts"
 import { layerFile, PredictiveStore } from "../predictive/Store.vibe"
 import { gitArguments } from "../replay/Git.vibe"
 import { startReporting } from "./GitHub.vibe"
+import { outputAvailable, outputName, publishOutput } from "./Output.ts"
 import { attemptOutcomes, canPassLabels, fingerprint, packPriorityEnv, parse, platform, runtimeIdentity } from "./Platform.ts"
 import { cachePipe, eligible, githubRepository } from "./Cache.ts"
 import { rememberFailure, reproduceTargets } from "./Reproduction.vibe"
@@ -30,7 +32,7 @@ import * as Processes from "./Progress.vibe"
 import { type Observations, priority, readHistory, selected, selectedLabels, verified } from "./Selection.vibe"
 
 const usage =
-  "smithers-ci check [--base REF] [--jobs N] [--fast] [--predict] [--shadow] [--stage STAGE] [--remote POOL [--workers N]] [--no-cache] [--json]"
+  "smithers-ci check [--base REF] [--jobs N] [--fast] [--predict] [--shadow] [--stage STAGE] [--remote POOL [--workers N]] [--output-machine NAME --output-root DIR] [--no-cache] [--json]"
 const stages = new Set<string>(["agent", "local", "draft", "pr", "merge", "release"])
 error CheckFailed { message: string }
 error CheckUsage
@@ -152,9 +154,15 @@ effect function verify(args: ReadonlyArray<string>, directory: string, environme
   const opts = try Effect.try({ try: () => parse(args), catch: () => new CheckUsage() })
   if (opts.help) {
     try Console.log(usage)
+    try Console.log("Use the machine from .smithers/WORKSPACE.smithers and an absent top-level directory, e.g. --output-machine ci.yml:build --output-root lib.")
     return 0
   }
+  const machine = opts["output-machine"]
+  const root = opts["output-root"]
   if (
+    (machine === undefined) !== (root === undefined) ||
+    (machine !== undefined && (!machine.trim() || /\p{Cc}/u.test(machine))) ||
+    (root !== undefined && (!(try Effect.try(() => outputName(root))) || opts.base !== undefined || opts.remote !== undefined)) ||
     (opts.jobs !== undefined && !/^[1-9][0-9]{0,3}$/.test(opts.jobs)) ||
     (opts.workers !== undefined && (!opts.remote || !/^[1-9][0-9]{0,3}$/.test(opts.workers) || Number(opts.workers) > 1024)) ||
     (opts.remote !== undefined && !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(opts.remote)) ||
@@ -165,6 +173,9 @@ effect function verify(args: ReadonlyArray<string>, directory: string, environme
   const fs = try FileSystem.FileSystem
   const path = try Path.Path
   const cwd = checkoutOf(directory)
+  if (root !== undefined && !(try Effect.try(() => outputAvailable(cwd, root)))) {
+    throw new CheckFailed({ message: "Output root already exists. Choose an absent top-level directory." })
+  }
   const env = split(environment, try sync(platform)).short
   effect function git(...params: Array<string>) {
     return (try capture("git", gitArguments(params), cwd, env)).trim()
@@ -189,6 +200,7 @@ effect function verify(args: ReadonlyArray<string>, directory: string, environme
   const reporting = try startReporting(revision, environment, start, !replay && changes === "")
   const temp = try fs.makeTempDirectoryScoped({ prefix: "smithers-live-" })
   const result = path.join(temp, "result.json")
+  const kept = path.join(temp, "machine")
   let base: string | undefined
   if (opts.base !== undefined) {
     const ref = try git("rev-parse", "--verify", "--end-of-options", opts.base + "^{commit}")
@@ -210,7 +222,8 @@ effect function verify(args: ReadonlyArray<string>, directory: string, environme
   // Safer shadow mode takes precedence whenever both --shadow and --predict are set.
   const requestedMode: PredictiveMode = opts.shadow === true ? "shadow" : "prioritize"
 
-  const affected = base && !replay ? ["affected", "ci", "//...", "--base", base] : undefined
+  // Only a full run can supply the final state of the requested machine.
+  const affected = base && !replay && root === undefined ? ["affected", "ci", "//...", "--base", base] : undefined
   effect function readDiff() {
     if (!usePredictive) return undefined
     return base !== undefined
@@ -329,6 +342,8 @@ effect function verify(args: ReadonlyArray<string>, directory: string, environme
       SMITHERS_CI_SUPPRESS_SAVED_REPORT: "1",
       ...(affected !== undefined && labels === undefined ? { SMITHERS_CI_RECEIPT: "selection" } : {})
     }
+    // Restore observed writes on hits. The whole checkout must go to private scratch space.
+    if (machine !== undefined) runEnv[keepVariable] = try Effect.try(() => JSON.stringify({ [machine]: kept }))
     const disablePeers = replay !== undefined || opts["no-cache"] === true || opts.remote !== undefined || opts.stage === "agent"
     const cache = cachePipe(environment, stage, disablePeers, exe)
     const explicit = environment.SMITHERS_CACHE_URL !== undefined || environment.SMITHERS_CACHE_TOKEN !== undefined ||
@@ -367,7 +382,12 @@ effect function verify(args: ReadonlyArray<string>, directory: string, environme
     git("rev-parse", "--verify", "HEAD")
   ], { concurrency: "unbounded" })
   const stale = before !== (try tryPromise(() => fingerprint(cwd, after))) || afterRevision !== revision
-  const ok = !stale && verified(code, record, labels)
+  const passed = !stale && verified(code, record, labels)
+  const files = passed && root !== undefined
+    ? tryPromise(() => publishOutput(kept, cwd, root)) catch () => 0
+    : undefined
+  const ok = passed && files !== 0
+  if (files === 0) try log("Could not publish output. Check the machine name and that the directory contains only regular files and directories.")
   if (stale) try log("Checkout changed during verification. Rerun checks against the current files.")
   const shadowWouldSkip = predictivePlan === undefined
     ? []
@@ -388,6 +408,9 @@ effect function verify(args: ReadonlyArray<string>, directory: string, environme
     ...(record.peerCache === undefined ? {} : { peerCache: record.peerCache }),
     revision,
     elapsedMs: (try Clock.currentTimeMillis) - start,
+    dirty: changes !== "",
+    cacheEnabled: opts["no-cache"] !== true,
+    ...(files === undefined ? {} : { output: { machine, root, files } }),
     ok,
     stale,
     ...(firstFailureMs !== undefined && record.results.some((item) => item.status === "failed") ? { firstFailureMs } : {}),
@@ -410,7 +433,13 @@ effect function verify(args: ReadonlyArray<string>, directory: string, environme
           ...(affectedTestFiles.length > 0 ? { affectedTestFiles } : {})
         }
       }),
-    results: record.results.map(({ label, status, durationMs }) => ({ label, status, durationMs }))
+    results: record.results.map((item) => ({
+      label: item.label,
+      status: item.status,
+      key: item.key,
+      verdict: verdictOf(item),
+      durationMs: item.durationMs
+    }))
   }
   if (!stale && !replay) {
     if (!ok) {

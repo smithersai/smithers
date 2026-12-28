@@ -234,6 +234,26 @@ test("legacy quickstart and support matrix URLs point to their respective guides
   ]).failures, [])
 })
 
+test("Starlight edit links resolve each page from the site root", () => {
+  const config = readFileSync(new URL("../astro.config.mjs", import.meta.url), "utf8")
+  const base = config.match(/editLink:\s*\{\s*baseUrl:\s*"([^"]+)"/)?.[1]
+  assert.ok(base, "Starlight edit link base")
+  // Starlight appends the entire site-relative source path for pages without an editUrl override.
+  for (const file of ["src/content/docs/docs/reference/http-api.mdx", "src/content/docs/changelogs/1.0.0-rc.29.md"]) {
+    assert.equal(new URL(file, base).href, `https://github.com/smithersai/smithers/edit/main/apps/site/${file}`)
+  }
+})
+
+test("the built site rejects a repeated Starlight source directory in edit links", (t) => {
+  const base = "https://github.com/smithersai/smithers/edit/main/apps/site/src/content/docs/"
+  const page = (file) => `<a href="${base}${file}">Edit this page</a>`
+  const file = "docs/reference/http-api.mdx"
+  const root = fixture(t, { "index.html": page(file) + page("src/content/docs/" + file) })
+  assert.deepEqual(checkBuiltSite(root).failures, [
+    `index.html: duplicated edit path: ${base}src/content/docs/${file}`
+  ])
+})
+
 test("built pages reject the retired GitHub App installation URL", (t) => {
   const page = (slug) => `<a href="https://github.com/apps/${slug}/installations/new">Install Smithers</a>`
   assert.deepEqual(checkBuiltSite(fixture(t, { "index.html": page("smithers") })).failures, [

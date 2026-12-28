@@ -2,9 +2,8 @@
 
 Release candidate scope, host requirements and compatibility review are defined in the [library support policy](https://github.com/smithersai/smithers/blob/main/RELEASE_SUPPORT.md).
 
-This package declares `effect` as an exact `4.1.1` peer dependency. Install one
-`effect` release at that version so all Smithers packages share one Effect
-runtime.
+The `effect` peer range is `^4.1.1`. This workspace tests `4.1.1`.
+Use one copy of `effect` across the application so services share a runtime.
 
 **Documentation:** https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/observability/docs
 
@@ -22,7 +21,7 @@ Send an Effect program's logs, metrics, and traces to an OpenTelemetry collector
 npm install @smthrs/observability@next effect
 ```
 
-Node.js 22.19.0 or later. Effect services are identified by module identity, so install one `effect` release, at exactly `4.1.1`.
+Node.js 22.19.0 or later. Effect services are identified by module identity, so install one `effect` release in the range `^4.1.1`.
 
 The default install supports the root, `Otlp`, `Otel`, and `Resource`. It
 installs `@effect/opentelemetry@4.1.1` and requires the
@@ -31,9 +30,9 @@ for the host subpath you import:
 
 ```sh
 # @smthrs/observability/NodeOtel
-pnpm add @opentelemetry/exporter-logs-otlp-http@0.222.0 @opentelemetry/exporter-metrics-otlp-http@0.222.0 @opentelemetry/exporter-trace-otlp-http@0.222.0 @opentelemetry/sdk-trace-base@2.11.0 @opentelemetry/sdk-trace-node@2.11.0
+pnpm add @opentelemetry/exporter-logs-otlp-http@0.222.0 @opentelemetry/exporter-metrics-otlp-http@0.222.0 @opentelemetry/exporter-trace-otlp-http@0.222.0 @opentelemetry/sdk-trace-base@2.12.0 @opentelemetry/sdk-trace-node@2.12.0
 # @smthrs/observability/BrowserOtel
-pnpm add @opentelemetry/sdk-trace-base@2.11.0 @opentelemetry/sdk-trace-web@2.11.0
+pnpm add @opentelemetry/sdk-trace-base@2.12.0 @opentelemetry/sdk-trace-web@2.12.0
 ```
 
 ## Use
@@ -70,7 +69,13 @@ transport through the loggers installed before exporter acquisition. Install
 an ambient logger that writes outside OTLP to observe loss independently; an
 empty logger set or a minimum level above `Warn` suppresses that diagnostic.
 The warning never enters this exporter and includes only the discard reason,
-request bytes, byte limit, and running drop count.
+request bytes, byte limit, collector status when available, and running drop count.
+
+For successful JSON responses, `flows_observability_otlp_rejected` counts
+records the collector rejected by `signal` (logs, traces, or metrics).
+`flows_observability_otlp_invalid_responses` counts unreadable acknowledgements
+separately. The exporter reads at most 8 KiB within the original ten-second
+deadline. It never retries a partial success or logs the collector's message.
 
 ## Documentation
 

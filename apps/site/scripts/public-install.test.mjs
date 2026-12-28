@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -72,6 +73,58 @@ test("partial, mismatched or malformed releases never update the pin", async () 
   }
 })
 
+test("the copied setup checks the temporary directory and the exact preview", t => {
+  const path = "packages/ci/scripts/site/onboarding-prompt.md"
+  const prompt = readFileSync(join(root, path), "utf8")
+  const setup = prompt.split("```sh\n")[1].split("```")[0]
+  const dir = mkdtempSync(join(tmpdir(), "preview-check-"))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const home = join(dir, "home")
+  const selected = join(dir, "home tools")
+  const masked = join(home, "temp")
+  const alias = join(dir, "alias")
+  mkdirSync(selected)
+  mkdirSync(masked, { recursive: true })
+  symlinkSync(masked, alias, "dir")
+  const version = installedPin()
+  const run = (metadata, temp = selected) => spawnSync("sh", ["-c", `
+    trap 'if [ -n "\${tool:-}" ]; then rm -f "$tool/release.json"; rmdir "$tool"; fi' EXIT
+    npm() {
+      [ "$*" = "view smithers-ci@${version} version engines.node bin.smithers-ci --json" ] || exit 2
+      printf '%s\\n' "$METADATA"
+    }
+    ${setup}
+  `], {
+    cwd: dir, encoding: "utf8",
+    env: { PATH: process.env.PATH, HOME: home, TMPDIR: temp ?? undefined, METADATA: JSON.stringify(metadata) }
+  })
+  const release = { version, "engines.node": ">=22.19.0", "bin.smithers-ci": "bin/smithers-ci.mjs" }
+  for (const temp of [selected, null, ""]) {
+    const ok = run(release, temp)
+    assert.equal(ok.status, 0, ok.stderr)
+    const tool = ok.stdout.match(/^tool=(.+)$/m)?.[1]
+    assert.ok(tool)
+    assert.equal(dirname(tool), realpathSync(temp || "/tmp"))
+    assert.ok(ok.stdout.endsWith("\npreview=" + version + "\n"))
+    assert.ok(ok.stdout.includes(release["engines.node"]))
+  }
+  for (const temp of [home, masked, alias]) {
+    const rejected = run(release, temp)
+    assert.equal(rejected.status, 1)
+    assert.match(rejected.stderr, /TMPDIR outside/)
+    assert.doesNotMatch(rejected.stdout, /tool=|preview=/)
+  }
+  for (const patch of [
+    { version: "0.0.0" }, { version: undefined }, { "engines.node": "  " }, { "engines.node": undefined },
+    { "bin.smithers-ci": undefined }, { "bin.smithers-ci": "other.js" }
+  ]) {
+    const rejected = run({ ...release, ...patch })
+    assert.equal(rejected.status, 1, JSON.stringify(patch))
+    assert.match(rejected.stderr, /version|engines\.node|executable/)
+    assert.doesNotMatch(rejected.stdout, /preview=/)
+  }
+})
+
 test("public install commands match and the next refresh preserves historical evidence", t => {
   const current = installedPin()
   const next = "99.1.0-rc.7"
@@ -96,7 +149,12 @@ test("public install commands match and the next refresh preserves historical ev
   // Manual commands and agent prompts follow the published pin. Each prompt
   // checks the launcher separately from the workflow runtime.
   function checkPreview(text, pin, copies, path) {
-    assert.equal(text.split(`npm view smithers-ci@${pin} version engines.node --json`).length - 1, copies, path)
+    if (path.endsWith("quickstart.md") || path.endsWith("README.md")) {
+      assert.equal(text.split(`npm view smithers-ci@${pin} version engines.node --json`).length - 1, copies, path)
+    } else {
+      assert.equal(text.split(`spec=smithers-ci@${pin}`).length - 1, copies, path)
+      assert.equal(text.split('npm view "$spec" version engines.node bin.smithers-ci --json').length - 1, copies, path)
+    }
     assert.doesNotMatch(text, /smithers-ci@(?:next|latest)\b/, path)
     assert.equal(text.match(/\$cli" apply --check --json/g)?.length, copies, path)
     assert.ok(text.indexOf("--commits 1 --json") > text.indexOf("apply --check --json"), path)
@@ -113,8 +171,14 @@ test("public install commands match and the next refresh preserves historical ev
     const copies = path.endsWith(".html") ? 2 : 1
     checkPreview(original, current, copies, path)
     checkPreview(changed.get(path), next, copies, path)
-    const command = pin => `<code>npx --yes smithers-ci@${pin} inventory</code>`
-    if (path.endsWith(".html")) assert.ok(original.includes(command(current)))
+    if (path.endsWith(".html")) {
+      // The mobile layout groups arguments in spans. Check the exact copyable
+      // text, including the spaces between arguments, on both release pins.
+      for (const [html, pin] of [[original, current], [changed.get(path), next]]) {
+        const command = html.match(/<div class="manual-start">.*?<code>(.*?)<\/code>/s)?.[1]
+        assert.equal(command?.replaceAll(/<\/?span>/g, ""), `npx --yes smithers-ci@${pin} inventory`, path)
+      }
+    }
     // The prompt copies and the homepage command hold the only literal versions.
     const pins = original.match(/smithers-ci@v?\d[\w.-]*/g)
     assert.deepEqual(pins, Array(path.endsWith(".html") ? copies + 1 : copies).fill("smithers-ci@" + current), path)

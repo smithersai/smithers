@@ -61,6 +61,19 @@ Check that your build supports `smithers-ci setup --help` and `smithers-ci repro
 
 Replay leaves your checkout alone unless you direct `--out` there.
 
+### Compare recorded checks
+
+`smithers-ci compare --evidence WORKFLOW RESULTS` reads an Actions workflow and a trusted JSON receipt file
+offline. `matched` records job parity on the original revision. `accepted` controls exit 0. All-fresh parity
+does not establish a warm hit. Append `--require-reuse` to require one specific target to hit the recorded
+cold generation. Append `--require-change` instead to also verify a failing input edit, a successful repair
+and an independent cache hit on all three revisions. Missing proof exits 1.
+
+For the [receipt format](../../README.md#compare-existing-actions-checks-offline), use `smithers-ci check --json`
+from a clean checkout. Its `dirty` and `cacheEnabled` fields describe the invocation. Each result includes the
+effective target `key` and the `verdict` across recorded attempts. A skipped target or a conflicting verdict
+blocks the comparison. Keep existing checks required.
+
 ### Inspect the proposed build graph
 
 Run `smithers-ci apply --check --json` in a source build that lists
@@ -68,9 +81,24 @@ Run `smithers-ci apply --check --json` in a source build that lists
 listed files would change. Exit 0 means the generated files already match.
 `apply --json` without `--check` exits 2 to prevent accidental writes.
 
-The result includes the final `inventory`, `notReplayed` jobs, file `changes`
-and `targetMap.targets`. Group entries by job, variant and original step.
-Distinct labels within one group show how the generator split it. A repeated
+The result includes the final `inventory`, file `changes` and three ways to
+check what the generated workflow covers.
+
+- `notReplayed` lists jobs excluded before generation and the reasons.
+- `unscheduled` lists each remaining job and matrix variant with missing
+  steps. It gives the original step IDs in `steps` and the runner when known.
+  For example, a Linux and Windows matrix can generate a Linux check while
+  its Windows variant still needs the original workflow. This list can be
+  nonempty even on exit 0.
+- `targetMap.targets` contains labels selected on compatible runners. A
+  Windows target declared in the workspace has no entry when no Windows
+  runner is scheduled.
+
+Keep the original checks for omitted jobs, variants and steps. Scheduling
+alone cannot establish identical behavior or a successful run.
+
+Group target entries by job, variant and original step. Distinct labels
+within one group show how the generator split it. A repeated
 label across groups identifies shared work. A label alone says nothing about
 cache hits. `inventoryMs` measures reading CI and `planMs` measures splitting,
 generating, checking paths and validating the build plan, including replans.
@@ -97,12 +125,21 @@ refuses, and names the path, when:
 smithers-ci: inventory: .smithers/WORKSPACE.smithers was not written by smithers-ci, so apply leaves it alone: run this repository's Smithers build with smthrs ci, or remove .smithers/WORKSPACE.smithers to have apply write its files
 ```
 
-`apply` plans the generated files in a copy of the latest commit. A successful
-command can still omit jobs. When Smithers build refuses a job, it also drops
+`apply` plans the generated files in a copy of the latest commit. It checks
+the working tree for edits first. If you removed a workflow from a generated
+path, its committed version does not block regeneration. Planning targets
+requires Node.js 22.19 or newer, including when you start the CLI with Bun.
+
+A successful command can still omit jobs. When Smithers build refuses a job, it also drops
 the jobs that depend on it from the generated workflow. Review
 `.smithers/ci/NOT-REPRODUCED.txt` for reasons such as `build-refused`.
 Keep your existing checks required until you have compared coverage and results.
-`apply --check` plans the same way.
+`apply --check` plans the same way. Its suggested command keeps any
+`--cache` and `--allow-docker` options you supplied. Each invocation has
+its own temporary home and result cache. When Node runs the Smithers CLI directly, the launcher
+can reuse compiled JavaScript from its private temporary directory. Set
+`NODE_DISABLE_COMPILE_CACHE=1` to turn this off. Every invocation still
+checks the latest commit and plans the generated targets.
 
 `apply` writes those files and nothing else. It adds no line to your
 `.gitignore`: the cache is never in your checkout (see
@@ -474,12 +511,13 @@ When available, `diskHeldBytes` in the JSON report gives the largest sampled
 size of the replay folder in bytes. Smithers removes each job's machine after
 its last step. Use `--jobs` to limit how many run at once.
 
-Before each measured commit, Smithers can copy its caches to retry the
-commit if the jail denies a program the rights it needs. Normal mode
-can skip this copy when you select a single `--job` with `--no-apply-check`
-and no shared cache. The job must have no dependencies or matrix at
-both that commit and the tip. If the job requires those rights, there
-is nothing left to run. The free-space checks still apply.
+Before each measured commit, Smithers normally saves a cache snapshot.
+It restores the snapshot if it needs to retry the commit after excluding a
+job. Selecting `--variant` or `--targets` keeps the snapshot. Normal mode can
+skip the copy for a single `--job` without a shared cache when the job has
+no dependencies or matrix at both the measured commit and the tip.
+`--no-apply-check` skips only the extra check of generated files. The
+free-space checks still apply.
 
 When `smthrs-observe`, which records what a step reads, stops before the step
 ends, as an out-of-memory kill stops it, the step's run says nothing about the
@@ -585,8 +623,10 @@ committed, standard error says first that they are not replayed. When this
 machine cannot record what a step reads, standard error says so once, with the
 reason.
 
-`--out` is read from the directory you run the command in. When the file is
-inside the repository, it is the one file the command writes there, and the
+`--out` is read from the directory you run the command in. Give it a file
+name such as `reports/ci.html`. An existing directory stops the command
+before the model check or replay. When the file is inside the repository,
+it is the one file the command writes there, and the
 report's last line names it; otherwise that line says the run wrote nothing to
 the repository. The last line also says what the replay ran: targets generated
 from the newest commit, or the repository's
@@ -803,6 +843,25 @@ Set `SMITHERS_PREDICTIVE_CI=off` or `SMITHERS_CI_PREDICTIVE_OFF=1` to
 disable predictive prioritization. To avoid analysis and recording entirely,
 omit both predictive flags.
 
-Use `smithers-ci predict impact --commit HEAD --json` for affected test
-paths. Use `smithers-ci predict --help` for all subcommands and see the
-[predictive CI guide](../predictive-ci.md) for training and replay.
+## Predictive subcommands
+
+Run `smithers-ci predict <command>` in a trusted workspace. For example,
+`smithers-ci predict impact --commit HEAD --json` lists affected test paths.
+Use `smithers-ci predict --help` to see which commands your build supports.
+
+| Command           | Purpose                                                                     |
+| ----------------- | --------------------------------------------------------------------------- |
+| `train`           | Train and calibrate a local model from recorded observations.               |
+| `evaluate`        | Test the model on later observations and audit the evidence.                |
+| `score`           | Preview the risk and suggested check order for the current change.          |
+| `impact`          | Find files, tests and targets affected by a commit.                         |
+| `enrich`          | Add Git history and target information to past observations.                |
+| `compare`         | Compare two sets of observations in chronological order.                    |
+| `convert-gh`      | Convert archived GitHub Actions runs to observations and report exclusions. |
+| `benchmark`       | Replay historical jobs from a pinned manifest without certifying a model.   |
+| `compare-reports` | Compare two benchmark reports.                                              |
+| `status`          | Inspect the model, drift, evidence and whether prioritization is enabled.   |
+| `enable`          | Enable predictive prioritization in the local configuration.                |
+| `disable`         | Disable predictive prioritization in the local configuration.               |
+
+See the [predictive CI guide](../predictive-ci.md) for training and replay.

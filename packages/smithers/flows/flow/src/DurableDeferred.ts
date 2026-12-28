@@ -31,6 +31,7 @@ import { CurrentAttempt } from "./Action/Context.ts"
 import * as Flow from "./Flow/index.ts"
 import { FlowInstance } from "./FlowRuntime/FlowInstance.ts"
 import { FlowRuntime } from "./FlowRuntime/FlowRuntime.ts"
+import { replayExit } from "./internal/DeferredReplay.ts"
 
 const TypeId = "@smthrs/flow/DurableDeferred"
 
@@ -164,20 +165,6 @@ const await_: <Success extends Schema.Constraint, Error extends Schema.Constrain
     }
     return yield* replayExit(instance, exit.value as Exit.Exit<any, any>)
   })
-
-/** Restores the terminal classification shared by every deferred replay. */
-const replayExit = <A, E>(instance: FlowInstance["Service"], value: Exit.Exit<A, E>): Exit.Exit<A, E> => {
-  // A recorded interruption is a durable *outcome*, not a request to
-  // suspend: mark the instance interrupted before re-raising so
-  // `Flow.intoResult` classifies the interrupt-only cause as a `Complete`
-  // failure. Without this the driver mistakes the cause for an external
-  // suspension interrupt, aborts without a terminal transition, and the
-  // run spins in the suspended-retry loop forever.
-  if (Exit.isFailure(value) && Cause.hasInterruptsOnly(value.cause)) {
-    instance.interrupted = true
-  }
-  return value
-}
 
 export {
   /**
@@ -323,8 +310,17 @@ export const raceAll = <
     if (Option.isSome(exit)) {
       return yield* replayExit(instance, exit.value)
     }
+    // A parked branch can still win on a later drive. Observe each exit before
+    // raceAll combines causes, so a failure mixed with its own cleanup interrupt
+    // still counts as a failure. A success always wins, even after a suspension.
+    let parked = false
+    const contenders = Arr.map(options.effects, (effect) =>
+      Effect.onExit(effect, (result) => {
+        if (instance.suspended && Exit.isFailure(result) && Cause.hasInterruptsOnly(result.cause)) parked = true
+        return Effect.void
+      }))
     return yield* into(
-      Effect.raceAll(options.effects),
+      Effect.catchCause(Effect.raceAll(contenders), (cause) => parked ? Effect.interrupt : Effect.failCause(cause)),
       deferred
     )
   })

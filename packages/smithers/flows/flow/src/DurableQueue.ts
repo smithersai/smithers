@@ -222,6 +222,8 @@ export const process: <
   self: DurableQueue<Payload, Success, Error>,
   payload: Payload["~type.make.in"],
   options?: {
+    /** Only for resuming an offer made before dispatch-scoped queue identities. */
+    readonly identityVersion?: "legacy" | "dispatch" | undefined
     readonly retrySchedule?: Schedule.Schedule<any, PersistedQueue.PersistedQueueError> | undefined
   }
 ) => Effect.Effect<
@@ -242,6 +244,8 @@ export const process: <
     Success extends Schema.Top,
     Error extends Schema.Top
   >(self: DurableQueue<Payload, Success, Error>, fields: Payload["~type.make.in"], options?: {
+    /** Only for resuming an offer made before dispatch-scoped queue identities. */
+    readonly identityVersion?: "legacy" | "dispatch" | undefined
     readonly retrySchedule?: Schedule.Schedule<any, PersistedQueue.PersistedQueueError> | undefined
   }) {
     const payload = yield* self.payloadSchema.makeEffect(fields).pipe(
@@ -253,7 +257,14 @@ export const process: <
       name: queueName,
       schema: getQueueSchema(self.payloadSchema)
     })
-    const key = yield* Action.idempotencyKey(queueName, {
+    const invocation = yield* Action.CurrentInvocationKey
+    // Frame the invocation outside the caller's arbitrary business key.
+    // Top-level offers and explicitly resumed legacy offers retain their
+    // original preimage. An ambiguous old token cannot prove its owner.
+    const scope = invocation === undefined || options?.identityVersion === "legacy"
+      ? queueName
+      : JSON.stringify([queueName, invocation])
+    const key = yield* Action.idempotencyKey(scope, {
       parentScope: self.idempotencyKey(payload)
     })
 
@@ -519,7 +530,8 @@ const makeWorkerEffect = Effect.fnUntraced(
         Layer.mergeAll(
           execution.handle.toLayer(({ payload }) =>
             Effect.gen(function*() {
-              const exit = yield* Effect.exit(f(payload))
+              // Construct the handler effect inside the same boundary as its execution.
+              const exit = yield* Effect.exit(Effect.suspend(() => f(payload)))
               if (Exit.isSuccess(exit)) return exit
               const [interrupts, reasons] = Arr.partition(
                 exit.cause.reasons,

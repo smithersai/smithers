@@ -496,6 +496,13 @@ describe("node and plan records", () => {
     ) expect(() => decode(invalid)).toThrow()
   })
 
+  it("ignores only drive letter case in Windows declaration paths", () => {
+    expect(EngineEvent.relativePath("C:\\repo", "c:/repo\\src\\Build.ts")).toBe("src/Build.ts")
+    expect(EngineEvent.relativePath("c:/repo/", "C:\\repo\\Build.ts")).toBe("Build.ts")
+    expect(EngineEvent.relativePath("C:\\repo", "D:\\repo\\Build.ts")).toBeUndefined()
+    expect(EngineEvent.relativePath("C:\\repo", "c:\\Repo\\Build.ts")).toBeUndefined()
+  })
+
   it("strips the root off a declaration path, and answers nothing where it cannot", () => {
     // The writer's one job beside the schema above: obey the refusal of an
     // absolute path by stripping the root, and say nothing rather than
@@ -503,6 +510,17 @@ describe("node and plan records", () => {
     expect(EngineEvent.relativePath("/repo", "/repo/src/Build.ts")).toBe("src/Build.ts")
     // A trailing slash on the root is the same root.
     expect(EngineEvent.relativePath("/repo/", "/repo/src/Build.ts")).toBe("src/Build.ts")
+
+    for (const root of ["C:\\repo", "C:\\repo\\", "C:/repo/"]) {
+      expect(EngineEvent.relativePath(root, "C:\\repo\\src\\Build.ts")).toBe("src/Build.ts")
+      expect(EngineEvent.relativePath(root, "C:/repo\\src/Build.ts")).toBe("src/Build.ts")
+      expect(EngineEvent.relativePath(root, "C:\\repository\\Build.ts")).toBeUndefined()
+      expect(EngineEvent.relativePath(root, "C:\\repo\\src/..\\Build.ts")).toBeUndefined()
+      expect(EngineEvent.relativePath(root, "C:\\repo\\\\outside")).toBeUndefined()
+    }
+    expect(EngineEvent.relativePath("C:\\", "C:\\repo\\Build.ts")).toBeUndefined()
+    expect(EngineEvent.relativePath("\\\\host\\share\\repo", "\\\\host\\share\\repo\\src\\Build.ts"))
+      .toBe("src/Build.ts")
 
     // A host that declares no root strips nothing, so it records nothing.
     expect(EngineEvent.relativePath(undefined, "/repo/src/Build.ts")).toBeUndefined()

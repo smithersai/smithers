@@ -2,68 +2,19 @@
  * A replay of a repository's own targets starts warm: before the first counted commit every way runs once at the
  * commit before it, in real repositories, with the real `smthrs`.
  */
-import * as NodeServices from "@effect/platform-node/NodeServices"
 import * as Effect from "effect/Effect"
-import * as Layer from "effect/Layer"
-import { existsSync, rmSync } from "node:fs"
+import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { afterAll, describe, expect, it } from "vitest"
-import { failsHere } from "../../src/contract/Inventory.vibe"
-import type { Failure, ReplayParts, ReplayRequest } from "../../src/contract/Parts.vibe"
-import type { ReplayReport } from "../../src/contract/ReplayReport.vibe"
+import { describe, expect, it } from "vitest"
+import type { ReplayParts } from "../../src/contract/Parts.vibe"
 import { read } from "../../src/inventory/index.vibe"
-import { type Host, own } from "../../src/native/index.vibe"
-import { Options, Progress } from "../../src/replay/index.vibe"
+import type { Host } from "../../src/native/index.vibe"
 import { noCiBefore, noCommitBefore } from "../../src/replay/Summary.vibe"
 import { text } from "../../src/report/index.vibe"
-import { unconfined } from "../replay/place.ts"
-import { brokenInstall, installScript, ownFiles, smthrs } from "./own.ts"
 import { commit, git, repository } from "./repo.ts"
-import { rows, scoreKeeping } from "./support.vibe"
+import { warmFixture } from "./warmFixture.ts"
 
-const made: Array<string> = []
-const keep = (root: string): string => {
-  made.push(root)
-  return root
-}
-afterAll(() => made.forEach((root) => rmSync(root, { recursive: true, force: true })))
-
-const parts: ReplayParts<Host> = {
-  read,
-  files: () => Effect.fail({ code: "invalid-document", message: "nothing may be generated", part: "generate" }),
-  rows,
-  score: scoreKeeping("//:c", "none")
-}
-
-const said: Array<string> = []
-const host = Layer.mergeAll(
-  // On hosts using whole-process samples, a warm CLI can start and finish
-  // between two default samples. Read often enough to assert real CPU usage.
-  Layer.succeed(Options, {
-    smthrs: ["never-used"],
-    reruns: 1,
-    prepare: () => Effect.void,
-    confine: unconfined,
-    cpuTick: "100 millis"
-  }),
-  Layer.succeed(Progress, { say: (line: string) => Effect.sync(() => void said.push(line)) })
-)
-
-const replay = (
-  root: string,
-  commits: number,
-  extra: Partial<ReplayRequest> = {},
-  given: ReplayParts<Host> = parts
-): Promise<ReplayReport> =>
-  Effect.runPromise(
-    own({ root, commits, modes: ["normal"], warm: true, ...extra }, given, "WORKSPACE.ts").pipe(
-      Effect.provide(Layer.provideMerge(host, NodeServices.layer))
-    ) as Effect.Effect<ReplayReport, Failure>
-  )
-
-const short = (root: string, revision: string): string => git(root, "rev-parse", revision).trim().slice(0, 7)
-
-const broken = "echo broken >&2\nexit 1\n"
+const { keep, ownFiles, parts, said, replay, short } = warmFixture()
 
 /** Three commits: the first; a change to `c.sh`, which no other target reads; a change to the docs alone. */
 const threeCommits = (first: Readonly<Record<string, string>> = {}): string => {
@@ -151,68 +102,5 @@ describe("a replay of own targets with no commit to run first", { timeout: 900_0
     // The run that finds what passes is then at the oldest counted commit, in a copy of its own.
     expect(report.trialMs).toBeGreaterThan(0)
     expect(report.commits[0]?.normal.counts.ran).toBe(3)
-  })
-})
-
-describe("the first run of the baseline of own targets", { timeout: 900_000 }, () => {
-  it("leaves out a target that fails it and fails again at the newest commit, and names both commits", async () => {
-    const root = keep(repository({ ...ownFiles(), "c.sh": broken }))
-    commit(root, "change a", { "a.sh": "# changed\nexit 0\n" })
-    commit(root, "docs", { "README.md": "# docs\n" })
-    const report = await replay(root, 2, { trial: true })
-    // Its exit code, the first line of its error, and the commits it failed at.
-    const why = `exit 1: broken (at ${short(root, "HEAD~2")} and ${short(root, "HEAD")})`
-    expect(report.notReplayed).toEqual(expect.arrayContaining([
-      { job: "//:c", reasons: [{ feature: failsHere, detail: why }] }
-    ]))
-    expect(report.jobs).toEqual({ replayed: 2, total: 3 })
-    // The modes' first runs left it out too, so the first counted commit reruns only what changed.
-    expect(report.commits.map((entry) => entry.normal.counts)).toEqual([
-      { hit: 0, ran: 2, failed: 0, skipped: 0 },
-      { hit: 2, ran: 0, failed: 0, skipped: 0 }
-    ])
-    expect(said).toContain(`fails here: //:c: ${why}`)
-  })
-
-  it("keeps a target that was broken at the commit before and is fixed since", async () => {
-    const root = keep(repository({ ...ownFiles(), "c.sh": broken }))
-    commit(root, "fix c", { "c.sh": "exit 0\n" })
-    const report = await replay(root, 1, { trial: true })
-    expect(report.notReplayed?.filter((entry) => entry.reasons.some((reason) => reason.feature === failsHere)))
-      .toEqual([])
-    expect(report.jobs).toEqual({ replayed: 3, total: 3 })
-    expect(report.commits[0]?.baseline.ok).toBe(true)
-  })
-
-  it("judges at the newest commit when the commit before cannot be installed", async () => {
-    const root = keep(repository({ ...ownFiles(), "tools/install.mjs": brokenInstall, "c.sh": broken }))
-    commit(root, "fix the install", { "tools/install.mjs": installScript(smthrs) })
-    const report = await replay(root, 1, { trial: true })
-    expect(report.notReplayed).toEqual(expect.arrayContaining([
-      { job: "//:c", reasons: [{ feature: failsHere, detail: `exit 1: broken (at ${short(root, "HEAD")})` }] }
-    ]))
-    expect(report.jobs).toEqual({ replayed: 2, total: 3 })
-    expect(report.firstRun?.baselineMs).toBeGreaterThanOrEqual(0)
-    expect(report.commits[0]?.baseline.counts).toEqual({ hit: 0, ran: 2, failed: 0, skipped: 0 })
-  })
-})
-
-describe("the run that only finds which own targets pass here", { timeout: 900_000 }, () => {
-  it("is at the oldest commit whose CI can be read", async () => {
-    const root = keep(repository({ ...ownFiles(), "old.sh": "exit 0\n" }))
-    git(root, "rm", "--quiet", "old.sh")
-    const second = commit(root, "remove old.sh", { "README.md": "# docs\n" })
-    commit(root, "docs", { "README.md": "# more docs\n" })
-    const refusing: ReplayParts<Host> = {
-      ...parts,
-      read: (at) =>
-        existsSync(join(at, "old.sh"))
-          ? Effect.fail({ code: "invalid-document", message: "the workflow does not parse", part: "inventory" })
-          : read(at)
-    }
-    const report = await replay(root, 3, { warm: false, trial: true }, refusing)
-    expect(said).toContain(`checking which targets pass on this machine at ${second.slice(0, 7)}`)
-    expect(report.notReplayedCommits).toHaveLength(1)
-    expect(report.commits).toHaveLength(2)
   })
 })

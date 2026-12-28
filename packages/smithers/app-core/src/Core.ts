@@ -265,7 +265,7 @@ export interface CoreApi {
   readonly catalog: (cursor?: string) => Effect.Effect<CatalogPage, CoreError>
   readonly submit: (intent: Intent) => Effect.Effect<Requested, CoreError>
   readonly read: (query: Query) => Effect.Effect<Page, CoreError>
-  /** The rows as they stand when they differ from `after`, then again after each commit that changes them. */
+  /** The current rows if the query changed since `after`, then the rows after each change. */
   readonly changes: (query: Query, after: string) => Stream.Stream<Change, CoreError>
 }
 
@@ -439,7 +439,7 @@ export const make = (options: {
   readonly credentials: Principal.Credentials
   readonly flows?: ReadonlyArray<Flow>
   readonly projections?: ReadonlyArray<Projection>
-  /** The durable journal sequence when mounting an engine over retained history. */
+  /** Restored journal position. The engine also accounts for every retained receipt's sequence. */
   readonly initialJournalSeq?: number
   readonly initialRows?: ReadonlyArray<{ readonly collection: string; readonly key: string; readonly row: Json }>
   readonly initialReceipts?: ReadonlyArray<{ readonly receipt: Cause.CauseReceipt; readonly owner?: string }>
@@ -474,12 +474,26 @@ export const make = (options: {
     const ledger = Cause.ledger()
     const listeners = new Set<() => void>()
     let head = options.initialJournalSeq ?? 0
+    for (const { receipt, owner } of options.initialReceipts ?? []) {
+      ledger.record(receipt, owner)
+      head = Math.max(head, receipt.journalSeq)
+    }
+
+    // Keep one cursor per row and one for the entire collection (undefined).
+    // Restored rows have no individual timestamps, so use the restored head.
+    const versions = new Map<string, Map<string | undefined, number>>()
+    const changed = (collection: string, key: string, at: number) => {
+      const cursors = versions.get(collection) ?? new Map<string | undefined, number>()
+      cursors.set(key, at)
+      cursors.set(undefined, at)
+      versions.set(collection, cursors)
+    }
     for (const { collection, key, row } of options.initialRows ?? []) {
       const rows = state.get(collection) ?? new Map<string, Json>()
       rows.set(key, immutable(row))
       state.set(collection, rows)
+      changed(collection, key, head)
     }
-    for (const { receipt, owner } of options.initialReceipts ?? []) ledger.record(receipt, owner)
     const commitLock = Semaphore.makeUnsafe(1)
 
     const entryOf = (tag: string): Entry | undefined =>
@@ -555,7 +569,12 @@ export const make = (options: {
     // Committed rows never leave the engine: a reader gets a detached, frozen copy.
     const page = (rows: ReadonlyArray<Json>, cursor: string): Page => Object.freeze({ rows: immutable(rows), cursor })
 
-    const readNow = (principal: Principal.Principal, query: Query): Page | CoreError => {
+    interface Snapshot {
+      readonly page: Page
+      readonly changedAt: number
+    }
+
+    const readNow = (principal: Principal.Principal, query: Query): Snapshot | CoreError => {
       const name = String(query.query)
       const facts = who(principal, name)
       if (facts instanceof CoreError) return facts
@@ -575,12 +594,13 @@ export const make = (options: {
         if (found._tag === "Private") {
           return refuse("unauthorized", ref, "this output's provenance is private")
         }
-        return page([found.receipt], cursor)
+        return { page: page([found.receipt], cursor), changedAt: found.receipt.journalSeq }
       }
-      const rows = state.get(projections.get(name)!.collection) ?? new Map<string, Json>()
-      const key = params["key"]
-      if (typeof key === "string") return page(rows.has(key) ? [rows.get(key) as Json] : [], cursor)
-      return page(Array.from(rows.values()), cursor)
+      const collection = projections.get(name)!.collection
+      const rows = state.get(collection) ?? new Map<string, Json>()
+      const key = typeof params["key"] === "string" ? params["key"] : undefined
+      const selected = key === undefined ? Array.from(rows.values()) : rows.has(key) ? [rows.get(key)!] : []
+      return { page: page(selected, cursor), changedAt: versions.get(collection)?.get(key) ?? 0 }
     }
 
     interface Prepared {
@@ -668,6 +688,13 @@ export const make = (options: {
         },
         publish: (requested) => {
           for (const [collection, rows] of draft) {
+            const before = state.get(collection)
+            for (const [key, row] of rows) {
+              const prior = before?.get(key)
+              if (prior === undefined || Cause.canonical(prior) !== Cause.canonical(row)) {
+                changed(collection, key, requested.journalSeq)
+              }
+            }
             state.set(collection, merged(collection))
             rows.clear()
           }
@@ -722,7 +749,8 @@ export const make = (options: {
             return requested
           })))
         }),
-      read: (query) => Effect.suspend(() => fromResult(readNow(principal, query))),
+      read: (query) =>
+        Effect.suspend(() => Effect.map(fromResult(readNow(principal, query)), (snapshot) => snapshot.page)),
       changes: (query, after) =>
         Stream.unwrap(Effect.suspend(() => {
           if (!/^\d{1,15}$/.test(after)) {
@@ -734,14 +762,14 @@ export const make = (options: {
           return Effect.succeed(
             Stream.callback<Change, CoreError>((queue) =>
               Effect.gen(function*() {
-                let last = Number(after) < head ? undefined : Cause.canonical(first.rows)
+                let last = Number(after) < first.changedAt ? undefined : Cause.canonical(first.page.rows)
                 const emit = () => {
-                  const page = readNow(principal, query)
-                  if (page instanceof CoreError) return
-                  const text = Cause.canonical(page.rows)
+                  const snapshot = readNow(principal, query)
+                  if (snapshot instanceof CoreError) return
+                  const text = Cause.canonical(snapshot.page.rows)
                   if (text === last) return
                   last = text
-                  Queue.offerUnsafe(queue, page)
+                  Queue.offerUnsafe(queue, snapshot.page)
                 }
                 emit()
                 listeners.add(emit)

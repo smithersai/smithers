@@ -1,6 +1,6 @@
 ---
 title: "API reference"
-description: "Every export of @smthrs/artifacts: the store contract and its errors, the filesystem, memory, no-op, HTTP, and combined implementations, the sweep, backup lease, and file lease, the two metrics, and the immutable cache."
+description: "Every export of @smthrs/artifacts: the store contract and its errors, the filesystem, memory, no-op, HTTP, and combined implementations, the sweep, backup lease, and file lease, the artifact counters, and the immutable cache."
 ---
 
 `@smthrs/artifacts` exports eight modules. Each is available from the root as a
@@ -113,6 +113,9 @@ unique temp path in the destination fanout directory, are synced when required,
 and are renamed into place. Every deduplicated `put` verifies the existing blob
 and rewrites an unreadable or mismatched address atomically, then freshens the
 blob's modification time so a retention sweep reads it as recently referenced.
+When the host denies write access to a verified blob, the store retries the
+open in read-only mode and syncs that handle. With required durability, a failed payload sync still
+returns `unavailable`.
 
 `findMissing` deduplicates and validates the full input before filesystem
 probes, then checks at most 16 addresses concurrently. Missing digests retain
@@ -477,8 +480,8 @@ ships in this package.
 Drops also log a warning naming the operation and error code, at most once a
 minute per operation.
 
-`RemoteArtifacts` is deliberately uninstrumented and the counters carry no tier
-attribute, so read them as local artifact store traffic. A combined read the
+`RemoteArtifacts` is deliberately uninstrumented. The `puts` and `gets`
+counters measure local artifact store traffic. A combined read the
 shared tier serves increments no get; the write-back that materializes it
 increments a put indistinguishable from a producer publishing new bytes.
 Missing and corrupt reads are counted nowhere: they are error evidence, not

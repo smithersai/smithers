@@ -91,47 +91,59 @@ describe("check-mode rollback", () => {
     await expect(Fs.lstat(NodePath.join(root, "out"))).rejects.toThrow()
   })
 
-  it("restores a deleted directory tree with its bytes and modes", async () => {
-    const directory = NodePath.join(root, "out")
-    const nested = NodePath.join(directory, "nested")
-    const first = NodePath.join(directory, "first.txt")
-    const second = NodePath.join(nested, "second.txt")
-    await Fs.mkdir(nested, { recursive: true })
-    await Fs.writeFile(first, "first checked in\n")
-    await Fs.writeFile(second, "second checked in\n")
-    await Fs.chmod(directory, 0o750)
-    await Fs.chmod(nested, 0o710)
-    await Fs.chmod(first, 0o640)
-    await Fs.chmod(second, 0o600)
+  it.each(["native", "no directory fchmod"])(
+    "restores a deleted directory tree with its bytes and modes (%s)",
+    async (host) => {
+      const directory = NodePath.join(root, "out")
+      const nested = NodePath.join(directory, "nested")
+      const first = NodePath.join(directory, "first.txt")
+      const second = NodePath.join(nested, "second.txt")
+      await Fs.mkdir(nested, { recursive: true })
+      await Fs.writeFile(first, "first checked in\n")
+      await Fs.writeFile(second, "second checked in\n")
+      await Fs.chmod(directory, 0o750)
+      await Fs.chmod(nested, 0o710)
+      await Fs.chmod(first, 0o640)
+      await Fs.chmod(second, 0o600)
 
-    const open = Fs.open
-    // Model Windows' unsupported directory fchmod while keeping real handles.
-    const io: typeof Fs = {
-      ...Fs,
-      open: async (...args) => {
-        const handle = await open(...args)
-        const chmod = handle.chmod.bind(handle)
-        handle.chmod = async (mode) => {
-          if ((await handle.stat()).isDirectory()) {
-            throw Object.assign(new Error("directory fchmod denied"), { code: "EPERM" })
+      const open = Fs.open
+      // Model a host that honors mkdir's requested mode but denies directory fchmod.
+      // The separate native run exercises real umask filtering and mode repair.
+      const io: typeof Fs = host === "native" ? Fs : {
+        ...Fs,
+        mkdir: (async (...args: Parameters<typeof Fs.mkdir>) => {
+          const created = await Fs.mkdir(...args)
+          const [path, options] = args
+          if (typeof options === "object" && options?.mode !== undefined) {
+            await Fs.chmod(path, options.mode)
           }
-          return chmod(mode)
+          return created
+        }) as typeof Fs.mkdir,
+        open: async (...args) => {
+          const handle = await open(...args)
+          const chmod = handle.chmod.bind(handle)
+          handle.chmod = async (mode) => {
+            if ((await handle.stat()).isDirectory()) {
+              throw Object.assign(new Error("directory fchmod denied"), { code: "EPERM" })
+            }
+            return chmod(mode)
+          }
+          return handle
         }
-        return handle
       }
-    }
-    const exit = await check("require('node:fs').rmSync('out', { recursive: true })", ["out"], io)
+      const exit = await check("require('node:fs').rmSync('out', { recursive: true })", ["out"], io)
 
-    expect(Exit.isFailure(exit)).toBe(true)
-    expect(JSON.stringify(exit)).toContain("out")
-    expect(JSON.stringify(exit)).toContain("generator removes it")
-    expect(await Fs.readFile(first, "utf8")).toBe("first checked in\n")
-    expect(await Fs.readFile(second, "utf8")).toBe("second checked in\n")
-    expect((await Fs.lstat(directory)).mode & 0o777).toBe(process.platform === "win32" ? 0o666 : 0o750)
-    expect((await Fs.lstat(nested)).mode & 0o777).toBe(process.platform === "win32" ? 0o666 : 0o710)
-    expect((await Fs.lstat(first)).mode & 0o777).toBe(process.platform === "win32" ? 0o666 : 0o640)
-    expect((await Fs.lstat(second)).mode & 0o777).toBe(process.platform === "win32" ? 0o666 : 0o600)
-  })
+      expect(Exit.isFailure(exit)).toBe(true)
+      expect(JSON.stringify(exit)).toContain("out")
+      expect(JSON.stringify(exit)).toContain("generator removes it")
+      expect(await Fs.readFile(first, "utf8")).toBe("first checked in\n")
+      expect(await Fs.readFile(second, "utf8")).toBe("second checked in\n")
+      expect((await Fs.lstat(directory)).mode & 0o777).toBe(process.platform === "win32" ? 0o666 : 0o750)
+      expect((await Fs.lstat(nested)).mode & 0o777).toBe(process.platform === "win32" ? 0o666 : 0o710)
+      expect((await Fs.lstat(first)).mode & 0o777).toBe(process.platform === "win32" ? 0o666 : 0o640)
+      expect((await Fs.lstat(second)).mode & 0o777).toBe(process.platform === "win32" ? 0o666 : 0o600)
+    }
+  )
 
   it("reports and restores a permissions-only change inside a declared directory", async () => {
     const directory = NodePath.join(root, "out")

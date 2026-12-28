@@ -370,7 +370,9 @@ handoffs. Its `toLayer` attaches `start`, `status`, `collect` and `cancel`, and
 optionally `abandon(payload, key)`, which stops a key whose `start` never
 returned a handle.
 `error` declares the full provider failure union. `call` uses a child boundary
-so every job has its own durable identity.
+so every job has its own durable identity. Both `annotate` and `annotateMerge`
+return an `ExternalJob.BoundaryFlow`. The annotated job keeps its typed
+child call, including when you import it through an adapter package.
 
 Providers receive `<job execution id>#g<generation>`. Start must create-or-get
 by that key; Status is read-only and keyed per probe; Collect and Cancel are
@@ -383,8 +385,8 @@ provider's `abandon` of a key it has not admitted yet must win over a later
 Start of it. Cancel and abandon may fail with the provider's error, and inside
 a step the engine retries them as it retries Start; the rollback of an
 interrupted run asks once and logs a failure. Lost or `Again` completes Cancel
-before replacement; `restarts` defaults to zero. `flows` lists the job's three
-declarations (the job, `<tag>/launch` and `<tag>/observe`) for a host that
+before replacement; `restarts` defaults to zero. `hostFlows` lists the job's four
+declarations (the job, `<tag>/launch`, `<tag>/observe` and `<tag>/stop`) for a host that
 resolves an execution's flow by its tag. Exhaustion fails
 `ExternalJobLost` (`infra`), while timeout fails `ExternalJobTimedOut`
 (`dependency`). See [Run an external job](./guides/run-an-external-job.md).
@@ -393,7 +395,7 @@ resolves an execution's flow by its tag. Exhaustion fails
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `StatusOptions` | `{ waitMs: number }`, the adapter status call's wait allowance in milliseconds.                                                                                                                                                                                                                                                                                                                                                                                              |
 | `Operations`    | `Operations<P, H, A, E, R>` adapter contract: `start(payload, key): Effect<H, E, R>`, `status(handle, key, options?): Effect<Status, E, R>`, `collect(handle, key, exited): Effect<A, E \| Again, R>`, `cancel(handle, key): Effect<void, E, R>`, optional `abandon(payload, key): Effect<void, E, R>`. Include the adapter failure union in the declaration's error schema. Cancel/abandon inside a step retain engine retries; rollback without a step attempts them once. |
-| `stepWaits`     | Histogram `flows_external_job_step_wait_ms`, measuring how long run waited for job work inside its calling step; labels `job` and `outcome` (`collected`, `handed_off`, `failed_inline`, `interrupted`).                                                                                                                                                                                                                                                                     |
+| `stepWaits`     | Histogram `flows_external_job_step_wait_ms`, measuring how long run waited for job work inside its calling step; labels `job` and `outcome` (`collected`, `handed_off`, `failed_inline`, `timed_out`, `interrupted`).                                                                                                                                                                                                                                                        |
 
 ## `Fault`
 

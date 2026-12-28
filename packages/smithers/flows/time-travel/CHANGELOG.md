@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- The memory store refuses forks of running, owned or claimed runs and their
+  descendants. Independent builds of its layer no longer share mutations.
+
 - A fork no longer forgets the oldest tracked lane once its scope holds 256:
   every non-retained lane stays registered until the service scope closes, so a
   live fork's child run keeps its jj workspace.

@@ -448,18 +448,28 @@ describe("ArtifactBackupLease", () => {
       expect(admitted).toEqual(Option.some("ran"))
     }))
 
-  it.effect("reaps a stale lease before admitting the deletion", () =>
+  it.effect("retains a lease at 60000 ms and reaps it at 60001 ms before admitting deletion", () =>
     Effect.gen(function*() {
       const fixture = host()
-      fixture.seed(marker, "stale")
-      yield* TestClock.adjust("61 seconds")
-      const result = yield* ArtifactBackupLease.unlessActive(
+      fixture.seed(marker, "owner")
+      yield* TestClock.adjust(60000)
+      const active = yield* ArtifactBackupLease.unlessActive(
         fixture.fs,
         directory,
         Effect.succeed(1),
         failure
       )
-      expect(result).toEqual(Option.some(1))
+      expect(active).toEqual(Option.none())
+      expect(fixture.files.get(marker)).toBe("owner")
+
+      yield* TestClock.adjust(1)
+      const stale = yield* ArtifactBackupLease.unlessActive(
+        fixture.fs,
+        directory,
+        Effect.succeed(1),
+        failure
+      )
+      expect(stale).toEqual(Option.some(1))
       expect(fixture.files.has(marker)).toBe(false)
     }))
 

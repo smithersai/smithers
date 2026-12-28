@@ -29,7 +29,9 @@ it degrades to plain text when the output is not a TTY.
 `Logger.layerStructuredJson` is the one to ship: a log shipper can parse it, and
 it is what a collector's log pipeline expects. A line logged inside a span
 carries the span's `trace_id` and `span_id` in its annotations, so a log search
-can join it to the trace and to browser records `OtlpRelay` relayed.
+can join it to the trace and to browser records `OtlpRelay` relayed. When a
+caller supplies either id, the logger leaves both annotations as supplied.
+This keeps a partial browser record from acquiring the server's span id.
 
 Every layer that installs a sink, `Logger.layer` included, wraps it in
 `RedactedLogger.wrap` from `@smthrs/journal`. The journal's redaction rules run

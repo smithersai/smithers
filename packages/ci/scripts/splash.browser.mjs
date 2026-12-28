@@ -134,7 +134,7 @@ test("Effect UI renders the public docs, matching copy and reachable local links
     assert.match(doc, /TypeScript/i)
     assert.doesNotMatch(doc, /(?:works with|keep using) any CI/i)
   }
-  assert.ok(page.includes("<code>npx --yes " + manual + " inventory</code>"))
+  assert.ok(page.replaceAll(/<\/?span>/g, "").includes("<code>npx --yes " + manual + " inventory</code>"))
   for (const html of [page, launch]) {
     assert.ok(html.includes('property="og:image" content="https://ci.smithers.sh/blog/media/schedule.png"'))
     assert.match(html, /property="og:image:alt" content="Vite job order simulation/)
@@ -179,6 +179,27 @@ test("Effect UI renders the public docs, matching copy and reachable local links
   }
 })
 
+test("homepage section links move the next Tab and preserve browser history", async (t) => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH })
+  t.after(() => browser.close())
+  const url = new URL("../docs/splash/index.html", import.meta.url).href
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    const page = await browser.newPage({ reducedMotion })
+    await page.goto(url)
+    await page.locator('a[href="#cloud"]').press("Enter")
+    await page.keyboard.press("Tab")
+    assert.ok(await page.locator('#cloud a[href="/invite"]').evaluate(el => el === document.activeElement), reducedMotion)
+    assert.equal(page.url(), url + "#cloud")
+    await page.locator('a[href="#top"]').press("Enter")
+    await page.keyboard.press("Tab")
+    assert.ok(await page.locator(".skip").evaluate(el => el === document.activeElement), reducedMotion)
+    assert.equal(page.url(), url + "#top")
+    await page.goBack()
+    assert.equal(page.url(), url + "#cloud")
+    await page.close()
+  }
+})
+
 test("Smithers CI landing page works with a keyboard, denied clipboard access and no scripts", async (t) => {
   const pages = await build()
   const server = createServer((request, response) => {
@@ -209,7 +230,7 @@ test("Smithers CI landing page works with a keyboard, denied clipboard access an
   assert.ok(elapsed < 2000, "local homepage must show the copy button within two seconds")
   assert.equal(await page.locator("h1").textContent(), "Fail fast Reuse work")
   assert.equal(await page.locator("h1 em").evaluate(el => getComputedStyle(el).fontStyle), "italic")
-  assert.equal(await page.locator(".logo svg").getAttribute("viewBox"), "0 0 630 108")
+  assert.equal(await page.locator(".logo svg.product-symbol").getAttribute("viewBox"), "-1 -1 50 50")
   assert.equal(await page.locator(".logo b").innerText(), "CI")
   assert.equal(await page.locator(".pipeline, #demo h2, .instrument, form, .measurement").count(), 0)
   assert.equal(await page.locator("nav a[href='/contact']").count(), 1)
@@ -219,7 +240,20 @@ test("Smithers CI landing page works with a keyboard, denied clipboard access an
   assert.equal(await page.locator("#classifier a[href='/docs/predictive-ci']").count(), 2)
   assert.ok(await page.getByRole("img", { name: /protected main.*shared cache.*coding agent.*pull request/ }).isVisible())
   assert.equal(await page.locator("#cloud a[href='/invite'], #cloud a[href='/docs/cloud']").count(), 2)
-  assert.equal(await page.locator(".intro button:visible").count(), 1)
+  assert.equal(await page.locator(".intro button:visible").count(), 2)
+  const inventory = page.getByRole("button", { name: "Copy inventory command" })
+  const initialHeight = await page.locator(".manual-start").evaluate(el => el.clientHeight)
+  await inventory.focus()
+  await page.keyboard.press("Enter")
+  await page.locator(".inventory button[data-done]").waitFor()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await page.locator(".manual-start code").textContent())
+  await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error("denied") } })
+  await inventory.click()
+  await page.getByText("Command selected. Use your device’s Copy action.").waitFor()
+  assert.equal(await inventory.getAttribute("title"), "Copy inventory command")
+  assert.equal(await inventory.getAttribute("data-done"), null)
+  assert.equal(await page.locator(".manual-start").evaluate(el => el.clientHeight), initialHeight)
+  await page.evaluate(() => { delete navigator.clipboard.writeText })
   const preview = page.locator("#prompt-benchmark")
   const cta = page.locator("#benchmark").getByRole("button", { name: "Copy Prompt", exact: true })
   assert.ok(await page.locator(".hero").evaluate(hero =>
@@ -324,7 +358,7 @@ test("Smithers CI landing page works with a keyboard, denied clipboard access an
   const headings = [...pages.get(guide.slice(1) + ".html").matchAll(/<h3 id="([^"]+)">([^<]+)<\/h3>/g)]
   assert.equal(tools.length, 25)
   assert.equal(await page.locator(".agent-chip").count(), 8)
-  assert.equal(await page.locator(".planned-logo").count(), 6)
+  assert.equal(await page.getByRole("group", { name: "Planned ecosystems" }).getByRole("img").count(), 6)
   assert.deepEqual(tools.sort(), headings.filter(([, id]) => !["claude-code", "codex"].includes(id)).map(([, id, name]) => [guide + "#" + id, name, true]).sort())
   assert.equal(await page.locator("#nix, [href$='#nix']").count(), 0)
   const sections = page.locator(".mechanism")
@@ -388,7 +422,7 @@ test("Smithers CI landing page works with a keyboard, denied clipboard access an
   assert.equal(await page.locator("#prompt-try-now").textContent(), instructions)
   for (const part of ["trust this repository", "stop before cloning, setup, or execution", "If tests require secrets",
     "Never substitute offline tests", "trusted branch", "Linux", "bubblewrap", "macOS", "https://ci.smithers.sh/llms.txt",
-    "npm view " + pinned + " version engines.node --json", "Keep my checkout untouched", "mismatches", "Only with my explicit approval",
+    "spec=" + pinned, 'npm view "$spec" version engines.node bin.smithers-ci --json', "Keep my checkout untouched", "mismatches", "Only with my explicit approval",
     "https://bugs.smithers.sh/api/bugs", "omit code, file paths, logs, identifiers, and secrets", "no speedup ratio"]) {
     assert.ok(instructions.includes(part), part)
   }
@@ -564,11 +598,19 @@ test("Smithers CI landing page works with a keyboard, denied clipboard access an
   assert.ok(await page.getByRole("button", { name: "Copy prompt", exact: true }).isVisible())
   await page.goto(origin + "/docs/getting-started/quickstart")
   assert.equal(await page.locator(".prompt").count(), 9)
+  assert.match(await page.locator("#prompt-setup").textContent(), /Check this version supports smithers-ci check/)
+  const liveCheck = page.locator("#report-a-live-check-on-github + p")
+  assert.ok(await liveCheck.isVisible())
+  assert.match(await liveCheck.innerText(), /version of Smithers CI that supports smithers-ci check/)
+  assert.equal(await liveCheck.getByText("pnpm exec smithers-ci check --help", { exact: true }).count(), 1)
   assert.match(await page.locator("#prompt-predict").textContent(), /Keep all required checks enabled/)
   await page.locator(".docs details:has(#prompt-worktree) summary").click()
   assert.equal(await page.locator(".prompt button:visible").count(), 2)
   assert.equal(await page.locator(".measurement, .outcome").count(), 0)
   await page.goto(origin + "/manual")
+  await inventory.click()
+  await page.getByText("Command selected. Use your device’s Copy action.").waitFor()
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), await page.locator(".manual-start code").textContent())
   await cta.click()
   await page.getByText("Selected · copy manually").waitFor({ timeout: 2000 })
   assert.equal(await page.evaluate(() => window.getSelection().toString()), (await page.locator("#prompt-benchmark").innerText()).trimEnd())

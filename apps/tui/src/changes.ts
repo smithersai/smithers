@@ -11,6 +11,7 @@ import { createHash } from "node:crypto"
 import { constants, realpathSync } from "node:fs"
 import { open, stat } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path"
+import * as DeclaredInputs from "./declared-inputs.ts"
 import * as Subprocess from "./subprocess.ts"
 import * as Timer from "./timer.ts"
 
@@ -26,6 +27,7 @@ export interface Patch {
 export interface Receipt {
   readonly call: string
   readonly patches: ReadonlyArray<Patch>
+  readonly inputs?: ReadonlyArray<DeclaredInputs.Observation>
 }
 export const identity = (call: Cell.CallIdentity): string =>
   JSON.stringify([call.session, call.frame, call.cell, call.ordinal, call.declaration, call.layers])
@@ -366,7 +368,13 @@ const identities = (full: string): ReadonlyArray<string> => {
 }
 
 /** A bash call's changes against pre-call files, relative to `cwd`; no receipt outside a repository. */
-const shell = (binding: FlowBinding.Binding, call: Cell.Call, cwd: string, onPatch: (receipt: Receipt) => void) =>
+const shell = (
+  binding: FlowBinding.Binding,
+  call: Cell.Call,
+  input: Bash.Input,
+  cwd: string,
+  onPatch: (receipt: Receipt) => void
+) =>
   Effect.acquireUseRelease(
     Effect.sync(() => {
       const claimed = new Set([...writing].flat())
@@ -374,13 +382,29 @@ const shell = (binding: FlowBinding.Binding, call: Cell.Call, cwd: string, onPat
       return claimed
     }),
     (claimed) =>
-      observed(binding, call, cwd, (receipt) =>
-        onPatch({
-          ...receipt,
-          patches: receipt.patches.filter((patch) =>
-            !identities(resolve(cwd, patch.path)).some((name) => claimed.has(name))
-          )
-        })),
+      Effect.gen(function*() {
+        const finish = yield* Effect.promise(() => DeclaredInputs.begin(cwd, input))
+        let captured: Receipt | undefined
+        // Finalize the receipt even when a call fails or the user stops during observation.
+        return yield* Effect.onExit(
+          observed(binding, call, cwd, (receipt) => {
+            captured = receipt
+          }),
+          () =>
+            Effect.gen(function*() {
+              const inputs = finish === undefined ? [] : yield* Effect.promise(finish)
+              if (captured !== undefined || inputs.length > 0) {
+                onPatch({
+                  call: identity(call.identity),
+                  patches: (captured?.patches ?? []).filter((patch) =>
+                    !identities(resolve(cwd, patch.path)).some((name) => claimed.has(name))
+                  ),
+                  ...(inputs.length === 0 ? {} : { inputs })
+                })
+              }
+            })
+        )
+      }),
     (claimed) => Effect.sync(() => shells.delete(claimed))
   )
 
@@ -390,12 +414,13 @@ const observed = (binding: FlowBinding.Binding, call: Cell.Call, cwd: string, on
       ? (yield* Effect.promise(() => command("jj", cwd, ["log", "--no-graph", "-r", "@", "-T", "commit_id"])))?.trim()
       : undefined
     if (jj) {
-      const result = yield* binding.run(call)
-      const diff = yield* Effect.promise(() => command("jj", cwd, ["diff", "--from", jj, "--git", "--color=never"]))
-      if (diff !== undefined) {
-        yield* Effect.sync(() => onPatch({ call: identity(call.identity), patches: splitPatch(diff) }))
-      }
-      return result
+      return yield* Effect.onExit(binding.run(call), () =>
+        Effect.gen(function*() {
+          const diff = yield* Effect.promise(() => command("jj", cwd, ["diff", "--from", jj, "--git", "--color=never"]))
+          if (diff !== undefined) {
+            yield* Effect.sync(() => onPatch({ call: identity(call.identity), patches: splitPatch(diff) }))
+          }
+        }))
     }
     const candidates = yield* Effect.promise(() => gitPaths(cwd))
     if (candidates === undefined) return yield* binding.run(call)
@@ -403,30 +428,31 @@ const observed = (binding: FlowBinding.Binding, call: Cell.Call, cwd: string, on
     const blobs = yield* Effect.promise(() => indexBlobs(cwd))
     const beforeStats = yield* Effect.promise(() => stats(cwd, candidates))
     const before = yield* Effect.promise(() => states(cwd, dirty ?? candidates))
-    const result = yield* binding.run(call)
-    const afterPaths = yield* Effect.promise(() => gitPaths(cwd))
-    if (afterPaths === undefined) return result
-    const allPaths = [...new Set([...candidates, ...afterPaths])]
-    const afterStats = yield* Effect.promise(() => stats(cwd, allPaths))
-    const patches: Array<Patch> = []
-    let verified = true
-    for (const path of allPaths) {
-      const pre = beforeStats.has(path) ? beforeStats.get(path) : null
-      const post = afterStats.get(path)
-      if (pre === undefined || post === undefined) verified = false
-      if (sameStat(pre, post)) continue
-      const old = before.get(path) ?? (pre === null
-        ? { digest: null, text: null, mode: undefined }
-        : pre === undefined || blobs?.get(path) === undefined
-        ? { digest: undefined, text: undefined, mode: undefined }
-        : yield* Effect.promise(() => indexState(cwd, blobs.get(path)!, pre)))
-      const next = yield* Effect.promise(() => fileState(resolve(cwd, path)))
-      const diff = changedPatch(path, old, next)
-      if (old.digest === undefined || next.digest === undefined) verified = false
-      if (diff !== undefined) patches.push(diff)
-    }
-    if (verified) yield* Effect.sync(() => onPatch({ call: identity(call.identity), patches }))
-    return result
+    return yield* Effect.onExit(binding.run(call), () =>
+      Effect.gen(function*() {
+        const afterPaths = yield* Effect.promise(() => gitPaths(cwd))
+        if (afterPaths === undefined) return
+        const allPaths = [...new Set([...candidates, ...afterPaths])]
+        const afterStats = yield* Effect.promise(() => stats(cwd, allPaths))
+        const patches: Array<Patch> = []
+        let verified = true
+        for (const path of allPaths) {
+          const pre = beforeStats.has(path) ? beforeStats.get(path) : null
+          const post = afterStats.get(path)
+          if (pre === undefined || post === undefined) verified = false
+          if (sameStat(pre, post)) continue
+          const old = before.get(path) ?? (pre === null
+            ? { digest: null, text: null, mode: undefined }
+            : pre === undefined || blobs?.get(path) === undefined
+            ? { digest: undefined, text: undefined, mode: undefined }
+            : yield* Effect.promise(() => indexState(cwd, blobs.get(path)!, pre)))
+          const next = yield* Effect.promise(() => fileState(resolve(cwd, path)))
+          const diff = changedPatch(path, old, next)
+          if (old.digest === undefined || next.digest === undefined) verified = false
+          if (diff !== undefined) patches.push(diff)
+        }
+        if (verified) yield* Effect.sync(() => onPatch({ call: identity(call.identity), patches }))
+      }))
   })
 
 /**
@@ -497,10 +523,13 @@ export const capture = (
     source.bindings().pipe(Effect.map((bindings) =>
       bindings.map((binding) => ({
         ...binding,
-        run: (call: Cell.Call) =>
-          call.flowName === "bash" && Schema.decodeUnknownResult(Bash.Input)(call.input)._tag === "Success"
-            ? shell(binding, call, cwd, onPatch)
-            : named(binding, call, cwd, onPatch)
+        run: (call: Cell.Call) => {
+          if (call.flowName === "bash") {
+            const input = Schema.decodeUnknownResult(Bash.Input)(call.input)
+            if (input._tag === "Success") return shell(binding, call, input.success, cwd, onPatch)
+          }
+          return named(binding, call, cwd, onPatch)
+        }
       }))
     ))
 })

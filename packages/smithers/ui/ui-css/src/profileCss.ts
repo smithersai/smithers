@@ -5,7 +5,7 @@
  */
 import { tokens as t } from "./tokens.ts";
 
-const focusRing = `outline:none; border-color:${t.ringBorder}; box-shadow:0 0 0 3px ${t.ring};`;
+const focusRing = `outline:2px solid ${t.ringBorder}; outline-offset:2px; border-color:${t.ringBorder}; box-shadow:0 0 0 3px ${t.ring};`;
 const interaction = "transition:background-color .12s ease, border-color .12s ease, color .12s ease;";
 
 export const profileCss = `
@@ -42,7 +42,7 @@ export const profileCss = `
 .sui-profile-tabs { display:flex; align-items:center; gap:4px; min-width:0; overflow-x:auto; border-bottom:1px solid ${t.border}; }
 .sui-profile-tab { display:inline-flex; align-items:center; gap:6px; min-height:${t.controlHeight}; padding:8px 12px; border:none; border-bottom:2px solid transparent; margin-bottom:-1px; background:transparent; color:${t.mutedForeground}; font:inherit; font-size:13px; font-weight:500; text-decoration:none; cursor:pointer; white-space:nowrap; ${interaction} }
 .sui-profile-tab:hover { color:${t.foreground}; }
-.sui-profile-tab:focus-visible { ${focusRing} border-radius:${t.radiusControl}; }
+.sui-profile-tab:focus-visible { outline:2px solid ${t.ringBorder}; outline-offset:-2px; border-radius:${t.radiusControl}; }
 .sui-profile-tab[aria-current='page'] { color:${t.foreground}; border-bottom-color:${t.primary}; font-weight:650; }
 .sui-profile-tab-count { padding:0 6px; border-radius:${t.radiusFull}; background:${t.muted}; color:${t.mutedForeground}; font-size:${t.fontSizeCompact}; font-weight:650; line-height:18px; font-variant-numeric:tabular-nums; }
 

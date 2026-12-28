@@ -1,0 +1,29 @@
+{
+  "name": "@smthrs/research",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "vibelang -p tsconfig.json --noEmit",
+    "test": "node --import vibelang/register --test test/*.test.ts",
+    "plan": "alchemy deploy --dry-run --stage \"${ALCHEMY_STAGE:?set ALCHEMY_STAGE}\"",
+    "deploy": "alchemy deploy --stage \"${ALCHEMY_STAGE:?set ALCHEMY_STAGE}\""
+  },
+  "dependencies": {
+    "@smthrs/agent": "workspace:*",
+    "@smthrs/flow": "workspace:*",
+    "@smthrs/model": "workspace:*",
+    "@smthrs/plan": "workspace:*",
+    "@smthrs/platform-cloudflare": "workspace:*",
+    "effect": "4.1.1"
+  },
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.85",
+    "@cloudflare/workers-types": "5.20261210.1",
+    "@types/node": "26.6.12",
+    "alchemy": "2.0.0-beta.85",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261210.1",
+    "vibelang": "0.0.13",
+    "vibelang-unplugin": "0.0.13"
+  }
+}

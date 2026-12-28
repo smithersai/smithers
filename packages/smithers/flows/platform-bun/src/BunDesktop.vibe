@@ -43,7 +43,7 @@ const implementation = Layer.effect(DesktopWindow, effect {
   if (native.SMITHERS_BUN14_COMPAT !== 3) throw new DesktopUnavailable()
   return {
     resources: native.PATHS.RESOURCES_FOLDER,
-    open: (url: string, options: WindowOptions = { title: "" }) => observed("open", effect {
+    open: (url: string, options: WindowOptions = { title: "" }) => observed("open", Effect.uninterruptible(effect {
       const window = try Effect.try({
         try: () => new native.BrowserWindow({
           title: options.title,
@@ -56,10 +56,17 @@ const implementation = Layer.effect(DesktopWindow, effect {
         }),
         catch: () => new DesktopUnavailable(),
       })
-      try Scope.addFinalizer(scope, observed("close", Effect.try({ try: () => window.close(), catch: () => new DesktopUnavailable() })) |> Effect.orDie(%))
+      const close = observed("close", Effect.try({ try: () => window.close(), catch: () => new DesktopUnavailable() }))
       // Electrobun 1.x stores constructor rules in JS but applies native rules through this public setter.
-      try Effect.try({ try: () => window.webview.setNavigationRules(["^*", `${new URL(url).origin}/*`]), catch: () => new DesktopUnavailable() })
-    }),
+      Effect.try({
+        try: () => window.webview.setNavigationRules(["^*", `${new URL(url).origin}/*`]),
+        catch: () => new DesktopUnavailable(),
+      }) catch effect (failure) => {
+        try close
+        throw failure
+      }
+      try Scope.addFinalizer(scope, orDie(close))
+    })),
     openExternal: (url: string) => observed("external", effect {
       const parsed = try Effect.try({ try: () => new URL(url), catch: () => new DesktopUnavailable() })
       if (parsed.protocol !== "https:" || parsed.username !== "" || parsed.password !== "") throw new DesktopUnavailable()

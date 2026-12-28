@@ -210,14 +210,15 @@ defect. The codes are `flow_not_registered`, `execution_identity_conflict`,
 ## FlowProxy
 
 Derives RPC and HTTP definitions from flow declarations. Each flow owns four
-wire operations.
+wire operations. Execute and discard report `FlowRuntime.StoreUnavailable`
+with the affected execution id on both transports. Retry with that same id.
 
 | Export               | Signature                                                                                                        | Meaning                                                                                                                                                                                           |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `operationAddresses` | `(tag: string, prefix?: string) => OperationAddresses`                                                           | The four wire names one flow owns: `<prefix><tag>`, `<prefix><tag>Discard`, `<prefix><tag>Resume`, `<prefix><tag>Interrupt`. Every group builder and server layer derives from this one function. |
 | `OperationAddresses` | `interface { execute; discard; resume; interrupt: string }`                                                      | The derived names.                                                                                                                                                                                |
 | `assertNoCollisions` | `(flows: ReadonlyArray<Flow.Any>, prefix?: string) => void`                                                      | Throws `FlowProxyCollision` when two derived operations share a wire name. Runs first inside every builder and server layer.                                                                      |
-| `toRpcGroup`         | `(flows: NonEmptyReadonlyArray<Flow.Any>, options?: { prefix?: string }) => RpcGroup.RpcGroup<ConvertRpcs<...>>` | Derives an Effect `RpcGroup`. Execute and discard take the flow payload plus a required `executionId`; resume and interrupt take an execution id alone.                                           |
+| `toRpcGroup`         | `(flows: NonEmptyReadonlyArray<Flow.Any>, options?: { prefix?: string }) => RpcGroup.RpcGroup<ConvertRpcs<...>>` | Derives an Effect `RpcGroup`. Execute and discard take the flow payload plus a required `executionId`; all four operations accept capability ceilings.                                            |
 | `ConvertRpcs`        | `type ConvertRpcs<Flows, Prefix>`                                                                                | Maps each flow to its four derived RPC definitions.                                                                                                                                               |
 | `toHttpApiGroup`     | `(name: string, flows: NonEmptyReadonlyArray<Flow.Any>) => HttpApiGroup.HttpApiGroup<Name, ConvertHttpApi<...>>` | Derives an `HttpApiGroup` with four POST endpoints per flow: the flow path, `<path>/discard`, `<path>/resume`, and `<path>/interrupt`.                                                            |
 | `ConvertHttpApi`     | `type ConvertHttpApi<Flows>`                                                                                     | Maps each flow to its four derived endpoints.                                                                                                                                                     |
@@ -265,8 +266,11 @@ uses lives only on that host.
 
 | Export   | Signature                                                      | Meaning                                                                                                                                                                                                                                            |
 | -------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `layer`  | `(action, placement, body) => Layer`                           | Implements `action`. When `Hosts` binds `placement` here, `body` runs in this process. When it binds a `Proxy`, the holder runs `served(action)` under the action's invocation key, so a retry after a lost reply joins the holder's recorded run. |
+| `layer`  | `(action, placement, body, options?) => Layer`                 | Implements `action`. When `Hosts` binds `placement` here, `body` runs in this process. When it binds a `Proxy`, the holder runs `served(action)` under the action's invocation key, so a retry after a lost reply joins the holder's recorded run. |
 | `served` | `(action) => Flow<"<action>/remote", Payload, Success, Error>` | The one-node flow a holder serves for `action`: the action's payload, success and error, and a body that calls it. One flow per declaration.                                                                                                       |
+
+The optional fourth argument to `layer` is passed to `action.toLayer`.
+Supply the declared `implementationVersion` at both registrations.
 
 The holder implements `action` with its real body and serves
 `FlowProxyServer.layerRpcHandlers([PlacedAction.served(action)])`. The caller
@@ -301,10 +305,10 @@ encodes a payload and decodes a result, and requires no implementation at all.
 Both layers log a defect from a served body through `Effect.logError`,
 annotated with the module and the wire operation name.
 
-Returning `undefined` from `ExecutionIdScope` means different things per
-operation: for execute and discard it selects the flow's idempotency key or ambient execution-id source; for resume and interrupt it refuses the request with a
-`Flow.ExecutionIdRequired` defect, because passing the client value through would
-let a client resume outside the namespace the scope confines it to. See
+Returning `undefined` from `ExecutionIdScope` for execute or discard selects the
+flow's idempotency key or ambient execution-id source. For resume or interrupt,
+the scope must return a string. Otherwise the handler reports the internal
+`Flow.ExecutionIdRequired` as a `FlowHandlerDefect` before reaching the engine. See
 [Namespace execution ids per tenant](./guides/namespace-execution-ids.md).
 
 These modules expose flow transport only. They do not ship a server, a router,

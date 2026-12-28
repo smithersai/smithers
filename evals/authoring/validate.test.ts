@@ -176,6 +176,7 @@ describe("validateDataset", () => {
     for (const code of accepts) assert.deepEqual(validate(row(withAssistant(code))), [], code)
     for (const code of [
       'import Value, { type T } from "@smthrs/mapped/typed"; void Value',
+      'import { Value, type T } from "@smthrs/mapped/typed"; void Value',
       'import "@smthrs/mapped/conditional"',
       'import "@smthrs/mapped/typed"',
       'import "@smthrs/mapped/inactive"',

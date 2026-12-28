@@ -23,7 +23,7 @@ import {
 } from "../src/prompt/PromptInput";
 import { SMITHERS_UI_STYLE_ATTR } from "../src/index";
 import { promptAttachmentsCss } from "@smthrs/ui-css";
-import { installDarkThemeStyles, removeDarkThemeStyles } from "./theme-test-utils";
+import { installDarkThemeStyles, paper, removeDarkThemeStyles } from "./theme-test-utils";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -543,7 +543,7 @@ describe("PromptInput", () => {
     const form = container!.querySelector<HTMLElement>('[data-slot="prompt-input"]')!;
     expect(form.className).toContain("sui-prompt");
     expect(container!.querySelector('[data-slot="prompt-input-header"]')!.textContent).toBe("queued");
-    expect(getComputedStyle(form).backgroundColor).toBe("#131b1a");
+    expect(getComputedStyle(form).backgroundColor).toBe(paper.dark.surface);
     expect(document.querySelector(`style[${SMITHERS_UI_STYLE_ATTR}]`)?.textContent).toContain(promptAttachmentsCss.trim());
   });
 });

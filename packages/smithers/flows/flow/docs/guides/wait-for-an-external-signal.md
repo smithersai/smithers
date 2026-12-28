@@ -114,7 +114,7 @@ const awaited = DurableDeferred.await(Approval)
 // Or run an effect and record its exit into the deferred.
 const computed = DurableDeferred.into(Effect.succeed(true), Approval)
 
-// Race several, persisting the first exit under `raceAll/first-answer`.
+// Race several, persisting the first success under `raceAll/first-answer`.
 const winner = DurableDeferred.raceAll({
   name: "first-answer",
   success: Schema.Boolean,
@@ -122,6 +122,10 @@ const winner = DurableDeferred.raceAll({
   effects: [awaited, computed]
 })
 ```
+
+If one branch fails while another is waiting for a signal or a durable timer,
+the race stays open. On resume, the waiting branch can still win. The race
+records a failure only when every branch fails.
 
 Four surfaces complete a deferred from outside, and all four take a token:
 `DurableDeferred.succeed`, `fail`, `failCause`, and `done` with a full `Exit`.

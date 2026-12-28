@@ -7,10 +7,11 @@ import { join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import vibelang from "vibelang-unplugin/esbuild"
 import { baselineStore, changedSteps, compareRuns, versions } from "./site/compare-runs.mjs"
+import { actionSource, exportTypeScript } from "./site/codegen.mjs"
 import { block, walk } from "./site/flow.mjs"
 import { play } from "./site/run.mjs"
 import { startRecord, createRunStore } from "./site/run-records.mjs"
-import { createDebug, readUsage, rerunPlan, revisionOf, stateAt, traceOf } from "./site/run-trace.mjs"
+import { createDebug, readUsage, recordedInputs, rerunPlan, revisionOf, stateAt, traceOf } from "./site/run-trace.mjs"
 
 // The same engine bundle the site loads.
 const cwd = mkdtempSync(join(tmpdir(), "flows-trace-"))
@@ -85,11 +86,45 @@ test("parallel requests keep their own usage, and unreported usage stays unrepor
     return Response.json({ ...data, usage: { total_tokens: tokens[name] } })
   }
   const { trace } = await run(createDebug(), flow, { fetch })
+  // The slower left path is never the right path's predecessor. The
+  // compiled join consumes both paths in plan order, independent of timing.
+  assert.deepEqual(recordedInputs(trace, flow, 1), [
+    { from: 0, role: "state" }, { from: 2, role: "join" }, { from: 3, role: "join" }
+  ])
+  for (const index of [2, 3, 4]) assert.deepEqual(recordedInputs(trace, flow, index), [{ from: 1, role: "state" }])
+  const moved = structuredClone(flow)
+  moved.steps[0].lists[0].push(moved.steps[0].lists[1].pop())
+  assert.equal(revisionOf(moved), trace.revision)
+  assert.equal(recordedInputs(trace, moved, 1), null)
   const used = Object.fromEntries(trace.usage.map(item => [trace.nodes[item.index].name, item.tokens]))
   assert.deepEqual(used, tokens)
   assert.equal(readUsage({ choices: [] }), null)
   const silent = await run(createDebug(), flow, provider(answers, null))
   assert.deepEqual(silent.raw.usage, [])
+})
+
+test("saved planned inputs keep their revision and omit values", async () => {
+  const flow = sample()
+  flow.steps.at(-1).text = "Do Final using {{plan}} and {{plan}}"
+  const { raw } = await run(createDebug(), flow, provider(answers))
+  const saved = traceOf(structuredClone(raw))
+  assert.deepEqual(recordedInputs(saved, flow, 5), [{ from: 2, role: "state" }, { from: 1, role: "reference" }])
+  assert.equal(JSON.stringify(raw.plannedInputs).includes("plan"), false)
+  assert.equal(recordedInputs({ ...saved, revision: "older" }, flow, 5), null)
+  assert.equal(recordedInputs(traceOf({ ...raw, plannedInputs: undefined }), flow, 5), null)
+  saved.plannedInputs[5][0].from = -1
+  assert.equal(recordedInputs(saved, flow, 5), null)
+})
+
+test("source anchors follow generated declarations even with duplicate names and multiline comments", () => {
+  const flow = sample()
+  const first = flow.steps[0], second = flow.steps[1].lists[0][0]
+  second.name = first.name
+  first.text = "First line\nexport const Plan2 = Action.make(\nLast line"
+  const location = actionSource(flow, second)
+  assert.equal(location.source, exportTypeScript(flow))
+  assert.match(location.source.split("\n")[location.line - 1], /^export const Plan2 = Action.make\("/)
+  assert.equal(actionSource(flow, structuredClone(second)), null)
 })
 
 test("rerun from a step reuses earlier results without calling the model", async () => {

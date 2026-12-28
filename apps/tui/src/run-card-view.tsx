@@ -73,6 +73,7 @@ export function RunCardView(props: {
             {card.receipts.length === 0
               ? null
               : <text fg={color.muted} wrapMode="word">{card.receipts.join(" · ")}</text>}
+            {card.evidence === undefined ? null : <text fg={color.muted} wrapMode="word">{card.evidence}</text>}
             {!card.settled ? null : (
               <box style={{ flexDirection: "row", height: 1 }}>
                 {card.diff ? <text fg={color.muted} onMouseDown={props.onDiff}>{"d Diff  "}</text> : null}

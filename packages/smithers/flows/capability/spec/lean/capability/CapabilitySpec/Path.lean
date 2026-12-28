@@ -32,6 +32,35 @@ def joinWith (separator : Nat) : List Text → Text
   | [piece] => piece
   | piece :: pieces => piece ++ separator :: joinWith separator pieces
 
+theorem splitOn_ne_nil (separator : Nat) (text : Text) : splitOn separator text ≠ [] := by
+  cases text with
+  | nil => simp [splitOn]
+  | cons unit rest =>
+    by_cases h : unit = separator
+    · simp [splitOn, h]
+    · cases hs : splitOn separator rest <;> simp [splitOn, h, hs]
+
+theorem joinWith_splitOn (separator : Nat) (text : Text) :
+    joinWith separator (splitOn separator text) = text := by
+  induction text with
+  | nil => rfl
+  | cons unit rest ih =>
+    by_cases h : unit = separator
+    · subst unit
+      simp only [splitOn, if_pos rfl]
+      cases hs : splitOn separator rest with
+      | nil => exact False.elim ((splitOn_ne_nil separator rest) hs)
+      | cons piece pieces =>
+        rw [hs] at ih
+        change separator :: joinWith separator (piece :: pieces) = separator :: rest
+        exact congrArg (List.cons separator) ih
+    · simp only [splitOn, if_neg h]
+      cases hs : splitOn separator rest with
+      | nil => exact False.elim ((splitOn_ne_nil separator rest) hs)
+      | cons piece pieces =>
+        rw [hs] at ih
+        cases pieces <;> exact congrArg (List.cons unit) ih
+
 /-- `hasDotSegment`: a filesystem resource other than the root with a `.`, `..` or empty segment. -/
 def hasDotSegment (action : Selector) (resource : Text) : Bool :=
   action.selectsFilesystem && resource ≠ [slash] &&
@@ -74,5 +103,20 @@ def forms (action : Selector) (resource : Text) : Option (List Text) :=
     else if (beforeLastParent (splitOn slash resource)).any (fun segment => !isLiteral segment) then none
     else (normalizeRelative resource).map fun normal => [resource, normal]
   else some [resource]
+
+theorem fold_segments_clean (xs st ys : List Text)
+    (h : ∀ s ∈ st, s ≠ [] ∧ s ≠ dot ∧ s ≠ parent)
+    (f : foldSegments st xs = some ys) :
+    ∀ s ∈ ys, s ≠ [] ∧ s ≠ dot ∧ s ≠ parent := by
+  induction xs generalizing st with
+  | nil => simp only [foldSegments] at f; cases f; exact h
+  | cons s xs ih =>
+    simp only [foldSegments] at f; split at f
+    · exact ih _ h f
+    · rename_i hn; split at f
+      · cases st with
+        | nil => simp at f
+        | cons _ st => exact ih _ (List.forall_mem_cons.mp h).2 f
+      · rename_i hp; exact ih _ (List.forall_mem_cons.mpr ⟨⟨fun e => hn (.inl e), fun e => hn (.inr e), hp⟩, h⟩) f
 
 end CapabilitySpec

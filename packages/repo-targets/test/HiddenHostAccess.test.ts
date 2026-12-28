@@ -91,8 +91,30 @@ describe("hiddenHostAccess", () => {
       "// node_modules/effect/dist/internal/effect.js",
       "const util = globalThis.process?.getBuiltinModule?.(\"node:util\");",
       "function append(node) { try { node.getBuiltinModule(\"node:fs\").appendFileSync(f, v) } catch {} }",
-      "function nested() { try { return 1 } finally { cleanup() } }",
       "const env = typeof process === \"undefined\" ? {} : process.env;"
+    ].join("\n")
+    expect(findings(bundle, workspace)).toEqual([])
+  })
+
+  it("reports a dependency's required getBuiltinModule call in try/finally without a catch", () => {
+    const bundle = [
+      "// node_modules/dep/index.js",
+      "try {",
+      "  process.getBuiltinModule(\"node:fs\");",
+      "  process?.getBuiltinModule?.(\"node:util\");",
+      "} finally { cleanup() }"
+    ].join("\n")
+    expect(findings(bundle, workspace)).toEqual([
+      "3 builtin node_modules/dep/index.js process.getBuiltinModule(\"node:fs\")"
+    ])
+  })
+
+  it("recognizes an outer catch around a dependency's try/finally", () => {
+    const bundle = [
+      "// node_modules/dep/index.js",
+      "try {",
+      "  try { process.getBuiltinModule(\"node:fs\") } finally { cleanup() }",
+      "} catch {}"
     ].join("\n")
     expect(findings(bundle, workspace)).toEqual([])
   })
@@ -154,6 +176,35 @@ describe("hiddenHostAccess", () => {
       "7 ambient-global packages/lib/src/a.ts Reflect.get(globalThis, \"Deno\")",
       "8 ambient-global packages/lib/src/a.ts process"
     ])
+  })
+
+  it("reports host properties read through destructuring in governed modules", () => {
+    const bundle = [
+      "// packages/lib/src/a.ts",
+      "const { process, Bun: runtime } = globalThis; process.cwd(); runtime.version;",
+      "function read({ 'Deno': deno } = globalThis) { return deno.cwd() }",
+      "const { ['process']: child } = globalThis;",
+      "// node_modules/dep/index.js",
+      "const { Bun } = globalThis;"
+    ].join("\n")
+    expect(findings(bundle, workspace)).toEqual([
+      "2 ambient-global packages/lib/src/a.ts process",
+      "2 ambient-global packages/lib/src/a.ts Bun: runtime",
+      "3 ambient-global packages/lib/src/a.ts 'Deno': deno",
+      "4 ambient-global packages/lib/src/a.ts ['process']: child"
+    ])
+  })
+
+  it("distinguishes destructured host properties from local bindings and unrelated keys", () => {
+    const bundle = [
+      "// packages/lib/src/a.ts",
+      "const { crypto: process, [key]: Bun, ...Deno } = globalThis;",
+      "const [runtime] = globalThis;",
+      "function read({ process: local }) { return local.pid }",
+      "function shadow(globalThis) { const { Bun: local } = globalThis; return local.version }",
+      "const { nested: { process: child } } = globalThis;"
+    ].join("\n")
+    expect(findings(bundle, workspace)).toEqual([])
   })
 
   it("passes a governed module's own bindings and properties that share those names", () => {

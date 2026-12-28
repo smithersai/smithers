@@ -142,6 +142,60 @@ describe("bounded live subprocess output", () => {
     expect(lines.at(-1)).toBe("failed\n")
   })
 
+  it("reports one slowest test across pipes even when omitted from the live view", () => {
+    const samples: Array<{ key: string; ms: number }> = []
+    const output = OutputStream.make({
+      environment: { API_TOKEN: "sensitive" },
+      maximumLines: 1,
+      lastLines: 1,
+      write: () => {},
+      onSlowestTest: (sample) => samples.push(sample)
+    })
+    output.onStdout(Buffer.from(" ✓ test/head.test.ts (2 tests) 3000ms\n"))
+    output.onStderr(Buffer.from(" ❯ tests\\middle.spec.vibe (2 tests | 1 failed) 41"))
+    output.onStderr(Buffer.from("10ms\n ✓ test/sensitive.test.ts (1 test) 9999ms\n"))
+    output.onStdout(Buffer.from(" ✓ test/../bad.test.ts (1 test) 9998ms\n ✓ test/tail.test.ts (1 test) 3400ms"))
+    output.close()
+    output.close()
+    expect(samples).toEqual([{ key: createHash("sha256").update("tests/middle.spec.vibe").digest("hex"), ms: 4110 }])
+  })
+
+  it("accepts a named Vitest project without retaining its name or individual case titles", () => {
+    const lines: Array<string> = []
+    const samples: Array<{ key: string; ms: number }> = []
+    const output = OutputStream.make({
+      maximumLines: 1,
+      lastLines: 1,
+      write: (_, line) => lines.push(line),
+      onSlowestTest: (sample) => samples.push(sample)
+    })
+    output.onStdout(Buffer.from("begin\n ✓ |cli-part.1| test/BinRouting.test.ts (2 tests) 123"))
+    output.onStdout(Buffer.from("45ms\n ✓ |cli| test/other.test.ts > private case 99999ms\n"))
+    output.onStdout(Buffer.from(" ✓ |bad/project| test/other.test.ts (1 test) 99999ms\nend\n"))
+    output.close()
+    expect(samples).toEqual([{ key: createHash("sha256").update("test/BinRouting.test.ts").digest("hex"), ms: 12345 }])
+    expect(lines.join("")).toContain("slowest omitted test files: test/BinRouting.test.ts 12345ms")
+    expect(lines.join("")).not.toMatch(/private case|cli-part|other.test/)
+  })
+
+  it("never lets a timing listener interrupt progress or report a subsecond file", () => {
+    const lines: Array<string> = []
+    const output = OutputStream.make({
+      write: (_, line) => lines.push(line),
+      onSlowestTest: () => {
+        throw new Error("listener closed")
+      }
+    })
+    output.onStdout(Buffer.from(" ✓ test/head.test.ts (1 test) 1000ms\n"))
+    output.close()
+    expect(lines).toEqual([" ✓ test/head.test.ts (1 test) 1000ms\n"])
+    const samples: Array<unknown> = []
+    const quick = OutputStream.make({ write: () => {}, onSlowestTest: (sample) => samples.push(sample) })
+    quick.onStdout(Buffer.from(" ✓ test/head.test.ts (1 test) 999ms\n"))
+    quick.close()
+    expect(samples).toEqual([])
+  })
+
   it("keeps the five longest distinct Vitest file times from each omitted pipe", () => {
     const lines: Array<string> = []
     const observer = OutputStream.make({
@@ -347,6 +401,53 @@ describe("bounded live subprocess output", () => {
     observer.close()
     expect(lines).toContain("… failed test files in omitted output: test/file.test.ts\n")
     expect(lines.at(-1)).toBe("last\n")
+  })
+
+  it("separates case time from the discarded attempt and reads position-only reports", () => {
+    const item = { backend: "sqlite" as const, index: 1, total: 8 }
+    expect(FailedTestFiles.caseSummary(item)).toBe("sqlite case 1 of 8")
+    const failure = { ...item, reason: "failure" as const }
+    expect(FailedTestFiles.caseSummary(failure)).toBe("sqlite case 1 of 8 (failure)")
+    for (const ms of [-1, 1.5, 86_400_000]) {
+      expect(FailedTestFiles.portableCase({ ...failure, ms })).toEqual(failure)
+    }
+    expect(FailedTestFiles.caseSummary({ ...failure, ms: 0 })).toBe("sqlite case 1 of 8 (failure, 0ms)")
+  })
+
+  it("keeps only a bounded storage case tied to the first failed test file", () => {
+    const file = "test/Workspace.test.ts"
+    const header = "AggregateError: Storage matrix failed (sqlite) — " + file + ", test/B.test.ts · "
+    const read = (detail: string) => FailedTestFiles.attemptDetails([["stderr", header + detail]])
+    const report = read("file 1 case 63 of 98 (failure, 342ms), file 2 case 1 of 3 (timeout)")
+    expect(report.discardedCase).toEqual({ backend: "sqlite", index: 63, total: 98, reason: "failure", ms: 342 })
+    expect(report.key).toBe(createHash("sha256").update(file).digest("hex"))
+    const first = "file 1 case 1 of 1 (assertion)"
+    const other = header.replace("sqlite", "postgres") + first
+    expect(FailedTestFiles.attemptDetails([["stderr", other]]).discardedCase)
+      .toEqual({ backend: "postgres", index: 1, total: 1, reason: "assertion" })
+    expect(read("file 1 case 1 of 3 (timeout, 0ms)").discardedCase).toEqual({
+      backend: "sqlite",
+      index: 1,
+      total: 3,
+      reason: "timeout",
+      ms: 0
+    })
+    for (
+      const detail of [
+        "file 1 case 9 of 8 (failure)",
+        "file 1 case 0 of 2 (failure)",
+        "file 2 case 3 of 5 (failure)",
+        "file 1 case 1 of 1000000 (timeout)",
+        "file 1 case 1 of 1 (private title)",
+        "file 1 case 1 of 1 (timeout, 86400000ms)",
+        "file 1 case 1 of 1 (failure, 19ms private)",
+        first + " junk"
+      ]
+    ) expect(read(detail).discardedCase).toBeUndefined()
+    for (const line of [other, other.replace(file, "../bad.test.ts")]) {
+      const result = FailedTestFiles.attemptDetails([["stdout", "FAIL test/Other.test.ts > first"], ["stderr", line]])
+      expect(result.discardedCase).toBeUndefined()
+    }
   })
 
   it("limits discarded attempts to distinct relative test paths from the head, omitted middle and tail", () => {
@@ -575,4 +676,22 @@ it("keeps chunks after the shared output bound for the close, and ignores chunks
     "second\n",
     "after limit\n"
   ])
+})
+
+it("accepts a bounded Vitest project tag without including it or test details in failure receipts", () => {
+  const file = "test/NativeCancellationCli.test.ts"
+  const details = FailedTestFiles.attemptDetails([
+    ["stderr", " FAIL  |../private| test/invalid.test.ts > secret"],
+    ["stderr", " FAIL  |" + "n".repeat(65) + "| test/long.test.ts > secret"],
+    ["stderr", " FAIL  |cli| test/../invalid.test.ts > secret"],
+    ["stderr", " ❯ |cli| test/passing.test.ts (2 tests) 2222ms"],
+    ["stderr", " FAIL  |cli| " + file + " > private title"],
+    ["stderr", " ❯ " + file + ":105:86"],
+    ["stdout", " ❯ |node.2-x| tests/second.spec.ts (2 tests | 1 failed) 2000ms"]
+  ])
+  expect(details).toEqual({
+    summary: file + ", tests/second.spec.ts",
+    frame: file + ":105:86",
+    key: createHash("sha256").update(file).digest("hex")
+  })
 })

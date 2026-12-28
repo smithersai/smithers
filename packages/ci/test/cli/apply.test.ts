@@ -146,6 +146,7 @@ describe.each(Object.entries(ways))("smithers-ci apply %s", (_way, exec) => {
       expect(plan.targetMap.targets.length).toBeGreaterThan(0)
       expect(plan.targetMap.targets[0].job).toBe(plan.inventory.jobs[0].id)
       expect(plan.notReplayed).toEqual([])
+      expect(plan.unscheduled).toEqual([])
       expect(plan.inventoryMs).toBeGreaterThanOrEqual(0)
       expect(plan.planMs).toBeGreaterThanOrEqual(0)
       expect(changed(before, snapshot(root))).toEqual([])
@@ -155,6 +156,43 @@ describe.each(Object.entries(ways))("smithers-ci apply %s", (_way, exec) => {
       const after = await exec(["apply", "--check", "--json"], root)
       expect(after.code, after.stderr).toBe(exitCodes.ok)
       expect(JSON.parse(after.stdout)).toMatchObject({ changes: [], targetMap: plan.targetMap })
+    })
+
+    it("reports unscheduled variants even after the partial workflow is up to date", async () => {
+      const root = repo()
+      const original = ".github/workflows/ci.yml"
+      const source = JSON.stringify({
+        on: ["push"],
+        jobs: {
+          test: {
+            "runs-on": "${{ matrix.os }}",
+            strategy: { matrix: { os: ["ubuntu-latest", "windows-latest"] } },
+            steps: [{ uses: "actions/checkout@v4" }, { run: "echo ok" }]
+          }
+        }
+      })
+      commit(root, "mixed runners", { [original]: source })
+      const preview = async (code: number) => {
+        const result = await exec(["apply", "--check", "--json"], root)
+        expect(result.code, result.stderr).toBe(code)
+        const plan = JSON.parse(result.stdout)
+        const job = "ci.yml:test"
+        expect(plan.targetMap.targets).toHaveLength(1)
+        const [scheduled] = plan.targetMap.targets
+        expect(scheduled).toMatchObject({ job, variant: { os: "ubuntu-latest" } })
+        expect(plan.notReplayed).toEqual([])
+        expect(plan.unscheduled).toEqual([{
+          job,
+          variant: { os: "windows-latest" },
+          runner: "windows-latest",
+          steps: [scheduled.step]
+        }])
+      }
+      await preview(exitCodes.mismatch)
+      expect((await exec(["apply"], root)).code).toBe(exitCodes.ok)
+      expect(read(join(root, original))).toBe(source)
+      expect(read(join(root, notesPath))).toContain("job ci.yml:test (os windows-latest): no Windows runner")
+      await preview(exitCodes.ok)
     })
 
     it("names each file apply would write, exits 1 and writes nothing", async () => {

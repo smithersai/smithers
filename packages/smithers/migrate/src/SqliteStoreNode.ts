@@ -10,6 +10,7 @@
 
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Schedule from "effect/Schedule"
 import { DatabaseSync } from "node:sqlite"
 import { type Service, SqliteError, SqliteStore } from "./SqliteStore.ts"
 
@@ -43,23 +44,25 @@ export const service: Service = {
       catch: failure
     }),
   lock: (file) =>
-    Effect.try({
-      try: () => {
-        const connection = new DatabaseSync(file)
-        try {
-          // A reserved writer lock is exclusive across connections and
-          // processes. The transaction stays open until the lease is released.
-          connection.exec("BEGIN IMMEDIATE")
-        } catch (cause) {
-          connection.close()
-          throw cause
-        }
-        // Closing rolls the transaction back and releases its locks. A second
-        // close throws; a released lease has nothing left to release.
-        return { release: Effect.try(() => connection.close()).pipe(Effect.ignore) }
-      },
-      catch: failure
-    })
+    Effect.try({ try: () => new DatabaseSync(file), catch: failure }).pipe(
+      // A guard can be briefly unavailable when reopened on Windows. Only
+      // retry SQLITE_CANTOPEN before starting the transaction. A competing
+      // writer must receive its refusal on the first BEGIN IMMEDIATE.
+      Effect.retry({
+        times: 3,
+        schedule: Schedule.spaced(25),
+        while: ({ cause }) => cause instanceof Error && "errcode" in cause && cause.errcode === 14
+      }),
+      Effect.flatMap((connection) => {
+        // Closing rolls back the transaction. Releasing twice is harmless.
+        const release = Effect.try(() => connection.close()).pipe(Effect.ignore)
+        return Effect.try({ try: () => connection.exec("BEGIN IMMEDIATE"), catch: failure }).pipe(
+          Effect.onError(() => release),
+          Effect.as({ release })
+        )
+      }),
+      Effect.uninterruptible
+    )
 }
 
 /**

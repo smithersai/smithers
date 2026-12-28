@@ -4,6 +4,7 @@
  * with an unexplained `No such built-in module: node:sqlite`; this checks the
  * runtime first and loads the TUI only once it can run.
  */
+import { resolve } from "node:path"
 import * as Runtime from "./runtime-version.ts"
 
 const problem = Runtime.problem(process.versions)
@@ -27,5 +28,21 @@ if ("error" in configured) {
   console.error(configured.error)
   process.exit(1)
 }
-const { run } = await import("./run.tsx")
-await run(configured)
+if (configured.record !== undefined) {
+  // A slow session read must not create debug.log, even with tracing enabled.
+  process.env.SMITHERS_DEBUG = "false"
+  // Interactive sessions resolve relative storage after switching to the project.
+  const sessions = process.env.SMITHERS_TUI_SESSION_DIR
+  if (sessions !== undefined) process.env.SMITHERS_TUI_SESSION_DIR = resolve(configured.record, sessions)
+  const { inspect } = await import("./record-command.ts")
+  const result = inspect(configured.record)
+  if ("error" in result) {
+    console.error(result.error)
+    process.exitCode = 1
+  } else {
+    process.stdout.write(`${result.json}\n`)
+  }
+} else {
+  const { run } = await import("./run.tsx")
+  await run(configured)
+}

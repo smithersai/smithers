@@ -95,3 +95,32 @@ test("CJS output of a package with VibeLang sources comes from the ESM vibelang 
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test("ordinary CommonJS assembly leaves the TypeScript parser unloaded", () => {
+  const root = mkdtempSync(join(tmpdir(), "smithers-plain-commonjs-"))
+  try {
+    const src = join(root, "src")
+    const esm = join(root, "dist/esm")
+    const cjs = join(root, "dist/cjs")
+    mkdirSync(src)
+    mkdirSync(esm, { recursive: true })
+    writeFileSync(join(root, "package.json"), "{}")
+    writeFileSync(join(src, "index.ts"), "export const answer: number = 42\n")
+    const assemble = `
+      import { registerHooks } from "node:module"
+      registerHooks({
+        resolve(specifier, context, next) {
+          if (specifier === "typescript") throw Error("unexpected TypeScript parser load")
+          return next(specifier, context)
+        }
+      })
+      const { compileCommonJs } = await import(${JSON.stringify(new URL("./compile-commonjs.mjs", import.meta.url).href)})
+      await compileCommonJs(...process.argv.slice(1))
+    `
+    const run = spawnSync(process.execPath, ["--input-type=module", "-e", assemble, src, cjs, esm], { encoding: "utf8" })
+    assert.equal(run.status, 0, run.stderr)
+    assert.match(readFileSync(join(cjs, "index.js"), "utf8"), /answer = 42/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

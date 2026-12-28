@@ -126,6 +126,21 @@ describe.each([false, true])("PendingSnapshot receipts (owner-scoped: %s)", (sco
     expect(service.read()).toEqual({ token: latest, value })
   })
 
+  it("keeps the previous receipt when JSON omits the next input", () => {
+    const host = storage()
+    const service = PendingSnapshot.make(host, "tab", owner)
+    const token = service.stage("draft")!
+    const keys: Array<string> = []
+    const omitted = { toJSON: (key: string) => void keys.push(key) }
+    for (const value of [undefined, Symbol("draft"), () => "text", omitted]) {
+      expect(service.stage(value)).toBeUndefined()
+      expect(PendingSnapshot.make(host, "tab", owner).read()).toEqual({ token, value: "draft" })
+    }
+    expect(keys).toEqual([scoped ? "value" : ""])
+    service.acknowledge(token)
+    expect(service.read()).toBeUndefined()
+  })
+
   it("serializes the value once with its original JSON key", () => {
     const keys: Array<string> = []
     const value = {

@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- `isGitLockContention` now recognizes Git's `File exists` diagnostic when it
+  cannot create `index.lock`. Failures for other files and permission errors
+  still return false.
+
 - A non-executable `SMITHERS_JJ_PATH` now fails with `not_installed` and the
   permission hint on both direct and host-spawner layers. Repairing its execute
   permission lets the next operation retry without rebuilding the layer.

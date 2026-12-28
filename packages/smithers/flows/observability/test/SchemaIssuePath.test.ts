@@ -25,6 +25,20 @@ describe("schemaIssuePath", () => {
     ).toBe("outer.first")
   })
 
+  it("preserves segment order through a composite node and a pathless single-issue wrapper", () => {
+    expect(
+      schemaIssuePath({
+        issue: {
+          path: ["outer"],
+          issues: [
+            { path: ["first"], issue: { issue: { path: ["inner", "leaf"] } } },
+            { path: ["second"] }
+          ]
+        }
+      }, "options")
+    ).toBe("outer.first.inner.leaf")
+  })
+
   it("returns the caller's fallback when the failure names no path", () => {
     expect(schemaIssuePath({ issue: {} }, "options")).toBe("options")
     expect(schemaIssuePath({ issue: { issues: [] } }, "resource")).toBe("resource")
@@ -54,5 +68,18 @@ describe("schemaIssueMessage", () => {
     ) {
       expect(schemaIssueMessage({ issue })).toBeUndefined()
     }
+  })
+})
+
+describe("schemaIssueMessage", () => {
+  it("returns undefined when the first composite member has no message", () => {
+    expect(
+      schemaIssueMessage({
+        issue: {
+          annotations: { message: "parent message" },
+          issues: [{ path: ["first"] }, { path: ["second"], annotations: { message: "second message" } }]
+        }
+      })
+    ).toBeUndefined()
   })
 })

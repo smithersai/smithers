@@ -1,5 +1,13 @@
 /-! A generated workflow's reader and its separately protected publisher.
-    The empty string models an unset secret or a job GitHub skips. -/
+    The empty string models an unset secret or a job GitHub skips.
+
+    Theorem index:
+    - `verification_reads`
+    - `tag_never_publishes`
+    - `nonpush_never_publishes`
+    - `disabled_never_publishes`
+    - `publisher_token_nonempty_iff`
+-/
 namespace GenerateApplySpec.Cache
 
 def token (publisher enabled push branch defaultName : Bool) (read write : String) : String :=
@@ -17,5 +25,12 @@ theorem nonpush_never_publishes (enabled branch defaultName : Bool) (read write 
 
 theorem disabled_never_publishes (push branch defaultName : Bool) (read write : String) :
     token true false push branch defaultName read write = "" := by simp [token]
+
+theorem publisher_token_nonempty_iff (enabled push branch defaultName : Bool)
+    (read write : String) :
+    token true enabled push branch defaultName read write ≠ "" ↔
+      (enabled && push && branch && defaultName) = true ∧ write ≠ "" := by
+  cases enabled <;> cases push <;> cases branch <;> cases defaultName <;>
+    simp [token]
 
 end GenerateApplySpec.Cache

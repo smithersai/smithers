@@ -16,7 +16,7 @@ import {
   useMessageBand,
 } from "../src/chat/MessageScroller";
 import { ChatTranscript, ChatTimeline, SMITHERS_UI_STYLE_ATTR } from "../src/index";
-import { installDarkThemeStyles, removeDarkThemeStyles } from "./theme-test-utils";
+import { installDarkThemeStyles, paper, removeDarkThemeStyles } from "./theme-test-utils";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean; }).IS_REACT_ACT_ENVIRONMENT = true;
 
 type Metrics = { scrollHeight: number; clientHeight: number; scrollTop: number; };
@@ -854,7 +854,7 @@ describe("MessageScroller compound", () => {
       { scrollHeight: 1000, clientHeight: 200, scrollTop: 50 },
     );
     const button = container!.querySelector<HTMLElement>('[data-slot="message-scroller-button"]')!;
-    expect(getComputedStyle(button).color).toBe("#ece7db");
+    expect(getComputedStyle(button).color).toBe(paper.dark.text);
   });
 
   test("the compound anatomy shares one provider and viewport", async () => {

@@ -398,30 +398,27 @@ const testSteps = [
 ]
 
 const repositorySteps = [
-  { name: "Cloud canary tests", verb: Smithers.Verb.Test, pattern: "//apps/sh:canaryTest" },
-  { name: "Debugger tests", verb: Smithers.Verb.Test, pattern: "//apps/debugger:test" },
-  // The registry and migrate-detector checks over flows/. `//.smithers/flows/...`
-  // would also select the 45-minute codingNative/codingBundle gates.
-  { name: "Repository flows", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:pack" },
-  // The one case that proves the coding host's judge tunnels through the
-  // egress proxy its environment names instead of dialling the gateway
-  // directly. `//.smithers/flows:pack` does not reach it, and the repo-contract
-  // grep beside it bans identifiers, not behaviour: a composition that
-  // keeps the approved spelling and hands it an environment naming no
-  // proxy passes that gate and fails this one.
-  { name: "Judge egress", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:egress" },
-  // Builds the real coding host: Plue refuses to stage one over its
-  // limit, and every hosted coding turn failed when it did (plue#863).
-  { name: "Coding host size", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:codingHostSize" },
-  // The repository, wiki and release-content fixtures.
-  // `//.smithers/flows:pack` reaches none of them and neither did any other job, so
-  // until these two steps existed the only thing that ran them was
-  // `pnpm test` inside .smithers/flows/, which no workflow invokes. The seven
-  // fixtures that skip themselves without the Plue adapter and exporter
-  // are deliberately not here: they are declared in the native gate,
-  // where a missing prerequisite refuses instead of skipping.
-  { name: "Repository flow fixtures", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:repository" },
-  { name: "Wiki and release fixtures", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:fixtures" },
+  // Plan once and overlap the longest independent suites first. Limit the
+  // nested test runners to two at a time on a shared Actions machine.
+  {
+    name: "Repository and app tests",
+    verb: Smithers.Verb.Test,
+    pattern: "//apps/debugger:test",
+    additionalPatterns: [
+      // The wiki, release-content and canary fixtures are outside pack.
+      "//.smithers/flows:fixtures",
+      // Select the registry and migrate-detector checks explicitly. A
+      // recursive pattern would include the 45-minute native coding gates.
+      "//.smithers/flows:pack",
+      "//apps/sh:canaryTest",
+      // Prove the coding judge uses the configured proxy and the bundled
+      // host fits Plue's staging limit. Neither is exercised by pack.
+      "//.smithers/flows:egress",
+      "//.smithers/flows:codingHostSize",
+      "//.smithers/flows:repository"
+    ],
+    parallelism: 2
+  },
   // ESLint and dprint over the flows tree: `//.smithers/flows:lint` and `//.smithers/flows:fmt`.
   { name: "Repository flows lint", verb: Smithers.Verb.Lint, pattern: "//.smithers/flows/..." },
   { name: "Public export JSDoc", verb: Smithers.Verb.Lint, pattern: "//:jsdocTree" },
@@ -471,6 +468,7 @@ const repositorySteps = [
   { name: "Bug worker", verb: Smithers.Verb.Ci, pattern: "//apps/bug-worker/..." },
   // The maintainer site's suites; the revision suite reads jj history.
   { name: "Maintainer site", verb: Smithers.Verb.Ci, pattern: "//apps/maintainer-site/..." },
+  { name: "Research app", verb: Smithers.Verb.Ci, pattern: "//apps/research/..." },
   { name: "Project copy drift", verb: Smithers.Verb.Lint, pattern: "//:projectCopy" },
   // smithers.sh: the landing page and the Starlight docs. `astro check`
   // and `astro build` over apps/site/src/content/docs.
@@ -506,13 +504,44 @@ const repositorySteps = [
 
 // The proof runner must never reuse the output of a different compiler.
 const verifyLean = Smithers.Shell.Build({
-  summary: "Check the CI, billing, gifts and session proofs with pinned Lean.",
+  summary: "Check the CI, scorer, billing, gifts and session proofs with pinned Lean.",
   shell: "bash .github/scripts/ci/verify-lean.sh",
   cache: false,
   sandbox: "none",
   timeout: "15m",
   data: [
     Smithers.file(".github/scripts/ci/verify-lean.sh"),
+    Smithers.file("//.smithers/flows/package.json"),
+    Smithers.file("//.smithers/flows/evidence/state/lean-toolchain"),
+    ...await workspaceFiles([".smithers/flows/evidence/state/*.{lean,mjs,ts}"]),
+    Smithers.Filegroup({
+      cwd: "packages/smithers",
+      srcs: [Smithers.file("package.json"), Smithers.glob("src/**/*.ts"), Smithers.glob("test/formal/run-history/**")]
+    }),
+    Smithers.Filegroup({
+      cwd: "packages/smithers/build/targets",
+      srcs: [Smithers.file("package.json"), Smithers.glob("src/**/*.ts"), Smithers.glob("test/historical/**")]
+    }),
+    Smithers.Filegroup({
+      cwd: "packages/smithers/build/build-cli",
+      srcs: [Smithers.file("package.json"), Smithers.glob("src/**/*.ts"), Smithers.glob("test/historical/**")]
+    }),
+    Smithers.Filegroup({
+      cwd: "packages/smithers/agent/scorers",
+      srcs: [
+        Smithers.file("package.json"),
+        Smithers.glob("src/**/*.ts"),
+        Smithers.file("test/HistoryProofBridge.test.ts"),
+        Smithers.file("test/formal/History.lean"),
+        Smithers.file("test/formal/verify-history.mjs")
+      ]
+    }),
+    Smithers.Filegroup({
+      cwd: "packages/smithers/flows/database",
+      srcs: [Smithers.file("package.json"), Smithers.glob("src/**/*.ts")]
+    }),
+    Smithers.file("//apps/ci-site/ops/cloud-health.mjs"),
+    Smithers.file("//apps/site/scripts/public-install.mjs"),
     Smithers.file("package.json"),
     ...["apps/mvp", "apps/sh", "packages/ci"].map(cwd => Smithers.Filegroup({
       cwd,
@@ -548,17 +577,25 @@ const scriptsSteps = [
   { name: "Landing helper", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:land" },
   { name: "Landing helper end to end", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:landCommit" },
   { name: "GitHub triage publisher", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:triagePublish" },
-  // The release tooling lives beside the Release flow.
-  { name: "Release manifest", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:packManifest" },
-  { name: "Changelog generator", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:changelog" },
-  { name: "Release cut", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:releaseCut" },
-  { name: "Release candidate suites", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:releaseSuite" },
-  { name: "Release publication integrity", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:releaseIntegrity" },
+  // Plan the independent release tests together. Bound the nested Node
+  // runners and keep the real registry and packed consumer checks separate.
+  {
+    name: "Release tooling tests",
+    verb: Smithers.Verb.Test,
+    pattern: "//.smithers/flows:packManifest",
+    additionalPatterns: [
+      "//.smithers/flows:changelog",
+      "//.smithers/flows:releaseCut",
+      "//.smithers/flows:releaseSuite",
+      "//.smithers/flows:releaseIntegrity",
+      "//.smithers/flows:npmDedupeUnit",
+      "//.smithers/flows:releaseTools",
+      "//.smithers/flows:releaseSteps"
+    ],
+    parallelism: 2
+  },
   { name: "Release smoke", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:releaseSmoke" },
-  { name: "npm consumer dedupe", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:npmDedupe" },
-  { name: "npm consumer dedupe cells", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:npmDedupeUnit" },
-  { name: "Release tools and host recorders", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:releaseTools" },
-  { name: "Release step flows", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:releaseSteps" }
+  { name: "npm consumer dedupe", verb: Smithers.Verb.Test, pattern: "//.smithers/flows:npmDedupe" }
 ]
 
 const docsSteps = [
@@ -618,17 +655,21 @@ const driftJob = {
   // as CI. It builds and installs as the runner user (decision 0127).
   toolchain: Smithers.CiToolchain.Needs({ runtimes: [node, bun], cargoBinaries: nativeFilesystem }),
   steps: [
-    { name: "Formatting", verb: Smithers.Verb.Lint, pattern: "//...:fmt" },
-    { name: "Target index drift", verb: Smithers.Verb.Lint, pattern: "//:targetIndex" },
-    // factory.json drift used to surface only in the Release gates (#3770).
-    { name: "Factory projection drift", verb: Smithers.Verb.Lint, pattern: "//:factoryProjection" },
-    { name: "Documentation drift", verb: Smithers.Verb.Lint, pattern: "//:docsDrift" },
+    // Share discovery within each lint group. Smithers still schedules exclusive
+    // targets alone and reports independent failures without --fail-fast.
+    {
+      name: "Formatting, index, factory and docs",
+      verb: Smithers.Verb.Lint,
+      pattern: "//...:fmt",
+      additionalPatterns: ["//:targetIndex", "//:factoryProjection", "//:docsDrift"]
+    },
     { name: "Declaration baseline", verb: Smithers.Verb.Build, pattern: "//.smithers/flows:apiBaseline" },
-    { name: "Conflict markers", verb: Smithers.Verb.Lint, pattern: "//packages/repo-targets:conflictMarkers" },
-    { name: "Tracked file hygiene", verb: Smithers.Verb.Lint, pattern: "//packages/repo-targets:trackedHygiene" },
-    { name: "Generated drift workflow", verb: Smithers.Verb.Lint, pattern: "//:driftCi" },
-    { name: "Generated platform CI workflow", verb: Smithers.Verb.Lint, pattern: "//:platformCi" },
-    { name: "Generated CI workflow", verb: Smithers.Verb.Lint, pattern: "//:ci" }
+    {
+      name: "File hygiene and workflow drift",
+      verb: Smithers.Verb.Lint,
+      pattern: "//packages/repo-targets:conflictMarkers",
+      additionalPatterns: ["//packages/repo-targets:trackedHygiene", "//:driftCi", "//:platformCi", "//:ci"]
+    }
   ]
 } as const
 
@@ -691,8 +732,9 @@ const ci = Smithers.GithubCiGen({
       // shard also runs dependencies other shards own; leave setup headroom.
       shards: workspaceShards,
       shardTimings: workspaceShardTimings,
-      // Retain only retry times. Every uncacheable target still executes.
+      // Retry changed failing tests. Every uncacheable target still executes.
       rememberAttempts: true,
+      retryOnTestEdit: true,
       // Runs 50898574165 and 50924812847 cut off several shards at 60 minutes
       // while dependencies and coverage targets were still running.
       timeoutMinutes: 90,
@@ -715,7 +757,11 @@ const ci = Smithers.GithubCiGen({
             ".github/workflows/drift.yml",
             ".github/workflows/recorder.yml",
             ".github/workflows/windows-confinement.yml",
-            ".github/workflows/canary.yml"
+            ".github/workflows/canary.yml",
+            ".github/workflows/design.yml",
+            ".github/workflows/product.yml",
+            ".github/workflows/public-install.yml",
+            ".github/workflows/uphill.yml"
           ]
         })
       }),
@@ -738,6 +784,9 @@ const ci = Smithers.GithubCiGen({
       id: "scripts",
       name: "script gates",
       runsOn: ubuntu,
+      // Remember changed failing tests. Never reuse a check result from a failed sandbox.
+      rememberAttempts: true,
+      retryOnTestEdit: true,
       // Run 50924812847 reached the hour limit during the release smoke test.
       timeoutMinutes: 90,
       toolchain: deriveJobToolchain(scriptsSteps, ciTools, {
@@ -766,6 +815,10 @@ const ci = Smithers.GithubCiGen({
       id: "apps-e2e",
       name: "apps e2e (TUI)",
       runsOn: ubuntu,
+      // Avoid repeating a failed optional confinement attempt on every push.
+      // Both the unit and end-to-end checks still have to pass.
+      rememberAttempts: true,
+      retryOnTestEdit: true,
       timeoutMinutes: 70,
       toolchain: deriveJobToolchain(appsE2eSteps, ciTools, {
         artifacts: Smithers.CiToolchain.Artifacts({

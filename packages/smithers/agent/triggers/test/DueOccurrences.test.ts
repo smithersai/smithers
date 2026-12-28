@@ -48,6 +48,25 @@ describe("DueOccurrences", () => {
     })
   })
 
+  it("excludes hours before registration after switching from daily to hourly", async () => {
+    const trigger = hourly({ registeredAt: 2.5 * hour })
+    const daily = await compute({ ...trigger, cron: "0 0 * * *" }, undefined)
+    expect(daily).toEqual({ occurrences: [], watermark: 0 })
+    expect(await compute({ ...trigger, revision: 2 }, daily.watermark)).toEqual({
+      occurrences: [3 * hour],
+      watermark: 3 * hour
+    })
+  })
+
+  it("counts only boundaries since registration against the edited schedule's catch-up bound", async () => {
+    const trigger = hourly({ registeredAt: 1.5 * hour, maxCatchUp: 2 })
+    const daily = await compute({ ...trigger, cron: "0 0 * * *" }, undefined)
+    expect(await compute({ ...trigger, revision: 2 }, daily.watermark)).toEqual({
+      occurrences: [2 * hour, 3 * hour],
+      watermark: 3 * hour
+    })
+  })
+
   it("owes the catch-up since lastFiredAt on first sight, current occurrence included", async () => {
     expect(await compute(hourly({ lastFiredAt: 0 }), undefined)).toEqual({
       occurrences: [hour, 2 * hour, 3 * hour],

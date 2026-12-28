@@ -18,11 +18,12 @@ describe("ui styleguide", () => {
     expect(workflowUiStyles).toBe(`${workflowUiThemeCss}\n${workflowUiLayoutCss}`);
   });
 
-  test("styles bare links as the brand at zero specificity, underlined on hover, with a keyboard ring", () => {
+  test("styles bare links as the brand at zero specificity, with inline and hover underlines, with a keyboard ring", () => {
     const rules = workflowUiPrimitiveCss.split("\n");
     expect(rules).toContain(":where(a) { color:var(--brand); text-decoration:none; text-underline-offset:2px; }");
-    expect(rules).toContain(":where(a):hover { text-decoration:underline; }");
-    expect(rules.find((rule) => rule.startsWith(":where(a):focus-visible"))).toContain("outline:2px solid var(--ring-border)");
+    expect(rules).toContain(":where(p,li,dd,blockquote) :where(a[href]) { text-decoration:underline; }");
+    expect(rules).toContain(":where(a:hover) { text-decoration:underline; }");
+    expect(rules.find((rule) => rule.startsWith(":where(a:focus-visible)"))).toContain("outline:2px solid var(--ring-border)");
     // No bare `a` selector: it would outrank a component's own `:where()` link rules.
     expect(rules.some((rule) => /(^|[\s,}])a(\s|,|\{|:)/.test(rule.split("{")[0]!))).toBe(false);
   });
@@ -93,9 +94,9 @@ describe("ui styleguide", () => {
     // the font block off that field emitted it in all eight `:root` rules. The
     // palette rules are (0,2,0), which beat a consumer's own bare `:root`
     // overrides on the host application's own root.
-    expect(workflowUiThemeCss.match(/--font-sans:Inter/g)).toHaveLength(1);
+    expect(workflowUiThemeCss.match(/--font-sans:Geist/g)).toHaveLength(1);
     expect(workflowUiThemeCss.match(/font-family:var\(--font-sans\)/g)).toHaveLength(1);
-    expect(workflowUiThemeCss.match(/--font-mono:ui-monospace/g)).toHaveLength(1);
+    expect(workflowUiThemeCss.match(/--font-mono:GeistMono/g)).toHaveLength(1);
 
   });
 

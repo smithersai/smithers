@@ -106,6 +106,10 @@ test("More works from the keyboard, follows a resize and dismisses", async t => 
   await page.keyboard.press("Enter")
   for (const [width, height] of [[1366, 768], [568, 320], [320, 568], [844, 390]]) {
     await page.setViewportSize({ width, height })
+    // The matchMedia change can arrive a frame after the menu fits the canvas.
+    await page.locator("#advanced .agent-point-item").waitFor({
+      state: commandsAt(width, height).includes("Point at blocks") ? "visible" : "detached"
+    })
     await page.waitForFunction(() => {
       const menu = document.querySelector("#advanced").getBoundingClientRect()
       const canvas = document.querySelector("#canvas").getBoundingClientRect()
@@ -156,12 +160,22 @@ for (const [width, height] of [[1366, 768], [1024, 400], [800, 560], [844, 390],
     const page = await open(t, width, height)
     await press(page, "#new-flow")
     await press(page, ".tools [data-action=guide]")
-    for (const selector of ["#search", "#guide [data-action=close]", "[data-filter=all]", "[data-topic=all]", "[data-trigger=all]"]) {
+    for (const selector of ["#search", "#guide [data-action=close]", "[data-filter=all]"]) {
       assert.ok(await hit(page, selector), selector + " is reachable on open")
+    }
+    const compact = await page.isVisible("#filter-toggle")
+    if (compact) {
+      assert.ok(await page.isHidden("#facets"))
+      await press(page, "#filter-toggle")
+    }
+    for (const selector of ["[data-topic=all]", "[data-trigger=all]"]) {
+      if (compact) await page.locator(selector).scrollIntoViewIfNeeded()
+      assert.ok(await hit(page, selector), selector + " is reachable in the panel")
     }
     const clipped = await page.locator("#guide .pills, #guide .filters").evaluateAll(rows =>
       rows.filter(row => row.scrollWidth > row.clientWidth).map(row => row.lastElementChild.textContent))
     assert.deepEqual(clipped, [], "all filters are reachable without sideways scrolling")
+    if (compact) await press(page, "#filter-toggle")
     const box = await page.locator("#guide").boundingBox()
     await page.mouse.move(box.x + box.width / 2, box.y + box.height - 20)
     await page.mouse.wheel(0, 900)
@@ -279,6 +293,10 @@ test("short screens keep every filter reachable from the keyboard",async t => {
   await press(page, ".tools [data-action=guide]")
   const count = await page.locator("#guide :is(.filter, .pills button)").count()
   assert.ok(count > 10)
+  await page.keyboard.press("Tab")
+  assert.ok(await page.locator("#filter-toggle").evaluate(el => el === document.activeElement))
+  await page.keyboard.press("Enter")
+  assert.ok(await page.isVisible("#facets"))
   for (let i = 0; i < count; i++) {
     await page.keyboard.press("Tab")
     const seen = await page.evaluate(() => {
@@ -290,6 +308,11 @@ test("short screens keep every filter reachable from the keyboard",async t => {
   }
   await page.keyboard.press("Enter")
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-pressed")), "true")
+  await page.keyboard.press("Tab")
+  assert.ok(await hit(page, "#show-results"))
+  await page.keyboard.press("Enter")
+  assert.ok(await page.isHidden("#facets"))
+  assert.ok(await page.evaluate(() => document.activeElement.matches(".card [data-pattern=open]")))
 })
 
 test("closing a command dialog returns keyboard focus to its menu button", async t => {
@@ -363,3 +386,28 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 568], [568, 320]])
     await page.locator("#playback[open]").waitFor()
   })
 }
+
+test("the product menu keeps keyboard focus even above a phone inspector", async t => {
+  for (const [width, height] of [[1280, 800], [844, 390], [320, 568]]) {
+    const page = await open(t, width, height)
+    const menu = page.locator("smithers-products")
+    const button = menu.getByRole("button", { name: "Smithers products" })
+    const links = menu.getByRole("link")
+    await button.press("ArrowUp")
+    assert.ok(await links.last().evaluate(el => el.matches(":focus")))
+    await page.keyboard.press("Home")
+    await page.keyboard.press("ArrowRight")
+    assert.ok(await menu.locator("[aria-current]").evaluate(el => el.matches(":focus")))
+    await page.keyboard.press("Escape")
+    await button.press("Enter")
+    assert.equal(await menu.locator("[aria-current]").getAttribute("href"), "https://flows.smithers.sh/")
+    assert.equal(await menu.locator('a[href="https://factory.smithers.sh/"]').count(), 1)
+    for (const link of await links.all()) {
+      await page.keyboard.press("Tab")
+      assert.ok(await link.evaluate(el => el.matches(":focus")))
+    }
+    await page.keyboard.press("Escape")
+    assert.ok(await button.evaluate(el => el.matches(":focus")))
+    assert.ok(await menu.locator("nav").isHidden())
+  }
+})

@@ -194,6 +194,19 @@ describe("RecallFts", () => {
     expect(result.after).toEqual(result.before)
   })
 
+  it("does not let a key match with empty text consume the only requested row", async () => {
+    const rows = await withMemory(Effect.gen(function*() {
+      const store = yield* MemoryStore.MemoryStore
+      const empty = "release release release"
+      yield* store.putFact({ namespace: "bank", key: empty, value: "", provenance: {} })
+      yield* store.putFact({ namespace: "bank", key: "useful", value: "release notes for this week", provenance: {} })
+      const matches = yield* store.searchFts({ namespace: "bank", query: "release" })
+      expect(matches.map((row) => row.key)).toEqual([empty, "useful"])
+      return yield* Fts.recall({ banks: ["bank"], query: "release", maxTokens: 256 })
+    }))
+    expect(rows.map((row) => row.key)).toEqual(["useful"])
+  })
+
   it("returns one row per 256 tokens of budget and caps the rows it returns", async () => {
     const result = await withMemory(Effect.gen(function*() {
       yield* note("bank", "a", "durable durable")

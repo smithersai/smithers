@@ -260,7 +260,10 @@ export const fold = (
     if (target._tag !== "Node" || target.runId !== row.runId || target.requestId !== row.requestId) continue
     requests.set(key(row.runId, row.requestId), { row: { ...row, status: "pending" }, versioned: true })
   }
-  const decisions = new Map<string, { readonly status: "approved" | "denied"; readonly digest?: string }>()
+  // A journal request may arrive after a decision and supersede a stale observation.
+  // Keep the first decision for each digest in arrival order until that request arrives.
+  type Decision = "approved" | "denied"
+  const earlyDecisions = new Map<string, Map<string | undefined, Decision>>()
   for (const event of events) {
     if (snapshot !== undefined && event.runId !== snapshot.runId) continue
     const payload = record(event.payload)
@@ -301,7 +304,15 @@ export const fold = (
       if (!versioned && requests.has(identity)) continue
       if (journalRequests.has(identity)) continue
       journalRequests.add(identity)
-      const decision = decisions.get(identity)
+      let status: Approval["status"] = "pending"
+      const targetDigest = record(record(submitted).target).digest
+      for (const [digest, decision] of earlyDecisions.get(identity) ?? []) {
+        if (digest === undefined || digest === targetDigest) {
+          status = decision
+          break
+        }
+      }
+      earlyDecisions.delete(identity)
       requests.set(identity, {
         versioned,
         row: {
@@ -311,10 +322,7 @@ export const fold = (
           request: event.payload,
           payload: submitted,
           requestedAt: typeof payload.at === "number" && Number.isFinite(payload.at) ? payload.at : event.occurredAt,
-          status: decision !== undefined &&
-              (decision.digest === undefined || decision.digest === record(record(submitted).target).digest)
-            ? decision.status :
-            "pending"
+          status
         }
       })
     }
@@ -337,15 +345,15 @@ export const fold = (
             request.row.runId === event.runId
           )?.[0]}
       }
-      if (identity === undefined || decisions.has(identity)) continue
+      if (identity === undefined) continue
+      if (!journalRequests.has(identity)) {
+        const early = earlyDecisions.get(identity) ?? new Map<string | undefined, Decision>()
+        if (!early.has(digest)) early.set(digest, status)
+        earlyDecisions.set(identity, early)
+      }
       const request = requests.get(identity)
       if (
-        request !== undefined && journalRequests.has(identity) && digest !== undefined &&
-        record(record(request.row.payload).target).digest !== digest
-      ) continue
-      decisions.set(identity, { status, ...(digest === undefined ? {} : { digest }) })
-      if (
-        request !== undefined &&
+        request?.row.status === "pending" &&
         (digest === undefined || record(record(request.row.payload).target).digest === digest)
       ) requests.set(identity, { ...request, row: { ...request.row, status } })
     }

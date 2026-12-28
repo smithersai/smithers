@@ -150,9 +150,17 @@ const openFlags = NodeFs.constants.O_RDONLY |
  * @since 0.1.0
  */
 export const defaultIo: Io = {
-  realpath: (path) => Fs.realpath(path),
+  // Keep native path resolution and lossless stats. Directory scans make
+  // these calls for every entry, so bridge each callback just once.
+  realpath: (path) =>
+    new Promise<string>((resolve, reject) => {
+      NodeFs.realpath.native(path, (error, resolved) => error === null ? resolve(resolved) : reject(error))
+    }),
   readlink: defaultReadlink,
-  lstat: (path) => Fs.lstat(path, { bigint: true }),
+  lstat: (path) =>
+    new Promise<Stats>((resolve, reject) => {
+      NodeFs.lstat(path, { bigint: true }, (error, stats) => error === null ? resolve(stats) : reject(error))
+    }),
   readdir: async (path, limit = maximumDirectoryEntries) =>
     readDirectory(
       await Fs.opendir(path, { bufferSize: 256 }),
@@ -166,6 +174,34 @@ export const defaultIo: Io = {
       read: async (into) => (await handle.read(into, 0, into.byteLength, null)).bytesRead,
       close: () => handle.close()
     }
+  }
+}
+
+// A confined directory walk already yields for each native realpath. Do the
+// short metadata checks and listing in place, without an extra worker round
+// trip for every check. Yield between directory buffers even on a wide tree.
+const directoryIo: Io = {
+  ...defaultIo,
+  lstat: async (path) => NodeFs.lstatSync(path, { bigint: true }),
+  readdir: async (path, limit = maximumDirectoryEntries) => {
+    const bufferSize = 256
+    const directory = NodeFs.opendirSync(path, { bufferSize })
+    let reads = 0
+    return readDirectory(
+      {
+        read: async () => {
+          if (reads === bufferSize) {
+            await new Promise<void>((resolve) => setImmediate(resolve))
+            reads = 0
+          }
+          reads += 1
+          return directory.readSync()
+        },
+        close: async () => directory.closeSync()
+      },
+      limit,
+      `directory contains more than ${limit} entries: ${path}`
+    )
   }
 }
 
@@ -550,7 +586,7 @@ export const resolveDirectory = async (
   options: Options = {}
 ): Promise<Entry | undefined> => {
   checkCancelled(options)
-  const io = options.io ?? defaultIo
+  const io = options.io ?? (options.root === undefined ? defaultIo : directoryIo)
   const what = options.what ?? "directory"
   let stats: Stats
   try {
@@ -580,7 +616,7 @@ export const resolveDirectory = async (
  * outside the workspace as exactly that.
  */
 const unchangedDirectory = async (path: string, expected: Entry, options: Options, what: string): Promise<void> => {
-  const io = options.io ?? defaultIo
+  const io = options.io ?? (options.root === undefined ? defaultIo : directoryIo)
   let stats: Stats | undefined
   try {
     stats = await io.lstat(path)
@@ -610,7 +646,7 @@ export const listDirectory = async (
   options: Options = {}
 ): Promise<ReadonlyArray<NodeFs.Dirent>> => {
   checkCancelled(options)
-  const io = options.io ?? defaultIo
+  const io = options.io ?? (options.root === undefined ? defaultIo : directoryIo)
   const what = options.what ?? "directory"
   const limit = options.directoryEntries ?? maximumDirectoryEntries
   if (!Number.isSafeInteger(limit) || limit < 0 || limit > maximumDirectoryEntries) {

@@ -181,15 +181,18 @@ export const workflows = operations.map(declare)
 
 /**
  * Descriptors for FlowBinding.make: one per connection whose provider is a catalog service. A set
- * holds one connection per provider, so code mode cannot choose between accounts.
+ * holds one connection per catalog provider, so code mode cannot choose between accounts.
+ * Other providers contribute no bindings and are ignored.
  * @category conversions
  * @since 1.0.0
  */
 export const toBindings = (connections: ReadonlyArray<Pick<Connection, "id" | "provider">>) => {
-  if (new Set(connections.map((connection) => connection.provider)).size !== connections.length) {
-    throw new Error("A connector binding set holds one connection per provider")
-  }
-  return connections.flatMap((connection) =>
-    workflows.filter((entry) => entry.service === connection.provider).map((entry) => entry.binding(connection.id))
-  )
+  const seen = new Set<string>()
+  return connections.flatMap((connection) => {
+    const matches = workflows.filter((entry) => entry.service === connection.provider)
+    if (matches.length === 0) return []
+    if (seen.has(connection.provider)) throw new Error("A connector binding set holds one connection per provider")
+    seen.add(connection.provider)
+    return matches.map((entry) => entry.binding(connection.id))
+  })
 }

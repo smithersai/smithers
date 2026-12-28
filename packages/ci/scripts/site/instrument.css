@@ -1,6 +1,5 @@
 .instrument {
-  --surface: var(--paper); --wash: color-mix(in srgb, var(--green) 5%, var(--paper));
-  --fill: var(--green); --soft: var(--wash);
+  --surface: var(--paper); --fill: var(--green); --soft: color-mix(in srgb, var(--green) 5%, var(--paper));
   margin: 0 0 40px; font-size: 16px; font-variant-numeric: tabular-nums
 }
 .instrument a { text-decoration: none }
@@ -13,10 +12,9 @@
 .modes label + label { border-left: 1px solid var(--line) }
 .modes label span { padding: 14px 0; font-size: 15px; font-weight: 600; color: var(--muted) }
 .modes [value="failure"] + span { font-style: italic }
-.modes [value="reuse"] + span { color: var(--green) }
-.modes input:checked + span { color: var(--green); background: var(--surface); box-shadow: inset 0 3px var(--green), 0 1px var(--surface) }
+.modes input:checked + span { color: var(--ink); background: var(--surface); box-shadow: inset 0 3px var(--accent), 0 1px var(--surface) }
 .modes input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: -5px }
-.modes label:hover span { color: var(--green) }
+.modes label:hover span { color: var(--accent) }
 /* Stack the three views so switching tabs never moves the controls at page end. */
 .display { grid-area: 2 / 1; display: grid; align-content: center; visibility: hidden; padding: 20px clamp(22px, 2.4vw, 36px) }
 .instrument:has([value="failure"]:checked) .failure, .instrument:has([value="confidence"]:checked) .confidence,
@@ -60,7 +58,7 @@
 .display.reuse .timing .context { margin-top: 30px; padding-top: 16px; border-top: 1px solid var(--line) }
 .display.reuse .timing figcaption { font-size: 16px; color: var(--green) }
 .display.reuse .timing-lane + .timing-lane .timing-bar { background: repeating-linear-gradient(135deg,currentColor 0 2px, var(--soft) 2px 5px) }
-.instrument { border-radius: 12px; overflow: clip }
+.instrument { border-radius: var(--r-3); overflow: clip }
 .modes { border-color: var(--line) }
 .modes label span { font-size: 14px; font-weight: 520 }
 .instrument .chart-link, .instrument .chart-title { color: var(--green) }

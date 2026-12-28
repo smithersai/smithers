@@ -68,13 +68,15 @@ it:
 | `one`  | The most recent missed occurrence only.          |
 | `all`  | Every missed occurrence, in order, oldest first. |
 
-Under `none` the scheduler fires a boundary only while it is the present: less
-than the scheduler's `staleAfter` old, five minutes by default, plus the poll
-interval under `Scheduler.layer`. A weekly trigger whose host comes back six
-days after Monday's boundary skips that run and fires next Monday. A trigger
-that was disabled is not caught up either: the scheduler keeps its watermark
-moving while it is disabled, so enabling it again replays nothing under any
-policy.
+Under `none` the scheduler fires a boundary only while it is at most
+`staleAfter` old. The default is five minutes. `Scheduler.layer` adds the
+poll interval and any part of `startTimeout` over four minutes. A weekly
+trigger whose host comes back six days after Monday's boundary skips that run
+and fires next Monday.
+
+All policies skip boundaries during a pause. Both stores record `resumedAt`
+when a disabled trigger is enabled again. This keeps a restart or a failing
+sibling from replaying the pause. Ordinary edits preserve that timestamp.
 
 ```ts
 import * as CatchUp from "@smthrs/triggers/CatchUp"

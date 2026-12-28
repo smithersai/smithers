@@ -705,13 +705,14 @@ describe("@smthrs/observability fuzz invariants", () => {
       Schema.Struct({
         secret: Schema.String.pipe(Schema.check(Schema.isMinLength(8), Schema.isMaxLength(20))),
         overrideTrace: Schema.Boolean,
+        overrideSpan: Schema.Boolean,
         mergeWithExisting: Schema.Boolean
       })
     )
     const report = await Effect.runPromise(
       Fuzz.run(
         arb,
-        ({ secret, overrideTrace, mergeWithExisting }) =>
+        ({ secret, overrideTrace, overrideSpan, mergeWithExisting }) =>
           Effect.gen(function*() {
             const safeSecret = secret.replace(/[^A-Za-z0-9]/g, "X") || "SuperSecret99"
             const records: Array<Record<string, unknown>> = []
@@ -726,7 +727,8 @@ describe("@smthrs/observability fuzz invariants", () => {
               Effect.logInfo("hello"),
               {
                 password: safeSecret,
-                ...(overrideTrace ? { trace_id: "caller-trace" } : {})
+                ...(overrideTrace ? { trace_id: "caller-trace" } : {}),
+                ...(overrideSpan ? { span_id: "caller-span" } : {})
               }
             ).pipe(Effect.withSpan("logger.span"), Effect.provide(customLayer))
 
@@ -734,9 +736,13 @@ describe("@smthrs/observability fuzz invariants", () => {
             const rec = records[0]!
             const anns = rec.annotations as Record<string, unknown>
             if (anns.password !== Redaction.placeholder) return false
-            if (overrideTrace && anns.trace_id !== "caller-trace") return false
-            if (!overrideTrace && typeof anns.trace_id !== "string") return false
-            if (typeof anns.span_id !== "string") return false
+            // A caller-supplied ID owns the pair. A local ID would link unrelated spans.
+            if (overrideTrace || overrideSpan) {
+              if (overrideTrace ? anns.trace_id !== "caller-trace" : Object.hasOwn(anns, "trace_id")) return false
+              if (overrideSpan ? anns.span_id !== "caller-span" : Object.hasOwn(anns, "span_id")) return false
+            } else if (typeof anns.trace_id !== "string" || typeof anns.span_id !== "string") {
+              return false
+            }
 
             // Also verify layerNoop drops logs and layerPrettyDev / layerStructuredJson build cleanly
             const noopCount = yield* Effect.sync(() => {

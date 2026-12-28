@@ -145,7 +145,9 @@ const unitOf = (asked: string): string => /# Unit `([^`]+)`/.exec(asked)?.[1] ??
  * An apply journey whose agent writes through the kernel-guarded filesystem,
  * which needs the native helper; see {@link nativeHelperAvailable}.
  */
-const guarded = it.effect.skipIf(!nativeHelperAvailable)
+// These journeys run real processes and reopen real SQLite guards. Their
+// host timers must advance while the test awaits the migration.
+const guarded = it.live.skipIf(!nativeHelperAvailable)
 
 describe("the native filesystem helper", () => {
   // Every journey below that writes through the agent is skipped without the
@@ -374,7 +376,7 @@ describe("apply over a single-file JSX project", () => {
       expect(existsSync(join(root, ".smithers", "flows", "simple-workflow", "flow.ts"))).toBe(true)
     }))
 
-  it.effect("is idempotent: a second run over the migrated tree changes no source", () =>
+  it.live("is idempotent: a second run over the migrated tree changes no source", () =>
     Effect.gen(function*() {
       const root = copyFixture("jsx-single")
       committed(root)
@@ -1069,8 +1071,8 @@ describe("apply under the canonical project's lock", () => {
           const before = hashTree(root)
           for (const retryReport of new Set([originalReport, ".smithers-migrate", "audit/retry"])) {
             const refused = yield* Effect.flip(apply(root, { reportDir: retryReport }))
-            expect(refused.code).toBe("checkpoint-failed")
-            expect(refused.message).toContain(`${originalReport}/pending-unit.json`)
+            expect(refused.code, refused.message).toBe("checkpoint-failed")
+            expect(refused.message).toContain(join(originalReport, "pending-unit.json"))
             expect(hashTree(root)).toEqual(before)
           }
           yield* Checkpoint.restore(root, checkpoint, ["simple-workflow.jsx"]).pipe(Effect.provide(NodeServices.layer))

@@ -12,14 +12,19 @@ describe("runRequest, the native fetch boundary", () => {
   test("a client that disconnects interrupts the handler, runs its finalizers, and is answered 499", async () => {
     let released = false
     const controller = new AbortController()
-    const handler = Effect.never.pipe(
+    let signalStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      signalStarted = resolve
+    })
+    const handler = Effect.sync(() => signalStarted()).pipe(
+      Effect.andThen(Effect.never),
       Effect.ensuring(Effect.sync(() => {
         released = true
       })),
       Effect.as(new Response("never"))
     )
     const pending = runRequest(handler, controller.signal)
-    await Bun.sleep(5)
+    await started
     controller.abort()
     const response = await pending
     expect(response.status).toBe(499)
@@ -59,4 +64,10 @@ describe("runRequest, the native fetch boundary", () => {
       console.error = original
     }
   })
+})
+
+test("a handler that interrupts itself without a request signal is answered 499", async () => {
+  const response = await runRequest(Effect.interrupt)
+  expect(response.status).toBe(CLIENT_DISCONNECTED_STATUS)
+  expect(await response.json()).toMatchObject({ code: "client_disconnected" })
 })

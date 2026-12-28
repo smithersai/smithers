@@ -1,4 +1,5 @@
 import { Effect, Metric } from "effect"
+import { projectCommits } from "./CommitProjection.ts"
 import { reconcileChangesetMerge, type ReconcileChangesetMerge } from "./ChangesetReconciliation.ts"
 import type { ChangesetOperations, ChangesetOperationCallbacks, MergeChangesetInput } from "./ChangesetService.ts"
 import {
@@ -427,12 +428,7 @@ export class HubCore {
     const read = this.#changesetStorage?.readFork
     if (!read || !sandbox.repo || sandbox.isMain || sandbox.status === "recovery-required") return Effect.succeed(sandbox)
     return read(sandbox).pipe(Effect.map(projected => {
-      const commits = [...sandbox.commits]
-      for (const commit of projected.commits) {
-        const existing = commits.findIndex(entry => entry.sha === commit.sha)
-        if (existing < 0) commits.push(commit)
-        else commits[existing] = commit
-      }
+      const commits = projectCommits(sandbox.commits, projected.commits)
       const { storageReadError: _stale, ...metadata } = sandbox
       return { ...metadata, headCommit: projected.head ?? sandbox.headCommit, commits, storageHeadCommitId: projected.storageHeadCommitId }
     }), Effect.catch(error => {

@@ -4,6 +4,8 @@
  * @since 1.0.0
  */
 
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
+import { compareEvidence } from "./Evidence.ts"
 import { bubblewrapScript, workflowRelease } from "../generate/Render.ts"
 
 const header = `name: Smithers comparison
@@ -251,13 +253,35 @@ export const comparisonWorkflow = (online: boolean): string => {
 ` + report(online) + (online ? onlineResults : localResults) + end(online)
 }
 
-/** Print a proposed workflow to stdout without changing the checkout.
+effect function evidenceFiles(workflow: string, file: string, mode: "parity" | "reuse" | "change") {
+  const fs = try FileSystem.FileSystem
+  const source = try fs.readFileString(workflow)
+  const text = try fs.readFileString(file)
+  const data = try Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(text)
+  return try Effect.try(() => compareEvidence(source, data, mode))
+}
+
+/** Preview workflow YAML or compare local evidence without changing the checkout.
  * @category commands
  * @since 1.0.0
  */
 export const compare = (args: ReadonlyArray<string>) => runPromise(effect {
+  const mode = args[3] === "--require-change" ? "change" : args[3] === "--require-reuse" ? "reuse" : "parity"
+  if (args[0] === "--evidence" && (args.length === 3 || (args.length === 4 && mode !== "parity"))) {
+    provide NodeFileSystem.layer {
+      const report = evidenceFiles(args[1]!, args[2]!, mode) catch () => ({
+        accepted: false,
+        matched: false,
+        reuse: { status: "unknown" },
+        change: { status: "unknown" },
+        problems: ["Cannot read workflow or evidence JSON"]
+      })
+      try Console.log(try Effect.orDie(Effect.try(() => JSON.stringify(report))))
+      return report.accepted ? 0 : 1
+    }
+  }
   if (args.length > 1 || (args.length === 1 && args[0] !== "--whatsabi")) {
-    try Console.error("Usage: smithers-ci compare [--whatsabi]")
+    try Console.error("Usage: smithers-ci compare [--whatsabi | --evidence WORKFLOW RESULTS [--require-reuse | --require-change]]")
     return 2
   }
   try Console.log(comparisonWorkflow(args.length === 1))

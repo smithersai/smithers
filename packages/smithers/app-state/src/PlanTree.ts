@@ -121,7 +121,9 @@ export const emptyPlanTree: PlanTree = { revision: 0, nodes: {} }
 const ExpectedRevision = Schema.NullOr(Schema.Int)
 
 /**
- * Schema or value export `UpsertPlanNode` (upsert plan node).
+ * Create a node at the supplied sibling order or update its content.
+ * For an existing node, `parent` must match and `order` is ignored.
+ * Use `MovePlanNode` to change either, including a reorder under the same parent.
  *
  * @since 1.0.0
  * @category schemas

@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import * as Executor from "../src/Executor.ts"
 import * as Cobuild from "../src/internal/Cobuild.ts"
 import { startLease } from "../src/internal/CobuildLease.ts"
+import { hasControlCharacters } from "../src/internal/CobuildProtocol.ts"
 import type { PackageNode } from "../src/internal/PackageOptions.ts"
 import type * as Planner from "../src/Planner.ts"
 import type * as Workspace from "../src/Workspace.ts"
@@ -102,6 +103,23 @@ describe("CobuildProtocol", () => {
     expect(Cobuild.normalizeContext("bad\u0000context").kind).toBe("invalid")
     expect(Cobuild.normalizeContext("a".repeat(513)).kind).toBe("invalid")
     expect(Cobuild.normalizeContext("lone\ud800surrogate").kind).toBe("invalid")
+  })
+
+  it("counts complete Unicode pairs in the UTF-8 byte limit", () => {
+    const limit = "\ud83d\ude00".repeat(128)
+    expect(Cobuild.normalizeContext(` ${limit} `)).toEqual({ kind: "valid", value: limit })
+    expect(Cobuild.normalizeContext(`${limit}x`).kind).toBe("invalid")
+    for (const broken of ["x\ud800", "\ud800\ue000", "\udc00"]) {
+      expect(Cobuild.normalizeContext(broken).kind).toBe("invalid")
+    }
+    expect(hasControlCharacters("x\u007fy")).toBe(true)
+    expect(hasControlCharacters(limit)).toBe(false)
+  })
+
+  it("decodes a record without a prototype but refuses inherited answers", () => {
+    const answer = { state: "busy", retryAfterMs: 25 }
+    expect(Cobuild.decodeAnswer(Object.assign(Object.create(null), answer))).toEqual(answer)
+    expect(Cobuild.decodeAnswer(Object.create(answer))).toBeUndefined()
   })
 
   it("derives injective 64-hex cobuild keys and unique 32-hex owner nonces", () => {
@@ -671,6 +689,262 @@ describe("CobuildRemoteStore", () => {
 })
 
 describe("CobuildLease", () => {
+  const remoteLease = (send: Cobuild.CobuildStore["send"], signal?: AbortSignal) => {
+    const clock = { mono: 0, wall: 0 }
+    let losses = 0
+    const lease = startLease({
+      store: { kind: "remote", send },
+      cobuildId: Cobuild.cobuildKey("ctx", "renewal"),
+      owner: Cobuild.newOwnerNonce(),
+      settings: {
+        ...Cobuild.defaultSettings,
+        leaseTtlMs: 100,
+        renewIntervalMs: 30,
+        now: () => clock.mono,
+        wallNow: () => clock.wall
+      },
+      acquiredAtMono: 0,
+      acquiredAtWall: 0,
+      onLost: () => {
+        losses++
+      },
+      signal
+    })
+    return { clock, lease, losses: () => losses }
+  }
+
+  it.each(["mono", "wall"] as const)("rejects an owned reply delivered at the renewed %s deadline", async (axis) => {
+    const operations: Array<string> = []
+    const { clock, lease, losses } = remoteLease(async (_id, op) => {
+      operations.push(op)
+      clock[axis] += 100
+      return { ok: true, state: "owned", retryAfterMs: 0 }
+    })
+    try {
+      expect(await lease.verifyForRemotePublish()).toBe(false)
+      expect(lease.isOwned()).toBe(false)
+      expect(losses()).toBe(1)
+    } finally {
+      await lease.finish()
+    }
+    expect(operations).toEqual(["renew"])
+  })
+
+  it("retries a transient failure once and counts the renewed lease from the second send", async () => {
+    const operations: Array<string> = []
+    const { clock, lease, losses } = remoteLease(async (_id, op) => {
+      operations.push(op)
+      if (operations.length === 1) {
+        clock.mono = 20
+        return { ok: false, kind: "unavailable", reason: "busy" }
+      }
+      clock.mono = 119
+      return { ok: true, state: "owned", retryAfterMs: 0 }
+    })
+    try {
+      expect(await lease.verifyForRemotePublish()).toBe(true)
+      expect(lease.isOwned()).toBe(true)
+      clock.mono++
+      expect(lease.isOwned()).toBe(false)
+      expect(losses()).toBe(0)
+    } finally {
+      await lease.finish()
+    }
+    expect(operations).toEqual(["renew", "renew"])
+  })
+
+  it.each(["unauthorized", "unsupported", "aborted", "unavailable"] as const)(
+    "bounds pre-publish retries after %s and reports loss exactly once",
+    async (kind) => {
+      const operations: Array<string> = []
+      const { lease, losses } = remoteLease(async (_id, op) => {
+        operations.push(op)
+        return { ok: false, kind, reason: kind }
+      })
+      try {
+        expect(await lease.verifyForRemotePublish()).toBe(false)
+        expect(await lease.verifyForRemotePublish()).toBe(false)
+        expect(losses()).toBe(1)
+      } finally {
+        await lease.fail()
+      }
+      expect(operations).toEqual(kind === "unavailable" ? ["renew", "renew"] : ["renew"])
+    }
+  )
+
+  it.each([30, 99, 100])("bounds background retries by the remaining lease at %i ms", async (elapsed) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    const operations: Array<string> = []
+    const { clock, lease, losses } = remoteLease(async (_id, op) => {
+      operations.push(op)
+      if (operations.length === 1) {
+        clock.wall = elapsed
+        return { ok: false, kind: "throttled", reason: "busy" }
+      }
+      return { ok: true, state: "owned", retryAfterMs: 0 }
+    })
+    try {
+      await vi.advanceTimersByTimeAsync(39)
+      expect(operations).toEqual(["renew"])
+      await vi.advanceTimersByTimeAsync(1)
+      if (elapsed === 30) {
+        expect(operations).toEqual(["renew", "renew"])
+        expect(lease.isOwned()).toBe(true)
+        expect(losses()).toBe(0)
+      } else {
+        expect(operations).toEqual(["renew"])
+        expect(lease.isOwned()).toBe(false)
+        expect(losses()).toBe(1)
+      }
+    } finally {
+      await lease.abandon()
+      vi.useRealTimers()
+    }
+  })
+
+  it("skips a background renewal if the event loop resumes after expiry", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    const operations: Array<string> = []
+    const { clock, lease, losses } = remoteLease(async (_id, op) => {
+      operations.push(op)
+      return { ok: true, state: "owned", retryAfterMs: 0 }
+    })
+    try {
+      clock.mono = 101
+      await vi.advanceTimersByTimeAsync(30)
+      expect(losses()).toBe(1)
+      expect(operations).toEqual([])
+    } finally {
+      await lease.abandon()
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(["return", "throw"])("propagates cancellation during verification (%s)", async (mode) => {
+    const run = new AbortController()
+    const publish = new AbortController()
+    let aborted = false
+    const { lease, losses } = remoteLease(async (_id, _op, _owner, signal) => {
+      publish.abort()
+      aborted = signal?.aborted === true
+      if (mode === "throw") throw new Error("cancelled")
+      return { ok: false, kind: "aborted", reason: "cancelled" }
+    }, run.signal)
+    try {
+      expect(await lease.verifyForRemotePublish(publish.signal)).toBe(false)
+      expect(aborted).toBe(true)
+      expect(run.signal.aborted).toBe(false)
+      expect(losses()).toBe(0)
+    } finally {
+      await lease.abandon()
+    }
+  })
+
+  it.each(["finish", "fail"] as const)("sends %s only once even if the terminal reply is lost", async (terminal) => {
+    const operations: Array<string> = []
+    const { lease, losses } = remoteLease(async (_id, op) => {
+      operations.push(op)
+      if (op === terminal) throw new Error("reply lost")
+      return { ok: true, state: "owned", retryAfterMs: 0 }
+    })
+    expect(await lease.verifyForRemotePublish()).toBe(true)
+    await lease[terminal]()
+    await lease[terminal]()
+    expect(await lease.verifyForRemotePublish()).toBe(false)
+    expect(operations).toEqual(["renew", terminal])
+    expect(losses()).toBe(0)
+  })
+
+  it("can release a local lease without contacting a remote publisher", async () => {
+    const settings = Effect.runSync(Cobuild.Services)
+    const operations: Array<string> = []
+    const lease = startLease({
+      store: {
+        kind: "local",
+        async send(_id, op) {
+          operations.push(op)
+          return { ok: true, state: "owned", retryAfterMs: 0 }
+        },
+        async release() {
+          operations.push("release")
+          throw new Error("already removed")
+        }
+      },
+      cobuildId: Cobuild.cobuildKey("ctx", "local"),
+      owner: settings.newOwner(),
+      settings,
+      acquiredAtMono: settings.now(),
+      acquiredAtWall: settings.wallNow(),
+      onLost: () => {
+        operations.push("lost")
+      }
+    })
+    expect(await lease.verifyForRemotePublish()).toBe(true)
+    await lease.abandon()
+    await lease.abandon()
+    expect(lease.isOwned()).toBe(false)
+    expect(operations).toEqual(["release"])
+  })
+
+  it("honors cancellation while waiting for an in-flight background renewal", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    const operations: Array<string> = []
+    const reply = Promise.withResolvers<Cobuild.StoreResult>()
+    const { lease, losses } = remoteLease((_id, op) => {
+      operations.push(op)
+      return reply.promise
+    })
+    try {
+      await vi.advanceTimersByTimeAsync(30)
+      const controller = new AbortController()
+      const verification = lease.verifyForRemotePublish(controller.signal)
+      controller.abort()
+      reply.resolve({ ok: true, state: "owned", retryAfterMs: 0 })
+      expect(await verification).toBe(false)
+      expect(operations).toEqual(["renew"])
+      expect(losses()).toBe(0)
+    } finally {
+      reply.resolve({ ok: false, kind: "aborted", reason: "cleanup" })
+      await lease.abandon()
+      vi.useRealTimers()
+    }
+  })
+
+  it("stops renewing on a rejected store request and never marks it finished", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    const operations: Array<string> = []
+    const { lease, losses } = remoteLease(async (_id, op) => {
+      operations.push(op)
+      throw new Error("store disconnected")
+    })
+    try {
+      await vi.advanceTimersByTimeAsync(100)
+      expect(await lease.verifyForRemotePublish()).toBe(false)
+      expect(losses()).toBe(1)
+    } finally {
+      await lease.finish()
+      vi.useRealTimers()
+    }
+    expect(operations).toEqual(["renew"])
+  })
+
+  it("never schedules renewal for a lease acquired after cancellation", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    const controller = new AbortController()
+    controller.abort()
+    const { lease, losses } = remoteLease(async () => {
+      throw new Error("cancelled lease should be idle")
+    }, controller.signal)
+    try {
+      expect(lease.isOwned()).toBe(false)
+      expect(vi.getTimerCount()).toBe(0)
+      expect(losses()).toBe(0)
+    } finally {
+      await lease.abandon()
+      vi.useRealTimers()
+    }
+  })
+
   it("renews automatically and stops publishing/finishing when lease is lost", async () => {
     const ops: Array<string> = []
     let answer: "owned" | "lost" = "owned"
@@ -900,6 +1174,28 @@ describe("CobuildLease", () => {
 })
 
 describe("Cobuild eligibility and trust boundaries", () => {
+  it("retains only valid coordination scopes and reports rejected identifiers without their values", () => {
+    const invalid = "private\nvalue"
+    const warnings: Array<string> = []
+    const resolve = (domain: string | undefined, context: string) =>
+      Cobuild.resolveSessionPolicy({
+        environment: { SMITHERS_COBUILD_DOMAIN: domain, SMITHERS_COBUILD_CONTEXT: context },
+        remoteCache: undefined,
+        warn: (line) => warnings.push(line)
+      })
+
+    expect(resolve("main", "job")).toMatchObject({ scope: "domain", context: "main", attemptContext: "job" })
+    expect(resolve(invalid, "job")).toMatchObject({ scope: "attempt", context: "job", domain: undefined })
+    expect(resolve("main", invalid)).toMatchObject({ scope: "domain", context: "main", attemptContext: undefined })
+    expect(resolve(undefined, invalid)).toBeUndefined()
+    expect(warnings).toEqual([
+      expect.stringContaining("invalid SMITHERS_COBUILD_DOMAIN"),
+      expect.stringContaining("ignoring attempt context"),
+      expect.stringContaining("cobuild disabled")
+    ])
+    expect(warnings.join("\n")).not.toContain("private")
+  })
+
   it("permits remote cobuild only with trusted write credentials and no untrusted publishNamespace", () => {
     const trusted: Workspace.RemoteCacheAccess = {
       endpoint: "https://cache.example.test",
@@ -909,6 +1205,13 @@ describe("Cobuild eligibility and trust boundaries", () => {
       publishNamespace: undefined,
       enabled: true
     }
+    const unavailable = vi.fn(() => {
+      throw new Error("writer unavailable")
+    })
+    expect(Cobuild.canUseRemoteCobuild({ ...trusted, endpoint: " ", writeToken: unavailable })).toBe(false)
+    expect(unavailable).not.toHaveBeenCalled()
+    expect(Cobuild.canUseRemoteCobuild({ ...trusted, writeToken: unavailable })).toBe(false)
+    expect(unavailable).toHaveBeenCalledOnce()
     expect(Cobuild.canUseRemoteCobuild(trusted)).toBe(true)
     expect(Cobuild.canUseRemoteCobuild({ ...trusted, peerScope: "peer-private" })).toBe(false)
     expect(Cobuild.canUseRemoteCobuild(undefined)).toBe(false)
@@ -978,6 +1281,19 @@ describe("Cobuild eligibility and trust boundaries", () => {
       })
     ).toBeUndefined()
     expect(roWarnings.join("\n")).toContain("trusted write credentials required")
+  })
+
+  it("distinguishes check-only work from generating output and empty cargo lanes", () => {
+    const eligible = (fields: Readonly<Record<string, unknown>>) =>
+      Cobuild.isEligibleNode(makeNode(fields), { readCache: true, heldBack: false, remotelyPublishable: true })
+    expect(eligible({ refusal: "unavailable" })).toBe(false)
+    for (const rule of ["Generate", "Foundry.Fmt"]) {
+      expect(eligible({ rule, mode: "check" })).toBe(true)
+      expect(eligible({ rule, mode: "execute" })).toBe(false)
+    }
+    expect(eligible({ rule: "Generate", mode: "check", emit: "output" })).toBe(false)
+    expect(eligible({ lane: { kind: "cargo", commands: [] } })).toBe(false)
+    expect(eligible({ lane: { kind: "cargo", commands: ["check"] } })).toBe(true)
   })
 
   it("admits only deterministic declared-input side-effect-free targets", () => {
@@ -1054,6 +1370,34 @@ describe("Executor.scheduleEffect nonblocking deferral", () => {
       )
     )
     expect(events).toEqual(["a:defer", "b:done", "a:done", "c:done"])
+  })
+
+  it("keeps both retry deadlines and waits for both successes before releasing their dependent", async () => {
+    const deadlines = new Map<string, number>()
+    const finished: Array<string> = []
+    await Effect.runPromise(
+      Executor.scheduleEffect(
+        [plannedTarget("//:a"), plannedTarget("//:b"), plannedTarget("//:join", ["//:a", "//:b"])],
+        1,
+        (label) =>
+          Effect.sync(() => {
+            if (label !== "//:join") {
+              const deadline = deadlines.get(label)
+              if (deadline === undefined) {
+                const delay = label === "//:a" ? 100 : 5
+                deadlines.set(label, performance.now() + delay)
+                return Executor.defer(delay)
+              }
+              // A busy machine may wake after both deadlines. Neither retry may run early.
+              expect(performance.now()).toBeGreaterThanOrEqual(deadline)
+            }
+            finished.push(label)
+          })
+      )
+    )
+    expect([...deadlines.keys()]).toEqual(["//:a", "//:b"])
+    expect(finished.slice(0, 2).sort()).toEqual(["//:a", "//:b"])
+    expect(finished.slice(2)).toEqual(["//:join"])
   })
 
   it("wakes a deferred target while another target is still running and aborts cleanly while deferred", async () => {

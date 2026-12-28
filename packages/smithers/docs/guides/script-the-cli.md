@@ -106,12 +106,30 @@ executor available to resume it.
 
 ## Retry safely
 
-Every mutation the CLI sends carries an idempotency key, so re-running a
-command that already took effect replays the recorded receipt instead of
-performing the operation twice.
+A request key can prevent duplicate CLI requests. An action can still write to
+a destination and lose its receipt when the worker exits. Before resuming,
+confirm the old worker has stopped, check `smthrs runs show "$run_id" --json`
+and `smthrs runs logs "$run_id" --audience human --json`, and reconcile each
+write at its destination. A dead worker can leave a run marked `running`.
+
+Use `smthrs runs resume "$run_id"` once for the same run only when the plan is
+unchanged and every unfinished action is safe to repeat. A destination can
+enforce a stable business key such as an order ID and reject a conflicting
+payload. A fresh CLI request key cannot provide that guarantee. If a write is
+uncertain, stop and investigate. After a timeout, inspect the run again before
+sending any command. Verify the original ID, terminal status and destination.
+
+**For version 1.0.0-rc.29**, avoid retrying cancelled parallel runs. Selecting
+even a completed sibling with `--from` can repeat writes from other actions.
+The same risk applies when an irreversible write loses its receipt. Resume
+can mark the run failed and the action non-retryable, yet retrying from an
+earlier step can still repeat the write. Stop at the refusal. Reconcile all
+siblings and submit only the missing work.
 
 | Verb | Key |
 | --- | --- |
+| `runs resume` | Fresh request per invocation. The same run can re-enter an unsettled action. |
+| `runs retry` | Fresh request per invocation. An admitted retry starts a new run. |
 | `runs cancel` | `cli:cancel:<run-id>` |
 | `runs signal` | `cli:signal:<run-id>:<payload digest>` |
 | `runs steer` | `cli:steer:<run-id>:<uuid>` |

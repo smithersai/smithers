@@ -31,3 +31,30 @@ describe("alarm failure detail", () => {
       expect(outcome).toMatchObject({ _tag: "Retrying", detail: {} })
     }))
 })
+
+describe("alarm failure detail", () => {
+  it("omits malformed SQLSTATE values and retains a valid five-character SQLSTATE", () => {
+    for (const code of ["", "42P0", "42P010", "42p01", "42-01", " 42P01", "42P01 ", 42001, null, undefined]) {
+      expect(FailureDetail.detail(Cause.fail({ code }), undefined)).toEqual({})
+    }
+
+    expect(FailureDetail.detail(Cause.fail({ code: "42P01" }), undefined)).toEqual({
+      "db.response.status_code": "42P01"
+    })
+  })
+
+  it("redacts credentials from a connection error message", () => {
+    const cause = Cause.fail({
+      _tag: "SqlError",
+      cause: {
+        _tag: "ConnectionError",
+        message: "connect https://user:secret@example.test/db failed"
+      }
+    })
+
+    expect(FailureDetail.detail(cause, undefined)).toEqual({
+      "db.error": "ConnectionError",
+      "db.error.message": "connect https://<redacted>@example.test/db failed"
+    })
+  })
+})

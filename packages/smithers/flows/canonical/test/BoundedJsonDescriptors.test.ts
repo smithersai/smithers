@@ -326,3 +326,106 @@ describe("BoundedJson strict native leaves", () => {
     expect(BoundedJson.admitStrict({ at: stamp }, limits, { native: native(limits.maxBytes - 16) }).ok).toBe(true)
   })
 })
+
+// deeb377f: a nested array must be checked against members already consumed.
+// b20e3e69: neither admission policy may read length via [[Get]].
+describe("descriptor work before descent", () => {
+  it("checks the residual budget before touching any array key or member", () => {
+    let seed = 0x72b049
+    for (let i = 0; i < 512; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+      const outer = 1 + (seed % 7)
+      const width = 1 + ((seed >>> 8) % 64)
+      const exact = outer + width
+      for (const delta of [-1, 0, 1]) {
+        const stats = { reads: 0, keys: 0, lengths: 0, items: 0 }
+        const payload = new Proxy(Array.from({ length: width }, (_, n) => n), {
+          get() {
+            stats.reads++
+            throw new Error("observable read")
+          },
+          ownKeys(target) {
+            stats.keys++
+            return Reflect.ownKeys(target)
+          },
+          getOwnPropertyDescriptor(target, key) {
+            if (key === "length") stats.lengths++
+            else stats.items++
+            return Reflect.getOwnPropertyDescriptor(target, key)
+          }
+        })
+        const row = Object.fromEntries(Array.from({ length: outer }, (_, j) => [`k${j}`, j === 0 ? payload : null]))
+        const maxMembers = exact + delta
+        const result = BoundedJson.admitStrict(row, { ...limits, maxNodes: 100, maxMembers })
+        expect(result.ok).toBe(delta >= 0)
+        expect(stats).toEqual({ reads: 0, keys: delta < 0 ? 0 : 1, lengths: 1, items: delta < 0 ? 0 : width })
+        if (!result.ok) {
+          expect(result.path).toBe("$.k0")
+          expect(result.complaint).toBe(`exceeds the ${maxMembers}-member limit`)
+        }
+      }
+    }
+  })
+
+  it("accepts dense arrays without observing a length getter under either policy", () => {
+    for (const [, admit] of admissions) {
+      let reads = 0
+      const input = new Proxy([0, 1, 2], {
+        get() {
+          reads++
+          throw new Error("must use descriptors")
+        }
+      })
+      expect(admit(input)).toMatchObject({ ok: true, value: [0, 1, 2] })
+      expect(reads).toBe(0)
+    }
+  })
+
+  it("rejects a maximum sparse length using one descriptor and zero enumerations", () => {
+    let inspections = 0
+    const array = new Proxy(new Array(0xffffffff), {
+      get() {
+        throw new Error("must not read")
+      },
+      ownKeys() {
+        throw new Error("must not enumerate")
+      },
+      getOwnPropertyDescriptor(target, key) {
+        inspections++
+        return Reflect.getOwnPropertyDescriptor(target, key)
+      }
+    })
+    expect(BoundedJson.admit(array, limits)).toMatchObject({ ok: false, code: "members" })
+    expect(BoundedJson.admitStrict(array, limits)).toMatchObject({
+      ok: false,
+      complaint: "exceeds the 32-member limit"
+    })
+    expect(inspections).toBe(2)
+  })
+
+  // d4f88b29: listing an oversized record must stop at the first impossible prefix.
+  it("never inspects later descriptors after a member, byte or node refusal", () => {
+    const wide = Object.fromEntries(Array.from({ length: 2048 }, (_, i) => [`k${i}`, null]))
+    for (let count = 1; count <= 64; count++) {
+      for (
+        const [code, bound] of [
+          ["members", { maxMembers: count - 1 }],
+          ["nodes", { maxNodes: count }],
+          ["bytes", { maxBytes: 5 * count }]
+        ] as const
+      ) {
+        let work = 0
+        const value = new Proxy(wide, {
+          getOwnPropertyDescriptor(target, key) {
+            work++
+            return Reflect.getOwnPropertyDescriptor(target, key)
+          }
+        })
+        const budget = { ...limits, maxMembers: 2048, maxNodes: 2049 }
+        const result = BoundedJson.admit(value, { ...budget, ...bound })
+        expect(result).toMatchObject({ ok: false, code, path: [] })
+        expect(work).toBe(count)
+      }
+    }
+  })
+})

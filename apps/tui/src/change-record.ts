@@ -1,0 +1,225 @@
+/** A read-only projection of one journal prefix, shared by Summary and --record. */
+import * as ChangeRecord from "@smthrs/agent/ChangeRecord"
+import * as Redaction from "@smthrs/journal/Redaction"
+import { isAbsolute, relative } from "node:path"
+import * as Changes from "./changes.ts"
+import type * as Transcript from "./transcript.ts"
+import * as Undo from "./undo.ts"
+
+interface Edit {
+  readonly path: string
+  readonly turn: number
+}
+
+export interface Command extends ChangeRecord.Verdict {
+  readonly command: string
+  readonly exitCode?: number
+  readonly outcome: "exited" | "unfinished" | "stopped" | "denied" | "failed" | "unknown"
+  readonly observedInputs?: ReadonlyArray<string>
+  /** The first observed edit after the command, even if its dependencies are unknown. */
+  readonly editedAfter?: Edit
+  /** Only a measured, named input can be identified as stale. */
+  readonly staleInput?: Edit & { readonly when: "during" | "after" }
+}
+
+export interface Turn {
+  readonly worker?: string
+  readonly turn: number
+  readonly files: ReadonlyArray<Omit<Undo.Change, "patches">>
+  readonly commands: ReadonlyArray<Command>
+  readonly checks: ChangeRecord.Verdict
+}
+
+const safe = (value: string): string =>
+  String(Redaction.redactDiagnostic(value)).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "�")
+
+/** Publish familiar check names only. Arbitrary arguments can contain programs or private values. */
+export const commandName = (source: string): string => {
+  const text = source.trim()
+  if (!text || /[\r\n;&|<>`$]/.test(text)) return "shell script"
+  if (/^(?:node|bun|deno) (?:[./\w-]+\/)?(?:check|test|verify|lint)\.[cm]?[jt]s$/.test(text)) {
+    return text.replace(/ [^ ]*\//, " ")
+  }
+  const check = /^(?:npm|pnpm|yarn|bun|cargo|go|deno|make) (?:run )?(?:test|build|check|typecheck|lint|fmt)(?=\s|$)/
+    .exec(text)
+  if (check) return check[0] + (check[0] === text ? "" : " …")
+  const tool = /^(?:node|bun|deno|npm|pnpm|yarn|cargo|go|make|check|pytest|vitest|git|jj|python3?)(?=\s|$)/.exec(text)
+  return tool ? tool[0] + (tool[0] === text ? "" : " …") : "shell script"
+}
+
+// Link a displayed check to its exact call without serializing the call identity or source.
+const origins = new WeakMap<Command, Transcript.Call>()
+export const belongsTo = (entry: Command, call: Transcript.Call): boolean => origins.get(entry) === call
+
+interface Group {
+  readonly worker: string | undefined
+  readonly turn: number
+  readonly anchor: string
+  readonly cells: Array<Undo.Cell>
+  readonly commands: Array<Command>
+  lastEdit: number
+  lastAttempt: number
+}
+
+/** The journal supplies causal order when calls have the same millisecond timestamp. */
+export const review = (
+  items: ReadonlyArray<Transcript.Item>,
+  cwd?: string,
+  workers?: ReadonlyMap<Transcript.Item, string>
+) => {
+  const groups: Array<Group> = []
+  const events: Array<{ at: number; apply: (index: number) => void }> = []
+  const local = (path: string) => cwd !== undefined && isAbsolute(path) ? relative(cwd, path) : path
+  const pathOf = (path: string) => safe(local(path))
+  const later = new Map<string, Edit>()
+  let next: Edit | undefined
+  const edit = (group: Group, path: string, at: number) => {
+    events.push({
+      at,
+      apply: (index) => {
+        group.lastEdit = Math.max(index, group.lastEdit)
+        next = { turn: group.turn, path: pathOf(path) }
+        later.set(local(path), next)
+      }
+    })
+  }
+  const command = (group: Group, call: Transcript.Call, at: number) => {
+    events.push({
+      at,
+      apply: (index) => {
+        const denied = call.denied === true
+        const exitCode = denied ? undefined : call.exit
+        const outcome = denied ?
+          "denied"
+          : call.status === "stopped" ?
+          "stopped"
+          : call.status === "running" ?
+          "unfinished"
+          : exitCode !== undefined ?
+          "exited"
+          : call.status === "failed" ?
+          "failed"
+          : "unknown"
+        // A shell's declared reads are a lexical pre-check. They cannot identify
+        // its toolchain, inherited environment or dependencies opened at runtime.
+        const verdict = ChangeRecord.evaluate(denied ? undefined : { exitCode }, undefined)
+        const during = call.inputs?.find((input) => input.changed)
+        const after = call.inputs?.find((input) => later.has(local(input.path)))
+        const staleInput = during !== undefined
+          ? { path: pathOf(during.path), turn: group.turn, when: "during" as const }
+          : after !== undefined
+          ? { ...later.get(local(after.path))!, when: "after" as const }
+          : undefined
+        if (!denied) group.lastAttempt = Math.max(index, group.lastAttempt)
+        const entry: Command = {
+          command: commandName(call.subject),
+          outcome,
+          ...verdict,
+          ...(call.inputs === undefined ? {} : { observedInputs: call.inputs.map((input) => pathOf(input.path)) }),
+          ...(exitCode === undefined ? {} : { exitCode }),
+          ...(outcome === "exited" && next !== undefined ? { editedAfter: next } : {}),
+          ...(outcome === "exited" && staleInput !== undefined ? { staleInput } : {})
+        }
+        origins.set(entry, call)
+        group.commands.push(entry)
+      }
+    })
+  }
+  let group: Group | undefined
+  for (const item of items) {
+    const prompt = item.kind === "user" && item.queued === undefined
+    if (!prompt && item.kind !== "cell" && item.kind !== "shell" && !(item.kind === "note" && item.undoPaths)) continue
+    const worker = workers?.get(item)
+    if (prompt || group === undefined || group.worker !== worker) {
+      group = {
+        worker,
+        turn: groups.length + 1,
+        anchor: item.id,
+        cells: [],
+        commands: [],
+        lastEdit: -1,
+        lastAttempt: -1
+      }
+      groups.push(group)
+    }
+    if (item.kind === "cell") {
+      group.cells.push(item)
+      for (const call of item.calls) {
+        const at = call.endedAt ?? call.startedAt
+        for (const patch of call.denied ? [] : call.patches ?? []) {
+          for (const path of Changes.ends(patch)) edit(group, path, at)
+        }
+        if (call.flow === "bash" || call.flow === "test" || call.flow === "shell_command") command(group, call, at)
+      }
+    } else if (item.kind === "shell") {
+      command(group, {
+        flow: "bash",
+        subject: item.command,
+        status: item.result === undefined ? "running" : item.result.cancelled ? "stopped" : "ok",
+        exit: item.result?.exitCode ?? undefined,
+        startedAt: item.at ?? 0
+      }, item.at ?? 0)
+    } else if (item.kind === "note") {
+      for (const path of item.undoPaths ?? []) edit(group, path, item.at ?? 0)
+    }
+  }
+  events.sort((a, b) => a.at - b.at)
+  for (let index = events.length - 1; index >= 0; index--) events[index]!.apply(index)
+  return groups.map(({ worker, turn, cells, anchor, commands, lastEdit, lastAttempt }) => {
+    const files = Undo.changes(cells).map(({ path, added, removed, state, undone }) => ({
+      path: pathOf(path),
+      added,
+      removed,
+      undone,
+      ...(state === undefined ? {} : { state })
+    }))
+    commands.reverse()
+    const last = commands.findLast((entry) => entry.outcome !== "denied")
+    const checks = ChangeRecord.evaluate(lastAttempt > lastEdit ? { exitCode: last?.exitCode } : undefined, undefined)
+    return { anchor, turn, files, commands, checks, ...(worker === undefined ? {} : { worker: safe(worker) }) }
+  })
+}
+
+/** A settled card can be drawn on every clock tick. Keep one projection per immutable item list. */
+const cached = new WeakMap<ReadonlyArray<Transcript.Item>, ReturnType<typeof review>>()
+export const turns = (items: ReadonlyArray<Transcript.Item>) => {
+  const previous = cached.get(items)
+  if (previous !== undefined) return previous
+  const current = review(items)
+  cached.set(items, current)
+  return current
+}
+
+export const record = (
+  items: ReadonlyArray<Transcript.Item>,
+  cwd?: string,
+  workers?: ReadonlyMap<Transcript.Item, string>
+) => ({
+  version: 1 as const,
+  turns: review(items, cwd, workers).map(({ anchor: _anchor, ...turn }): Turn => turn)
+})
+
+export const evidence = (command: Command): string => {
+  if (command.outcome === "denied") return "denied"
+  if (command.outcome !== "exited") return `${command.outcome} · no confirmed exit`
+  if (command.staleInput !== undefined) {
+    return `stale · ${command.staleInput.path} changed ${command.staleInput.when} command`
+  }
+  if (command.editedAfter !== undefined) return `historical · ${command.editedAfter.path} edited after command`
+  return "historical · inputs unverified"
+}
+
+export const headline = (turn: Turn): string => {
+  const latest = turn.commands.findLast((entry) => entry.outcome !== "denied") ?? turn.commands.at(-1)
+  if (latest === undefined) return "checks not run"
+  const line = latest.exitCode === undefined ? evidence(latest) : `exit ${latest.exitCode} · ${evidence(latest)}`
+  return turn.checks.status === "not-run" ? `checks not run · ${line}` : line
+}
+
+export const details = (turn: Turn): string =>
+  [
+    ...turn.files.map((file) => `${file.path} ${file.undone ? "undone" : Undo.counts(file)}`.trimEnd()),
+    ...turn.commands.map((entry) =>
+      `${entry.command}${entry.exitCode === undefined ? "" : ` exit ${entry.exitCode}`} · ${evidence(entry)}`
+    )
+  ].join("\n")

@@ -3,7 +3,7 @@ title: "API reference"
 description: "Every public export of @smthrs/gateway: the assembled server and its Node host, the served read path, the wire schemas and folds, the RPC group, the diagnosis renderer, and the failure vocabulary."
 ---
 
-The gateway requires `effect` at exactly `4.1.1` as its only peer. Node and Bun adapters are bundled privately, built from 4.1.1; hosts need no separate adapter install.
+The gateway requires `effect@^4.1.1` as its only peer. Node and Bun adapters are bundled privately, built from 4.1.1; hosts need no separate adapter install.
 
 The root entry point exports one namespace per module, and every local module is
 also importable from `@smthrs/gateway/<Module>`.
@@ -453,6 +453,10 @@ or clipping.
 already applied, so a client rendering a run card calls neither. See
 [Diagnose what happened to a run](./guides/diagnose-a-run.md).
 
+The verdict uses the first line of a pending approval question. The digest
+retains the whole question. When a positive cost rounds to `$0.0000` in
+`usd`, the card shows `<$0.0001`. A zero total has no cost line.
+
 `emptyDigest()` is the identity for `combine(earlier, later)`. Digests retain
 private in-memory scalar identity contributions so adjacent ranges deduplicate
 replayed calls and checkpoints and prefer native facts over telemetry. Keep the
@@ -609,6 +613,12 @@ contracts that wrote them. `engineTraceFromJournal(records)` produces spans;
 result projections. `engineRunEvidence(records, rootId, cursorSeq?)` limits
 facts to recorded ancestry and the inspection cursor. `engineProjectionPending`
 reports unfinished observation independently of the run's terminal verdict.
+
+A run decision records the execution's parent or establishes it as a root.
+When a partial journal lacks that decision, the trace can place the execution
+using attempt or state lineage. A later lineage event cannot replace a
+recorded parent with a predecessor. Reopening an execution clears its
+`endedAt` until the next terminal event.
 
 ## Host branch presence
 

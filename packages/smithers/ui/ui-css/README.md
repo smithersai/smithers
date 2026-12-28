@@ -21,6 +21,14 @@ The package supplies styles, not interactive behavior or accessibility semantics
 Chat message columns shrink to the transcript width while preserving user and
 assistant alignment. A long code block can scroll within its bubble without
 widening the page; its host supplies the code block's overflow behavior.
+
+Even without a global box-sizing reset, chat messages, the composer, dialogs and
+the command input include padding in their widths. The docked composer leaves
+room for both side gutters. Tab to a collapsed reasoning, chain, tool call,
+sandbox, schema, stack or test suite panel to see an outline inside its edges,
+including in forced colors.
+Link buttons keep their transparent background while pressed.
+
 Set the style element's `data-smithers-ui` attribute (named by
 `SMITHERS_UI_STYLE_ATTR`) when sharing a page with React so its fallback
 recognizes the sheet.

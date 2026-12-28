@@ -11,6 +11,6 @@ export const flowFormViewCss = `
 .sui-flow-form-view[data-size='full'] { padding:20px; }
 .sui-flow-form-select { width:100%; }
 .sui-flow-form-check { width:16px; height:16px; margin:0; accent-color:${t.primary}; }
-.sui-flow-form-check:focus-visible { outline:none; box-shadow:0 0 0 3px ${t.ring}; }
+.sui-flow-form-check:focus-visible { outline:2px solid ${t.ringBorder}; outline-offset:2px; box-shadow:0 0 0 3px ${t.ring}; }
 .sui-flow-form-problem { margin:0; color:${t.destructive}; font-size:${t.fontSizeCompact}; }
 `;

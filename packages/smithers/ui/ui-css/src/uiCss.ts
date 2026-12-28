@@ -128,6 +128,7 @@ export const buttonCss = `
 .sui-button-destructive:active:not(:disabled):where(:not([aria-disabled='true'])) { background:color-mix(in srgb, ${t.destructive} 14%, ${t.card}); }
 .sui-button-link { min-height:auto; border:none; padding:0; background:transparent; color:${t.primary}; text-decoration:underline; text-underline-offset:3px; }
 .sui-button-link:hover:where(:not(:disabled, [aria-disabled='true'])) { background:transparent; text-decoration-thickness:2px; }
+.sui-button-link:active:not(:disabled):where(:not([aria-disabled='true'])) { background:transparent; }
 .sui-button-sm { min-height:26px; padding:0 8px; font-size:12px; }
 .sui-button-lg { min-height:38px; padding:0 16px; }
 .sui-button-icon-size { min-height:${t.controlHeight}; width:32px; padding:0; }
@@ -226,7 +227,7 @@ export const formCss = `
 
 export const chatCss = `
 .sui-chat-transcript { flex:1 1 auto; min-width:0; min-height:0; display:flex; flex-direction:column; overflow:hidden; }
-.sui-chat-messages { display:flex; flex-direction:column; gap:18px; width:min(100%, 720px); min-height:100%; margin:0 auto; padding:36px 24px 156px; }
+.sui-chat-messages { display:flex; box-sizing:border-box; flex-direction:column; gap:18px; width:min(100%, 720px); min-height:100%; margin:0 auto; padding:36px 24px 156px; }
 .sui-chat-empty { display:grid; place-items:center; flex:1; min-height:240px; color:${t.mutedForeground}; text-align:center; }
 .sui-chat-message { display:grid; grid-template-columns:minmax(0, 1fr); max-width:100%; animation:sui-chat-message-in 140ms ease-out both; }
 .sui-chat-message[data-role='user'] { justify-items:end; }
@@ -253,10 +254,10 @@ export const chatCss = `
    once the wait has lasted the loading delay (loadingCss). */
 .sui-chat-bubble-pending { --motion-hold:${LOADING_DELAY_MS}ms; animation:sui-loading-appear .2s ease-out ${LOADING_DELAY_MS}ms both; }
 .sui-chat-pending-line { width:14ch; max-width:100%; height:1.5em; min-height:0; padding:.45em 0; box-sizing:border-box; background-clip:content-box; }
-.sui-chat-composer { position:relative; display:grid; gap:12px; width:min(100%, 720px); margin:0 auto; padding:16px; border:1px solid ${t.border}; border-radius:${t.radiusBubble}; background:${t.glass}; -webkit-backdrop-filter:blur(20px) saturate(180%); backdrop-filter:blur(20px) saturate(180%); box-shadow:0 1px 2px rgb(${t.shadowRgb} / 0.04), 0 16px 40px rgb(${t.shadowRgb} / 0.10); transition:border-color .15s ease, box-shadow .15s ease; }
+.sui-chat-composer { box-sizing:border-box; position:relative; display:grid; gap:12px; width:min(100%, 720px); margin:0 auto; padding:16px; border:1px solid ${t.border}; border-radius:${t.radiusBubble}; background:${t.glass}; -webkit-backdrop-filter:blur(20px) saturate(180%); backdrop-filter:blur(20px) saturate(180%); box-shadow:0 1px 2px rgb(${t.shadowRgb} / 0.04), 0 16px 40px rgb(${t.shadowRgb} / 0.10); transition:border-color .15s ease, box-shadow .15s ease; }
 .sui-chat-composer:focus-within { border-color:${t.ringBorder}; box-shadow:0 0 0 4px color-mix(in srgb, ${t.primary} 12%, transparent), 0 1px 2px rgb(${t.shadowRgb} / 0.05), 0 20px 48px rgb(${t.shadowRgb} / 0.14); }
-.sui-chat-composer[data-docked='true'] { position:fixed; right:24px; bottom:max(18px, env(safe-area-inset-bottom)); left:24px; z-index:40; }
-.sui-chat-composer-input { width:100%; min-width:0; min-height:28px; max-height:160px; padding:2px 4px; resize:none; overflow-y:auto; border:0; outline:0; background:transparent; color:${t.foreground}; font:inherit; font-size:16px; line-height:1.5; }
+.sui-chat-composer[data-docked='true'] { position:fixed; width:auto; max-width:720px; right:24px; bottom:max(18px, env(safe-area-inset-bottom)); left:24px; z-index:40; }
+.sui-chat-composer-input { width:100%; box-sizing:border-box; min-width:0; min-height:28px; max-height:160px; padding:2px 4px; resize:none; overflow-y:auto; border:0; outline:0; background:transparent; color:${t.foreground}; font:inherit; font-size:16px; line-height:1.5; }
 /* The composer frame carries the focus ring (:focus-within); the page theme's textarea:focus-visible ring must not draw a second box inside it. */
 .sui-chat-composer-input:focus-visible { border-color:transparent; box-shadow:none; }
 .sui-chat-composer-input::placeholder { color:${t.placeholder}; opacity:1; }
@@ -428,7 +429,7 @@ export const tabsCss = `
 
 export const dialogCss = `
 .sui-dialog-overlay { position:fixed; inset:0; z-index:50; background:color-mix(in srgb, rgb(${t.shadowRgb}) 45%, transparent); -webkit-backdrop-filter:blur(2px); backdrop-filter:blur(2px); }
-.sui-dialog-content { position:fixed; top:50%; left:50%; transform:translate(-50%, -50%); z-index:50; display:grid; gap:10px; width:calc(100vw - 32px); max-width:480px; max-height:calc(100vh - 48px); overflow:auto; padding:16px; border:1px solid ${t.border}; border-radius:${t.radius}; background:${t.card}; color:${t.cardForeground}; box-shadow:${shadowOverlay}; }
+.sui-dialog-content { box-sizing:border-box; position:fixed; top:50%; left:50%; transform:translate(-50%, -50%); z-index:50; display:grid; gap:10px; width:calc(100vw - 32px); max-width:480px; max-height:calc(100vh - 48px); overflow:auto; padding:16px; border:1px solid ${t.border}; border-radius:${t.radius}; background:${t.card}; color:${t.cardForeground}; box-shadow:${shadowOverlay}; }
 .sui-dialog-header { min-width:0; display:grid; gap:4px; padding-right:28px; }
 .sui-dialog-title { color:${t.cardForeground}; font-size:13px; font-weight:650; }
 .sui-dialog-description { color:${t.mutedForeground}; font-size:${t.fontSizeCompact}; line-height:1.45; }
@@ -612,7 +613,7 @@ export const collapsiblePanelCss = `
 .sui-collapsible { min-width:0; border:1px solid ${t.border}; border-radius:${t.radius}; background:${t.card}; color:${t.cardForeground}; box-shadow:${shadowCard}; overflow:hidden; }
 .sui-collapsible-header { min-width:0; display:flex; align-items:center; gap:10px; padding:12px 14px; cursor:pointer; user-select:none; ${interaction} }
 .sui-collapsible-header:hover { background:${t.secondary}; }
-.sui-collapsible-header:focus-visible { outline:none; box-shadow:inset 0 0 0 2px ${t.ringBorder}; }
+.sui-collapsible-header:focus-visible { ${insetFocus} }
 .sui-collapsible-heading { min-width:0; flex:1; display:flex; align-items:center; gap:8px; }
 .sui-collapsible-title { min-width:0; color:${t.cardForeground}; font-size:13px; font-weight:650; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .sui-collapsible-meta { flex:none; color:${t.mutedForeground}; font-size:11px; }
@@ -758,7 +759,7 @@ export const agenticReasoningCss = `
 .sui-reasoning { min-width:0; border:1px solid ${t.border}; border-radius:${t.radius}; background:${t.card}; color:${t.cardForeground}; overflow:hidden; }
 .sui-reasoning-trigger { width:100%; min-width:0; display:flex; align-items:center; gap:8px; padding:10px 14px; border:0; background:transparent; color:${t.foreground}; font:inherit; text-align:left; cursor:pointer; ${interaction} }
 .sui-reasoning-trigger:hover { background:${t.secondary}; }
-.sui-reasoning-trigger:focus-visible { ${focusRing} }
+.sui-reasoning-trigger:focus-visible { ${insetFocus} }
 .sui-reasoning-chevron { flex:none; display:inline-block; color:${t.mutedForeground}; font-size:18px; line-height:1; transform:rotate(0deg); transition:transform .12s ease; }
 .sui-reasoning-trigger[aria-expanded='true'] .sui-reasoning-chevron { transform:rotate(90deg); }
 .sui-reasoning-title { min-width:0; flex:1; font-size:13px; font-weight:650; }
@@ -769,7 +770,7 @@ export const agenticReasoningCss = `
 .sui-cot { min-width:0; border:1px solid ${t.border}; border-radius:${t.radius}; background:${t.card}; color:${t.cardForeground}; overflow:hidden; }
 .sui-cot-trigger { width:100%; min-width:0; display:flex; align-items:center; gap:8px; padding:10px 14px; border:0; background:transparent; color:${t.foreground}; font:inherit; text-align:left; cursor:pointer; ${interaction} }
 .sui-cot-trigger:hover { background:${t.secondary}; }
-.sui-cot-trigger:focus-visible { ${focusRing} }
+.sui-cot-trigger:focus-visible { ${insetFocus} }
 .sui-cot-chevron { flex:none; display:inline-block; color:${t.mutedForeground}; font-size:18px; line-height:1; transform:rotate(0deg); transition:transform .12s ease; }
 .sui-cot-trigger[aria-expanded='true'] .sui-cot-chevron { transform:rotate(90deg); }
 .sui-cot-title { min-width:0; flex:1; font-size:13px; font-weight:650; }
@@ -788,10 +789,10 @@ export const agenticReasoningCss = `
 .sui-cot-step-detail { grid-column:2; min-width:0; margin-top:2px; color:${t.mutedForeground}; font-size:12px; overflow-wrap:anywhere; }
 
 .sui-toolcall { min-width:0; border:1px solid ${t.border}; border-radius:${t.radius}; background:${t.card}; color:${t.cardForeground}; overflow:hidden; }
-.sui-toolcall-trigger, .sui-toolcall-header { width:100%; min-width:0; display:flex; align-items:center; gap:8px; padding:8px 12px; }
+.sui-toolcall-trigger, .sui-toolcall-header { width:100%; box-sizing:border-box; min-width:0; display:flex; align-items:center; gap:8px; padding:8px 12px; }
 .sui-toolcall-trigger { border:0; background:transparent; color:${t.foreground}; font:inherit; text-align:left; cursor:pointer; ${interaction} }
 .sui-toolcall-trigger:hover { background:${t.secondary}; }
-.sui-toolcall-trigger:focus-visible { ${focusRing} }
+.sui-toolcall-trigger:focus-visible { ${insetFocus} }
 .sui-toolcall-header { background:${t.secondary}; }
 .sui-toolcall-chevron { flex:none; display:inline-block; color:${t.mutedForeground}; font-size:18px; line-height:1; transform:rotate(0deg); transition:transform .12s ease; }
 .sui-toolcall-trigger[aria-expanded='true'] .sui-toolcall-chevron { transform:rotate(90deg); }

@@ -47,33 +47,12 @@ jobs:
             printf '%s=%s\n' 'SMITHERS_WORKSPACE_JJ_EXPORT_BINARY' "$native_path" >> "$GITHUB_ENV"
           esac
         shell: "bash"
-      - name: "Formatting"
+      - name: "Formatting, index, factory and docs"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs lint '//...:fmt' --known-red '.github/ci-known-red.json' --verbose"
-      - name: "Target index drift"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs lint '//:targetIndex' --known-red '.github/ci-known-red.json' --verbose"
-      - name: "Factory projection drift"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs lint '//:factoryProjection' --known-red '.github/ci-known-red.json' --verbose"
-      - name: "Documentation drift"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs lint '//:docsDrift' --known-red '.github/ci-known-red.json' --verbose"
+        run: "pnpm exec smthrs lint '//...:fmt' '//:targetIndex' '//:factoryProjection' '//:docsDrift' --known-red '.github/ci-known-red.json' --verbose"
       - name: "Declaration baseline"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
         run: "pnpm exec smthrs build '//.smithers/flows:apiBaseline' --known-red '.github/ci-known-red.json' --verbose"
-      - name: "Conflict markers"
+      - name: "File hygiene and workflow drift"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs lint '//packages/repo-targets:conflictMarkers' --known-red '.github/ci-known-red.json' --verbose"
-      - name: "Tracked file hygiene"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs lint '//packages/repo-targets:trackedHygiene' --known-red '.github/ci-known-red.json' --verbose"
-      - name: "Generated drift workflow"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs lint '//:driftCi' --known-red '.github/ci-known-red.json' --verbose"
-      - name: "Generated platform CI workflow"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs lint '//:platformCi' --known-red '.github/ci-known-red.json' --verbose"
-      - name: "Generated CI workflow"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs lint '//:ci' --known-red '.github/ci-known-red.json' --verbose"
+        run: "pnpm exec smthrs lint '//packages/repo-targets:conflictMarkers' '//packages/repo-targets:trackedHygiene' '//:driftCi' '//:platformCi' '//:ci' --known-red '.github/ci-known-red.json' --verbose"

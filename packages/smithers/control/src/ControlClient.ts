@@ -349,7 +349,9 @@ export function layer(config: ClientConfig) {
         cancel: Effect.fn("Control.cancel")((input) =>
           normalizeRequest(cancelEncoder, input, () => forwarded(input, () => unary.Cancel(input)))
         ),
-        pause: Effect.fn("Control.pause")((input) => normalizeRequest(pauseEncoder, input, () => unary.Pause(input))),
+        pause: Effect.fn("Control.pause")((input) =>
+          normalizeRequest(pauseEncoder, input, () => forwarded(input, () => unary.Pause(input)))
+        ),
         resume: Effect.fn("Control.resume")((input) =>
           normalizeRequest(resumeEncoder, input, () => forwarded(input, () => unary.Resume(input)))
         ),

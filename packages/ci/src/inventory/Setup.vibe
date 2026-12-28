@@ -50,6 +50,8 @@ import { actionInputs, asScalar, isRecord } from "./Values.vibe"
  * @since 0.1.0
  */
 export interface SetupTool {
+  phpComposer?: true
+  phpCoverageNone?: true
   readonly name: string
   readonly version?: string
 }
@@ -68,6 +70,89 @@ export interface Setup {
   /** A reviewed composite runs an explicit Bash step and cannot be replaced by generated setup actions. */
   readonly composite?: boolean
   readonly problem?: string
+}
+
+const php = "shivammathur/setup-php"
+const beam = "erlef/setup-beam"
+const nix = "cachix/install-nix-action"
+const refs = new Map([
+  [php, /^v2(?:\.\d+){0,2}$/],
+  [beam, /^v1(?:\.\d+){0,2}$/],
+  [nix, /^v[2-9]\d$/]
+])
+
+const otp = /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){0,3}$/
+const axis = /^\$\{\{[ \t]*matrix\.[A-Za-z_][A-Za-z0-9_-]*[ \t]*\}\}$/
+const runtimeVersion = (tool: string, text: string): boolean => {
+  if (tool === "php") return numericVersion.test(text) && text.includes(".")
+  if (tool === "beam") return otp.test(text)
+  return tool === "elixir" && numericVersion.test(text.replace(/-otp-(?:0|[1-9]\d{0,5})$/, ""))
+}
+
+const setupOwner = (uses: string): string => (uses.split("@")[0] as string).toLowerCase()
+
+// Actions input names are case insensitive. Reject duplicate aliases before reading any value.
+const languageInputs = (inputs: unknown): Map<string, string> | undefined => {
+  const result = new Map<string, string>()
+  if (inputs === undefined) return result
+  if (!isRecord(inputs)) return undefined
+  const prototype = Object.getPrototypeOf(inputs)
+  if (prototype !== Object.prototype && prototype !== null) return undefined
+  for (const key of Reflect.ownKeys(inputs)) {
+    if (typeof key !== "string" || result.has(key.toLowerCase())) return undefined
+    const field = Object.getOwnPropertyDescriptor(inputs, key)
+    if (!field?.enumerable || !("value" in field)) return undefined
+    const raw: unknown = field.value
+    if (typeof raw !== "string" && typeof raw !== "number") return undefined
+    result.set(key.toLowerCase(), String(raw))
+  }
+  return result
+}
+
+/**
+ * Only accept setup inputs the generated workflow can reproduce exactly.
+ *
+ * @category readers
+ * @since 1.0.0
+ */
+const readLanguageSetup = (uses: string, inputs: unknown): Setup | undefined => {
+  const name = setupOwner(uses)
+  const releases = refs.get(name)
+  if (!releases) return undefined
+  const ref = uses.slice(name.length + 1)
+  const reject = { tools: [], problem: "requires a supported setup release and version inputs only" }
+  if (!uses.includes("@") || (!releases.test(ref) && !/^[a-f0-9]{40}$/i.test(ref))) return reject
+  const args = languageInputs(inputs)
+  if (args === undefined) return reject
+  if (name === nix) return args.size === 0 ? { tools: [{ name: "nix" }] } : reject
+  const requests = name === php
+    ? [["php", "php-version"]] as const
+    : [["beam", "otp-version"], ["elixir", "elixir-version"]] as const
+  const tools: Array<SetupTool> = []
+  for (const [tool, key] of requests) {
+    if (tool === "elixir" && !args.has(key)) continue
+    const text = args.get(key)
+    if (!text || !(runtimeVersion(tool, text) || axis.test(text))) return reject
+    if (tool === "php") {
+      // Preserve literal requests only. Additional tools and coverage drivers
+      // need separate support. Leave omitted inputs to the original action.
+      const composer = args.get("tools") === "composer"
+      const none = args.get("coverage") === "none"
+      if (composer) args.delete("tools")
+      if (none) args.delete("coverage")
+      tools.push({
+        name: tool,
+        version: text,
+        ...(composer ? { phpComposer: true as const } : {}),
+        ...(none ? { phpCoverageNone: true as const } : {})
+      })
+    } else tools.push({ name: tool, version: text })
+  }
+  // A matrix version is checked again with its actual value before generation.
+  const release = args.get("otp-version")
+  const build = args.get("elixir-version")?.split("-otp-")[1]
+  if (release && !axis.test(release) && build !== undefined && build !== release.split(".")[0]) return reject
+  return args.size === tools.length ? { tools } : reject
 }
 
 /** Actions that set a tool up under a name the rule does not read. */
@@ -572,6 +657,8 @@ export const readSetup = (
   inputs: unknown,
   read?: (file: string) => string | undefined
 ): Setup | undefined => {
+  const language = readLanguageSetup(uses, inputs)
+  if (language !== undefined) return language
   const unwrapped = unwrapVendoredAction(uses)
   if (pnpmComposite.test(unwrapped)) return readPnpmComposite(inputs, read)
   const [path, ref] = unwrapped.split("@") as [string, string | undefined]
@@ -598,6 +685,20 @@ export const readSetup = (
         return { tools: [{ name: "node", version }] }
       }
       return { tools, problem: "requires an exact checked-out Node pin (node-version-file)" }
+    }
+  }
+  // setup-go v5 reads the go directive after checkout. Later releases also
+  // set GOTOOLCHAIN. Leave those and files with a toolchain override out.
+  if (/^actions\/setup-go@v5(?:\.\d+){0,2}$/.test(unwrapped) &&
+    (given["go-version-file"] === "go.mod" || given["go-version-file"] === "./go.mod") &&
+    isRecord(inputs) &&
+    keys.length === Object.keys(inputs).length &&
+    keys.every((key) => key === "go-version-file" || (key === "cache" && isOn(given["cache"])))) {
+    const lines = read?.("go.mod")?.split(/\r?\n/) ?? []
+    const directives = lines.filter((line) => /^\s*(?:go|toolchain)(?:\s|$)/.test(line))
+    const version = directives.length === 1 ? /^go (1\.\d+\.\d+)[ \t]*$/.exec(directives[0]!)?.[1] : undefined
+    if (version !== undefined && numericVersion.test(version) && Number(version.split(".")[1]) >= 21) {
+      return { tools: [{ name: "go", version }] }
     }
   }
   // setup-deno v2 (and pinned SHAs) read the deno line from .tool-versions and default to no cache.

@@ -15,6 +15,42 @@ const makeNode = (id: string, parent: string | null, order = 0): PlanTree.PlanNo
 })
 
 describe("PlanTree edge cases", () => {
+  it("uses upsert order on creation and requires a move to reorder siblings", () => {
+    const apply = (tree: PlanTree.PlanTree, command: PlanTree.PlanCommand, tag: PlanTree.PlanEvent["_tag"]) => {
+      const decision = PlanTree.decidePlan(tree, command)
+      if (decision._tag === "Refused") throw new Error(decision.reason)
+      expect(decision.events.map((event) => event._tag)).toEqual([tag])
+      return decision.events.reduce(PlanTree.evolvePlan, tree)
+    }
+    const create = {
+      _tag: "UpsertPlanNode",
+      id: "first",
+      parent: null,
+      title: "Original",
+      milestone: "M1",
+      sources: [],
+      assumptions: [],
+      dodFast: "fast",
+      order: 0,
+      expectedRevision: null
+    } as const
+    const first = apply(PlanTree.emptyPlanTree, create, "PlanNodeCreated")
+    const both = apply(first, { ...create, id: "second", order: 1 }, "PlanNodeCreated")
+    expect(both.nodes.second?.order).toBe(1)
+    const updated = apply(both, { ...create, title: "Edited", order: 5 }, "PlanNodeUpdated")
+    expect(updated.revision).toBe(3)
+    expect(updated.nodes.first).toMatchObject({ title: "Edited", order: 0 })
+    expect(PlanTree.childrenOf(updated, null)).toEqual(["first", "second"])
+    const moved = apply(updated, {
+      _tag: "MovePlanNode",
+      id: "first",
+      newParent: null,
+      order: 5,
+      expectedRevision: 3
+    }, "PlanNodeMoved")
+    expect(PlanTree.childrenOf(moved, null)).toEqual(["second", "first"])
+  })
+
   it("walk returns null when a parent pointer dangles or fuel is exhausted", () => {
     const dangling: PlanTree.PlanTree = {
       revision: 1,

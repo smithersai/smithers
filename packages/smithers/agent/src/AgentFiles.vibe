@@ -160,7 +160,8 @@ export function pipeline(contract: Lane, features: readonly Lane[], integration:
   assertDisjoint(lanes.flatMap((l) => [l.docs, l.tests, l.implementation]))
   const external = new Set(lanes.flatMap((l) => [l.docs, l.tests, l.implementation]).flatMap((j) => j.writes))
   const ready = (job: Job, upstream: readonly Job[]) => {
-    const available = new Set(upstream.flatMap((j) => j.writes))
+    // A job can update an existing input because assertDisjoint guarantees it is the only writer.
+    const available = new Set([job, ...upstream].flatMap((j) => j.writes))
     Schema.asserts(
       Paths.check(
         Schema.makeFilter((reads) =>

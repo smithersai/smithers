@@ -1,6 +1,7 @@
 /** Bounded subprocess capture for disposable installed-package release probes. */
 import { spawn } from "node:child_process"
-import { availableParallelism } from "node:os"
+import { statfsSync } from "node:fs"
+import { availableParallelism, tmpdir } from "node:os"
 
 const posix = process.platform !== "win32"
 
@@ -160,6 +161,34 @@ export const captureProcess = async (command, args, cwd, { timeoutMs = 120_000, 
 // worker. A constrained host still runs the entire manifest, one package at a time.
 const packageSlots = () =>
   Math.max(1, Math.min(4, availableParallelism(), Math.floor((process.availableMemory?.() ?? 0) / 2 ** 31)))
+
+// The CLI handshake installs two complete trees with empty caches. Leave
+// another pair of installs serial on small or unmeasurable temp volumes.
+const scratchBytes = () => {
+  try {
+    const { bavail, bsize } = statfsSync(tmpdir())
+    return bavail * bsize
+  } catch {
+    return 0
+  }
+}
+
+/**
+ * Each project can have npm and pnpm running together. Only overlap the
+ * projects with room for all four processes. Drain both before the caller
+ * closes the registry or decides whether to record a successful candidate.
+ */
+export const runSmokeProjects = async (installed, isolated, slots = packageSlots(), free = scratchBytes()) => {
+  if (!(slots >= 4 && free >= 6 * 2 ** 30)) {
+    await installed()
+    await isolated()
+    return
+  }
+  const results = await Promise.allSettled([installed, isolated].map(async (check) => check()))
+  const errors = results.filter((result) => result.status === "rejected").map((result) => result.reason)
+  if (errors.length === 1) throw errors[0]
+  if (errors.length > 1) throw new AggregateError(errors, "Both installed consumer checks failed")
+}
 
 /** Keep results in manifest order. On an exception drain active work before the caller removes the project. */
 export const mapReleasePackages = async (packages, check, slots = packageSlots()) => {

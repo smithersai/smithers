@@ -310,6 +310,8 @@ interface PlanContext {
   readonly executableIdentities: Map<string, Promise<unknown>>
   /** One plan's PATH lookups, by name and search path. */
   readonly pathLookups: Map<string, string | undefined>
+  /** Only the syntax is shared. Resolve each name in the environment of the target that runs it. */
+  readonly shellCommands: Map<string, ReadonlyArray<string>>
   /** One plan's host tools, by `PATH`. */
   readonly hostTools: Map<string, Promise<HostTools.HostTools>>
   readonly probes: Map<string, PackageTree.Probe>
@@ -363,6 +365,8 @@ interface PlanContext {
   /** ImportClosure label → canonical result digest (plan-time, memoized). */
   /** Expanded crate sets, memoized per `S.Cargo.AppSet` label. */
   readonly crateSets: Map<string, ReadonlyArray<CrateRow>>
+  /** Successful Go package probes for this measurement of one workspace tree. */
+  readonly goLists: NonNullable<GoExec.Context["lists"]>
   readonly closureDigests: Map<string, string>
   /** ImportClosure label → computed closure result (plan-time, memoized). */
   readonly closureResults: Map<string, Compose.ClosureResult>
@@ -702,10 +706,15 @@ interface ExecutableContext {
 }
 
 /** The variables a PATH lookup reads: `PATH` and `PATHEXT` in any case. */
-const searchPathOf = (environment: Readonly<Record<string, string | undefined>>): ReadonlyArray<[string, string]> =>
-  Object.entries(environment)
-    .filter((entry): entry is [string, string] => entry[1] !== undefined && /^path(?:ext)?$/i.test(entry[0]))
-    .sort(([a], [b]) => a.localeCompare(b))
+const searchPathOf = (environment: Readonly<Record<string, string | undefined>>): ReadonlyArray<[string, string]> => {
+  const entries: Array<[string, string]> = []
+  for (const name of Object.keys(environment)) {
+    if (!/^path(?:ext)?$/i.test(name)) continue
+    const value = environment[name]
+    if (value !== undefined) entries.push([name, value])
+  }
+  return entries.sort(([a], [b]) => a.localeCompare(b))
+}
 
 /**
  * `PackageTree.findOnPath`, answered once per plan for one name and search
@@ -2291,7 +2300,8 @@ const visit = async (
   // the tree holding it is what is measured.
   const installedTrees: Array<string> = []
   let installedProblem: string | undefined
-  if (catalogToolBody || rule === "NodeTest" || rule === "NodeBench") {
+  const nodeProgram = rule === "NodeTest" || rule === "NodeBench"
+  if (catalogToolBody || nodeProgram) {
     // A catalog rule declares the directory its tool starts in. A custom
     // target that borrows a catalog name may not, and starts in its package.
     const declaredCwd = attrMember(attrs, "cwd")
@@ -2469,7 +2479,7 @@ const visit = async (
     // read record under the separate observed key. A confined test keys only
     // the given variables it could read.
     env = {
-      ...(payload.env as Record<string, string>),
+      ...payload.env,
       ...Exec.inheritedValues([
         ...(shellAttrs.inheritEnv ?? []),
         ...observedVariables,
@@ -2486,7 +2496,7 @@ const visit = async (
       )
     }
     const resolved = await resolveCommand(
-      payload.argv as ReadonlyArray<string>,
+      payload.argv,
       (shellAttrs.bin as { readonly _tag?: string } | undefined)?._tag === "RuntimeNpx"
         ? shellAttrs.runtimeArgs?.length ?? 0
         : 0
@@ -2612,8 +2622,8 @@ const visit = async (
         env: attrMember(attrs, "env") as Shell.ExecAttrs["env"],
         secrets: attrMember(attrs, "secrets") as Shell.ExecAttrs["secrets"]
       })
-      argv = [...payload.argv] as Array<string>
-      env = { ...(payload.env as Record<string, string>) }
+      argv = [...payload.argv]
+      env = { ...payload.env }
     } else if (emitAttr !== undefined && typeof emitAttr === "object" && emitAttr !== null) {
       const entries: Array<NonNullable<PackageNode["emit"]>[number]> = []
       for (const [name, value] of Object.entries(emitAttr)) {
@@ -2641,7 +2651,7 @@ const visit = async (
           env: attrMember(attrs, "env") as Shell.ExecAttrs["env"],
           secrets: attrMember(attrs, "secrets") as Shell.ExecAttrs["secrets"]
         })
-        env = { ...(payload.env as Record<string, string>) }
+        env = { ...payload.env }
         if (
           typeof bin === "object" && bin !== null &&
           ((bin as { readonly _tag?: unknown })._tag === "GoBin" ||
@@ -2652,7 +2662,7 @@ const visit = async (
             ...env
           }
         }
-        const resolved = await resolveCommand(payload.argv as ReadonlyArray<string>)
+        const resolved = await resolveCommand(payload.argv)
         if (resolved.includes(Shell.targetBinToken) && Target.isTarget(bin)) {
           const executable = targetExecutable(context, bin)
           if ("problem" in executable) noteRefusal(executable.problem)
@@ -2709,6 +2719,7 @@ const visit = async (
           toolchain.push({ tag: "DestinationRelay", runtime: await binaryIdentity(toolContext, process.execPath) })
         }
         const plannedGo = await GoExec.planRule(rule, attrs as Record<string, unknown>, {
+          lists: context.goLists,
           signal: context.signal,
           root: context.root,
           packagePath,
@@ -3701,7 +3712,7 @@ const visit = async (
   // reuses no result as it is planned here.
   const uncachedBecause = evidenceDecision !== undefined && !CacheEvidence.isEvidence(evidenceDecision)
     ? evidenceDecision.reason
-    : !cacheable && (catalogToolBody || rule === "NodeTest" || rule === "NodeBench")
+    : !cacheable && (catalogToolBody || nodeProgram)
     ? `${rule} results are not reused`
     : undefined
 
@@ -3726,9 +3737,12 @@ const visit = async (
   const executable: Array<unknown> = []
   let identityProblem: string | undefined
   const executableCommands = argv === undefined ? [] : [argv[0]!, ...spawnedTools]
+  // Node programs inherit the native helper even though they have no native
+  // argv here. Fingerprint the binary before admitting it to a confined run.
+  const helper = spawnEnvironment["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"]
+  const keyedExecution = argv !== undefined || catalogToolBody || (nodeProgram && !!helper)
+  if (keyedExecution && helper) executableCommands.push(helper)
   if (argv !== undefined || catalogToolBody) {
-    const helper = spawnEnvironment["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"]
-    if (helper) executableCommands.push(helper)
     for (const name of ["SDKROOT", "DEVELOPER_DIR"]) {
       const path = spawnEnvironment[name]
       if (!path) continue
@@ -3743,7 +3757,13 @@ const visit = async (
     }
   }
   const text = argv === undefined ? undefined : ShellWords.commandText(argv)
-  const named = text === undefined ? [] : ShellWords.commands(text)
+  let named: ReadonlyArray<string> = []
+  if (text !== undefined) {
+    const known = context.shellCommands.get(text)
+    named = known ?? ShellWords.commands(text)
+    if (known === undefined) context.shellCommands.set(text, named)
+  }
+  let executableContext: ExecutableContext | undefined
   for (const command of new Set([...executableCommands, ...named])) {
     // A producer's executable is hashed after its dependency settles.
     if (targetExecutablePaths.some((path) => command === `${workspaceRootToken}/${path}`)) continue
@@ -3758,9 +3778,11 @@ const visit = async (
     // is a function, a builtin, a `case` pattern or a here-document line. Were
     // it a program after all, the run exits 127, and a failed run is not kept.
     if (path === undefined && !executableCommands.includes(command)) continue
-    const identity = path === undefined || !Exec.isExecutableFile(path) ?
-      undefined :
-      await binaryIdentity({ ...context, environment: spawnEnvironment }, path).catch(() => undefined)
+    let identity: unknown
+    if (path !== undefined && Exec.isExecutableFile(path)) {
+      executableContext ??= { ...context, environment: spawnEnvironment }
+      identity = await binaryIdentity(executableContext, path).catch(() => undefined)
+    }
     if (identity === undefined) identityProblem ??= `cannot identify executable ${JSON.stringify(command)}`
     else executable.push(identity)
   }
@@ -3809,7 +3831,7 @@ const visit = async (
         if (!NodePath.isAbsolute(path)) continue
         // A name that is a link is placed as that link, and each link it
         // leads through, so the name resolves to the file the key holds.
-        if (suite && field === "source" && path !== identity["path"]) {
+        if ((suite || nodeProgram) && field === "source" && path !== identity["path"]) {
           for (const link of linkChain(path)) {
             if (!suiteLinks.some((placed) => placed.path === link.path)) suiteLinks.push(link)
           }
@@ -3819,7 +3841,7 @@ const visit = async (
         // Admit that one installed package, never its sibling packages or the
         // containing node_modules tree. Use the final segment for pnpm stores.
         const installedPackage = /^(.*[\\/]node_modules[\\/](?:@[^\\/]+[\\/])?[^\\/]+)[\\/]/.exec(path)?.[1]
-        if (suite && installedPackage === undefined && searched.has(NodePath.dirname(path))) {
+        if (nodeProgram || (suite && installedPackage === undefined && searched.has(NodePath.dirname(path)))) {
           if (!externalReads.includes(path)) externalReads.push(path)
           continue
         }
@@ -3892,7 +3914,7 @@ const visit = async (
       declared: declaredInputs,
       dependencies: dependencyRows,
       toolchain,
-      execution: argv === undefined && !catalogToolBody ? null : { environmentDigest, executable },
+      execution: keyedExecution ? { environmentDigest, executable } : null,
       overlays: overlays.map(({ digest, path, source }) => ({ digest, path, source })),
       ...(graphResolveNode === undefined ? {} : { bundlerGraph: graphKeySentinel }),
       submodules: lane?.kind === "submodules"
@@ -3929,9 +3951,19 @@ const visit = async (
   const machine = rule === "Shell.Test" || rule === "Shell.Build"
     ? attrMember(attrs, "machine") as string | undefined
     : undefined
+  // spawnNode gives a machine its own home and temporary directories. Only explicit overrides
+  // survive. Retain the old host constraint for portable records used outside their original tree.
+  const shadowed = machine === undefined ?
+    [] :
+    ["HOME", "TMPDIR", "TEMP", "TMP", "XDG_CACHE_HOME"].filter((name) =>
+      !(name in declaredEnvironment) && !observedVariables.includes(name)
+    )
   const observed = observe === undefined || observe === false
     ? undefined
     : {
+      ...(machine === undefined ? {} : {
+        machineHost: sha256Hex(JSON.stringify(shadowed.map((name) => [name, spawnEnvironment[name]])))
+      }),
       key: Planner.keyOf({
         body: keyMaterial.body,
         inputs: {
@@ -3944,7 +3976,7 @@ const visit = async (
           execution: {
             environment: Object.fromEntries(
               Object.entries(spawnEnvironment).flatMap(([name, value]) =>
-                observedVariables.includes(name)
+                observedVariables.includes(name) || shadowed.includes(name)
                   ? []
                   : [[name, String(value).replaceAll(context.root, workspaceRootToken)]]
               )
@@ -4748,6 +4780,7 @@ const planContext = async (
     sdkDigests: new Map(),
     executableIdentities: new Map(),
     pathLookups: new Map(),
+    shellCommands: new Map(),
     hostTools: new Map(),
     probes: new Map(),
     hostProbes: HostProbes.make(),
@@ -4782,6 +4815,7 @@ const planContext = async (
     treeInputs: options.treeInputs ?? new Map(),
     walks: options.walks ?? Input.makeWalkCache(),
     crateSets: new Map(),
+    goLists: new Map(),
     closureDigests: new Map(),
     closureResults: new Map(),
     graphDigests: new Map(),
@@ -4794,6 +4828,11 @@ const planContext = async (
   }
 }
 
+type PlanOptions = RunOptions & {
+  /** CI tries each verb once. A named selector another verb may handle can be left out of this pass. */
+  readonly onUnsupported?: (pattern: string) => void
+}
+
 /**
  * Plans one PACKAGE.ts invocation: resolves roots, walks the graph,
  * resolves tools, and keys every node.
@@ -4802,7 +4841,7 @@ const planContext = async (
  * @since 0.1.0
  */
 const planWithServices = async (
-  options: RunOptions,
+  options: PlanOptions,
   services: PlanningServices,
   completedInstallations: ReadonlySet<string> = new Set(),
   refresh?: {
@@ -4871,7 +4910,11 @@ const planWithServices = async (
     // verb. A bare wildcard may legitimately select nothing.
     const namedPattern = !wildcard
     if (verb !== "auto" && namedPattern && selected.length === 0 && lifecycleRows.length > 0) {
-      throw new Planner.UnsupportedVerbError(pattern, verb)
+      if (options.unattended !== true || options.onUnsupported === undefined) {
+        throw new Planner.UnsupportedVerbError(pattern, verb)
+      }
+      options.onUnsupported(pattern)
+      continue
     }
     if (verb === "auto" && selected.length === 0) {
       throw new Error(`no targets selected by ${pattern} for the ${verb} verb`)
@@ -4980,7 +5023,7 @@ const planWithServices = async (
  * @category planning
  * @since 1.0.0
  */
-export const planEffect = (options: RunOptions): Effect.Effect<PackagePlan, unknown> =>
+export const planEffect = (options: PlanOptions): Effect.Effect<PackagePlan, unknown> =>
   Effect.flatMap(PlanningServices, (services) =>
     Effect.tryPromise({
       try: () => planWithServices(options, services),
@@ -5139,6 +5182,7 @@ export const replanner = (
             treeInputs: new Map(),
             walks: Input.makeWalkCache(),
             crateSets: new Map(),
+            goLists: new Map(),
             closureDigests: new Map(),
             closureResults: new Map(),
             graphDigests: new Map()

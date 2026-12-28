@@ -365,6 +365,19 @@ test("private adapter capture refuses wrong versions, undeclared external depend
     await assert.rejects(buildPrivateEffectAdapters(path), /Escaping private declaration/)
   }))
 
+test("relocation recognizes escaped specifiers and preserves unrelated files byte for byte", () =>
+  fixture(async (directory) => {
+    const path = await syntheticOwner(directory)
+    const local = join(path, "dist/esm/plain.js")
+    const escaped = join(path, "dist/esm/escaped.js")
+    const original = "export const greeting = 'naïve'\r\n"
+    await writeFile(local, original)
+    await writeFile(escaped, String.raw`export * from "\x40effect/platform-node";`)
+    await buildPrivateEffectAdapters(path)
+    assert.equal(await readFile(local, "utf8"), original)
+    assert.match(await readFile(escaped, "utf8"), /vendor\/platform-node\.js/)
+  }))
+
 test("module resolution calls relocate the full adapter identity root and preserve opaque values", () =>
   fixture(async (directory) => {
     const path = await syntheticOwner(join(directory, "owner with spaces"))

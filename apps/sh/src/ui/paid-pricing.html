@@ -14,11 +14,13 @@
     <link rel="stylesheet" href="/src/ui/styles.css" />
     <link rel="stylesheet" href="/src/ui/pricing.css" />
     <script type="module" src="/src/ui/pricing.ts"></script>
+    <script type="module" src="../../packages/smithers/ui/design/product-menu.js"></script>
   </head>
   <body class="pricing">
     <header>
       <div class="masthead">
-        <a class="logo" href="/" aria-label="Smithers home">{{mark}}</a>
+        <a class="logo" href="/" aria-label="Smithers home"><img src="/icon.svg" width="34" height="34" alt="">Smithers</a>
+        <smithers-products current="cloud"></smithers-products>
         <nav aria-label="Site">
           <a href="/docs">Docs</a>
           <span aria-current="page">Pricing</span>

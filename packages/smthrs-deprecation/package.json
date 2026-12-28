@@ -1,7 +1,7 @@
 {
   "name": "smthrs",
   "type": "module",
-  "version": "1.0.0-rc.29",
+  "version": "1.0.0-rc.30",
   "license": "MIT",
   "smthrs": {
     "group": "agent"
@@ -35,7 +35,7 @@
     "smthrs": "./bin/smthrs.mjs"
   },
   "dependencies": {
-    "@smthrs/cli": "1.0.0-rc.29"
+    "@smthrs/cli": "1.0.0-rc.30"
   },
   "exports": {
     ".": "./src/index.ts"
@@ -76,8 +76,8 @@
     "build": "node scripts/build.mjs",
     "check": "vibelang -b tsconfig.json && vibelang -p tsconfig.test.json --noEmit",
     "circular": "node ../repo-targets/scripts/circular.mjs",
-    "test": "vitest",
-    "coverage": "vitest --coverage"
+    "test": "node scripts/build.mjs && vitest",
+    "coverage": "node scripts/build.mjs && vitest --coverage"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",

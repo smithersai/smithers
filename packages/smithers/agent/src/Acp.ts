@@ -169,7 +169,12 @@ export type Permission = "allow" | "reject"
  * @since 1.0.0
  */
 export interface Options {
-  /** Runs for each `session/update`, in order; a failure it raises is logged by kind and dropped. */
+  /**
+   * Runs for each `session/update` in order. A failure is logged by kind and dropped.
+   * The client reads the next line only after this handler returns. Fork requests
+   * such as `steer` with `Effect.forkChild` and observe their results outside the
+   * handler. Awaiting the reply here would block the reader that delivers it.
+   */
   readonly onUpdate: (update: Update) => Effect.Effect<void>
   /**
    * Unset, the client grants one request at a time: it picks `allow_once` and
@@ -190,6 +195,11 @@ const Message = Schema.Struct({
   error: Schema.optional(Schema.Struct({ code: Schema.Int }))
 })
 const decodeMessage = Schema.decodeUnknownOption(Schema.fromJsonString(Message))
+// A peer can send its own request with the same id. Only a line without a method can answer ours.
+const decodeReplyId = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({
+  id: Schema.Int,
+  method: Schema.optionalKey(Schema.Never)
+})))
 const SessionUpdate = Schema.Struct({
   sessionId: Schema.String,
   update: Schema.Struct({ sessionUpdate: Schema.String })
@@ -199,9 +209,9 @@ const isObject = Schema.is(JsonObject)
 const InitializeResult = Schema.Struct({
   protocolVersion: Schema.Int,
   agentCapabilities: Schema.optional(Schema.Struct({ loadSession: Schema.optional(Schema.Boolean) })),
-  _meta: Schema.optional(Schema.Struct({
+  _meta: Schema.optional(Schema.NullOr(Schema.Struct({
     steering: Schema.optional(Schema.Struct({ supported: Schema.optional(Schema.Boolean) }))
-  }))
+  })))
 })
 const SteeringResult = Schema.Struct({ outcome: Schema.String })
 const SessionModels = Schema.Struct({
@@ -213,10 +223,10 @@ const SessionModels = Schema.Struct({
 })
 const NewSessionResult = Schema.Struct({
   sessionId: Schema.String,
-  models: Schema.optional(SessionModels)
+  models: Schema.optional(Schema.NullOr(SessionModels))
 })
 const LoadSessionResult = Schema.Struct({
-  models: Schema.optional(SessionModels)
+  models: Schema.optional(Schema.NullOr(SessionModels))
 })
 const PromptResult = Schema.Struct({ stopReason: Schema.Literals(STOP_REASONS) })
 const PermissionRequest = Schema.Struct({
@@ -277,6 +287,12 @@ export const make = <E, R>(
   Effect.gen(function*() {
     const permission = options.permission
     const pending = new Map<number, { readonly method: string; readonly deferred: Pending }>()
+    const takePending = (id: number | string | undefined) => {
+      if (typeof id !== "number") return
+      const entry = pending.get(id)
+      pending.delete(id)
+      return entry
+    }
     const nextId = yield* Ref.make(0)
     const closed = yield* Ref.make(false)
     const sessionModels = new Map<string, string>()
@@ -301,14 +317,19 @@ export const make = <E, R>(
         const decoded = decodeMessage(line)
         if (Option.isNone(decoded)) {
           yield* Effect.logWarning("acp.message").pipe(Effect.annotateLogs({ outcome: "undecodable" }))
+          const reply = decodeReplyId(line)
+          if (Option.isNone(reply)) return
+          const entry = takePending(reply.value.id)
+          if (entry !== undefined) {
+            yield* Deferred.fail(entry.deferred, new AcpError({ code: "protocol", method: entry.method }))
+          }
           return
         }
         const message = decoded.value
         if (message.method === undefined) {
           // A response: settle the request it answers. An id this client never sent is dropped.
-          const entry = typeof message.id === "number" ? pending.get(message.id) : undefined
+          const entry = takePending(message.id)
           if (entry === undefined) return
-          pending.delete(message.id as number)
           if (message.error !== undefined) {
             yield* Deferred.fail(
               entry.deferred,

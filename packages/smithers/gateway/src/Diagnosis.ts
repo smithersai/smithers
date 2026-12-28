@@ -609,8 +609,8 @@ export const duration = (value: Pick<Digest, "startedAt" | "endedAt">): string =
 }
 
 /**
- * A USD amount for a reader: cents from one dollar, four places below it, so
- * a cheap run never reads as `$0.00`.
+ * A USD amount rounded to cents from one dollar and four places below it.
+ * The diagnosis card marks positive amounts that round to zero.
  *
  * @param value dollars, finite and non-negative
  * @since 1.0.0
@@ -692,7 +692,7 @@ export const verdict = (value: Digest): string => {
   if (status === "waiting-approval") {
     return value.parkedQuestion === undefined
       ? "waiting-approval — a permission gate is pending"
-      : `waiting-approval — asks: ${clip(value.parkedQuestion, 90)}`
+      : `waiting-approval — asks: ${clip(firstLine(value.parkedQuestion), 90)}`
   }
   if (status === "completed" && value.calls > 0 && value.editsAttempted === 0) {
     return `completed — but 0 of ${value.calls} calls attempted an edit; the run only read`
@@ -735,9 +735,12 @@ export const render = (subject: Subject, value: Digest): string => {
     `${
       label("Activity")
     }${value.turns} turns · ${value.calls} calls (${value.callsFailed} refused) · edits ${value.editsSucceeded}/${value.editsAttempted}`,
-    `${label("Tokens")}${value.inputTokens} in / ${value.outputTokens} out`,
-    ...(value.costUsd > 0 ? [`${label("Cost")}${usd(value.costUsd)}`] : [])
+    `${label("Tokens")}${value.inputTokens} in / ${value.outputTokens} out`
   ]
+  if (value.costUsd > 0) {
+    const amount = usd(value.costUsd)
+    lines.push(`${label("Cost")}${amount === "$0.0000" ? "<$0.0001" : amount}`)
+  }
   for (const [index, refusal] of value.refusals.slice(0, 3).entries()) {
     lines.push(`${label(index === 0 ? "Refusals" : "")}${refusal.count}× ${clip(refusal.message, 110)}`)
   }

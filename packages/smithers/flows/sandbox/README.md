@@ -2,9 +2,8 @@
 
 Release candidate scope, host requirements and compatibility review are defined in the [library support policy](https://github.com/smithersai/smithers/blob/main/RELEASE_SUPPORT.md).
 
-This package declares `effect` as an exact `4.1.1` peer dependency. Install one
-`effect` release at that version so all Smithers packages share one Effect
-runtime.
+The `effect` peer range is `^4.1.1`. This workspace tests `4.1.1`.
+Use one copy of `effect` across the application so services share a runtime.
 
 **Documentation:** https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/sandbox/docs
 
@@ -52,6 +51,10 @@ Every namespace below is also its own import subpath.
 | `SandboxTools`              | `@smthrs/sandbox/SandboxTools`              | Typed tools on a working copy: run, read, write, list, git status and diff.   |
 | `NamedWorkspace`            | `@smthrs/sandbox/NamedWorkspace`            | Persistent editable views of a trusted local repository.                      |
 | `SandboxCommand`            | `@smthrs/sandbox/SandboxCommand`            | A command as durable external work: start once, probe, collect, cancel.       |
+
+For a `SandboxCommand` job, provide `job.toLayer(SandboxCommand.operations(reach))`.
+If the host resolves flows by tag, register all four declarations in
+`job.hostFlows`. See [Run a long command](https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/sandbox/docs/guides/run-a-long-command.md#reach-the-box).
 
 Acquisition looks up an existing legacy session name before creating a SHA-256
 name. Existing ownership and configuration checks still apply. Vercel uses its

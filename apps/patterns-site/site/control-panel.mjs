@@ -1,7 +1,7 @@
 // Inspector sections for settings, checks and typed conditions, and the few
 // controls a block shows on the canvas when it is large enough to edit there.
 import { checkTypes, MAX_CHECKS } from "./checks.mjs"
-import { decides, parseCondition, scored } from "./conditions.mjs"
+import { decides, parseCondition, publishesScore } from "./conditions.mjs"
 import { efforts, settingsFor, takesModel } from "./controls.mjs"
 import { conditionSources, outputKey } from "./flow.mjs"
 import { esc, icon } from "./icons.mjs"
@@ -48,7 +48,7 @@ export const checkTiles = query => Object.entries(checkTypes)
 // Offered only where a scored result is in scope. Judgment stays the default.
 export function conditionEditor(flow, step) {
   if (!decides(step)) return ""
-  const condition = parseCondition(step.text), sources = conditionSources(flow, step).filter(scored)
+  const condition = parseCondition(step.text), sources = conditionSources(flow, step).filter(publishesScore)
   if (!sources.length) return ""
   const picked = condition && sources.findIndex(source => outputKey(source) === condition.key)
   const current = condition ? picked + ":" + condition.pin : ""

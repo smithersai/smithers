@@ -5,6 +5,7 @@
  */
 
 import { Control as ControlService, type ControlSchema } from "@smthrs/control"
+import { writeRecovery } from "@smthrs/engine-store/RunState"
 import { type BudgetOnExceeded, deadlineMillis } from "@smthrs/registry/Descriptor"
 import { Effect, Option } from "effect"
 import { randomUUID } from "node:crypto"
@@ -54,9 +55,14 @@ export const resume = (planOrRunId: string, allowCodeDrift = false, quiet = fals
       return yield* Effect.fail(Settlement.declined(receipt.runId, yield* RunReads.summary(control, receipt.runId)))
     }
     yield* Settlement.report(settlement)
-    if (receipt._tag === "Terminal" && receipt.status === "failed") {
+    if (settlement?.kind === "control.run.failed") {
       const details = yield* RunReads.terminalFailure(control.watch({ runId: planOrRunId, follow: false }), planOrRunId)
       const failure = details.failure
+      const recovery = writeRecovery(failure?.tag)
+      if (recovery !== undefined) {
+        return { ...receipt, status: "failed", failure, cause: recovery.message, next: recovery.next, recovery }
+      }
+      if (receipt._tag !== "Terminal") return Settlement.receiptDocument(receipt, settlement)
       const run = yield* RunReads.summary(control, planOrRunId).pipe(Effect.catch(() => Effect.succeed(undefined)))
       return {
         ...receipt,
@@ -68,7 +74,9 @@ export const resume = (planOrRunId: string, allowCodeDrift = false, quiet = fals
         ...(failure === undefined ? {} : { failure }),
         // A terminal run never resumes. A retryable fault's remedy is the same input in a fresh run once its cause
         // clears; a flow names anything more specific in its failure message, which `cause` carries.
-        next: failure?.retryable === true
+        next: failure === undefined
+          ? "Check the journal and confirm external writes before starting another run."
+          : failure.retryable
           ? `Retryable: once the cause clears, start a fresh run with flow start ${run?.flowId ?? "<flow>"}`
           : `Start fresh with flow start ${run?.flowId ?? "<flow>"}`
       }

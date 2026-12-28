@@ -26,6 +26,13 @@
 
 ### Fixed
 
+- `FetchFailures` counts fetch timeouts as network failures and still ignores
+  deliberate cancellations.
+- `Logger.formatStructured` keeps caller-supplied trace and span ids separate
+  from the ambient span, even when only one id is supplied.
+- `OtlpRelay.serve` preserves large decimal integers sent as strings, omits
+  durations for incomplete timestamps and subtracts nanosecond timestamps
+  before converting the difference to milliseconds.
 - Export `OtlpRelay` by subpath in development and published ESM and CommonJS
   packages, and correct the module, metric and exporter documentation.
 

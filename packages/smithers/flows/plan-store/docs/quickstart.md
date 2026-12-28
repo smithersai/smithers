@@ -20,7 +20,7 @@ Nothing here executes a node. A plan is inert: driving one is
 - A project with the packages installed:
 
   ```bash
-  npm install @smthrs/plan-store@next @smthrs/database@next @smthrs/plan@next @effect/platform-node effect
+  npm install @smthrs/plan-store@next @smthrs/database@next @smthrs/plan@next @effect/platform-node @effect/sql-sqlite-node effect
   ```
 
 [`@smthrs/database`](/api/database) supplies the SQLite client and the durable

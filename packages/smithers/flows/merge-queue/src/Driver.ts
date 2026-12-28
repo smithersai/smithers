@@ -298,10 +298,22 @@ export const waitForNews = (
     const fixer = yield* Fixer
     const target = yield* Target
     const { state } = position
-    const seen = wanted(config, state).map((id) => ({
-      run: id,
-      finished: state.runs.find((entry) => entry.id === id)!.results.length
-    }))
+    const seen: Array<{ run: number; finished: number }> = []
+    for (const run of state.runs) {
+      if (!wantsCi(config, state, run)) continue
+      if (run.results.length === 0) {
+        seen.push({ run: run.id, finished: 0 })
+        continue
+      }
+      // A restarted CI runs only the remaining checks. Count only results it
+      // still reports. If anything changed since gather, wake up to read it
+      // there, including a lost run or a service error.
+      const progress = yield* Effect.result(ci.progress(run.id))
+      if (progress._tag === "Failure" || progress.success._tag === "lost") return
+      const { finished } = progress.success
+      if (finished.some((entry) => !answered(run.results, entry.check))) return
+      seen.push({ run: run.id, finished: finished.length })
+    }
     const pending = fixBriefs(state).map((brief) => ({ id: brief.id, attempt: brief.attempt }))
     yield* Effect.raceAll([
       inbox.wait(position.cursor),

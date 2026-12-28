@@ -188,6 +188,9 @@ const utf8 = new TextEncoder()
 /** The reply to a request: its result, or the failure for the server's own error reply. */
 type Answer = Result.Result<unknown, McpError>
 
+/** A nested reply POST decides its own terminal failures in post and deliver. */
+type ReceiveError = McpError | { readonly _tag: "Undelivered"; readonly error: McpError }
+
 /**
  * Forces `redirect: "manual"` on the fetch options a fetch-backed client
  * reads, keeping every other option the host set. The kernel's guarded client
@@ -269,11 +272,12 @@ export const connect = (
     let terminal: McpError | undefined
 
     /** Makes a protocol violation in what the server sent terminal for the session. */
-    const latching = <A>(effect: Effect.Effect<A, McpError>): Effect.Effect<A, McpError> =>
-      Effect.tapError(effect, (error) =>
-        Effect.sync(() => {
-          if (error.code === "protocol_error") terminal = error
-        }))
+    const latching = <A>(effect: Effect.Effect<A, ReceiveError>): Effect.Effect<A, McpError> =>
+      Effect.mapError(effect, (error) => {
+        if (error._tag === "Undelivered") return error.error
+        if (error.code === "protocol_error") terminal = error
+        return error
+      })
 
     const unreachable = (error: HttpClientError.HttpClientError): McpError => {
       diagnostic("transport", error.message)
@@ -435,7 +439,7 @@ export const connect = (
       id: number,
       message: Rpc.Inbound,
       served: { count: number }
-    ): Effect.Effect<Option.Option<Answer>, McpError> =>
+    ): Effect.Effect<Option.Option<Answer>, ReceiveError> =>
       Effect.gen(function*() {
         const jsonIssue = JsonLimits.checkParsed(message)
         if (jsonIssue !== undefined) {
@@ -460,7 +464,7 @@ export const connect = (
               reply.method === "ping"
                 ? { jsonrpc: "2.0", id: reply.id, result: {} }
                 : { jsonrpc: "2.0", id: reply.id, error: { code: -32_601, message: "Method not found" } }
-            )
+            ).pipe(Effect.mapError((error) => ({ _tag: "Undelivered", error } as const)))
             return Option.none()
           }
           case "Malformed":
@@ -495,7 +499,7 @@ export const connect = (
       id: number,
       text: string,
       served: { count: number }
-    ): Effect.Effect<Option.Option<Answer>, McpError> =>
+    ): Effect.Effect<Option.Option<Answer>, ReceiveError> =>
       Effect.gen(function*() {
         const messages = Rpc.parseFrame(text)
         if (messages.length === 0) {
@@ -511,7 +515,8 @@ export const connect = (
         return result
       })
 
-    /** Collects `data:` lines into events; a blank line ends one. */
+    /** Only default and explicit message events carry JSON-RPC. The last
+     * event field wins, even if it follows the data. */
     const events = (stream: Stream.Stream<Uint8Array, HttpClientError.HttpClientError>) => {
       // Lines and events are bounded one by one; this bounds the response, so
       // comments and discarded events cannot hold a request open at no cost.
@@ -525,25 +530,34 @@ export const connect = (
           ))
           : Effect.succeed(chunk)
       })
-      return Transport.lines(server, maxFrameBytes, bounded, { crTerminates: true }).pipe(
+      const tooLarge = () => Effect.fail(Limits.protocolError(server, `MCP frame exceeded ${maxFrameBytes} bytes`))
+      // Permit a full payload after "data: ". Metadata lines retain the
+      // original limit, and the complete event is checked after joining.
+      return Transport.lines(server, maxFrameBytes, bounded, { crTerminates: true, syntaxBytes: 6 }).pipe(
         Stream.mapAccumEffect(
-          () => ({ data: undefined as string | undefined, bytes: 0 }),
+          () => ({ type: "", data: undefined as string | undefined, bytes: 0 }),
           (event, line) => {
             if (line === "") {
-              const data = event.data
+              const data = event.type === "" || event.type === "message" ? event.data : undefined
+              event.type = ""
               event.data = undefined
               event.bytes = 0
               // An event with empty data carries no message: a resumable
               // stream opens with one to hand the client its first event id.
               return Effect.succeed([event, data === undefined || data === "" ? [] : [data]] as const)
             }
-            if (!line.startsWith("data:")) return Effect.succeed([event, []] as const)
-            const value = line.slice(line.startsWith("data: ") ? 6 : 5)
+            const colon = line.indexOf(":")
+            const field = colon < 0 ? line : line.slice(0, colon)
+            const value = colon < 0 ? "" : line.slice(colon + (line[colon + 1] === " " ? 2 : 1))
+            if (field !== "data") {
+              if (utf8.encode(line).byteLength > maxFrameBytes) return tooLarge()
+              if (field === "event") event.type = value
+              return Effect.succeed([event, []] as const)
+            }
             event.bytes += utf8.encode(value).byteLength + (event.data === undefined ? 0 : 1)
+            if (event.bytes > maxFrameBytes) return tooLarge()
             event.data = event.data === undefined ? value : `${event.data}\n${value}`
-            return event.bytes > maxFrameBytes
-              ? Effect.fail(Limits.protocolError(server, `MCP frame exceeded ${maxFrameBytes} bytes`))
-              : Effect.succeed([event, []] as const)
+            return Effect.succeed([event, []] as const)
           }
         )
       )

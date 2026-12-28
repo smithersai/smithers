@@ -69,6 +69,18 @@ describe("the ArtifactStore module", () => {
       expect(refusal.code).toBe("unavailable")
     }))
 
+  it.effect("resolves no-op overrides through the tag while preserving default operations", () =>
+    Effect.gen(function*() {
+      const store = yield* ArtifactStore.ArtifactStore
+      const digest = "1".repeat(64)
+      expect(yield* store.findMissing([digest])).toEqual([digest])
+      const refusal = yield* Effect.flip(store.has(digest))
+      expect(refusal).toBeInstanceOf(ArtifactStore.ArtifactStoreError)
+      expect(refusal.code).toBe("unavailable")
+    }).pipe(Effect.provide(ArtifactStore.layerNoop({
+      findMissing: (digests) => Effect.succeed(Array.from(digests))
+    }))))
+
   it("keeps the contract's types addressable through the compatibility surface", () => {
     const options: ArtifactStore.FileSystemOptions = { directory: ArtifactStore.defaultDirectory }
     const service: ArtifactStore.Service = ArtifactStore.makeNoop()

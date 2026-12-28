@@ -62,6 +62,19 @@ describe("Round.next refusals", () => {
   const refusal = (round: FlowEngine.Round.Round, maxRounds: number | undefined) =>
     withCrypto(Round.next(round, { flowName: "engine/Round", maxRounds }).pipe(Effect.flip))
 
+  it.effect("rejects a round whose ordinal getter throws", () =>
+    Effect.gen(function*() {
+      const round: FlowEngine.Round.Round = {
+        rootExecutionId: Round.initial("run").rootExecutionId,
+        get ordinal(): number {
+          throw new Error("ordinal cannot be read")
+        }
+      }
+      const error = yield* refusal(round, undefined)
+      expect(error).toBeInstanceOf(Round.InvalidRound)
+      expect(error.message).toBe("Round must expose inert rootExecutionId and ordinal data")
+    }))
+
   it.effect("checks the round first, then the budget, then overflow", () =>
     Effect.gen(function*() {
       expect((yield* refusal(roundOf("", 0), 0)).message).toBe(
@@ -95,4 +108,18 @@ describe("Round.next refusals", () => {
           "Raise the budget, or make the body's branch settle with Flow.done sooner."
       })
     }))
+})
+
+describe("Round ordinal validation", () => {
+  it.effect("rejects negative, fractional, and unsafe ordinals before deriving an id", () =>
+    withCrypto(Effect.gen(function*() {
+      for (const ordinal of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1, Number.NaN]) {
+        const error = yield* Round.executionId({
+          rootExecutionId: "run" as FlowEngine.Round.RootExecutionId,
+          ordinal
+        }).pipe(Effect.flip)
+        expect(error).toBeInstanceOf(Round.InvalidRound)
+        expect(error.message).toBe("Round ordinal must be a non-negative safe integer")
+      }
+    })))
 })

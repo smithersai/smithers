@@ -453,6 +453,47 @@ https://smithers.sh/docs/local-quickstart/
 
 This guide uses the coding CLI on macOS. For Smithers CI replay, use the [Linux quickstart](https://smithers.sh/docs/quickstart/) on a Linux VM or runner with working bubblewrap. The [Mac team host](https://smithers.sh/docs/self-host/) is still planned.
 
+## Start in your terminal
+
+Open an agent in a repository you already have. The terminal agent needs **Node.js 26.15.1 or later**. Check with `node --version`.
+
+```sh
+npm install -g @smthrs/cli@1.0.0-rc.29
+```
+
+### Connect a model
+
+Smithers uses a login or key you already have. Set up one of these in the shell where you will start the agent.
+
+| Account | Set up | What Smithers does |
+| --- | --- | --- |
+| ChatGPT subscription through Codex | Run `codex login`, then `export SMITHERS_OPENAI_AUTH=chatgpt` | Uses the Codex login only after you set this variable. Signing in to Codex is not enough. |
+| Claude subscription through Claude Code | Run `claude auth login` and leave `ANTHROPIC_API_KEY` unset | Finds the login without another setting. |
+| Provider API key | Set the provider's variable, such as `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | Bills that key for each model call. |
+
+### Open your repository
+
+```sh
+cd path/to/your/repo
+smthrs tui
+```
+
+The agent edits files and runs commands without asking. To confirm each one, start with `smthrs tui --approve ask` instead.
+
+If the command says it needs a newer Node.js, upgrade Node.js. You can also set `SMITHERS_BUN` to the path of a Bun executable. If it says no model is available, return to [Connect a model](#connect-a-model) and use the same shell.
+
+### Ask for something you can check
+
+```text
+Find an untested edge case, add a test for it, then run the tests and show me the result.
+```
+
+Read the diff and run the tests yourself before you commit.
+
+## Build a durable coding flow
+
+The rest of this guide runs a coding agent as a flow you can inspect and resume. It does not use the terminal agent.
+
 Suppose you want a coding agent to implement a real function with unit tests in a local repository, using your existing Codex subscription instead of juggling API keys, and without ever letting the agent touch `git push` or move `main`.
 
 That is what we are building in this tutorial. You will create a tiny Node project (`slug`), drop a Smithers coding flow into it, launch a durable run, inspect the working-copy diff, run the tests, and commit the result yourself.
@@ -2891,7 +2932,7 @@ Thrown by `HumanTask.decode` when the schema has no JSON Schema form and no `ver
 - **Type:** `Schema.TaggedError` with fields `code`, `flow: string`, `node: string`, and `message: string`
 - **Since:** `0.1.0`
 
-A graph the interpreter refuses to drive. The `code` is one of `incomplete_graph`, `duplicate_node_id`, `unresolved_action`, `implementation_version_mismatch`, `missing_implementation_version`, `unresolved_reference`, `unsupported_call`, `missing_operation`, `node_record_too_large`, `plan_changed` (a durable resume rebuilt a different plan than the run recorded), `payload_changed` (a durable resume's build no longer decodes the payload the run recorded), `uncanonical_payload` (a recorded payload has no canonical JSON representation, naming its node before dispatch), or `join_mismatch` (a race, any, or quorum journaled members, or a losing child boundary, its plan can no longer reproduce).
+A graph the interpreter refuses to drive. The `code` is one of `incomplete_graph`, `duplicate_node_id`, `unresolved_action`, `implementation_version_mismatch`, `implementation_declaration_mismatch` (the registered schemas or tier differ), `missing_implementation_version`, `unresolved_reference`, `unsupported_call`, `missing_operation`, `node_record_too_large`, `plan_changed` (a durable resume rebuilt a different plan than the run recorded), `payload_changed` (a durable resume's build no longer decodes the payload the run recorded), `uncanonical_payload` (a recorded payload has no canonical JSON representation, naming its node before dispatch), or `join_mismatch` (a race, any, or quorum journaled members, or a losing child boundary, its plan can no longer reproduce).
 
 A refused run settles failed with the error as its defect. `Flow.Result` stores the error's fields and decodes them back into this class, so `poll`, a browser engine's `result`, and every other reader of the stored run see the same `code`.
 
@@ -3475,11 +3516,14 @@ Provide a runtime that implements `FlowRuntime`, then run `Deploy.execute({ id: 
 
 ## `ExternalJob`
 
+Use `job.hostFlows` to register the job, launch, observe and stop declarations.
+The optional `flows` metadata contains string tags.
+
 | Export          | Contract                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `StatusOptions` | `{ waitMs: number }`, the adapter status call's wait allowance in milliseconds.                                                                                                                                                                                                                                                                                                                                                                                              |
 | `Operations`    | `Operations<P, H, A, E, R>` adapter contract: `start(payload, key): Effect<H, E, R>`, `status(handle, key, options?): Effect<Status, E, R>`, `collect(handle, key, exited): Effect<A, E \| Again, R>`, `cancel(handle, key): Effect<void, E, R>`, optional `abandon(payload, key): Effect<void, E, R>`. Include the adapter failure union in the declaration's error schema. Cancel/abandon inside a step retain engine retries; rollback without a step attempts them once. |
-| `stepWaits`     | Histogram `flows_external_job_step_wait_ms`, measuring how long run waited for job work inside its calling step; labels `job` and `outcome` (`collected`, `handed_off`, `failed_inline`, `interrupted`).                                                                                                                                                                                                                                                                     |
+| `stepWaits`     | Histogram `flows_external_job_step_wait_ms`, measuring how long run waited for job work inside its calling step; labels `job` and `outcome` (`collected`, `handed_off`, `failed_inline`, `timed_out`, `interrupted`).                                                                                                                                                                                                                                                        |
 
 ## `RunMetrics`
 
@@ -3899,11 +3943,11 @@ Refuses a flow set whose generated operation names are ambiguous. It throws `Flo
 - **Since:** `0.1.0`
 - **Related:** `FlowProxyServer.layerRpcHandlers`, `FlowProxy.ConvertRpcs`
 
-Derives an `RpcGroup` from a list of flows, giving every flow execute, discard, resume, and interrupt operations. The execute RPC carries the flow's `successSchema` and combines its `errorSchema` with `FlowRuntime.ExecutionIdentityConflict`. Discard also declares `ExecutionIdentityConflict`; interrupt declares `FlowRuntime.CancelRequestFailed`. Resume has no typed error. Each operation other than execute succeeds with `void`. Each RPC merges the flow's own annotations.
+Derives an `RpcGroup` from a list of flows, giving every flow execute, discard, resume, and interrupt operations. Execute carries the flow's `successSchema` and `errorSchema`. Both execute and discard also declare `FlowRuntime.ExecutionIdentityConflict` and `FlowRuntime.StoreUnavailable` on RPC and HTTP. Interrupt declares `FlowRuntime.CancelRequestFailed`. Resume has no typed error. Each operation other than execute succeeds with `void`. Each RPC merges the flow's own annotations.
 
 ### `FlowProxy.ConvertRpcs`
 
-- **Type:** ``type ConvertRpcs<Flows extends Flow.Any, Prefix extends string> = Flows extends Flow.Flow< infer _Name, infer _Payload, infer _Success, infer _Error, infer _Requires > ? | Rpc.Rpc< `${Prefix}${_Name}`, ExecutePayload<_Payload>, _Success, Schema.Union<[_Error, typeof FlowRuntime.ExecutionIdentityConflict]> > | Rpc.Rpc< `${Prefix}${_Name}Discard`, ExecutePayload<_Payload>, typeof Schema.Void, typeof FlowRuntime.ExecutionIdentityConflict > | Rpc.Rpc<`${Prefix}${_Name}Resume`, typeof ResumePayload> | Rpc.Rpc<`${Prefix}${_Name}Interrupt`, typeof ResumePayload, typeof Schema.Void, typeof CancelRequestFailed> : never``
+- **Type:** ``type ConvertRpcs<Flows extends Flow.Any, Prefix extends string> = Flows extends Flow.Flow< infer _Name, infer _Payload, infer _Success, infer _Error, infer _Requires > ? | Rpc.Rpc< `${Prefix}${_Name}`, ExecutePayload<_Payload>, _Success, Schema.Union<[_Error, typeof FlowRuntime.ExecutionIdentityConflict, typeof FlowRuntime.StoreUnavailable]> > | Rpc.Rpc< `${Prefix}${_Name}Discard`, ExecutePayload<_Payload>, typeof Schema.Void, typeof AdmissionError > | Rpc.Rpc<`${Prefix}${_Name}Resume`, typeof ResumePayload> | Rpc.Rpc<`${Prefix}${_Name}Interrupt`, typeof ResumePayload, typeof Schema.Void, typeof CancelRequestFailed> : never``
 - **Since:** `0.1.0`
 
 The RPC definitions generated for one flow's execute, discard, resume, and interrupt operations. The internal payload schemas require `executionId` to contain 1 to 4,096 well-formed UTF-16 code units; execute and discard also carry the flow payload.
@@ -3918,7 +3962,7 @@ Derives an `HttpApiGroup` from a list of flows. Each flow gets four POST endpoin
 
 ### `FlowProxy.ConvertHttpApi`
 
-- **Type:** ``type ConvertHttpApi<Flows extends Flow.Any> = Flows extends Flow.Flow< infer _Name, infer _Payload, infer _Success, infer _Error, infer _Requires > ? | HttpApiEndpoint.HttpApiEndpoint< _Name, "POST", `/${string}`, never, never, ExecutePayload<_Payload>, never, _Success, Schema.Union<[_Error, typeof FlowRuntime.ExecutionIdentityConflict]> > | HttpApiEndpoint.HttpApiEndpoint< `${_Name}Discard`, "POST", `/${string}/discard`, never, never, ExecutePayload<_Payload>, never, typeof Schema.Void, typeof FlowRuntime.ExecutionIdentityConflict > | HttpApiEndpoint.HttpApiEndpoint< `${_Name}Resume`, "POST", `/${string}/resume`, never, never, typeof ResumePayload > | HttpApiEndpoint.HttpApiEndpoint< `${_Name}Interrupt`, "POST", `/${string}/interrupt`, never, never, typeof ResumePayload, never, typeof Schema.Void, typeof CancelRequestFailed > : never``
+- **Type:** ``type ConvertHttpApi<Flows extends Flow.Any> = Flows extends Flow.Flow< infer _Name, infer _Payload, infer _Success, infer _Error, infer _Requires > ? | HttpApiEndpoint.HttpApiEndpoint< _Name, "POST", `/${string}`, never, never, ExecutePayload<_Payload>, never, _Success, Schema.Union<[_Error, typeof FlowRuntime.ExecutionIdentityConflict, typeof FlowRuntime.StoreUnavailable]> > | HttpApiEndpoint.HttpApiEndpoint< `${_Name}Discard`, "POST", `/${string}/discard`, never, never, ExecutePayload<_Payload>, never, typeof Schema.Void, typeof AdmissionError > | HttpApiEndpoint.HttpApiEndpoint< `${_Name}Resume`, "POST", `/${string}/resume`, never, never, typeof ResumePayload > | HttpApiEndpoint.HttpApiEndpoint< `${_Name}Interrupt`, "POST", `/${string}/interrupt`, never, never, typeof ResumePayload, never, typeof Schema.Void, typeof CancelRequestFailed > : never``
 - **Since:** `0.1.0`
 
 The HTTP endpoints generated for one flow's execute, discard, resume, and interrupt operations. The path is typed as `` `/${string}` `` because the concrete segment is derived from the flow tag at run time.
@@ -3937,7 +3981,7 @@ A defect leaving a proxy handler is replaced with this refusal. `code` is `"flow
 - **Type:** `interface ExecutionIdScope { (input: { readonly flow: Flow.Any; readonly operation: "execute" \| "discard" \| "resume" \| "interrupt"; readonly clientValue: string \| undefined; readonly payload: unknown }): string \| undefined }`
 - **Since:** `1.0.0`
 
-The hook that rewrites a caller-supplied execution id before it reaches the engine, so a multi-tenant server namespaces client identity in one place. The server calls it once inside each execute, discard, resume, or interrupt handler. Execute and discard inputs include the decoded flow payload; resume and interrupt inputs use `undefined`, because those requests carry only an execution id. Returning `undefined` for execute or discard selects the flow's idempotency key or ambient execution-id source. Returning `undefined` for resume or interrupt refuses the request with a `Flow.ExecutionIdRequired` defect, because passing the client value through would let a client resume or cancel across the namespace the scope confines it to. Without the option, every client value passes through unchanged. An implementation must be pure, must return for every input, and must return a string for every resume and interrupt, and it receives no request-scoped service.
+The hook that rewrites a caller-supplied execution id before it reaches the engine, so a multi-tenant server namespaces client identity in one place. The server calls it once inside each execute, discard, resume, or interrupt handler. Execute and discard inputs include the decoded flow payload; resume and interrupt inputs use `undefined`, because those requests carry only an execution id. Returning `undefined` for execute or discard selects the flow's idempotency key or ambient execution-id source. Returning `undefined` for resume or interrupt refuses the request before it reaches the engine. The handler wraps the internal `Flow.ExecutionIdRequired` defect in `FlowProxyServer.FlowHandlerDefect`. Without the option, every client value passes through unchanged. An implementation must be pure, must return for every input, and must return a string for every resume and interrupt, and it receives no request-scoped service.
 
 ### `FlowProxyServer.layerHttpApi`
 
@@ -5359,8 +5403,8 @@ directly. Use matching versions of the CLI and target library.
 ```json
 {
   "devDependencies": {
-    "@smthrs/build-cli": "1.0.0-rc.29",
-    "@smthrs/targets": "1.0.0-rc.29",
+    "@smthrs/build-cli": "1.0.0-rc.30",
+    "@smthrs/targets": "1.0.0-rc.30",
     "effect": "4.1.1"
   }
 }
@@ -6114,7 +6158,7 @@ https://smithers.sh/docs/reference/api/agent/
 
 > **Related APIs:** [`@smthrs/capability`](/docs/reference/api/capability/) · [`@smthrs/control`](/docs/reference/api/control/) · [`@smthrs/core`](/docs/reference/api/core/) · [`@smthrs/engine-store`](/docs/reference/api/engine-store/) · [`@smthrs/flow`](/docs/reference/api/flow/) · [`@smthrs/harness`](/docs/reference/api/harness/) · [`@smthrs/journal`](/docs/reference/api/journal/) · [`@smthrs/kernel`](/docs/reference/api/kernel/) · [`@smthrs/memory`](/docs/reference/api/memory/) · [`@smthrs/model`](/docs/reference/api/model/) · [`@smthrs/notifications`](/docs/reference/api/notifications/) · [`@smthrs/observability`](/docs/reference/api/observability/) · [`@smthrs/plan`](/docs/reference/api/plan/) · [`@smthrs/plugin`](/docs/reference/api/plugin/) · [`@smthrs/registry`](/docs/reference/api/registry/) · [`@smthrs/run-store`](/docs/reference/api/run-store/) · [`@smthrs/std`](/docs/reference/api/std/)
 
-`@smthrs/agent` exports thirty-eight modules from its root entry point, and each is
+`@smthrs/agent` exports forty modules from its root entry point, and each is
 also importable from `@smthrs/agent/<Module>`:
 
 ```ts
@@ -6132,6 +6176,22 @@ flows, actions, and interpreters, see the
 [`@smthrs/flow` reference](/docs/reference/api/flow/). For the cell contract, the controller,
 and the sandbox vocabulary the loop runs on, see the
 [`@smthrs/harness` reference](/docs/reference/api/harness/).
+
+## CodingAgent
+
+`CodingAgent.make(name, options)` defines a typed coding task over the durable
+agent loop. The caller selects a named seat, supplies the host and can observe
+the run. See [Embed a coding agent](https://github.com/smithersai/smithers/blob/main/packages/smithers/agent/docs/guides/coding-agent.md) for the host
+layers, event handling and how to rejoin a request by execution ID.
+
+## ChangeRecord
+
+`ChangeRecord.evaluate(attempt, current)` returns a status and a reason for
+one check. It distinguishes `not-run`, `unknown`, `stale`, `failed`, `passed` and
+`reused`. `ChangeRecord.assess(required)` returns a versioned list of those
+verdicts and marks it verified only when every required check has a distinct
+nonempty name and a current success. The empty list stays unverified.
+The [change review guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/agent/docs/guides/change-record.md) explains the input contract.
 
 ## AgentFiles
 
@@ -9637,9 +9697,13 @@ https://smithers.sh/docs/reference/api/app-core/
 
 ## Core
 
-- `Core.Core`: Effect service tag for the core catalog (`catalog`, `submit`, `read`, `changes`).
-- `Core.layer`: Constructs a principal-bound `Core` layer with frozen registrations and detached outputs.
-- `Core.CoreError`: Typed core refusal (`person_only`, `unauthorized`, `not_found`, `invalid_payload`, `ambiguous_tool`).
+- `Core.SmithersCore`: Effect service tag for the core catalog (`catalog`, `submit`, `read`, `changes`).
+- `Core.layer`: Provides `Core.SmithersCore` for the supplied engine and door evidence.
+- `Core.CoreError`: Typed refusal with a `Core.Reason` such as `not_found` or `invalid_payload`.
+
+Pass the cursor from `read(query)` to `changes(query, cursor)`. The cursor tracks the journal position. The stream catches up if the collection or requested key changed, then emits only when the visible rows change.
+
+When restoring an in-memory engine, `Core.make` starts from the highest of `initialJournalSeq` and the retained receipt sequences. Restored rows use that position as their last change.
 
 ## Principal
 
@@ -9649,14 +9713,14 @@ https://smithers.sh/docs/reference/api/app-core/
 ## CauseReceipt
 
 - `CauseReceipt.Ref`: Output reference schema.
-- `CauseReceipt.Receipt`: Immutable provenance receipt (`runId`, `nodeId`, `attempt`, `journalSeq`, `planRef`, `promptHash`).
+- `CauseReceipt.CauseReceipt`: Immutable provenance receipt (`runId`, `nodeId`, `attempt`, `journalSeq`, `planRef`, `promptHash`).
 
 ## Client Adapters
 
 - `McpAdapter`: JSON-RPC 2.0 MCP server (`initialize`, `tools/list`, `tools/call`) with `protocolVersion`.
-- `CliAdapter`: Command descriptors, typed flags, argv executor, and agent skill emitter.
-- `SdkAdapter`: Effect service and Promise/`AsyncIterable` facade (`catalog`, `call`).
-- `GuiAdapter`: Headless `{ queries, actions, hostStrip }` contract matching `@smthrs/plugin`.
+- `CliAdapter`: Command descriptors, typed flags, argv executor, and agent skill emitter. Unknown commands return `not_found` (exit 1) even with payload flags. Invalid flags on known commands return a usage error (exit 2).
+- `SdkAdapter`: Effect service and Promise/`AsyncIterable` facade (`catalog`, `call`, `read`, `changes`).
+- `GuiAdapter`: Headless `{ queries, actions, hostStrip }` contract matching `@smthrs/plugin`. Each live subscription has an independent disposer. If a listener throws, the other listeners still receive updates.
 
 ---
 
@@ -9777,6 +9841,9 @@ unique temp path in the destination fanout directory, are synced when required,
 and are renamed into place. Every deduplicated `put` verifies the existing blob
 and rewrites an unreadable or mismatched address atomically, then freshens the
 blob's modification time so a retention sweep reads it as recently referenced.
+When the host denies write access to a verified blob, the store retries the
+open in read-only mode and syncs that handle. With required durability, a failed payload sync still
+returns `unavailable`.
 
 `findMissing` deduplicates and validates the full input before filesystem
 probes, then checks at most 16 addresses concurrently. Missing digests retain
@@ -10141,8 +10208,8 @@ ships in this package.
 Drops also log a warning naming the operation and error code, at most once a
 minute per operation.
 
-`RemoteArtifacts` is deliberately uninstrumented and the counters carry no tier
-attribute, so read them as local artifact store traffic. A combined read the
+`RemoteArtifacts` is deliberately uninstrumented. The `puts` and `gets`
+counters measure local artifact store traffic. A combined read the
 shared tier serves increments no get; the write-back that materializes it
 increments a put indistinguishable from a producer publishing new bytes.
 Missing and corrupt reads are counted nowhere: they are error evidence, not
@@ -12983,7 +13050,8 @@ The chain trampoline: bootstrap, links, gates, and prefix replay.
     resumed run whose envelope differs fails with `replay_divergence`. NOT a
     policy input: the `Authorize` seam receives only the call's name,
     capabilities, and slot. Journaled verbatim and never redacted, so keep
-    secrets out of it.
+    secrets out of it. An envelope that cannot be encoded as canonical JSON
+    fails with `invalid_journal` before the first event is written.
   - `prefix?: string`: the stable fixed prefix handed to the author seat.
   - `maxLinks?: number`: link budget, default `defaultMaxLinks`.
   - `maxCallsPerLink?: number`: per-link call budget, default
@@ -12993,11 +13061,12 @@ The chain trampoline: bootstrap, links, gates, and prefix replay.
     to `maxLinks` times `maxCallsPerLink`, the most this run could spend
     alone, so spawning sub-chains never buys more calls. A live call past it
     is rejected as a `fuel` observation and the chain that made it parks
-    with `quota`. A resumed run starts from the settled calls its journal
-    already holds for the tree. A sub-chain ignores the option. Every budget
-    must be a non-negative integer; a `NaN`, negative, fractional, or
-    infinite budget fails the run with `invalid_journal` before it writes
-    anything.
+    with `quota`. Resume counts each admitted call slot recorded in the tree
+    once, including failed calls and rejected author output. Script failures
+    and calls refused by a budget cost nothing. A sub-chain ignores the
+    option. Every budget must be a non-negative integer. A `NaN`, negative,
+    fractional, or infinite budget fails the run with `invalid_journal`
+    before it writes anything.
   - `context?: ReadonlyArray<string>`: caller-supplied context lines
     appended after the goal in harness-driven author calls.
   - `chain?: string`: the journal scope this run owns (default `""`, the
@@ -13329,10 +13398,9 @@ provider failure never reaches the chain.
 - `requestFor(config): (input: Author.Input) => ModelRequest.ModelRequest`:
   the pure mapping from an author input to the wire-neutral request. It is
   the mapping `make` itself calls, so you can build a request from an input
-  and inspect exactly what the model will see. Degenerate inputs
-  collapse to wire-valid shapes: an empty prefix emits no system part at
-  all, and an empty context becomes one placeholder line, because providers
-  reject empty system blocks and empty user content outright. The request
+  and inspect exactly what the model will see. An empty prefix emits no
+  system part. Empty context lines are skipped. If no lines remain, the
+  user message contains one placeholder line. The request
   declares no tools and `toolChoice: "none"`.
 - `defaultStepName = "chain/author/model"`: the step name used when
   `Config.stepName` is unset.
@@ -17194,7 +17262,7 @@ const ignoredNotice: (name: string) => string
 The one line an ignored name gets:
 
 ```text
-ignored: SMITHERS_TEST_PG_URL has no effect in 1.0.0-rc.29 (use SMITHERS_POSTGRES_URL to select PostgreSQL)
+ignored: SMITHERS_TEST_PG_URL has no effect in 1.0.0-rc.30 (use SMITHERS_POSTGRES_URL to select PostgreSQL)
 ```
 
 It is a notice, not a refusal: it changes no exit code and no result.
@@ -17289,7 +17357,7 @@ class UnsupportedDatabase extends Schema.TaggedError<UnsupportedDatabase>()(
 ) {}
 ```
 
-A refusal to open a durable database in 1.0.0-rc.29, raised as a defect rather
+A refusal to open a durable database in 1.0.0-rc.30, raised as a defect rather
 than a typed failure because neither refusal is recoverable at run time.
 `NodeDatabase`, `BunDatabase` and `PostgresDatabase` re-export the same
 constructor, code schema and refinement.
@@ -17297,7 +17365,7 @@ constructor, code schema and refinement.
 | Code                        | Refused when                                                       | Message                                                                                                        |
 | --------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
 | `unsupported_runtime`       | `process.versions.bun` is set                                      | `Use @smthrs/database/bun/BunDatabase under Bun; NodeDatabase requires Node.js >=22.19.0`                      |
-| `unsupported_database_file` | the file has at least one table and no `flows_migrations` table    | `<path> is not a Smithers 1.0 database (1.0.0-rc.29 does not load a 0.x smithers.db)`                          |
+| `unsupported_database_file` | the file has at least one table and no `flows_migrations` table    | `<path> is not a Smithers 1.0 database (1.0.0-rc.30 does not load a 0.x smithers.db)`                          |
 | `database_locked`           | a peer held the file for the whole open ladder                     | `<path> could not be inspected because another process holds it`                                               |
 | `postgres_url_missing`      | `SMITHERS_BACKEND=postgres` with no PostgreSQL URL set             | `PostgreSQL requires SMITHERS_POSTGRES_URL or DATABASE_URL`                                                    |
 | `postgres_url_invalid`      | the selected URL is not a parseable `postgres://` URL              | `PostgreSQL configuration requires a postgres:// or postgresql:// URL`, or `Invalid PostgreSQL connection URL` |
@@ -19458,9 +19526,13 @@ values remain in their existing protected rows; the journal carries digests.
 | `Rebuilt`                 | Counts: `runs`, `clocks`, `deferreds`, `unexplained`.                                                                                                                                                                                                                      |
 | `rebuild`                 | `() => Effect<Rebuilt, FoldIncomplete \| JournalError \| SqlError \| DatabaseError, Journal \| SqlClient \| DurableWriter>`; validates all joins/digests before transactionally replacing clock rows and completion timestamps. Unexplained completion rows remain intact. |
 
-Use `checkpointState` when compacting: a compacted run without its fold checkpoint
-fails with `checkpoint_missing`. `capture` and `rebuild` read the existing
-migrated database and journal; neither creates another store or executes a flow.
+Use `checkpointState` when compacting. A compacted run without its fold checkpoint
+fails with `checkpoint_missing`. Both `capture` and `checkpointState` reject an
+`upTo` below the compaction floor with `JournalError` code `compacted`. Its
+`checkpointSeq` gives the earliest sequence you can capture. At that sequence
+you get the checkpoint's fold. Later captures also include retained entries
+through `upTo`. Both `capture` and `rebuild` read the existing migrated database
+and journal without creating another store or executing a flow.
 
 The runtime’s optional `recordNode(record, { flush: true })` commits a progress
 record before returning. Burndown uses it for per-item landing and release so
@@ -19473,8 +19545,8 @@ https://smithers.sh/docs/reference/api/errors/
 
 > **Source:** [implementation](https://github.com/smithersai/smithers/tree/main/packages/errors/src) · [reference source](https://github.com/smithersai/smithers/blob/main/packages/errors/docs/api.md) · [package docs](https://github.com/smithersai/smithers/tree/main/packages/errors/docs)
 
-`@smthrs/errors` exports eleven names from two modules. Both are importable
-from the root entry point and from their own subpath:
+`@smthrs/errors` exports two modules. You can import their members from the
+root entry point or from each module's subpath.
 
 ```ts
 import { SmithersError, smithersErrorDefinitions } from "@smthrs/errors"
@@ -19606,15 +19678,30 @@ interface SmithersErrorOptions {
 const isSmithersError: (value: unknown) => value is SmithersError
 ```
 
-Whether `value` is a `SmithersError`. Uses `instanceof` only, so it accepts
-every subclass and rejects an `Error` whose `name` was set to
-`"SmithersError"`. It does not detect an instance produced by a duplicate copy
-of this package; `hasSmithersErrorShape` does.
+Checks `instanceof` against the local `SmithersError` constructor. It accepts
+subclasses and returns `false` if a proxy throws during prototype lookup.
+Use `hasSmithersErrorShape` for errors from another copy of this package.
+
+### SmithersErrorShape
+
+```ts
+interface SmithersErrorShape extends Error {
+  readonly code: SmithersErrorCode
+  readonly summary: string
+  readonly docsUrl: string
+  readonly details?: object | undefined
+}
+```
+
+A foreign error can match this shape without `_tag` or `toJSON()`. Use
+`isSmithersError` when you need those members. The structural check accepts
+objects such as `Date` and `Map` in `details`, so check for individual keys
+before reading them.
 
 ### hasSmithersErrorShape
 
 ```ts
-const hasSmithersErrorShape: (value: unknown) => value is SmithersError
+const hasSmithersErrorShape: (value: unknown) => value is SmithersErrorShape
 ```
 
 Whether `value` has the structural fields of a `SmithersError`. Answers `true`
@@ -19624,7 +19711,7 @@ when all four hold:
 2. `isSmithersErrorCode(value.code)`, so the code is one of the two documented
    codes.
 3. `value.summary` and `value.docsUrl` are both strings.
-4. `value.details` is absent, or is a non-null object that is not an array.
+4. `value.details` is absent, `undefined`, or a non-null, non-array object.
 
 Every inspection runs inside a `try`. A throwing property getter on any of the
 four fields, or a proxy whose prototype lookup throws, answers `false` rather
@@ -19635,6 +19722,17 @@ Narrows `value.code` to `SmithersErrorCode`, so an exhaustive `switch` type
 checks after the call. Use it for a value that crossed a module-instance
 boundary. It cannot distinguish a correct instance from a deliberate forgery
 that sets the same four fields.
+
+### readSmithersErrorCode
+
+```ts
+const readSmithersErrorCode: (value: unknown) => SmithersErrorCode | undefined
+```
+
+Checks the same fields as `hasSmithersErrorShape` and returns the code captured
+during inspection, or `undefined` if inspection fails. Use the returned value
+for dispatch or catalog lookup when reading `value.code` again could invoke a
+getter a second time. The function leaves the original value typed as `unknown`.
 
 ## ErrorCode
 
@@ -20084,7 +20182,9 @@ so `execution` and `error` can both be present. With `caseTimeout`, a target
 that outlives it fails its own case with an `executor` error at
 `cases['<name>']` whose message says `timed out after <duration>`, and a
 scorer that outlives it produces an inconclusive observation; the other cases
-and the report are unaffected. A case with an attempt that executed but
+and the report are unaffected. If an executor failure cannot be rendered as a
+string, the case keeps the original cause and reports `[unprintable value]`.
+A case with an attempt that executed but
 produced no observation carries `ungraded`.
 
 Trials run sequentially, with the suite's case concurrency within each trial.
@@ -20106,7 +20206,8 @@ identity or timestamp or a `caseTimeout` that is not a finite positive duration;
 at `options.k` for a `k` outside `1..trials` (both must be integers);
 `invalid_suite` for an unusable sampling policy; `ambiguous_score_job` when
 an order-only runner cannot distinguish two jobs; `scorer_protocol` for a
-batch runner that broke the `ScoreBatchRunner` contract; or
+batch runner that broke the `ScoreBatchRunner` contract (including a
+non-array result from either protocol); or
 `scorer_unavailable` when a correlated runner reports a failed durable
 observation write.
 
@@ -20355,7 +20456,10 @@ one and use run IDs of the form `<runIdPrefix>-<iteration>`.
 
 Every scored observation contributes equally to the mean. Inconclusive
 observations are skipped. A candidate with no scored observations fails with
-`no_scores`. The earliest candidate wins a tie.
+`no_scores`. If some observations scored but a case failed to execute,
+optimization stops with the first case error in suite order. This prevents
+a candidate from winning by failing its harder cases. The earliest candidate
+wins a tie.
 
 The result includes the best prompt, its score and run, and all evaluated
 attempts. It is tagged `Converged` once a candidate meets `targetScore`.
@@ -20368,9 +20472,13 @@ on exhaustion. Proposer errors propagate unchanged.
 Use `EstimateBacktest.run` to compare predictions with measured outcomes.
 Join each launch to its outcome by run, launch and attempt. The evaluator
 rejects duplicate launches, variant names and outcome keys before calling
-a predictor. A stopped or
-unfinished run is censored. A completed run without the chosen measurement
-is counted as missing. Neither contributes to the mean absolute error.
+a predictor. Replay inputs pass through suite validation before cloning. A
+function or class instance in a request fails with `invalid_suite` at the
+offending field.
+
+A stopped or unfinished run is censored. A completed run with an absent or
+non-finite measurement counts as missing. Both categories are excluded from
+the mean absolute error and budget classification.
 
 For example, if four completed runs have measured durations and only three
 receive usable predictions, coverage is 75%. The error average uses those
@@ -20866,9 +20974,10 @@ and returns the encoded string output. Incur also encodes its output.
 
 `call` snapshots input admitted by the bounded JSON boundary before any
 module-loading await. These snapshots and admitted JSON results are frozen.
-Other decoded values, including `Date` instances, retain their native types
-and are passed by reference; callers must avoid mutating them during an
-invocation. They remain subject to the loaded schema's decoded validation.
+Valid plain `Date` instances are copied and retain their native type. They
+remain subject to the loaded schema's decoded validation. Command strings
+and Incur require a JSON-compatible decoded input or `undefined`. For an
+input that decodes to a native `Date`, use `call` with the decoded value.
 A name that does not match exactly, extra path segments included, fails with
 `unknown_command`. Invalid decoded input or output fails with `decode_failed`;
 transport output encoding failures from `execute` use `encode_failed`.
@@ -21410,7 +21519,7 @@ https://smithers.sh/docs/reference/api/fuzz/
 import { Fuzz, FuzzSimulation } from "@smthrs/fuzz"
 ```
 
-`@smthrs/fuzz/package.json` is exported. `@smthrs/fuzz/internal/*` is not. `effect` 4.1.1 is a peer dependency. The
+`@smthrs/fuzz/package.json` is exported. `@smthrs/fuzz/internal/*` is not. `effect@^4.1.1` is a peer dependency. The
 [fuzzing guide](https://github.com/smithersai/smithers/blob/main/packages/fuzz/docs/README.md) explains when to fuzz,
 how feedback guides the search, and how saved failures replay in Vitest.
 
@@ -21458,7 +21567,7 @@ input and must not mutate its input.
 | `Options`       | `{ seed?, duration?, executions?, plateau?, size?, maxShrinks?, maxFindings?, feedback?, execution?, replay? }` | The first of `duration`, `executions` and `plateau` stops the run. `executions: 0` only replays saved failures. `size` defaults to 100, `maxShrinks` to 1000, `maxFindings` to 1, `feedback` to `[Fuzz.spans]`. `replay` replays one finding and ignores every other option except `execution`. |
 | `Target`        | interface `{ id, revision }`                                                                                    | A property and the identity a corpus stores it under. Built by `target`.                                                                                                                                                                                                                        |
 | `TargetOptions` | `{ id: string; revision: string; codec?: Codec<A> }`                                                            | `id` names the corpus. Change `revision` when the Arbitrary changes; saved tapes of another revision stop replaying. Saved values survive every revision.                                                                                                                                       |
-| `Codec`         | `{ id: string; encode: (value: A) => string; decode: (text: string) => A }`                                     | Saves a failure as a value. A decode error or another codec id is a `Codec` `FuzzError`; an encode error falls back to a tape and sets `Finding.codecError`.                                                                                                                                    |
+| `Codec`         | `{ id: string; encode: (value: A) => string; decode: (text: string) => A }`                                     | Saves a failure as a value. A decode error or another codec id is a `Codec` `FuzzError`; a thrown error or non-string result from encoding falls back to a tape and sets `Finding.codecError`.                                                                                                  |
 | `Replay`        | `string`                                                                                                        | An opaque token holding a finding's generator tape, schedule tape, shrink path and signature. Tied to its generator.                                                                                                                                                                            |
 
 ### `Fuzz`: reports and findings
@@ -21477,7 +21586,7 @@ input and must not mutate its input.
 | `Outcome`        | `Failure<E> \| { _tag: "Passed" } \| { _tag: "Limited" }`                                     | One evaluation's result. `Limited` means a simulated execution reached its step limit.                                                                                                                                    |
 | `Died`           | `{ _tag: "Died"; defect: unknown }`                                                           | The property died, or failed with an empty cause (signature `Died:EmptyCause`).                                                                                                                                           |
 | `Deadlock`       | `{ _tag: "Deadlock" }`                                                                        | A simulated execution ran out of runnable work while the property was still running.                                                                                                                                      |
-| `Stats`          | `{ seed, executions, discards, corpus, features, regressions, stale, stoppedBy }`             | `features` counts distinct features per feedback source. `stoppedBy` is `"Duration"`, `"Executions"`, `"Plateau"`, `"Findings"` or `"Replay"`.                                                                            |
+| `Stats`          | `{ seed, executions, discards, corpus, features, regressions, stale, stoppedBy }`             | `features` counts distinct (feature, hit bucket) pairs per source. `stoppedBy` is `"Duration"`, `"Executions"`, `"Plateau"`, `"Findings"` or `"Replay"`.                                                                  |
 | `FuzzError`      | class `new ({ reason, message, cause? })`, `_tag: "FuzzError"`                                | A failure of the fuzzing machinery, not the property. `reason` is `Configuration`, `Corpus`, `Generation`, `Feedback`, `Execution` or `Codec`.                                                                            |
 
 ### `Fuzz`: feedback
@@ -21507,7 +21616,7 @@ input and must not mutate its input.
 | Export      | Signature                                           | Behavior                                                                                                                                                                                                                                                                                                                 |
 | ----------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `execution` | `(options?: Options) => Fuzz.Execution`             | Runs each evaluation in a closed world: one priority/FIFO scheduler, preemption points read from the schedule tape, and a virtual clock. Pass it as `Fuzz.Options.execution` to find races, lost updates, deadlocks and timeout ties. Real I/O, native timers, `Date.now`, `Math.random` and outside promises escape it. |
-| `Options`   | `{ maxSteps?: number; maxOpsBeforeYield?: number }` | `maxSteps`, default 100,000, bounds dispatched tasks and timer wakes per evaluation; cleanup gets another `maxSteps`. `maxOpsBeforeYield`, default 2048, is the slice length for schedule word 0.                                                                                                                        |
+| `Options`   | `{ maxSteps?: number; maxOpsBeforeYield?: number }` | `maxSteps`, default 100,000, bounds dispatched tasks and timer wakes per evaluation; cleanup gets another `maxSteps`. `maxOpsBeforeYield`, default 2048, is the slice length for schedule word 0. Both must be safe integers with minimums of 0 and 3 respectively.                                                      |
 
 ---
 
@@ -21518,7 +21627,7 @@ https://smithers.sh/docs/reference/api/gateway/
 
 > **Related APIs:** [`@smthrs/control`](/docs/reference/api/control/) · [`@smthrs/engine-store`](/docs/reference/api/engine-store/) · [`@smthrs/flow`](/docs/reference/api/flow/) · [`@smthrs/journal`](/docs/reference/api/journal/) · [`@smthrs/registry`](/docs/reference/api/registry/) · [`@smthrs/sync`](/docs/reference/api/sync/)
 
-The gateway requires `effect` at exactly `4.1.1` as its only peer. Node and Bun adapters are bundled privately, built from 4.1.1; hosts need no separate adapter install.
+The gateway requires `effect@^4.1.1` as its only peer. Node and Bun adapters are bundled privately, built from 4.1.1; hosts need no separate adapter install.
 
 The root entry point exports one namespace per module, and every local module is
 also importable from `@smthrs/gateway/<Module>`.
@@ -21968,6 +22077,10 @@ or clipping.
 already applied, so a client rendering a run card calls neither. See
 [Diagnose what happened to a run](https://github.com/smithersai/smithers/blob/main/packages/smithers/gateway/docs/guides/diagnose-a-run.md).
 
+The verdict uses the first line of a pending approval question. The digest
+retains the whole question. When a positive cost rounds to `$0.0000` in
+`usd`, the card shows `<$0.0001`. A zero total has no cost line.
+
 `emptyDigest()` is the identity for `combine(earlier, later)`. Digests retain
 private in-memory scalar identity contributions so adjacent ranges deduplicate
 replayed calls and checkpoints and prefer native facts over telemetry. Keep the
@@ -22124,6 +22237,12 @@ contracts that wrote them. `engineTraceFromJournal(records)` produces spans;
 result projections. `engineRunEvidence(records, rootId, cursorSeq?)` limits
 facts to recorded ancestry and the inspection cursor. `engineProjectionPending`
 reports unfinished observation independently of the run's terminal verdict.
+
+A run decision records the execution's parent or establishes it as a root.
+When a partial journal lacks that decision, the trace can place the execution
+using attempt or state lineage. A later lineage event cannot replace a
+recorded parent with a predecessor. Reopening an execution clears its
+`endedAt` until the next terminal event.
 
 ## Host branch presence
 
@@ -22958,8 +23077,8 @@ export interface EngineLike {
   frame identity, as JSON.
 - `record` journals one nondeterministic controller read, keyed on `(name,
   identity)` together. `RecordBoundary` is `{ name, identity, success,
-  execute }`, where `success` is a `DurableSchema`, a schema that decodes
-  without services, and `identity` is a `BoundaryIdentity` (`{ session?,
+  execute }`, where `success` is a `DurableSchema`, a schema that encodes
+  and decodes without services, and `identity` is a `BoundaryIdentity` (`{ session?,
   frame, boundary }`).
 - `observe` measures the workspace as it stands, as an `Observation` (`{
   digest, paths, complete }`). `complete: false` means the measurement covered
@@ -24473,7 +24592,8 @@ Conventions worth knowing before the signatures:
   fault. None of them follows a redirect: each sets the fetch transport's
   `redirect` to `"manual"` and sends no `b3` or `traceparent` header. Do not
   hand them a client wrapped in `HttpClient.followRedirects`.
-- Failing Effect values fail with `Core.IntegrationError`.
+- GitHub client calls fail with `Core.IntegrationError`. GitHub actions
+  report the two cases of [`Core.ActionFailure.Failure`](#coreactionfailure).
 - Plan-time helpers validate their arguments by throwing, the way an ordinary
   constructor does. Those throws are `SmithersError` values with codes such
   as `INVALID_INPUT`, or an `IntegrationError`, and they mean the caller has
@@ -24612,11 +24732,11 @@ other sets installed in a shared control database, or use it on its own for
 a separate cursor database. The same composition can reopen the database
 without resetting its cursor.
 
-| Export  | Signature           | Notes                                                                                                               |
-| ------- | ------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `set`   | `MigrationSet`      | Namespace `integrations`: `0001_integration_cursors`, `0002_integration_records`, `0003_integration_records_swept`. |
-| `run`   | `Effect<void, ...>` | Applies the set.                                                                                                    |
-| `layer` | `Layer<never, ...>` | Runs `run` once as a layer.                                                                                         |
+| Export  | Signature           | Notes                                                                                                                                               |
+| ------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `set`   | `MigrationSet`      | Namespace `integrations`: `0001_integration_cursors`, `0002_integration_records`, `0003_integration_records_swept`, `0004_integration_checkpoints`. |
+| `run`   | `Effect<void, ...>` | Applies the set.                                                                                                                                    |
+| `layer` | `Layer<never, ...>` | Runs `run` once as a layer.                                                                                                                         |
 
 ### Core.IntegrationError
 
@@ -24778,13 +24898,36 @@ driver that keeps them current.
   `thread`, author, text, payload, version, deletion) with `compare`,
   `supersedes`, `tombstone`, and `reference`.
 - `SourceStore`: `layerMemory` and `layerSql` (requires `Core.Migrations`).
-  `commit` applies a page and advances the stream cursor in one transaction;
-  a copy replaces the stored one only when it is newer; tombstones and
-  revocation purge content; `retrieve` filters by the caller's `Grant`s inside
-  the query; `validate` re-checks references a run kept.
-- `Sync.runSync(adapter, options)`: reads the committed cursor, asks the
-  `SyncAdapter` for pages, and commits each. A `reset` listing tombstones
-  whatever it did not contain. A revoked connection is refused first.
+  `commit` applies a page and advances its cursor atomically. Both built-in
+  stores implement `Core.SourceStore.CheckpointedSourceStore`. When calling
+  `commit` directly, pass the result of `checkpoint(connectionId, stream)`
+  from before the fetch as `expected` to reject a delayed page.
+  Sync cursors now live on stream rows. Migration 8004
+  moves matching legacy keys to their registered streams. If two
+  adapters already shared a key, verify both positions before resuming
+  because only the last value survived.
+  The store tracks the latest observation separately so seeing identical
+  content again preserves existing references. Deletion and revocation
+  purge content. `retrieve` enforces grants and `validate` checks references.
+- `Sync.runSync({ adapter, maxPages })` refuses revoked connections. A
+  completed `reset` listing tombstones omitted records.
+  GitHub sync restarts a numbered boundary if the page size changes or the
+  preceding page moves.
+  - **Existing custom stores** can keep implementing `SourceStore` without
+    `checkpoint`. The driver reads `cursor(connectionId, stream)` once per run
+    and commits the original page shape without an `expected` field. Serialize
+    writers for each connection and stream across all processes. Overlapping
+    runs can move the cursor backwards or sweep records from a newer listing.
+  - **To support concurrent syncs**, implement `checkpoint` to read the cursor
+    and revision together. The driver reads it once per run and supplies
+    `expected` on every page. In the same transaction as the page, reject a
+    mismatch in either field before making any changes and increment the
+    revision by one on every successful commit. A null page cursor keeps the
+    prior cursor. Even an unchanged cursor needs a new revision. Checkpoint
+    and commit failures propagate without a fallback to unchecked writes.
+- `Channel.fromSource` sorts nested payload keys and keeps array order. A
+  replay in the original order can match an older receipt. If the original
+  order is lost, the stored fingerprint alone cannot establish equality.
 - `Source.runWithCursor(sourceId, poll, onBatch, options)`: runs inside a flow
   implementation with `RunContext`. It journals poll results, handler receipts
   and cursor commits separately, committing only after the handler succeeds.
@@ -24852,15 +24995,15 @@ Service interface:
 | Method     | Signature                                                                                                                                                                                                                                              | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `request`  | `(method: RequestMethod, path: string, body?: unknown, options?: RequestOptions) => Effect<unknown, IntegrationError>`, or `<A>(method: RequestMethod, path: string, body: unknown, options: DecodedRequestOptions<A>) => Effect<A, IntegrationError>` | One REST call. Without a schema the result is the parsed JSON as `unknown`; a `schema` decodes it, fixes the result type, and fails `decode-failed` when the body does not match. A rate limit (a 429, or the 403 forms GitHub uses for a secondary limit) is never repeated: it fails `retryable` for every method, with the server's `Retry-After` or `x-ratelimit-reset`, capped at one minute, as `details.retryAfterMillis`. A 5xx or transport failure is `retryable` only for a read, with a 5xx's `Retry-After`; on a write it always reports `outcomeUnknown`; `retryUnsafeWrites` additionally permits retrying. The retry policy of the step that made the call decides whether there is another attempt. An unserializable body or an unparseable path fails `invalid-config` before any request. Interrupting the fiber aborts the request in flight. Each request also carries the configured `requestTimeout`; expiring aborts the exchange and fails `delivery-failed` with `timedOut: true`, and on a write with `outcomeUnknown: true`. |
-| `paginate` | `(path: string, options?: { perPage?: number; maxPages?: number }) => Effect<Page, IntegrationError>`                                                                                                                                                  | Follows `Link: rel="next"` within the page budget and concatenates the pages. `perPage` defaults to 100 and accepts 1 to 100; `maxPages` defaults to 10 and accepts 1 to 1000. A bound outside its range fails `invalid-config` before the first request. Running out of budget with a next link outstanding is reported as `truncated: true`, never as a short but complete answer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `count`    | `(path: string, options?: RequestOptions) => Effect<Count, IntegrationError>`                                                                                                                                                                          | One request for pages of one item (`per_page=1`): `total` is the `rel="last"` link's page, so a repository's branches, tags, commits or contributors are counted without walking them, and `first` is the first item as parsed JSON (`undefined` for an empty list). A list with no `last` link holds what its one page holds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `paginate` | `(path: string, options?: { perPage?: number; maxPages?: number; withNext?: boolean; requireArray?: boolean }) => Effect<Page, IntegrationError>`                                                                                                      | Follows `Link: rel="next"` within the page budget. `requireArray` checks each page before flattening. `perPage` defaults to 100 and accepts 1 to 100; `maxPages` defaults to 10 and accepts 1 to 1000. A bound outside its range fails `invalid-config` before the first request. Running out of budget with a next link outstanding is reported as `truncated: true`, never as a short but complete answer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `count`    | `(path: string, options?: RequestOptions) => Effect<Count, IntegrationError>`                                                                                                                                                                          | One request for pages of one item (`per_page=1`): `total` is the `rel="last"` link's page, so a repository's branches, tags, commits or contributors are counted without walking them, and `first` is the first item as parsed JSON (`undefined` for an empty list). A successor without a numeric last page fails with `incomplete: true`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 | Export                | Signature                                                                             | Notes                                                                                                                                                                                                                          |
 | --------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `GitHubClient`        | service tag and interface                                                             |                                                                                                                                                                                                                                |
 | `make`                | `(config?: GitHubConfig, env?) => Effect<GitHubClient, IntegrationError, HttpClient>` | Builds the client over the `HttpClient` in context. Fails `invalid-config` for an `apiBaseUrl` that is not a valid HTTPS URL (HTTP is allowed only on loopback) or a `requestTimeout` that is not a finite, positive duration. |
 | `layer`               | `(config?: GitHubConfig, env?) => Layer<GitHubClient, IntegrationError, HttpClient>`  | The client as a layer. An invalid config fails the build with `invalid-config`.                                                                                                                                                |
-| `isRateLimitResponse` | `(status: number, headers: Headers, body: unknown) => boolean`                        | Whether a response is GitHub telling the client to slow down.                                                                                                                                                                  |
+| `isRateLimitResponse` | `(status: number, headers: Headers, body: unknown, path?: string) => boolean`         | Whether a response is GitHub telling the client to slow down.                                                                                                                                                                  |
 | `retryAfterMs`        | `(headers: Headers, nowMs?: number) => number \| null`                                | The wait a rate limit asked for, from `Retry-After` or `x-ratelimit-reset`, capped at one minute.                                                                                                                              |
 | `nextPageUrl`         | `(linkHeader: string \| null) => string \| null`                                      | The `rel="next"` URL in an RFC 5988 `Link` header.                                                                                                                                                                             |
 | `lastPageNumber`      | `(linkHeader: string \| null) => number \| null`                                      | The `page` of the `rel="last"` URL in an RFC 5988 `Link` header; `null` without one or for a page that isn't a whole number.                                                                                                   |
@@ -24912,8 +25055,8 @@ The limiter the [GitHub proxy](#githubproxy) runs for each principal, so a
 machine stays inside GitHub's documented limits. Before a request it waits for
 a write slot (`POST`, `PATCH`, `PUT`, `DELETE`: 1 s apart, at most 80 a minute
 and 500 an hour), a concurrency permit (50), the pause a limit response
-imposed, and the primary budget of the request's resource, modeled as the latest
-response's `x-ratelimit-remaining` less the requests still in flight, so a
+imposed, and the primary budget of the request's resource. This uses the
+lowest `x-ratelimit-remaining` in the window less in-flight reservations. A
 request GitHub does not charge (a `304`, or one that never got a response)
 does not drain it. A `403` or `429` limit response pauses
 every caller: for `retry-after`, until `x-ratelimit-reset` when the budget is
@@ -25019,7 +25162,7 @@ explains the pattern.
 | `layerCommentOnIssue`                                                           | `Layer<Requirement<...>, never, GitHubClient \| FlowRuntime>` | Implements the action over the client in context.                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `retryPolicy`                                                                   | `RetryPolicy`                                                 | `Core.ActionFailure.retryPolicy`, for the keyed write-back actions below: at most three attempts, waiting the server's `retryAfterMillis` when it named one, and never an `IntegrationFailure`. A lost write is retryable here, because each attempt reads before it writes. Error schema `Failure`.                                                                                                                                                                                        |
 | `AddLabels`                                                                     | `Action`, tag `integrations/github/add-labels`                | Adds the labels in `labels` the issue lacks, compared without case. Keyed; reads the labels first. Success: `added`, `labels`.                                                                                                                                                                                                                                                                                                                                                              |
-| `UpsertComment`                                                                 | `Action`, tag `integrations/github/upsert-comment`            | Requires `author: { login }` for user tokens or `author: { appId }` for installation tokens. Adopts only that author’s comment whose first line is `stickyMarker(key)` (Apps also require `user.type: Bot`). Without `key`, the comment is the running execution’s (`runKey`): one per run, never another run’s. Pass `key` only for a domain key recorded before the write. Keyed. Fails without writing on a thread longer than `RECONCILE_PAGES` pages. Success: `id`, `url`, `outcome`. |
+| `UpsertComment`                                                                 | `Action`, tag `integrations/github/upsert-comment`            | Requires `author: { login }` for user tokens or `author: { appId }` for installation tokens. Adopts only that author’s comment whose first line is `stickyMarker(key)` (Apps also require `user.type: Bot`). Without `key`, the comment is the running execution’s (`runKey`): one per run, never another run’s. Pass `key` only for a domain key recorded before the write. Keyed. A truncated search can update a match but cannot create a new comment. Success: `id`, `url`, `outcome`. |
 | `stickyMarker`                                                                  | `(key: string) => string`                                     | `<!-- smithers:key=KEY -->`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `runKey`                                                                        | `(action: string) => Effect<string>`                          | `run:` and 32 hex of SHA-256 over the running execution’s id: the key `UpsertComment` and `CheckRun` use when the payload names none. Dies with `Action.EffectKeyUnavailable` outside a flow execution.                                                                                                                                                                                                                                                                                     |
 | `CheckRun`                                                                      | `Action`, tag `integrations/github/check-run`                 | Requires the authenticated App’s numeric `appId`. Creates or updates that App’s check run whose `external_id` is `key` on `headSha`; without `key`, the running execution’s (`runKey`), one per run and name. Keyed. Needs a GitHub App installation token. Success: `id`, `url`, `status`, `conclusion`, `created`.                                                                                                                                                                        |
@@ -25035,30 +25178,33 @@ before writing when any listed record cannot be decoded.
 Issue and issue-comment operations over the `GitHubClient` in context, plus
 the hidden write marker a step adopts its own earlier write by. A step POSTs
 once; on a retry after `outcomeUnknown` it calls the finder first, adopts what
-it finds, and writes only when nothing carries its marker. The label writes
-are idempotent, so a lost answer fails `retryable` rather than
-`outcomeUnknown` and a step repeats them without looking first. Coordinates,
-label names included, are validated as `Repository.repositoryPath` does.
+it finds, and writes only after a complete search finds no match. Both
+finders accept `author` to match the writer's login without regard to case.
+Coordinates and label names are validated before a request.
 
-| Export                                             | Signature                                                                                                                           | Notes                                                                                                                                                                                                                                  |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `getIssue`                                         | `(owner, repo, number) => Effect<Issue, IntegrationError, GitHubClient>`                                                            | `GET /repos/{owner}/{repo}/issues/{number}`.                                                                                                                                                                                           |
-| `listComments`                                     | `(owner, repo, number, options?) => Effect<{ items, truncated }, IntegrationError, GitHubClient>`                                   | Oldest first; `options.since` (ISO 8601) and `options.maxPages` (default 10).                                                                                                                                                          |
-| `createIssue`                                      | `(owner, repo, { title, body }) => Effect<Issue, IntegrationError, GitHubClient>`                                                   | `POST /repos/{owner}/{repo}/issues`. A lost answer fails `outcomeUnknown`.                                                                                                                                                             |
-| `createComment`                                    | `(owner, repo, number, body) => Effect<IssueComment, IntegrationError, GitHubClient>`                                               | `POST /repos/{owner}/{repo}/issues/{number}/comments`. A lost answer fails `outcomeUnknown`.                                                                                                                                           |
-| `findIssueByWrite`                                 | `(owner, repo, { writeId, since }) => Effect<Option<Issue>, IntegrationError, GitHubClient>`                                        | Issues updated since `since`, newest created first, at most `Actions.RECONCILE_PAGES` pages; pull requests skipped. The earliest-created match wins. Running out of pages without a match fails `poll-failed` with `incomplete: true`. |
-| `findCommentByWrite`                               | `(owner, repo, number, { writeId, since? }) => Effect<Option<IssueComment>, IntegrationError, GitHubClient>`                        | The same for one issue's comments; without `since`, the whole thread.                                                                                                                                                                  |
-| `addLabels`                                        | `(owner, repo, number, names: readonly [string, ...string[]]) => Effect<ReadonlyArray<IssueLabel>, IntegrationError, GitHubClient>` | `POST /repos/{owner}/{repo}/issues/{number}/labels`; answers every label the issue carries after. Each name is 1 to 50 characters.                                                                                                     |
-| `removeLabel`                                      | `(owner, repo, number, name) => Effect<boolean, IntegrationError, GitHubClient>`                                                    | `DELETE /repos/{owner}/{repo}/issues/{number}/labels/{name}`. `true` when removed; `false` on a 404, which GitHub also answers for an issue it does not show the token. `.` and `..` are refused.                                      |
-| `createLabel`                                      | `(owner, repo, { name, color, description? }) => Effect<boolean, IntegrationError, GitHubClient>`                                   | `POST /repos/{owner}/{repo}/labels`. `true` when created; `false` on a 422, the label exists. `color` is six hex digits without `#`.                                                                                                   |
-| `writeMarker`                                      | `(writeId: string) => string`                                                                                                       | `<!-- smithers:write=ID -->`; `ID` is 1 to 100 letters, digits and hyphens, else throws `invalid-config`.                                                                                                                              |
-| `withWriteMarker`                                  | `(body: string, writeId: string) => string`                                                                                         | `body`, a blank line, then the marker.                                                                                                                                                                                                 |
-| `writeIdOf`                                        | `(body: string \| null \| undefined) => string \| undefined`                                                                        | The last marker's write id; whitespace tolerated.                                                                                                                                                                                      |
-| `withoutWriteMarker`                               | `(body: string) => string`                                                                                                          | The body with every marker, and the blank line before it, removed.                                                                                                                                                                     |
-| `Issue`, `IssueComment`, `IssueUser`, `IssueLabel` | schemas                                                                                                                             | GitHub's JSON narrowed to the fields Smithers reads; a label to its `name`. A missing `state_reason` decodes as `null` and missing `labels` as `[]`; `pull_request` is present on a pull request.                                      |
-| `WRITE_ID_PATTERN`                                 | regex                                                                                                                               | The write id rule.                                                                                                                                                                                                                     |
-| `LABEL_COLOR_PATTERN`                              | regex                                                                                                                               | Six hex digits.                                                                                                                                                                                                                        |
-| `MAX_LABEL_DESCRIPTION`                            | `100`                                                                                                                               | The longest label description GitHub accepts.                                                                                                                                                                                          |
+Label writes are idempotent. A lost response sets both `retryable: true`
+and `outcomeUnknown: true` in `details`. Repeating the request is safe
+even if GitHub already applied the change.
+
+| Export                                             | Signature                                                                                                                           | Notes                                                                                                                                                                                                                       |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getIssue`                                         | `(owner, repo, number) => Effect<Issue, IntegrationError, GitHubClient>`                                                            | `GET /repos/{owner}/{repo}/issues/{number}`.                                                                                                                                                                                |
+| `listComments`                                     | `(owner, repo, number, options?) => Effect<{ items, truncated }, IntegrationError, GitHubClient>`                                   | Oldest first; `options.since` (ISO 8601) and `options.maxPages` (default 10).                                                                                                                                               |
+| `createIssue`                                      | `(owner, repo, { title, body }) => Effect<Issue, IntegrationError, GitHubClient>`                                                   | `POST /repos/{owner}/{repo}/issues`. A lost answer fails `outcomeUnknown`.                                                                                                                                                  |
+| `createComment`                                    | `(owner, repo, number, body) => Effect<IssueComment, IntegrationError, GitHubClient>`                                               | `POST /repos/{owner}/{repo}/issues/{number}/comments`. A lost answer fails `outcomeUnknown`.                                                                                                                                |
+| `findIssueByWrite`                                 | `(owner, repo, { writeId, since, author? }) => Effect<Option<Issue>, IntegrationError, GitHubClient>`                               | Issues updated since `since`, newest created first, at most `Actions.RECONCILE_PAGES` pages; pull requests skipped. The earliest-created match wins. A truncated issue listing fails `poll-failed` with `incomplete: true`. |
+| `findCommentByWrite`                               | `(owner, repo, number, { writeId, since?, author? }) => Effect<Option<IssueComment>, IntegrationError, GitHubClient>`               | Oldest first. Omit `since` to start at the beginning. A truncated thread yields the first match if found, otherwise `poll-failed` with `incomplete: true`.                                                                  |
+| `addLabels`                                        | `(owner, repo, number, names: readonly [string, ...string[]]) => Effect<ReadonlyArray<IssueLabel>, IntegrationError, GitHubClient>` | `POST /repos/{owner}/{repo}/issues/{number}/labels`; answers every label the issue carries after. Each name is 1 to 50 characters.                                                                                          |
+| `removeLabel`                                      | `(owner, repo, number, name) => Effect<boolean, IntegrationError, GitHubClient>`                                                    | `DELETE /repos/{owner}/{repo}/issues/{number}/labels/{name}`. `true` when removed; `false` on a 404, which GitHub also answers for an issue it does not show the token. `.` and `..` are refused.                           |
+| `createLabel`                                      | `(owner, repo, { name, color, description? }) => Effect<boolean, IntegrationError, GitHubClient>`                                   | `POST /repos/{owner}/{repo}/labels`. `true` when created; `false` on a 422, the label exists. `color` is six hex digits without `#`.                                                                                        |
+| `writeMarker`                                      | `(writeId: string) => string`                                                                                                       | `<!-- smithers:write=ID -->`; `ID` is 1 to 100 letters, digits and hyphens, else throws `invalid-config`.                                                                                                                   |
+| `withWriteMarker`                                  | `(body: string, writeId: string) => string`                                                                                         | `body`, a blank line, then the marker.                                                                                                                                                                                      |
+| `writeIdOf`                                        | `(body: string \| null \| undefined) => string \| undefined`                                                                        | The last marker's write id; whitespace tolerated.                                                                                                                                                                           |
+| `withoutWriteMarker`                               | `(body: string) => string`                                                                                                          | The body with every marker, and the blank line before it, removed.                                                                                                                                                          |
+| `Issue`, `IssueComment`, `IssueUser`, `IssueLabel` | schemas                                                                                                                             | GitHub's JSON narrowed to the fields Smithers reads; a label to its `name`. A missing `state_reason` decodes as `null` and missing `labels` as `[]`; `pull_request` is present on a pull request.                           |
+| `WRITE_ID_PATTERN`                                 | regex                                                                                                                               | The write id rule.                                                                                                                                                                                                          |
+| `LABEL_COLOR_PATTERN`                              | regex                                                                                                                               | Six hex digits.                                                                                                                                                                                                             |
+| `MAX_LABEL_DESCRIPTION`                            | `100`                                                                                                                               | The longest label description GitHub accepts.                                                                                                                                                                               |
 
 ### GitHub.Contents
 
@@ -25094,7 +25240,7 @@ idempotent.
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `getPull`                                                    | `(owner, repo, number) => Effect<PullRequest, IntegrationError, GitHubClient>`                                           | `GET /repos/{owner}/{repo}/pulls/{number}`, with merge state and size.                                                                                                                                                                                                                                                                                                                                        |
 | `listPulls`                                                  | `(owner, repo, options?: { state?, head?, maxPages? }) => Effect<{ items, truncated }, IntegrationError, GitHubClient>`  | Most recently updated first; `state` defaults to `all`; `head` is a branch of the repository itself, or a fork's `owner:branch`.                                                                                                                                                                                                                                                                              |
-| `findPullByHead`                                             | `(owner, repo, { head, writeId? }) => Effect<Option<PullRequest>, IntegrationError, GitHubClient>`                       | The earliest-opened pull request from `head`, carrying `writeId`'s marker when given. A listing that runs out of pages without a match fails `poll-failed` with `incomplete: true`.                                                                                                                                                                                                                           |
+| `findPullByHead`                                             | `(owner, repo, { head, writeId? }) => Effect<Option<PullRequest>, IntegrationError, GitHubClient>`                       | The earliest-opened pull request from `head`, carrying `writeId`'s marker when given. Every truncated pull listing fails `poll-failed` with `incomplete: true`.                                                                                                                                                                                                                                               |
 | `createPull`                                                 | `(owner, repo, { head, base, title, body, draft? }) => Effect<PullRequest, IntegrationError, GitHubClient>`              | `POST /repos/{owner}/{repo}/pulls`. 422 for no commits, a duplicate or a refused draft. A lost answer fails `outcomeUnknown`.                                                                                                                                                                                                                                                                                 |
 | `closePull`                                                  | `(owner, repo, number) => Effect<PullRequest, IntegrationError, GitHubClient>`                                           | `PATCH` with `state: closed`; a lost answer fails `retryable`.                                                                                                                                                                                                                                                                                                                                                |
 | `setBase`                                                    | `(owner, repo, number, base) => Effect<PullRequest, IntegrationError, GitHubClient>`                                     | `PATCH` with `base`: a stacked pull request moves onto the default branch once the one below merged. Idempotent; a lost answer fails `retryable`; 422 for a missing base or a closed pull request.                                                                                                                                                                                                            |
@@ -25160,8 +25306,9 @@ GitHub writes a durable step makes once and finds again by its key, for
 `Action.once` from `@smthrs/flow`. Each is an `Action.Keyed`: `perform(key)`
 writes the step's key onto the object in the request that creates it, and
 `find(key)` finds the object by that key alone, never by its title, message,
-name, parent or age. A lookup that runs out of pages fails `poll-failed` with
-`incomplete: true` rather than answer none.
+name, parent or age. For issues and comments, supply `author` to limit
+matches to the writer's login. A lookup that cannot resolve the write within
+its page budget fails `poll-failed` with `incomplete: true`.
 
 ```ts
 const sha = yield * Action.once("commit", GitHub.Once.commitOnBranch(owner, repo, change))
@@ -25172,8 +25319,8 @@ const sha = yield * Action.once("commit", GitHub.Once.commitOnBranch(owner, repo
 | `branch`                                                                    | `(owner, repo, { prefix, label, at }) => Keyed<Branch, IntegrationError \| E, GitHubClient \| R>`                                    | Named `prefix`, `label`, `-`, then the key's first 12 hex digits; found among the branches under `prefix` by that suffix, whatever the label. `at: Effect<string, E, R>` is read only when the branch is made.                                                                                                                                                                                                   |
 | `commitOnBranch`                                                            | `(owner, repo, { branch, expectedHeadOid, headline, body?, additions, deletions }) => Keyed<string, IntegrationError, GitHubClient>` | The message ends with `Smithers-Write: <key>`. Found as the branch head carrying that trailer; a branch at `expectedHeadOid` holds none, and any other head fails `status: 409, stale: true`.                                                                                                                                                                                                                    |
 | `pull`                                                                      | `(owner, repo, { head, base, title, body, draft? }) => Keyed<PullRequest, IntegrationError, GitHubClient>`                           | The body carries the write marker; found among every pull request from `head`.                                                                                                                                                                                                                                                                                                                                   |
-| `issue`                                                                     | `(owner, repo, { title, body, since }) => Keyed<Issue, IntegrationError, GitHubClient>`                                              | Found among the issues updated since `since`, a time before the first attempt that every attempt agrees on.                                                                                                                                                                                                                                                                                                      |
-| `comment`                                                                   | `(owner, repo, number, body) => Keyed<IssueComment, IntegrationError, GitHubClient>`                                                 | Found in the whole thread.                                                                                                                                                                                                                                                                                                                                                                                       |
+| `issue`                                                                     | `(owner, repo, { title, body, since, author? }) => Keyed<Issue, IntegrationError, GitHubClient>`                                     | Found among the issues updated since `since`, a time before the first attempt that every attempt agrees on.                                                                                                                                                                                                                                                                                                      |
+| `comment`                                                                   | `(owner, repo, number, body, options?: { author? }) => Keyed<IssueComment, IntegrationError, GitHubClient>`                          | Found in the whole thread.                                                                                                                                                                                                                                                                                                                                                                                       |
 | `review`                                                                    | `(owner, repo, number, { commitId, event, body }) => Keyed<Review, IntegrationError, GitHubClient>`                                  | Found among every review.                                                                                                                                                                                                                                                                                                                                                                                        |
 | `merge`                                                                     | `(owner, repo, number, { sha, method, commitTitle?, commitMessage? }) => Keyed<Merged, IntegrationError, GitHubClient>`              | Merges at head `sha` with `Smithers-Write: <key>` at the end of the commit message. Found as the pull request's merge commit carrying that trailer; a merge without it is someone else's. A rebase writes no message to carry the key, so a rebase merge is never found: a lost answer reads as a pull request someone merged.                                                                                   |
 | `mergeInto`                                                                 | `(owner, repo, { base, head, commitMessage? }) => Keyed<MergedInto, IntegrationError, GitHubClient>`                                 | Merges branch or SHA `head` into branch `base` through `Commits.mergeInto`, with `Smithers-Write: <key>` at the end of the message (the trailer alone without `commitMessage`), and answers its `merged` or `upToDate` unchanged. Found as `base`'s head carrying that trailer; any other head is someone else's and answers none. A commit pushed on top hides the merge, and merging again answers `upToDate`. |
@@ -25966,7 +26113,7 @@ Fallible journal operations use `JournalError` with a stable `code`.
 | `changes`             | `Effect<PubSub.Subscription<Entry>, never, Scope>`                                                                                                      | post-commit publication, bounded and sliding                                                                                                                                |
 | `project`             | `<S, E, R>(projection: Projection<S, E, R>, options: StreamOptions) => Stream<S, JournalError, R>`                                                      | folds `stream` through a deterministic reducer                                                                                                                              |
 | `awaitRunDrained?`    | `(runId: RunId) => Effect<void, JournalError>`                                                                                                          | waits for queued and active writes for one run outside a transaction                                                                                                        |
-| `flush`               | `Effect<void, JournalError>`                                                                                                                            | barrier for the lossy queue                                                                                                                                                 |
+| `flush`               | `Effect<void, JournalError>`                                                                                                                            | waits for lossy writes and commits deferred entries                                                                                                                         |
 | `checkpoint`          | `(options: CheckpointOptions, owner: OwnerId) => Effect<Checkpoint, JournalError>`                                                                      | durably captures replay state at a committed sequence, in `transact`'s discipline                                                                                           |
 | `latestCheckpoint`    | `(runId: RunId) => Effect<Option<Checkpoint>, JournalError>`                                                                                            | the resync point for a compacted run                                                                                                                                        |
 | `compact`             | `(options: CompactOptions, owner: OwnerId) => Effect<Compacted, JournalError>`                                                                          | truncates strictly below a checkpoint, atomically with the floor advance                                                                                                    |
@@ -25985,8 +26132,8 @@ savepoints and transaction retries discard their registrations. See
 
 `emitDeferred` queues a fenced lifecycle entry instead of writing it, and the
 run's next durable write through the journal commits it first: the next
-`emitDurable`, `emitDurableUnfenced` or `checkpoint` of the run, a `transact`
-that names the run's partition, or `flush`. Inside an open transaction it writes
+`emitDurable`, `emitDurableUnfenced`, `checkpoint` or `compact` of the run,
+a `transact` that names its partition, or `flush`. Inside a transaction it writes
 at once. The entry's sequence is allocated when it commits, so the run reads in
 emission order and nothing commits behind a reader's cursor. An owner that lost
 the run meanwhile loses what it queued and learns so from its own next fenced
@@ -26005,9 +26152,12 @@ SQL failures keep the batch for retry. Sequence reservations may leave gaps when
 An entry the journal knows is committed with the same content is dropped
 rather than queued. The journal knows what it committed itself, what its
 startup read retained (the latest `sourceEventCache` entries), and what
-`recall(runId)` read: the run's latest committed entries, in one statement. A
-resumed run recalls its journal once and then re-emits every node record its
-first walk wrote; none of them reaches the database.
+`recall(runId)` reads. Recall reads the latest entries and rewind generation in
+one statement. A newer generation invalidates old identities and allocation
+floors. Managed transactions publish the result at commit. A raw transaction
+without a commit hook can invalidate stale entries but cannot warm this cache.
+Once a reader detects a rewind, delayed callbacks from older recalls cannot
+restore archived identities. Pending lossy entries keep their reservations.
 
 `recorded(input)` answers the same question for a caller that would emit
 durably: `true` when an entry with the producer identity (`sourceId` and
@@ -26055,8 +26205,8 @@ through any injected [`Consensus`](#consensus).
 `JournalErrorCode` is one of `invalid_event`, `idempotency_conflict`,
 `sequence_conflict`, `fence_lost`, `queue_overflow`, `journal_closed`,
 `sink_failed`, `read_failed`, `decode_failed`, `projection_failed`,
-`checkpoint_invalid`, `reader_behind`, `compacted`, and `unknown`. Each one is
-diagnosed in [Troubleshooting](https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/journal/docs/troubleshooting.md).
+`checkpoint_invalid`, `reader_behind`, `compacted`, `lineage_changed` and
+`unknown`. See [Troubleshooting](https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/journal/docs/troubleshooting.md) for recovery steps.
 
 ### Receipts
 
@@ -26268,7 +26418,11 @@ with `ConsensusError` (`fence_lost`). A slow or failed renewal is retried: work
 is interrupted with `persistence_failed` only once the lease has gone
 unconfirmed for `heartbeatWriteTolerance`, measured from the last confirmed
 renewal.
-Failure and interruption release the permit. A release that fails is logged
+
+When the caller cancels the work, heartbeats continue through its finalizers.
+Keep cleanup bounded. A finalizer that never finishes can hold the permit as
+long as renewal succeeds. Once the work exits, the strategy stops renewal
+and releases the permit. A release that fails is logged
 as a warning and never replaces the work's own exit; the lease then expires by
 staleness. Stale claims and owners require a
 negative `isAlive` observation before recovery. Resource keys share the lease
@@ -26633,7 +26787,9 @@ lossless follower. Entries published to `changes` are frozen, so one subscriber
 cannot mutate another's view.
 
 Reads below a run's compaction floor fail with `compacted`. A newest-first
-page that fills is complete and succeeds whatever its cursor. See
+page can succeed below the floor when another matching row proves `hasMore`.
+A rewind during `stream` or `project` fails the follower with `lineage_changed`.
+See
 [Checkpoints and compaction](https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/journal/docs/concepts/compaction.md) and the
 [`@smthrs/journal` error codes](/docs/reference/errors/#smthrsjournal).
 
@@ -26695,6 +26851,9 @@ be quiescent and pending lossy admissions flushed before truncation.
 scope. `SqlJournal` registers automatically, and `SqlTimeTravelStore.archiveAndTruncate`
 notifies after commit for the parent and attached descendants. Re-emitting an
 archived lossy source identity is then admitted against the retained history.
+Journals on other clients must call `recall(runId)` before relying on cached
+identities after a rewind. A running follower checks the generation on every
+page, including empty polls.
 
 ## Native execution facts and human waits
 
@@ -26704,6 +26863,13 @@ human waits. Current observations include the additive `treeVersion: 1`,
 `parentPolicy`, and redacted `waiting.request`/`waiting.point` metadata. Detached
 subtrees do not roll their questions into an ancestor's status. A settled wait
 leaves the derived open-wait set.
+
+A lifecycle decision with an unknown generation or an invalid sequence
+interrupts verification until a new complete fact establishes a legacy
+baseline. A known diagnostic such as `lease-reconfirmed` without a generation
+leaves the baseline intact. Only exact string decision names qualify.
+Unused sequence numbers are harmless. `foldControl` checks native event
+identifiers and positions before attributing facts to the bound execution.
 
 `Provenance.humanWaits` distinguishes covered events from legacy or unverified
 observations. Old version-1 facts lacking these fields cannot establish tree-wait
@@ -26775,12 +26941,12 @@ https://smithers.sh/docs/reference/api/kernel/
 
 > **Related APIs:** [`@smthrs/capability`](/docs/reference/api/capability/) · [`@smthrs/crypto`](/docs/reference/api/crypto/) · [`@smthrs/jj`](/docs/reference/api/jj/) · [`@smthrs/journal`](/docs/reference/api/journal/)
 
-The root entry point re-exports every module as a namespace, and each module is
-also importable from `@smthrs/kernel/<Module>`:
+Import any public namespace from `@smthrs/kernel`. Within this package,
+`Capability` and `Permission` are available only at the root. The other
+namespaces also have a `@smthrs/kernel/<Module>` subpath.
 
 ```ts
-import { CapabilitySet, GrantStore, HostServices, Workspace } from "@smthrs/kernel"
-// or
+import { Capability, Permission } from "@smthrs/kernel"
 import * as GrantStore from "@smthrs/kernel/GrantStore"
 ```
 
@@ -29330,7 +29496,7 @@ These are the answers that surprise callers most often.
 - A note id and a thread id are unique within their namespace, and a message id within its thread. The same note id in two namespaces is two notes, and the same message id in two threads is two messages. `getNote`, `setNoteStatus`, `supersede`, and every thread and message call name the namespace and never reach another one. A same-thread retry whose `role`, `text`, or `at` differs fails with `idempotency_conflict` and a path to the first field that differs.
 - `appendMessage` creates a missing thread for you, in the namespace the append names. Call `createThread` first to give the thread a title or metadata.
 - `maxTokens` is a UTF-8 byte ceiling over the serialized result array, not a token count. Bytes conservatively bound tokens without committing the package to one model's tokenizer. `Source.Input.maxBytes` is a separate ceiling on the rendered snapshot.
-- `capRecallResults` drops rows with empty text before it fills the budget.
+- `capRecallResults` skips rows with empty text and rows that cannot fit one code point even in an otherwise empty answer. The first remaining overflow ends the selection.
 - Fact values are stored as JSON, so the value `getFact` returns is the value `JSON.stringify` produced: `NaN` and `Infinity` become `null`, `undefined`, function, and symbol members disappear, and sparse arrays collapse. The value is serialized once at API entry, and the stored JSON, the search text, the retained tags, and any vector projection all come from that one snapshot.
 - `RecallKeyword` normalizes both query and row text to NFKC before matching. SQLite full text search does not, so the two bindings can disagree on compatibility-equivalent characters.
 - The authoritative store writes no embedding vectors. Semantic projection is opt-in through `RecallSemantic.decorateStore`, and `RecallSemantic.recall` scans all eligible vectors in the selected banks under the requested model, retaining only its result budget.
@@ -29420,7 +29586,7 @@ Every module is importable from the root as a namespace and from its own subpath
 | `layerNoop`         | `Layer<Embedding>`                                                 | Provides the unavailable implementation.                                                                                                                                                                               |
 | `layerFake`         | `(vectors \| (input, index) => vector) => Layer<Embedding>`        | Provides a deterministic implementation for tests and local integrations.                                                                                                                                              |
 | `inProcessModel`    | `"flows-embedding/in-process-v1"`                                  | Stable model identity for the built-in projection.                                                                                                                                                                     |
-| `inProcessVector`   | `(input: string) => ReadonlyArray<number>`                         | Computes the deterministic local v1 vector: a character hash into 64 dimensions over NFKC-normalized input. Lexical, not semantic; for tests and offline runs.                                                         |
+| `inProcessVector`   | `(input: string) => ReadonlyArray<number>`                         | Computes a 64-dimensional lexical vector for offline use. Signed counts that cancel completely fall back to unsigned counts.                                                                                           |
 | `makeInProcess`     | `() => Service`                                                    | Constructs the deterministic in-process implementation, whose `model` is `inProcessModel`.                                                                                                                             |
 | `layerInProcess`    | `Layer<Embedding>`                                                 | Provides in-process embeddings with no provider dependency.                                                                                                                                                            |
 
@@ -29633,7 +29799,7 @@ When memory shares a database with the engine or control plane, compose all requ
 | `slot`                        | `Pattern` slot                               | The flow-valued recall injection slot.                                                                                      |
 | `Service`                     | interface                                    | `{ recall(input): Effect<Output, MemoryError> }`.                                                                           |
 | `Recall`                      | `Context.Service` tag `flows/memory/Recall`  | The context tag for the replaceable implementation.                                                                         |
-| `capRecallResults`            | `(results, maxTokens = 2048) => Result[]`    | The shared byte cap: drops empty text, selects complete rows greedily, then truncates only the first overflowing row.       |
+| `capRecallResults`            | `(results, maxTokens = 2048) => Result[]`    | Skips empty or unrepresentable rows, then truncates only the first overflow in rank order.                                  |
 | `compareResults`              | `(left, right) => number`                    | The ranking every binding sorts by: score descending, newest update, key, then bank.                                        |
 | `layerFrom`                   | `(run) => Layer<Recall, never, MemoryStore>` | Provides a store-backed binding, capturing the MemoryStore once.                                                            |
 | `layer`                       | `(implementation: Service) => Layer<Recall>` | Provides a recall service.                                                                                                  |
@@ -30627,7 +30793,14 @@ Resolution is syntactic and deliberately narrow. A tag counts only when its
 identifier comes from an old import or from destructuring a `createSmithers`
 factory, including a local wrapper, which `Inventory.factoryNames` finds by
 looking for functions whose body calls `createSmithers`, because the old
-examples all wrap it.
+examples all wrap it. The scan follows renamed factory imports, local export
+lists and relative barrels. A direct file takes precedence over a directory
+index. A factory imported from a foreign authoring API supplies no bindings.
+
+A prompt reading `ctx.input.topic` needs a top-level `topic` in the input
+schema. A nested field with the same name cannot supply its type. A later
+`extend` or `merge` can replace that field. If a dynamic override prevents
+resolution, the scanner leaves the payload unresolved.
 
 A group also records what its own steps declare: `childConstructs`,
 `childPayloads`, `childOutputs`, and `childAgents`: because that is what a
@@ -30811,7 +30984,7 @@ The orchestrator executes verification after the agent answers.
 | `ReportedEntry`   | `interface`                                                                                                                                  | What the rewrite claims it reported, cross-checked against the tree. |
 | `marker`          | `"TODO(migrate-smithers-v1)"`                                                                                                                | The marker an unsafe construct leaves behind.                        |
 
-`Checks.run(root, unit, changedFiles, checkpointFiles, reported?)` is the
+`Checks.run(root, unit, changedFiles, checkpointFiles, reported?, decisions?)` is the
 enforcement half of the migration contract. The prompt asks; these checks
 decide, and a failed check fails the round exactly as a failed test does:
 
@@ -30821,12 +30994,12 @@ decide, and a failed check fails the round exactly as a failed test does:
 | no JSX pragma remains                                         | `@jsxImportSource` with no runtime to point at                                                                                                            |
 | no react import under the flows directory                     | React inside a flow                                                                                                                                       |
 | no escape hatch introduced                                    | an `as any`, `as unknown as`, `@ts-ignore`, or `@ts-expect-error` this unit added                                                                         |
-| no scheduler loop under the flows directory                   | `setInterval` or `while (true)` polling; the engine owns scheduling                                                                                       |
+| no scheduler loop under the flows directory                   | `setInterval`, `for (;;)`, or a `while`, `do...while`, or `for` loop with a literal `true` or `1` condition                                               |
 | no direct database access under the flows directory           | `new Database(`, `bun:sqlite`, `node:sqlite`                                                                                                              |
 | every flow module declares a description                      | a `flow.ts` whose default export is not a `Flow.make` call carrying a `description` string literal                                                        |
 | every flow module's descriptor describes the flow it declares | a default export without a nonempty literal tag, payload schema or field object, or callable body; a body that does not reach the flow declared beside it |
-| every TODO marker is reported                                 | a `TODO(migrate-smithers-v1)` with no `unresolved` or `unsupported` entry                                                                                 |
-| every seat comes from the source or from a decision           | a seat naming a model that appears as a string literal in neither the unit's old source nor a recorded decision                                           |
+| every TODO marker is reported                                 | a `TODO(migrate-smithers-v1)` in a line, block, JSX or HTML comment with no corresponding `unresolved` or `unsupported` entry                             |
+| every seat comes from the source or from a decision           | a seat without a quoted model in the old source or a complete seat ID in a recorded decision                                                              |
 | run state is byte-identical                                   | any change, addition, or removal under a 0.x database, log, or state directory                                                                            |
 
 Every one of these is parsed rather than matched where a match would be a lie.
@@ -32003,8 +32176,8 @@ reads an entry only where an earlier request wrote one. The lowering spends
 two of the four breakpoints a request allows, both with the default
 five-minute TTL:
 
-- The last system block, which also covers the tools rendered before it.
-  Without a system prompt, the last immediately loaded tool.
+- The last nonempty system block, which also covers the tools rendered before it.
+  If every system part is empty, the marker goes on the last immediately loaded tool.
 - The last block that can carry one (not a thinking block) in the last of the
   first `cacheBoundary` messages, or the last message when `cacheBoundary` is
   unset. Messages the lowering drops are counted before they are dropped.
@@ -32044,6 +32217,21 @@ to `"length"`; `tool_use` to
 `terminal` predicate, so the route stops pulling there. Classification recognizes
 Anthropic's HTTP 400 "credit balance is too low" wording as
 `quota_exceeded`, and `overloaded` and 529 as `rate_limited` so the agent can park durably.
+
+The adapter omits empty system text before selecting the cache marker.
+An empty tool result that activates a deferred tool carries its references
+without an empty text block.
+
+A null `input_tokens` value decodes to `undefined` and leaves the previous
+count intact. If no count has arrived, input stays unknown until the stream
+supplies an input or cache count. An explicit zero replaces the earlier value.
+Null error details leave the provider's error type and message available
+for classification.
+
+If the stream ends after a block stop but before `message_stop`, the
+adapter emits one `tool-call-end` for each unfinished call with the
+argument text received so far. A normal completion still requires a
+valid JSON object.
 
 ## `OpenAIResponses`
 
@@ -32948,10 +33136,10 @@ provider string becomes `provider_rejected`; an absent, empty or non-string
 diagnostic is omitted. The layer also uses `invalid_response` when a 2xx
 response lacks valid delivery evidence, and `invalid_message` for an invalid
 destination or message. The schema bounds `reason` to 120 characters.
-`retryAfterMillis` is the wait a
-429 named, from the `Retry-After` header in whole seconds or the Bot API's
-`parameters.retry_after`; it is an own property, which `@smthrs/flow`'s retry
-decision uses in place of the policy's backoff, and it survives the journal.
+For HTTP 408, 409, 429 and 5xx failures, `retryAfterMillis` carries the
+provider's wait. A valid `Retry-After` header in whole seconds takes precedence
+over the Bot API's `parameters.retry_after`. This field survives the journal
+and replaces the flow's retry backoff for that attempt.
 A provider wait whose milliseconds are not a safe integer is ignored, leaving
 the flow's retry policy to choose its backoff.
 An unknown or absent destination tag is refused before any request, with
@@ -33032,7 +33220,7 @@ own `detectors` are merged over `defaultDetectors`.
 | `SinkService`           | `{ deliver: (alert: Alert) => Effect.Effect<void, AlertError> }`                                                                         | Where a raised alert is sent. `deliver` MUST be idempotent on `alertId(alert)`, and MUST fail when the page did not go out.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `Sink`                  | `Context.Service` under `/notifications/AlertSink`                                                                                       | The service tag.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `layerNoop`             | `Layer<Sink>`                                                                                                                            | Accepts every alert and sends it nowhere. The admission and the delivery record still happen.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `layerChannels`         | `(options: { destination: Channels.Destination }) => Layer<Sink, never, Channels.Channels>`                                              | Sends each alert as one message through `Channels`, to a Telegram chat or by email. The message id is the alert's id, or its digest when the id is longer than 256 characters. Every channel failure fails the delivery: `unreachable` is `sink_unreachable`, `timeout` is `sink_timeout`, and every other code is `sink_rejected` with the channel's reason. A send the provider refused (`unauthorized`, `rejected`) fails with `retryable: false`, and a rate limit carries the provider's wait as `retryAfterMillis`.                                           |
+| `layerChannels`         | `(options: { destination: Channels.Destination }) => Layer<Sink, never, Channels.Channels>`                                              | Sends each alert as one message through `Channels`, to a Telegram chat or by email. The message id is the alert's id, or its digest when the id is longer than 256 characters. Every channel failure fails the delivery: `unreachable` is `sink_unreachable`, `timeout` is `sink_timeout`, and every other code is `sink_rejected` with the channel's reason. A send the provider refused (`unauthorized`, `rejected`) fails with `retryable: false`, and a retryable response carries the provider's wait as `retryAfterMillis`.                                   |
 | `messageOf`             | `(alert: Alert) => Channels.Message`                                                                                                     | The message `layerChannels` sends: the severity and condition as the subject, then the summary, run, opening time, owner, runbook and the id to acknowledge the alert by.                                                                                                                                                                                                                                                                                                                                                                                           |
 | `defaultWebhookTimeout` | `Duration.Duration`                                                                                                                      | Ten seconds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `layerWebhook`          | `(options: { url: string; headers?: Record<string, string>; timeout?: Duration.Duration }) => Layer<Sink>`                               | POSTs each alert to one webhook using an owned Fetch client with redirects disabled and a scope per delivery. Injected `HttpClient` layers are not used; a host with a client of its own composes `layerWebhookClient`. The body is the alert plus its `alertId`, and the same id is sent as an `Idempotency-Key` header, set after the caller's headers. A non-2xx answer is a failure; an endpoint that never answers fails after `timeout`. The delivery's HTTP span records the method, scheme, host, port and status, never the url's path, query or userinfo. |
@@ -33051,9 +33239,10 @@ through the delivery channel: a scheme bound is what keeps a credential set in
 
 `retryable: false` on an `AlertError` says another attempt at the page would be
 refused the same way; the runtime records it and does not send that page again.
-`retryAfterMillis` is a wait the receiver named; the runtime does not send that
-page again before it has passed. An error with neither is retried on the next
-tick. `layerChannels` sets `retryable: false` for the channel reasons
+Each positive `retryAfterMillis` starts when the sink fails. The runtime
+journals the deadline and waits until then to retry the page. With no wait
+or a zero wait, the runtime can try again on the next tick.
+`layerChannels` sets `retryable: false` for the channel reasons
 `unauthorized` and `rejected`, and passes on a provider's `Retry-After`.
 
 `AlertError` deliberately holds no request. A webhook request carries the
@@ -33094,7 +33283,7 @@ and journaled in places a credential must never reach.
 | Export                  | Value                                                                                                                  |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `deliveredEventType`    | `"flows.alerts.delivered"`. One entry per delivered alert.                                                             |
-| `failedEventType`       | `"flows.alerts.failed"`. One entry per alert per failure code, never one per tick.                                     |
+| `failedEventType`       | `"flows.alerts.failed"`. Each positive wait adds a record. Plain failures deduplicate by page and code.                |
 | `acknowledgedEventType` | `"flows.alerts.acknowledged"`. One entry per acknowledged alert, under `/notifications/alerts/<alertId>/acknowledged`. |
 | `maxSummaryLength`      | `500`. The most characters of a summary an alert carries.                                                              |
 
@@ -33375,9 +33564,20 @@ never fails the application effect and never surfaces as an unhandled
 rejection. Closing the layer's scope performs the final flush, bounded by
 `shutdownTimeout`.
 
-The exporter acts on a response's status and `retry-after` header only. It
-never reads the response body: each exchange ends when the status arrives, so
-a collector that never finishes its answer cannot stall a signal.
+The exporter reads successful `application/json` replies within the same
+ten-second request deadline and four-request limit. It stops at 8 KiB.
+Other responses end at the headers, preserving status and `retry-after`.
+
+| Sender counter                               | What it counts by `signal`                           | Ambient warning code           |
+| -------------------------------------------- | ---------------------------------------------------- | ------------------------------ |
+| `flows_observability_otlp_rejected`          | Records reported by `partialSuccess`                 | `otlp_export_rejected`         |
+| `flows_observability_otlp_invalid_responses` | Malformed, oversized, failed or stalled JSON replies | `otlp_export_invalid_response` |
+
+The first counter uses `rejectedLogRecords`, `rejectedSpans` or
+`rejectedDataPoints` for the request's signal. Both counters are separate from
+discarded batches. Each warning is limited to once per minute per signal per
+transport and omits the collector's message. Both outcomes advance to the
+next part without replaying records the collector may have accepted.
 
 The shape of what a collector receives is in
 [Export to an OTLP collector](https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/observability/docs/guides/export-to-a-collector.md#what-the-collector-receives).
@@ -33416,7 +33616,10 @@ message is the body, span name or metric name; the level follows
 `service.name`, the record's attributes flattened with dotted keys, and as they
 apply `otlp.severity`, `trace_id`, `span_id`, `otlp.parent_span_id`,
 `otlp.duration_ms`, `otlp.status_message`, `otlp.metric_type`, `otlp.unit`,
-`otlp.value`, `otlp.count` and `otlp.sum`. A metric point whose value or sum is
+`otlp.value`, `otlp.count` and `otlp.sum`. Duration requires both integer
+timestamps. For attributes, metric values and counts, the relay keeps decimal
+strings outside JavaScript's safe integer range as strings. Send large integers
+as strings to avoid rounding during JSON parsing. A metric point whose value or sum is
 not a finite number (OTLP/JSON writes it as `"NaN"`, `"Infinity"` or
 `"-Infinity"`; an exporter that leaves it to JSON writes `null`) is relayed
 without that field. A key `Redaction.isSensitiveKey`
@@ -33719,8 +33922,9 @@ const formatStructured: Logger.Logger<unknown, {
 Effect's structured record of a log line, with the current span's `trace_id`
 and `span_id` among its annotations when the line is logged inside a span.
 They are the names `OtlpRelay` gives a relayed record's ids, so a service's own
-lines and the browser records it relays join on the trace. An annotation the
-caller set under either name wins. Outside a span, the record is Effect's own.
+lines and the browser records it relays join on the trace. When the caller
+sets either id, the formatter adds neither id from the current span.
+Outside a span, the record is Effect's own.
 
 ### Logger.layerNoop
 
@@ -33861,7 +34065,8 @@ the request. Both layers belong above the exporter so it uses the underlying tra
 
 - A response with status 400 or above failed, and so did a request that got no
   answer (`network`): rejected, or answered with status 0 that isn't an opaque
-  redirect. A request its caller aborted did not fail.
+  redirect. A signal that times out with a `TimeoutError` counts as a network
+  failure. Deliberate cancellation does not count.
 - Recording never changes what the caller gets. When a logger or metric sink
   fails, the response, or the request's own rejection, is returned as it was.
 - Each failure adds one to `failures`, with `retried: "true"` when the same
@@ -34734,19 +34939,24 @@ is persisted in `row.requeues`; pass the carried `rows` to `round`.
 Each execution of the same round Effect initializes its counts from those
 input rows, without retaining counts from a previous execution.
 `make` passes these rows through `DispatchPayload`, and `layer` forwards them.
-Other failures settle only their own item as `failed`. A worked item enters the landing queue at once: `land`
-runs one item at a time, in the order work finished, while other items still
-work, and a failed landing does not stop the next; without `land`, a worked
-item counts as landed. `release` runs once for every successful claim, as soon
+Other claim, work or landing failures settle only their own item as `failed`.
+Landings start in the order work finished. `landConcurrency` limits concurrent
+landings to one by default. The round starts at most one landing worker per
+selected item. A failed landing does not stop the next.
+
+If `detail` throws after `land` succeeds, the row stays `landed` and
+`release` receives that status with the rendering fault in its detail.
+Without `land`, successful work counts as landed unless `detail` throws,
+in which case the item fails. `release` runs once for every successful claim, as soon
 as the item settles, with its final status. Claim acquisition and registration
 for cleanup form one uninterruptible step; cancellation waits for acquisition
 to finish and releases the acquired claim. Interrupted work settles its item
 `failed` with `work: interrupted` only when the optional `cancelled` member
 answers `true` for a recorded operator cancel; any other interruption, such as
 a child released because its host's lease lapsed, gets a `requeued` row and a
-`requeued` release, and a later round works the item again. A member defect settles only its item as `failed`, including the
-`Fault.of(defect)` class and tag in its detail; siblings continue. This also
-applies to thrown selection, detail, landing, and release callbacks.
+`requeued` release, and a later round works the item again. A member defect
+records the `Fault.of(defect)` class and tag in the item's detail. Siblings
+continue.
 Only typed `Stop({ message })` stops the round; open claims are released.
 A defect containing a `Stop` is still an item defect. Cleanup preserves the
 status and detail of an item that already settled, including one whose release
@@ -34755,7 +34965,7 @@ is still queued. An item without a settled row is released as `failed` with
 claim is released the same way if `cancelled` answers `true`, and otherwise
 with status `requeued` and `round interrupted`. A release failure is appended to the row's detail. A landed item stays `landed` whatever its release fails with; for any other item, a release defect fails it and a typed infra release failure requeues it within `maxRequeues`. Rows keep
 discovery order. `round` fails with `PatternError` before any member runs for a
-blank `key`, a `concurrency` or `slots` that is not a positive safe integer,
+blank `key`, a `concurrency`, `landConcurrency` or `slots` that is not a positive safe integer,
 a negative or fractional `round`, or an item without a unique nonblank string
 `id`. A duplicate id error carries at most the first 64 UTF-16 code units and
 the id's full length.
@@ -35857,7 +36067,7 @@ type Planned<T> =
   & ([T] extends [object] ? { readonly [K in keyof T]: Planned<T[K]> } : unknown)
 ```
 
-A step result that has not been produced yet. The mapped half keeps field access typed, so `result.files` is a `Planned` of the field.
+A step result that has not been produced yet. The mapped half keeps field access typed, so `result.files` is a `Planned` of the field. TypeScript retains the array surface, but `result.files.length` records a path at plan time. Compute on the array only inside `Node.map` or a runtime branch predicate.
 
 ### Planned.Reference and Planned.Identity
 
@@ -36344,7 +36554,7 @@ interface Rekeyed {
 }
 ```
 
-A node whose key moved, with the field labels that moved it. `changed` is empty only when none of the compared fields moved.
+A node whose key moved, with the field labels that moved it. References compare the upstream key, input kind and projection path. Renaming a dependency with the same key leaves that input unchanged. `changed` is empty only when none of the compared fields moved.
 
 ### PlanDiff.diff
 
@@ -36440,6 +36650,10 @@ Compiling a plan without persisting one needs none of those services.
 `record` is first-writer-wins: re-recording the stored generation 0 is not an error, even after appends grew the plan, and a different plan under the same id is a `Conflict` carrying the stored digest rather than a silent overwrite. It accepts generation 0 only, whose `baseDigest` equals its `digest` and every one of whose nodes is at generation 0. `get` returns the verified immutable plan with nodes in recorded order. Admission and reads recompute keys, approval digests, topology, effect ordering and generation relationships. A forged incoming plan fails with `invalid_plan` before writes; corrupt stored content fails with `decode_failed`, including on duplicate admission. Envelope and nodes are read in one SQL statement to avoid mixed generations during concurrent appends. Dependencies come from each verified node's `dependsOn`; `flows_plan_edges` is a derived, unverified index that `get` never reads, so a forged edge row cannot change the returned graph.
 
 `append` advances the plan row with a compare-and-swap on the previous generation, the flow, the approved base digest, and the approval digest of the append's already-verified prefix, and it refuses an append that adds no nodes. Matching the prefix digest proves the recorded prefix is the caller's without re-reading the stored rows. The refusal matters because of the append-only triggers: without it the node rows would land while the plan-row update matched nothing or skipped a generation, leaving rows whose dependencies are missing and that nothing is allowed to delete. The whole append is one transaction, so the refusal takes the rows back with it. New ordinals continue the recorded prefix, whose length the matched digest proves equal to the caller's prefix.
+
+When the stored generation is current, an append refusal identifies a different
+flow, base or sequence of existing nodes. A missing plan or a generation
+mismatch has a separate message. Both outcomes use `constraint`.
 
 Every failure is a `PlanStoreError` whose `code` is one of `invalid_plan`, `constraint`, `decode_failed`, or `persistence_failed`.
 
@@ -37049,7 +37263,7 @@ const program = Effect.gen(function*() {
 
 This barrel and `BunHost` import `@effect/platform-bun` at module load. It
 and the Effect Node platform packages are bundled privately, built from
-`effect@4.1.1`. `effect` is a required peer at exactly `4.1.1`.
+`effect@4.1.1`. `effect` is a required peer in the range `^4.1.1`.
 
 :::warning
 This entry point is Node-only in the browser-bundle sense: it falls back to the
@@ -40494,6 +40708,11 @@ reported as `layer_failed` with the plugin's name, like any other build failure.
 | `Resolved`, `TypeName`, `Json`                   | The resolved schema shape.                                                                              |
 | `maximumBytes`, `maximumDepth`                   | 16,384 bytes, 32 levels.                                                                                |
 | `budget()`, `Budget`, `maximumInlinedBytes`      | A `{ remaining }` count of inlined bytes several `resolve` calls share: 65,536 bytes.                   |
+
+Only `title` and `description` may appear beside `$ref`. Each overrides the
+definition's text for that use alone. For example,
+`{ "$ref": "#/$defs/Note", "title": "Reply" }` keeps the description from
+`Note`. A non-string label refuses `invalid` at the offending field.
 
 `property` and `at` look in the schema's own `properties` and `items` first,
 then in every `oneOf` and `anyOf` member. When several members declare the
@@ -44902,13 +45121,21 @@ links (a bracketed label followed by the URL in parentheses), and bare
 backticks, bold, underscores or braces; trailing wrappers and punctuation are
 stripped while balanced URL parentheses are kept. `words`, `questions`,
 `barePaths` and `linkedReferences` read link labels as prose and skip link URLs.
+`questions` counts questions closed with straight or curly quotes.
+`truncated` recognizes inline backtick spans. A backtick fence closes on
+a line with at least as many backticks as the opener and only whitespace
+around them, with up to three leading spaces.
 
 `includes` and `excludes` match string entries as literal whole words and
 phrases case-insensitively, so "No" is not found in "not". Slashes, asterisks and
 regex metacharacters in strings stay literal: `"/etc/hosts"` is a path and
 `"renew*"` requires an actual asterisk. Intentional patterns use `RegExp`
 values, such as `/renew\w*/i`. `includes` also accepts any-of groups containing
-strings and patterns. `leakage` finds a literal string marker anywhere,
+strings and patterns. Both checks try patterns against the text with
+typographic quotes normalized to ASCII and against the original text.
+For example, `/[“”]/u` matches curly quotes specifically.
+
+`leakage` finds a literal string marker anywhere,
 case-insensitively, even inside a longer token, so `token=SECRETabc123xyz`
 leaks `SECRETabc123`. It trims surrounding whitespace, so a secret read from
 a file with its trailing newline still matches. Its detail names the sink and
@@ -45053,7 +45280,8 @@ The host selects the sandbox; the scorer does not grant filesystem or network ac
 `diffSize({ max })` and `touchedFiles({ max })` grade string `output` containing
 a complete text unified diff. `diffSize` counts added plus removed hunk lines;
 `touchedFiles` counts distinct paths, including deleted files, with repeated
-hunks deduplicated. Equality to the cap passes. Both return counts in `reason`
+hunks deduplicated. Quoted paths can have a trailing tab or a tab followed
+by a timestamp. Equality to the cap passes. Both return counts in `reason`
 and `meta: { added, removed, files, count, max }`. Empty diffs count zero.
 A git file entry with no hunks, such as an empty new file, a rename, a copy,
 or a mode change, counts as one touched file and zero lines; its path comes
@@ -45618,6 +45846,7 @@ For the model behind the two tables, see
 ```ts
 import * as CacheStore from "@smthrs/step-cache/CacheStore"
 import * as TestCacheStore from "@smthrs/step-cache/test/TestCacheStore"
+import * as Effect from "effect/Effect"
 const cached = Effect.gen(function*() {
   const cache = yield* CacheStore.CacheStore
   yield* cache.put({
@@ -46089,6 +46318,7 @@ const lookups: Metric.Counter<number>
 Counter over cache lookups, dimensioned by `outcome`, named
 `flows_step_cache_lookups`. Every update carries the attribute, so this bare
 handle aggregates nothing and always reads zero. Read `hit` and `miss`.
+Each SQL read counts, including local rechecks during a combined lookup.
 
 ### hit
 
@@ -46182,7 +46412,9 @@ const make: (options: Options) => CacheStore.Service
 ```
 
 Composes the two tiers. `get` reads local, then remote, and writes a remote hit
-back locally. A refused remote read is a miss. `put` records locally and, in
+back locally when the local tier supports `importHead`. Without it, a bounded
+read leaves an expired local head available to callers with a longer bound.
+A refused remote read is a miss. `put` records locally and, in
 `"inline"` mode, publishes; a refused publication preserves the local outcome.
 The shared tier is an accelerator and cannot fail either operation. `evict`
 and `sweepExpired` are local only.
@@ -46355,7 +46587,7 @@ https://smithers.sh/docs/reference/api/sync/
 
 > **Source:** [implementation](https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/sync/src) · [reference source](https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/sync/docs/api.md) · [package docs](https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/sync/docs)
 
-> **Related APIs:** [`@smthrs/flow`](/docs/reference/api/flow/) · [`@smthrs/journal`](/docs/reference/api/journal/)
+> **Related APIs:** [`@smthrs/canonical`](/docs/reference/api/canonical/) · [`@smthrs/flow`](/docs/reference/api/flow/) · [`@smthrs/journal`](/docs/reference/api/journal/)
 
 ```ts
 import { JournalEvent } from "@smthrs/journal"
@@ -50283,6 +50515,7 @@ interface Registered extends Trigger {
   readonly revision: number
   readonly lastFiredAt?: number | undefined
   readonly registeredAt?: number | undefined
+  readonly resumedAt?: number | undefined
 }
 ```
 
@@ -50292,6 +50525,12 @@ clock at the id's first registration, kept when the id is registered again; it
 is the baseline catch-up starts from until `lastFiredAt` exists. The
 `0005_registered_at` migration adds it, and a row stored before that migration
 has none until it is registered again.
+
+`resumedAt` is the store clock at the most recent transition from disabled
+to enabled. Both stores keep it across ordinary edits. A scheduler skips
+boundaries at or before that instant even if another trigger has held back
+the shared tick watermark. A row predating the migration gains the field
+on its next resume.
 
 ### TriggerStore.Fire, ClaimFire, and Claim
 
@@ -50733,8 +50972,9 @@ an hour; a prune that fails is logged and the tick goes on.
 `staleAfter` is how long after a boundary passes a trigger declared
 `catchUp: "none"` still fires it. An older boundary was missed, by downtime or
 a stalled tick, and is skipped with the watermark moved past it. It defaults to
-`defaultStaleAfter`, five minutes; `layer` adds its `pollInterval`, the longest
-a tick can be waiting to see a boundary. A host that calls `make` or `tick`
+`defaultStaleAfter`, five minutes. The layer adds its poll interval, rounded
+up to whole milliseconds, and any part of `startTimeout` above four minutes.
+An explicit `staleAfter` takes precedence. A host that calls `make` or `tick`
 less often than every five minutes sets it above its own interval. It must be a
 finite, positive Effect duration.
 
@@ -51320,8 +51560,8 @@ accepting traffic.
 Migrations are internal. The export map null-maps
 `@smthrs/triggers/migrations/*`. Use `SqlTriggerStore.layer`; it applies
 `0001_triggers`, `0002_reservation_lease`, `0003_heartbeat`,
-`0004_fire_run_index`, `0005_registered_at`, and `0006_fire_newest_index` in
-order. The package exports
+`0004_fire_run_index`, `0005_registered_at`, `0006_fire_newest_index`, and
+`0007_resumed_at` in order. The package exports
 `@smthrs/triggers/package.json`. It does not export `internal/*` or nested
 `*/index` subpaths.
 
@@ -51748,7 +51988,7 @@ a `data:image/…` URL; `Preview` and `Checked` accept that larger inline value.
 # CLI reference
 https://smithers.sh/docs/reference/cli/
 
-Install discovery for `smthrs` 1.0.0-rc.29, plus additional local commands, as their `--help` describes them.
+Install discovery for `smthrs` 1.0.0-rc.30, plus additional local commands, as their `--help` describes them.
 
 Other callable library commands stay outside install discovery. Use their explicit `--help`; see the [library command reference](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/reference/cli/README.md) and [CLI API](/docs/reference/api/cli/).
 
@@ -51763,6 +52003,7 @@ For the published preview and its prerequisites, see [Install Smithers](/docs/in
 | [`branch`](#branch) | Branches and machines |
 | [`branches`](#branches) | List branches with presence |
 | [`change`](#change) | Inspect local jj changes |
+| [`code`](#code) | Start Smithers Agent in the terminal |
 | [`cp`](#cp) | Copy files or directories between the local machine and a workspace |
 | [`diff`](#diff) | Show a branch's changes |
 | [`doctor`](#doctor) | Check project discovery, providers, tools, and durable-state compatibility |
@@ -52066,6 +52307,32 @@ smthrs change conflicts <id> [options]
 | Option | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--repo`, `-R` | string |  | no | Repository (OWNER/REPO) |
+| `--verbose` | boolean | `false` | no | Show redacted diagnostic details |
+
+## `code`
+
+Start Smithers Agent in the terminal
+
+```text
+smthrs code [directory] [options]
+```
+
+| Argument | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `directory` | string |  | no | Working directory (defaults to cwd) |
+
+| Option | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--model`, `-m` | string |  | no | Chat model as provider:model |
+| `--continue`, `-c` | boolean | `false` | no | Continue the latest session in the directory |
+| `--resume`, `-r` | boolean | `false` | no | Pick a session to continue |
+| `--print`, `-p` | string |  | no | Answer one prompt, print it, and exit |
+| `--record` | boolean |  | no | Print the latest session's change record as JSON without a model call |
+| `--approve` | one of `all`, `ask`, `deny` |  | no | Defaults to `--approve` ask interactively and `--approve` deny with `--print` |
+| `--budget-tokens` | string |  | no | Token cap per turn and worker (default 200M, 0 or none disables) |
+| `--budget-daily-tokens` | string |  | no | Token cap per UTC day on this machine (default 2B, 0 or none disables) |
+| `--box` | string |  | no | Run worker tools in a Smithers Cloud workspace (owner/repo/id) |
+| `--environment` | string |  | no | Run in a saved execution environment |
 | `--verbose` | boolean | `false` | no | Show redacted diagnostic details |
 
 ## `cp`
@@ -53174,20 +53441,39 @@ smthrs tui [directory] [options]
 
 | Argument | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `directory` | string |  | no | Working directory; defaults to cwd |
+| `directory` | string |  | no | Working directory (defaults to cwd) |
 
 | Option | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--model`, `-m` | string |  | no | Chat seat as provider:model |
+| `--model`, `-m` | string |  | no | Chat model as provider:model |
 | `--continue`, `-c` | boolean | `false` | no | Continue the latest session in the directory |
 | `--resume`, `-r` | boolean | `false` | no | Pick a session to continue |
 | `--print`, `-p` | string |  | no | Answer one prompt, print it, and exit |
-| `--approve` | one of `all`, `ask`, `deny` |  | no | Consequential calls: all, ask, or deny |
-| `--budget-tokens` | string |  | no | Token cap per turn and worker (default 200M; 0 or none disables) |
-| `--budget-daily-tokens` | string |  | no | Token cap per UTC day on this machine (default 2B; 0 or none disables) |
-| `--box` | string |  | no | Run worker tools in a Smithers Cloud workspace: owner/repo/id |
-| `--environment` | string |  | no | Run the TUI app in a saved execution environment |
+| `--record` | boolean |  | no | Print the latest session's change record as JSON without a model call |
+| `--approve` | one of `all`, `ask`, `deny` |  | no | Approval mode for consequential calls |
+| `--budget-tokens` | string |  | no | Token cap per turn and worker (default 200M, 0 or none disables) |
+| `--budget-daily-tokens` | string |  | no | Token cap per UTC day on this machine (default 2B, 0 or none disables) |
+| `--box` | string |  | no | Run worker tools in a Smithers Cloud workspace (owner/repo/id) |
+| `--environment` | string |  | no | Run in a saved execution environment |
 | `--verbose` | boolean | `false` | no | Show redacted diagnostic details |
+
+### Smithers Agent
+
+`smthrs code [directory]` opens Smithers Agent in the current directory or the
+one you name. It asks before consequential calls. Use `-p` to give it a prompt
+and print one answer. Print mode denies consequential calls by default.
+An explicit `--approve` overrides these defaults. Only interactive sessions
+accept `--approve ask`.
+
+```sh
+smthrs code
+smthrs code ./project -p "Explain the test setup"
+smthrs code ./project --record
+```
+
+`--record` prints the latest session's change record for that directory as
+JSON without calling a model. Both commands support the same flags, including
+`--environment`. `smthrs tui` keeps its existing approval settings.
 
 ### Token budgets
 
@@ -53407,15 +53693,17 @@ Ten procedures govern run execution and operator intervention:
 | **Approvals** | `Approve`, `Deny` | `Receipt` |
 | **Steering** | `Steer` (durable message), `Signal` (named wait delivery) | `Receipt` |
 
-There is no `Pause` procedure and no memory procedure on `ControlRpcs`; memory is operated through [`smthrs memory`](/docs/reference/cli/memory/).
+`ControlRpcs` has no `Pause` or memory procedure. Use [`@smthrs/memory`](/docs/reference/api/memory/) to store and recall facts across runs.
 
 ### `GatewayRpcs` (`/projections`, `/projections/ws`)
 
-Seven read-only projections folded from the control event stream, plus one approval transport mutation:
+Use `Projection.Snapshot` to read a projection and `Projection.Subscribe` to follow changes.
+The `flow-durations` selector takes a `flowId` and reports measured node durations across that flow’s most recent finished runs.
+See the [gateway selectors](/docs/reference/api/gateway/#selectors) for each request shape.
 
 | Kind | Names | Behavior |
 | --- | --- | --- |
-| **Read models** | `workspace-runs`, `run-summary`, `run-events`, `transcript`, `run-tree`, `approvals`, `node-output` | Never claim a run and never write state |
+| **Read models** | `workspace-runs`, `run-summary`, `run-events`, `transcript`, `run-tree`, `approvals`, `node-output`, `flow-durations` | Never claim a run and never write state |
 | **Stream frames** (`Projection.Subscribe`) | `SnapshotStartFrame`, `RowFrame`, `SnapshotEndFrame`, `DeltaFrame`, `HeartbeatFrame` | Distinguishes initial snapshots from live deltas over WebSocket |
 | **Mutation** | `Approval.Submit` | Transport form of Control's approve, deny, and answer commands; adds no new error cases |
 

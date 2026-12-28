@@ -113,7 +113,7 @@
    account at the right (PageHeader's layout). */
 .app-shell-header { flex: none; position: relative; z-index: 40; background: var(--bg); }
 .app-shell-brand { display: inline-flex; align-items: center; }
-.app-shell-brand .sui-wordmark { width: 5.5rem; }
+.app-shell-brand .sui-product-mark { font-size: 1.125rem; }
 
 .app-shell-agent { display: flex; align-items: center; min-width: 0; }
 .app-shell-agent:empty { display: none; }
@@ -123,7 +123,7 @@
 .app-shell-connection:empty { display: none; }
 
 /* The empty chat: a quiet centered mark instead of a page-filling logo, and no empty timeline label beside it. */
-.app-shell .sui-chat-empty .sui-wordmark { max-width: 20rem; }
+.app-shell .sui-chat-empty .sui-product-mark { font-size: 2.5rem; }
 .app-shell .sui-chat-transcript:has(.sui-chat-empty) > .sui-timeline-disclosure { display: none; }
 
 @media (max-width: 52rem) {
@@ -142,7 +142,7 @@
   .app-shell-header .sui-page-header-inner { padding-inline: 16px; }
   /* The account's sign-out stays; the login's name yields to the pages' row on a phone. */
   .app-shell-header [aria-label="Account"] > span:first-child { display: none; }
-  .app-shell .sui-chat-empty .sui-wordmark { max-width: 13rem; }
+  .app-shell .sui-chat-empty .sui-product-mark { font-size: 1.75rem; }
   .app-shell-composer kbd, .sui-chat-composer kbd { display: none; }
 }
 

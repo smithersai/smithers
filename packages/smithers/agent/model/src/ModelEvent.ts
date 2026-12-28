@@ -492,11 +492,11 @@ export type ModelEvent = typeof ModelEvent.Type
  * `invalid_provider_output`, because a live stream that cannot say what the
  * model asked for must fail rather than execute a guess. This projection
  * preserves malformed text verbatim, because it folds a stream that has
- * already happened and the durable transcript must remain truthful. Built-in
- * protocols validate live completions before they emit `tool-call-end`; only
- * an aborted turn can retain partial text, and every built-in lowering omits
- * that turn from the next request. A consumer must still validate arguments
- * before executing a tool.
+ * already happened. A call can retain partial arguments after an abort, at
+ * the output limit (`length`), or when the provider stops the response
+ * (`content-filter`). Built-in protocols omit aborted turns from the next
+ * request. For truncated turns, they omit the unexecuted tool calls. A
+ * consumer must still validate arguments before executing a tool.
  *
  * @category destructors
  * @since 0.1.0

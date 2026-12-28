@@ -52,9 +52,9 @@ npm install @smthrs/errors@next effect
 is on this site, and the source is
 [on GitHub](https://github.com/smithersai/smithers/tree/main/packages/errors).
 [Installation](./installation.md) has the root entry point, the two module
-subpaths, and the paths the exports map refuses. The package depends on
-`vibelang-runtime` `0.0.16`, peers `effect` `^4.1.1`, and needs Node.js 22.19.0
-or later.
+subpaths, and the paths the exports map refuses. The npm package bundles the
+core of `vibelang-runtime` `0.0.16`. It requires Node.js 22.19.0 or later
+and the peer dependency `effect` `^4.1.1`.
 
 ## A small example
 
@@ -100,7 +100,10 @@ nothing widens it at runtime:
 
 - `INVALID_INPUT`: the call is wrong, and no retry makes it right.
 - `INTEGRATION_ERROR`: a provider call, a webhook read, or a listener
-  reconciliation failed. `details.reason` says which, and whether to retry.
+  reconciliation failed. After `Core.IntegrationError.isIntegrationError`
+  succeeds, use `error.reason` for classification. Caller-supplied
+  `details.reason` can differ. [Check the delivery outcome](./guides/handle-a-failure.md#read-the-reason-on-a-provider-failure)
+  before using `Core.IntegrationError.isRetryable` to decide whether to retry.
 
 [Error code reference](./reference/error-codes.md) names current construction sites,
 the `details` they attach, and the caller's move.

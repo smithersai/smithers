@@ -117,11 +117,13 @@ import { byCodeUnit } from "./Text.ts"
  * receipts cannot prove equality across different producer records.
  * Form 9 excludes ambiguous installs with conflicting lock switches. Older
  * records may have omitted their network dependencies.
+ * Form 10 holds the prior contents of nonexclusive, nontruncating creates.
+ * Older records may have missed a descriptor-only read of an untracked file.
  *
  * @category constants
  * @since 1.0.0
  */
-export const format = "smthrs-observed-reads/9"
+export const format = "smthrs-observed-reads/10"
 
 /**
  * Records kept for one declaration. A fresh checkout and a tree a run has
@@ -571,7 +573,7 @@ export interface Trace {
   readonly emptied: ReadonlyMap<string, number>
   /** Names made by calls that require absence, by their first successful call. */
   readonly exclusive?: ReadonlyMap<string, number> | undefined
-  /** Names first seen during or after an open that could have created them, then removed. */
+  /** Names first seen during or after an open that could have created them. */
   readonly possiblyCreated?: ReadonlySet<string> | undefined
   /** Targets that had to exist for a successful truncation without O_CREAT. */
   readonly required?: ReadonlyMap<string, number> | undefined
@@ -1532,6 +1534,7 @@ const supervisorLast = "+++ complete +++"
 
 /** The answers a call that starts a program can have: it started, or it did not and the answer names why. */
 const startAnswer = /^(?:0|-1 E[A-Z0-9]+\b.*)$/
+const racingExec = "a program started while its executable was being replaced"
 
 /**
  * Whether an address a run connected or bound to is on this machine: its loopback, or the unspecified address
@@ -1844,7 +1847,6 @@ const readTrace = (
   // overlap, neither the original nor the new bytes are a proven input.
   const execEnds = new Map<string, number>()
   const renameEnds = new Map<string, number>()
-  const racingExec = "a program started while its executable was being replaced"
   const refusals = new Set<string>()
   const outside = new Set<string>()
   /** Refuses a run that reached outside itself. */
@@ -1943,6 +1945,9 @@ const readTrace = (
   }
   /** Names the run removed or moved away. */
   const removed = new Set<string>()
+  // A strace bind can still be unfinished when another thread sees its socket.
+  // Distinguish later cleanup from removal before or during that observation.
+  const socketRemoval = new Map<string, number>()
   /** Names the run took away with `unlink` before it had looked at them or written them ({@link Trace.unlinked}). */
   const unlinked = new Set<string>()
   const removedEmpty = new Set<string>()
@@ -2348,6 +2353,13 @@ const readTrace = (
         if (ok) meta.add(path)
         return
       }
+      // A nontruncating open can keep earlier bytes or inspect the size through its descriptor.
+      // Neither lseek nor a direct fstat needs another path lookup. Treat the open itself as the
+      // first observation, without claiming the file existed before the call began.
+      if (
+        ok && creates && !fresh && how === "changed" && !changed.has(path) && !missing.has(path) &&
+        !built.has(NodePath.posix.dirname(path)) && !hushed.has(pid) && !own(path)
+      ) first(found, path, entered)
       write(path)
       if (installing.has(pid) || installed.has(pid) || installingChildren.has(pid)) fetched.add(path)
       else {
@@ -2376,6 +2388,9 @@ const readTrace = (
         madePlain(path)
       }
       if (how === "changed" && removers.has(name)) {
+        if (bound.size > 0 && bound.has(`unix:${path}`)) {
+          if (!removed.has(path) || entered < (socketRemoval.get(path) ?? 0)) socketRemoval.set(path, entered)
+        }
         removed.add(path)
         unbuilt(path)
         plainMade.delete(path)
@@ -2571,8 +2586,7 @@ const readTrace = (
           if (!creates && ok && path !== undefined && !changed.has(path)) first(required, path, entered)
           wrote(path, "emptied", creates)
         } // Opened to write without reading, and not emptied: what was there stays under what the run writes. Where
-        // the call could not have made the file, one was there, and the run found it. Where it could have, the
-        // trace does not say which: `observe` asks the commit.
+        // the call could have made the file, only a pre-run measurement can establish what was there.
         else if (/O_WRONLY/.test(flags)) wrote(creates ? path : foundFirst(path), "changed", creates)
         // Opened to read, making it if need be, in a directory the run made: the directory held nothing when
         // it was made, so the run finds there only what it put there. The name is the run's own and nothing it
@@ -3119,17 +3133,27 @@ const readTrace = (
   for (const [path, start] of began) {
     for (const [seen, ends] of [[found, ended], [unfollowed, endedUnfollowed]] as const) {
       const looked = seen.get(path)
-      if (looked === undefined || removed.has(path)) continue
-      if (looked < made.get(path)! && ends.get(path)! > start) seen.delete(path)
+      if (looked === undefined) continue
+      const created = made.get(path)!
+      const end = ends.get(path)
+      if (end === undefined || looked >= created || end <= start) continue
+      if (removed.has(path)) {
+        // Only a successful bind followed strictly later by cleanup proves
+        // that the overlapping lookup did not observe a pre-existing name.
+        if (bound.get(`unix:${path}`) !== start || (socketRemoval.get(path) ?? 0) <= Math.max(created, end)) continue
+      }
+      seen.delete(path)
     }
   }
   // O_CREAT without O_EXCL can open an existing input. Keep the ambiguity only when
-  // no lookup had already proved presence before the open started.
+  // no lookup had already proved presence before the open started. Positions are
+  // trace line numbers. An O_RDWR|O_CREAT that starts and ends on one line is
+  // itself a lookup, not evidence that the file was present before that call.
   const possiblyCreated = new Set<string>()
   for (const [path, start] of creating) {
     if (
-      removed.has(path) && (found.has(path) || unfollowed.has(path)) &&
-      (ended.get(path) ?? Infinity) > start && (endedUnfollowed.get(path) ?? Infinity) > start
+      (found.has(path) || unfollowed.has(path)) &&
+      (ended.get(path) ?? Infinity) >= start && (endedUnfollowed.get(path) ?? Infinity) >= start
     ) possiblyCreated.add(path)
   }
   // Every traced run starts a program, so a trace without a line is not a run's trace.
@@ -3957,6 +3981,8 @@ export interface Record {
    * value it held, or `-` when the host did not set it. See {@link Variables}.
    */
   readonly variables?: ReadonlyArray<readonly [name: string, held: string]>
+  /** Digests of the machine checkout path and the host defaults it shadowed, never their raw values. */
+  readonly machine?: { readonly tree: string; readonly host: string }
   /** Names this record among the records of its declaration: a digest of everything above. */
   readonly id?: string
 }
@@ -4054,6 +4080,7 @@ export const idOf = (record: Omit<Record, "id">): string =>
       ...(record.made === undefined ? [] : ["made", record.made]),
       // A record with no variable keeps the id it had before records held any.
       ...(record.variables === undefined ? [] : [record.variables]),
+      ...(record.machine === undefined ? [] : ["machine", record.machine.tree, record.machine.host]),
       // A record of a run that left no program and talked to none keeps the id it had before records said so.
       ...(record.running === undefined && record.served === undefined
         ? []
@@ -4364,14 +4391,17 @@ export const heldByGit = (root: string) => (names: ReadonlyArray<string>): Reado
  * @since 1.0.0
  */
 export const heldByGitOnce = (root: string): (names: ReadonlyArray<string>) => ReadonlySet<string> | undefined => {
-  let commit: ReadonlySet<string> | null | undefined
+  // A build primes this with [] before any step can change the checkout.
+  // Take the snapshot then, but only decode and index its paths if a record
+  // actually asks about a name. A failed snapshot must stay failed too.
+  let commit: Buffer | ReadonlySet<string> | null | undefined
   return (names) => {
-    if (commit === undefined) {
-      const files = tracked(root, [])
-      commit = files === undefined ? null : withDirectories(files)
-    }
+    if (commit === undefined) commit = trackedBytes(root, []) ?? null
+    if (commit === null) return undefined
+    if (names.length === 0) return new Set()
+    if (Buffer.isBuffer(commit)) commit = withDirectories(trackedNames(commit))
     const held = commit
-    return held === null ? undefined : new Set(names.filter((name) => held.has(name)))
+    return new Set(names.filter((name) => held.has(name)))
   }
 }
 
@@ -4391,6 +4421,14 @@ const trackedBelow = (root: string, names: ReadonlyArray<string>): ReadonlyArray
 
 /** The files git tracks below `pathspecs`, or all of them for none; `undefined` where git cannot say. */
 const tracked = (root: string, pathspecs: ReadonlyArray<string>): ReadonlyArray<string> | undefined => {
+  const bytes = trackedBytes(root, pathspecs)
+  return bytes === undefined ? undefined : trackedNames(bytes)
+}
+
+const trackedNames = (bytes: Buffer): ReadonlyArray<string> =>
+  bytes.toString("utf8").split("\0").filter((file) => file !== "")
+
+const trackedBytes = (root: string, pathspecs: ReadonlyArray<string>): Buffer | undefined => {
   const asked = spawnSync(
     "git",
     // A command a configuration names never runs: a step may have written the repository's configuration.
@@ -4405,9 +4443,9 @@ const tracked = (root: string, pathspecs: ReadonlyArray<string>): ReadonlyArray<
       "--cached",
       ...(pathspecs.length === 0 ? [] : ["--", ...pathspecs])
     ],
-    { encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 }
+    { maxBuffer: 1024 * 1024 * 1024 }
   )
-  return asked.status === 0 ? asked.stdout.split("\0").filter((file) => file !== "") : undefined
+  return asked.status === 0 ? asked.stdout : undefined
 }
 
 /** Each file, and every directory above it. */
@@ -4564,8 +4602,8 @@ export const observe = (
      */
     readonly found?: ReadonlyMap<string, string> | undefined
     /**
-     * Measures what was at a workspace path before the run began when `found` does not name it
-     * (e.g. from an untouched checkout when the step ran in a disposable machine copy).
+     * Measures a path in the pristine checkout or machine home template when `found` does not name it.
+     * Returns undefined outside those trees or when an earlier step could have changed the input.
      */
     readonly before?: ((path: string) => string | undefined) | undefined
     /** Whether the run left a program running when its command ended ({@link Record.running}). */
@@ -5271,6 +5309,12 @@ export const observe = (
   const lists: Array<Record["lists"][number]> = []
   const links: Array<NonNullable<Record["links"]>[number]> = []
   const stats: Array<NonNullable<Record["stats"]>[number]> = []
+  // Only a pristine source tree can prove absence outside the workspace. In particular, the
+  // machine's copied home starts from its template. A host probe alone cannot make that promise.
+  const absentBeforeCreate = (path: string): boolean => {
+    const prior = options.found?.get(path)
+    return prior === undefined ? options.before?.(path) === absent : prior === absent && under(path, options.root)
+  }
   const temporary = options.temporary ?? []
   if (variables !== undefined && variableNames.length > 0) telling = toldBefore(variables)
   // What the run made is no input of it, so it is left out before the paths are put in order: an install makes
@@ -5301,13 +5345,19 @@ export const observe = (
     // could read with rights the build does not have, a failure of the disk. The state would say only that, for
     // every content the file may hold.
     if (unread(state)) return { refusal: unreadable(inside(path), state) }
-    // A lookup can see a scratch file between open and unlink. Require proof from the
-    // pre-run tree and keep absence as a dependency. A producer can supersede that tree.
+    // O_CREAT can open an existing file. A later lookup (including fstat on the returned descriptor)
+    // saw the run's own file only if the pre-run tree proves absence and no producer supplied it.
     if (
-      state === absent && entry.first === "found" && entry.changed && trace.possiblyCreated?.has(path) &&
-      under(path, options.root) && producerOf(path) === undefined &&
-      (options.found?.get(path) ?? options.before?.(path)) === absent
+      entry.first === "found" && entry.changed && trace.possiblyCreated?.has(path) &&
+      producerOf(path) === undefined &&
+      (state === absent
+        ? trace.removed.has(path)
+        : state.startsWith("f:") && !takenAway.has(path) && !movedNames.has(path) &&
+          !trace.transientLinks?.size && !entry.made && !entry.listed) &&
+      absentBeforeCreate(path)
     ) {
+      // The command can inspect or append to an existing file. Even bytes identical to the
+      // output would be a different input on the next run. Only absence can match.
       reads.push([inside(path), absent])
       continue
     }
@@ -5320,6 +5370,13 @@ export const observe = (
       if (!entry.meta && state !== "d" && moved(path)) return { refusal: `${inside(path)} changed while it ran` }
     }
     const place = producers.length === 0 ? undefined : placeOf(path)
+    // Two processes can report a start before the rename that supplied its executable.
+    // If the checkout proves the name was absent, no input can explain that order.
+    if (
+      place === undefined && movedNames.has(path) &&
+      (trace.started.get(path) ?? Infinity) < (trace.made.get(path) ?? -1) &&
+      (options.found?.get(path) ?? options.before?.(path)) === absent
+    ) return { refusal: racingExec }
     // A path the run found and then changed is held only as it found it, never as it left it: a file it wrote
     // again, a file or a directory it removed or moved away, a name it put something else at. The run read what
     // was there before, so a tree where the path is already as the run left it (removed, say) is not the tree
@@ -6204,6 +6261,7 @@ export const anchored = (stored: Record, latest: (label: string) => string | und
     ...(stored.left === true ? { left: true as const } : {}),
     ...(stored.made === undefined ? {} : { made: stored.made }),
     ...(stored.variables === undefined ? {} : { variables: stored.variables }),
+    ...(stored.machine === undefined ? {} : { machine: stored.machine }),
     ...(stored.running === true ? { running: true as const } : {}),
     ...(stored.served === undefined ? {} : { served: stored.served })
   }
@@ -6409,6 +6467,7 @@ const isRecord = (value: unknown): value is Record => {
     left,
     links = [],
     lists,
+    machine,
     made = [],
     reads,
     running,
@@ -6424,6 +6483,11 @@ const isRecord = (value: unknown): value is Record => {
     Number.isInteger(part) && (part as number) >= 0 && (part as number) < (from as ReadonlyArray<unknown>).length
   return Array.isArray(reads) && Array.isArray(lists) && Array.isArray(from) && Array.isArray(given) &&
     typeof id === "string" && (left === undefined || left === true) && isKept(kept) &&
+    (machine === undefined || (
+      typeof machine === "object" && machine !== null &&
+      "tree" in machine && typeof machine.tree === "string" && /^[a-f0-9]{64}$/.test(machine.tree) &&
+      "host" in machine && typeof machine.host === "string" && /^[a-f0-9]{64}$/.test(machine.host)
+    )) &&
     // `changed` walks `served` and `idOf` digests both: a record that holds either as anything else is none.
     (running === undefined || running === true) &&
     Array.isArray(served) && served.every((row) => Array.isArray(row) && row.length === 2 && row.every(text)) &&

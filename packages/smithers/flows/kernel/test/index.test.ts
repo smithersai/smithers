@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, expectTypeOf, it } from "vitest"
+import type { HostError } from "../src/HostError.ts"
 import * as Kernel from "../src/index.ts"
 
 describe("kernel package barrel", () => {
@@ -26,5 +27,9 @@ describe("kernel package barrel", () => {
       "Unreachable",
       "Workspace"
     ])
+  })
+
+  it("exports the HostError type from the barrel", () => {
+    expectTypeOf<Kernel.HostError>().toEqualTypeOf<HostError>()
   })
 })

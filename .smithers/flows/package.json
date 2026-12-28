@@ -3,12 +3,15 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "verify:lean": "node --test evidence/state/decision-proof.mjs evidence/state/history-*.test.mjs",
     "check": "vibelang -p tsconfig.json --noEmit",
     "typecheck": "vibelang -p tsconfig.json --noEmit",
     "test": "node --import vibelang/register --test test/*.test.ts test/canary-coding-setup.test.mjs",
     "lint": "eslint '**/*.ts' --max-warnings=0 && dprint check"
   },
   "dependencies": {
+    "@babel/parser": "7.29.20",
+    "@typescript-eslint/scope-manager": "8.76.0",
     "@effect/platform-bun": "4.1.1",
     "@effect/platform-node": "4.1.1",
     "@smthrs/agent": "workspace:*",
@@ -52,6 +55,7 @@
     "@eslint/js": "9.39.5",
     "@smthrs/testing": "workspace:*",
     "@types/node": "26.6.12",
+    "@typescript-eslint/types": "8.76.0",
     "dprint": "0.67.1",
     "eslint": "9.39.5",
     "eslint-import-resolver-typescript": "4.4.6",

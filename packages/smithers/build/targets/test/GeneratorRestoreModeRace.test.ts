@@ -16,7 +16,10 @@ it.runIf(process.platform !== "win32")(
     let readsAfterRun = 0
     let removed = false
     await Fs.mkdir(directory)
-    await Fs.writeFile(file, "original", { mode: 0o644 })
+    await Fs.writeFile(file, "original")
+    // Creation modes pass through umask. The generator must actually change the mode.
+    await Fs.chmod(file, 0o644)
+    expect((await Fs.stat(file)).mode & 0o777).toBe(0o644)
     const io = {
       ...Fs,
       mkdtemp: async (...args: Parameters<typeof Fs.mkdtemp>) => {

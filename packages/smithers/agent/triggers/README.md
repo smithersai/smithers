@@ -71,6 +71,7 @@ guarantees, is on the
 | Namespace         | What it is                                                                                   |
 | ----------------- | -------------------------------------------------------------------------------------------- |
 | `Trigger`         | The trigger declaration: a flow id, a JSON input, a schedule, and an enabled flag.           |
+| `On`              | Events a flow can bind to, including pushes, pull requests, manual runs and cron schedules.  |
 | `Schedule`        | The reusable schedule half of a declaration: cron, timezone, and the two policies.           |
 | `Cron`            | Typed wrappers around Effect's cron: parse, next, previous, and a bounded occurrence search. |
 | `Overlap`         | The pure decision for an occurrence that arrives while a run is in flight.                   |

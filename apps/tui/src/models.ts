@@ -70,7 +70,7 @@ export interface Available {
   readonly environment: Record<string, string | undefined>
 }
 
-const hostOf = (environment: NodeJS.ProcessEnv): Providers.Host => ({
+const hostOf = (environment: NodeJS.ProcessEnv, recheck = false): Providers.Host => ({
   environment,
   homeDirectory: homedir(),
   readFile: (path) => {
@@ -80,7 +80,7 @@ const hostOf = (environment: NodeJS.ProcessEnv): Providers.Host => ({
       return undefined
     }
   },
-  claudeCode: () => Providers.claudeCodeLogin(environment)
+  claudeCode: () => Providers.claudeCodeLogin(environment, { recheck })
 })
 
 const poolTransport = RequestExecutor.layer.pipe(
@@ -91,14 +91,16 @@ const poolTransport = RequestExecutor.layer.pipe(
   Layer.provide(FetchHttpClient.layer)
 )
 
+/** `recheck` asks Claude Code again instead of repeating a recent signed-out answer. */
 export const detect = (
   environment: NodeJS.ProcessEnv,
-  poolExecutor: Layer.Layer<RequestExecutor.RequestExecutor> = poolTransport
+  poolExecutor: Layer.Layer<RequestExecutor.RequestExecutor> = poolTransport,
+  recheck = false
 ): Effect.Effect<Available> =>
   Effect.gen(function*() {
     const base = detectWithoutClaude(environment)
     const [claude, poolSeat] = yield* Effect.all([
-      Effect.promise(() => Providers.claudeCode(hostOf(base.environment))),
+      Effect.promise(() => Providers.claudeCode(hostOf(base.environment, recheck))),
       NodeControl.accountPoolDefaultModel(base.environment).pipe(
         Effect.provide(poolExecutor),
         Effect.timeout(5000),
@@ -112,6 +114,29 @@ export const detect = (
     }
     return withModels(models, base.environment)
   })
+
+/** The two subscriptions a person can sign in to, each with what is still missing. */
+export interface Logins {
+  readonly codex: Providers.CodexSubscription
+  readonly claude: { readonly available: boolean; readonly reason: string; readonly setupHint: string }
+}
+
+/** Reads whether each login exists here, never its contents. A saved login can still be refused by its provider. */
+export const logins = (environment: NodeJS.ProcessEnv): Effect.Effect<Logins> => {
+  const host = hostOf(environment)
+  return Effect.all({
+    codex: Effect.promise(() => Providers.codexSubscription(host)),
+    claude: Effect.promise(() => Providers.claudeCode(host))
+  }, { concurrency: "unbounded" })
+}
+
+/**
+ * Whether the default model rests only on `SMITHERS_OPENAI_AUTH=chatgpt`. The
+ * variable opts in to a Codex login; it does not prove there is one.
+ */
+export const onlyOptedIn = (available: Available): boolean =>
+  available.models.some((model) => model.seat === available.defaultSeat) &&
+  available.models.every((model) => model.provider === "Codex subscription")
 
 /** The key-backed seats when a synchronous host is built without a startup scan. */
 export const detectWithoutClaude = (environment: NodeJS.ProcessEnv): Available => {

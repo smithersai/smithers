@@ -1,10 +1,15 @@
-import { Effect, Schema } from "effect"
+import { Effect, Layer, Redacted, Result, Schema, Stream } from "effect"
+import { FetchHttpClient } from "effect/http"
+import { once } from "node:events"
 import { readFileSync } from "node:fs"
+import { createServer } from "node:http"
 import { describe, expect, it } from "vitest"
 import type { ModelError } from "../src/ModelError.ts"
 import * as Events from "../src/ModelEvent.ts"
 import * as Request from "../src/ModelRequest.ts"
 import * as OpenAIChatCompletions from "../src/OpenAIChatCompletions.ts"
+import * as RequestExecutor from "../src/RequestExecutor.ts"
+import * as Route from "../src/Route.ts"
 
 const streamRequest = Request.ModelRequest.make({
   modelId: "qwen2.5:3b",
@@ -191,6 +196,129 @@ describe("OpenAIChatCompletions.protocol.body", () => {
 })
 
 describe("OpenAIChatCompletions.protocol.stream", () => {
+  const readToolStream = async (ending: "inline" | "trailing", continuation: string) => {
+    const chunk = (delta: unknown, usage: unknown, finish_reason: string | null = null) => ({
+      id: "chatcmpl-regression",
+      choices: [{ index: 0, delta, finish_reason }],
+      usage
+    })
+    const finalUsage = { completion_tokens: 5, total_tokens: 16 }
+    const frames = [
+      chunk({
+        content: "Checking.",
+        tool_calls: [{ index: 4, id: "call_weather", function: { name: "forecast", arguments: "{\"city\":\"Pa" } }]
+      }, {
+        prompt_tokens: 11,
+        completion_tokens: 1,
+        prompt_tokens_details: { cached_tokens: 3 },
+        cost: 0.002
+      }),
+      chunk({ tool_calls: [{ function: { arguments: continuation } }] }, {
+        completion_tokens: 4,
+        prompt_tokens_details: null
+      }),
+      chunk({}, ending === "trailing" ? undefined : finalUsage, "tool_calls"),
+      ...(ending === "trailing" ? [{ choices: [], usage: finalUsage }] : [])
+    ]
+    const requests: Array<string | undefined> = []
+    let sendRest: (() => void) | undefined
+    const server = createServer((request, response) => {
+      request.resume()
+      requests.push(request.url)
+      response.writeHead(200, { "content-type": "text/event-stream" })
+      // Hold back the continuation until the consumer sees the first live fragment.
+      response.write(`data: ${JSON.stringify(frames[0])}\n\n`)
+      sendRest = () => {
+        for (const frame of frames.slice(1)) response.write(`data: ${JSON.stringify(frame)}\n\n`)
+        response.end("data: [DONE]\n\n")
+      }
+    })
+    server.listen(0, "127.0.0.1")
+    await once(server, "listening")
+    try {
+      const address = server.address()
+      if (!address || typeof address === "string") throw new Error("Expected a TCP listener")
+      const route = Result.getOrThrow(Route.openaiChatCompatible({
+        id: "loopback",
+        providerName: "loopback",
+        baseUrl: `http://127.0.0.1:${address.port}`,
+        apiKey: Redacted.make("test-key")
+      }))
+      const request = Request.ModelRequest.make({
+        ...streamRequest,
+        messages: [Request.Message.user("Check Paris.")],
+        tools: [Request.ToolDefinition.make({ name: "forecast", description: "Weather", parameters: {} })]
+      })
+      const events: Array<Events.ModelEvent> = []
+      const result = await Effect.runPromise(
+        Route.toModel(route).pipe(
+          Effect.flatMap((model) =>
+            Stream.runForEach(model.stream(request), (event) =>
+              Effect.sync(() => {
+                events.push(event)
+                if (event.type === "tool-call-delta" && sendRest) {
+                  sendRest()
+                  sendRest = undefined
+                }
+              }))
+          ),
+          Effect.provide(Layer.provide(RequestExecutor.layer, FetchHttpClient.layer)),
+          Effect.timeout("10 seconds"),
+          Effect.result
+        )
+      )
+      expect(requests).toEqual(["/v1/chat/completions"])
+      return { events, result }
+    } finally {
+      server.closeAllConnections()
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+    }
+  }
+
+  it.each(["inline", "trailing"] as const)(
+    "settles an anonymous tool continuation and corrected %s usage through HTTP",
+    async (ending) => {
+      const { events, result } = await readToolStream(ending, "ris\"}")
+      Result.getOrThrow(result)
+      const { message, usage } = Events.settledMessage(events)
+      const args = JSON.stringify({ city: "Paris" })
+      expect(message.content).toEqual([
+        { type: "text", text: "Checking." },
+        { type: "tool-call", id: "call_weather", name: "forecast", arguments: args }
+      ])
+      expect(message).toMatchObject({ role: "assistant", responseId: "chatcmpl-regression", stopReason: "tool-calls" })
+      expect(usage).toEqual({ inputTokens: 11, cachedInputTokens: 3, outputTokens: 5, totalTokens: 16, costUsd: 0.002 })
+      expect(events.filter((event) => event.type === "settle")).toHaveLength(1)
+      expect(events.at(-1)?.type).toBe(ending === "trailing" ? "usage" : "settle")
+      // The end event repeats the whole argument and can hide a missing live delta.
+      expect(events.filter((event) => event.type === "tool-call-delta")).toEqual([
+        { type: "tool-call-delta", id: "call_weather", arguments: "{\"city\":\"Pa" },
+        { type: "tool-call-delta", id: "call_weather", arguments: "ris\"}" }
+      ])
+      expect(events.filter((event) => event.type === "tool-call-end")).toEqual([
+        { type: "tool-call-end", id: "call_weather", arguments: args }
+      ])
+    }
+  )
+
+  it.each(["inline", "trailing"] as const)("rejects incomplete tool arguments with %s usage", async (ending) => {
+    const { events, result } = await readToolStream(ending, "ris")
+    expect(Result.getFailure(result)).toMatchObject({
+      value: { code: "invalid_provider_output", message: "Invalid JSON input for streamed tool call forecast" }
+    })
+    expect(events.some((event) => event.type === "settle")).toBe(false)
+    const { message } = Events.settledMessage(events)
+    expect(message.stopReason).toBe("aborted")
+    expect(message.content.at(-1)).toEqual({
+      type: "tool-call",
+      id: "call_weather",
+      name: "forecast",
+      arguments: "{\"city\":\"Paris"
+    })
+    const next = Request.ModelRequest.make({ ...streamRequest, messages: [message, Request.Message.user("Try again")] })
+    expect(body(next).messages).toEqual([{ role: "user", content: "Try again" }])
+  })
+
   it("replays a recorded Gemini text completion and settles once", () => {
     expect(replayData(fixture("text.sse"))).toEqual([
       { type: "text-start", id: "text-0" },
@@ -341,6 +469,52 @@ describe("OpenAIChatCompletions.protocol.stream", () => {
     })
   })
 
+  const toolChunk = (...calls: ReadonlyArray<unknown>) =>
+    JSON.stringify({ choices: [{ delta: { tool_calls: calls } }] })
+
+  it.each([
+    { start: { index: 4, id: "weather" }, id: "weather" },
+    { start: {}, id: "tool-0" }
+  ])("attaches an anonymous argument fragment to the only open tool call ($id)", ({ start, id }) => {
+    expect(replayData([
+      toolChunk({ ...start, function: { name: "forecast", arguments: "{" } }),
+      toolChunk({ function: { arguments: "}" } }),
+      JSON.stringify({ choices: [{ finish_reason: "tool_calls" }] })
+    ])).toEqual([
+      { type: "tool-call-start", id, name: "forecast" },
+      { type: "tool-call-delta", id, arguments: "{" },
+      { type: "tool-call-delta", id, arguments: "}" },
+      { type: "tool-call-end", id, arguments: "{}" },
+      { type: "settle", stopReason: "tool-calls" }
+    ])
+  })
+
+  it("keeps named calls separate and rejects an ambiguous anonymous argument fragment", () => {
+    const [state, events] = step(
+      OpenAIChatCompletions.protocol.stream.initial(streamRequest),
+      toolChunk({ function: { name: "first" } }, { function: { name: "second", arguments: "{}" } })
+    )
+    expect(events).toEqual([
+      { type: "tool-call-start", id: "tool-0", name: "first" },
+      { type: "tool-call-start", id: "tool-1", name: "second" },
+      { type: "tool-call-delta", id: "tool-1", arguments: "{}" }
+    ])
+    expect(() => step(state, toolChunk({ function: { arguments: "{}" } }))).toThrow(/without a name/)
+  })
+
+  it.each([
+    { index: 5, function: { arguments: "{}" } },
+    { id: "other", function: { arguments: "{}" } },
+    { function: { arguments: null } }
+  ])("rejects a nameless call that cannot continue the open call (%#)", (call) => {
+    expect(() =>
+      replayData([
+        toolChunk({ index: 4, id: "weather", function: { name: "forecast" } }),
+        toolChunk(call)
+      ])
+    ).toThrow(/without a name/)
+  })
+
   it("recovers a tool call's index from its id when the delta omits the index", () => {
     const events = replayData([
       "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_a\",\"function\":{\"name\":\"lookup\"}}]}}]}",
@@ -439,6 +613,44 @@ describe("OpenAIChatCompletions.protocol.stream", () => {
     expect(error).toMatchObject({ code: "invalid_provider_output" })
   })
 
+  it("preserves partial usage until settlement and applies corrections field by field", () => {
+    const first = {
+      choices: [{ delta: { content: "hello" } }],
+      usage: { prompt_tokens: 11, completion_tokens: 1, prompt_tokens_details: { cached_tokens: 3 }, cost: 0.002 }
+    }
+    for (const details of [undefined, null, {}]) {
+      const events = replayData([
+        JSON.stringify(first),
+        JSON.stringify({
+          choices: [{ finish_reason: "stop" }],
+          usage: { completion_tokens: 4, total_tokens: 15, prompt_tokens_details: details }
+        })
+      ])
+      expect(events.filter((event) => event.type === "usage")).toEqual([{
+        type: "usage",
+        inputTokens: 11,
+        outputTokens: 4,
+        totalTokens: 15,
+        cachedInputTokens: 3,
+        costUsd: 0.002
+      }])
+    }
+  })
+
+  it("honors explicit zero corrections for cached tokens and cost", () => {
+    const events = replayData([
+      JSON.stringify({
+        choices: [{}],
+        usage: { prompt_tokens: 5, prompt_tokens_details: { cached_tokens: 3 }, cost: 0.002 }
+      }),
+      JSON.stringify({
+        choices: [{ finish_reason: "stop" }],
+        usage: { prompt_tokens_details: { cached_tokens: 0 }, cost: 0 }
+      })
+    ])
+    expect(Events.settledMessage(events).usage).toEqual({ inputTokens: 5, cachedInputTokens: 0, costUsd: 0 })
+  })
+
   it("reads the trailing usage-only chunk that follows the finish_reason chunk", () => {
     // Both Ollama and api.openai.com send one final choice-less chunk carrying
     // only `usage` after settlement, and nothing exercised that path.
@@ -513,8 +725,8 @@ describe("OpenAIChatCompletions.protocol.stream", () => {
   })
 
   it("opens a tool call the provider identified only by position", () => {
-    // A delta with neither an index nor an id starts the next call, and its id
-    // is synthesized from that position because there is nothing else to key on.
+    // A named delta with neither an index nor an id starts the next call.
+    // Its id is synthesized from that position.
     const events = replayData([
       "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"function\":{\"name\":\"lookup\",\"arguments\":\"{}\"}}]}}]}",
       "{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}"

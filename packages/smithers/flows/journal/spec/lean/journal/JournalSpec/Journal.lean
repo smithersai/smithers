@@ -193,23 +193,21 @@ def above (after : Option Nat) (entries : List Entry) : List Entry :=
   | none => entries
   | some cursor => entries.filter (cursor < ·.seq)
 
-/-- `entries`: one page above the cursor, or `compacted` when the cursor is below the floor. -/
+/-- A descending page with another retained row has not reached the compaction floor. -/
 def readPage (after : Option Nat) (limit : Nat) (descending : Bool) (journal : Journal) : Outcome :=
   let behind (floor : Nat) : Bool :=
     match after with
     | none => 0 < floor
     | some cursor => cursor + 1 < floor
+  let rows := above after journal.entries
+  let rows := if descending then rows.reverse else rows
+  let more : Bool := limit < rows.length
+  let page := Outcome.page (rows.take limit) more
   match compactionFloor journal.checkpoints with
   | some floor =>
-    if behind floor then .failed "compacted" (some floor)
-    else
-      let rows := above after journal.entries
-      let rows := if descending then rows.reverse else rows
-      .page (rows.take limit) (limit < rows.length)
-  | none =>
-    let rows := above after journal.entries
-    let rows := if descending then rows.reverse else rows
-    .page (rows.take limit) (limit < rows.length)
+    if behind floor && !(descending && more) then .failed "compacted" (some floor)
+    else page
+  | none => page
 
 /-- One call. -/
 def step (config : Config) (op : Op) (journal : Journal) : Outcome × Journal :=
@@ -239,5 +237,18 @@ def fold {σ : Type} (apply : σ → Entry → σ) (state : σ) (entries : List 
 /-- Replay from a checkpoint: its state, then every entry after it. -/
 def replayFrom {σ : Type} (apply : σ → Entry → σ) (state : σ) (seq : Nat) (entries : List Entry) : σ :=
   fold apply state (entries.filter (seq < ·.seq))
+
+theorem run_append (config : Config) (first second : List Op) (journal : Journal) :
+    run config (first ++ second) journal =
+      (let (outputs, next) := run config first journal
+       let (more, final) := run config second next
+       (outputs ++ more, final)) := by
+  induction first generalizing journal with
+  | nil => simp [run]
+  | cons op ops ih =>
+    simp only [List.cons_append, run]
+    cases step config op journal with
+    | mk outcome next =>
+      rw [ih]
 
 end JournalSpec

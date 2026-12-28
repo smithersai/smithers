@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- `SyncClient.subscribe` now propagates a `compacted` failure from `apply`
+  unchanged during replay and live follow. Previously it could call
+  `onResync` and advance both cursors past the failed entry.
 - One journal entry larger than `maxFrameBytes` no longer fails a whole
   workspace read or workspace subscription
   ([#4558](https://github.com/smithersai/smithers/issues/4558)). The server

@@ -25,6 +25,29 @@ it("consumes opaque host input once and keeps parse errors generic", () => {
   }
 })
 
+it("accepts a read-only handoff at the packet size limit and rejects invalid fields without falling back", () => {
+  const readOnly = { url: endpoint, read: "fixture" }
+  const packet = JSON.stringify(readOnly).padEnd(81920)
+  const host = takeCache({ SMITHERS_CACHE_PEER: packet }).cacheHost
+  expect(host.read()).toBe("fixture")
+  expect(host.write()).toBeUndefined()
+
+  for (
+    const invalid of [
+      packet + " ",
+      JSON.stringify({ ...readOnly, url: 0 }),
+      JSON.stringify({ ...readOnly, url: "  " }),
+      JSON.stringify({ ...readOnly, read: null }),
+      JSON.stringify({ ...readOnly, read: "  " }),
+      JSON.stringify({ ...readOnly, write: false })
+    ]
+  ) {
+    const input = { SMITHERS_CACHE_PEER: invalid, SMITHERS_CACHE_URL: endpoint, SMITHERS_CACHE_TOKEN: "unused" }
+    expect(() => takeCache(input)).toThrow(/^Invalid cache connection$/)
+    expect(input).toEqual({})
+  }
+})
+
 it("keeps login credentials on the issuing host, repository and stage", () => {
   const host = { peer: true, loginRepo: "org/example", read: () => "login", write: () => undefined }
   const result = connection(host, endpoint, repo, {})

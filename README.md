@@ -29,6 +29,28 @@ Smithers runs coding-agent backpressure as a typed **flow** on [Effect 4](https:
 1. **Plan before running.** `Action.make` declares pure schemas without implementation code. `Flow.make` runs once in memory over inert placeholders (`Plan.Node.bindPlanned`) and builds a step graph you can print before opening a database or spending a token.
 2. **Identify steps by what they read, not where they sit.** Opt-in steps declare an `idempotencyKey`, a hard `fileBoundary`, an `implementationVersion` attested in `toLayer`, and `Action.layerCacheEnvironment`. Downstream keys hash settled upstream output bytes, so appending a step or rerunning an upstream step with identical bytes keeps eligible work instead of restarting from step 1.
 
+## Start in your terminal
+
+Run a coding agent in a repository you already have. You need Node.js 26.15.1 or later and a model login.
+
+```bash
+npm install -g @smthrs/cli@1.0.0-rc.29
+codex login
+export SMITHERS_OPENAI_AUTH=chatgpt
+cd path/to/your/repo
+smthrs tui
+```
+
+The `export` line opts in to your Codex login. With a Claude Code login or a provider API key, skip both Codex lines and [connect that model](https://smithers.sh/docs/local-quickstart/#connect-a-model).
+
+Ask for something you can check:
+
+```text
+Find an untested edge case, add a test for it, then run the tests and show me the result.
+```
+
+The agent edits files and runs commands without asking. Start with `smthrs tui --approve ask` to confirm each one.
+
 ## Change a flow and keep the work
 
 Zero build step on Node.js 22.19+ (using the published release candidate and its Effect peer):

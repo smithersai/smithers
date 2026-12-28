@@ -53,6 +53,8 @@ export const parse = (args: ReadonlyArray<string>) =>
       stage: { type: "string" },
       remote: { type: "string" },
       workers: { type: "string" },
+      "output-machine": { type: "string" },
+      "output-root": { type: "string" },
       "no-cache": { type: "boolean" },
       json: { type: "boolean" },
       help: { type: "boolean" }

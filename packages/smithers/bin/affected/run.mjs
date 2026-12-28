@@ -60,13 +60,31 @@ export async function affected() {
   throw Error("Could not start the affected worker")
 }
 
+// A failed poll invalidates the previous fingerprint. After recovery even
+// identical contents need a fresh check to clear the failure.
+export function watchChanges() {
+  let last, failure
+  return () => {
+    try {
+      const current = fingerprint(true)
+      failure = undefined
+      if (last === current) return false
+      last = current
+      return true
+    } catch (error) {
+      last = undefined
+      if (failure === error.message) return false
+      failure = error.message
+      throw error
+    }
+  }
+}
+
 export async function run(watch) {
-  let last
+  const changed = watchChanges()
   do {
     try {
-      const current = watch ? fingerprint(true) : ""
-      if (last !== current) {
-        last = current
+      if (!watch || changed()) {
         const result = await affected()
         if (result.error) throw Error(result.error)
         console.log(JSON.stringify(result))

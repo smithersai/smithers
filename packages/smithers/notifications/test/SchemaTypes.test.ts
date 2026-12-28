@@ -50,6 +50,19 @@ describe("schema exports name their decoded type", () => {
   })
 })
 
+describe("notification delivery literals", () => {
+  it("accepts steer delivery and rejects queue delivery for HumanSteer", () => {
+    expect(Schema.decodeUnknownSync(Notification.HumanSteer)(humanSteer)).toEqual(humanSteer)
+    expect(() => Schema.decodeUnknownSync(Notification.HumanSteer)({ ...humanSteer, delivery: "queue" })).toThrow()
+  })
+
+  it("accepts queue delivery and rejects steer delivery for HumanFollowup", () => {
+    expect(Schema.decodeUnknownSync(Notification.HumanFollowup)(humanFollowup)).toEqual(humanFollowup)
+    expect(() => Schema.decodeUnknownSync(Notification.HumanFollowup)({ ...humanFollowup, delivery: "steer" }))
+      .toThrow()
+  })
+})
+
 describe("Notification.humanSteer", () => {
   it("builds a person's steer to a run's own lineage, with attribution only when given", () => {
     const payload = { kind: "Message", body: "Use tabs" }
@@ -70,5 +83,18 @@ describe("Notification.humanSteer", () => {
     })
     expect(attributed.provenance.attribution).toEqual({ login: "ben" })
     expect(Schema.decodeUnknownSync(Notification.Notification)(attributed)).toEqual(attributed)
+  })
+})
+
+describe("Notification.Provenance", () => {
+  it("rejects a negative source turn", () => {
+    expect(() =>
+      Schema.decodeUnknownSync(Notification.Provenance)({
+        sourceRunId: "run",
+        sourceLineageId: "run/root",
+        sourceTurn: -1,
+        sourceActor: "person:ben"
+      })
+    ).toThrow()
   })
 })

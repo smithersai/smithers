@@ -87,7 +87,9 @@ it("retains a recovery backup when restoration cannot open the destination", asy
 })
 
 it("reports directory permission drift and restores its original mode", async () => {
-  await Fs.mkdir(join(root, "out"), { mode: 0o755 })
+  await Fs.mkdir(join(root, "out"))
+  // Force a distinct initial mode even when the parent process uses umask 077.
+  await Fs.chmod(join(root, "out"), 0o755)
   const before = (await Fs.stat(join(root, "out"))).mode & 0o777
   const error = await Effect.runPromise(Effect.flip(Compose.checkGenerator({ workspaceRoot: root }, {
     changes: ["out"],

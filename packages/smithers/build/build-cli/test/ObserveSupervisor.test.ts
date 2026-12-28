@@ -697,11 +697,27 @@ describe("smthrs-observe and signals faster than a call", () => {
     const base = await Fs.realpath(await Fs.mkdtemp(Path.join(Os.tmpdir(), "smthrs-observe-slow-storm-")))
     temporary.push(base)
     const script = Path.join(base, "storm.py")
-    await Fs.writeFile(script, signalling)
-    const timer = String(survivedTimer())
+    // A periodic timer can leave gaps long enough to make progress on a loaded CPU.
+    // Real-time signals queue individually, so the same signal is still pending at
+    // each delivery through the recorder's first 1,000 stops, regardless of CPU speed.
+    await Fs.writeFile(
+      script,
+      String.raw`
+import os, signal, sys
+sig = signal.SIGRTMIN
+signal.signal(sig, lambda sig, frame: None)
+signal.pthread_sigmask(signal.SIG_BLOCK, {sig})
+for i in range(1200): os.kill(os.getpid(), sig)
+signal.pthread_sigmask(signal.SIG_UNBLOCK, {sig})
+for i in range(20000): os.stat(sys.argv[1])
+print("done")
+`
+    )
+    const plain = spawnSync("python3", [script, script], { encoding: "utf8", timeout: 5_000 })
+    expect(plain.status, plain.stderr).toBe(0)
+    expect(plain.stdout).toBe("done\n")
     // One processor this test may use, shared with five busy loops: the program and the recorder get a sixth of
-    // it, and the recorder takes signal stops a few times more slowly. A rule of so many stops a second never ended
-    // this run. With this timer the program ends unrecorded on a processor of its own (the test above).
+    // it, and the recorder takes signal stops a few times more slowly. A rate threshold alone can miss the storm.
     const cpu = /^Cpus_allowed_list:\s*(\d+)/m.exec(NodeFs.readFileSync("/proc/self/status", "utf8"))![1]!
     const busy = [0, 1, 2, 3, 4].map(() =>
       spawn("taskset", ["-c", cpu, "sh", "-c", "while :; do :; done"], { stdio: "ignore" })
@@ -709,7 +725,7 @@ describe("smthrs-observe and signals faster than a call", () => {
     try {
       const trace = Path.join(base, "trace")
       const started = Date.now()
-      const run = spawnSync("taskset", ["-c", cpu, supervisor!, trace, "--", "python3", script, timer, script], {
+      const run = spawnSync("taskset", ["-c", cpu, supervisor!, trace, "--", "python3", script, script], {
         encoding: "utf8",
         timeout: 90_000
       })
@@ -717,7 +733,10 @@ describe("smthrs-observe and signals faster than a call", () => {
       expect(run.status).not.toBe(0)
       expect(Date.now() - started).toBeLessThan(10_000)
       const lines = NodeFs.readFileSync(trace, "utf8").split("\n")
-      expect(ObservedReads.read(() => lines, base).refusals).toContain(ObservedReads.signalStorm)
+      const observed = ObservedReads.read(() => lines, base)
+      expect(observed.refusals).toContain(ObservedReads.signalStorm)
+      expect(observed.signalStops).toBeGreaterThanOrEqual(100)
+      expect(lines.filter((line) => line !== "").at(-1)).toMatch(/^\d+ \+\+\+ complete \+\+\+$/)
     } finally {
       for (const loop of busy) loop.kill("SIGKILL")
     }

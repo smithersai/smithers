@@ -50,6 +50,31 @@ const ran = inspection([
   step("root.never", "app/Never", "skipped", { ran: false })
 ])
 
+it("never retries across an irreversible write whose receipt was lost, even after the run failed", () => {
+  const failed = {
+    ...ran,
+    run: {
+      ...ran.run,
+      failure: {
+        tag: "@smthrs/flow/IrreversibleRetryRequiresIdempotencyKey",
+        message: "[object]",
+        action: "app/Work",
+        attempts: 1,
+        retryable: false
+      }
+    }
+  }
+  for (const from of [undefined, "app/Load", "root.work"]) {
+    expect(RetryStep.selectForExecution("run-1", failed, from)).toMatchObject({
+      _tag: "Refused",
+      reason: expect.stringContaining("Check the destination")
+    })
+  }
+  const other = { ...failed.run.failure, tag: "app/Failure", message: failed.run.failure.tag }
+  expect(RetryStep.selectForExecution("run-1", { ...ran, run: { ...ran.run, failure: other } }, undefined))
+    .toEqual({ _tag: "Step", nodeId: "root.work" })
+})
+
 describe("RetryStep.select", () => {
   it("starts from the last action step that failed when no step is named", () => {
     expect(RetryStep.select("run-1", ran, undefined)).toEqual({ _tag: "Step", nodeId: "root.work" })
@@ -103,5 +128,57 @@ describe("RetryStep.select", () => {
       _tag: "Refused",
       reason: "run run-1 ran app/Finish 2 times; name one node: root.finish.a, root.finish.b"
     })
+  })
+})
+
+describe("RetryStep.selectForExecution", () => {
+  it("refuses a completed retry point when a parallel action has an unknown outcome", () => {
+    const interrupted = { ...step("root.c", "Blocked", "running", { ran: false }), settledAtMs: null }
+    const cancelled = inspection([step("root.a", "First"), step("root.b", "Second"), interrupted])
+    for (const name of ["First", "root.b"]) {
+      expect(RetryStep.selectForExecution("cancelled", cancelled, name)).toEqual({
+        _tag: "Refused",
+        reason:
+          "run cancelled scheduled Blocked (root.c) but recorded no finished attempt. Retrying could repeat completed work. Check the journal and external effects before starting a new run."
+      })
+    }
+  })
+
+  it("names every unknown outcome instead of suggesting another step after cancellation", () => {
+    const interrupted = { ...step("root.c", "Blocked", "running", { ran: false }), settledAtMs: null }
+    const other = { ...step("root.d", null, "running", { ran: false }), settledAtMs: null }
+    const source = inspection([step("root.a", "First"), interrupted, other])
+    for (const name of [undefined, "Blocked", "root.c", "root.d", "First", "Missing"]) {
+      const result = RetryStep.selectForExecution("cancelled", source, name)
+      expect(result).toMatchObject({
+        _tag: "Refused",
+        reason: expect.stringContaining("scheduled Blocked (root.c), root.d")
+      })
+      expect(result).toMatchObject({ reason: expect.stringContaining("Check the journal and external effects") })
+    }
+  })
+
+  it("preserves selection diagnostics and intentional replay when the run is fully settled", () => {
+    const source = inspection([step("root.a", "First")])
+    for (const name of ["First", "root.a", "Missing", undefined]) {
+      expect(RetryStep.selectForExecution("settled", source, name)).toEqual(
+        RetryStep.select("settled", source, name)
+      )
+    }
+  })
+
+  it("refuses the default failed step when an unnamed action has an unknown outcome", () => {
+    const interrupted = { ...step("root.a", null, "running", { ran: false }), settledAtMs: null }
+    const source = inspection([step("root.work", "Work", "failed"), interrupted])
+    expect(RetryStep.selectForExecution("failed", source, undefined)).toMatchObject({
+      _tag: "Refused",
+      reason: expect.stringContaining("scheduled root.a")
+    })
+  })
+
+  it("ignores an open structural node when the action outcomes are known", () => {
+    const parent = { ...step("root", null, "running", { kind: "All", ran: false }), settledAtMs: null }
+    const source = inspection([parent, step("root.work", "Work", "failed")])
+    expect(RetryStep.selectForExecution("failed", source, undefined)).toEqual({ _tag: "Step", nodeId: "root.work" })
   })
 })

@@ -3,10 +3,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { afterEach, describe, expect, it } from "vitest"
-import { dispatchAlerts } from "../src/canary/alerts.ts"
+import { dispatchAlerts, drainAlerts } from "../src/canary/alerts.ts"
 import { parseCliArgs } from "../src/canary/cli.ts"
 import { evaluateTransitions, SqliteCanaryStore, type CanarySql } from "../src/canary/state.ts"
-import type { CanaryFetch, CanaryReport, ProbeAlertState, ProbeResult } from "../src/canary/types.ts"
+import type { CanaryAlertBatch, CanaryFetch, CanaryReport, ProbeAlertState, ProbeResult } from "../src/canary/types.ts"
 
 const makeProbe = (id: string, ok: boolean, error?: string): ProbeResult => ({
   id,
@@ -139,6 +139,80 @@ describe("Canary anti-flap state machine & SQLite store", () => {
     expect(store.listRuns(50)).toHaveLength(4)
     expect(store.listAlerts(50)).toHaveLength(3)
     expect(store.getLatestRun()?.timestampMs).toBe(t0 + 2_700_000)
+  })
+
+  it("keeps unconfigured alerts available when a channel is added later", async () => {
+    const db = new DatabaseSync(":memory:")
+    openDbs.push(db)
+    const store = new SqliteCanaryStore(makeSqliteAdapter(db), { failThreshold: 1 })
+    const report = makeReport(300_000, [makeProbe("api", false)])
+    const { alertBatch } = store.recordRun(report)
+    // Legacy alerts may have only the run history for their original report.
+    db.prepare("DELETE FROM canary_meta WHERE k = ?").run(`alert-report:${alertBatch!.alertId}`)
+    expect(await drainAlerts(store, 300_000, {})).toEqual([])
+    expect(store.listAlerts()[0]?.deliveryStatus).toBe("unconfigured")
+    expect(store.pendingAlerts()[0]?.report).toEqual(report)
+    const receipts = await drainAlerts(store, 600_000, { email: async (batch) => batch.alertId === alertBatch!.alertId })
+    expect(receipts).toEqual([{ channel: "email", ok: true, status: null }])
+    expect(store.pendingCount()).toBe(0)
+  })
+
+  it("drains eight outstanding alerts per channel across an outage, restart and catch-up", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "canary-outbox-"))
+    tempDirs.push(dir)
+    const path = join(dir, "state.sqlite")
+    const openStore = () => {
+      const db = new DatabaseSync(path)
+      openDbs.push(db)
+      return new SqliteCanaryStore(makeSqliteAdapter(db), { failThreshold: 1, maxHistoryRuns: 2 })
+    }
+    const reports = Array.from({ length: 20 }, (_, i) =>
+      makeReport((i + 1) * 300_000, [makeProbe("api", i % 2 === 1)]))
+    const ids: Array<string> = []
+    const emails: Array<string> = []
+    const attempts: Array<string> = []
+    const accepted: Array<string> = []
+    let available = false
+    const config = {
+      webhookUrl: "https://notify.invalid/hook",
+      email: async (batch: CanaryAlertBatch) => {
+        emails.push(batch.alertId)
+        return true
+      },
+    }
+    const transport: CanaryFetch = async (_, init) => {
+      const body = JSON.parse(init?.body ?? "{}")
+      attempts.push(body.alertId)
+      if (available) accepted.push(body.at)
+      return new Response(null, { status: available ? 204 : 503 })
+    }
+
+    let store = openStore()
+    for (const report of reports.slice(0, 10)) {
+      ids.push(store.recordRun(report).alertBatch!.alertId)
+      await drainAlerts(store, report.timestampMs, config, transport)
+      if (ids.length === 8) {
+        openDbs.pop()!.close()
+        store = openStore()
+      }
+    }
+    expect(emails).toEqual(ids)
+    expect(attempts).toEqual(Array(10).fill(ids[0]))
+    expect(store.pendingCount()).toBe(10)
+    expect(await drainAlerts(store, 3_000_001, { email: config.email }, transport)).toEqual([])
+    expect(store.pendingCount()).toBe(10)
+
+    // New work arrives before the webhook returns. Each channel has its own page.
+    for (const report of reports.slice(10)) ids.push(store.recordRun(report).alertBatch!.alertId)
+    available = true
+    for (const [tick, emailCount, webhookCount] of [[1, 18, 8], [2, 20, 16], [3, 20, 20]] as const) {
+      await drainAlerts(store, 6_000_000 + tick, config, transport)
+      expect(emails).toEqual(ids.slice(0, emailCount))
+      expect(accepted).toEqual(reports.slice(0, webhookCount).map((r) => r.startedAt))
+      expect(store.pendingCount()).toBe(20 - webhookCount)
+    }
+    expect(attempts.slice(10)).toEqual(ids)
+    expect(await drainAlerts(store, 6_000_004, config, transport)).toEqual([])
   })
 
   it("dispatches webhook, Slack, and Telegram alerts and redacts secrets on errors", async () => {

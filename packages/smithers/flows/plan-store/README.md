@@ -2,9 +2,8 @@
 
 Release candidate scope, host requirements and compatibility review are defined in the [library support policy](https://github.com/smithersai/smithers/blob/main/RELEASE_SUPPORT.md).
 
-This package declares `effect` as an exact `4.1.1` peer dependency. Install one
-`effect` release at that version so all Smithers packages share one Effect
-runtime.
+The `effect` peer range is `^4.1.1`. This workspace tests `4.1.1`.
+Use one copy of `effect` across the application so services share a runtime.
 
 **Documentation:** https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/plan-store/docs
 
@@ -32,6 +31,12 @@ composition adds are on the
 [installation page](https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/plan-store/docs/installation.md).
 
 ## Record a plan and read it back
+
+For the Node.js example, install its direct dependencies and SQLite driver:
+
+```bash
+npm install @smthrs/database@next @smthrs/plan@next @effect/platform-node @effect/sql-sqlite-node
+```
 
 ```ts
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto"

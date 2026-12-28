@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import { afterEach, describe, expect, test } from "bun:test";
-import { installDarkThemeStyles, removeDarkThemeStyles } from "./theme-test-utils";
+import { installDarkThemeStyles, paper, removeDarkThemeStyles } from "./theme-test-utils";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseStackTrace, StackTrace, type StackFrameData } from "../src/artifacts/StackTrace";
@@ -103,6 +103,6 @@ describe("StackTrace", () => {
     document.documentElement.dataset.theme = "dark";
     await render(<StackTrace frames={frames} defaultOpen />);
     const element = container!.querySelector<HTMLElement>("[data-slot=stack-trace]")!;
-    expect(getComputedStyle(element).backgroundColor).toBe("#131b1a");
+    expect(getComputedStyle(element).backgroundColor).toBe(paper.dark.surface);
   });
 });

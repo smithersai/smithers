@@ -45,6 +45,53 @@ const carets = () =>
 const BEN: Collaborator = { id: "conn-ben", name: "ben", anchor: 2, head: 2 };
 
 describe("CodeEditor", () => {
+  test("keeps CRLF text, edit bases and both directions of the selection in file offsets", async () => {
+    const edits: Array<[string, { readonly base: string; readonly selection: FieldSelection }]> = [];
+    const selections: FieldSelection[] = [];
+    const text = "a\r\nb\r\nc";
+    await render(
+      <CodeEditor
+        value={text}
+        collaborators={[{ ...BEN, anchor: 4, head: 3 }]}
+        onChange={(value, edit) => edits.push([value, edit])}
+        onSelectionChange={(selection) => selections.push(selection)}
+      />,
+    );
+    expect(view().state.doc.toString()).toBe("a\nb\nc");
+    expect(container!.querySelector(".sui-collaborator-selection")!.textContent).toBe("b");
+    expect(edits).toEqual([]);
+    await act(async () => view().dispatch({ selection: { anchor: 5, head: 2 } }));
+    expect(selections).toEqual([{ anchor: 7, head: 3 }]);
+    await act(async () => view().dispatch({ changes: { from: 3, insert: "!" }, selection: { anchor: 4 } }));
+    await act(async () => view().dispatch({ changes: { from: 4, insert: "\n" }, selection: { anchor: 5 } }));
+    expect(edits).toEqual([
+      ["a\r\nb!\r\nc", { base: text, selection: { anchor: 5, head: 5 } }],
+      ["a\r\nb!\r\n\r\nc", { base: "a\r\nb!\r\nc", selection: { anchor: 7, head: 7 } }],
+    ]);
+  });
+
+  test("maps a remote CRLF edit and accepts an endings-only update without echoing either", async () => {
+    const edits: Array<[string, string]> = [];
+    const onChange = (value: string, { base }: { base: string }) => void edits.push([value, base]);
+    await render(<CodeEditor value={"a\nb"} onChange={onChange} />);
+    await act(async () => view().dispatch({ selection: { anchor: 2, head: 3 } }));
+    await render(<CodeEditor value={"x\r\na\r\nb"} onChange={onChange} />);
+    const mixed = "x\na\r\nb";
+    await render(<CodeEditor value={mixed} onChange={onChange} />);
+    expect(view().state.doc.toString()).toBe("x\na\nb");
+    expect([view().state.selection.main.anchor, view().state.selection.main.head]).toEqual([4, 5]);
+    expect(edits).toEqual([]);
+    await act(async () => view().dispatch({ changes: [{ from: 0, insert: ">" }, { from: 4, to: 5, insert: "B" }] }));
+    expect(edits).toEqual([[">x\na\r\nB", mixed]]);
+  });
+
+  test("keeps two breaks when deleting the text between a lone CR and a lone LF", async () => {
+    const edits: string[] = [];
+    await render(<CodeEditor value={"a\rb\nc"} onChange={(value) => edits.push(value)} />);
+    await act(async () => view().dispatch({ changes: { from: 2, to: 3 } }));
+    expect(edits).toEqual(["a\r\n\nc"]);
+  });
+
   test("says what the person typed, with the text it was typed on and the selection after", async () => {
     const edits: Array<[string, { readonly base: string; readonly selection: FieldSelection }]> = [];
     const selections: Array<FieldSelection> = [];

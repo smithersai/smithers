@@ -101,9 +101,10 @@ const nonceOf = (srcdoc: string) => new RegExp(`${ViewCsp.nonceAttribute}="([^"]
 /** Plays the frame's `terminal/initialize` and returns the port the page transferred, with what arrives on it. */
 async function handshake(options: { readonly nonce?: string; readonly source?: unknown; readonly data?: unknown } = {}) {
   const frameWindow = iframe().contentWindow!;
-  const posted: Array<{ message: any; transfer: Array<MessagePort> }> = [];
-  frameWindow.postMessage = ((message: unknown, _origin: string, transfer: Array<MessagePort>) =>
-    posted.push({ message, transfer })) as typeof frameWindow.postMessage;
+  const posted: Array<{ message: unknown; transfer: Transferable[] }> = [];
+  frameWindow.postMessage = (message: unknown, _origin?: string | WindowPostMessageOptions, transfer: Transferable[] = []) => {
+    posted.push({ message, transfer });
+  };
   await act(async () => {
     window.dispatchEvent(
       new MessageEvent("message", {
@@ -114,6 +115,7 @@ async function handshake(options: { readonly nonce?: string; readonly source?: u
     );
   });
   const port = posted[0]?.transfer[0];
+  if (port !== undefined && !("start" in port)) throw new Error("expected a message port");
   const received: Array<any> = [];
   if (port !== undefined) port.onmessage = (event) => received.push(event.data);
   return { posted, port, received };
@@ -179,6 +181,44 @@ describe("TerminalFrame frames the terminal", () => {
     expect(rendered.writers).toHaveLength(2);
     const mounted = root!;
     await act(async () => mounted.unmount());
+    root = undefined;
+    expect(rendered.teardowns).toEqual([0, 1]);
+  });
+
+  test("reconnects when its document loads again in a new window, as moving the iframe does", async () => {
+    const rendered = await render();
+    const first = await handshake();
+    const firstNonce = nonceOf(iframe().srcdoc);
+    const load = () => act(async () => {
+      iframe().dispatchEvent(new Event("load"));
+    });
+    // An initial load can land after the handshake and must not reset it.
+    await load();
+    expect(rendered.teardowns).toEqual([]);
+    expect(rendered.writers).toHaveLength(1);
+    // happy-dom loads no frames, so the new window a browser would create is played here.
+    Object.defineProperty(iframe(), "contentWindow", { configurable: true, value: { postMessage() {} } });
+    await load();
+    expect(nonceOf(iframe().srcdoc)).not.toBe(firstNonce);
+    expect(rendered.teardowns).toEqual([0]);
+    expect((await handshake({ nonce: firstNonce })).posted).toEqual([]);
+    const second = await handshake();
+    expect(second.posted).toHaveLength(1);
+    expect(rendered.teardowns).toEqual([0]);
+    expect(rendered.writers).toHaveLength(2);
+    await send(first.port!, "terminal/input", { data: "stale" });
+    await send(second.port!, "terminal/input", { data: "fresh" });
+    expect(rendered.inputs).toEqual(["fresh"]);
+    await act(async () => {
+      rendered.writers[0]!.output("stale");
+      rendered.writers[1]!.output("fresh");
+      await tick();
+    });
+    expect(second.received.map((message) => new TextDecoder().decode(message.params.bytes))).toEqual(["fresh"]);
+    expect(first.received).toEqual([]);
+    expect((await handshake()).posted).toEqual([]);
+    expect(rendered.writers).toHaveLength(2);
+    await act(async () => root!.unmount());
     root = undefined;
     expect(rendered.teardowns).toEqual([0, 1]);
   });

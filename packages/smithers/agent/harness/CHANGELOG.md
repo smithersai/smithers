@@ -4,6 +4,9 @@
 
 ### Added
 
+- An offline eval report, pinned public datasets and Smithers workflow
+  cases in the repository under `benchmarks/frontier`.
+
 - `QuickJSVariant` on the root: the `Variant` seam, `layerVariant`,
   `loadModule`, `cacheSuccessful` and the new `compiledModule`, the named
   build's module compiled once and shared by every QuickJS realm. The

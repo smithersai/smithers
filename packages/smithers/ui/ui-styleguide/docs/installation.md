@@ -26,8 +26,8 @@ From another package in the same workspace, name it as a workspace dependency:
 pnpm install
 ```
 
-There is nothing else to install. The package declares no dependencies, no peer
-dependencies, and no devDependencies, so a copy of
+The package has no runtime or peer dependencies. Shiki supplies generator
+inputs and Playwright runs the browser tests. A copy of
 [`src/`](https://github.com/smithersai/smithers/tree/main/packages/smithers/ui/ui-styleguide/src)
 is self-contained if you would rather vendor it than depend on it.
 
@@ -87,17 +87,11 @@ to include in a browser bundle and safe to import during server-side rendering.
 
 ## Cost
 
-Importing the barrel builds the sheets as module-level strings:
-`workflowUiThemeCss` (33 KB), `workflowUiLayoutCss` (2 KB), their join as
-`workflowUiStyles` (35 KB), and the sheet behind `standaloneThemeCss()` (26 KB).
-All of them come from the same frozen registry snapshot, taken once at module
-evaluation, so repeat calls cost nothing and the two theme surfaces cannot
-disagree about a selected theme.
-
-A host that ships only one palette can cut that. See
-[Pin a palette](./guides/pin-a-palette.md).
+The barrel builds stylesheet strings once at module evaluation. All sheets
+use the same frozen Paper registry. Passing `palettes: ["paper"]` to
+`themeCss()` validates the key and produces the same
+[Paper stylesheet](./guides/pin-a-palette.md).
 
 ## Next step
 
-Build a themed page with a working palette and mode switcher in the
-[Quickstart](./quickstart.md).
+[Embed Paper and select a mode](./quickstart.md).

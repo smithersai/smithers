@@ -1,5 +1,5 @@
 import { BrowserCollectionCoordinator, createBrowserWASQLitePersistence } from "@tanstack/browser-db-sqlite-persistence"
-import { Effect, Exit, Layer, Logger, Metric, References, Scope } from "effect"
+import { Cause, Effect, Exit, Layer, Logger, Metric, Option, References, Scope } from "effect"
 import { afterEach, describe, expect, test } from "vitest"
 import type { Outbox } from "../src/index.ts"
 import { Collection, Persistence } from "../src/index.ts"
@@ -62,6 +62,7 @@ const program = async (
     Layer.provideMerge(Layer.mergeAll(
       Logger.layer([recorder]),
       Layer.succeed(References.MinimumLogLevel, "Debug"),
+      Layer.succeed(Collection.TelemetryKinds, ["notes", "tasks", "runs", "issue-summaries"]),
       Layer.succeed(Metric.MetricRegistry, on.metrics as never)
     ))
   )
@@ -70,17 +71,20 @@ const program = async (
     Effect.runPromise(effect.pipe(Effect.provide(context), Scope.provide(within)))
   return {
     lines,
-    collection: (collection: string, options: { readonly scope?: Scope.Scope; readonly throws?: boolean } = {}) =>
+    collection: (
+      collection: string | undefined,
+      options: { readonly scope?: Scope.Scope; readonly throws?: boolean; readonly cleanup?: () => void } = {}
+    ) =>
       run(
         Collection.make(
           Note,
           {
-            id: collection,
+            ...(collection === undefined ? {} : { id: collection }),
             getKey: (row: Note) => row.id,
             sync: {
               sync: () => {
                 if (options.throws === true) throw new Error("the source broke")
-                return () => undefined
+                return options.cleanup ?? (() => undefined)
               }
             }
           } as never,
@@ -114,9 +118,24 @@ const roles = (on: Device, collection: string, role: string) =>
   ).count
 
 describe("Persistence.reportRoles", () => {
+  test.each([undefined, "  "])("a persisted sync with a lock rejects an unusable id (%s)", async (id) => {
+    const app = await program(device())
+    await expect(app.collection(id)).rejects.toThrow("requires a nonempty id")
+    expect(await app.report()).toEqual({ writers: 0, watchers: 0 })
+  })
+
+  test("an interrupted lock request ends the election without reporting a source failure", async () => {
+    const interrupted = await program(device(), { lock: { ...silent, tryHold: () => Effect.interrupt } })
+    const notes = await interrupted.collection(id("notes"))
+    expect(await interrupted.report()).toEqual({ writers: 0, watchers: 0 })
+    expect(logged(interrupted.lines, "persisted sync failed")).toEqual([])
+    expect(notes.tanstack.status).not.toBe("error")
+  })
+
   test("logs a program's first roles in one Info line, each first role at Debug, and a later change at Info", async () => {
     const on = device()
-    const collections = [id("notes"), id("tasks"), id("runs")]
+    const kinds = ["notes", "tasks", "runs"]
+    const collections = kinds.map((kind) => `${kind}:${on.device}`)
     const writing = await program(on)
     for (const collection of collections) await writing.collection(collection)
     expect(await writing.report()).toEqual({ writers: 3, watchers: 0 })
@@ -128,20 +147,20 @@ describe("Persistence.reportRoles", () => {
     expect(logged(writing.lines, "persisted sync roles")).toEqual([{ level: "Info", writers: 3, watchers: 0 }])
     expect(logged(watching.lines, "persisted sync roles")).toEqual([{ level: "Info", writers: 0, watchers: 3 }])
     expect(logged(writing.lines, "persisted sync role")).toEqual(
-      collections.map((collection) => ({ level: "Debug", collection, role: "writer" }))
+      kinds.map((collection) => ({ level: "Debug", collection, role: "writer" }))
     )
     expect(logged(watching.lines, "persisted sync role")).toEqual(
-      collections.map((collection) => ({ level: "Debug", collection, role: "watcher" }))
+      kinds.map((collection) => ({ level: "Debug", collection, role: "watcher" }))
     )
 
     // The writing program closes: each collection's watcher takes its lock, a change logged at Info.
     await writing.close()
     await until(() => logged(watching.lines, "persisted sync role").length === 6)
     expect(logged(watching.lines, "persisted sync role").slice(3)).toEqual(
-      expect.arrayContaining(collections.map((collection) => ({ level: "Info", collection, role: "writer" })))
+      expect.arrayContaining(kinds.map((collection) => ({ level: "Info", collection, role: "writer" })))
     )
     // Every role counts, whatever its line's level.
-    for (const collection of collections) {
+    for (const collection of kinds) {
       expect({ writer: roles(on, collection, "writer"), watcher: roles(on, collection, "watcher") }).toEqual({
         writer: 2,
         watcher: 1
@@ -151,18 +170,35 @@ describe("Persistence.reportRoles", () => {
 
   test("a collection made after the report logs its first role at Info, and no report counts it", async () => {
     const on = device()
-    const first = id("notes")
-    const later = id("tasks")
     const alone = await program(on)
-    await alone.collection(first)
+    await alone.collection(`notes:${on.device}`)
     expect(await alone.report()).toEqual({ writers: 1, watchers: 0 })
-    await alone.collection(later)
+    await alone.collection(`tasks:${on.device}`)
     await until(() => logged(alone.lines, "persisted sync role").length === 2)
     expect(logged(alone.lines, "persisted sync role")).toEqual([
-      { level: "Debug", collection: first, role: "writer" },
-      { level: "Info", collection: later, role: "writer" }
+      { level: "Debug", collection: "notes", role: "writer" },
+      { level: "Info", collection: "tasks", role: "writer" }
     ])
     expect(await alone.report()).toEqual({ writers: 1, watchers: 0 })
+  })
+
+  test.each(["initial", "queued"])("a refused %s writer lock fails preload and finishes reporting", async (stage) => {
+    const lock: Outbox.Lock = {
+      tryHold: () => stage === "initial" ? Effect.die(new Error("not available")) : Effect.succeed(Option.none()),
+      hold: () => Effect.die(new Error("refused"))
+    }
+    const broken = await program(device(), { lock })
+    let cleanups = 0
+    const notes = await broken.collection(id("notes"), {
+      cleanup: () => {
+        cleanups++
+      }
+    })
+    const exit = await Effect.runPromiseExit(notes.preload.pipe(Effect.timeout(2_000)))
+    expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ _tag: "LoadFailed" })
+    expect(notes.tanstack.status).toBe("error")
+    expect(cleanups).toBe(stage === "queued" ? 1 : 0)
+    expect(await broken.report()).toEqual({ writers: 0, watchers: stage === "queued" ? 1 : 0 })
   })
 
   test("never waits for a collection whose source threw, whose database failed, or that closed before the lock answered", async () => {

@@ -42,7 +42,7 @@ export const repositoryHomeCss = `
 .sui-rh-skeleton-short { width:60%; }
 .sui-repository-home-apps { min-width:0; display:flex; flex-wrap:wrap; gap:8px; }
 .sui-repository-home-apps > .sui-repository-home-block { align-items:flex-start; }
-.sui-repository-home a:focus-visible, .sui-repository-home button:focus-visible, .sui-rh-code-body:focus-visible { outline:none; box-shadow:0 0 0 3px ${t.ring}; }
+.sui-repository-home a:focus-visible, :where(.sui-repository-home) button:focus-visible, .sui-rh-code-body:focus-visible { outline:none; box-shadow:0 0 0 3px ${t.ring}; }
 
 .sui-rh-hero { position:relative; display:flex; flex-direction:column; align-items:flex-start; padding:32px 0 4px; }
 .sui-rh-hero::before { content:""; position:absolute; inset:-24px 0 auto; height:320px; z-index:-1; pointer-events:none; background:radial-gradient(60% 80% at 10% 0%, ${t.primarySoft}, transparent 70%); }

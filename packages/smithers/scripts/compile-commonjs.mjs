@@ -2,9 +2,11 @@
 import { build } from "esbuild"
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join, relative } from "node:path"
-import ts from "typescript"
+import { createRequire } from "node:module"
 import { copyCommonJsDeclarations, nodeCommonJsOptions } from "../../repo-targets/scripts/build-library.mjs"
 import { buildPrivateEffectAdapters } from "../../repo-targets/scripts/private-effect-adapters.mjs"
+
+const tools = createRequire(import.meta.url)
 
 const files = (directory) =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -13,7 +15,10 @@ const files = (directory) =>
   })
 
 const hasTopLevelAwait = (file) => {
-  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true)
+  const text = readFileSync(file, "utf8")
+  if (!text.includes("await") && !text.includes("\\u")) return false
+  const ts = tools("typescript")
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
   const visit = (node) => {
     if (ts.isFunctionLike(node)) return false
     if (ts.isAwaitExpression(node) || ts.isForOfStatement(node) && node.awaitModifier) return true
@@ -40,9 +45,10 @@ export const compileCommonJs = async (src, cjs, esm) => {
   const jsFiles = vibe
     ? files(esm).filter((file) => file.endsWith(".js"))
     : sourceFiles.filter((file) => file.endsWith(".js") && !existsSync(file.replace(/\.js$/, ".ts")))
-  const executableEntries = [...tsFiles, ...jsFiles].filter(hasTopLevelAwait)
+  const entries = [...tsFiles, ...jsFiles]
+  const executableEntries = new Set(entries.filter(hasTopLevelAwait))
   await build({
-    entryPoints: [...tsFiles, ...jsFiles].filter((file) => !executableEntries.includes(file)),
+    entryPoints: entries.filter((file) => !executableEntries.has(file)),
     outbase: input,
     outdir: cjs,
     format: "cjs",
@@ -51,10 +57,9 @@ export const compileCommonJs = async (src, cjs, esm) => {
     sourcemap: true
   })
   for (const file of files(cjs).filter((file) => file.endsWith(".js"))) {
-    writeFileSync(
-      file,
-      readFileSync(file, "utf8").replace(/((?:require|import)\(["'](?:\.\.?\/)[^"']+)\.ts(["']\))/g, "$1.js$2")
-    )
+    const text = readFileSync(file, "utf8")
+    const rewritten = text.replace(/((?:require|import)\(["'](?:\.\.?\/)[^"']+)\.ts(["']\))/g, "$1.js$2")
+    if (rewritten !== text) writeFileSync(file, rewritten)
   }
   mkdirSync(cjs, { recursive: true })
   writeFileSync(join(cjs, "package.json"), "{\"type\":\"commonjs\"}\n")

@@ -23,6 +23,17 @@ describe("registry errors", () => {
     })
   })
 
+  it("defaults the registry module and omits the separator for an empty description", () => {
+    const error = Errors.registryError({
+      code: "not_found",
+      method: "get",
+      description: ""
+    })
+
+    expect(error.module).toBe("Registry")
+    expect(error.message).toBe("not_found: Registry.get")
+  })
+
   it("retains a structured path without changing the formatted message", () => {
     const discoveryPath = "/project/flows"
     const registryPath = "/project/packs/review/pack.json"
@@ -48,5 +59,44 @@ describe("registry errors", () => {
     expect(registry.message).toBe(
       `invalid_pack: Pack.read: the pack manifest at "${registryPath}" is not valid`
     )
+  })
+})
+
+describe("discovery error diagnostics", () => {
+  it("appends only recognized nested export diagnostics and preserves the cause", () => {
+    const cases = [
+      {
+        cause: { reason: { description: "smithers-jj-export is missing" } },
+        suffix: ": smithers-jj-export is missing"
+      },
+      {
+        cause: { reason: { description: "smithers-jj-export is unusable" } },
+        suffix: ": smithers-jj-export is unusable"
+      },
+      {
+        cause: { reason: { description: "unrelated failure" } },
+        suffix: ""
+      },
+      {
+        cause: { reason: { description: 42 } },
+        suffix: ""
+      },
+      {
+        cause: { reason: null },
+        suffix: ""
+      }
+    ]
+
+    for (const { cause, suffix } of cases) {
+      const error = Errors.discoveryError({
+        code: "read_failed",
+        method: "scan",
+        description: "source could not be read",
+        cause
+      })
+
+      expect(error.message).toBe(`read_failed: Discovery.scan: source could not be read${suffix}`)
+      expect(error.cause).toBe(cause)
+    }
   })
 })

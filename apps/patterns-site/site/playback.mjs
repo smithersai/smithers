@@ -132,6 +132,13 @@ function showOutput(row, body, text, compact, done) {
   const toggle = existing ?? document.createElement("button")
   toggle.type = "button"
   toggle.className = "output-toggle"
+  // Expanding a partial stream is a separate choice from viewing raw JSON.
+  // Keep the choice across chunks or redraws of the same format.
+  const format = pretty ? "json" : "text"
+  if (toggle.dataset.format !== format) {
+    toggle.dataset.format = format
+    toggle.setAttribute("aria-pressed", "false")
+  }
   if (!existing) row.append(toggle)
   const render = () => {
     const full = toggle.getAttribute("aria-pressed") === "true"

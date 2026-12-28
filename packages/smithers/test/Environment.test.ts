@@ -25,6 +25,7 @@ describe("the environment contract", () => {
       "SMITHERS_CACHE_TOKEN",
       "SMITHERS_CACHE_NAMESPACE",
       "SMITHERS_MCP_CONFIG",
+      "SMITHERS_MCP_PROFILE",
       "SMITHERS_OPENAI_AUTH",
       "SMITHERS_SEATS",
       "SMITHERS_TEST_COMMAND",

@@ -23,6 +23,7 @@
  * @since 1.0.0-rc.18
  */
 
+import { canonicalize } from "@smthrs/canonical/Serializer"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 
@@ -430,19 +431,13 @@ export class ShardError extends Schema.TaggedError<ShardError>()("@smthrs/sync/S
 
 /**
  * The canonical JSON text of a value: object keys sorted, no whitespace. Two
- * values with the same content have the same text.
+ * values with the same content have the same text. Shard v2 accepts escaped
+ * unpaired UTF-16 code units on the wire. Keep those bytes in command hashes.
  *
  * @category encoding
  * @since 1.0.0-rc.18
  */
-export const canonicalJson = (value: Schema.Json): string => {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`
-  if (value === null || typeof value !== "object") return JSON.stringify(value)
-  const object = value as { readonly [key: string]: Schema.Json }
-  return `{${
-    Object.keys(object).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(object[key]!)}`).join(",")
-  }}`
-}
+export const canonicalJson = (value: Schema.Json): string => canonicalize(value, { loneSurrogates: "escape" })
 
 /**
  * The content a command's key binds: the SHA-256 of the canonical JSON of its

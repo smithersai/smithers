@@ -109,6 +109,8 @@ export const replyError = (
  * partial line. Lines end at LF, with a CR before the LF dropped; with
  * `crTerminates`, as server-sent events require, a lone CR also ends a line.
  * Blank lines are kept: server-sent events use them as delimiters.
+ * `syntaxBytes` allows a bounded prefix when the caller checks the
+ * decoded payload length separately.
  *
  * @category constructors
  * @since 1.0.0-rc.1
@@ -117,10 +119,11 @@ export const lines = <E>(
   server: string,
   maxLineBytes: number,
   stream: Stream.Stream<Uint8Array, E>,
-  options: { readonly crTerminates?: boolean } = {}
+  options: { readonly crTerminates?: boolean; readonly syntaxBytes?: number } = {}
 ): Stream.Stream<string, E | McpError> => {
   type PartialLine = { pieces: Array<Uint8Array>; bytes: number; skipLf: boolean }
   const crTerminates = options.crTerminates === true
+  const maxBytes = maxLineBytes + (options.syntaxBytes ?? 0)
   const decoder = new TextDecoder()
   const decode = (partial: PartialLine): string => {
     const joined = new Uint8Array(partial.bytes)
@@ -153,7 +156,7 @@ export const lines = <E>(
           // A final CR may be the first half of CRLF. Allow that one byte
           // beyond the cap, but count it if more frame content follows.
           const contentBytes = bytes - (piece[piece.byteLength - 1] === 0x0d ? 1 : 0)
-          if (contentBytes > maxLineBytes) return false
+          if (contentBytes > maxBytes) return false
           partial.pieces.push(piece)
           partial.bytes = bytes
           return true

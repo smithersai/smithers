@@ -1,3 +1,4 @@
+import { exportFailure, maxReplayBytes, replayFailure } from "./site/eval-replay.mjs"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createHash } from "node:crypto"
@@ -668,4 +669,48 @@ test("session links cannot leak into captured runs or evaluation criteria", () =
     assert.ok(!JSON.stringify(record).includes(token))
     assert.throws(() => asEval(record, { id: "unsafe", criteria: [{ type: "contains", value: link }] }))
   }
+})
+
+test("portable failures recompute both rules without exporting retained text or unrelated steps", () => {
+  const flow = linear()
+  function observed(runId, mode, output) {
+    return run(flow, nodes(flow).map((step, i) => ({
+      step, status: "done", text: i === 1 ? output : "private " + i
+    })), { runId, mode, capture: true })
+  }
+  const before = observed("original", "dry", "private first")
+  flow.steps[0].text = "private instruction"
+  const after = observed("edited", "browser", "private second")
+  for (const stepId of [null, before.steps[1].id]) {
+    const test = asEval(before, { id: "private eval", stepId })
+    const json = exportFailure(test, before, after)
+    assert.doesNotMatch(json, /private|Summary|original|edited/)
+    const review = replayFailure(json)
+    assert.deepEqual(review.checks, compareEval(test, after).checks)
+    assert.equal(review.checks.find(check => check.verdict === "fail").changed, true)
+    assert.equal(review.candidate.steps.length, stepId ? 1 : 2)
+    assert.equal(review.baseline.mode, "dry")
+    assert.equal(review.candidate.mode, "browser")
+    assert.throws(() => exportFailure(test, undefined, after))
+    assert.throws(() => exportFailure(test, before, before))
+    for (const corrupt of [
+      data => { data.verdict = "fail" },
+      data => { data.format = "future" },
+      data => { data.candidate.mode = "<script>" },
+      data => { data.candidate.input = digest("different") },
+      data => { data.baseline.steps[0].text = "leak" },
+      data => { data.candidate.steps[0].output = "not a digest" },
+      data => { data.candidate.steps[0].output = data.baseline.steps[0].output },
+      data => { data.candidate.steps[0].outcome = "reused" },
+      data => { data.candidate.steps.push(data.candidate.steps[0]) },
+      data => { data.baseline.steps = Array(500).fill(data.baseline.steps[0]) }
+    ]) {
+      const data = JSON.parse(json)
+      corrupt(data)
+      assert.throws(() => replayFailure(JSON.stringify(data)))
+    }
+    assert.throws(() => replayFailure(json.padEnd(maxReplayBytes + 1)))
+  }
+  const phrase = asEval(before, { id: "phrase", criteria: [{ type: "contains", value: "private" }] })
+  assert.throws(() => exportFailure(phrase, before, after))
 })

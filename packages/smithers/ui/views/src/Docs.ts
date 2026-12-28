@@ -111,7 +111,27 @@ export type Index = typeof Index.Type
 
 const cut = (text: string, length: number) => text.trim().slice(0, length)
 
-const LINK = /^[-*+]\s+\[([^\]]+)\]\(([^)\s]+)\)(?:\s*:\s*(.*))?$/
+/** Find the closing delimiter without treating parentheses in the URL or description as delimiters. */
+const readLink = (line: string) => {
+  const prefix = /^[-*+]\s+\[([^\]]+)\]\(/.exec(line)
+  if (prefix === null) return undefined
+  const start = prefix[0].length
+  let depth = 0
+  for (let i = start; i < line.length; i++) {
+    const character = line[i]!
+    if (/\s/.test(character)) return undefined
+    if (character === "(") depth++
+    if (character !== ")") continue
+    if (depth > 0) {
+      depth--
+      continue
+    }
+    const tail = line.slice(i + 1).trimStart()
+    if (i === start || (tail !== "" && !tail.startsWith(":"))) return undefined
+    return { title: prefix[1]!, destination: line.slice(start, i), description: tail.slice(1) }
+  }
+  return undefined
+}
 
 /**
  * Reads an `llms.txt` index served at `indexUrl`. A page's URL is resolved
@@ -151,7 +171,8 @@ export const parse = (text: string, indexUrl: string): Index => {
       ) fence = undefined
       continue
     }
-    if (marker !== null) {
+    // Backticks in the info string rule out a backtick fence, but are valid after tildes.
+    if (marker !== null && (marker[1]![0] === "~" || !marker[2]!.includes("`"))) {
       fence = { character: marker[1]![0]!, length: marker[1]!.length }
       continue
     }
@@ -168,16 +189,17 @@ export const parse = (text: string, indexUrl: string): Index => {
       section = cut(line.slice(3), maximumTitleLength)
       continue
     }
-    const link = LINK.exec(line)
-    if (link === null || origin === undefined || pages.length === maximumPages) continue
-    const url = URL.parse(link[2]!, base!)
+    if (origin === undefined || pages.length === maximumPages) continue
+    const link = readLink(line)
+    if (link === undefined) continue
+    const url = URL.parse(link.destination, base!)
     // `blob:https://host/…` has the host's origin too: only the index's own scheme names a page.
     if (url === null || url.protocol !== base!.protocol || url.origin !== origin) continue
     if (paths.has(url.pathname)) continue
     paths.add(url.pathname)
-    const description = cut(link[3] ?? "", maximumDescriptionLength)
+    const description = cut(link.description, maximumDescriptionLength)
     pages.push({
-      title: cut(link[1]!, maximumTitleLength),
+      title: cut(link.title, maximumTitleLength),
       url: `${url.origin}${url.pathname}`,
       path: url.pathname,
       ...(description === "" ? {} : { description }),

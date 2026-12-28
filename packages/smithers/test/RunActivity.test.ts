@@ -4,11 +4,14 @@
  */
 import type { ControlSchema } from "@smthrs/control"
 import { ExecutionFact } from "@smthrs/journal"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
+import { execFileSync } from "node:child_process"
+import { hostname } from "node:os"
 import { Writable } from "node:stream"
 import { describe, expect, it } from "vitest"
 import * as RunActivity from "../src/cli/RunActivity.ts"
 import * as RunProgress from "../src/cli/RunProgress.ts"
+import * as RunListing from "../src/internal/RunListing.ts"
 
 const runId = "run-7"
 const entry = `registry/entry/${"a".repeat(64)}/sweep`
@@ -353,6 +356,43 @@ describe("RunActivity.show", () => {
     createdAt: 0,
     updatedAt: 2,
     codeDrift: { recorded: "a", current: "b" }
+  })
+
+  it("reports only a confirmed missing local worker for an active run", async () => {
+    const pid = Number(execFileSync(process.execPath, ["-p", "process.pid"], { encoding: "utf8" }))
+    const owner = { hostId: hostname(), pid, nonce: "prior-worker" }
+    const ownerId = JSON.stringify(owner)
+    const active = { ...run("running"), ownerId }
+    const inspect = (row: ControlSchema.RunSummary, local = true) =>
+      Effect.runPromise(RunListing.interruption(row, Date.now(), local))
+    expect(await inspect(active)).toMatchObject({ reason: "local-worker-exited" })
+    expect(await inspect(active, false)).toBeUndefined()
+    for (
+      const row of [
+        run("running"),
+        { ...active, ownerId: "bad" },
+        { ...active, ownerId: JSON.stringify({ ...owner, hostId: "another-host" }) },
+        { ...active, ownerId: JSON.stringify({ ...owner, pid: -1 }) },
+        { ...active, ownerId: JSON.stringify({ ...owner, pid: process.pid }) },
+        { ...active, waitingReason: "released" },
+        { ...active, recordedStatus: "cancelled" as const },
+        { ...run("parked"), ownerId },
+        { ...run("cancelled"), ownerId },
+        { ...run("completed"), ownerId }
+      ]
+    ) expect(await inspect(row)).toBeUndefined()
+  })
+
+  it("explains a lost receipt from an old journal without rewriting its failure", () => {
+    const failure = {
+      tag: "@smthrs/flow/IrreversibleRetryRequiresIdempotencyKey",
+      attempts: 1,
+      message: "[object]",
+      retryable: false
+    }
+    const event = engine(runId, "flows.engine.run-decision", { decision: "transitioned", status: "failed", failure })
+    expect(RunActivity.failureOf([event], runId)?.message).toContain("may have completed")
+    expect(failure.message).toBe("[object]")
   })
 
   it("uses the terminal root's causal failure when a handled child and a later child share a tag", () => {

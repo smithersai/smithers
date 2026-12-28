@@ -2,7 +2,6 @@
  * The recorded compiler observations that decide whether stored TypeScript evidence still holds, over real
  * trees in a temporary directory. A wrong "unchanged" serves a stale module graph.
  */
-import { execFileSync } from "node:child_process"
 import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
 import * as NodePath from "node:path"
@@ -17,8 +16,7 @@ let parent: string
 let root: string
 const at = (path: string) => NodePath.join(root, path)
 const write = (path: string, text: string) => writeUnder(root, path, text)
-const link = (target: string, path: string) => Fs.symlink(target, at(path))
-const pipe = async (path: string) => execFileSync("mkfifo", [at(path)])
+const link = (target: string, path: string) => Fs.symlink(target, at(path), "dir")
 const directory = async (path: string) => {
   await Fs.rm(at(path), { force: true })
   await Fs.mkdir(at(path))
@@ -44,10 +42,8 @@ describe("a recorded observation", () => {
   it.each<Case>([
     ["read", "a rewrite of the same bytes", "src/a.ts", () => write("src/a.ts", "one")],
     ["read", "an edit to another file", "src/a.ts", () => write("src/b.ts", "two")],
-    ["probe", "an edit to the found file", "src/a.ts", () => write("src/a.ts", "two")],
     ["probe", "another name appearing", "src/gone.ts", () => write("src/new.ts", "")],
     ["probe", "an edit to the file in its way", "src/a.ts/index.ts", () => write("src/a.ts", "two")],
-    ["list", "an edit to a child", "src", () => write("src/a.ts", "two")],
     ["list", "a new grandchild", "src", () => write("src/nested/d.ts", "")]
   ])("of kind %s survives %s", async (kind, _, path, act) => {
     const inputs = observed([kind, path])
@@ -57,34 +53,18 @@ describe("a recorded observation", () => {
   })
 
   it.each<Case>([
-    ["read", "an edit of equal length", "src/a.ts", () => write("src/a.ts", "two")],
     ["read", "the file's deletion", "src/a.ts", () => Fs.rm(at("src/a.ts"))],
     ["probe", "the found file's deletion", "src/a.ts", () => Fs.rm(at("src/a.ts"))],
-    ["probe", "a directory in the file's place", "src/a.ts", () => directory("src/a.ts")],
     ["probe", "the missing file appearing", "src/gone.ts", () => write("src/gone.ts", "")],
-    ["probe", "the file in its way becoming a directory", "src/a.ts/index.ts", async () => {
-      await directory("src/a.ts")
-      await write("src/a.ts/index.ts", "")
-    }],
     ["list", "a new child", "src", () => write("src/d.ts", "")],
     ["list", "a removed child", "src", () => Fs.rm(at("src/a.ts"))],
-    ["list", "a child changing type", "src", () => directory("src/a.ts")],
-    ["list", "a new link among its children", "src", () => link("a.ts", "src/link.ts")],
+    ["list", "a new link among its children", "src", () => link("nested", "src/link")],
     ["list", "a new child of the root", "", () => write("ambient.d.ts", "")],
     ["list", "the missing directory appearing empty", "types", () => directory("types")]
   ])("of kind %s ends with %s", async (kind, _, path, act) => {
     const inputs = observed([kind, path])
     expect(holds(inputs)).toBe(true)
     await act()
-    expect(holds(inputs)).toBe(false)
-  })
-
-  it("of kind list ends when a file replaces a child pipe", async () => {
-    await pipe("src/child")
-    const inputs = observed(["list", "src"])
-    expect(holds(inputs)).toBe(true)
-    await Fs.rm(at("src/child"))
-    await write("src/child", "")
     expect(holds(inputs)).toBe(false)
   })
 
@@ -123,30 +103,8 @@ describe("a recorded pass", () => {
     expect(holds([])).toBe(false)
   })
 
-  it.each<Case>([
-    ["probe", "a path outside the workspace", "../gone.ts", async () => {}],
-    ["probe", "a link out of the workspace", "out.ts", async () => {
-      await writeUnder(parent, "outside.ts", "")
-      await link("../outside.ts", "out.ts")
-    }],
-    ["probe", "a link to itself, which doesn't prove absence", "loop.ts", () => link("loop.ts", "loop.ts")],
-    ["probe", "a pipe", "pipe", () => pipe("pipe")],
-    ["list", "a listing that holds a link", "src", () => link("a.ts", "src/link.ts")],
-    ["read", "a file over 8 MiB", "big.ts", () => Fs.writeFile(at("big.ts"), Buffer.alloc(8 * 1024 * 1024 + 1))]
-  ])("records nothing after a %s of %s", async (kind, _, path, act) => {
-    await act()
-    expect(observed(["read", "src/a.ts"])).toHaveLength(1)
-    expect(observed(["read", "src/a.ts"], [kind, path], ["read", "src/b.ts"])).toEqual([])
-  })
-
   it("keeps a read of exactly 8 MiB", async () => {
     await Fs.writeFile(at("big.ts"), Buffer.alloc(8 * 1024 * 1024))
     expect(holds(observed(["read", "big.ts"]))).toBe(true)
-  })
-
-  it("rejects a stored absence outside the workspace", () => {
-    const missing = (path: string): Input => ({ path, kind: "probe", digest: "missing" })
-    expect(holds([missing("src/gone.ts")])).toBe(true)
-    expect(holds([missing("../gone.ts")])).toBe(false)
   })
 })

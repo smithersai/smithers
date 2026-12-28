@@ -107,6 +107,17 @@
 
 ### Fixed
 
+- Local `runs list` and `runs show` flag an exited worker while preserving the
+  recorded status. When an irreversible write has no receipt, `runs resume`
+  and `runs show` direct the operator to check the destination.
+
+- Strict npm installs of the CLI and Smithers CI on Node 24 can skip
+  OpenTUI. The Node-based terminal UI needs Node 26.4 or later with
+  optional dependencies installed. On Node 22, strict npm still rejects
+  the required `zembed` dependency, which declares Node 23.6 or later.
+
+- `smthrs plan --json` renders discovery warnings as plain data and omits their private causes.
+
 - Control journal projection refreshes membership each pass, then pages only runs whose committed journal head or rewind generation moved. Late records and children on completed runs remain visible; adapters without bulk reads retain per-run reads.
 
 - A `claude-code:` seat reports how many of a turn's output tokens Claude spent
@@ -255,6 +266,9 @@
 
 ### Changed
 
+- Local `change` and `bookmark` commands avoid loading the build and flow
+  command registry on ordinary invocations. Help, schemas, verbose
+  diagnostics and protocol servers keep the complete registry.
 - The host deletes expired memory facts on a durable poll instead of a forked
   loop. The executor starts, or joins, one `smithers/memory/TtlGc` lineage on
   its flow engine: a pass at start and one every ten minutes, with the wait on

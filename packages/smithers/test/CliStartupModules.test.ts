@@ -1,6 +1,6 @@
 /** What one CLI process evaluates before it can answer. */
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -42,7 +42,11 @@ process.on("exit", () => writeFileSync(${JSON.stringify(receipt)}, JSON.stringif
 
 // `--version` is what a script asks first and what an agent asks to see whether
 // the tool is there. It prints the manifest's version, so it needs no command.
-it("answers --version without loading a command", () => {
+it.each([
+  { argv: ["--version"], status: 0, message: "" },
+  { argv: ["rewind", "run-1"], status: 1, message: "smthrs rewind was removed in 1.0.0-rc.0" },
+  { argv: ["worktrees", "prune"], status: 1, message: "smthrs worktrees prune was removed in 1.0.0-rc.0" }
+])("answers $argv without loading a command", ({ argv, message, status }) => {
   const root = mkdtempSync(join(tmpdir(), "smthrs-startup-version-"))
   const receipt = join(root, "modules.json")
   const observe = "data:text/javascript," + encodeURIComponent(`
@@ -53,12 +57,18 @@ registerHooks({ load(url, context, next) { loaded.add(url); return next(url, con
 process.on("exit", () => writeFileSync(${JSON.stringify(receipt)}, JSON.stringify([...loaded])));
 `)
   try {
-    const result = spawnSync(process.execPath, ["--import", observe, cli, "--version"], {
+    const result = spawnSync(process.execPath, ["--import", observe, cli, ...argv], {
+      cwd: root,
       env: childEnvironment({ ...process.env, HOME: root, XDG_CONFIG_HOME: join(root, "config") }),
       encoding: "utf8"
     })
-    expect(result.status, result.stderr).toBe(0)
-    expect(result.stdout).toBe(`${packageVersion}\n`)
+    expect(result.status, result.stderr).toBe(status)
+    expect(result.stdout).toBe(status === 0 ? `${packageVersion}\n` : "")
+    if (message) {
+      expect(result.stderr).toContain(message)
+      expect(result.stderr).toContain("https://smithers.sh/migration/1.0#")
+    }
+    expect(existsSync(join(root, ".flows"))).toBe(false)
     const loaded: ReadonlyArray<string> = JSON.parse(readFileSync(receipt, "utf8"))
     expect(loaded.some((url) => url.endsWith("/src/bin.ts"))).toBe(true)
     expect(loaded.filter((url) => /\/src\/(?:Cli|cli\/Entry|cli\/LegacyBin)\.ts$/.test(url))).toEqual([])
@@ -157,3 +167,45 @@ export const Package = S.Package({ targets: { [Target.Check]: S.Shell.Test({ she
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+it("uses the CLI project for legacy command imports and restores discovery before execution", () => {
+  const root = mkdtempSync(join(tmpdir(), "smthrs-startup-legacy-"))
+  const receipt = join(root, "projects.json")
+  const observe = "data:text/javascript," + encodeURIComponent(`
+import { registerHooks } from "node:module";
+import { writeFileSync } from "node:fs";
+const projects = {};
+registerHooks({
+  load(url, context, next) {
+    const name = url.split("?")[0];
+    if (name.endsWith("/src/Command.ts") || name.endsWith("/src/cli/LegacyBin.ts")) {
+      projects[name] = process.env.VIBELANG_PROJECT ?? null;
+    }
+    return next(url, context);
+  }
+});
+process.on("exit", () => writeFileSync(${JSON.stringify(receipt)}, JSON.stringify(projects)));
+`)
+  try {
+    const result = spawnSync(process.execPath, ["--import", observe, cli, "ps", "--json"], {
+      cwd: root,
+      env: childEnvironment({
+        ...process.env,
+        HOME: root,
+        SMITHERS_AUDIENCE: "human",
+        SMITHERS_REMOTE: "",
+        VIBELANG_PROJECT: undefined
+      }),
+      encoding: "utf8"
+    })
+    expect(result.status, result.stderr).toBe(0)
+    expect(JSON.parse(result.stdout)).toBeDefined()
+    const projects = JSON.parse(readFileSync(receipt, "utf8"))
+    expect(projects[new URL("../src/Command.ts", import.meta.url).href]).toBe(
+      fileURLToPath(new URL("../tsconfig.json", import.meta.url))
+    )
+    expect(projects[new URL("../src/cli/LegacyBin.ts", import.meta.url).href]).toBeNull()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}, 120_000)

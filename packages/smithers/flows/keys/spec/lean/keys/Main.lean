@@ -85,6 +85,13 @@ def respond (line : String) : Json :=
     | .ok result => Json.mkObj [("ok", result)]
     | .error message => Json.mkObj [("error", Json.str message)]
 
+example (line : String)
+    (parsed : Json.parse line = .ok (Json.mkObj [("op", Json.str "unknown_operation_regression")])) :
+    respond line = Json.mkObj [("error", Json.str "unknown op unknown_operation_regression")] := by
+  unfold respond
+  rw [parsed]
+  rfl
+
 partial def serve (input output : IO.FS.Stream) : IO Unit := do
   let line ← input.getLine
   if line.isEmpty then return

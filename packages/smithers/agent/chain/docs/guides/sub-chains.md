@@ -75,7 +75,9 @@ one tree budget, `Chain.Options.maxTotalCalls`, which defaults to the root's
 `maxLinks` times `maxCallsPerLink`. The per-child budgets only narrow what
 one child may take from it. A child that meets the tree budget parks with
 `quota`, and so does each ancestor on its next live call. A resumed tree
-starts from the settled calls its journal already holds.
+counts each recorded call slot once, including failures after admission.
+Script failures and calls refused by a budget spend no slots. A handler
+that succeeded before its receipt was written can run again on resume.
 
 Spawning is a process-spawn-shaped authority: the entry claims
 `proc:spawn:agent` (`SubChains.agentCapability`), which your authorization

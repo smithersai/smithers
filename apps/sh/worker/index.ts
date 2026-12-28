@@ -182,6 +182,9 @@ export const handleSiteRequest = async (request: Request, env: SiteEnv): Promise
   const headers = new Headers(htmlRes.headers)
   if (variesByDestination) headers.append("vary", "Accept, Sec-Fetch-Dest")
   headers.set("cache-control", variesByDestination ? "no-store" : "public, max-age=0, must-revalidate")
+  // Keep the terminal and its pairing UI free of injected analytics scripts.
+  // Leave the public landing page and repository previews on their own policies.
+  if (/^\/app(?:\/[^/]*)?\/?$/.test(url.pathname)) headers.append("cache-control", "no-transform")
   headers.set("x-smithers-request-id", requestId)
   headers.set("content-security-policy", "frame-ancestors 'none'")
   headers.set("x-frame-options", "DENY")

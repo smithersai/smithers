@@ -124,8 +124,8 @@ export const BiomeCheck = Target.make("BiomeCheck", {
         const paths = files.map((file) => Input.rootRelative(this.cwd, `//${file.path}`))
         return {
           empty: paths.length === 0,
-          lintArgv: [...this.lintPrefix, ...paths],
-          formatArgv: [...this.formatPrefix, ...paths]
+          lintArgv: [...this.lintPrefix, ...paths] satisfies Exec.Payload["argv"],
+          formatArgv: [...this.formatPrefix, ...paths] satisfies Exec.Payload["argv"]
         }
       })),
       Node.branch({

@@ -61,6 +61,16 @@ the vocabulary:
 If your code's `details` string is one a caller must be able to rely on, add an
 assertion for it next to the one that already pins `INVALID_INPUT`.
 
+## Update the quickstart example and its tests
+
+In [`examples/quickstart.vibe`](../../examples/quickstart.vibe), add a
+`when` arm for the new code to `describeCode`. Its `match` has no `default`,
+so the compiler checks that every code has a description.
+
+In [`test/quickstart.test.vibe`](../../test/quickstart.test.vibe), add the
+description to the expected list in declaration order. Update the expected
+length of `codeMeanings()` and check the new entry.
+
 ## Update the documentation
 
 The code lists and examples are hand-maintained; update every occurrence:
@@ -74,7 +84,8 @@ The code lists and examples are hand-maintained; update every occurrence:
 - [API reference](../api.md) and [installation](../installation.md): update
   the union, definition table, and printed code list.
 - [Quickstart](../quickstart.md) and [failure handling](./handle-a-failure.md):
-  add a case to each exhaustive switch.
+  add a case to each exhaustive switch. Copy the updated VibeLang example
+  into the quickstart so the code block matches `examples/quickstart.vibe` exactly.
 
 Each page on this site carries an "Edit this page" link to its source file on
 GitHub.

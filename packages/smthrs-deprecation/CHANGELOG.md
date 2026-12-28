@@ -1,5 +1,13 @@
 # smthrs
 
+## Unreleased
+
+- Show the tagged migration and installation commands in the import error.
+  Clarify that both `smthrs` and `smithers` still launch the CLI.
+- Use the same `next` CLI for planning and applying a 0.x migration. Updated
+  the database guidance and links in the packaged documentation.
+- Check both ESM and CommonJS declarations before publication.
+
 ## [1.0.0-rc.0]
 
 - The package becomes a migration notice. Importing it throws and names the

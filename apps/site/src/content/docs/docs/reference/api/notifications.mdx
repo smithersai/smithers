@@ -497,10 +497,10 @@ provider string becomes `provider_rejected`; an absent, empty or non-string
 diagnostic is omitted. The layer also uses `invalid_response` when a 2xx
 response lacks valid delivery evidence, and `invalid_message` for an invalid
 destination or message. The schema bounds `reason` to 120 characters.
-`retryAfterMillis` is the wait a
-429 named, from the `Retry-After` header in whole seconds or the Bot API's
-`parameters.retry_after`; it is an own property, which `@smthrs/flow`'s retry
-decision uses in place of the policy's backoff, and it survives the journal.
+For HTTP 408, 409, 429 and 5xx failures, `retryAfterMillis` carries the
+provider's wait. A valid `Retry-After` header in whole seconds takes precedence
+over the Bot API's `parameters.retry_after`. This field survives the journal
+and replaces the flow's retry backoff for that attempt.
 A provider wait whose milliseconds are not a safe integer is ignored, leaving
 the flow's retry policy to choose its backoff.
 An unknown or absent destination tag is refused before any request, with
@@ -581,7 +581,7 @@ own `detectors` are merged over `defaultDetectors`.
 | `SinkService`           | `{ deliver: (alert: Alert) => Effect.Effect<void, AlertError> }`                                                                         | Where a raised alert is sent. `deliver` MUST be idempotent on `alertId(alert)`, and MUST fail when the page did not go out.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `Sink`                  | `Context.Service` under `/notifications/AlertSink`                                                                                       | The service tag.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `layerNoop`             | `Layer<Sink>`                                                                                                                            | Accepts every alert and sends it nowhere. The admission and the delivery record still happen.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `layerChannels`         | `(options: { destination: Channels.Destination }) => Layer<Sink, never, Channels.Channels>`                                              | Sends each alert as one message through `Channels`, to a Telegram chat or by email. The message id is the alert's id, or its digest when the id is longer than 256 characters. Every channel failure fails the delivery: `unreachable` is `sink_unreachable`, `timeout` is `sink_timeout`, and every other code is `sink_rejected` with the channel's reason. A send the provider refused (`unauthorized`, `rejected`) fails with `retryable: false`, and a rate limit carries the provider's wait as `retryAfterMillis`.                                           |
+| `layerChannels`         | `(options: { destination: Channels.Destination }) => Layer<Sink, never, Channels.Channels>`                                              | Sends each alert as one message through `Channels`, to a Telegram chat or by email. The message id is the alert's id, or its digest when the id is longer than 256 characters. Every channel failure fails the delivery: `unreachable` is `sink_unreachable`, `timeout` is `sink_timeout`, and every other code is `sink_rejected` with the channel's reason. A send the provider refused (`unauthorized`, `rejected`) fails with `retryable: false`, and a retryable response carries the provider's wait as `retryAfterMillis`.                                   |
 | `messageOf`             | `(alert: Alert) => Channels.Message`                                                                                                     | The message `layerChannels` sends: the severity and condition as the subject, then the summary, run, opening time, owner, runbook and the id to acknowledge the alert by.                                                                                                                                                                                                                                                                                                                                                                                           |
 | `defaultWebhookTimeout` | `Duration.Duration`                                                                                                                      | Ten seconds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `layerWebhook`          | `(options: { url: string; headers?: Record<string, string>; timeout?: Duration.Duration }) => Layer<Sink>`                               | POSTs each alert to one webhook using an owned Fetch client with redirects disabled and a scope per delivery. Injected `HttpClient` layers are not used; a host with a client of its own composes `layerWebhookClient`. The body is the alert plus its `alertId`, and the same id is sent as an `Idempotency-Key` header, set after the caller's headers. A non-2xx answer is a failure; an endpoint that never answers fails after `timeout`. The delivery's HTTP span records the method, scheme, host, port and status, never the url's path, query or userinfo. |
@@ -600,9 +600,10 @@ through the delivery channel: a scheme bound is what keeps a credential set in
 
 `retryable: false` on an `AlertError` says another attempt at the page would be
 refused the same way; the runtime records it and does not send that page again.
-`retryAfterMillis` is a wait the receiver named; the runtime does not send that
-page again before it has passed. An error with neither is retried on the next
-tick. `layerChannels` sets `retryable: false` for the channel reasons
+Each positive `retryAfterMillis` starts when the sink fails. The runtime
+journals the deadline and waits until then to retry the page. With no wait
+or a zero wait, the runtime can try again on the next tick.
+`layerChannels` sets `retryable: false` for the channel reasons
 `unauthorized` and `rejected`, and passes on a provider's `Retry-After`.
 
 `AlertError` deliberately holds no request. A webhook request carries the
@@ -643,7 +644,7 @@ and journaled in places a credential must never reach.
 | Export                  | Value                                                                                                                  |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `deliveredEventType`    | `"flows.alerts.delivered"`. One entry per delivered alert.                                                             |
-| `failedEventType`       | `"flows.alerts.failed"`. One entry per alert per failure code, never one per tick.                                     |
+| `failedEventType`       | `"flows.alerts.failed"`. Each positive wait adds a record. Plain failures deduplicate by page and code.                |
 | `acknowledgedEventType` | `"flows.alerts.acknowledged"`. One entry per acknowledged alert, under `/notifications/alerts/<alertId>/acknowledged`. |
 | `maxSummaryLength`      | `500`. The most characters of a summary an alert carries.                                                              |
 

@@ -19,7 +19,7 @@ Optimize this repository’s build graph, prove which work Smithers can safely r
    - Distinguish required credentials from optional cache/coverage uploads.
    - If tests require secrets or unclear access, stop before setup, list secret names only, explain how to verify in original CI, and offer a comparison PR plan on a trusted branch. Never substitute offline tests for required services.
 4. Detect the package manager from manifest/lockfile and keep existing workspace settings. For the warmup and each measured revision, inspect workflow setup steps, version files, matrix variants, runner images, packageManager and the original CI logs. Record the Node and package manager versions per job and variant. A manifest's engines range is a constraint, not proof of what ran.
-5. Require isolated Linux with working `bubblewrap` and Git (use a Linux VM on macOS/Windows). Run as a non-root user, run `bwrap --ro-bind / / true` and then `bwrap --ro-bind / / --dev /dev --unshare-pid --proc /proc -- true`. Both must pass. If the private /proc mount fails, stop and use another isolated Linux runner. Then set `export SMITHERS_CI_REQUIRE_JAIL=1`. Stop if isolation is unavailable. Keep `TMPDIR` outside `$HOME` because replay masks the home directory. If `TMPDIR` points inside `$HOME` or `/tmp` is too small for replay, check `df -h /var/tmp` and use `export TMPDIR=/var/tmp` in every replay shell if the directory is writable and has enough space. The install command below explicitly creates its tool directory in `/tmp`, so check that volume too. Check free space on the checkout and temporary (`TMPDIR`, default `/tmp`) volumes, avoiding paths under ignored names like `.cache` or `node_modules`. Allow space for dependencies and build outputs. Replay reserves the greater of 5 GB or 2% of the disk. Stop if space is insufficient.
+5. Require isolated Linux with working `bubblewrap` and Git (use a Linux VM on macOS/Windows). Run as a non-root user, run `bwrap --ro-bind / / true` and then `bwrap --ro-bind / / --dev /dev --unshare-pid --proc /proc -- true`. Both must pass. If the private /proc mount fails, stop and use another isolated Linux runner. Then set `export SMITHERS_CI_REQUIRE_JAIL=1`. Stop if isolation is unavailable. Keep `TMPDIR` outside `$HOME` because replay masks the home directory. If `TMPDIR` points inside `$HOME` or `/tmp` is too small for replay, check `df -h /var/tmp` and use `export TMPDIR=/var/tmp` before installation and in every replay shell if the directory is writable and has enough space. Setup creates a private tool directory under `TMPDIR` (default `/tmp`). Choose a location outside the checkout. Check free space on the checkout and temporary (`TMPDIR`, default `/tmp`) volumes, avoiding paths under ignored names like `.cache` or `node_modules`. Allow space for dependencies and build outputs. Replay reserves the greater of 5 GB or 2% of the disk. Stop if space is insufficient.
 
 ## 2. Install the CLI once and inspect the plan
 
@@ -27,12 +27,27 @@ Optimize this repository’s build graph, prove which work Smithers can safely r
 
    ```sh
    set -eu
-   tool=$(mktemp -d /tmp/smithers-tool.XXXXXXXX)
-   (cd "$tool" && npm view smithers-ci@1.0.0-rc.29 version engines.node --json > release.json)
-   preview=$(cd "$tool" && node -p 'require("./release.json").version')
+   tmp=$(CDPATH= cd -P -- "${TMPDIR:-/tmp}" && pwd -P)
+   home=$(CDPATH= cd -P -- "$HOME" && pwd -P)
+   case "$tmp/" in
+     "${home%/}/"*) echo "Set TMPDIR outside the home directory before setup." >&2; exit 1 ;;
+   esac
+   tool=$(mktemp -d "$tmp/smithers-tool.XXXXXXXX")
+   spec=smithers-ci@1.0.0-rc.29
+   preview=${spec#*@}
    : "${tool:?missing tool directory}" "${preview:?missing preview}"
+   (cd "$tool" && npm view "$spec" version engines.node bin.smithers-ci --json > release.json)
+   (cd "$tool" && node -e '
+     const release = require("./release.json")
+     const engine = release["engines.node"]
+     if (release.version !== process.argv[1]) throw Error("Expected npm version " + process.argv[1])
+     if (typeof engine !== "string" || !engine.trim()) throw Error("Missing npm engines.node")
+     if (!["bin/smithers-ci.mjs", "./bin/smithers-ci.mjs"].includes(release["bin.smithers-ci"])) {
+       throw Error("Expected the smithers-ci executable at bin/smithers-ci.mjs")
+     }
+     console.log("Required Node range", engine)
+   ' "$preview")
    printf 'tool=%s\npreview=%s\n' "$tool" "$preview"
-   (cd "$tool" && node -p 'require("./release.json")["engines.node"]')
    ```
 
    If your agent starts a new shell, restore the recorded values before continuing. Never substitute another version. Keep `SMITHERS_CI_REQUIRE_JAIL=1` exported in every shell that runs replay. Use the repository's Node to launch Smithers when it satisfies that requirement. Otherwise select a compatible Node for the CLI only. Select it in the temporary tool directory so a workspace shim cannot change it. Save its absolute path before changing PATH for the jobs.
@@ -47,7 +62,7 @@ Optimize this repository’s build graph, prove which work Smithers can safely r
    printf 'launcher=%s\ncli=%s\n' "$launcher" "$cli"
    ```
 
-   Confirm the registry response matches the requested pin before installing. Verify the CLI reports exactly `$preview`. Record it and reuse that installation throughout, even if a newer version is published. Do not replace the project's Node to satisfy Smithers.
+   If any check fails, stop and check the configured npm registry. The default package may have no executable. Keep the exact pin. Verify the CLI reports exactly `$preview`. Record it and reuse that installation throughout, even if a newer version is published. Do not replace the project's Node to satisfy Smithers.
 
 ## 3. Optimize and verify
 

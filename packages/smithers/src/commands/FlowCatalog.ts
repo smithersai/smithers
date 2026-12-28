@@ -21,6 +21,30 @@ import * as Unsupported from "../Unsupported.ts"
 export type FlowPage = Extract<ControlSchema.ListResponse, { readonly _tag: "flows" }>
 
 /**
+ * One locally discovered flow, naming the kept pack it came from.
+ * @category models
+ * @since 1.0.0
+ */
+export type DiscoveredFlow = FlowPage["items"][number] & { readonly pack?: Descriptor.PackRef }
+
+/**
+ * Project discovery diagnostics for CLI documents. A warning is a schema
+ * class and its optional cause can contain private host details.
+ *
+ * @category conversions
+ * @since 1.0.0
+ */
+export const presentWarnings = (warnings: FlowPage["warnings"]) =>
+  warnings === undefined || warnings.length === 0 ? {} : {
+    warnings: warnings.map((warning) => ({
+      code: warning.code,
+      path: warning.path,
+      ...(warning.name === undefined ? {} : { name: warning.name }),
+      message: warning.message
+    }))
+  }
+
+/**
  * Every page, bounded by the history limits so a runaway registry cannot
  * exhaust the process.
  * @category constructors
@@ -96,17 +120,23 @@ export const read = (control: Control.Service) =>
  * @category constructors
  * @since 1.0.0
  */
-export const discovered: Effect.Effect<Pick<FlowPage, "items" | "warnings">, never, Registry.Registry> = Effect
+export const discovered: Effect.Effect<
+  { readonly items: ReadonlyArray<DiscoveredFlow>; readonly warnings: ReadonlyArray<Descriptor.DiscoveryWarning> },
+  never,
+  Registry.Registry
+> = Effect
   .gen(function*() {
     const registry = yield* Registry.Registry
     const [descriptors, warnings] = yield* Effect.all([registry.list(), registry.warnings()])
     return {
       items: descriptors.map((descriptor) => {
         const inputSchema = Descriptor.inputDocument(descriptor.input)
+        const pack = descriptor.provenance?.pack
         return {
           flowId: descriptor.name,
           description: descriptor.description,
-          ...(inputSchema === undefined ? {} : { inputSchema })
+          ...(inputSchema === undefined ? {} : { inputSchema }),
+          ...(pack === undefined ? {} : { pack })
         }
       }),
       warnings
@@ -134,14 +164,7 @@ export const listing = (
       FeaturedFlows.read(projectRoot)
     ),
     // Discovery warnings ride the page as the control plane's listing carries them.
-    ...(warnings.length === 0 ? {} : {
-      warnings: warnings.map((warning) => ({
-        code: warning.code,
-        path: warning.path,
-        ...(warning.name === undefined ? {} : { name: warning.name }),
-        message: warning.message
-      }))
-    }),
+    ...presentWarnings(warnings),
     // The homepage's apps ride the listing when the project declares any (PRODUCT.md D-18).
     ...(apps.length === 0 ? {} : { apps })
   }

@@ -352,6 +352,27 @@ test("the packed smithers-ci quickstart selects its own version and leaves sourc
   } finally { await rm(directory, { recursive: true, force: true }) }
 })
 
+test("publicationManifest isolates OpenTUI's Node requirement to the published CLI UI", () => {
+  const source = JSON.parse(readFileSync(join(repoRoot, "packages/smithers/package.json"), "utf8"))
+  const dependencies = { ...source.dependencies }
+  const optionalDependencies = { "other-native": "1.2.3" }
+  const packed = publicationManifest({ ...source, optionalDependencies })
+  const expected = { ...optionalDependencies }
+  for (const name of ["@opentui/core", "@opentui/react"]) {
+    assert.equal(typeof dependencies[name], "string")
+    assert.equal(packed.dependencies[name], undefined)
+    expected[name] = dependencies[name]
+  }
+  assert.deepEqual(packed.optionalDependencies, expected)
+  assert.deepEqual(optionalDependencies, { "other-native": "1.2.3" })
+  assert.deepEqual(source.dependencies, dependencies)
+  assert.equal(packed.dependencies.react, dependencies.react)
+  assert.deepEqual(packed.engines, source.engines)
+  const other = publicationManifest({ ...source, name: "another-package" })
+  assert.equal(other.dependencies["@opentui/core"], dependencies["@opentui/core"])
+  assert.equal(other.dependencies["@opentui/react"], dependencies["@opentui/react"])
+})
+
 test("publicationManifest rejects a package without publication exports", () => {
   assert.throws(
     () => publicationManifest({ name: "@smthrs/example", publishConfig: { access: "public" } }),
@@ -546,6 +567,19 @@ test("release.yml's publish job names every step once", () => {
   const duplicated = names.filter((name, index) => names.indexOf(name) !== index)
   assert.ok(names.length > 30, `${names.length} named steps is too few to be the publish job`)
   assert.deepEqual(duplicated, [])
+})
+
+test("release tests use the filesystem helper visible inside the sandbox", () => {
+  const steps = parse(workflow("release.yml")).jobs.publish.steps
+  const assignments = steps.filter((step) => step.run?.includes("SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"))
+  const setup = assignments.at(-1)?.run ?? ""
+  const install = setup.indexOf(
+    'install -m 0755 "$RUNNER_TEMP/smithers-native/smithers-jj-export" /usr/local/bin/smithers-jj-export'
+  )
+  const select = setup.indexOf(
+    `echo 'SMITHERS_WORKSPACE_JJ_EXPORT_BINARY=/usr/local/bin/smithers-jj-export' >> "$GITHUB_ENV"`
+  )
+  assert.ok(install >= 0 && select > install, "select the installed helper after copying it")
 })
 
 test("every toolchain step in ci.yml's required test job also runs in release.yml", () => {
@@ -1235,6 +1269,10 @@ test("the actual CLI tarball carries its native export and all eight verified ed
     const tarball = join(directory, filename)
     const entries = new Set(execFileSync("tar", ["-tzf", tarball], { encoding: "utf8" }).trim().split("\n"))
     const packed = JSON.parse(execFileSync("tar", ["-xOf", tarball, "package/package.json"], { encoding: "utf8" }))
+    for (const name of ["@opentui/core", "@opentui/react"]) {
+      assert.equal(packed.dependencies[name], undefined)
+      assert.equal(packed.optionalDependencies[name], manifest.dependencies[name])
+    }
     assert.deepEqual(packed.exports["./tui-native"], publicationManifest(manifest).exports["./tui-native"])
     assert.equal(assertExportTargets({ name: manifest.name, exports: { "./tui-native": packed.exports["./tui-native"] } }, entries, filename), 3)
     assert.equal(Object.keys(native.targets).length, 8)

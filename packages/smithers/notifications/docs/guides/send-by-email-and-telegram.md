@@ -62,7 +62,7 @@ A step's failures split in two:
 
 | Failure                                                                   | What to do                                                                                                              |
 | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `DeliveryFailed`: `unreachable`, `timeout`, `unavailable`, `rate_limited` | Fail the step and let the engine retry. A 429's `retryAfterMillis` replaces the policy's backoff for that attempt.      |
+| `DeliveryFailed`: `unreachable`, `timeout`, `unavailable`, `rate_limited` | Fail the step and let the engine retry. A provider's `retryAfterMillis` overrides backoff for that attempt.             |
 | `DeliveryRefused`: `rejected`, `unauthorized`, `unconfigured`             | Record it and end the step: a wrong address, chat or key won't change on retry. Show `code` and `reason` to the person. |
 
 Both carry the channel, the HTTP status and the provider's short error name,

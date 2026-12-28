@@ -86,8 +86,8 @@ describe("standaloneThemeCss", () => {
 
   test("uses the corrected dark secondary tokens in both dark selectors", () => {
     const css = standaloneThemeCss();
-    expect(css.match(/--text-faint:#969083/g)).toHaveLength(2);
-    expect(css.match(/--text-placeholder:#958f82/g)).toHaveLength(2);
+    expect(css.match(/--text-faint:#a4a7c2/g)).toHaveLength(2);
+    expect(css.match(/--text-placeholder:#9da1bb/g)).toHaveLength(2);
   });
 
   test("declares every workflow theme token in light and dark mode", () => {

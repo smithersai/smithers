@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect"
+import { home } from "./agent/Home"
 import { DOCS_PAGES, DOCS_REDIRECTS, README_URL } from "./docsRedirectMap"
 import { fetchWithDeadline, readBoundedJson, Transport } from "./Http"
 
@@ -16,6 +17,7 @@ import { fetchWithDeadline, readBoundedJson, Transport } from "./Http"
  * no request text reaches the answer and the target is always the
  * smithersai/smithers repository.
  *
+ * The agent landing page and its static assets take precedence on the agent host.
  * Every other request passes through unchanged. The default config attaches
  * only the per-slug routes, so nothing else reaches this Worker. The opt-in
  * `unknown-slugs` env adds a `*.smithers.sh/*` route; under it, a single-label
@@ -158,6 +160,8 @@ const passThrough = (request: Request): Effect.Effect<Response, never, Transport
 export const handleDocsRedirect = (request: Request, env: DocsRedirectEnv): Effect.Effect<Response, never, Transport> =>
   Effect.gen(function* () {
     const url = new URL(request.url)
+    const agent = home(request, url, env.DOCS_REDIRECT_ZONE ?? "smithers.sh")
+    if (agent !== undefined) return agent
     const studio = env.FLOWS_STUDIO
     if (studio && url.hostname === "flows." + (env.DOCS_REDIRECT_ZONE ?? "smithers.sh") &&
       (["/", "/index.html", "/agent-marks.txt", "/mcp"].includes(url.pathname) ||

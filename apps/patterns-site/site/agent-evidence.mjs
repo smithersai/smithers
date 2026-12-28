@@ -87,11 +87,8 @@ export function evidencePointer(canvas, onRelease, mayPoint) {
 
   // Takeover and a lost connection both redraw this bar. Either one ends the pointing.
   const bar = canvas.querySelector("#agent-activity")
-  const activity = bar.querySelector("[role=status]")
   new MutationObserver(() => {
     if (bar.hidden || !mayPoint()) onRelease()
-    // The bar names the tool. In this view, say what the agent is doing.
-    if (document.body.dataset.workspace === "cache" && activity.textContent === "Agent · inspect workflow") activity.textContent = "Agent · Viewing cache"
   })
     .observe(bar, { attributes: true, childList: true, characterData: true, subtree: true })
 

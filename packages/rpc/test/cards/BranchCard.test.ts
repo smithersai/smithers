@@ -65,9 +65,9 @@ test("branch live topics and durable activity fixtures match the I2 wire contrac
     versions: "a".repeat(40),
     files: [
       { path: "a.ts", change: "modified", before_blob: "b".repeat(40), after_blob: "c".repeat(40) },
-      { path: "new.ts", change: "added", after_blob: "d".repeat(64) },
-      { path: "old.ts", change: "deleted", before_blob: "e".repeat(40) },
-      { path: "renamed.ts", change: "renamed" }
+      { path: "packages/@scope/a.ts", change: "added", after_blob: "d".repeat(64) },
+      { path: "a^b.txt", change: "deleted", before_blob: "e".repeat(40) },
+      { path: "assets/icon@2x.png", change: "renamed" }
     ]
   }
   expect(BranchActivityEntry.parse(entry)).toEqual(entry)
@@ -76,7 +76,10 @@ test("branch live topics and durable activity fixtures match the I2 wire contrac
       { ...entry, kind: "edit" },
       { ...entry, versions: "not-a-commit" },
       { ...entry, actor: { ...actor, uid: 20000 } },
-      { ...entry, files: [{ path: "../escape", change: "added" }] },
+      ...["../escape", "a//b", "/a", "./a", "a\\b", "a\u0000b"].map((path) => ({
+        ...entry,
+        files: [{ path, change: "added" }]
+      })),
       { ...entry, files: [{ path: "a", change: "modified", before_blob: "bad" }] }
     ]
   ) expect(BranchActivityEntry.safeParse(invalid).success).toBe(false)

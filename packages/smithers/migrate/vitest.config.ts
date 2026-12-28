@@ -1,16 +1,23 @@
 import { randomUUID } from "node:crypto"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import vibelang from "vibelang-vite"
 import { configDefaults, defineConfig } from "vitest/config"
 
+const packageRoot = dirname(fileURLToPath(new URL("./vitest.config.ts", import.meta.url)))
+
 export default defineConfig({
+  root: packageRoot,
   plugins: [vibelang({ project: "tsconfig.test.json" })],
   test: {
+    // Keep transformed modules local to this checkout. Each Smithers unit
+    // still runs the tests and writes its own coverage report.
+    fsModuleCache: process.env["CI"] === "true",
+    fsModuleCachePath: join(packageRoot, "node_modules", ".cache", "vitest-transforms"),
     globalSetup: [
-      fileURLToPath(new URL("../../repo-targets/test-utils/coverage-teardown.mjs", import.meta.url)),
-      fileURLToPath(new URL("../../repo-targets/test-utils/test-process-environment.mjs", import.meta.url))
+      "../../repo-targets/test-utils/coverage-teardown.mjs",
+      "../../repo-targets/test-utils/test-process-environment.mjs"
     ],
     include: [...configDefaults.include, "**/*.{test,spec}.vibe"],
     environment: "node",

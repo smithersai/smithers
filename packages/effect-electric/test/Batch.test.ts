@@ -55,3 +55,29 @@ test.each([
 ])("rejects incomplete or malformed wire data: %s", (body) => {
   expect(rowsIn(body)).toBeUndefined()
 })
+
+// Reject mixed discriminators even when each individual envelope would be valid.
+test.each([
+  { key: "a", value: { id: "a" }, headers: { operation: "insert", control: "up-to-date" } },
+  { key: "a", value: { id: "a" }, headers: { operation: "delete", event: "move-out", patterns: [] } },
+  { headers: { control: "up-to-date", event: "move-in", patterns: [] } },
+  { key: "a", headers: { control: "up-to-date" } },
+  { headers: { operation: "insert", control: "up-to-date" } },
+  { key: "a", value: { id: "a" }, headers: { event: "move-out", patterns: [] } },
+  { headers: { control: "unknown", event: "move-out", patterns: [] } }
+])("refuses the whole batch when an ambiguous message sits at any position: %j", (ambiguous) => {
+  const row = { key: "b", value: { id: "b" }, headers: { operation: "insert" } }
+  const upToDate = { headers: { control: "up-to-date" } }
+  expect(rowsIn(JSON.stringify([row, upToDate]))).toBe(1)
+  expect(rowsIn(JSON.stringify([ambiguous, row, upToDate]))).toBeUndefined()
+  expect(rowsIn(JSON.stringify([row, ambiguous, upToDate]))).toBeUndefined()
+  expect(rowsIn(JSON.stringify([row, upToDate, ambiguous]))).toBeUndefined()
+})
+
+test("a snapshot permits extra metadata but rejects a change that is also a control", () => {
+  const metadata = { xmin: "1", xmax: "2", xip_list: [] }
+  const row = { key: "a", value: { id: "a" }, headers: { operation: "insert", relation: ["public", "notes"] } }
+  const mixed = { ...row, headers: { ...row.headers, control: "up-to-date" } }
+  expect(rowsIn(JSON.stringify({ metadata, data: [row] }), true)).toBe(1)
+  expect(rowsIn(JSON.stringify({ metadata, data: [row, mixed] }), true)).toBeUndefined()
+})

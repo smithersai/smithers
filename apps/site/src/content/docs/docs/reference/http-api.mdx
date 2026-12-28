@@ -84,15 +84,17 @@ Ten procedures govern run execution and operator intervention:
 | **Approvals** | `Approve`, `Deny` | `Receipt` |
 | **Steering** | `Steer` (durable message), `Signal` (named wait delivery) | `Receipt` |
 
-There is no `Pause` procedure and no memory procedure on `ControlRpcs`; memory is operated through [`smthrs memory`](/docs/reference/cli/memory/).
+`ControlRpcs` has no `Pause` or memory procedure. Use [`@smthrs/memory`](/docs/reference/api/memory/) to store and recall facts across runs.
 
 ### `GatewayRpcs` (`/projections`, `/projections/ws`)
 
-Seven read-only projections folded from the control event stream, plus one approval transport mutation:
+Use `Projection.Snapshot` to read a projection and `Projection.Subscribe` to follow changes.
+The `flow-durations` selector takes a `flowId` and reports measured node durations across that flow’s most recent finished runs.
+See the [gateway selectors](/docs/reference/api/gateway/#selectors) for each request shape.
 
 | Kind | Names | Behavior |
 | --- | --- | --- |
-| **Read models** | `workspace-runs`, `run-summary`, `run-events`, `transcript`, `run-tree`, `approvals`, `node-output` | Never claim a run and never write state |
+| **Read models** | `workspace-runs`, `run-summary`, `run-events`, `transcript`, `run-tree`, `approvals`, `node-output`, `flow-durations` | Never claim a run and never write state |
 | **Stream frames** (`Projection.Subscribe`) | `SnapshotStartFrame`, `RowFrame`, `SnapshotEndFrame`, `DeltaFrame`, `HeartbeatFrame` | Distinguishes initial snapshots from live deltas over WebSocket |
 | **Mutation** | `Approval.Submit` | Transport form of Control's approve, deny, and answer commands; adds no new error cases |
 

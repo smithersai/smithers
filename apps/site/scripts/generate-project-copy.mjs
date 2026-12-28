@@ -38,6 +38,10 @@ const animation = {
 const cliInstall = requiredString(project.install?.cli, "install.cli")
 const cliVersion = /^npm install -g @smthrs\/cli@(\d+\.\d+\.\d+(?:-rc\.\d+)?)$/.exec(cliInstall)?.[1]
 if (!cliVersion) throw new Error("project.json install.cli must pin the published CLI version")
+/** The published terminal path. The smithers.sh homepage (apps/sh/src/localPath.ts) reads the same fields. */
+const terminal = Object.fromEntries(["node", "openaiLogin", "start", "task"].map((field) =>
+  [field, requiredString(project.install.terminal?.[field], `install.terminal.${field}`)]
+))
 if (!Array.isArray(project.install?.getStarted) || project.install.getStarted.length === 0) {
   throw new Error("project.json install.getStarted must be a non-empty array")
 }
@@ -77,6 +81,28 @@ Smithers runs coding-agent backpressure as a typed **flow** on [Effect 4](https:
 
 1. **Plan before running.** \`Action.make\` declares pure schemas without implementation code. \`Flow.make\` runs once in memory over inert placeholders (\`Plan.Node.bindPlanned\`) and builds a step graph you can print before opening a database or spending a token.
 2. **Identify steps by what they read, not where they sit.** Opt-in steps declare an \`idempotencyKey\`, a hard \`fileBoundary\`, an \`implementationVersion\` attested in \`toLayer\`, and \`Action.layerCacheEnvironment\`. Downstream keys hash settled upstream output bytes, so appending a step or rerunning an upstream step with identical bytes keeps eligible work instead of restarting from step 1.
+
+## Start in your terminal
+
+Run a coding agent in a repository you already have. You need Node.js ${terminal.node} or later and a model login.
+
+\`\`\`bash
+${cliInstall}
+codex login
+${terminal.openaiLogin}
+cd path/to/your/repo
+${terminal.start}
+\`\`\`
+
+The \`export\` line opts in to your Codex login. With a Claude Code login or a provider API key, skip both Codex lines and [connect that model](https://smithers.sh/docs/local-quickstart/#connect-a-model).
+
+Ask for something you can check:
+
+\`\`\`text
+${terminal.task}
+\`\`\`
+
+The agent edits files and runs commands without asking. Start with \`${terminal.start} --approve ask\` to confirm each one.
 
 ## Change a flow and keep the work
 

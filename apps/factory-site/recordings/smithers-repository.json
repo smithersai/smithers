@@ -1,0 +1,460 @@
+{
+  "schema": "smithers/repository/1",
+  "base": "265e61f4465a6ba654eec54de512aba038ed566b",
+  "stack": {
+    "version": 1,
+    "changes": [
+      {
+        "id": "quickstart",
+        "title": "Track the replay quickstart",
+        "summary": "Declare the documentation read by the replay history suite.",
+        "spec": "collect direct",
+        "sources": [
+          "packages/ci/test/replay/History.test.ts"
+        ],
+        "scope": "packages/ci/docs/",
+        "output": "inputs/replay.json",
+        "target": "//packages/ci:testReplay",
+        "witness": "packages/ci/PACKAGE.ts",
+        "start": "\"vitest.part-replay.config.ts\",",
+        "end": "\"test/replay/*.py\"",
+        "commits": [
+          "82b63c01230994fdec6764d05a7d795f9470a32f"
+        ],
+        "declaration": "paths"
+      },
+      {
+        "id": "onboarding",
+        "title": "Isolate customer onboarding fixtures",
+        "summary": "Follow the evaluator imports, corpus and sandbox script.",
+        "spec": "collect direct",
+        "sources": [
+          "packages/ci/test/evals/CustomerOnboarding.test.ts"
+        ],
+        "scope": "packages/ci/evals/",
+        "output": "inputs/onboarding.json",
+        "target": "//packages/ci:testRest",
+        "witness": "packages/ci/PACKAGE.ts",
+        "start": "read the corpus and spawn the sandbox script.",
+        "end": "\"spec/lean/lifecycle/*\"",
+        "commits": [
+          "003596d92c54158f60e397ade3b003263c1a4846"
+        ],
+        "declaration": "paths"
+      },
+      {
+        "id": "migration",
+        "title": "Resolve migration validators",
+        "summary": "Include checks loaded indirectly by the dependency tests.",
+        "spec": "collect transitive",
+        "sources": [
+          "packages/smithers/migrate/test/Dependencies.test.ts",
+          "packages/smithers/migrate/test/flow/Dependencies.test.ts"
+        ],
+        "scope": "",
+        "output": "inputs/migrate.json",
+        "target": "//packages/smithers/migrate:test",
+        "witness": "packages/smithers/migrate/PACKAGE.ts",
+        "start": "The lib output grants access to neither.",
+        "end": "],\n  reads:",
+        "commits": [
+          "17f8a5f16b464d8655efa3f5f47f1e3a7e928503"
+        ],
+        "declaration": "files"
+      },
+      {
+        "id": "registry",
+        "title": "Include changelog citations",
+        "summary": "Resolve cited repository files, excluding package documentation already covered by a glob.",
+        "spec": "collect citations",
+        "sources": [
+          "packages/smithers/agent/registry/CHANGELOG.md"
+        ],
+        "scope": "",
+        "output": "inputs/registry.json",
+        "target": "//packages/smithers/agent/registry:test",
+        "witness": "packages/smithers/agent/registry/PACKAGE.ts",
+        "start": "every repository path quoted in the changelog.",
+        "end": "],\n  // The executable-engine",
+        "commits": [
+          "f0b0dbca735bdd36b71712b75a6e8bb9f928b43d"
+        ],
+        "declaration": "files"
+      },
+      {
+        "id": "impact",
+        "title": "Generate the CI impact map",
+        "summary": "Map every discovered input to the test targets it affects.",
+        "spec": "index by path",
+        "needs": [
+          "quickstart",
+          "onboarding",
+          "migration",
+          "registry"
+        ],
+        "output": "impact.mjs"
+      }
+    ]
+  },
+  "inputs": {
+    "quickstart": {
+      "packages/ci/test/replay/History.test.ts": "import \"./../../docs/getting-started/quickstart.md\"",
+      "packages/ci/docs/getting-started/quickstart.md": ""
+    },
+    "onboarding": {
+      "packages/ci/test/evals/CustomerOnboarding.test.ts": "import \"./../../evals/customer-onboarding/aggregate.ts\"\nimport \"./../../evals/customer-onboarding/prompt.ts\"\nimport \"./../../evals/customer-onboarding/runner.ts\"\nimport \"./../../evals/customer-onboarding/schema.ts\"\nimport \"./../../evals/customer-onboarding/corpus-100.json\"\nimport \"./../../evals/customer-onboarding/sandbox.mjs\"",
+      "packages/ci/evals/customer-onboarding/aggregate.ts": "",
+      "packages/ci/evals/customer-onboarding/prompt.ts": "",
+      "packages/ci/evals/customer-onboarding/runner.ts": "",
+      "packages/ci/evals/customer-onboarding/schema.ts": "",
+      "packages/ci/evals/customer-onboarding/corpus-100.json": "",
+      "packages/ci/evals/customer-onboarding/sandbox.mjs": ""
+    },
+    "migration": {
+      "packages/smithers/migrate/test/Dependencies.test.ts": "import \"./../../../repo-targets/scripts/private-effect-adapters.mjs\"\nimport \"./../../../repo-targets/contracts/check-single-effect-version.mjs\"\nimport \"./../../../repo-targets/scripts/private-effect-adapters.mjs\"",
+      "packages/smithers/migrate/test/flow/Dependencies.test.ts": "import \"./../../../../repo-targets/scripts/private-effect-adapters.mjs\"",
+      "packages/repo-targets/scripts/private-effect-adapters.mjs": "",
+      "packages/repo-targets/contracts/check-single-effect-version.mjs": "import \"./../../../.smithers/flows/release/pack-release.mjs\"\nimport \"./../scripts/workspace-packages.mjs\"",
+      ".smithers/flows/release/pack-release.mjs": "import \"./publish-release.mjs\"\nimport \"./published-packages.mjs\"\nimport \"./../../../packages/repo-targets/scripts/workspace-packages.mjs\"\nimport \"./packed-export-targets.mjs\"\nimport \"./private-vibe-runtime.mjs\"\nimport \"./build-release.mjs\"\nimport \"./release-native-helpers.mjs\"",
+      "packages/repo-targets/scripts/workspace-packages.mjs": "",
+      ".smithers/flows/release/publish-release.mjs": "import \"./../../../packages/repo-targets/scripts/workspace-root.mjs\"",
+      ".smithers/flows/release/published-packages.mjs": "",
+      ".smithers/flows/release/packed-export-targets.mjs": "",
+      ".smithers/flows/release/private-vibe-runtime.mjs": "import \"./../package.json\"",
+      ".smithers/flows/package.json": "",
+      ".smithers/flows/release/build-release.mjs": "import \"./pack-release.mjs\"\nimport \"./../../../packages/repo-targets/scripts/workspace-packages.mjs\"\nimport \"./../../../packages/smithers/build/build-cli/scripts/build-observe.mjs\"",
+      ".smithers/flows/release/release-native-helpers.mjs": "",
+      "packages/repo-targets/scripts/workspace-root.mjs": "",
+      "packages/smithers/build/build-cli/scripts/build-observe.mjs": "import \"./../src/internal/RecordedCalls.ts\"",
+      "packages/smithers/build/build-cli/src/internal/RecordedCalls.ts": ""
+    },
+    "registry": {
+      "packages/smithers/agent/registry/CHANGELOG.md": "`packages/smithers/agent/registry/PACKAGE.ts`\n`apps/site/scripts/sync-api-docs.mjs`\n`apps/site/src/content/docs/docs/reference/api/registry.mdx`\n`packages/smithers/agent/registry/docs/api.md`"
+    }
+  },
+  "expected": {
+    "quickstart": [
+      "packages/ci/docs/getting-started/quickstart.md"
+    ],
+    "onboarding": [
+      "packages/ci/evals/customer-onboarding/aggregate.ts",
+      "packages/ci/evals/customer-onboarding/corpus-100.json",
+      "packages/ci/evals/customer-onboarding/prompt.ts",
+      "packages/ci/evals/customer-onboarding/runner.ts",
+      "packages/ci/evals/customer-onboarding/sandbox.mjs",
+      "packages/ci/evals/customer-onboarding/schema.ts"
+    ],
+    "migration": [
+      ".smithers/flows/package.json",
+      ".smithers/flows/release/build-release.mjs",
+      ".smithers/flows/release/pack-release.mjs",
+      ".smithers/flows/release/packed-export-targets.mjs",
+      ".smithers/flows/release/private-vibe-runtime.mjs",
+      ".smithers/flows/release/publish-release.mjs",
+      ".smithers/flows/release/published-packages.mjs",
+      ".smithers/flows/release/release-native-helpers.mjs",
+      "packages/repo-targets/contracts/check-single-effect-version.mjs",
+      "packages/repo-targets/scripts/private-effect-adapters.mjs",
+      "packages/repo-targets/scripts/workspace-packages.mjs",
+      "packages/repo-targets/scripts/workspace-root.mjs",
+      "packages/smithers/build/build-cli/scripts/build-observe.mjs",
+      "packages/smithers/build/build-cli/src/internal/RecordedCalls.ts"
+    ],
+    "registry": [
+      "apps/site/scripts/sync-api-docs.mjs",
+      "apps/site/src/content/docs/docs/reference/api/registry.mdx",
+      "packages/smithers/agent/registry/PACKAGE.ts"
+    ]
+  },
+  "proof": {
+    "expected": "db273fbacc8a91a4c50f21c3bee49ea80fd4ddb6",
+    "actual": "db273fbacc8a91a4c50f21c3bee49ea80fd4ddb6",
+    "files": [
+      {
+        "path": "packages/ci/PACKAGE.ts",
+        "oid": "9de8f86a6d00b7b2a755ae4c4c3010d03523a671",
+        "digest": "33527e35b44c998173baab0e7c4c55b2ac3145f1bc74d333f4c901e6004f7cdd",
+        "bytes": 16172,
+        "changes": [
+          "quickstart",
+          "onboarding"
+        ]
+      },
+      {
+        "path": "packages/smithers/migrate/PACKAGE.ts",
+        "oid": "38536ff770cfce12905802ae3aa6787009c0c589",
+        "digest": "8324a4eda131b8b842561c8e9f30b35691aaf7d85649b95c4ade0a1b30771de3",
+        "bytes": 12395,
+        "changes": [
+          "migration"
+        ]
+      },
+      {
+        "path": "packages/smithers/agent/registry/PACKAGE.ts",
+        "oid": "44f66df82f6d31ccef67904c64dc5cddecd1318f",
+        "digest": "658beecf60d3ceafa2380ffd109dc1edb409c0461b7539c8becb42e567b474bc",
+        "bytes": 10561,
+        "changes": [
+          "registry"
+        ]
+      }
+    ]
+  },
+  "runs": [
+    {
+      "request": "cold",
+      "edition": "2b4e68a49e6fea20c2abe519361a361ddb968a726edb170a6a00f3f2861fcc09",
+      "toolchain": "f11132cda9210afbb71ac62dc29067e2b8541d573e104460370b85ee30b1a392",
+      "ms": 7326,
+      "reused": 0,
+      "state": "Passed",
+      "ci": {
+        "target": "//:verify",
+        "ms": 4616,
+        "count": 8
+      },
+      "rows": [
+        {
+          "id": "quickstart",
+          "rev": 1,
+          "reused": false,
+          "digest": "6aad4acac72cc791bd1eb22f318eeffe3073728fc389054fe2ceee8a39e45632",
+          "bytes": 114,
+          "input": "76d58ffef11071fac1f06671c975782406c9207bb1a1d78c7cccb7659e5feda1"
+        },
+        {
+          "id": "onboarding",
+          "rev": 1,
+          "reused": false,
+          "digest": "c31940d4296e5867d065954b7a2fc1727b175a9a75c9113483fda2a5b76b8cf8",
+          "bytes": 399,
+          "input": "59d9605bc2439ee60fe9825ef079bc7286626c4443c1069964ce280293163de1"
+        },
+        {
+          "id": "migration",
+          "rev": 1,
+          "reused": false,
+          "digest": "490cb82be73aad9407bd5f0726c8522921cdb9cfad269d0628fdd185de4b28dd",
+          "bytes": 867,
+          "input": "a3d240e2eb2f053b93f1cd104fe6f3896e4decda53c24fd155c5967aeea060c6"
+        },
+        {
+          "id": "registry",
+          "rev": 1,
+          "reused": false,
+          "digest": "10aa04007350ea7df750ffa1145c236602a24581eae3829aff7d8231f2ec4e42",
+          "bytes": 235,
+          "input": "d17793af311a3fbcca86cda24cbe8bcd5de31302cfdefb185b1f6d3a0b10b1cf"
+        },
+        {
+          "id": "impact",
+          "rev": 1,
+          "reused": false,
+          "digest": "aaf5b96d4eb9c92a827b51ef9617347a7c33c4b8627363f89b5ff4f4ef574e72",
+          "bytes": 2388,
+          "input": "b93f007e68a09a9c2d53508c4c08a27deb545fb6c1490c0905197595a9c3e08e"
+        }
+      ]
+    },
+    {
+      "request": "warm",
+      "edition": "2b4e68a49e6fea20c2abe519361a361ddb968a726edb170a6a00f3f2861fcc09",
+      "toolchain": "f11132cda9210afbb71ac62dc29067e2b8541d573e104460370b85ee30b1a392",
+      "ms": 4048,
+      "reused": 5,
+      "state": "Passed",
+      "ci": {
+        "target": "//:verify",
+        "ms": 3000,
+        "count": 8
+      },
+      "rows": [
+        {
+          "id": "quickstart",
+          "rev": 1,
+          "reused": true,
+          "digest": "6aad4acac72cc791bd1eb22f318eeffe3073728fc389054fe2ceee8a39e45632",
+          "bytes": 114,
+          "input": "76d58ffef11071fac1f06671c975782406c9207bb1a1d78c7cccb7659e5feda1"
+        },
+        {
+          "id": "onboarding",
+          "rev": 1,
+          "reused": true,
+          "digest": "c31940d4296e5867d065954b7a2fc1727b175a9a75c9113483fda2a5b76b8cf8",
+          "bytes": 399,
+          "input": "59d9605bc2439ee60fe9825ef079bc7286626c4443c1069964ce280293163de1"
+        },
+        {
+          "id": "migration",
+          "rev": 1,
+          "reused": true,
+          "digest": "490cb82be73aad9407bd5f0726c8522921cdb9cfad269d0628fdd185de4b28dd",
+          "bytes": 867,
+          "input": "a3d240e2eb2f053b93f1cd104fe6f3896e4decda53c24fd155c5967aeea060c6"
+        },
+        {
+          "id": "registry",
+          "rev": 1,
+          "reused": true,
+          "digest": "10aa04007350ea7df750ffa1145c236602a24581eae3829aff7d8231f2ec4e42",
+          "bytes": 235,
+          "input": "d17793af311a3fbcca86cda24cbe8bcd5de31302cfdefb185b1f6d3a0b10b1cf"
+        },
+        {
+          "id": "impact",
+          "rev": 1,
+          "reused": true,
+          "digest": "aaf5b96d4eb9c92a827b51ef9617347a7c33c4b8627363f89b5ff4f4ef574e72",
+          "bytes": 2388,
+          "input": "b93f007e68a09a9c2d53508c4c08a27deb545fb6c1490c0905197595a9c3e08e"
+        }
+      ]
+    },
+    {
+      "request": "direct",
+      "edition": "e8aa4b29073238f25c120e4ef6cd5163f9b8c65b72f557b04154445d57d6517a",
+      "toolchain": "f11132cda9210afbb71ac62dc29067e2b8541d573e104460370b85ee30b1a392",
+      "ms": 331,
+      "reused": 2,
+      "state": "Failed",
+      "ci": null,
+      "rows": [
+        {
+          "id": "quickstart",
+          "rev": 1,
+          "reused": true,
+          "digest": "6aad4acac72cc791bd1eb22f318eeffe3073728fc389054fe2ceee8a39e45632",
+          "bytes": 114,
+          "input": "76d58ffef11071fac1f06671c975782406c9207bb1a1d78c7cccb7659e5feda1"
+        },
+        {
+          "id": "onboarding",
+          "rev": 1,
+          "reused": true,
+          "digest": "c31940d4296e5867d065954b7a2fc1727b175a9a75c9113483fda2a5b76b8cf8",
+          "bytes": 399,
+          "input": "59d9605bc2439ee60fe9825ef079bc7286626c4443c1069964ce280293163de1"
+        },
+        {
+          "id": "migration",
+          "rev": 2,
+          "reused": false,
+          "digest": "9782340ba358d6d0a318c79ac9cb990b07b0bd54af8a3adabfff06a711c07597",
+          "bytes": 204,
+          "input": "3fc576894fffbfa4ab12c5dccf7371663b6620c58ec5fd5201db4d00e7b046da"
+        }
+      ]
+    },
+    {
+      "request": "repair",
+      "edition": "cd976721c85a632300807160db29924a58002b46c362fa6f62b4a01b1b35ac15",
+      "toolchain": "f11132cda9210afbb71ac62dc29067e2b8541d573e104460370b85ee30b1a392",
+      "ms": 4473,
+      "reused": 5,
+      "state": "Passed",
+      "ci": {
+        "target": "//:verify",
+        "ms": 3581,
+        "count": 8
+      },
+      "rows": [
+        {
+          "id": "quickstart",
+          "rev": 1,
+          "reused": true,
+          "digest": "6aad4acac72cc791bd1eb22f318eeffe3073728fc389054fe2ceee8a39e45632",
+          "bytes": 114,
+          "input": "76d58ffef11071fac1f06671c975782406c9207bb1a1d78c7cccb7659e5feda1"
+        },
+        {
+          "id": "onboarding",
+          "rev": 1,
+          "reused": true,
+          "digest": "c31940d4296e5867d065954b7a2fc1727b175a9a75c9113483fda2a5b76b8cf8",
+          "bytes": 399,
+          "input": "59d9605bc2439ee60fe9825ef079bc7286626c4443c1069964ce280293163de1"
+        },
+        {
+          "id": "migration",
+          "rev": 3,
+          "reused": true,
+          "digest": "490cb82be73aad9407bd5f0726c8522921cdb9cfad269d0628fdd185de4b28dd",
+          "bytes": 867,
+          "input": "a3d240e2eb2f053b93f1cd104fe6f3896e4decda53c24fd155c5967aeea060c6"
+        },
+        {
+          "id": "registry",
+          "rev": 1,
+          "reused": true,
+          "digest": "10aa04007350ea7df750ffa1145c236602a24581eae3829aff7d8231f2ec4e42",
+          "bytes": 235,
+          "input": "d17793af311a3fbcca86cda24cbe8bcd5de31302cfdefb185b1f6d3a0b10b1cf"
+        },
+        {
+          "id": "impact",
+          "rev": 1,
+          "reused": true,
+          "digest": "aaf5b96d4eb9c92a827b51ef9617347a7c33c4b8627363f89b5ff4f4ef574e72",
+          "bytes": 2388,
+          "input": "b93f007e68a09a9c2d53508c4c08a27deb545fb6c1490c0905197595a9c3e08e"
+        }
+      ]
+    },
+    {
+      "request": "target",
+      "edition": "e342b0e1ba8504b6f31c1e5becc7f789e4c363676fac5ba433c8951f740cb49b",
+      "toolchain": "f11132cda9210afbb71ac62dc29067e2b8541d573e104460370b85ee30b1a392",
+      "ms": 4486,
+      "reused": 4,
+      "state": "Passed",
+      "ci": {
+        "target": "//:verify",
+        "ms": 3200,
+        "count": 8
+      },
+      "rows": [
+        {
+          "id": "quickstart",
+          "rev": 1,
+          "reused": true,
+          "digest": "6aad4acac72cc791bd1eb22f318eeffe3073728fc389054fe2ceee8a39e45632",
+          "bytes": 114,
+          "input": "76d58ffef11071fac1f06671c975782406c9207bb1a1d78c7cccb7659e5feda1"
+        },
+        {
+          "id": "onboarding",
+          "rev": 1,
+          "reused": true,
+          "digest": "c31940d4296e5867d065954b7a2fc1727b175a9a75c9113483fda2a5b76b8cf8",
+          "bytes": 399,
+          "input": "59d9605bc2439ee60fe9825ef079bc7286626c4443c1069964ce280293163de1"
+        },
+        {
+          "id": "migration",
+          "rev": 3,
+          "reused": true,
+          "digest": "490cb82be73aad9407bd5f0726c8522921cdb9cfad269d0628fdd185de4b28dd",
+          "bytes": 867,
+          "input": "a3d240e2eb2f053b93f1cd104fe6f3896e4decda53c24fd155c5967aeea060c6"
+        },
+        {
+          "id": "registry",
+          "rev": 1,
+          "reused": true,
+          "digest": "10aa04007350ea7df750ffa1145c236602a24581eae3829aff7d8231f2ec4e42",
+          "bytes": 235,
+          "input": "d17793af311a3fbcca86cda24cbe8bcd5de31302cfdefb185b1f6d3a0b10b1cf"
+        },
+        {
+          "id": "impact",
+          "rev": 2,
+          "reused": false,
+          "digest": "019b83798ed8f87f4fee6bea6c4869d90ba229af25d9db23d4470072c6260196",
+          "bytes": 1546,
+          "input": "cf2fb09fa59127a0793ea8b28e9b47013b7dcc33ae4dc63cb73648bab27c7505"
+        }
+      ]
+    }
+  ]
+}

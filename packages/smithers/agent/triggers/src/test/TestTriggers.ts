@@ -46,10 +46,8 @@ import {
  * which is how the SQL store spells a reservation that predates the lease
  * column.
  *
- * One invariant lets the readers below index without a fallback, and this
- * module alone writes it: `fireRunIds` names a run only for a fire that a
- * claim or a result attached one to, and every such run was recorded
- * `launched` first, so `runOccurrences` knows the occurrence it belongs to.
+ * A reservation can remember a predecessor after it settles. Only a
+ * launched row for the same trigger can restore that run as active.
  *
  * `fireErrors` and `heartbeats` are the SQL store's `error` column and its
  * `flows_scheduler_heartbeat` table.
@@ -82,7 +80,6 @@ interface State {
   readonly fireRunIds: ReadonlyMap<string, string>
   readonly fireErrors: ReadonlyMap<string, string>
   readonly heartbeats: ReadonlyMap<string, number>
-  readonly runOccurrences: ReadonlyMap<string, number>
   readonly pending: ReadonlyMap<string, number>
   readonly active: ReadonlyMap<string, Active>
 }
@@ -135,6 +132,24 @@ const fireSnapshot = (current: State, fireKey: string): ClaimDecision.Fire | und
   return { outcome: current.fires.get(fireKey) ?? null, ...(runId === undefined ? {} : { runId }) }
 }
 
+// Match the SQL store's newest launched occurrence for this trigger and run.
+const launchedOccurrence = (current: State, triggerId: string, runId: string): number | undefined => {
+  let latest: number | undefined
+  for (const [fireKey, id] of current.fireRunIds) {
+    if (id !== runId || current.fires.get(fireKey) !== "launched") continue
+    const fire = fireRecord(current, fireKey, "launched")
+    if (fire.triggerId === triggerId) latest = Math.max(latest ?? fire.occurrence, fire.occurrence)
+  }
+  return latest
+}
+
+const reservationFire = (current: State, triggerId: string, occurrence: number) => {
+  const fire = fireSnapshot(current, key(triggerId, occurrence))
+  return fire?.runId !== undefined && launchedOccurrence(current, triggerId, fire.runId) === undefined
+    ? { outcome: fire.outcome }
+    : fire
+}
+
 /**
  * Gathers the rows {@link ClaimDecision.decide} reads, then applies the writes
  * it answers. The protocol itself lives in that module, so this layer refuses
@@ -155,13 +170,9 @@ const applyClaim = (
   const activeOccurrence = activeRunId !== undefined && isReservation(activeRunId)
     ? reservationOccurrence(activeRunId)
     : undefined
-  // The SQL store reads the reservation's row after inserting the claimed
-  // occurrence, so a row this claim creates reads back as unsettled.
   const activeFire = activeOccurrence === undefined
     ? undefined
-    : activeOccurrence === fire.occurrence
-    ? existingFire ?? { outcome: null }
-    : fireSnapshot(current, key(fire.triggerId, activeOccurrence))
+    : reservationFire(current, fire.triggerId, activeOccurrence)
   const claimedAtMs = held?.claimedAt
   const pendingAt = current.pending.get(fire.triggerId)
   const decision = ClaimDecision.decide({
@@ -246,7 +257,6 @@ export const layer: Layer.Layer<TriggerStore> = Layer.effect(TriggerStore)(Effec
     fireRunIds: new Map(),
     fireErrors: new Map(),
     heartbeats: new Map(),
-    runOccurrences: new Map(),
     pending: new Map(),
     active: new Map()
   })
@@ -316,11 +326,13 @@ export const layer: Layer.Layer<TriggerStore> = Layer.effect(TriggerStore)(Effec
           Effect.flatMap((now) =>
             Ref.modify(state, (current) => {
               const prior = current.triggers.get(snapshot.id)
+              const resumedAt = prior?.enabled === false && snapshot.enabled ? now : prior?.resumedAt
               const stored: Stored = {
                 ...snapshot,
                 input: serialized,
                 revision: (prior?.revision ?? 0) + 1,
                 registeredAt: prior?.registeredAt ?? now,
+                ...(resumedAt === undefined ? {} : { resumedAt }),
                 ...(prior?.lastFiredAt === undefined ? {} : { lastFiredAt: prior.lastFiredAt })
               }
               return [registered(stored), { ...current, triggers: new Map(current.triggers).set(snapshot.id, stored) }]
@@ -377,7 +389,10 @@ export const layer: Layer.Layer<TriggerStore> = Layer.effect(TriggerStore)(Effec
           )
           if (decision._tag === "Failure") return [Effect.fail(decision.error), current]
           let next = decision.state
-          if (decision.claim.claimed && decision.claim.action !== "buffer") {
+          if (
+            decision.claim.claimed && decision.claim.action !== "buffer" &&
+            decision.state.pending.get(fire.triggerId) === occurrence
+          ) {
             const pending = new Map(decision.state.pending)
             pending.delete(fire.triggerId)
             next = { ...decision.state, pending }
@@ -398,7 +413,6 @@ export const layer: Layer.Layer<TriggerStore> = Layer.effect(TriggerStore)(Effec
         const fires = new Map(current.fires)
         const fireRunIds = new Map(current.fireRunIds)
         const fireErrors = new Map(current.fireErrors)
-        const runOccurrences = new Map(current.runOccurrences)
         const fireKey = key(result.triggerId, result.occurrence)
         const recordedRunId = current.fireRunIds.get(fireKey)
         const terminal = result.outcome === "completed" ||
@@ -414,7 +428,6 @@ export const layer: Layer.Layer<TriggerStore> = Layer.effect(TriggerStore)(Effec
         else fireErrors.set(fireKey, result.error)
         if (result.outcome === "launched") {
           active.set(result.triggerId, { runId: result.runId })
-          runOccurrences.set(result.runId, result.occurrence)
         } else if (terminal) {
           const currentRunId = active.get(result.triggerId)?.runId
           const resultOwner = existing?.outcome === "launched"
@@ -425,7 +438,7 @@ export const layer: Layer.Layer<TriggerStore> = Layer.effect(TriggerStore)(Effec
           // A changed skip/buffer decision passed the reservation fence above.
           active.delete(result.triggerId)
         }
-        return [Effect.void, { ...current, triggers, fires, fireRunIds, fireErrors, runOccurrences, active }]
+        return [Effect.void, { ...current, triggers, fires, fireRunIds, fireErrors, active }]
       }).pipe(Effect.flatten),
     restorePending: (fire) =>
       requireTrigger(fire.triggerId, (_trigger, current): readonly [Effect.Effect<void, TriggerError>, State] => {
@@ -450,11 +463,7 @@ export const layer: Layer.Layer<TriggerStore> = Layer.effect(TriggerStore)(Effec
         settleOpen(fires, fire.triggerId, ClaimDecision.displaced(before, fire.occurrence), "skipped")
         const active = new Map(current.active)
         const predecessor = current.fireRunIds.get(key(fire.triggerId, fire.occurrence))
-        const predecessorOccurrence = predecessor === undefined ? undefined : current.runOccurrences.get(predecessor)
-        if (
-          predecessor !== undefined && predecessorOccurrence !== undefined &&
-          current.fires.get(key(fire.triggerId, predecessorOccurrence)) === "launched"
-        ) {
+        if (predecessor !== undefined && launchedOccurrence(current, fire.triggerId, predecessor) !== undefined) {
           active.set(fire.triggerId, { runId: predecessor })
         } else {
           active.delete(fire.triggerId)
@@ -478,7 +487,7 @@ export const layer: Layer.Layer<TriggerStore> = Layer.effect(TriggerStore)(Effec
           const occurrence = runId !== undefined && isReservation(runId) ? reservationOccurrence(runId) : undefined
           const unfinished = occurrence === undefined
             ? undefined
-            : fireSnapshot(current, key(triggerId, occurrence))
+            : reservationFire(current, triggerId, occurrence)
           const claimedAt = held?.claimedAt
           const pendingAt = current.pending.get(triggerId)
           const lease = ClaimDecision.lease({
@@ -507,9 +516,7 @@ export const layer: Layer.Layer<TriggerStore> = Layer.effect(TriggerStore)(Effec
     activeOccurrence: (triggerId, runId) =>
       requireTrigger(triggerId, (_trigger, current) => {
         const reserved = reservationOccurrence(runId)
-        const launched = current.runOccurrences.get(runId)
-        const occurrence = reserved ??
-          (launched !== undefined && current.fires.get(key(triggerId, launched)) === "launched" ? launched : undefined)
+        const occurrence = reserved ?? launchedOccurrence(current, triggerId, runId)
         return [occurrence === undefined ? Option.none() : Option.some(occurrence), current]
       }),
     clearActive: (triggerId, runId) =>
@@ -539,7 +546,6 @@ export const layer: Layer.Layer<TriggerStore> = Layer.effect(TriggerStore)(Effec
           const fires = new Map(current.fires)
           const fireRunIds = new Map(current.fireRunIds)
           const fireErrors = new Map(current.fireErrors)
-          const runOccurrences = new Map(current.runOccurrences)
           let removed = 0
           for (const [fireKey, outcome] of current.fires) {
             if (outcome === "launched") continue
@@ -553,11 +559,10 @@ export const layer: Layer.Layer<TriggerStore> = Layer.effect(TriggerStore)(Effec
             fireErrors.delete(fireKey)
             if (record.runId !== undefined) {
               fireRunIds.delete(fireKey)
-              if (runOccurrences.get(record.runId) === record.occurrence) runOccurrences.delete(record.runId)
             }
             removed += 1
           }
-          return [removed, { ...current, fires, fireRunIds, fireErrors, runOccurrences }]
+          return [removed, { ...current, fires, fireRunIds, fireErrors }]
         })),
     inspect: (triggerId) =>
       requireTrigger(triggerId, (_trigger, current) => {

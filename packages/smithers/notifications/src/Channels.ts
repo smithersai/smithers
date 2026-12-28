@@ -457,14 +457,15 @@ const classify = (
   }
   const reason = provider.reason(body)
   const detail = { channel, status, ...(reason === undefined ? {} : { reason }) }
-  if (status === 429) {
+  if (status === 429 || status >= 500 || status === 408 || status === 409) {
     const wait = millisOf(retryAfter) ?? millisOf(provider.retryAfterSeconds(body))
     return Effect.fail(
-      new DeliveryFailed({ ...detail, code: "rate_limited", ...(wait === undefined ? {} : { retryAfterMillis: wait }) })
+      new DeliveryFailed({
+        ...detail,
+        code: status === 429 ? "rate_limited" : "unavailable",
+        ...(wait === undefined ? {} : { retryAfterMillis: wait })
+      })
     )
-  }
-  if (status >= 500 || status === 408 || status === 409) {
-    return Effect.fail(new DeliveryFailed({ ...detail, code: "unavailable" }))
   }
   return Effect.fail(
     new DeliveryRefused({ ...detail, code: status === 401 || status === 403 ? "unauthorized" : "rejected" })

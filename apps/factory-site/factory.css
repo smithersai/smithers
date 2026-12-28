@@ -112,6 +112,9 @@ footer,
 .bar {
   justify-content: space-between;
 }
+header smithers-products {
+  margin: 0 auto 0 16px;
+}
 header {
   height: 86px;
   border-bottom: 1px solid var(--line);
@@ -659,6 +662,21 @@ main:focus-visible h1 {
   }
   #docs h2 {
     font-size: 34px;
+  }
+}
+@media (max-width: 620px) {
+  header {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 12px 0;
+    row-gap: 8px;
+  }
+  header smithers-products {
+    margin: 0 0 0 auto;
+  }
+  header nav {
+    width: 100%;
+    gap: 20px;
   }
 }
 @media (max-width: 540px) {

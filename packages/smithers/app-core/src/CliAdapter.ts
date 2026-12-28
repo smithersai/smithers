@@ -207,12 +207,13 @@ export const make = (options: {
           // still reaches the core, which answers for it.
           const entry = catalog.success.find((candidate) => candidate.tag === name)
           const flags = entry === undefined ? [] : flagsOf(entry)
+          const args = entry === undefined ? [] : rest
           const given = new Map<string, Core.Json>()
           let whole: { readonly [field: string]: Core.Json } | undefined
           let format = "json"
-          for (let at = 0; at < rest.length; at += 2) {
-            const flag = rest[at] as string
-            const text = rest[at + 1]
+          for (let at = 0; at < args.length; at += 2) {
+            const flag = args[at] as string
+            const text = args[at + 1]
             if (text === undefined) return usage(`${flag} needs a value`)
             if (flag === "--out-format" || flag === "--format") {
               if (text !== "json" && text !== "md") {

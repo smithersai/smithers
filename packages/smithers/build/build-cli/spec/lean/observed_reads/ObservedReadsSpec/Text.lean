@@ -81,4 +81,14 @@ def jsonArray (parts : List String) : String := "[" ++ ",".intercalate parts ++ 
 /-- `JSON.stringify` of an array of strings. -/
 def jsonStrings (names : List String) : String := jsonArray (names.map jsonString)
 
+theorem trim_js_bom_preserves_nel :
+    trimJs [Char.ofNat 0xFEFF, Char.ofNat 0x85, Char.ofNat 0xFEFF] =
+      [Char.ofNat 0x85] := by
+  decide
+
+example :
+    byCodeUnitLe (String.ofList [Char.ofNat 0x10000]) (String.ofList [Char.ofNat 0xE000]) = true ∧
+      byCodeUnitLe (String.ofList [Char.ofNat 0xE000]) (String.ofList [Char.ofNat 0x10000]) = false := by
+  decide
+
 end ObservedReadsSpec

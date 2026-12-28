@@ -9,8 +9,10 @@
  *
  * `canonicalJson` sorts object keys by UTF-16 code unit, serializes numbers and
  * strings as ECMAScript `JSON.stringify` does (which RFC 8785 specifies), and
- * emits no whitespace. `undefined` properties are omitted. Anything JSON cannot
- * represent throws `TypeError`.
+ * emits no whitespace. Records with the default Object tag, including class
+ * instances, contribute their own enumerable string keys. `undefined` fields
+ * are omitted. Sparse arrays, undefined elements and non-record objects such
+ * as `Map` and `Date` throw `TypeError`.
  *
  * @since 1.0.0
  * @category utilities
@@ -26,9 +28,17 @@ export const canonicalJson = (value: unknown): string => {
       if (!Number.isFinite(value)) throw new TypeError("canonicalJson: non-finite number")
       return JSON.stringify(value)
     case "object": {
-      if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`
-      const record = value as { readonly [key: string]: unknown }
       const parts: Array<string> = []
+      if (Array.isArray(value)) {
+        for (let index = 0; index < value.length; index++) {
+          if (!Object.hasOwn(value, index)) throw new TypeError("canonicalJson: sparse array")
+          parts.push(canonicalJson(value[index]))
+        }
+        return `[${parts.join(",")}]`
+      }
+      const tag = Object.prototype.toString.call(value)
+      if (tag !== "[object Object]") throw new TypeError(`canonicalJson: unsupported ${tag}`)
+      const record = value as { readonly [key: string]: unknown }
       for (const key of Object.keys(record).sort()) {
         const item = record[key]
         if (item !== undefined) parts.push(`${JSON.stringify(key)}:${canonicalJson(item)}`)

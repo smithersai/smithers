@@ -61,6 +61,36 @@ describe("Predictive CI signals and causal history index", () => {
     expect(index.extract(change, billing)[FI.sameProject]).toBe(0)
   })
 
+  it("preserves the order and uniqueness of directory features after slash normalization", () => {
+    expect(directoriesOfPath("///")).toEqual(["."])
+    expect(directoriesOfPath("a//b/c.ts/")).toEqual(["a/b", "a"])
+    expect(directoriesOfPath("/a/b/c/d.ts")).toEqual(["a/b/c", "a/b"])
+    expect(directoriesOfPath("a/b/c/d/e.ts")).toEqual(["a/b/c/d", "a/b/c", "a/b"])
+  })
+
+  it("updates every job with the current ordered file prefix, including duplicate paths", () => {
+    const index = new HistoryIndex()
+    const files = Array.from({ length: 65 }, (_, i) => "pkg/src/f" + i + ".ts")
+    files[1] = files[0]!
+    const first = makeObs({ files, failed: true, attempts: [false] })
+    const second = { ...first, target: "//pkg:test" }
+    index.observe(first)
+    files[64] = "outside/ignored.md"
+    index.observe(second)
+    files[63] = "other/src/changed.json"
+    index.observe({ ...second, commit: "c2" })
+    const summary = index.toSummary()
+    const pair = (path: string, target: string) => path + "\u0000" + target
+    expect(summary.fileTargets[pair(files[0]!, first.target)]!.runs).toBe(2 / 8)
+    expect(summary.fileTargets[pair(files[0]!, second.target)]!.runs).toBe(4 / 8)
+    expect(summary.fileTargets[pair("pkg/src/f63.ts", second.target)]!.runs).toBe(1 / 8)
+    expect(summary.dirTargets[pair("pkg/src", second.target)]!.runs).toBe(2 / 8)
+    expect(summary.dirTargets[pair("other/src", second.target)]!.runs).toBe(1 / 8)
+    expect(summary.extTargets[pair(".json", second.target)]!.runs).toBe(1)
+    expect(summary.extTargets[pair(".md", second.target)]).toBeUndefined()
+    expect(summary.fileCommits["outside/ignored.md"]).toBeUndefined()
+  })
+
   it("extracts project, extension, directories, tokens, stems, docs flags and priors", () => {
     expect(FEATURE_NAMES).toHaveLength(FEATURE_COUNT)
     expect(projectOfLabel("//packages/ci:test")).toBe("packages/ci")
@@ -539,6 +569,38 @@ describe("Predictive CI signals and causal history index", () => {
     expect(unreached[FI.typeOnlyChange]).toBe(1)
     expect(unreached[FI.commentOnlyChange]).toBe(1)
     expect(unreached[FI.directSourceToTestHit]).toBe(0)
+  })
+
+  it("keeps a close rerun without a run ID out of the original plan and outcomes", () => {
+    const first = makeObs({ at: 10, completedAt: 100, target: "//p:test", failed: true, attempts: [false] })
+    const staggered = makeObs({ at: 15, target: "//p:lint" })
+    const retry = makeObs({ at: 20, target: first.target, files: ["retry.ts"] })
+    const added = makeObs({ at: 20, target: "//p:build", files: ["new.ts"] })
+    const original = groupChronologically([first, staggered])
+    const runs = groupChronologically([retry, staggered, first, added])
+    expect(runs).toHaveLength(2)
+    expect(runs[0]).toEqual(original[0])
+    expect(toPendingChange(runs[0]!).files).toEqual(first.files)
+    expect(runs[1]!.items).toEqual([added, retry])
+    expect(runs[1]!.startedAt).toBe(20)
+  })
+
+  it("recognizes a later rerun of a staggered target in a wide suite", () => {
+    const suite = Array.from({ length: 20 }, (_, i) => makeObs({ at: 10, target: `//p:test-${i}` }))
+    const late = makeObs({ at: 20, target: "//p:late" })
+    const retry = { ...late, at: 30 }
+    const afterGap = makeObs({ at: 30 + 15 * 60_000 + 1, target: "//p:other" })
+    const runs = groupChronologically([...suite, late, retry, afterGap])
+    expect(runs.map((run) => run.items.length)).toEqual([21, 1, 1])
+    expect(runs[1]!.items).toEqual([retry])
+  })
+
+  it("keeps simultaneous records together and honors explicit IDs over target repetition", () => {
+    const first = makeObs({ at: 10 })
+    const later = makeObs({ at: 11 })
+    expect(groupChronologically([first, first, later]).map((run) => run.items)).toEqual([[first, first], [later]])
+    const tagged = [first, later].map((item) => ({ ...item, runId: "same" }))
+    expect(groupChronologically(tagged).map((run) => run.items)).toEqual([tagged])
   })
 
   it("prevents rerun timestamp pull-back, overlapping-run leakage and realized-duration leakage (P1-6)", () => {

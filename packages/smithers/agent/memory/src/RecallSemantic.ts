@@ -30,7 +30,7 @@ import type { DatabaseService } from "./Database.ts"
 import * as Embedding from "./Embedding.ts"
 import { digest } from "./internal/Digest.ts"
 import { searchableText } from "./internal/FactProjection.ts"
-import { cosine, recency } from "./internal/Ranking.ts"
+import { cosine, fitsAlone, recency } from "./internal/Ranking.ts"
 import { bankForNamespace, resolveBanks, resolveNamespace } from "./internal/ResolveNamespace.ts"
 import { vectorBytes } from "./internal/VectorBytes.ts"
 import * as MemoryError from "./MemoryError.ts"
@@ -462,7 +462,9 @@ export const recall = (
               ) continue
               const score = cosine(query.vector, vector.vector) * recency(vector.updatedAtMs, now, halfLife)
               if (score > 0) {
-                ranked.push({ bank, key: row.key, text: row.text, score, updatedAtMs: row.updatedAtMs })
+                const result = { bank, key: row.key, text: row.text, score, updatedAtMs: row.updatedAtMs }
+                if (!fitsAlone(result, input.maxTokens ?? Recall.DEFAULT_MAX_TOKENS)) continue
+                ranked.push(result)
                 ranked.sort(Recall.compareResults)
                 if (ranked.length > limit) ranked.pop()
               }

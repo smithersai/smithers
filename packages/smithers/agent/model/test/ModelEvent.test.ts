@@ -266,6 +266,20 @@ describe("ModelEvent", () => {
     expect(settled.message.content).toEqual([{ type: "text", text: "" }])
   })
 
+  for (const stopReason of ["length", "content-filter"] as const) {
+    it(`retains partial tool arguments when a turn ends with ${stopReason}`, () => {
+      const partial = "{\"path\":"
+      const { message } = Events.settledMessage([
+        { type: "tool-call-start", id: "call", name: "read" },
+        { type: "tool-call-delta", id: "call", arguments: partial },
+        { type: "tool-call-end", id: "call", arguments: partial },
+        { type: "settle", stopReason }
+      ])
+      expect(message.stopReason).toBe(stopReason)
+      expect(message.content).toEqual([{ type: "tool-call", id: "call", name: "read", arguments: partial }])
+    })
+  }
+
   // The projection preserves what an interrupted provider sent, while
   // `ToolStream.end` refuses the same malformed text on a live completion.
   it("preserves unparseable end arguments and keeps accumulated ones when none are repeated", () => {

@@ -6,6 +6,10 @@ describe("tupleKey", () => {
     expect(tupleKey("a", "b")).toBe(tupleKey("a", "b"))
   })
 
+  it("distinguishes an empty tuple from a tuple containing one empty string", () => {
+    expect(tupleKey()).not.toBe(tupleKey(""))
+  })
+
   // The property every caller depends on: a component may hold any character,
   // including whatever a delimiter join would have used to separate them.
   it("gives distinct keys to tuples a delimiter join would collide", () => {
@@ -16,5 +20,11 @@ describe("tupleKey", () => {
 
   it("orders by component, so a tuple key sorts as its components do", () => {
     expect([tupleKey("b", "a"), tupleKey("a", "z")].sort()).toEqual([tupleKey("a", "z"), tupleKey("b", "a")])
+  })
+})
+
+describe("tupleKey string identity", () => {
+  it("gives distinct keys to canonically equivalent strings", () => {
+    expect(tupleKey("case", "caf\u00e9")).not.toBe(tupleKey("case", "cafe\u0301"))
   })
 })

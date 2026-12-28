@@ -9,6 +9,7 @@
  * frame sends nothing; and that a clicked link reaches the page with the
  * person's activation. Run with `bun test browser`.
  */
+import { themeRegistry } from "@smthrs/ui";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { build } from "esbuild";
 import vibelang from "vibelang-unplugin/esbuild";
@@ -123,7 +124,13 @@ describe("terminal-frame browser probes", () => {
         };
       });
       expect(rendered.red).toBe("rgb(255, 0, 0)");
-      expect(rendered.rows).toBe("rgb(33, 29, 24)");
+      // Normalize the light palette in the host, independently of xterm in the frame.
+      const foreground = await page.evaluate((color) => {
+        const swatch = document.createElement("span");
+        swatch.style.color = color;
+        return swatch.style.color;
+      }, themeRegistry["paper"].terminal.light.foreground);
+      expect(rendered.rows).toBe(foreground);
       expect(rendered.url).toBe("about:srcdoc");
       expect(rendered.csp).toContain("connect-src 'none'");
       const { sizes } = await log(page);

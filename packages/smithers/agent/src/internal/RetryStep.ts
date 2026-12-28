@@ -7,6 +7,10 @@
 
 import type * as ControlExecutor from "@smthrs/control/ControlExecutor"
 import type * as RunInspection from "@smthrs/engine-store/RunInspection"
+import { writeRecovery } from "@smthrs/engine-store/RunState"
+
+const isInterrupted = (candidate: RunInspection.Step): boolean =>
+  candidate.kind === "ActionCall" && candidate.status === "running" && candidate.settledAtMs === null
 
 /**
  * The node a retry of `inspection`'s run starts from: the action step `step`
@@ -38,8 +42,7 @@ export const select = (
   // A scheduled call can lose its settlement on cancellation. Never silently
   // substitute a completed sibling with the same action name.
   const interrupted = inspection.steps.find((candidate) =>
-    candidate.kind === "ActionCall" && candidate.action !== null &&
-    candidate.status === "running" && candidate.settledAtMs === null &&
+    isInterrupted(candidate) && candidate.action !== null &&
     (candidate.nodeId === step || candidate.action === step)
   )
   if (interrupted !== undefined) {
@@ -53,4 +56,32 @@ export const select = (
   return named.length === 0
     ? refused(`ran no step ${step}; its steps are ${[...new Set(ran.map((candidate) => candidate.action))].join(", ")}`)
     : refused(`ran ${step} ${named.length} times; name one node: ${named.map((c) => c.nodeId).join(", ")}`)
+}
+
+/**
+ * An interrupted action may already have written to an external system.
+ * Check the whole run before suggesting a step that would repeat that work.
+ *
+ * @category constructors
+ * @since 1.0.0
+ */
+export const selectForExecution = (
+  runId: string,
+  inspection: RunInspection.Inspection,
+  step: string | undefined
+): ControlExecutor.RetryStep => {
+  // Once resume refuses an unkeyed write the step can look settled. A new
+  // run would give it a fresh identity, bypassing that refusal.
+  const recovery = writeRecovery(inspection.run.failure?.tag)
+  if (recovery !== undefined) {
+    return { _tag: "Refused", reason: `run ${runId} cannot retry. ${recovery.message} ${recovery.next}` }
+  }
+  const interrupted = inspection.steps.filter(isInterrupted)
+  if (interrupted.length === 0) return select(runId, inspection, step)
+  const labels = interrupted.map(({ action, nodeId }) => action === null ? nodeId : `${action} (${nodeId})`)
+  return {
+    _tag: "Refused",
+    reason: `run ${runId} scheduled ${labels.join(", ")} but recorded no finished attempt. ` +
+      "Retrying could repeat completed work. Check the journal and external effects before starting a new run."
+  }
 }

@@ -316,31 +316,28 @@ const advance = (
  * refusals, server closes, and the consumer's own callback failures propagate
  * to the consumer.
  */
-const reconnectPolicy = Schedule.min([
-  Schedule.exponential(500, 1.5),
-  Schedule.spaced(5000)
-]).pipe(
-  Schedule.while(({ input }: { readonly input: Cause.Cause<unknown> }) => isLiveTransportCause(input))
-)
+const reconnectPolicy = (source: symbol) =>
+  Schedule.min([
+    Schedule.exponential(500, 1.5),
+    Schedule.spaced(5000)
+  ]).pipe(
+    Schedule.while(({ input }: { readonly input: Cause.Cause<unknown> }) => isLiveTransportCause(input, source))
+  )
 
 /**
- * Marks the reasons of a failure that came out of the live `Sync.Subscribe`
- * stream. The reconnect schedule reads this mark together with the code, not
- * the code alone: `SyncError.is` is structural, so a consumer whose `apply`
- * fails with a `transport_failed` it propagated from another client carries
- * the same shape, and the mark is what keeps that failure the consumer's.
+ * Only this subscription's own RPCs can trigger recovery. An `apply` callback
+ * can propagate another subscription's entire failure cause, including its
+ * annotations, so a shared boolean would let the outer subscription recover
+ * from a compaction that belongs to the inner one.
  */
-const LiveTransport = Context.Reference<boolean>("@smthrs/sync/SyncClient/LiveTransport", {
-  defaultValue: () => false
+const RpcSource = Context.Reference<symbol | undefined>("@smthrs/sync/SyncClient/RpcSource", {
+  defaultValue: () => undefined
 })
 
-const liveTransport = (cause: Cause.Cause<SyncError>): Cause.Cause<SyncError> =>
-  Cause.annotate(cause, Context.make(LiveTransport, true))
-
-const isLiveTransportCause = (cause: Cause.Cause<unknown>): boolean => {
+const isLiveTransportCause = (cause: Cause.Cause<unknown>, source: symbol): boolean => {
   const reason = cause.reasons[0]!
   return cause.reasons.length === 1 && Cause.isFailReason(reason) &&
-    Context.get(Cause.reasonAnnotations(reason), LiveTransport) &&
+    Context.get(Cause.reasonAnnotations(reason), RpcSource) === source &&
     SyncError.is(reason.error) && reason.error.code === "transport_failed"
 }
 
@@ -562,6 +559,10 @@ const service = (client: Client, { bootstrapLimit, maxFrameBytes }: Resolved): E
         /** Every way this subscription fails: the wire's refusals and the consumer's own callback errors. */
         type Failure = SyncError | SyncGapError | EApply | EResync
 
+        const source = Symbol()
+        const subscriptionCause = (cause: Cause.Cause<unknown>) =>
+          Cause.annotate(rpcCause(cause), Context.make(RpcSource, source))
+
         const options = {
           ...input,
           ...yield* Admission.decode(RequestEnvelope, input, "invalid_request")
@@ -716,7 +717,7 @@ const service = (client: Client, { bootstrapLimit, maxFrameBytes }: Resolved): E
               })
             )
           ).pipe(
-            Stream.catchCause((cause) => Stream.failCause(liveTransport(rpcCause(cause)))),
+            Stream.catchCause((cause) => Stream.failCause(subscriptionCause(cause))),
             Stream.mapEffect((frame) => Admission.decode(Frame, frame)),
             Stream.mapEffect((frame): Effect.Effect<Frame, SyncError> =>
               frame._tag === "Entries"
@@ -760,14 +761,14 @@ const service = (client: Client, { bootstrapLimit, maxFrameBytes }: Resolved): E
         const follow = (): Stream.Stream<JournalEvent.Entry, Failure> =>
           live().pipe(
             Stream.tapCause((cause) =>
-              isLiveTransportCause(cause)
+              isLiveTransportCause(cause, source)
                 ? Effect.logWarning("sync live follow transport failed; reconnecting with backoff", cause)
                 : Effect.void
             ),
             // Schedule the complete cause so retry refusal cannot discard an
             // accompanying defect, interruption, or tracing annotation.
             Stream.catchCause((cause) => Stream.fail(cause)),
-            Stream.retry(reconnectPolicy),
+            Stream.retry(reconnectPolicy(source)),
             Stream.catch((cause) => Stream.failCause(cause))
           )
 
@@ -788,7 +789,7 @@ const service = (client: Client, { bootstrapLimit, maxFrameBytes }: Resolved): E
                 limit: bootstrapLimit,
                 ...(options.capability === undefined ? {} : { capability: options.capability })
               }).pipe(
-                Effect.catchCause((cause) => Effect.failCause(rpcCause(cause))),
+                Effect.catchCause((cause) => Effect.failCause(subscriptionCause(cause))),
                 Effect.flatMap((response) => Admission.decode(ReadResponse, response)),
                 Effect.flatMap((response) =>
                   Effect.map(Admission.records(response.entries), (entries) => ({ ...response, entries }))
@@ -851,6 +852,7 @@ const service = (client: Client, { bootstrapLimit, maxFrameBytes }: Resolved): E
           Stream.catchCause(bootstrap(), (cause) => {
             const reason = cause.reasons[0]!
             if (cause.reasons.length !== 1 || !Cause.isFailReason(reason)) return Stream.failCause(cause)
+            if (Context.get(Cause.reasonAnnotations(reason), RpcSource) !== source) return Stream.failCause(cause)
             const failure = reason.error
             const resync = resyncTarget(failure)
             if (resync === undefined) return Stream.failCause(cause)

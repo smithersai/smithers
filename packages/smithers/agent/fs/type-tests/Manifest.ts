@@ -19,7 +19,10 @@ declare module "../src/Route.vibe" {
 
 declare const surface: Command.CommandSurface
 
-const _call0 = surface.call("typed/review", { title: "review" })
+const _call0: Effect.Effect<{ readonly accepted: boolean }, FsError, FlowInvoker.FlowInvoker> = surface.call(
+  "typed/review",
+  { title: "review" }
+)
 const input: Route.Input<"typed/review"> = { title: "review" }
 const output: Route.Output<"typed/review"> = { accepted: true }
 void input

@@ -91,6 +91,19 @@ describe("Checks.includes", () => {
 })
 
 describe("Checks.excludes", () => {
+  it("accepts explicit typographic quote patterns without changing their state", () => {
+    const text = "Use “quotes”"
+    const quotes = /[“”]/gu
+    quotes.lastIndex = 7
+    expect(Checks.includes(text, [quotes]).pass).toBe(true)
+    expect(Checks.excludes(text, [quotes]).detail).toBe("found: \"“\", \"”\"")
+    expect(Checks.excludes("Use \"quotes\"", [quotes]).pass).toBe(true)
+    expect(Checks.includes(text, [/"quotes"/u]).pass).toBe(true)
+    expect(Checks.excludes("It’s ready", [/it’s|ready/iu]).detail).toContain("It’s")
+    expect(Checks.excludes("Here’s", [/here['’]s/iu]).detail).toBe("found: \"Here's\"")
+    expect(quotes.lastIndex).toBe(7)
+  })
+
   it.each([/abc-\d+/, /abc-\d+/g, /abc-\d+/i, /abc-\d+/gi, /abc-\d+/y, /abc-\d+/gy])(
     "preserves the flags and state of %s across repeated checks",
     (pattern) => {
@@ -183,6 +196,15 @@ describe("Checks.opener", () => {
 })
 
 describe("Checks.truncated", () => {
+  it("distinguishes inline backticks from fences and matches the opening length", () => {
+    expect(Checks.truncated("```npm test```\nDone.").pass).toBe(true)
+    expect(Checks.truncated("````\n```\nexample...\n````").pass).toBe(true)
+    expect(Checks.truncated("  ```ts\r\nx...\r\n ```` \t\r\nDone.").pass).toBe(true)
+    expect(Checks.truncated("````\n```").pass).toBe(false)
+    expect(Checks.truncated("```\n```ts").pass).toBe(false)
+    expect(Checks.truncated("```\n```\ncut...").pass).toBe(false)
+  })
+
   it("passes complete text", () => {
     expect(Checks.truncated("All done. Tests pass.")).toEqual({ id: "truncation", pass: true, detail: "complete" })
     expect(Checks.truncated("Options: a ... b are fine.").pass).toBe(true)
@@ -380,6 +402,11 @@ describe("Checks.barePaths", () => {
 })
 
 describe("Checks.questions", () => {
+  it("counts questions closed with typographic quotes", () => {
+    expect(Checks.questions("“Ready?” ‘Set??’")).toBe(2)
+    expect(Checks.questions("[“Ready?”](https://example.com/?page=2)")).toBe(1)
+  })
+
   it("counts sentences ending in a question mark, not ones inside URLs", () => {
     expect(Checks.questions("Ready? Want me to merge?? See https://a.example/x?y=1 ok")).toBe(2)
     expect(Checks.questions("Is it \"done?\" [docs](https://a.example/?q)")).toBe(1)

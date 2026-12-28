@@ -29,6 +29,7 @@
  * @since 1.0.0
  */
 
+import * as Config from "@smthrs/targets/Config"
 import * as Exec from "@smthrs/targets/Exec"
 import * as Input from "@smthrs/targets/Input"
 import * as PackageManager from "@smthrs/targets/PackageManager"
@@ -1037,7 +1038,21 @@ export const run = async (options: {
   const log = options.log ?? (() => {})
   const started = performance.now()
   const cwd = NodePath.join(options.root, attrs.cwd)
-  const environment = Exec.toolEnvironment(Runtime.environment(attrs.runtime, attrs.env), [])
+  // Match the target runner. Keep the portable token in the key and only
+  // expand declared values at execution, before inheriting host variables.
+  const directory = Config.normalizeCacheDirectory(options.cacheDirectory)
+  const cacheRoot = Config.isOutsideCacheDirectory(directory)
+    ? NodePath.resolve(options.root, directory)
+    : Exec.resolveWorkspacePath(options.root, directory)
+  const declared = Runtime.environment(attrs.runtime, attrs.env)
+  const environment = Exec.toolEnvironment(
+    Object.fromEntries(
+      Object.entries(declared).map((
+        [name, value]
+      ) => [name, value.replaceAll(Exec.cacheDirectoryToken, () => cacheRoot)])
+    ),
+    []
+  )
   const vitest = (args: ReadonlyArray<string>) =>
     PackageManager.exec(PackageManager.under(attrs.packageManager, attrs.runtime), ["vitest", ...args])
   const execute = async (

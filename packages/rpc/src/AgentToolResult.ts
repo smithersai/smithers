@@ -38,7 +38,8 @@ const byteSafePrefix = (text: string, maxBytes: number): string => {
   if (maxBytes <= 0) return ""
   const bytes = encoder.encode(text)
   if (bytes.byteLength <= maxBytes) return text
-  return new TextDecoder().decode(bytes.slice(0, maxBytes))
+  // Streaming leaves a partial trailing sequence buffered. Keep a literal leading BOM.
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes.subarray(0, maxBytes), { stream: true })
 }
 
 /**
@@ -56,7 +57,8 @@ export interface BoundedToolResult {
 /**
  * Bound opaque tool output by both lines and UTF-8 bytes. Keep the head because
  * command results put their status/discriminator first, and append an explicit
- * marker so the model can never mistake partial evidence for the full result.
+ * marker. If even the marker exceeds the byte budget, return only the part
+ * that fits. The truncated flag and original counts remain available.
  * @since 1.0.0
  * @category utilities
  */
@@ -72,9 +74,12 @@ export const boundToolResult = (
     return { modelOutput: result, truncated: false, totalBytes, totalLines }
   }
   const marker = `\n\n[Tool result truncated: ${totalBytes} bytes, ${totalLines} lines total.]`
-  const contentBudget = Math.max(0, maxBytes - utf8Bytes(marker))
+  const contentBudget = maxBytes - utf8Bytes(marker)
+  if (contentBudget <= 0) {
+    return { modelOutput: byteSafePrefix(marker, maxBytes), truncated: true, totalBytes, totalLines }
+  }
   const lineLimited = lines.slice(0, maxLines).join("\n")
-  const prefix = byteSafePrefix(lineLimited, contentBudget).replace(/\uFFFD$/u, "")
+  const prefix = byteSafePrefix(lineLimited, contentBudget)
   return {
     modelOutput: `${prefix}${marker}`,
     truncated: true,

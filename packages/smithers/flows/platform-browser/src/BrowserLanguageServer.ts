@@ -266,7 +266,12 @@ export const make = (options: Options): Effect.Effect<LanguageServer.LanguageSer
         }
         const message = event.data as Protocol.FromWorker
         if (message._tag === "Read") {
-          reading.set(message.id, yield* Effect.forkScoped(answerRead(message)))
+          // The dispatcher owns active reads. Release each as soon as it exits, even before a late CancelRead.
+          const fiber = yield* Effect.forkChild(answerRead(message))
+          reading.set(message.id, fiber)
+          fiber.addObserver(() => {
+            if (reading.get(message.id) === fiber) reading.delete(message.id)
+          })
           continue
         }
         if (message._tag === "CancelRead") {

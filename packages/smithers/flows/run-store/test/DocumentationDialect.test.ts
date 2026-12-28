@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { expect, it } from "vitest"
+import * as RunStoreMetrics from "../src/RunStoreMetrics.ts"
 
 it.each(["guides/compose-the-stores.md", "installation.md"])(
   "%s states the SQLite and serialized-writer requirements",
@@ -64,3 +65,11 @@ it.each(["concepts/liveness-evidence.md", "guides/recover-a-stalled-run.md"])(
     expect(text).not.toMatch(/requires (?:an )?`isAlive`|takes no default/)
   }
 )
+
+it("lists every exported run counter in the package overview", () => {
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8")
+  const row = readme.split("\n").find((line) => line.startsWith("| `RunStoreMetrics`")) ?? ""
+  const counters = Object.values(RunStoreMetrics).flatMap((value) => "id" in value ? [value.id] : [])
+  expect(counters).toContain("flows_run_claims")
+  expect(row.match(/flows_run_[a-z_]+/g)?.sort()).toEqual(counters.sort())
+})

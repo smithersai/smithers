@@ -1,27 +1,23 @@
 ---
 title: "Token reference"
-description: "All 92 CSS custom properties the sheet declares: the 29 that change per palette and mode, and the 63 that never change."
+description: "Paper defines 29 properties per mode and 64 shared properties."
 sidebar:
   order: 2
 ---
 
-The base `:root` rule declares 92 custom properties plus `color-scheme`. They
-fall into two groups, and the difference decides where you can override them.
+The base `:root` rule declares 93 custom properties plus `color-scheme`.
 
-- **Per-variant tokens** are redeclared by every palette rule and every mode
-  rule. There are 29 of them plus `color-scheme`, and they carry the actual
-  colors.
-- **Theme-invariant tokens** are declared once, in the base `:root` rule. There
-  are 63: 20 aliases, 15 tint and border recipes, 26 geometry values, and the
-  2 font stacks. They follow the per-variant tokens without being restated.
+- **Per-variant tokens** include 29 properties plus `color-scheme`. The dark
+  rules replace these values.
+- **Shared tokens** include 21 aliases, 15 tint and border recipes, 26 geometry
+  values and two font stacks. The base rule declares all 64 once.
 
 For which selector an override needs, see
 [Override a token](../guides/override-a-token.md).
 
 ## Per-variant tokens
 
-Every palette declares all of these, twice: once light, once dark. Their
-TypeScript shape is `ThemeVariantTokens`.
+Both Paper variants implement `ThemeVariantTokens`.
 
 | Token                    | Field                | What it is                                                             |
 | ------------------------ | -------------------- | ---------------------------------------------------------------------- |
@@ -71,14 +67,16 @@ above it.
 
 ## Aliases
 
-Twenty properties map older or shorter names onto canonical tokens. Workflow
-UIs rely on them, so they stay.
+Use `--control-border` for field edges that identify a control. It resolves
+to `--text-faint` and is tested for contrast in both Paper modes. Keep
+`--line` for decorative separators.
 
 | Alias             | Resolves to        |
 | ----------------- | ------------------ |
 | `--panel`         | `--surface`        |
 | `--card`          | `--surface`        |
 | `--line`          | `--border-solid`   |
+| `--control-border` | `--text-faint`     |
 | `--muted`         | `--text-muted`     |
 | `--primary`       | `--brand`          |
 | `--accent`        | `--brand`          |
@@ -105,7 +103,7 @@ warning, `--minor` is info, `--nit` is muted.
 
 ## Tints, borders, and the focus ring
 
-Fifteen `color-mix` expressions over the semantic colors. Because they are
+These recipes use semantic colors. Because they are
 expressions, overriding a semantic color re-derives every one that reads it.
 
 | Token                    | Recipe                                                  | Use for                                        |
@@ -126,13 +124,10 @@ expressions, overriding a semantic color re-derives every one that reads it.
 | `--ring`                 | `color-mix(in srgb, var(--brand) 22%, transparent)`      | The `:focus-visible` glow.                     |
 | `--ring-border`          | `var(--brand)`      | The `:focus-visible` border color.             |
 
-**10 percent is a ceiling, not a taste call.** Every `*-soft` tint is 10 percent
-because that is the most a fill can take and still carry 11px text in the same
-semantic color across all 16 variants. `--brand-soft-strong` is 16 percent and
-is legal only under neutral or inverse foregrounds: brand text on it measures
-below 4.5:1 in 10 of the 16. `SOFT_TINT_AMOUNT` and `STRONG_TINT_AMOUNT` are
-these two numbers as exported constants, and the test suite reads them, so the
-recipes and their proof cannot drift apart. See
+Use the 10 percent `*-soft` tints under text in the same semantic color.
+Reserve the 16 percent `--brand-soft-strong` for neutral or inverse foregrounds.
+The package exports these fractions as `SOFT_TINT_AMOUNT` and
+`STRONG_TINT_AMOUNT`. See
 [The contrast budget](../concepts/contrast-budget.md).
 
 ## Geometry
@@ -168,8 +163,8 @@ Two properties, declared once in the base `:root` rule along with
 
 | Token          | Value                                                                                 |
 | -------------- | ------------------------------------------------------------------------------------- |
-| `--font-sans`  | `Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif` |
-| `--font-mono`  | `ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace`                          |
+| `--font-sans`  | `Geist,Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif` |
+| `--font-mono`  | `GeistMono,ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace`                          |
 
 Sans carries the UI. Mono is reserved for code, ids, and tabular data; body copy
 is never set in mono.

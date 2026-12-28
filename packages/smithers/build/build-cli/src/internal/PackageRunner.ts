@@ -20,6 +20,7 @@ import * as GithubTarget from "@smthrs/targets/GithubTarget"
 import * as Input from "@smthrs/targets/Input"
 import * as JobKeeper from "@smthrs/targets/JobKeeper"
 import * as LlmLint from "@smthrs/targets/LlmLint"
+import type * as NodeTest from "@smthrs/targets/NodeTest"
 import type * as Reference from "@smthrs/targets/Reference"
 import type * as Secret from "@smthrs/targets/Secret"
 import * as Shell from "@smthrs/targets/Shell"
@@ -722,6 +723,18 @@ export const refusedByProtection = (failure: unknown): boolean => {
   return protectionComplaint.test(output)
 }
 
+// Use only the planner's snapshot. Never read or resolve a path printed by a test.
+const failedTestDigest = (node: PackageNode, key: string): string | undefined => {
+  const prefix = node.packagePath === "" ? "" : node.packagePath + "/"
+  for (const input of node.declaredInputs) {
+    for (const file of input.files) {
+      if (file.digest === undefined || file.link !== undefined || !file.path.startsWith(prefix)) continue
+      if (Input.digestText(file.path.slice(prefix.length)) === key) return file.digest
+    }
+  }
+  return undefined
+}
+
 /**
  * The inputs, as written, of every file group a node reads through, directly
  * or through another dependency. They are part of what the node declares: a
@@ -1038,7 +1051,25 @@ const executeWith = (
     const notGreen = new Set<string>()
     /** Label → why its run found that its green result could not be stored. */
     const unstoredReasons = new Map<string, string>()
-    const discardedTests = new Map<string, string>()
+    const discardedTests = new Map<string, Pick<Executor.TargetReport, "discardedTestKey" | "discardedCase">>()
+    const shellFailures = new Map<string, string>()
+    // Inspect only complete, redacted observer lines. A discarded attempt
+    // cannot identify a file on the final attempt's behalf.
+    const testWriter = (
+      write: (stream: "stdout" | "stderr", text: string) => void,
+      record: (key: string) => void
+    ) => {
+      let recorded = false
+      return (stream: "stdout" | "stderr", text: string) => {
+        write(stream, text)
+        if (recorded || !/^(?:FAIL |❯ |… failed test files)/.test(text.trimStart())) return
+        const key = FailedTestFiles.attemptDetails([[stream, text]]).key
+        if (key === undefined) return
+        recorded = true
+        record(key)
+      }
+    }
+    const slowTests = new Map<string, { readonly key: string; readonly ms: number }>()
     /** Label → what a stored result's run read that is no longer the same, where that is why the target ran again. */
     const unreusedReasons = new Map<string, string>()
     /** Why each green result that was not stored was not, one entry a result. */
@@ -1174,20 +1205,31 @@ const executeWith = (
     const keptForWorkflow = (node: PackageNode): boolean =>
       node.machine !== undefined && !("problem" in wantedMachines) && wantedMachines.has(node.machine)
     let machineStart: Promise<Machine.Start> | undefined
+    let linkFailure: { readonly cause: unknown } | undefined
     /** What every machine of this build starts from, asked of git and of the host once. */
-    const startOf = (): Promise<Machine.Start> =>
+    const startOf = (deferLinks = false): Promise<Machine.Start> =>
       machineStart ??= (async () => {
         const real = NodeFs.realpathSync(root)
+        const held = await Machine.fresh(real, cacheDirectory)
+        const path = hostEnvironment["PATH"]
+        const host = services.sandboxHost()
+        const homeTemplate = hostEnvironment[Machine.homeVariable]
+        const start = { root: real, cacheDirectory, held, kept: machinesKept!, homeTemplate }
+        const resolve = () => Machine.homeLinks(ExecSandbox.toolchain(path, real, host).privateLinks)
+        if (!deferLinks || homeTemplate !== undefined) return { ...start, links: resolve() }
+        let links: Machine.Start["links"]
         return {
-          root: real,
-          cacheDirectory,
-          held: await Machine.fresh(real, cacheDirectory),
-          kept: machinesKept!,
-          homeTemplate: hostEnvironment[Machine.homeVariable],
+          ...start,
           // A version manager's home is put where its shims look for it under the machine's home.
-          links: Machine.homeLinks(
-            ExecSandbox.toolchain(hostEnvironment["PATH"], real, services.sandboxHost()).privateLinks
-          )
+          get links() {
+            try {
+              return links ??= resolve()
+            } catch (cause) {
+              // A file probe may treat a failed measurement as absence. Fail the request in that case too.
+              linkFailure = { cause }
+              throw cause
+            }
+          }
         }
       })()
     /** The machine a target names, made when the first of its targets has to run; nothing for a target that names none. */
@@ -1822,7 +1864,7 @@ const executeWith = (
       node: PackageNode,
       workspaceRoot: string,
       override?: ReadonlyArray<string>,
-      candidateReads: ReadonlyArray<string> = [],
+      candidateReads?: ReadonlyArray<string>,
       archive = false,
       /** Puts the resolved command under a tracer; the command, its environment and its verdict are unchanged. */
       traced?: (argv: ReadonlyArray<string>) => ReadonlyArray<string>,
@@ -1909,13 +1951,26 @@ const executeWith = (
         // to its process pipes instead of through a second reporter. It stays an observer view either way:
         // redacted, terminal-injection stripped, and line bounded.
         const repositoryChild = ambient["SMTHRS_REPO_CHILD"] === "1"
+        // A shell test can drive Vitest directly. Observe only its own execution,
+        // never a candidate gate, a tracing pass or a replay of cached output.
+        const shellTest = node.rule === "Shell.Test" && candidateReads === undefined && override === undefined &&
+          node.observed === undefined
+        const write = (stream: "stdout" | "stderr", text: string) => {
+          if (!repositoryChild) return reporter.toolOutput(node.label, stream, text)
+          const pipe = stream === "stdout"
+            ? options.stdout ?? Reporter.terminalOf(process.stdout)
+            : options.stderr ?? Reporter.terminalOf(process.stderr)
+          pipe.write(text)
+        }
+        if (shellTest) shellFailures.delete(node.label)
+        let failure: string | undefined
         const output = OutputStream.make({
-          write: repositoryChild
-            ? (stream, text) =>
-              (stream === "stdout" ?
-                options.stdout ?? Reporter.terminalOf(process.stdout) :
-                options.stderr ?? Reporter.terminalOf(process.stderr)).write(text)
-            : (stream, text) => reporter.toolOutput(node.label, stream, text),
+          onSlowestTest: shellTest ? (sample) => slowTests.set(node.label, sample) : undefined,
+          write: shellTest
+            ? testWriter(write, (key) => {
+              failure = key
+            })
+            : write,
           environment: { ...ambient, ...resolved.env },
           sensitiveNames: credentialNames
         })
@@ -2035,6 +2090,7 @@ const executeWith = (
           }
           return { ok: true, result: exit.value }
         }
+        if (failure !== undefined) shellFailures.set(node.label, failure)
         // Exec.run fails only with ExecError; render whatever the cause carries.
         const value: unknown = Cause.squash(exit.cause)
         if (
@@ -2746,11 +2802,14 @@ const executeWith = (
         })
         const evidencePath = posix(NodePath.relative(root, CacheEvidence.attemptPath(root, cacheDirectory, identity)))
         const writer: CacheEvidence.Writer = { build: yield* joined(() => Planner.implementationFingerprint()) }
-        if (yield* joined(() => CacheEvidence.attemptFailed(root, cacheDirectory, identity, writer))) {
+        const previous = yield* joined(() => CacheEvidence.failedAttempt(root, cacheDirectory, identity, writer))
+        const current = previous?.test && failedTestDigest(node, previous.test.key)
+        if (previous && (current === undefined || current === previous.test?.digest)) {
           unstored(
             node,
             `${failedConfined}, on an earlier run`,
             `; it is tried again a day after that run, once its declaration changes, ` +
+              (previous.test ? "when the failing test changes, " : "") +
               `or by another build of Smithers build. The confined run's output is in ${evidencePath}`
           )
           return yield* unproven
@@ -2776,10 +2835,17 @@ const executeWith = (
           // the line limit of the live view, with the sandbox's reading of it.
           const failure = Executor.describeFailure(Cause.squash(attempt.cause))
           const denied = CacheEvidence.deniedLines(failure)
-          const { frame, key, summary: files } = FailedTestFiles.attemptDetails(buffered)
-          if (key !== undefined) discardedTests.set(node.label, key)
+          const { discardedCase, frame, key, summary: files } = FailedTestFiles.attemptDetails(buffered)
+          if (key !== undefined) {
+            discardedTests.set(node.label, {
+              discardedTestKey: key,
+              ...(discardedCase === undefined ? {} : { discardedCase })
+            })
+          }
+          const digest = key !== undefined && denied.length === 0 ? failedTestDigest(node, key) : undefined
           yield* joined(() =>
             CacheEvidence.rememberFailedAttempt(root, cacheDirectory, identity, writer, {
+              ...(key !== undefined && digest !== undefined ? { test: { key, digest } } : {}),
               label: node.label,
               denied,
               output: [failure.slice(-attemptOutputCharacters)]
@@ -2790,6 +2856,7 @@ const executeWith = (
             failedConfined,
             (denied.length === 0 ? "" : `: ${denied.join("; ")}`) +
               (files ? `; failed test files in discarded attempt: ${files}` : "") +
+              (discardedCase ? "; " + FailedTestFiles.caseSummary(discardedCase) : "") +
               (frame ? `; first discarded test frame: ${frame}` : "") +
               `; the confined run's output is in ${evidencePath}`
           )
@@ -3189,6 +3256,7 @@ const executeWith = (
       }
       | {
         readonly status: "failed" | "skipped"
+        readonly failedTestKey?: string
         readonly error: string
         readonly blockedBy?: string
         readonly benchmarks?: undefined
@@ -3746,12 +3814,13 @@ const executeWith = (
       done?: string
     ): Effect.Effect<ExecOutcome, unknown> =>
       node.machine === undefined
-        ? runWithOverlays(node, (treeRoot) => spawnNode(node, treeRoot, argv, [], false, traced, heard, unjailed, done))
+        ? runWithOverlays(node, (treeRoot) =>
+          spawnNode(node, treeRoot, argv, undefined, false, traced, heard, unjailed, done))
         : Effect.flatMap(
           onMachine(node),
           (machine) => {
             ranOnMachine.add(node.label)
-            return spawnNode(node, machine!.tree, argv, [], false, traced, heard, unjailed, done)
+            return spawnNode(node, machine!.tree, argv, undefined, false, traced, heard, unjailed, done)
           }
         )
 
@@ -3977,9 +4046,9 @@ const executeWith = (
       const measurePreimage = (raw: string): void => {
         const path = raw.startsWith("/") ? raw : NodePath.join(real, raw)
         const state = seen.measured(path)
-        // `-`: nothing is there now, so a run finds nothing there to change. A path the run names through a
-        // link elsewhere matches no key: it is held as the run left it, as it was before any was measured.
-        if (state !== "-") found.set(seen.place(path), state)
+        // Keep absence too: an open with O_CREAT followed by a lookup cannot by itself
+        // distinguish a new file from an existing input. Never infer absence from Git.
+        found.set(seen.place(path), state)
       }
       for (const stored of earlier) {
         for (const row of stored.reads) {
@@ -4202,14 +4271,30 @@ const executeWith = (
       key: string,
       recorder: string
     ): Effect.Effect<
-      { readonly records: ReadonlyArray<ObservedReads.Record>; readonly unread: ReadonlyArray<"missing" | "changed"> },
+      {
+        readonly records: ReadonlyArray<ObservedReads.Record>
+        readonly retained: ReadonlyArray<ObservedReads.Record>
+        readonly unread: ReadonlyArray<"missing" | "changed">
+      },
       unknown
     > =>
       Effect.gen(function*() {
         const entry = yield* cacheGet(node, key)
-        return yield* joined(() =>
+        const loaded = yield* joined(() =>
           RecordStore.loadAll(recordStore, entry?.output, { requireSealed: true, expectedRecorder: recorder })
         )
+        // Keep the bounded history intact when storing a result for another location.
+        const retained = loaded.records
+        if (node.machine === undefined || retained.length === 0) return { ...loaded, retained }
+        // Reads relocate. Bytes in exported files do not: a job can write $PWD or $HOME into them.
+        // Check before either preflight or a later lookup can answer from a different tree. Jobs
+        // with no export retain cross-checkout reuse under the original host constraint.
+        const tree = sha256Hex(Machine.named(machinesKept!, NodeFs.realpathSync(root), node.machine).tree)
+        const portable = !keptForWorkflow(node)
+        const records = loaded.records.filter(({ machine }) =>
+          machine !== undefined && (machine.tree === tree || (portable && machine.host === node.observed?.machineHost))
+        )
+        return { ...loaded, records, retained }
       })
     /** Writes a declaration's records into the content store and the sealed entry that names them into the cache. */
     const putRecords = (
@@ -4253,34 +4338,94 @@ const executeWith = (
         const machine = machineOf(node)
         const found = machine === undefined ? (path: string): string => path : Machine.actual(machine)
         const stem = keptStem(observed, archive)
-        const listed = yield* spawnNode(node, root, [
-          "/bin/sh",
-          "-c",
-          "\"$1\" -tf \"$2.tar\" > \"$2.names\" && " +
-          "{ [ ! -e \"$2.machine.tar\" ] || \"$1\" -tf \"$2.machine.tar\" > \"$2.machine.names\"; }",
-          "sh",
-          tar,
-          stem
-        ])
-        const wrote = yield* joined(async () => {
+        const paths = yield* joined(async () => {
           try {
-            if (!listed.ok) return undefined
-            const paths = JSON.parse(await Fs.readFile(`${stem}.json`, "utf8")) as {
+            const data = JSON.parse(await Fs.readFile(`${stem}.json`, "utf8")) as {
               readonly made: ReadonlyArray<string>
               readonly touched: ReadonlyArray<string>
               readonly machine?: true
             }
-            const namesIn = async (file: string): Promise<ReadonlyArray<string>> =>
-              (await Fs.readFile(file, "utf8")).split("\n").filter((name) => name !== "").map((name) =>
-                name.replace(/\/$/, "")
-              )
-            const names = await namesIn(`${stem}.names`)
+            // A machine records even its workspace writes relative to its own directory. Compare them
+            // using the spelling in the archive, relative to the checkout. Home and temp stay absolute.
+            const files = data.machine !== true && gone.length === 0 && data.touched.length <= 128
+              ? data.touched.map((name) => keptPath(real, found(name)))
+              : []
+            // Runner steps frequently leave a single event file under the job's temporary
+            // directory. Predict its name only if all removed scratch files are already absent.
+            // Neither this metadata nor the prediction authorizes any other archive entry.
+            const remaining = data.machine === true && machine !== undefined &&
+                data.touched.length <= 128 && gone.length <= 128
+              ? data.touched.filter((path) => !gone.includes(path))
+              : []
+            const only = remaining.length === 1 ? remaining[0] : undefined
+            const single = only !== undefined && only.length <= 4096 && Machine.own(only) &&
+                /^[a-zA-Z0-9_./-]+$/.test(only) && !only.split("/").includes(".") &&
+                gone.every((path) =>
+                  Machine.own(path) && !path.split("/").includes(".") &&
+                  !only.startsWith(path + "/") && !path.startsWith(only + "/") &&
+                  NodeFs.lstatSync(found(path), { throwIfNoEntry: false }) === undefined
+                )
+              ? only.slice(Machine.anchor.length + 1) + "\n"
+              : ""
+            return {
+              single,
+              made: new Set(data.made.map((name) => found(fromKept(real, name)))),
+              touched: new Set(data.touched.map((name) => found(fromKept(real, name)))),
+              machine: data.machine === true,
+              expected: files.length > 0 &&
+                  files.every((name) => /^[a-zA-Z0-9_./-]+$/.test(name) && ObservedReads.keptName(name, []))
+                ? files.join("\n") + "\n"
+                : ""
+            }
+          } catch {
+            return undefined
+          }
+        })
+        if (paths === undefined) return false
+        // A small set of workspace files often has exactly the names the step touched. Check the actual
+        // listing byte for byte against those already checked names before extracting in the same supervised
+        // process. A directory suffix, an extra entry or no cmp leaves the listing for the usual checks.
+        const expected = paths.expected.length <= 4096 ? paths.expected : ""
+        const beforeList = BigInt(Date.now() + 1) * 1_000_000n
+        const listed = yield* spawnNode(node, root, [
+          "/bin/sh",
+          "-c",
+          "\"$1\" -tf \"$2.tar\" > \"$2.names\" && " +
+          "{ [ ! -e \"$2.machine.tar\" ] || \"$1\" -tf \"$2.machine.tar\" > \"$2.machine.names\"; } && " +
+          "if [ -n \"$4\" ] && [ -x /usr/bin/cmp ] && printf '%s' \"$4\" | /usr/bin/cmp -s - \"$2.names\"; then " +
+          "\"$1\" -C \"$3\" -xpPf \"$2.tar\" --delay-directory-restore && printf '\\000' >> \"$2.names\"; " +
+          "elif [ -n \"$5\" ] && [ ! -s \"$2.names\" ] && [ -e \"$2.machine.tar\" ] && " +
+          "[ -x /usr/bin/cmp ] && printf '%s' \"$5\" | /usr/bin/cmp -s - \"$2.machine.names\"; then " +
+          "\"$1\" -C \"$6\" -xpf \"$2.machine.tar\" --delay-directory-restore && printf '\\000' >> \"$2.names\"; " +
+          "else printf '\\n' >> \"$2.names\"; fi",
+          "sh",
+          tar,
+          stem,
+          real,
+          expected,
+          paths.single,
+          paths.single === "" ? "" : machine!.directory
+        ])
+        const wrote = yield* joined(async () => {
+          try {
+            if (!listed.ok) return undefined
+            const namesIn = (text: string): ReadonlyArray<string> =>
+              text.split("\n").filter((name) => name !== "").map((name) => name.replace(/\/$/, ""))
+            const listing = await Fs.readFile(`${stem}.names`, "utf8")
+            // The shell appends a NUL on extraction and a blank line otherwise, so no listing alone can
+            // stand for a successful extraction. Reject any other NUL below just as in any other name.
+            const restored = (expected !== "" || paths.single !== "") && listing === expected + "\0"
+            const names = namesIn(restored ? expected : listing)
             // The files of the machine's home and temporary directory, named from the machine. They are there
             // when the run left any, and only a machine has them.
             const ofMachine = paths.machine !== true
               ? []
-              : (await namesIn(`${stem}.machine.names`)).map((name) => `${Machine.anchor}/${name}`)
+              : namesIn(await Fs.readFile(`${stem}.machine.names`, "utf8")).map((name) => `${Machine.anchor}/${name}`)
             if (ofMachine.length > 0 && machine === undefined) return undefined
+            if (
+              restored && paths.single !== "" &&
+              (ofMachine.length !== 1 || ofMachine[0] + "\n" !== Machine.anchor + "/" + paths.single)
+            ) return undefined
             // Nothing is put back outside the workspace, the temporary directory and the machine's own two,
             // whatever an archive holds.
             if (
@@ -4301,8 +4446,9 @@ const executeWith = (
               else await Fs.unlink(path).catch(remove)
             }
             return {
-              made: new Set(paths.made.map((name) => found(fromKept(real, name)))),
-              touched: new Set(paths.touched.map((name) => found(fromKept(real, name)))),
+              made: paths.made,
+              touched: paths.touched,
+              restored,
               machine: ofMachine.length > 0,
               unpacked: [...names, ...ofMachine].map((name) => found(fromKept(real, name)))
             }
@@ -4314,19 +4460,21 @@ const executeWith = (
         })
         if (wrote === undefined) return false
         // Whatever is there now was written before this millisecond ends.
-        const began = BigInt(Date.now() + 1) * 1_000_000n
-        const unpacked = yield* spawnNode(node, root, [
-          "/bin/sh",
-          "-c",
-          "\"$1\" -C \"$3\" -xpPf \"$2.tar\" --delay-directory-restore && " +
-          "{ [ -z \"$4\" ] || \"$1\" -C \"$4\" -xpf \"$2.machine.tar\" --delay-directory-restore; }",
-          "sh",
-          tar,
-          stem,
-          real,
-          wrote.machine ? machine!.directory : ""
-        ])
-        if (!unpacked.ok) return false
+        const began = wrote.restored ? beforeList : BigInt(Date.now() + 1) * 1_000_000n
+        if (!wrote.restored) {
+          const unpacked = yield* spawnNode(node, root, [
+            "/bin/sh",
+            "-c",
+            "\"$1\" -C \"$3\" -xpPf \"$2.tar\" --delay-directory-restore && " +
+            "{ [ -z \"$4\" ] || \"$1\" -C \"$4\" -xpf \"$2.machine.tar\" --delay-directory-restore; }",
+            "sh",
+            tar,
+            stem,
+            real,
+            wrote.machine ? machine!.directory : ""
+          ])
+          if (!unpacked.ok) return false
+        }
         // The files are put back as if the step had just run: newer than the checkout and than what the steps
         // before it left, and in the order the step wrote them. An archive holds the times of the run it is from.
         const timed = yield* joined(async () => {
@@ -4505,8 +4653,13 @@ const executeWith = (
         const real = yield* joined(async () => NodeFs.realpathSync(root))
         // A machine is made only for a target that has to run. Until then its record is held against what the
         // machine would start with: a fresh checkout, an empty home and an empty temporary directory.
-        if (machinesKept !== undefined) unmade = Machine.unmade(yield* joined(startOf), stateOf)
-        if (machinesKept !== undefined) commitFiles = (yield* joined(startOf)).held?.files
+        const whole = kept.size === planned.workList.length && !("problem" in wantedMachines) &&
+          wantedMachines.size === 0
+        const start = machinesKept === undefined ? undefined : yield* joined(() => startOf(whole))
+        if (start !== undefined) {
+          unmade = Machine.unmade(start, stateOf)
+          commitFiles = start.held?.files
+        }
         /** A dependency that runs nothing, as a group of files does, holds nobody back. */
         const still = (label: string): boolean => kept.has(label) || byLabel.get(label)?.rule === "Filegroup"
         const manifestCache = new Map<string, ObservedManifest.Manifest | undefined>()
@@ -4597,6 +4750,10 @@ const executeWith = (
                 const overlay = await overlayFor(node)
                 return records.get(node.label)!.filter((record) =>
                   before.has(record.id!) &&
+                  // A mounted SFS snapshot can have different directory modes from the fallback
+                  // checkout. Check such observations on the actual machine once its backend is known.
+                  !(needsSfs && node.machine !== undefined &&
+                    record.stats?.some(([path, , links]) => links === -1 && !NodePath.isAbsolute(path))) &&
                   ObservedReads.changed(
                       record,
                       real,
@@ -4639,6 +4796,12 @@ const executeWith = (
             ids?.has(record.id!) === true && record.running === true
           )
           if (running !== undefined) runningBy.set(node.label, running)
+        }
+        if (linkFailure !== undefined) return yield* Effect.fail(linkFailure.cause)
+        // Freeze the shared home before any scheduled command can change the host. Only skip the
+        // PATH scan when the whole request was answered without inspecting or retaining a home.
+        if (whole && start !== undefined && kept.size !== planned.workList.length) {
+          yield* joined(async () => start.links)
         }
         return kept
       })
@@ -4778,7 +4941,7 @@ const executeWith = (
         const machine = yield* onMachine(node)
         const place = machine?.tree ?? root
         const checked = parts.begin(node.label, "check")
-        const { records: earlier, unread } = yield* recordsOf(node, observed.key, recorder)
+        const { records: earlier, retained, unread } = yield* recordsOf(node, observed.key, recorder)
         const awaited = awaitedBy(node)
         let why: string | undefined
         for (const stored of earlier) {
@@ -4829,7 +4992,7 @@ const executeWith = (
             // The record held as many paths before, so it is stored now.
             yield* putRecords(
               node,
-              ObservedReads.store(anchored, earlier.filter((record) => record !== stored))!,
+              ObservedReads.store(anchored, retained.filter((record) => record !== stored))!,
               observed.key,
               recorder
             )
@@ -5072,10 +5235,19 @@ const executeWith = (
           }
           const { made, touched } = read.value
           // What the run read and left on its machine, outside the copy, is written from the machine.
+          const observation = machine === undefined || observed.machineHost === undefined
+            ? read.value
+            : {
+              ...read.value,
+              record: {
+                ...read.value.record,
+                machine: { tree: sha256Hex(machine.tree), host: observed.machineHost }
+              }
+            }
           const record = yield* timed(
             node.label,
             "keep",
-            keep(node, observed, machine === undefined ? read.value : Machine.recorded(read.value, machine))
+            keep(node, observed, machine === undefined ? observation : Machine.recorded(observation, machine))
           )
           // Non-authoritative SFS shadow comparison: never affects cache eligibility,
           // seal authority, or cache keys — logs only diagnostic divergence vs. kernel recorder.
@@ -5097,7 +5269,7 @@ const executeWith = (
           }
           // A program an earlier step left running answered this run, and nothing holds what that program did: the
           // run is the step's verdict, and nothing is stored.
-          const stored = unheard !== undefined ? undefined : ObservedReads.store(record, earlier)
+          const stored = unheard !== undefined ? undefined : ObservedReads.store(record, retained)
           if (unheard !== undefined) {
             unstored(
               node,
@@ -7207,13 +7379,27 @@ const executeWith = (
                   return fail(`cannot fetch a dprint plugin its configuration pins: ${reason}`)
                 }
               }
+              let failedTestKey: string | undefined
               const runBody = (
                 sandbox: ExecSandbox.Request,
                 write: (stream: "stdout" | "stderr", text: string) => void,
                 attrs: unknown = node.attrs
               ): Effect.Effect<Exit.Exit<unknown, unknown>, unknown> => {
+                // Each fallback starts a new attempt. Keep only a digest from the final
+                // redacted stream, including when the observer folds the failure into a summary.
+                failedTestKey = undefined
+                slowTests.delete(node.label)
+                // Node entrypoints can drive Vitest across multiple backends. Observe
+                // only recognized file timings, without changing the program's verdict.
+                const observeTimings = node.rule === "Vitest" ||
+                  (node.rule === "NodeTest" && (node.attrs as NodeTest.Attrs).runner.name === "entrypoint")
                 const output = OutputStream.make({
-                  write,
+                  onSlowestTest: observeTimings ? (sample) => slowTests.set(node.label, sample) : undefined,
+                  write: observeTimings
+                    ? testWriter(write, (key) => {
+                      failedTestKey = key
+                    })
+                    : write,
                   environment: { ...(options.environment ?? process.env), ...node.env },
                   sensitiveNames: credentialNames
                 })
@@ -7250,7 +7436,10 @@ const executeWith = (
                   )
                 }
                 : yield* runWithEvidence(evidenceNode, runBody)
-              if (Exit.isFailure(exit)) return outcomeOfTargetFailure(node.label, exit.cause)
+              if (Exit.isFailure(exit)) {
+                const result = outcomeOfTargetFailure(node.label, exit.cause)
+                return result.status === "failed" && failedTestKey !== undefined ? { ...result, failedTestKey } : result
+              }
               const reviewFindings = Target.metadata(node.declaration).target === "LlmLint"
                 ? reviewFindingsOf(exit.value)
                 : undefined
@@ -7618,7 +7807,11 @@ const executeWith = (
         // run found is news about this target, so only that one is put on
         // its row.
         const notStored = outcome.status === "ran" ? unstoredReasons.get(label) : undefined
-        const discardedTestKey = notStored === failedConfined ? discardedTests.get(label) : undefined
+        const slowestTest = slowTests.get(label)
+        const failedTestKey = outcome.status === "failed"
+          ? outcome.failedTestKey ?? shellFailures.get(label)
+          : undefined
+        const discarded = notStored === failedConfined ? discardedTests.get(label) : undefined
         const reason = outcome.status === "ran"
           ? notStored ?? (refreshedNodes.get(label) ?? node).uncachedBecause
           : undefined
@@ -7632,7 +7825,9 @@ const executeWith = (
           ...(outcome.error === undefined ? {} : { error: outcome.error }),
           ...(outcome.blockedBy === undefined ? {} : { blockedBy: outcome.blockedBy }),
           ...(notStored === undefined ? {} : { notStored }),
-          ...(discardedTestKey === undefined ? {} : { discardedTestKey }),
+          ...(failedTestKey !== undefined ? { failedTestKey } : {}),
+          ...discarded,
+          ...(slowestTest === undefined ? {} : { slowestTest }),
           ...(rightsLost.has(label) ? { rights: rightsLost.get(label) } : {}),
           ...(unreusedReasons.has(label) ? { notReused: unreusedReasons.get(label) } : {}),
           ...(parts.of(label) === undefined ? {} : { parts: parts.of(label) }),
