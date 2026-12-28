@@ -7,8 +7,9 @@
  * file each time it is loaded, so "the tests did not run" is read from disk,
  * not from the program's own account of itself.
  *
- * The last two tests run the first TypeScript block of
- * `docs/guides/change-a-flow-and-keep-the-work.md` exactly as printed.
+ * The tests after it follow `docs/guides/change-a-flow-and-keep-the-work.md`
+ * from top to bottom: they start from its printed program, apply each printed
+ * edit, and compare every run with the output the guide prints for it.
  */
 import { afterAll, describe, expect, it } from "@effect/vitest"
 import { spawnSync } from "node:child_process"
@@ -26,12 +27,15 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }))
 // loads it through VibeLang's register hook. A published install needs none.
 const register = import.meta.resolve("vibelang/register")
 
+// The guide's program reads ISSUE, so one exported by the developer's shell must not reach it.
+const { ISSUE: _issue, ...inherited } = process.env
+
 const node = (file: string, args: ReadonlyArray<string>, cwd: string, env: Record<string, string>) => {
   const child = spawnSync(process.execPath, ["--import", register, file, ...args], {
     cwd,
-    env: { ...process.env, ...env },
+    env: { ...inherited, ...env },
     encoding: "utf8",
-    timeout: 240_000
+    timeout: 180_000
   })
   return { status: child.status, stdout: child.stdout, stderr: child.stderr, lines: child.stdout.trimEnd().split("\n") }
 }
@@ -179,36 +183,114 @@ describe("the guide's program as printed", () => {
     expect(again.status).toBe(0)
   }, 600_000)
 
-  it("reuses prior steps after appending WriteReport, then fails red when math.test.mjs breaks", () => {
-    const initialFix = blocks("ts")[0]!
-    const appendedBlock = blocks("ts")[1]!
-    const updatedFix = initialFix.replace(
-      /const Fix = Flow\.make\("fix\/Fix", \{[\s\S]*?\n\}\)/,
-      appendedBlock.trimEnd()
-    )
-    expect(updatedFix).not.toBe(initialFix)
-    writeFileSync(join(project, "fix.ts"), updatedFix)
+  /** The fenced blocks of one language between a heading and the next heading of its level or above. */
+  const under = (heading: string, language: string) => {
+    const start = guide.indexOf(`\n${heading}\n`)
+    if (start < 0) throw new Error(`Guide has no section ${heading}`)
+    const body = guide.slice(start + heading.length + 2)
+    const level = heading.indexOf(" ")
+    const end = body.search(new RegExp(`^#{2,${level}} `, "m"))
+    const section = end < 0 ? body : body.slice(0, end)
+    return [...section.matchAll(new RegExp("^```" + language + "\\n([\\s\\S]*?)^```$", "gm"))].map((match) => match[1]!)
+  }
+  /** Replaces the one part of `fix.ts` a printed block stands for. */
+  const edit = (part: RegExp, block: string) => {
+    const path = join(project, "fix.ts")
+    const before = readFileSync(path, "utf8")
+    const after = before.replace(part, () => block.trimEnd())
+    expect(after).not.toBe(before)
+    writeFileSync(path, after)
+  }
+  const flowDeclaration = /const Fix = Flow\.make\("fix\/Fix", \{[\s\S]*?\n\}\)/
+  const testsDeclaration = /const RunTests = Action\.make\("fix\/RunTests", \{[\s\S]*?\n\}\)/
+  const testsCode = /RunTests\.toLayer\([\s\S]*?\{ implementationVersion: "v\d" \}\n *\)/
+  const execution = /const result = await Effect\.runPromise\([\s\S]*?\n\)/
+  const withInput = (issue: string) => node(join(project, "fix.ts"), [], project, { ISSUE: issue })
+  const expectOutput = (run: ReturnType<typeof fix>, block: string) => {
+    expect(run.lines).toEqual(output(block))
+    expect(run.stderr).toBe("")
+    expect(run.status).toBe(0)
+  }
 
-    const appended = fix()
-    expect(appended.lines).toEqual(output(blocks("text")[4]!))
-    expect(appended.stderr).toBe("")
-    expect(appended.status).toBe(0)
+  it("plans three steps and runs only the appended one", () => {
+    const heading = "## Add a step"
+    const [plan, appended] = under(heading, "text")
+    edit(flowDeclaration, under(heading, "ts")[0]!)
+    expectOutput(fix("--plan"), plan!)
+    expectOutput(fix(), appended!)
+  }, 600_000)
 
-    // Break the real test file on disk: MakePlan stays reused, RunTests fails red, WriteReport does not run.
-    const mathPath = join(project, "workspace/math.test.mjs")
-    const originalMath = readFileSync(mathPath, "utf8")
-    writeFileSync(mathPath, originalMath.replace("assert.equal(1 + 1, 2)", "assert.equal(1 + 1, 3)"))
+  it("reruns the edited middle step and the step that reads its result", () => {
+    const heading = "## Edit a step in the middle"
+    edit(flowDeclaration, under(heading, "ts")[0]!)
+    expectOutput(fix(), under(heading, "text")[0]!)
+  }, 300_000)
+
+  it("fails red when math.test.mjs breaks, and serves the green result again once it is restored", () => {
+    const heading = "## Break the test file and watch reuse refuse"
+    const broken = under(heading, "bash")[0]!.match(/^cat <<'EOF' > workspace\/math\.test\.mjs\n([\s\S]*?\n)EOF\n/)
+    const printed = output(under(heading, "text")[0]!)
+    expect(printed.pop()).toBe("...")
+    const path = join(project, "workspace/math.test.mjs")
+    const working = readFileSync(path, "utf8")
+
+    writeFileSync(path, broken![1]!)
     const red = fix()
     expect(red.status).toBe(1)
-    expect(red.lines).toContain("ran       fix/RunTests")
-    expect(red.lines).not.toContain("ran       fix/MakePlan")
-    expect(red.lines).not.toContain("ran       fix/WriteReport")
-    expect(`${red.stdout}${red.stderr}`).toContain("math.test.mjs failed (exit 1)")
+    expect(red.lines).toEqual([printed[0]])
+    // The guide prints stderr straight after the step line, so the lines must be whole, in order and adjacent.
+    const errors = red.stderr.split("\n")
+    const start = errors.indexOf(printed[1]!)
+    expect(errors.slice(start, start + printed.length - 1)).toEqual(printed.slice(1))
 
-    // Restoring math.test.mjs serves the recorded green result again (0 of 3 steps ran).
-    writeFileSync(mathPath, originalMath)
+    writeFileSync(path, working)
     const restored = fix()
-    expect(restored.status).toBe(0)
     expect(restored.lines).toContain("0 of 3 steps ran")
+    expect(restored.stderr).toBe("")
+    expect(restored.status).toBe(0)
   }, 600_000)
+
+  it("keeps the old result when a step's code changes, until both implementation versions do", () => {
+    const heading = "## Edit a step's code"
+    const [codeOnly, declaration, code] = under(heading, "ts")
+    const [unchanged, bumped, mismatch] = under(heading, "text")
+
+    edit(testsCode, codeOnly!)
+    expectOutput(fix(), unchanged!)
+
+    // Only the declaration is bumped, so the two values differ and nothing runs.
+    edit(testsDeclaration, declaration!)
+    const refused = fix()
+    expect(`${refused.stdout}${refused.stderr}`).toContain(mismatch!.trimEnd())
+    expect(refused.stdout).not.toContain("ran       ")
+    expect(refused.status).not.toBe(0)
+
+    edit(testsCode, code!)
+    expectOutput(fix(), bumped!)
+  }, 600_000)
+
+  it("runs every step when the flow's input changes", () => {
+    const heading = "## Change the input"
+    expect(under(heading, "bash")[0]!.trimEnd()).toBe("ISSUE=\"#43\" node fix.ts")
+    expectOutput(withInput("#43"), under(heading, "text")[0]!)
+  }, 300_000)
+
+  it("returns a finished run's result for its executionId, ignoring edits and refusing another input", () => {
+    const heading = "### Same executionId, same result"
+    const [named, edited, conflict] = under(heading, "text")
+    const unnamed = readFileSync(join(project, "fix.ts"), "utf8").match(execution)![0]
+
+    edit(execution, under(heading, "ts")[0]!)
+    expectOutput(fix(), named!)
+    edit(/reporter: "tap"/, "reporter: \"dot\"")
+    expectOutput(fix(), named!)
+
+    const refused = withInput("#43")
+    expect(`${refused.stdout}${refused.stderr}`).toContain(conflict!.trimEnd())
+    expect(refused.stdout).not.toContain("ran       ")
+    expect(refused.status).not.toBe(0)
+
+    edit(execution, unnamed)
+    expectOutput(fix(), edited!)
+  }, 900_000)
 })
