@@ -83,6 +83,13 @@ export const DELEGATE_ACT = Delegate.DELEGATE_ACT
  */
 export const personOnlyCommands: ReadonlyArray<string> = Invocation.personOnlyCommands
 
+const gettingStarted = `
+Start here, in your project:
+  smthrs         Open the terminal
+  smthrs init    Add a first flow
+  smthrs doctor  Check models, tools and project state
+`
+
 /**
  * Construct the public command tree without opening stores or evaluating declarations.
  * @category constructors
@@ -827,6 +834,9 @@ export const makeCli = (
     const rootDiscovery = parsed.rest[0] === undefined || parsed.rest[0]?.startsWith("-") ||
       parsed.rest[0] === "skills" || parsed.mcp || argv.includes("--help") || argv.includes("-h") ||
       argv.includes("--llms") || argv.includes("--llms-full")
+    // Root help is longer than a terminal, so what a person needs first goes last, where the screen stops.
+    const startHere = explicitHelp && !delegated && config.presentation?.interactive === true &&
+      parsed.rest.every((word) => word.startsWith("-"))
     const delegatedGroupHelp = delegated && implicitGroupHelp && !parsed.mcp && !argv.includes("--http") &&
       !argv.includes("--schema") && !argv.includes("--llms") && !argv.includes("--llms-full")
     const selectHelpDiscovery = () =>
@@ -844,6 +854,11 @@ export const makeCli = (
       ) {
         const RetiredSkills = await import("./internal/RetiredSkills.ts")
         await RetiredSkills.register(homedir(), process.env.XDG_DATA_HOME || resolve(homedir(), ".local/share"))
+      }
+      if (startHere) {
+        await selectHelpDiscovery().serve(argv, options)
+        const write = options?.stdout ?? ((text: string) => void process.stdout.write(text))
+        return write(gettingStarted)
       }
       return (rootDiscovery || delegatedGroupHelp) && !explicitHiddenHelp
         ? selectHelpDiscovery().serve(argv, options)
