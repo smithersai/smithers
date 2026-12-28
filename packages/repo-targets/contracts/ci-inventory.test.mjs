@@ -50,6 +50,22 @@ test("the main CLI stops on failure and keeps the full coverage gate", async () 
   assert.ok(!args.includes("--coverage.enabled=false"))
 })
 
+test("TUI end-to-end inputs include the example agent copied into scratch repositories", async () => {
+  const index = await packageIndex()
+  const entry = index.targets().find(({ label }) => label === "//apps/tui:e2eTests")
+  assert.ok(entry)
+  const { attrs } = Target.metadata(entry.target)
+  const files = new Set()
+  for (const input of attrs.srcs) {
+    if (input._tag === "File") files.add(Input.resolvePath(attrs.cwd, input.path))
+    if (input._tag === "Glob") {
+      for (const file of await Input.expandGlob(root, attrs.cwd, input)) files.add(file)
+    }
+  }
+  assert.ok(files.has("apps/tui/examples/custom-agent/.smithers/flows/review/flow.mdx"))
+  assert.ok(!files.has("apps/tui/examples/custom-agent/README.md"))
+})
+
 test("CLI tests keep fixtures without depending on the homepage or release log", async () => {
   const index = await packageIndex()
   const targets = new Map(index.targets().map(({ label, target }) => [label, target]))

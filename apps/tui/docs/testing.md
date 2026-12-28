@@ -26,6 +26,11 @@ The workspace runner exposes the same suites as `//apps/tui:unitTests` and
 `//apps/tui:e2eTests`. From the repository root, run
 `pnpm exec smthrs test '//apps/tui:e2eTests'` with the prerequisites above.
 
+The review and navigation tests copy `examples/custom-agent/.smithers/flows/`
+into scratch repositories. The end-to-end target tracks that tree so changes
+to the example invalidate cached results. Its sibling README stays outside
+the test inputs.
+
 The tmux suite runs the production renderer in private servers with an empty
 configuration, explicit child environments, disposable projects, and private
 conversation storage. It sends raw key bytes, captures the visible pane, and
