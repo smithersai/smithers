@@ -4080,7 +4080,7 @@ const executeWith = (
           ObservedManifest.read(recordStore, manifest, {
             archive,
             gone,
-            allowPath: (name) => ObservedReads.keptName(name, temp) || (machine && Machine.own(name))
+            allowPath: (name) => ObservedReads.keptName(name, temp, machine) || (machine && Machine.own(name))
           })
         )
       }
@@ -4178,7 +4178,7 @@ const executeWith = (
         const written = machine === undefined ? (path: string): string => path : Machine.neutral(machine)
         const temp = temporary()
         const allowPath = (name: string): boolean =>
-          ObservedReads.keptName(name, temp) || (machine !== undefined && Machine.own(name))
+          ObservedReads.keptName(name, temp, machine !== undefined) || (machine !== undefined && Machine.own(name))
         const resolveHostPath = (name: string): string =>
           fromKept(real, machine === undefined ? name : Machine.actual(machine)(name))
         const omitted = observation.omitted === undefined
@@ -4427,7 +4427,8 @@ const executeWith = (
             if (
               !ofMachine.every(Machine.own) ||
               ![...names, ...gone].every((name) =>
-                ObservedReads.keptName(name, temporary()) || (machine !== undefined && Machine.own(name))
+                ObservedReads.keptName(name, temporary(), machine !== undefined) ||
+                (machine !== undefined && Machine.own(name))
               )
             ) return undefined
             for (const name of gone) {
@@ -4829,7 +4830,11 @@ const executeWith = (
           : {
             before: (path: string): string | undefined => {
               if (path.startsWith(`${realPlace}/`)) {
-                return stateOf(NodePath.join(realRoot, path.slice(realPlace.length + 1)))
+                const name = path.slice(realPlace.length + 1)
+                const here = NodePath.join(realRoot, name)
+                // The machine's repository starts without the checkout's hooks and credentials, and its records
+                // are held against that.
+                return name.startsWith(".git/") ? unmade?.measured(here) : stateOf(here)
               }
               if (
                 realMachineHome !== undefined && realHomeTemplate !== undefined &&
@@ -4843,6 +4848,7 @@ const executeWith = (
         // What a run left in its machine's home or temporary directory is the machine's, wherever machines are kept:
         // it is kept with what the run left in the tree, and put back on the next machine.
         temporary: machine === undefined ? temporary() : [...temporary(), machine.home, machine.tmp],
+        ownStore: machine === undefined ? undefined : Machine.setupRefusal(machine),
         mounts,
         // In the order they ran or would have run: the last to write a path is the one it came from.
         producers: inOrder.flatMap((earlier) => {

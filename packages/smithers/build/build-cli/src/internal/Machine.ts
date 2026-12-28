@@ -749,6 +749,10 @@ type Found =
  * the tree, an empty temporary directory, and a home that holds the template
  * and the links and nothing else. Any other path is the host's.
  *
+ * The copy's own repository ({@link make}) starts with no hooks, and with a
+ * configuration that holds no credential. A checkout has both on a CI
+ * runner: git puts sample hooks in it, and `actions/checkout` leaves a token.
+ *
  * @category resolution
  * @since 1.0.0
  */
@@ -761,7 +765,31 @@ export const unmade = (
   const { cacheDirectory, held, kept, root } = start
   const inWorkspace = (name: string): boolean =>
     held === undefined || name === "" || held.files.has(name) || held.directories.has(name) ||
-    under(name, cacheDirectory) || under(name, ".git")
+    under(name, cacheDirectory) || (under(name, ".git") && !(ownStore() && under(name, ".git/hooks")))
+  /** Whether a machine is given a repository of its own here: a working tree with a store beside its files. */
+  let storeHere: boolean | undefined
+  const ownStore = (): boolean => {
+    if (storeHere !== undefined) return storeHere
+    try {
+      storeHere = held !== undefined && io.lstat(NodePath.join(root, ".git")).isDirectory()
+    } catch {
+      storeHere = false
+    }
+    return storeHere
+  }
+  const configPath = NodePath.join(root, ".git", "config")
+  /** What the copy's configuration holds, where that is not what the checkout's does. */
+  const cleanConfig = (path: string): Buffer | undefined => {
+    if (path !== configPath || !ownStore()) return undefined
+    try {
+      const text = io.readFile(path).toString("utf8")
+      const clean = withoutCredentials(text)
+      return clean === text ? undefined : Buffer.from(clean)
+    } catch {
+      // Measured as any file that cannot be read.
+      return undefined
+    }
+  }
   const there = (path: string): boolean => {
     try {
       io.lstat(path)
@@ -834,7 +862,11 @@ export const unmade = (
       const found = find(path)
       if (found === undefined) return "-"
       if ("names" in found) return "d"
-      return "link" in found ? `l:${found.link}` : measured(found.at)
+      if ("link" in found) return `l:${found.link}`
+      const config = cleanConfig(found.at)
+      return config === undefined
+        ? measured(found.at)
+        : ObservedReads.measure(found.at, { ...io, digest: undefined, readFile: () => config })
     },
     io: {
       ...io,
@@ -1607,6 +1639,34 @@ export const own = (name: string): boolean => {
   const parts = name.split("/")
   return (name.startsWith(`${anchor}/home/`) || name.startsWith(`${anchor}/tmp/`)) && !name.includes("\0") &&
     !parts.includes("..") && !parts.slice(1).includes("")
+}
+
+/**
+ * Why a file that sets up a machine's repository ({@link ObservedReads.setupName})
+ * is not kept for another machine, or `undefined` when it may be. A hook or a
+ * configuration that names a path of this machine would lead git on another
+ * one back here, and a configuration that holds a credential is written to no
+ * cache.
+ *
+ * @category resolution
+ * @since 1.0.0
+ */
+export const setupRefusal = (machine: Machine) => {
+  // A mounted tree is outside the machine's directory. A step names each as the kernel does.
+  const places = [machine.directory, machine.tree].flatMap((place) => {
+    try {
+      return [place, NodeFs.realpathSync(place)]
+    } catch {
+      // Not made yet: it has the one name.
+      return [place]
+    }
+  })
+  return (name: string, text: string): string | undefined =>
+    places.some((place) => text.includes(place))
+      ? `${name} names a path of its machine`
+      : name === ".git/config" && withoutCredentials(text) !== text
+      ? `${name} holds a credential, or includes another configuration`
+      : undefined
 }
 
 /**

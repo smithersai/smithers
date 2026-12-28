@@ -1000,6 +1000,7 @@ describe("the host as a machine that is not made yet would find it", () => {
     expect(measured(Path.join(root, ".flows"))).toBe("d")
     expect(measured(Path.join(root, ".git"))).toBe("d")
     expect(measured(Path.join(root, ".git/HEAD"))).toMatch(/^f:/)
+    expect(measured(Path.join(root, ".git/config"))).toBe(ObservedReads.measure(Path.join(root, ".git/config")))
     // Anything else of the host is as it is.
     expect(measured("/")).toBe("d")
     expect(measured(kept)).toBe("d")
@@ -1011,6 +1012,85 @@ describe("the host as a machine that is not made yet would find it", () => {
     expect(ObservedReads.listing(root, [], io)).toBe(
       ObservedReads.listing(root, ["node_modules", "out"], ObservedReads.defaultIo)
     )
+  })
+
+  // `git init` puts sample hooks in a checkout, and `actions/checkout` leaves the job's token in its configuration.
+  posixIt("has a repository's setup as a machine is given it: no hooks, and no credential", async () => {
+    const root = await checkout()
+    const kept = await directory("kept")
+    await Fs.mkdir(Path.join(root, ".git/hooks"), { recursive: true })
+    await Fs.writeFile(Path.join(root, ".git/hooks/pre-commit.sample"), "#!/bin/sh\n")
+    await Fs.appendFile(
+      Path.join(root, ".git/config"),
+      "[http \"https://github.com/\"]\n\textraheader = AUTHORIZATION: basic c2VjcmV0\n"
+    )
+    const held = await Machine.fresh(root, ".flows")
+    const view = Machine.unmade({ root, cacheDirectory: ".flows", held, kept })
+    const machine = await Machine.make({
+      root,
+      cacheDirectory: ".flows",
+      held,
+      kept,
+      machine: Machine.named(kept, root, "job")
+    })
+    for (const name of [".git/config", ".git/hooks", ".git/hooks/pre-commit.sample", ".git/HEAD", ".git/index"]) {
+      expect([name, view.measured(Path.join(root, name))])
+        .toEqual([name, ObservedReads.measure(Path.join(machine.tree, name))])
+    }
+    expect(view.io.readdir(Path.join(root, ".git"))).not.toContain("hooks")
+    expect(() => view.io.lstat(Path.join(root, ".git/hooks"))).toThrow("ENOENT")
+    // Without a fresh checkout's names the whole workspace is copied, its store with it.
+    const whole = Machine.unmade({ root, cacheDirectory: ".flows", held: undefined, kept })
+    expect(whole.measured(Path.join(root, ".git/hooks"))).toBe("d")
+    expect(whole.measured(Path.join(root, ".git/config")))
+      .toBe(ObservedReads.measure(Path.join(root, ".git/config")))
+  })
+
+  posixIt("measures a configuration it cannot read as any file, and finds no hooks beside no store", async () => {
+    const root = await directory("bare")
+    await write(root, "a.txt", "a\n")
+    const held = { files: new Set(["a.txt"]), directories: new Set<string>() }
+    const start = { root, cacheDirectory: ".flows", held, kept: await directory("kept") }
+    expect(Machine.unmade(start).measured(Path.join(root, ".git/hooks"))).toBe("-")
+    await write(root, ".git/config", "[http]\n\textraheader = AUTHORIZATION: basic c2VjcmV0\n")
+    const config = Path.join(root, ".git/config")
+    const whole = ObservedReads.measure(config)
+    expect(Machine.unmade(start).measured(config)).not.toBe(whole)
+    const unreadable: ObservedReads.Io = {
+      ...ObservedReads.defaultIo,
+      readFile: () => {
+        throw Object.assign(new Error("EACCES"), { code: "EACCES" })
+      }
+    }
+    expect(Machine.unmade(start, undefined, unreadable).measured(config)).toBe(whole)
+  })
+
+  it("keeps no setup of a repository that leads back to its machine or holds a credential", () => {
+    const machine = Machine.named("/var/machines", "/w", "job")
+    const why = Machine.setupRefusal(machine)
+    expect(why(".git/config", "[core]\n\thooksPath = .husky/_\n")).toBeUndefined()
+    expect(why(".git/hooks/pre-commit", "#!/bin/sh\nnpx lint-staged\n")).toBeUndefined()
+    expect(why(".git/config", `[core]\n\thooksPath = ${machine.tree}/.githooks\n`)).toContain("names a path")
+    expect(why(".git/hooks/pre-commit", `${machine.home}/.bin/hook`)).toContain("names a path")
+    expect(why(".git/config", "[http]\n\textraheader = AUTHORIZATION: basic c2VjcmV0\n")).toContain("credential")
+    expect(why(".git/config", "[include]\n\tpath = ../other\n")).toContain("another configuration")
+    // A mounted workspace keeps the machine's tree outside its directory.
+    const mounted = Machine.setupRefusal({ ...machine, tree: "/run/lease/w" })
+    expect(mounted(".git/hooks/pre-commit", "exec /run/lease/w/.venv/bin/python\n")).toContain("names a path")
+    expect(mounted(".git/hooks/pre-commit", `${machine.home}/.bin/hook`)).toContain("names a path")
+  })
+
+  posixIt("keeps no setup of a repository that names its machine as the kernel does", async () => {
+    const real = await Fs.realpath(await directory("real"))
+    const link = Path.join(await directory("link"), "machines")
+    await Fs.symlink(real, link)
+    const machine = Machine.named(link, "/w", "job")
+    await Fs.mkdir(machine.tree, { recursive: true })
+    const why = Machine.setupRefusal(machine)
+    for (const place of [machine.tree, await Fs.realpath(machine.tree)]) {
+      expect(why(".git/config", `[core]\n\thooksPath = ${place}/.githooks\n`)).toContain("names a path")
+    }
+    expect(why(".git/config", "[core]\n\thooksPath = .githooks\n")).toBeUndefined()
   })
 
   posixIt("has every machine's three directories, with an empty home and an empty temporary directory", async () => {

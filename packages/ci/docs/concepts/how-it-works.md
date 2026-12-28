@@ -435,6 +435,20 @@ one of them shows, since a copy of the whole environment holds them all. Vitest
 reads the commit SHA for links in its job summary, which is not part of a
 step's result, so that read does not count.
 
+Git opens `.git/HEAD` to tell a repository from any other directory, so a hook
+installer that runs `git config` in a `prepare` script reads the commit too.
+When a step opened that file only through `git config`, or through a
+`git rev-parse` that asks where the repository is, two checkouts by commit are
+the same to it. A checkout on a branch still counts by the branch's name, since
+a Git configuration can depend on it.
+
+The hooks such an installer writes to `.git/hooks`, and the configuration it
+sets in `.git/config`, belong to the job's own copy of the repository. They are
+kept and put back with the packages the install left. They are not kept when
+they hold a credential or an absolute path of that copy. A step that writes
+anywhere else in `.git`, such as the index or a tag, runs again whenever a later
+step runs.
+
 For other file types, names in tracked inputs can count. The recorder also
 checks values in output, files left behind and child process arguments.
 It recognizes a commit by its first seven characters. It skips value searches

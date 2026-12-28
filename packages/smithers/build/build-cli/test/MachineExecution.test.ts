@@ -906,6 +906,70 @@ describe("an observed target on a machine", () => {
     }
   )
 
+  // What husky, `simple-git-hooks` and Lefthook do from a package's `prepare` script, in every install. The repository
+  // is the machine's own, so what they left in it is put back as the packages are.
+  tracedIt("puts back the hooks and the configuration an install left in its machine's repository", async () => {
+    const hooked = "test \"$(git config core.hooksPath)\" = .husky/_ && test -x .git/hooks/pre-commit"
+    const { logs, made, root, run, write } = await fixture(() => {
+      const install = on(
+        "job",
+        "mkdir -p deps .husky/_ .git/hooks && cp a.txt deps/a && git config core.hooksPath .husky/_ && " +
+          "echo '#!/bin/sh' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit"
+      )
+      return {
+        install,
+        hooks: on("job", hooked, [install]),
+        test: on("job", `${hooked} && grep -q a deps/a && grep -q b b.txt`, [install])
+      }
+    })
+    // A workflow checks a commit out by its SHA, on no branch.
+    const commit = async (name: string, text: string) => {
+      await write(name, text)
+      git(root, "commit", "--quiet", "-am", text)
+    }
+    git(root, "checkout", "--quiet", "--detach")
+    // What `actions/checkout` leaves in the configuration, another in each run, and `git init` in the hooks: a machine
+    // is given neither.
+    const token = (value: string) =>
+      git(root, "config", "http.https://github.com/.extraheader", `AUTHORIZATION: basic ${value}`)
+    token("c2VjcmV0")
+    await write(".git/hooks/pre-commit.sample", "#!/bin/sh\n")
+    expect(await run(["hooks", "test"])).toEqual({ install: "ran", hooks: "ran", test: "ran" })
+    expect(logs.filter((line) => line.includes("is not kept"))).toEqual([])
+    await commit("b.txt", "b, changed\n")
+    token("YW5vdGhlcg==")
+    const config = await Fs.readFile(Path.join(root, ".git/config"), "utf8")
+    logs.length = 0
+    expect(await run(["hooks", "test"]), logs.join("\n")).toEqual({ install: "hit", hooks: "hit", test: "ran" })
+    expect(made()).toEqual(["job"])
+    await commit("a.txt", "a, changed\n")
+    expect(await run(["hooks", "test"])).toMatchObject({ install: "ran", test: "ran" })
+    // The workspace's own repository is as it was.
+    expect(await Fs.readFile(Path.join(root, ".git/config"), "utf8")).toBe(config)
+    expect(NodeFs.existsSync(Path.join(root, ".git/hooks/pre-commit"))).toBe(false)
+  })
+
+  for (
+    const [what, step, why] of [
+      ["elsewhere in its machine's repository", ": > .git/marker", "it wrote .git/marker"],
+      ["there that names its machine", "git config core.hooksPath \"$PWD/.githooks\"", "names a path of its machine"],
+      ["there as a link to its machine", "mkdir .git/hooks && ln -s \"$PWD/a.txt\" .git/hooks/a", "names a path"],
+      ["there with a credential", "git config http.extraheader 'Authorization: basic c2VjcmV0'", "holds a credential"],
+      ["there as a lock", ": > .git/config.lock", "it wrote .git/config.lock"]
+    ] as const
+  ) {
+    tracedIt(`does not put back what a step wrote ${what}`, async () => {
+      const { logs, run, write } = await fixture(() => {
+        const install = on("job", `mkdir -p deps && cp a.txt deps/a && ${step}`)
+        return { install, test: on("job", "grep -q a deps/a && grep -q b b.txt", [install]) }
+      })
+      expect(await run(["test"])).toEqual({ install: "ran", test: "ran" })
+      expect(logs.filter((line) => line.includes("is not kept")).join("\n")).toContain(why)
+      await write("b.txt", "b, changed\n")
+      expect(await run(["test"])).toEqual({ install: "ran", test: "ran" })
+    })
+  }
+
   tracedIt("checks and unpacks an answered workspace file together on the job machine", async () => {
     const { root, run, write } = await fixture(() => {
       const copy = on("job", "cp a.txt artifact")

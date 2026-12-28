@@ -3461,6 +3461,38 @@ describe("a path a record cannot hold as the run found it", () => {
     ) expect([name, ObservedReads.keptName(name, ["/tmp/t"])]).toEqual([name, false])
   })
 
+  it("puts back what sets up a repository of the run's own, and nothing else of its store", () => {
+    for (
+      const name of [
+        ".git/config",
+        ".git/config.lock",
+        ".git/hooks",
+        ".git/hooks/pre-commit",
+        ".git/info/lefthook.checksum"
+      ]
+    ) {
+      expect([name, ObservedReads.keptName(name, [], true)]).toEqual([name, true])
+      expect([name, ObservedReads.keptName(name, [], false)]).toEqual([name, false])
+    }
+    for (
+      const name of [
+        ".git",
+        ".git/HEAD",
+        ".git/index",
+        ".git/refs/heads/main",
+        ".git/objects/info/alternates",
+        ".git/config.worktree",
+        ".git/hooks/../HEAD",
+        ".git/hooks/./a",
+        ".git/hooks//a",
+        ".git/hooks/.git/config",
+        "./.git/config",
+        "sub/.git/config",
+        "/w/.git/config"
+      ]
+    ) expect([name, ObservedReads.keptName(name, [], true)]).toEqual([name, false])
+  })
+
   it("is no record with a `running` or a `served` of another type", () => {
     const base = { id: "1", reads: [], lists: [] }
     for (const good of [{}, { running: true }, { served: [] }, { served: [["//:db", "7"]] }]) {
@@ -4985,6 +5017,95 @@ describe("a tool's own notes", () => {
       expect([line, ObservedReads.bookkeeping(line.split(" "))]).toEqual([line, undefined])
     }
     expect(ObservedReads.bookkeeping([])).toBeUndefined()
+  })
+
+  it("are git's look at HEAD, where it is asked for its configuration or where the repository is", () => {
+    const asks = (line: string) => ObservedReads.asksGitSetup(line.split(" "), "/w")
+    for (
+      const line of [
+        "git config core.hooksPath",
+        "git config --local --get-all include.path",
+        "git -C packages/a -c core.quotePath=off --no-pager config --list",
+        "/usr/bin/git config --bool core.bare",
+        "/usr/bin/env git rev-parse --show-toplevel",
+        "git rev-parse",
+        "git rev-parse --path-format=absolute --show-toplevel --git-path hooks --git-path info --git-dir"
+      ]
+    ) expect([line, asks(line)]).toEqual([line, true])
+    for (
+      const line of [
+        "git config --blob=HEAD:.gitmodules --list",
+        "git config --blo HEAD:.gitmodules --list",
+        "git rev-parse HEAD",
+        "git rev-parse --show-toplevel HEAD",
+        "git rev-parse --abbrev-ref HEAD",
+        "git rev-parse --git-path",
+        "git --exec-path=/w/tools config --list",
+        "git describe",
+        "git status",
+        "git",
+        "tools/git config --list",
+        "/w/tools/git config --list",
+        "node /w/tools/git.js config --list",
+        "echo git config"
+      ]
+    ) expect([line, asks(line)]).toEqual([line, false])
+
+    const head = "/w/.git/HEAD"
+    const heads = (...lines: ReadonlyArray<string>) => {
+      const trace = read(lines.join("\n"))
+      return { asked: [...trace.gitHeads?.keys() ?? []], found: paths(trace.found).filter((path) => path === head) }
+    }
+    const config = start(100, "/usr/bin/git", "git", "config", "core.hooksPath")
+    expect(heads(config, open(100, head))).toEqual({ asked: [head], found: [] })
+    // What such a git starts, and the program it goes on to run, read what they read.
+    expect(heads(config, process(100, 101), open(101, head))).toEqual({ asked: [], found: [head] })
+    expect(heads(config, start(100, "/usr/bin/node", "node", "a.js"), open(100, head)))
+      .toEqual({ asked: [], found: [head] })
+    // Another program that read it read the commit.
+    expect(heads(config, open(100, head), start(102, "/usr/bin/git", "git", "rev-parse", "HEAD"), open(102, head)))
+      .toEqual({ asked: [head], found: [head] })
+  })
+
+  it("hold a run that asked git for its setup to a HEAD on no branch, and one that read HEAD to all of it", async () => {
+    const root = await Fs.realpath(await directory())
+    const store = Path.join(root, ".git")
+    const head = Path.join(store, "HEAD")
+    const commit = "0123456789abcdef0123456789abcdef01234567"
+    await Fs.mkdir(store)
+    await Fs.writeFile(head, `${commit}\n`)
+    const asks = [start(100, "/usr/bin/git", "git", "config", "core.hooksPath"), open(100, head)]
+    const recorded = (...lines: ReadonlyArray<string>): ObservedReads.Record => {
+      const record = ObservedReads.record(ObservedReads.read(() => lines, root), {
+        root,
+        ignore: [],
+        startedMs: Date.now() + 60_000
+      })
+      if ("refusal" in record) throw new Error(record.refusal)
+      return record
+    }
+    const row = (record: ObservedReads.Record, path = ".git/HEAD") => record.reads.find(([name]) => name === path)?.[1]
+    const asked = recorded(...asks)
+    expect(row(asked)).toBe("h:detached")
+    const both = recorded(...asks, start(102, "/usr/bin/env", "env"), open(102, head))
+    expect(row(both)).toBe(ObservedReads.measure(head))
+    // Another commit is the same to the one, and another file to the other.
+    await Fs.writeFile(head, `${commit.replace("0", "f")}\n`)
+    expect([asked, both].map((record) => ObservedReads.changed(record, root))).toEqual([undefined, ".git/HEAD changed"])
+    // `includeIf "onbranch:"` can choose a configuration by the branch, so a branch is held by its name.
+    await Fs.writeFile(head, "ref: refs/heads/main\n")
+    expect(ObservedReads.changed(asked, root)).toBe(".git/HEAD changed")
+    expect(row(recorded(...asks))).toBe(ObservedReads.measure(head))
+    await Fs.rm(head)
+    expect(ObservedReads.changed(asked, root)).toBe(".git/HEAD changed")
+    // A store kept elsewhere is no part of the checkout: its HEAD is a file like any other.
+    const elsewhere = Path.join(await Fs.realpath(await directory()), "store")
+    await Fs.rename(store, elsewhere)
+    await Fs.symlink(elsewhere, store)
+    await Fs.writeFile(Path.join(elsewhere, "HEAD"), `${commit}\n`)
+    const linked = recorded(...asks)
+    expect([row(linked), row(linked, Path.join(elsewhere, "HEAD"))])
+      .toEqual([undefined, ObservedReads.measure(head)])
   })
 
   // pnpm 11.25 runs `pnpm run format && pnpm run types`: the first installs, as no install step ran, and writes the

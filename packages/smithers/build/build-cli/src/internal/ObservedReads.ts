@@ -575,6 +575,8 @@ export interface Trace {
   readonly exclusive?: ReadonlyMap<string, number> | undefined
   /** Names first seen during or after an open that could have created them. */
   readonly possiblyCreated?: ReadonlySet<string> | undefined
+  /** When git first opened each `.git/HEAD` only to find a repository or its configuration ({@link asksGitSetup}). */
+  readonly gitHeads?: ReadonlyMap<string, number> | undefined
   /** Targets that had to exist for a successful truncation without O_CREAT. */
   readonly required?: ReadonlyMap<string, number> | undefined
   /** Paths of links created or moved into place and later removed or overwritten. */
@@ -976,6 +978,53 @@ export const bookkeeping = (argv: ReadonlyArray<string>, workspace?: string, pro
     ? notes.get(name)
     : undefined
 }
+
+/** What `git rev-parse` is asked that says where the repository is, and nothing of its commit. */
+const gitPlaces = new Set([
+  "--absolute-git-dir",
+  "--git-common-dir",
+  "--git-dir",
+  "--is-bare-repository",
+  "--is-inside-git-dir",
+  "--is-inside-work-tree",
+  "--show-cdup",
+  "--show-prefix",
+  "--show-toplevel",
+  "--path-format=absolute",
+  "--path-format=relative"
+])
+
+/**
+ * Whether a command line is git asked for its configuration or for where the repository is. Every git command opens
+ * `HEAD` to tell a repository from any other directory. These use nothing else of it but the branch it names, which
+ * `includeIf "onbranch:"` can choose a configuration by, so any two commits checked out with no branch are the same
+ * to them. A hook installer asks this as a package's `prepare` script, in every install.
+ *
+ * @category tracing
+ * @since 1.0.0
+ */
+export const asksGitSetup = (argv: ReadonlyArray<string>, workspace?: string, program?: string): boolean => {
+  const { at, checked, names } = programOf(argv)
+  if (names[at] !== "git" || !verifiedProgram(argv, names, checked, workspace, program)) return false
+  let next = at + 1
+  while (argv[next]?.startsWith("-") === true) {
+    if (argv[next] === "-C" || argv[next] === "-c") next += 2
+    else if (argv[next] === "--no-pager" || argv[next] === "--no-optional-locks") next += 1
+    else return false
+  }
+  const rest = argv.slice(next + 1)
+  // `--blob` reads a configuration out of a commit, and git takes the start of an option for the whole.
+  if (argv[next] === "config") return !rest.some((word) => word.startsWith("--bl"))
+  if (argv[next] !== "rev-parse") return false
+  for (let index = 0; index < rest.length; index += 1) {
+    if (rest[index] === "--git-path" && index + 1 < rest.length) index += 1
+    else if (!gitPlaces.has(rest[index]!)) return false
+  }
+  return true
+}
+
+/** The file that says which commit or branch a repository has checked out. */
+const gitHead = /\/\.git\/HEAD$/
 
 /**
  * The flags a package manager takes before its command: those that take the next word as their value, and those
@@ -2084,6 +2133,9 @@ const readTrace = (
   const buildFetched = new Map<Build, Set<string>>()
   /** Processes that are a tool with notes of its own ({@link bookkeeping}), each with its threads. */
   const noting = new Map<number, RegExp>()
+  /** Processes that are git asked what no commit changes ({@link asksGitSetup}), and each `HEAD` they opened. */
+  const gitSetups = new Set<number>()
+  const gitHeads = new Map<string, number>()
   /** The first connection of each such build that a lockfile it had read pinned: who reached what. */
   const pinnedConnections = new Map<Build, string>()
 
@@ -2426,6 +2478,10 @@ const readTrace = (
     const saw = (path: string, follow = true): void => {
       if (hushed.has(pid)) return
       if (own(path)) return
+      if (gitSetups.has(pid) && gitHead.test(path)) {
+        first(gitHeads, path, entered)
+        return
+      }
       const seen = follow ? found : unfollowed
       if (!seen.has(path)) (follow ? ended : endedUnfollowed).set(path, at)
       first(seen, path, entered)
@@ -2800,6 +2856,8 @@ const readTrace = (
           const kept = words === undefined ? undefined : bookkeeping(words, cwd, path)
           if (kept === undefined) noting.delete(pid)
           else noting.set(pid, kept)
+          if (words !== undefined && asksGitSetup(words, cwd, path)) gitSetups.add(pid)
+          else gitSetups.delete(pid)
           // A build tool finds its lockfile in the directory it starts in, or in one above it.
           const build = locked !== undefined || words === undefined ? undefined : lockedBuildInfo(words, cwd, path)
           if (build === undefined || cell.path === undefined) {
@@ -3243,6 +3301,7 @@ const readTrace = (
       const kept = start.thread ? noting.get(pid) : undefined
       if (kept === undefined) noting.delete(start.child)
       else noting.set(start.child, kept)
+      gitSetups.delete(start.child)
     }
     if (detached) {
       cutOff(pid, { at: entered, text: rest })
@@ -3334,6 +3393,7 @@ const readTrace = (
     made,
     exclusive: began,
     ...(possiblyCreated.size === 0 ? {} : { possiblyCreated }),
+    ...(gitHeads.size === 0 ? {} : { gitHeads }),
     required,
     transientLinks,
     renamed,
@@ -3616,6 +3676,7 @@ export const servedBy = (
     made: whole.made,
     exclusive: whole.exclusive,
     possiblyCreated: whole.possiblyCreated,
+    gitHeads: whole.gitHeads,
     required: whole.required,
     transientLinks: whole.transientLinks,
     renamed: whole.renamed,
@@ -3675,6 +3736,7 @@ export const withServed = (own: Trace, served: ReadonlyArray<Trace>): Trace => {
   const unfollowed = joined((trace) => trace.unfollowed ?? new Map())
   const stated = united((trace) => trace.stated)
   const statedUnfollowed = united((trace) => trace.statedUnfollowed)
+  const gitHeads = joined((trace) => trace.gitHeads ?? new Map())
   const meta = united((trace) => trace.meta)
   // A name a program took away unseen is one the run never looked at either, or it is the run's by its own line.
   const unlinked = new Set(
@@ -3709,6 +3771,7 @@ export const withServed = (own: Trace, served: ReadonlyArray<Trace>): Trace => {
     exclusive: joined((trace) => trace.exclusive ?? new Map()),
     // Interleaved traces do not establish which lookup came first.
     possiblyCreated: served.length === 0 ? own.possiblyCreated : undefined,
+    ...(gitHeads.size === 0 ? {} : { gitHeads }),
     required: joined((trace) => trace.required ?? new Map()),
     transientLinks: united((trace) => trace.transientLinks),
     renamed: united((trace) => trace.renamed),
@@ -3828,6 +3891,20 @@ const absent = "-"
 
 /** Sentinel for a file the run found and changed whose prior bytes were not measured: never matches any real state. */
 const unmeasured = "?"
+
+/** A repository's `HEAD` that names a commit and no branch, whichever commit: what {@link asksGitSetup} saw of it. */
+const detached = "h:detached"
+
+/** Whether the `HEAD` at a path names a commit and no branch. */
+const isDetached = (path: string, io: Io): boolean => {
+  try {
+    const stats = io.lstat(path)
+    return stats.isFile() && stats.size <= 65 &&
+      /^(?:[0-9a-f]{40}|[0-9a-f]{64})\n?$/.test(io.readFile(path).toString("latin1"))
+  } catch {
+    return false
+  }
+}
 
 /**
  * What stands for the state of a name the run took away without looking at it: a name that is no directory,
@@ -4747,6 +4824,11 @@ export const observe = (
     /** The temporary directories, by their real paths: what a run left there is kept with what it left in the workspace. */
     readonly temporary?: ReadonlyArray<string> | undefined
     /**
+     * Given when the workspace's `.git` is the run's own, as a machine's is: what sets that repository up is then
+     * kept ({@link setupName}), unless this says why one of its files, or the target of a link there, may not be.
+     */
+    readonly ownStore?: ((name: string, text: string) => string | undefined) | undefined
+    /**
      * The directories the run found in place of the host's own, each with where it really is: a run on a machine
      * finds the machine's temporary directory at `/tmp`. A path the run named under one is read where it is.
      */
@@ -5204,6 +5286,14 @@ export const observe = (
   for (const [path, at] of trace.found) {
     if (!(ownName(path) && trace.made.get(path)! < at)) events.push([at, "found", path])
   }
+  // Git asked for its setup sees no more of the workspace's own HEAD than that it names no branch, as long as the run
+  // left the file alone. Any other HEAD it opened is a file it read, in its place among what the run did.
+  const head = `${options.root}/.git/HEAD`
+  const askedOfHead = trace.gitHeads?.has(head) === true && !trace.changed.has(head) && isDetached(head, io) &&
+    io.lstat(NodePath.posix.dirname(head)).isDirectory() && io.lstat(head).ctimeMs < options.startedMs
+  for (const [path, at] of trace.gitHeads ?? []) {
+    if (path !== head || !askedOfHead) events.push([at, "found", path])
+  }
   for (const [path, at] of trace.unfollowed ?? []) events.push([at, "name", path])
   for (const [path, at] of trace.missing) events.push([at, "missing", path])
   for (const [path, at] of trace.required ?? []) events.push([at, "required", path])
@@ -5505,6 +5595,8 @@ export const observe = (
   // What the run made is no input of it, so it is left out before the paths are put in order: an install makes
   // hundreds of thousands, and ordering them all took about two seconds.
   const inputs: Array<string> = []
+  // A program that read the file is held to all it holds, by the row it has below.
+  if (askedOfHead && visible(head) && !entries.has(head)) reads.push([inside(head), detached])
   for (const [path, entry] of entries) if (entry.first !== "made" && visible(path)) inputs.push(path)
   for (const path of inputs.sort(byCodeUnit)) {
     const entry = entries.get(path)!
@@ -5835,8 +5927,20 @@ export const observe = (
         if (outside.length > limits.outside) return { refusal: "it left too many files outside the workspace to keep" }
         continue
       }
-      if (under(path, `${options.root}/.git`)) return { refusal: `it wrote ${name}, in the repository's own store` }
       const stats = io.lstat(path)
+      if (under(path, `${options.root}/.git`)) {
+        // Git holds a lock while it writes: one left behind would stop every later write.
+        if (options.ownStore === undefined || !setupName(name) || name === ".git/config.lock") {
+          return { refusal: `it wrote ${name}, in the repository's own store` }
+        }
+        const text = stats.isSymbolicLink()
+          ? io.readlink(path)
+          : stats.isFile()
+          ? io.readFile(path).toString("utf8")
+          : undefined
+        const refusal = text === undefined ? undefined : options.ownStore(name, text)
+        if (refusal !== undefined) return { refusal }
+      }
       if (stats.isSymbolicLink()) {
         const target = NodePath.posix.resolve(NodePath.posix.dirname(path), io.readlink(path))
         if (keptAs(target) === undefined && wrote(target, touched)) {
@@ -5934,17 +6038,34 @@ export const putBackTimes = (times: ReadonlyArray<bigint>, after: bigint, now: b
 }
 
 /**
- * Whether a name in a kept archive may be put back: a path inside the
- * workspace, written from its root in one spelling and never in a `.git`
- * directory at any depth, or an absolute path under one of the temporary
- * directories.
+ * Whether a name is a file that sets a repository up: its configuration, its
+ * hooks, or what is in `.git/info`. None of them moves a branch, a tag or the
+ * index. A hook installer writes these from a package's `prepare` script, in every
+ * install: husky sets `core.hooksPath`, `simple-git-hooks` and Lefthook write
+ * into `.git/hooks`.
  *
  * @category recording
  * @since 1.0.0
  */
-export const keptName = (name: string, temporary: ReadonlyArray<string>): boolean => {
+export const setupName = (name: string): boolean =>
+  /^\.git\/(?:config(?:\.lock)?|hooks|(?:hooks|info)\/.+)$/.test(name) &&
+  !name.split("/").slice(1).some((part) => part === "" || part === "." || part === ".." || part === ".git")
+
+/**
+ * Whether a name in a kept archive may be put back: a path inside the
+ * workspace, written from its root in one spelling and never in a `.git`
+ * directory at any depth, or an absolute path under one of the temporary
+ * directories. With `ownStore`, the workspace is a machine's: git run in it
+ * is a step's own, which had what the archive holds when it was made, so
+ * what sets its repository up is put back too ({@link setupName}).
+ *
+ * @category recording
+ * @since 1.0.0
+ */
+export const keptName = (name: string, temporary: ReadonlyArray<string>, ownStore = false): boolean => {
   const parts = name.split("/")
   if (name === "" || name.includes("\0") || parts.includes("..")) return false
+  if (ownStore && setupName(name)) return true
   // No `.`: `./.git/hooks/x` is in the repository's store under another spelling. No `.git` at any depth: a
   // nested repository's store runs what is put in it as the outer one's does.
   if (!name.startsWith("/")) return !parts.some((part) => part === "" || part === "." || part === ".git")
@@ -6090,6 +6211,11 @@ export const changed = (
     stored.left === true && (path.startsWith("/") || heldCreated(path) === false)
   for (const [path, state, other] of cheapestFirst(stored.reads, absolute, io, own)) {
     const abs = absolute(path)
+    // No step leaves a file in the repository's own store, so the one on disk is the one a run would open.
+    if (state === detached) {
+      if (isDetached(abs, io)) continue
+      return `${path} changed`
+    }
     if (view === undefined) {
       const now = measured(abs)
       if (

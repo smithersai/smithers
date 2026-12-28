@@ -1068,6 +1068,50 @@ describe("a job of observed steps", () => {
     expect(fresh.reasons["install"]).toBe(".git/HEAD changed")
   })
 
+  // A hook installer asks git where hooks go from every install (`"prepare": "simple-git-hooks"`), and git opens HEAD
+  // to tell that it is in a repository. A checkout of a pull request or of a replay names a commit there, no branch.
+  tracedIt("answers a step that asked git only for its configuration at another commit", async () => {
+    const git = `#!${process.execPath}\n` +
+      "const fs = require('fs')\n" +
+      "fs.readFileSync('.git/HEAD')\n" +
+      "fs.mkdirSync('deps', { recursive: true })\n" +
+      "fs.writeFileSync('deps/installed.txt', fs.readFileSync('lock.txt'))\n"
+    const commit = (digit: string) => `${digit.repeat(40)}\n`
+    const asked = async (install: string) => {
+      const fixture = await job({ install })
+      await fixture.write(Path.join(fixture.base, "tools", "git"), git, 0o755)
+      await fixture.write(".git/HEAD", commit("1"))
+      expect(await fixture.run()).toEqual(all("ran"))
+      expect(fixture.unstored).toEqual({})
+      await fixture.checkout()
+      return fixture
+    }
+    const config = await asked("git config core.hooksPath")
+    await config.write(".git/HEAD", commit("2"))
+    expect(await config.run()).toEqual(all("hit"))
+    // A branch can choose a configuration: `includeIf "onbranch:main"`.
+    await config.checkout()
+    await config.write(".git/HEAD", "ref: refs/heads/main\n")
+    expect((await config.run())["install"]).toBe("ran")
+    expect(config.reasons["install"]).toBe(".git/HEAD changed")
+    await config.checkout()
+    await config.write(".git/HEAD", "ref: refs/heads/other\n")
+    expect((await config.run())["install"]).toBe("ran")
+    // The same program asked for the commit read the commit.
+    const revision = await asked("git rev-parse HEAD")
+    await revision.write(".git/HEAD", commit("2"))
+    expect((await revision.run())["install"]).toBe("ran")
+    expect(revision.reasons["install"]).toBe(".git/HEAD changed")
+    // A step that then takes the file away was still told of the branch it named.
+    const removed = await job({ install: "git config core.hooksPath\n/usr/bin/unlink .git/HEAD" })
+    await removed.write(Path.join(removed.base, "tools", "git"), git, 0o755)
+    await removed.write(".git/HEAD", "ref: refs/heads/main\n")
+    expect((await removed.run())["install"]).toBe("ran")
+    await removed.checkout()
+    await removed.write(".git/HEAD", "ref: refs/heads/other\n")
+    expect((await removed.run())["install"]).toBe("ran")
+  })
+
   /**
    * A producer-consumer workspace whose `build` writes separate declaration and
    * implementation outputs (`dist/index.d.ts` and `dist/index.js`), read by
