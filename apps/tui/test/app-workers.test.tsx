@@ -841,6 +841,16 @@ const until = async (check: () => boolean, ms = 5000) => {
     await render()
   }
 }
+/**
+ * Leaves timeline inspection. The terminal parser holds a lone Esc for 20 ms,
+ * and the app aims the returned view again 60 ms after it acts on it. One fixed
+ * wait for both races a slow commit, so wait for the Esc first.
+ */
+const leaveInspection = async () => {
+  await key("ESCAPE")
+  await until(() => !frame().includes("esc Live"))
+  await drainDeferredScroll()
+}
 
 test("Alt+Enter in a running agent tab queues the message until that agent finishes", async () => {
   await delegate(turns[0]!.input)
@@ -983,8 +993,7 @@ test("Chat timeline inspection stays in Chat, and Escape restores its scroll and
   await drainDeferredScroll()
   expect(frame()).toContain("esc Live")
   expect(frame()).not.toContain("steer ↳ Review one file")
-  await key("ESCAPE")
-  await drainDeferredScroll()
+  await leaveInspection()
   expect(frame()).not.toContain("steer ↳ Review one file")
   expect(scroll().scrollTop).toBe(position)
   expect(composer().plainText).toBe("Chat draft")
@@ -1009,8 +1018,8 @@ test("Escape after worker timeline inspection restores the worker's scroll, draf
   await key("t", { ctrl: true })
   await key("ARROW_LEFT")
   await drainDeferredScroll()
-  await key("ESCAPE")
-  await drainDeferredScroll()
+  expect(frame()).toContain("esc Live")
+  await leaveInspection()
   expect(scroll().scrollTop).toBe(position)
   expect(composer().plainText).toBe("Worker draft")
   expect(composer().focused).toBe(true)

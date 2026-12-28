@@ -35,8 +35,8 @@ test("native PTY preserves Esc then u in one write after a card diff", async () 
   })
   const terminal = child.terminal!
   const states: Record<string, State> = {}
-  const wait = async (name: string, predicate: (state: State) => boolean) => {
-    const deadline = Date.now() + 5000
+  const wait = async (name: string, predicate: (state: State) => boolean, timeoutMs = 5000) => {
+    const deadline = Date.now() + timeoutMs
     let state: State | undefined
     while (Date.now() < deadline) {
       try {
@@ -57,7 +57,9 @@ test("native PTY preserves Esc then u in one write after a card diff", async () 
     throw new Error(`Missing ${name}: ${state?.frame}`)
   }
   try {
-    await wait("initial", (state) => state.frame.includes("Review beta") && state.frame.includes("d Diff"))
+    // The first state also waits for the process to start and compile its modules, about 5 s on a CI host,
+    // so it takes the limit `Tui.until` gives a first screen.
+    await wait("initial", (state) => state.frame.includes("Review beta") && state.frame.includes("d Diff"), 15_000)
     terminal.write("\t")
     await wait("selected", (state) => state.frame.includes("↑↓←→ Card"))
     terminal.write("d")
