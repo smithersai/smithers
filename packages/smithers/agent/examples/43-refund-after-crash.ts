@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url"
 const workerProgram = fileURLToPath(new URL("./43-refund-worker.ts", import.meta.url))
 
 export interface Worker {
-  /** Null when the worker was killed. */
+  /** Null when the worker was killed, except on Windows, where it is 1. */
   readonly exitCode: number | null
   readonly agentCalls: number
   /** The refund the run settled with, when it settled. */
@@ -119,7 +119,7 @@ const runWorker = (options: {
     const settled = Effect.all({
       stdout: text(child.stdout),
       stderr: text(child.stderr),
-      // A killed process has no exit code.
+      // A killed process has no exit code, except on Windows.
       exitCode: child.exitCode.pipe(Effect.map(Number), Effect.orElseSucceed(() => null))
     }, { concurrency: "unbounded" })
     const kill = options.killWhen === undefined

@@ -23,7 +23,8 @@ it.live(
       const second = { id: "refund-2", orderId: "order-1002", amountCents: 4_200, reason: "late" }
 
       // The first worker died with the refund made and no outcome of its own.
-      expect(summary.killed).toMatchObject({ exitCode: null, agentCalls: 1, refund: undefined })
+      const killedCode = process.platform === "win32" ? 1 : null
+      expect(summary.killed).toMatchObject({ exitCode: killedCode, agentCalls: 1, refund: undefined })
       // Its replacement settled the same run without a second model call.
       expect(summary.resumed).toMatchObject({ exitCode: 0, agentCalls: 0, refund: first })
       // An equal amount on another ticket is another refund, not a duplicate.

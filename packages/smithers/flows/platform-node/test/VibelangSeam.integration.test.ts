@@ -113,6 +113,7 @@ const ledger = (directory: string): ReadonlyArray<string> =>
 
 interface Run {
   readonly signal: NodeJS.Signals | null
+  readonly status: number | null
   readonly stderr: string
   /** The host's JSON line; absent when it crashed or never loaded. */
   readonly result: Record<string, unknown> | undefined
@@ -154,6 +155,7 @@ const run = (
   const line = child.stdout.trim().split("\n").at(-1)
   return {
     signal: child.signal,
+    status: child.status,
     stderr: child.stderr,
     result: line === undefined || line === "" ? undefined : JSON.parse(line) as Record<string, unknown>
   }
@@ -165,7 +167,11 @@ const crash = (toolchain: Toolchain, cwd: string, directory: string, entry?: str
     env: { SEAM_CRASH: "reserve" },
     ...(entry === undefined ? {} : { entry })
   })
-  expect(crashed.signal, crashed.stderr).toBe("SIGKILL")
+  // Windows has no signals: a killed process exits with code 1.
+  expect({ signal: crashed.signal, status: crashed.status }, crashed.stderr).toEqual(
+    process.platform === "win32" ? { signal: null, status: 1 } : { signal: "SIGKILL", status: null }
+  )
+  expect(crashed.result).toBeUndefined()
   expect(ledger(directory)).toEqual(["price", "reserve"])
 }
 
