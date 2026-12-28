@@ -8965,7 +8965,7 @@
         "BrowserRuntime.d.ts": "d8fafb63df47c52ad6e9e5deac1d50e80b7fc7364aa9e41a88b236c88d72b204",
         "BrowserScheduler.d.ts": "a8635e399f52439cc8b891227d938cfcb12a57811de84f4679120c1b911df5a5",
         "BrowserServices.d.ts": "8f17b8fbf42f148dac6cd7cf6485fb910e53350fde3375d0bf023e713deabaab",
-        "BrowserSqlite.d.ts": "84026297b80b17cf0f70b27fe4876637f337fd5413bd317e73e6e0b2eb54dceb",
+        "BrowserSqlite.d.ts": "c402d17b2b38041e34dbb4744b5b1262fc2a9cc23251cc783e1d5332796b4198",
         "PendingSnapshot.d.ts": "ad82d3b7a50941c6ad25beab30379ee8b49eb8512d6abb3a55f46e9e4892077f",
         "SharedSqlite.d.ts": "ded9e8a7124122328345a1329c732c1224625abf9a983f0db3398cca9cfbb06a",
         "StoragePersistence.d.ts": "bc2d3b934cfec7cc15ff29c8a3d49c756163c0afde2ac9961480ffd722576933",
@@ -8984,7 +8984,7 @@
         "internal/RunReads.d.ts": "649052fb3f4c5222c0a21a221f2cc012a4061f63d9bb1dd4ae36f10dcae408ee",
         "internal/SqlConnection.d.ts": "489c825c679c9ed9bd3be5c31b2c96f91a8d436ad1a290824aa9bb6e552e958d",
         "internal/SqlProtocol.d.ts": "5fbdd54fa3488b55d14142547696218a8a21bda888919cbc3a30231eb34eb5ba",
-        "internal/Statements.d.ts": "c3d0a72c379ec31926d591078e6fbfec7b96ca317a29130063a93497ec3d4d32",
+        "internal/Statements.d.ts": "2f89c3a0144a864ebb0acceeaa7f02defaa7a38420f916bf1ad92d01b0eb094d",
         "internal/StorageDiagnostics.d.ts": "dcb6be2e0603922f49299849f32eb64c5d8bdc8e6894e3ab870767b71746cbfc",
         "internal/TypeScriptWorkspace.d.ts": "aa8d862f1ab879144eae0dde4df207ee23b95a724f80d3464173e32d5da485f7",
         "internal/WalBuffer.d.ts": "d5fae2e2c0838c197164a31ff13e42f99bd19fb31ec569ac83384063ea30fc24"

@@ -5,8 +5,19 @@
  * @since 1.0.0
  */
 
+import type { Factory } from "@journeyapps/wa-sqlite"
 import * as Record from "effect/Record"
 import { classifySqliteError, SqlError } from "effect/sql/SqlError"
+
+/**
+ * wa-sqlite's API. The package declares its `SQLiteAPI` type as a global, so a
+ * declaration that names it alone leaves a consumer without the import that
+ * brings it in.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export type Sqlite3 = ReturnType<typeof Factory>
 
 /**
  * An open wa-sqlite database: the API built from the module, and the
@@ -16,7 +27,7 @@ import { classifySqliteError, SqlError } from "effect/sql/SqlError"
  * @since 1.0.0
  */
 export interface Database {
-  readonly sqlite3: SQLiteAPI
+  readonly sqlite3: Sqlite3
   readonly db: number
 }
 

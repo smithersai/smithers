@@ -20,6 +20,16 @@ describe("isContextOverflow", () => {
     expect(isContextOverflow(undefined, "Please reduce the length of the messages")).toBe(true)
   })
 
+  it("recognizes the overflow a llama.cpp server reports", () => {
+    expect(isContextOverflow("exceed_context_size_error", "")).toBe(true)
+    expect(
+      isContextOverflow(
+        undefined,
+        "request (33012 tokens) exceeds the available context size (32768 tokens), try increasing it"
+      )
+    ).toBe(true)
+  })
+
   it("does not claim every bad request", () => {
     expect(isContextOverflow("invalid_request_error", "tools.0.name: invalid value")).toBe(false)
     expect(isContextOverflow(undefined, "Unsupported parameter: temperature")).toBe(false)
