@@ -18,8 +18,11 @@ import type * as Duration from "effect/Duration"
 import type * as Effect from "effect/Effect"
 import type * as Exit from "effect/Exit"
 import * as Formatter from "effect/Formatter"
+import * as Stored from "./internal/fuzz/corpus.ts"
 import * as Internal from "./internal/fuzz/engine.ts"
+import * as Evaluate from "./internal/fuzz/evaluate.ts"
 import * as Format from "./internal/fuzz/format.ts"
+import * as Targets from "./internal/fuzz/target.ts"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import type * as Types from "effect/Types"
@@ -117,12 +120,12 @@ export const target: {
   property: (value: any) => boolean | Effect.Effect<boolean, any, any>,
   options: TargetOptions<any>
 ): Target<any, any, any> => {
-  if (Arbitrary.isArbitrary(input)) return Internal.makeTarget(input, property, options)
+  if (Arbitrary.isArbitrary(input)) return Targets.makeTarget(input, property, options)
   const schema = input as Schema.Constraint
   const codec = Schema.toCodecJson(schema)
-  return Internal.makeTarget(Arbitrary.schema(schema), property, {
+  return Targets.makeTarget(Arbitrary.schema(schema), property, {
     ...options,
-    codec: options.codec ?? Internal.jsonCodec(Schema.encodeSync(codec as any), Schema.decodeSync(codec as any))
+    codec: options.codec ?? Targets.jsonCodec(Schema.encodeSync(codec as any), Schema.decodeSync(codec as any))
   })
 }
 
@@ -415,7 +418,7 @@ export const FuzzError: new(args: {
   readonly reason: FuzzError["reason"]
   readonly message: string
   readonly cause?: unknown
-}) => FuzzError = Internal.FuzzError
+}) => FuzzError = Evaluate.FuzzError
 
 /**
  * Receives the features one execution produced.
@@ -472,7 +475,7 @@ export interface Feedback {
  * @category feedback
  * @since 4.0.0
  */
-export const spans: Feedback = Internal.spans
+export const spans: Feedback = Evaluate.spans
 
 /**
  * Records a categorical observation for the current fuzz execution.
@@ -489,7 +492,7 @@ export const spans: Feedback = Internal.spans
  * @category feedback
  * @since 4.0.0
  */
-export const observe: (label: string) => Effect.Effect<void> = Internal.observe
+export const observe: (label: string) => Effect.Effect<void> = Evaluate.observe
 
 /**
  * Records a score that the fuzzer maximizes for `label`.
@@ -508,7 +511,7 @@ export const observe: (label: string) => Effect.Effect<void> = Internal.observe
  * @category feedback
  * @since 4.0.0
  */
-export const score: (label: string, value: number) => Effect.Effect<void> = Internal.score
+export const score: (label: string, value: number) => Effect.Effect<void> = Evaluate.score
 
 /**
  * One stored corpus entry. The engine owns the text format; a store keeps the text by kind and key.
@@ -551,7 +554,7 @@ export interface Store {
  * @category corpus
  * @since 4.0.0
  */
-export const Corpus: Context.Reference<Store | undefined> = Internal.Corpus
+export const Corpus: Context.Reference<Store | undefined> = Stored.Corpus
 
 /**
  * Creates a store that keeps entries in memory, shared by every run that uses it.
@@ -560,7 +563,7 @@ export const Corpus: Context.Reference<Store | undefined> = Internal.Corpus
  * @category corpus
  * @since 4.0.0
  */
-export const memoryCorpus: () => Store = Internal.memoryCorpus
+export const memoryCorpus: () => Store = Stored.memoryCorpus
 
 /**
  * Supplies schedule choices to an {@link Execution}. Each call returns the next 32-bit word.
@@ -664,7 +667,7 @@ export const run = <A, E = never, R = never>(
   property: (value: A) => boolean | Effect.Effect<boolean, E, R>,
   options?: Options
 ): Effect.Effect<Report<A, E>, FuzzError, R> =>
-  Internal.runTarget(Internal.makeTarget(arbitrary, property, { id: "", revision: "", anonymous: true }), options)
+  Internal.runTarget(Targets.makeTarget(arbitrary, property, { id: "", revision: "", anonymous: true }), options)
 
 /**
  * Fuzzes a {@link Target}, replaying its saved failures and inputs from the {@link Corpus} store first.
@@ -761,7 +764,7 @@ export const formatReport = <A, E>(report: Report<A, E>): string | undefined => 
     describe(
       finding,
       `- FLAKY ${finding.signature} after ${finding.shrinks} shrink(s): the same input then gave ${
-        Internal.signatureOf(finding.recheck)
+        Evaluate.signatureOf(finding.recheck)
       }`,
       `  First: ${describeFailure(finding.failure)}\n  Then: ${describeOutcome(finding.recheck)}`
     )

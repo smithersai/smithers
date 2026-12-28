@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Arbitrary, Effect, Result, Schema } from "effect"
-import * as Engine from "../src/internal/fuzz/engine.ts"
+import * as Engine from "../src/internal/fuzz/shrink.ts"
 import * as Format from "../src/internal/fuzz/format.ts"
 import * as Tape from "../src/internal/fuzz/tape.ts"
 
