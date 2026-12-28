@@ -19,7 +19,8 @@ run([
     "exclusive",
     "walk",
     "timeouts",
-    "command-execution"
+    "command-execution",
+    "file-costs"
   ]
     .map(path)
 ])
@@ -31,7 +32,8 @@ for (
     "prove-graph",
     "prove-discovery",
     "prove-timeouts",
-    "prove-commands"
+    "prove-commands",
+    "prove-costs"
   ]
 ) {
   run([path(name)])

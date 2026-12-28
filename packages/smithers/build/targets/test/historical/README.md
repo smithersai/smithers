@@ -37,3 +37,13 @@ Timeouts.lean concerns integer milliseconds and admission bounds. Generated exam
 | 2967d057b55a30bb38762ac89224ac15ae597020 | A Shell.Test declaration for a Bash script selects Bash and preserves arguments, including the empty string. |
 
 The CLI probes run the installed ESLint with the planned arguments and verify the exact file list, then introduce one violation. The POSIX probe substitutes the local file for the plan's script token and executes the selected interpreter. These probes do not run the entire build executor. Generated cases use directory components without dot segments. Commands.lean proves cancellation of parent steps and suffix selection on strings. The proof assumes normalized paths and does not model filesystem aliases or ESLint glob expansion.
+
+## Digest operations
+
+| Change | Scope |
+| --- | --- |
+| 82dc668ffe4399e919863ee9655712fb5f635ace | Measure read capacity on 134 files from zero through two chunks. Compare each digest to the Node implementation. |
+| f4c221a8116ba3e13103a5db99067d72caaf67b8 | Check 512 repeated lookups on one index and retry after a failed open. |
+| d1031d9832e977b92c697b9f913392132d0325d7 | Ten overlapping batches use a settled index. Check each of 48 files and six parents once, then change a file and require a new invocation to see it. |
+
+The tests count filesystem operations at the injected I/O boundary. They use a clock past the settle window for unchanged files. Costs.lean proves buffer and aggregate capacity bounds for positive chunk limits, plus elimination of known keys. Generated observations compare these rules with the real calls. The model assumes a stable input set during one invocation. Filesystem races and promise scheduling remain outside the proof. Read capacities do not measure process memory.
