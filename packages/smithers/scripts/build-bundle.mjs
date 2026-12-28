@@ -41,11 +41,15 @@
  *    CommonJS module that requires a package with both formats gets the
  *    CommonJS one it was written against.
  *
+ * Every module's body is compiled with the file, so the compiled code Node
+ * keeps between starts holds it (see `compileModulesWithFile`).
+ *
  * The bundle is not minified: a stack trace names functions, and each module
  * starts with a comment naming its path.
  *
  * Run it alone with `node scripts/build-bundle.mjs`.
  */
+import { parse } from "acorn"
 import { build, transform } from "esbuild"
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { builtinModules } from "node:module"
@@ -674,6 +678,36 @@ const defaultBuildOutdir = resolve(packageRoot, "dist/bundle-build")
 // Keep identifier names for diagnostics and break long lines for error excerpts.
 export const buildPrinting = { minifyWhitespace: true, lineLimit: 240 }
 
+/** The helpers esbuild wraps a module in, so its body runs when it is first used. */
+const moduleWrappers = new Set(["__esm", "__commonJS"])
+
+/**
+ * Has V8 compile every module's body with the file instead of when it runs.
+ *
+ * Node writes a file's compiled code as soon as V8 has compiled the file, so a
+ * body V8 left for later is never in it and compiles again on every start.
+ * V8 compiles a function with the file when a parenthesis opens it, so each
+ * `"path"() {}` becomes `"path": (function() {})`. The function keeps its name.
+ */
+export const compileModulesWithFile = (text) => {
+  const parts = []
+  let copied = 0
+  for (const statement of parse(text, { ecmaVersion: "latest", sourceType: "module", allowHashBang: true }).body) {
+    if (statement.type !== "VariableDeclaration") continue
+    for (const { init } of statement.declarations) {
+      if (init?.type !== "CallExpression" || !moduleWrappers.has(init.callee.name)) continue
+      const module = init.arguments[0]?.properties?.[0]
+      // An async body keeps its method form: `async` stands before the name.
+      if (!module?.method || module.value.async) continue
+      // A method's value starts at its parameters.
+      parts.push(text.slice(copied, module.key.end), ": (function", text.slice(module.value.start, module.end), ")")
+      copied = module.end
+    }
+  }
+  if (parts.length === 0) throw new Error("The bundle has no module esbuild wrapped; its helpers were renamed")
+  return parts.join("") + text.slice(copied)
+}
+
 const emitBundle = async ({ entrySource, packages, modules, outdir, logLevel, label }) => {
   const { owners, owned } = ownedSpecifiers(packages, modules)
   const result = await build({
@@ -722,7 +756,7 @@ const emitBundle = async ({ entrySource, packages, modules, outdir, logLevel, la
       })
       .replace(/(["'])smthrs-from:([^!"']+)!/g, (_, quote, key) => `${quote}smthrs-from:${chainOf(key).join(",")}!`)
     const table = Object.fromEntries([...used].sort().map((key) => [key, chainOf(key)]))
-    writeFileSync(file.path, text.replace("__SMTHRS_CHAINS__", () => JSON.stringify(table)))
+    writeFileSync(file.path, compileModulesWithFile(text.replace("__SMTHRS_CHAINS__", () => JSON.stringify(table))))
   }
   return { metafile: result.metafile, chains, file: resolve(outdir, "bin.js") }
 }

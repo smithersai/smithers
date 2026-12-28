@@ -2224,6 +2224,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: 5.0.0
         version: 5.0.0(patch_hash=ecfba0d42c0f5301706d6e4a3199523e48ec54c38159b7feb8208f2837f79014)(vitest@5.0.0)
+      acorn:
+        specifier: 8.18.0
+        version: 8.18.0
       dprint:
         specifier: 0.67.1
         version: 0.67.1
