@@ -116,10 +116,11 @@ const verify = async (scenario) => {
       assert.equal(show(), "cancelled")
       active = undefined
       writeFileSync(join(root, "release"), "")
-      for (const name of ["Third", "First"]) {
-        const refusal = cli(["runs", "retry", runId, "--from", name, "--wait"], false)
+      for (const from of [[], ["--from", "Third"], ["--from", "First"]]) {
+        const refusal = cli(["runs", "retry", runId, ...from, "--wait"], false)
         assert.equal(refusal.code, "InvalidInput")
         assert.match(refusal.message, /scheduled Third/)
+        assert.match(refusal.message, /Check the journal and external effects/)
         assert.deepEqual(lines("attempts"), all)
         assert.deepEqual(lines("effects"), all)
       }

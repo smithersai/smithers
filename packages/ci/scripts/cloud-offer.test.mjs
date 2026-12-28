@@ -42,9 +42,11 @@ test("every served command and agent prompt uses the pinned public preview", asy
     for (const [, found] of text.matchAll(/smithers-ci@(\d[\w.-]*)/g)) assert.equal(found, version, name)
   }
   const confirm = "npm view smithers-ci@" + version + " version"
-  const count = text => text.split(confirm).length - 1
-  assert.equal(count(index["prompt.md"]), 1)
-  assert.equal(count(pages.get("index.html")), 2)
+  const count = (text, command = confirm) => text.split(command).length - 1
+  for (const command of ["spec=smithers-ci@" + version, 'npm view "$spec" version engines.node bin.smithers-ci --json']) {
+    assert.equal(count(index["prompt.md"], command), 1)
+    assert.equal(count(pages.get("index.html"), command), 2)
+  }
   for (const name of ["docs.html", "docs/getting-started/quickstart.html"]) {
     assert.equal(count(pages.get(name).match(/<p id="prompt-benchmark">(.+?)<\/p>/)[1]), 1, name)
   }

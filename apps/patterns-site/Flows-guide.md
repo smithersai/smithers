@@ -20,6 +20,18 @@ Select **Save as eval** on a completed workflow run or a completed step run that
 
 Open **Evals** to check saved evaluations across recorded runs and variants with matching trigger inputs while keeping the workflow idle. Each run row shows its verdict or reused source, run mode, **Original** baseline tag, **Step edited** tag when applicable, and comparison details such as **Different trigger input**, **Result not kept**, **Step missing**, or **Step unfinished**. Select any run button to open that run directly, or select **Remove eval** to delete an evaluation.
 
+For an exact-match failure, select **Download comparison** while the original
+and compared runs are still available. Share the file only with an authorized
+reviewer. It contains fingerprints of inputs, outputs and steps that could
+reveal a match to a guessed value. It omits recorded text and workflow source.
+Phrase checks and reused results stay local.
+
+On another device open **Run history → Evals → Open comparison** and select
+the file. Check the original and compared modes and versions, then look for
+the failed step and **Step edited**. Flows recomputes the comparison without
+running the workflow or changing history. The file is unverified. Confirm the
+source and approved version with the sender before acting on it.
+
 ## Follow inputs in Debug
 
 Open a recorded run in **Debug** and select a step. **Planned inputs** shows

@@ -1,9 +1,11 @@
+import { exportFailure, maxReplayBytes, replayFailure } from "./eval-replay.mjs"
+import { download } from "./skill-io.mjs"
 import { asEval, compareEval } from "./run-records.mjs"
 import { clearRecords, recordsFor, removeEval, saveEval, stepRef } from "./history-store.mjs"
 import { esc, icon } from "./icons.mjs"
 
 const modeNames = { dry: "Dry run · simulated", sample: "Sample test", local: "On-device AI",
-  api: "API", manual: "Manual", mcp: "Connected agent", browser: "Browser", cloud: "Cloud" }
+  api: "API", manual: "Manual", mcp: "Connected agent", browser: "Browser", cloud: "Cloud", providers: "Live" }
 
 function runLabel(run) {
   return "#" + run.number + " · " + (modeNames[run.mode] ?? run.mode) + " · " + run.status
@@ -148,11 +150,14 @@ const reasons = {
 }
 
 function showSuite(view, store, inspect) {
-  if (!store.evals.length) {
-    view.textContent = "Choose Keep results before a run. Then choose Save as eval on a workflow or step."
-    return
-  }
-  view.innerHTML = `<p>Check saved evals across recorded runs and variants. Only runs with matching trigger inputs are compared.</p>` +
+  view.innerHTML = `<div class="record-tools">
+      <button class="btn" data-open-replay>Open comparison</button>
+      <input type="file" accept=".json,application/json" hidden>
+      <small>Comparison files include hashes of inputs and outputs. Share only with trusted reviewers.</small>
+    </div>
+    <div aria-live="polite" data-replay></div>` +
+    (store.evals.length ? "<p>Check saved evals across recorded runs and variants. Only runs with matching trigger inputs are compared.</p>" :
+      "<p>Choose Keep results before a run. Then choose Save as eval on a workflow or step.</p>") +
     store.evals.map((item, i) => `<section class="record-card">
       <strong>${item.step ? "Step · " + esc(item.step.name) : "Workflow"} · Based on #${esc(item.number)}</strong>
       <p>${item.value ? "Contains “" + esc(item.value) + "”" : "Match original outcomes and outputs"}</p>
@@ -166,10 +171,41 @@ function showSuite(view, store, inspect) {
           <button class="btn" data-inspect="${j}">#${esc(run.number)} · ${esc(run.variant)}</button>
           <b>${reused ? esc(reused.source) : esc(verdict[0].toUpperCase() + verdict.slice(1))}</b>
           <small>${esc(modeNames[run.mode] ?? run.mode)}${baseline ? " · Original" : ""}${explanation ? " · " + esc(reasons[explanation] ?? explanation) : ""}${changed ? " · Step edited" : ""}</small>
+          ${verdict === "fail" && !reused && !item.value && store.runs.some(r => r.raw.runId === item.raw.runId)
+            ? `<button class="btn" data-export-eval="${i}" data-run="${j}">Download comparison</button>` : ""}
         </div>`
       }).join("")}
       <button class="btn" data-remove="${i}">Remove eval</button>
     </section>`).join("")
+  const report = view.querySelector("[data-replay]"), input = view.querySelector("input")
+  view.querySelector("[data-open-replay]").onclick = () => input.click()
+  input.onchange = async () => {
+    const file = input.files[0]
+    if (!file) return
+    input.value = ""
+    report.replaceChildren()
+    if (file.size > maxReplayBytes) {
+      report.textContent = "Choose a comparison under 256 KB."
+      return
+    }
+    input.disabled = true
+    try {
+      const result = replayFailure(await file.text())
+      showReplay(report, result)
+    } catch { report.textContent = "Choose a valid failed eval comparison." }
+    finally { input.disabled = false }
+  }
+  for (const button of view.querySelectorAll("[data-export-eval]")) {
+    button.onclick = event => {
+      if (!event.isTrusted) return
+      const test = store.evals[button.dataset.exportEval].raw
+      const original = store.runs.find(r => r.raw.runId === test.runId)
+      try {
+        const json = exportFailure(test, original?.raw, store.runs[button.dataset.run].raw)
+        download(json, "failed-eval.json", "application/json")
+      } catch { report.textContent = "This comparison needs two fresh runs with matching input." }
+    }
+  }
   for (const button of view.querySelectorAll("[data-inspect]")) {
     button.onclick = () => { inspect(store.runs[button.dataset.inspect]); view.closest("dialog")?.scrollTo(0, 0) }
   }
@@ -179,4 +215,23 @@ function showSuite(view, store, inspect) {
       showSuite(view, store, inspect)
     }
   }
+}
+
+function showReplay(report, { baseline, candidate, checks }) {
+  const details = run => esc(modeNames[run.mode] ?? run.mode) + " · " + esc(run.revision ?? "Unknown version")
+  const failed = checks.filter(check => check.verdict === "fail" &&
+    (check.type !== "equals" || candidate.steps.some(step => step.id === check.step && step.outcome === "executed")))
+  report.innerHTML = `<section class="record-card">
+    <strong>Fail · Imported comparison · Unverified</strong>
+    <small>Original · ${details(baseline)}</small>
+    <small>Compared · ${details(candidate)}</small>
+    ${failed.map(check => {
+      if (!check.step) return `<b>Workflow · ${esc(baseline.status)} → ${esc(candidate.status)}</b>`
+      const step = candidate.steps.find(item => item.id === check.step)
+      const original = baseline.steps.find(item => item.id === check.step)
+      const reason = check.type === "equals" ? "Output differs" : esc(original.outcome) + " → " + esc(step.outcome)
+      return `<b>Step ${step.index} · ${reason}${check.changed ? " · Step edited" : ""}</b>`
+    }).join("")}
+    <small>Checked saved results only. No workflow ran.</small>
+  </section>`
 }

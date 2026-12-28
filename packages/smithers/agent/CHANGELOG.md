@@ -53,8 +53,9 @@
   a key, including retries from an earlier step.
 
 - `runs retry` refuses a run with an interrupted action whose outcome is
-  unknown. Selecting a completed sibling by name or node ID could repeat its
-  writes. Runs with all action outcomes recorded still support `--from`.
+  unknown. With or without `--from`, the refusal names every unresolved
+  action and asks you to check for writes before starting another run.
+  Runs with all action outcomes recorded still support `--from`.
 
 - `AgentAction` resolves a fallback seat only when the run reaches it, so an
   unavailable backup no longer fails a step whose primary answers. A fallback

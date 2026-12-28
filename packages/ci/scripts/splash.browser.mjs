@@ -422,7 +422,7 @@ test("Smithers CI landing page works with a keyboard, denied clipboard access an
   assert.equal(await page.locator("#prompt-try-now").textContent(), instructions)
   for (const part of ["trust this repository", "stop before cloning, setup, or execution", "If tests require secrets",
     "Never substitute offline tests", "trusted branch", "Linux", "bubblewrap", "macOS", "https://ci.smithers.sh/llms.txt",
-    "npm view " + pinned + " version engines.node --json", "Keep my checkout untouched", "mismatches", "Only with my explicit approval",
+    "spec=" + pinned, 'npm view "$spec" version engines.node bin.smithers-ci --json', "Keep my checkout untouched", "mismatches", "Only with my explicit approval",
     "https://bugs.smithers.sh/api/bugs", "omit code, file paths, logs, identifiers, and secrets", "no speedup ratio"]) {
     assert.ok(instructions.includes(part), part)
   }

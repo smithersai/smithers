@@ -420,10 +420,14 @@ describe("every docs page", () => {
       expect(copy).toContain("GITHUB_RUN_ID")
       expect(copy).toMatch(/flaky: 0.*mismatches: 0/)
       expect(copy).not.toMatch(/or `flaky` is present|or flaky is present/)
-      expect(copy).toContain(`npm view smithers-ci@${pin} version`)
+      if (copy === prompt) {
+        expect(copy).toContain(`npm view smithers-ci@${pin} version engines.node --json`)
+      } else {
+        expect(copy).toContain(`spec=smithers-ci@${pin}`)
+        expect(copy).toContain('npm view "$spec" version engines.node bin.smithers-ci --json')
+      }
       expect([...copy.matchAll(/smithers-ci@([^\s")]+)/g)].map((match) => match[1]))
         .toEqual([pin, "$preview"])
-      expect(copy).toContain("version engines.node --json")
       expect(copy).toContain("npm install --no-audit --no-fund --prefix \"$tool\" \"smithers-ci@$preview\"")
       expect(copy).toContain("\"$launcher\" \"$cli\" inventory --json")
       const plan = copy.indexOf("apply --check --json")

@@ -210,11 +210,14 @@ export default Flow.make("parallel", {
     expect((await command(["runs", "show", runId])).json.status).toBe("cancelled")
     // A buggy retry would now finish and append all three writes again.
     await writeFile(release, "")
-    const result = await command(["runs", "retry", runId, "--from", "First", "--wait"])
-    expect(await writes()).toEqual(once)
-    expect(result.code).not.toBe(0)
-    expect(result.json, result.stderr).toMatchObject({ code: "InvalidInput" })
-    expect(result.json.message).toContain("scheduled Blocked")
+    for (const from of [[], ["--from", "Blocked"], ["--from", "First"]]) {
+      const result = await command(["runs", "retry", runId, ...from, "--wait"])
+      expect(await writes()).toEqual(once)
+      expect(result.code).not.toBe(0)
+      expect(result.json, result.stderr).toMatchObject({ code: "InvalidInput" })
+      expect(result.json.message).toContain("scheduled Blocked")
+      expect(result.json.message).toContain("Check the journal and external effects")
+    }
   }, 600_000)
 
   it("distinguishes an exited worker from an unresolved irreversible write", async () => {

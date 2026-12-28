@@ -59,8 +59,8 @@ export const select = (
 }
 
 /**
- * A valid retry point can still replay an interrupted sibling. Preserve
- * selection diagnostics, then check the whole run before dispatching it.
+ * An interrupted action may already have written to an external system.
+ * Check the whole run before suggesting a step that would repeat that work.
  *
  * @category constructors
  * @since 1.0.0
@@ -76,16 +76,12 @@ export const selectForExecution = (
   if (recovery !== undefined) {
     return { _tag: "Refused", reason: `run ${runId} cannot retry. ${recovery.message} ${recovery.next}` }
   }
-  const selected = select(runId, inspection, step)
-  if (selected._tag === "Refused") return selected
-  // The retry seed keeps only attempts finished before the selected step.
-  // An interrupted action may already have written to an external system.
-  const interrupted = inspection.steps.find(isInterrupted)
-  if (interrupted === undefined) return selected
-  const label = interrupted.action === null ? interrupted.nodeId : `${interrupted.action} (${interrupted.nodeId})`
+  const interrupted = inspection.steps.filter(isInterrupted)
+  if (interrupted.length === 0) return select(runId, inspection, step)
+  const labels = interrupted.map(({ action, nodeId }) => action === null ? nodeId : `${action} (${nodeId})`)
   return {
     _tag: "Refused",
-    reason: `run ${runId} scheduled ${label} but recorded no finished attempt. Retrying could repeat completed work. ` +
-      "Check the journal and external effects before starting a new run."
+    reason: `run ${runId} scheduled ${labels.join(", ")} but recorded no finished attempt. ` +
+      "Retrying could repeat completed work. Check the journal and external effects before starting a new run."
   }
 }

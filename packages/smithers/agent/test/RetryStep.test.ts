@@ -144,12 +144,25 @@ describe("RetryStep.selectForExecution", () => {
     }
   })
 
-  it("preserves selection diagnostics when there is no valid retry point", () => {
+  it("names every unknown outcome instead of suggesting another step after cancellation", () => {
     const interrupted = { ...step("root.c", "Blocked", "running", { ran: false }), settledAtMs: null }
-    const source = inspection([step("root.a", "First"), interrupted])
-    for (const name of ["Blocked", "root.c", "Missing", undefined]) {
-      expect(RetryStep.selectForExecution("cancelled", source, name)).toEqual(
-        RetryStep.select("cancelled", source, name)
+    const other = { ...step("root.d", null, "running", { ran: false }), settledAtMs: null }
+    const source = inspection([step("root.a", "First"), interrupted, other])
+    for (const name of [undefined, "Blocked", "root.c", "root.d", "First", "Missing"]) {
+      const result = RetryStep.selectForExecution("cancelled", source, name)
+      expect(result).toMatchObject({
+        _tag: "Refused",
+        reason: expect.stringContaining("scheduled Blocked (root.c), root.d")
+      })
+      expect(result).toMatchObject({ reason: expect.stringContaining("Check the journal and external effects") })
+    }
+  })
+
+  it("preserves selection diagnostics and intentional replay when the run is fully settled", () => {
+    const source = inspection([step("root.a", "First")])
+    for (const name of ["First", "root.a", "Missing", undefined]) {
+      expect(RetryStep.selectForExecution("settled", source, name)).toEqual(
+        RetryStep.select("settled", source, name)
       )
     }
   })
