@@ -4907,14 +4907,22 @@
         "./internal/*": null
       },
       "declarations": {
-        "Fuzz.d.ts": "2780ecba804d1819f8ff335da797a36c7cece61adf1b723fd601b140f1698583",
+        "Fuzz.d.ts": "707e095681b3770718d7372aff70bede3896423819736719887860d8d151396e",
         "index.d.ts": "fcb08700d2031f44049770e19785665f62d6a91f091cfc12ffe0b67ba7d5dbea",
         "internal/arbitrary/model.d.ts": "b5296d6bfc75f63c427815eb9455ca617485256d77b2552eced162b4eb8a08a7",
-        "internal/fuzz/engine.d.ts": "7b746480df619432debaa80b6364b9400bb157a44f292b1b01814cf6c85bd011",
+        "internal/fuzz/corpus.d.ts": "f3eb79d465d2452cde6ea6f4861a917b90c8efe474f34e25b4dcbe22fe5ba953",
+        "internal/fuzz/engine.d.ts": "c654a779ce0d457f06e01a8d727083c16eabc86822aba27c159868a6bf8b5e33",
+        "internal/fuzz/evaluate.d.ts": "cf7d9168d70b2ada87de54efd7af01ae16b60c9847e77a185850cebd0c05487f",
+        "internal/fuzz/fixtures.d.ts": "09cf1cfef88d35f33874e9f0435b7c3e38f364553e9a9391f98a501f6e804e74",
         "internal/fuzz/format.d.ts": "89fb39f6f694372d5b5d90682feb21bb09ca443513ec985abf41a6e360b8f03a",
-        "internal/fuzz/simulation.d.ts": "151987fece53fd7289c46928abd845243d24101ec7858be16d63c507bf84852c",
+        "internal/fuzz/options.d.ts": "56ef970239cd70defdd9fd9c597d3f5b8d4614c6159c2dbda525508628885efc",
+        "internal/fuzz/search.d.ts": "7aefc285ce19a9c2af9600d8c353f06bb9356b396f0340977d6fcac60d83e587",
+        "internal/fuzz/shrink.d.ts": "0708e696f3578deed12048e678ca1babcb4172cba2b13d3c7b5d1a980f9354cc",
+        "internal/fuzz/simulation.d.ts": "3522fcb49f60b25bd05e6302a9eb0e4f2822dced5d064dca8b6e795608949673",
         "internal/fuzz/tape.d.ts": "d3c7b4468d960568102a1ad016bd37b406b1b796fb9333732206a947a7a15256",
-        "testing/FuzzSimulation.d.ts": "26d37d86f68f1e885446a5bd2b1ce098b9104f07300c40f018af1f1c1d0d7ca4"
+        "internal/fuzz/target.d.ts": "7bad4b6a71c97f37ce0b5da980427db13c06d76af72f0c5a33efb5c49e05cbf1",
+        "internal/fuzz/timers.d.ts": "3587fd6120fd06a8468f83387212366d2e829ae06be4b93d677126a5eb1652fc",
+        "testing/FuzzSimulation.d.ts": "56b2806d6bfecd5d66033e7c75e0d9a7725821421ce41bb0c271d95eeb67767d"
       }
     },
     "@smthrs/gateway": {
