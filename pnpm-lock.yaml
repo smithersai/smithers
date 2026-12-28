@@ -1906,9 +1906,6 @@ importers:
       eslint-plugin-unicorn:
         specifier: 65.0.0
         version: 65.0.0(eslint@9.39.5(jiti@2.7.0)(supports-color@10.2.2))
-      happy-dom:
-        specifier: 21.0.4
-        version: 21.0.4
       madge:
         specifier: 8.0.0
         version: 8.0.0(supports-color@10.2.2)

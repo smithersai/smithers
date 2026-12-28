@@ -778,7 +778,6 @@
         "eslint-plugin-import": "2.32.0",
         "eslint-plugin-jsdoc": "65.8.6",
         "eslint-plugin-unicorn": "65.0.0",
-        "happy-dom": "21.0.4",
         "madge": "8.0.0",
         "typescript": "5.9.3",
         "typescript-eslint": "8.76.0",
